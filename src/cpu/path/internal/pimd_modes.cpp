@@ -85,6 +85,10 @@ void PimdModes::advance(double time) {
 // Only the constant column is needed during propagation. Evaluate other
 // entries on demand for the bead-space impulse checks.
 double PimdModes::basis(int bead, int mode) const {
+    return basis(bead, mode, beads_);
+}
+
+double PimdModes::basis(int bead, int mode, int beads_) {
     const int k = std::min(mode, beads_ - mode);
     if (k == 0)
         return 1 / std::sqrt(double(beads_));

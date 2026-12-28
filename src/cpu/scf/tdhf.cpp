@@ -307,7 +307,7 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states,
 TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const {
     const int n = hessian_.n_ov();
     const int k = n_states;
-    const RealVector diag = hessian_.diagonal_plus(ch_, alpha_hf_);
+    const RealVector diag = hessian_.tda_diagonal(ch_, alpha_hf_);
     // A single coordinate can converge in the wrong symmetry sector.
     // As in PySCF tdscf/rhf.py:TDA.get_init_guess, include the entire
     // near-degenerate frontier. With neither Coulomb nor exchange the
@@ -643,18 +643,19 @@ internal::Channel internal_channel(ExcitationChannel ch) {
 /// Exact-exchange fraction of a closed-shell KS reference, after rejecting
 /// functionals whose response kernel is not implemented. Checked before the
 /// SCF-result gate so an unsupported request fails without a reference.
-double rks_response_alpha(const RKS& mf, const char* entry) {
+xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda) {
     if (mf.xc == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
-    const xc::RshExchangeParams rsh = xc::rsh_exchange_params(mf.xc);
-    if (rsh.beta != 0.0)
+    auto rsh = xc::rsh_exchange_params(mf.xc);
+    if (rsh.beta != 0.0 && !(tda && mf.xc == xc::XCType::CAMB3LYP))
         throw std::invalid_argument(
-            std::string(entry)
+            std::string(tda ? "TDA<RKS>::run" : "TDDFT<RKS>::run")
             + ": range-separated exact exchange (erf-attenuated K) has no "
               "response kernel; refusing to drop it (no fallback)");
-    return (mf.hybrid_alpha_override >= 0.0) ? mf.hybrid_alpha_override
-                                             : rsh.alpha;
+    if (mf.hybrid_alpha_override >= 0.0)
+        rsh.alpha = mf.hybrid_alpha_override;
+    return rsh;
 }
 
 /// Dense Hermitian RPA from explicit A, B (Casida full LR-TDDFT). Same
@@ -855,19 +856,26 @@ template <>
 ExcitedStatesResult TDA<RKS>::run(int n_states,
                                   ExcitationChannel channel) const {
     const RKS& mf = *mf_;
-    const double alpha_hf = rks_response_alpha(mf, "TDA<RKS>::run");
+    const auto exchange = rks_response_exchange(mf, true);
     if (!mf.has_result())
         throw std::runtime_error(
             "TDA::run: no SCF result — call run(frame) first");
     const SlaterDeterminant& det = mf.determinant();
     const internal::IntegralView pack = mf.integral_view_();
-    const xt::xtensor<double, 4> eri =
-        (pack.ERI.size() > 0) ? pack.ERI : pack.eri_working();
-    const internal::OrbitalHessian hessian{det, eri};
+    const auto* cache =
+        pack.spherical() ? nullptr : mf.post_hf_coulomb_cache_();
+    xt::xtensor<double, 4> scratch;
+    if (!cache && !pack.ERI.size())
+        scratch = pack.eri_working();
+    const internal::OrbitalHessian hessian{
+        det,           pack.ERI.size() ? pack.ERI : scratch,
+        cache,         mf.response_exchange_(),
+        exchange.beta, exchange.mu};
     const internal::Channel ch = internal_channel(channel);
 
     // Casida TDA on the KS reference (Hirata & Head-Gordon 1999; Dreuw &
     // Head-Gordon 2005; pyscf.tdscf.rks.TDA):
+    // Both channels additionally subtract β(ij|ab)μ for CAM-B3LYP.
     //   ¹A = δε + 2(ia|jb) − α_hf (ij|ab) + (ia|f_αα+f_αβ|jb)
     //   ³A = δε            − α_hf (ij|ab) + (ia|f_αα−f_αβ|jb)
     const auto grid_atoms = pack.elemental_atoms();
@@ -877,7 +885,7 @@ ExcitedStatesResult TDA<RKS>::run(int n_states,
                                       static_cast<int>(grid_atoms.size()),
                                       mf.grid_level, mf.n_radial, mf.n_angular);
     const internal::XcResponseKernel fxc{det, pack, mf.xc, grid, ch};
-    const internal::TDHFPack solver{hessian, ch, alpha_hf, &fxc};
+    const internal::TDHFPack solver{hessian, ch, exchange.alpha, &fxc};
     auto out = excited_states_result(det, pack, solver.tda(n_states), channel,
                                      /*tda_flag=*/true);
     out.alda = mf.xc == xc::XCType::LSDA;
@@ -910,7 +918,7 @@ TDDFT<Method>::restricted(int n_states, ExcitationChannel channel,
     requires std::same_as<Method, RKS>
 {
     const RKS& mf = *mf_;
-    const double alpha_hf = rks_response_alpha(mf, "TDDFT<RKS>::run");
+    const double alpha_hf = rks_response_exchange(mf, false).alpha;
     if (!mf.has_result())
         throw std::runtime_error(
             "TDDFT::run: no SCF result — call run(frame) first");

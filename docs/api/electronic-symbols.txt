@@ -41,6 +41,9 @@
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
 ::: ATV::cpu::scf::CCSDResult
+::: ATV::cpu::scf::Counterpoise
+::: ATV::cpu::scf::CounterpoiseResult
+::: ATV::cpu::scf::CCSDTResult
 ::: ATV::cpu::scf::D3BJ
 ::: ATV::cpu::scf::D3Zero
 ::: ATV::cpu::scf::D4

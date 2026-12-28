@@ -1744,9 +1744,17 @@ def main() -> int:
         # Closed-shell CCSD(T): CCSD + non-iterative (T) (PySCF cc.CCSD.ccsd_t).
         import numpy as _np
 
-        mycc = pyscf_cc.CCSD(mf)
+        if not mf.converged or mol.spin:
+            raise ValueError("CCSD(T) requires converged closed-shell RHF")
+        mycc = pyscf_cc.CCSD(mf, frozen=args.frozen or 0)
         mycc.conv_tol = min(args.conv_tol, 1e-10)
+        mycc.conv_tol_normt = 1e-10
+        mycc.max_cycle = 100
         e_corr_ccsd, t1, t2 = mycc.kernel()
+        if not mycc.converged:
+            raise ValueError("CCSD amplitudes did not converge")
+        out.update(frozen=mycc.frozen, scf_cycles=mf.cycles, ccsd_cycles=mycc.cycles,
+                   ccsd_tol=mycc.conv_tol, norm_tol=mycc.conv_tol_normt)
         e_t = float(mycc.ccsd_t())
         e_corr = float(e_corr_ccsd) + e_t
         out["e_hf_ha"] = float(e)

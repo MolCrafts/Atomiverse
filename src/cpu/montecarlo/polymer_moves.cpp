@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <optional>
 #include <random>
 #include <span>
@@ -14,6 +15,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/montecarlo/internal/closure_roots.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
 namespace ATV::cpu::mc {
@@ -31,13 +33,19 @@ std::vector<Path> to_paths(const std::vector<std::array<TagInt, N>>& paths) {
     return result;
 }
 
-void validate_paths(const std::vector<Path>& paths, std::size_t minimum) {
+void validate_paths(const std::vector<Path>& paths, std::size_t length,
+                    bool exact = false) {
     if (paths.empty())
         throw std::invalid_argument(
             "Polymer move requires at least one tag path");
     for (const auto& path : paths) {
+        if (exact ? path.size() != length : path.size() < length)
+            throw std::invalid_argument(
+                std::string(exact ? "Polymer closure requires exactly "
+                                  : "Polymer move requires at least ")
+                + std::to_string(length) + " tags per path");
         const std::unordered_set<TagInt> unique(path.begin(), path.end());
-        if (path.size() < minimum || unique.size() != path.size())
+        if (unique.size() != path.size())
             throw std::invalid_argument(
                 "Polymer move requires distinct tags within each path");
     }
@@ -705,12 +713,12 @@ struct Closure {
           direction(tail_direction(original)), normal(tail_normal(original)),
           tangent(direction.cross(normal)) {}
 
-    Vec3 tail_direction(const std::vector<Vec3>& points) const {
+    Vec3 tail_direction(std::span<const Vec3> points) const {
         const auto i = points.size() - (parallel ? 3 : 2);
         return (points[i + 1] - points[i]).normalized();
     }
 
-    Vec3 tail_normal(const std::vector<Vec3>& points) const {
+    Vec3 tail_normal(std::span<const Vec3> points) const {
         const auto i = points.size() - 3;
         const Vec3 a = points[i + 1] - points[i];
         const Vec3 b = points[i + 2] - points[i + 1];
@@ -722,7 +730,7 @@ struct Closure {
     }
 
     template <std::size_t N>
-    ClosureVector<N> residual(const std::vector<Vec3>& points) const {
+    ClosureVector<N> residual(std::span<const Vec3> points) const {
         const Vec3 dr = tail_direction(points) - direction;
         if constexpr (N == 5) {
             const Vec3 dx = (points[points.size() - 2] - anchor) / scale;
@@ -734,7 +742,7 @@ struct Closure {
     }
 
     template <std::size_t N>
-    ClosureMatrix<N> derivatives(const std::vector<Vec3>& points) const {
+    ClosureMatrix<N> derivatives(std::span<const Vec3> points) const {
         ClosureMatrix<N> a{};
         const Vec3 dir = tail_direction(points);
         const std::size_t anchor_index = points.size() - 2;
@@ -759,7 +767,7 @@ struct Closure {
         return a;
     }
 
-    bool closed(const std::vector<Vec3>& points) const {
+    bool closed(std::span<const Vec3> points) const {
         constexpr double tolerance = 1e-10;
         if (!((tail_direction(points) - direction).norm() < tolerance))
             return false;
@@ -822,24 +830,123 @@ std::optional<double> reversible_closure(const std::vector<Vec3>& original,
     return *old_log_det - *new_log_det;
 }
 
+struct ClosureProposal {
+    double log_ratio;
+    int forward, reverse;
+};
+
+template <std::size_t N>
+std::optional<ClosureProposal>
+complete_closure(const std::vector<Vec3>& original, std::vector<Vec3>& current,
+                 double angle, const Box& box, Random& rng) {
+    const Closure geometry(original, N == 3);
+    ClosureVector<N> zero{};
+    auto old = solve(geometry.derivatives<N>(original), zero);
+    if (!old || !std::isfinite(*old))
+        return std::nullopt;
+    std::array<Vec3, 8> scratch;
+    std::span<Vec3> trial(scratch.data(), original.size());
+    std::copy(original.begin(), original.end(), trial.begin());
+    int forward = 0;
+    double selected = 0;
+    for (bool reverse : {false, true}) {
+        const auto& source = reverse ? current : original;
+        const auto axis = (source[1] - source[0]).normalized();
+        trial[2] = source[1]
+                   + rotate(source[2] - source[1], axis, std::cos(angle),
+                            std::sin(reverse ? -angle : angle));
+        auto roots = internal::closure_roots(source, trial[2]);
+        if (!roots.resolved)
+            return std::nullopt;
+        std::array<double, 16> logs{};
+        int count = 0, matches = 0;
+        for (int k = 0; k < roots.count; ++k) {
+            std::copy_n(roots.points[k].begin(), 3, trial.begin() + 3);
+            if (!geometry.closed(trial))
+                return std::nullopt;
+            bool admissible = true;
+            for (std::size_t i = 1; i < trial.size(); ++i) {
+                for (std::size_t gap = 1; gap <= std::min<std::size_t>(2, i);
+                     ++gap) {
+                    auto d = trial[i] - trial[i - gap];
+                    if (!(std::abs(d.norm()
+                                   - (original[i] - original[i - gap]).norm())
+                          < 1e-9 * geometry.scale))
+                        return std::nullopt;
+                    if (gap == 1 && !same_image(box, d))
+                        admissible = false;
+                }
+            }
+            if (!admissible)
+                continue;
+            auto log = solve(geometry.derivatives<N>(trial), zero);
+            if (!log || !std::isfinite(*log))
+                return std::nullopt;
+            if (reverse) {
+                bool recovered = true;
+                for (std::size_t i = 2; i < 6; ++i)
+                    recovered &=
+                        (trial[i] - original[i]).norm() < 1e-8 * geometry.scale;
+                matches += recovered;
+            }
+            roots.points[count] = roots.points[k];
+            logs[count++] = *log;
+        }
+        if (!count)
+            return std::nullopt;
+        if (reverse) {
+            if (matches != 1)
+                return std::nullopt;
+            return ClosureProposal{*old - selected
+                                       + std::log(double(forward) / count),
+                                   forward, count};
+        }
+        // Give the root draw a reproducible Cartesian order independent of
+        // subdivision and of which circle parameter is at a seam.
+        std::array<int, 16> order{};
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.begin() + count, [&](int a, int b) {
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 3; ++j) {
+                    auto x = std::round((roots.points[a][i][j] - original[1][j])
+                                        / geometry.scale * 1e8);
+                    auto y = std::round((roots.points[b][i][j] - original[1][j])
+                                        / geometry.scale * 1e8);
+                    if (x != y)
+                        return x < y;
+                }
+            return a < b;
+        });
+        int choice = order[pick(rng, count)];
+        current[2] = trial[2];
+        std::copy_n(roots.points[choice].begin(), 3, current.begin() + 3);
+        selected = logs[choice];
+        forward = count;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 PolymerClosureMove::PolymerClosureMove(std::vector<Path> paths,
-                                       double max_angle, bool parallel)
-    : paths_(std::move(paths)), max_angle_(max_angle), parallel_(parallel) {
-    validate_paths(paths_, parallel ? 6 : 8);
+                                       double max_angle, bool parallel,
+                                       bool all_roots)
+    : paths_(std::move(paths)), max_angle_(max_angle), parallel_(parallel),
+      all_roots_(all_roots) {
+    validate_paths(paths_, parallel ? 6 : 8, /*exact=*/true);
     if (!(max_angle > 0 && max_angle <= std::numbers::pi))
         throw std::invalid_argument(
             "Polymer closure requires an angle in (0, pi] radians");
 }
 
 ConRotMove::ConRotMove(const std::vector<std::array<TagInt, 8>>& paths,
-                       double max_angle)
-    : PolymerClosureMove(to_paths(paths), max_angle, false) {}
+                       double max_angle, bool all_roots)
+    : PolymerClosureMove(to_paths(paths), max_angle, false, all_roots) {}
 
 ParallelRotationMove::ParallelRotationMove(
-    const std::vector<std::array<TagInt, 6>>& paths, double max_angle)
-    : PolymerClosureMove(to_paths(paths), max_angle, true) {}
+    const std::vector<std::array<TagInt, 6>>& paths, double max_angle,
+    bool all_roots)
+    : PolymerClosureMove(to_paths(paths), max_angle, true, all_roots) {}
 
 std::string PolymerClosureMove::name() const {
     return parallel_ ? "parallel_rotation" : "conrot";
@@ -852,6 +959,9 @@ std::vector<DefaultBinding> PolymerClosureMove::default_bindings() const {
 void PolymerClosureMove::launch(const LaunchContext& ctx) {
     if (ctx.step < 0)
         return;
+    forward_.reset();
+    reverse_.reset();
+    ratio_.reset();
     require_mc(ctx);
     auto& rng = *ctx.runtime.mc.rng;
     auto& frame = ctx.frame;
@@ -889,12 +999,24 @@ void PolymerClosureMove::launch(const LaunchContext& ctx) {
     const double angle =
         std::uniform_real_distribution<double>(-max_angle_, max_angle_)(rng);
     auto rotated = original;
-    const auto log_ratio =
-        parallel_ ? reversible_closure<3>(original, rotated, angle)
-                  : reversible_closure<5>(original, rotated, angle);
-    if (!log_ratio)
-        return;
+    ClosureProposal proposal{};
+    if (all_roots_) {
+        auto complete =
+            parallel_
+                ? complete_closure<3>(original, rotated, angle, frame.box, rng)
+                : complete_closure<5>(original, rotated, angle, frame.box, rng);
+        if (!complete)
+            return;
+        proposal = *complete;
+    } else {
+        const auto log_ratio =
+            parallel_ ? reversible_closure<3>(original, rotated, angle)
+                      : reversible_closure<5>(original, rotated, angle);
+        if (!log_ratio)
+            return;
 
+        proposal = {*log_ratio, 1, 1};
+    }
     std::vector<int> moving;
     std::vector<Vec3> displacements;
     const auto check_bond = [&](std::size_t i) {
@@ -921,7 +1043,10 @@ void PolymerClosureMove::launch(const LaunchContext& ctx) {
     }
     auto& txn = *ctx.runtime.mc.proposal;
     displace(frame, txn, moving, topology.points, displacements);
-    txn.log_proposal_ratio = *log_ratio;
+    txn.log_proposal_ratio = proposal.log_ratio;
+    forward_ = proposal.forward;
+    reverse_ = proposal.reverse;
+    ratio_ = proposal.log_ratio;
 }
 
 AtomIdentityExchangeMove::AtomIdentityExchangeMove(

@@ -424,8 +424,9 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
   Read free energy from the Frame and internal energy
   in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
-  Existing xtb cases pass; GFN2 still needs
-  tight external full-force-vector validation before its CUDA migration.
+  GFN2 also accepts fluorine in isolated, closed-shell molecules with
+  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  for energy, charges and signed forces in input order.
 
 Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's
 Runtime. Standalone `run(Frame&)` overwrites E/q and preserves forces;
@@ -493,6 +494,40 @@ Derived quantities are **Observer** components that any driver can carry: radial
 distribution functions, virial stress, Mulliken populations, and electron
 densities. Writing them out is a separate **Recorder** component (XYZ, cube,
 thermo). See [Chapter 13](../tutorial/ch13-observables.md).
+
+## Following an intrinsic reaction coordinate
+
+Start at the first Müller–Brown saddle and supply a direction in the xy
+plane. `Irc` normalizes the direction, displaces a copy of the saddle each
+way and follows the force downhill. The model uses one unit-mass particle.
+The Frame unit label is for exchange only. All model values are dimensionless.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import Irc
+
+saddle = molpy.Frame()
+saddle.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, value in zip("xyz", (-0.822, 0.624, 0.0)):
+    atoms.insert(key, np.array([value]))
+saddle["atoms"] = atoms
+
+irc = Irc(step=0.02, max_steps=300, f_tol=0.05, kick=0.15)
+irc.use_muller_brown()
+irc.run(saddle, mode_x=0.0, mode_y=1.0)
+print(irc.forward_final_energy, irc.backward_final_energy)
+print(irc.forward_converged, irc.backward_converged)
+end = irc.forward_image(irc.forward_updates)
+print(end["atoms"]["x"], end["atoms"]["fx"])
+```
+
+The forward branch enters well A and the backward branch enters well C.
+Both converge in fewer than 50 accepted updates. The solver halves trial
+steps that overshoot. Check each convergence flag and read the residuals
+with `forward_final_force_norm` and `backward_final_force_norm`. Reverse the mode to exchange
+the two paths. Use `forward_image(0)` to inspect the first kicked point.
 
 ## Following a fixed-image string
 

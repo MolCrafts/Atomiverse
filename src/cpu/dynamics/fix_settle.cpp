@@ -427,20 +427,38 @@ void FixSettle::settle_velocities_(Frame& f) const {
         // Reconstruct coincident velocities together. Otherwise adding
         // translation rounds each component of a vanishing difference
         // independently, destroying its direction in the stored columns.
-        for (auto& t : tangent)
-            if (dot(t, t) <= resolution * resolution)
-                t = {};
-        if (dot(tangent[2], tangent[2]) == 0.0) {
-            // With coincident H velocities the common O–H difference
-            // must be perpendicular to BOTH bonds. Averaging the full
-            // tangents would retain a spurious in-plane rotation.
-            double speed =
-                0.5 * (dot(normal, tangent[0]) + dot(normal, tangent[1]));
+        int edge = -1, unresolved = 0;
+        for (int c = 0; c < 3; ++c)
+            if (dot(tangent[c], tangent[c]) <= resolution * resolution) {
+                edge = c;
+                ++unresolved;
+            }
+        if (unresolved) {
+            const int i = atom[pc[edge]], j = atom[qc[edge]];
+            const int moving = atom[3 - pc[edge] - qc[edge]];
+            // The common axial velocity leaves one relative speed along
+            // the plane normal. Project against the axial mass centre.
+            const auto difference = [&](auto col) {
+                return (mass[i] * (col[i] - col[moving])
+                        + mass[j] * (col[j] - col[moving]))
+                       / (mass[i] + mass[j]);
+            };
+            const Vec3 delta{difference(vx), difference(vy), difference(vz)};
+            double speed = unresolved == 1 ? dot(normal, delta) : 0.0;
+            // Conserve momentum before rounding the shared velocity once.
+            const auto shared = [&](auto col, double n) {
+                return static_cast<StorageReal>(
+                    col[i]
+                    + (mass[j] * (col[j] - col[i])
+                       + mass[moving] * (col[moving] - col[i] + speed * n))
+                          / total);
+            };
+            const Vec3 drift{shared(vx, normal.x), shared(vy, normal.y),
+                             shared(vz, normal.z)};
             if (speed != 0.0) {
                 // Round the scalar speed once using the component most
                 // exposed to drift rounding along the normal. Independent
                 // rounding can tilt a slow rotation out of the tangent space.
-                const Vec3 drift{vx[w.io], vy[w.io], vz[w.io]};
                 auto axis = &Vec3::x;
                 for (auto d : {&Vec3::y, &Vec3::z})
                     if (std::abs(drift.*d * (normal.*d))
@@ -458,24 +476,32 @@ void FixSettle::settle_velocities_(Frame& f) const {
                         speed = rounded;
                 }
             }
-            tangent[0] = tangent[1] = {speed * normal.x, speed * normal.y,
-                                       speed * normal.z};
+            const auto store_pair = [&](auto col, double value, double n) {
+                col[i] = col[j] = static_cast<StorageReal>(value);
+                col[moving] = static_cast<StorageReal>(value - speed * n);
+            };
+            store_pair(vx, drift.x, normal.x);
+            store_pair(vy, drift.y, normal.y);
+            store_pair(vz, drift.z, normal.z);
+        } else {
+            // Recover one shared translation by conservation of momentum.
+            // Add it last so a pure stretch gives three identical velocities.
+            const auto store = [&](auto column, double Vec3::* axis) {
+                const double oxygen =
+                    column[w.io]
+                    + (mass[w.ih1] * (tangent[0].*axis - v[0].*axis)
+                       + mass[w.ih2] * (tangent[1].*axis - v[1].*axis))
+                          / total;
+                column[w.io] = static_cast<StorageReal>(oxygen);
+                column[w.ih1] =
+                    static_cast<StorageReal>(oxygen - tangent[0].*axis);
+                column[w.ih2] =
+                    static_cast<StorageReal>(oxygen - tangent[1].*axis);
+            };
+            store(vx, &Vec3::x);
+            store(vy, &Vec3::y);
+            store(vz, &Vec3::z);
         }
-        // Recover one shared translation by conservation of momentum.
-        // Add it last so a pure stretch gives three identical velocities.
-        const auto store = [&](auto column, double Vec3::* axis) {
-            const double oxygen =
-                column[w.io]
-                + (mass[w.ih1] * (tangent[0].*axis - v[0].*axis)
-                   + mass[w.ih2] * (tangent[1].*axis - v[1].*axis))
-                      / total;
-            column[w.io] = static_cast<StorageReal>(oxygen);
-            column[w.ih1] = static_cast<StorageReal>(oxygen - tangent[0].*axis);
-            column[w.ih2] = static_cast<StorageReal>(oxygen - tangent[1].*axis);
-        };
-        store(vx, &Vec3::x);
-        store(vy, &Vec3::y);
-        store(vz, &Vec3::z);
         // Check the actual Frame after reconstruction and storage rounding.
         for (int c = 0; c < 3; ++c) {
             const int i = atom[pc[c]], j = atom[qc[c]];

@@ -414,11 +414,17 @@ over forward proposal density, before the physical energy correction.
 
 ### Closure moves
 
-ConRot and parallel rotation use local deterministic closure followed by
-a reverse solve to verify the same branch. The acceptance correction is
-the ratio of inverse closure Jacobians. The move is rejected if closure
-is singular, fails in either direction or changes the nearest periodic
-image of an affected bond.
+Use `all_roots=True` to draw uniformly from all admissible closures for a
+given driver rotation. ConRot fixes both end pairs. Parallel rotation
+translates the entire outgoing component without rotating it. Both moves
+preserve backbone bond lengths and bends. A solution that changes the
+nearest periodic image of a bond is excluded before counting.
+
+The mover also solves the reverse problem with the opposite driver angle.
+It must recover the initial geometry exactly once. Singular or unresolved
+closures and empty sets leave the frame unchanged. For example, a tangent
+intersection has no regular proposal density. ConRot can also reject a
+trial if the search reaches its subdivision limit.
 
 Topology-changing moves require a target ensemble over both coordinates and
 bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
@@ -477,7 +483,7 @@ $(|v|^2-|u|^2)/(2\sigma^2)-\beta\Delta U$. Bending enters through
 the energy change. An accepted transfer changes both connectivity blocks
 and preserves atom tags.
 
-### Try a local closure move
+### Sample all closure roots
 
 For a linear chain, supply eight consecutive tags to `ConRotMove` or six
 to `ParallelRotationMove`. This example uses the default zero-based tags.
@@ -508,19 +514,28 @@ frame["atoms"], frame["bonds"] = atoms, bonds
 
 mc = av.MC(1.0, seed=1, units="lj")
 mc.set_evaluator(av.BondHarmonic([0.75], [1.0]))
-mc.set_mover(av.ConRotMove(paths=[list(range(8))], max_angle=0.2))
+move = av.ConRotMove(paths=[list(range(8))], max_angle=0.2, all_roots=True)
+mc.set_mover(move)
 mc.run(frame, 1)
 print(mc.attempts(), mc.attempts("displace"), mc.accepts("displace"))
+print(move.forward_count, move.reverse_count, move.log_proposal_ratio)
 ```
 
 To try parallel rotation, replace the mover with
-`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01)`.
-Both movers follow one local root. They do not enumerate every solution.
-Even at equal energy, a proposed displacement is accepted with probability
-`min(1, D_old / D_new)`, where `D` is the absolute determinant of the
-closure derivatives with respect to the dependent torsions. Failed closure
-counts as an attempt without a displacement. A rejected displacement restores
-the accepted coordinates and energy.
+`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01, all_roots=True)`.
+Angles are in radians. If the forward and reverse sets contain `Nf` and
+`Nr` solutions, Metropolis accepts with probability
+`min(1, exp(-β ΔU) (D_old / D_new) (Nf / Nr))`. Here `D` is the absolute
+determinant of the closure derivatives with respect to dependent torsions.
+For example, ten forward choices and eight reverse choices multiply the
+determinant ratio by 1.25.
+
+Omitting `all_roots` follows one local solution and checks that the reverse
+solve retraces it. Both counts then equal one. The read-only
+`log_proposal_ratio` excludes the energy term. All three properties describe
+the last valid proposal even if Metropolis rejected it and restored the
+coordinates, images and energy. They return `None` before the first attempt
+and after a failed closure.
 
 ## Exchange terminal sites
 

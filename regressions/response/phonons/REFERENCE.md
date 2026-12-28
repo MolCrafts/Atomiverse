@@ -253,6 +253,8 @@ energy/frequency twin.
 
 ## Reference — GPW Si₂ vibrational spectrum
 
+The molecular MT solver uses `mt_wrap_products = true` here to match CP2K's modulo grid storage. Clipping the diffuse Si tails in this 8 Å cell changes the displaced energy by 2.16e-4 Ha, above the 1e-5 Ha pin.
+
 ### Oracle and physical inputs
 
 CP2K **2026.2**, source revision **git:c92cc08**, actually executed

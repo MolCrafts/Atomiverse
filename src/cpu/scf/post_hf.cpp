@@ -237,7 +237,7 @@ class McStage : public cpu::Component {
     Kind kind_ = Kind::Rotate;
 };
 
-/// Standalone CASSCF uses max |g|. The PT2 reference also needs a stable
+/// Single-state CASSCF uses max |g|. Ensembles and PT2 also need stable
 /// energy and active density (PySCF mc1step.kernel).
 class OrbitalGradientConverged : public cpu::Criterion {
   public:
@@ -253,6 +253,10 @@ class OrbitalGradientConverged : public cpu::Criterion {
 
     ATV::Verdict verdict(const cpu::LoopState& state) override {
         if (cycle_->rejected)
+            return ATV::Verdict::Continue;
+        if (!cycle_->weights.empty() && !cycle_->pairs.empty()
+            && !(cycle_->energy_change < 1e-12
+                 && cycle_->density_change < 3 * tol_))
             return ATV::Verdict::Continue;
         if (cycle_->bfgs && !cycle_->pairs.empty()) {
             const auto& bfgs = *cycle_->bfgs;
@@ -537,10 +541,11 @@ struct CASSCF<Method>::Loop {
 
         Hold(Loop& loop_in, const internal::IntegralView& ints,
              const SlaterDeterminant& det, double e_scf_ha, int ncas_in,
-             int nelecas_in, CasscfCycle::Source source)
+             int nelecas_in, CasscfCycle::Source source,
+             std::span<const double> weights = {})
             : loop(&loop_in) {
             loop->cycle = std::make_unique<CasscfCycle>(
-                ints, det, e_scf_ha, ncas_in, nelecas_in, source);
+                ints, det, e_scf_ha, ncas_in, nelecas_in, source, weights);
         }
 
         ~Hold() {
@@ -593,6 +598,23 @@ CASSCF<Method>::CASSCF(Method& mf, int ncas_in, int nelecas_in,
     this->add_criterion_ref(loop_->criterion);
     this->set_serial_on_replica();
     this->build();
+}
+
+template <typename Method>
+CASSCF<Method>::CASSCF(Method& mf, int ncas_in, int nelecas_in,
+                       std::vector<double> weights, double orb_tol_in,
+                       int max_macro_in)
+    : CASSCF(mf, ncas_in, nelecas_in, orb_tol_in, max_macro_in) {
+    double sum = 0;
+    for (double w : weights) {
+        if (!std::isfinite(w) || w < 0)
+            throw std::invalid_argument(
+                "CASSCF: weights must be finite and nonnegative");
+        sum += w;
+    }
+    if (std::abs(sum - 1) > 1e-12)
+        throw std::invalid_argument("CASSCF: weights must sum to one");
+    weights_ = std::move(weights);
 }
 
 template <typename Method>
@@ -651,10 +673,16 @@ CASSCFResult CASSCF<Method>::finish(Frame& frame, int executed, int cap,
     }
     CasscfCycle& cycle = *loop_->cycle;
     executed_ = executed;
-    CASSCFResult result{cycle.e_cas, cycle.e_cas - cycle.e_scf,
-                        ncas,        nelecas,
-                        cycle.ncore, executed,
-                        true,        {}};
+    CASSCFResult result{cycle.e_cas,
+                        cycle.e_cas - cycle.e_scf,
+                        ncas,
+                        nelecas,
+                        cycle.ncore,
+                        executed,
+                        true,
+                        {},
+                        cycle.root_energies,
+                        cycle.orbital_gradient_norm};
     if (!cycle.bfgs && write != Write::Accumulate)
         result.density = cycle.ao_density();
     if (write != Write::None)
@@ -707,7 +735,7 @@ CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap,
         cache = nullptr;
     }
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
-                             mf.energy(), ncas, nelecas, cache);
+                             mf.energy(), ncas, nelecas, cache, weights_);
     return iterate(frame, write, cap, nested, prior);
 }
 
@@ -823,10 +851,15 @@ struct CCSD<Method>::Loop {
         Loop* loop = nullptr;
 
         Hold(Loop& loop_in, const internal::IntegralView& ints,
-             const SlaterDeterminant& det, double e_scf_ha, bool use_diis)
+             const SlaterDeterminant& det, double e_scf_ha, bool use_diis,
+             int frozen_count = 0)
             : loop(&loop_in) {
-            loop->cycle =
-                std::make_unique<Cycle>(ints, det, e_scf_ha, use_diis);
+            if constexpr (!std::is_same_v<Method, UHF>)
+                loop->cycle = std::make_unique<Cycle>(
+                    ints, det, e_scf_ha, use_diis, false, frozen_count);
+            else
+                loop->cycle =
+                    std::make_unique<Cycle>(ints, det, e_scf_ha, use_diis);
         }
 
         ~Hold() {
@@ -949,7 +982,7 @@ CCSDResult CCSD<Method>::solve_amplitudes(Frame& frame, Write write,
             "CCSD: tol must be positive and max_iter >= 1");
     Method& mf = *mf_;
     typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
-                             mf.energy(), diis);
+                             mf.energy(), diis, frozen);
     if (nested) {
         const int executed =
             cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
@@ -1216,6 +1249,9 @@ CCSDTResult CCSD<Method>::ccsd_t(Frame& frame) {
         return units::evaluate_in(
             frame, "electronic", [&](Frame& native) { return ccsd_t(native); });
     Method& mf = *mf_;
+    if (!(tol > 0) || !std::isfinite(tol) || max_iter < 1)
+        throw std::invalid_argument(
+            "CCSD: invalid tolerance or iteration limit");
     refuse_ks(mf.method_, "CCSD::ccsd_t");
     if (mf.spin_ != SpinType::Restricted)
         throw std::invalid_argument(
@@ -1223,7 +1259,17 @@ CCSDTResult CCSD<Method>::ccsd_t(Frame& frame) {
             "CCSD(T) is not implemented (no fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "CCSD::ccsd_t");
     mf.materialize_eri_();
-    return ccsd_t_energy(mf.integral_view_(), mf.determinant(), mf.energy());
+    if constexpr (!std::is_same_v<Method, UHF>) {
+        typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                                 mf.energy(), diis, frozen);
+        const auto cc = walk_amplitudes(frame, Write::None, {}, max_iter);
+        const double t = loop_->cycle->triples();
+        store_energy(frame, (cc.e_tot + t) * units::kHartreeInEv,
+                     Write::Overwrite, {});
+        return {cc.e_corr + t, cc.e_tot + t, cc.e_corr, t,
+                cc.iterations, cc.converged};
+    } else
+        throw std::invalid_argument("CCSD(T) requires RHF");
 }
 
 template <typename Method>

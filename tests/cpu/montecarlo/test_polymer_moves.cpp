@@ -82,6 +82,22 @@ TEST(TorsionMove, LaunchPreservesCrossBoundaryBondLengthsAndRollsBack) {
     }
 }
 
+TEST(PolymerClosureMove, ConstructorRejectsWrongPathLengths) {
+    struct CustomClosure : cpu::mc::PolymerClosureMove {
+        CustomClosure(std::vector<TagInt> path, bool parallel)
+            : PolymerClosureMove({path}, 0.2, parallel, true) {}
+    };
+
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17, 18, 19}, false),
+                 std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17}, false),
+                 std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15, 16, 17}, true),
+                 std::invalid_argument);
+    EXPECT_THROW(CustomClosure({11, 12, 13, 14, 15}, true),
+                 std::invalid_argument);
+}
+
 TEST(ConRotMove, LaunchClosesAnchorsAndPreservesBondsAndAngles) {
     cpu::Frame frame(8);
     initialize_polymer(frame, {{3, 6, 10},
@@ -435,16 +451,22 @@ TEST(ExtendedCBMCMove, LaunchRejectsForksChordsAndDuplicateEdges) {
 }
 
 TEST(ConRotMove, LaunchWeightsBothLocalRoots) {
-    check_local_closure<cpu::mc::ConRotMove, 8>(false);
+    check_closure<cpu::mc::ConRotMove, 8>(false);
 }
 TEST(ParallelRotationMove, LaunchWeightsBothLocalRoots) {
-    check_local_closure<cpu::mc::ParallelRotationMove, 6>(false);
+    check_closure<cpu::mc::ParallelRotationMove, 6>(false);
+}
+TEST(ConRotMove, LaunchIncludesUnequalRootCountsInBothDirections) {
+    check_closure<cpu::mc::ConRotMove, 8>(false, true);
+}
+TEST(ParallelRotationMove, LaunchSamplesBothDirectionsWithRigidTail) {
+    check_closure<cpu::mc::ParallelRotationMove, 6>(false, true);
 }
 TEST(ConRotMove, LaunchRejectsSingularPlanarChain) {
-    check_local_closure<cpu::mc::ConRotMove, 8>(true);
+    check_closure<cpu::mc::ConRotMove, 8>(true);
 }
 TEST(ParallelRotationMove, LaunchRejectsSingularPlanarChain) {
-    check_local_closure<cpu::mc::ParallelRotationMove, 6>(true);
+    check_closure<cpu::mc::ParallelRotationMove, 6>(true);
 }
 
 TEST(GeneralizedReptationMove, BuildRejectsRingsAndInvalidBendingTopology) {

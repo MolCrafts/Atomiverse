@@ -44,6 +44,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/map.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -305,23 +306,27 @@ void bind_method(nb::module_& m, const char* name) {
         method
             .def(
                 "__init__",
-                [dispersion_model](PW* self, Potentials potentials,
-                                   double ecut_ry, int k_mesh,
-                                   const std::string& xc, nb::object dispersion,
-                                   bool qe_pw92) {
-                    new (self) PW(std::move(potentials), ecut_ry, k_mesh,
-                                  xc_from_name(xc, scope),
-                                  dispersion_model(dispersion), qe_pw92);
+                [dispersion_model](
+                    PW* self, Potentials potentials, double ecut_ry, int k_mesh,
+                    const std::string& xc, nb::object dispersion, bool qe_pw92,
+                    std::optional<double> ecutrho_ry) {
+                    new (self)
+                        PW(std::move(potentials), ecut_ry, k_mesh,
+                           xc_from_name(xc, scope),
+                           dispersion_model(dispersion), qe_pw92, ecutrho_ry);
                 },
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"),
                 nb::arg("k_mesh"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("qe_pw92") = false,
-                init_doc)
+                nb::arg("ecutrho_ry") = nb::none(), init_doc)
+            .def_ro("ecutrho_ry", &PW::ecutrho_ry,
+                    "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_ro(
                 "qe_pw92", &PW::qe_pw92,
                 "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
                 "False). Spin-polarized MP1 with PBE, PBEsol, RevPBE or RPBE "
-                "always uses QE rounding.");
+                "always uses QE rounding. With Gaussian spin smearing, True "
+                "also selects the QE signed spin endpoint.");
     } else {
         method.def(
             "__init__",
@@ -613,6 +618,12 @@ void bind_pw(nb::module_& m) {
         .def_ro("n_dn", &PWResult::n_dn,
                 "Spin-down electrons, fixed beta count for fixed spin, half "
                 "the total if restricted.")
+        .def_ro("final_eigenvalues_ha", &PWResult::final_eigenvalues_ha,
+                "Certified smeared collinear levels [Ha] in spin/k/band order. "
+                "Empty until derivative band extraction or for other fillings.")
+        .def_ro(
+            "final_occupations", &PWResult::final_occupations,
+            "Signed unweighted occupations aligned with final_eigenvalues_ha.")
         .def_ro("scf_occupations", &PWResult::scf_occupations,
                 "Unweighted last SCF occupations in spin, k, band order for "
                 "smeared collinear runs. Empty otherwise.")

@@ -15,12 +15,15 @@ from ._spring_self import FixSpringSelf as FixSpringSelf
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ConstPotBO = _cpp.ConstPotBO
+DipoleElectrodeJoint = _cpp.DipoleElectrodeJoint
 ElastanceObserver = _cpp.ElastanceObserver
+FixAveForce = _cpp.FixAveForce
 FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs
 FixLineForce = _cpp.FixLineForce
 FixOscillatingEfield = _cpp.FixOscillatingEfield
 FixPlaneForce = _cpp.FixPlaneForce
+FixSetForce = _cpp.FixSetForce
 FixRattle = _cpp.FixRattle
 FixSettle = _cpp.FixSettle
 FixShake = _cpp.FixShake

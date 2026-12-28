@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from pathlib import Path
@@ -69,7 +70,9 @@ def _fixture(
 ) -> tuple[System, dict]:
     """Read the geometry cards from these specific, archived input dialects."""
     deck = path.read_text()
+    isolated = fixture_id == "gpw-mt-product-boundary"
     grid_controls = {}
+    scale = 1.0 if method == "pw" or isolated else BOHR_IN_ANGSTROM
     if method == "pw":
         data = PW_FIXTURE_DATA.get(path.parent.name, PW_FIXTURE_DATA.get(fixture_id, {}))
         grid_controls["fft_grid"] = (
@@ -108,16 +111,22 @@ def _fixture(
                 _, family, functional, charge = asset.stem.split("_")
                 potentials.append((z, "gth", f"{family}-{functional}-{charge}"))
     else:
-        atoms_text = deck.split("UNIT bohr\n")[1].split("&END COORD")[0]
-        abc = re.search(r"^\s*ABC \[bohr\] (.+)$", deck, re.MULTILINE)
+        if isolated:
+            if "PSOLVER MT" not in deck or deck.count("PERIODIC NONE") != 2:
+                raise ValueError(f"{path}: expected isolated MT electrostatics and cell")
+            atoms_text = deck.split("&COORD")[1].split("&END COORD")[0]
+            abc = re.search(r"^\s*ABC ([0-9. ]+)$", deck, re.MULTILINE)
+        else:
+            atoms_text = deck.split("UNIT bohr\n")[1].split("&END COORD")[0]
+            abc = re.search(r"^\s*ABC \[bohr\] (.+)$", deck, re.MULTILINE)
         if abc is None:
             raise ValueError(f"{path}: expected archived orthorhombic CP2K cell")
         cell = [
-            [float(length) * BOHR_IN_ANGSTROM if i == j else 0.0 for j in range(3)]
+            [float(length) * scale if i == j else 0.0 for j in range(3)]
             for i, length in enumerate(abc[1].split())
         ]
         assets = []
-        masses = {"H": 1.008, "Si": 28.0855}
+        masses = {"H": 1.008, "O": 15.999, "Si": 28.0855}
         potentials = []
         mgrid = deck.partition("&MGRID\n")[2].partition("&END MGRID")[0]
         grid = {}
@@ -176,7 +185,7 @@ def _fixture(
             if not folded:
                 quadrature.append([0.25, 0, 0, 0.25])
             grid_controls["reference_quadrature"] = [*quadrature, [0.25, 0, 0, 0.5]]
-        grid_controls["stress_kind"] = re.search(
+        grid_controls["stress_kind"] = None if isolated else re.search(
             r"^\s*STRESS_TENSOR (ANALYTICAL|NUMERICAL)$", deck, re.MULTILINE
         )[1].title()
         grid_controls["basis_set_file"] = Path(re.search(
@@ -185,7 +194,6 @@ def _fixture(
     atoms = [line.split() for line in atoms_text.splitlines() if line.strip()]
     if len(cell) != 3 or any(len(vector) != 3 for vector in cell):
         raise ValueError(f"{path}: expected three lattice vectors")
-    scale = 1.0 if method == "pw" else BOHR_IN_ANGSTROM
     system = System(
         id=fixture_id,
         label={
@@ -198,6 +206,7 @@ def _fixture(
             "nc-upf-kb-force": "Displaced Si₂ RKS Γ, NC-UPF KB forces",
             "h2o-rks-skew": "H₂O RKS Γ, skew",
             "h3-uks-skew": "H₃ UKS Γ, skew",
+            "gpw-mt-product-boundary": f"Isolated MT water / {path.stem}",
             "h2-rks-ortho": "H₂ RKS Γ",
             "h2-rks-boundary": "H₂ RKS Γ across a periodic boundary",
             "h2-rks-moved": "H₂ RKS Γ after an atomic displacement",
@@ -273,6 +282,17 @@ def method_spec(method: str) -> Method:
             ("h3-uks-kpoints-multigrid", 1, ("PBE",)),
         ]
     )
+    mt_decks = {}
+    if not pw:
+        inputs = ROOT / "tools/cp2k_oracle/inputs"
+        pins = ROOT / "regressions/gpw/rks/mt-water.jsonl"
+        for pin in map(json.loads, pins.read_text().splitlines()):
+            name = pin["deck"]
+            centered = name == "h2o_forces_mt.inp"
+            directory = inputs if centered else inputs / "gpw-mt-product-boundary"
+            tag = "centered" if centered else Path(name).stem
+            mt_decks[f"mt-water-{tag}"] = (directory / name, pin)
+        fixtures.extend((key, 0, ("PBE",)) for key in mt_decks)
     for fixture_id, spin, functionals in fixtures:
         archive_id = fixture_id.removesuffix("-ortho").removesuffix("-skew")
         mixed = fixture_id == "h2o-rks-skew"
@@ -282,7 +302,8 @@ def method_spec(method: str) -> Method:
         kpoints = "-kpoints" in fixture_id
         silicon = fixture_id.startswith("si4-")
         plus_u = fixture_id.startswith("h3-uks-u-")
-        cpu_only = plus_u or (not pw and spin and kpoints and multigrid)
+        mt = fixture_id in mt_decks
+        cpu_only = mt or plus_u or (not pw and spin and kpoints and multigrid)
         for xc in functionals:
             local_pw = pw and xc in QE_LOCAL_XC
             folder = f"{archive_id}-{xc.lower()}"
@@ -348,6 +369,24 @@ def method_spec(method: str) -> Method:
                     u_minus_j_ev=HARTREE_IN_EV / 27.2113838565563,
                     stress_components=[],
                 )
+            if mt:
+                system_id = "gpw-mt-product-boundary"
+                path, pin = mt_decks[fixture_id]
+                controls = {
+                    "nonperiodic": True,
+                    "basis": "DZVP-MOLOPT-GTH",
+                    "potentials": [[8, "GTH-PBE-q6"], [1, "GTH-PBE-q1"]],
+                    "eps_default": 1e-12,
+                    "tol": 1e-7,
+                    "max_iter": 200,
+                    "mix": 0.3,
+                    "stress_components": [],
+                    "first_atom_image": [0, 0, 0],
+                    "reference_net": [math.fsum(axis) for axis in zip(*pin["forces_hartree_per_bohr"])],
+                    "bound_net": path.name in {"h2o_forces_mt.inp", "padded.inp", "cluster.inp"},
+                }
+                if path.name == "h2o_forces_mt.inp":
+                    controls["centered_energy"] = -17.21233714458516
             system, geometry = _fixture(method, system_id, path, spin)
             if fixture_id == "h2-rks-small-relative-multigrid":
                 # CP2K assigns all 557 H₂ products to the coarsest grid at 10⁻⁶ Ry.
@@ -374,6 +413,12 @@ def method_spec(method: str) -> Method:
                     justification="Original PBE-family gate on all six PW components or the three supported GPW diagonal components.",
                 ),
             ]
+            if mt:
+                checks = [
+                    Check(observable=observable, unit=unit, atol=1e-3,
+                          justification="Isolated MT water gate from regressions/gpw/rks/REFERENCE.md.")
+                    for observable, unit in (("energy_hartree", "Ha"), ("forces_hartree_per_bohr", "Ha/Bohr"))
+                ]
             if local_pw:
                 checks.append(Check(
                     observable="electrons", unit="electrons", atol=1e-8,
@@ -426,17 +471,21 @@ def method_spec(method: str) -> Method:
                 grid_label = " / CP2K MGRID defaults"
             if plus_u:
                 grid_label = f" / net Mulliken +U {basis}"
+            capability = f"dft.{method}.periodic"
+            if mt:
+                capability = "dft.gpw.mt"
+            elif plus_u:
+                capability = "dft.gpw.plus-u"
+            elif xc == "BLYP":
+                capability = "dft.pw.blyp"
+            elif local_pw:
+                capability = "dft.pw.pz81"
             rows.append(
                 Row(
                     id=f"{method}.{archive_id}.{xc.lower()}",
                     label=f"{method.upper()} {system.label} / {xc}{weight_label}{grid_label}",
-                    capability=(
-                        "dft.pw.blyp" if xc == "BLYP"
-                        else "dft.gpw.plus-u" if plus_u
-                        else "dft.pw.pz81" if local_pw
-                        else f"dft.{method}.periodic"
-                    ),
-                    task="energy_forces" if plus_u else "energy_forces_stress",
+                    capability=capability,
+                    task="energy_forces" if mt or plus_u else "energy_forces_stress",
                     model={
                         "method": method,
                         "xc": xc,
@@ -457,7 +506,8 @@ def method_spec(method: str) -> Method:
                             backend="cpu",
                             role="atv",
                             required=True,
-                            entrypoint="benchmarks.periodic.adapters:atv_adapter",
+                            entrypoint="benchmarks.periodic.adapters:mt_water_adapter" if mt
+                            else "benchmarks.periodic.adapters:atv_adapter",
                         ),
                         *(
                             []

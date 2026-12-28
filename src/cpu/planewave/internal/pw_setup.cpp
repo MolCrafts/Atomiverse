@@ -384,7 +384,7 @@ static void setup_pw_problem_impl(
     std::vector<std::shared_ptr<const NcPotentialData>> species,
     NcComposition composition, double ecut_ry, int k_mesh, PWSetup& out,
     PWWorkspace& ws, const PWStrainReference* reference,
-    std::array<int, 3> fft_grid = {}) {
+    std::array<int, 3> fft_grid = {}, double ecutrho_ry = 0) {
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument(
             "PW setup requires a positive cutoff and k-mesh");
@@ -446,10 +446,20 @@ static void setup_pw_problem_impl(
     // 2·G_max(wfc), i.e. ecutrho = 4·ecut (QE default). All density-side
     // quantities (ρ, V_H, V_xc, V_loc, V_eff, mixing, energy sums) live
     // on this sphere; the per-k wavefunction spheres stay at ecut.
-    out.gv0 = reference ? strained_g_vectors(reference->density_modes, box_bohr,
-                                             Vec3::zeros())
-                        : internal::enumerate_g_vectors(
-                              box_bohr, AccReal(4) * ecut_ht, Vec3::zeros());
+    // Reserve index space for the largest automatic XC quadrature (3x per axis)
+    // before enumerating modes. Even grids have at most as many packed
+    // complex points as real points.
+    constexpr int max_points = std::numeric_limits<int>::max();
+    static_assert(std::numeric_limits<std::size_t>::max()
+                      / sizeof(std::complex<AccReal>)
+                  >= max_points);
+    out.gv0 = reference
+                  ? strained_g_vectors(reference->density_modes, box_bohr,
+                                       Vec3::zeros())
+                  : internal::enumerate_g_vectors(
+                        box_bohr, AccReal(0.5) * ecutrho_ry, Vec3::zeros(),
+                        fft_grid == std::array<int, 3>{} ? max_points / 27
+                                                         : max_points);
     auto& gv0 = out.gv0;
     if (fft_grid != std::array<int, 3>{}) {
         const std::array minimum{gv0.nx, gv0.ny, gv0.nz};
@@ -471,7 +481,7 @@ static void setup_pw_problem_impl(
     if (rank0) {
         ATV_DEBUG("[pw] --- G-vectors ---");
         ATV_DEBUG("[pw]   N_G={} G_min={} G_max={}", gv0.count(),
-                  std::sqrt(gv0.g[1].norm_squared()),
+                  gv0.count() > 1 ? std::sqrt(gv0.g[1].norm_squared()) : 0,
                   std::sqrt(gv0.g[gv0.count() - 1].norm_squared()));
         ATV_DEBUG("[pw]   FFT dims(hkl): {}x{}x{}", gv0.nx, gv0.ny, gv0.nz);
     }
@@ -545,7 +555,7 @@ static void setup_pw_problem_impl(
     if (rank0)
         ATV_DEBUG("[pw]   V_loc(G=0)={}", ws.V_loc_G[0].real());
 
-    // gv0 is the density sphere (4*ecut) and its dimensions already cover
+    // gv0 is the density sphere (at least 4*ecut) and its dimensions already cover
     // every density Fourier index. They also avoid aliasing G-G' between
     // retained wavefunctions; a second doubling only oversamples the XC grid.
     ws.fft_nx = gv0.nx;
@@ -699,19 +709,27 @@ void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials,
     }
 }
 
+double resolve_ecutrho_ry(double ecut, std::optional<double> rho) {
+    const double ecutrho_ry = rho.value_or(4 * ecut);
+    if (!(ecut > 0) || !std::isfinite(ecutrho_ry) || ecutrho_ry < 4 * ecut)
+        throw std::invalid_argument("PW requires positive ecut_ry and finite "
+                                    "ecutrho_ry >= 4 * ecut_ry");
+    return ecutrho_ry;
+}
+
 void setup_pw_problem(const cpu::Frame& frame, NcProviders potentials,
                       double ecut_ry, int k_mesh, PWSetup& out, PWWorkspace& ws,
-                      std::array<int, 3> fft_grid) {
+                      std::array<int, 3> fft_grid,
+                      std::optional<double> ecutrho_ry) {
+    const double density_cutoff = resolve_ecutrho_ry(ecut_ry, ecutrho_ry);
     auto composition = assign_nc_species(frame, potentials);
-    if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
-        throw std::invalid_argument(
-            "PW setup requires a positive cutoff and k-mesh");
     std::vector<std::shared_ptr<const NcPotentialData>> species;
     species.reserve(potentials.size());
     for (const auto& potential : potentials)
         species.push_back(std::make_shared<const NcPotentialData>(*potential));
     setup_pw_problem_impl(frame, std::move(species), std::move(composition),
-                          ecut_ry, k_mesh, out, ws, nullptr, fft_grid);
+                          ecut_ry, k_mesh, out, ws, nullptr, fft_grid,
+                          density_cutoff);
 }
 
 void setup_pw_problem_fixed_basis(const cpu::Frame& frame,
