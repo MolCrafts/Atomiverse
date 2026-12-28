@@ -165,7 +165,9 @@ class CoeffReader
             pair_modify_();
         }
         else
+        {
             out_.skipped.push_back(cmd);
+        }
     }
 
     void pair_style_()
@@ -281,7 +283,9 @@ class CoeffReader
             multi_harmonic_coeff_(t, first);
         }
         else
+        {
             unsupported_(std::format("dihedral_coeff style '{}' — only charmm, multi/harmonic, fourier", style));
+        }
     }
 
     /// m K1 n1 d1 ... Km nm dm

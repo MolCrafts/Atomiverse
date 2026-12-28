@@ -751,9 +751,11 @@ TEST(CellList, RefreshHalfReusesBuffersInSteadyState)
     }
 }
 
+namespace
+{
 /// Pairs that the half lists of all ranks hold together, for two atoms at
 /// @p pos along @p axis in a cube of side 40 cut into @p ranks slabs.
-static int pairs_over_ranks(const std::array<double, 2>& pos, int axis, int ranks, bool periodic, bool reverse_tags)
+int pairs_over_ranks(const std::array<double, 2>& pos, int axis, int ranks, bool periodic, bool reverse_tags)
 {
     int pairs = 0;
     for (int rank = 0; rank < ranks; ++rank)
@@ -803,6 +805,7 @@ static int pairs_over_ranks(const std::array<double, 2>& pos, int axis, int rank
     }
     return pairs;
 }
+} // namespace
 
 /// Each rank's binning is replayed with owner/ghost rows for every spatial
 /// partition; a pair across the partition plane is owned by exactly one

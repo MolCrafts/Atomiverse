@@ -955,10 +955,6 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
 
     const auto& ic = f.box.inv_cell();
     const double vol = f.box.volume();
-    const int K0 = K_[0];
-    const int K1 = K_[1];
-    const int K2 = K_[2];
-    const int n = order_;
 
     if (sites_)
     {
@@ -988,10 +984,14 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     // background terms do not.
     const double coulomb = ctx.runtime.units.coulomb_constant() * (sites_ ? 12.5663706 / (4 * units::pi) : 1.0);
     const double energy_scale = coulomb / (2.0 * vol);
+#ifdef ATV_HAS_MPI
+    const int K0 = K_[0];
+    const int K1 = K_[1];
+    const int K2 = K_[2];
+    const int n = order_;
     const int n2c = K2 / 2 + 1;
     const std::size_t nhalf =
         static_cast<std::size_t>(K0) * static_cast<std::size_t>(K1) * static_cast<std::size_t>(n2c);
-#ifdef ATV_HAS_MPI
     // Folded virial planes (pppm_half_mode): ug = herm·|ρ̂|² times the mode's
     // coefficient, the same (k_e/2V) normalization as the energy.
     auto tally_mode = [&](std::size_t gidx, double ug) {

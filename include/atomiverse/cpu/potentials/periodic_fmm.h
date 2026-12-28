@@ -6,6 +6,10 @@
 
 namespace ATV::cpu
 {
+namespace md
+{
+struct PairTotals;
+}
 /// @brief Complete conducting Coulomb interaction for fixed neutral periodic
 /// orthorhombic cells on one rank. Do not add another Coulomb term.
 class PeriodicFMM final : public Potential
@@ -54,6 +58,11 @@ class PeriodicFMM final : public Potential
     /// Forces of the local expansions and of the surface dipole term `c`.
     void set_far_forces_(const StorageReal* q, double ke, double c, const std::array<double, 3>& dipole,
                          double (&w)[6]);
+    /// Fail when the tags or the exclusions changed since the build.
+    void check_special_pairs_(const Frame& f);
+    /// Bring the bonded pairs from full strength to their special weights.
+    void add_special_pairs_(const StorageReal* q, const std::array<const StorageReal*, 3>& xyz, double ke,
+                            double length, const std::array<double, 3>& side, md::PairTotals& totals);
     /// Direct sum over the near cells.
     void add_near_field_(const StorageReal* q, double ke, const std::array<double, 3>& side, double& energy,
                          double (&w)[6]);

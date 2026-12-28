@@ -593,6 +593,64 @@ void PeriodicFMM::add_near_field_(const StorageReal* q, double ke, const Point& 
     }
 }
 
+void PeriodicFMM::check_special_pairs_(const Frame& f)
+{
+    const TagInt* tags = f.span(kAtom_tag);
+    if (!special_.follow_rows({tags, static_cast<std::size_t>(count_)}))
+        throw std::invalid_argument("PeriodicFMM: rebuild after changing tags");
+    const auto counts = f.span(kAtom_nspecial);
+    const auto partners = f.span(kAtom_special);
+    for (int i = 0; i < count_; ++i)
+    {
+        const int current = special_.row_of(tags_[i]);
+        size_t matches = 0;
+        for (int k = 0; k < counts(current, 2); ++k)
+        {
+            const int tier = k < counts(current, 0) ? 0 : k < counts(current, 1) ? 1 : 2;
+            const double weight = special_.weights()[tier];
+            if (weight != 1.)
+            {
+                if (special_.scale_owner(i, partners(current, k)) != weight)
+                    throw std::runtime_error("PeriodicFMM: rebuild after topology change");
+                ++matches;
+            }
+        }
+        if (matches != special_.partners(i).size())
+            throw std::runtime_error("PeriodicFMM: rebuild after topology change");
+    }
+}
+
+void PeriodicFMM::add_special_pairs_(const StorageReal* q, const std::array<const StorageReal*, 3>& xyz, double ke,
+                                     double length, const Point& side, md::PairTotals& totals)
+{
+    for (int i = 0; i < count_; ++i)
+    {
+        for (auto [tag, s] : special_.partners(i))
+        {
+            if (tags_[i] >= tag)
+                continue;
+            int row = special_.row_of(tags_[i]);
+            int j = special_.row_of(tag);
+            Point delta{};
+            double rr = 0;
+            for (int d = 0; d < 3; ++d)
+            {
+                delta[d] = std::remainder(static_cast<double>(xyz[d][row] - xyz[d][j]) / length, side[d]);
+                rr += delta[d] * delta[d];
+            }
+            double e = ke * (s - 1) * q[row] * q[j] / std::sqrt(rr);
+            totals.energy += e;
+            for (int d = 0; d < 3; ++d)
+            {
+                forces_[row][d] += e * delta[d] / rr;
+                forces_[j][d] -= e * delta[d] / rr;
+            }
+            for (int h = 0; h < 6; ++h)
+                totals.virial.v[h] += e * delta[a[h]] * delta[b[h]] / rr;
+        }
+    }
+}
+
 void PeriodicFMM::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
@@ -635,55 +693,8 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
         totals.virial.v[h] += w[h];
     if (special_.active())
     {
-        const TagInt* tags = std::as_const(f).span(kAtom_tag);
-        if (!special_.follow_rows({tags, static_cast<std::size_t>(count_)}))
-            throw std::invalid_argument("PeriodicFMM: rebuild after changing tags");
-        const auto counts = f.span(kAtom_nspecial);
-        const auto partners = f.span(kAtom_special);
-        for (int i = 0; i < count_; ++i)
-        {
-            const int current = special_.row_of(tags_[i]);
-            size_t matches = 0;
-            for (int k = 0; k < counts(current, 2); ++k)
-            {
-                const int tier = k < counts(current, 0) ? 0 : k < counts(current, 1) ? 1 : 2;
-                const double weight = special_.weights()[tier];
-                if (weight != 1.)
-                {
-                    if (special_.scale_owner(i, partners(current, k)) != weight)
-                        throw std::runtime_error("PeriodicFMM: rebuild after topology change");
-                    ++matches;
-                }
-            }
-            if (matches != special_.partners(i).size())
-                throw std::runtime_error("PeriodicFMM: rebuild after topology change");
-        }
-        for (int i = 0; i < count_; ++i)
-        {
-            for (auto [tag, s] : special_.partners(i))
-            {
-                if (tags_[i] >= tag)
-                    continue;
-                int row = special_.row_of(tags_[i]);
-                int j = special_.row_of(tag);
-                Point delta{};
-                double rr = 0;
-                for (int d = 0; d < 3; ++d)
-                {
-                    delta[d] = std::remainder(static_cast<double>(xyz[d][row] - xyz[d][j]) / length, side[d]);
-                    rr += delta[d] * delta[d];
-                }
-                double e = ke * (s - 1) * q[row] * q[j] / std::sqrt(rr);
-                totals.energy += e;
-                for (int d = 0; d < 3; ++d)
-                {
-                    forces_[row][d] += e * delta[d] / rr;
-                    forces_[j][d] -= e * delta[d] / rr;
-                }
-                for (int h = 0; h < 6; ++h)
-                    totals.virial.v[h] += e * delta[a[h]] * delta[b[h]] / rr;
-            }
-        }
+        check_special_pairs_(std::as_const(f));
+        add_special_pairs_(q, xyz, ke, length, side, totals);
     }
     if (ctx.forces_requested)
     {

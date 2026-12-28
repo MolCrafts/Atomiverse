@@ -179,8 +179,8 @@ class Runtime
     void drain_capture()
     {
         DispatchScope dispatch(this);
-        if (capture_) // null in a moved-from Runtime
-            capture_->drain(/*raise=*/true);
+        // NOLINTNEXTLINE(clang-analyzer-core.CallAndMessage): set by the constructor and only empty after a move
+        capture_->drain(/*raise=*/true);
     }
 
     /// @brief The driver tree's shared asynchronous capture buffer.

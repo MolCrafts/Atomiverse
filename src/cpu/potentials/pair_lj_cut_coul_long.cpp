@@ -42,7 +42,7 @@ void PairLJCutCoulLong::set_r4_attraction(std::vector<R4TypeCoeff> rows)
 void PairLJCutCoulLong::set_special_bonds_amber()
 {
     // AMBER 1-4 scales.
-    return set_special_bonds(0.0, 0.0, 0.5, 0.0, 0.0, 5.0 / 6.0);
+    set_special_bonds(0.0, 0.0, 0.5, 0.0, 0.0, 5.0 / 6.0);
 }
 
 void PairLJCutCoulLong::set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14)
