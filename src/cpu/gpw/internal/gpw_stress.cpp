@@ -1129,7 +1129,7 @@ gpw_stress_at_state_impl(const GpwGeometry& geometry, const GpwDft& method,
                     method.cutoff_ry, method.eps_default, !method.nonperiodic,
                     tables, levels, geometry.product_rel_cutoff,
                     method.progression_factor, method.subgrid_cutoffs_ry,
-                    method.commensurate);
+                    method.commensurate, method.mt_wrap_products);
                 return energy_fixed_P(strained, method, P_gamma, W_gamma,
                                       P_beta_ptr, W_beta_ptr, vr_ptr);
             };

@@ -18,12 +18,21 @@ enum class LongRangeRole {
     ReciprocalSpace,
 };
 
+/// @brief Charge position map. Equal types denote ordinary atom centres.
+struct ChargeSites {
+    int oxygen = 0, hydrogen = 0;
+    double bisector = 0;
+    bool operator==(const ChargeSites&) const = default;
+};
+
 /// @brief Build-time metadata for one long-range participant.
 struct LongRangeContract {
     LongRangeRole role;
     AccReal alpha;           ///< Shared Ewald splitting parameter [1/Angstrom].
     AccReal real_cutoff = 0; ///< Real-space cutoff [Angstrom], or zero.
     AccReal accuracy = 0;    ///< Reciprocal target accuracy, or zero.
+    ChargeSites sites{};
+    bool isolated = false; ///< Explicit diagnostic of a single contribution.
 };
 
 /// @brief Opt-in protocol implemented by both halves of split electrostatics.

@@ -337,6 +337,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
         masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 9: 18.998, 10: 20.180, 11: 22.990,
                   12: 24.305, 13: 26.982, 14: 28.085, 15: 30.974, 16: 32.06, 17: 35.45, 18: 39.948, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
+        if row.task == "counterpoise":
+            atoms.insert("group_mask", np.repeat(np.array([1, 2], dtype=np.uint64), len(xyz) // 2))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
         ne = sum(system.atomic_numbers) - system.charge
@@ -364,6 +366,18 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     solver.level_shift = row.model["level_shift"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
+            if row.task == "counterpoise":
+                solver.set_threads(threads)
+                solver.conv_tol_dm = row.model["conv_tol_dm"]
+                result = scf.Counterpoise().run(frame, solver)
+                observed = {key: getattr(solver, key) for key in (
+                    "basis", "charge", "max_memory_mb", "init_guess", "conv_tol_grad", "conv_tol_dm",
+                    "damping", "level_shift", "diis_space", "diis_start_cycle",
+                )}
+                observed.update(method=type(solver).__name__, conv_tol=solver.tol, max_cycle=solver.max_iter,
+                                iterations=result.iterations, converged=solver.converged())
+                return {"observables": {c.observable: getattr(result, c.observable) for c in row.checks},
+                        "metadata": {**meta, "resolved_settings": observed}}
             if row.task == "initial_density":
                 a, b, overlap = solver.initial_density(frame, with_overlap=True)
                 return _seed_result((a, b), overlap, meta, solver.basis)
@@ -395,7 +409,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure("CASSCF returned a different active space")
             elif correlation_method == "CCSD":
                 correlation = post_hf_cls(solver, **row.model["ccsd"])
-                result = correlation.run(frame)
+                result = correlation.ccsd_t(frame) if row.model.get("triples") else correlation.run(frame)
                 if not result.converged or not correlation.converged():
                     raise NotConverged("CCSD amplitudes did not converge")
             elif correlation_method in ("FCI", "SelectedCI"):
@@ -464,6 +478,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     pt2_hartree=result.e_corr)
             elif correlation_method == "CCSD":
                 observables = _correlation_totals(hf_energy, energy, result.e_corr)
+                if row.model.get("triples"):
+                    observables["triples_hartree"] = result.e_t
             elif correlation_method == "UCCSD":
                 if not result.converged or not 0 <= correlation.residual_max <= correlation.residual_l2 < 1e-10:
                     raise NotConverged("Native UCCSD failed the returned-amplitude check")
@@ -537,7 +553,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                                 ncore=result.ncore, nvirt=result.nvirt, orbital_tol=max(solver.tol, 1e-8),
                                 casscf_energy_tol=solver.tol, active_density_tol=3 * max(solver.tol, 1e-8))
             elif correlation_method == "CCSD":
-                observed.update(correlation="CCSD", frozen=0, amplitude_iterations=result.iterations,
+                observed.update(correlation="CCSD", frozen=correlation.frozen, amplitude_iterations=result.iterations,
                                 diis=correlation.diis, amplitude_max_iter=correlation.max_iter,
                                 amplitude_max_abs_tol=correlation.tol)
             elif correlation_method == "FCI":
@@ -590,6 +606,10 @@ def field_derivatives(records, step):
 
 
 def pyscf_adapter(row: Row, system: System, participant: Participant, threads: int):
+    if row.task == "counterpoise":
+        n = len(system.positions_angstrom)
+        if not n or n % 6 or system.atomic_numbers != [8, 1, 1] * (n // 3):
+            raise ValueError("Counterpoise benchmark requires an even number of waters in OHH order")
     np = importlib.import_module("numpy")
     pyscf = importlib.import_module("pyscf")
     gto = importlib.import_module("pyscf.gto")
@@ -663,6 +683,14 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
 
     def run():
         _ = limits
+        if row.task == "counterpoise":
+            from tools.pyscf_oracle.pin_counterpoise import calculate
+            pin = calculate(system.positions_angstrom, row.model["conv_tol"],
+                            row.model["conv_tol_grad"], row.model["max_cycle"])
+            cycles = [leg["iterations"] for leg in pin["legs"].values()]
+            observed = dict(pin["settings"], iterations=cycles,
+                            converged=all(leg["converged"] for leg in pin["legs"].values()))
+            return {"observables": pin["hartree"], "metadata": {**meta, "resolved_settings": observed}}
         if row.task == "hessian" and correlation_method == "MP2":
             from benchmarks.scf.bench_mp2_hessian import pyscf_hessian
             result = pyscf_hessian(system, row.model)
@@ -826,14 +854,20 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     # No virtual orbitals means no excitation amplitudes.
                     observables = _correlation_totals(energy, energy, 0.0)
                 else:
-                    correlation = cc.CCSD(mf)
+                    correlation = cc.CCSD(mf, frozen=controls.get("frozen", 0))
                     correlation.diis = controls["diis"]
                     correlation.max_cycle = controls["max_iter"]
                     correlation.conv_tol = correlation.conv_tol_normt = controls["tol"]
                     correlation.kernel()
                     if not correlation.converged:
                         raise NotConverged("PySCF CCSD amplitudes did not converge")
-                    observables = _correlation_totals(energy, correlation.e_tot, correlation.e_corr)
+                    if row.model.get("triples"):
+                        increment = float(correlation.ccsd_t())
+                        observables = _correlation_totals(energy, correlation.e_tot + increment,
+                                                          correlation.e_corr + increment)
+                        observables["triples_hartree"] = increment
+                    else:
+                        observables = _correlation_totals(energy, correlation.e_tot, correlation.e_corr)
             elif uccsd is not None:
                 correlation = uccsd.UCCSD(mf, frozen=row.model["frozen"])
                 correlation.conv_tol = 1e-12
@@ -970,7 +1004,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                                 macroiterations=macroiterations, orb_tol=correlation.conv_tol_grad,
                                 checkpoint=False)
             elif cc is not None:
-                settings.update(correlation="pyscf.cc.CCSD", frozen=0, checkpoint=False)
+                settings.update(correlation="pyscf.cc.CCSD", frozen=controls.get("frozen", 0), checkpoint=False)
                 if correlation is None:
                     settings.update(amplitude_iterations=0, analytic_empty_virtual_space=True)
                 else:
