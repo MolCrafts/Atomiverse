@@ -9,6 +9,7 @@
 #include <complex>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace ATV::cpu::pw::internal
 {
@@ -17,10 +18,15 @@ namespace
 {
 constexpr int virial_a[6] = {0, 1, 2, 0, 0, 1};
 constexpr int virial_b[6] = {0, 1, 2, 1, 2, 2};
-} // namespace
 
-EwaldSummation::EwaldSummation(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& charges,
-                               const cpu::Box& cell)
+struct TotalCharge
+{
+    AccReal absolute = 0; ///< Σ |q|
+    AccReal net = 0;      ///< Σ q
+};
+
+/// Refuse input without a finite sum.
+TotalCharge check_input(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& charges, const cpu::Box& cell)
 {
     if (pos_ang.size() != charges.size() || charges.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
     {
@@ -37,51 +43,49 @@ EwaldSummation::EwaldSummation(const std::vector<Vec3>& pos_ang, const std::vect
     }
     if (!std::isfinite(cell.volume()) || cell.volume() <= 0)
         throw std::invalid_argument("Ewald: cell volume must be finite and positive");
-    AccReal q_abs = 0;
-    AccReal q_total = 0;
+    TotalCharge total;
     for (std::size_t i = 0; i < charges.size(); ++i)
     {
         if (!std::isfinite(charges[i]))
             throw std::invalid_argument("Ewald: charges must be finite");
-        q_abs += std::abs(charges[i]);
-        q_total += charges[i];
+        total.absolute += std::abs(charges[i]);
+        total.net += charges[i];
         for (int d = 0; d < 3; ++d)
         {
             if (!std::isfinite(pos_ang[i][d]))
                 throw std::invalid_argument("Ewald: positions must be finite");
         }
     }
-    if (!std::isfinite(q_abs * q_abs))
+    if (!std::isfinite(total.absolute * total.absolute))
         throw std::invalid_argument("Ewald: charge scale exceeds the representable range");
-    // Convert to Bohr internally
-    auto a2b = static_cast<AccReal>(rounded_units::angstrom_to_bohr);
+    return total;
+}
+
+/// Images per direction that cover @p extent cells.
+int checked_image_range(AccReal extent, const char* what)
+{
+    if (!std::isfinite(extent) || extent > static_cast<AccReal>(std::numeric_limits<int>::max() - 2))
+        throw std::invalid_argument(std::string("Ewald: ") + what + " image domain is not representable");
+    return static_cast<int>(extent) + 1;
+}
+
+} // namespace
+
+EwaldSummation::EwaldSummation(const std::vector<Vec3>& pos_ang, const std::vector<AccReal>& charges,
+                               const cpu::Box& cell)
+{
+    const auto total = check_input(pos_ang, charges, cell);
+    const auto a2b = static_cast<AccReal>(rounded_units::angstrom_to_bohr);
     cpu::Box cell_bohr;
     cell_bohr.set_cell(cell.cell() * a2b);
-    const Mat3& cb = cell_bohr.cell();
-    const auto lengths = cell_bohr.lengths();
-    const AccReal min_face = std::min({cell_bohr.face_height(0), cell_bohr.face_height(1), cell_bohr.face_height(2)});
-    const AccReal vol = cell_bohr.volume();
-    if (!std::isfinite(vol) || vol <= 0 || !std::isfinite(min_face) || min_face <= 0 || !std::isfinite(lengths.norm()))
-        throw std::invalid_argument("Ewald: converted cell must be finite and nonsingular");
-
-    const int n = static_cast<int>(charges.size());
-    positions_bohr_.resize(static_cast<std::size_t>(n));
-    auto& pos = positions_bohr_;
-    for (int i = 0; i < n; ++i)
+    positions_bohr_.reserve(charges.size());
+    for (const auto& position : pos_ang)
     {
-        pos[static_cast<std::size_t>(i)] = {pos_ang[static_cast<std::size_t>(i)][0] * a2b,
-                                            pos_ang[static_cast<std::size_t>(i)][1] * a2b,
-                                            pos_ang[static_cast<std::size_t>(i)][2] * a2b};
-    }
-    for (auto& p : pos)
-    {
+        auto& p = positions_bohr_.emplace_back(position * a2b);
         for (int d = 0; d < 3; ++d)
         {
             if (!std::isfinite(p[d]))
-            {
-                throw std::invalid_argument("Ewald: converted position exceeds "
-                                            "the representable range");
-            }
+                throw std::invalid_argument("Ewald: converted position exceeds the representable range");
         }
         // Periodic image reduction belongs to the same physical owner as the
         // sums. It also bounds every pair's fractional displacement, so the
@@ -90,14 +94,33 @@ EwaldSummation::EwaldSummation(const std::vector<Vec3>& pos_ang, const std::vect
                             /*image=*/nullptr); // private copy
     }
 
-    forces_bohr_.assign(static_cast<std::size_t>(n), Vec3::zeros());
+    forces_bohr_.assign(charges.size(), Vec3::zeros());
+    choose_domains_(total.absolute, cell_bohr);
+    e_background_ = -static_cast<AccReal>(units::pi) * total.net * total.net /
+                    (static_cast<AccReal>(2) * alpha_ * alpha_ * cell_bohr.volume());
+    for (int axis = 0; axis < 3; ++axis)
+        virial_ha_[axis] = e_background_;
+    if (total.absolute == 0)
+        return;
+    sum_real_space_(charges, cell_bohr);
+    sum_reciprocal_space_(charges, cell_bohr);
+    // Position-independent self term.
+    for (const auto q : charges)
+        e_self_ -= q * q * alpha_ / std::sqrt(static_cast<AccReal>(units::pi));
+}
+
+/// Splitting and cutoffs of both sums from the cell and the charge scale.
+void EwaldSummation::choose_domains_(AccReal q_abs, const cpu::Box& cell_bohr)
+{
+    const AccReal min_face = std::min({cell_bohr.face_height(0), cell_bohr.face_height(1), cell_bohr.face_height(2)});
+    const AccReal vol = cell_bohr.volume();
+    const AccReal diagonal = cell_bohr.lengths().norm();
+    if (!std::isfinite(vol) || vol <= 0 || !std::isfinite(min_face) || min_face <= 0 || !std::isfinite(diagonal))
+        throw std::invalid_argument("Ewald: converted cell must be finite and nonsingular");
 
     // Cell-based splitting balances the two sums; it does not set accuracy.
-    AccReal rcut = cell_bohr.lengths().norm() * static_cast<AccReal>(0.5);
-    alpha_ = std::sqrt(-std::log(static_cast<AccReal>(2e-17))) / rcut;
-    AccReal alpha = alpha_;
-    AccReal alpha_sq_4 = static_cast<AccReal>(4) * alpha * alpha;
-    AccReal two_alpha_over_sqrt_pi = static_cast<AccReal>(2) * alpha / std::sqrt(static_cast<AccReal>(units::pi));
+    alpha_ = std::sqrt(-std::log(static_cast<AccReal>(2e-17))) / (diagonal * static_cast<AccReal>(0.5));
+    const AccReal alpha = alpha_;
 
     // In Hartree, the reciprocal-tail bound is
     // Q_abs^2*alpha/sqrt(pi)*erfc(G_cut/(2*alpha)). Use sum |q| so the bound
@@ -120,167 +143,102 @@ EwaldSummation::EwaldSummation(const std::vector<Vec3>& pos_ang, const std::vect
         s += static_cast<AccReal>(0.25);
     real_cutoff_ = s / alpha;
     reciprocal_cutoff_ = static_cast<AccReal>(2) * alpha * s;
-    e_background_ =
-        -static_cast<AccReal>(units::pi) * q_total * q_total / (static_cast<AccReal>(2) * alpha * alpha * vol);
-    for (int axis = 0; axis < 3; ++axis)
-        virial_ha_[axis] = e_background_;
-    if (q_abs == 0)
-        return;
+}
 
-    // ── Real space ──
-    e_real_ = 0;
-    AccReal r_cut = real_cutoff_;
-    auto lens = Vec3{cell_bohr.face_height(0), cell_bohr.face_height(1), cell_bohr.face_height(2)};
-    const AccReal image_bound = std::ceil(r_cut / std::min({lens[0], lens[1], lens[2]}));
-    if (!std::isfinite(image_bound) || image_bound > static_cast<AccReal>(std::numeric_limits<int>::max() - 2))
-        throw std::invalid_argument("Ewald: real-space image domain is not representable");
-    int ncell_r = static_cast<int>(image_bound) + 1;
+void EwaldSummation::sum_real_space_(std::span<const AccReal> charges, const cpu::Box& cell_bohr)
+{
+    const AccReal narrowest = std::min({cell_bohr.face_height(0), cell_bohr.face_height(1), cell_bohr.face_height(2)});
+    const int images = checked_image_range(std::ceil(real_cutoff_ / narrowest), "real-space");
+    const AccReal two_alpha_over_sqrt_pi =
+        static_cast<AccReal>(2) * alpha_ / std::sqrt(static_cast<AccReal>(units::pi));
 
-    for (int i = 0; i < n; ++i)
+    for (std::size_t i = 0; i < charges.size(); ++i)
     {
-        for (int j = i; j < n; ++j)
+        for (std::size_t j = i; j < charges.size(); ++j)
         {
-            AccReal zi = charges[static_cast<std::size_t>(i)];
-            AccReal zj = charges[static_cast<std::size_t>(j)];
-            AccReal fac = (i == j) ? static_cast<AccReal>(0.5) : static_cast<AccReal>(1);
-            for (int hx = -ncell_r; hx <= ncell_r; ++hx)
-            {
-                for (int hy = -ncell_r; hy <= ncell_r; ++hy)
-                {
-                    for (int hz = -ncell_r; hz <= ncell_r; ++hz)
-                    {
-                        // L = hx a + hy b + hz c; columns of cb are lattice
-                        // vectors, matching Box H*f.
-                        const AccReal Lx = static_cast<AccReal>(hx) * cb(0, 0) + static_cast<AccReal>(hy) * cb(0, 1) +
-                                           static_cast<AccReal>(hz) * cb(0, 2);
-                        const AccReal Ly = static_cast<AccReal>(hx) * cb(1, 0) + static_cast<AccReal>(hy) * cb(1, 1) +
-                                           static_cast<AccReal>(hz) * cb(1, 2);
-                        const AccReal Lz = static_cast<AccReal>(hx) * cb(2, 0) + static_cast<AccReal>(hy) * cb(2, 1) +
-                                           static_cast<AccReal>(hz) * cb(2, 2);
-                        Vec3 dr = {pos[static_cast<std::size_t>(i)][0] - pos[static_cast<std::size_t>(j)][0] + Lx,
-                                   pos[static_cast<std::size_t>(i)][1] - pos[static_cast<std::size_t>(j)][1] + Ly,
-                                   pos[static_cast<std::size_t>(i)][2] - pos[static_cast<std::size_t>(j)][2] + Lz};
-                        AccReal r = dr.norm();
-                        if (r == 0 && i != j && zi != 0 && zj != 0)
-                        {
-                            throw std::invalid_argument("Ewald: distinct nonzero point charges "
-                                                        "coincide periodically");
-                        }
-                        if (r > static_cast<AccReal>(0) && r < r_cut)
-                        {
-                            AccReal erfc_ar = std::erfc(alpha * r);
-                            e_real_ += fac * zi * zj * erfc_ar / r;
+            const AccReal half = i == j ? static_cast<AccReal>(0.5) : static_cast<AccReal>(1);
+            const Vec3 separation = positions_bohr_[i] - positions_bohr_[j];
+            for_each_image(images, [&](int h, int k, int l) {
+                const Vec3 dr = separation + lattice_vector(cell_bohr.cell(), h, k, l);
+                const AccReal r = dr.norm();
+                if (r == 0 && i != j && charges[i] != 0 && charges[j] != 0)
+                    throw std::invalid_argument("Ewald: distinct nonzero point charges coincide periodically");
+                if (!(r > static_cast<AccReal>(0)) || r >= real_cutoff_)
+                    return;
+                const AccReal erfc_ar = std::erfc(alpha_ * r);
+                e_real_ += half * charges[i] * charges[j] * erfc_ar / r;
 
-                            // d/dr [erfc(αr)/r] = −erfc/r² − (2α/√π) e^{−α²r²}/r
-                            // F_i = −∂E/∂R_i ⇒ along r̂ for the (i,j) term
-                            AccReal inv_r = static_cast<AccReal>(1) / r;
-                            AccReal inv_r2 = inv_r * inv_r;
-                            AccReal dE_dr =
-                                -erfc_ar * inv_r2 - two_alpha_over_sqrt_pi * std::exp(-alpha * alpha * r * r) * inv_r;
-                            // force magnitude factor: −fac·zi·zj·dE_dr / r on r_vec
-                            AccReal pref = -fac * zi * zj * dE_dr * inv_r; // multiplies dr
-                            // Affine motion strains both lattice images and
-                            // ionic positions. Self images contribute virial
-                            // even though their total atomic force is zero.
-                            for (int lane = 0; lane < 6; ++lane)
-                                virial_ha_[lane] += pref * dr[virial_a[lane]] * dr[virial_b[lane]];
-                            Vec3 f = {pref * dr[0], pref * dr[1], pref * dr[2]};
-                            forces_bohr_[static_cast<std::size_t>(i)] = forces_bohr_[static_cast<std::size_t>(i)] + f;
-                            if (i != j)
-                            {
-                                forces_bohr_[static_cast<std::size_t>(j)] =
-                                    forces_bohr_[static_cast<std::size_t>(j)] - f;
-                            }
-                        }
-                    }
-                }
-            }
+                // d/dr [erfc(αr)/r] = −erfc/r² − (2α/√π) e^{−α²r²}/r, and F_i = −∂E/∂R_i.
+                const AccReal inv_r = static_cast<AccReal>(1) / r;
+                const AccReal inv_r2 = inv_r * inv_r;
+                const AccReal dE_dr =
+                    -erfc_ar * inv_r2 - two_alpha_over_sqrt_pi * std::exp(-alpha_ * alpha_ * r * r) * inv_r;
+                const AccReal pref = -half * charges[i] * charges[j] * dE_dr * inv_r; // multiplies dr
+                // Affine motion strains both lattice images and ionic
+                // positions. Self images contribute virial even though their
+                // total atomic force is zero.
+                for (int lane = 0; lane < 6; ++lane)
+                    virial_ha_[lane] += pref * dr[virial_a[lane]] * dr[virial_b[lane]];
+                const Vec3 f = dr * pref;
+                forces_bohr_[i] = forces_bohr_[i] + f;
+                if (i != j)
+                    forces_bohr_[j] = forces_bohr_[j] - f;
+            });
         }
     }
+}
 
-    // ── Reciprocal space ──
-    e_recip_ = 0;
-    AccReal g_cut = reciprocal_cutoff_;
-    auto recip = cell_bohr.recip_cell();
-    Vec3 b0{recip(0, 0), recip(1, 0), recip(2, 0)};
-    Vec3 b1{recip(0, 1), recip(1, 1), recip(2, 1)};
-    Vec3 b2{recip(0, 2), recip(1, 2), recip(2, 2)};
-    const AccReal reciprocal_bound =
-        g_cut * std::max({cell_bohr.lengths()[0], cell_bohr.lengths()[1], cell_bohr.lengths()[2]}) /
-        (static_cast<AccReal>(2) * units::pi);
-    if (!std::isfinite(reciprocal_bound) ||
-        reciprocal_bound > static_cast<AccReal>(std::numeric_limits<int>::max() - 2))
-        throw std::invalid_argument("Ewald: reciprocal image domain is not representable");
-    int gmax = static_cast<int>(reciprocal_bound) + 1;
-
+void EwaldSummation::sum_reciprocal_space_(std::span<const AccReal> charges, const cpu::Box& cell_bohr)
+{
+    const auto lengths = cell_bohr.lengths();
+    const int images = checked_image_range(reciprocal_cutoff_ * std::max({lengths[0], lengths[1], lengths[2]}) /
+                                               (static_cast<AccReal>(2) * units::pi),
+                                           "reciprocal");
+    const auto recip = cell_bohr.recip_cell();
+    const AccReal four_alpha2 = static_cast<AccReal>(4) * alpha_ * alpha_;
+    const AccReal vol = cell_bohr.volume();
     const AccReal two_pi_over_vol = static_cast<AccReal>(2) * static_cast<AccReal>(units::pi) / vol;
     const AccReal four_pi_over_vol = static_cast<AccReal>(4) * static_cast<AccReal>(units::pi) / vol;
 
-    for (int hx = -gmax; hx <= gmax; ++hx)
-    {
-        for (int hy = -gmax; hy <= gmax; ++hy)
+    for_each_image(images, [&](int h, int k, int l) {
+        if (h == 0 && k == 0 && l == 0)
+            return;
+        const Vec3 g = lattice_vector(recip, h, k, l);
+        const AccReal g2 = g.norm_squared();
+        if (g2 > reciprocal_cutoff_ * reciprocal_cutoff_)
+            return;
+        std::complex<AccReal> sg(0, 0);
+        for (std::size_t i = 0; i < charges.size(); ++i)
         {
-            for (int hz = -gmax; hz <= gmax; ++hz)
-            {
-                if (hx == 0 && hy == 0 && hz == 0)
-                    continue;
-                Vec3 g = b0 * static_cast<AccReal>(hx) + b1 * static_cast<AccReal>(hy) + b2 * static_cast<AccReal>(hz);
-                AccReal g2 = g.norm_squared();
-                if (g2 > g_cut * g_cut)
-                    continue;
-                std::complex<AccReal> sg(0, 0);
-                for (int i = 0; i < n; ++i)
-                {
-                    AccReal phase = g[0] * pos[static_cast<std::size_t>(i)][0] +
-                                    g[1] * pos[static_cast<std::size_t>(i)][1] +
-                                    g[2] * pos[static_cast<std::size_t>(i)][2];
-                    sg += std::complex<AccReal>(charges[static_cast<std::size_t>(i)] * std::cos(phase),
-                                                -charges[static_cast<std::size_t>(i)] * std::sin(phase));
-                }
-                AccReal sgn = std::norm(sg);
-                AccReal gauss = std::exp(-g2 / alpha_sq_4);
-                e_recip_ += sgn * gauss / g2;
-                // The structure factor is invariant at fixed fractional
-                // coordinates. Differentiate 1/Omega, 1/G^2 and the Gaussian.
-                const AccReal eg = two_pi_over_vol * sgn * gauss / g2;
-                const AccReal metric = static_cast<AccReal>(2) / g2 + static_cast<AccReal>(2) / alpha_sq_4;
-                for (int lane = 0; lane < 6; ++lane)
-                {
-                    const int a = virial_a[lane];
-                    const int b = virial_b[lane];
-                    virial_ha_[lane] +=
-                        eg * ((a == b ? static_cast<AccReal>(1) : static_cast<AccReal>(0)) - metric * g[a] * g[b]);
-                }
-
-                // F_i,α = (4π/Ω) Z_i Σ_G G_α (exp/G²) (Sr sin + Si cos)
-                // from E = (2π/Ω) Σ exp/G² |S|²  (see header notes)
-                AccReal coeff = four_pi_over_vol * gauss / g2;
-                AccReal Sr = sg.real();
-                AccReal Si = sg.imag();
-                for (int i = 0; i < n; ++i)
-                {
-                    AccReal phase = g[0] * pos[static_cast<std::size_t>(i)][0] +
-                                    g[1] * pos[static_cast<std::size_t>(i)][1] +
-                                    g[2] * pos[static_cast<std::size_t>(i)][2];
-                    AccReal cosph = std::cos(phase);
-                    AccReal sinph = std::sin(phase);
-                    AccReal zi = charges[static_cast<std::size_t>(i)];
-                    AccReal scale = coeff * zi * (Sr * sinph + Si * cosph);
-                    forces_bohr_[static_cast<std::size_t>(i)] =
-                        forces_bohr_[static_cast<std::size_t>(i)] + Vec3{scale * g[0], scale * g[1], scale * g[2]};
-                }
-            }
+            const AccReal phase = g.dot(positions_bohr_[i]);
+            sg += std::complex<AccReal>(charges[i] * std::cos(phase), -charges[i] * std::sin(phase));
         }
-    }
-    e_recip_ *= two_pi_over_vol;
+        const AccReal sgn = std::norm(sg);
+        const AccReal gauss = std::exp(-g2 / four_alpha2);
+        e_recip_ += sgn * gauss / g2;
+        // The structure factor is invariant at fixed fractional coordinates.
+        // Differentiate 1/Omega, 1/G^2 and the Gaussian.
+        const AccReal eg = two_pi_over_vol * sgn * gauss / g2;
+        const AccReal metric = static_cast<AccReal>(2) / g2 + static_cast<AccReal>(2) / four_alpha2;
+        for (int lane = 0; lane < 6; ++lane)
+        {
+            const int a = virial_a[lane];
+            const int b = virial_b[lane];
+            virial_ha_[lane] +=
+                eg * ((a == b ? static_cast<AccReal>(1) : static_cast<AccReal>(0)) - metric * g[a] * g[b]);
+        }
 
-    // Self energy (position-independent)
-    e_self_ = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        e_self_ -= charges[static_cast<std::size_t>(i)] * charges[static_cast<std::size_t>(i)] * alpha /
-                   std::sqrt(static_cast<AccReal>(units::pi));
-    }
+        // F_i,α = (4π/Ω) Z_i Σ_G G_α (exp/G²) (Sr sin + Si cos)
+        // from E = (2π/Ω) Σ exp/G² |S|²  (see header notes)
+        const AccReal coeff = four_pi_over_vol * gauss / g2;
+        for (std::size_t i = 0; i < charges.size(); ++i)
+        {
+            const AccReal phase = g.dot(positions_bohr_[i]);
+            const AccReal scale = coeff * charges[i] * (sg.real() * std::sin(phase) + sg.imag() * std::cos(phase));
+            forces_bohr_[i] = forces_bohr_[i] + g * scale;
+        }
+    });
+    e_recip_ *= two_pi_over_vol;
 }
 
 } // namespace ATV::cpu::pw::internal
