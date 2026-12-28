@@ -6,13 +6,18 @@ import ast
 from pathlib import Path
 
 import atomiverse
+import pytest
 from atomiverse._binding import _cpp
 
+STUB = Path(_cpp.__file__).with_name("_atomiverse.pyi")
 
+
+@pytest.mark.skipif(
+    hasattr(_cpp, "_CudaEvaluate") and not STUB.is_file(), reason="a CUDA build writes its stub at installation"
+)
 def test_stub_declares_every_name_of_the_extension() -> None:
-    stub = Path(_cpp.__file__).with_name("_atomiverse.pyi")
     declared: set[str] = set()
-    for node in ast.parse(stub.read_text(encoding="utf-8")).body:
+    for node in ast.parse(STUB.read_text(encoding="utf-8")).body:
         if isinstance(node, ast.ClassDef | ast.FunctionDef):
             declared.add(node.name)
         elif isinstance(node, ast.AnnAssign | ast.Assign):
