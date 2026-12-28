@@ -91,6 +91,29 @@ namespace ATV {
 namespace cpu {
 namespace linalg {
 
+namespace internal {
+// U diag(lambda^p) scales columns. Reuse the overlap eigensystem when
+// canonical and symmetric orthogonalizers are needed together.
+inline RealMatrix power_from_eigenpairs(const auto& lambda, const auto& U,
+                                        double p, double floor,
+                                        std::string_view label) {
+    const int n = static_cast<int>(U.shape(0));
+    RealMatrix scaled = U;
+    for (int i = 0; i < n; ++i) {
+        const double lam_eff = std::max(lambda(i), floor);
+        const double value = std::pow(lam_eff, p);
+        if (!std::isfinite(value))
+            throw std::runtime_error(
+                std::string(label) + ": non-finite eigenvalue power ("
+                + std::to_string(lam_eff) + "^" + std::to_string(p)
+                + ") — raise floor to bound the near-null direction");
+        for (int j = 0; j < n; ++j)
+            scaled(j, i) *= value;
+    }
+    return xt::linalg::dot(scaled, xt::transpose(U));
+}
+} // namespace internal
+
 /// @brief Symmetric matrix power M^p for a real symmetric matrix.
 ///
 /// Eigendecompose M = U diag(λ) Uᵀ (LAPACK dsyevd via `xt::linalg::eigh`,
@@ -115,20 +138,8 @@ namespace linalg {
 ///         (e.g. 0^p with p < 0 under the default floor) — no fallback value.
 inline RealMatrix sym_power(const RealMatrix& M, double p, double floor = 0.0,
                             std::string_view label = "sym_power") {
-    const int n = static_cast<int>(M.shape(0));
-    auto [lambda, U] = xt::linalg::eigh(M); // ascending eigenvalues
-    RealMatrix scaled = xt::zeros<double>({n, n});
-    for (int i = 0; i < n; ++i) {
-        const double lam_eff = std::max(lambda(i), floor);
-        const double value = std::pow(lam_eff, p);
-        if (!std::isfinite(value))
-            throw std::runtime_error(
-                std::string(label) + ": non-finite eigenvalue power ("
-                + std::to_string(lam_eff) + "^" + std::to_string(p)
-                + ") — raise floor to bound the near-null direction");
-        scaled(i, i) = value;
-    }
-    return xt::linalg::dot(xt::linalg::dot(U, scaled), xt::transpose(U));
+    auto [lambda, U] = xt::linalg::eigh(M);
+    return internal::power_from_eigenpairs(lambda, U, p, floor, label);
 }
 
 /// @brief Canonical orthogonalization of an overlap matrix with
@@ -146,13 +157,13 @@ struct CanonicalOrth {
     int n_dropped = 0; ///< Number of eigen-directions dropped (s_i < tau).
     double s_min = 0;  ///< Raw smallest eigenvalue of S, before filtering.
     /// @brief Löwdin S^{-1/2} (n × n, dimensionless), computed in the
-    ///        constructor through the shared `sym_power(S, -0.5)` primitive and
+    ///        constructor from the same eigenpairs as X and
     ///        cached here so callers that want the symmetric orthogonalizer on
     ///        a healthy basis do not recompute it. Populated only when
     ///        n_dropped == 0 (empty otherwise — a filtered basis has no
     ///        meaningful full-rank S^{-1/2}). Bit-identical to
-    ///        `build_orthogonalization_matrix(S)`: both route through
-    ///        `sym_power`.
+    ///        `build_orthogonalization_matrix(S)`: both use the same
+    ///        eigenpair scaling and reconstruction.
     RealMatrix lowdin;
 
     /// @brief Eigendecompose and threshold.
@@ -187,12 +198,9 @@ struct CanonicalOrth {
             for (int i = 0; i < n; ++i)
                 X(i, j) = U(i, first_kept + j) * inv_sqrt;
         }
-        // Healthy basis: the full-rank symmetric orthogonalizer is exactly
-        // S^{-1/2}, so route it through the shared `sym_power(S, -0.5)`
-        // primitive (bit-identical to build_orthogonalization_matrix, which
-        // uses the same call). Filtered bases keep an empty lowdin.
         if (n_dropped == 0)
-            lowdin = sym_power(S, -0.5);
+            lowdin = internal::power_from_eigenpairs(s_eig, U, -0.5, 0.0,
+                                                     "sym_power");
     }
 };
 
