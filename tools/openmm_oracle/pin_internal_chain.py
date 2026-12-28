@@ -41,6 +41,26 @@ context = mm.Context(system, mm.VerletIntegrator(0.001), platform)
 context.setPositions(points * mm.unit.angstrom)
 case = {"case": "chain"}
 record(context, case, "initial")
+if "--count" in sys.argv:
+
+    class Counter(mm.MinimizationReporter):
+        iterations = 0
+
+        def report(self, iteration, x, grad, args):
+            self.iterations += 1
+            return False
+
+    counter = Counter()
+    mm.LocalEnergyMinimizer.minimize(
+        context, 10 * KJ * deck["tolerance_eV_A"], deck["limit"], counter
+    )
+    print(
+        json.dumps(
+            {"iterations": counter.iterations, "version": mm.version.full_version}
+        ),
+        file=sys.stderr,
+    )
+    sys.exit(0)
 start = perf_counter()
 mm.LocalEnergyMinimizer.minimize(
     context, 10 * KJ * deck["tolerance_eV_A"], deck["limit"]

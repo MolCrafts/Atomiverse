@@ -27,6 +27,7 @@ Choose one optimizer. For a fixed cell use one of the following.
 ``InternalCoordinates(inverse_curvature=0.01, max_step=0.2)``
     Fixed-cell descent using bonds, angles and proper torsions.
     Supply an int32 atoms.fixed column to hold selected sites stationary.
+
 ``LBFGS(memory, alpha0, max_ls)``
     Limited-memory quasi-Newton: reconstructs the curvature of the energy
     surface from the last ``memory`` steps and backtracks along the resulting
@@ -246,8 +247,9 @@ class Minimize:
         set_force_fn callback and add SaddleConverged(search). Match the
         Frame units and use no additional components.
 
-        The slot is singular — ``InternalCoordinates``, ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
-        variable-cell relaxers are alternatives. Pair a cell relaxer with
+        Choose one optimizer. The alternatives are ``InternalCoordinates``,
+        ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
+        variable-cell relaxers. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
         add ``ForceConverged`` to check atomic motion as well.
         A relaxer needs a force source that writes the virial starting

@@ -138,7 +138,8 @@ def run(deck, case, initial, minimum, negative=False):
     if not result.converged or result.iterations >= limit:
         raise RuntimeError("Minimization failed to converge")
     if negative:
-        assert abs(frame.meta["energy"] - minimum["energy_eV"]) <= 1e-7
+        assert abs(frame.meta["energy"] - minimum["energy_eV"]) > 1e-7
+        print(json.dumps({"control": "released anchor", "rejected": True}))
         return
     np.testing.assert_array_equal(
         columns(frame, "")[fixed].view(np.uint64), xyz[fixed].view(np.uint64)
@@ -175,9 +176,4 @@ if __name__ == "__main__":
             assert initial["case"] == minimum["case"] == case["case"]
             run(deck, case, initial, minimum)
             if case["case"] == "strained":
-                try:
-                    run(deck, case, initial, minimum, negative=True)
-                except AssertionError:
-                    print(json.dumps({"control": "released anchor", "rejected": True}))
-                else:
-                    raise AssertionError("Anchor release went undetected")
+                run(deck, case, initial, minimum, negative=True)
