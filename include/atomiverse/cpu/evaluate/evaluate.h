@@ -155,7 +155,6 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
 
     /// @brief Run a single evaluation pass through the compiled Plan.
     /// @param frame Host-resident system state, updated in place.
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): one pass replaces the step loop of the base.
     void run(cpu::Frame& frame)
     {
         setup_pass(frame);

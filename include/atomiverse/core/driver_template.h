@@ -180,7 +180,6 @@ class Driver
     using traits = backend_traits<DeviceTag>;
     using Component = traits::component_type;
     using BackendT = traits::backend_type;
-    using frame_type = traits::frame_type;
 
   public:
     Driver() = default;
@@ -343,12 +342,6 @@ class Driver
     virtual void shutdown();
 
   protected:
-    /// @brief Backend execution primitive; public workflow entry points belong
-    /// to the concrete backend driver so lifecycle and termination cannot be bypassed.
-    /// @param frame Host-side frame used as input and final output.
-    /// @param n_steps Number of steps to dispatch.
-    void run_plan_(frame_type& frame, BigInt n_steps);
-
     // Internals are protected (not private) so the backend loop node
     // (cpu::Driver / cuda::Driver) can drive the per-iteration loop itself.
 

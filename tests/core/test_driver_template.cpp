@@ -1,13 +1,12 @@
 /// @file tests/core/test_driver_template.cpp
 /// @brief Unit tests of core/driver_template.h (with the out-of-line member
 ///        definitions of core/driver_template_impl.h): the class `Driver`
-///        (`run`, `summary`, `set_units`, `set_capture_buffer_bytes`, the move
-///        constructor) and the class `PhaseBuilder` (`add`, `add_ref`, nested
+///        (`enable_profiling`, `profile`, `set_units`, `set_capture_buffer_bytes`,
+///        the move constructor) and the class `PhaseBuilder` (`add`, `add_ref`, nested
 ///        mounting and the dispatch mutation lock).
 ///
 /// `Driver` is exercised twice: over a probe `backend_traits`
-/// specialisation (no backend code at all) for the backend-delegation
-/// contract, and through `cpu::Driver` / `cpu::Evaluate` where a real
+/// specialisation (no backend code at all) for the driver's own state, and through `cpu::Driver` / `cpu::Evaluate` where a real
 /// Runtime, component ownership or nested dispatch is needed.
 
 #include <functional>
@@ -37,11 +36,6 @@ namespace
 {
 struct ProbeDevice
 {
-};
-struct ProbeFrame
-{
-    ATV::BigInt steps = 0;
-    ATV::units::Style style = ATV::units::Style::lj;
 };
 struct ProbeNode
 {
@@ -74,26 +68,15 @@ struct backend_traits<ProbeDevice>
     using component_type = ProbeComponent;
     using backend_type = ProbeBackend;
     using driver_node_type = ProbeNode;
-    using frame_type = ProbeFrame;
     static constexpr const char* profile_backend = "probe";
     static constexpr const char* profile_clock = "none";
-    static void run(backend_type& /*unused*/, frame_type& frame, const Plan<component_type>& plan,
-                    const units::UnitSystem& units, BigInt steps)
-    {
-        frame.style = units.style;
-        EXPECT_EQ(plan.slots[slot_of(evaluate::Phase::evaluate)].ops.size(), 1u);
-        frame.steps += steps;
-    }
 };
 } // namespace ATV
 
 namespace
 {
 
-struct ProbeDriver : ATV::Driver<ATV::evaluate::Phase, ProbeDevice>
-{
-    using ATV::Driver<ATV::evaluate::Phase, ProbeDevice>::run_plan_;
-};
+using ProbeDriver = ATV::Driver<ATV::evaluate::Phase, ProbeDevice>;
 
 // ── CPU vehicles ──────────────────────────────────────────────────────────
 
@@ -141,9 +124,10 @@ class LifecycleProbe : public ATV::cpu::Component
     explicit LifecycleProbe(std::string label) : label_(std::move(label)) {}
     [[nodiscard]] std::string name() const override { return label_; }
     void build(const ATV::cpu::BuildContext& /*ctx*/) override { ++builds; }
-    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override
+    void launch(const ATV::cpu::LaunchContext& ctx) override
     {
         ++launches;
+        style = ctx.runtime.units.style;
         if (action)
             action();
     }
@@ -151,6 +135,7 @@ class LifecycleProbe : public ATV::cpu::Component
     [[nodiscard]] int frequency() const override { return cadence; }
     std::function<void()> action;
     int builds = 0, launches = 0, destroys = 0, cadence = 0;
+    ATV::units::Style style = ATV::units::Style::lj; ///< Of the last launch.
 
     std::string label_;
 };
@@ -170,7 +155,6 @@ class LiveLoop : public ATV::cpu::Driver<ATV::sampling::Phase>
 class OuterLoop : public ATV::cpu::Driver<ATV::md::Phase>
 {
   public:
-    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the entry point of this loop; the base one is protected
     int run(ATV::cpu::Frame& frame, int budget)
     {
         setup_pass(frame);
@@ -249,16 +233,6 @@ using ATV::cpu::Evaluate;
 
 // ── Driver ────────────────────────────────────────────────────────────────
 
-TEST(Driver, RunPlanDelegatesFrameAndStepCountToBackendTraits)
-{
-    ProbeDriver driver;
-    driver.on(ATV::evaluate::Phase::evaluate).add(ProbeComponent{});
-    driver.build();
-    ProbeFrame frame;
-    driver.run_plan_(frame, 3);
-    EXPECT_EQ(frame.steps, 3);
-}
-
 TEST(Driver, EnableProfilingForwardsLevelToBackend)
 {
     ProbeDriver driver;
@@ -286,15 +260,17 @@ TEST(Driver, SetUnitsSelectsNamedStyleAndRejectsUnknownOne)
     EXPECT_NEAR(driver.units().coulomb_constant(), 332.06371330062672, 1e-10);
 }
 
-TEST(Driver, RunPlanPublishesChosenUnitsStyleToBackend)
+TEST(Driver, SetUnitsReachesEveryStepOfARun)
 {
-    ProbeDriver driver;
-    driver.set_units("real");
-    driver.on(ATV::evaluate::Phase::evaluate).add(ProbeComponent{});
-    driver.build();
-    ProbeFrame frame;
-    driver.run_plan_(frame, 1);
-    EXPECT_EQ(frame.style, ATV::units::Style::real);
+    LifecycleProbe probe("units_probe");
+    OuterLoop loop;
+    loop.set_units("real");
+    loop.on(ATV::md::Phase::end_of_step).add_ref(probe);
+    loop.build();
+    ATV::cpu::Frame frame = two_atoms();
+    EXPECT_EQ(loop.run(frame, 3), 3);
+    EXPECT_EQ(probe.launches, 3);
+    EXPECT_EQ(probe.style, ATV::units::Style::real);
 }
 
 TEST(Driver, SetCaptureBufferBytesRejectsZeroAndKeepsDefault)
