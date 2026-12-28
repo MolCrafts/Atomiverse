@@ -117,23 +117,6 @@ int lebedev_order_for_shell(GridLevel level, int Z, double r, double R,
 /// @return Vector of n radial points and weights.
 std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R);
 
-/// @brief Test-only accessor for the internal Becke partition weights.
-///
-/// Exposes the normalized Becke partition (otherwise private to grid.cpp)
-/// so the partition-of-unity acceptance test can probe it directly. Not
-/// intended for production callers -- the `MolecularGrid` constructor applies
-/// the partition internally.
-///
-/// @param atoms   Array of atom descriptors (Z, position in Bohr).
-/// @param natm    Number of atoms.
-/// @param rx      Grid-point x-coordinate in Bohr.
-/// @param ry      Grid-point y-coordinate in Bohr.
-/// @param rz      Grid-point z-coordinate in Bohr.
-/// @param weights Output buffer [natm]; receives normalized cell weights.
-void becke_partition_weights_for_test(const native::Atom* atoms, int natm,
-                                      double rx, double ry, double rz,
-                                      double* weights);
-
 /// @brief Nuclear-coordinate derivative of the Becke fuzzy-cell quadrature weight.
 ///
 /// Uses the original Becke switching scheme (iterated `f(x) = (3x - x^3)/2`

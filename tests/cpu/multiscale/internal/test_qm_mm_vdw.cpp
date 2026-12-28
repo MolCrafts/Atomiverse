@@ -23,16 +23,17 @@ TEST(QmMmVdw, LaunchMixesCrossTermByLorentzBerthelot) {
     cpu::Frame f(2);
     f.span(kAtom_type)[0] = 1;
     f.span(kAtom_type)[1] = 2;
-    f.span(kAtom_x)[1] = 3.0; // r = 3 Å
+    f.span(kAtom_x)[1] = 4.0;
     f.box = cpu::Box::cubic(20.0);
-    // ε_mix = √(1·4)=2, σ_mix = (2+4)/2=3; at r=3=σ → 4ε(1−1)=0, e=−V_shift
-    // with V_shift = 4ε[(σ/rc)¹²−(σ/rc)⁶]. For rc=10, σ=3: e = −V_shift < 0
-    // only when the shift is positive (attractive well). At large rc/σ the
-    // shift can make e slightly positive or negative — just check finite and
-    // that LB produced a nonzero interaction (vs no-diagonal → 0).
-    const double e = vdw.launch(f, /*qm_rows=*/{0}, /*forces=*/false);
-    EXPECT_TRUE(std::isfinite(e));
-    EXPECT_NE(e, 0.0);
+    // ε = √(1·4) = 2 and σ = (2 + 4)/2 = 3, so the pair energy is
+    // 4ε[(σ/r)¹² − (σ/r)⁶] less its value at the cutoff.
+    const double inner = std::pow(3.0 / 4.0, 6);
+    const double cut = std::pow(3.0 / 10.0, 6);
+    const double e = vdw.launch(f, /*qm_rows=*/{0}, /*forces=*/true);
+    EXPECT_NEAR(e, 8.0 * (inner * inner - inner) - 8.0 * (cut * cut - cut),
+                1e-13);
+    EXPECT_NEAR(f.span(kAtom_fx)[1], 48.0 * (2.0 * inner * inner - inner) / 4.0,
+                1e-13);
 }
 
 TEST(QmMmVdw, LaunchSkipsTypeWithoutDiagonalCoefficient) {
