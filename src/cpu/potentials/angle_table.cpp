@@ -33,9 +33,13 @@ AngleTable::AngleTable(
         const auto& e = energies[t];
         const auto n = x.size();
         if (n < 2 || e.size() != n || q.size() != n
-            || std::abs(x.front()) > 1e-10 || std::abs(x.back() - 180) > 1e-10)
+            || !(std::abs(x.front()) <= 1e-10
+                 && std::abs(x.back() - 180) <= 1e-10))
             throw std::invalid_argument("AngleTable: supply matching samples "
                                         "spanning 0 to 180 degrees");
+        // Snap tolerated endpoint offsets before validating the spline intervals.
+        x.front() = 0;
+        x.back() = 180;
         for (std::size_t i = 0; i < n; ++i) {
             x[i] /= degrees;
             q[i] *= degrees;

@@ -38,6 +38,11 @@ TEST_F(AngleTable, ConstructorRejectsMalformedTables) {
     EXPECT_THROW(cpu::AngleTable({{1, 180}}, e, q, 2), std::invalid_argument);
     EXPECT_THROW(cpu::AngleTable({{0, 0, 180}}, {{1, 2, 3}}, {{0, 0, 0}}, 2),
                  std::invalid_argument);
+    EXPECT_THROW(cpu::AngleTable({{NAN, 180}}, e, q, 2), std::invalid_argument);
+    for (const Rows& knots :
+         {Rows{{-5e-11, 0, 180}}, Rows{{0, 180, 180 + 5e-11}}})
+        EXPECT_THROW(cpu::AngleTable(knots, {{1, 2, 3}}, {{0, 0, 0}}, 2),
+                     std::invalid_argument);
     EXPECT_THROW(cpu::AngleTable(x, e, {{NAN, 0}}, 2), std::invalid_argument);
     EXPECT_THROW(cpu::AngleTable(x, e, {{1e308, 0}}, 2), std::invalid_argument);
     EXPECT_THROW(cpu::AngleTable(x, e, q, 3, "spline",
@@ -104,6 +109,21 @@ TEST_F(AngleTable, LaunchPreservesExactZeroAtInteriorKnot) {
             }
             angle.destroy({ctx, f});
         }
+    }
+}
+
+TEST_F(AngleTable, LaunchPreservesExactZeroAtFoldedAngle) {
+    f.span(kAtom_y)[2] = 0;
+    f.span(kAtom_x)[2] = 1;
+    for (const auto* mode : {"linear", "spline"}) {
+        SCOPED_TRACE(mode);
+        cpu::AngleTable angle({{5e-11, 90, 180}}, {{0, 0.2, 1.1}},
+                              {{0.02, 0, -0.02}}, 181, mode);
+        angle.build({ctx, f});
+        angle.launch({ctx, f, 0, 0, true, true});
+        EXPECT_EQ(f.meta.get(kEnergyAngle), 0);
+        EXPECT_EQ(f.meta.get(kEnergy), 0);
+        angle.destroy({ctx, f});
     }
 }
 
