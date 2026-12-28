@@ -1145,13 +1145,17 @@ class TestPeriodicWannier:
         result = mlwf.compute(_si2_method("LSDA"), frame)
         assert frame.meta["energy"] == 42.
         np.testing.assert_array_equal(frame["atoms"]["x"], before)
+        identity = PeriodicWannier(max_iter=0, use_projection=False).compute(
+            _si2_method("LSDA"), frame
+        )
         del mlwf, frame
         assert isinstance(result, PeriodicWannierResult)
         assert result.n_wann == 4 and result.iterations == 0
         assert np.shape(result.centers) == (4, 3)
         assert len(result.spreads) == 4
         assert result.spin == [] and result.n_wann_up == result.n_wann_dn == 0
-        assert 0 < result.invariant_spread <= result.total_spread
+        assert result.invariant_spread > 0
+        assert result.invariant_spread == pytest.approx(identity.invariant_spread, rel=1e-12)
         assert result.scf_iterations > 0
         for name in ("centers", "spreads", "total_spread", "total_spread_initial",
                      "invariant_spread", "scf_iterations", "iterations", "converged", "scf_converged", "energy_ry", "n_wann"):
