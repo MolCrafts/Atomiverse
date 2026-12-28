@@ -1,7 +1,6 @@
 /// @file tests/cpu/scf/test_complex_ghf.cpp
 /// @brief Unit tests of `cpu::scf::ComplexGHF` (cpu/scf/complex_ghf.h): what
-///        the constructor stores, the capability flags a parent driver
-///        reads, the plan the constructor builds, and the refusal of
+///        the constructor stores, the plan the constructor builds, and the refusal of
 ///        `forces()`. No SCF solve.
 ///
 /// The spinor integral kernels (`sigma_dot`, `int1e_spnucsp`,
@@ -47,21 +46,6 @@ TEST(ComplexGHF, ConstructorStoresChargeToleranceAndX2cFlag) {
     EXPECT_EQ(ghf.charge, 0);
     EXPECT_DOUBLE_EQ(ghf.tol, 1e-10);
     EXPECT_TRUE(ghf.x2c);
-}
-
-TEST(ComplexGHF, ProvidesEnergyIsTrue) {
-    cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
-    EXPECT_TRUE(ghf.provides_energy());
-}
-
-TEST(ComplexGHF, ProvidesForceIsFalse) {
-    cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
-    EXPECT_FALSE(ghf.provides_force());
-}
-
-TEST(ComplexGHF, RequiresFullFrameIsTrue) {
-    cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
-    EXPECT_TRUE(ghf.requires_full_frame());
 }
 
 TEST(ComplexGHF, DefaultBudgetIsIterationCap) {

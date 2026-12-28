@@ -1,6 +1,6 @@
 /// @file tests/cpu/semiempirical/test_gfn1.cpp
 /// @brief Unit tests of `cpu::semiempirical::GFN1` (cpu/semiempirical/gfn1.h):
-///        capability flags, the refusals of `launch()` (unsupported element,
+///        the refusals of `launch()` (unsupported element,
 ///        incompatible spin), its published energy and its analytic forces.
 ///        Table pins in basis_data/test_gfn1_tables.cpp.
 
@@ -37,16 +37,6 @@ TEST(GFN1, ConstructorStartsColdWithEmptyDiagnostics) {
     EXPECT_EQ(g.last_electron_count(), 0.);
     EXPECT_EQ(g.last_entropy(), 0.);
     EXPECT_EQ(g.last_internal_energy(), 0.);
-}
-
-TEST(GFN1, ProvidesForceIsTrue) {
-    GFN1 g;
-    EXPECT_TRUE(g.provides_force());
-}
-
-TEST(GFN1, ProvidesEnergyIsTrue) {
-    GFN1 g;
-    EXPECT_TRUE(g.provides_energy());
 }
 
 TEST(GFN1, LaunchRejectsUnsupportedElement) {

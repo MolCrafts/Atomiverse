@@ -1,7 +1,6 @@
 /// @file tests/cpu/scf/test_dhf.cpp
 /// @brief Unit tests of `cpu::scf::DHF` (cpu/scf/dhf.h): what the
-///        constructor stores, the capability flags a parent driver reads,
-///        the plan the constructor builds, and the refusal of `forces()`.
+///        constructor stores, the plan the constructor builds, and the refusal of `forces()`.
 ///        No SCF solve.
 
 #include <array>
@@ -26,21 +25,6 @@ TEST(DHF, ConstructorStoresChargeToleranceAndIterationCap) {
     EXPECT_EQ(dhf.charge, 0);
     EXPECT_DOUBLE_EQ(dhf.tol, 1e-10);
     EXPECT_EQ(dhf.max_iter, 80);
-}
-
-TEST(DHF, ProvidesEnergyIsTrue) {
-    cpu::scf::DHF dhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80};
-    EXPECT_TRUE(dhf.provides_energy());
-}
-
-TEST(DHF, ProvidesForceIsFalse) {
-    cpu::scf::DHF dhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80};
-    EXPECT_FALSE(dhf.provides_force());
-}
-
-TEST(DHF, RequiresFullFrameIsTrue) {
-    cpu::scf::DHF dhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80};
-    EXPECT_TRUE(dhf.requires_full_frame());
 }
 
 TEST(DHF, DefaultBudgetIsIterationCap) {

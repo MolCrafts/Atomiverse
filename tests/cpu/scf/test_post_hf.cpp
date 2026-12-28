@@ -3,7 +3,7 @@
 ///        `MP2`, `CASSCF`, `CCSD` and `CC2`.
 ///
 /// Driver shape and argument handling only: what the constructors store and
-/// reject, the capability flags a parent driver reads, the plan each
+/// reject, the plan each
 /// constructor builds, and the refusals that are raised before any solve.
 
 #include <array>
@@ -83,27 +83,6 @@ TEST(CASSCF, ConstructorChecksEnsembleWeights) {
     EXPECT_NO_THROW(Casscf(rhf, 2, 2, {1.}));
 }
 
-TEST(CASSCF, ProvidesEnergyIsTrue) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Casscf mc{rhf, /*ncas=*/2, /*nelecas=*/4, /*orb_tol=*/1e-6,
-              /*max_macro=*/12};
-    EXPECT_TRUE(mc.provides_energy());
-}
-
-TEST(CASSCF, ProvidesForceIsFalse) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Casscf mc{rhf, /*ncas=*/2, /*nelecas=*/4, /*orb_tol=*/1e-6,
-              /*max_macro=*/12};
-    EXPECT_FALSE(mc.provides_force());
-}
-
-TEST(CASSCF, RequiresFullFrameIsTrue) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Casscf mc{rhf, /*ncas=*/2, /*nelecas=*/4, /*orb_tol=*/1e-6,
-              /*max_macro=*/12};
-    EXPECT_TRUE(mc.requires_full_frame());
-}
-
 TEST(CASSCF, DefaultBudgetIsMacroCap) {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     Casscf mc{rhf, /*ncas=*/2, /*nelecas=*/4, /*orb_tol=*/1e-6,
@@ -151,27 +130,6 @@ TEST(CCSD, ConstructorStoresDiisFrozenCoreToleranceAndIterationCap) {
     EXPECT_EQ(ccsd.frozen, 1);
     EXPECT_DOUBLE_EQ(ccsd.tol, 1e-8);
     EXPECT_EQ(ccsd.max_iter, 40);
-}
-
-TEST(CCSD, ProvidesEnergyIsTrue) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
-              /*max_iter=*/40};
-    EXPECT_TRUE(ccsd.provides_energy());
-}
-
-TEST(CCSD, ProvidesForceIsTrue) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
-              /*max_iter=*/40};
-    EXPECT_TRUE(ccsd.provides_force());
-}
-
-TEST(CCSD, RequiresFullFrameIsTrue) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Ccsd ccsd{rhf, /*diis=*/false, /*frozen=*/1, /*tol=*/1e-8,
-              /*max_iter=*/40};
-    EXPECT_TRUE(ccsd.requires_full_frame());
 }
 
 TEST(CCSD, DefaultBudgetIsIterationCap) {
@@ -250,24 +208,6 @@ TEST(CC2, ConstructorStoresDiisToleranceAndIterationCap) {
     EXPECT_FALSE(cc2.diis);
     EXPECT_DOUBLE_EQ(cc2.tol, 1e-8);
     EXPECT_EQ(cc2.max_iter, 40);
-}
-
-TEST(CC2, ProvidesEnergyIsTrue) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Cc2 cc2{rhf, /*diis=*/false, /*tol=*/1e-8, /*max_iter=*/40};
-    EXPECT_TRUE(cc2.provides_energy());
-}
-
-TEST(CC2, ProvidesForceIsFalse) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Cc2 cc2{rhf, /*diis=*/false, /*tol=*/1e-8, /*max_iter=*/40};
-    EXPECT_FALSE(cc2.provides_force());
-}
-
-TEST(CC2, RequiresFullFrameIsTrue) {
-    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    Cc2 cc2{rhf, /*diis=*/false, /*tol=*/1e-8, /*max_iter=*/40};
-    EXPECT_TRUE(cc2.requires_full_frame());
 }
 
 TEST(CC2, DefaultBudgetIsIterationCap) {

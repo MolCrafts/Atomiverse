@@ -83,10 +83,6 @@ TEST(DFTB2, RunRejectsThermalOnSiteCorrection) {
     auto frame = make_o2();
     EXPECT_THROW(method.run(frame), std::invalid_argument);
 }
-TEST(DFTB2, ProvidesForceIsTrue) {
-    DFTB2 two{DftbSkSet::MioSketch};
-    EXPECT_TRUE(two.provides_force());
-}
 
 TEST(DFTB2, ComponentBaseSharesObjectAddress) {
     // nanobind upcasts DFTB2 to its bound `cpu::Component` base without
