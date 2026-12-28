@@ -39,7 +39,7 @@ void FixSetForce::launch(const LaunchContext& ctx) {
     AccReal* __restrict fy = ctx.frame.span(kAtom_fy);
     AccReal* __restrict fz = ctx.frame.span(kAtom_fz);
     [[maybe_unused]] const int team = device::team_for(n, 4096);
-    auto apply = [&](auto selected) {
+    auto apply = [&]<int Mask>(auto selected) {
         double x = 0, y = 0, z = 0;
 #pragma omp parallel for simd schedule(static)                                 \
     num_threads(team) if (parallel : team > 1) reduction(+ : x, y, z)
@@ -49,19 +49,42 @@ void FixSetForce::launch(const LaunchContext& ctx) {
             x += fx[i];
             y += fy[i];
             z += fz[i];
-            if (force_[0])
+            if constexpr (Mask & 1)
                 fx[i] = *force_[0];
-            if (force_[1])
+            if constexpr (Mask & 2)
                 fy[i] = *force_[1];
-            if (force_[2])
+            if constexpr (Mask & 4)
                 fz[i] = *force_[2];
         }
         original_ = {x, y, z};
     };
+    const int mask = int(force_[0].has_value())
+                     | (int(force_[1].has_value()) << 1)
+                     | (int(force_[2].has_value()) << 2);
+    auto dispatch = [&](auto selected) {
+        switch (mask) {
+        case 0:
+            return apply.template operator()<0>(selected);
+        case 1:
+            return apply.template operator()<1>(selected);
+        case 2:
+            return apply.template operator()<2>(selected);
+        case 3:
+            return apply.template operator()<3>(selected);
+        case 4:
+            return apply.template operator()<4>(selected);
+        case 5:
+            return apply.template operator()<5>(selected);
+        case 6:
+            return apply.template operator()<6>(selected);
+        case 7:
+            return apply.template operator()<7>(selected);
+        }
+    };
     if (type_id_) {
         const int* types = ctx.frame.span(kAtom_type);
-        apply([types, id = *type_id_](int i) { return types[i] == id; });
+        dispatch([types, id = *type_id_](int i) { return types[i] == id; });
     } else
-        apply([](int) { return true; });
+        dispatch([](int) { return true; });
 }
 } // namespace ATV::cpu::md
