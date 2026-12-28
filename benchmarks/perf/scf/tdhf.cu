@@ -23,9 +23,9 @@ ATV_PERF_CASE(s, {"scf.tdhf",
     auto device_frame = frame;
     constexpr auto basis = cpu::scf::BasisSet::STO3G;
     cpu::scf::RHF host{basis, 0, 1e-12, 200};
-    host.conv_tol_grad = 1e-12;
+    host.set_convergence(1e-12, 1e-12);
     cuda::scf::RHF device{basis, 0, 1e-12, 200};
-    device.with_gradient(false);
+    device.set_compute_force(false);
     cpu::scf::TDHF<cpu::scf::RHF> cpu_response{host};
     cuda::scf::TDHF<cuda::scf::RHF> gpu_response{device};
     double cpu_total = 0, gpu_total = 0, cpu_time = 0, gpu_time = 0, ref = 0, value = 0;

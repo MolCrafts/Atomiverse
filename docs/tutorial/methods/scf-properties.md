@@ -65,7 +65,7 @@ Outputs: centers \(\mathbf R_{ii}\) **[Å]**, spreads \(\Omega_i\) **[Å²]**.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-10;
+rhf.set_convergence(1e-10);
 rhf.calc_energy(frame);   // closed-shell water, H2, …
 
 cpu::scf::WannierCenters wb;   // members: max_sweeps, tol
@@ -105,7 +105,7 @@ and \(-\partial^2 E/\partial F^2\).
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
+rhf.set_convergence(1e-12);
 rhf.calc_energy(frame);
 const auto alpha = cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run(); // 3×3 [a.u.]
 ```

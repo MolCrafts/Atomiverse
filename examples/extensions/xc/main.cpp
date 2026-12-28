@@ -42,9 +42,9 @@ int main(int argc, char** argv)
         cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, xc);
         cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 1, 0, xc, 1);
         auto check = [&](auto& method) {
-            method.tol = 1e-12;
+            method.set_convergence(1e-12);
             method.max_iter = 150;
-            method.grid_level = cpu::scf::GridLevel::Fine;
+            method.set_grid(cpu::scf::GridLevel::Fine);
             const double want = water ? xc_example::water_energy : xc_example::h2plus_energy;
             auto verify = [&](bool with_forces = true) {
                 const double energy = frame.meta.get(kEnergy) / units::kHartreeInEv;
@@ -93,7 +93,7 @@ int main(int argc, char** argv)
                 throw std::runtime_error("energy-only output preservation");
             // An unsupported request fails before changing those outputs; retry
             // on the same method uses its original immutable provider.
-            method.hybrid_alpha_override = 0.25;
+            method.set_exact_exchange(0.25);
             bool rejected = false;
             try
             {
@@ -105,12 +105,12 @@ int main(int argc, char** argv)
             }
             if (!rejected || frame.meta.get(kEnergy) != 123 || frame.span(kAtom_fx)[0] != 17)
                 throw std::runtime_error("unsupported request did not fail atomically");
-            method.hybrid_alpha_override = 0; // explicit zero is still semi-local
+            method.set_exact_exchange(0); // explicit zero is still semi-local
             auto forces = method.calc_forces(frame);
             verify();
             if (forces.forces.shape()[0] != std::size_t(n))
                 throw std::runtime_error("force result shape");
-            method.hybrid_alpha_override = -1;
+            method.set_exact_exchange({});
             // Same concrete SCF loop, nested in the existing one-pass Driver.
             {
                 cpu::Evaluate evaluator;
@@ -168,8 +168,8 @@ int main(int argc, char** argv)
                 else
                     return cpu::scf::UKS(cpu::scf::BasisSet::STO3G, 1, 0, xc, 1);
             }();
-            peer.grid_level = cpu::scf::GridLevel::Fine;
-            peer.tol = 1e-12;
+            peer.set_grid(cpu::scf::GridLevel::Fine);
+            peer.set_convergence(1e-12);
             peer.max_iter = 150;
             peer.calc_energy(frame);
             if (!peer.converged() || std::abs(peer.energy() - want) > xc_example::energy_tol)

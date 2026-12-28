@@ -14,9 +14,9 @@ record which path ran):
 - `cpu::scf::SfTDA<UHF>{uhf}.solve(n)` and `cpu::scf::SfTDHF<UHF>{uhf}.solve(n)` —
   collinear spin-flip TDA (SF-CIS) and full spin-flip RPA (SF-TDHF).
 
-Parameters are constructor arguments / members of the SCF object
-(`RKS{basis, xc}`, `UKS{basis, n_alpha, n_beta, xc}`, `tol`, `max_iter`,
-`grid_level`); there is no public `*Config`. The sections cover CPU only:
+Parameters are constructor arguments and `set_*` functions of the SCF object
+(`RKS{basis, xc}`, `UKS{basis, n_alpha, n_beta, xc}`, `set_convergence`,
+`set_max_iter`, `set_grid`); there is no public `*Config`. The sections cover CPU only:
 closed-shell H₂/STO-3G (B3LYP TDA and RPA, PBE RPA) and triplet O₂/STO-3G
 (UKS-LSDA RPA, SF-RPA, SF-TDA). The case also runs sections `ch2o_tdhf`,
 `h2_full_grid_alda` and `uks-tda-o2-lsda`, whose pins live in the case
@@ -86,8 +86,8 @@ exchange raises `ValueError`.
 
 ```cpp
 cpu::scf::ROHF rohf(cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7);
-rohf.tol = 1e-12;
-rohf.max_iter = 200;
+rohf.set_convergence(1e-12);
+rohf.set_max_iter(200);
 rohf.calc_energy(frame);
 
 using Spin = cpu::scf::SlaterDeterminant::Spin;
@@ -97,8 +97,8 @@ guess.P_beta  = rohf.determinant().density(Spin::beta);
 guess.has_alpha = guess.has_beta = true;
 
 cpu::scf::UHF uhf(cpu::scf::BasisSet::STO3G, 9, 7);
-uhf.tol = 1e-12;
-uhf.max_iter = 200;
+uhf.set_convergence(1e-12);
+uhf.set_max_iter(200);
 uhf.calc_energy(frame, &guess);
 ```
 
@@ -218,8 +218,8 @@ both the ground-state Fock and the response kernel. Related:
 
 ```cpp
 cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::B3LYP);
-rks.tol = 1e-10;
-rks.max_iter = 100;
+rks.set_convergence(1e-10);
+rks.set_max_iter(100);
 rks.calc_energy(f);
 const cpu::scf::ExcitedStatesResult es =
     cpu::scf::TDA<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
@@ -302,8 +302,8 @@ semi-local without \(\alpha_{\mathrm{hf}}\). Hybrid TDA:
 
 ```cpp
 cpu::scf::RKS rks(cpu::scf::BasisSet::STO3G, cpu::scf::XCType::PBE);
-rks.tol = 1e-10;
-rks.max_iter = 100;
+rks.set_convergence(1e-10);
+rks.set_max_iter(100);
 rks.calc_energy(f);
 const cpu::scf::ExcitedStatesResult es =
     cpu::scf::TDDFT<cpu::scf::RKS>{rks}.solve(1, cpu::scf::ExcitationChannel::singlet);
@@ -360,15 +360,15 @@ coincide for real MOs, so the Hermitian Casida reduction applies (same path as
 `TDDFT<RKS>`). Observable: the five lowest Ms-preserving roots;
 `es.tda == false`, `es.alda == true`. Pure LSDA only — no hybrid UKS full-LR.
 
-The section uses ROKS → UKS (`XCType::LSDA`, `grid_level =
-GridLevel::Fine` on both) in place of the ROHF → UHF warm-start shown in
+The section uses ROKS → UKS (`XCType::LSDA` and
+`GridLevel::Fine` on both) in place of the ROHF → UHF warm-start shown in
 Common setup:
 
 ```cpp
 cpu::scf::UKS uks(cpu::scf::BasisSet::STO3G, 9, 7, cpu::scf::XCType::LSDA);
-uks.tol = 1e-12;
-uks.max_iter = 200;
-uks.grid_level = cpu::scf::GridLevel::Fine;
+uks.set_convergence(1e-12);
+uks.set_max_iter(200);
+uks.set_grid(cpu::scf::GridLevel::Fine);
 uks.calc_energy(frame, &guess);                     // guess from ROKS/LSDA
 const cpu::scf::ExcitedStatesResult es = cpu::scf::TDDFT<cpu::scf::UKS>{uks}.solve(5);
 ```

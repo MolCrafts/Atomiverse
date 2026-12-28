@@ -86,14 +86,14 @@ sides of the gate.
 
 ### Implementation
 
-Constructor arguments: `basis`, `n_alpha` / `n_beta`; members: `tol`,
-`max_iter`, optional `MomStyle mom` / `set_mom_reference` for manual MOM runs.
+Constructor arguments: `basis`, `n_alpha` / `n_beta`; settings: `set_convergence`,
+`set_max_iter`, and `set_mom(style, reference)` for manual MOM runs.
 
 ```cpp
 // N₂, r=1.0977 Å, Z=7; box cubic 20 Å
 cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/7, /*n_beta=*/7};
-uhf.tol = 1e-12;
-uhf.max_iter = 200;
+uhf.set_convergence(1e-12);
+uhf.set_max_iter(200);
 
 cpu::scf::DeltaScfResult r =
     uhf.delta_scf(frame, /*from=*/6, /*to=*/7, cpu::scf::MomStyle::IMOM);
@@ -102,7 +102,7 @@ cpu::scf::DeltaScfResult r =
 ```
 
 `delta_scf` sequence (closed shell): RHF warm-start → ground UHF → α
-`with_occupation(from,to)` → `set_mom_reference` + re-`run` under
+`with_occupation(from,to)` → `set_mom` + another solve under
 `MomStyle::IMOM` or `MOM`. Open-shell callers may pass a ground-state
 `SCFInitialGuess*`; closed-shell without a guess always RHF-seeds.
 
@@ -184,14 +184,14 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 uhf = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
-uhf.conv_tol_grad = 1e-9
-root = uhf.with_lowdin().delta_scf(frame, 3, 5, style="imom")
+uhf.set_convergence(uhf.tol, residual=1e-9)
+uhf.set_lowdin()
+root = uhf.delta_scf(frame, 3, 5, style="imom")
 print(root.delta_e_ev, root.lowdin_charge, root.lowdin_spin)
 ```
 
-The call to `with_lowdin()` returns the same UHF instance and enables
-populations for subsequent `delta_scf` calls. Use `uhf.with_lowdin(False)`
-to turn them off again. Pass `lowdin=True` or `lowdin=False` to
+The call to `set_lowdin()` enables populations for subsequent
+`delta_scf` calls. Use `uhf.set_lowdin(False)` to turn them off again. Pass `lowdin=True` or `lowdin=False` to
 `delta_scf` to override the setting for one call. Both population fields
 are `None` when disabled, which is the default.
 
@@ -203,7 +203,7 @@ explicit electrons and a net charge of zero.
 
 Oxygen carries about +0.01227 e and an alpha minus beta population of
 −0.57439 electrons. The two hydrogens balance both totals. Tighten
-`conv_tol_grad` when resolving small population changes. On this root
+the `residual` of `set_convergence` when resolving small population changes. On this root
 the default orbital tolerance at `tol=1e-12` leaves about 3 × 10⁻⁷
 electrons of uncertainty in the oxygen spin compared with the PySCF pin.
 Use `style="mom"` to update the occupied reference each cycle.

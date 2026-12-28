@@ -46,15 +46,15 @@ cpu::Frame h2()
 TEST(ComplexGHF, ConstructorStoresChargeToleranceAndX2cFlag)
 {
     cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
-    EXPECT_EQ(ghf.charge, 0);
-    EXPECT_DOUBLE_EQ(ghf.tol, 1e-10);
-    EXPECT_TRUE(ghf.x2c);
+    EXPECT_EQ(ghf.charge(), 0);
+    EXPECT_DOUBLE_EQ(ghf.tol(), 1e-10);
+    EXPECT_TRUE(ghf.x2c());
 }
 
 TEST(ComplexGHF, DefaultBudgetIsIterationCap)
 {
     cpu::scf::ComplexGHF ghf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80, true};
-    EXPECT_EQ(ghf.default_budget(), ghf.max_iter);
+    EXPECT_EQ(ghf.default_budget(), ghf.max_iter());
 }
 
 TEST(ComplexGHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)

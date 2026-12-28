@@ -136,7 +136,7 @@ const auto& guess = xl.aux();       // initial density for the next step
 - **Mutual exclusion** (`std::invalid_argument` at `build()` / first nested
   entry, both backends of the seam agree): XL × OT (`use_ot` parameterizes
   orbitals, not the density), XL × CPMD, XL × second-gen CP, and on the SCF
-  methods XL × `predictor(...)` (ASPC). The `XlBomdLinearized` constructor sets
+  methods XL × `set_predictor(...)` (ASPC). The `XlBomdLinearized` constructor sets
   both the XL auxiliary density and `compute_forces` itself, so "linearized
   without XL" and "linearized without forces" cannot be expressed. The
   linearized path refuses `stress_use_fd` (strain-FD re-converges the SCF —
@@ -317,8 +317,8 @@ and set `tol` / `max_iter` before moving it in; inspect it afterwards through
 | Rank | Source | When it wins |
 | --- | --- | --- |
 | 1 | the caller's **explicit** `SCFInitialGuess` | whenever `calc_energy(frame, &guess)` supplies one |
-| 2 | **XL** `aux()` | `xl_bomd` and the history is seeded |
-| 3 | **ASPC** `predict()` | `predictor(n)` set and the polynomial is filled |
+| 2 | **XL** `aux()` | the method is wrapped in `XlBomdMethod` and the history is seeded |
+| 3 | **ASPC** `predict()` | `set_predictor(n)` called and the polynomial is filled |
 | 4 | **last-P** reuse | a previous converged density exists |
 
 An explicit caller guess outranks the ASPC prediction (letting ASPC overwrite it
@@ -326,7 +326,7 @@ diverges by 2.8e-5 Ha; recorded, no unit test in the tree pins the order).
 
 #### Exclusivity and history integrity
 
-`xl_bomd` is mutually exclusive with `predictor(...)` (ASPC) and with `cpmd`
+XL-BOMD is mutually exclusive with `set_predictor(...)` (ASPC) and with CP
 (Car–Parrinello propagates the *coefficients* and never runs the SCF XL would
 be guessing for), in both directions; each pair throws on the first nested
 entry, as `GPWEvaluator::build` does. The auxiliary density lives on the
@@ -348,7 +348,7 @@ single 2n-dimensional spinor density.
 
 ```cpp
 cpu::scf::RHF rhf_base{cpu::scf::BasisSet::STO3G};   // or UHF / RKS / UKS
-rhf_base.tol = 1e-6;                    // Ha, |dE| SCF exit
+rhf_base.set_convergence(1e-6); // Ha, |dE| SCF exit
 cpu::electronic::XlBomdMethod<cpu::scf::RHF> rhf{std::move(rhf_base), /*k=*/5};
 
 cpu::md::MD sim;

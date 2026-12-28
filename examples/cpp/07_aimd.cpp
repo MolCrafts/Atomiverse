@@ -14,7 +14,7 @@
 ///   1. Construct an H2 frame and integrals at STO-3G.
 ///   2. Compose `cpu::md::MD` with InitVelocity + VelocityVerlet +
 ///      NoseHoover (NVT ensemble).
-///   3. Bind `RHF{BasisSet::STO3G}.predictor(3)` at md::Phase::force —
+///   3. Bind an `RHF` with `set_predictor(3)` at md::Phase::force —
 ///      the Kolafa ASPC predictor warm-starts each step's density.
 ///   4. Run 100 steps and report initial / final energy + temperature.
 ///
@@ -34,6 +34,7 @@
 /// energy comfortably below the (incorrect RHF) barrier.
 
 #include <cmath>
+#include <utility>
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
@@ -86,7 +87,9 @@ int main()
     sim.set_observer(cpu::md::InitVelocity{T_target, /*seed=*/42u});
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.set_thermostat(cpu::md::NoseHoover{T_target, tau, dt});
-    sim.on(md::Phase::force).add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G}.predictor(/*order=*/3));
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    rhf.set_predictor(/*order=*/3);
+    sim.on(md::Phase::force).add(std::move(rhf));
     sim.build();
 
     // Take one step to populate frame.meta.get(ATV::kKinetic) and frame.meta.get(ATV::kEnergy) from the

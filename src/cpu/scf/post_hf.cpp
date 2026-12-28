@@ -330,7 +330,7 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
     }
     drive_converged(mf, frame, guess, "MP2::calc_energy");
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
-    if (mf.ri == RI::None && !cached_jk)
+    if (mf.density_fitting() == RI::None && !cached_jk)
         mf.materialize_eri_();
     if ((mf.spin_ == SpinType::Unrestricted || mf.spin_ == SpinType::RestrictedOpen) && frozen != 0)
     {
@@ -338,7 +338,7 @@ MP2Result MP2<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
                                     "frozen=0, or use closed-shell RHF.");
     }
     MP2Result result{};
-    if (mf.ri != RI::None)
+    if (mf.density_fitting() != RI::None)
     {
         if (mf.spin_ != SpinType::Restricted)
         {
@@ -386,7 +386,7 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
                                     "(UHF) analytic gradient only — "
                                     "ROHF/ROMP2 gradients are a follow-up");
     }
-    if (mf.ri != RI::None)
+    if (mf.density_fitting() != RI::None)
     {
         throw std::invalid_argument("MP2::calc_forces: RI-MP2 gradients are not implemented — set "
                                     "ri=RI::None");
@@ -419,7 +419,7 @@ GradientResult MP2<Method>::calc_forces(Frame& frame, const SCFInitialGuess* gue
                                           /*n_frozen=*/0, /*os_scale=*/1.0, /*ss_scale=*/1.0);
         gr = internal::mp2_analytic_forces(frame, mf.integral_view_(), mf.determinant(), mf.energy(), corr.e_corr);
     }
-    internal::add_dispersion_forces(frame, mf.d4, gr);
+    internal::add_dispersion_forces(frame, mf.dispersion(), gr);
     mf.last_grad_ = gr;
     write_gradient(frame, gr);
     return gr;
@@ -443,7 +443,7 @@ MP3Result MP3<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
                                     "— use RHF (open-shell MP3 is a "
                                     "follow-up).");
     }
-    if (mf.ri != RI::None)
+    if (mf.density_fitting() != RI::None)
         throw std::invalid_argument("MP3::calc_energy: RI-MP3 is not implemented — set ri=RI::None");
     drive_converged(mf, frame, guess, "MP3::calc_energy");
     const auto* cached_jk = mf.post_hf_coulomb_cache_();
@@ -472,7 +472,7 @@ MP4Result MP4<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
                                     "— use RHF (open-shell MP4 is a "
                                     "follow-up).");
     }
-    if (mf.ri != RI::None)
+    if (mf.density_fitting() != RI::None)
         throw std::invalid_argument("MP4::calc_energy: RI-MP4 is not implemented — set ri=RI::None");
     drive_converged(mf, frame, guess, "MP4::calc_energy");
     mf.materialize_eri_();
@@ -490,7 +490,7 @@ SelectedCIResult SelectedCI::calc_energy(Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return calc_energy(native); });
-    if (rhf_.periodic || rhf_.ri != RI::None)
+    if (rhf_.periodic() || rhf_.density_fitting() != RI::None)
         throw std::invalid_argument("SelectedCI requires molecular exact RHF");
     internal::validate_selected_ci(*this, internal::selected_ci_cpu_width);
     drive_converged(rhf_, frame, nullptr, "SelectedCI::calc_energy");
@@ -628,7 +628,7 @@ struct CASSCF<Method>::Loop
 
 template <typename Method>
 CASSCF<Method>::CASSCF(Method& mf, int ncas_in, int nelecas_in)
-    : CASSCF(mf, ncas_in, nelecas_in, std::max(mf.tol, 1e-8), 50)
+    : CASSCF(mf, ncas_in, nelecas_in, std::max(mf.tol(), 1e-8), 50)
 {
 }
 
@@ -798,7 +798,7 @@ CASSCFResult CASSCF<Method>::solve(Frame& frame, Write write, int cap, cpu::Cont
     if (gradient)
     {
         *gradient = internal::casscf_gradient(*loop_->cycle, result.density);
-        internal::add_dispersion_forces(frame, mf.d4, *gradient);
+        internal::add_dispersion_forces(frame, mf.dispersion(), *gradient);
         write_gradient(frame, *gradient);
     }
     return result;
@@ -840,7 +840,7 @@ GradientResult CASSCF<Method>::calc_forces(Frame& frame)
 {
     if (!weights_.empty())
         throw std::invalid_argument("CASSCF forces require a single unweighted root");
-    if (mf_->x2c)
+    if (mf_->x2c())
         throw std::invalid_argument("CASSCF forces require a nonrelativistic reference");
     GradientResult gradient;
     solve(frame, Write::None, max_macro, nullptr, &gradient);
@@ -915,9 +915,9 @@ NEVPT2Result NEVPT2<Method>::calc_energy(Frame& frame, int ncas, int nelecas)
     if (!cache || !cache->expand_unscreened_coulomb(packed, mf.integral_view_().spherical()))
         mf.materialize_eri_();
     using Reference = CASSCF<Method>;
-    Reference reference(mf, ncas, nelecas, std::max(mf.tol, 1e-8), 50);
+    Reference reference(mf, ncas, nelecas, std::max(mf.tol(), 1e-8), 50);
     typename Reference::Loop::Hold hold(*reference.loop_, mf.integral_view_(), mf.determinant(), mf.energy(), ncas,
-                                        nelecas, CasscfCycle::Nevpt2Reference{packed.storage(), mf.tol});
+                                        nelecas, CasscfCycle::Nevpt2Reference{packed.storage(), mf.tol()});
     auto& cycle = *reference.loop_->cycle;
     if (cycle.n_mo > 64)
         throw std::invalid_argument("NEVPT2: determinant strings support at most 64 spatial orbitals");
@@ -1152,7 +1152,7 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
                                     "gradients "
                                     "are not implemented (no fallback). Use RHF.");
     }
-    if (mf.ri != RI::None)
+    if (mf.density_fitting() != RI::None)
     {
         throw std::invalid_argument("CCSD::calc_forces: RI-CCSD gradients are not implemented — set "
                                     "ri=RI::None");
@@ -1169,7 +1169,7 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
     const CCSDResult corr = solve_amplitudes(frame, Write::None, prior, max_iter, nested);
     GradientResult gr =
         internal::ccsd_analytic_forces(frame, mf.integral_view_(), mf.determinant(), mf.energy(), corr.e_corr);
-    internal::add_dispersion_forces(frame, mf.d4, gr);
+    internal::add_dispersion_forces(frame, mf.dispersion(), gr);
     mf.last_grad_ = gr;
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
@@ -1302,7 +1302,7 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
                                         "and tolerance and all-electron CCSD");
         }
         auto& mf = *mf_;
-        if (mf.periodic || mf.ri != RI::None || mf.coulomb != Coulomb::Direct || !mf.ecp.empty())
+        if (mf.periodic() || mf.density_fitting() != RI::None || mf.coulomb() != Coulomb::Direct || !mf.ecp().empty())
         {
             throw std::invalid_argument("Charged EOM requires molecular all-electron RHF with exact "
                                         "integrals");

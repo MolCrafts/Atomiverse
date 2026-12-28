@@ -48,14 +48,9 @@ cpu::scf::SlaterDeterminant garbage_determinant(int n, int nocc)
 
 cpu::scf::internal::ScfGradient make_grad(cpu::scf::SpinType spin)
 {
-    return cpu::scf::internal::ScfGradient{cpu::scf::MeanFieldType::HF,
-                                           spin,
-                                           cpu::xc::XCType::LSDA,
-                                           cpu::scf::GridLevel::SG0,
-                                           0,
-                                           0,
-                                           false,
-                                           /*d4=*/false};
+    return cpu::scf::internal::ScfGradient{cpu::scf::MeanFieldType::HF, spin, cpu::xc::XCType::LSDA,
+                                           cpu::scf::GridLevel::SG0,    0,    0,
+                                           /*dispersion=*/std::nullopt};
 }
 
 } // namespace
@@ -173,7 +168,7 @@ static void check(bool restricted)
     std::copy_n(density, n * n, pa.data());
     std::copy_n(density + n * n, n * n, pb.data());
     internal::ScfGradient engine(MeanFieldType::KS, restricted ? SpinType::Restricted : SpinType::Unrestricted,
-                                 cpu::xc::XCType::WB97M, GridLevel::Fine, 0, 0, false, false);
+                                 cpu::xc::XCType::WB97M, GridLevel::Fine, 0, 0, std::nullopt);
     const auto gradient = engine.xc_contribution(ints.view(), pa, pb);
     double max_error = 0;
     for (int d = 0; d < 3; ++d)
@@ -213,7 +208,7 @@ TEST(ScfGradient, XcContributionPreservesInversionAcrossScreenedBlocks)
     density(0, 0) = density(3, 3) = 0.7;
     density(1, 1) = density(2, 2) = 0.3;
     internal::ScfGradient engine(MeanFieldType::KS, SpinType::Restricted, cpu::xc::XCType::PBE0, GridLevel::Fine, 0, 0,
-                                 false, false);
+                                 std::nullopt);
     const auto grad = engine.xc_contribution(ints.view(), density, density);
     EXPECT_GT(std::abs(grad(0, 0)), 1e-5);
     for (int a = 0; a < 2; ++a)

@@ -106,7 +106,7 @@ int main() {
         frame.span(kAtom_z)[i] = 0.74 * i;
     }
     cuda::scf::RHF mf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 200};
-    mf.with_gradient(false);
+    mf.set_compute_force(false);
     mf.calc_energy(frame);
     cuda::scf::TDHF<cuda::scf::RHF> response{mf};
     const auto s = response.solve(1);
@@ -205,7 +205,8 @@ unchanged. The `electronic` style uses eV/Å and `electron` uses Ha/Bohr.
 The analytic path needs memory for packed integrals and the occupied–virtual
 response blocks. For a numerical check use
 `cis.calc_forces(frame, analytic=False, h=1e-4)`. The displacement uses Frame
-length units. Tighten `rhf.conv_tol_grad` when small displacements amplify
+length units. Tighten the `residual` of
+`rhf.set_convergence` when small displacements amplify
 SCF error.
 
 ### Singlet derivative couplings
@@ -229,7 +230,7 @@ for key, column in zip("xyz", xyz.T):
     atoms.insert(key, column.copy())
 frame["atoms"] = atoms
 rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
-rhf.conv_tol_grad = 1e-10
+rhf.set_convergence(rhf.tol, residual=1e-10)
 cis = atv.scf.TDA(rhf)
 d = cis.nac_vectors(frame, state_i=0, state_j=1)
 print(d, cis.nac_strength(frame, 0, 1))
@@ -335,7 +336,7 @@ allow 22000 MB on a host with enough free memory. With a populated CPU
 ```cpp
 using namespace ATV::cpu::scf;
 RHF hf(BasisSet::STO3G, 0, 1e-10, 200);
-hf.max_memory_mb = 22000;
+hf.set_max_memory_mb(22000);
 RTTDHF rt(hf, .01, 10, {0., 0., 1e-4}, false, 10);
 auto trace = rt.run(frame);
 ```
@@ -412,7 +413,8 @@ int main() {
         h2.span(kAtom_z)[i] = 0.74 * i;
     }
     ATV::cuda::scf::RHF hf{cpu::scf::BasisSet::STO3G, 0, 1e-12, 100};
-    hf.with_gradient(false).calc_energy(h2);
+    hf.set_compute_force(false);
+    hf.calc_energy(h2);
     const ATV::cuda::scf::DirectRPA<ATV::cuda::scf::RHF> response{hf};
     const auto result = response.run();
     std::printf("Ec = %.12f Ha\n", result.e_corr);

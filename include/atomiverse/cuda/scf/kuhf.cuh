@@ -30,18 +30,20 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF
   public:
     /// @brief Use electronic native units.
     bool uses_electronic_frame() const override { return true; }
-    /// @brief Basis set. Fixed at construction.
-    const cpu::scf::BasisSet basis;
+    /// @brief Basis set.
+    [[nodiscard]] cpu::scf::BasisSet basis() const { return basis_; }
     /// @brief Monkhorst–Pack divisions. Each entry ≥ 1.
-    const std::array<int, 3> k_mesh;
-    /// @brief Alpha and beta populations across the entire mesh [electrons].
-    const int n_alpha, n_beta;
+    [[nodiscard]] const std::array<int, 3>& k_mesh() const { return k_mesh_; }
+    /// @brief Alpha population across the entire mesh [electrons].
+    [[nodiscard]] int n_alpha() const { return n_alpha_; }
+    /// @brief Beta population across the entire mesh [electrons].
+    [[nodiscard]] int n_beta() const { return n_beta_; }
     /// @brief Cell charge [e].
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief |ΔE| threshold [Hartree].
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Iteration cap.
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
 
     /// @brief Construct device k-point UHF.
     /// @param basis_in Gaussian basis (s functions on this path).
@@ -101,6 +103,13 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF
     void solve(cpu::Frame& frame);
     void release_backend_();
 
+    cpu::scf::BasisSet basis_;
+    std::array<int, 3> k_mesh_;
+    int n_alpha_;
+    int n_beta_;
+    int charge_;
+    double tol_;
+    int max_iter_;
     std::unique_ptr<KuhfLoop> loop_;
     std::vector<int> occupations_;
     double electronic_ha_ = 0;

@@ -141,12 +141,6 @@ class EnergyDelta : public cpu::Criterion
     double tol_ev_ = 0.0;
 };
 
-void require_controls(double tol, int max_iter)
-{
-    if (!(tol > 0.0) || max_iter < 1)
-        throw std::runtime_error("KUHF: tol must be positive and max_iter >= 1");
-}
-
 } // namespace
 
 struct KUHF::Loop
@@ -168,9 +162,11 @@ struct KUHF::Loop
 
 KUHF::KUHF(BasisSet basis_in, std::array<int, 3> k_mesh_in, int n_alpha_in, int n_beta_in, int charge_in, double tol_in,
            int max_iter_in)
-    : basis(basis_in), k_mesh(k_mesh_in), n_alpha(n_alpha_in), n_beta(n_beta_in), charge(charge_in), tol(tol_in),
-      max_iter(max_iter_in), loop_(std::make_unique<Loop>(tol))
+    : basis_(basis_in), k_mesh_(k_mesh_in), n_alpha_(n_alpha_in), n_beta_(n_beta_in), charge_(charge_in), tol_(tol_in),
+      max_iter_(max_iter_in), loop_(std::make_unique<Loop>(tol_))
 {
+    if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
+        throw std::invalid_argument("KUHF: tol must be finite and > 0, max_iter at least 1");
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -189,12 +185,7 @@ KUHF::~KUHF()
     this->shutdown();
 }
 
-KUHF::KUHF(KUHF&& other) noexcept
-    : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(other), basis(other.basis), k_mesh(other.k_mesh),
-      n_alpha(other.n_alpha), n_beta(other.n_beta), charge(other.charge), tol(other.tol), max_iter(other.max_iter),
-      loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_), iterations_(other.iterations_)
-{
-}
+KUHF::KUHF(KUHF&&) noexcept = default;
 
 void KUHF::destroy_on(cpu::Runtime& rt)
 {
@@ -235,12 +226,11 @@ void KUHF::solve(Frame& frame, Write write)
         units::evaluate_in(frame, "electronic", [&](Frame& native) { solve(native, write); });
         return;
     }
-    require_controls(tol, max_iter);
     this->setup_pass(frame);
     try
     {
-        const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-        loop_->cycle = internal::kuhf_cycle_open(frame, basis, mesh, n_alpha, n_beta, charge);
+        const int mesh[3] = {k_mesh_[0], k_mesh_[1], k_mesh_[2]};
+        loop_->cycle = internal::kuhf_cycle_open(frame, basis_, mesh, n_alpha_, n_beta_, charge_);
         struct Release
         {
             Loop* loop = nullptr;
@@ -253,7 +243,7 @@ void KUHF::solve(Frame& frame, Write write)
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
         int executed = 0;
-        for (int it = 0; it < max_iter; ++it)
+        for (int it = 0; it < max_iter_; ++it)
         {
             this->mutable_outer_status().reset();
             this->step_once(it);
@@ -261,7 +251,7 @@ void KUHF::solve(Frame& frame, Write write)
             if (this->poll_criteria_(it) != ATV::Verdict::Continue)
                 break;
         }
-        commit(frame, executed, max_iter, write);
+        commit(frame, executed, max_iter_, write);
         loop_->cycle.reset();
         this->teardown_pass();
     }
@@ -291,9 +281,8 @@ int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
     }
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KUHF: nested run has no Runtime");
-    require_controls(tol, max_iter);
-    const int mesh[3] = {k_mesh[0], k_mesh[1], k_mesh[2]};
-    loop_->cycle = internal::kuhf_cycle_open(frame, basis, mesh, n_alpha, n_beta, charge);
+    const int mesh[3] = {k_mesh_[0], k_mesh_[1], k_mesh_[2]};
+    loop_->cycle = internal::kuhf_cycle_open(frame, basis_, mesh, n_alpha_, n_beta_, charge_);
     struct Release
     {
         Loop* loop = nullptr;
@@ -303,7 +292,7 @@ int KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
                 loop->cycle.reset();
         }
     } release{loop_.get()};
-    const int cap = budget > 0 ? budget : max_iter;
+    const int cap = budget > 0 ? budget : max_iter_;
     const int executed = cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap);
     commit(frame, executed, cap, Write::Accumulate);
     return executed;

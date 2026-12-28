@@ -29,7 +29,7 @@ namespace ATV::cpu::scf
 /// triangle) gain energy through a genuinely noncollinear spin arrangement.
 ///
 /// The initial guess must break collinearity explicitly
-/// (`guess_spin_rotation`): a collinear guess is preserved by the SCF map,
+/// (`set_guess_spin_rotation`): a collinear guess is preserved by the SCF map,
 /// and DIIS then converges onto the collinear UHF stationary point — a
 /// saddle on frustrated systems (test-pinned trap).
 ///
@@ -37,43 +37,38 @@ namespace ATV::cpu::scf
 /// coefficients, no spin–orbit coupling). Analytic nuclear gradients are
 /// supported via the spinor energy-weighted density and the unsymmetrized
 /// four-block exchange contraction (`calc_forces()`). Not supported (throws, no
-/// fallback): `mp2()`, `fci()`, `soscf`, `level_shift`, EDIIS/ADIIS mixers,
+/// fallback): `mp2()`, `fci()`, SOSCF, a level shift, EDIIS/ADIIS mixers,
 /// the ASPC predictor, and non-Hcore initial guesses. Uses
 /// the automatic exact J/K engine, including nonsymmetric spin blocks.
 class GHF : public MeanFieldMethod<GHF>
 {
   public:
-    /// @brief Total electron count N (dimensionless; the spinor aufbau fills
-    ///        the lowest N of the 2n spinors with occupation 1 each).
-    const int n_electrons;
+    /// @brief Electrons N; the aufbau fills the lowest N of the 2n spinors.
+    [[nodiscard]] int n_electrons() const { return n_alpha_; }
 
-    /// @brief Collinearity-breaking initial-guess rotation [radians]. The
-    ///        guess is the noncollinear-magnetism standard "charge density
-    ///        + per-site moments" construction: ½P_c⊗1₂ plus a
-    ///        full-strength local moment on each AO μ pointing along
-    ///        (sin θ_μ, 0, cos θ_μ) in the real-algebra x-z spin plane,
-    ///        θ_μ = `guess_spin_rotation`·μ. The default is a small nonzero
-    ///        angle so the guess is never exactly collinear; 0 keeps the
-    ///        moments parallel (collinear) and lands on a collinear UHF
-    ///        stationary point (the saddle trap on frustrated systems).
-    ///        Strongly frustrated systems want the geometry-adapted angle
-    ///        (2π/3 for the equilateral H3 triangle) to escape the
-    ///        saddle's basin.
-    double guess_spin_rotation = 0.2;
+    /// @brief Angle between the local moments of successive AOs in the initial guess.
+    ///
+    /// The guess is ½P_c⊗1₂ plus a full-strength moment on each AO μ along
+    /// (sin θ_μ, 0, cos θ_μ) in the x-z spin plane, θ_μ = angle·μ. With 0 the
+    /// moments are parallel, the SCF map keeps them so, and the run ends on a
+    /// collinear UHF stationary point — a saddle on frustrated systems. Those
+    /// want the angle of their geometry (2π/3 for the equilateral H3 triangle).
+    /// @param angle [radians], finite.
+    void set_guess_spin_rotation(double angle);
+    /// @brief Rotation of the guess moments [radians].
+    [[nodiscard]] double guess_spin_rotation() const { return guess_spin_rotation_; }
 
     /// @brief Construct GHF (Hcore guess, 0.7 damping, DIIS 6 vectors from
     ///        iteration 5, energy tolerance 1e-8 Ha, automatic exact J/K, no
     ///        nested-force write).
     /// @param basis Basis set.
     /// @param n_electrons Total electrons N (dimensionless, > 0).
+    /// @throws std::invalid_argument when n_electrons is not positive.
     GHF(BasisSet basis, int n_electrons);
     std::string name() const { return "ghf"; }
 
-  protected:
-    /// @brief Occupation from the `n_electrons` member: the spinor channel
-    ///        carries all N electrons (β channel unused).
-    /// @throws std::invalid_argument when `n_electrons` was not set (≤ 0).
-    void resolve_occupation(int n_electrons) override;
+  private:
+    double guess_spin_rotation_ = 0.2;
 };
 
 } // namespace ATV::cpu::scf

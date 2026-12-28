@@ -75,29 +75,30 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
 {
   public:
     bool uses_electronic_frame() const override { return true; }
-    /// @brief Basis set (set at construction only).
-    const cpu::scf::BasisSet basis;
+    /// @brief Basis set.
+    [[nodiscard]] cpu::scf::BasisSet basis() const { return basis_; }
     /// @brief Alpha electrons (occupation 1 on the lowest α eigenvectors).
-    const int n_alpha;
+    [[nodiscard]] int n_alpha() const { return n_alpha_; }
     /// @brief Beta electrons (occupation 1 on the lowest β eigenvectors).
-    const int n_beta;
+    [[nodiscard]] int n_beta() const { return n_beta_; }
     /// @brief Molecular charge [e]. `n_alpha + n_beta` must equal ΣZ − charge.
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief Density residual Frobenius tolerance [dimensionless].
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Maximum SCF iterations [dimensionless].
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @brief Virtual-orbital level shift λ [Hartree], both spins (0 = off).
-    const double level_shift;
+    [[nodiscard]] double level_shift() const { return level_shift_; }
 
-    /// @brief Nested Evaluate may assemble forces after SCF. Mutable only
-    ///        for `with_gradient`. Standalone `calc_forces()` always computes them.
-    bool compute_force = true;
+    /// @brief Assemble nuclear forces when a loop calls the method (default true).
+    ///        `calc_forces()` always computes them.
+    void set_compute_force(bool enabled) { compute_force_ = enabled; }
+    /// @brief Whether a loop gets forces.
+    [[nodiscard]] bool compute_force() const { return compute_force_; }
 
     /// @brief Request normalized Löwdin populations on standalone runs.
     /// @param enabled Enable analysis after convergence.
-    /// @return This method.
-    UHF& with_lowdin(bool enabled = true) &;
+    void set_lowdin(bool enabled = true);
 
     /// @brief Retain the latest successful standalone Löwdin analysis.
     /// @return Immutable snapshot, valid across reruns and method destruction.
@@ -123,22 +124,9 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     UHF(const UHF&) = delete;
     UHF& operator=(const UHF&) = delete;
 
-    /// @brief Enable or disable nested force assembly.
-    UHF& with_gradient(bool enabled) & noexcept
-    {
-        compute_force = enabled;
-        return *this;
-    }
-    /// @brief Enable or disable nested force assembly (rvalue).
-    UHF&& with_gradient(bool enabled) && noexcept
-    {
-        compute_force = enabled;
-        return std::move(*this);
-    }
-
     bool provides_energy() const override { return true; }
-    bool provides_force() const override { return compute_force; }
-    int default_budget() const override { return max_iter; }
+    bool provides_force() const override { return compute_force_; }
+    int default_budget() const override { return max_iter_; }
 
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
@@ -212,6 +200,14 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     void assemble_forces_(cuda::Context& ctx, cuda::Frame& frame);
     void pull_energy_(cuda::Context& ctx, cuda::Frame& frame);
 
+    cpu::scf::BasisSet basis_;
+    int n_alpha_;
+    int n_beta_;
+    int charge_;
+    double tol_;
+    int max_iter_;
+    double level_shift_;
+    bool compute_force_;
     std::unique_ptr<UhfLoopState> loop_;
     double energy_ha_ = 0.0;
     bool energy_available_ = false;

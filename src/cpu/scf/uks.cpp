@@ -28,36 +28,29 @@ UKS::UKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
 
 UKS::UKS(BasisSet basis_in, int na, int nb, std::shared_ptr<const ATV::electronic::XcFunctional> functional,
          int charge_in)
-    : MeanFieldMethod<UKS>(basis_in, charge_in), n_alpha(na), n_beta(nb),
-      xc(select_functional_(std::move(functional), ATV::electronic::XcSpin::Collinear))
+    : MeanFieldMethod<UKS>(basis_in, charge_in)
 {
+    select_functional_(std::move(functional), ATV::electronic::XcSpin::Collinear);
     spin_ = SpinType::Unrestricted;
     method_ = MeanFieldType::KS;
-    xc_type_ = xc;
-    init_guess = InitGuess::Hcore;
+    set_electrons_("UKS", na, nb);
+    set_init_guess(InitGuess::Hcore);
     // Take the first density update undamped. Damping can stabilize a higher
     // SCF solution for the water radical cation.
-    damping_factor = xc == xc::XCType::WB97M ? 0.0 : 0.5;
-    diis_max_vectors = 6;
-    diis_start_iter = 1;
-    tol = 1e-8;
-}
-void UKS::resolve_occupation(int /*n_electrons*/)
-{
-    xc_type_ = xc;
-    n_alpha_ = n_alpha;
-    n_beta_ = n_beta;
+    set_damping(xc_type_ == xc::XCType::WB97M ? 0.0 : 0.5);
+    set_diis(6);
+    set_convergence(1e-8);
 }
 
 DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to)
 {
     *has_result_sp_ = false;
-    if (n_alpha <= 0 || n_beta < 0 || from < 0 || from >= n_alpha || to < n_alpha)
+    if (from < 0 || from >= n_alpha_ || to < n_alpha_)
         throw std::invalid_argument("UKS::delta_scf requires an occupied to virtual alpha promotion");
 
     using Spin = SlaterDeterminant::Spin;
-    PromotionScope restore{*this, mom, std::move(mom_ref_C_alpha_), std::move(mom_ref_C_beta_), frame};
-    mom = MomStyle::Off;
+    PromotionScope restore{*this, mom_, std::move(mom_ref_C_alpha_), std::move(mom_ref_C_beta_), frame};
+    mom_ = MomStyle::Off;
 
     SCFInitialGuess ground_seed;
     calc_energy(std::as_const(frame), &ground_seed);
@@ -69,7 +62,7 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to)
     const int ground_iterations = iterations();
     SCFInitialGuess seed;
     const auto det_ex = prepare_promotion_(from, to, seed);
-    mom = MomStyle::IMOM;
+    mom_ = MomStyle::IMOM;
     calc_energy(frame, &seed);
     if (!converged())
         throw std::runtime_error("UKS::delta_scf: excited-state IMOM SCF did not converge (" + stop_reason() + ")");
@@ -83,7 +76,7 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to)
     out.iterations = iterations();
 
     const auto& final_det = determinant();
-    if (final_det.n_electrons(Spin::alpha) != n_alpha || final_det.n_electrons(Spin::beta) != n_beta)
+    if (final_det.n_electrons(Spin::alpha) != n_alpha_ || final_det.n_electrons(Spin::beta) != n_beta_)
         throw std::runtime_error("UKS::delta_scf: changed spin populations");
     // q(v) = (S v)^T P_alpha (S v) in the original ground MO basis.
     const auto& coefficients = final_det.coefficients(Spin::alpha);

@@ -412,11 +412,11 @@ void NPA<Method>::run(cpu::Frame& frame)
     else
         method_.run_(frame, &values);
     const auto& z = method_.host_Z_;
-    const int electrons = std::accumulate(z.begin(), z.end(), 0) - method_.charge;
+    const int electrons = std::accumulate(z.begin(), z.end(), 0) - method_.charge();
     int spin = 0;
     if constexpr (std::is_same_v<Method, UHF>)
-        spin = method_.n_alpha - method_.n_beta;
-    Basis::publish(frame, z, values, electrons, method_.charge, spin);
+        spin = method_.n_alpha() - method_.n_beta();
+    Basis::publish(frame, z, values, electrons, method_.charge(), spin);
 }
 template class NPA<RHF>;
 template class NPA<UHF>;

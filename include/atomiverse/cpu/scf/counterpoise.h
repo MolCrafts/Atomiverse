@@ -4,7 +4,7 @@
 /// Pure orchestration over a concrete mean-field method: five serial SCF
 /// runs on a dimer Frame (dimer, monomer A, monomer B, A-in-AB-basis with B
 /// ghost, B-in-AB-basis with A ghost). No Driver subclass, no Component, no
-/// Plan registration. Ghost markers live on the method (`ghost_atoms`),
+/// Plan registration. Ghost markers live on the method (`set_ghost_atoms`),
 /// never on Frame.
 ///
 /// Sign convention (locked; matches the CounterpoiseResult comment, unit tests,
@@ -72,26 +72,26 @@ class Counterpoise
   public:
     /// @brief Run the five-SCF Boys–Bernardi counterpoise sequence.
     ///
-    /// Temporarily rewrites `m.ghost_atoms`, restored on exit even if an
+    /// Temporarily replaces the ghost atoms of `m`, restored on exit even if an
     /// SCF throws. Geometry is const — uses
     /// `Method::calc_energy(const Frame&)`. Energies are read from `m.energy()`
     /// [Hartree].
     ///
     /// @tparam Method Concrete mean-field type (e.g. `RHF`) exposing
-    ///         `ghost_atoms`, `charge`, `calc_energy(const Frame&)`, `energy()`,
+    ///         `set_ghost_atoms()`, `ghost_atoms()`, `charge()`, `calc_energy(const Frame&)`, `energy()`,
     ///         `reset_history()`, `iterations()` and `converged()`.
     /// @param dimer Full complex geometry (Å); left untouched.
     /// @param m     Neutral method (charge 0) whose basis and knobs apply to
     ///              all five SCFs.
     /// @return CounterpoiseResult with all components [Hartree].
-    /// @throws std::invalid_argument when `m.charge != 0` (charged fragments
+    /// @throws std::invalid_argument when `m.charge() != 0` (charged fragments
     ///         are out of scope).
     /// @throws std::runtime_error when any of the five SCFs fails to
     ///         converge (no fallback).
     template <typename Method>
     CounterpoiseResult run(const Frame& dimer, Method& m) const
     {
-        if (m.charge != 0)
+        if (m.charge() != 0)
         {
             throw std::invalid_argument("cpu::scf::Counterpoise: the method must be neutral "
                                         "(charge 0); charged fragments are out of scope");
@@ -135,16 +135,16 @@ class Counterpoise
             std::vector<int> ghost;
             ~Restore()
             {
-                m.ghost_atoms = std::move(ghost);
+                m.set_ghost_atoms(std::move(ghost));
                 m.reset_history();
             }
-        } restore{m, m.ghost_atoms};
+        } restore{m, m.ghost_atoms()};
 
         CounterpoiseResult r;
 
         auto solve = [&](const Frame& frame, const std::vector<int>& ghosts, int leg, const char* name) {
             m.reset_history();
-            m.ghost_atoms = ghosts;
+            m.set_ghost_atoms(ghosts);
             m.calc_energy(frame);
             if (!m.converged())
                 throw std::runtime_error(std::string("cpu::scf::Counterpoise: ") + name + " SCF did not converge");

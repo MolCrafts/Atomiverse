@@ -149,7 +149,7 @@ skips the gradient work:
 
 ```cpp
 auto scf = make_quantum();
-scf.with_gradient(false);                 // energy only
+scf.set_compute_force(false);             // energy only
 
 cpu::single_point(frame, scf);            // frame.meta.get(kEnergy) (eV) populated
 double e_ha = scf.energy();   // and in Hartree on the method
@@ -200,7 +200,9 @@ sim.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 0.5});   // NVT
 sim.set_evaluator(make_classical());
 sim.set_neighbor(cpu::md::NeighborList<>{6.8, 0.3});
 //   ── OR ── AIMD (swap the force provider):
-sim.on(md::Phase::force).add(make_quantum().predictor(3));
+auto quantum = make_quantum();
+quantum.set_predictor(3);
+sim.on(md::Phase::force).add(std::move(quantum));
 
 sim.set_thermo(100);
 sim.build();
@@ -210,10 +212,10 @@ sim.run(frame, n_steps);
 The two method knobs that appear here are the workflow-tuning levers
 this chapter is really about:
 
-- **`with_gradient(bool)`** — on by default (writes the `kAtom_fx/fy/fz`
+- **`set_compute_force(bool)`** — on by default (writes the `kAtom_fx/fy/fz`
   columns); turn it off for energy-only single points, where it also stops the
   method touching the force columns.
-- **`predictor(order)`** — the ASPC density predictor-corrector. For MD it
+- **`set_predictor(order)`** — the ASPC density predictor-corrector. For MD it
   extrapolates the density matrix from previous steps, cutting the SCF
   iteration count by 30–50% on production-scale systems (see the AIMD deep-dive
   below). It is a *dynamics* optimization — meaningful only when the geometry
@@ -241,15 +243,15 @@ last $K$ steps is a far better SCF guess than a generic one. In Atomiverse it is
 one method call with a full signature:
 
 ```cpp
-scf.predictor(/*order=*/3, /*corrector_steps=*/2,
-              /*corrector_tol=*/1e-4, /*fallback=*/true);
+scf.set_predictor(/*order=*/3, /*corrector_steps=*/2,
+                  /*corrector_tol=*/1e-4, /*fallback=*/true);
 ```
 
 On production-scale AIMD (water, peptides, transition-metal complexes), ASPC
 commonly cuts the SCF iteration count by 30–50%, bringing the per-step cost to
 roughly $1.2\times$ a single fresh SCF. For very small systems the picture
 flips — each SCF converges so fast that ASPC's bookkeeping overhead exceeds the
-savings — so treat `predictor(order)` as a production lever, not a universal win.
+savings — so treat `set_predictor(order)` as a production lever, not a universal win.
 
 **Reading the output.** A typical AIMD run prints:
 

@@ -13,7 +13,7 @@ namespace atv_perf::water_chain
 inline void reset_host(std::optional<ATV::cpu::scf::UHF>& host, int alpha)
 {
     host.emplace(ATV::cpu::scf::BasisSet::STO3G, alpha, alpha - 1, 1, 1e-12, kMaxIterations);
-    host->conv_tol_grad = 1e-10;
+    host->set_convergence(host->tol(), 1e-10);
 }
 
 inline auto cation(Session& s)
@@ -51,7 +51,7 @@ inline auto cation(Session& s)
     // Prepare the common open-shell density outside the timed pair.
     // Both solvers still canonicalize their own orbitals before MP2.
     cpu::scf::UHF seed(basis, alpha, beta, 1, 1e-12, kMaxIterations);
-    seed.conv_tol_grad = 1e-12;
+    seed.set_convergence(seed.tol(), 1e-12);
     seed.calc_energy(frame);
     if (!seed.converged())
         throw std::runtime_error("UHF seed did not converge");

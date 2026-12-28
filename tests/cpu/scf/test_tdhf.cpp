@@ -35,7 +35,7 @@ TEST(TDA, ForcesRejectsInvalidArgumentsBeforeReference)
     EXPECT_THROW(td.calc_forces(frame, -1), std::invalid_argument);
     EXPECT_THROW(td.calc_forces(frame, std::numeric_limits<int>::max()), std::invalid_argument);
     EXPECT_THROW(td.calc_forces(frame, 0, 0, false), std::invalid_argument);
-    rhf.periodic = true;
+    rhf.set_periodic(true);
     EXPECT_THROW(td.calc_forces(frame), std::invalid_argument);
 }
 

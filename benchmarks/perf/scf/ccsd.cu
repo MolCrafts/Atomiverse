@@ -36,7 +36,7 @@ ATV_PERF_CASE(s, {"cuda-ccsd.energy",
     if (s.param_number("twin", 1))
     {
         cpu::scf::RHF reference{basis, 0, 1e-12, water_chain::kMaxIterations};
-        reference.conv_tol_grad = 1e-11;
+        reference.set_convergence(1e-12, 1e-11);
         cpu::scf::CCSD<cpu::scf::RHF> twin{reference};
         const auto start = std::chrono::steady_clock::now();
         const auto ref = twin.calc_energy(frame);

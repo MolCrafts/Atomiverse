@@ -23,15 +23,15 @@ using namespace ATV;
 TEST(DHF, ConstructorStoresChargeToleranceAndIterationCap)
 {
     cpu::scf::DHF dhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80};
-    EXPECT_EQ(dhf.charge, 0);
-    EXPECT_DOUBLE_EQ(dhf.tol, 1e-10);
-    EXPECT_EQ(dhf.max_iter, 80);
+    EXPECT_EQ(dhf.charge(), 0);
+    EXPECT_DOUBLE_EQ(dhf.tol(), 1e-10);
+    EXPECT_EQ(dhf.max_iter(), 80);
 }
 
 TEST(DHF, DefaultBudgetIsIterationCap)
 {
     cpu::scf::DHF dhf{cpu::scf::BasisSet::STO3G, 0, 1e-10, 80};
-    EXPECT_EQ(dhf.default_budget(), dhf.max_iter);
+    EXPECT_EQ(dhf.default_budget(), dhf.max_iter());
 }
 
 TEST(DHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)

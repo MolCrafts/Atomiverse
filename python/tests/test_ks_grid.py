@@ -21,8 +21,8 @@ def test_ks_grid_policy(method, kwargs, default):
     solver = getattr(_cpp, method)(**kwargs)
     assert solver.grid == default
     for policy in ["Fine", "SG0", "SG1"]:
-        solver.grid = policy
+        solver.set_grid(policy)
         assert solver.grid == policy
     with pytest.raises(ValueError, match="SG0, SG1 or Fine"):
-        solver.grid = "unknown"
+        solver.set_grid("unknown")
     assert solver.grid == "SG1"

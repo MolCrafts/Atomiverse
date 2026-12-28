@@ -17,18 +17,12 @@ RKS::RKS(BasisSet basis_in, xc::XCType xc_in, int charge_in)
 }
 
 RKS::RKS(BasisSet basis_in, std::shared_ptr<const ATV::electronic::XcFunctional> functional, int charge_in)
-    : MeanFieldMethod<RKS>(basis_in, charge_in),
-      xc(select_functional_(std::move(functional), ATV::electronic::XcSpin::Restricted))
+    : MeanFieldMethod<RKS>(basis_in, charge_in)
 {
+    select_functional_(std::move(functional), ATV::electronic::XcSpin::Restricted);
     spin_ = SpinType::Restricted;
     method_ = MeanFieldType::KS;
-    xc_type_ = xc;
-    init_guess = InitGuess::MINAO;
-    damping_factor = 0.0;
-    grid_level = GridLevel::Fine;
-    diis_max_vectors = 8;
-    diis_start_iter = 1;
-    tol = 1e-9;
+    set_grid(GridLevel::Fine);
 }
 
 double RKS::grid_electrons() const
@@ -47,7 +41,6 @@ double RKS::grid_xc_energy() const
 
 void RKS::resolve_occupation(int n_electrons)
 {
-    xc_type_ = xc;
     n_alpha_ = n_electrons / 2;
     n_beta_ = n_electrons / 2;
 }

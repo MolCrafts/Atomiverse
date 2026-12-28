@@ -489,7 +489,7 @@ double CCSD<RHF>::retrieve_result_(cuda::Context& ctx)
 CCSD<RHF>::CCSD(RHF& mf, bool use_diis, int core, double tolerance, int cap)
     : diis(use_diis), frozen(core), tol(tolerance), max_iter(cap), mf_(mf)
 {
-    if (frozen != 0 || !(tol > 0) || !std::isfinite(tol) || max_iter < 1 || mf.level_shift != 0)
+    if (frozen != 0 || !(tol > 0) || !std::isfinite(tol) || max_iter < 1 || mf.level_shift() != 0)
         throw std::invalid_argument("CCSD requires an unshifted all-electron RHF, positive finite "
                                     "tolerance and iteration cap");
 }
@@ -507,7 +507,7 @@ cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame)
         auto& ctx = mf_.backend_->context();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        mf_.drive_loop_(ctx, mf_.backend_->frame(), mf_.max_iter, false, true, this);
+        mf_.drive_loop_(ctx, mf_.backend_->frame(), mf_.max_iter(), false, true, this);
         storage_.reset();
         if (!result_.converged)
             throw std::invalid_argument("CCSD: amplitudes did not converge within the iteration cap");

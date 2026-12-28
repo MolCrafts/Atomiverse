@@ -4,7 +4,7 @@
 /// **Internal SCF helper.** Does NOT inherit `cpu::Component`. Builds the
 /// exact two-component one-electron core Hamiltonian h^X2C from {S, T, V, W}
 /// in the contracted AO basis (no uncontract refinement). Used only when
-/// `MeanFieldMethod::x2c == true`.
+/// `MeanFieldMethod::set_x2c(true)`.
 ///
 /// Working equations (Kutzelnigg–Liu; Peng–Reiher review): modified Dirac
 /// matrix h = [[V, T], [T, W/(4c²)−T]] with metric M = [[S, 0], [0, T/(2c²)]];

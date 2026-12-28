@@ -23,24 +23,25 @@ bool QmmmOniom::Middle::same_method() const
     if (const auto* i = dynamic_cast<const scf::RHF*>(intermediate.engine()))
     {
         const auto* s = dynamic_cast<const scf::RHF*>(model.engine());
-        if (!s || i->basis != s->basis || i->ecp != s->ecp || i->x2c != s->x2c || i->ri != s->ri ||
-            i->aux_basis != s->aux_basis || i->coulomb != s->coulomb || i->periodic || s->periodic ||
-            !s->ghost_atoms.empty() || !i->ghost_atoms.empty() || i->external_field != s->external_field ||
-            i->mom != s->mom)
+        if (!s || i->basis() != s->basis() || i->ecp() != s->ecp() || i->x2c() != s->x2c() ||
+            i->density_fitting() != s->density_fitting() || i->aux_basis() != s->aux_basis() ||
+            i->coulomb() != s->coulomb() || i->periodic() || s->periodic() || !s->ghost_atoms().empty() ||
+            !i->ghost_atoms().empty() || i->external_field() != s->external_field() || i->mom() != s->mom())
         {
             throw std::invalid_argument("ONIOM requires matching molecular "
                                         "middle Hamiltonians without ghosts");
         }
         // Only plain, history-independent RHF has a known cancellation rule.
         const auto settings = [](const scf::RHF& r) {
-            return std::tie(r.charge, r.lindep_threshold, r.cfmm_order, r.cfmm_threshold, r.tol, r.conv_tol_grad,
-                            r.conv_tol_dm, r.max_iter, r.init_guess, r.use_diis, r.diis_max_vectors, r.diis_start_iter,
-                            r.damping_factor, r.mixer, r.mixer_switch_tol, r.level_shift, r.soscf, r.soscf_start,
-                            r.soscf_max_micro, r.soscf_trust, r.max_memory_mb, r.mpi, r.compute_force, r.d4);
+            return std::tuple(r.charge(), r.linear_dependency_threshold(), r.cfmm_order(), r.cfmm_threshold(), r.tol(),
+                              r.residual_tol(), r.density_tol(), r.max_iter(), r.init_guess(), r.diis_history(),
+                              r.diis_start(), r.damping(), r.mixer(), r.mixer_switch_tol(), r.level_shift(), r.soscf(),
+                              r.soscf_start(), r.soscf_max_micro(), r.soscf_trust(), r.max_memory_mb(), r.mpi(),
+                              r.compute_force(), r.dispersion());
         };
         return typeid(*i) == typeid(scf::RHF) && typeid(*s) == typeid(scf::RHF) && i->trial_invariant() &&
-               s->trial_invariant() && i->point_charges.empty() && s->point_charges.empty() &&
-               i->mom == scf::MomStyle::Off && settings(*i) == settings(*s);
+               s->trial_invariant() && i->point_charges().empty() && s->point_charges().empty() &&
+               i->mom() == scf::MomStyle::Off && settings(*i) == settings(*s);
     }
 #endif
     return false;

@@ -14,6 +14,8 @@
 
 #ifdef ATV_HAS_HF
 
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -181,13 +183,61 @@ class AccumulatingStub final : public cpu::Potential
 
 } // namespace
 
-TEST(MeanFieldMethod, SetMomReferenceAcceptsEmptyBetaChannel)
+TEST(MeanFieldMethod, SetMomAcceptsEmptyBetaChannel)
 {
     UHF method{BasisSet::STO3G, 1, 0};
     const RealMatrix C = {{1., 0.}, {0., 1.}};
     const RealVector eps = {-0.5, 0.5};
     const SlaterDeterminant det(C, eps, RealVector{0., 1.}, 1, C, eps, RealVector{0., 0.}, 0);
-    EXPECT_NO_THROW(method.set_mom_reference(det));
+    EXPECT_NO_THROW(method.set_mom(MomStyle::MOM, det));
+    EXPECT_EQ(method.mom(), MomStyle::MOM);
+}
+
+TEST(MeanFieldMethod, SettersRejectValuesOutOfRange)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    RHF rhf{BasisSet::STO3G};
+    EXPECT_THROW(rhf.set_convergence(0), std::invalid_argument);
+    EXPECT_THROW(rhf.set_convergence(nan), std::invalid_argument);
+    EXPECT_THROW(rhf.set_convergence(1e-9, 0.0), std::invalid_argument);
+    EXPECT_THROW(rhf.set_convergence(1e-9, {}, -1.0), std::invalid_argument);
+    EXPECT_THROW(rhf.set_max_iter(0), std::invalid_argument);
+    EXPECT_THROW(rhf.set_diis(-1), std::invalid_argument);
+    EXPECT_THROW(rhf.set_damping(1.5), std::invalid_argument);
+    EXPECT_THROW(rhf.set_damping(nan), std::invalid_argument);
+    EXPECT_THROW(rhf.set_grid(75, 0), std::invalid_argument);
+    EXPECT_THROW(rhf.set_ghost_atoms({-1}), std::invalid_argument);
+    EXPECT_THROW(rhf.set_point_charges({{0.0, 0.0, nan, 0.5}}), std::invalid_argument);
+    // A refused call leaves the settings as they were.
+    EXPECT_EQ(rhf.max_iter(), RHF{BasisSet::STO3G}.max_iter());
+    EXPECT_TRUE(rhf.point_charges().empty());
+}
+
+TEST(MeanFieldMethod, ResidualToleranceFollowsEnergyTolerance)
+{
+    RHF rhf{BasisSet::STO3G};
+    rhf.set_convergence(1e-10);
+    EXPECT_DOUBLE_EQ(rhf.residual_tol(), 1e-5);
+    rhf.set_convergence(1e-10, 1e-7);
+    EXPECT_DOUBLE_EQ(rhf.residual_tol(), 1e-7);
+}
+
+// A method that has already solved uses the new grid like a fresh one.
+TEST(MeanFieldMethod, SetGridAfterSolveChangesNextSolve)
+{
+    const auto frame = make_h2_frame();
+    RKS reused{BasisSet::STO3G, cpu::xc::XCType::LSDA};
+    reused.set_convergence(1e-12);
+    reused.calc_energy(frame);
+    const double fine = reused.energy();
+    reused.set_grid(20, 50);
+    reused.calc_energy(frame);
+    RKS fresh{BasisSet::STO3G, cpu::xc::XCType::LSDA};
+    fresh.set_convergence(1e-12);
+    fresh.set_grid(20, 50);
+    fresh.calc_energy(frame);
+    EXPECT_NEAR(reused.energy(), fresh.energy(), 1e-11);
+    EXPECT_GT(std::abs(fine - fresh.energy()), 1e-9);
 }
 
 TEST(MeanFieldMethod, DefaultBudgetIsIterationCap)
@@ -199,7 +249,7 @@ TEST(MeanFieldMethod, DefaultBudgetIsIterationCap)
     static_assert(std::is_base_of_v<cpu::HF, RHF>);
     static_assert(!std::is_base_of_v<cpu::Component, RHF>);
     RHF rhf{BasisSet::STO3G};
-    EXPECT_EQ(rhf.default_budget(), rhf.max_iter);
+    EXPECT_EQ(rhf.default_budget(), rhf.max_iter());
 }
 
 // A Kohn-Sham constructor admits only rho/sigma providers with energy and
@@ -240,7 +290,7 @@ TEST(MeanFieldMethod, EmbeddingSitesReservesAndStoresPointCharges)
     ASSERT_NE(emb, nullptr);
     EXPECT_GE(emb->embedding_sites(1).capacity(), 1u);
     emb->embedding_sites(0) = {{0.0, 0.0, 3.0, 0.5}};
-    EXPECT_EQ(rhf.point_charges.size(), 1u);
+    EXPECT_EQ(rhf.point_charges().size(), 1u);
 }
 
 TEST(MeanFieldMethod, SetSiteSelfEnergyStoresFlag)
@@ -249,7 +299,7 @@ TEST(MeanFieldMethod, SetSiteSelfEnergyStoresFlag)
     cpu::EmbeddingEvaluator* emb = rhf.as_embedding();
     ASSERT_NE(emb, nullptr);
     emb->set_site_self_energy(false);
-    EXPECT_FALSE(rhf.embed_self_energy);
+    EXPECT_FALSE(rhf.embed_self_energy());
 }
 
 // Called as a QmEvaluator under a CPMD or XL-BOMD wrapper, `evaluate()` throws
@@ -309,8 +359,8 @@ TEST(MeanFieldMethod, RunRejectsX2cWithEcpElementNamingTheElement)
     // I2 + x2c + def2-ECP: throws before any SCF work, naming the element.
     auto frame = i2_frame();
     RHF rhf{BasisSet::Def2SVP};
-    rhf.ecp = "def2-ECP";
-    rhf.x2c = true;
+    rhf.set_ecp("def2-ECP");
+    rhf.set_x2c(true);
     try
     {
         rhf.calc_energy(frame);
@@ -328,7 +378,7 @@ TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham)
 {
     cpu::Frame f = make_h2_frame();
     RKS rks{BasisSet::STO3G, cpu::xc::XCType::PBE};
-    rks.soscf = true; // HF-only in this link — no fallback
+    rks.set_soscf(true); // HF-only in this link — no fallback
     EXPECT_THROW(rks.calc_energy(f), std::invalid_argument);
 }
 
@@ -354,8 +404,8 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau)
     UHF automatic{basis, n_alpha, n_beta, charge};
     for (auto* method : {&explicit_aufbau, &automatic})
     {
-        method->init_guess = InitGuess::Hcore;
-        method->max_iter = 1;
+        method->set_max_iter(1);
+        method->set_init_guess(InitGuess::Hcore);
         method->set_threads(1);
     }
     explicit_aufbau.calc_energy(frame, &guess);
@@ -376,11 +426,11 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon)
     frame.span(ATV::kAtom_atomic_number)[0] = 18;
     UHF hcore{BasisSet::Pople631G, 9, 9};
     UHF fallback{BasisSet::Pople631G, 9, 9};
-    fallback.init_guess = InitGuess::MINAO;
+    fallback.set_init_guess(InitGuess::MINAO);
     ::testing::internal::CaptureStdout();
     for (auto* method : {&hcore, &fallback})
     {
-        method->max_iter = 1;
+        method->set_max_iter(1);
         method->set_threads(1);
         method->calc_energy(frame);
     }
@@ -410,7 +460,7 @@ TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy)
     for_each_method([](auto method) {
         SCOPED_TRACE(method.name());
         auto frame = make_h2o();
-        method.max_iter = 2;
+        method.set_max_iter(2);
         EXPECT_NO_THROW(method.calc_energy(frame));
         EXPECT_FALSE(method.converged());
         EXPECT_EQ(method.iterations(), 2);
@@ -423,7 +473,7 @@ TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf)
         SCOPED_TRACE(method.name());
         auto frame = make_h2o();
         frame.span(kAtom_fx)[0] = 7.0;
-        method.max_iter = 2;
+        method.set_max_iter(2);
         EXPECT_THROW(method.calc_forces(frame), std::runtime_error);
         EXPECT_EQ(frame.span(kAtom_fx)[0], 7.0);
     });
@@ -439,8 +489,8 @@ TEST(MeanFieldMethod, RunNestedRejectsUnconvergedScf)
         for (const bool gradient : {false, true})
         {
             auto frame = make_h2o();
-            method.max_iter = 2;
-            method.with_gradient(gradient);
+            method.set_max_iter(2);
+            method.set_compute_force(gradient);
             cpu::Evaluate eval;
             eval.set_units("metal");
             eval.on(evaluate::Phase::evaluate).add_ref(method);
@@ -455,7 +505,7 @@ TEST(MeanFieldMethod, RunNestedAcceptsSmallerBudget)
 {
     auto frame = make_h2o();
     RHF rhf{BasisSet::STO3G};
-    rhf.with_gradient(false);
+    rhf.set_compute_force(false);
     cpu::Evaluate eval;
     eval.set_units("metal");
     eval.on(evaluate::Phase::evaluate).add_ref(rhf, /*order=*/0, /*budget=*/2);
@@ -475,7 +525,7 @@ TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy)
 
     AccumulatingStub stub{kStubEnergy};
     RHF rhf{BasisSet::STO3G};
-    rhf.with_gradient(false);
+    rhf.set_compute_force(false);
 
     cpu::Evaluate eval;
     eval.set_units("metal");

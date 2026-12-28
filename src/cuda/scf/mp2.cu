@@ -384,7 +384,7 @@ MP2::MP2(MP2&& other) noexcept
     other.mf_ = nullptr;
 }
 
-int MP2::default_budget() const { return uhf_ ? uhf_->max_iter : (mf_ ? mf_->max_iter : 0); }
+int MP2::default_budget() const { return uhf_ ? uhf_->max_iter() : (mf_ ? mf_->max_iter() : 0); }
 
 void MP2::build_on(cuda::Context& ctx, cuda::Frame& frame)
 {
@@ -480,7 +480,7 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write, const cpu::scf::S
         auto& ctx = mf_->backend_->context();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        mf_->drive_loop_(ctx, mf_->backend_->frame(), mf_->max_iter, false, true, this, false);
+        mf_->drive_loop_(ctx, mf_->backend_->frame(), mf_->max_iter(), false, true, this, false);
         if (write)
             mf_->teardown_pass(frame, false);
         else

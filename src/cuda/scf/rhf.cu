@@ -228,31 +228,41 @@ struct RhfLoopState
 
 RHF::RHF(cpu::scf::BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, double level_shift_in,
          bool compute_force_in)
-    : basis(basis_in), charge(charge_in), tol(tol_in), max_iter(max_iter_in), level_shift(level_shift_in),
-      compute_force(compute_force_in), loop_(std::make_unique<RhfLoopState>())
+    : basis_(basis_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in), level_shift_(level_shift_in),
+      compute_force_(compute_force_in), loop_(std::make_unique<RhfLoopState>())
 {
+    if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1 || !std::isfinite(level_shift_))
+        throw std::invalid_argument("cuda::scf::RHF: tol must be finite and > 0, max_iter at least 1 and level_shift "
+                                    "finite");
     wire_stages_();
 }
 
-RHF& RHF::with_lowdin(bool enabled) &
+void RHF::set_lowdin(bool enabled) { loop_->analyze = enabled; }
+
+void RHF::set_point_charges(std::vector<cpu::EmbeddingSite> sites, bool self_energy)
 {
-    loop_->analyze = enabled;
-    return *this;
+    for (const auto& s : sites)
+    {
+        if (!std::isfinite(s.x) || !std::isfinite(s.y) || !std::isfinite(s.z) || !std::isfinite(s.q))
+            throw std::invalid_argument("cuda::scf::RHF::set_point_charges: positions and charges must be finite");
+    }
+    point_charges_ = std::move(sites);
+    embed_self_energy_ = self_energy;
 }
 
 std::shared_ptr<const LowdinOutputs> RHF::result_handle() const
 {
     if (!energy_available_ || !loop_->populations)
-        throw std::logic_error("lowdin: call with_lowdin() before standalone run");
+        throw std::logic_error("lowdin: call set_lowdin() before standalone run");
     return loop_->populations;
 }
 
 RHF::~RHF() { release_engine_(); }
 
 RHF::RHF(RHF&& other) noexcept
-    : cuda::Driver<ATV::scf::Phase>(std::move(other)), basis(other.basis), charge(other.charge), tol(other.tol),
-      max_iter(other.max_iter), level_shift(other.level_shift), compute_force(other.compute_force),
-      point_charges(std::move(other.point_charges)), embed_self_energy(other.embed_self_energy),
+    : cuda::Driver<ATV::scf::Phase>(std::move(other)), basis_(other.basis_), charge_(other.charge_), tol_(other.tol_),
+      max_iter_(other.max_iter_), level_shift_(other.level_shift_), compute_force_(other.compute_force_),
+      point_charges_(std::move(other.point_charges_)), embed_self_energy_(other.embed_self_energy_),
       loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_), energy_available_(other.energy_available_),
       iterations_(other.iterations_), last_force_device_(other.last_force_device_),
       last_device_sp_(other.last_device_sp_), host_Z_(std::move(other.host_Z_)),
@@ -261,7 +271,7 @@ RHF::RHF(RHF&& other) noexcept
     other.energy_ha_ = 0.0;
     other.energy_available_ = false;
     other.iterations_ = 0;
-    other.compute_force = false;
+    other.compute_force_ = false;
     other.last_force_device_ = false;
     other.last_device_sp_ = false;
 }
@@ -331,8 +341,8 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool response_refere
         throw std::invalid_argument("cuda::scf::RHF: device frame has no atoms");
     }
     const int* h_Z = host_Z_.data();
-    const cpu::scf::internal::CudaRhfRoute route = cpu::scf::internal::classify_cuda_rhf(basis, h_Z, natm);
-    if (loop_->analyze && cpu::scf::angular_convention(basis) != cpu::scf::basis_data::AngularConvention::Cartesian)
+    const cpu::scf::internal::CudaRhfRoute route = cpu::scf::internal::classify_cuda_rhf(basis_, h_Z, natm);
+    if (loop_->analyze && cpu::scf::angular_convention(basis_) != cpu::scf::basis_data::AngularConvention::Cartesian)
         throw std::invalid_argument("lowdin: RHF requires a Cartesian basis");
     if (route.kind == cpu::scf::internal::CudaRhfRouteKind::MissingKernel)
     {
@@ -344,13 +354,13 @@ void RHF::assemble_(cuda::Context& ctx, cuda::Frame& frame, bool response_refere
     loop_->slot.frame = &frame;
     if (route.kind == cpu::scf::internal::CudaRhfRouteKind::Sto3gSp)
     {
-        loop_->slot.cycle = make_device_sp_sto3g_solver(h_Z, natm, charge, tol, level_shift);
+        loop_->slot.cycle = make_device_sp_sto3g_solver(h_Z, natm, charge_, tol_, level_shift_);
     }
     else
     {
-        loop_->slot.cycle = make_device_lgt1_solver(basis, h_Z, natm, charge, tol, level_shift);
+        loop_->slot.cycle = make_device_lgt1_solver(basis_, h_Z, natm, charge_, tol_, level_shift_);
     }
-    if (basis == cpu::scf::BasisSet::STO3G)
+    if (basis_ == cpu::scf::BasisSet::STO3G)
         loop_->order.reserve(ctx.stream);
     loop_->slot.cycle->build(ctx.stream, frame, response_reference, response);
 }
@@ -472,11 +482,11 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     const bool post_hf = correlation || selected || ip;
     if (loop_->analyze && (!retrieve || post_hf || !frame.scalars))
         throw std::invalid_argument("lowdin: requires standalone HF retrieval");
-    if (!point_charges.empty() && (!host_current || post_hf))
+    if (!point_charges_.empty() && (!host_current || post_hf))
         throw std::invalid_argument("Point charges require standalone CUDA RHF");
     if (loop_->reference.C)
         internal::free_workspace_device(loop_->reference);
-    if (response && (post_hf || after || esp || nuclear_forces || loop_->analyze || !point_charges.empty()))
+    if (response && (post_hf || after || esp || nuclear_forces || loop_->analyze || !point_charges_.empty()))
         throw std::invalid_argument("Polarizability requires standalone unembedded RHF");
     if (host_current)
         assemble_(ctx, frame, static_cast<bool>(after), response);
@@ -484,12 +494,12 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
         mount_(ctx, frame);
     loop_->slot.cycle->refresh(ctx.stream, frame, ctx.host_box, loop_->order,
                                host_current && !loop_->positions_bohr.empty() ? loop_->positions_bohr.data() : nullptr);
-    if (!point_charges.empty())
+    if (!point_charges_.empty())
     {
         const auto& ws = loop_->slot.cycle->workspace();
         if (!ws.device_sp_shells)
             throw std::invalid_argument("Point charges require CUDA STO-3G s/p shells");
-        loop_->embedding.emplace().prepare(ws, point_charges, embed_self_energy, ctx.stream);
+        loop_->embedding.emplace().prepare(ws, point_charges_, embed_self_energy_, ctx.stream);
     }
     // Correlation scratch is sized and allocated during setup, before the
     // first HF iteration. The live device orbitals/integrals never leave this
@@ -500,7 +510,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     if (populations)
     {
         npa.emplace(internal::SolverContext{ctx.stream, frame, 0});
-        npa->build(basis, host_Z_, loop_->slot.cycle->workspace().n);
+        npa->build(basis_, host_Z_, loop_->slot.cycle->workspace().n);
     }
     if (esp)
         esp->prepare(static_cast<cudaStream_t>(ctx.stream), &loop_->slot.cycle->workspace());
@@ -512,7 +522,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
         adc.emplace(loop_->slot.cycle->workspace(), *ip, internal::SolverContext{ctx.stream, frame, 0});
     // The through-g benchmark bounds the full commutator, whereas
     // begin() takes the occupied-virtual orbital gradient norm.
-    const bool through_g = basis == cpu::scf::BasisSet::Def2TZVPPD || basis == cpu::scf::BasisSet::Def2TZVPPDCartesian;
+    const bool through_g =
+        basis_ == cpu::scf::BasisSet::Def2TZVPPD || basis_ == cpu::scf::BasisSet::Def2TZVPPDCartesian;
     const double gradient_limit = after               ? ATV::scf::internal::RTImpulse::gradient_limit
                                   : through_g         ? 1e-11 / std::sqrt(2.)
                                   : (esp || response) ? 1e-11
@@ -536,7 +547,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
 
-    const int cap = budget > 0 ? budget : max_iter;
+    const int cap = budget > 0 ? budget : max_iter_;
     this->iterations_ = loop_->slot.cycle->iterate(frame, cap, [&](int i) { step_stages_(ctx, frame, i); }).iterations;
     this->status_.converged = true;
     if (adc)
@@ -617,7 +628,7 @@ void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame)
 
 int RHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
 {
-    return drive_loop_(ctx, frame, budget, compute_force && ctx.exec.forces_requested);
+    return drive_loop_(ctx, frame, budget, compute_force_ && ctx.exec.forces_requested);
 }
 
 void RHF::release_backend_()
@@ -693,7 +704,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
         auto& ctx = backend_->context();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        drive_loop_<MP2>(ctx, backend_->frame(), max_iter, false, true, nullptr, false, nullptr, nullptr, nullptr, {},
+        drive_loop_<MP2>(ctx, backend_->frame(), max_iter_, false, true, nullptr, false, nullptr, nullptr, nullptr, {},
                          &response);
         std::copy_n(response.tensor(), 9, result.data());
         // The validated packet already contains the energy. Retrieving the
@@ -730,9 +741,9 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after, Populations* population
     try
     {
         this->setup_pass(frame);
-        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(), max_iter, compute_force && !populations,
+        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(), max_iter_, compute_force_ && !populations,
                          /*host_current=*/true, nullptr, false, nullptr, nullptr, nullptr, after, nullptr, populations);
-        this->teardown_pass(frame, !populations && compute_force);
+        this->teardown_pass(frame, !populations && compute_force_);
     }
     catch (...)
     {
@@ -766,7 +777,7 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, intern
     try
     {
         this->setup_pass(scratch);
-        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(), max_iter, /*nuclear_forces=*/false,
+        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(), max_iter_, /*nuclear_forces=*/false,
                          /*host_current=*/true, nullptr, false, nullptr, ip, esp);
         release_backend_();
     }
@@ -811,18 +822,18 @@ cpu::scf::GradientResult RHF::calc_forces(cpu::Frame& frame)
     if (ATV::units::needs_conversion(frame, "electronic"))
         return ATV::units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { return calc_forces(native); });
 
-    const bool prev = compute_force;
-    compute_force = true;
+    const bool prev = compute_force_;
+    compute_force_ = true;
     try
     {
         calc_energy(frame);
     }
     catch (...)
     {
-        compute_force = prev;
+        compute_force_ = prev;
         throw;
     }
-    compute_force = prev;
+    compute_force_ = prev;
 
     const int natm = static_cast<int>(frame.nlocal());
     xt::xtensor<double, 2> f = xt::zeros<double>(std::array<std::size_t, 2>{static_cast<std::size_t>(natm), 3});
@@ -845,7 +856,7 @@ cpu::scf::GradientResult RHF::calc_forces(cpu::Frame& frame)
         result.embedding_forces(i, 1) = site.fy;
         result.embedding_forces(i, 2) = site.fz;
     }
-    if (point_charges.empty() && basis == cpu::scf::BasisSet::STO3G && loop_->reference.device_sp_shells)
+    if (point_charges_.empty() && basis_ == cpu::scf::BasisSet::STO3G && loop_->reference.device_sp_shells)
     {
         loop_->positions.clear();
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})

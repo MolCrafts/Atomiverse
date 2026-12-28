@@ -100,8 +100,8 @@ frame.span(kAtom_z)[1] = 1.2075;
 frame.box = cpu::Box::cubic(20.0);
 
 cpu::scf::ROKS roks{cpu::scf::BasisSet::STO3G, /*n_alpha=*/9, /*n_beta=*/7, cpu::xc::XCType::LSDA};
-roks.tol = 1e-12;
-roks.max_iter = 200;
+roks.set_convergence(1e-12);
+roks.set_max_iter(200);
 ```
 
 ## References

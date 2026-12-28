@@ -39,7 +39,7 @@ TEST(SinglePoint, SinglePointRunsBorrowedMethodAndPublishesItsEnergy)
     cpu::scf::RHF borrowed{cpu::scf::BasisSet::STO3G};
     for (auto* method : {&direct, &borrowed})
     {
-        method->with_gradient(false);
+        method->set_compute_force(false);
         method->set_threads(1);
     }
     direct.calc_energy(frame);

@@ -37,6 +37,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h" // CanonicalOrth, build_orthogonalization_matrix
 #include "atomiverse/cpu/observe/mulliken.h"
 #include "atomiverse/cpu/scf/dftd4.h"
+#include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/external_field.h"
 #include "atomiverse/cpu/scf/internal/gradient.h"
@@ -153,7 +154,7 @@ xc::XCType MeanFieldMethod<D>::select_functional_(std::shared_ptr<const ATV::ele
 }
 
 template <typename D>
-MeanFieldMethod<D>::MeanFieldMethod(BasisSet basis_in, int charge_in) : basis(basis_in), charge(charge_in)
+MeanFieldMethod<D>::MeanFieldMethod(BasisSet basis_in, int charge_in) : basis_(basis_in), charge_(charge_in)
 {
 }
 template <typename D>
@@ -161,9 +162,271 @@ MeanFieldMethod<D>::~MeanFieldMethod() = default;
 template <typename D>
 MeanFieldMethod<D>::MeanFieldMethod(MeanFieldMethod&&) = default;
 
-template <typename D>
-void MeanFieldMethod<D>::set_predictor_(int order, int corrector_steps, double corrector_tol, bool fallback)
+// ── Settings ──────────────────────────────────────────────────────────────────
+
+namespace
 {
+
+[[noreturn]] void refuse(const char* setter, const char* rule)
+{
+    throw std::invalid_argument(std::string("MeanFieldMethod::") + setter + ": " + rule);
+}
+
+} // namespace
+
+template <typename D>
+void MeanFieldMethod<D>::set_electrons_(const char* method, int n_alpha, int n_beta, bool excess_alpha)
+{
+    if (n_alpha < 0 || n_beta < 0 || (excess_alpha && n_alpha < n_beta))
+    {
+        throw std::invalid_argument(std::string(method) + ": n_alpha (" + std::to_string(n_alpha) + ") and n_beta (" +
+                                    std::to_string(n_beta) + ") must be nonnegative" +
+                                    (excess_alpha ? ", with the unpaired electrons in alpha (n_alpha >= n_beta)" : ""));
+    }
+    n_alpha_ = n_alpha;
+    n_beta_ = n_beta;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_ghost_atoms(std::vector<int> indices)
+{
+    if (std::ranges::any_of(indices, [](int i) { return i < 0; }))
+        refuse("set_ghost_atoms", "atom indices must be nonnegative");
+    ghost_atoms_ = std::move(indices);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_ecp(std::string family)
+{
+    if (!family.empty())
+        EcpPotential::family_table(family); // throws for an unknown name
+    ecp_ = std::move(family);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_point_charges(std::vector<cpu::EmbeddingSite> sites, bool self_energy)
+{
+    if (!std::ranges::all_of(sites, [](const cpu::EmbeddingSite& s) {
+            return std::isfinite(s.x) && std::isfinite(s.y) && std::isfinite(s.z) && std::isfinite(s.q);
+        }))
+        refuse("set_point_charges", "positions and charges must be finite");
+    point_charges_ = std::move(sites);
+    embed_self_energy_ = self_energy;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_external_field(const std::array<double, 3>& field)
+{
+    if (!std::ranges::all_of(field, [](double f) { return std::isfinite(f); }))
+        refuse("set_external_field", "components must be finite");
+    external_field_ = field;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_exact_exchange(std::optional<double> fraction)
+{
+    if (fraction && (!(*fraction >= 0) || !std::isfinite(*fraction)))
+        refuse("set_exact_exchange", "fraction must be finite and >= 0");
+    set_(exact_exchange_, fraction);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_convergence(double tol, std::optional<double> residual)
+{
+    if (!(tol > 0) || !std::isfinite(tol))
+        refuse("set_convergence", "tol must be finite and > 0 [Hartree]");
+    if (residual && (!(*residual > 0) || !std::isfinite(*residual)))
+        refuse("set_convergence", "residual must be finite and > 0");
+    tol_ = tol;
+    residual_ = residual;
+}
+
+template <typename D>
+double MeanFieldMethod<D>::residual_tol_(double tol) const
+{
+    return residual_.value_or(std::sqrt(tol));
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_max_iter(int n)
+{
+    if (n < 1)
+        refuse("set_max_iter", "the cap must be at least 1");
+    max_iter_ = n;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_diis(int history, int start)
+{
+    if (history < 0 || start < 0)
+        refuse("set_diis", "history and start must be >= 0");
+    diis_history_ = history;
+    diis_start_ = start;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_mixer(MixerKind kind, double switch_tol)
+{
+    if (!(switch_tol >= 0) || !std::isfinite(switch_tol))
+        refuse("set_mixer", "switch_tol must be finite and >= 0");
+    set_(mixer_, kind);
+    set_(mixer_switch_tol_, switch_tol);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_damping(double fraction)
+{
+    if (!(fraction >= 0 && fraction < 1))
+        refuse("set_damping", "fraction must be in [0, 1)");
+    set_(damping_, fraction);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_level_shift(double shift)
+{
+    if (!std::isfinite(shift))
+        refuse("set_level_shift", "shift must be finite [Hartree]");
+    set_(level_shift_, shift);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_linear_dependency_threshold(double threshold)
+{
+    if (!std::isfinite(threshold))
+        refuse("set_linear_dependency_threshold", "threshold must be finite");
+    lindep_threshold_ = threshold;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_soscf(bool enabled, double start, int max_micro, double trust)
+{
+    if (!std::isfinite(start))
+        refuse("set_soscf", "start must be finite");
+    if (max_micro < 1)
+        refuse("set_soscf", "max_micro must be at least 1");
+    if (!(trust > 0) || !std::isfinite(trust))
+        refuse("set_soscf", "trust must be finite and > 0");
+    set_(soscf_, enabled);
+    set_(soscf_start_, start);
+    set_(soscf_max_micro_, max_micro);
+    set_(soscf_trust_, trust);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_mom(MomStyle style, const SlaterDeterminant& reference)
+{
+    if (style == MomStyle::Off)
+        refuse("set_mom", "style must be MOM or IMOM; clear_mom() returns to the Aufbau filling");
+    store_mom_reference_(reference);
+    mom_ = style;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::clear_mom()
+{
+    mom_ = MomStyle::Off;
+    mom_ref_C_alpha_ = RealMatrix{};
+    mom_ref_C_beta_ = RealMatrix{};
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_density_fitting(RI mode, AuxBasis aux_basis)
+{
+    set_(ri_, mode);
+    set_(aux_basis_, aux_basis);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_coulomb(Coulomb kind, int cfmm_order, double cfmm_threshold)
+{
+    if (cfmm_order < 0)
+        refuse("set_coulomb", "cfmm_order must be >= 0");
+    if (!(cfmm_threshold > 0 && cfmm_threshold < 1))
+        refuse("set_coulomb", "cfmm_threshold must be in (0, 1)");
+    set_(coulomb_, kind);
+    set_(cfmm_order_, cfmm_order);
+    set_(cfmm_threshold_, cfmm_threshold);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_grid(GridLevel level)
+{
+    set_(grid_level_, level);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_grid(int n_radial, int n_angular)
+{
+    if (n_radial < 1 || n_angular < 1)
+        refuse("set_grid", "n_radial and n_angular must be at least 1");
+    set_(grid_level_, GridLevel::SG0);
+    set_(n_radial_, n_radial);
+    set_(n_angular_, n_angular);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_max_memory_mb(double megabytes)
+{
+    if (!(megabytes >= 0) || !std::isfinite(megabytes))
+        refuse("set_max_memory_mb", "the budget must be finite and >= 0 [MB]");
+    max_memory_mb_ = megabytes;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::copy_settings_(const MeanFieldMethod& other)
+{
+    ghost_atoms_ = other.ghost_atoms_;
+    ecp_ = other.ecp_;
+    x2c_ = other.x2c_;
+    point_charges_ = other.point_charges_;
+    embed_self_energy_ = other.embed_self_energy_;
+    external_field_ = other.external_field_;
+    dispersion_ = other.dispersion_;
+    exact_exchange_ = other.exact_exchange_;
+    tol_ = other.tol_;
+    residual_ = other.residual_;
+    max_iter_ = other.max_iter_;
+    diis_history_ = other.diis_history_;
+    diis_start_ = other.diis_start_;
+    mixer_ = other.mixer_;
+    mixer_switch_tol_ = other.mixer_switch_tol_;
+    damping_ = other.damping_;
+    level_shift_ = other.level_shift_;
+    lindep_threshold_ = other.lindep_threshold_;
+    soscf_ = other.soscf_;
+    soscf_start_ = other.soscf_start_;
+    soscf_max_micro_ = other.soscf_max_micro_;
+    soscf_trust_ = other.soscf_trust_;
+    init_guess_ = other.init_guess_;
+    ri_ = other.ri_;
+    aux_basis_ = other.aux_basis_;
+    coulomb_ = other.coulomb_;
+    cfmm_order_ = other.cfmm_order_;
+    cfmm_threshold_ = other.cfmm_threshold_;
+    grid_level_ = other.grid_level_;
+    n_radial_ = other.n_radial_;
+    n_angular_ = other.n_angular_;
+    max_memory_mb_ = other.max_memory_mb_;
+    mpi_ = other.mpi_;
+    compute_force_ = other.compute_force_;
+    requested_threads_ = other.requested_threads_;
+    if constexpr (std::is_same_v<D, RHF>)
+    {
+        auto& self = static_cast<RHF&>(*this);
+        const auto& source = static_cast<const RHF&>(other);
+        self.set_periodic(source.periodic());
+        self.set_convergence(other.tol_, other.residual_, source.density_tol());
+    }
+    stages_stale_ = true;
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_predictor(int order, int corrector_steps, double corrector_tol, bool fallback)
+{
+    if (corrector_steps < 1)
+        throw std::invalid_argument("MeanFieldMethod::set_predictor: corrector_steps must be at least 1");
+    if (!(corrector_tol > 0) || !std::isfinite(corrector_tol))
+        throw std::invalid_argument("MeanFieldMethod::set_predictor: corrector_tol must be finite and > 0");
     use_predictor_ = true;
     corrector_steps_ = corrector_steps;
     corrector_tol_ = corrector_tol;
@@ -212,10 +475,10 @@ void MeanFieldMethod<D>::ensure_driver_built_()
 {
     if (driver_built_)
     {
-        if (wired_self_ == this && fock_stage_->ri_ == ri && fock_stage_->aux_basis_ == aux_basis)
+        if (wired_self_ == this && !stages_stale_)
             return;
-        // A move invalidates stage references. Changing either fit setting
-        // invalidates the values captured by the Fock stage.
+        // A move invalidates the references of the stages, a setter the values
+        // that they copied.
         reset_built_driver_();
     }
 
@@ -244,20 +507,20 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     // the exact spin-block J/K engine; the SOSCF stepper builds its own
     // exact-ERI Fock internally and would silently desynchronize from a
     // fitted loop. No silent fallback — throw with the reason.
-    if (ri != RI::None)
+    if (ri_ != RI::None)
     {
         if (rohf)
         {
             throw std::runtime_error("MeanFieldMethod: RI (density fitting) is not wired for "
-                                     "ROHF in this link — use ri = RI::None with ROHF.");
+                                     "ROHF in this link — use set_density_fitting(RI::None).");
         }
         if (generalized)
         {
             throw std::runtime_error("MeanFieldMethod: RI (density fitting) is not wired for "
                                      "GHF (generalized spinor Fock uses exact J/K) — use "
-                                     "ri = RI::None with GHF.");
+                                     "set_density_fitting(RI::None).");
         }
-        if (soscf)
+        if (soscf_)
         {
             throw std::runtime_error("MeanFieldMethod: RI (density fitting) cannot be combined "
                                      "with soscf — the CIAH stepper builds exact-ERI Fock "
@@ -265,48 +528,47 @@ void MeanFieldMethod<D>::ensure_driver_built_()
                                      "fitted SCF loop.");
         }
     }
-    if (coulomb == Coulomb::CFMM && ri != RI::None)
+    if (coulomb_ == Coulomb::CFMM && ri_ != RI::None)
     {
         throw std::runtime_error("MeanFieldMethod: Coulomb::CFMM is mutually exclusive with "
                                  "RI::J/JK — pick one J route (CFMM multipole or density fitting).");
     }
-    if (coulomb == Coulomb::CFMM && generalized)
+    if (coulomb_ == Coulomb::CFMM && generalized)
     {
         throw std::runtime_error("MeanFieldMethod: Coulomb::CFMM is not wired for GHF — use "
-                                 "coulomb = Coulomb::Direct with GHF.");
+                                 "set_coulomb(Coulomb::Direct) with GHF.");
     }
     fock_stage_ = std::make_unique<FockStage>(
-        restricted_, is_hf_, xc_type_, grid_level, n_radial, n_angular, hybrid_alpha_override, fixed_grid,
-        integral_view_(), P_alpha_, P_beta_, F_alpha_, F_beta_, J_, e_xc_grid_, e_exact_exchange_, int_n_alpha_,
-        int_n_beta_, ri, aux_basis, generalized, pcm_.get(), e_solvent_, e_pcm_fock_half_, coulomb, cfmm_order,
-        cfmm_threshold, xc_functional_.get(), max_memory_mb, mpi);
+        restricted_, is_hf_, xc_type_, grid_level_, n_radial_, n_angular_, exact_exchange_.value_or(-1.0),
+        /*fixed_grid=*/nullptr, integral_view_(), P_alpha_, P_beta_, F_alpha_, F_beta_, J_, e_xc_grid_,
+        e_exact_exchange_, int_n_alpha_, int_n_beta_, ri_, aux_basis_, generalized, pcm_.get(), e_solvent_,
+        e_pcm_fock_half_, coulomb_, cfmm_order_, cfmm_threshold_, xc_functional_.get(), max_memory_mb_, mpi_);
     if (rohf)
     {
         rohf_couple_stage_ = std::make_unique<RohfCoupleStage>(S_, P_alpha_, P_beta_, F_alpha_, F_beta_,
                                                                F_alpha_uncoupled_, F_beta_uncoupled_, P_total_);
     }
-    if (soscf)
+    if (soscf_)
     {
         soscf_stepper_ = std::make_unique<internal::SOSCFStepper>(
             restricted_, integral_view_(), n_alpha_, n_beta_, Hcore_, v_nuc_, F_alpha_, F_beta_, P_alpha_, P_beta_,
-            C_alpha_, C_beta_, eig_alpha_, eig_beta_, soscf_max_micro, soscf_trust);
+            C_alpha_, C_beta_, eig_alpha_, eig_beta_, soscf_max_micro_, soscf_trust_);
     }
-    mix_stage_ = std::make_unique<MixStage>(restricted_ || rohf || generalized, use_diis, diis_start_iter,
-                                            diis_max_vectors, level_shift, mixer, mixer_switch_tol, soscf, soscf_start,
-                                            S_, X_, rohf ? P_total_ : P_alpha_, P_beta_, iter_, e_total_, F_alpha_,
-                                            F_beta_, err_alpha_, err_beta_, soscf_active_);
+    mix_stage_ = std::make_unique<MixStage>(restricted_ || rohf || generalized, diis_history_ > 0, diis_start_,
+                                            std::max(diis_history_, 1), level_shift_, mixer_, mixer_switch_tol_, soscf_,
+                                            soscf_start_, S_, X_, rohf ? P_total_ : P_alpha_, P_beta_, iter_, e_total_,
+                                            F_alpha_, F_beta_, err_alpha_, err_beta_, soscf_active_);
     diag_stage_ = std::make_unique<DiagonalizeStage>(restricted_ || rohf || generalized, F_alpha_, F_beta_, S_, X_,
                                                      n_dropped_, C_alpha_, C_beta_, eig_alpha_, eig_beta_,
                                                      soscf_stepper_.get(), soscf_active_);
     density_stage_ = std::make_unique<DensityStage>(
-        restricted_, is_hf_, damping_factor, C_alpha_, C_beta_,
+        restricted_, is_hf_, damping_, C_alpha_, C_beta_,
         rohf ? F_alpha_uncoupled_ : (is_hf_ ? fock_stage_->physical_alpha_ : F_alpha_),
         rohf ? F_beta_uncoupled_ : (is_hf_ ? fock_stage_->physical_beta_ : F_beta_), Hcore_, J_, n_alpha_, n_beta_,
         n_basis_, diis_active_, e_xc_grid_, e_exact_exchange_, v_nuc_, P_alpha_, P_beta_, e_total_, e_one_, e_coulomb_,
-        generalized, e_solvent_, e_pcm_fock_half_, S_, mom, mom_ref_C_alpha_, mom_ref_C_beta_);
-    converged_stage_ =
-        std::make_unique<ScfConverged>(tol, (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(tol),
-                                       restricted_ || rohf || generalized, e_total_, err_alpha_, err_beta_);
+        generalized, e_solvent_, e_pcm_fock_half_, S_, mom_, mom_ref_C_alpha_, mom_ref_C_beta_);
+    converged_stage_ = std::make_unique<ScfConverged>(tol_, residual_tol(), restricted_ || rohf || generalized,
+                                                      e_total_, err_alpha_, err_beta_);
 
     this->on(ATV::scf::Phase::fock).add_ref(*fock_stage_);
     if (rohf)
@@ -331,6 +593,7 @@ void MeanFieldMethod<D>::ensure_driver_built_()
     this->set_serial_on_replica();
     this->build(); // Driver::build — compile the Plan (un-hidden via using).
     driver_built_ = true;
+    stages_stale_ = false;
     wired_self_ = this;
 }
 
@@ -357,7 +620,7 @@ void MeanFieldMethod<D>::build_on(cpu::Runtime& rt)
     // where `cpmd_dt_fs_ = 0` would otherwise propagate the electrons by zero
     // and silently produce a Born-Oppenheimer-looking trajectory with a frozen
     // wavefunction.
-    if (cpmd && !(cpmd_dt_fs_ > 0.0))
+    if (cpmd_ && !(cpmd_dt_fs_ > 0.0))
     {
         throw std::runtime_error("MeanFieldMethod: cpmd requires an MD integrator publishing the "
                                  "timestep — no timestep was pushed into this method (nest it at "
@@ -394,19 +657,19 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
     {
         throw std::runtime_error("MeanFieldMethod: the ASPC predictor is MD-only — rejected MC "
                                  "moves poison the density history and break detailed balance; "
-                                 "disable predictor() for sampling");
+                                 "build the method without set_predictor() for sampling");
     }
     // XL-BOMD engages here and nowhere else: the auxiliary density lives on
     // the nuclear clock, so the nested entry is both the only place it may
     // propagate and the natural place to refuse a second guess owner (and a
     // dissipation order Table I does not have) before any SCF is spent.
-    if (cpmd && ctx.exec.trial_evaluation)
+    if (cpmd_ && ctx.exec.trial_evaluation)
     {
         throw std::runtime_error("MeanFieldMethod: Car-Parrinello propagation "
                                  "cannot score reversible trials");
     }
     engage_xl_bomd_();
-    if (cpmd)
+    if (cpmd_)
     {
         // Production Car-Parrinello step: no SCF at all — a fixed-density
         // evaluation plus one electronic velocity-Verlet advance.
@@ -458,7 +721,7 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
     // The outer loop's per-phase force policy, ANDed down the Context by the
     // Runtime: an energy-only phase (MC's trial `energy`) skips the whole
     // gradient — for a QM method the dominant cost of the sweep.
-    opts.forces = compute_force && ctx.exec.forces_requested;
+    opts.forces = compute_force_ && ctx.exec.forces_requested;
     opts.write_energy = true;
     // THE in-plan entry: the hosting driver owns zeroing (ZeroForces @ -1000,
     // ZeroEnergy @ -999), so every write below is `+=` and a classical
@@ -471,7 +734,7 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
     // truncated solve.
     if (budget > 0)
         opts.max_iter = budget;
-    opts.unconverged = budget > 0 && budget < max_iter ? Unconverged::accept : Unconverged::refuse;
+    opts.unconverged = budget > 0 && budget < max_iter_ ? Unconverged::accept : Unconverged::refuse;
     drive_scf_(f, nullptr, opts);
     return iterations_;
 }
@@ -481,7 +744,7 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
 template <typename D>
 void MeanFieldMethod<D>::engage_xl_bomd_()
 {
-    if (!xl_bomd)
+    if (!xl_bomd_)
     {
         // Turned off (or never on): drop any history so a later re-enable
         // starts a fresh trajectory instead of splicing across the gap.
@@ -498,10 +761,10 @@ void MeanFieldMethod<D>::engage_xl_bomd_()
     {
         throw std::invalid_argument("MeanFieldMethod: xl_bomd and the ASPC density predictor are "
                                     "mutually exclusive (ASPC extrapolates past densities; XL-BOMD "
-                                    "propagates an auxiliary density). Drop predictor(...) or clear "
-                                    "xl_bomd.");
+                                    "propagates an auxiliary density). Drop set_predictor(...) or "
+                                    "XL-BOMD.");
     }
-    if (cpmd)
+    if (cpmd_)
     {
         throw std::invalid_argument("MeanFieldMethod: xl_bomd and cpmd are mutually exclusive "
                                     "(Car-Parrinello propagates the orbital coefficients and never "
@@ -513,12 +776,12 @@ void MeanFieldMethod<D>::engage_xl_bomd_()
     // rather than after the first converged solve). A changed `xl_bomd_k`
     // re-seats: the history belongs to one recursion, not two.
     const bool dual_channel = (spin_ == SpinType::Unrestricted) || (spin_ == SpinType::RestrictedOpen);
-    if (!xl_alpha_ || xl_alpha_->order() != xl_bomd_k)
+    if (!xl_alpha_ || xl_alpha_->order() != xl_bomd_k_)
     {
-        xl_alpha_.emplace(xl_bomd_k);
+        xl_alpha_.emplace(xl_bomd_k_);
         if (dual_channel)
         {
-            xl_beta_.emplace(xl_bomd_k);
+            xl_beta_.emplace(xl_bomd_k_);
         }
         else
         {
@@ -544,7 +807,7 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess, 
         });
         return;
     }
-    if (xc_type_ == xc::XCType::Custom && hybrid_alpha_override > 0)
+    if (xc_type_ == xc::XCType::Custom && exact_exchange_.value_or(0.0) > 0)
         throw std::invalid_argument("Custom XC: exact-exchange overrides are unsupported");
     // ── THE GUESS LADDER ──────────────────────────────────────────────────
     //
@@ -732,7 +995,7 @@ const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const
 {
     if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF> || std::is_same_v<D, ROHF> || std::is_same_v<D, RKS>)
     {
-        if (ri == RI::None && coulomb == Coulomb::Direct && fock_stage_ && ints_ERI_.size() == 0)
+        if (ri_ == RI::None && coulomb_ == Coulomb::Direct && fock_stage_ && ints_ERI_.size() == 0)
         {
             const auto& engine = fock_stage_->hamiltonian_.coulomb_engine();
             if (engine.cached())
@@ -746,22 +1009,17 @@ template <typename D>
 internal::IntegralView MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame, bool compute_pvp)
 {
     // Fill into a temporary, then move into method-owned **fields** (no bag kept).
-    internal::IntegralWorkspace fill{frame, basis,       charge,      false,
-                                     ecp,   ghost_atoms, compute_pvp, std::is_same_v<D, UHF>};
-    if constexpr (requires { static_cast<const D*>(this)->periodic; })
+    internal::IntegralWorkspace fill{frame, basis_,       charge_,     false,
+                                     ecp_,  ghost_atoms_, compute_pvp, std::is_same_v<D, UHF>};
+    if constexpr (std::is_same_v<D, RHF>)
     {
-        if (static_cast<const D*>(this)->periodic)
+        if (static_cast<const D*>(this)->periodic())
         {
-            if (method_ != MeanFieldType::HF || spin_ != SpinType::Restricted)
-            {
-                throw std::invalid_argument("periodic=true is Γ-point closed-shell RHF only — "
-                                            "use cpu::scf::RHF and clear periodic on KS/UHF");
-            }
             if (!frame.box.is_orthorhombic())
-                throw std::invalid_argument("RHF.periodic=true requires an orthorhombic Frame.box");
+                throw std::invalid_argument("a periodic RHF needs an orthorhombic Frame.box");
             if (fill.spherical())
             {
-                throw std::invalid_argument("RHF.periodic=true v1 is Cartesian only (e.g. "
+                throw std::invalid_argument("a periodic RHF takes Cartesian bases only (e.g. "
                                             "BasisSet::STO3G)");
             }
             const double L[3] = {
@@ -826,7 +1084,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 
     restricted_ = (spin_ == SpinType::Restricted);
     is_hf_ = (method_ == MeanFieldType::HF);
-    if (mpi && (!is_hf_ || ri != RI::None || coulomb != Coulomb::Direct || soscf))
+    if (mpi_ && (!is_hf_ || ri_ != RI::None || coulomb_ != Coulomb::Direct || soscf_))
         throw std::invalid_argument("mpi=true currently requires exact HF without SOSCF or RI/CFMM");
     const bool restricted = restricted_;
     const bool is_hf = is_hf_;
@@ -834,7 +1092,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // Ghost atoms are HF-only in this link: KS grids key atomic radii off Z,
     // and a ghost Z=0 would silently pick the wrong radius. Refuse — no
     // fallback (counterpoise for KS is a follow-up chain link).
-    if (!ghost_atoms.empty() && !is_hf)
+    if (!ghost_atoms_.empty() && !is_hf)
     {
         throw std::invalid_argument("MeanFieldMethod::calc_energy: ghost_atoms is non-empty but the "
                                     "method is "
@@ -848,13 +1106,13 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     bool projection_only = false;
     if constexpr (std::is_same_v<D, UHF>)
     {
-        if (opts.seed_only && !guess && init_guess == InitGuess::MINAO && !x2c && ecp.empty() &&
-            internal::default_orbital_ecp(basis).empty() && point_charges.empty() &&
-            external_field == std::array<double, 3>{} &&
-            angular_convention(basis) == basis_data::AngularConvention::Cartesian)
+        if (opts.seed_only && !guess && init_guess_ == InitGuess::MINAO && !x2c_ && ecp_.empty() &&
+            internal::default_orbital_ecp(basis_).empty() && point_charges_.empty() &&
+            external_field_ == std::array<double, 3>{} &&
+            angular_convention(basis_) == basis_data::AngularConvention::Cartesian)
         {
-            AtomList atoms{frame, charge, ghost_atoms};
-            ShellList shells{atoms, basis, /*normalize_sto3g=*/true};
+            AtomList atoms{frame, charge_, ghost_atoms_};
+            ShellList shells{atoms, basis_, /*normalize_sto3g=*/true};
             ints_atoms_ = std::move(atoms.atoms);
             if (minao_supported(integral_view_()))
             {
@@ -870,12 +1128,12 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         }
     }
     const internal::IntegralView ints =
-        projection_only ? integral_view_() : rebuild_integrals_(frame, /*compute_pvp=*/x2c);
+        projection_only ? integral_view_() : rebuild_integrals_(frame, /*compute_pvp=*/x2c_);
     // x2c-1e: replace the non-relativistic core Hamiltonian with the
     // one-step exact-two-component h^X2C. S / ERI / Fock loop are untouched
     // (two-electron integrals stay non-relativistic by definition of
     // x2c-1e). W was assembled only when x2c=true.
-    if (x2c)
+    if (x2c_)
     {
         // RealMatrix is column-major; internal::IntegralWorkspace stores
         // row-major — copy into RealMatrix so the workspace binds cleanly.
@@ -890,9 +1148,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // SOSCF is HF-only in this link: the CIAH Hessian products carry no XC
     // second-order kernel, so a Kohn-Sham run would silently Newton-step the
     // wrong surface. Refuse — no fallback.
-    if (soscf && !is_hf)
+    if (soscf_ && !is_hf)
     {
-        throw std::invalid_argument("MeanFieldMethod::calc_energy: soscf=true is supported for HF "
+        throw std::invalid_argument("MeanFieldMethod::calc_energy: soscf is supported for HF "
                                     "(RHF/UHF) "
                                     "only — the Kohn-Sham orbital Hessian needs the XC second-order "
                                     "kernel, which this SOSCF link does not include. Disable soscf "
@@ -906,21 +1164,21 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     const bool generalized = (spin_ == SpinType::Generalized);
     if (generalized)
     {
-        if (soscf)
+        if (soscf_)
         {
-            throw std::invalid_argument("MeanFieldMethod::calc_energy: soscf=true is not supported for "
+            throw std::invalid_argument("MeanFieldMethod::calc_energy: soscf is not supported for "
                                         "GHF "
                                         "— the CIAH orbital Hessian has no spinor rotation blocks. "
                                         "Disable soscf.");
         }
-        if (std::abs(level_shift) > internal::kLevelShiftSkipThreshold)
+        if (std::abs(level_shift_) > internal::kLevelShiftSkipThreshold)
         {
             throw std::invalid_argument("MeanFieldMethod::calc_energy: level_shift is not supported "
                                         "for GHF "
                                         "— the restricted shift projector 0.5*P is not the spinor "
-                                        "occupied projector. Set level_shift = 0.");
+                                        "occupied projector. Use set_level_shift(0).");
         }
-        if (mixer != MixerKind::CDIIS)
+        if (mixer_ != MixerKind::CDIIS)
         {
             throw std::invalid_argument("MeanFieldMethod::calc_energy: EDIIS/ADIIS mixers are not "
                                         "validated "
@@ -932,7 +1190,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
                                         "ASPC density predictor is not "
                                         "supported for GHF in this link.");
         }
-        if (init_guess != InitGuess::Hcore)
+        if (init_guess_ != InitGuess::Hcore)
         {
             throw std::invalid_argument("MeanFieldMethod::calc_energy: GHF supports InitGuess::Hcore "
                                         "only — "
@@ -947,35 +1205,29 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     const bool rohf = (spin_ == SpinType::RestrictedOpen);
     if (rohf)
     {
-        if (soscf)
+        if (soscf_)
         {
-            throw std::invalid_argument("MeanFieldMethod::calc_energy: soscf=true is not supported for "
+            throw std::invalid_argument("MeanFieldMethod::calc_energy: soscf is not supported for "
                                         "ROHF "
                                         "— the CIAH orbital Hessian does not include the Roothaan "
                                         "coupling terms. Disable soscf.");
         }
-        if (std::abs(level_shift) > internal::kLevelShiftSkipThreshold)
+        if (std::abs(level_shift_) > internal::kLevelShiftSkipThreshold)
         {
             throw std::invalid_argument("MeanFieldMethod::calc_energy: level_shift is not supported "
                                         "for ROHF "
                                         "— the restricted shift projector 0.5*P_tot is not the "
-                                        "open-shell occupied projector. Set level_shift = 0.");
+                                        "open-shell occupied projector. Use set_level_shift(0).");
         }
     }
-    if (mom != MomStyle::Off)
+    if (mom_ != MomStyle::Off)
     {
         if (spin_ == SpinType::Generalized || rohf)
         {
             throw std::invalid_argument("MeanFieldMethod::calc_energy: mom != Off is not supported for "
                                         "ROHF/"
-                                        "GHF in this link — use RHF/UHF/RKS/UKS with set_mom_reference "
+                                        "GHF in this link — use RHF/UHF/RKS/UKS with set_mom "
                                         "or UHF::delta_scf");
-        }
-        if (mom_ref_C_alpha_.size() == 0)
-        {
-            throw std::invalid_argument("MeanFieldMethod::calc_energy: mom != Off requires "
-                                        "set_mom_reference "
-                                        "(or UHF::delta_scf) before run — empty MOM reference");
         }
         if (static_cast<int>(mom_ref_C_alpha_.shape()[1]) != n_alpha_ ||
             (!restricted_ && static_cast<int>(mom_ref_C_beta_.shape()[1]) != n_beta_))
@@ -1015,7 +1267,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // classical; C-PCM = vacuum HF terms on the solvent density + fixed-P
     // finite difference of ΔG_el over the rebuilt cavity).
     const bool field_active =
-        std::abs(external_field[0]) > 0.0 || std::abs(external_field[1]) > 0.0 || std::abs(external_field[2]) > 0.0;
+        std::abs(external_field_[0]) > 0.0 || std::abs(external_field_[1]) > 0.0 || std::abs(external_field_[2]) > 0.0;
     const bool solvent_active = solvent_eps_ > 0.0;
 
     // Apply environment to the n-dimensional Hcore / classical energy
@@ -1023,9 +1275,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // one-electron environment (Frame-pure: env is never parked on Frame).
     RealMatrix H = ints.Hcore;
     double v_nuc = ints.V_nuc;
-    if (!point_charges.empty())
+    if (!point_charges_.empty())
     {
-        const internal::PointChargeEmbedding emb(point_charges);
+        const internal::PointChargeEmbedding emb(point_charges_);
         RealMatrix Venv = emb.core_matrix(ints.shells);
         if (ints.spherical())
         {
@@ -1034,15 +1286,15 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         }
         H += Venv;
         v_nuc += emb.nuclear_energy(ints.atoms);
-        if (embed_self_energy)
+        if (embed_self_energy_)
             v_nuc += emb.self_energy();
         // Retain charges + self-energy gate for the analytic gradient.
-        ints_embed_charges_ = point_charges;
-        ints_embed_self_energy_ = embed_self_energy;
+        ints_embed_charges_ = point_charges_;
+        ints_embed_self_energy_ = embed_self_energy_;
     }
     if (field_active)
     {
-        const internal::ExternalField field(external_field, ints.atoms);
+        const internal::ExternalField field(external_field_, ints.atoms);
         RealMatrix Vf = field.core_matrix(ints.shells);
         if (ints.spherical())
         {
@@ -1053,7 +1305,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         v_nuc += field.nuclear_energy(ints.atoms);
         // Retain the field on the pack so the analytic gradient can rebuild
         // dV_field/dR + the nuclear field-energy derivative.
-        ints_external_field_ = external_field;
+        ints_external_field_ = external_field_;
     }
 
     // Publish the environment-augmented Hcore back onto the private pack so
@@ -1144,11 +1396,11 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // Projection solves with S directly. A diagonal entry bounds the
     // largest eigenvalue from below, so retain the all-dropped check
     // whenever the threshold could remove the entire basis.
-    if (!projection_only || n == 0 || !(S_(0, 0) > lindep_threshold))
+    if (!projection_only || n == 0 || !(S_(0, 0) > lindep_threshold_))
     {
-        if (lindep_threshold > 0)
+        if (lindep_threshold_ > 0)
         {
-            linalg::CanonicalOrth ortho(S_, lindep_threshold);
+            linalg::CanonicalOrth ortho(S_, lindep_threshold_);
             n_dropped_ = ortho.n_dropped;
             X_ = (ortho.n_dropped > 0) ? std::move(ortho.X) : std::move(ortho.lowdin);
         }
@@ -1190,9 +1442,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
             // n-dim aufbau charge density (own n-dim orthogonalization —
             // the member X_ is spinor).
             RealMatrix Xn;
-            if (lindep_threshold > 0)
+            if (lindep_threshold_ > 0)
             {
-                linalg::CanonicalOrth ortho_n(ints.S, lindep_threshold);
+                linalg::CanonicalOrth ortho_n(ints.S, lindep_threshold_);
                 Xn = (ortho_n.n_dropped > 0) ? std::move(ortho_n.X) : std::move(ortho_n.lowdin);
             }
             else
@@ -1208,7 +1460,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 
             double theta = 0.0;
             if constexpr (std::is_same_v<D, GHF>)
-                theta = static_cast<D*>(this)->guess_spin_rotation;
+                theta = static_cast<D*>(this)->guess_spin_rotation();
             for (int mu = 0; mu < n; ++mu)
             {
                 const double d = std::min(std::max(P_c(mu, mu), 0.0), 2.0 - P_c(mu, mu));
@@ -1240,7 +1492,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         const bool valid_guess_beta = (guess != nullptr) && guess->has_beta && guess->P_beta.dimension() == 2 &&
                                       static_cast<int>(guess->P_beta.shape()[0]) == n &&
                                       static_cast<int>(guess->P_beta.shape()[1]) == n;
-        const bool request_minao = init_guess == InitGuess::MINAO && !valid_guess_alpha;
+        const bool request_minao = init_guess_ == InitGuess::MINAO && !valid_guess_alpha;
         int missing_z = 0;
         const bool want_minao =
             request_minao && minao_supported(ints, &missing_z, (!is_hf || std::is_same_v<D, UHF>) && n_dropped_ == 0);
@@ -1265,8 +1517,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         // through the same orbital-based density branches below (open shell
         // keeps the existing split + HOMO-LUMO mixing rule — both guesses are
         // spin-symmetric; see the guess headers for the averaging limitation).
-        const bool want_hueckel = (init_guess == InitGuess::Hueckel) && !valid_guess_alpha;
-        const bool want_sap = (init_guess == InitGuess::SAP) && !valid_guess_alpha;
+        const bool want_hueckel = (init_guess_ == InitGuess::Hueckel) && !valid_guess_alpha;
+        const bool want_sap = (init_guess_ == InitGuess::SAP) && !valid_guess_alpha;
         if ((want_hueckel || want_sap) && ints.has_ecp)
         {
             throw std::runtime_error("MeanFieldMethod::calc_energy: the Hueckel/SAP initial guesses "
@@ -1282,8 +1534,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         }
         else if (want_sap)
         {
-            const MolecularGrid sap_grid(ints.atoms.data(), static_cast<int>(ints.atoms.size()), grid_level, n_radial,
-                                         n_angular);
+            const MolecularGrid sap_grid(ints.atoms.data(), static_cast<int>(ints.atoms.size()), grid_level_, n_radial_,
+                                         n_angular_);
             internal::SapGuess sap(ints.shells, ints.T, ints.atoms, sap_grid, ints.c2s);
             std::tie(eig0, C0) = diagonalize(sap.F);
         }
@@ -1323,7 +1575,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
             // density. Preserve Aufbau orbitals also for a MINAO request
             // that reached this branch because the pack was unsupported.
             const bool polarized_hcore =
-                is_hf && n_alpha != n_beta && (init_guess == InitGuess::Hcore || request_minao);
+                is_hf && n_alpha != n_beta && (init_guess_ == InitGuess::Hcore || request_minao);
             const bool skip_mixing = (is_ks && (n_alpha == n_beta)) || rohf || polarized_hcore;
             if (n_alpha > 0 && n_beta > 0 && !skip_mixing)
                 apply_homo_lumo_mixing(C_alpha_init, n_alpha, n);
@@ -1355,13 +1607,13 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     if (requested_threads_ > 0)
         cpu::Driver<ATV::scf::Phase>::set_threads(requested_threads_);
 
-    fock_stage_->max_memory_mb_ = max_memory_mb;
-    fock_stage_->mpi_ = mpi;
+    fock_stage_->max_memory_mb_ = max_memory_mb_;
+    fock_stage_->mpi_ = mpi_;
 
-    mix_stage_->reset(use_diis, diis_start_iter, diis_max_vectors);
+    mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1));
     if constexpr (std::is_same_v<D, RHF>)
     {
-        converged_stage_->reset(&P_alpha_, static_cast<const D*>(this)->conv_tol_dm);
+        converged_stage_->reset(&P_alpha_, static_cast<const D*>(this)->density_tol().value_or(0.0));
     }
     else
     {
@@ -1373,8 +1625,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // Retarget the criterion for this run: a loosened threshold for the ASPC
     // corrector (opts.tol_override), else the method's own tol — restoring the
     // old corrector_loop's tolerance behavior without a second criterion.
-    const double eff_tol = (opts.tol_override > 0) ? opts.tol_override : tol;
-    double eff_grad = (conv_tol_grad > 0) ? conv_tol_grad : std::sqrt(eff_tol);
+    const double eff_tol = (opts.tol_override > 0) ? opts.tol_override : tol_;
+    double eff_grad = residual_tol_(eff_tol);
     if constexpr (std::is_same_v<D, RHF>)
     {
         // Forces are first order in orbital error even when the energy is
@@ -1387,8 +1639,8 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────
-    const int budget = (opts.max_iter > 0) ? opts.max_iter : max_iter;
-    const bool shift_active = std::abs(level_shift) > internal::kLevelShiftSkipThreshold;
+    const int budget = (opts.max_iter > 0) ? opts.max_iter : max_iter_;
+    const bool shift_active = std::abs(level_shift_) > internal::kLevelShiftSkipThreshold;
 
     const auto saved_window = frame.resolution_window();
     // Nested: the stage plan runs on the parent Runtime (an electronic,
@@ -1437,9 +1689,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         // diis_active is (diis_->size() >= 2) AFTER the MixStage's step this
         // iteration. DIISMixer::step pushes one
         // pair then trims to max_vectors, so size == min(pushes, max_vectors).
-        if (use_diis && iter_ >= diis_start_iter)
+        if (iter_ >= diis_start_ && diis_history_ > 0)
         {
-            diis_pairs_ = std::min(diis_pairs_ + 1, diis_max_vectors);
+            diis_pairs_ = std::min(diis_pairs_ + 1, diis_history_);
             diis_active_ = (diis_pairs_ >= 2);
         }
         else
@@ -1463,7 +1715,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         }
     }
 
-    ATV_INFO("[scf] iterations={} loop_ms={:.3f} level_shift_ha={}", executed, elapsed_ms(loop_start), level_shift);
+    ATV_INFO("[scf] iterations={} loop_ms={:.3f} level_shift_ha={}", executed, elapsed_ms(loop_start), level_shift_);
     if (!host)
     {
         teardown_pass();
@@ -1515,7 +1767,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     }
     // KS retains the unmodified physical Fock. HF level shifts
     // and the SOSCF finish use the existing unshifted canonicalization below.
-    if (did_converge && !is_hf && !rohf && mom == MomStyle::Off)
+    if (did_converge && !is_hf && !rohf && mom_ == MomStyle::Off)
     {
         // KS energy convergence does not constrain the eigenvalues of a DIIS
         // extrapolate. Publish the physical operator already built by this
@@ -1537,8 +1789,9 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         // Same ri/aux as the loop's Fock build: the de-shifted orbital
         // energies must diagonalize the SAME (possibly fitted) Fock the
         // SCF converged, or ε would carry the fit error as an artifact.
-        deshift.prepare(ints, is_hf, xc_type_, hybrid_alpha_override, grid_level, n_radial, n_angular, fixed_grid, ri,
-                        aux_basis, coulomb, cfmm_order, cfmm_threshold, max_memory_mb, mpi);
+        deshift.prepare(ints, is_hf, xc_type_, exact_exchange_.value_or(-1.0), grid_level_, n_radial_, n_angular_,
+                        /*fixed_grid=*/nullptr, ri_, aux_basis_, coulomb_, cfmm_order_, cfmm_threshold_, max_memory_mb_,
+                        mpi_);
         internal::FockResult fock = deshift.step(ints, restricted, P_alpha_, P_beta_, xc_functional_.get());
         std::tie(eig_alpha_, C_alpha_) = diagonalize(fock.F_alpha);
         if (restricted)
@@ -1551,7 +1804,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
             std::tie(eig_beta_, C_beta_) = diagonalize(fock.F_beta);
         }
         // Deshifting changes the orbital order. Select again in that basis.
-        if (mom != MomStyle::Off)
+        if (mom_ != MomStyle::Off)
         {
             density_stage_->select_(C_alpha_, mom_ref_C_alpha_, n_alpha, density_stage_->alpha_);
             if (!restricted)
@@ -1562,7 +1815,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     // Publish the wavefunction: assign into the stable shared slot (the
     // handle-before-run contract). Preserve the density stage's MO indices.
     const int n_mo = static_cast<int>(C_alpha_.shape()[1]);
-    const bool locked = mom != MomStyle::Off;
+    const bool locked = mom_ != MomStyle::Off;
     auto occupations = [&](int count, const auto& selected) -> RealVector {
         if (locked)
             return selected.mask;
@@ -1594,29 +1847,22 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 
     // Geometry-only D4 correction, with its matching gradient leg below and
     // in post-HF forces. D3BJ composes separately beside the method.
-    e_disp_ = d4 ? D4{}.calc_energy(frame) : 0.0;
+    e_disp_ = dispersion_ ? dispersion_->calc_energy(frame) : 0.0;
     e_total_ += e_disp_;
 
     if (opts.forces)
     {
-        if (ri != RI::None)
+        if (ri_ != RI::None)
         {
             throw std::runtime_error("MeanFieldMethod: analytic forces are not wired for RI "
                                      "(density fitting) — the gradient of the fitted energy "
                                      "needs the 2-/3-center derivative integrals (a later "
-                                     "link). Use ri = RI::None for forces.");
+                                     "link). Use set_density_fitting(RI::None) for forces.");
         }
         // The D4 flag carries into the gradient: `e_total_` above
         // already includes E_disp, so the force must include −∂E_disp/∂R.
-        internal::ScfGradient gradient{method_,
-                                       spin_,
-                                       xc_type_,
-                                       grid_level,
-                                       n_radial,
-                                       n_angular,
-                                       xc_grad_project_translation,
-                                       d4,
-                                       xc_functional_.get()};
+        internal::ScfGradient gradient{method_,   spin_,      xc_type_,    grid_level_,
+                                       n_radial_, n_angular_, dispersion_, xc_functional_.get()};
         // Fresh view after env (embed/field/solvent) was written onto storage —
         // IntegralView scalars (V_nuc, embed_self_energy, …) are by value and
         // the prologue view is stale for those; refs alone are not enough.
@@ -1625,7 +1871,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         // Pulay weight. Shifted and SOSCF finishes already rediagonalize.
         bool molecular_aufbau_rhf = false;
         if constexpr (std::is_same_v<D, RHF>)
-            molecular_aufbau_rhf = did_converge && !locked && !static_cast<const D*>(this)->periodic;
+            molecular_aufbau_rhf = did_converge && !locked && !static_cast<const D*>(this)->periodic();
         if (molecular_aufbau_rhf && !shift_active && !soscf_active_)
         {
             const RealMatrix occupied = xt::view(C_alpha_, xt::all(), xt::range(0, n_alpha));
@@ -1638,7 +1884,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         }
         if constexpr (std::is_same_v<D, RHF>)
         {
-            if (molecular_aufbau_rhf && !field_active && point_charges.empty() && ghost_atoms.empty() &&
+            if (molecular_aufbau_rhf && !field_active && point_charges_.empty() && ghost_atoms_.empty() &&
                 solvent_eps_ == 0)
             {
                 for (int d = 0; d < 3; ++d)
@@ -1754,9 +2000,9 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd and the ASPC density predictor are "
                                     "mutually exclusive (ASPC extrapolates the density; CP propagates "
-                                    "the coefficients). Drop predictor(...) or clear cpmd.");
+                                    "the coefficients). Drop set_predictor(...) or CP.");
     }
-    if (xl_bomd)
+    if (xl_bomd_)
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd and xl_bomd are mutually exclusive "
                                     "(XL-BOMD propagates an auxiliary density to guess an SCF that a "
@@ -1764,15 +2010,15 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const
     }
 
     // Fock builds / one-electron operators the CP force does not cover.
-    if (ri != RI::None)
+    if (ri_ != RI::None)
     {
-        throw std::invalid_argument("MeanFieldMethod: cpmd requires ri = RI::None — the analytic "
+        throw std::invalid_argument("MeanFieldMethod: cpmd excludes density fitting — the analytic "
                                     "gradient of a density-fitted energy needs the 2-/3-center "
                                     "derivative integrals, which ScfGradient does not carry.");
     }
-    if (x2c)
+    if (x2c_)
     {
-        throw std::invalid_argument("MeanFieldMethod: cpmd is not supported with x2c = true — the "
+        throw std::invalid_argument("MeanFieldMethod: cpmd is not supported with x2c — the "
                                     "production step rebuilds the non-relativistic core "
                                     "(compute_pvp = false) and never forms h^X2C. Analytic x2c "
                                     "forces are wired through forces(), not this propagator.");
@@ -1783,20 +2029,20 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const
                                     "— the reaction field is a fixed-point of the SCF density, which "
                                     "a propagated density never solves. Set solvent_eps_ = 0.");
     }
-    if (mom != MomStyle::Off)
+    if (mom_ != MomStyle::Off)
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd and mom != Off are mutually exclusive — "
                                     "maximum-overlap occupation re-selects the occupied subspace at "
                                     "every diagonalization, and a CP production step never "
                                     "diagonalizes.");
     }
-    if (soscf)
+    if (soscf_)
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd and soscf are mutually exclusive — SOSCF "
                                     "is a second-order accelerator for the SCF loop that a CP "
                                     "production step deliberately does not run.");
     }
-    if (!point_charges.empty())
+    if (!point_charges_.empty())
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd with QM/MM point charges is not "
                                     "productized — the embedding force on the MM sites and the "
@@ -1804,7 +2050,7 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const
                                     "whole QM/MM x CPMD integration, not a flag. Clear "
                                     "point_charges.");
     }
-    if (external_field[0] != 0.0 || external_field[1] != 0.0 || external_field[2] != 0.0)
+    if (external_field_[0] != 0.0 || external_field_[1] != 0.0 || external_field_[2] != 0.0)
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd with a uniform external field is not "
                                     "productized — clear external_field.");
@@ -1817,34 +2063,34 @@ void MeanFieldMethod<D>::validate_cpmd_config_() const
     // mirror of the BOMD defect this refusal was written for. Lifting it means
     // adding E_disp to the CP total and to the conserved-energy bookkeeping,
     // not deleting these lines.
-    if (d4)
+    if (dispersion_)
     {
         throw std::invalid_argument("MeanFieldMethod: cpmd with d4 is refused — the "
                                     "Car-Parrinello energy functional carries no E_disp, so a "
                                     "dispersion force would be work done against an energy the "
-                                    "conserved quantity never sees. Clear d4.");
+                                    "conserved quantity never sees. Use set_dispersion(std::nullopt).");
     }
 
     // Propagator parameters (validated here so a bad mu is reported before a
     // full seed SCF is spent).
-    if (!(cpmd_mu > 0.0) || !std::isfinite(cpmd_mu))
+    if (!(cpmd_mu_ > 0.0) || !std::isfinite(cpmd_mu_))
         throw std::invalid_argument("MeanFieldMethod: cpmd_mu must be finite and > 0 (a.u. mass)");
-    if (cpmd_thermostat)
+    if (cpmd_thermostat_)
     {
-        if (!(cpmd_ekin_target_ha > 0.0) || !std::isfinite(cpmd_ekin_target_ha))
+        if (!(cpmd_ekin_target_ha_ > 0.0) || !std::isfinite(cpmd_ekin_target_ha_))
         {
             throw std::invalid_argument("MeanFieldMethod: cpmd_thermostat requires "
                                         "cpmd_ekin_target_ha finite and > 0 (Hartree)");
         }
-        if (!(cpmd_tau_e > 0.0) || !std::isfinite(cpmd_tau_e))
+        if (!(cpmd_tau_e_ > 0.0) || !std::isfinite(cpmd_tau_e_))
         {
             throw std::invalid_argument("MeanFieldMethod: cpmd_thermostat requires cpmd_tau_e finite "
                                         "and > 0 (fs)");
         }
     }
-    if (!compute_force)
+    if (!compute_force_)
     {
-        throw std::invalid_argument("MeanFieldMethod: cpmd requires compute_force = true — the "
+        throw std::invalid_argument("MeanFieldMethod: cpmd requires set_compute_force(true) — the "
                                     "nuclei are integrated from the CP force, so a force-free CP "
                                     "step would move nothing and conserve nothing.");
     }
@@ -1861,9 +2107,9 @@ void MeanFieldMethod<D>::cpmd_seed_()
     {
         throw std::runtime_error(
             "MeanFieldMethod: cpmd cannot seed from a wavefunction with " + std::to_string(n_dropped_) +
-            " dropped overlap direction(s) (lindep_threshold = " + std::to_string(lindep_threshold) +
+            " dropped overlap direction(s) (lindep_threshold = " + std::to_string(lindep_threshold_) +
             ") — the RATTLE metric CᵀSC = I is ill-conditioned there. "
-            "Lower lindep_threshold or use a less redundant basis.");
+            "Lower set_linear_dependency_threshold or use a less redundant basis.");
     }
     if (n_alpha_ < 1)
     {
@@ -1891,10 +2137,10 @@ void MeanFieldMethod<D>::cpmd_seed_()
         return out;
     };
 
-    cpmd_alpha_.emplace(cpmd_mu);
-    cpmd_alpha_->thermostat = cpmd_thermostat;
-    cpmd_alpha_->ekin_target_ha = cpmd_ekin_target_ha;
-    cpmd_alpha_->tau_e_fs = cpmd_tau_e;
+    cpmd_alpha_.emplace(cpmd_mu_);
+    cpmd_alpha_->thermostat = cpmd_thermostat_;
+    cpmd_alpha_->ekin_target_ha = cpmd_ekin_target_ha_;
+    cpmd_alpha_->tau_e_fs = cpmd_tau_e_;
     cpmd_alpha_->seed(occupied(C_alpha_, n_alpha_, n));
 
     // UHF/UKS: the beta channel is independent (occ = 1 each). A doublet with
@@ -1906,10 +2152,10 @@ void MeanFieldMethod<D>::cpmd_seed_()
             throw std::runtime_error("MeanFieldMethod: cpmd seed: the converged beta MO set has "
                                      "fewer columns than occupied beta orbitals.");
         }
-        cpmd_beta_.emplace(cpmd_mu);
-        cpmd_beta_->thermostat = cpmd_thermostat;
-        cpmd_beta_->ekin_target_ha = cpmd_ekin_target_ha;
-        cpmd_beta_->tau_e_fs = cpmd_tau_e;
+        cpmd_beta_.emplace(cpmd_mu_);
+        cpmd_beta_->thermostat = cpmd_thermostat_;
+        cpmd_beta_->ekin_target_ha = cpmd_ekin_target_ha_;
+        cpmd_beta_->tau_e_fs = cpmd_tau_e_;
         cpmd_beta_->seed(occupied(C_beta_, n_beta_, n));
     }
     else
@@ -1921,7 +2167,7 @@ void MeanFieldMethod<D>::cpmd_seed_()
 template <typename D>
 void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
 {
-    if (xc_type_ == xc::XCType::Custom && hybrid_alpha_override > 0)
+    if (xc_type_ == xc::XCType::Custom && exact_exchange_.value_or(0.0) > 0)
         throw std::invalid_argument("Custom XC: exact-exchange overrides are unsupported");
     // A production Car-Parrinello step is NOT the stage Plan: DIIS,
     // diagonalization and the density rebuild are exactly what CP skips, and
@@ -1984,8 +2230,8 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
 
     // 4. One Fock/KS build at that fixed density.
     internal::HamiltonianBuilder hb;
-    hb.prepare(ints, is_hf, xc_type_, hybrid_alpha_override, grid_level, n_radial, n_angular, fixed_grid, ri, aux_basis,
-               coulomb, cfmm_order, cfmm_threshold, max_memory_mb, mpi);
+    hb.prepare(ints, is_hf, xc_type_, exact_exchange_.value_or(-1.0), grid_level_, n_radial_, n_angular_,
+               /*fixed_grid=*/nullptr, ri_, aux_basis_, coulomb_, cfmm_order_, cfmm_threshold_, max_memory_mb_, mpi_);
     const internal::FockResult fock = hb.step(ints, restricted, P_a, P_b, xc_functional_.get());
     F_alpha_ = fock.F_alpha;
     F_beta_ = fock.F_beta;
@@ -2024,11 +2270,10 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
     internal::ScfGradient gradient{method_,
                                    spin_,
                                    xc_type_,
-                                   grid_level,
-                                   n_radial,
-                                   n_angular,
-                                   xc_grad_project_translation,
-                                   /*d4=*/false,
+                                   grid_level_,
+                                   n_radial_,
+                                   n_angular_,
+                                   /*dispersion=*/std::nullopt,
                                    xc_functional_.get()};
     const RealMatrix empty;
     last_grad_ = gradient.compute_at_density(frame, ints, C_a, F_alpha_, restricted || !has_beta ? empty : beta->C(),
@@ -2076,7 +2321,7 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
 template <typename D>
 void MeanFieldMethod<D>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
 {
-    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_energy");
+    refuse_standalone_cpmd(cpmd_, "MeanFieldMethod::calc_energy");
     DriveOpts opts;
     opts.write_energy = true; // Frame-out: the mutating entry always writes.
     opts.forces = false;
@@ -2086,7 +2331,7 @@ void MeanFieldMethod<D>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
 template <typename D>
 void MeanFieldMethod<D>::calc_energy(const Frame& frame, const SCFInitialGuess* guess)
 {
-    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_energy");
+    refuse_standalone_cpmd(cpmd_, "MeanFieldMethod::calc_energy");
     // The SCF writes no field, but it moves wrapped atoms while it runs.
     Frame whole(frame);
     DriveOpts opts;
@@ -2098,7 +2343,7 @@ void MeanFieldMethod<D>::calc_energy(const Frame& frame, const SCFInitialGuess* 
 template <typename D>
 GradientResult MeanFieldMethod<D>::calc_forces(Frame& frame, const SCFInitialGuess* guess)
 {
-    refuse_standalone_cpmd(cpmd, "MeanFieldMethod::calc_forces");
+    refuse_standalone_cpmd(cpmd_, "MeanFieldMethod::calc_forces");
     DriveOpts opts;
     opts.write_energy = false;
     opts.forces = true;
@@ -2126,7 +2371,7 @@ RealMatrix gather_occupied_columns(const SlaterDeterminant& det, SlaterDetermina
     }
     if (n_occ == 0 && spin == SlaterDeterminant::Spin::alpha)
     {
-        throw std::invalid_argument("MeanFieldMethod::set_mom_reference: spin channel has no occupied "
+        throw std::invalid_argument("MeanFieldMethod::set_mom: spin channel has no occupied "
                                     "orbitals (f_i > 0.5)");
     }
     RealMatrix C_occ = xt::zeros<double>({n, n_occ});
@@ -2144,7 +2389,7 @@ RealMatrix gather_occupied_columns(const SlaterDeterminant& det, SlaterDetermina
 } // namespace internal
 
 template <typename D>
-void MeanFieldMethod<D>::set_mom_reference(const SlaterDeterminant& det)
+void MeanFieldMethod<D>::store_mom_reference_(const SlaterDeterminant& det)
 {
     using Spin = SlaterDeterminant::Spin;
     if (det.generalized())
@@ -2182,7 +2427,7 @@ void MeanFieldMethod<D>::prepare(const cpu::BuildContext& /*qm_ctx*/)
 template <typename D>
 void MeanFieldMethod<D>::evaluate(const cpu::LaunchContext& qm_ctx)
 {
-    if (cpmd || xl_bomd)
+    if (cpmd_ || xl_bomd_)
     {
         throw std::runtime_error("MeanFieldMethod::evaluate: QM/MM does not support CPMD or "
                                  "XL-BOMD; "
@@ -2191,7 +2436,7 @@ void MeanFieldMethod<D>::evaluate(const cpu::LaunchContext& qm_ctx)
     if (use_predictor_ && qm_ctx.runtime.mc.proposal)
     {
         throw std::runtime_error("MeanFieldMethod::evaluate: the ASPC predictor is MD-only; "
-                                 "disable predictor() for sampling");
+                                 "build the method without set_predictor() for sampling");
     }
     cpu::Runtime* const host = qm_ctx.runtime.exec.runtime;
     if (host_runtime_ && host_runtime_ != host)

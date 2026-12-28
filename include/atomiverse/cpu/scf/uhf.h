@@ -18,8 +18,10 @@ namespace ATV::cpu::scf
 class UHF : public MeanFieldMethod<UHF>
 {
   public:
-    const int n_alpha; ///< Alpha (spin-up) electrons.
-    const int n_beta;  ///< Beta (spin-down) electrons.
+    /// @brief Alpha (spin-up) electrons.
+    [[nodiscard]] int n_alpha() const { return n_alpha_; }
+    /// @brief Beta (spin-down) electrons.
+    [[nodiscard]] int n_beta() const { return n_beta_; }
 
     /// @brief Basis, α/β counts and molecular charge (Hcore guess, 0.7
     ///        density damping, DIIS 6 vectors from iteration 5).
@@ -51,7 +53,7 @@ class UHF : public MeanFieldMethod<UHF>
     /// Runs a ground-state UHF on `frame`, promotes one α electron from MO
     /// index `from` to virtual `to` via
     /// `SlaterDeterminant::with_occupation`, seeds the non-Aufbau density, and
-    /// re-SCFs with `mom = style` (default `IMOM`). Frame energy meta is left
+    /// solves again with that occupation rule (default `IMOM`). Frame energy meta is left
     /// at the **excited** state; ground/excited Hartree energies and ΔE [eV]
     /// are on the return.
     ///
@@ -66,12 +68,6 @@ class UHF : public MeanFieldMethod<UHF>
     /// @throws std::runtime_error when either SCF does not converge.
     DeltaScfResult delta_scf(Frame& frame, int from, int to, MomStyle style = MomStyle::IMOM,
                              const SCFInitialGuess* guess = nullptr);
-
-  protected:
-    /// @brief Occupation is taken directly from the `n_alpha` / `n_beta`
-    ///        members; the electron-count argument is unused for the open-shell
-    ///        case.
-    void resolve_occupation(int n_electrons) override;
 };
 
 } // namespace ATV::cpu::scf

@@ -249,7 +249,7 @@ basic call looks like this:
 ```cpp
 cpu::scf::UKS uks{cpu::scf::BasisSet::STO3G, n_alpha, n_beta,
                   cpu::xc::XCType::LSDA};
-uks.max_iter = max_iter;
+uks.set_max_iter(max_iter);
 uks.calc_energy(frame);
 const double energy = frame.meta.get(kEnergy);
 ```

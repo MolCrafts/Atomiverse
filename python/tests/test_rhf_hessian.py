@@ -31,6 +31,6 @@ def test_rhf_hessian_retains_reference_and_returns_independent_matrix():
 @pytest.mark.parametrize("fit", ["J", "JK"])
 def test_rhf_hessian_rejects_density_fitting(fit):
     rhf = scf.RHF("STO-3G")
-    rhf.ri = fit
+    rhf.set_density_fitting(fit)
     with pytest.raises(RuntimeError, match="density fitting"):
         scf.RHFHessian(rhf).run(h2_frame())

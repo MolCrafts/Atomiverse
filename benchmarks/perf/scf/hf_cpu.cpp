@@ -69,23 +69,21 @@ struct Outcome
 template <typename Method>
 Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool forces, bool mpi)
 {
-    mf.max_memory_mb = memory;
-    mf.mpi = mpi;
+    mf.set_max_memory_mb(memory);
+    mf.set_mpi(mpi);
     if (threads > 0)
         mf.set_threads(threads);
-    mf.init_guess = InitGuess::Hcore;
-    mf.tol = 1e-10;
-    mf.conv_tol_grad = 1e-8;
-    mf.max_iter = 200;
+    mf.set_convergence(1e-10, 1e-8);
+    mf.set_max_iter(200);
+    mf.set_init_guess(InitGuess::Hcore);
     if constexpr (std::is_same_v<Method, GHF>)
     {
-        mf.guess_spin_rotation = mf.n_electrons == 3 ? 2 * std::acos(-1.0) / 3 : 0.0;
+        mf.set_guess_spin_rotation(mf.n_electrons() == 3 ? 2 * std::acos(-1.0) / 3 : 0.0);
     }
     else
     {
-        mf.damping_factor = 0;
-        mf.diis_max_vectors = 8;
-        mf.diis_start_iter = 1;
+        mf.set_diis(8, 1);
+        mf.set_damping(0);
     }
     Outcome out;
     if (forces)

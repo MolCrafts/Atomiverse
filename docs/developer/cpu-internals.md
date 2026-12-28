@@ -161,7 +161,7 @@ enum. Two orthogonal mechanisms remain:
    See [`core/role.hkEnergy`, `kAtom_fx`, …), not capability bits.
 
 - The concrete mean-field methods (`cpu::scf::RHF` / `UHF` / `RKS` /
-  `UKS`) carry the `cpu::HF` kind tag. With `with_gradient(true)` a
+  `UKS`) carry the `cpu::HF` kind tag. With `set_compute_force(true)` (default) a
   method nested at a force phase writes forces; Evaluate / MD / Minimize
   all accept any energy/force kind (`Potential`, `HF`, `Bias`, …).
 - `cpu::md::FixLangevin` inherits `Thermostat` and writes additive
@@ -303,7 +303,8 @@ iteration state (`F_alpha_`, `P_alpha_`, `err_alpha_`, …):
 ```cpp
 template <typename Derived>
 class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>, public HF {
-    // parameters are members: basis, tol, max_iter, use_diis, ...
+    // settings are private and change through set_* functions:
+    // set_convergence, set_max_iter, set_diis, ...
 
     std::unique_ptr<FockStage>        fock_stage_;
     std::unique_ptr<MixStage>         mix_stage_;

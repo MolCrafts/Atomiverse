@@ -270,8 +270,8 @@ struct Engine
     void open(cpu::scf::internal::KrhfStatic& s, const KUHF& method, cudaStream_t st)
     {
         stream = st;
-        counts[0] = method.n_alpha;
-        counts[1] = method.n_beta;
+        counts[0] = method.n_alpha();
+        counts[1] = method.n_beta();
         int n = a.n = s.nao, k = a.nk = s.nk, g = a.g = s.ng;
         if (1LL * n * n * g > INT_MAX || 2LL * k * n * n > INT_MAX || 2LL * k * n * g > INT_MAX ||
             1LL * k * k * g > INT_MAX)
@@ -499,9 +499,11 @@ struct KuhfLoop
 
 KUHF::KUHF(cpu::scf::BasisSet basis_in, std::array<int, 3> mesh, int alpha, int beta, int charge_in, double tol_in,
            int cap)
-    : basis(basis_in), k_mesh(mesh), n_alpha(alpha), n_beta(beta), charge(charge_in), tol(tol_in), max_iter(cap),
-      loop_(std::make_unique<KuhfLoop>(tol))
+    : basis_(basis_in), k_mesh_(mesh), n_alpha_(alpha), n_beta_(beta), charge_(charge_in), tol_(tol_in), max_iter_(cap),
+      loop_(std::make_unique<KuhfLoop>(tol_))
 {
+    if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
+        throw std::invalid_argument("cuda::scf::KUHF: tol must be finite and > 0, max_iter at least 1");
     for (auto& stage : loop_->stages)
         on(stage.phase()).add_ref(stage);
     add_criterion_ref(loop_->criterion);
@@ -524,8 +526,6 @@ void KUHF::release_backend_()
 
 void KUHF::solve(cpu::Frame& frame)
 {
-    if (!(tol > 0) || max_iter < 1)
-        throw std::runtime_error("KUHF: tol must be positive and max_iter >= 1");
     // A single replayable iteration has no per-step host admission or
     // polling. Recompile to include mounts made after construction.
     if (criteria_.size() != 1 || criteria_.front() != &loop_->criterion)
@@ -541,7 +541,7 @@ void KUHF::solve(cpu::Frame& frame)
         if (slot.ops.size() != 1)
             throw std::invalid_argument("KUHF: expected exactly one " + stage.name());
     }
-    auto input = cpu::scf::internal::kuhf_assemble(frame, basis, k_mesh.data(), n_alpha, n_beta, charge);
+    auto input = cpu::scf::internal::kuhf_assemble(frame, basis_, k_mesh_.data(), n_alpha_, n_beta_, charge_);
     try
     {
         setup_pass(frame);
@@ -570,7 +570,7 @@ void KUHF::solve(cpu::Frame& frame)
         ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &e.graph));
         ATV_CUDA_CHECK(cudaGraphInstantiate(&e.exec, e.graph, 0));
         ATV_CUDA_CHECK(cudaGraphUpload(e.exec, stream));
-        for (int i = 0; i < max_iter; i++)
+        for (int i = 0; i < max_iter_; i++)
             ATV_CUDA_CHECK(cudaGraphLaunch(e.exec, stream));
         ATV_CUDA_CHECK(cudaMemcpyAsync(&result, e.a.result, sizeof(result), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(
@@ -582,7 +582,7 @@ void KUHF::solve(cpu::Frame& frame)
         metrics_.energy_change = result.delta * units::kHartreeInEv;
         loop_->criterion.accepted = result.accepted;
         if (poll_criteria_(result.iteration - 1) != Verdict::Converged)
-            throw std::runtime_error("KUHF: SCF did not converge in " + std::to_string(max_iter) + " iterations");
+            throw std::runtime_error("KUHF: SCF did not converge in " + std::to_string(max_iter_) + " iterations");
         energy_ha_ = result.energy;
         electronic_ha_ = result.electronic;
         iterations_ = result.iteration;

@@ -87,8 +87,8 @@ C-PCM free energy (`pcm-grad-h2o`).
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.point_charges = {{0.0, 0.0, 3.0, 0.5}, {0.0, 0.0, -3.0, -0.5}};
-rhf.external_field = {0.0, 0.0, 1e-4};
+rhf.set_point_charges({{0.0, 0.0, 3.0, 0.5}, {0.0, 0.0, -3.0, -0.5}});
+rhf.set_external_field({0.0, 0.0, 1e-4});
 rhf.calc_energy(frame);
 ```
 
@@ -126,8 +126,7 @@ the cavity).
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Pople631Gs};
 cpu::scf::WithSolvent<cpu::scf::RHF> sol{std::move(rhf), cpu::scf::SolventModel::CPCM,
                                           /*eps=*/78.4};
-sol.radii_scale = 1.2;  // Bondi-radius multiplier
-sol.x = 0.0;            // 0 = C-PCM, 0.5 = COSMO
+sol.set_radii_scale(1.2);  // Bondi-radius multiplier
 sol.calc_energy(frame);
 double dg_kcal = sol.e_solvent() * 627.509474;
 // forces of G = E_HF + ΔG_el:
@@ -333,7 +332,7 @@ z[0] = 8; z[1] = 1; z[2] = 1;               // its species
 
 cpu::QmmmElectrostatic qmmm{{{2, 2, 0.0065, 3.15}}, 10.0, 12.0};
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.predictor(3);
+rhf.set_predictor(3);
 qmmm.set_evaluator(std::move(rhf));
 // Optional MC posture: qmmm.reset_history_each_launch() = true;
 

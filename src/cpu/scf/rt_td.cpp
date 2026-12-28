@@ -93,9 +93,9 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [this](Frame& native) { return run(native); });
-    if (reference_.level_shift != 0 || reference_.periodic || reference_.ri != RI::None ||
-        reference_.coulomb != Coulomb::Direct || reference_.x2c || !reference_.ghost_atoms.empty() ||
-        reference_.external_field != std::array<double, 3>{})
+    if (reference_.level_shift() != 0 || reference_.periodic() || reference_.density_fitting() != RI::None ||
+        reference_.coulomb() != Coulomb::Direct || reference_.x2c() || !reference_.ghost_atoms().empty() ||
+        reference_.external_field() != std::array<double, 3>{})
     {
         throw std::invalid_argument("RTTDHF requires unshifted, field-free, "
                                     "nonrelativistic molecular RHF with "
@@ -103,15 +103,15 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
     }
     {
         // A residual orbital gradient drives motion even without a kick.
-        struct RestoreGradient
+        struct RestoreResidual
         {
-            double& setting;
-            double saved;
-            ~RestoreGradient() { setting = saved; }
+            RHF& rhf;
+            std::optional<double> saved;
+            ~RestoreResidual() { rhf.set_convergence(rhf.tol(), saved, rhf.density_tol()); }
         };
-        auto& grad = reference_.conv_tol_grad;
-        const RestoreGradient restore{grad, grad};
-        grad = std::min(grad > 0 ? grad : std::sqrt(reference_.tol), impulse_.gradient_limit);
+        const RestoreResidual restore{reference_, reference_.residual_};
+        reference_.set_convergence(reference_.tol(), std::min(reference_.residual_tol(), impulse_.gradient_limit),
+                                   reference_.density_tol());
         reference_.calc_energy(frame);
     }
     if (!reference_.has_result() || !reference_.converged())
@@ -141,7 +141,7 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
                              : impulse_.frozen || cache
                                  ? 0.
                                  : (ints.spherical() ? 6. : 1.) * sizeof(double) * std::pow(cart, 4);
-    internal::RTPropagator::require_memory(ints.n_basis, snapshots, eri_bytes, cache, reference_.max_memory_mb);
+    internal::RTPropagator::require_memory(ints.n_basis, snapshots, eri_bytes, cache, reference_.max_memory_mb());
     ATV::scf::RTTrajectory trace{ints.n_basis, {}};
     snapshots.prepare(trace, impulse_.dt);
 

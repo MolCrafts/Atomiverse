@@ -437,7 +437,7 @@ ATV::scf::RTTrajectory RTTDHF::run(cpu::Frame& frame) const
 {
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [this](cpu::Frame& native) { return run(native); });
-    if (reference_.level_shift != 0 || !reference_.point_charges.empty())
+    if (reference_.level_shift() != 0 || !reference_.point_charges().empty())
         throw std::invalid_argument("RTTDHF requires unshifted canonical orbitals in vacuum");
 #if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
     ATV::scf::RTTrajectory result;

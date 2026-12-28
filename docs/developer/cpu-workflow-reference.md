@@ -50,7 +50,7 @@ loop, nested at an outer force phase it runs via `run_nested`:
   `opt.on(minimizer::Phase::force).add(cpu::scf::RHF{basis})` (the example in
   [Geometry Optimization](../tutorial/ch12-geometry-optimization.md))
 - **Ab initio molecular dynamics.** `cpu::md::MD + VelocityVerlet + NoseHoover`,
-  with `sim.on(md::Phase::force).add(cpu::scf::RHF{basis}.predictor(3))` —
+  with an `RHF` at `md::Phase::force` after `rhf.set_predictor(3)` —
   the ASPC predictor warm-starts the density across steps (the example in
   [Comparing Models](../tutorial/ch15-cross-method.md))
 

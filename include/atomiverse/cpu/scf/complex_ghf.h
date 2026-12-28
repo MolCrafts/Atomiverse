@@ -38,18 +38,18 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:
     bool uses_electronic_frame() const override { return true; }
-    /// @brief Basis set. Fixed at construction.
-    const BasisSet basis;
+    /// @brief Basis set.
+    [[nodiscard]] BasisSet basis() const { return basis_; }
     /// @brief Molecular charge [e]. Electrons = ΣZ − charge.
-    const int charge;
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief |ΔE| convergence threshold [Hartree], two successive steps.
-    const double tol;
+    [[nodiscard]] double tol() const { return tol_; }
     /// @brief Maximum SCF iterations.
-    const int max_iter;
+    [[nodiscard]] int max_iter() const { return max_iter_; }
     /// @brief Exact-two-component one-electron core when true.
     ///        False keeps the non-relativistic spin-orbital core.
-    ///        Fixed at construction.
-    const bool x2c;
+    ///
+    [[nodiscard]] bool x2c() const { return x2c_; }
 
     /// @brief Construct complex GHF.
     /// @param basis_in Gaussian basis.
@@ -79,13 +79,13 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
     bool requires_full_frame() const override { return true; }
 
     /// @brief Nested budget is the SCF iteration cap.
-    /// @return `max_iter` [dimensionless].
-    int default_budget() const override { return max_iter; }
+    /// @return `max_iter()` [dimensionless].
+    int default_budget() const override { return max_iter_; }
 
     /// @brief One SCF on the parent's Runtime. Accumulates `kEnergy` [eV].
     /// @param ctx Parent context. Loop status is restored on exit.
     /// @param frame Parent frame.
-    /// @param budget SCF iterations; `<= 0` uses `max_iter`.
+    /// @param budget SCF iterations; `<= 0` uses `max_iter()`.
     /// @return Iterations executed.
     int run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) override;
 
@@ -140,6 +140,11 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @throws std::runtime_error when the criterion did not accept the solve.
     void commit(Frame& frame, int executed, int cap, Write write);
 
+    BasisSet basis_;
+    int charge_;
+    double tol_;
+    int max_iter_;
+    bool x2c_;
     std::unique_ptr<Loop> loop_;
     double energy_ha_ = 0.0;
     int iterations_ = 0;

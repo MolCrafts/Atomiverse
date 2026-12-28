@@ -148,14 +148,14 @@ direction with a small but nonzero overlap eigenvalue is only approximately
 redundant; removing it changes the trial space and requires a threshold
 convergence test.
 
-**Algorithm.** Atomiverse exposes the threshold as
-`RHF::lindep_threshold` (or the mean-field member) (default $\tau = 10^{-8}$ on the raw $S$
+**Algorithm.** Set the threshold with
+`set_linear_dependency_threshold` (default $\tau = 10^{-8}$ on the raw $S$
 eigenvalues; PySCF ≥ 2.13 applies $10^{-6}$ by default). Each `calc_energy()` builds
 the orthogonalizer once: if nothing falls below $\tau$ the solver keeps its
 LAPACK `dsygvd` fast path — pre-existing results are bit-identical by
 construction — and only when columns are actually dropped does
-diagonalization switch to the two-step $X^\mathrm{T} F X$ path. Setting
-`lindep_threshold = 0` disables filtering entirely.
+diagonalization switch to the two-step $X^\mathrm{T} F X$ path. The
+threshold 0 disables filtering entirely.
 
 A worked pathological case: H₂ at $0.7414$ Å plus a bare proton placed
 $10^{-5}$ Å from the first hydrogen (charge $+1$, 6-31G, $n_\mathrm{ao} = 6$).
@@ -187,12 +187,12 @@ most of practice: damping, DIIS, and the level shift.
 **Damping** mixes the new density with the old one,
 $P \leftarrow (1-\alpha) P_\mathrm{new} + \alpha P_\mathrm{old}$, trading
 speed for stability. Atomiverse applies this mix after diagonalization
-until DIIS has two vectors. In Python, `rhf.damping = 0.4` sets the old
-density fraction (`RHF::damping_factor` in C++). The energy uses the
+until DIIS has two vectors. `rhf.set_damping(0.4)` sets the old
+density fraction. The energy uses the
 incoming density, so this change first affects the second reported energy.
 
 PySCF 2.15.1 mixes the current and previous Fock matrices before
-diagonalization. With `diis_start_cycle = 5` and damping 0.4 it mixes on
+diagonalization. With `set_diis(8, start=5)` and damping 0.4 it mixes on
 zero-based cycles 1 through 3. Cycle 0 has no previous Fock. With a start
 cycle of 1 the mixing window is empty. Compare converged energies for the
 same state across programs. Intermediate energies and iteration counts
@@ -201,12 +201,12 @@ can differ.
 **DIIS** (Pulay's Direct Inversion in the Iterative Subspace) extrapolates
 the Fock matrix from its recent history, choosing the combination that
 minimizes the commutator error $e = X^\mathrm{T}(FPS - SPF)X$ — zero exactly
-at self-consistency. It is the default accelerator (`RHF::use_diis`)
+at self-consistency. It is the default accelerator (`set_diis(0)` turns it off)
 and usually converges equilibrium molecules in 10–20 iterations.
 
-In Python, `diis_start_cycle` counts from zero. With a start of 4 the
+The `start` argument of `set_diis` counts from zero. With a start of 4 the
 mixer ignores cycles 0 through 3, stores the first Fock and residual at
-cycle 4 and can first extrapolate at cycle 5. `diis_space` sets the
+cycle 4 and can first extrapolate at cycle 5. `history` sets the
 maximum number of pairs independently. A full history replaces its oldest
 pair. A depth of 1 leaves no second pair for extrapolation.
 
@@ -233,12 +233,11 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 rhf = scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
-rhf.init_guess = "hcore"
-rhf.damping = 0.0
-rhf.conv_tol_grad = 1e-8
+rhf.set_init_guess("hcore")
+rhf.set_damping(0.0)
+rhf.set_convergence(rhf.tol, residual=1e-8)
 for depth, start in [(2, 1), (8, 4)]:
-    rhf.diis_space = depth
-    rhf.diis_start_cycle = start
+    rhf.set_diis(depth, start=start)
     rhf.calc_energy(frame)
     print(depth, start, rhf.converged(), rhf.iterations(), rhf.energy())  # Ha
 ```
@@ -256,10 +255,10 @@ call also writes the three force columns `fx`, `fy`, and `fz` on the Frame.
 ```python
 for damping in (0.0, 0.1):
     method = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
-    method.init_guess = "hcore"
-    method.damping = damping
-    method.diis_start_cycle = 5
-    method.conv_tol_grad = 1e-8
+    method.set_init_guess("hcore")
+    method.set_damping(damping)
+    method.set_diis(8, start=5)
+    method.set_convergence(method.tol, residual=1e-8)
     forces = method.calc_forces(frame)
     assert method.converged()
     print(damping, method.iterations(), forces)
@@ -303,12 +302,11 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 rhf = scf.RHF("6-31G", tol=1e-12, max_iter=200)
-rhf.init_guess = "hcore"
-rhf.conv_tol_grad = 1e-8
-rhf.damping = 0.0
-rhf.diis_space = 8
-rhf.diis_start_cycle = 1
-rhf.level_shift = 0.5  # Hartree
+rhf.set_init_guess("hcore")
+rhf.set_convergence(rhf.tol, residual=1e-8)
+rhf.set_damping(0.0)
+rhf.set_diis(8, start=1)
+rhf.set_level_shift(0.5)  # Hartree
 rhf.calc_energy(frame)
 assert rhf.converged()
 print(rhf.iterations(), rhf.energy())  # total energy in Hartree
@@ -473,7 +471,7 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 rhf = RHF("STO-3G", tol=1e-13, max_iter=200)
-rhf.conv_tol_grad = 1e-11
+rhf.set_convergence(rhf.tol, residual=1e-11)
 alpha = rhf.polarizability(frame)
 print(alpha[2, 2])  # About 3.0663 a.u. along the bond
 ```
@@ -712,7 +710,7 @@ double ip_koopmans =
 
 // Cation N2+: one α electron removed — members only, no new API.
 cpu::scf::UHF uhf{cpu::scf::BasisSet::Pople631Gs, /*n_alpha=*/7, /*n_beta=*/6, /*charge=*/1};   // 13 electrons: doublet
-uhf.tol = 1e-12;
+uhf.set_convergence(1e-12);
 uhf.calc_energy(frame);
 double ip_delta = (uhf.energy() - e_n2) * 27.211386245988;   // [eV]
 ```
@@ -779,7 +777,8 @@ Isosurfaces from the same H₂ / STO-3G RHF via `DensityCubeWriter` /
 
 ```cpp
 cpu::Evaluate eval;
-eval.on(evaluate::Phase::evaluate).add(std::move(rhf).with_gradient(false));
+rhf.set_compute_force(false);
+eval.on(evaluate::Phase::evaluate).add(std::move(rhf));
 eval.on(evaluate::Phase::finalize)
     .add(cpu::recorder::DensityCubeWriter{handle, "h2_density.cube", 4.0, 0.30});
 eval.on(evaluate::Phase::finalize)

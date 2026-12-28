@@ -38,9 +38,9 @@ def test_npa_replaces_scalar_outputs_and_preserves_forces(oh, prefix):
         (getattr(scf, prefix + "RHF")("STO-3G", charge=-1, tol=1e-12), (10, -1, 0)),
     ):
         if not prefix and totals[2] == 0:
-            assert method.conv_tol_dm == 0
-            method.conv_tol_dm = 1e-12
-            assert method.conv_tol_dm == 1e-12
+            assert method.density_tol is None
+            method.set_convergence(method.tol, density=1e-12)
+            assert method.density_tol == 1e-12
         assert method.npa(oh) is None
         for name, total in zip(("population", "charge", "spin"), totals, strict=True):
             values = oh["atoms"]["npa_" + name]
@@ -55,8 +55,8 @@ def test_npa_cuda_matches_cpu_per_atom(oh):
     from atomiverse.scf import UHF, CudaUHF
 
     cpu = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
-    cpu.init_guess = "minao"
-    cpu.conv_tol_grad = 1e-11
+    cpu.set_init_guess("minao")
+    cpu.set_convergence(cpu.tol, residual=1e-11)
     gpu = CudaUHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
     device_frame = oh.copy()
     cpu.npa(oh)

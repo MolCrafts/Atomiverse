@@ -44,7 +44,7 @@ frame.box = molpy.Box.cube(30.0)
 frame.meta["units_style"] = "electronic"
 
 rhf = RHF("STO-3G", charge=0, tol=1e-12, max_iter=200)
-rhf.conv_tol_grad = 1e-12
+rhf.set_convergence(rhf.tol, residual=1e-12)
 rhf.calc_energy(frame)
 assert rhf.converged()
 adc = ADC(rhf)
@@ -105,8 +105,8 @@ shared by `adc2` and `adc2x`.
 
 ```cpp
 cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-rhf.tol = 1e-12;
-rhf.max_iter = 200;
+rhf.set_convergence(1e-12);
+rhf.set_max_iter(200);
 rhf.calc_energy(frame);                       // required before any ADC call
 
 const cpu::scf::ADC2Result adc =
@@ -300,7 +300,7 @@ atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
 
 rhf = RHF("STO-3G", tol=1e-12, max_iter=200)
-rhf.conv_tol_grad = 1e-12
+rhf.set_convergence(rhf.tol, residual=1e-12)
 rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")

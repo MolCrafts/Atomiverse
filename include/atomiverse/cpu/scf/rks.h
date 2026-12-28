@@ -18,7 +18,8 @@ namespace ATV::cpu::scf
 class RKS : public MeanFieldMethod<RKS>
 {
   public:
-    const xc::XCType xc; ///< Exchange–correlation functional.
+    /// @brief Exchange–correlation functional.
+    [[nodiscard]] xc::XCType xc() const { return xc_type_; }
 
     /// @brief Construct RKS (MINAO guess, no damping, Fine grid,
     ///        energy tolerance 1e-9 Ha).

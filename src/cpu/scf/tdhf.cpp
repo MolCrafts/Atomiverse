@@ -697,16 +697,16 @@ internal::Channel internal_channel(ExcitationChannel ch)
 /// SCF-result gate so an unsupported request fails without a reference.
 xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda)
 {
-    if (mf.xc == xc::XCType::Custom)
+    if (mf.xc() == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
-    auto rsh = xc::rsh_exchange_params(mf.xc);
-    if (rsh.beta != 0.0 && !(tda && mf.xc == xc::XCType::CAMB3LYP))
+    auto rsh = xc::rsh_exchange_params(mf.xc());
+    if (rsh.beta != 0.0 && !(tda && mf.xc() == xc::XCType::CAMB3LYP))
         throw std::invalid_argument(std::string(tda ? "TDA<RKS>::solve" : "TDDFT<RKS>::solve") +
                                     ": range-separated exact exchange (erf-attenuated K) has no "
                                     "response kernel; refusing to drop it (no fallback)");
-    if (mf.hybrid_alpha_override >= 0.0)
-        rsh.alpha = mf.hybrid_alpha_override;
+    if (mf.exact_exchange())
+        rsh.alpha = *mf.exact_exchange();
     return rsh;
 }
 
@@ -921,14 +921,13 @@ ExcitedStatesResult TDA<RKS>::solve(int n_states, ExcitationChannel channel) con
     //   ¹A = δε + 2(ia|jb) − α_hf (ij|ab) + (ia|f_αα+f_αβ|jb)
     //   ³A = δε            − α_hf (ij|ab) + (ia|f_αα−f_αβ|jb)
     const auto grid_atoms = pack.elemental_atoms();
-    const MolecularGrid grid = mf.fixed_grid ? *mf.fixed_grid
-                                             : MolecularGrid(grid_atoms.data(), static_cast<int>(grid_atoms.size()),
-                                                             mf.grid_level, mf.n_radial, mf.n_angular);
-    const internal::XcResponseKernel fxc{det, pack, mf.xc, grid, ch};
+    const MolecularGrid grid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), mf.grid_level(), mf.n_radial(),
+                             mf.n_angular());
+    const internal::XcResponseKernel fxc{det, pack, mf.xc(), grid, ch};
     const internal::TDHFPack solver{hessian, ch, exchange.alpha, &fxc};
     auto out = excited_states_result(det, pack, solver.tda(n_states), channel,
                                      /*tda_flag=*/true);
-    out.alda = mf.xc == xc::XCType::LSDA;
+    out.alda = mf.xc() == xc::XCType::LSDA;
     return out;
 }
 
@@ -976,38 +975,15 @@ ExcitedStatesResult TDDFT<Method>::restricted(int n_states, ExcitationChannel ch
     // Full Casida A/B with exact-exchange fraction α_hf and the adiabatic
     // kernel on both A and B.
     const auto grid_atoms = pack.elemental_atoms();
-    const MolecularGrid grid = mf.fixed_grid ? *mf.fixed_grid
-                                             : MolecularGrid(grid_atoms.data(), static_cast<int>(grid_atoms.size()),
-                                                             mf.grid_level, mf.n_radial, mf.n_angular);
-    const internal::XcResponseKernel fxc{det, pack, mf.xc, grid, ch};
+    const MolecularGrid grid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), mf.grid_level(), mf.n_radial(),
+                             mf.n_angular());
+    const internal::XcResponseKernel fxc{det, pack, mf.xc(), grid, ch};
     const internal::TDHFPack solver{hessian, ch, alpha_hf, &fxc};
     auto out = excited_states_result(det, pack, solver.rpa(n_states, pairs), channel,
                                      /*tda_flag=*/false);
-    out.alda = mf.xc == xc::XCType::LSDA;
+    out.alda = mf.xc() == xc::XCType::LSDA;
     return out;
 }
-
-namespace
-{
-void copy_rhf_controls(const RHF& src, RHF& probe)
-{
-    probe.max_memory_mb = src.max_memory_mb;
-    probe.level_shift = src.level_shift;
-    probe.lindep_threshold = src.lindep_threshold;
-    probe.mixer = src.mixer;
-    probe.mixer_switch_tol = src.mixer_switch_tol;
-    probe.soscf = src.soscf;
-    probe.soscf_start = src.soscf_start;
-    probe.soscf_max_micro = src.soscf_max_micro;
-    probe.soscf_trust = src.soscf_trust;
-    probe.conv_tol_grad = src.conv_tol_grad;
-    probe.init_guess = src.init_guess;
-    probe.damping_factor = src.damping_factor;
-    probe.diis_max_vectors = src.diis_max_vectors;
-    probe.diis_start_iter = src.diis_start_iter;
-    probe.use_diis = src.use_diis;
-}
-} // namespace
 
 template <>
 std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state, double h, bool analytic) const
@@ -1031,16 +1007,14 @@ std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state, double h
     }
     const RHF& src = *mf_;
 
-    if (src.periodic || src.solvent_eps_ > 0 || src.x2c || !src.ghost_atoms.empty() || !src.ecp.empty() ||
-        src.ri != RI::None || src.coulomb != Coulomb::Direct || src.mom != MomStyle::Off ||
-        !src.point_charges.empty() || src.d4 || src.external_field != std::array<double, 3>{} || src.is_cpmd() ||
-        src.is_xl_bomd())
+    if (src.periodic() || src.solvent_eps_ > 0 || src.x2c() || !src.ghost_atoms().empty() || !src.ecp().empty() ||
+        src.density_fitting() != RI::None || src.coulomb() != Coulomb::Direct || src.mom() != MomStyle::Off ||
+        !src.point_charges().empty() || src.dispersion() || src.external_field() != std::array<double, 3>{} ||
+        src.is_cpmd() || src.is_xl_bomd())
         throw std::invalid_argument("TDA::calc_forces requires canonical all-electron vacuum RHF");
 
     auto converge = [&src](RHF& probe, const Frame& geometry) {
-        probe.set_threads(src.requested_threads_);
-        probe.mpi = src.mpi;
-        copy_rhf_controls(src, probe);
+        probe.copy_settings_(src);
         probe.calc_energy(geometry);
         if (probe.integral_view_().has_ecp)
             throw std::invalid_argument("TDA::calc_forces requires an all-electron basis");
@@ -1049,14 +1023,14 @@ std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state, double h
     };
     if (analytic)
     {
-        RHF probe{src.basis, src.charge, src.tol, src.max_iter};
+        RHF probe{src.basis(), src.charge()};
         converge(probe, frame);
         const auto pack = probe.integral_view_();
         internal::ExactJK local;
         const auto* jk = probe.post_hf_coulomb_cache_();
         if (!jk)
         {
-            local.prepare(pack, src.max_memory_mb);
+            local.prepare(pack, src.max_memory_mb());
             if (!local.cached())
                 throw std::runtime_error("TDA::calc_forces needs packed "
                                          "Coulomb integrals. Increase RHF "
@@ -1067,7 +1041,7 @@ std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state, double h
     }
     Frame work(frame);
     auto energy = [&] {
-        RHF probe{src.basis, src.charge, src.tol, src.max_iter};
+        RHF probe{src.basis(), src.charge()};
         converge(probe, work);
         return probe.energy() * units::kHartreeInEv + TDA<RHF>{probe}.solve(state + 1).energy_ev.at(state);
     };
@@ -1111,8 +1085,8 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
     const bool swap = state_i > state_j;
     if (lo < 0 || lo == hi)
         throw std::invalid_argument("TDA NAC: distinct nonnegative roots required");
-    if (src.periodic || src.ri != RI::None || src.coulomb != Coulomb::Direct || src.mom != MomStyle::Off ||
-        src.is_cpmd() || src.is_xl_bomd() || src.solvent_eps_ != 0 || src.mpi)
+    if (src.periodic() || src.density_fitting() != RI::None || src.coulomb() != Coulomb::Direct ||
+        src.mom() != MomStyle::Off || src.is_cpmd() || src.is_xl_bomd() || src.solvent_eps_ != 0 || src.mpi())
         throw std::invalid_argument("TDA NAC requires molecular exact-integral Aufbau RHF");
 
     // Keep the central shell storage alive. Each displaced solve owns its
@@ -1120,16 +1094,8 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
     Frame work(frame);
     int occupied = 0;
     auto solve = [&](RHF& r) {
-        copy_rhf_controls(src, r);
-        r.ghost_atoms = src.ghost_atoms;
-        r.ecp = src.ecp;
-        r.x2c = src.x2c;
-        r.external_field = src.external_field;
-        r.point_charges = src.point_charges;
-        r.embed_self_energy = src.embed_self_energy;
-        r.d4 = src.d4;
-        r.requested_threads_ = src.requested_threads_;
-        r.compute_force = false;
+        r.copy_settings_(src);
+        r.set_compute_force(false);
         r.calc_energy(work);
         if (!r.converged())
             throw std::runtime_error("TDA NAC: RHF did not converge");
@@ -1166,11 +1132,11 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
             ordered = xt::linalg::dot(pack.c2s, ordered);
         return std::pair{std::move(ordered), roots.X};
     };
-    RHF center{src.basis, src.charge, src.tol, src.max_iter};
+    RHF center{src.basis(), src.charge()};
     const auto [c, x] = solve(center);
     const auto central = center.integral_view_();
     auto difference = [&] {
-        RHF displaced{src.basis, src.charge, src.tol, src.max_iter};
+        RHF displaced{src.basis(), src.charge()};
         displaced.central_jk_ = center.post_hf_coulomb_cache_();
         const auto [other, y] = solve(displaced);
         const auto pack = displaced.integral_view_();
@@ -1713,7 +1679,7 @@ template <>
 ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) const
 {
     const UKS& mf = *mf_;
-    if (mf.xc == xc::XCType::Custom)
+    if (mf.xc() == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
 
@@ -1722,13 +1688,13 @@ ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) 
     const SlaterDeterminant& det = mf.determinant();
     if (det.restricted() || det.generalized())
         throw std::runtime_error("TDA::solve: requires an unrestricted (UKS) determinant");
-    if (mf.xc != xc::XCType::LSDA)
+    if (mf.xc() != xc::XCType::LSDA)
         throw std::runtime_error("TDA::solve: only LSDA is implemented (pure open-shell ALDA); "
                                  "requested functional is not LSDA (no fallback)");
 
     const internal::IntegralView pack = mf.integral_view_();
     const internal::UnrestrictedCasida w =
-        build_uks_lsda_casida_A(det, pack, mf.grid_level, mf.n_radial, mf.n_angular, n_states, "TDA::solve");
+        build_uks_lsda_casida_A(det, pack, mf.grid_level(), mf.n_radial(), mf.n_angular(), n_states, "TDA::solve");
 
     const auto roots = w.tda();
     return package_unrestricted(pack, w, roots, /*tda_flag=*/true);
@@ -1738,7 +1704,7 @@ template <>
 ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/) const
 {
     const UKS& mf = *mf_;
-    if (mf.xc == xc::XCType::Custom)
+    if (mf.xc() == xc::XCType::Custom)
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
                                     "kernels are not implemented");
 
@@ -1747,13 +1713,13 @@ ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/
     const SlaterDeterminant& det = mf.determinant();
     if (det.restricted() || det.generalized())
         throw std::runtime_error("TDDFT::solve: requires an unrestricted (UKS) determinant");
-    if (mf.xc != xc::XCType::LSDA)
+    if (mf.xc() != xc::XCType::LSDA)
         throw std::runtime_error("TDDFT::solve: only LSDA is implemented (pure open-shell ALDA); "
                                  "requested functional is not LSDA (no fallback)");
 
     const internal::IntegralView pack = mf.integral_view_();
     const internal::UnrestrictedCasida w =
-        build_uks_lsda_casida_A(det, pack, mf.grid_level, mf.n_radial, mf.n_angular, n_states, "TDDFT::solve");
+        build_uks_lsda_casida_A(det, pack, mf.grid_level(), mf.n_radial(), mf.n_angular(), n_states, "TDDFT::solve");
 
     // Pure LSDA, real MOs: B = Coulomb + fxc = A − diag(ε_a − ε_i).
     RealMatrix B = w.A;

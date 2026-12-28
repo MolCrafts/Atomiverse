@@ -356,8 +356,8 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
     bool singlet = channel == cpu::scf::ExcitationChannel::singlet;
     if (!singlet && channel != cpu::scf::ExcitationChannel::triplet)
         throw std::invalid_argument("CUDA TDHF: invalid channel");
-    auto pack =
-        cpu::scf::internal::pack_cartesian_shells(mf_.basis, mf_.host_Z_.data(), static_cast<int>(mf_.host_Z_.size()));
+    auto pack = cpu::scf::internal::pack_cartesian_shells(mf_.basis(), mf_.host_Z_.data(),
+                                                          static_cast<int>(mf_.host_Z_.size()));
     if (pack.n_ao != n || pack.n_shells != ws.n_shells)
         throw std::invalid_argument("CUDA TDHF requires Cartesian RHF orbitals");
     if (singlet)

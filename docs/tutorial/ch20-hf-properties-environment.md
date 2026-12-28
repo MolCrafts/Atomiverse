@@ -195,7 +195,7 @@ atoms.insert("z", np.array([0.0, 0.96966]))
 frame["atoms"] = atoms
 
 hf = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
-hf.conv_tol_grad = 1e-12
+hf.set_convergence(hf.tol, residual=1e-12)
 hf.calc_energy(frame)
 print(hf.lowdin_charge(frame))  # [-0.10959715, 0.10959715] e
 print(hf.lowdin_spin(frame))  # [1.05591487, -0.05591487] electrons
@@ -242,7 +242,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 rhf = scf.RHF("6-31G*", tol=1e-12, max_iter=200)
-rhf.conv_tol_grad = 1e-11
+rhf.set_convergence(rhf.tol, residual=1e-11)
 rhf.calc_energy(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
@@ -301,10 +301,10 @@ the orbital gradient norm must reach `1e-11` or less within the iteration budget
 After a successful fit, `method.energy()` (Hartree) and `method.iterations()`
 describe the RHF calculation used for the fit. The fit clears the method’s
 previous Löwdin populations and standalone RHF reference without retaining
-replacements. Even if you enabled `with_lowdin()`, `method.result_handle()`
+replacements. Even if you enabled `set_lowdin()`, `method.result_handle()`
 throws after fitting. Run `method.calc_energy(frame)` separately after the fit to
 retain a reference. To obtain populations too, use
-`method.with_lowdin().calc_energy(frame)` and then call `method.result_handle()`.
+`method.set_lowdin()` before `method.calc_energy(frame)` and then call `method.result_handle()`.
 
 For an external potential, evaluate one sample
 per point in the order returned by `auto points = mk.grid(frame)`, then call

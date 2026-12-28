@@ -90,6 +90,6 @@ def test_forces_total_sign_units_and_ownership(cis):
 
 def test_forces_reports_insufficient_cache_budget():
     rhf = atv.scf.RHF("STO-3G")
-    rhf.max_memory_mb = 0
+    rhf.set_max_memory_mb(0)
     with pytest.raises(RuntimeError, match="max_memory_mb"):
         atv.scf.TDA(rhf).calc_forces(h2_frame())

@@ -542,10 +542,9 @@ namespace internal
 {
 
 ScfGradient::ScfGradient(MeanFieldType method, SpinType spin, xc::XCType xc_type, GridLevel grid_level, int n_radial,
-                         int n_angular, bool xc_grad_project_translation, bool d4,
-                         const ATV::electronic::XcFunctional* functional)
+                         int n_angular, std::optional<D4> dispersion, const ATV::electronic::XcFunctional* functional)
     : method_(method), spin_(spin), xc_type_(xc_type), functional_(functional), grid_level_(grid_level),
-      n_radial_(n_radial), n_angular_(n_angular), xc_grad_project_translation_(xc_grad_project_translation), d4_(d4)
+      n_radial_(n_radial), n_angular_(n_angular), dispersion_(dispersion)
 {
 }
 
@@ -1068,32 +1067,6 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
         const auto t_xc = LogClock::now();
         auto grad_xc = xc_contribution(integrals, Pa, Pb);
 
-        // Optional debug: enforce translational invariance of the XC
-        // gradient by projecting out the net (sum-over-atoms) component.
-        //
-        // The exact dE_xc/dR is translation-invariant (a rigid shift of the
-        // molecule leaves E_xc unchanged), so sum_A dE_xc/dR_A = 0. With the
-        // genuine Becke grid-response term now assembled in
-        // accumulate_xc_gradient (weight-derivative + grid-coordinate), the
-        // net translational force already vanishes from first principles
-        // (<= 1e-8 Ha/Bohr), so this projection is a no-op and is OFF by
-        // default. It is retained behind the `xc_grad_project_translation`
-        // method member (ScfGradient::xc_grad_project_translation_)
-        // purely as a debug / fixed-grid-comparison aid: with a grid held
-        // fixed in space the AO-derivative term alone leaves a ~4e-4 Ha/Bohr
-        // net residual that this projection removes.
-        if (xc_grad_project_translation_ && natm > 0)
-        {
-            for (int d = 0; d < 3; ++d)
-            {
-                double net = 0.0;
-                for (int A = 0; A < natm; ++A)
-                    net += grad_xc(A, d);
-                const double shift = net / static_cast<double>(natm);
-                for (int A = 0; A < natm; ++A)
-                    grad_xc(A, d) -= shift;
-            }
-        }
         grad += grad_xc;
         const auto [xc_max_abs, xc_max_atom_norm] = gradient_metrics(grad_xc);
         ATV_DEBUG("[gradient] xc_ms={:.1f}", elapsed_ms(t_xc));
@@ -1101,7 +1074,7 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     }
 
     GradientResult out{FromHartreeBohr{}, grad, e_scf_ha, site_grad_ha};
-    add_dispersion_forces(frame, d4_, out);
+    add_dispersion_forces(frame, dispersion_, out);
     double max_force = 0.0;
     for (int A = 0; A < natm; ++A)
     {

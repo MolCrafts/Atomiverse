@@ -34,7 +34,7 @@ int main()
     // H2O+ has 9 electrons: 5 alpha, 4 beta.
     cpu::scf::UHF cation{cpu::scf::BasisSet::STO3G, /*n_alpha_in=*/5, /*n_beta=*/4,
                          /*charge=*/1};
-    cation.tol = 1e-10;
+    cation.set_convergence(1e-10);
     cation.calc_energy(frame);
     const double delta_scf_ev = (cation.energy() - neutral.energy()) * units::kHartreeInEv;
 

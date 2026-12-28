@@ -369,8 +369,7 @@ TEST(SlaterDeterminant, WithOccupationOnLvalueMovesElectronAndKeepsOriginal)
     EXPECT_NEAR(sd.homo(Spin::alpha), -0.5, 1e-15);
 }
 
-// && path: chaining off a temporary (the with_gradient ref-qualified
-// precedent) — construct, promote in one expression, use the result.
+// && path: chaining off a temporary — construct, promote in one expression, use the result.
 TEST(SlaterDeterminant, WithOccupationOnTemporaryMovesElectron)
 {
     SlaterDeterminant excited =

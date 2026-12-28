@@ -1302,10 +1302,12 @@ struct KrhfLoop
 
 KRHF::KRHF(cpu::scf::BasisSet basis_in, std::array<int, 3> k_mesh_in, int charge_in, double tol_in, int max_iter_in,
            double sigma_ha_in)
-    : basis(basis_in), k_mesh(k_mesh_in), charge(charge_in), tol(tol_in), max_iter(max_iter_in), sigma_ha(sigma_ha_in),
-      loop_(std::make_unique<KrhfLoop>())
+    : basis_(basis_in), k_mesh_(k_mesh_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in),
+      sigma_ha_(sigma_ha_in), loop_(std::make_unique<KrhfLoop>())
 {
-    cpu::scf::internal::require_krhf_width(sigma_ha);
+    if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
+        throw std::invalid_argument("cuda::scf::KRHF: tol must be finite and > 0, max_iter at least 1");
+    cpu::scf::internal::require_krhf_width(sigma_ha_);
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);
@@ -1318,9 +1320,9 @@ KRHF::~KRHF() { release_backend_(); }
 
 KRHF::KRHF(KRHF&& other) noexcept
     : cuda::Driver<ATV::scf::Phase>(std::move(other)), cuda::DriverNode(std::move(other)), cuda::HF(std::move(other)),
-      basis(other.basis), k_mesh(other.k_mesh), charge(other.charge), tol(other.tol), max_iter(other.max_iter),
-      sigma_ha(other.sigma_ha), loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_),
-      iterations_(other.iterations_)
+      basis_(other.basis_), k_mesh_(other.k_mesh_), charge_(other.charge_), tol_(other.tol_),
+      max_iter_(other.max_iter_), sigma_ha_(other.sigma_ha_), loop_(std::move(other.loop_)),
+      energy_ha_(other.energy_ha_), iterations_(other.iterations_)
 {
 }
 
@@ -1380,8 +1382,6 @@ void KRHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step)
 
 int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int budget, Write write)
 {
-    if (!(tol > 0.0) || max_iter < 1)
-        throw std::runtime_error("cuda::scf::KRHF: tol must be positive and max_iter >= 1");
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     if (!stream)
         throw std::runtime_error("cuda::scf::KRHF: no CUDA stream");
@@ -1409,7 +1409,7 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int b
             op.scheduling != Scheduling::blocking || op.frequency != 0 || op.frequency_phase != 0)
             throw std::invalid_argument("KRHF: unsupported device stage");
     }
-    loop_->owned->open(host, basis, k_mesh, charge, sigma_ha, tol, stream);
+    loop_->owned->open(host, basis_, k_mesh_, charge_, sigma_ha_, tol_, stream);
 
     const cuda::LoopServices saved = ctx.loop;
     ctx.loop.status = &this->status_;
@@ -1423,7 +1423,7 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int b
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
 
-    const int cap = budget > 0 ? budget : max_iter;
+    const int cap = budget > 0 ? budget : max_iter_;
     auto& e = *loop_->eng;
     std::vector<double> snapshot(e.bands.count);
     internal::StatusWindow<internal::KrhfState> window(stream);
@@ -1476,12 +1476,12 @@ int KRHF::drive(cuda::Context& ctx, cpu::Frame& host, cuda::Frame* device, int b
         filling.occupations[k].assign(band, band + e.nmo[k]);
         band += e.nmo[k];
     }
-    if (sigma_ha > 0 && e.nocc < e.bands.count)
+    if (sigma_ha_ > 0 && e.nocc < e.bands.count)
         filling.mu = result.evaluated.mu;
     else
         filling.mu.reset();
     filling.entropy = result.evaluated.entropy;
-    filling.electrons = sigma_ha > 0 ? result.evaluated.electrons : 2. * e.nocc / e.nk;
+    filling.electrons = sigma_ha_ > 0 ? result.evaluated.electrons : 2. * e.nocc / e.nk;
     energy_ha_ = result.energy;
     iterations_ = result.iteration;
     if (write == Write::Overwrite)
@@ -1505,7 +1505,7 @@ void KRHF::calc_energy(const cpu::Frame& frame)
     this->setup_pass(scratch);
     try
     {
-        drive(this->backend_->context(), scratch, nullptr, max_iter, Write::None);
+        drive(this->backend_->context(), scratch, nullptr, max_iter_, Write::None);
         release_backend_();
     }
     catch (...)
@@ -1525,7 +1525,7 @@ void KRHF::calc_energy(cpu::Frame& frame)
     this->setup_pass(frame);
     try
     {
-        drive(this->backend_->context(), frame, nullptr, max_iter, Write::Overwrite);
+        drive(this->backend_->context(), frame, nullptr, max_iter_, Write::Overwrite);
         release_backend_();
     }
     catch (...)
@@ -1537,7 +1537,7 @@ void KRHF::calc_energy(cpu::Frame& frame)
 
 int KRHF::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
 {
-    if (sigma_ha > 0)
+    if (sigma_ha_ > 0)
         throw std::invalid_argument("KRHF: Fermi filling requires standalone calc_energy(frame)");
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     cpu::Frame host = host_geometry(frame, stream);

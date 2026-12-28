@@ -429,8 +429,9 @@ initio molecular dynamics in the canonical or isothermal-isobaric ensemble**:
 cpu::md::MD aimd;
 aimd.set_integrator(cpu::md::VelocityVerlet{0.5});
 aimd.set_thermostat(cpu::md::NoseHoover{300.0, 100.0, 0.5});   // NVT, unchanged
-aimd.on(md::Phase::force)
-    .add(cpu::scf::RHF{cpu::scf::BasisSet::STO3G}.predictor(3));            // quantum forces
+cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+rhf.set_predictor(3);
+aimd.on(md::Phase::force).add(std::move(rhf));                 // quantum forces
 aimd.build();
 aimd.run(frame, n_steps);
 ```

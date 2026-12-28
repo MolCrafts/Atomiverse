@@ -8,12 +8,13 @@ using namespace ATV;
 TEST(KUHF, ConstructorMatchesCpuSpinAndMeshControls)
 {
     cpu::scf::KUHF host{cpu::scf::BasisSet::STO3G, {2, 1, 1}, 3, 1, 0, 1e-12, 17};
-    cuda::scf::KUHF device{host.basis, host.k_mesh, host.n_alpha, host.n_beta, host.charge, host.tol, host.max_iter};
-    EXPECT_EQ(device.k_mesh, host.k_mesh);
-    EXPECT_EQ(device.n_alpha, host.n_alpha);
-    EXPECT_EQ(device.n_beta, host.n_beta);
-    EXPECT_EQ(device.max_iter, host.max_iter);
-    EXPECT_EQ(device.tol, host.tol);
+    cuda::scf::KUHF device{host.basis(),  host.k_mesh(), host.n_alpha(), host.n_beta(),
+                           host.charge(), host.tol(),    host.max_iter()};
+    EXPECT_EQ(device.k_mesh(), host.k_mesh());
+    EXPECT_EQ(device.n_alpha(), host.n_alpha());
+    EXPECT_EQ(device.n_beta(), host.n_beta());
+    EXPECT_EQ(device.max_iter(), host.max_iter());
+    EXPECT_EQ(device.tol(), host.tol());
 }
 
 TEST(KUHF, ForcesRejectsUnsupportedGradient)

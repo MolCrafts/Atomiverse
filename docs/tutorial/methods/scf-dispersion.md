@@ -181,7 +181,7 @@ Optional fold-in on a mean-field method (not used by the section):
 
 ```cpp
 ATV::cpu::scf::RKS rks{ATV::cpu::scf::BasisSet::STO3G, ATV::cpu::scf::XCType::PBE};
-rks.d4 = true;
+rks.set_dispersion(ATV::cpu::scf::D4{});
 rks.calc_energy(frame);
 const double ed = rks.energy_disp();       // [Hartree]
 ```
@@ -191,7 +191,7 @@ The section binary takes an optional repeat count (`2000` for the wall twin).
 | Path | Role |
 | ---- | ---- |
 | `dftd4.h` | Public `cpu::scf::D4` |
-| `mean_field_method.h` | `d4` flag, `energy_disp()` |
+| `mean_field_method.h` | `set_dispersion()`, `energy_disp()` |
 
 ### Historical two-body water measurement (vs PySCF)
 

@@ -15,7 +15,7 @@ ATV_PERF_CASE(s, {"scf.rt-tdhf-cpu",
                   1e-4})
 {
     ATV::cpu::scf::RHF hf(ATV::cpu::scf::BasisSet::STO3G, 0, wc::kScfTol, wc::kMaxIterations);
-    hf.max_memory_mb = 22000;
+    hf.set_max_memory_mb(22000);
     wc::measure_impulse<ATV::cpu::scf::RTTDHF>(s, hf);
 }
 } // namespace

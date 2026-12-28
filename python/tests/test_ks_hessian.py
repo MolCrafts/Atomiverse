@@ -52,7 +52,7 @@ if extension_available() and hasattr(_cpp, "RKS"):
     @pytest.mark.parametrize("unrestricted", [False, True])
     def test_hessian_respects_zero_eri_cache_budget(molecule, unrestricted, capfd):
         method = UKS("STO-3G", 1, 1, "PBE0") if unrestricted else RKS("STO-3G", "PBE0")
-        method.max_memory_mb = 0
+        method.set_max_memory_mb(0)
         Hessian(method).run(molecule)
         log = capfd.readouterr()
         # H2 has twelve displacements, plus the initial and restored reference.
@@ -62,7 +62,7 @@ if extension_available() and hasattr(_cpp, "RKS"):
     @pytest.mark.parametrize("shift", [0.0, 0.2])
     def test_hessian_propagates_level_shift(molecule, unrestricted, shift, capfd):
         method = UKS("STO-3G", 1, 1, "LSDA") if unrestricted else RKS("STO-3G", "LSDA")
-        method.level_shift = shift
+        method.set_level_shift(shift)
         Hessian(method).run(molecule)
         log = capfd.readouterr()
         # The converged Hessian alone cannot reveal a dropped virtual shift.

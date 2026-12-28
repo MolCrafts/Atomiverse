@@ -138,7 +138,7 @@ using namespace ATV;
 cpu::Frame frame = /* H2O, positions in Å, type = Z */;
 
 cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, cpu::scf::XCType::B3LYP};  // or XCType::PBE0
-rks.max_iter = 300;
+rks.set_max_iter(300);
 
 rks.calc_energy(frame);                  // eV energy on frame.meta[kEnergy]
 double e_ha = rks.energy();      // total energy [Hartree]
@@ -177,7 +177,7 @@ routine for a hybrid is:
 ```cpp
 auto run_hybrid = [](cpu::Frame& frame, cpu::scf::XCType xc) {
     cpu::scf::RKS rks{cpu::scf::BasisSet::Pople631Gs, xc};
-    rks.max_iter = 300;
+    rks.set_max_iter(300);
     return rks.calc_forces(frame);   // runs the SCF, then the analytic gradient
 };
 ```
