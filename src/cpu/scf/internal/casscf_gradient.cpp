@@ -8,7 +8,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/casscf_cycle.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
-#include "atomiverse/cpu/scf/rys_eri.h"
+#include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "exact_jk_contraction.h"
 
 namespace ATV::cpu::scf::internal {
@@ -77,7 +77,7 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D) {
         gemm('T', 'N', n, n, b, 2, C.data(), m, C.data(), m, 0, P.data(), n);
 
     // Transform the ket once. Symmetric AO products project out both
-    // antisymmetric parts of Gamma. Keep only a single AO bra row per worker.
+    // antisymmetric parts of Gamma. Keep only one bra shell pair per worker.
     const int pairs = n * (n + 1) / 2, aa = a * a;
     Matrix products = xt::zeros<double>({pairs, aa}),
            half = xt::zeros<double>({pairs, aa});
@@ -96,15 +96,6 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D) {
     Matrix de = d.dV_nuc;
     const int atoms = pack.atoms.size();
     const ShellBlockPairList list{pack, 1e-14};
-    std::vector<std::vector<std::pair<int, int>>> bras(atoms);
-    for (const auto& pair : list.pairs) {
-        auto add = [&](int i, int j) {
-            bras[pack.shell_atom[list.blocks[i].ao_start]].emplace_back(i, j);
-        };
-        add(pair.si, pair.sj);
-        if (pair.si != pair.sj)
-            add(pair.sj, pair.si);
-    }
 #pragma omp parallel for schedule(dynamic)
     for (int atom = 0; atom < atoms; ++atom) {
         for (int ax = 0; ax < 3; ++ax)
@@ -113,8 +104,17 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D) {
                     de(atom, ax) +=
                         D(i, j) * (d.dT(atom, ax, i, j) + d.dV(atom, ax, i, j))
                         - W(i, j) * d.dS(atom, ax, i, j);
+    }
+    // Visit each shell quartet once. Translation fixes the fourth centre.
+    double* grad = de.data();
+    const int blocks = static_cast<int>(list.pairs.size());
+#pragma omp parallel reduction(+ : grad[ : 3 * atoms])
+    {
         std::vector<double> deriv, rows;
-        for (auto [bi, bj] : bras[atom]) {
+#pragma omp for schedule(dynamic)
+        for (int left = 0; left < blocks; ++left) {
+            const auto& bra = list.pairs[left];
+            const int bi = bra.si, bj = bra.sj;
             const auto& A = list.blocks[bi];
             const auto& B = list.blocks[bj];
             const int count = A.n_cart * B.n_cart;
@@ -126,12 +126,26 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D) {
                      &products(pair_index(p, q), 0), aa, 0,
                      rows.data() + ij * pairs, pairs);
             }
-            for (const auto& ket : list.pairs) {
+            for (int right = 0; right <= left; ++right) {
+                const auto& ket = list.pairs[right];
                 const auto& R = list.blocks[ket.si];
                 const auto& S = list.blocks[ket.sj];
                 const int stride = count * R.n_cart * S.n_cart;
-                deriv.assign(3 * stride, 0.);
-                native::rys_eri_block_deriv(A, B, R, S, 0, deriv.data());
+                const int ia = pack.shell_atom[A.ao_start],
+                          ib = pack.shell_atom[B.ao_start],
+                          ir = pack.shell_atom[R.ao_start],
+                          is = pack.shell_atom[S.ao_start];
+                if (ia == ib && ia == ir && ia == is)
+                    continue;
+                deriv.assign(9 * stride, 0.);
+                native::internal::rys_eri_block_deriv_abc(
+                    A, B, R, S, deriv.data(), deriv.data() + 3 * stride,
+                    deriv.data() + 6 * stride);
+                // Undo the four-centre factor and average both exchange
+                // orientations. Equal blocks already enumerate both AO orders.
+                const double scale = (bi == bj ? 1 : 2)
+                                     * (ket.si == ket.sj ? 1 : 2)
+                                     * (left == right ? 1 : 2) / 8.;
                 for (int ij = 0; ij < count; ++ij) {
                     int p = A.ao_start + ij / B.n_cart,
                         q = B.ao_start + ij % B.n_cart;
@@ -139,13 +153,22 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D) {
                         for (int l = 0; l < S.n_cart; ++l) {
                             int r = R.ao_start + k, s = S.ao_start + l;
                             double active = rows[ij * pairs + pair_index(r, s)];
-                            double w = casscf_weight(P, D, p, q, r, s, active);
-                            if (ket.si != ket.sj)
-                                w += casscf_weight(P, D, p, q, s, r, active);
+                            const double w =
+                                scale
+                                * (casscf_weight(P, D, p, q, r, s, active)
+                                   + casscf_weight(P, D, p, q, s, r, active));
                             const int index =
                                 (ij * R.n_cart + k) * S.n_cart + l;
-                            for (int ax = 0; ax < 3; ++ax)
-                                de(atom, ax) += w * deriv[ax * stride + index];
+                            for (int ax = 0; ax < 3; ++ax) {
+                                const int h = ax * stride + index;
+                                const double da = w * deriv[h],
+                                             db = w * deriv[h + 3 * stride],
+                                             dr = w * deriv[h + 6 * stride];
+                                grad[3 * ia + ax] += da;
+                                grad[3 * ib + ax] += db;
+                                grad[3 * ir + ax] += dr;
+                                grad[3 * is + ax] -= da + db + dr;
+                            }
                         }
                 }
             }
