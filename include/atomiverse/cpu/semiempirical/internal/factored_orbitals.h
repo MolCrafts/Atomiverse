@@ -40,6 +40,7 @@ class FactoredOrbitals {
             throw std::invalid_argument(
                 "FactoredOrbitals: invalid overlap size");
         n_ = static_cast<int>(n);
+        previous_.resize((n + block - 1) / block);
         lower_.resize({n, n});
         work_.resize(1 + 6 * n + 2 * n * n);
         iwork_.resize(3 + 5 * n);
@@ -60,15 +61,22 @@ class FactoredOrbitals {
             throw std::runtime_error(
                 "FactoredOrbitals: overlap is not positive definite");
 
-        // Measure the actual Cholesky factor, including fill-in. Only
-        // exact zeros outside this band may be skipped in later solves.
-        bandwidth_ = 0;
-        for (int j = 0; j < n_ - bandwidth_; ++j) {
-            int i = n_ - 1;
-            while (i > j + bandwidth_ && lower_(i, j) == 0.)
-                --i;
-            bandwidth_ = i - j;
+        // A distant contact can widen just one row panel. Measure each
+        // panel after fill-in and skip only exact leading zeros in L.
+        std::size_t entries = 0;
+        for (int first = 0; first < n_; first += block) {
+            const int rows = std::min(block, n_ - first);
+            int j = 0;
+            while (j < first
+                   && std::all_of(
+                       &lower_(first, j), &lower_(first, j) + rows,
+                       [](double x) { return x == 0.; }))
+                ++j;
+            previous_[first / block] = first - j;
+            entries += rows * (first - j + rows);
         }
+        // Two panel solves should cost less than symmetric reduction.
+        dense_ = entries >= lower_.size() / 4;
     }
 
     template <class Select = std::nullptr_t>
@@ -86,10 +94,7 @@ class FactoredOrbitals {
                   liw = static_cast<int>(iwork_.size());
         int info = 0;
         // S = L L^T. Solve (L^-1 H L^-T) U = U eps.
-        // For narrow L, two forward solves touch only the preceding
-        // bandwidth_ rows or columns of each panel. Keep LAPACK's symmetric
-        // reduction when two full solves would do more work.
-        if (bandwidth_ + block >= n_ / 4) {
+        if (dense_) {
             dsygst_(&type, "L", &n_, h.data(), &n_, lower_.data(), &n_, &info);
             if (info)
                 throw std::runtime_error(
@@ -102,7 +107,7 @@ class FactoredOrbitals {
                     h(i, j) = h(j, i);
             for (int first = 0; first < n_; first += block) {
                 const int rows = std::min(block, n_ - first);
-                const int prev = std::min(first, bandwidth_);
+                const int prev = previous_[first / block];
                 double* rhs = &h(first, 0);
                 if (prev)
                     linalg::internal::gemm('N', 'N', rows, n_, prev, -one,
@@ -113,7 +118,7 @@ class FactoredOrbitals {
             }
             for (int first = 0; first < n_; first += block) {
                 const int cols = std::min(block, n_ - first);
-                const int prev = std::min(first, bandwidth_);
+                const int prev = previous_[first / block];
                 double* rhs = &h(0, first);
                 if (prev)
                     linalg::internal::gemm(
@@ -174,26 +179,28 @@ class FactoredOrbitals {
             throw std::invalid_argument(
                 "FactoredOrbitals: invalid orbital dimensions");
         constexpr double one = 1.;
-        // L^T C = U. Each panel depends only on the next bandwidth_
-        // solved rows. Keep a single BLAS solve for dense factors.
-        const int panel = bandwidth_ >= n_ / 2 ? n_ : block;
-        for (int end = n_; end > 0; end -= panel) {
-            const int first = std::max(0, end - panel);
+        // Solve L^T C = U backwards. Scatter each solved panel into
+        // the same preceding rows that its forward solve read.
+        for (int end = n_; end > 0;) {
+            const int first = dense_ ? 0 : (end - 1) / block * block;
             const int rows = end - first;
-            const int tail = std::min(bandwidth_, n_ - end);
+            const int prev = previous_[first / block];
             double* rhs = h.data() + first;
-            if (tail)
-                linalg::internal::gemm('T', 'N', rows, count, tail, -one,
-                                       &lower_(end, first), n_, h.data() + end,
-                                       n_, one, rhs, n_);
             dtrsm_("L", "L", "T", "N", &rows, &count, &one,
                    &lower_(first, first), &n_, rhs, &n_);
+            if (prev)
+                linalg::internal::gemm('T', 'N', prev, count, rows, -one,
+                                       &lower_(first, first - prev), n_, rhs,
+                                       n_, one, rhs - prev, n_);
+            end = first;
         }
     }
 
   private:
     static constexpr int block = 64;
-    int n_, bandwidth_ = 0;
+    int n_;
+    bool dense_ = true;
+    std::vector<int> previous_;
     linalg::RealMatrix lower_;
     std::vector<double> work_;
     std::vector<int> iwork_;

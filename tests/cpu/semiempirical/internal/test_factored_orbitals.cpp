@@ -48,7 +48,7 @@ TEST(FactoredOrbitals, FactorRejectsIndefiniteOverlap) {
 }
 
 TEST(FactoredOrbitals, BacktransformSolvesBandedFactorAcrossPartialPanels) {
-    constexpr int n = 139;
+    constexpr int n = 523;
     RealMatrix s = xt::zeros<double>({n, n});
     RealMatrix h = xt::zeros<double>({n, n});
     FactoredOrbitals solver(n);
