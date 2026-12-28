@@ -20,3 +20,16 @@ def test_run_returns_read_only_root_energies_and_gradient():
             setattr(result, field, getattr(result, field))
     with pytest.raises(ValueError, match="determinants"):
         scf.CASSCF(scf.RHF("STO-3G"), 1, 2, weights=[0.5, 0.5]).run(h2_frame())
+
+
+def test_run_keeps_all_roots_in_energy_order_across_repeated_calls():
+    weights = [0.6, 0.0, 0.3, 0.1]
+    method = scf.CASSCF(scf.RHF("STO-3G"), 2, 2, weights=weights)
+    first = method.run(h2_frame())
+    roots = list(first.root_energies)
+    assert len(roots) == len(weights)
+    assert all(a < b for a, b in zip(roots, roots[1:]))
+    assert first.e_casscf == pytest.approx(sum(w * e for w, e in zip(weights, roots)), abs=1e-12)
+    second = method.run(h2_frame(distance=1.2))
+    assert second.root_energies != roots
+    assert first.root_energies == roots
