@@ -136,10 +136,8 @@ void ImproperUmbrella::compute(const LaunchContext& ctx) {
             }
             const double cosine = std::clamp(raw, -1., 1.);
             double s = std::max(std::sqrt(1 - cosine * cosine), floor);
-            // Opposing projections require both lengths, even near cancellation.
-            const double hu = h.dot(u), hv = h.dot(v);
-            if ((hu > 0 && hv > 0)
-                || (!(hu < 0 && hv < 0) && hu / u.norm() + hv / v.norm() > 0))
+            // Keep the normalized sum even near cancellation.
+            if (h.dot(u) / u.norm() + h.dot(v) / v.norm() > 0)
                 s = -s;
             const auto& a = coeff_[type];
             const double d = s - a.cosine;

@@ -19,7 +19,6 @@ The equations follow [ImproperUmbrella::coeff and compute](https://github.com/la
 and [Improper::ev_tally](https://github.com/lammps/lammps/blob/stable_22Jul2025/src/improper.cpp).
 For u=IJ, v=IK and h=IL, normalize u×v and h to n and q. With c=n·q,
 s is the signed square root of 1−c². The sign is negative for
-h·u/|u| + h·v/|v| > 0. Equal strict signs determine that decision without
-normalization. For b=(dE/ds)c/s and p=q−cn, the J,K,L forces are
+h·u/|u| + h·v/|v| > 0. For b=(dE/ds)c/s and p=q−cn, the J,K,L forces are
 b(v×p)/|u×v|, b(p×u)/|u×v| and b(n−cq)/|h|. I balances the sum.
 The virial uses J as origin. Work is linear in the number of tuples.
