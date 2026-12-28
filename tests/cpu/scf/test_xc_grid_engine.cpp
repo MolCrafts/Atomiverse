@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -99,7 +100,7 @@ void check_cache_equivalence(ATV::cpu::xc::XCType xc, bool is_gga, const char* l
 
     const ATV::cpu::xc::BuiltinXc functional(xc);
     // Rebuild Phi/dPhi inside this call.
-    XCGridResult rebuild = evaluate_xc_batched(grid, pack.shells, N, Pa, Pb, functional);
+    XCGridResult rebuild = evaluate_xc_batched(grid, pack.shells, static_cast<int>(N), Pa, Pb, functional);
 
     // Cache AO-on-grid samples once; both paths consume the same XC provider.
     XCGridBasis aog;
@@ -176,7 +177,7 @@ xt::xtensor<double, 2> spin_density(std::size_t n, double phase)
                       (i == j ? 0.15 : 0.0);
         }
     }
-    return xt::xtensor<double, 2>(0.5 * (P + xt::transpose(P)));
+    return 0.5 * (P + xt::transpose(P));
 }
 
 /// Literal quadrature: every AO at every point, scalar functional, no
@@ -290,7 +291,7 @@ TEST(XcGridEngine, EvaluateXcBatchedMatchesPointwiseQuadrature)
     for (auto [type, gga] : {std::pair{ATV::cpu::xc::XCType::LSDA, false}, std::pair{ATV::cpu::xc::XCType::PBE, true}})
     {
         const ATV::cpu::xc::BuiltinXc functional(type);
-        const XCGridResult got = evaluate_xc_batched(grid, pack.shells, N, Pa, Pb, functional);
+        const XCGridResult got = evaluate_xc_batched(grid, pack.shells, static_cast<int>(N), Pa, Pb, functional);
         const XCGridResult ref = pointwise(grid, pack.shells, Pa, Pb, type, gga);
         expect_near_2d(got.Vxc_alpha, ref.Vxc_alpha, 1e-10, "Vxc_alpha");
         expect_near_2d(got.Vxc_beta, ref.Vxc_beta, 1e-10, "Vxc_beta");
@@ -346,6 +347,26 @@ namespace
 namespace pins = xc_density_reference;
 constexpr int density_ng = 6;
 
+class FailingXc final : public electronic::XcFunctional
+{
+  public:
+    [[nodiscard]] electronic::XcIngredients ingredients() const noexcept override
+    {
+        return electronic::XcIngredients::Rho;
+    }
+    [[nodiscard]] bool supports(electronic::XcSpin /*spin*/, electronic::XcOrder /*order*/) const noexcept override
+    {
+        return true;
+    }
+
+  protected:
+    void evaluate_batch(const electronic::XcBatch& /*in*/, electronic::XcOrder /*order*/,
+                        electronic::XcOutput& /*out*/) const override
+    {
+        throw std::domain_error("functional");
+    }
+};
+
 class RawDensityCapture final : public electronic::XcFunctional
 {
   public:
@@ -366,7 +387,7 @@ class RawDensityCapture final : public electronic::XcFunctional
         ++calls;
         EXPECT_EQ(in.rho_alpha.size(), density_ng);
         const double* a = pin.rho.data();
-        const double* b = pin.rho.data() + 5 * density_ng;
+        const double* b = pin.rho.data() + std::ptrdiff_t{5} * density_ng;
         const bool empty_beta = pin.name.ends_with("empty_beta");
         for (int g = 0; g < density_ng; ++g)
         {
@@ -407,15 +428,16 @@ TEST(TestXcGridEngine, RawSymmetricMggaMatchesPySCF)
         SCOPED_TRACE(pin.name);
         const int n = pin.nao;
         const bool empty_beta = pin.name.ends_with("empty_beta");
-        const double* dao[] = {pin.ao.data() + n * density_ng, pin.ao.data() + 2 * n * density_ng,
-                               pin.ao.data() + 3 * n * density_ng};
-        std::vector<double> scratch(n * density_ng);
-        std::vector<double> raw(5 * density_ng);
+        const double* dao[] = {pin.ao.data() + static_cast<std::ptrdiff_t>(n) * density_ng,
+                               pin.ao.data() + std::ptrdiff_t{2} * n * density_ng,
+                               pin.ao.data() + std::ptrdiff_t{3} * n * density_ng};
+        std::vector<double> scratch(static_cast<std::size_t>(n) * density_ng);
+        std::vector<double> raw(std::size_t{5} * density_ng);
         for (int spin = 0; spin < 2; ++spin)
         {
-            internal::contract_xc_density(density_ng, n, pin.ao.data(), dao, pin.dm.data() + spin * n * n,
-                                          scratch.data(), raw.data(), raw.data() + density_ng,
-                                          raw.data() + 4 * density_ng);
+            internal::contract_xc_density(
+                density_ng, n, pin.ao.data(), dao, pin.dm.data() + static_cast<std::ptrdiff_t>(spin) * n * n,
+                scratch.data(), raw.data(), raw.data() + density_ng, raw.data() + std::ptrdiff_t{4} * density_ng);
             for (int i = 0; i < 5 * density_ng; ++i)
             {
                 EXPECT_NEAR(raw[i], pin.rho[spin * 5 * density_ng + i], 1e-8)
@@ -434,7 +456,7 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary)
     {
         frame.span(kAtom_atomic_number)[a] = a == 0 ? 8 : 1;
         frame.span(kAtom_x)[a] =
-            units::convert(pins::table().atoms[3 * a], units::Length::Bohr, units::Length::Angstrom);
+            units::convert(pins::table().atoms[std::size_t{3} * a], units::Length::Bohr, units::Length::Angstrom);
         frame.span(kAtom_y)[a] =
             units::convert(pins::table().atoms[3 * a + 1], units::Length::Bohr, units::Length::Angstrom);
         frame.span(kAtom_z)[a] =
@@ -444,8 +466,8 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary)
     MolecularGrid grid;
     for (int g = 0; g < density_ng; ++g)
     {
-        grid.points.push_back(
-            {pins::table().coords[3 * g], pins::table().coords[3 * g + 1], pins::table().coords[3 * g + 2], 1.0, 0});
+        grid.points.push_back({pins::table().coords[std::size_t{3} * g], pins::table().coords[3 * g + 1],
+                               pins::table().coords[3 * g + 2], 1.0, 0});
     }
     XCGridBasis cart;
     cart.build(grid, ints.shells, ints.n_ao_cart(), true);
@@ -541,4 +563,13 @@ TEST(XcGridEngine, EvaluateXcBatchedRetainsSmallRestrictedWeight)
     grid.points.front().weight = 0x1p54;
     grid.points.back().weight = -0x1p54;
     EXPECT_DOUBLE_EQ(integrate(), single);
+}
+
+TEST(XcGridEngine, EvaluateXcBatchedReportsAnExceptionOfTheFunctional)
+{
+    auto frame = make_h2();
+    internal::IntegralWorkspace pack{frame, BasisSet::STO3G};
+    const auto P = make_density(pack.n_ao_cart());
+    MolecularGrid grid(pack.atoms.data(), static_cast<int>(pack.atoms.size()), GridLevel::SG0, 30, 50);
+    EXPECT_THROW((void)evaluate_xc_batched(grid, pack.shells, pack.n_ao_cart(), P, P, FailingXc{}), std::domain_error);
 }

@@ -73,9 +73,9 @@ struct XCGridBasis
     ///        writers (`eval_basis` / `eval_basis_val_grad`).
     /// @param grid    Molecular quadrature grid.
     /// @param shells  Basis-function shell descriptors [n_basis].
-    /// @param n_basis Number of basis functions.
+    /// @param n_ao    Number of basis functions.
     /// @param is_gga  true → also build gradient blocks.
-    void build(const MolecularGrid& grid, const std::vector<native::Shell>& shells, int n_basis, bool is_gga);
+    void build(const MolecularGrid& grid, const std::vector<native::Shell>& shells, int n_ao, bool is_gga);
 };
 
 /// @brief Blocked XC integration on a precomputed AO-on-grid basis.
@@ -99,7 +99,7 @@ XCGridResult evaluate_xc_batched(const XCGridBasis& aog, const MolecularGrid& gr
 ///        (collinear spin convention).
 /// @param grid    Molecular quadrature grid.
 /// @param shells  Basis function shell descriptors [n_basis].
-/// @param n_basis Number of basis functions.
+/// @param n_ao    Number of basis functions.
 /// @param P_alpha Alpha density matrix [n_basis × n_basis].
 /// @param P_beta  Beta density matrix [n_basis × n_basis].
 /// @param functional Batched XC mathematical provider.
