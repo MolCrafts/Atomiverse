@@ -65,7 +65,7 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D) {
     const int width = casscf_row_width(a);
     c.integrals.resize(m * width);
     c.packed_density.resize(a * width);
-    c.fock.resize({m, m});
+    c.fock.resize(c.mo->inactive.shape());
     casscf_fock(*c.mo, c.active_density, c.active_pair_density, b, c.integrals,
                 c.packed_density, c.fock, true);
     // W = O sym(F) O^T. The overlap derivative is symmetric.
