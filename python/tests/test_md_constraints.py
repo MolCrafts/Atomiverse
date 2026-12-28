@@ -114,7 +114,8 @@ def test_settle_run_owns_tag_snapshot(moving):
         for key in ("vx", "vy", "vz"):
             a, b = np.asarray(atoms[key])[~active]
             assert a == b
-        assert np.asarray(atoms["vz"])[active][0] - a == pytest.approx(1e-11, abs=5e-19)
+        vz = np.asarray(atoms["vz"])
+        assert vz[active][0] - vz[~active][0] == pytest.approx(1e-11, abs=5e-19)
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
