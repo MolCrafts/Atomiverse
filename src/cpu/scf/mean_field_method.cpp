@@ -545,7 +545,7 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess,
         if (static_cast<D&>(*this).vv10
             && (xc_type_ != xc::XCType::WB97M || opts.forces || opts.nested
                 || pcm_ || soscf || cpmd || d4 || mom != MomStyle::Off
-                || hybrid_alpha_override > 0))
+                || hybrid_alpha_override >= 0.0))
             throw std::invalid_argument(
                 "VV10 requires standalone WB97M ground-state energy without "
                 "solvent, SOSCF or exchange override");
