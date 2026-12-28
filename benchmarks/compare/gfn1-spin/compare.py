@@ -9,10 +9,10 @@ iterations before each JSON record.
 import ctypes
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from pathlib import Path
 from time import perf_counter
 from types import SimpleNamespace
 
@@ -96,31 +96,31 @@ def compare(name, z, xyz, temperature, library, version, repeats=5):
             check(reference, "GFN1 " + " ".join(map(str, values)))
             print(
                 json.dumps(
-                    dict(
-                        case=name,
-                        temperature_K=temperature,
-                        load_before=load,
-                        energy_error_Eh=abs(
+                    {
+                        "case": name,
+                        "temperature_K": temperature,
+                        "load_before": load,
+                        "energy_error_Eh": abs(
                             energy / 27.211386245988 - reference["free_energy_Eh"]
                         ),
-                        force_error=max(
+                        "force_error": max(
                             abs(
                                 forces.flatten() / 51.4220674763
                                 + np.array(reference["gradient_Eh_bohr"])
                             )
                         ),
-                        charge_error=max(
+                        "charge_error": max(
                             abs(np.array(method.last_charges()) - reference["charges"])
                         ),
-                        atoms=len(z),
-                        ao=len(reference["occupations"]),
-                        warmup=run == 0,
-                        program=version,
-                        t_oracle_s=oracle,
-                        t_s=elapsed,
-                        iterations=method.last_scc_iterations(),
-                        load=os.getloadavg(),
-                    )
+                        "atoms": len(z),
+                        "ao": len(reference["occupations"]),
+                        "warmup": run == 0,
+                        "program": version,
+                        "t_oracle_s": oracle,
+                        "t_s": elapsed,
+                        "iterations": method.last_scc_iterations(),
+                        "load": os.getloadavg(),
+                    }
                 ),
                 flush=True,
             )
@@ -140,16 +140,16 @@ if __name__ == "__main__":
     library = ctypes.CDLL("libxtb.so")
     print(
         json.dumps(
-            dict(
-                load=os.getloadavg(),
-                threads=os.environ["OMP_NUM_THREADS"],
-                blas=os.environ["OPENBLAS_NUM_THREADS"],
-                uhf=1,
-                max_iter=500,
-                xtb_energy_Eh=1e-10,
-                xtb_charge_e=2e-9,
-                cpu_max_shell_e=1e-11,
-            )
+            {
+                "load": os.getloadavg(),
+                "threads": os.environ["OMP_NUM_THREADS"],
+                "blas": os.environ["OPENBLAS_NUM_THREADS"],
+                "uhf": 1,
+                "max_iter": 500,
+                "xtb_energy_Eh": 1e-10,
+                "xtb_charge_e": 2e-9,
+                "cpu_max_shell_e": 1e-11,
+            }
         ),
         flush=True,
     )
