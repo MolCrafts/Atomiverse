@@ -660,7 +660,9 @@ assert search.converged
 print(updates, frame["atoms"]["x"][0], search.energy_a, search.energy_b)
 ```
 
-Each callback receives an isolated snapshot at the same trial geometry.
+Each surface receives its own isolated Frame at the same trial geometry.
+The search reuses that Frame during the run. Call `point.copy()` inside
+the callback to keep a particular trial.
 Write a fresh finite energy and all three physical force columns in the
 Frame units on every call. Keep the geometry, cell, tags, species, types
 and units unchanged. To freeze whole atoms insert an int32 `fixed` column

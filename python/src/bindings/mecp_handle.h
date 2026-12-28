@@ -5,7 +5,7 @@
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include <algorithm>
-#include <limits>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/string_view.h>
 #include <vector>
 
@@ -13,7 +13,16 @@ namespace ATV {
 namespace {
 struct PythonMECP {
     cpu::path::MECP method;
-    nb::object prototype, surface_a, surface_b;
+    nb::object surface_a, surface_b;
+    struct Snapshot {
+        nb::object frame;
+        ::rust::Box<molrs::FrameRef> ref;
+        explicit Snapshot(nb::object input)
+            : frame(input.attr("copy")()), ref(borrow_molpy_frame(frame)) {}
+    };
+    Snapshot* active = nullptr;
+    nb::object input_meta;
+    bool tagged = false, boxed = false;
     std::vector<double> buffer;
     static constexpr std::array<std::string_view, 1> extra{"fixed_axes"};
     bool ready = false;
@@ -22,7 +31,7 @@ struct PythonMECP {
         : method(gap, force, step, memory, retries) {}
 
     void idle() const {
-        if (prototype.is_valid())
+        if (active)
             throw std::runtime_error("MECP already running");
     }
 
@@ -31,32 +40,86 @@ struct PythonMECP {
         slot = std::move(fn);
         return [this, &slot](cpu::Frame& point) {
             nb::gil_scoped_acquire acquire;
-            auto copy = prototype.attr("copy")();
-            auto ref = borrow_molpy_frame(copy);
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
+            auto& snapshot = active[&slot == &surface_b];
+            auto& copy = snapshot.frame;
+            auto& ref = *snapshot.ref;
+            // evaluate() already poisoned all four outputs in the native
+            // surface. Carry those sentinels over on every trial.
+            copy.attr("meta")["energy"] = point.meta.get(kEnergy);
+            for (auto key :
+                 {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
                 std::copy_n(point.span(key).data(), point.nlocal(),
                             buffer.begin());
                 molrs::frame_set_column_f64(
-                    *ref, key.block, key.key,
+                    ref, key.block, key.key,
                     ::rust::Slice<const double>(buffer.data(), buffer.size()));
             }
             slot(copy);
-            for (auto key : {"fx", "fy", "fz"})
-                if (!nb::cast<bool>(copy["atoms"].attr("__contains__")(key)))
-                    throw std::invalid_argument(
-                        "MECP requires forces fx, fy, fz");
-            // Reimport the snapshot so native checks also cover Python changes
-            // to positions, units, cell and identities.
-            auto evaluated = cpu::internal::materialize(
-                *ref, cpu::internal::EmptyHost::reject, {}, std::nullopt, extra,
-                cpu::internal::FixedAtoms::import_mask);
-            // The generic importer accepts fixed_axes but leaves its native
-            // representation to the search. Keep that prepared block.
-            if (auto axes = point.blocks.extract("fixed_axes"); axes)
-                evaluated.blocks.insert(std::move(axes));
-            point = std::move(evaluated);
-            point.meta.get(kEnergy) =
-                nb::cast<double>(copy.attr("meta")["energy"]);
+            nb::object atoms = copy["atoms"], meta = copy.attr("meta");
+            auto changed = [] {
+                throw std::invalid_argument(
+                    "MECP: surface changed geometry, identities or units");
+            };
+            for (auto key :
+                 {"units_style", "units_lj_identity", "units_lj_mass_kg",
+                  "units_lj_length_m", "units_lj_energy_j"}) {
+                const bool present =
+                    PyMapping_HasKeyString(input_meta.ptr(), key);
+                if (present != bool(PyMapping_HasKeyString(meta.ptr(), key))
+                    || (present
+                        && !nb::object(input_meta[key]).equal(meta[key])))
+                    changed();
+            }
+            if (molrs::frame_has_box(ref) != boxed)
+                changed();
+            if (boxed) {
+                const auto box = molrs::frame_box(ref);
+                for (int i = 0; i < 3; ++i) {
+                    if (box.origin[i] != 0
+                        || box.pbc[i] != point.box.periodic()[i])
+                        changed();
+                    for (int j = 0; j < 3; ++j)
+                        if (box.h[3 * i + j] != point.box.cell()(i, j))
+                            changed();
+                }
+            }
+            const auto column = [&]<class T>(const char* name) {
+                nb::ndarray<nb::numpy, const T, nb::ndim<1>, nb::device::cpu>
+                    view;
+                if (!nb::try_cast(atoms[name], view, false)
+                    || view.size() != buffer.size())
+                    throw std::invalid_argument("MECP: invalid surface column");
+                return view;
+            };
+            auto identity = [&]<class T>(auto key, const char* name,
+                                         bool present) {
+                if (present != nb::cast<bool>(atoms.attr("__contains__")(name)))
+                    changed();
+                if (present) {
+                    auto values = column.template operator()<T>(name);
+                    const auto* expected = point.span(key).data();
+                    for (size_t i = 0; i < values.size(); ++i)
+                        if (values(i) != static_cast<T>(expected[i]))
+                            changed();
+                }
+            };
+            identity.template operator()<std::int32_t>(kAtom_tag, "tag",
+                                                       tagged);
+            identity.template operator()<std::uint64_t>(
+                kAtom_type, "type_id",
+                point.has(kAtom_type.block, kAtom_type.key));
+            identity.template operator()<std::uint64_t>(
+                kAtom_atomic_number, "atomic_number",
+                point.has(kAtom_atomic_number.block, kAtom_atomic_number.key));
+            // Native evaluate checks coordinates against the accepted input.
+            for (auto key :
+                 {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
+                auto values = column.template operator()<double>(key.key);
+                auto* out = point.span(key).data();
+                for (size_t i = 0; i < values.size(); ++i)
+                    out[i] = values(i);
+            }
+            point.meta.get(kEnergy) = nb::cast<double>(meta["energy"]);
         };
     }
 
@@ -82,19 +145,19 @@ struct PythonMECP {
                 std::ranges::copy(values, point.span(key).data());
             }
         }
-        prototype = frame.attr("copy")();
+        Snapshot surfaces[]{Snapshot(frame), Snapshot(frame)};
+        buffer.resize(point.nlocal());
+        tagged = has_molpy_column(*ref, "atoms", "tag");
+        boxed = molrs::frame_has_box(*ref);
+        input_meta = frame.attr("meta");
+        active = surfaces;
         struct Guard {
-            nb::object& obj;
-            ~Guard() { obj.reset(); }
-        } guard{prototype};
-        const double missing = std::numeric_limits<double>::quiet_NaN();
-        prototype.attr("meta")["energy"] = missing;
-        buffer.assign(point.nlocal(), missing);
-        auto source = borrow_molpy_frame(prototype);
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-            molrs::frame_set_column_f64(
-                *source, key.block, key.key,
-                ::rust::Slice<const double>(buffer.data(), buffer.size()));
+            PythonMECP& search;
+            ~Guard() {
+                search.active = nullptr;
+                search.input_meta.reset();
+            }
+        } guard{*this};
         BigInt updates;
         try {
             nb::gil_scoped_release release;
@@ -126,7 +189,7 @@ int traverse_mecp(PyObject* self, visitproc visit, void* arg) {
         auto* search = nb::inst_ptr<PythonMECP>(self);
         Py_VISIT(search->surface_a.ptr());
         Py_VISIT(search->surface_b.ptr());
-        Py_VISIT(search->prototype.ptr());
+        Py_VISIT(search->input_meta.ptr());
     }
     return 0;
 }
@@ -136,7 +199,7 @@ int clear_mecp(PyObject* self) {
         auto* search = nb::inst_ptr<PythonMECP>(self);
         search->surface_a.reset();
         search->surface_b.reset();
-        search->prototype.reset();
+        search->input_meta.reset();
     }
     return 0;
 }
@@ -150,7 +213,9 @@ void bind_mecp(nb::module_& m) {
     nb::class_<PythonMECP>(
         m, "MECP", nb::type_slots(slots),
         "Local smooth crossing search. gap_tol is energy, force_tol is "
-        "energy/length, max_step is total displacement in Frame units.")
+        "energy/length, max_step is total displacement in Frame units. Each "
+        "surface "
+        "reuses its own Frame during a run. Copy it to retain a trial.")
         .def(nb::init<double, double, double, int, int>(),
              nb::arg("gap_tol") = 1e-9, nb::arg("force_tol") = 1e-7,
              nb::arg("max_step") = .2, nb::arg("memory") = 8,
