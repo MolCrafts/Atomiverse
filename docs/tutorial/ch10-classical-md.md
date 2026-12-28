@@ -625,6 +625,84 @@ included in `frame.meta["energy"]` without a spring virial. This example
 covers constant stiffness and single-rank Verlet runs. Restart files,
 variable stiffness, minimization and rRESPA are outside this interface.
 
+## Replace individual force components
+
+Use `FixSetForce` to prescribe finite forces in the run's units from the
+first Verlet kick. Pass `None` to keep an axis unchanged. Here the second
+atom keeps its incoming y force, loses its x force and receives a z force
+of −0.1. Its velocity is free to evolve.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import FixSetForce
+from atomiverse.md import MD, FixGravity
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("x", np.array([3.0, 6.0]))
+for key in ("y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+md = MD(device="cpu", units="lj", dt=0.002)
+md.set_evaluator(FixGravity(2, 1, 0, 0))
+fix = FixSetForce(0, None, -0.1, type_id=2)
+md.set_evaluator(fix)
+md.run(frame, 1)
+np.testing.assert_allclose(fix.original_force, [2, 0, 0])
+np.testing.assert_allclose(frame["atoms"]["fx"], [2, 0])
+```
+
+Omit `type_id` to select all owned atoms. A positive selector reads the
+current type at every evaluation. The read-only `original_force` sums
+all incoming components over those atoms, including unchanged axes,
+and is zero for an empty selection. Setting all forces to zero preserves
+drift. This single-rank Verlet operation adds no energy or virial and
+accepts no variables, regions, minimization or rRESPA callbacks.
+
+## Average forces on a group
+
+Use `FixAveForce` to give selected atoms the same force on one or more
+axes before each Verlet kick, including the first. A zero offset requests
+the mean. `None` keeps each atom’s original component. Offsets use the
+run’s force units. For example, two unequal masses in a gravity field
+start with x forces of 2 and 4. Both receive 3 after averaging.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixAveForce, FixGravity
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 1], dtype=np.uint64))
+atoms.insert("mass", np.array([1.0, 2.0]))
+atoms.insert("x", np.array([3.0, 6.0]))
+for key in ("y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+sim = MD(dt=0.002, units="lj")
+sim.set_evaluator(FixGravity(2, 1, 0, 0))
+fix = FixAveForce(0.0, None, -0.125, type_id=1)
+sim.set_evaluator(fix)
+sim.run(frame, 0)
+np.testing.assert_allclose(frame["atoms"]["fx"], [3, 3])
+np.testing.assert_allclose(frame["atoms"]["fz"], [-0.125, -0.125])
+np.testing.assert_allclose(fix.last_original_force, [6, 0, 0])
+```
+
+Omit `type_id` for all owned atoms. A positive type selects current rows
+at each evaluation. The read-only total includes disabled axes and is zero
+for an empty group. This fix adds no energy or virial. It supports constant
+offsets in single-rank Verlet runs only. Regions, variable expressions,
+minimization and rRESPA are outside this interface.
+
 ## Project forces onto a line or a plane
 
 Use `FixLineForce(dx, dy, dz)` to keep only the force along a direction.

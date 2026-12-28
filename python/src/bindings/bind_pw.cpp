@@ -325,7 +325,8 @@ void bind_method(nb::module_& m, const char* name) {
                 "qe_pw92", &PW::qe_pw92,
                 "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
                 "False). Spin-polarized MP1 with PBE, PBEsol, RevPBE or RPBE "
-                "always uses QE rounding.");
+                "always uses QE rounding. With Gaussian spin smearing, True "
+                "also selects the QE signed spin endpoint.");
     } else {
         method.def(
             "__init__",
@@ -617,6 +618,12 @@ void bind_pw(nb::module_& m) {
         .def_ro("n_dn", &PWResult::n_dn,
                 "Spin-down electrons, fixed beta count for fixed spin, half "
                 "the total if restricted.")
+        .def_ro("final_eigenvalues_ha", &PWResult::final_eigenvalues_ha,
+                "Certified smeared collinear levels [Ha] in spin/k/band order. "
+                "Empty until derivative band extraction or for other fillings.")
+        .def_ro(
+            "final_occupations", &PWResult::final_occupations,
+            "Signed unweighted occupations aligned with final_eigenvalues_ha.")
         .def_ro("scf_occupations", &PWResult::scf_occupations,
                 "Unweighted last SCF occupations in spin, k, band order for "
                 "smeared collinear runs. Empty otherwise.")

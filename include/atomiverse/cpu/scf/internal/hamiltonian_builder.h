@@ -93,6 +93,7 @@ class HamiltonianBuilder {
         exact_.step(requests);
     }
 
+    [[nodiscard]] const ExactJK& attenuated_engine() const { return exact_lr_; }
     [[nodiscard]] const ExactJK& coulomb_engine() const { return exact_; }
 
     /// @brief Borrow the fit until the next prepare().

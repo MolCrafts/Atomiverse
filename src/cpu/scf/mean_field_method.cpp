@@ -769,6 +769,12 @@ const RealMatrix& MeanFieldMethod<D>::post_hf_fitted_pairs_() const {
 }
 
 template <typename D>
+const internal::ExactJK* MeanFieldMethod<D>::response_exchange_() const {
+    return fock_stage_ ? &fock_stage_->hamiltonian_.attenuated_engine()
+                       : nullptr;
+}
+
+template <typename D>
 const internal::ExactJK* MeanFieldMethod<D>::post_hf_coulomb_cache_() const {
     if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>
                   || std::is_same_v<D, ROHF> || std::is_same_v<D, RKS>) {

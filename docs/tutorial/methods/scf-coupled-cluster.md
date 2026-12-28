@@ -28,7 +28,7 @@ a fresh SCF on it (`cpu/scf/post_hf.h`, mirroring `pyscf.cc.CCSD(mf)`):
 
 For H₂ at 0.74 Å, supply a molpy Frame in electronic units and a
 closed-shell RHF reference. The Python energy method
-correlates every occupied orbital.
+correlates every occupied orbital by default.
 
 ```python
 import molpy
@@ -96,7 +96,7 @@ const cpu::scf::GradientResult grad = ccsd.forces(frame);
 With RHF, `CCSD::run` and `CC2::run` solve the closed-shell **spatial-orbital**
 amplitude equations (\(n_o^2 n_v^2\) storage) with amplitude DIIS. CC2's
 doubles residual is the `cc.cc2` branch of `rccsd.update_amps` (full
-singles; \(T_2\) at most linear in \(T_2\)). `ccsd_t` and the EOM amplitude
+singles; \(T_2\) at most linear in \(T_2\)). The EOM amplitude
 solves use the **spin-orbital** Gauss–Stanton kernel (Stanton et al. 1991;
 Gauss & Stanton 1995 Table III; occupied spin-orbitals α then β over spatial
 occupied MOs, virtuals likewise). The `ccsd-spatial-so-parity` section of
@@ -378,11 +378,11 @@ path is the expected large-\(N\) win for both engines.
 ### Summary
 
 Closed-shell **CCSD(T)** correlation energy via `CCSD<RHF>::ccsd_t`: a fresh
-RHF, spin-orbital Gauss–Stanton CCSD amplitudes, then the non-iterative (T)
+RHF, spatial CCSD amplitudes, then the non-iterative (T)
 triples correction, returning
 `CCSDTResult{e_corr, e_tot, e_corr_ccsd, e_t, iterations, converged}` in
 Hartree (`e_corr = E_CCSD + E_(T)`). Oracle: PySCF `cc.CCSD` + `ccsd_t()`.
-Fair-bench ratio \(r = 0.333\).
+
 
 ### Method
 
@@ -395,8 +395,41 @@ E_{\mathrm{corr}}^{\mathrm{CCSD(T)}} = E_{\mathrm{corr}}^{\mathrm{CCSD}} + E_{(T
 E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}^{\mathrm{CCSD(T)}}.
 \]
 
-(T) uses the spin-orbital formula of JCP **98**, 8718 (1993) (PySCF
-`gccsd_t` path, energy-matched to restricted `ccsd_t()`).
+The restricted triples step contracts the converged amplitudes and transformed
+integrals from the same solve. Each virtual triple uses two matrix products
+per simultaneous permutation. The occupied permutation sum includes exchange.
+A single occupied pair or a single virtual orbital gives zero correction.
+
+### Frozen-core water in Python
+
+Set `frozen` to exclude that many lowest occupied orbitals from both CCSD and
+triples. RHF still uses all electrons. Leave at least one occupied orbital.
+The default is zero. Both `run` and `ccsd_t` honor the same DIIS, tolerance
+and iteration settings. A failed solve raises `ValueError`.
+
+```python
+import molpy
+import numpy as np
+from atomiverse import scf
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0., .7572, -.7572]))
+atoms.insert("z", np.array([.1173, -.4692, -.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.)
+rhf = scf.RHF("STO-3G", tol=1e-12)
+result = scf.CCSD(rhf, frozen=1).ccsd_t(frame)
+print(result.e_corr_ccsd, result.e_t, result.e_tot)  # Hartree
+print(frame.meta["energy"])  # corrected total in eV
+```
+
+PySCF 2.15.1 gives −0.000067485712702 Ha for the increment and
+−75.012450848146 Ha for the total. Each must agree within 1e-7 Ha.
 
 **Scope.**
 
@@ -441,15 +474,14 @@ CCSD oracle `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`; (T) `mycc.ccsd_t()`.
 Oracle repro (offline only):
 
 ```bash
-python <pyscf pin> ccsd-t \
+python tools/pyscf_oracle/pin_scf.py ccsd-t \
     --geom water --basis sto-3g --conv-tol 1e-12
 ```
 
 ### Performance
 
-| Twin | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) | ≤10× | Caveat |
-| ---- | -------------------------: | -----------------------: | ----: | ---- | ------ |
-| `ccsd_t` (H₂O/STO-3G) | 0.0933 | 0.0311 | **0.333** | ✓ | Startup + small-\(N\) dominated (7 AO; spin-orbital \(n_o=10\), \(n_v=4\)); ATV faster than PySCF (\(r \ll 1\)); not a production-scale CCSD(T) stress test |
+The `triples` benchmark compares fresh RHF through the corrected total with
+PySCF on parallel waters spaced 4 Å apart, freezing one orbital per oxygen.
 
 ### Limitations
 

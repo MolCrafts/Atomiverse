@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/gfn2.cpp
-/// GFN2-xTB energy (H/C/N/O): native static tables, no libxtb.
+/// GFN2-xTB energy (H/C/N/O/F): native static tables, no libxtb.
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -76,9 +76,8 @@ const Gfn2ElementRow& element_row(int z) {
     for (std::size_t i = 0; i < kGfn2NElements; ++i)
         if (kGfn2Elements[i].z == z)
             return kGfn2Elements[i];
-    throw std::runtime_error(
-        "GFN2: unsupported element Z=" + std::to_string(z)
-        + " (static tables cover H/C/N/O; other Z is a later deepen)");
+    throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z)
+                             + " (static tables cover H/C/N/O/F)");
 }
 
 // Radius of the H⁰ distance polynomial Π(R) [Bohr].

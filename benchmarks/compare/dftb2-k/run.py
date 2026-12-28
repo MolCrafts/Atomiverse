@@ -32,7 +32,10 @@ def main():
         "--water", action="store_true", help="Time the polar force/stress case"
     )
     p.add_argument("--gamma", action="store_true", help="Use only Γ for water")
+    p.add_argument("--atm", action="store_true", help="Add D3(BJ) and ATM to Γ water")
     args = p.parse_args()
+    if args.atm and not args.gamma:
+        p.error("--atm requires --water --gamma")
     if args.gamma and not args.water:
         p.error("--gamma requires --water")
     threads = int(os.environ["OMP_NUM_THREADS"])
@@ -42,6 +45,8 @@ def main():
     if repeat < 1:
         p.error("--repeat must be positive")
     deck = DECK if args.water else DECK.with_name("diamond.hsd")
+    if args.atm:
+        deck = DECK.parent.parent / "dftb2-atm/atm.hsd"
     hsd = deck.read_text().replace("PLACEHOLDER_SK_DIR", str(args.sk_dir.resolve()))
     # List one representative per inversion pair in Monkhorst-Pack order.
     if args.water:
@@ -85,6 +90,8 @@ def main():
         ewald_accuracy=1e-11,
         load_before=os.getloadavg(),
     )
+    if args.atm:
+        common.update(d3_atm=True, cutoff_bohr=40)
     print(json.dumps(common), flush=True)
     samples = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -99,12 +106,15 @@ def main():
         print("0 0 0", file=gen)
         np.savetxt(gen, np.eye(3) * length)
         geometry = gen.getvalue()
-        if not args.water:
+        if not args.water or args.atm:
             geometry = scale_gen(geometry, GEN_SCALE)
         (work / "geo.gen").write_text(geometry)
         for trial in range(-1, 5):
             d = method()
             d.k_mesh = mesh
+            if args.atm:
+                d.d3 = d.d3_atm = d.d3_periodic = True
+                d.d3_cutoff = 40 * BOHR
             if args.water:
                 driver = av.Evaluate(units="metal").set_evaluator(d)
                 start = time.perf_counter()
@@ -170,6 +180,8 @@ def main():
                 ),
                 flush=True,
             )
+            if args.atm and trial == 0 and max(cpu, oracle) > 3 * min(cpu, oracle):
+                break
     cpu, oracle = np.min(samples, axis=0)
     speed = (
         f"{oracle / cpu:.2f}x faster than"

@@ -266,6 +266,8 @@ _DOMAIN_NAMES: dict[str, str] = {
     "MD": "ATV_BUILD_MD",
     "Minimize": "ATV_BUILD_MINIMIZER",
     "EigenvectorFollowing": "ATV_BUILD_PATH",
+    "Irc": "ATV_BUILD_PATH",
+    "MECP": "ATV_BUILD_PATH",
     "NEB": "ATV_BUILD_PATH",
     "StringMethod": "ATV_BUILD_PATH",
     "MC": "ATV_BUILD_MC",

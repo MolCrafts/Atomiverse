@@ -59,8 +59,6 @@ int count_basis_rpa_(const std::vector<GpwAtom>& atoms) {
 } // namespace
 
 const RpaResult& GpwDft::direct_rpa() {
-    const std::vector<GpwAtom>& atoms =
-        internal::GpwDftAccess::geometry(*this).atoms;
     if (!built_)
         throw std::logic_error(
             "GpwDft::direct_rpa called before build() — validate the "
@@ -74,7 +72,17 @@ const RpaResult& GpwDft::direct_rpa() {
         throw std::logic_error(
             "GpwDft::direct_rpa needs a converged run() first (no correlation "
             "on an unconverged reference)");
+    if (smearing != electronic::Smearing::none || !result_.f_k.empty()
+        || !result_.f_k_beta.empty())
+        throw std::invalid_argument(
+            "GpwDft::direct_rpa requires fixed occupations — rerun the SCF "
+            "without smearing");
 
+    const auto& geometry = internal::GpwDftAccess::geometry(*this);
+    if (cell_ != geometry.cell)
+        throw std::logic_error(
+            "GpwDft::direct_rpa needs a converged run() in the current cell");
+    const auto& atoms = geometry.atoms;
     const bool multi_k =
         result_.n_kpts >= 1 && !result_.C_k.empty()
         && static_cast<int>(result_.C_k.size()) == result_.n_kpts;

@@ -2,15 +2,14 @@
 
 from benchmarks.framework.specification import Check, Method, Row
 from benchmarks.scf.dft import row
-from benchmarks.scf.hf import eight_water_chain
+from benchmarks.scf.hf import HARTREE_IN_EV, eight_water_chain
 
-rks = row("RKS", "LSDA", "energy", [])
 SPEC = Method(
     id="rks-tda",
     rows=[
         Row(
-            id="rks-tda.water",
-            label="RKS LSDA/STO-3G TDA on eight waters",
+            id=case,
+            label=f"RKS {xc}/STO-3G TDA on eight waters",
             capability="excited-states.rks-tda",
             task="tda",
             model={
@@ -32,13 +31,15 @@ SPEC = Method(
                     Check(
                         observable=f"{channel}_energy_ev",
                         unit="eV",
-                        atol=1e-4,
+                        atol=1e-4 if xc == "LSDA" else HARTREE_IN_EV * 1e-6,
                         justification="Matched-grid RKS TDA archive limit per root.",
                     )
                     for channel in ("singlet", "triplet")
                 ],
             ],
         )
+        for case, xc in (("rks-tda.water", "LSDA"), ("rks-tda.cam-water", "CAMB3LYP"))
+        for rks in [row("RKS", xc, "energy", [])]
     ],
 )
 

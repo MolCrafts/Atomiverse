@@ -84,7 +84,7 @@ Start with these CPU headers:
 - [`cpu::gpw::GpwDft`](electronic.md) — GPW DFT: a `Driver<gpw::Phase>` node with Frame `run` / `forces` / `stress`; mount the method directly for Born–Oppenheimer work. [`GPWEvaluator`](electronic.md) remains for electronic propagators and unmigrated callers.
 - [`cpu::semiempirical::AM1` / `RM1`](electronic.md) — NDDO
 - [`cpu::semiempirical::DFTB2`](electronic.md) (also `DFTB0`, `DFTB3`) — SCC-DFTB on in-tree Slater-Koster tables
-- [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O)
+- [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O, plus F for `GFN2`)
 
 Gaussian `run(frame)` requests energy and preserves unrequested forces;
 `forces(frame)` explicitly requests the analytic nuclear forces.

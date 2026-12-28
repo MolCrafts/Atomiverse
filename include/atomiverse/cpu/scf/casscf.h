@@ -16,6 +16,7 @@
 /// **69**, 399 (1987).
 #pragma once
 
+#include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV {
@@ -42,6 +43,10 @@ struct CASSCFResult {
     bool converged = false;
     /// @brief Owned spin-summed AO one-particle density, Tr(P S) = electrons.
     xt::xtensor<double, 2> density;
+    /// @brief Total energies of the requested roots in ascending order [Hartree].
+    std::vector<double> root_energies;
+    /// @brief Euclidean norm of the packed antisymmetric generalized Fock [Hartree].
+    double orbital_gradient_norm = 0;
 };
 
 // SC-NEVPT2 reuses the orbital driver with a private BFGS update.
