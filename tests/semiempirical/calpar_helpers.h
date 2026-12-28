@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -47,7 +48,7 @@ inline CalparDerived calpar(const ATV::semiempirical::AM1Parameter& p)
     const int l = std::min(k, 6 - k);
     const double gssc = std::max(p.ios - 1, 0);
     const double gspc = static_cast<double>(p.ios) * k;
-    const double gp2c = static_cast<double>((k * (k - 1)) / 2) + 0.25 * l * (l - 1);
+    const double gp2c = 0.5 * k * (k - 1) + 0.25 * l * (l - 1);
     const double gppc = -0.25 * l * (l - 1);
     const double hspc = -0.5 * k * p.ios;
     const double hsp = std::max(1.0e-7, p.hsp);
@@ -71,7 +72,7 @@ inline CalparDerived calpar(const ATV::semiempirical::AM1Parameter& p)
     // Principal quantum number of the valence shell (MOPAC `nspqn`).
     const double qn = (p.iop > 0) ? p.principal_p : p.principal_s;
     d.dd = (2.0 * qn + 1.0) * std::pow(4.0 * p.zs * p.zp, qn + 0.5) / std::pow(p.zs + p.zp, 2.0 * qn + 2.0) /
-           std::sqrt(3.0);
+           std::numbers::sqrt3;
     d.qq = std::sqrt((4.0 * qn * qn + 6.0 * qn + 2.0) / 20.0) / p.zp;
 
     // AD solves  hsp/ev = 0.5 x - 0.5 / sqrt(4 dd^2 + 1/x^2), 5 secant steps

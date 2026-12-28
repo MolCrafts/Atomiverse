@@ -87,8 +87,9 @@ class Brownian : public cuda::Integrator, public cuda::TimestepProvider
   private:
     double dt_;
     double D_;
-    double temperature_;
-    std::uint64_t seed_;
+    // Used by the kernels only: a host compiler that reads this header sees no use.
+    [[maybe_unused]] double temperature_;
+    [[maybe_unused]] std::uint64_t seed_;
 };
 
 } // namespace ATV::cuda::md
