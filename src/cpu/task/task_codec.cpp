@@ -1056,8 +1056,7 @@ MinimizeComponentParams read_minimize_params(Reader& r, ComponentId id)
     case ComponentId::IsotropicCellRelax:
         return IsotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt()};
     case ComponentId::AnisotropicCellRelax:
-        return AnisotropicCellRelaxParams{r.f64(),     r.f64(),     r.f64(),    r.opt(),
-                                          r.u8() != 0, r.u8() != 0, r.u8() != 0};
+        return AnisotropicCellRelaxParams{r.f64(), r.f64(), r.f64(), r.opt(), r.u8() != 0, r.u8() != 0, r.u8() != 0};
     case ComponentId::TriclinicCellRelax:
         return TriclinicCellRelaxParams{r.f64(), r.f64(), r.opt()};
     case ComponentId::JointIsotropicRelax:

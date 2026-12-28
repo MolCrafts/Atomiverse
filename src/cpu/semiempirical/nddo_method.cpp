@@ -152,7 +152,7 @@ void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx, bool accumul
     // NDDO has no lattice sums.
     const cpu::internal::OpenPositions open(frame);
     const ATV::detail::ScopeExit restore([this, runtime = host_runtime_, nested = nested_active_,
-                                            accept_history = accept_history_, old_budget = workspace_->budget] {
+                                          accept_history = accept_history_, old_budget = workspace_->budget] {
         host_runtime_ = runtime;
         nested_active_ = nested;
         accept_history_ = accept_history;

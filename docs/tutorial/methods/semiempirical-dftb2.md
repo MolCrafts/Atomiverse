@@ -638,7 +638,9 @@ frame = molpy.Frame(
 frame.box = molpy.Box.cube(20.0)
 frame.meta["units_style"] = "metal"
 
-d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster, multiplicity=2)
+d = atv.semiempirical.DFTB2(
+    atv.semiempirical.DftbSkSet.mio, boundary=atv.semiempirical.DftbBoundary.cluster, multiplicity=2
+)
 d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa, shell_resolved=True)
 d.set_convergence(1e-10)
 print(d.calc_forces(frame))

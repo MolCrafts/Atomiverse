@@ -53,8 +53,7 @@ void ElectrodeChargeObserver::launch(const LaunchContext& ctx)
     {
         for (int i = 0; i < n; ++i)
         {
-            const auto it =
-                std::ranges::lower_bound(lookup_, type[i], {}, &std::pair<int, std::size_t>::first);
+            const auto it = std::ranges::lower_bound(lookup_, type[i], {}, &std::pair<int, std::size_t>::first);
             if (it != lookup_.end() && it->first == type[i])
                 totals_[it->second] += static_cast<double>(q[i]);
         }
