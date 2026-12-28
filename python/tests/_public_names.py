@@ -200,6 +200,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "PairZBL": ("atomiverse.potentials.pair", "ZBL"),
     "ParallelRotationMove": ("atomiverse.montecarlo", "ParallelRotationMove"),
     "ParrinelloRahmanNPT": ("atomiverse.md.integrator", "ParrinelloRahmanNPT"),
+    "PeriodicFMM": ("atomiverse.longrange", "PeriodicFMM"),
     "Phonon": ("atomiverse.vibration", "Phonon"),
     "PhononDispersion": ("atomiverse.vibration", "PhononDispersion"),
     "PhononDispersionResult": ("atomiverse.vibration", "PhononDispersionResult"),

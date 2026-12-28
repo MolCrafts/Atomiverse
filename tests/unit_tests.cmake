@@ -367,6 +367,7 @@ atv_unit_test(cpu/potentials/test_dihedral_multi_harmonic.cpp REQUIRES POTENTIAL
 atv_unit_test(cpu/potentials/test_eam.cpp REQUIRES EVALUATE MOLPY NEIGHBOR POTENTIALS)
 atv_unit_test(cpu/potentials/test_eam_potential.cpp REQUIRES MOLPY POTENTIALS)
 atv_unit_test(cpu/potentials/test_ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR)
+atv_unit_test(cpu/potentials/test_periodic_fmm.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_ewald_erfc.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_force_scratch.cpp REQUIRES POTENTIALS)
 atv_unit_test(cpu/potentials/test_gaussian_charge.cpp REQUIRES POTENTIALS)

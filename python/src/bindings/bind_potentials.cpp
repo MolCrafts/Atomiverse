@@ -1182,6 +1182,14 @@ void bind_potentials(nb::module_& m) {
             "Explicit (K0, K1, K2), or None when derived from grid_spacing.");
 #endif
 
+    nb::class_<cpu::PeriodicFMM>(
+        m, "PeriodicFMM",
+        "Complete neutral periodic Coulomb interaction. Use once without other "
+        "Coulomb terms.")
+        .def(nb::init<int, int, std::array<double, 3>>(), nb::arg("order") = 32,
+             nb::arg("shells") = 4,
+             nb::arg("special") = std::array<double, 3>{1, 1, 1})
+        .def_prop_ro("device", [](const cpu::PeriodicFMM&) { return "cpu"; });
     nb::class_<cpu::Ewald2D>(
         m, "Ewald2D",
         "Complete Coulomb interaction for a neutral orthorhombic slab, "

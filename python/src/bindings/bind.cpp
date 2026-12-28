@@ -602,6 +602,13 @@ NB_MODULE(_atomiverse, m) {
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PeriodicFMM& fmm) {
+            self.driver.set_evaluator_ref(fmm);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::KSpaceEwaldParams& p) {
             self.driver.set_evaluator(
                 ATV::cpu::KSpaceEwald{p.alpha, p.accuracy});
