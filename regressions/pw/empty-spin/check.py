@@ -6,6 +6,7 @@ import math
 import re
 import subprocess
 import sys
+from itertools import product
 from pathlib import Path
 
 
@@ -17,6 +18,16 @@ def read_pin(source):
         raise ValueError('input changed since capture')
     atoms = len(pin['forces_ha_bohr'])
     mesh = {1: 1, 8: 2}[len(pin['states'])]
+    # Both supported meshes are unshifted, last axis fastest.
+    ordered = []
+    for point in product(range(mesh), repeat=3):
+        state, = (row for row in pin['states']
+                  if all(abs(math.remainder(x - i / mesh, 1.)) <= 1e-12
+                         for x, i in zip(row['crystal'], point, strict=True)))
+        if abs(state['weight'] - 1 / mesh**3) > 1e-12:
+            raise ValueError('incorrect mesh weight')
+        ordered.append(state)
+    pin['states'] = ordered
     bands = len(pin['states'][0]['occupations']) // 2
     cutoff = re.search(r'ecutwfc=([\d.]+)', deck)[1]
     filling = re.search(r"smearing='([^']+)'", deck)
@@ -51,7 +62,9 @@ def check_blocks(pin, controls, gamma, blocks):
     occupation_error = 0.
     for index, spin, weight, kx, ky, kz, npw, *occupations in blocks:
         state = pin['states'][int(index)]
-        if error(map(float, [weight, kx, ky, kz]), [state['weight'], *state['crystal']]) > 1e-12:
+        if (abs(float(weight) - state['weight']) > 1e-12
+                or any(abs(math.remainder(float(x) - y, 1.)) > 1e-12
+                       for x, y in zip((kx, ky, kz), state['crystal'], strict=True))):
             raise ValueError('k point or weight mismatch')
         # QE stores only one of each +/-G pair at actual Gamma.
         count = 2 * state['npw'] - 1 if gamma else state['npw']

@@ -56,6 +56,30 @@ def check_occupations(result, pin, bands, kind):
     return bool(population_ok), occupation_error
 
 
+def final_errors(result, pin, bands):
+    """Check the derivative fill before any subsequent stress request."""
+    if 'eigenvalues_ha' not in pin['states'][0]:
+        return {}
+    levels = np.array([row['eigenvalues_ha'] for row in pin['states']])
+    expected = np.array([row['occupations'] for row in pin['states']])
+    shape = (2, len(levels), bands)
+    actual = np.asarray(result.final_occupations).reshape(shape)
+    eigenvalues = np.asarray(result.final_eigenvalues_ha).reshape(shape)
+    weights = np.array([row['weight'] for row in pin['states']])
+    beta = float(weights @ actual[1].sum(axis=1))
+    delta = eigenvalues[1] - levels[:, bands:]
+    occ = actual - expected.reshape(-1, 2, bands).transpose(1, 0, 2)
+    signs = np.array_equal(np.sign(actual[1]), np.sign(expected[:, bands:]))
+    signs &= np.sign(beta) == np.sign(pin['populations'][1])
+    return dict(minority_ha=float(np.max(abs(delta))), final_fill=float(np.max(abs(occ))),
+                final_population=abs(beta - pin['populations'][1]), final_signs=bool(signs))
+
+
+def final_passed(errors):
+    return not errors or (errors['minority_ha'] <= 1e-5 and errors['final_fill'] <= 1e-4
+                          and errors['final_population'] <= 1e-4 and errors['final_signs'])
+
+
 if __name__ == "__main__":
     pin, controls, geometry, _ = read_pin(Path(sys.argv[1]))
     rows = np.fromstring(geometry, sep=" ").reshape(-1, 3)
@@ -65,6 +89,7 @@ if __name__ == "__main__":
     population_ok, occupation_error = check_occupations(result, pin, controls[1], controls[5])
     entropy = pin["entropy_energy_ry"] if controls[5] != "fixed" else 0.
     forces = np.asarray(pw.forces(frame)) / (27.211386245988 * 1.8897261245650618)
+    final = final_errors(pw.last_result, pin, controls[1])
     stress = np.asarray(pw.stress(frame))
     errors = dict(occupation=occupation_error, population=abs(result.n_dn - beta),
                   entropy_ry=abs(result.e_entropy - entropy),
@@ -72,11 +97,11 @@ if __name__ == "__main__":
                   magnetization=abs(result.magnetization - (alpha - beta)),
                   force_ha_bohr=float(np.max(abs(forces - pin["forces_ha_bohr"]))),
                   stress_ev_ang3=float(np.max(abs(stress - pin["stress_voigt_ev_ang3"]))))
-    passed = (bool(population_ok) and errors["occupation"] <= 1e-4
+    passed = (final_passed(final) and bool(population_ok) and errors["occupation"] <= 1e-4
               and errors["population"] <= 1e-4 and errors["entropy_ry"] <= 2e-5
               and result.converged and abs(result.n_elec_occ - len(forces)) <= 1e-7
               and errors["energy_ha"] <= 1e-5 and errors["magnetization"] <= 1e-4
               and errors["force_ha_bohr"] <= 1e-4 and errors["stress_ev_ang3"] <= 2e-3)
-    print(json.dumps(dict(case=pin["case"], engine=pin["engine"], beta=result.n_dn, **errors,
+    print(json.dumps(dict(case=pin["case"], engine=pin["engine"], beta=result.n_dn, **final, **errors,
                           public_observables_passed=passed), allow_nan=False))
     sys.exit(not passed)
