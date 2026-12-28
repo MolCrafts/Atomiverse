@@ -46,6 +46,9 @@ def capture(work, size=2, derivatives=True):
     cell = "\n".join(" ".join(map(str, row)) for row in data["cell"])
     positions = "\n".join(f"Si {x} {y} {z}" for x, y, z in data["positions"])
     template = (berry / "pw.in").read_text().split("K_POINTS")[0]
+    if size != 2:
+        # ΩI is first order in orbital errors, unlike the stationary energy.
+        template = template.replace("1.d-10", "1.d-13").replace("1.d-12", "1.d-14")
     mesh = (decks / "nscf.in").read_text()
     points = "\n".join(row.rsplit(" ", 1)[0] for row in mesh.splitlines()[2:])
     (work / "si.win").write_text(
