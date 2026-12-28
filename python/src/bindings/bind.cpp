@@ -687,8 +687,10 @@ NB_MODULE(_atomiverse, m) {
     evaluate.def(
         "set_neighbor",
         [](EvaluateHandle& self, const ATV::cpu::task::NeighborListParams& p) {
+            // A single pass cannot amortize sorting and restoring molpy rows.
             self.driver.set_neighbor(
-                ATV::cpu::md::NeighborList<>{p.cutoff, p.skin});
+                ATV::cpu::md::NeighborList<>{p.cutoff, p.skin}.set_atom_sort(
+                    0));
         },
         nb::arg("comp"));
 #endif
