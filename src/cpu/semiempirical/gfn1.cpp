@@ -486,10 +486,7 @@ struct ThermalScc {
         auto& q = out.q;
         std::fill(q.begin(), q.end(), 0.);
         mixer->reset(sys.n_sh, mix_beta);
-        // Compose two damped updates twice on the neutral subspace.
-        // Its effective step is 1 - (1 - β)⁴, while the monopole keeps β.
-        const double retained = 1 - mix_beta;
-        shell_boost = retained * (1 + retained * (1 + retained));
+        shell_boost = 1 - mix_beta; // Neutral relaxation 1 - (1 - β)².
         // S = L L^T is independent of the SCC charge shifts.
         orbitals->factor(sys.S);
         out.residual = 0;
