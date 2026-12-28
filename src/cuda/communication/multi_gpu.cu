@@ -3,6 +3,7 @@
 ///        per-subdomain force engine and the NVE step loops, with every
 ///        count the device decides kept on the device (iron law 10).
 
+#include "atomiverse/core/internal/environment.h"
 #include "atomiverse/cuda/communication/multi_gpu.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
 
@@ -32,7 +33,6 @@
 #include <atomiverse/cuda/device/compat/thrust/execution_policy.h>
 #include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
 
-#include <algorithm>
 #include <chrono>
 #include <climits>
 #include <cmath>
@@ -129,7 +129,7 @@ class MultiGpu::PhaseScope
             {
                 mg_.rings_[s]->end(tickets_[s], stream_(s));
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): a destructor must not throw
             {
                 // Left open: counted as dropped when the run is harvested.
             }
@@ -811,7 +811,8 @@ __global__ void mig_fill_holes_k(MigCols cols, const int* holes, const int* fill
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= *n_holes)
         return;
-    const int to = holes[k], from = fillers[k];
+    const int to = holes[k];
+    const int from = fillers[k];
 #define ATV_MIG_MOVE(i, p, w) move_row(p, w, to, from);
     ATV_MIG_COLUMNS(ATV_MIG_MOVE, cols)
 #undef ATV_MIG_MOVE
@@ -887,9 +888,9 @@ __global__ void lj_bf_kernel(const pos_t* __restrict__ x, const pos_t* __restric
     {
         if (j == i)
             continue;
-        force_t dx = force_t(x[j]) - xi;
-        force_t dy = force_t(y[j]) - yi;
-        force_t dz = force_t(z[j]) - zi;
+        force_t dx = static_cast<force_t>(x[j]) - xi;
+        force_t dy = static_cast<force_t>(y[j]) - yi;
+        force_t dz = static_cast<force_t>(z[j]) - zi;
         box.min_image(dx, dy, dz);
         force_t r2 = dx * dx + dy * dy + dz * dz;
         if (r2 >= cut_sq || r2 < min_sq)
@@ -1111,6 +1112,70 @@ void MultiGpu::destroy_frames()
     halo_cutoff_ = -1.0;
 }
 
+namespace
+{
+/// Copy the topology columns of `rows` of `global`, in that order, to the
+/// first rows of `sub`, which has room for the same tuples per atom.
+void copy_topology(cpu::Frame& sub, const cpu::Frame& global, const std::vector<int>& rows)
+{
+    const int MB = static_cast<int>(global.meta.get(kBondPerAtom));
+    const int MA = static_cast<int>(global.meta.get(kAnglePerAtom));
+    const int MD = static_cast<int>(global.meta.get(kDihedralPerAtom));
+    const int MS = static_cast<int>(global.meta.get(kMaxSpecial));
+    const auto gnum_bond = global.span(kAtom_num_bond);
+    const auto gbond_atom = global.span(kAtom_bond_atom);
+    const auto gbond_type = global.span(kAtom_bond_type);
+    const auto gnum_angle = global.span(kAtom_num_angle);
+    const auto gangle_atom = global.span(kAtom_angle_atom);
+    const auto gangle_type = global.span(kAtom_angle_type);
+    const auto gnum_dih = global.span(kAtom_num_dihedral);
+    const auto gdih_atom = global.span(kAtom_dihedral_atom);
+    const auto gdih_type = global.span(kAtom_dihedral_type);
+    const auto gnspecial = global.span(kAtom_nspecial);
+    const auto gspecial = global.span(kAtom_special);
+    auto snum_bond = sub.span(kAtom_num_bond);
+    auto sbond_atom = sub.span(kAtom_bond_atom);
+    auto sbond_type = sub.span(kAtom_bond_type);
+    auto snum_angle = sub.span(kAtom_num_angle);
+    auto sangle_atom = sub.span(kAtom_angle_atom);
+    auto sangle_type = sub.span(kAtom_angle_type);
+    auto snum_dih = sub.span(kAtom_num_dihedral);
+    auto sdih_atom = sub.span(kAtom_dihedral_atom);
+    auto sdih_type = sub.span(kAtom_dihedral_type);
+    auto snspecial = sub.span(kAtom_nspecial);
+    auto sspecial = sub.span(kAtom_special);
+    for (int k = 0; k < static_cast<int>(rows.size()); ++k)
+    {
+        const int g = rows[k];
+        snum_bond[k] = gnum_bond[g];
+        for (int m = 0; m < MB; ++m)
+        {
+            sbond_atom[k * MB + m] = gbond_atom[g * MB + m];
+            sbond_type[k * MB + m] = gbond_type[g * MB + m];
+        }
+        snum_angle[k] = gnum_angle[g];
+        for (int m = 0; m < MA; ++m)
+        {
+            sangle_atom[k * 2 * MA + 2 * m] = gangle_atom[g * 2 * MA + 2 * m];
+            sangle_atom[k * 2 * MA + 2 * m + 1] = gangle_atom[g * 2 * MA + 2 * m + 1];
+            sangle_type[k * MA + m] = gangle_type[g * MA + m];
+        }
+        snum_dih[k] = gnum_dih[g];
+        for (int m = 0; m < MD; ++m)
+        {
+            sdih_atom[k * 3 * MD + 3 * m] = gdih_atom[g * 3 * MD + 3 * m];
+            sdih_atom[k * 3 * MD + 3 * m + 1] = gdih_atom[g * 3 * MD + 3 * m + 1];
+            sdih_atom[k * 3 * MD + 3 * m + 2] = gdih_atom[g * 3 * MD + 3 * m + 2];
+            sdih_type[k * MD + m] = gdih_type[g * MD + m];
+        }
+        for (int t = 0; t < 3; ++t)
+            snspecial[k * 3 + t] = gnspecial[g * 3 + t];
+        for (int t = 0; t < MS; ++t)
+            sspecial[k * MS + t] = gspecial[g * MS + t];
+    }
+}
+} // namespace
+
 void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom, double migrate_headroom)
 {
     cpu::md::internal::require_masses(global, 0, "MultiGpu::partition");
@@ -1253,57 +1318,7 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom, double
         if (has_bonded)
         {
             sub.reserve_topology(MB, MA, MD, MS);
-            const auto gnum_bond = global.span(kAtom_num_bond);
-            const auto gbond_atom = global.span(kAtom_bond_atom);
-            const auto gbond_type = global.span(kAtom_bond_type);
-            const auto gnum_angle = global.span(kAtom_num_angle);
-            const auto gangle_atom = global.span(kAtom_angle_atom);
-            const auto gangle_type = global.span(kAtom_angle_type);
-            const auto gnum_dih = global.span(kAtom_num_dihedral);
-            const auto gdih_atom = global.span(kAtom_dihedral_atom);
-            const auto gdih_type = global.span(kAtom_dihedral_type);
-            const auto gnspecial = global.span(kAtom_nspecial);
-            const auto gspecial = global.span(kAtom_special);
-            auto snum_bond = sub.span(kAtom_num_bond);
-            auto sbond_atom = sub.span(kAtom_bond_atom);
-            auto sbond_type = sub.span(kAtom_bond_type);
-            auto snum_angle = sub.span(kAtom_num_angle);
-            auto sangle_atom = sub.span(kAtom_angle_atom);
-            auto sangle_type = sub.span(kAtom_angle_type);
-            auto snum_dih = sub.span(kAtom_num_dihedral);
-            auto sdih_atom = sub.span(kAtom_dihedral_atom);
-            auto sdih_type = sub.span(kAtom_dihedral_type);
-            auto snspecial = sub.span(kAtom_nspecial);
-            auto sspecial = sub.span(kAtom_special);
-            for (int k = 0; k < cnt; ++k)
-            {
-                const int g = idx[k];
-                snum_bond[k] = gnum_bond[g];
-                for (int m = 0; m < MB; ++m)
-                {
-                    sbond_atom[k * MB + m] = gbond_atom[g * MB + m];
-                    sbond_type[k * MB + m] = gbond_type[g * MB + m];
-                }
-                snum_angle[k] = gnum_angle[g];
-                for (int m = 0; m < MA; ++m)
-                {
-                    sangle_atom[k * 2 * MA + 2 * m] = gangle_atom[g * 2 * MA + 2 * m];
-                    sangle_atom[k * 2 * MA + 2 * m + 1] = gangle_atom[g * 2 * MA + 2 * m + 1];
-                    sangle_type[k * MA + m] = gangle_type[g * MA + m];
-                }
-                snum_dih[k] = gnum_dih[g];
-                for (int m = 0; m < MD; ++m)
-                {
-                    sdih_atom[k * 3 * MD + 3 * m] = gdih_atom[g * 3 * MD + 3 * m];
-                    sdih_atom[k * 3 * MD + 3 * m + 1] = gdih_atom[g * 3 * MD + 3 * m + 1];
-                    sdih_atom[k * 3 * MD + 3 * m + 2] = gdih_atom[g * 3 * MD + 3 * m + 2];
-                    sdih_type[k * MD + m] = gdih_type[g * MD + m];
-                }
-                for (int t = 0; t < 3; ++t)
-                    snspecial[k * 3 + t] = gnspecial[g * 3 + t];
-                for (int t = 0; t < MS; ++t)
-                    sspecial[k * MS + t] = gspecial[g * MS + t];
-            }
+            copy_topology(sub, global, idx);
             cuda::materialize_per_atom_bonded(frames_[s], sub);
         }
 
@@ -1505,8 +1520,8 @@ void MultiGpu::issue_build_halo_(double cutoff)
             const auto& L = p.layout;
             auto& sf = frames_[p.src];
             auto& df = frames_[p.dst];
-            const cudaStream_t ss = stream_(p.src);
-            const cudaStream_t ds = stream_(p.dst);
+            auto* const ss = stream_(p.src);
+            auto* const ds = stream_(p.dst);
             dm_.set_device(p.src);
             const auto& a = sf.atoms;
             const pos_t* coordinate = axis == 0 ? a.x : axis == 1 ? a.y : a.z;
@@ -1607,8 +1622,8 @@ void MultiGpu::forward_comm()
             if (p.axis != axis)
                 continue;
             const auto& L = p.layout;
-            const cudaStream_t ss = stream_(p.src);
-            const cudaStream_t ds = stream_(p.dst);
+            auto* const ss = stream_(p.src);
+            auto* const ds = stream_(p.dst);
             dm_.set_device(p.src);
             const auto& a = frames_[p.src].atoms;
             halo_pack_positions_k<<<blocks_for(L.rows), kBlock, 0, ss>>>(p.blob_src, L.x, L.y, L.z, p.idx, p.selected,
@@ -1641,8 +1656,8 @@ void MultiGpu::reverse_comm()
             if (p.axis != axis)
                 continue;
             const auto& L = p.layout;
-            const cudaStream_t ss = stream_(p.src);
-            const cudaStream_t ds = stream_(p.dst);
+            auto* const ss = stream_(p.src);
+            auto* const ds = stream_(p.dst);
             dm_.set_device(p.dst);
             const auto& da = frames_[p.dst].atoms;
             halo_pack_forces_k<<<blocks_for(L.rows), kBlock, 0, ds>>>(p.blob_dst, L.fx, L.fy, L.fz, p.landed, da.fx,
@@ -1802,7 +1817,7 @@ void MultiGpu::build_pairs_()
 }
 
 void MultiGpu::setup_force_engine(double cutoff, double epsilon, double sigma, std::optional<double> skin,
-                                  PairFactory pair_factory)
+                                  const PairFactory& pair_factory)
 {
     destroy_force_engine();
     const int N = count();
@@ -1855,8 +1870,8 @@ void MultiGpu::setup_force_engine(double cutoff, double epsilon, double sigma, s
     // systems only pay for the sort). AV_CELL_SORT_FORCE exercises the sort
     // on small frames; AV_CELL_SORT_OFF is the A/B kill switch.
     constexpr int kCellSortMinOwned = 2'000'000;
-    cell_sort_ = N > 1 && std::getenv("AV_CELL_SORT_OFF") == nullptr &&
-                 (max_owned >= kCellSortMinOwned || std::getenv("AV_CELL_SORT_FORCE") != nullptr);
+    cell_sort_ = N > 1 && ATV::detail::environment("AV_CELL_SORT_OFF") == nullptr &&
+                 (max_owned >= kCellSortMinOwned || ATV::detail::environment("AV_CELL_SORT_FORCE") != nullptr);
     sort_buf_.clear();
     if (cell_sort_)
     {
@@ -1867,7 +1882,7 @@ void MultiGpu::setup_force_engine(double cutoff, double epsilon, double sigma, s
     engine_ready_ = true;
 }
 
-void MultiGpu::set_kspace(KSpaceFactory kspace_factory)
+void MultiGpu::set_kspace(const KSpaceFactory& kspace_factory)
 {
     const int N = count();
     if (!engine_ready_ || static_cast<int>(kspace_.size()) != N)
@@ -1895,7 +1910,7 @@ void MultiGpu::rebuild_bonded_tuples()
         auto& F = frames_[s];
         auto& a = F.atoms;
         const int cap = F.capacity_;
-        const cudaStream_t st = stream_(s);
+        auto* const st = stream_(s);
         dm_.set_device(s);
         // The sorted (tag → row) map over every reserved row.
         tag_keys_k<<<blocks_for(cap), kBlock, 0, st>>>(a.tag, counts_[s], cap, tagmap_key_[s], tagmap_iota_[s]);
@@ -1963,7 +1978,8 @@ void MultiGpu::destroy_bonded_maps()
 
 void MultiGpu::setup_bonded(std::vector<double> bond_K, std::vector<double> bond_r0, std::vector<double> angle_K,
                             std::vector<double> angle_theta0, std::vector<std::array<double, 5>> dihedral_C,
-                            BondFactory bond_factory, AngleFactory angle_factory, DihedralFactory dihedral_factory)
+                            const BondFactory& bond_factory, const AngleFactory& angle_factory,
+                            const DihedralFactory& dihedral_factory)
 {
     if (!engine_ready_)
         throw std::runtime_error("MultiGpu::setup_bonded: call setup_force_engine first");
@@ -2014,7 +2030,7 @@ void MultiGpu::compute_bonded_forces()
     {
         auto& F = frames_[s];
         dm_.set_device(s);
-        const cudaStream_t st = stream_(s);
+        auto* const st = stream_(s);
         const auto rows = static_cast<std::size_t>(F.n_atoms_);
         CKM(cudaMemsetAsync(F.atoms.fx, 0, rows * sizeof(fixed_t), st));
         CKM(cudaMemsetAsync(F.atoms.fy, 0, rows * sizeof(fixed_t), st));
@@ -2091,7 +2107,7 @@ void MultiGpu::compute_forces(bool read_energy)
     {
         auto& F = frames_[s];
         dm_.set_device(s);
-        const cudaStream_t st = stream_(s);
+        auto* const st = stream_(s);
         // Pair writes owned rows (full), bonded deposits on owned + ghost
         // rows, then one reverse_comm brings the ghost deposits home.
         const auto rows = static_cast<std::size_t>(F.n_atoms_);
@@ -2192,7 +2208,7 @@ void MultiGpu::compute_lj_nlist()
     {
         auto& F = frames_[s];
         dm_.set_device(s);
-        const cudaStream_t st = stream_(s);
+        auto* const st = stream_(s);
         // The force kernel accumulates (fx[i] += ...), so zero first. Ghost
         // rows stay zero (owned-row pair force).
         const auto rows = static_cast<std::size_t>(F.n_atoms_);
@@ -2346,7 +2362,7 @@ void MultiGpu::migrate()
     {
         auto& F = frames_[src];
         const int cap = F.capacity_;
-        const cudaStream_t st = stream_(src);
+        auto* const st = stream_(src);
         const MigCols cols = columns_of(F);
         dm_.set_device(src);
         classify_owner_k<<<blocks_for(cap), kBlock, 0, st>>>(F.atoms.x, F.atoms.y, F.atoms.z, counts_[src], cap,
@@ -2392,7 +2408,7 @@ void MultiGpu::migrate()
     for (int dst = 0; dst < N; ++dst)
     {
         auto& F = frames_[dst];
-        const cudaStream_t st = stream_(dst);
+        auto* const st = stream_(dst);
         const MigCols cols = columns_of(F);
         dm_.set_device(dst);
         for (int src = 0; src < N; ++src)

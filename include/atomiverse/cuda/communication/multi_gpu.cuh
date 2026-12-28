@@ -185,8 +185,8 @@ class MultiGpu
     /// override the concrete styles. Setup: synchronizes.
     void setup_bonded(std::vector<double> bond_K, std::vector<double> bond_r0, std::vector<double> angle_K = {},
                       std::vector<double> angle_theta0 = {}, std::vector<std::array<double, 5>> dihedral_C = {},
-                      BondFactory bond_factory = {}, AngleFactory angle_factory = {},
-                      DihedralFactory dihedral_factory = {});
+                      const BondFactory& bond_factory = {}, const AngleFactory& angle_factory = {},
+                      const DihedralFactory& dihedral_factory = {});
 
     /// Compute cross-GPU bonded forces: zero each subdomain's force rows, run
     /// the bonded styles over the re-materialized tuples (depositing on owned
@@ -248,13 +248,13 @@ class MultiGpu
     /// default builds `PairLJCut(epsilon, sigma, cutoff)` with stress gated
     /// off. A custom factory ignores epsilon/sigma.
     void setup_force_engine(double cutoff, double epsilon, double sigma, std::optional<double> skin = std::nullopt,
-                            PairFactory pair_factory = {});
+                            const PairFactory& pair_factory = {});
 
     /// Attach a reciprocal-space `cuda::KSpace` component per subdomain (built
     /// by `kspace_factory` and `build()`-initialized). Optional; call after
     /// `setup_force_engine`. The reciprocal sum needs a cross-GPU structure-
     /// factor reduction on >1 GPU (force-infra-04) — single-GPU only today.
-    void set_kspace(KSpaceFactory kspace_factory);
+    void set_kspace(const KSpaceFactory& kspace_factory);
 
     /// Reneighbor step: migrate atoms that crossed subdomain boundaries to
     /// their new owner GPU, rebuild the halo (cutoff+skin), re-materialize the

@@ -15,6 +15,7 @@
 // multi-GPU path additionally carries the per-atom SoA for migration. See
 // cuda/frame/frame.cuh.
 
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -114,7 +115,7 @@ template <typename H>
 void upload_position(pos_t* d_primary, pos_t* d_correction, const H* h_src, int n)
 {
     std::vector<pos_t> hi(n);
-    std::vector<pos_t> lo(n, pos_t(0));
+    std::vector<pos_t> lo(n, static_cast<pos_t>(0));
     for (int i = 0; i < n; ++i)
         cuda::split_position(static_cast<cuda::mixed_t>(h_src[i]), hi[i], lo[i]);
     ATV_CUDA_CHECK(cudaMemcpy(d_primary, hi.data(), n * sizeof(pos_t), cudaMemcpyHostToDevice));
@@ -127,7 +128,7 @@ template <typename H>
 void download_position(H* h_dst, const pos_t* d_primary, const pos_t* d_correction, int n)
 {
     std::vector<pos_t> hi(n);
-    std::vector<pos_t> lo(n, pos_t(0));
+    std::vector<pos_t> lo(n, static_cast<pos_t>(0));
     ATV_CUDA_CHECK(cudaMemcpy(hi.data(), d_primary, n * sizeof(pos_t), cudaMemcpyDeviceToHost));
     if constexpr (cuda::kPositionCorrection)
         ATV_CUDA_CHECK(cudaMemcpy(lo.data(), d_correction, n * sizeof(pos_t), cudaMemcpyDeviceToHost));
@@ -244,27 +245,24 @@ void scatter_scalars(cpu::Frame& f, const SystemScalars& sc)
 namespace cpu
 {
 
-cuda::Frame to_cuda(const Frame& frame, int capacity)
+namespace
 {
-    int n = frame.nlocal();
-    // Per-atom arrays are allocated to `cap` (>= n) so multi-GPU halo ghosts
-    // can be appended in [n_local, cap) without reallocation; only n values are
-    // copied. cap == n for the default single-GPU path.
-    int cap = (capacity > n) ? capacity : n;
-    cuda::Frame d{};
-    struct AllocationGuard
-    {
-        cuda::Frame& frame;
-        bool complete = false;
-        ~AllocationGuard()
-        {
-            if (!complete)
-                cuda::destroy(frame);
-        }
-    } allocation{d};
+/// Device rows of the tuples in tuple order, one column per position and one
+/// for the topology type `t`.
+struct FlatTopology
+{
+    std::vector<int> bond_i, bond_j, bond_t;
+    std::vector<int> ang_i, ang_j, ang_k, ang_t;
+    std::vector<int> dih_i, dih_j, dih_k, dih_l, dih_t;
+    std::vector<int> imp_i, imp_j, imp_k, imp_l, imp_t;
+};
 
+/// Resolve the per-atom topology of `frame`, stored as tags, to rows.
+FlatTopology flatten_topology(const Frame& frame)
+{
     // Per-atom topology stores global tags. Flat CUDA topology indexes
     // these exact uploaded rows; atom order can be unrelated to tag order.
+    const int n = frame.nlocal();
     const auto tags = frame.span(kAtom_tag);
     const auto& index = frame.meta.get(kTagIndex);
     // A complete index that maps every local tag back to its own row
@@ -295,23 +293,7 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
         }
         return it->second;
     };
-    std::vector<int> flat_bond_i;
-    std::vector<int> flat_bond_j;
-    std::vector<int> flat_bond_t;
-    std::vector<int> flat_ang_i;
-    std::vector<int> flat_ang_j;
-    std::vector<int> flat_ang_k;
-    std::vector<int> flat_ang_t;
-    std::vector<int> flat_dih_i;
-    std::vector<int> flat_dih_j;
-    std::vector<int> flat_dih_k;
-    std::vector<int> flat_dih_l;
-    std::vector<int> flat_dih_t;
-    std::vector<int> flat_imp_i;
-    std::vector<int> flat_imp_j;
-    std::vector<int> flat_imp_k;
-    std::vector<int> flat_imp_l;
-    std::vector<int> flat_imp_t;
+    FlatTopology flat;
     if (frame.has_bonded())
     {
         const int MB = stride_or_zero(frame, kBondPerAtom);
@@ -331,26 +313,26 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
             const int nb = num_bond[i];
             for (int m = 0; m < nb; ++m)
             {
-                flat_bond_i.push_back(i);
-                flat_bond_j.push_back(device_row(bond_atom[i * MB + m]));
-                flat_bond_t.push_back(bond_type[i * MB + m]);
+                flat.bond_i.push_back(i);
+                flat.bond_j.push_back(device_row(bond_atom[i * MB + m]));
+                flat.bond_t.push_back(bond_type[i * MB + m]);
             }
             const int na = num_angle[i];
             for (int m = 0; m < na; ++m)
             {
-                flat_ang_i.push_back(device_row(angle_atom[i * 2 * MA + 2 * m + 0]));
-                flat_ang_j.push_back(i);
-                flat_ang_k.push_back(device_row(angle_atom[i * 2 * MA + 2 * m + 1]));
-                flat_ang_t.push_back(angle_type[i * MA + m]);
+                flat.ang_i.push_back(device_row(angle_atom[i * 2 * MA + 2 * m + 0]));
+                flat.ang_j.push_back(i);
+                flat.ang_k.push_back(device_row(angle_atom[i * 2 * MA + 2 * m + 1]));
+                flat.ang_t.push_back(angle_type[i * MA + m]);
             }
             const int nd = num_dihedral[i];
             for (int m = 0; m < nd; ++m)
             {
-                flat_dih_i.push_back(device_row(dihedral_atom[i * 3 * MD + 3 * m + 0]));
-                flat_dih_j.push_back(i);
-                flat_dih_k.push_back(device_row(dihedral_atom[i * 3 * MD + 3 * m + 1]));
-                flat_dih_l.push_back(device_row(dihedral_atom[i * 3 * MD + 3 * m + 2]));
-                flat_dih_t.push_back(dihedral_type[i * MD + m]);
+                flat.dih_i.push_back(device_row(dihedral_atom[i * 3 * MD + 3 * m + 0]));
+                flat.dih_j.push_back(i);
+                flat.dih_k.push_back(device_row(dihedral_atom[i * 3 * MD + 3 * m + 1]));
+                flat.dih_l.push_back(device_row(dihedral_atom[i * 3 * MD + 3 * m + 2]));
+                flat.dih_t.push_back(dihedral_type[i * MD + m]);
             }
         }
         // Impropers: the same (i, owner, k, l) row layout as dihedrals.
@@ -365,15 +347,34 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
                 for (int m = 0; m < num_improper[i]; ++m)
                 {
                     const auto* row = &improper_atom[i * 3 * MI + 3 * m];
-                    flat_imp_i.push_back(device_row(row[0]));
-                    flat_imp_j.push_back(i);
-                    flat_imp_k.push_back(device_row(row[1]));
-                    flat_imp_l.push_back(device_row(row[2]));
-                    flat_imp_t.push_back(improper_type[i * MI + m]);
+                    flat.imp_i.push_back(device_row(row[0]));
+                    flat.imp_j.push_back(i);
+                    flat.imp_k.push_back(device_row(row[1]));
+                    flat.imp_l.push_back(device_row(row[2]));
+                    flat.imp_t.push_back(improper_type[i * MI + m]);
                 }
             }
         }
     }
+    return flat;
+}
+} // namespace
+
+cuda::Frame to_cuda(const Frame& frame, int capacity)
+{
+    int n = frame.nlocal();
+    // Per-atom arrays are allocated to `cap` (>= n) so multi-GPU halo ghosts
+    // can be appended in [n_local, cap) without reallocation; only n values are
+    // copied. cap == n for the default single-GPU path.
+    int cap = (capacity > n) ? capacity : n;
+    cuda::Frame d{};
+    bool complete = false;
+    const ATV::detail::ScopeExit allocation([&] {
+        if (!complete)
+            cuda::destroy(d);
+    });
+
+    const FlatTopology flat = flatten_topology(frame);
 
     // Host-cached metadata. Single-GPU defaults for the domain-decomposition
     // counts: all atoms owned, no ghosts, capacity == atom count. A multi-GPU
@@ -383,10 +384,10 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
     d.n_local_ = n;
     d.n_ghost_ = 0;
     d.capacity_ = cap;
-    d.n_bonds_ = static_cast<int>(flat_bond_i.size());
-    d.n_angles_ = static_cast<int>(flat_ang_i.size());
-    d.n_dihedrals_ = static_cast<int>(flat_dih_i.size());
-    d.n_impropers_ = static_cast<int>(flat_imp_i.size());
+    d.n_bonds_ = static_cast<int>(flat.bond_i.size());
+    d.n_angles_ = static_cast<int>(flat.ang_i.size());
+    d.n_dihedrals_ = static_cast<int>(flat.dih_i.size());
+    d.n_impropers_ = static_cast<int>(flat.imp_i.size());
 
     // Scalar metadata on device
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d.atoms.d_size, sizeof(int)));
@@ -453,7 +454,7 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
         ATV_CUDA_CHECK(cudaMemcpy(d.atoms.atomic_number, frame.span(kAtom_atomic_number).data(), n * sizeof(int),
                                   cudaMemcpyHostToDevice));
     }
-    copy_h2d(d.atoms.tag, tags.data(), n);
+    copy_h2d(d.atoms.tag, frame.span(kAtom_tag).data(), n);
     ATV_CUDA_CHECK(
         cudaMemcpy(d.atoms.image, frame.span(kAtom_image).data(), 3 * n * sizeof(ImageInt), cudaMemcpyHostToDevice));
 
@@ -474,30 +475,30 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
         if (!rows.empty())
             copy_h2d(dst, rows.data(), rows.size());
     };
-    reserve_tuples(flat_bond_t.size(), d.n_bonds_, d.bonds.n_bonds, {&d.bonds.atomi, &d.bonds.atomj, &d.bonds.type});
-    upload(d.bonds.atomi, flat_bond_i);
-    upload(d.bonds.atomj, flat_bond_j);
-    upload(d.bonds.type, flat_bond_t);
-    reserve_tuples(flat_ang_t.size(), d.n_angles_, d.angles.n_angles,
+    reserve_tuples(flat.bond_t.size(), d.n_bonds_, d.bonds.n_bonds, {&d.bonds.atomi, &d.bonds.atomj, &d.bonds.type});
+    upload(d.bonds.atomi, flat.bond_i);
+    upload(d.bonds.atomj, flat.bond_j);
+    upload(d.bonds.type, flat.bond_t);
+    reserve_tuples(flat.ang_t.size(), d.n_angles_, d.angles.n_angles,
                    {&d.angles.atomi, &d.angles.atomj, &d.angles.atomk, &d.angles.type});
-    upload(d.angles.atomi, flat_ang_i);
-    upload(d.angles.atomj, flat_ang_j);
-    upload(d.angles.atomk, flat_ang_k);
-    upload(d.angles.type, flat_ang_t);
-    reserve_tuples(flat_dih_t.size(), d.n_dihedrals_, d.dihedrals.n_dihedrals,
+    upload(d.angles.atomi, flat.ang_i);
+    upload(d.angles.atomj, flat.ang_j);
+    upload(d.angles.atomk, flat.ang_k);
+    upload(d.angles.type, flat.ang_t);
+    reserve_tuples(flat.dih_t.size(), d.n_dihedrals_, d.dihedrals.n_dihedrals,
                    {&d.dihedrals.atomi, &d.dihedrals.atomj, &d.dihedrals.atomk, &d.dihedrals.atoml, &d.dihedrals.type});
-    upload(d.dihedrals.atomi, flat_dih_i);
-    upload(d.dihedrals.atomj, flat_dih_j);
-    upload(d.dihedrals.atomk, flat_dih_k);
-    upload(d.dihedrals.atoml, flat_dih_l);
-    upload(d.dihedrals.type, flat_dih_t);
-    reserve_tuples(flat_imp_t.size(), d.n_impropers_, d.impropers.n_impropers,
+    upload(d.dihedrals.atomi, flat.dih_i);
+    upload(d.dihedrals.atomj, flat.dih_j);
+    upload(d.dihedrals.atomk, flat.dih_k);
+    upload(d.dihedrals.atoml, flat.dih_l);
+    upload(d.dihedrals.type, flat.dih_t);
+    reserve_tuples(flat.imp_t.size(), d.n_impropers_, d.impropers.n_impropers,
                    {&d.impropers.atomi, &d.impropers.atomj, &d.impropers.atomk, &d.impropers.atoml, &d.impropers.type});
-    upload(d.impropers.atomi, flat_imp_i);
-    upload(d.impropers.atomj, flat_imp_j);
-    upload(d.impropers.atomk, flat_imp_k);
-    upload(d.impropers.atoml, flat_imp_l);
-    upload(d.impropers.type, flat_imp_t);
+    upload(d.impropers.atomi, flat.imp_i);
+    upload(d.impropers.atomj, flat.imp_j);
+    upload(d.impropers.atomk, flat.imp_k);
+    upload(d.impropers.atoml, flat.imp_l);
+    upload(d.impropers.type, flat.imp_t);
 
     // Whole-frame shells are built on the complete bond graph, including
     // 1-4 paths without a dihedral. Shell partners remain tags.
@@ -509,7 +510,7 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
         if (MS > 0)
         {
             const auto counts = frame.span(kAtom_nspecial);
-            for (int row : flat_bond_i)
+            for (int row : flat.bond_i)
             {
                 if (counts(row, 0) == 0)
                 {
@@ -533,7 +534,7 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
         }
     }
 
-    allocation.complete = true;
+    complete = true;
     return d;
 }
 
@@ -568,12 +569,12 @@ void store_forces(Frame& frame, const double* fx, const double* fy, const double
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void throw_if_force_fault(const Frame& d)
+void throw_if_force_fault(const Frame& frame)
 {
-    if (d.force_fault == nullptr)
+    if (frame.force_fault == nullptr)
         return;
     ForceFault fault{};
-    ATV_CUDA_CHECK(cudaMemcpy(&fault, d.force_fault, sizeof(ForceFault), cudaMemcpyDeviceToHost));
+    ATV_CUDA_CHECK(cudaMemcpy(&fault, frame.force_fault, sizeof(ForceFault), cudaMemcpyDeviceToHost));
     if (fault.kinds == 0)
         return;
     if (fault.kinds & ForceFault::kScc)
@@ -593,10 +594,10 @@ void throw_if_force_fault(const Frame& d)
         }
     }
     long long tag = fault.tag;
-    if (tag < 0 && fault.row >= 0 && d.atoms.tag != nullptr)
+    if (tag < 0 && fault.row >= 0 && frame.atoms.tag != nullptr)
     {
         std::int64_t row_tag = -1;
-        ATV_CUDA_CHECK(cudaMemcpy(&row_tag, d.atoms.tag + fault.row, sizeof(std::int64_t), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(&row_tag, frame.atoms.tag + fault.row, sizeof(std::int64_t), cudaMemcpyDeviceToHost));
         tag = row_tag;
     }
     std::string what;
@@ -704,84 +705,84 @@ void update_inputs(const cpu::Frame& src, Frame& dst, InputChange changes)
     }
 }
 
-void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces)
+void to_cpu(const Frame& src, cpu::Frame& dst, bool copy_forces)
 {
-    throw_if_force_fault(d);
-    int n = frame.nlocal();
+    throw_if_force_fault(src);
+    int n = dst.nlocal();
 
-    download_position(frame.span(kAtom_x).data(), d.atoms.x, d.atoms.x_corr, n);
-    download_position(frame.span(kAtom_y).data(), d.atoms.y, d.atoms.y_corr, n);
-    download_position(frame.span(kAtom_z).data(), d.atoms.z, d.atoms.z_corr, n);
+    download_position(dst.span(kAtom_x).data(), src.atoms.x, src.atoms.x_corr, n);
+    download_position(dst.span(kAtom_y).data(), src.atoms.y, src.atoms.y_corr, n);
+    download_position(dst.span(kAtom_z).data(), src.atoms.z, src.atoms.z_corr, n);
     // A column the caller did not give was only carried along by the run, so
     // it stays `Column::unset`.
-    auto& atoms = frame.block("atoms");
+    auto& atoms = dst.block("atoms");
     const auto carry = [&](const auto& key, auto&& download) {
         const bool unset = atoms.unset(key.key);
-        download(frame.span(key).data());
+        download(dst.span(key).data());
         if (unset)
             atoms.mark_unset(key.key);
     };
-    carry(kAtom_vx, [&](auto* v) { copy_d2h(v, d.atoms.vx, n); });
-    carry(kAtom_vy, [&](auto* v) { copy_d2h(v, d.atoms.vy, n); });
-    carry(kAtom_vz, [&](auto* v) { copy_d2h(v, d.atoms.vz, n); });
+    carry(kAtom_vx, [&](auto* v) { copy_d2h(v, src.atoms.vx, n); });
+    carry(kAtom_vy, [&](auto* v) { copy_d2h(v, src.atoms.vy, n); });
+    carry(kAtom_vz, [&](auto* v) { copy_d2h(v, src.atoms.vz, n); });
     if (copy_forces)
     {
-        download_force(frame.span(kAtom_fx).data(), d.atoms.fx, n);
-        download_force(frame.span(kAtom_fy).data(), d.atoms.fy, n);
-        download_force(frame.span(kAtom_fz).data(), d.atoms.fz, n);
+        download_force(dst.span(kAtom_fx).data(), src.atoms.fx, n);
+        download_force(dst.span(kAtom_fy).data(), src.atoms.fy, n);
+        download_force(dst.span(kAtom_fz).data(), src.atoms.fz, n);
     }
 
     // Global atom tags — round-trip so they survive a device round trip (used
     // by multi-GPU gather/migration to identify atoms after they move between
     // subdomains; previously only copied H2D, leaving stale host tags on D2H).
-    if (d.atoms.tag)
-        carry(kAtom_tag, [&](auto* tag) { copy_d2h(tag, d.atoms.tag, n); });
+    if (src.atoms.tag)
+        carry(kAtom_tag, [&](auto* tag) { copy_d2h(tag, src.atoms.tag, n); });
 
     // Per-atom partial charge. A component that assigns `atoms.charge` itself
     // says so (`Component::updates_owned_charges`); see `Backend::retrieve`.
-    if (d.atoms.charge_result)
+    if (src.atoms.charge_result)
     {
-        copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge_result, n);
+        copy_d2h(dst.span(kAtom_charge).data(), src.atoms.charge_result, n);
     }
-    else if (d.atoms.charge)
+    else if (src.atoms.charge)
     {
-        carry(kAtom_charge, [&](auto* q) { copy_d2h(q, d.atoms.charge, n); });
+        carry(kAtom_charge, [&](auto* q) { copy_d2h(q, src.atoms.charge, n); });
     }
 
     // Per-atom PBC image counts (mutable: updated as atoms cross box faces).
     // Counts the caller did not give are a result only once an atom crossed a
     // face, as in `cpu::md::wrap_owned`.
-    if (d.atoms.image)
+    if (src.atoms.image)
     {
         const bool no_images = atoms.unset(kAtom_image.key);
-        ImageInt* image = frame.span(kAtom_image).data();
+        ImageInt* image = dst.span(kAtom_image).data();
         const auto count = 3 * static_cast<std::size_t>(n);
-        ATV_CUDA_CHECK(cudaMemcpy(image, d.atoms.image, count * sizeof(ImageInt), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(image, src.atoms.image, count * sizeof(ImageInt), cudaMemcpyDeviceToHost));
         if (no_images && std::all_of(image, image + count, [](ImageInt shift) { return shift == 0; }))
             atoms.mark_unset(kAtom_image.key);
     }
 
     // System scalars: read the device SystemScalars back and scatter into the
     // host frame's typed meta.
-    if (d.scalars)
+    if (src.scalars)
     {
         SystemScalars host_scalars{};
-        ATV_CUDA_CHECK(cudaMemcpy(&host_scalars, d.scalars, sizeof(SystemScalars), cudaMemcpyDeviceToHost));
-        scatter_scalars(frame, host_scalars);
+        ATV_CUDA_CHECK(cudaMemcpy(&host_scalars, src.scalars, sizeof(SystemScalars), cudaMemcpyDeviceToHost));
+        scatter_scalars(dst, host_scalars);
     }
 
     // Box (may have changed via Deform or Barostat)
-    if (d.box)
+    if (src.box)
     {
         geom_t box_data[9];
-        ATV_CUDA_CHECK(cudaMemcpy(box_data, d.box, 9 * sizeof(geom_t), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(box_data, src.box, 9 * sizeof(geom_t), cudaMemcpyDeviceToHost));
         Mat3 m;
         for (int i = 0; i < 3; ++i)
         {
             for (int j = 0; j < 3; ++j)
                 m(i, j) = static_cast<AccReal>(box_data[i * 3 + j]);
         }
-        frame.box.set_cell(m);
+        dst.box.set_cell(m);
     }
 }
 
@@ -883,68 +884,68 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src)
     h2d_t(d.atoms.special, src.span(kAtom_special).data(), un * MS);
 }
 
-void destroy(Frame& d)
+void destroy(Frame& frame)
 {
-    cudaFree(d.atoms.x);
-    cudaFree(d.atoms.y);
-    cudaFree(d.atoms.z);
-    cudaFree(d.atoms.x_corr);
-    cudaFree(d.atoms.y_corr);
-    cudaFree(d.atoms.z_corr);
-    cudaFree(d.atoms.vx);
-    cudaFree(d.atoms.vy);
-    cudaFree(d.atoms.vz);
-    cudaFree(d.atoms.fx); // fy, fz live in the same block
-    cudaFree(d.atoms.mass);
-    cudaFree(d.atoms.charge);
-    cudaFree(d.atoms.type);
-    cudaFree(d.atoms.atomic_number);
-    cudaFree(d.atoms.tag);
-    cudaFree(d.atoms.image);
-    cudaFree(d.atoms.d_size);
-    cudaFree(d.scalars);
-    cudaFree(d.force_fault);
-    cudaFree(d.box);
+    cudaFree(frame.atoms.x);
+    cudaFree(frame.atoms.y);
+    cudaFree(frame.atoms.z);
+    cudaFree(frame.atoms.x_corr);
+    cudaFree(frame.atoms.y_corr);
+    cudaFree(frame.atoms.z_corr);
+    cudaFree(frame.atoms.vx);
+    cudaFree(frame.atoms.vy);
+    cudaFree(frame.atoms.vz);
+    cudaFree(frame.atoms.fx); // fy, fz live in the same block
+    cudaFree(frame.atoms.mass);
+    cudaFree(frame.atoms.charge);
+    cudaFree(frame.atoms.type);
+    cudaFree(frame.atoms.atomic_number);
+    cudaFree(frame.atoms.tag);
+    cudaFree(frame.atoms.image);
+    cudaFree(frame.atoms.d_size);
+    cudaFree(frame.scalars);
+    cudaFree(frame.force_fault);
+    cudaFree(frame.box);
 
-    cudaFree(d.bonds.atomi);
-    cudaFree(d.bonds.atomj);
-    cudaFree(d.bonds.type);
-    cudaFree(d.bonds.n_bonds);
+    cudaFree(frame.bonds.atomi);
+    cudaFree(frame.bonds.atomj);
+    cudaFree(frame.bonds.type);
+    cudaFree(frame.bonds.n_bonds);
 
-    cudaFree(d.angles.atomi);
-    cudaFree(d.angles.atomj);
-    cudaFree(d.angles.atomk);
-    cudaFree(d.angles.type);
-    cudaFree(d.angles.n_angles);
+    cudaFree(frame.angles.atomi);
+    cudaFree(frame.angles.atomj);
+    cudaFree(frame.angles.atomk);
+    cudaFree(frame.angles.type);
+    cudaFree(frame.angles.n_angles);
 
-    cudaFree(d.dihedrals.atomi);
-    cudaFree(d.dihedrals.atomj);
-    cudaFree(d.dihedrals.atomk);
-    cudaFree(d.dihedrals.atoml);
-    cudaFree(d.dihedrals.type);
-    cudaFree(d.dihedrals.n_dihedrals);
+    cudaFree(frame.dihedrals.atomi);
+    cudaFree(frame.dihedrals.atomj);
+    cudaFree(frame.dihedrals.atomk);
+    cudaFree(frame.dihedrals.atoml);
+    cudaFree(frame.dihedrals.type);
+    cudaFree(frame.dihedrals.n_dihedrals);
 
-    cudaFree(d.impropers.atomi);
-    cudaFree(d.impropers.atomj);
-    cudaFree(d.impropers.atomk);
-    cudaFree(d.impropers.atoml);
-    cudaFree(d.impropers.type);
-    cudaFree(d.impropers.n_impropers);
+    cudaFree(frame.impropers.atomi);
+    cudaFree(frame.impropers.atomj);
+    cudaFree(frame.impropers.atomk);
+    cudaFree(frame.impropers.atoml);
+    cudaFree(frame.impropers.type);
+    cudaFree(frame.impropers.n_impropers);
 
     // Multi-GPU per-atom bonded SoA (null on single-GPU frames; cudaFree(0) ok).
-    cudaFree(d.atoms.num_bond);
-    cudaFree(d.atoms.bond_atom);
-    cudaFree(d.atoms.bond_type);
-    cudaFree(d.atoms.num_angle);
-    cudaFree(d.atoms.angle_atom);
-    cudaFree(d.atoms.angle_type);
-    cudaFree(d.atoms.num_dihedral);
-    cudaFree(d.atoms.dihedral_atom);
-    cudaFree(d.atoms.dihedral_type);
-    cudaFree(d.atoms.nspecial);
-    cudaFree(d.atoms.special);
+    cudaFree(frame.atoms.num_bond);
+    cudaFree(frame.atoms.bond_atom);
+    cudaFree(frame.atoms.bond_type);
+    cudaFree(frame.atoms.num_angle);
+    cudaFree(frame.atoms.angle_atom);
+    cudaFree(frame.atoms.angle_type);
+    cudaFree(frame.atoms.num_dihedral);
+    cudaFree(frame.atoms.dihedral_atom);
+    cudaFree(frame.atoms.dihedral_type);
+    cudaFree(frame.atoms.nspecial);
+    cudaFree(frame.atoms.special);
 
-    d = {};
+    frame = {};
 }
 
 } // namespace cuda
