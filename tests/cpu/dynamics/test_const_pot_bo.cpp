@@ -38,6 +38,11 @@ void* operator new(std::size_t bytes)
         return ptr;
     throw std::bad_alloc();
 }
+void* operator new(std::size_t bytes, const std::nothrow_t& /*unused*/) noexcept
+{
+    ++allocations;
+    return std::malloc(bytes ? bytes : 1);
+}
 void operator delete(void* ptr) noexcept { std::free(ptr); }
 void operator delete(void* ptr, std::size_t /*unused*/) noexcept { std::free(ptr); }
 

@@ -133,7 +133,7 @@ void add_block(cpu::Frame& frame)
             for (int a = 0; a < 4; ++a)
                 element(e, a) = node[a];
             ++e;
-        } while (std::ranges::next_permutation(axes));
+        } while (std::ranges::next_permutation(axes).found);
     }
 }
 

@@ -635,6 +635,10 @@ static void pack_reverse_wire(const PackPlan& plan, int first, int count, std::v
         }
         return;
     }
+    if (count == 0)
+    {
+        return;
+    }
     // Ghost force rows are contiguous per column: three block copies
     // instead of a per-row memcpy chain. Field-major layout, identical
     // bytes to the generic path.

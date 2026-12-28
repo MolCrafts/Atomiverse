@@ -1,5 +1,6 @@
 /// @file python/src/bindings/bind_cuda_string.cu
 /// @brief CudaStringMethod: the string on the device, with device evaluators.
+#include "bind_modules.h"
 #include "string_binding.h"
 
 #include "atomiverse/cpu/task/task_spec.h"
