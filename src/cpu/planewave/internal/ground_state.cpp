@@ -16,29 +16,11 @@ namespace ATV::cpu::pw::internal
 
 void require_secondary_scf(const PW& method)
 {
-    if (std::holds_alternative<ATV::pw::TS>(method.dispersion))
+    if (std::holds_alternative<ATV::pw::TS>(method.dispersion()))
         throw std::invalid_argument("PW TS supports only ground-state PW solves");
 }
 
-PW copy_pw_params(const PW& m)
-{
-    // Share immutable potential physics; never share electronic solve state.
-    PW p(m.potentials, m.ecut_ry, m.k_mesh, m.xc, m.dispersion, m.rounded_pw92, m.ecutrho_ry);
-    // SCF control
-    p.tol = m.tol;
-    p.max_iter = m.max_iter;
-    p.mix_beta = m.mix_beta;
-    p.pulay_depth = m.pulay_depth;
-    // Hamiltonian / occupations
-    p.spin_polarized = m.spin_polarized;
-    p.multiplicity = m.multiplicity;
-    p.smearing = m.smearing;
-    p.degauss = m.degauss;
-    p.mp_order = m.mp_order;
-    p.extra_bands = m.extra_bands;
-    p.fft_grid = m.fft_grid;
-    return p;
-}
+PW copy_pw_params(const PW& m) { return {m, m.ecutrho_ry(), m.rounded_pw92()}; }
 
 GroundState solve_ground_state(const cpu::Frame& frame, const PW& method)
 {
@@ -56,7 +38,7 @@ GroundState solve_ground_state(const cpu::Frame& frame, const PW& method)
     ws.wfc_k.clear();
 
     PoissonSolver poisson;
-    XCBuilder xc(method.rounded_pw92);
+    XCBuilder xc(method.rounded_pw92());
     xc.configure_spin(method);
     VeffBuilder veff;
     xc.prepare(ws);
@@ -64,14 +46,14 @@ GroundState solve_ground_state(const cpu::Frame& frame, const PW& method)
     if (ws.nspin == 1)
     {
         poisson.step(ws);
-        xc.step(ws, method.xc);
+        xc.step(ws, method.xc());
         veff.step(ws);
         out.v_eff_r.push_back(ws.V_eff_r);
         return out;
     }
     ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
     poisson.step(ws);
-    xc.step_spin(ws, method.xc);
+    xc.step_spin(ws, method.xc());
     for (const auto& channel : ws.V_xc_spin_G)
     {
         ws.V_xc_G = channel;

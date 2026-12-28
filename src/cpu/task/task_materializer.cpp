@@ -323,16 +323,12 @@ cpu::pw::PW pw_method(const PWParams& p)
         }
     }
     cpu::pw::PW pw{std::move(potentials), p.ecut_ry, p.k_mesh, static_cast<cpu::xc::XCType>(p.xc)};
-    pw.tol = p.tol;
-    pw.max_iter = p.max_iter;
-    pw.mix_beta = p.mix_beta;
-    pw.pulay_depth = p.pulay_depth;
-    pw.spin_polarized = p.spin_polarized;
-    pw.multiplicity = p.multiplicity;
-    pw.smearing = static_cast<ATV::electronic::Smearing>(p.smearing);
-    pw.degauss = p.degauss;
-    pw.mp_order = p.mp_order;
-    pw.extra_bands = p.extra_bands;
+    pw.set_convergence(p.tol);
+    pw.set_max_iter(p.max_iter);
+    pw.set_mixing(p.mix_beta, p.pulay_depth);
+    pw.set_spin(p.spin_polarized, p.multiplicity);
+    pw.set_smearing(static_cast<ATV::electronic::Smearing>(p.smearing), p.degauss, p.mp_order);
+    pw.set_extra_bands(p.extra_bands);
     // `PW` is move-only (it owns FFT plans and SCF workspaces).
     return pw;
 }

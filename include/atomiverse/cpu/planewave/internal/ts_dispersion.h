@@ -61,6 +61,7 @@ class TsDispersion : private TsGeometry
     };
     std::vector<Moment> moments_;
     std::vector<double> radius_, adjoint_;
+    DispersionTerm term_;
     FftBuffer<fftw_complex> spectrum_;
     FftBuffer<AccReal> density_, potential_;
     void sum_images(const PWResult& result);
@@ -70,6 +71,7 @@ class TsDispersion : private TsGeometry
     // Update the local Hamiltonian and return E_TS - integral(n U) [Ha].
     double step(const PWSetup& setup, PWWorkspace& ws, PWResult& result);
     void evaluate(std::span<const AccReal> density, PWResult& result);
-    DispersionTerm term;
+    // Energy, forces and virial of the last step or evaluation.
+    [[nodiscard]] const DispersionTerm& term() const { return term_; }
 };
 } // namespace ATV::cpu::pw::internal

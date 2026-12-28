@@ -1607,7 +1607,7 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
         else
         {
             density.exchange_correlation();
-            if (density.ts)
+            if (density.dispersion())
                 density.update_ts();
             density.assemble_veff();
         }
@@ -1672,7 +1672,8 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
         else
             density.mix(0, &state->iterations);
         finish_iteration<<<1, 1, 0, stream_>>>(state, terms, ewald, tolerance, budget, tolerance_,
-                                               density.ts ? density.ts->correction() : nullptr, outer);
+                                               density.dispersion() ? density.dispersion()->correction() : nullptr,
+                                               outer);
         end();
     }
     catch (...)

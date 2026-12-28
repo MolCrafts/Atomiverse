@@ -532,8 +532,8 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, Quadrature quadrature)
 
 void XCBuilder::configure_spin(const PW& method)
 {
-    signed_spin_ = (method.smearing == electronic::Smearing::methfessel_paxton && method.mp_order == 1) ||
-                   (rounded_pw92_ && method.smearing == electronic::Smearing::gaussian);
+    signed_spin_ = (method.smearing() == electronic::Smearing::methfessel_paxton && method.mp_order() == 1) ||
+                   (rounded_pw92_ && method.smearing() == electronic::Smearing::gaussian);
 }
 
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEndpoint endpoint)

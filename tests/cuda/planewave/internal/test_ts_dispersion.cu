@@ -92,10 +92,10 @@ TEST(TsDispersion, EvaluateMatchesHostUnderShear)
             check(actual.ts_volumes[i], expected.ts_volumes[i]);
             check(actual.ts_ratios[i], expected.ts_ratios[i]);
             for (int k = 0; k < 3; ++k)
-                check(f[3 * i + k], .5 * (ref.term.forces_ha_bohr[i][k] - ref.term.forces_ha_bohr[1 - i][k]));
+                check(f[3 * i + k], .5 * (ref.term().forces_ha_bohr[i][k] - ref.term().forces_ha_bohr[1 - i][k]));
         }
         for (int k = 0; k < 6; ++k)
-            check(v[index[k]], ref.term.virial_ha[k]);
+            check(v[index[k]], ref.term().virial_ha[k]);
     }
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
 }

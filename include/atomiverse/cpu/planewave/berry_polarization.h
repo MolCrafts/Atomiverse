@@ -9,21 +9,20 @@
 /// (King-Smith & Vanderbilt, Phys. Rev. B 47, 1651 (1993); Resta,
 /// Rev. Mod. Phys. 66, 899 (1994)).
 ///
-/// **Closed shell** (`spin_polarized == false`): spin factor \(f=2\),
+/// **Closed shell**: spin factor \(f=2\),
 /// \(p^\mathrm{el}=f\varphi/2\pi\), quantum 2 for all-even valences, 1 otherwise.
-/// **Collinear spin** (`spin_polarized == true`): each spin channel has
+/// **Collinear spin** (`PW::set_spin`): each spin channel has
 /// its own occupied manifold; \(p^\mathrm{el}=(\varphi_\uparrow+
 /// \varphi_\downarrow)/2\pi\) (factor 1 per channel), total wrapped with
 /// quantum 1. Metallic smearing is rejected (insulator required).
-/// Parameters are members of `BerryPolarization` — no public `*Config`
-/// bag, no factories.
+/// The `set_*` functions of `BerryPolarization` choose the strings.
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
 ///                  /*k_mesh=*/2, cpu::xc::XCType::LSDA};
-///   // optional collinear: pw.spin_polarized = true; pw.multiplicity = 1;
+///   // optional collinear: pw.set_spin(true);
 ///
-///   cpu::pw::BerryPolarization berry;   // members: k_perp, k_string
+///   cpu::pw::BerryPolarization berry;   // optional: berry.set_strings(3, 8);
 ///   auto r = berry.compute(pw, frame);
 ///   // r.p_frac[i]  — total formal polarization along a_i [e, fractional]
 ///   // r.dipole_e_ang — Cartesian cell dipole P*V [e Å]
@@ -80,13 +79,21 @@ struct BerryPolarizationResult
 class BerryPolarization
 {
   public:
-    /// @brief Transverse mesh per direction (\(N_\perp^2\) strings,
-    ///        dimensionless).
-    int k_perp = 2;
-    /// @brief k-points per string \(J\) (dimensionless, >= 2).
-    int k_string = 4;
+    /// @brief k-points of the strings along each direction.
+    /// @param k_perp Transverse mesh \(N_\perp\), >= 1: \(N_\perp^2\) strings. Default 2.
+    /// @param k_string Points per string \(J\), >= 2. Default 4.
+    /// @throws std::invalid_argument for a count outside its range.
+    void set_strings(int k_perp, int k_string);
+    /// @brief Transverse mesh per direction.
+    [[nodiscard]] int k_perp() const { return k_perp_; }
+    /// @brief k-points per string.
+    [[nodiscard]] int k_string() const { return k_string_; }
+
     /// @brief Lattice directions to compute (default: all three).
-    std::array<bool, 3> directions{true, true, true};
+    /// @param directions One flag per lattice vector.
+    void set_directions(std::array<bool, 3> directions) { directions_ = directions; }
+    /// @brief Lattice directions to compute.
+    [[nodiscard]] std::array<bool, 3> directions() const { return directions_; }
 
     /// @brief Fractional k-points of all strings along direction `dir`.
     ///
@@ -101,10 +108,15 @@ class BerryPolarization
     /// @brief SCF + Berry-phase strings for a fixed-occupation insulator.
     /// Requires a resolved indirect gap across the selected strings and spins.
     /// Omitted directions retain only the ionic sum.
-    /// @param method Plane-wave method (members only; not mutated).
+    /// @param method Plane-wave method, not changed.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `BerryPolarizationResult` (fractional [e], dipole [e Å]).
     [[nodiscard]] BerryPolarizationResult compute(const PW& method, const cpu::Frame& frame) const;
+
+  private:
+    int k_perp_ = 2;
+    int k_string_ = 4;
+    std::array<bool, 3> directions_{true, true, true};
 };
 
 } // namespace ATV::cpu::pw

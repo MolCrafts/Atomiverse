@@ -112,8 +112,8 @@ int main(int argc, char** argv)
                                        kEcutRy,
                                        kKMesh}
                          : cpu::pw::PW{{std::make_shared<cpu::pw::UpfPseudopotential>(upf_path)}, kEcutRy, kKMesh};
-    pw.tol = 1e-6;
-    pw.max_iter = 50;
+    pw.set_convergence(1e-6);
+    pw.set_max_iter(50);
 
     // ── Run it through the one-pass Evaluate driver ───────────────────
     //

@@ -29,26 +29,25 @@ frame["atoms"] = atoms
 
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
 method = PW(potentials=[si], ecut_ry=15.0, k_mesh=2, xc="LSDA")
-method.fft_grid = [24, 24, 24]
-method.mix_beta = 0.3
+method.set_grid([24, 24, 24])
+method.set_mixing(0.3)
 berry = BerryPolarization()
-berry.k_perp = 2
-berry.k_string = 4
-berry.directions = [False, False, True]
+berry.set_strings(k_perp=2, k_string=4)
+berry.set_directions([False, False, True])
 result = berry.compute(method, frame)
 if not result.scf_converged:
     raise RuntimeError("SCF did not converge")
 print(result.p_ion_frac[2], result.p_el_frac[2], result.p_frac[2])
 ```
 
-`directions` selects lattice axes. With the default three true flags,
+`set_directions` selects lattice axes. With the default three true flags,
 `dipole_e_ang` gives the full Cartesian cell dipole. Otherwise it includes
 only the axes marked in `computed`. Omitted phases, electronic components and
 totals are zero. The ionic sum always includes all axes.
 
 Use fixed occupations. Restricted calculations raise `ValueError` before
 SCF if the cell has an odd number of valence electrons. For an insulating
-doublet, set `method.spin_polarized = True` and `method.multiplicity = 2`.
+doublet, call `method.set_spin(True, multiplicity=2)`.
 
 On the selected strings, `compute` compares the
 lowest empty level with the highest occupied level across all k-points
@@ -56,8 +55,8 @@ and spin channels. It raises `ValueError` if the gap is at most twice the
 band residual target (0.1 × `method.tol` Ha per level). A coarse mesh can
 miss a crossing, so check the gap with denser sampling.
 
-For a collinear singlet set `method.spin_polarized = True` and
-`method.multiplicity = 1` before calling `compute`. Compare differences
+For a collinear singlet call `method.set_spin(True, multiplicity=1)`
+before `compute`. Compare differences
 modulo the polarization quantum. For example, −1 and +1 e represent
 the same restricted Si total. The quantum is 2 e for restricted calculations
 with all-even ionic valences and 1 e otherwise.
@@ -76,7 +75,7 @@ See the [roadmap](../../roadmap/dft.md) and the
 
 ### Summary
 
-`PW` with `spin_polarized = true` and fixed occupations, then
+`PW` with `set_spin(true)` and fixed occupations, then
 `BerryPolarization::compute` on frozen spin-resolved \(V_\mathrm{eff}\). Each
 spin channel owns its occupied manifold; string-averaged Berry phases
 \(\varphi_{i,\uparrow}\) and \(\varphi_{i,\downarrow}\) are combined with
@@ -118,7 +117,7 @@ p^\mathrm{el}_i
 \(N_\uparrow=N_\downarrow\), the closed-shell identity
 \(p^\mathrm{el}=2\varphi/2\pi\) holds with that mean. Total formal
 polarization wraps into \((-0.5,0.5]\) (quantum \(1\)). The restricted path
-(`spin_polarized == false`, section `berry-polarization`) uses spin factor
+(`set_spin(false)`, section `berry-polarization`) uses spin factor
 \(f=2\), \(p^\mathrm{el}=2\varphi/2\pi\), wrap quantum \(2\) for silicon. With multiplicity
 1 and even \(N_e\), collinear KSV recovers the same physics modulo the smaller
 nspin=2 quantum.

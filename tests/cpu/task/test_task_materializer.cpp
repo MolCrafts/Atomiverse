@@ -764,21 +764,21 @@ TEST(TaskMaterializer, ConstructorPassesEveryPwParameter)
                                                      /*mp_order=*/2,
                                                      /*extra_bands=*/6}));
     const auto& pw = nested_method<cpu::pw::PW>(mat);
-    ASSERT_EQ(pw.potentials.size(), 1u);
-    EXPECT_EQ(pw.potentials[0]->atomic_number(), 14);
-    EXPECT_EQ(pw.ecut_ry, 2.0);
-    EXPECT_EQ(pw.k_mesh, 3);
-    EXPECT_EQ(pw.tol, 1e-4);
-    EXPECT_EQ(pw.max_iter, 7);
-    EXPECT_EQ(pw.mix_beta, 0.6);
-    EXPECT_EQ(pw.pulay_depth, 4);
-    EXPECT_EQ(pw.xc, cpu::xc::XCType::LSDA);
-    EXPECT_TRUE(pw.spin_polarized);
-    EXPECT_EQ(pw.multiplicity, 3);
-    EXPECT_EQ(static_cast<int>(pw.smearing), 1);
-    EXPECT_EQ(pw.degauss, 0.03);
-    EXPECT_EQ(pw.mp_order, 2);
-    EXPECT_EQ(pw.extra_bands, 6);
+    ASSERT_EQ(pw.potentials().size(), 1u);
+    EXPECT_EQ(pw.potentials()[0]->atomic_number(), 14);
+    EXPECT_EQ(pw.ecut_ry(), 2.0);
+    EXPECT_EQ(pw.k_mesh(), 3);
+    EXPECT_EQ(pw.tol(), 1e-4);
+    EXPECT_EQ(pw.max_iter(), 7);
+    EXPECT_EQ(pw.mix_beta(), 0.6);
+    EXPECT_EQ(pw.pulay_depth(), 4);
+    EXPECT_EQ(pw.xc(), cpu::xc::XCType::LSDA);
+    EXPECT_TRUE(pw.spin_polarized());
+    EXPECT_EQ(pw.multiplicity(), 3);
+    EXPECT_EQ(static_cast<int>(pw.smearing()), 1);
+    EXPECT_EQ(pw.degauss(), 0.03);
+    EXPECT_EQ(pw.mp_order(), 2);
+    EXPECT_EQ(pw.extra_bands(), 6);
 }
 #else
 // Gating contract (py-pw-forces): the params struct and the wire ID are

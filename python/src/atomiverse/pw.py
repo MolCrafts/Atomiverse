@@ -18,13 +18,12 @@ Compute forces and stress for a periodic silicon pair at Gamma::
 
     potential = GthPseudopotential(14, "GTH-PBE-q4")
     pw = PW(potentials=[potential], ecut_ry=12.0, k_mesh=1, xc="PBEsol", rounded_pw92=True)
-    pw.fft_grid = (40, 40, 40)
-    pw.smearing = "fermi_dirac"
-    pw.degauss = 0.02  # Ry
-    pw.extra_bands = 2
-    pw.mix_beta = 0.2
-    pw.max_iter = 200
-    pw.tol = 1e-9
+    pw.set_grid((40, 40, 40))
+    pw.set_smearing("fermi_dirac", width_ry=0.02)  # Ry
+    pw.set_extra_bands(2)
+    pw.set_mixing(0.2)
+    pw.set_max_iter(200)
+    pw.set_convergence(1e-9)
     forces = pw.calc_forces(frame)
     if not pw.last_result.converged:
         raise RuntimeError("PW did not converge")
@@ -46,7 +45,7 @@ population, including signed MP1 tails. For collinear smearing,
 band order. Stress is compression-positive in xx, yy, zz,
 xy, xz, yz order. Multiply by the volume in Å³ to obtain the extensive
 virial in ``frame.meta["stress"]`` (eV). For spin-polarized Fermi–Dirac
-calculations set ``spin_polarized = True`` and use ``multiplicity`` to seed
+calculations call ``set_spin(True)``; its ``multiplicity`` seeds
 the spin split. The two channels share one chemical potential.
 
 To include periodic Grimme D2 with PBE on the same frame::
@@ -56,8 +55,8 @@ To include periodic Grimme D2 with PBE on the same frame::
     pw = PW(potentials=[potential], ecut_ry=15.0, k_mesh=2, dispersion=D2())
     result = pw.calc_energy(frame)
 
-CudaPW requires CUDA 12.4+ and positive ``max_iter``. It takes fixed
-occupations or ``smearing="fermi_dirac"``, closed-shell or spin-polarized, on
+CudaPW requires CUDA 12.4+. It takes fixed
+occupations or ``set_smearing("fermi_dirac")``, closed-shell or spin-polarized, on
 any k mesh. CUDA TS needs ``k_mesh=1`` with Fermi-Dirac and is standalone only.
 
 Use ``dispersion=TS()`` with PW or CudaPW for restricted Gamma PBE,
@@ -81,12 +80,13 @@ PAW and spin-orbit potentials are refused.
 Gamma phonons also exclude NLCC. Use ``DfptPhonon().compute(pw, frame)``
 for signed frequencies in cm⁻¹ and Cartesian force constants in eV/Å².
 Choose fixed occupations or restricted ``gaussian`` or ``methfessel_paxton``
-(order 1) and converge ``extra_bands`` at the chosen ``degauss`` in Ry.
+(order 1) and converge ``set_extra_bands`` at the chosen width in Ry.
 
 Frame positions and forces use Angstrom and eV/Angstrom; PWResult energies use
 Ry (``energy``) and Ha (``energy_ha``). ``calc_energy`` preserves force columns;
-``forces`` overwrites them. ``stress`` returns mechanical stress in eV/A^3.
-SCF controls remain writable on the method. Mount the method with
+``calc_forces`` overwrites them. ``calc_stress`` returns mechanical stress in
+eV/A^3. The ``set_*`` methods tune the SCF; properties of the same name as the
+value report it. Mount the method with
 ``MD.set_evaluator(pw)`` to reuse the same electronic loop in dynamics.
 The C++ public NC interface also supports independent third-party providers;
 Python subclass callbacks are outside this implementation slice.

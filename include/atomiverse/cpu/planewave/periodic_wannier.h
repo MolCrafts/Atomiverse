@@ -12,29 +12,30 @@
 /// \(\mathbf r_n = -N_k^{-1}\sum_{\mathbf k,\mathbf b} w_b\,\mathbf b\,
 /// \operatorname{Im}\ln M_{nn}\).
 ///
-/// **Collinear spin:** when `PW::spin_polarized` is true, α and β occupied
+/// **Collinear spin:** with `PW::set_spin`, α and β occupied
 /// manifolds are localized independently on frozen
 /// \(V_{\mathrm{eff},\sigma}\) (fixed occupations; insulator only). Centers
 /// are concatenated α then β; see `PeriodicWannierResult::spin`.
 ///
-/// Parameters are members of `PeriodicWannier` — no public `*Config` bag,
-/// no factories. No metallic smearing / disentanglement in this product path.
+/// The `set_*` functions of `PeriodicWannier` tune the localization. No
+/// metallic smearing / disentanglement in this product path.
 ///
 /// @code
 ///   cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("Si.upf")}, /*ecut_ry=*/15.0,
 ///                  /*k_mesh=*/2, cpu::xc::XCType::LSDA};
-///   pw.spin_polarized = true;
-///   pw.multiplicity = 1;           // M = 0 closed-shell collinear
+///   pw.set_spin(true);             // M = 0 closed-shell collinear
 ///
-///   cpu::pw::PeriodicWannier mlwf;   // members: k_mesh, max_iter, …
+///   cpu::pw::PeriodicWannier mlwf;   // optional: mlwf.set_k_mesh(4), …
 ///   auto r = mlwf.compute(pw, frame);
 ///   // r.centers[i] [Å], r.spreads[i] [Å²], r.n_wann_up / r.n_wann_dn
 /// @endcode
 #pragma once
 
 #include <array>
+#include <optional>
 #include <vector>
 
+#include "atomiverse/cpu/electronic/wannier_localization.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
@@ -63,7 +64,7 @@ struct PeriodicWannierResult
     /// Line searches done (max over spin channels).
     int iterations = 0;
     /// Whether every spin channel stopped with
-    /// \(\|\mathrm{G}\|_\infty < \texttt{tol}\) (or max_iter==0).
+    /// \(\|\mathrm{G}\|_\infty < \texttt{tol}\) (or max_iter == 0).
     bool converged = false;
     /// Whether the preceding SCF converged.
     bool scf_converged = false;
@@ -87,38 +88,58 @@ struct PeriodicWannierResult
 class PeriodicWannier
 {
   public:
-    /// @brief Monkhorst–Pack mesh per dimension for the MLWF k-grid
-    ///        (dimensionless; default 2). Independent of `PW::k_mesh` used for
-    ///        the density SCF (which still comes from the method members).
-    int k_mesh = 2;
-    /// @brief Maximum line searches (dimensionless).
-    int max_iter = 200;
-    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)| < \texttt{tol}\) [Å²].
-    double tol = 1e-8;
-    /// @brief First trial step, in units of \(1/(4\sum_b w_b)\)
-    ///        (dimensionless). Later steps follow from the slope.
-    double step = 0.5;
-    /// @brief Positive Gaussian exponent α [Å⁻²] in exp(−α|r−τ|²) for
-    ///        trial orbitals centered at τ (default 1.0).
-    double proj_alpha_ang = 1.0;
-    /// @brief If true (default), initialize \(U(\mathbf k)\) by projection onto
-    ///        bond-centered Gaussians (diamond auto midpoints, or
-    ///        `trial_centers` if non-empty). If false, start from identity.
-    bool use_projection = true;
-    /// @brief Optional explicit trial centers [Å] (length must equal n_wann
-    ///        per spin channel when non-empty — same trials for both spins).
-    ///        Empty → auto diamond bond midpoints for 2-atom Si-like
-    ///        cells with 4 WFs/spin, otherwise projected runs require explicit centers.
-    std::vector<std::array<double, 3>> trial_centers;
+    /// @brief Monkhorst–Pack mesh of the localization, independent of the SCF mesh.
+    /// @param points Points per dimension, >= 1. Default 2.
+    /// @throws std::invalid_argument when @p points < 1.
+    void set_k_mesh(int points);
+    /// @brief k-points of the localization per dimension.
+    [[nodiscard]] int k_mesh() const { return k_mesh_; }
+
+    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)|\) falls below @p tol.
+    /// @param tol Largest gradient element [Å²], > 0. Default 1e-8.
+    /// @throws std::invalid_argument when @p tol is not finite and > 0.
+    void set_convergence(double tol);
+    /// @brief Limit of the largest gradient element [Å²].
+    [[nodiscard]] double tol() const { return tol_; }
+
+    /// @brief Cap on the line searches.
+    /// @param max_iter >= 0; 0 evaluates the first gauge. Default 200.
+    /// @throws std::invalid_argument when @p max_iter < 0.
+    void set_max_iter(int max_iter);
+    /// @brief Maximum line searches.
+    [[nodiscard]] int max_iter() const { return max_iter_; }
+
+    /// @brief First trial step; later steps follow from the slope.
+    /// @param step In units of \(1/(4\sum_b w_b)\) (dimensionless), > 0. Default 0.5.
+    /// @throws std::invalid_argument when @p step is not finite and > 0.
+    void set_step(double step);
+    /// @brief First trial step in units of \(1/(4\sum_b w_b)\).
+    [[nodiscard]] double step() const { return step_; }
+
+    /// @brief First gauge \(U(\mathbf k)\): projection onto Gaussian trial
+    ///        orbitals (default, α = 1 Å⁻² at the diamond bond midpoints), or
+    ///        the bands as they come (`std::nullopt`).
+    /// @param projection Trial orbitals, the same for both spin channels.
+    /// @throws std::invalid_argument when `alpha_ang` is not finite and > 0.
+    void set_projection(std::optional<electronic::GaussianProjection> projection);
+    /// @brief Trial orbitals of the first gauge; empty for the band gauge.
+    [[nodiscard]] const std::optional<electronic::GaussianProjection>& projection() const { return projection_; }
 
     /// @brief SCF + multi-k MLWF for the geometry in `frame`.
-    /// @param method Plane-wave method (members only; not mutated).
+    /// @param method Plane-wave method, not changed.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `PeriodicWannierResult` (centers [Å], spreads [Å²]).
-    /// @throws std::invalid_argument on metallic method, non-positive
-    ///         mesh / step / tol, empty occupied manifold, or incompatible
-    ///         spin multiplicity.
+    /// @throws std::invalid_argument on a metallic method, an empty
+    ///         occupied manifold, trial centers that do not match it, or an
+    ///         incompatible spin multiplicity.
     [[nodiscard]] PeriodicWannierResult compute(const PW& method, const cpu::Frame& frame) const;
+
+  private:
+    int k_mesh_ = 2;
+    int max_iter_ = 200;
+    double tol_ = 1e-8;
+    double step_ = 0.5;
+    std::optional<electronic::GaussianProjection> projection_{std::in_place};
 };
 
 /// @brief Four tetrahedral Si–Si bond midpoints of the diamond 2-atom cell

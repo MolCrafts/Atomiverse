@@ -84,16 +84,14 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     const auto frame = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
     cpu::pw::PW method{{potential}, 12, c.mesh, cpu::xc::XCType::LSDA};
-    method.tol = 1e-10;
-    method.spin_polarized = c.style != 0;
-    method.multiplicity = c.style == 2 ? 9 : 1;
-    method.smearing = c.smearing;
-    method.degauss = .08; // Ry; finite-temperature component fixture only.
-    method.extra_bands = 2;
+    method.set_convergence(1e-10);
+    method.set_spin(c.style != 0, c.style == 2 ? 9 : 1);
+    method.set_smearing(c.smearing, .08); // Ry; finite-temperature component fixture only.
+    method.set_extra_bands(2);
     PWSetup problem;
     PWWorkspace ws;
     const std::array<int, 3> padded{32, 36, 40};
-    setup_pw_problem(frame, method.potentials, 12, c.mesh, problem, ws, c.padded ? padded : std::array<int, 3>{});
+    setup_pw_problem(frame, method.potentials(), 12, c.mesh, problem, ws, c.padded ? padded : std::array<int, 3>{});
     if (c.padded)
         ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded), padded);
     ASSERT_EQ(problem.ions.n_elec, 8);
@@ -218,7 +216,7 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
             double charge = 0;
             for (std::size_t band = 0; band < block.occupations.size(); ++band)
             {
-                const double offset = (block.epsilon_ha[band] - state.auxiliary_mu_ha) / (method.degauss * .5);
+                const double offset = (block.epsilon_ha[band] - state.auxiliary_mu_ha) / (method.degauss() * .5);
                 EXPECT_DOUBLE_EQ(block.occupations[band], 1 / (1 + std::exp(offset)));
                 charge += block.occupations[band];
             }

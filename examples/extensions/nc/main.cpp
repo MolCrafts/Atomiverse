@@ -30,12 +30,11 @@ namespace
 {
 void controls(auto& method)
 {
-    method.tol = 1e-9;
-    method.max_iter = 200;
-    method.mix_beta = .2;
-    method.smearing = ATV::electronic::Smearing::fermi_dirac;
-    method.degauss = .02; // Ry; match the independently executed QE input.
-    method.extra_bands = 2;
+    method.set_convergence(1e-9);
+    method.set_max_iter(200);
+    method.set_mixing(.2);
+    method.set_smearing(ATV::electronic::Smearing::fermi_dirac, .02); // Ry; match the independently executed QE input.
+    method.set_extra_bands(2);
 }
 void energy(const auto& method, const cpu::Frame& frame)
 {
@@ -82,7 +81,7 @@ auto check_derivatives(auto& method, cpu::Frame& frame)
 void same_as_fresh(const PW& method, const cpu::Frame& frame)
 {
     auto copy = frame;
-    PW fresh(method.potentials, method.ecut_ry, method.k_mesh, method.xc);
+    PW fresh(method.potentials(), method.ecut_ry(), method.k_mesh(), method.xc());
     controls(fresh);
     fresh.calc_forces(copy);
     if (!method.last_result().converged || !fresh.last_result().converged)
@@ -183,7 +182,7 @@ int main(int argc, char** argv)
         const std::weak_ptr<const nc_example::PublishedSi> identity = provider;
         PW method({provider}, 12, 1, cpu::xc::XCType::PBE);
         controls(method);
-        if (method.potentials.front() != provider)
+        if (method.potentials().front() != provider)
             throw std::runtime_error("PW replaced the external physics instance");
         auto frame = reference;
         if (mode == "cuda")
@@ -193,7 +192,8 @@ int main(int argc, char** argv)
             provider.reset();
             controls(device);
             // Density convergence must resolve relative errors in derivatives.
-            method.tol = device.tol = 1e-12;
+            method.set_convergence(1e-12);
+            device.set_convergence(1e-12);
             auto gpu = reference;
             const auto cpu_stress = check_derivatives(method, frame);
             const auto gpu_stress = check_derivatives(device, gpu);
@@ -217,13 +217,13 @@ int main(int argc, char** argv)
             controls(pz);
             pz.calc_energy(gpu);
             const double accepted_energy = pz.last_result().energy_ha;
-            pz.smearing = electronic::Smearing::none;
+            pz.set_smearing(electronic::Smearing::none);
             check_rejection(pz, gpu);
-            pz.smearing = electronic::Smearing::fermi_dirac;
+            pz.set_smearing(electronic::Smearing::fermi_dirac);
             pz.calc_energy(gpu);
             if (!pz.last_result().converged)
                 throw std::runtime_error("PZ81 retry did not converge");
-            nc_example::near(pz.last_result().energy_ha, accepted_energy, pz.tol, "PZ81 retry energy [Ha]");
+            nc_example::near(pz.last_result().energy_ha, accepted_energy, pz.tol(), "PZ81 retry energy [Ha]");
 #else
             throw std::invalid_argument("cuda requires a CUDA installation");
 #endif
@@ -353,7 +353,7 @@ int main(int argc, char** argv)
             PW peer({provider}, 12, 1, cpu::xc::XCType::PBE);
             provider.reset();
             controls(peer);
-            if (peer.potentials.front() != method.potentials.front())
+            if (peer.potentials.front() != method.potentials().front())
                 throw std::runtime_error("independent methods did not share provider");
             auto changed = reference;
             changed.span(kAtom_x)[1] += .01;
@@ -370,7 +370,7 @@ int main(int argc, char** argv)
             method.calc_forces(frame);
             force(method, frame);
         }
-        if (method.potentials.front() != identity.lock())
+        if (method.potentials().front() != identity.lock())
             throw std::runtime_error("workflow replaced physical provider identity");
         const double wall = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
         std::printf("PASS nc-extension %s whole=%.6f seconds (bound60)\n", mode.c_str(), wall);

@@ -41,12 +41,13 @@ frame["atoms"] = atoms
 
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
 method = PW(potentials=[si], ecut_ry=15, k_mesh=2, xc="LSDA")
-method.fft_grid = [24] * 3
-method.mix_beta = 0.3
-method.tol = 1e-6
-method.max_iter = 100
+method.set_grid([24] * 3)
+method.set_mixing(0.3)
+method.set_convergence(1e-6)
+method.set_max_iter(100)
 
-mlwf = PeriodicWannier(k_mesh=2, max_iter=200, tol=1e-10)
+mlwf = PeriodicWannier()
+mlwf.set_convergence(1e-10)
 result = mlwf.compute(method, frame)
 print(result.scf_converged, result.energy_ry)
 print(result.iterations, result.converged, result.n_wann)
@@ -57,7 +58,7 @@ for center, spread in zip(result.centers, result.spreads):
 
 The result owns its data. Centers are Cartesian coordinates in Å and
 spreads are in Å². The initial spread uses the identity gauge before
-projection. For other structures supply `mlwf.trial_centers` as a list
+projection. For other structures call `mlwf.set_projection(centers=...)` with a list
 of distinct Cartesian triples in Å, one per occupied band. The automatic
 diamond trials assume the two-atom, four-band geometry above. Other projected runs require explicit centers. A rank-deficient projection raises
 `ValueError`. The neighbor vectors reproduce the Cartesian second moment for
@@ -121,10 +122,11 @@ Units: \(\mathbf r_n\) **[Å]**.
 
 **Initialization.** Default projection onto \(n_\mathrm{wann}\) real-space
 Gaussians \(\exp(-\alpha|\mathbf r-\boldsymbol\tau|^2)\). The positive exponent
-`proj_alpha_ang` [Å⁻²] defaults to 1.0. Increasing it narrows the orbital.
+`alpha_ang` [Å⁻²] of `set_projection` defaults to 1.0. Increasing it narrows the orbital.
 The default centers \(\boldsymbol\tau\) are the diamond Si–Si bond midpoints
 (`diamond_bond_midpoints`, automatic for 2-atom Si-like cells with 4 WFs per
-spin; optional `trial_centers`). Identity gauge when `use_projection = false`.
+spin; otherwise `GaussianProjection::centers`). `set_projection(std::nullopt)`
+starts from the identity gauge.
 
 **Minimization.** Conjugate gradients on the occupied gauge:
 \(U\leftarrow U\exp(-\alpha D)\), where the slope at the trial length `step`
@@ -172,7 +174,7 @@ not in the bond-centering of the valence manifold of elemental Si.
 | MLWF k-mesh | \(2\times 2\times 2\) (`PeriodicWannier::k_mesh = 2`) |
 | XC | `XCType::LSDA`, fixed occupations (`Smearing::none`) |
 | SCF tol / `max_iter` | \(10^{-6}\) (density change) / 50 |
-| Projection | bond midpoints, `proj_alpha_ang = 1.0` |
+| Projection | bond midpoints, `alpha_ang = 1.0` |
 | Minimization | `max_iter = 200`, `tol = 1e-10`, `step = 0.15` |
 
 ```cpp
@@ -181,16 +183,14 @@ cpu::Frame frame = make_si_diamond(5.43);   // type 14, mass 28.0855; atom 1 at 
 
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
           /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 50;
+method.set_convergence(1e-6);
+method.set_max_iter(50);
 
 PeriodicWannier mlwf;
-mlwf.k_mesh = 2;                   // MLWF MP mesh (independent of SCF)
-mlwf.max_iter = 200;
-mlwf.tol = 1e-10;
-mlwf.step = 0.15;
-mlwf.use_projection = true;
-mlwf.proj_alpha_ang = 1.0;
+mlwf.set_k_mesh(2);                // MLWF MP mesh (independent of SCF)
+mlwf.set_max_iter(200);
+mlwf.set_convergence(1e-10);
+mlwf.set_step(0.15);
 
 const PeriodicWannierResult r = mlwf.compute(method, frame);
 // r.centers[i] [Å], r.spreads[i] [Å²], r.total_spread, r.total_spread_initial,
@@ -287,7 +287,7 @@ Restricted closed shell only — collinear spin is the
 ## periodic-wannier-uks — Collinear spin-polarized multi-k MLWF of bulk Si {#periodic-wannier-uks}
 
 The spin version of [periodic-wannier-si](#periodic-wannier-si): `PW` with
-`spin_polarized = true` and `multiplicity = 1` (closed-shell collinear
+`set_spin(true, 1)` (closed-shell collinear
 \(M = N_\uparrow - N_\downarrow = 0\)) feeds `PeriodicWannier::compute`; the
 occupied α and β manifolds are localized **independently** on frozen
 \(V_{\mathrm{eff},\sigma}\) after a multi-k LSDA SCF.
@@ -324,8 +324,7 @@ Additional result fields: `n_wann_up` / `n_wann_dn`, `spin[i]` (0 = ↑, 1 = ↓
 `centers` / `spreads` list α first, then β.
 
 ```cpp
-method.spin_polarized = true;
-method.multiplicity = 1;           // M = 0 closed-shell collinear
+method.set_spin(true, 1);           // M = 0 closed-shell collinear
 const PeriodicWannierResult r = mlwf.compute(method, frame);
 // r.n_wann_up == r.n_wann_dn == 4; r.n_wann == 8; r.spin[i] ∈ {0,1}
 ```

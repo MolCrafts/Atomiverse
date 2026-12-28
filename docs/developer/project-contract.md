@@ -807,8 +807,7 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   - [ ] `MeanFieldMethod` (38) and the methods that inherit from it
   - [ ] `semiempirical::DFTB2` (19), then the other tight-binding and NDDO
         methods
-  - [ ] `pw::PW` (13 on each backend), sharing the k-point, smearing and
-        dispersion values with `GpwDft`
+  - [x] `pw::PW` on both backends, its spectra, DFPT, Wannier and Berry classes
   - [ ] `md::ConstPotBO`, `scf::D4`, `md::DipoleElectrodeJoint`,
         `scf::SelectedCI`, `minimizer::FIRE` (8 to 15 each)
   - [ ] the remaining classes, one directory at a time

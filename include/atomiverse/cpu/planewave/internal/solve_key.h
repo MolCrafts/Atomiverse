@@ -5,7 +5,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/planewave/pw_parameters.h"
 
+#include <array>
 #include <cstddef>
 #include <vector>
 
@@ -13,7 +15,7 @@ namespace ATV::cpu::pw::internal
 {
 
 /// @brief Every input that selects one PW SCF solution: atom positions,
-///        atomic numbers, provider slots and cell of the Frame, plus each mutable method knob.
+///        atomic numbers, provider slots and cell of the Frame, plus each value of a `set_*`.
 ///
 /// A derivative call whose key equals the previous call's key reuses that
 /// call's final state instead of another SCF (`PW::calc_forces` then `PW::calc_stress`).
@@ -31,10 +33,9 @@ struct SolveKey
 
 /// @brief Key of `method` solving `frame` (electronic units on entry).
 /// @param frame Geometry and species of the request.
-/// @param method A CPU or CUDA `PW` with the shared public knobs.
+/// @param method Parameters of a CPU or CUDA `PW`.
 /// @return The request's key.
-template <class Method>
-SolveKey solve_key(const cpu::Frame& frame, const Method& method)
+inline SolveKey solve_key(const cpu::Frame& frame, const PWParameters& method)
 {
     SolveKey key;
     const auto n = static_cast<std::size_t>(frame.nlocal());
@@ -61,11 +62,12 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method)
         for (int column = 0; column < 3; ++column)
             key.values.push_back(static_cast<double>(frame.box.cell()(row, column)));
     }
-    key.values.insert(key.values.end(), {method.tol, method.mix_beta, method.degauss});
+    key.values.insert(key.values.end(), {method.tol(), method.mix_beta(), method.degauss()});
+    const auto grid = method.fft_grid().value_or(std::array<int, 3>{});
     key.integers.insert(key.integers.end(),
-                        {method.fft_grid[0], method.fft_grid[1], method.fft_grid[2], method.max_iter,
-                         method.pulay_depth, int(method.spin_polarized), method.multiplicity, int(method.smearing),
-                         method.mp_order, method.extra_bands});
+                        {grid[0], grid[1], grid[2], method.max_iter(), method.pulay_depth(),
+                         static_cast<int>(method.spin_polarized()), method.multiplicity().value_or(0),
+                         static_cast<int>(method.smearing()), method.mp_order(), method.extra_bands()});
     return key;
 }
 

@@ -92,8 +92,8 @@ set_diamond_si(frame, kA0);       // fcc primitive: type 14, mass 28.0855,
 
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
           /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 40;
+method.set_convergence(1e-6);
+method.set_max_iter(40);
 
 cpu::minimizer::Minimize opt;
 cpu::minimizer::IsotropicCellRelax cell(/*P_target*/ 0.0, /*alpha*/ 1.0);

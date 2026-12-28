@@ -293,12 +293,13 @@ void require_closed_shell(int n_elec, const char* where)
     if (n_elec % 2 == 0)
         return;
     throw std::invalid_argument(std::string(where) + ": " + std::to_string(n_elec) +
-                                " valence electrons is not closed-shell — use spin_polarized "
-                                "for open shell, or set smearing for metallic occupations");
+                                " valence electrons is not closed-shell — use set_spin(true) "
+                                "for open shell, or set_smearing for metallic occupations");
 }
 
-std::array<int, 2> collinear_occupations(int n_elec, int multiplicity, const char* where)
+std::array<int, 2> collinear_occupations(int n_elec, std::optional<int> requested, const char* where)
 {
+    const int multiplicity = requested.value_or(1 + n_elec % 2);
     if (multiplicity < 1)
         throw std::invalid_argument(std::string(where) + ": multiplicity must be >= 1 when spin_polarized");
     const int unpaired = multiplicity - 1;

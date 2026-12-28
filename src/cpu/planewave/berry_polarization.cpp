@@ -137,9 +137,19 @@ void assemble_totals(BerryPolarizationResult& out, const cpu::Frame& frame, doub
 
 } // namespace
 
+void BerryPolarization::set_strings(int k_perp, int k_string)
+{
+    if (k_perp < 1)
+        throw std::invalid_argument("BerryPolarization: k_perp must be >= 1 (got " + std::to_string(k_perp) + ")");
+    if (k_string < 2)
+        throw std::invalid_argument("BerryPolarization: k_string must be >= 2 (got " + std::to_string(k_string) + ")");
+    k_perp_ = k_perp;
+    k_string_ = k_string;
+}
+
 std::vector<std::array<double, 3>> BerryPolarization::string_kpoints(int dir) const
 {
-    return cpu::electronic::string_kpoints(dir, k_perp, k_string);
+    return cpu::electronic::string_kpoints(dir, k_perp_, k_string_);
 }
 
 BerryPolarizationResult BerryPolarization::compute(const PW& method, const cpu::Frame& frame) const
@@ -149,17 +159,15 @@ BerryPolarizationResult BerryPolarization::compute(const PW& method, const cpu::
         const auto native = units::convert(frame, "electronic");
         return compute(method, native);
     }
-    if (method.smearing != ATV::electronic::Smearing::none)
+    if (method.smearing() != ATV::electronic::Smearing::none)
     {
         throw std::invalid_argument("BerryPolarization::compute: Berry-phase polarization requires "
                                     "an insulator (no metallic smearing)");
     }
-    if (k_perp < 1 || k_string < 2)
-        throw std::invalid_argument("BerryPolarization::compute: need k_perp >= 1 and k_string >= 2");
 
     const double two_pi = 2.0 * units::pi;
     BerryPolarizationResult out;
-    const auto residual = internal::band_residual_target(method.tol);
+    const auto residual = internal::band_residual_target(method.tol());
     BandEdges edges;
 
     const auto ground = internal::solve_ground_state(frame, method);
@@ -170,25 +178,25 @@ BerryPolarizationResult BerryPolarization::compute(const PW& method, const cpu::
     fill_ionic(out, frame, ions.ionic_charges);
 
     // Occupied bands per channel; a closed shell counts its one channel twice.
-    const bool closed_shell = !method.spin_polarized;
-    const auto n_occ =
-        closed_shell ? std::array<int, 2>{ground.setup->n_bands, 0}
-                     : internal::collinear_occupations(ions.n_elec, method.multiplicity, "BerryPolarization::compute");
+    const bool closed_shell = !method.spin_polarized();
+    const auto n_occ = closed_shell ? std::array<int, 2>{ground.setup->n_bands, 0}
+                                    : internal::collinear_occupations(ions.n_elec, method.multiplicity(),
+                                                                      "BerryPolarization::compute");
 
     for (int dir = 0; dir < 3; ++dir)
     {
-        if (!directions[static_cast<std::size_t>(dir)])
+        if (!directions_[static_cast<std::size_t>(dir)])
             continue;
         std::vector<Vec3> kvec;
         for (const auto& f : string_kpoints(dir))
             kvec.emplace_back(static_cast<AccReal>(f[0]), static_cast<AccReal>(f[1]), static_cast<AccReal>(f[2]));
-        const auto mesh = internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry, kvec);
+        const auto mesh = internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry(), kvec);
 
         double phase_sum = 0.0;
         for (std::size_t s = 0; s < ground.v_eff_r.size(); ++s)
         {
             ws.V_eff_r = ground.v_eff_r[s];
-            phase_sum += string_phase_for_channel(mesh, ws, dir, k_string, n_occ[s], residual, edges);
+            phase_sum += string_phase_for_channel(mesh, ws, dir, k_string_, n_occ[s], residual, edges);
         }
         if (closed_shell)
             phase_sum *= 2;

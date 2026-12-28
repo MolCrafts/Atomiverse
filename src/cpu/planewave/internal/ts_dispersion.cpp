@@ -255,7 +255,7 @@ TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup, double tole
     spectrum_.resize((nx / 2 + 1) * ny * nz);
     radius_.resize(count);
     adjoint_.resize(count);
-    term.forces_ha_bohr.resize(count);
+    term_.forces_ha_bohr.resize(count);
     // A shell has 24s²+2 images, all at least (s-1/2) h away. Estimate
     // storage using free C6. This sizes a cache, never truncates the sum.
     min_height_ = std::min({frame.box.face_height(0), frame.box.face_height(1), frame.box.face_height(2)}) *
@@ -327,11 +327,11 @@ void TsDispersion::sum_images(const PWResult& result)
                 adjoint_[b] += e / result.ts_volumes[b];
                 for (int k = 0; k < 3; ++k)
                 {
-                    term.forces_ha_bohr[a][k] += scaled.c6 * m.force[k];
-                    term.forces_ha_bohr[b][k] -= scaled.c6 * m.force[k];
+                    term_.forces_ha_bohr[a][k] += scaled.c6 * m.force[k];
+                    term_.forces_ha_bohr[b][k] -= scaled.c6 * m.force[k];
                 }
                 for (int k = 0; k < 6; ++k)
-                    term.virial_ha[k] += scaled.c6 * m.virial[k];
+                    term_.virial_ha[k] += scaled.c6 * m.virial[k];
                 continue;
             }
             auto image = [&](int x, int y, int z) {
@@ -351,17 +351,17 @@ void TsDispersion::sum_images(const PWResult& result)
                 {
                     for (int k = 0; k < 3; ++k)
                     {
-                        term.forces_ha_bohr[a][k] += f[k];
-                        term.forces_ha_bohr[b][k] -= f[k];
+                        term_.forces_ha_bohr[a][k] += f[k];
+                        term_.forces_ha_bohr[b][k] -= f[k];
                     }
                 }
                 // A self image exerts no force, but its distance follows the
                 // cell.
-                add_virial(term.virial_ha, d, f);
+                add_virial(term_.virial_ha, d, f);
             };
             visit_shell(shell, image);
         }
-        term.energy_ha += energy;
+        term_.energy_ha += energy;
         if (!std::isfinite(energy))
             throw std::domain_error("PW TS: nonfinite image energy");
         if (shell > 0 && std::abs(energy) <= tolerance_)
@@ -391,12 +391,12 @@ void TsDispersion::evaluate(std::span<const AccReal> density, PWResult& result)
         result.ts_ratios[a] = volume / free_[a];
         radius_[a] = radius0_[a] * std::cbrt(result.ts_ratios[a]);
     }
-    term.energy_ha = 0;
-    term.virial_ha = {};
-    std::ranges::fill(term.forces_ha_bohr, std::array<double, 3>{});
+    term_.energy_ha = 0;
+    term_.virial_ha = {};
+    std::ranges::fill(term_.forces_ha_bohr, std::array<double, 3>{});
     std::ranges::fill(adjoint_, 0);
     sum_images(result);
-    result.ts_energy_ha = term.energy_ha;
+    result.ts_energy_ha = term_.energy_ha;
     auto* u = potential_.data();
     std::fill_n(u, density.size(), 0);
     for (int a = 0; a < count; ++a)
@@ -414,8 +414,8 @@ void TsDispersion::evaluate(std::span<const AccReal> density, PWResult& result)
             const Vec3 direction = r < 1e-12 ? Vec3{1, 1, 1} : p.delta / r;
             const Vec3 f = direction * (dv_ * density[p.grid] * (adjoint_[a] * p.direct - u[p.grid] * p.response));
             for (int k = 0; k < 3; ++k)
-                term.forces_ha_bohr[a][k] += f[k];
-            add_virial(term.virial_ha, p.delta, f * (-1));
+                term_.forces_ha_bohr[a][k] += f[k];
+            add_virial(term_.virial_ha, p.delta, f * (-1));
         }
     }
 }
@@ -450,6 +450,6 @@ double TsDispersion::step(const PWSetup& setup, PWWorkspace& ws, PWResult& resul
         integral += std::real(std::conj(ws.rho_G[i]) * u);
     }
     ws.V_loc_G = ws.ts_local_G;
-    return term.energy_ha - ws.omega * integral;
+    return term_.energy_ha - ws.omega * integral;
 }
 } // namespace ATV::cpu::pw::internal

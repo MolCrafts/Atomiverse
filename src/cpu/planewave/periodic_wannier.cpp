@@ -20,7 +20,9 @@
 #include <cmath>
 #include <complex>
 #include <limits>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -77,8 +79,8 @@ double cubic_a_from_cell(const Mat3& cell)
 electronic::WannierLocalization localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
                                                  const std::vector<internal::GVectorList>& gv_k,
                                                  const electronic::WannierMesh& mesh, int n_wann, double vol_bohr,
-                                                 const std::vector<std::array<double, 3>>& trials, bool use_projection,
-                                                 double proj_alpha_ang, int max_iter, double tol, double step)
+                                                 const std::vector<std::array<double, 3>>& trials,
+                                                 const PeriodicWannier& control)
 {
     std::vector<CplxMatrix> links;
     links.reserve(mesh.links.size());
@@ -89,7 +91,7 @@ electronic::WannierLocalization localize_channel(const std::vector<std::vector<s
     }
 
     std::vector<CplxMatrix> gauge(mesh.n_kpts, CplxMatrix(xt::eye<Cdouble>(n_wann)));
-    if (use_projection)
+    if (const auto& projection_law = control.projection())
     {
         for (int ik = 0; ik < mesh.n_kpts; ++ik)
         {
@@ -99,7 +101,7 @@ electronic::WannierLocalization localize_channel(const std::vector<std::vector<s
             std::vector<Cdouble> trial;
             for (int n = 0; n < n_wann; ++n)
             {
-                gaussian_proj_coeffs(gv_k[ik], vol_bohr, trials[n], proj_alpha_ang, trial);
+                gaussian_proj_coeffs(gv_k[ik], vol_bohr, trials[n], projection_law->alpha_ang, trial);
                 for (int j = 0; j < n_wann; ++j)
                 {
                     for (int ig = 0; ig < ng; ++ig)
@@ -109,16 +111,17 @@ electronic::WannierLocalization localize_channel(const std::vector<std::vector<s
             gauge[ik] = electronic::unitary_from_projection(projection);
         }
     }
-    return electronic::localize_wannier(mesh, links, std::move(gauge), max_iter, tol, step);
+    return electronic::localize_wannier(mesh, links, std::move(gauge), control.max_iter(), control.tol(),
+                                        control.step());
 }
 
 /// Resolve projection trial centers for a manifold of size n_wann.
-std::vector<std::array<double, 3>> resolve_trials(const std::vector<std::array<double, 3>>& trial_centers, int n_wann,
-                                                  const cpu::Frame& frame, bool project)
+std::vector<std::array<double, 3>> resolve_trials(const std::optional<electronic::GaussianProjection>& projection,
+                                                  int n_wann, const cpu::Frame& frame)
 {
-    if (!project && trial_centers.empty())
+    if (!projection)
         return {};
-    std::vector<std::array<double, 3>> trials = trial_centers;
+    std::vector<std::array<double, 3>> trials = projection->centers;
     if (trials.empty())
     {
         if (n_wann == 4 && frame.nlocal() == 2)
@@ -129,12 +132,12 @@ std::vector<std::array<double, 3>> resolve_trials(const std::vector<std::array<d
         }
         else
         {
-            throw std::invalid_argument("PeriodicWannier requires explicit trial_centers");
+            throw std::invalid_argument("PeriodicWannier requires explicit projection centers");
         }
     }
     if (static_cast<int>(trials.size()) != n_wann)
     {
-        throw std::invalid_argument("PeriodicWannier::compute: trial_centers size must equal n_wann "
+        throw std::invalid_argument("PeriodicWannier::compute: the number of projection centers must equal n_wann "
                                     "per spin channel");
     }
     return trials;
@@ -152,6 +155,44 @@ std::array<std::array<double, 3>, 4> diamond_bond_midpoints(double a_ang)
     return {{{{s, s, s}}, {{s, -s, -s}}, {{-s, s, -s}}, {{-s, -s, s}}}};
 }
 
+// ── Controls ──────────────────────────────────────────────────────────────
+
+void PeriodicWannier::set_k_mesh(int points)
+{
+    if (points < 1)
+        throw std::invalid_argument("PeriodicWannier: k_mesh must be >= 1 (got " + std::to_string(points) + ")");
+    k_mesh_ = points;
+}
+
+void PeriodicWannier::set_convergence(double tol)
+{
+    if (!(tol > 0) || !std::isfinite(tol))
+        throw std::invalid_argument("PeriodicWannier: tol must be finite and > 0 (got " + std::to_string(tol) + ")");
+    tol_ = tol;
+}
+
+void PeriodicWannier::set_max_iter(int max_iter)
+{
+    if (max_iter < 0)
+        throw std::invalid_argument("PeriodicWannier: max_iter must be >= 0 (got " + std::to_string(max_iter) + ")");
+    max_iter_ = max_iter;
+}
+
+void PeriodicWannier::set_step(double step)
+{
+    if (!(step > 0) || !std::isfinite(step))
+        throw std::invalid_argument("PeriodicWannier: step must be finite and > 0 (got " + std::to_string(step) + ")");
+    step_ = step;
+}
+
+void PeriodicWannier::set_projection(std::optional<electronic::GaussianProjection> projection)
+{
+    if (projection && (!(projection->alpha_ang > 0) || !std::isfinite(projection->alpha_ang)))
+        throw std::invalid_argument("PeriodicWannier: projection alpha_ang must be finite and > 0 (got " +
+                                    std::to_string(projection->alpha_ang) + ")");
+    projection_ = std::move(projection);
+}
+
 // ── Main compute ──────────────────────────────────────────────────────────
 
 PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Frame& frame) const
@@ -161,41 +202,30 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Fram
         const auto native = units::convert(frame, "electronic");
         return compute(method, native);
     }
-    if (std::holds_alternative<ATV::pw::TS>(method.dispersion))
+    if (std::holds_alternative<ATV::pw::TS>(method.dispersion()))
     {
         throw std::invalid_argument("PeriodicWannier::compute: self-consistent "
                                     "TS dispersion is unsupported");
     }
-    if (method.smearing != ATV::electronic::Smearing::none)
+    if (method.smearing() != ATV::electronic::Smearing::none)
     {
         throw std::invalid_argument("PeriodicWannier::compute: requires an insulator (no metallic "
                                     "smearing)");
     }
-    if (k_mesh < 1)
-        throw std::invalid_argument("PeriodicWannier::compute: k_mesh must be >= 1");
-    if (max_iter < 0)
-        throw std::invalid_argument("PeriodicWannier::compute: max_iter must be >= 0");
-    if (!(tol > 0.0))
-        throw std::invalid_argument("PeriodicWannier::compute: tol must be > 0");
-    if (!(step > 0.0))
-        throw std::invalid_argument("PeriodicWannier::compute: step must be > 0");
-    if (!(proj_alpha_ang > 0.0))
-        throw std::invalid_argument("PeriodicWannier::compute: proj_alpha_ang must be > 0");
-
-    const auto kpoints = internal::generate_mp_mesh(k_mesh, k_mesh, k_mesh).kpoints;
+    const auto kpoints = internal::generate_mp_mesh(k_mesh_, k_mesh_, k_mesh_).kpoints;
     std::vector<std::array<double, 3>> k_frac;
     k_frac.reserve(kpoints.size());
     for (const auto& k : kpoints)
         k_frac.push_back({static_cast<double>(k[0]), static_cast<double>(k[1]), static_cast<double>(k[2])});
-    const electronic::WannierMesh links(k_frac, k_mesh, frame.box.cell());
+    const electronic::WannierMesh links(k_frac, k_mesh_, frame.box.cell());
 
-    const int n_elec = internal::assign_nc_species(frame, method.potentials).n_elec;
+    const int n_elec = internal::assign_nc_species(frame, method.potentials()).n_elec;
     if (n_elec < 1)
         throw std::invalid_argument("PeriodicWannier::compute: empty occupied manifold");
     std::array<int, 2> n_occ{n_elec / 2, 0};
-    if (method.spin_polarized)
+    if (method.spin_polarized())
     {
-        n_occ = internal::collinear_occupations(n_elec, method.multiplicity, "PeriodicWannier::compute");
+        n_occ = internal::collinear_occupations(n_elec, method.multiplicity(), "PeriodicWannier::compute");
     }
     else
     {
@@ -205,7 +235,7 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Fram
     for (int s = 0; s < 2; ++s)
     {
         if (n_occ[s] > 0)
-            trials[s] = resolve_trials(trial_centers, n_occ[s], frame, use_projection);
+            trials[s] = resolve_trials(projection_, n_occ[s], frame);
     }
 
     const auto ground = internal::solve_ground_state(frame, method);
@@ -217,20 +247,20 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Fram
     out.scf_converged = ground.scf.converged;
     out.energy_ry = ground.scf.energy;
     out.n_wann = n_occ[0] + n_occ[1];
-    if (method.spin_polarized)
+    if (method.spin_polarized())
     {
         out.n_wann_up = n_occ[0];
         out.n_wann_dn = n_occ[1];
     }
     out.converged = true;
 
-    const auto mesh = internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry, kpoints);
+    const auto mesh = internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry(), kpoints);
     for (std::size_t s = 0; s < ground.v_eff_r.size(); ++s)
     {
         if (n_occ[s] < 1)
             continue;
         ws.V_eff_r = ground.v_eff_r[s];
-        internal::DavidsonSolver davidson(n_occ[s], internal::band_residual_target(method.tol), 50);
+        internal::DavidsonSolver davidson(n_occ[s], internal::band_residual_target(method.tol()), 50);
         davidson.prepare(ws);
         std::vector<std::vector<std::complex<AccReal>>> coef;
         for (std::size_t ik = 0; ik < mesh.gv_k.size(); ++ik)
@@ -240,12 +270,12 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Fram
             coef.emplace_back(ws.wfc.begin(), ws.wfc.end());
         }
 
-        const auto channel = localize_channel(coef, mesh.gv_k, links, n_occ[s], static_cast<double>(ions.vol_bohr),
-                                              trials[s], use_projection, proj_alpha_ang, max_iter, tol, step);
+        const auto channel =
+            localize_channel(coef, mesh.gv_k, links, n_occ[s], static_cast<double>(ions.vol_bohr), trials[s], *this);
         const auto& spread = channel.spread;
         out.centers.insert(out.centers.end(), spread.centers.begin(), spread.centers.end());
         out.spreads.insert(out.spreads.end(), spread.spreads.begin(), spread.spreads.end());
-        if (method.spin_polarized)
+        if (method.spin_polarized())
             out.spin.insert(out.spin.end(), n_occ[s], static_cast<int>(s));
         out.invariant_spread += channel.invariant;
         out.total_spread += spread.total;

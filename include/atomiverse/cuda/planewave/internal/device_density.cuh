@@ -85,6 +85,8 @@ struct SpinDensityDeviceView
     cudaStream_t stream;
 };
 
+class TsDispersion;
+
 /// @brief Device-resident density-side buffers and stages of one PW SCF run.
 class DeviceDensity
 {
@@ -196,7 +198,13 @@ class DeviceDensity
     /// @brief V_eff(G) = V_loc + V_H + V_xc, then the UNNORMALIZED c2r to
     ///        V_eff(r) [Hartree]. Mirrors `VeffBuilder::step`.
     void assemble_veff();
-    class TsDispersion* ts = nullptr;
+    /// @brief Add a self-consistent dispersion potential to V_eff.
+    /// @param term Term that outlives the SCF; null removes it.
+    void set_dispersion(TsDispersion* term) { ts_ = term; }
+    /// @brief Self-consistent dispersion term, null without one.
+    /// @return The term given to `set_dispersion`.
+    TsDispersion* dispersion() const { return ts_; }
+    /// @brief Refresh the dispersion potential from the current density.
     void update_ts();
 
     /// @brief Collinear: V_eff_σ from V_loc + V_H + V_xc_σ, then V_eff(r).
@@ -352,6 +360,8 @@ class DeviceDensity
 
   private:
     void free_all();
+
+    TsDispersion* ts_ = nullptr;
     /// @brief XC input of one channel: @p valence itself, or valence plus
     ///        the core weight (1 restricted, ½ per spin channel) packed
     ///        into the channel's core scratch.

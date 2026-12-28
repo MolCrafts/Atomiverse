@@ -2,8 +2,8 @@
 /// @brief cpu::pw::PW — concrete plane-wave DFT method (CPU Driver node).
 ///
 /// Pseudopotential, cutoff, k-mesh, functional and the dispersion term are
-/// constructor arguments;
-/// SCF knobs are public members (RHF pattern). Frame is the only I/O.
+/// constructor arguments; the `set_*` functions of `PWParameters` tune the
+/// SCF. Frame is the only I/O.
 /// Self-consistency is a **Driver loop**: `PW` derives
 /// `cpu::Driver<ATV::pw::Phase>`. All product SCF paths (restricted
 /// fixed-occupation, collinear fixed-occupation, restricted metallic
@@ -29,20 +29,18 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/core/planewave/dispersion.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/internal/derivatives.h"
 #include "atomiverse/cpu/planewave/norm_conserving_potential.h"
+#include "atomiverse/cpu/planewave/pw_parameters.h"
 #include "atomiverse/cpu/planewave/stages/density_stage.h"
 #include "atomiverse/cpu/planewave/stages/diagonalize_stage.h"
 #include "atomiverse/cpu/planewave/stages/mix_stage.h"
 #include "atomiverse/cpu/planewave/stages/pw_converged.h"
 #include "atomiverse/cpu/planewave/stages/veff_stage.h"
-#include "atomiverse/cpu/xc/xc_functional.h"
-#include "atomiverse/electronic/smearing.h"
 
 namespace ATV::cpu::pw
 {
@@ -59,6 +57,7 @@ struct FinalStateCache;
 struct DispersionTerm;
 struct GroundState;
 GroundState solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);
+PW copy_pw_params(const PW& /*method*/);
 class PoissonSolver;
 class XCBuilder;
 class VeffBuilder;
@@ -104,12 +103,12 @@ struct PWResult
 
 /// @brief Concrete plane-wave DFT method — `cpu::Driver<pw::Phase>` loop node.
 ///
-/// Construction → set members → `build(reference)` → `calc_energy(frame)`.
+/// Construction → `set_*` → `build(reference)` → `calc_energy(frame)`.
 /// `last_result()` is valid after each `calc_energy()`. Geometry-dependent
 /// structures rebuild inside each `calc_energy()` (AIMD / optimize safe).
 /// All product SCF paths are driven by the same Driver stages with
 /// path-local StepFn bodies (restricted / collinear × fixed / smear).
-class PW : public cpu::Driver<ATV::pw::Phase>
+class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
 {
   public:
     bool uses_electronic_frame() const override { return true; }
@@ -117,62 +116,6 @@ class PW : public cpu::Driver<ATV::pw::Phase>
     bool requires_full_frame() const override { return true; }
     /// Un-hide `cpu::Driver::build()` (Plan compile) alongside `build(frame)`.
     using cpu::Driver<ATV::pw::Phase>::build;
-
-    // ── Identity (constructor arguments, fixed after construction) ────
-    /// @brief Immutable shared NC physics; execution state belongs to this PW.
-    const std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials;
-    /// @brief Wavefunction cutoff [Ry].
-    const double ecut_ry;
-    /// @brief Resolved charge-density cutoff [Ry].
-    const double ecutrho_ry;
-    /// @brief Monkhorst-Pack mesh size per dimension (dimensionless).
-    const int k_mesh;
-    /// @brief Exchange–correlation functional. `XCType::PBE` uses spectral
-    ///        density gradients (true GGA) for restricted and collinear spin
-    ///        paths; local choices include `XCType::LSDA` (VWN5) and `XCType::PZ81`.
-    const cpu::xc::XCType xc;
-    /// @brief Optional dispersion. D2 and D3 depend on geometry alone.
-    /// TS contributes to the SCF potential. D3 and TS require PBE.
-    const ATV::pw::Dispersion dispersion;
-    /// @brief Use the rounded PW92 coefficients in PBE correlation. Gaussian
-    /// spin smearing then uses the signed spin endpoint.
-    const bool rounded_pw92;
-
-    // ── Knobs ──────────────────────────────────────────────────────────
-    /// @brief Even FFT dimensions (x, y, z) for density and XC in grid points,
-    ///        at least the automatic base extents. Zeros select automatic
-    ///        sizing with additional XC padding.
-    std::array<int, 3> fft_grid{};
-    /// @brief SCF tolerance on the density-change L2 norm (dimensionless).
-    ///        The Davidson residual target is bounded by
-    ///        `internal::band_residual_target(tol)` = 0.1·tol [Ha]; the
-    ///        restricted fixed-occupation SCF uses up to three guard digits.
-    double tol = 1e-6;
-    /// @brief Maximum SCF iterations (dimensionless).
-    int max_iter = 50;
-    /// @brief Pulay mixing fraction (dimensionless); collinear spin channels
-    ///        share one joint density/residual history.
-    double mix_beta = 0.7;
-    /// @brief Pulay history window for restricted or joint spin densities
-    ///        (dimensionless), also used independently for each DFPT response.
-    int pulay_depth = 5;
-    /// @brief Collinear spin-polarized KS (nspin=2). Default false = restricted.
-    ///        Compatible with metallic `smearing` (shared μ, self-consistent mag).
-    ///        With `xc = PBE` uses true collinear spin-GGA (spectral ∇ρ_σ).
-    bool spin_polarized = false;
-    /// @brief Spin multiplicity 2S+1 (used only when `spin_polarized`).
-    ///        Fixed occupations: N↑−N↓ = multiplicity−1. With metallic smearing
-    ///        this only seeds the initial ρ↑/ρ↓ split (mag is free in SCF).
-    int multiplicity = 1;
-    /// @brief Metallic smearing kind (default: fixed occupations).
-    ///        May be combined with `spin_polarized` (collinear metals).
-    ATV::electronic::Smearing smearing = ATV::electronic::Smearing::none;
-    /// @brief Smearing width [Ry]. Required > 0 when smearing is on.
-    double degauss = 0.02;
-    /// @brief Methfessel–Paxton order \(N\) (used when `smearing == methfessel_paxton`).
-    int mp_order = 1;
-    /// @brief Extra bands beyond ceil(n_e/2) when smearing is on (per spin if collinear).
-    int extra_bands = 4;
 
     /// @brief Plane-wave DFT using immutable norm-conserving potentials.
     /// @param potentials Ordered providers indexed by atoms.pw_species or unique Z.
@@ -183,8 +126,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>
     /// @param ecutrho_ry Charge cutoff [Ry], default and minimum 4 * ecut_ry.
     /// @param rounded_pw92 Select the rounded PW92 coefficients for PBE-family
     /// functionals.
-    /// @throws std::invalid_argument for an incompatible PW92 selection, a null potential, for D3 with a
-    ///         functional other than PBE, or for invalid D2 parameters.
+    /// @throws std::invalid_argument for an incompatible PW92 selection, a
+    ///         density cutoff below 4 * ecut_ry, and as `PWParameters`.
     PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials, double ecut_ry,
        int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {},
        bool rounded_pw92 = false, std::optional<double> ecutrho_ry = {});
@@ -194,6 +137,12 @@ class PW : public cpu::Driver<ATV::pw::Phase>
     PW& operator=(PW&&) = delete;
     PW(const PW&) = delete;
     PW& operator=(const PW&) = delete;
+
+    /// @brief Resolved charge-density cutoff [Ry].
+    [[nodiscard]] double ecutrho_ry() const { return ecutrho_ry_; }
+    /// @brief Whether PBE correlation uses the rounded PW92 coefficients.
+    ///        Gaussian spin smearing then uses the signed spin endpoint.
+    [[nodiscard]] bool rounded_pw92() const { return rounded_pw92_; }
 
     /// @brief Allocate step helpers and validate Frame species against the
     ///        providers. `calc_energy()` calls it lazily and validates every geometry.
@@ -214,8 +163,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>
     ///         path is handed an odd valence-electron count
     ///         (`internal::require_closed_shell`, the same gate
     ///         `calc_forces()` and `calc_stress()` apply — an energy the
-    ///         gradient paths refuse is not one this path may report); when
-    ///         `spin_polarized` is set with `multiplicity < 1` or with a
+    ///         gradient paths refuse is not one this path may report); on a
     ///         multiplicity whose parity contradicts the electron count; and
     ///         from `build()` when the pseudopotential source is missing,
     ///         doubly set, or unresolvable.
@@ -239,9 +187,8 @@ class PW : public cpu::Driver<ATV::pw::Phase>
     /// @return Owned `PWResult` of that SCF (also `last_result()`).
     /// @throws std::runtime_error when the SCF does not converge within
     ///         `max_iter`; the frame is left unchanged.
-    /// @throws std::invalid_argument on an empty frame; on `degauss <= 0`
-    ///         with smearing on; on a `multiplicity` incompatible with the
-    ///         electron count; and, on the restricted fixed-occupation path,
+    /// @throws std::invalid_argument on an empty frame; on a
+    ///         `multiplicity` incompatible with the electron count; and, on the restricted fixed-occupation path,
     ///         on an odd valence-electron count.
     PWResult& calc_forces(Frame& frame);
 
@@ -281,8 +228,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>
     /// @throws std::runtime_error when the SCF does not converge within
     ///         `max_iter`.
     /// @throws std::invalid_argument on an empty frame or non-positive cell
-    ///         volume; on
-    ///         `degauss <= 0` with smearing on; on an incompatible
+    ///         volume; on an incompatible
     ///         `multiplicity`; and on an odd valence count on the restricted
     ///         fixed-occupation path.
     std::array<double, 6> calc_stress(Frame& frame);
@@ -321,10 +267,13 @@ class PW : public cpu::Driver<ATV::pw::Phase>
 
   private:
     friend class internal::Derivatives;
+    friend PW internal::copy_pw_params(const PW& /*method*/);
     friend struct internal::StressProbe;
     friend internal::GroundState internal::solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);
     friend std::array<double, 6> internal::pw_stress_fd_impl(const Frame& /*frame*/, const PW& /*method*/,
                                                              double /*h*/);
+    /// @brief Unbuilt method with the parameters of another one.
+    PW(const PWParameters& parameters, double ecutrho_ry, bool rounded_pw92);
     PWResult& run_native_(const Frame& frame, const PW* spin_reference);
     void evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* forces, std::array<double, 6>* stress,
                    internal::FinalBandState* analytic_state = nullptr);
@@ -357,9 +306,11 @@ class PW : public cpu::Driver<ATV::pw::Phase>
     /// @param reference Geometry of a standalone loop.
     void drive_stage_loop_(int max_iter_in, PWResult& res, const cpu::Frame& reference);
 
+    double ecutrho_ry_;
+    bool rounded_pw92_;
     bool built_ = false;
     std::unique_ptr<internal::PoissonSolver> poisson_;
-    std::unique_ptr<internal::XCBuilder> xc_;
+    std::unique_ptr<internal::XCBuilder> xc_builder_;
     std::unique_ptr<internal::VeffBuilder> veff_;
     std::unique_ptr<internal::DensityBuilder> density_;
     std::unique_ptr<internal::DavidsonSolver> davidson_;
@@ -393,7 +344,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>
 ///
 /// @param frame  Geometry [Å]; not mutated (each solve runs on a displaced
 ///               copy).
-/// @param method Plane-wave method members; copied per displacement via
+/// @param method Plane-wave method; its parameters are copied per displacement via
 ///               `internal::copy_pw_params`.
 /// @param h_ang  Displacement step [Å], default 1e-3. Must be > 0: too small
 ///               and the SCF tolerance dominates, too large and the cubic
@@ -417,7 +368,7 @@ std::vector<std::array<double, 3>> pw_forces_fd(const cpu::Frame& frame, const P
 /// instead holds the reference integer basis fixed.
 ///
 /// @param frame Geometry [Å]; not mutated.
-/// @param method Plane-wave method members.
+/// @param method Plane-wave method; its parameters are copied per strain.
 /// @param h Dimensionless strain step (must be > 0).
 /// @return Six compression-positive Voigt components in the frame stress units.
 /// @throws std::runtime_error if a strained SCF fails to converge.

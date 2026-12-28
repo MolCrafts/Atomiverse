@@ -914,9 +914,8 @@ TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1)
     constexpr auto type = cpu::xc::XCType::LSDA;
     auto h = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1");
     cpu::pw::PW method{{h}, 6, 2, type};
-    method.spin_polarized = true;
-    method.smearing = electronic::Smearing::methfessel_paxton;
-    method.mp_order = 1;
+    method.set_spin(true);
+    method.set_smearing(electronic::Smearing::methfessel_paxton);
     builder.configure_spin(method);
     for (int spin : {0, 1})
     {
@@ -945,7 +944,7 @@ TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1)
         EXPECT_EQ(ws.E_xc, 0);
         EXPECT_EQ(ws.e_xc_int_spin, 0);
     }
-    method.mp_order = 2;
+    method.set_smearing(electronic::Smearing::methfessel_paxton, 0.02, 2);
     builder.configure_spin(method);
     builder.step_spin(ws, type);
     EXPECT_NE(ws.E_xc, 0);
@@ -969,8 +968,8 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence)
         if (!cpu::xc::is_pbe_family(type))
             continue;
         cpu::pw::PW method{{h}, 6, 2, type};
-        method.spin_polarized = true;
-        method.smearing = electronic::Smearing::methfessel_paxton;
+        method.set_spin(true);
+        method.set_smearing(electronic::Smearing::methfessel_paxton);
         builder.configure_spin(method);
         builder.step_spin(ws, type);
         // Uniform field, QE 7.6 point.cpp local row.
@@ -984,11 +983,11 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence)
             builder.step_spin(ws, type, electronic::PbeEndpoint::LowDensity);
             EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
         }
-        method.mp_order = 2;
+        method.set_smearing(electronic::Smearing::methfessel_paxton, 0.02, 2);
         builder.configure_spin(method);
         builder.step_spin(ws, type);
         EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
-        method.smearing = electronic::Smearing::gaussian;
+        method.set_smearing(electronic::Smearing::gaussian);
         XCBuilder qe(true);
         qe.prepare(ws);
         qe.configure_spin(method);

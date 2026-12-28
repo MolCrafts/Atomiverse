@@ -950,26 +950,13 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method, 
     const int n = frame.nlocal();
     const int dim = 3 * n;
 
-    const int n_elec = internal::assign_nc_species(frame, method.potentials).n_elec;
-    const auto n_occ_fixed = collinear_occupations(n_elec, method.multiplicity, "dfpt_gamma_force_constants");
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-    {
-        throw std::invalid_argument("dfpt_gamma_force_constants: degauss must be > 0 [Ry] when "
-                                    "smearing is enabled");
-    }
-    ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-    {
-        smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    }
-    else if (method.smearing == ATV::electronic::Smearing::gaussian)
-    {
-        smear_kind = ATV::electronic::Smearing::gaussian;
-    }
+    const int n_elec = internal::assign_nc_species(frame, method.potentials()).n_elec;
+    const auto n_occ_fixed = collinear_occupations(n_elec, method.multiplicity(), "dfpt_gamma_force_constants");
+    const bool use_smear = (method.smearing() != ATV::electronic::Smearing::none);
+    const auto smear_kind = method.smearing();
     const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
-    const int mp_order = method.mp_order;
+        static_cast<AccReal>(method.degauss()) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
+    const int mp_order = method.mp_order();
     // Every band is full or empty (`require_whole_occupations`).
     constexpr auto kOccThr = static_cast<AccReal>(0.5);
     // Davidson bands: fixed uses max(N↑,N↓); smear adds empty states near E_F.
@@ -977,7 +964,7 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method, 
     if (use_smear)
     {
         const int n_occ_ceil = std::max((n_elec + 1) / 2, 1);
-        n_bands = std::max(n_occ_ceil + std::max(method.extra_bands, 0), n_bands);
+        n_bands = std::max(n_occ_ceil + method.extra_bands(), n_bands);
     }
 
     DfptGammaOutput out;
@@ -994,12 +981,12 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method, 
     const auto ngs = static_cast<std::size_t>(ng0);
     const AccReal dV = omega / static_cast<AccReal>(nr);
 
-    XCBuilder xc(method.rounded_pw92);
+    XCBuilder xc(method.rounded_pw92());
     xc.prepare(ws);
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol()), 40};
     davidson.prepare(ws);
 
-    const bool use_gga = cpu::xc::is_gga(method.xc);
+    const bool use_gga = cpu::xc::is_gga(method.xc());
     std::vector<Cx> rho0_spin[2];
     for (int s = 0; s < 2; ++s)
     {
@@ -1024,7 +1011,7 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method, 
         for (int i = 0; i < nr; ++i)
         {
             lda_spin_fxc(std::max(rho_up_r[static_cast<std::size_t>(i)], static_cast<AccReal>(0)),
-                         std::max(rho_dn_r[static_cast<std::size_t>(i)], static_cast<AccReal>(0)), method.xc,
+                         std::max(rho_dn_r[static_cast<std::size_t>(i)], static_cast<AccReal>(0)), method.xc(),
                          fuu[static_cast<std::size_t>(i)], fud[static_cast<std::size_t>(i)],
                          fdu[static_cast<std::size_t>(i)], fdd[static_cast<std::size_t>(i)]);
         }
@@ -1230,7 +1217,7 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method, 
     std::vector<Cx> rhs;
     std::vector<Cx> hpsi_tmp;
 
-    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 2, mix_beta, method.pulay_depth);
+    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 2, mix_beta, method.pulay_depth());
 
     for (int mu = 0; mu < dim; ++mu)
     {
@@ -1404,7 +1391,7 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method, 
             }
             else
             {
-                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc, dn_mixed_u.data(), dn_mixed_d.data(),
+                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc(), dn_mixed_u.data(), dn_mixed_d.data(),
                                         dv_xc_u.data(), dv_xc_d.data(), work_buf.data(), static_cast<AccReal>(1e-3));
             }
         }
@@ -1507,17 +1494,12 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method, 
 DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& method, AccReal response_tol,
                                            int response_max_iter, AccReal cg_tol, int cg_max_iter, AccReal mix_beta)
 {
-    if (!dfpt_xc_supported(method.xc))
+    if (!dfpt_xc_supported(method.xc()))
     {
         throw std::invalid_argument("dfpt_gamma_force_constants: hybrid XC unsupported "
                                     "(pure LSDA / pure GGA only; no exact-exchange response)");
     }
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-    {
-        throw std::invalid_argument("dfpt_gamma_force_constants: degauss must be > 0 [Ry] when "
-                                    "smearing is enabled");
-    }
+    const bool use_smear = (method.smearing() != ATV::electronic::Smearing::none);
     if (!(response_tol > 0) || !(cg_tol > 0) || response_max_iter < 1 || cg_max_iter < 1 || !(mix_beta > 0) ||
         mix_beta > 1)
         throw std::invalid_argument("dfpt_gamma_force_constants: invalid response/CG parameters");
@@ -1528,31 +1510,23 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
     const int dim = 3 * n;
 
     // Collinear spin path (fixed occ or metallic smear; pure LSDA / GGA).
-    if (method.spin_polarized)
+    if (method.spin_polarized())
         return dfpt_gamma_spin_impl(frame, method, response_tol, response_max_iter, cg_tol, cg_max_iter, mix_beta);
 
     // ── Ground-state SCF (fixed or metallic occupations) ──
-    const int n_elec = internal::assign_nc_species(frame, method.potentials).n_elec;
+    const int n_elec = internal::assign_nc_species(frame, method.potentials()).n_elec;
     const int n_valence = std::max((n_elec + 1) / 2, 1); // ceil(N_e/2)
-    const int n_bands = use_smear ? n_valence + std::max(method.extra_bands, 0) : std::max(n_elec / 2, 1);
+    const int n_bands = use_smear ? n_valence + method.extra_bands() : std::max(n_elec / 2, 1);
     if (!use_smear && n_elec % 2 != 0)
     {
         throw std::invalid_argument("dfpt_gamma_force_constants: odd electron count needs "
                                     "spin/smearing");
     }
 
-    ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-    {
-        smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    }
-    else if (method.smearing == ATV::electronic::Smearing::gaussian)
-    {
-        smear_kind = ATV::electronic::Smearing::gaussian;
-    }
+    const auto smear_kind = method.smearing();
     const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
-    const int mp_order = method.mp_order;
+        static_cast<AccReal>(method.degauss()) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
+    const int mp_order = method.mp_order();
 
     DfptGammaOutput out;
     const auto ground = solve_ground_state(frame, method);
@@ -1560,9 +1534,9 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
     const auto& prob = *ground.setup;
     auto& ws = *ground.workspace;
 
-    XCBuilder xc(method.rounded_pw92);
+    XCBuilder xc(method.rounded_pw92());
     xc.prepare(ws);
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol()), 40};
     davidson.prepare(ws);
 
     const GVectorList& gv0 = prob.gv0;
@@ -1575,7 +1549,7 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
     FftBuffer<fftw_complex> work_buf(static_cast<std::size_t>(nr));
 
     // Ground-state density (real + G) for the XC kernel.
-    const bool use_gga = cpu::xc::is_gga(method.xc);
+    const bool use_gga = cpu::xc::is_gga(method.xc());
     std::vector<Cx> rho0_G(static_cast<std::size_t>(ng0));
     for (int ig = 0; ig < ng0; ++ig)
         rho0_G[static_cast<std::size_t>(ig)] = ws.rho_G[ig];
@@ -1588,7 +1562,7 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
         for (int i = 0; i < nr; ++i)
         {
             fxc_r[static_cast<std::size_t>(i)] =
-                lda_fxc_at(std::max(rho_real[static_cast<std::size_t>(i)], static_cast<AccReal>(0)), method.xc);
+                lda_fxc_at(std::max(rho_real[static_cast<std::size_t>(i)], static_cast<AccReal>(0)), method.xc());
         }
     }
 
@@ -1654,7 +1628,7 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
     if (use_smear)
     {
         for (int ik = 0; ik < n_kpts; ++ik)
-            response.emplace_back(kstates[ik].eps, occ_kb[ik], mu_ha, degauss_ha, method.smearing, mp_order);
+            response.emplace_back(kstates[ik].eps, occ_kb[ik], mu_ha, degauss_ha, method.smearing(), mp_order);
     }
 
     // ── Per-atom radial form factor v(G) on the density sphere ──
@@ -1796,7 +1770,7 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
             }
         }
 
-        ResponseMixer response_mixer(static_cast<std::size_t>(nr), 1, mix_beta, method.pulay_depth);
+        ResponseMixer response_mixer(static_cast<std::size_t>(nr), 1, mix_beta, method.pulay_depth());
 
         for (int mu = worker; mu < dim; mu += workers)
         {
@@ -1953,7 +1927,7 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
                 }
                 sphere_to_real(ws, gv0, dn_g.data(), dv_hxc_r.data(), work_buf.data());
                 // + K_xc[Δn]: local f_xc for LDA; XCBuilder FD for pure GGA.
-                add_xc_kernel_gamma(use_gga, xc, ws, gv0, rho0_G, method.xc, fxc_r.data(), dn_mixed.data(),
+                add_xc_kernel_gamma(use_gga, xc, ws, gv0, rho0_G, method.xc(), fxc_r.data(), dn_mixed.data(),
                                     dv_hxc_r.data(), dn_g, work_buf.data());
             }
             if (!converged)
@@ -2053,7 +2027,7 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
             local.fft_nz = ws.fft_nz;
             local.fft = std::make_unique<FFTPlan3D>(ws.fft_nx, ws.fft_ny, ws.fft_nz);
             local.V_eff_r = ws.V_eff_r;
-            XCBuilder kernel(method.rounded_pw92);
+            XCBuilder kernel(method.rounded_pw92());
             if (use_gga)
                 kernel.prepare(local);
             FftBuffer<fftw_complex> grid(static_cast<std::size_t>(nr));
@@ -2189,26 +2163,13 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method, const Ve
     const int n = frame.nlocal();
     const int dim = 3 * n;
 
-    const int n_elec = internal::assign_nc_species(frame, method.potentials).n_elec;
-    const auto n_occ_fixed = collinear_occupations(n_elec, method.multiplicity, "dfpt_q_force_constants");
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-    {
-        throw std::invalid_argument("dfpt_q_force_constants: degauss must be > 0 [Ry] when "
-                                    "smearing is enabled");
-    }
-    ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-    {
-        smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    }
-    else if (method.smearing == ATV::electronic::Smearing::gaussian)
-    {
-        smear_kind = ATV::electronic::Smearing::gaussian;
-    }
+    const int n_elec = internal::assign_nc_species(frame, method.potentials()).n_elec;
+    const auto n_occ_fixed = collinear_occupations(n_elec, method.multiplicity(), "dfpt_q_force_constants");
+    const bool use_smear = (method.smearing() != ATV::electronic::Smearing::none);
+    const auto smear_kind = method.smearing();
     const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
-    const int mp_order = method.mp_order;
+        static_cast<AccReal>(method.degauss()) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
+    const int mp_order = method.mp_order();
     // Every band is full or empty (`require_whole_occupations`).
     constexpr auto kOccThr = static_cast<AccReal>(0.5);
     // Davidson bands: fixed uses max(N↑,N↓); smear adds empty states near E_F.
@@ -2216,7 +2177,7 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method, const Ve
     if (use_smear)
     {
         const int n_occ_ceil = std::max((n_elec + 1) / 2, 1);
-        n_bands = std::max(n_occ_ceil + std::max(method.extra_bands, 0), n_bands);
+        n_bands = std::max(n_occ_ceil + method.extra_bands(), n_bands);
     }
 
     DfptQOutput out;
@@ -2233,12 +2194,12 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method, const Ve
     const auto ngs = static_cast<std::size_t>(ng0);
     const AccReal dV = omega / static_cast<AccReal>(nr);
 
-    XCBuilder xc(method.rounded_pw92);
+    XCBuilder xc(method.rounded_pw92());
     xc.prepare(ws);
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol()), 40};
     davidson.prepare(ws);
 
-    const bool use_gga = cpu::xc::is_gga(method.xc);
+    const bool use_gga = cpu::xc::is_gga(method.xc());
     std::vector<Cx> rho0_spin[2];
     for (int s = 0; s < 2; ++s)
     {
@@ -2264,7 +2225,7 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method, const Ve
         for (int i = 0; i < nr; ++i)
         {
             lda_spin_fxc(std::max(rho_up_r[static_cast<std::size_t>(i)], static_cast<AccReal>(0)),
-                         std::max(rho_dn_r[static_cast<std::size_t>(i)], static_cast<AccReal>(0)), method.xc,
+                         std::max(rho_dn_r[static_cast<std::size_t>(i)], static_cast<AccReal>(0)), method.xc(),
                          fuu[static_cast<std::size_t>(i)], fud[static_cast<std::size_t>(i)],
                          fdu[static_cast<std::size_t>(i)], fdd[static_cast<std::size_t>(i)]);
         }
@@ -2366,7 +2327,7 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method, const Ve
         const auto& kf = prob.mesh.kg.kpoints[static_cast<std::size_t>(ik)];
         kq_frac[static_cast<std::size_t>(ik)] = {kf[0] + q_frac[0], kf[1] + q_frac[1], kf[2] + q_frac[2]};
     }
-    const auto mesh_q = make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry, kq_frac);
+    const auto mesh_q = make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry(), kq_frac);
     std::vector<KState> kqstates(static_cast<std::size_t>(2 * n_kpts));
     for (int s = 0; s < 2; ++s)
     {
@@ -2540,7 +2501,7 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method, const Ve
     std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
     std::vector<Cx> rhs;
 
-    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 2, mix_beta, method.pulay_depth);
+    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 2, mix_beta, method.pulay_depth());
 
     for (int mu = 0; mu < dim; ++mu)
     {
@@ -2773,9 +2734,9 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method, const Ve
                     im_u[static_cast<std::size_t>(i)] = dn_mixed_u[static_cast<std::size_t>(i)].imag();
                     im_d[static_cast<std::size_t>(i)] = dn_mixed_d[static_cast<std::size_t>(i)].imag();
                 }
-                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc, re_u.data(), re_d.data(), dvre_u.data(),
+                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc(), re_u.data(), re_d.data(), dvre_u.data(),
                                         dvre_d.data(), work_buf.data(), static_cast<AccReal>(1e-3));
-                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc, im_u.data(), im_d.data(), dvim_u.data(),
+                apply_xc_kernel_spin_fd(xc, ws, gv0, rho0_spin, method.xc(), im_u.data(), im_d.data(), dvim_u.data(),
                                         dvim_d.data(), work_buf.data(), static_cast<AccReal>(1e-3));
                 for (int i = 0; i < nr; ++i)
                 {
@@ -2888,19 +2849,14 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method, const Ve
 DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, AccReal response_tol,
                                    int response_max_iter, AccReal cg_tol, int cg_max_iter, AccReal mix_beta)
 {
-    if (!dfpt_xc_supported(method.xc))
+    if (!dfpt_xc_supported(method.xc()))
     {
         throw std::invalid_argument("dfpt_q_force_constants: hybrid XC unsupported "
                                     "(pure LSDA / pure GGA only; no exact-exchange response)");
     }
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-    {
-        throw std::invalid_argument("dfpt_q_force_constants: degauss must be > 0 [Ry] when "
-                                    "smearing is enabled");
-    }
+    const bool use_smear = (method.smearing() != ATV::electronic::Smearing::none);
     // Collinear spin (fixed occ or metallic smear) — shared μ, no δμ at q≠0.
-    if (method.spin_polarized)
+    if (method.spin_polarized())
         return dfpt_q_spin_impl(frame, method, q_frac, response_tol, response_max_iter, cg_tol, cg_max_iter, mix_beta);
     if (!(response_tol > 0) || !(cg_tol > 0) || response_max_iter < 1 || cg_max_iter < 1 || !(mix_beta > 0) ||
         mix_beta > 1)
@@ -2911,27 +2867,19 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, co
         throw std::invalid_argument("dfpt_q_force_constants: frame has no atoms");
     const int dim = 3 * n;
 
-    const int n_elec = internal::assign_nc_species(frame, method.potentials).n_elec;
+    const int n_elec = internal::assign_nc_species(frame, method.potentials()).n_elec;
     const int n_valence = std::max((n_elec + 1) / 2, 1);
-    const int n_bands = use_smear ? n_valence + std::max(method.extra_bands, 0) : std::max(n_elec / 2, 1);
+    const int n_bands = use_smear ? n_valence + method.extra_bands() : std::max(n_elec / 2, 1);
     if (!use_smear && n_elec % 2 != 0)
     {
         throw std::invalid_argument("dfpt_q_force_constants: odd electron count needs "
                                     "spin/smearing (unsupported)");
     }
 
-    ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
-    if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-    {
-        smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-    }
-    else if (method.smearing == ATV::electronic::Smearing::gaussian)
-    {
-        smear_kind = ATV::electronic::Smearing::gaussian;
-    }
+    const auto smear_kind = method.smearing();
     const AccReal degauss_ha =
-        static_cast<AccReal>(method.degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
-    const int mp_order = method.mp_order;
+        static_cast<AccReal>(method.degauss()) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
+    const int mp_order = method.mp_order();
     // Every band is full or empty (`require_whole_occupations`).
     constexpr auto kOccThr = static_cast<AccReal>(0.5);
 
@@ -2941,9 +2889,9 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, co
     const auto& prob = *ground.setup;
     auto& ws = *ground.workspace;
 
-    XCBuilder xc(method.rounded_pw92);
+    XCBuilder xc(method.rounded_pw92());
     xc.prepare(ws);
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol()), 40};
     davidson.prepare(ws);
 
     const GVectorList& gv0 = prob.gv0;
@@ -2965,7 +2913,7 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, co
     FftBuffer<fftw_complex> work_buf2(static_cast<std::size_t>(nr));
 
     // Ground-state density for the XC kernel (real Δn split for GGA).
-    const bool use_gga = cpu::xc::is_gga(method.xc);
+    const bool use_gga = cpu::xc::is_gga(method.xc());
     std::vector<Cx> rho0_G(static_cast<std::size_t>(ng0));
     for (int ig = 0; ig < ng0; ++ig)
         rho0_G[static_cast<std::size_t>(ig)] = ws.rho_G[ig];
@@ -2977,7 +2925,7 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, co
         for (int i = 0; i < nr; ++i)
         {
             fxc_r[static_cast<std::size_t>(i)] =
-                lda_fxc_at(std::max(rho_real[static_cast<std::size_t>(i)], static_cast<AccReal>(0)), method.xc);
+                lda_fxc_at(std::max(rho_real[static_cast<std::size_t>(i)], static_cast<AccReal>(0)), method.xc());
         }
     }
 
@@ -3059,7 +3007,7 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, co
         const auto& kf = prob.mesh.kg.kpoints[static_cast<std::size_t>(ik)];
         kq_frac[static_cast<std::size_t>(ik)] = {kf[0] + q_frac[0], kf[1] + q_frac[1], kf[2] + q_frac[2]};
     }
-    const auto mesh_q = make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry, kq_frac);
+    const auto mesh_q = make_pw_k_mesh(prob.ions, frame.box, method.ecut_ry(), kq_frac);
     std::vector<KState> kqstates(static_cast<std::size_t>(n_kpts));
     for (int ik = 0; ik < n_kpts; ++ik)
     {
@@ -3228,7 +3176,7 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, co
     std::vector<Cx> dn_g(static_cast<std::size_t>(ng0));
     std::vector<Cx> rhs;
 
-    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 1, mix_beta, method.pulay_depth);
+    ResponseMixer response_mixer(static_cast<std::size_t>(nr), 1, mix_beta, method.pulay_depth());
 
     for (int mu = 0; mu < dim; ++mu)
     {
@@ -3432,9 +3380,9 @@ DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, co
                     re[static_cast<std::size_t>(i)] = dn_mixed[static_cast<std::size_t>(i)].real();
                     im[static_cast<std::size_t>(i)] = dn_mixed[static_cast<std::size_t>(i)].imag();
                 }
-                apply_xc_kernel_fd(xc, ws, gv0, rho0_G, method.xc, re.data(), dvre.data(), work_buf.data(),
+                apply_xc_kernel_fd(xc, ws, gv0, rho0_G, method.xc(), re.data(), dvre.data(), work_buf.data(),
                                    static_cast<AccReal>(1e-3));
-                apply_xc_kernel_fd(xc, ws, gv0, rho0_G, method.xc, im.data(), dvim.data(), work_buf.data(),
+                apply_xc_kernel_fd(xc, ws, gv0, rho0_G, method.xc(), im.data(), dvim.data(), work_buf.data(),
                                    static_cast<AccReal>(1e-3));
                 for (int i = 0; i < nr; ++i)
                 {

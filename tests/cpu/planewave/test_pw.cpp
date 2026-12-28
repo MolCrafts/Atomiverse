@@ -33,7 +33,7 @@ PW unconverged_method()
     PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")},
               8.0, // [Ry]
               1};
-    method.max_iter = 1;
+    method.set_max_iter(1);
     return method;
 }
 
@@ -131,16 +131,16 @@ TEST(PW, ConstructorRejectsD3WithoutPbe)
     const ATV::pw::D3 d3{ATV::pw::D3Damping::bj, false};
     EXPECT_THROW(PW(potentials(), kEcutRy, 1, ATV::cpu::xc::XCType::LSDA, d3), std::invalid_argument);
     PW method(potentials(), kEcutRy, 1, ATV::cpu::xc::XCType::PBE, d3);
-    EXPECT_TRUE(std::holds_alternative<ATV::pw::D3>(method.dispersion));
-    EXPECT_TRUE(std::holds_alternative<std::monostate>(hydrogen_method().dispersion));
+    EXPECT_TRUE(std::holds_alternative<ATV::pw::D3>(method.dispersion()));
+    EXPECT_TRUE(std::holds_alternative<std::monostate>(hydrogen_method().dispersion()));
 }
 
 TEST(PW, ConstructorRejectsInvalidD2)
 {
-    const auto potentials = hydrogen_method().potentials;
+    const auto potentials = hydrogen_method().potentials();
     const ATV::pw::D2 d2{ATV::pw::kD2PbeScale, ATV::pw::kD2DefaultCutoffBohr, {}};
     PW method(potentials, kEcutRy, 1, ATV::cpu::xc::XCType::LSDA, d2);
-    EXPECT_TRUE(std::holds_alternative<ATV::pw::D2>(method.dispersion));
+    EXPECT_TRUE(std::holds_alternative<ATV::pw::D2>(method.dispersion()));
     EXPECT_THROW(PW(potentials, kEcutRy, 1, ATV::cpu::xc::XCType::PBE, ATV::pw::D2{-1, 10, {}}), std::invalid_argument);
 }
 
@@ -151,7 +151,7 @@ TEST(PW, ConstructorRejectsEmptyOrNullProviders) { atv_test::planewave::check_in
 TEST(PW, ConstructorResolvesDensityCutoff)
 {
     const PW method = hydrogen_method();
-    EXPECT_EQ(method.ecutrho_ry, 4 * kEcutRy);
+    EXPECT_EQ(method.ecutrho_ry(), 4 * kEcutRy);
     for (double rho : {0., 119., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
-        EXPECT_THROW(PW(method.potentials, kEcutRy, kKMesh, method.xc, {}, false, rho), std::invalid_argument);
+        EXPECT_THROW(PW(method.potentials(), kEcutRy, kKMesh, method.xc(), {}, false, rho), std::invalid_argument);
 }

@@ -32,20 +32,18 @@ ATV_PERF_CASE(s, {"pw.si2-bands-dos-cpu",
                        15,
                        2,
                        cpu::xc::XCType::LSDA};
-    method.spin_polarized = true;
-    method.smearing = electronic::Smearing::fermi_dirac;
-    method.degauss = 0.02;
-    method.extra_bands = 4;
-    method.tol = 1e-8;
-    method.mix_beta = 0.5;
-    method.fft_grid = {32, 32, 32};
+    method.set_spin(true);
+    method.set_smearing(electronic::Smearing::fermi_dirac, 0.02);
+    method.set_extra_bands(4);
+    method.set_convergence(1e-8);
+    method.set_mixing(0.5);
+    method.set_grid({32, 32, 32});
     cpu::pw::Bands bands;
     bands.set_diamond_path(4);
     cpu::pw::Dos dos;
-    dos.n_bins = 801;
-    dos.sigma_ry = 0.05;
-    dos.e_min_ry = -15 / cpu::pw::rounded_units::rydberg_to_ev;
-    dos.e_max_ry = 25 / cpu::pw::rounded_units::rydberg_to_ev;
+    dos.set_broadening(0.05);
+    constexpr double ry_to_ev = cpu::pw::rounded_units::rydberg_to_ev;
+    dos.set_energy_axis(801, {{-15 / ry_to_ev, 25 / ry_to_ev}});
     const bool path = s.variant() == "bands";
     double gap = 0;
     auto sample = [&] {

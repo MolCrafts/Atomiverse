@@ -159,19 +159,17 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     auto f = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
     cpu::pw::PW m{{potential}, kCutoffRy, 1, functional};
-    m.tol = 1e-10;
-    m.spin_polarized = spin;
+    m.set_convergence(1e-10);
     // empty: all eight valence electrons in alpha, a canonical empty beta.
-    m.multiplicity = empty ? 9 : 1;
+    m.set_spin(spin, empty ? 9 : 1);
     const bool blyp = functional == cpu::xc::XCType::BLYP;
-    m.smearing = (spin && !empty) || blyp ? electronic::Smearing::fermi_dirac : electronic::Smearing::none;
-    m.degauss = .08;
+    m.set_smearing((spin && !empty) || blyp ? electronic::Smearing::fermi_dirac : electronic::Smearing::none, .08);
     if (mp)
-        m.smearing = electronic::Smearing::methfessel_paxton;
-    m.extra_bands = 2;
+        m.set_smearing(electronic::Smearing::methfessel_paxton, .08);
+    m.set_extra_bands(2);
     PWSetup p;
     PWWorkspace ws;
-    setup_pw_problem(f, m.potentials, kCutoffRy, 1, p, ws);
+    setup_pw_problem(f, m.potentials(), kCutoffRy, 1, p, ws);
     if (spin)
     {
         ws.nspin = 2;
@@ -209,10 +207,10 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     EwaldSummation ew(positions, std::vector<AccReal>(positions.size(), 4), f.box);
     XCBuilder scratch;
     const auto result = assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(),
-                                                          bands, m.xc, ew, scratch);
+                                                          bands, m.xc(), ew, scratch);
     require(result.max_antisymmetric_ha < 1e-9, "unprojected W9");
     require(std::abs(result.nonlocal.energy_ha) > 1e-3, "nontrivial Si nonlocal");
-    close(primal(f, p, bands, spin, 1, scratch, m.xc).back(), result.total.energy_ha, 1e-11,
+    close(primal(f, p, bands, spin, 1, scratch, m.xc()).back(), result.total.energy_ha, 1e-11,
           "internal functional energy primal");
     auto metadata = bands;
     if (!empty) // a fixed declaration admits no entropy
@@ -223,7 +221,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     metadata.reference_result.e_entropy = -3;
     metadata.reference_result.iterations = 1984;
     const auto invariant = assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights,
-                                                             ws.density(), metadata, m.xc, ew, scratch);
+                                                             ws.density(), metadata, m.xc(), ew, scratch);
     require(invariant.total.energy_ha == result.total.energy_ha && invariant.total.virial_ha == result.total.virial_ha,
             "functional independent of entropy/mu/reference bookkeeping");
     int rejects = 0;
@@ -231,7 +229,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     bad.local_blocks[0].epsilon_ha.pop_back();
     try
     {
-        assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc, ew,
+        assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc(), ew,
                                           scratch);
     }
     catch (const std::invalid_argument&)
@@ -244,7 +242,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
         bad.orbital_spin_density_G.pop_back();
         try
         {
-            assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc,
+            assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc(),
                                               ew, scratch);
         }
         catch (const std::invalid_argument&)
@@ -255,7 +253,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
         bad.local_blocks[1].spin = 0;
         try
         {
-            assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc,
+            assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc(),
                                               ew, scratch);
         }
         catch (const std::invalid_argument&)
@@ -281,7 +279,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
                 bad.orbital_spin_density_G[1].back() = 1e-40;
             }
             EXPECT_THROW(assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(),
-                                                           bad, m.xc, ew, scratch),
+                                                           bad, m.xc(), ew, scratch),
                          std::invalid_argument);
         }
     }
@@ -301,7 +299,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
             {
                 auto F = identity();
                 F(entry / 3, entry % 3) += sign == 0 ? step : -step;
-                samples[sign] = primal(deform(f, F), p, bands, spin, 1 / F.det(), scratch, m.xc);
+                samples[sign] = primal(deform(f, F), p, bands, spin, 1 / F.det(), scratch, m.xc());
                 ++energies;
             }
             for (std::size_t term = 0; term < coarse.size(); ++term)

@@ -2,8 +2,8 @@
 
 Spin-unpolarized periodic plane-wave Kohn–Sham DFT with norm-conserving
 pseudopotentials and Monkhorst–Pack k-point sampling. The concrete method is
-`cpu::pw::PW{std::make_shared<UpfPseudopotential>(path), ecut_ry, k_mesh, xc}` with members
-(`tol`, `max_iter`, `mix_beta`, `pulay_depth`, …) — no `*Config`, no factories.
+`cpu::pw::PW{std::make_shared<UpfPseudopotential>(path), ecut_ry, k_mesh, xc}`; `set_convergence`,
+`set_max_iter`, `set_mixing`, … tune the SCF.
 `build(frame)` → `calc_energy(frame)` returns a `PWResult` (energy in Ry / Ha,
 `converged`, `iterations`, `n_kpts`, `n_kpts_local`); `PW::calc_forces(frame)`
 writes analytic ionic forces to `kAtom_f*` [eV/Å] and `kEnergy` [eV];
@@ -146,15 +146,15 @@ wall only, not absolute-energy parity).
 
 Plane-wave Kohn–Sham LDA total energy of diamond Si on the
 [Common setup](#common-setup), run through the Evaluate driver:
-Frame in, `PW` members, energy on `PWResult` [Ry/Ha] and
+Frame in, energy on `PWResult` [Ry/Ha] and
 `frame.meta.get(kEnergy)` [eV], gated against the PseudoDojo / ABINIT-class
 band (not CP2K Quickstep absolute energy).
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, /*ecut Ry*/ 15.0,
           /*k_mesh 2×2×2*/ 2, cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 50;
+method.set_convergence(1e-6);
+method.set_max_iter(50);
 
 cpu::single_point(frame, method);
 
@@ -205,13 +205,12 @@ atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
 pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=12.0, k_mesh=1, xc="BLYP")
-pw.fft_grid = (40, 40, 40)
-pw.smearing = "fermi_dirac"
-pw.degauss = 0.02  # Ry
-pw.extra_bands = 2
-pw.mix_beta = 0.2
-pw.max_iter = 200
-pw.tol = 1e-9
+pw.set_grid((40, 40, 40))
+pw.set_smearing("fermi_dirac", width_ry=0.02)  # Ry
+pw.set_extra_bands(2)
+pw.set_mixing(0.2)
+pw.set_max_iter(200)
+pw.set_convergence(1e-9)
 result = pw.calc_energy(frame)
 if not result.converged:
     raise RuntimeError("PW did not converge")
@@ -221,8 +220,8 @@ print(result.energy_ha, pw.calc_forces(frame), pw.calc_stress(frame))
 The output gives the free energy in Ha, forces in eV/Å and stress in
 eV/Å³ ordered xx, yy, zz, xy, xz, yz. Positive diagonal entries indicate
 compression. BLYP uses analytic stress for Fermi–Dirac occupations only.
-For a collinear spin calculation set `pw.spin_polarized = True` and choose
-`pw.multiplicity` before the run. This seeds the spin imbalance while the
+For a collinear spin calculation call `pw.set_spin(True, multiplicity=...)`
+before the run. This seeds the spin imbalance while the
 two channels share one chemical potential.
 
 ## pw-pbe-gga-si — True PBE GGA on bulk Si (energy + symmetry forces) {#pw-pbe-gga-si}
@@ -260,9 +259,9 @@ sites lattice symmetry requires \(\mathbf{F}=\mathbf{0}\) for every atom.
 
 ```cpp
 PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 15.0, 2, cpu::scf::XCType::PBE};  // true GGA (spectral ∇ρ)
-pbe.tol      = 1e-5;
-pbe.max_iter = 40;
-pbe.mix_beta = 0.5;
+pbe.set_convergence(1e-5);
+pbe.set_max_iter(40);
+pbe.set_mixing(0.5);
 
 pbe.build(frame);
 const PWResult r_pbe = pbe.calc_energy(frame);  // copy: forces() overwrites last_result()
@@ -347,8 +346,8 @@ cells (\(h = 2\times 10^{-3}\) default).
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0, 2,
           cpu::scf::XCType::LSDA};
-method.tol = 1e-6;
-method.max_iter = 50;
+method.set_convergence(1e-6);
+method.set_max_iter(50);
 
 // Analytic Nielsen–Martin stress [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
 // Also writes W = σ·Ω [eV] to kStress and E [eV] to kEnergy.
@@ -428,8 +427,8 @@ For \(k_\mathrm{mesh}=2\) (8 k-points) at 4 ranks each rank owns exactly 2.
 
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Si_lda_nc.upf")}, 15.0, 2};
-method.tol = 1e-6;
-method.max_iter = 50;
+method.set_convergence(1e-6);
+method.set_max_iter(50);
 method.build(frame);
 const PWResult& r = method.calc_energy(frame);   // under mpiexec -n N
 // r.n_kpts (global), r.n_kpts_local (this rank)

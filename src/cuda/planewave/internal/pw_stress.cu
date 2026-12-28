@@ -75,17 +75,6 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
     }
 }
 
-ATV::electronic::Smearing to_smear_kind(ATV::electronic::Smearing s)
-{
-    // Fixed occupations are not a law. Callers that still ask map onto
-    // Fermi–Dirac, which is what this helper did before the enums merged.
-    if (s == ATV::electronic::Smearing::methfessel_paxton)
-        return ATV::electronic::Smearing::methfessel_paxton;
-    if (s == ATV::electronic::Smearing::gaussian)
-        return ATV::electronic::Smearing::gaussian;
-    return ATV::electronic::Smearing::fermi_dirac;
-}
-
 /// Non-self-consistent free / total energy [Ry] with remapped density.
 double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainReference reference, double ecut_ry,
                       int k_mesh, double mix_beta, int pulay_depth, cpu::xc::XCType xc,
@@ -132,7 +121,6 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
             // with ONE chemical potential at fixed total electron count;
             // neither the reference occupations nor integer N_up/N_dn can
             // be reused when differentiating the Mermin free energy.
-            const auto kind = to_smear_kind(smearing);
             const AccReal width = AccReal(degauss) * AccReal(cpu::pw::rounded_units::rydberg_to_hartree);
             std::vector<std::vector<AccReal>> spectra(2 * n_kpts);
             std::vector<AccReal> all_evals, all_weights;
@@ -153,8 +141,8 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
                     }
                 }
             }
-            const AccReal mu = ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(n_elec), width, kind,
-                                                                 mp_order, AccReal(1));
+            const AccReal mu = ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(n_elec), width,
+                                                                 smearing, mp_order, AccReal(1));
             AccReal e_band = 0, entropy = 0;
             for (int spin = 0; spin < 2; ++spin)
                 for (int ik = 0; ik < n_kpts; ++ik)
@@ -163,7 +151,7 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     const std::vector<AccReal> weights(ev.size(), weight);
                     const auto fill =
-                        ATV::electronic::fill_occupations(ev, weights, mu, width, kind, mp_order, AccReal(1));
+                        ATV::electronic::fill_occupations(ev, weights, mu, width, smearing, mp_order, AccReal(1));
                     entropy += fill.entropy;
                     for (int band = 0; band < n_bands; ++band)
                         e_band += weight * ev[band] * fill.occ[band];
@@ -211,7 +199,6 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
 
     if (use_smear)
     {
-        const ATV::electronic::Smearing smear_kind = to_smear_kind(smearing);
         const AccReal degauss_ha = AccReal(degauss) * AccReal(cpu::pw::rounded_units::rydberg_to_hartree);
 
         std::vector<std::vector<AccReal>> evals_k(static_cast<std::size_t>(n_kpts));
@@ -238,19 +225,19 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
                 all_weights.push_back(w);
             }
         }
-        const AccReal mu_ha = ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(n_elec), degauss_ha,
-                                                                smear_kind, mp_order);
+        const AccReal mu_ha =
+            ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(n_elec), degauss_ha, smearing, mp_order);
 
         for (int ik = 0; ik < n_kpts; ++ik)
         {
             const AccReal w = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
             const auto& ev = evals_k[static_cast<std::size_t>(ik)];
             std::vector<AccReal> w_one(ev.size(), w);
-            auto fill = ATV::electronic::fill_occupations(ev, w_one, mu_ha, degauss_ha, smear_kind, mp_order);
+            auto fill = ATV::electronic::fill_occupations(ev, w_one, mu_ha, degauss_ha, smearing, mp_order);
             entropy_sum += fill.entropy;
             for (std::size_t b = 0; b < ev.size(); ++b)
             {
-                const AccReal f_b = ATV::electronic::smear_f_band(ev[b], mu_ha, degauss_ha, smear_kind, mp_order);
+                const AccReal f_b = ATV::electronic::smear_f_band(ev[b], mu_ha, degauss_ha, smearing, mp_order);
                 e_band += w * ev[b] * f_b;
             }
         }
@@ -283,7 +270,7 @@ std::array<double, 6> pw_stress_from_state(const cpu::Frame& frame, const PW& me
                                            cpu::pw::internal::PWStrainReference reference, DeviceDensity& density,
                                            int n_alpha, int n_beta)
 {
-    const bool spin_polarized = method.spin_polarized;
+    const bool spin_polarized = method.spin_polarized();
     const auto stream = density.stream();
     const int nr = density.nr();
     std::vector<double> rho, rho_a, rho_b;
@@ -300,16 +287,16 @@ std::array<double, 6> pw_stress_from_state(const cpu::Frame& frame, const PW& me
         density.fetch_rho_r(rho.data());
     }
     const double omega0 = density.omega();
-    const double ecut_ry = method.ecut_ry;
-    const int k_mesh = method.k_mesh;
-    const double mix_beta = method.mix_beta;
-    const int pulay_depth = method.pulay_depth;
-    const auto xc = method.xc;
-    const auto smearing = method.smearing;
-    const double degauss = method.degauss;
-    const int mp_order = method.mp_order;
-    const int extra_bands = method.extra_bands;
-    const double band_tolerance = cpu::pw::internal::band_residual_target(method.tol);
+    const double ecut_ry = method.ecut_ry();
+    const int k_mesh = method.k_mesh();
+    const double mix_beta = method.mix_beta();
+    const int pulay_depth = method.pulay_depth();
+    const auto xc = method.xc();
+    const auto smearing = method.smearing();
+    const double degauss = method.degauss();
+    const int mp_order = method.mp_order();
+    const int extra_bands = method.extra_bands();
+    const double band_tolerance = cpu::pw::internal::band_residual_target(method.tol());
 
     // Hellmann–Feynman strain-FD of the NSCF free/total energy (one SCF).
     // Same step as CPU `pw_stress_analytic_impl`.
