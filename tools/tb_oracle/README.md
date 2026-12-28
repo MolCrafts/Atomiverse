@@ -11,16 +11,23 @@ values from `REFERENCE.md`.
 | ------ | -------------- | ----------------------- |
 | NDDO (MNDO / AM1 / PM3 / RM1 / PM6 / PM7) | **OpenMOPAC** | DFTB+, xtb |
 | DFTB0 / DFTB2 / DFTB3 / spin / PBC / TD-DFTB | **DFTB+** | OpenMOPAC, xtb |
-| GFN-xTB (GFN0/1/2, IPEA, …) | **xtb** | OpenMOPAC, DFTB+; **not** a DFTB3 successor |
+| GFN-xTB (GFN0/1/2, IPEA, …) | **xtb**, **tblite** for GFN2 fluorine | OpenMOPAC, DFTB+; **not** a DFTB3 successor |
 | Unified NDDO+TB API shape (no energy) | SCINE Sparrow | — (architecture only) |
 | Evaluate / MD embed patterns | CP2K | — (architecture only) |
 
 `REFERENCE.md` for every SE regression must state:
 
 ```text
-oracle: mopac|dftb+|xtb|literature
+oracle: mopac|dftb+|xtb|tblite|literature
 oracle_version: <package version or formula citation>
 ```
+
+## GFN2 fluorine
+
+Run `pin_gfn2_tblite.py` with tblite 0.8.0 on the neutral isolated molecules
+in `inputs/tblite/gfn2-fluorine.jsonl`. Coordinates in the input are in Å.
+The [replay instructions](../../regressions/semiempirical/gfn2-xtb/REFERENCE.md#fluorine)
+describe the JSON Lines output and comparison.
 
 ## DFTB+ install (Arrhenius / this clone, 2026-07-29)
 

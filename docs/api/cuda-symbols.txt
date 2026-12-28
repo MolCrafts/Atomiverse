@@ -1,5 +1,6 @@
 ::: ATV::cuda::AngleFourier
 ::: ATV::cuda::AngleCharmm
+::: ATV::cuda::AngleCosineSquared
 ::: ATV::cuda::BandOperation
 ::: ATV::cuda::BondFeneExpand
 ::: ATV::cuda::ChelpgCharges

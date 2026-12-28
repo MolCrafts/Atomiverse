@@ -14,7 +14,7 @@ OH = 0.9572
 HH = 2 * OH * np.sin(np.deg2rad(104.52 / 2))
 
 
-def prepare(x, v, length=24.0, dt=1.0, hh=HH):
+def prepare(x, v, length=24.0, dt=1.0, hh=HH, *, constrained=True):
     frame = molpy.Frame()
     frame.meta["units_style"] = "real"
     frame.box = molpy.Box.cube(length)
@@ -31,6 +31,8 @@ def prepare(x, v, length=24.0, dt=1.0, hh=HH):
     sim.set_integrator(VelocityVerlet(dt))
     sim.set_neighbor(NeighborList(8.5, 2.0))
     sim.set_evaluator(LJCut([LJTypeCoeff(1, 1, 0.1521, 3.1507)], 8.5))
+    if not constrained:
+        return sim, frame
     fix = FixSettle(dt, OH, hh)
     for i in range(1, len(x) + 1, 3):
         fix.add_water(i, i + 1, i + 2)
@@ -60,6 +62,7 @@ def check_constraints(x, v, hh):
 def replay():
     for line in (
         Path(__file__).with_name("settle_lammps.jsonl").read_text().splitlines()
+        + Path(__file__).with_name("settle_slow_oh.jsonl").read_text().splitlines()
     ):
         pin = json.loads(line)
         target = (np.array(pin["x"]) + 24 * np.array(pin["image"])).reshape(-1, 3)
@@ -73,6 +76,15 @@ def replay():
         np.testing.assert_allclose(x, target, rtol=1e-8, atol=0)
         np.testing.assert_allclose(v, velocity, rtol=1e-8, atol=0)
         error, residual = check_constraints(x, v, HH)
+        if "pe" in pin:
+            frozen, snapshot = prepare(target, velocity, constrained=False)
+            frozen.run(snapshot, 0)
+            for actual, expected in (
+                (snapshot.meta["energy"], pin["pe"]),
+                (columns(snapshot, "f").ravel(), pin["force"]),
+                (snapshot.meta["stress"], pin["virial"]),
+            ):
+                np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0)
         print(
             json.dumps(
                 dict(
@@ -130,6 +142,41 @@ def replay():
 
     # Resolve rotation far below the drift speed. Check the vector so
     # that erasing the rotation cannot satisfy the tangency check.
+    for h in (1, 2):
+        unit = (triangle[h] - triangle[0]) / OH
+        rotation = np.cross(1e-11 * unit, triangle - triangle[0])
+        for origin in (5, 70):
+            for drift in (np.zeros(3), boost):
+                for steps in range(1, 11):
+                    sim, frame = prepare(origin + triangle, rotation + drift, length=90)
+                    sim.run(frame, steps)
+                    pos, vel = columns(frame, ""), columns(frame, "v")
+                    check_constraints(pos, vel, HH)
+                    np.testing.assert_array_equal(vel[0], vel[h])
+                    np.testing.assert_allclose(
+                        vel[3 - h] - vel[0],
+                        rotation[3 - h],
+                        rtol=1e-8,
+                        atol=np.spacing(np.max(abs(drift))),
+                    )
+                    for i, j, target in ((0, 1, OH), (0, 2, OH), (1, 2, HH)):
+                        r, dv = pos[i] - pos[j], vel[i] - vel[j]
+                        length = np.linalg.norm(r)
+                        assert abs(length - target) <= 1e-10
+                        if np.any(dv):
+                            assert abs(r @ dv) / (length * np.linalg.norm(dv)) < 1e-8
+                print(
+                    json.dumps(
+                        dict(
+                            case="slow_oh",
+                            h=h,
+                            origin=origin,
+                            drift=drift.tolist(),
+                            steps=steps,
+                        )
+                    )
+                )
+
     slow = np.cross(1e-11 * axis, triangle)
     for drift in (np.zeros(3), boost):
         sim, frame = prepare(x, slow + drift, length=90)

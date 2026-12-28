@@ -987,6 +987,32 @@ def test_local_closure_transaction(parallel, s, seed, limit, accepted):
     assert frame.meta["energy"] == pytest.approx(energy, abs=1e-10)
 
 
+@pytest.mark.parametrize("parallel", [False, True])
+def test_complete_closure_reports_only_valid_proposals(parallel):
+    from atomiverse import BondHarmonic, ConRotMove, ParallelRotationMove
+
+    n = 6 if parallel else 8
+    cls = ParallelRotationMove if parallel else ConRotMove
+    move = cls([list(range(n))] * 2, 0.34201705474148597, all_roots=True)
+    assert move.log_proposal_ratio is None
+    points = [(4, 4, 4), (5, 4, 4), (5, 5, 4.125)]
+    if parallel:
+        points.extend([(6, 5, 4.125), (6, 6, 5.125), (6, 6, 6.125)])
+    else:
+        points.extend([(6, 5, 4), (6, 6, 4), (6, 6, 5), (7, 6, 5), (7, 7, 5)])
+    for valid in (True, False):
+        frame = _linear_polymer_frame([points if valid else [(i, 4, 4) for i in range(n)]])
+        mc = MC(1.0, 1, units="lj")
+        mc.set_evaluator(BondHarmonic([0.75], [1.0]))
+        mc.set_mover(move)
+        assert mc.run(frame, 1) == 1
+        if valid:
+            assert (move.forward_count, move.reverse_count) == ((2, 2) if parallel else (10, 8))
+            assert np.isfinite(move.log_proposal_ratio)
+        else:
+            assert move.forward_count is move.reverse_count is move.log_proposal_ratio is None
+
+
 def test_python_polymer_movers_compose_with_bonded_evaluator():
     from atomiverse import BondHarmonic, CBMCMove, TorsionMove
 

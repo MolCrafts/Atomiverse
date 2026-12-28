@@ -16,6 +16,7 @@ CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
 ChargeChargeAutocorr = _cpp.ChargeChargeAutocorr
 ConstPotBO = _cpp.ConstPotBO
 ElastanceObserver = _cpp.ElastanceObserver
+FixAveForce = _cpp.FixAveForce
 FixGravity = _cpp.FixGravity
 FixLincs = _cpp.FixLincs
 FixLineForce = _cpp.FixLineForce

@@ -324,6 +324,17 @@ class TestPwKnobRoundTrip:
         assert pw.mp_order == 2
         assert pw.extra_bands == 8
 
+    def test_density_cutoff(self) -> None:
+        args = dict(potentials=_si2_method().potentials, ecut_ry=12, k_mesh=1)
+        assert PW(**args).ecutrho_ry == PW(**args, ecutrho_ry=48).ecutrho_ry == 48
+        pw = PW(**args, ecutrho_ry=72)
+        assert pw.ecutrho_ry == 72
+        with pytest.raises(AttributeError):
+            pw.ecutrho_ry = 48
+        for cutoff in (0, 47.99, float("nan"), float("inf")):
+            with pytest.raises(ValueError, match="ecutrho_ry"):
+                PW(**args, ecutrho_ry=cutoff)
+
     def test_fft_grid_roundtrip(self) -> None:
         """Explicit density/XC grid (QE nr1/nr2/nr3); (0, 0, 0) is automatic."""
         pw = _si2_method()

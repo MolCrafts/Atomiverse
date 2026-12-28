@@ -1,0 +1,7 @@
+chapter = "multiscale.md"
+label = "Linearized Poisson–Boltzmann reaction in a fixed sphere"
+scope = "Single-rank PbSphere with exterior screening, self reaction, energy, forces and fixed-cavity virial through Python Evaluate and single_point."
+rows = []
+cpu = "implemented"
+cuda = "not_implemented"
+reason = "The closed-form Green function comparison in regressions/multiscale/pb_sphere runs separately from live scientific campaigns."
