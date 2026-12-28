@@ -9,7 +9,7 @@ import numpy as np
 import openmm as mm
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
-from tools.openmm_oracle.rest2 import context, measure
+from tools.openmm_oracle.rest2 import EV, context, measure
 
 
 def pin(d, platform):
@@ -23,9 +23,14 @@ def pin(d, platform):
             results[key] = []
             for l in d["lambdas"]:
                 e, f = measure(ctx, l)
+                state = ctx.getState(parameterDerivatives=True)
+                derivatives = state.getEnergyParameterDerivatives()
                 results[key].append(
                     dict(
                         energy=e,
+                        components=[
+                            derivatives[k] / EV for k in ("solute", "mixed", "solvent")
+                        ],
                         forces=f.tolist(),
                         groups=[measure(ctx, l, g)[0] for g in (1, 2)],
                     )
@@ -61,7 +66,7 @@ if __name__ == "__main__":
     a = argparse.ArgumentParser()
     a.add_argument("--input", type=Path, required=True)
     a.add_argument("--output", type=Path, required=True)
-    a.add_argument("--platform", default="Reference")
+    a.add_argument("--platform", default="Reference", choices=["Reference"])
     args = a.parse_args()
     with args.output.open("w") as out:
         for row in pin(json.loads(args.input.read_text()), args.platform):
