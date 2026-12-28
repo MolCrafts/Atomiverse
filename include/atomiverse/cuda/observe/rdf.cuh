@@ -109,8 +109,7 @@ class RDF : public AsyncObserver
     {
         if (n_rejected_ > 0)
         {
-            // core/log.h is banned from .cuh/.cu TUs; stderr per the existing
-            // CUDA host-side reporting precedent (comm/multi_gpu.cu).
+            // core/log.h is banned from .cuh/.cu TUs: report on stderr.
             std::fprintf(stderr,
                          "[cuda::rdf] %d frame(s) rejected by the molpy "
                          "accumulator (shape mismatch / degenerate cell)\n",

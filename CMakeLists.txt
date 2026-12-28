@@ -730,10 +730,14 @@ if(ATV_BUILD_GPU)
                 src/cuda/electrodes/charging_work.cu
             )
         endif()
-        # multi_gpu.cu links launch_nve_limit_* of nve_limit.cu: keep both under MD.
+        # multi_gpu_run.cu links launch_nve_limit_* of nve_limit.cu: keep both under MD.
         list(
             APPEND ATOMIVERSE_SRCS
             src/cuda/communication/multi_gpu.cu
+            src/cuda/communication/multi_gpu_bonded.cu
+            src/cuda/communication/multi_gpu_halo.cu
+            src/cuda/communication/multi_gpu_migration.cu
+            src/cuda/communication/multi_gpu_run.cu
             src/cuda/dynamics/velocity_verlet.cu
             src/cuda/dynamics/nve_limit.cu
             src/cuda/dynamics/fix_langevin.cu

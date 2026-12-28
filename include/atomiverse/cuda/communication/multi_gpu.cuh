@@ -49,7 +49,8 @@
 
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 // Force families are composed by abstract base pointer + factory; concrete
-// styles are pulled in only by the default factories in multi_gpu.cu.
+// styles are pulled in only by the default factories in multi_gpu_bonded.cu
+// and multi_gpu_run.cu.
 #include "atomiverse/cuda/longrange/kspace.cuh"
 #include "atomiverse/cuda/potentials/angle.cuh"
 #include "atomiverse/cuda/potentials/bond.cuh"
@@ -405,7 +406,7 @@ class MultiGpu
     DeviceManager dm_;
     std::unique_ptr<SpatialGrid> grid_;
     std::vector<cuda::Frame> frames_; // per-slot device frame
-    /// Per-slot device count words (see multi_gpu.cu): {owned, owned+ghost,
+    /// Per-slot device count words (see internal/multi_gpu_rows.cuh): {owned, owned+ghost,
     /// halo send snapshots per axis, migration keep count}.
     std::vector<int*> counts_;
     std::vector<HaloPlan> halo_plan_;
