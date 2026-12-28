@@ -37,6 +37,7 @@
 #ifdef ATV_HAS_VIB
 
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "bind_modules.h"
 #include "hessian_handle.h"
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -149,15 +150,10 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
 
 } // namespace
 
-void bind_phonon(nb::module_& m);
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP) && defined(ATV_HAS_POTENTIALS)
-void bind_cuda_vib(nb::module_& m);
-#endif
-
 /// @brief Register the vibrational-analysis surface on the `_atomiverse`
 ///        module.
 /// @param m The extension module under construction.
-static void bind_vib(nb::module_& m)
+void bind_vib(nb::module_& m)
 {
     bind_phonon(m);
     using cpu::vib::HessianResult;

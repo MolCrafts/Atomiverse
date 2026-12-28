@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #include "atomiverse/cpu/path/rest2.h"
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include <nanobind/stl/array.h>
 #include <vector>
@@ -14,7 +15,7 @@ cpu::Frame read_replica(const molrs::FrameRef& ref)
                        {}, {}, &cpu::path::kAtomSolute);
 }
 } // namespace
-static void bind_rest2(nb::module_& m)
+void bind_rest2(nb::module_& m)
 {
     using D = Rest2::Decision;
     nb::class_<D>(m, "Rest2Decision")

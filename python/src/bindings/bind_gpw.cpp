@@ -1,4 +1,5 @@
 /// @file Periodic GPW on a borrowed molpy Frame.
+#include "bind_modules.h"
 #include "force_array.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
@@ -345,7 +346,7 @@ void bind_method(nb::module_& m, const char* name)
 }
 } // namespace
 
-static void bind_gpw(nb::module_& m)
+void bind_gpw(nb::module_& m)
 {
     nb::class_<Kind>(m, "Kind", "One species with a named Gaussian basis and GTH potential.")
         .def(
