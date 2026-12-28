@@ -28,6 +28,7 @@
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO
 ::: ATV::cpu::md::FixAddForce
+::: ATV::cpu::md::FixAveForce
 ::: ATV::cpu::md::FixDfield
 ::: ATV::cpu::md::FixEfield
 ::: ATV::cpu::md::FixFreeze
