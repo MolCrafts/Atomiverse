@@ -2,7 +2,6 @@
 /// @brief Coupled position and velocity corrections for a constraint cluster.
 #pragma once
 #include <cmath>
-#include <limits>
 
 namespace ATV::md::internal
 {
@@ -41,7 +40,7 @@ template <class Equation, class Apply, class SharedMass>
 ATV_RATTLE_HD inline double rattle_sweep(int begin, int end, bool coupled, double tol, Equation equation, Apply apply,
                                          SharedMass shared_mass)
 {
-    constexpr double failure = std::numeric_limits<double>::infinity();
+    constexpr double failure = HUGE_VAL; // infinity; std::numeric_limits is host code
     if (coupled && end - begin == 2)
     {
         const int p = begin;
