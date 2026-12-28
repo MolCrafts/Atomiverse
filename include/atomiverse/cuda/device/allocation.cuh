@@ -41,7 +41,7 @@ inline thread_local AllocationTally* allocation_tally = nullptr;
 /// @param bytes Size [B].
 /// @return The `cudaMalloc` status.
 template <typename T>
-static cudaError_t device_malloc(T** ptr, std::size_t bytes)
+cudaError_t device_malloc(T** ptr, std::size_t bytes)
 {
     const cudaError_t status = cudaMalloc(reinterpret_cast<void**>(ptr), bytes);
     if (status == cudaSuccess && detail::allocation_tally)

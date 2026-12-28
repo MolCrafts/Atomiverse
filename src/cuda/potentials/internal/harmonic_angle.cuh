@@ -167,8 +167,8 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
 }
 
 template <bool Endpoint, bool CosineSquared = false>
-static inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K, const force_t* theta0,
-                                         const force_t* Kub = nullptr, const force_t* r0 = nullptr)
+inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K, const force_t* theta0,
+                                  const force_t* Kub = nullptr, const force_t* r0 = nullptr)
 {
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;

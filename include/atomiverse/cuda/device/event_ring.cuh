@@ -280,7 +280,7 @@ class ProfileScope
 /// @param ring The backend's ring, may be null.
 /// @param site Interned scope literal.
 /// @return The RAII guard.
-static inline cuda::ProfileScope profile_scope(cuda::EventRing* ring, const ProfileSite& site)
+inline cuda::ProfileScope profile_scope(cuda::EventRing* ring, const ProfileSite& site)
 {
     return cuda::ProfileScope(ring, site);
 }

@@ -132,10 +132,10 @@ void launch_boys_f0_test(const double* d_x, double* d_out, int n, void* stream);
 /// @param n_prim Primitives per shell.
 /// @param natm Atom count.
 /// @param stream CUDA stream.
-static void launch_rhf_forces_pure_s(double* fx, double* fy, double* fz, const double* P, const double* W,
-                                     const double* shell_alpha, const double* shell_coeff, const double* shell_centers,
-                                     const int* shell_atom, const int* atom_Z, const double* atom_pos, int n_ao,
-                                     int n_prim, int natm, void* stream);
+void launch_rhf_forces_pure_s(double* fx, double* fy, double* fz, const double* P, const double* W,
+                              const double* shell_alpha, const double* shell_coeff, const double* shell_centers,
+                              const int* shell_atom, const int* atom_Z, const double* atom_pos, int n_ao, int n_prim,
+                              int natm, void* stream);
 
 /// @brief s+p (l ≤ 1) RHF analytic nuclear forces on device (Wave 6).
 ///
@@ -185,11 +185,10 @@ void launch_uhf_forces_sp(double* fx, double* fy, double* fz, const double* Ptot
 /// @param n_ao AO count. @param natm Atom count.
 /// @param max_l Highest shell angular momentum in the molecule.
 /// @param stream CUDA stream.
-static void launch_1e_integrals_lgt1(double* S, double* T, double* V, const double* prim_alpha,
-                                     const double* prim_coeff, const int* shell_nprim, const int* shell_prim_off,
-                                     const double* shell_centers, const int* shell_L, const int* ao_shell,
-                                     const int* ao_cart, const int* atom_Z, const double* atom_pos, int n_ao, int natm,
-                                     int max_l, void* stream);
+void launch_1e_integrals_lgt1(double* S, double* T, double* V, const double* prim_alpha, const double* prim_coeff,
+                              const int* shell_nprim, const int* shell_prim_off, const double* shell_centers,
+                              const int* shell_L, const int* ao_shell, const int* ao_cart, const int* atom_Z,
+                              const double* atom_pos, int n_ao, int natm, int max_l, void* stream);
 
 /// @brief Cartesian ERI tensor for shells with l ≤ 3 (ragged n_prim).
 ///
@@ -202,8 +201,8 @@ static void launch_1e_integrals_lgt1(double* S, double* T, double* V, const doub
 /// @param max_l Highest shell angular momentum in the molecule.
 /// @param stream CUDA stream.
 /// @throws std::invalid_argument when `n_shells` > 256.
-static void launch_eri_lgt1(double* ERI, const double* prim_alpha, const double* prim_coeff, const int* shell_nprim,
-                            const int* shell_prim_off, const double* shell_centers, const int* shell_L,
-                            const int* shell_ao_start, int n_shells, int n_ao, int max_l, void* stream);
+void launch_eri_lgt1(double* ERI, const double* prim_alpha, const double* prim_coeff, const int* shell_nprim,
+                     const int* shell_prim_off, const double* shell_centers, const int* shell_L,
+                     const int* shell_ao_start, int n_shells, int n_ao, int max_l, void* stream);
 
 } // namespace ATV::cuda::scf

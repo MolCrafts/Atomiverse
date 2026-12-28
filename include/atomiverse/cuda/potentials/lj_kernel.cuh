@@ -12,7 +12,7 @@ namespace ATV::cuda::kernels
 /// @param sigma Collision diameter [Angstrom].
 /// @param cutoff Interaction cutoff [Angstrom].
 /// @return Shift value V(cutoff).
-static inline double lj_shift(double epsilon, double sigma, double cutoff)
+inline double lj_shift(double epsilon, double sigma, double cutoff)
 {
     double sr = sigma / cutoff;
     double sr2 = sr * sr;

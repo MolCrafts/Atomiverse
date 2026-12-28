@@ -15,7 +15,7 @@ namespace ATV::cuda
 /// @param err   Return code from a CUDA runtime call.
 /// @param file  Source file (__FILE__).
 /// @param line  Source line (__LINE__).
-static inline void check(cudaError_t err, const char* file, int line)
+inline void check(cudaError_t err, const char* file, int line)
 {
     if (err != cudaSuccess)
     {

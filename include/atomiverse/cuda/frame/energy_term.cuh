@@ -56,7 +56,7 @@ struct EnergyTerm
 /// @param requested Whether this step evaluates energy; false gives an empty
 ///                  sink.
 /// @return The total/term pointer pair, or an empty sink.
-static inline EnergyTerm energy_term(SystemScalars* scalars, EnergyKind kind, bool requested)
+inline EnergyTerm energy_term(SystemScalars* scalars, EnergyKind kind, bool requested)
 {
     if (!requested || scalars == nullptr)
         return {};

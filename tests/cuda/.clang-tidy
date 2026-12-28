@@ -1,0 +1,8 @@
+# Device code. Checked with: python3 .github/check.py tidy-cuda
+InheritParentConfig: true
+Checks: >
+  -bugprone-implicit-widening-of-multiplication-result,
+# Index products in kernels are int by the integer roles of AGENTS.md; 64-bit ones cost time.
+CheckOptions:
+  # blockIdx, threadIdx and the dimensions of the grid are unsigned.
+  cppcoreguidelines-narrowing-conversions.IgnoreConversionFromTypes: 'unsigned int'

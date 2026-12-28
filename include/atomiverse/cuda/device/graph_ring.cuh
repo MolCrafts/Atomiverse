@@ -132,14 +132,14 @@ class GraphRing
 namespace graph_capture
 {
 
-static inline void check(cudaError_t e, const char* what)
+inline void check(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
         throw std::runtime_error(std::string("graph capture: ") + what + ": " + cudaGetErrorString(e));
 }
 
 /// @brief True while `stream` records into a graph (a step segment).
-static inline bool active(cudaStream_t stream)
+inline bool active(cudaStream_t stream)
 {
     cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     check(cudaStreamIsCapturing(stream, &status), "status");
@@ -147,7 +147,7 @@ static inline bool active(cudaStream_t stream)
 }
 
 /// @brief Make `node` the only tail of the capture on `stream`.
-static inline void set_tail(cudaStream_t stream, cudaGraphNode_t node)
+inline void set_tail(cudaStream_t stream, cudaGraphNode_t node)
 {
 #ifdef ATV_GPU_HIP
     check(cudaStreamUpdateCaptureDependencies(stream, &node, 1, cudaStreamSetCaptureDependencies),
@@ -161,7 +161,7 @@ static inline void set_tail(cudaStream_t stream, cudaGraphNode_t node)
 /// @brief Embed a prebuilt graph into the capture on `stream` as a child
 ///        node, so a component with its own graph joins the step graph
 ///        instead of costing a separate launch.
-static inline void splice(cudaStream_t stream, cudaGraph_t child)
+inline void splice(cudaStream_t stream, cudaGraph_t child)
 {
     cudaStreamCaptureStatus status;
     cudaGraph_t graph = nullptr;
@@ -182,8 +182,8 @@ static inline void splice(cudaStream_t stream, cudaGraph_t child)
 ///        `body(side, handle)` records the conditional body on the idle `side`
 ///        stream. The gate kernel sets the handle on the device.
 template <typename Gate, typename Body>
-static void splice_conditional(cudaStream_t stream, cudaStream_t side, cudaGraphConditionalNodeType type, Gate&& gate,
-                               Body&& body)
+void splice_conditional(cudaStream_t stream, cudaStream_t side, cudaGraphConditionalNodeType type, Gate&& gate,
+                        Body&& body)
 {
     cudaStreamCaptureStatus status;
     cudaGraph_t graph = nullptr;

@@ -9,7 +9,7 @@ namespace ATV::cuda::path::internal
 
 /// A path search replays the evaluators inside its own device loop, so they
 /// have to run synchronously at every evaluation.
-static inline void require_static_schedule(const Plan<Component>& plan, const std::string& method)
+inline void require_static_schedule(const Plan<Component>& plan, const std::string& method)
 {
     for (const auto& slot : plan.slots)
     {
@@ -26,7 +26,7 @@ static inline void require_static_schedule(const Plan<Component>& plan, const st
 }
 
 /// Call after the first evaluation, which builds the neighbor list eagerly.
-static inline void require_capturable(const Plan<Component>& plan, const std::string& method)
+inline void require_capturable(const Plan<Component>& plan, const std::string& method)
 {
     for (auto* component : plan.components())
     {
@@ -36,7 +36,7 @@ static inline void require_capturable(const Plan<Component>& plan, const std::st
 }
 
 /// Evaluate the forces on @p lane, possibly while it records a graph.
-static inline void evaluate_static(Backend& backend, cudaStream_t lane)
+inline void evaluate_static(Backend& backend, cudaStream_t lane)
 {
     struct Restore
     {

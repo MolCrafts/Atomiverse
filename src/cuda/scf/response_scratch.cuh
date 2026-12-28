@@ -10,7 +10,7 @@
 #include <string>
 namespace ATV::cuda::scf::internal
 {
-static inline void check_library(int status, const char* operation)
+inline void check_library(int status, const char* operation)
 {
     if (status)
         throw std::runtime_error(std::string(operation) + " failed with status " + std::to_string(status));
@@ -19,8 +19,8 @@ static inline void check_library(int status, const char* operation)
 // Three Cartesian components of sqrt(2) P^T (C_occ^T r C_virt).
 // Scratch consists of three copies each of AO, occupied projection,
 // occupied-virtual projection and root moments.
-static inline double* singlet_dipoles(const SCFWorkspace& ws, const int* offsets, cublasHandle_t blas,
-                                      cudaStream_t stream, const double* P, int k, double* ao)
+inline double* singlet_dipoles(const SCFWorkspace& ws, const int* offsets, cublasHandle_t blas, cudaStream_t stream,
+                               const double* P, int k, double* ao)
 {
     const int n = ws.n;
     const int o = ws.n_occ;

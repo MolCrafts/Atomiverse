@@ -18,8 +18,7 @@ namespace ATV::cuda::scf::internal
 /// driver rejects a change of the species while the method is mounted.
 /// @param method Class name for the error message.
 /// @throws std::invalid_argument without atoms or without a species column.
-static inline void read_atomic_numbers(std::vector<int>& numbers, const cuda::Frame& frame, void* stream,
-                                       const char* method)
+inline void read_atomic_numbers(std::vector<int>& numbers, const cuda::Frame& frame, void* stream, const char* method)
 {
     const int n = frame.n_atoms();
     if (n <= 0 || !frame.atoms.atomic_number)

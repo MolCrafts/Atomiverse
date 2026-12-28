@@ -92,7 +92,7 @@ __global__ void finalize_moments(Box box, Record<Result>* result, Finish finish)
         finish(result->sample, result->moment, box.current().volume());
 }
 
-static inline void require_positive_volume(double volume)
+inline void require_positive_volume(double volume)
 {
     if (!(volume > 0))
         throw std::runtime_error("Itinerant polarization requires positive cell volume");

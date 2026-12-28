@@ -89,7 +89,9 @@ Checks: >
 #   redundant-member-init     wrong for xtensor_fixed (Vec3, Mat3): {} is what sets it to zero
 #   simplify-boolean-expr     turns !(x > 0), which rejects NaN, into x <= 0, which does not
 #   trailing-comma            clang-format owns the layout
-HeaderFilterRegex: '/(include/atomiverse|src/(core|cpu)|tests/(core|cpu)|benchmarks/perf|python/src/bindings|app|examples)/'
+HeaderFilterRegex: '/(include/atomiverse|src|tests|benchmarks/perf|python/src/bindings|app|examples)/'
+HeaderFileExtensions: ['', h, hh, hpp, hxx, cuh]
+ImplementationFileExtensions: [c, cc, cpp, cxx, cu]
 ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m)/|lebedev_data'
 FormatStyle: file
 CheckOptions:

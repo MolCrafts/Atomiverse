@@ -36,7 +36,7 @@ using RangeId = nvtxRangeId_t;
 
 /// @brief The "atomiverse" domain, created once with its categories named.
 /// @return Domain handle (null when no tool is attached).
-static inline nvtxDomainHandle_t domain() noexcept
+inline nvtxDomainHandle_t domain() noexcept
 {
     static const nvtxDomainHandle_t handle = [] {
         const nvtxDomainHandle_t d = nvtxDomainCreateA("atomiverse");
@@ -50,7 +50,7 @@ static inline nvtxDomainHandle_t domain() noexcept
 /// @brief Register `text` as a domain string (build time: copies once).
 /// @param text Message, e.g. a profile key path.
 /// @return Handle for `Range` / `start` (null when no tool is attached).
-static inline String register_string(const std::string& text) noexcept
+inline String register_string(const std::string& text) noexcept
 {
     return nvtxDomainRegisterStringA(domain(), text.c_str());
 }
@@ -58,7 +58,7 @@ static inline String register_string(const std::string& text) noexcept
 /// @brief ARGB colour of a category, so a timeline groups by section.
 /// @param category Category.
 /// @return 0xAARRGGBB.
-static inline std::uint32_t color(ProfileCategory category) noexcept
+inline std::uint32_t color(ProfileCategory category) noexcept
 {
     constexpr std::uint32_t kColors[] = {
         0xFF4E79A7u, // pair
@@ -80,7 +80,7 @@ static inline std::uint32_t color(ProfileCategory category) noexcept
 /// @param category Category (NVTX category id = enum value + 1).
 /// @param payload Int64 payload (the step for step ranges).
 /// @return Attributes.
-static inline nvtxEventAttributes_t attributes(String message, ProfileCategory category, BigInt payload) noexcept
+inline nvtxEventAttributes_t attributes(String message, ProfileCategory category, BigInt payload) noexcept
 {
     nvtxEventAttributes_t a{};
     a.version = NVTX_VERSION;
@@ -100,7 +100,7 @@ static inline nvtxEventAttributes_t attributes(String message, ProfileCategory c
 /// @param category Category.
 /// @param payload Int64 payload.
 /// @return Range id for `end`.
-static inline RangeId start(String message, ProfileCategory category, BigInt payload = 0) noexcept
+inline RangeId start(String message, ProfileCategory category, BigInt payload = 0) noexcept
 {
     const nvtxEventAttributes_t a = attributes(message, category, payload);
     return nvtxDomainRangeStartEx(domain(), &a);
@@ -108,20 +108,20 @@ static inline RangeId start(String message, ProfileCategory category, BigInt pay
 
 /// @brief Close a range opened by `start`.
 /// @param id Range id.
-static inline void end(RangeId id) noexcept { nvtxDomainRangeEnd(domain(), id); }
+inline void end(RangeId id) noexcept { nvtxDomainRangeEnd(domain(), id); }
 
 /// @brief Push a nested range on the calling thread.
 /// @param message Registered message.
 /// @param category Category.
 /// @param payload Int64 payload.
-static inline void push(String message, ProfileCategory category, BigInt payload = 0) noexcept
+inline void push(String message, ProfileCategory category, BigInt payload = 0) noexcept
 {
     const nvtxEventAttributes_t a = attributes(message, category, payload);
     nvtxDomainRangePushEx(domain(), &a);
 }
 
 /// @brief Pop the innermost range pushed by `push` on the calling thread.
-static inline void pop() noexcept { nvtxDomainRangePop(domain()); }
+inline void pop() noexcept { nvtxDomainRangePop(domain()); }
 
 /// @brief RAII push/pop range on the calling thread.
 class Range

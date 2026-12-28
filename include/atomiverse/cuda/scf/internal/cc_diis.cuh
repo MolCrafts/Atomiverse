@@ -148,8 +148,8 @@ static __global__ void apply_weights(CcDiis* state, int size, const double* hist
 }
 
 /// @brief Extrapolate `t` from the last `depth` amplitude vectors (1 to 8) of the eight-slot ring.
-static inline void mix_amplitudes(CcDiis* state, int depth, int size, const double* errors, const double* history,
-                                  double* t, cudaStream_t stream)
+inline void mix_amplitudes(CcDiis* state, int depth, int size, const double* errors, const double* history, double* t,
+                           cudaStream_t stream)
 {
     const int blocks = (size + 255) / 256;
     gram_row<<<dim3(blocks, 8), 256, 0, stream>>>(state, size, errors);

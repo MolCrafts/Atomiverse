@@ -150,8 +150,8 @@ class ProductWeightPackDevice
 };
 
 /// @brief Host→device geometry conversion (one product).
-static inline DeviceProductGeom to_device_geom(double p, const double pc[3], const double ra[3], const double rb[3],
-                                               const int la[3], const int lb[3], int ua, int ub, double k)
+inline DeviceProductGeom to_device_geom(double p, const double pc[3], const double ra[3], const double rb[3],
+                                        const int la[3], const int lb[3], int ua, int ub, double k)
 {
     DeviceProductGeom g;
     g.p = p;

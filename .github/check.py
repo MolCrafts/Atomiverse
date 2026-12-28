@@ -12,10 +12,12 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import itertools
 import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -295,6 +297,39 @@ def check_tidy() -> None:
     """clang-tidy on every C++ file."""
     tree = native()
     tidy(tree, sources(tree))
+
+
+def host_side(tree: Path) -> Path:
+    """The compile database of the CUDA sources for clang, which reads their host side.
+
+    CMake writes the command line of nvcc. Clang takes its definitions and include paths.
+    """
+    toolkit = Path(shutil.which("nvcc") or sys.exit("tidy-cuda needs nvcc on PATH")).resolve().parents[1]
+    fixed = ["-std=c++20", "-fPIC", "-fopenmp", "-x", "cuda", "--cuda-host-only", f"--cuda-path={toolkit}"]
+    fixed += ["-isystem", f"{toolkit}/include", "-isystem", f"{toolkit}/include/cccl", "-Wno-unknown-cuda-version"]
+    entries = []
+    for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
+        file = Path(entry["file"]).resolve()
+        if file.suffix != ".cu" or not file.is_relative_to(ROOT) or WORK in file.parents:
+            continue
+        words = shlex.split(entry["command"])
+        kept = [word for word in words if word.startswith(("-D", "-I"))]
+        for flag, path in itertools.pairwise(words):
+            if flag == "-isystem" and not Path(path).resolve().is_relative_to(toolkit):
+                kept += [flag, path]
+        entries.append({"directory": entry["directory"], "file": str(file), "arguments": ["clang++", *kept, *fixed]})
+        entries[-1]["arguments"] += ["-c", str(file)]
+    database = WORK / "tidy-cuda"
+    database.mkdir(exist_ok=True)
+    (database / "compile_commands.json").write_text(json.dumps(entries), encoding="utf-8")
+    return database
+
+
+def check_tidy_cuda() -> None:
+    """clang-tidy on every CUDA file. Needs the CUDA toolkit, but no GPU."""
+    database = host_side(native("cuda"))
+    entries = json.loads((database / "compile_commands.json").read_text(encoding="utf-8"))
+    tidy(database, sorted({entry["file"] for entry in entries}))
 
 
 def changed_lines() -> dict[str, list[list[int]]]:

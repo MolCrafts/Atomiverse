@@ -10,7 +10,7 @@ namespace atv_perf::twin
 {
 
 /// Relative tolerance of a potential energy.
-static inline double energy_rtol()
+inline double energy_rtol()
 {
     switch (ATV::cuda::kPrecisionMode)
     {
@@ -27,7 +27,7 @@ static inline double energy_rtol()
 /// Tolerance of a force component relative to the largest |F| of the
 /// system: float forces carry ~1e-7 relative rounding per term, summed
 /// over a few hundred neighbors.
-static inline double force_rtol()
+inline double force_rtol()
 {
     switch (ATV::cuda::kPrecisionMode)
     {

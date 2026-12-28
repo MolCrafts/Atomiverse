@@ -71,10 +71,10 @@ struct DeviceCbgView
 /// @param d_forces Device forces 3*n_atoms [Hartree/Bohr], accumulated.
 /// @param stream  CUDA stream (null ⇒ default).
 /// @param fraction Optional zeroed residual words, one per output lane.
-static void accumulate_grid_veff_forces_device(const CollocateGridDesc& grid, const DeviceCbgView& cbg,
-                                               const DeviceCbgView& cbgd, const double* d_veff, const double* d_P,
-                                               int nb, const int* d_owner, double* d_forces,
-                                               cudaStream_t stream = nullptr, unsigned long long* fraction = nullptr);
+void accumulate_grid_veff_forces_device(const CollocateGridDesc& grid, const DeviceCbgView& cbg,
+                                        const DeviceCbgView& cbgd, const double* d_veff, const double* d_P, int nb,
+                                        const int* d_owner, double* d_forces, cudaStream_t stream = nullptr,
+                                        unsigned long long* fraction = nullptr);
 
 /// @brief Ionic core Hellmann–Feynman: F_A += w Σ_g V_es ∂n_c^A/∂R_A.
 ///

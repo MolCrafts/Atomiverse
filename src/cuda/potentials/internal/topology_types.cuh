@@ -21,7 +21,7 @@ namespace ATV::cuda::internal
 /// @param types Device tuple-type array.
 /// @param count Number of tuples.
 /// @param n_types Rows in the coefficient table.
-static inline void require_topology_types(const char* style, const int* types, int count, int n_types)
+inline void require_topology_types(const char* style, const int* types, int count, int n_types)
 {
     if (count <= 0)
         return;

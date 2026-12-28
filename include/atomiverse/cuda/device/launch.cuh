@@ -22,7 +22,7 @@ inline constexpr int kDefaultBlock = 256;
 
 /// @brief Compute 1D grid dimension for @p n_elements.
 /// @return At least 1 block, even when @p n_elements is 0.
-static inline int grid_size(int n_elements, int block = kDefaultBlock)
+inline int grid_size(int n_elements, int block = kDefaultBlock)
 {
     int g = (n_elements + block - 1) / block;
     return g < 1 ? 1 : g;
