@@ -24,6 +24,7 @@ def compare(pin, roots, residuals):
     assert all(0 <= x <= 1e-9 for x in [*residuals, *pin["residual_norm_ha"]])
     errors = np.abs(np.array(roots) - pin["omega_ev"])
     assert np.all(errors < 1e-4)
+    assert np.all(np.abs(np.array(roots) / 27.211386245988 - pin["omega_ha"]) <= 1e-7)
     return errors.tolist()
 
 
@@ -41,7 +42,12 @@ for line in (here / "pyscf.jsonl").read_text().splitlines():
     errors = compare(p, roots, result.residual_norm_ha)
     assert abs(result.e_corr_ha - p["e_corr_ha"]) < 1e-8
     assert abs(result.e_ccsd_ha - p["e_tot_ha"]) < 1e-8
-    assert abs(frame.meta["energy"] / 27.211386245988 - result.e_ccsd_ha) < 1e-10
+
+    def neutral_total_matches(energy_ev):
+        return abs(energy_ev / 27.211386245988 - result.e_ccsd_ha) < 1e-10
+
+    assert neutral_total_matches(frame.meta["energy"])
+    assert not neutral_total_matches(p["e_hf_ha"] * 27.211386245988)
     if p["geom"] == "water" and "ip_ev" in p:
         assert abs(roots[0] - 8.415727034061687) < 1e-4
         assert abs(result.e_ccsd_ha + 75.01246170149486) < 1e-6

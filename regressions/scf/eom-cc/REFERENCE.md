@@ -564,10 +564,13 @@ The iterative PySCF residuals are diagnostic. For these small spaces
 SciPy diagonalizes columns of PySCF's unpartitioned right action to
 select the lowest real roots independently of the initial guesses.
 Each program checks ‖Jr − ωr‖₂ ≤ 1e-9 Ha for unit vectors. Require
-convergence, exact counts, errors below 1e-4 eV per signed root and
+convergence, exact counts, signed root errors at most 1e-7 Ha and below
+1e-4 eV, and errors below
 1e-8 Ha for neutral correlation and total energies. Full-space water
 IP also agrees with the CVS record within 1e-8 Ha. The original
-2.14.0 first-root and 1e-6 Ha total gates remain in the replay.
+2.14.0 first-root and 1e-6 Ha total gates remain in the replay. The Frame
+energy must reproduce the neutral CCSD total within 1e-10 Ha. Substituting
+the RHF energy, reversing the EA sign or dropping a root must fail.
 
 The equations follow PySCF `cc/eom_rccsd.py` (`ipccsd_matvec`,
 `eaccsd_matvec`) and `cc/rintermediates.py`. Taking every occupied
