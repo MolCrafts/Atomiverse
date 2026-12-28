@@ -174,12 +174,13 @@ def test_forces_publishes_and_owns_array(h):
         np.testing.assert_allclose(frame["atoms"]["f" + axis], forces[:, i])
     np.testing.assert_allclose(frame["atoms"]["x"], [2.8, 3.5])
     np.testing.assert_array_equal(frame["atoms"]["mass"], [1.008, 1.008])
-    moved = hydrogen(shift=0.1)
-    displaced = method.forces(moved)
+    frame["atoms"]["x"][0] += 0.1
+    displaced = method.forces(frame)
     snapshot = displaced.copy()
     assert not np.allclose(displaced, saved)
     for i, axis in enumerate("xyz"):
-        np.testing.assert_allclose(moved["atoms"]["f" + axis], displaced[:, i])
+        np.testing.assert_allclose(frame["atoms"]["f" + axis], displaced[:, i])
+    frame["atoms"]["x"][0] = 2.8
     np.testing.assert_allclose(method.forces(frame), saved, atol=1e-12, rtol=1e-12)
     np.testing.assert_array_equal(displaced, snapshot)
     np.testing.assert_array_equal(forces, saved)

@@ -538,7 +538,8 @@ The replay uses the periodic benchmark controls (DIIS depth 6, energy
 tolerance 1e−10 Ha, 100 iterations, EPS_DEFAULT 1e−10). CP2K uses Broyden
 mixing with six vectors, α = 0.5, EPS_SCF 1e−10 and 200 iterations.
 The gates above apply separately to the return values and Frame fields.
-The PBEsol replay builds once and runs the original, translated, displaced
+The PBEsol replay builds once at the displaced seed and updates the same Frame.
+It calls forces first at the seed, original, translated, wrapped seed
 and restored coordinates in sequence. The two extra inputs under
 `cp2k-inputs/` change only the first H position from (5.45, 5.15, 4.4)
 Bohr and use portable data filenames. The cell remains (12, 11, 10) Bohr,
@@ -553,7 +554,7 @@ Each new record includes its input path and SHA256. The native moved row
 finishes restored, so only the Python oracle rows use the transformed decks.
 Each starts an independent Quickstep calculation (`qs_energies`,
 `scf_env_do_scf` and `qs_forces`). Compare each force component within
-5e−5 Ha/Bohr without subtracting the net grid force. All gates are absolute.
+1e−5 Ha/Bohr without subtracting the net grid force. All gates are absolute.
 The periodic image must pass both its own and the original pin. A missing
 image record fails even though the two energies coincide. The −0.4 Bohr x
 displacement must pass its own pin and fail both the original energy and
@@ -570,9 +571,9 @@ energy samples at relative strains ±0.002 with the converged density matrix P
 and energy-weighted density W held fixed. The overlap term in E − Tr(W S)
 accounts for the moving basis. Stationarity removes the first-order orbital
 response. Only the diagonal is compared, at 5e−5 Ha/Bohr³ per component.
-PBEsol must also retain signs (+, −, +) except at the displaced geometry,
+PBEsol must also retain signs (+, −, +) except at the displaced geometry and its image,
 where CP2K gives (−, −, +). Both the SCF snapshot and Frame
-energy must agree within 5e−6 Ha. The replay checks publication of σΩ,
+energy must agree within 1e−6 Ha for these PBEsol geometries. The replay checks publication of σΩ,
 including zero shear, after overwriting the metadata with sentinels.
 
 ### Restricted periodic grid contractions

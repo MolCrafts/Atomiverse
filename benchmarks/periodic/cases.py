@@ -465,6 +465,12 @@ def method_spec(method: str) -> Method:
                         ),
                     ]
                 )
+            if boundary or moved:
+                for check in checks:
+                    if check.observable == "energy_hartree":
+                        check.atol = 1e-6
+                    elif check.observable == "forces_hartree_per_bohr":
+                        check.atol = 1e-5
             if boundary:
                 checks += [
                     check.model_copy(update={"observable": f"translated_{check.observable}"})

@@ -17,9 +17,8 @@ FORCE_ATOL_HA_BOHR = 5e-5
 STRESS_ATOL_HA_BOHR3 = 5e-5
 
 
-def frame_at(system, cell, shift):
+def frame_at(system, cell):
     xyz = np.array(system.positions_angstrom)
-    xyz[0] += shift
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -107,8 +106,7 @@ def replay(row, pins, geometries):
         eps_default=model["eps_default"],
     )
     system = row.systems[0]
-    frame = frame_at(system, cell, 0)
-    method.build(frame)
+    frame = frame_at(system, cell)
     pbesol = row.id == "gpw.h2-rks.pbesol"
     changes = (
         geometries
@@ -119,13 +117,38 @@ def replay(row, pins, geometries):
         ]
     )
     steps = [("original", 0, row), *changes, ("restored", 0, row)]
+    if pbesol:
+        image, seed = changes
+        steps = [
+            seed,
+            ("original", 0, row),
+            image,
+            ("wrapped", seed[1] + image[1], seed[2]),
+            ("restored", 0, row),
+        ]
+    if pbesol:
+        frame["atoms"]["x"][0] += seed[1][0]
+    method.build(frame)
+    energy_atol = 1e-6 if pbesol else ENERGY_ATOL_HA
+    force_atol = 1e-5 if pbesol else FORCE_ATOL_HA_BOHR
     for label, shift, reference in steps:
         pin = pins[reference.id] if reference else original
-        frame = frame_at(system, cell, shift)
+        position = np.array(system.positions_angstrom[0]) + shift
+        for axis, value in zip("xyz", position):
+            frame["atoms"][axis][0] = value
         xyz = np.column_stack([frame["atoms"][a] for a in "xyz"])
         if label == "restored":
             np.testing.assert_array_equal(xyz, system.positions_angstrom)
         energies = []
+        forces = method.forces(frame)
+        stored = np.column_stack([frame["atoms"]["f" + a] for a in "xyz"])
+        result = method.last_result
+        if not result.converged:
+            raise RuntimeError("Force SCF did not converge")
+        energies.extend([result.e_total, frame.meta["energy"] / HARTREE_IN_EV])
+        for i, axis in enumerate("xyz"):
+            np.testing.assert_array_equal(frame["atoms"][axis], xyz[:, i])
+        gradients = np.array([forces, stored]) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
         if label == "original" or (pbesol and label != "restored"):
             energy = method.run(frame)
             if not energy.converged or not method.last_result.converged:
@@ -137,15 +160,6 @@ def replay(row, pins, geometries):
                     frame.meta["energy"] / HARTREE_IN_EV,
                 ]
             )
-        forces = method.forces(frame)
-        stored = np.column_stack([frame["atoms"]["f" + a] for a in "xyz"])
-        result = method.last_result
-        if not result.converged:
-            raise RuntimeError("Force SCF did not converge")
-        energies.extend([result.e_total, frame.meta["energy"] / HARTREE_IN_EV])
-        for i, axis in enumerate("xyz"):
-            np.testing.assert_array_equal(frame["atoms"][axis], xyz[:, i])
-        gradients = np.array([forces, stored]) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
         samples = []
         for attempt in range(2):
             if attempt:
@@ -194,11 +208,11 @@ def replay(row, pins, geometries):
         targets = [pin, original] if pbesol and label == "translated" else [pin]
         for target in targets:
             np.testing.assert_allclose(
-                energies, target["energy"], atol=ENERGY_ATOL_HA, rtol=0
+                energies, target["energy"], atol=energy_atol, rtol=0
             )
             for array in gradients:
                 np.testing.assert_allclose(
-                    array, target["forces"], atol=FORCE_ATOL_HA_BOHR, rtol=0
+                    array, target["forces"], atol=force_atol, rtol=0
                 )
             for diagonal in stress:
                 np.testing.assert_allclose(
@@ -206,7 +220,7 @@ def replay(row, pins, geometries):
                 )
                 if pbesol:
                     signs = np.sign(target["stress"])
-                    if label != "displaced":
+                    if label not in ("displaced", "wrapped"):
                         np.testing.assert_array_equal(signs, [1, -1, 1])
                     np.testing.assert_array_equal(np.sign(diagonal), signs)
 

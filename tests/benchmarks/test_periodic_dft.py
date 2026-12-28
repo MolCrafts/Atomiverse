@@ -141,6 +141,14 @@ def test_cp2k_uses_unstrained_energy_and_every_force_row():
                          stress_kind="Numerical")
 
 
+@pytest.mark.parametrize("geometry", ["boundary", "moved"])
+def test_fixed_grid_geometry_limits(geometry):
+    row = next(r for r in SPEC.rows if r.id == f"gpw.h2-rks-{geometry}.pbesol")
+    limits = {"energy_hartree": 1e-6, "forces_hartree_per_bohr": 1e-5, "stress": 5e-5}
+    for check in row.checks:
+        assert check.atol == limits[check.observable.removeprefix("translated_")]
+
+
 def test_boundary_h2_has_cuda_and_reference_checks_for_both_images():
     row = next(row for row in SPEC.rows if row.id == "gpw.h2-rks-boundary.pbesol")
     assert {p.id for p in row.participants} == {"atv.cpu", "atv.cuda", "cp2k.cpu"}

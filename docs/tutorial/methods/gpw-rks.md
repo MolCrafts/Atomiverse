@@ -1114,6 +1114,15 @@ eV/Å. Unconverged forces raise `RuntimeError` without publishing results.
 For concurrent calculations, give each worker its own `GpwDft` and Frame.
 Each calling thread reuses its integration buffers across SCF iterations.
 
+After the example above, move one H by −0.4 Bohr on the same grid and
+request forces directly. The earlier force array remains independent.
+
+```python
+frame["atoms"]["x"][0] = 5.05 * bohr
+moved = method.forces(frame)
+print(method.last_result.e_total, moved)  # about −1.137567 Ha
+```
+
 Reuse the method at new positions. Call `build` again if the ordered atomic
 numbers change. Use a periodic orthorhombic cell and a single density grid.
 Energy and forces also support spin populations (`n_alpha`, `n_beta`),
