@@ -7,6 +7,7 @@
 /// forces, and the `last_*()` methods read the results of the last evaluation
 /// (`method_entry.h`).
 
+#include "bind_modules.h"
 #include "method_entry.h"
 #include "molpy_frame_bridge.h"
 #include "nddo_bindings.h"
@@ -210,7 +211,7 @@ void bind_bcc(nb::module_& m, const char* name)
 
 } // namespace
 
-static void bind_semiempirical(nb::module_& m)
+void bind_semiempirical(nb::module_& m)
 {
     using cpu::semiempirical::AM1;
     using cpu::semiempirical::AM1BCCCharges;
