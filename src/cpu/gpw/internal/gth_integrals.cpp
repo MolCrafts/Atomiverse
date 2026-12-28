@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <vector>
+#include <xtensor/containers/xstorage.hpp>
 
 #include "atomiverse/core/real_harmonics.h"
 
@@ -59,23 +60,6 @@ double shifted_coeff(double d, int l, int k) {
     return binom * (l - k == 1 ? d : std::pow(d, l - k));
 }
 
-/// Coefficients (ascending in t) of (t + d)^l: coeff[k] = C(l,k) d^{l-k}.
-std::vector<double> binom_pow(double d, int l) {
-    std::vector<double> c(l + 1);
-    for (int k = 0; k <= l; ++k)
-        c[k] = shifted_coeff(d, l, k);
-    return c;
-}
-
-std::vector<double> polymul(const std::vector<double>& a,
-                            const std::vector<double>& b) {
-    std::vector<double> r(a.size() + b.size() - 1, 0.0);
-    for (std::size_t i = 0; i < a.size(); ++i)
-        for (std::size_t j = 0; j < b.size(); ++j)
-            r[i + j] += a[i] * b[j];
-    return r;
-}
-
 /// int_{-inf}^{inf} t^m exp(-gamma t^2) dt; zero for odd m.
 double gauss_moment(int m, double gamma) {
     if (m % 2 != 0)
@@ -101,7 +85,7 @@ double integral_1d(const std::array<G1, N>& gs) {
     const double pref = std::exp(-s / gamma);
 
     // A nonlocal projector has only two factors. Contract each even
-    // coefficient directly with its moment, in the same order as polymul.
+    // coefficient directly with its moment.
     if constexpr (N == 2) {
         const auto& [a, b] = gs;
         double sum = 0.0;
@@ -115,13 +99,26 @@ double integral_1d(const std::array<G1, N>& gs) {
         return pref * sum;
     }
 
-    std::vector<double> poly{1.0};
-    for (const auto& g : gs)
-        poly = polymul(poly, binom_pow(Q - g.c, g.l));
-
-    double res = 0.0;
-    for (std::size_t m = 0; m < poly.size(); ++m)
-        res += poly[m] * gauss_moment(static_cast<int>(m), gamma);
+    // Local potential: multiply by each (t + Q - c) in descending
+    // degree order. Inline storage grows for higher angular momenta.
+    xt::svector<double, 16> poly{1.0};
+    for (const auto& g : gs) {
+        const double shift = Q - g.c;
+        for (int power = 0; power < g.l; ++power) {
+            const double leading = poly.back();
+            poly.push_back(leading);
+            for (std::size_t j = poly.size() - 2; j > 0; --j)
+                poly[j] = poly[j - 1] + shift * poly[j];
+            poly[0] *= shift;
+        }
+    }
+    // Even Gaussian moments obey M_m = (m - 1) M_{m-2} / (2 gamma).
+    double moment = std::sqrt(kPi / gamma);
+    double res = poly[0] * moment;
+    for (std::size_t m = 2; m < poly.size(); m += 2) {
+        moment *= (m - 1) / (2.0 * gamma);
+        res += poly[m] * moment;
+    }
     return pref * res;
 }
 
