@@ -863,8 +863,8 @@ const G0W0Result& gw = mk.g0w0();   // gw.gap_ev, gw.mf_gap_ev, gw.ip_ev, gw.ea_
 | SCF | converged; `n_kpts = 2`; `C_k.size() = 2` | hard | |
 | \(E_{\mathrm{SCF}}\) | **−15.5751660198 Ha** (7 iters) | setup | |
 | KS min-direct gap | **1.561055 eV** | finite > 0 | |
-| **QP min-direct gap** | **10.820328 eV** | **0.5 eV** | frozen Atomiverse band; not a CP2K digit |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.047839 / +0.445479 Ha | HOMO < LUMO | report \(k\) |
+| **QP min-direct gap** | **10.332326 eV** | **0.5 eV** | frozen Atomiverse band; not a CP2K digit |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.056105 / +0.435811 Ha | HOMO < LUMO | report \(k\) |
 | Newton | `converged == true` | hard | all orbits, all \(k\) |
 | RI / counts | `ri == true`; `n_occ = 8`; `n_virt = 2` | hard | |
 | Wall (SCF + G0W0, OMP=4) | ~10 s | ≤ 60 s | `perf_exempt` |
@@ -928,8 +928,8 @@ const G0W0Result& gw = mk.g0w0();   // gw.n_kpts == 2; gw.gap_ev = min_k direct 
 | -------- | -----------------: | --- | ----- |
 | \(E_{\mathrm{SCF}}\) (2k UKS-PBE) | **−15.5751660198 Ha** | info | 7 iters; ≡ RKS multi-k |
 | KS min-direct gap α | **1.561055 eV** | > 0 | ≡ RKS multi-k |
-| **min-direct QP gap α** | **10.820328 eV** | \|gap − 10.820328\| ≤ **0.5 eV** | equal to the RKS value ([periodic-gw-finite-q](#periodic-gw-finite-q)) |
-| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.047839 / +0.445479 Ha | HOMO < LUMO | report \(k\) |
+| **min-direct QP gap α** | **10.332326 eV** | \|gap − 10.332326\| ≤ **0.5 eV** | equal to the RKS value ([periodic-gw-finite-q](#periodic-gw-finite-q)) |
+| \(\varepsilon_{\mathrm{HOMO}}^{\mathrm{QP}}\) / \(\varepsilon_{\mathrm{LUMO}}^{\mathrm{QP}}\) | +0.056105 / +0.435811 Ha | HOMO < LUMO | report \(k\) |
 | \(n_{\mathrm{occ}}\) / \(n_{\mathrm{virt}}\) / `n_kpts` / `ri` / Newton | 8 / 4 / 2 / true / converged | exact | `C_k.size()==C_k_beta.size()==n_kpts` |
 | Wall (SCF + UGW) | **~16 s** | ≤ 60 s | `perf_exempt` |
 
