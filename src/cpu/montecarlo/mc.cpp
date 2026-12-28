@@ -57,7 +57,19 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget) {
     return completed;
 }
 
+void MC::publish_schedule_(cpu::Context& context) {
+    // Movers size their rollback storage before the first proposal.
+    context.mc.proposal = &proposal_;
+}
+
 void MC::build_on(cpu::Runtime& runtime) {
+    auto& proposal = runtime.context().mc.proposal;
+    struct Restore {
+        Transaction*& slot;
+        Transaction* parent;
+        ~Restore() { slot = parent; }
+    } restore{proposal, proposal};
+    publish_schedule_(runtime.context());
     Driver<Phase>::build_on(runtime);
     bootstrapped_ = false;
 }

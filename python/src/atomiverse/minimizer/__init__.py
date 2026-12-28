@@ -147,6 +147,9 @@ _OPTIMIZER_TYPES: tuple[type, ...] = (
     _cpp.JointIsotropicRelax,
 )
 
+if hasattr(_cpp, "EigenvectorFollowing"):
+    _OPTIMIZER_TYPES += (_cpp.EigenvectorFollowing,)
+
 # Criterion types accepted by add_criterion, likewise unconditional
 # (`cpu/driver/criteria.h` is part of the driver, not of a method domain).
 _CRITERION_TYPES: tuple[type, ...] = (
@@ -154,6 +157,9 @@ _CRITERION_TYPES: tuple[type, ...] = (
     _cpp.PressureConverged,
     _cpp.StressConverged,
 )
+
+if hasattr(_cpp, "SaddleConverged"):
+    _CRITERION_TYPES += (_cpp.SaddleConverged,)
 
 _PHASE_DISPATCH: dict[type, str] = {
     _cpp.PairLJCut: "add_pair_lj_cut",
@@ -195,8 +201,11 @@ class Minimize:
         harmonic bonds with LBFGS, FIRE, SteepestDescent or fixed-step Fletcher–Reeves
         CG and ForceConverged. AM1, RM1, MNDO and PM3 require SteepestDescent.
         For orthorhombic harmonic bonds, use AnisotropicCellRelax with
-        StressConverged. The relax and check masks are independent. Combining
-        electronic evaluators with CUDA LBFGS, CG, FIRE or AnisotropicCellRelax
+        StressConverged. The relax and check masks are independent.
+        JointIsotropicRelax scales the displaced atoms and the box together.
+        Add PressureConverged and ForceConverged for simultaneous convergence.
+        Both cell optimizers require periodic harmonic bonds on CUDA. Combining
+        electronic evaluators with CUDA LBFGS, CG, FIRE or either cell optimizer
         raises ValueError in either registration order. For PairLJCut use
         LBFGS and install a NeighborList with set_neighbor.
     """
@@ -229,6 +238,10 @@ class Minimize:
     def set_optimizer(self, component: object) -> Minimize:
         """Install the optimizer (``Minimize::set_optimizer``).
 
+        For a saddle, install an EigenvectorFollowing search with its
+        set_force_fn callback and add SaddleConverged(search). Match the
+        Frame units and use no additional components.
+
         The slot is singular — ``SteepestDescent``, ``LBFGS``, ``CG``, ``FIRE`` and the four
         variable-cell relaxers are alternatives. Pair a cell relaxer with
         ``PressureConverged`` or ``StressConverged``. For joint relaxation,
@@ -245,10 +258,11 @@ class Minimize:
                     _cpp.FIRE,
                     _cpp._CudaSteepestDescent,
                     _cpp.AnisotropicCellRelax,
+                    _cpp.JointIsotropicRelax,
                 ),
             ):
                 raise TypeError(
-                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG or AnisotropicCellRelax"
+                    "CUDA Minimize accepts LBFGS, FIRE, SteepestDescent, fixed-step CG, AnisotropicCellRelax or JointIsotropicRelax"
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
@@ -315,11 +329,6 @@ class Minimize:
         All convergence requirements must pass on the same step. A stop
         request takes precedence even when all requirements pass.
         """
-        if self.device == "cuda" and type(criterion) not in (
-            _cpp.ForceConverged,
-            _cpp.StressConverged,
-        ):
-            raise TypeError("CUDA Minimize supports ForceConverged or StressConverged")
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
             raise TypeError(

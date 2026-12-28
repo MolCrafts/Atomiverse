@@ -729,7 +729,21 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     dm0[mu, n+mu] = dm0[n+mu, mu] = c*s
                 if cp is not None:
                     dm0 = cp.asarray(dm0)
-            energy = float(mf.kernel(dm0=dm0))
+            driver = row.model.get("pyscf_diis_driver")
+            if driver:
+                from functools import partial
+                from types import SimpleNamespace
+
+                import scipy.linalg
+                from pyscf.lib import diis
+
+                # Only DIIS.extrapolate uses this module binding. Leave orbital
+                # and overlap diagonalization on SciPy's standard drivers.
+                solver = SimpleNamespace(eigh=partial(scipy.linalg.eigh, driver=driver))
+                with pyscf.lib.temporary_env(diis, scipy=SimpleNamespace(linalg=solver)):
+                    energy = float(mf.kernel(dm0=dm0))
+            else:
+                energy = float(mf.kernel(dm0=dm0))
             if row.task == "initial_energy":
                 if not np.isfinite(energy):
                     raise ScientificFailure("Nonfinite PySCF input-density energy")
@@ -929,6 +943,8 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                             direct_scf=bool(mf.direct_scf), max_memory_MiB=float(mf.max_memory),
                             level_shift=float(mf.level_shift), final_residuals="not_exposed_by_adapter",
                             solver_type=type(mf).__module__ + "." + type(mf).__name__)
+            if driver:
+                settings["pyscf_diis_driver"] = driver
             for field in oracle_controls:
                 if field in row.model:
                     settings[field] = getattr(mf, field)

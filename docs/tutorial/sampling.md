@@ -345,10 +345,10 @@ state. A draw with no valid reverse candidate is rejected.
 
 Select an ordered path of distinct tags. Each consecutive pair must share
 exactly one bond. Extra bonds between selected tags, including a ring
-closure, are invalid. Other atoms stay put, even when bonded to moving
+closure, are invalid. By default, other atoms stay put, even when bonded to moving
 beads. Their bonds can stretch and their interactions contribute to the
 trial energy. Use flexible bonds. A list of paths offers alternatives for
-one attempt and cannot move a fork as a unit.
+one attempt. The mover chooses one path uniformly.
 
 Here tag 4 stays fixed while tags 1 and 2 move. For terminal growth, use
 `av.CBMCMove([(0, 1, 2)], 4, 0.5, 1.0)` instead. Tag 3 then stays fixed
@@ -381,13 +381,50 @@ mc.run(frame, 10)
 print(mc.accepts(), mc.current_energy(), frame["atoms"]["y"][4])
 ```
 
+### Move side trees with their attachment sites
+
+Set `move_branches=True` on either mover to preserve the shape of every
+side tree attached to a moving bead. Each trial translates the tree by
+its bead's displacement, including periodic image changes. Trees on
+fixed anchors stay put. A moving tree must have exactly one attachment
+to the selected path. Cycles, duplicate bonds and connections to a
+second path bead raise an error before any coordinates change.
+
+Using the frame above, tag 4 now follows tag 1. In terminal growth
+with path `(0, 1, 2)`, tag 3 would also follow tag 2.
+
+```python
+move = av.ExtendedCBMCMove([(0, 1, 2, 3)], 4, 0.5, 1.0, move_branches=True)
+mc = av.MC(1.0, 191, units="lj")
+mc.set_evaluator(av.BondHarmonic([2.0], [1.0]))
+mc.set_mover(move)
+mc.run(frame, 1)
+if move.last_proposal is not None:
+    print(mc.accepts(), move.last_proposal["log_ratio"])
+```
+
+The read-only `last_proposal` property returns a snapshot even after a
+Metropolis rejection. It returns `None` before the first attempt or when
+a pool cannot produce a proposal. Reshape `forward` and `reverse` to
+`(-1, trials)` for one row of probabilities per moving path bead.
+`chosen` gives zero-based forward indices. Reverse index zero represents
+the old bead. `log_forward` and `log_reverse` give the natural logarithms
+of the unshifted weight sums per bead. `log_ratio` is the log reverse
+over forward proposal density, before the physical energy correction.
+
 ### Closure moves
 
-ConRot and parallel rotation use local deterministic closure followed by
-a reverse solve to verify the same branch. The acceptance correction is
-the ratio of inverse closure Jacobians. The move is rejected if closure
-is singular, fails in either direction or changes the nearest periodic
-image of an affected bond.
+Use `all_roots=True` to draw uniformly from all admissible closures for a
+given driver rotation. ConRot fixes both end pairs. Parallel rotation
+translates the entire outgoing component without rotating it. Both moves
+preserve backbone bond lengths and bends. A solution that changes the
+nearest periodic image of a bond is excluded before counting.
+
+The mover also solves the reverse problem with the opposite driver angle.
+It must recover the initial geometry exactly once. Singular or unresolved
+closures and empty sets leave the frame unchanged. For example, a tangent
+intersection has no regular proposal density. ConRot can also reject a
+trial if the search reaches its subdivision limit.
 
 Topology-changing moves require a target ensemble over both coordinates and
 bond graphs. `GeneralizedReptationMove` samples the Boltzmann weight of the
@@ -446,7 +483,7 @@ $(|v|^2-|u|^2)/(2\sigma^2)-\beta\Delta U$. Bending enters through
 the energy change. An accepted transfer changes both connectivity blocks
 and preserves atom tags.
 
-### Try a local closure move
+### Sample all closure roots
 
 For a linear chain, supply eight consecutive tags to `ConRotMove` or six
 to `ParallelRotationMove`. This example uses the default zero-based tags.
@@ -477,19 +514,28 @@ frame["atoms"], frame["bonds"] = atoms, bonds
 
 mc = av.MC(1.0, seed=1, units="lj")
 mc.set_evaluator(av.BondHarmonic([0.75], [1.0]))
-mc.set_mover(av.ConRotMove(paths=[list(range(8))], max_angle=0.2))
+move = av.ConRotMove(paths=[list(range(8))], max_angle=0.2, all_roots=True)
+mc.set_mover(move)
 mc.run(frame, 1)
 print(mc.attempts(), mc.attempts("displace"), mc.accepts("displace"))
+print(move.forward_count, move.reverse_count, move.log_proposal_ratio)
 ```
 
 To try parallel rotation, replace the mover with
-`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01)`.
-Both movers follow one local root. They do not enumerate every solution.
-Even at equal energy, a proposed displacement is accepted with probability
-`min(1, D_old / D_new)`, where `D` is the absolute determinant of the
-closure derivatives with respect to the dependent torsions. Failed closure
-counts as an attempt without a displacement. A rejected displacement restores
-the accepted coordinates and energy.
+`av.ParallelRotationMove(paths=[list(range(6))], max_angle=0.01, all_roots=True)`.
+Angles are in radians. If the forward and reverse sets contain `Nf` and
+`Nr` solutions, Metropolis accepts with probability
+`min(1, exp(-β ΔU) (D_old / D_new) (Nf / Nr))`. Here `D` is the absolute
+determinant of the closure derivatives with respect to dependent torsions.
+For example, ten forward choices and eight reverse choices multiply the
+determinant ratio by 1.25.
+
+Omitting `all_roots` follows one local solution and checks that the reverse
+solve retraces it. Both counts then equal one. The read-only
+`log_proposal_ratio` excludes the energy term. All three properties describe
+the last valid proposal even if Metropolis rejected it and restored the
+coordinates, images and energy. They return `None` before the first attempt
+and after a failed closure.
 
 ## Exchange terminal sites
 

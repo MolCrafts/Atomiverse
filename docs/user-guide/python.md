@@ -772,16 +772,23 @@ frame.box = molpy.Box.cube(12)
 atoms = molpy.Block()
 for axis, end in zip("xyz", [3.4, 2.2, 2.1]):
     atoms.insert(axis, np.array([2.0, end]))
+    atoms.insert("v" + axis, np.zeros(2))
+atoms.insert("mass", np.ones(2))
 atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
 frame["atoms"] = atoms
 
 rows = [av.LJTypeCoeff(0, 0, 0.7, 1.1), av.LJTypeCoeff(1, 1, 1.3, 0.95)]
 pair = av.PairLJPME(rows, cutoff=4, alpha=0.67, mesh=(24, 24, 24),
                     mix=av.LJMix.arithmetic)
-driver = av.Evaluate(units="lj")
+device = "cuda"  # Set to "cpu" for a host run.
+driver = av.Evaluate(device=device, units="lj")
 driver.set_neighbor(av.NeighborList(4, 0.3)).set_evaluator(pair)
 driver.run(frame)
 print(frame.meta["energy"], frame.meta["stress"])
+
+md = av.MD(device=device, units="lj", dt=1e-5)
+md.set_neighbor(av.NeighborList(4, 0.3)).set_evaluator(pair)
+md.set_thermo(1, keywords=["pe", "press"]).run(frame, 1)
 ```
 
 Supply one diagonal row per zero-based type, with epsilon in energy units
@@ -804,7 +811,56 @@ To inspect the split, run separate evaluations with
 the self and zero-mode terms. Their energies, forces and extensive virials
 sum to the full result. Use the same pair and neighbor settings with local
 single-rank `MD.set_evaluator` and `MD.set_neighbor`. Each driver owns its
-FFT plans. The MPI launcher cannot serialize this evaluator.
+FFT plans. Request `press` to compute the virial on output steps. The MPI
+launcher cannot serialize this evaluator or custom thermo columns.
+
+## Solvation in a fixed sphere
+
+Use `PbSphere` for the electrostatic reaction of an isolated spherical
+dielectric boundary with a linearized Poisson–Boltzmann exterior. It includes
+each charge's own reaction field. Add direct Coulomb interactions separately
+if needed. There is no nonpolar energy or molecular surface calculation.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(30)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1], dtype=np.int32))
+atoms.insert("charge", np.array([1.0]))
+for axis, value in zip("xyz", [11.0, 7.0, 11.0]):
+    atoms.insert(axis, np.array([value]))
+frame["atoms"] = atoms
+pb = av.PbSphere(center=[8, 9, 10], radius=10, solute_dielectric=2,
+                 solvent_dielectric=78.5, kappa=0.125, order=48)
+av.Evaluate(units="metal").set_evaluator(pb).run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+Alternatively call `av.single_point(frame, pb)`. The center and radius use
+run lengths (Å here), and `kappa` is the exterior inverse Debye length
+(Å⁻¹ here). Zero selects an unscreened solvent. Use positive relative
+permittivities and leave the global dielectric at one. All finite charges
+must be on one rank and strictly inside the sphere at every evaluation.
+
+`PbSphere` uses the coordinates it receives without adding periodic images.
+When you add a neighbor list for direct Coulomb interactions, the driver
+wraps charges into the primary cell before evaluation. The cavity center
+stays fixed. Translate the center and all charges together so the charges
+remain in the same primary image as the center throughout the run. Placing
+the entire sphere inside the cell ensures this.
+
+Increase the maximum degree `order` until energy and forces stabilize,
+especially near the boundary. Order zero keeps only the monopole.
+
+The fixed cavity can absorb momentum, so forces need not sum to zero.
+The extensive virial in `frame.meta["stress"]` uses displacements from
+the center, deforming the charge coordinates while keeping the center
+and radius fixed.
 
 ## OBC-I and OBC-II implicit solvent
 
@@ -1797,6 +1853,22 @@ result = opt.run(frame, 8)
 print(result.iterations, frame.box.lengths)  # One step to 18, 16, 16 Å
 ```
 
+To move both atoms and the cell, continue with the periodic frame above.
+The new spring has a longer rest length. The largest atomic displacement
+before scaling is 0.01 Å. Each edge changes by at most 2% per step.
+On CUDA use local periodic harmonic bonds without fixed atoms.
+A zero gain (`alpha0=0`) holds the cell constant during the atomic step.
+
+```python
+opt = av.Minimize(device="cuda", units="metal")
+opt.set_optimizer(av.JointIsotropicRelax(P_target=0, atom_step=0.01, max_scale=0.02))
+opt.set_evaluator(Harmonic([2.0], [2.5]))
+opt.add_criterion(av.PressureConverged(P_target=0, ptol=1e-12))
+opt.add_criterion(av.ForceConverged())
+result = opt.run(frame, 8)
+print(result.iterations, result.converged)
+```
+
 For a shear step, choose an evaluator that supports triclinic cells.
 `TriclinicCellRelax` drives all six stress components toward zero.
 It halves the off-diagonal strain entries before applying the component
@@ -2479,6 +2551,7 @@ own.
 | `set_evaluator` | `PairCoulCut(cutoff, s12=1, s13=1, s14=1, coulomb=None)` | Truncated Coulomb — complete on its own; needs a per-atom `charge` column [e] |
 | `set_evaluator` | `CoulLong(alpha, cutoff)` | Ewald/PME **real-space** half; `alpha` [1/Å] must match its reciprocal partner |
 | `set_evaluator` | `KSpacePME(alpha, grid_spacing=1.0, order=6)` | Ewald/PME **reciprocal-space** half; only on `ATV_BUILD_KSPACE=ON` wheels |
+| `set_evaluator` | `PairZBL(inner, outer)` | [Screened nuclear repulsion](#zbl-nuclear-repulsion) from atomic numbers |
 | `set_evaluator` | `PairMieCut(epsilon, sigma, n, m, cutoff)` | [Normalized Mie potential](#mie-pairs) with optional energy shift and per-type mixing |
 | `set_evaluator` | `PairTable(radii, energy, force, length)` | [Linear pair tables](#linear-pair-tables) with independent energy and radial force columns |
 | `set_evaluator` | `PairMorse(D, alpha, r0, cutoff)` | Morse well `D(1−e^{−α(r−r₀)})²`, shifted at the cutoff. `D` [eV], `alpha` [1/Å], `r0` [Å], `cutoff` [Å] |
@@ -2577,7 +2650,8 @@ for key, value in zip(("atomi", "atomj", "atomk", "type_id"), (0, 1, 2, 0)):
     angles.insert(key, np.array([value], dtype=np.uint64))
 frame["angles"] = angles
 
-sim = av.Evaluate(device="cpu", units="metal")
+device = "cpu"  # Set to "cuda" for a GPU run.
+sim = av.Evaluate(device=device, units="metal")
 sim.set_evaluator(av.AngleCosineSquared([2.0], [math.radians(60)]))
 sim.run(frame)
 assert math.isclose(frame.meta["energy"], 0.5)
@@ -2587,7 +2661,8 @@ Each triple uses zero-based atom rows with `atomj` at the center.
 The angle `type_id` selects a row in both coefficient lists. Both lists must
 be finite, nonempty and equally long. A zero-length arm raises an error.
 Collinear arms of nonzero length have zero force. The same evaluator works
-with local `MD.set_evaluator`. MPI launcher serialization is unavailable.
+with local `MD.set_evaluator` and occupies the single angle slot on CUDA.
+MPI launcher serialization is unavailable.
 
 #### CHARMM angles
 
@@ -2743,6 +2818,51 @@ unordered pair of zero-based `atoms.type_id` values through the largest
 type exactly once to `(radii, energy, force, cutoff, fprime, rsq)`.
 Use `None` for default cutoff or slopes. There is no mixing. Cover the
 largest radius returned by `pair.cutoff` with the neighbor list.
+
+#### ZBL nuclear repulsion
+
+Use `PairZBL(inner, outer)` (also `atomiverse.potentials.pair.ZBL`) for
+short-range nuclear collisions. Both lengths use the run units and must
+satisfy `0 < inner < outer`. Supply physical units or a physical reference
+for reduced units. Each atom needs an integer `atomic_number` from 1 to 118.
+Partial charges, force-field types, dielectric screening and special-bond
+weights do not scale this interaction. Coincident nuclei raise an error.
+
+The bare interaction is \(V(r)=k_e e^2 Z_i Z_j \phi(r/a)/r\), with
+\(a=0.46850\,\mathrm{Å}/(Z_i^{0.23}+Z_j^{0.23})\) and
+\(\phi(x)=0.02817e^{-0.20162x}+0.28022e^{-0.40290x}
++0.50986e^{-0.94229x}+0.18175e^{-3.19980x}\).
+A constant shifts the core energy. Starting at `inner`, a quartic
+correction brings energy, force and curvature smoothly to zero at
+`outer`. At and beyond `outer` the pair contributes exactly zero. Just
+inside it, direct screening exponentials and the LAMMPS metal operation
+order preserve the small residual before conversion to run units.
+Use a neighbor list covering `outer` with Evaluate or local MD.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+from atomiverse.neighbor import NeighborList
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("mass", np.array([16.0, 28.0]))
+atoms.insert("atomic_number", np.array([8, 14], dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 4.75]))
+atoms.insert("y", np.array([4.0, 4.5]))
+atoms.insert("z", np.array([4.0, 4.25]))
+frame["atoms"] = atoms
+pair = av.PairZBL(inner=1.0, outer=3.0)
+sim = av.Evaluate(device="cpu", units="metal")
+sim.set_neighbor(NeighborList(pair.cutoff, 0.3))
+sim.set_evaluator(pair)
+sim.run(frame)
+print(frame.meta["energy"])  # eV
+```
 
 #### Mie pairs
 
@@ -3518,6 +3638,22 @@ print(result.energy)      # [Ry]
 print(result.converged, result.iterations)
 ```
 
+### Charge density cutoff
+
+```python
+from atomiverse.pw import GthPseudopotential, PW
+
+si = GthPseudopotential(14, "GTH-PBE-q4")
+pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, ecutrho_ry=72)
+assert pw.ecutrho_ry == 72
+```
+
+The read-only `ecutrho_ry` gives the resolved density cutoff in Ry.
+Omitting it or passing `None` selects four times `ecut_ry`. PW requires
+a finite value at least this large to keep all norm-conserving orbital
+products, including when QE would accept a smaller value with a warning.
+Increasing it can raise FFT memory and runtime without adding orbital modes.
+
 ### Periodic GPW with Grimme D2
 
 For a neutral closed-shell Γ calculation, pass a `pw.D2` to
@@ -3720,9 +3856,14 @@ Python-side run therefore wants a small cell, a low `ecut_ry` and a modest
 
 | Member | What it takes |
 |--------|---------------|
-| `potentials` | Sequence of immutable `GthPseudopotential(atomic_number, name)` and `UpfPseudopotential(path)` providers, keyed by atomic number. GTH selects a published table for an explicit element; UPF loads its declared element and integral valence once. |
+| `potentials` | Ordered sequence of immutable `GthPseudopotential(atomic_number, name)` and `UpfPseudopotential(path)` providers. Each position is a zero-based provider slot. GTH selects a published table for an explicit element; UPF loads its declared element and integral valence once. |
 
-Supply exactly one provider for each element in the Frame. A single
+To use multiple providers for the same element, set `atoms.pw_species` to a
+`uint64` column of zero-based indices into `potentials`. Each selected
+provider must match the atom’s `atomic_number`. Without this column, supply
+exactly one provider for each element in the Frame.
+
+A single
 calculation can combine GTH and NC-UPF providers. XML NC-UPF nonlinear core
 corrections are applied; USPP, PAW and spin-orbit channels are rejected at
 admission. The CPU PW path uses one

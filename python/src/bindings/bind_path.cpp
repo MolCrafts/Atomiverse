@@ -1,5 +1,7 @@
+#include "bind_eigenvector_following.h"
 #include "frame_guards.h"
 #include "molpy_frame_bridge.h"
+#include <type_traits>
 
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -14,6 +16,9 @@
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/path/path_driver.h"
 #include "atomiverse/cpu/path/string_method.h"
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#include "atomiverse/cuda/path/string_method.cuh"
+#endif
 #include "atomiverse/cpu/potentials/bond_harmonic.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -178,13 +183,14 @@ struct PythonIrc {
 };
 
 // Preserve input-only molpy fields when exporting native image snapshots.
-struct PythonString {
-    cpu::path::StringMethod method;
+template <class Method>
+struct StringBinding {
+    Method method;
     nb::object prototype;
     std::vector<double> coordinates;
     bool running = false;
 
-    PythonString(int count, double step, int budget, double tolerance)
+    StringBinding(int count, double step, BigInt budget, double tolerance)
         : method(count, step, budget, tolerance) {}
 
     void require_idle() const {
@@ -219,7 +225,7 @@ struct PythonString {
         });
     }
 
-    int run(nb::object start, nb::object end) {
+    BigInt run(nb::object start, nb::object end) {
         require_idle();
         auto a = cpu::from_molpy(*borrow_molpy_frame(start));
         auto b = cpu::from_molpy(*borrow_molpy_frame(end));
@@ -360,7 +366,89 @@ struct NEB {
 };
 } // namespace
 
+template <class Method>
+static void bind_string(nb::module_& m, const char* name) {
+    using PythonString = StringBinding<Method>;
+    nb::class_<PythonString> cls(m, name,
+                                 "Fixed-image Cartesian string. Step is "
+                                 "length/force and f_tol is force.");
+    cls.def(nb::init<int, double, BigInt, double>(), nb::arg("n_images") = 12,
+            nb::arg("step") = 0.01, nb::arg("max_iter") = 200,
+            nb::arg("f_tol") = 0.05)
+        .def(
+            "use_muller_brown",
+            [](PythonString& s) {
+                s.require_idle();
+                s.method.use_muller_brown();
+            },
+            "Select the one-particle dimensionless Müller–Brown surface.")
+        .def(
+            "use_double_well",
+            [](PythonString& s, double coupling) {
+                s.require_idle();
+                s.method.use_double_well(coupling);
+            },
+            nb::arg("coupling") = 0.0,
+            "Sum (x*x-1)**2 + (y*y+z*z)/2 plus coupling*r**2/2 between "
+            "adjacent rows in model units.")
+        .def(
+            "projected_force",
+            [](const PythonString& s, int i) {
+                s.require_idle();
+                return s.method.projected_force(i);
+            },
+            nb::arg("i"),
+            "Copy atom-major xyz forces normal to the string at interior "
+            "image i before the last update.")
+        .def("run", &PythonString::run, nb::arg("start_frame"),
+             nb::arg("end_frame"),
+             "Return completed updates between fixed endpoints with matching "
+             "units, cells, atom rows, tags and optional types and species.")
+        .def(
+            "image",
+            [](const PythonString& s, int i) {
+                s.require_idle();
+                cpu::Frame f;
+                s.method.image(i, f);
+                auto copy = s.prototype.attr("copy")();
+                cpu::to_molpy(f, *borrow_molpy_frame(copy));
+                return copy;
+            },
+            nb::arg("i"),
+            "Copy a final Frame with physical energy and forces (zero-based).")
+        .def(
+            "energy",
+            [](const PythonString& s, int i) {
+                s.require_idle();
+                return s.method.energy(i);
+            },
+            nb::arg("i"), "Final physical energy at image i.")
+        .def(
+            "max_energy",
+            [](const PythonString& s) {
+                s.require_idle();
+                return s.method.max_energy();
+            },
+            "Largest final physical energy.")
+        .def_prop_ro("converged",
+                     [](const PythonString& s) {
+                         s.require_idle();
+                         return s.method.converged();
+                     })
+        .def_prop_ro("n_images",
+                     [](const PythonString& s) { return s.method.n_images; });
+    if constexpr (std::is_same_v<Method, cpu::path::StringMethod>)
+        cls.def(
+            "set_force_fn", &PythonString::set_force_fn, nb::arg("fn"),
+            "Fill meta['energy'] and atoms fx, fy, fz on each supplied Frame "
+            "snapshot.");
+}
 void bind_path(nb::module_& m) {
+    ATV::python::bind_eigenvector_following(m);
+    bind_string<cpu::path::StringMethod>(m, "StringMethod");
+#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+    bind_string<ATV::cuda::path::StringMethod>(m, "CudaStringMethod");
+#endif
     nb::class_<PythonIrc>(m, "Irc",
                           "Unit-mass intrinsic reaction coordinate on the "
                           "dimensionless Müller–Brown surface. Backtracking "
@@ -436,59 +524,6 @@ void bind_path(nb::module_& m) {
             [](const PythonIrc& s, BigInt i) { return s.image(i, false); },
             nb::arg("i"), "Copy evaluated Frame i, starting at zero.");
 
-    nb::class_<PythonString>(m, "StringMethod",
-                             "Fixed-image Cartesian string. Step is "
-                             "length/force and f_tol is force.")
-        .def(nb::init<int, double, int, double>(), nb::arg("n_images") = 12,
-             nb::arg("step") = 0.01, nb::arg("max_iter") = 200,
-             nb::arg("f_tol") = 0.05)
-        .def(
-            "use_muller_brown",
-            [](PythonString& s) {
-                s.require_idle();
-                s.method.use_muller_brown();
-            },
-            "Select the one-particle dimensionless Müller–Brown surface.")
-        .def("set_force_fn", &PythonString::set_force_fn, nb::arg("fn"),
-             "Fill meta['energy'] and atoms fx, fy, fz on each supplied Frame "
-             "snapshot.")
-        .def("run", &PythonString::run, nb::arg("start_frame"),
-             nb::arg("end_frame"),
-             "Return completed updates between fixed endpoints with matching "
-             "units, cells, atom rows, tags and optional types and species.")
-        .def(
-            "image",
-            [](const PythonString& s, int i) {
-                s.require_idle();
-                cpu::Frame f;
-                s.method.image(i, f);
-                auto copy = s.prototype.attr("copy")();
-                cpu::to_molpy(f, *borrow_molpy_frame(copy));
-                return copy;
-            },
-            nb::arg("i"),
-            "Copy a final Frame with physical energy and forces (zero-based).")
-        .def(
-            "energy",
-            [](const PythonString& s, int i) {
-                s.require_idle();
-                return s.method.energy(i);
-            },
-            nb::arg("i"), "Final physical energy at image i.")
-        .def(
-            "max_energy",
-            [](const PythonString& s) {
-                s.require_idle();
-                return s.method.max_energy();
-            },
-            "Largest final physical energy.")
-        .def_prop_ro("converged",
-                     [](const PythonString& s) {
-                         s.require_idle();
-                         return s.method.converged();
-                     })
-        .def_prop_ro("n_images",
-                     [](const PythonString& s) { return s.method.n_images; });
     nb::class_<NEB>(m, "NEB",
                     "Cartesian nudged elastic band. Use matching tagged bond "
                     "Frames in one unit style. Spring is energy/length², ftol "

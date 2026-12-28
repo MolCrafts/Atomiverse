@@ -2,6 +2,7 @@
 /// @brief molpy.Frame <-> canonical CPU block Frame.
 
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
+#include "atomiverse/core/pw_species.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
@@ -93,12 +94,12 @@ Columns validate_exchange_schema(const molrs::FrameRef& src,
     // molecule (`formal_charge`, `h_count`, `is_aromatic`, and a bond's
     // `bond_type` / `bond_number` class): graph annotations, not physics.
     auto atoms = validate_columns(
-        src, "atoms", {"x",       "y",           "z",         "vx",
-                       "vy",      "vz",          "fx",        "fy",
-                       "fz",      "mass",        "charge",    "atomic_number",
-                       "type_id", "type",        "element",   "formal_charge",
-                       "h_count", "is_aromatic", "tag",       "ix",
-                       "iy",      "iz",          "group_mask"},
+        src, "atoms", {"x",       "y",           "z",          "vx",
+                       "vy",      "vz",          "fx",         "fy",
+                       "fz",      "mass",        "charge",     "atomic_number",
+                       "type_id", "type",        "element",    "formal_charge",
+                       "h_count", "is_aromatic", "tag",        "ix",
+                       "iy",      "iz",          "group_mask", "pw_species"},
         fixed, qm_mask, intermediate);
     validate_columns(
         src, "bonds",
@@ -119,8 +120,7 @@ bool has_column(const Columns& columns, std::string_view key) {
     return false;
 }
 
-/// @brief Read one optional per-atom identity column (`atomic_number` /
-///        `type_id`, molpy UInt) into its `int` Frame column.
+/// @brief Read an optional molpy UInt identity column into its int Frame column.
 /// @param max Largest value the column may hold (118 for Z).
 /// @return False when the source does not carry the column.
 bool copy_identity(const molrs::FrameRef& src, const Columns& columns,
@@ -191,20 +191,6 @@ std::vector<TagInt> endpoint_tags(const molrs::FrameRef& src, const char* block,
     for (auto row : rows)
         result.push_back(tags[row]);
     return result;
-}
-
-template <typename T>
-void write_f64(molrs::FrameRef& dst, const char* key, const T* source, int n) {
-    const auto size = static_cast<std::size_t>(n);
-    if constexpr (std::is_same_v<T, double>) {
-        molrs::frame_set_column_f64(dst, "atoms", key,
-                                    ::rust::Slice<const double>(source, size));
-    } else {
-        const std::vector<double> values(source, source + n);
-        molrs::frame_set_column_f64(
-            dst, "atoms", key,
-            ::rust::Slice<const double>(values.data(), size));
-    }
 }
 
 std::span<const std::int32_t> read_i32(const molrs::FrameRef& src,
@@ -378,6 +364,14 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
             frame.span(kAtom_type), n))
         frame.block("atoms").erase(kAtom_type.key);
 
+    if (has_column(columns, "pw_species")) {
+        frame.block("atoms").insert(kAtomPwSpecies.key,
+                                    ColumnSpec{ColDType::Int, 1, ColGroup::Core,
+                                               0, kColNone, kDynamicFieldId});
+        copy_identity(src, columns, "pw_species",
+                      std::numeric_limits<int>::max(),
+                      frame.span(kAtomPwSpecies), n);
+    }
     if (has_column(columns, "group_mask")) {
         frame.block("atoms").insert(kAtomGroupMask.key,
                                     ColumnSpec{ColDType::Int, 1, ColGroup::Core,
@@ -556,107 +550,6 @@ Frame from_molpy_for_run(const molrs::FrameRef& src,
         src, internal::EmptyHost::reject, {}, target_profile, elsewhere,
         internal::FixedAtoms::reject, internal::SpecialList::build, false, {},
         {}, reflecting);
-}
-
-void to_molpy(const Frame& src, molrs::FrameRef& dst,
-              bool restore_original_units) {
-    internal::write_back(src, dst, restore_original_units, {});
-}
-
-void internal::write_back(const Frame& src, molrs::FrameRef& dst,
-                          bool restore_original_units, const AtomViews& views) {
-    if (restore_original_units && ATV::units::has_frame_units(src)) {
-        Frame destination;
-        internal::decode_molpy_meta(dst, destination.meta);
-        if (ATV::units::has_frame_units(destination)) {
-            const auto target = ATV::units::frame_profile(destination);
-            const auto reference =
-                target == "lj" ? ATV::units::reduced_reference(destination)
-                               : std::optional<units::ReducedReference>{};
-            if (target == "lj" && ATV::units::frame_profile(src) == "lj"
-                && ATV::units::reduced_reference(src) != reference
-                && !reference)
-                throw std::invalid_argument(
-                    "to_molpy: destination LJ Frame has no reference identity");
-            if (ATV::units::frame_profile(src) != target
-                || (target == "lj"
-                    && ATV::units::reduced_reference(src) != reference)) {
-                const auto converted =
-                    ATV::units::convert(src, target, reference);
-                to_molpy(converted, dst);
-                return;
-            }
-        }
-    }
-    const int n = src.nlocal();
-    for (const auto& col : src.block("atoms").resolve_columns(kColWriteBack)) {
-        if (col.cols != 1)
-            throw std::runtime_error(
-                "to_molpy: kColWriteBack column must be scalar");
-        const std::string key{col.key};
-        if (views.direct_bonded && views.real.contains(key)
-            && contains(key, {"x", "y", "z", "vx", "vy", "vz", "charge"}))
-            continue;
-        if (col.dtype == ColDType::Storage)
-            write_f64(dst, key.c_str(),
-                      static_cast<const StorageReal*>(col.read_data), n);
-        else if (col.dtype == ColDType::Acc)
-            write_f64(dst, key.c_str(),
-                      static_cast<const AccReal*>(col.read_data), n);
-        else
-            throw std::runtime_error(
-                "to_molpy: kColWriteBack column has unsupported dtype");
-    }
-
-    const auto* image = src.span(kAtom_image).data();
-    const TagInt* tags = src.span(kAtom_tag).data();
-    // The bridge copies each slice synchronously. Reuse one staging
-    // column for strided images and for checked narrowing of wide tags.
-    const auto size = static_cast<std::size_t>(n);
-    auto values = std::make_unique_for_overwrite<std::int32_t[]>(size);
-    const auto set_i32 = [&](const char* key, const std::int32_t* data) {
-        molrs::frame_set_column_i32(
-            dst, "atoms", key, ::rust::Slice<const std::int32_t>(data, size));
-    };
-    if (!views.direct_bonded || !views.integer.contains("tag")) {
-        for (int i = 0; i < n; ++i) {
-            if (!std::in_range<std::int32_t>(tags[i]))
-                throw std::runtime_error("to_molpy: atom tag does not fit i32");
-            values[i] = static_cast<std::int32_t>(tags[i]);
-        }
-        set_i32("tag", values.get());
-    }
-    const char* axes[] = {"ix", "iy", "iz"};
-    for (int d = 0; d < 3; ++d) {
-        if (views.direct_bonded && views.integer.contains(axes[d]))
-            continue;
-        for (std::size_t i = 0; i < size; ++i)
-            values[i] = image[3 * i + d];
-        set_i32(axes[d], values.get());
-    }
-
-    // The cell is an OUTPUT of a run under a barostat / cell relaxation, so
-    // it crosses back in the same molpy row-major H order the read side uses
-    // (h[i * 3 + j] == cell(i, j)). A degenerate cell (default-constructed
-    // Box, det == 0) describes no periodic system and molpy rejects it as a
-    // singular matrix, so it is skipped rather than pushed across.
-    if (src.box.volume() > 0.0) {
-        const Mat3& cell = src.box.cell();
-        std::array<double, 9> h{};
-        for (int i = 0; i < 3; ++i)
-            for (int j = 0; j < 3; ++j)
-                h[static_cast<std::size_t>(i * 3 + j)] =
-                    static_cast<double>(cell(i, j));
-        molrs::frame_set_box(
-            dst, ::rust::Slice<const double>(h.data(), h.size()),
-            ::rust::Slice<const double>(
-                std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
-            ::rust::Slice<const bool>(src.box.periodic().data(), 3));
-    }
-
-    auto entries = internal::encode_molpy_meta(src.meta);
-    for (auto& entry : entries)
-        molrs::frame_set_meta(dst, std::move(entry));
 }
 
 } // namespace cpu

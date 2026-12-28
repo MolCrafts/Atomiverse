@@ -4,10 +4,12 @@ from ._binding import backend_type, has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
+EigenvectorFollowing = require_cpp().EigenvectorFollowing
 Irc = require_cpp().Irc
 NEB = require_cpp().NEB
+SaddleConverged = require_cpp().SaddleConverged
 StringMethod = require_cpp().StringMethod
-__all__ = ["Irc", "NEB", "StringMethod"]
+__all__ = ["EigenvectorFollowing", "Irc", "NEB", "SaddleConverged", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd
@@ -29,3 +31,7 @@ if has_domain("md"):
             super().__init__(*args, **kwargs)
 
     __all__.extend(["HRemd", "Pimd"])
+
+if hasattr(require_cpp(), "CudaStringMethod"):
+    CudaStringMethod = require_cpp().CudaStringMethod
+    __all__.append("CudaStringMethod")

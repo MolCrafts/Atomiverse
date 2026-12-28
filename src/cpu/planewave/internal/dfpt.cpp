@@ -971,7 +971,7 @@ DfptGammaOutput dfpt_gamma_spin_impl(const cpu::Frame& frame, const PW& method,
     PWSetup prob;
     PWWorkspace ws;
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid);
+                     prob, ws, method.fft_grid, method.ecutrho_ry);
     auto& gv0 = prob.gv0;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const AccReal omega = ws.omega;
@@ -2496,7 +2496,7 @@ DfptQOutput dfpt_q_spin_impl(const cpu::Frame& frame, const PW& method,
     PWSetup prob;
     PWWorkspace ws;
     setup_pw_problem(frame, method.potentials, method.ecut_ry, method.k_mesh,
-                     prob, ws, method.fft_grid);
+                     prob, ws, method.fft_grid, method.ecutrho_ry);
     auto& gv0 = prob.gv0;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const AccReal omega = ws.omega;

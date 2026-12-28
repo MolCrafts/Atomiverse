@@ -90,11 +90,88 @@ running the wrong method for the chemistry (e.g. RHF on a singlet
 biradical, or a small basis on an anion). The
 [SCF tutorials](ch02-rhf.md) cover these cases.
 
-If forces, energy, and SCF are all healthy but the geometry will not
-move, you may be at a saddle point. None of the shipped optimizers
-follow modes; they all minimize. Use a transition-state search package
-or perturb the starting geometry along a guessed mode and minimize from
-there.
+## Find a first-order saddle
+
+A small force alone cannot distinguish a minimum from a transition state.
+`EigenvectorFollowing` climbs one curvature mode and minimizes along the
+others. In this double well the saddle is at the origin, between the minima
+at x = ±1 Å. At the starting point the x curvature is the largest, so select
+ordinal 2 in ascending order. The search follows the mode by overlap as its
+curvature changes sign.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.path import EigenvectorFollowing
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, value in zip("xyz", (0.8, 0.2, -0.1)):
+    atoms.insert(key, np.array([value]))
+frame["atoms"] = atoms
+
+
+def double_well(image):
+    a = image["atoms"]
+    x, y, z = (a[key][0] for key in "xyz")
+    image.meta["energy"] = float((x*x - 1)**2 + y*y + 1.5*z*z)
+    a["fx"][0] = 4*x*(1 - x*x)
+    a["fy"][0] = -2*y
+    a["fz"][0] = -3*z
+
+
+search = EigenvectorFollowing(initial_mode=2)
+search.set_force_fn(double_well)
+steps = search.run(frame, 80)
+assert search.converged
+print(steps, frame.meta["energy"], search.spectrum)  # 1 eV, curvatures -4, 2, 3
+```
+
+To use the same search through `Minimize`, replace the standalone
+`steps = search.run(...)` and the lines after it with the following.
+
+```python
+from atomiverse import Minimize, SaddleConverged
+
+opt = Minimize(units="metal").set_optimizer(search)
+opt.add_criterion(SaddleConverged(search))
+result = opt.run(frame, 80)
+assert result.converged and result.stop_reason == "index_one_saddle"
+print(result.iterations, frame.meta["energy"], search.spectrum)
+```
+
+Use the same search instance for both registrations. The criterion checks
+its gradient and curvature tolerances even at zero moves. Match the Frame
+units and run locally with the search's force callback alone. Additional
+Minimize evaluators, phase registrations and criteria are unsupported.
+
+The callback receives one private Frame reused throughout the run. Copy it
+inside the callback if you need a snapshot. Leave input fields unchanged.
+Write fresh energy and all three physical force columns in its units,
+preserving positions and atom order. The search resets the forces to NaN
+before each call. Write into the existing arrays as above to reuse their
+storage. For a snapshot of a single column, use `a["fx"].copy()`.
+The last accepted point retains the physical forces, including reactions.
+Set `atoms.fixed` to 1 for a whole anchor. For individual axes add a
+`fixed_axes` block with int32 columns `tag`, `fixed_x`, `fixed_y` and
+`fixed_z`. Use unique atom tags and 0 or 1 per flag. Both masks apply.
+The mode lists only free axes in atom order, then x, y, z.
+
+Use a smooth potential, a fixed cell and one rank. With d free axes, the
+dense Hessian requires 4d probe calls per geometry, quadratic storage and
+cubic diagonalization time. Choose `displacement` above evaluator noise.
+The search uses the stored probe distances. Increase the displacement if
+rounding collapses a probe onto the center or makes the two scales coincide.
+The default initial mode is the lowest. The free gradient norm must be at
+most `gradient_tol` (default 1e−8 in force units). Exactly one curvature
+must fall below `-curvature_tol` (default threshold magnitude 1e−8 in
+force per length), and the tracked mode must lie below that threshold.
+
+`run` returns accepted moves. Use a zero budget to check the input point.
+If `converged` is false, inspect `gradient_norm`, `spectrum`, `curvature`
+and `rejections`. A wrong-index stationary point, exhausted budget or
+stalled trust region can all stop the search.
 
 ## Practice plan
 
