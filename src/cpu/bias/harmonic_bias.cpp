@@ -85,8 +85,8 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
             throw std::runtime_error(
                 "HarmonicBias: rebuild after Frame capacity growth");
         auto* output = need_gradient ? grad_.data() : nullptr;
-        last_cv_ =
-            rmsd_ ? rmsd_->residuals(f, output) : cv_->evaluate(f, output);
+        last_cv_ = rmsd_ ? rmsd_->residuals(f, output, true)
+                         : cv_->evaluate(f, output);
     }
     const double d = last_cv_ - center_;
     last_u_ = 0.5 * k_ * d * d;
@@ -121,10 +121,11 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
                        z = f.span(kAtom_z);
             const int first = rows.front();
             md::Voigt6 virial;
-            for (int i : rows) {
-                const auto* g = grad_.data() + 3 * i;
-                const double fx = factor * g[0], fy = factor * g[1],
-                             fz = factor * g[2];
+            for (std::size_t a = 0; a < rows.size(); ++a) {
+                const int i = rows[a];
+                const double fx = factor * grad_[a],
+                             fy = factor * grad_[rows.size() + a],
+                             fz = factor * grad_[2 * rows.size() + a];
                 if (stress)
                     virial.add_pair(x[i] - x[first], y[i] - y[first],
                                     z[i] - z[first], fx, fy, fz);
