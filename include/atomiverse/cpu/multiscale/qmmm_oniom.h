@@ -65,27 +65,25 @@ class QmmmOniom : public Potential
     [[nodiscard]] bool reset_history_each_launch() const { return sub_.reset_history_each_launch(); }
 
     template <typename E>
-    QmmmOniom& set_evaluator(E&& e)
+    void set_evaluator(E&& e)
         requires(!std::is_lvalue_reference_v<E>)
     {
         sub_.set_evaluator(std::forward<E>(e));
-        return *this;
     }
     template <typename E>
-    QmmmOniom& set_evaluator_ref(E& e)
+    void set_evaluator_ref(E& e)
     {
         sub_.set_evaluator_ref(e);
-        return *this;
     }
     template <typename E>
-    QmmmOniom& set_evaluator(E&) = delete;
+    void set_evaluator(E&) = delete;
 
     /// @brief Borrow distinct vacuum engines for M(I) and M(S).
     /// @param intermediate Engine for atoms.qm_intermediate (I).
     /// @param model Same method for atoms.qm (S). Charges may differ.
     /// @return This evaluator, computing H(S) - M(S) + M(I) + L(R) - L(I).
     template <class E>
-    QmmmOniom& set_middle_evaluators_ref(E& intermediate, E& model)
+    void set_middle_evaluators_ref(E& intermediate, E& model)
     {
         if (&intermediate == &model || sub_.engine() == &model || sub_.engine() == &intermediate)
             throw std::invalid_argument("ONIOM requires three distinct engines");
@@ -94,7 +92,6 @@ class QmmmOniom : public Potential
         middle->model.set_evaluator_ref(model);
         middle->same_method();
         middle_ = std::move(middle);
-        return *this;
     }
 
     /// @brief Select the required Frame schema.

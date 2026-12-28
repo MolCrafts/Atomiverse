@@ -199,7 +199,12 @@ C++ columns are `frame.span(ColKey)` (non-owning `Span<T>`); typed scalars are
   evaluator that holds the QM method (`set_evaluator`) — no `QmmmDriver`, no second MD.
 - A new preset needs a genuinely new **loop topology**; a different force
   recipe is a Component.
-- Inheritance depth ≤ 2 (`Concrete → Kind → Component`); no category driver bases.
+- Inheritance is `Concrete → Kind → Component`. A level more is allowed only
+  where it states a contract that other code reads, or holds the state and
+  steps its subclasses share (`Pair`, `KSpace`, `DistanceConstraints`,
+  `MeanFieldMethod`); never for a category, nor for a class that only calls a
+  public setter of its base. The core and the backend half of `Driver` count as one level. No category driver
+  bases.
 
 ### 7. One word and one verb per role
 
@@ -517,7 +522,7 @@ rhf.calc_energy(frame); // Frame in / Frame out; workspace private
   this rule by writing atomic charges to the Frame without computing energy
   or forces. `MD` requires at least one `Integrator`, `Minimize` at least one
   `Optimizer` and `MC` at least one `Mover`.
-- **Kinds**: one class per header under `component/`, depth ≤ 2. Pipeline glue
+- **Kinds**: one class per header under `component/`. Pipeline glue
   (`NeighborList`, `Zero*`, `Reduce`) inherits `Component` directly; no
   `Infrastructure` kind.
 
@@ -566,7 +571,7 @@ reached via `LaunchContext::runtime` (`ctx.runtime.md.pair_list`).
 | `path` | `PathServices` | replica coupling state |
 | `loop` | `LoopServices` | borrowed `status` + `metrics` of the active loop |
 | `exec` | `ExecServices` | `runtime`; vetoes `forces_requested` / `stress_requested`; history flags `initializing_forces` / `trial_evaluation`; `serial_on_replica` |
-| `analysis` | `AnalysisServices` | `executor` (snapshot-ring analysis) |
+| `capture` | `CaptureServices` | `buffer` (the driver's shared `CaptureBuffer`, read by every asynchronous consumer) |
 
 Slices are plain aggregates; Context stays non-polymorphic (static-asserted).
 `cuda::Context` carries streams, `host_box`, `loop`, `md` and execution requests.
@@ -680,7 +685,7 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
 - **SIMD = portable xsimd only** (11.2.0): single source, raw pointers/spans,
   scalar tail. Banned: arch intrinsics, per-arch kernels + dispatch, global
   `XTENSOR_USE_XSIMD` (breaks `reshape_view` in `xc_grid_engine.h`). Idioms:
-  `native_integrals.cpp` ERI ket-loop, `multigrid.cpp` `axis_dot`/`axis_axpy`.
+  `native_integrals.cpp` ERI ket-loop, `collocate.cpp` and `one_electron.cpp` of GPW.
   A vectorized reduction lands only with a stated tolerance vs the pins; any
   energy-path change needs fresh force validation; archived cases are reference material. Never put a SIMD reduction
   behind a loop-invariant branch; validate virials at the shipped flags.
@@ -826,9 +831,8 @@ unnecessary splitting, transfers, intermediate storage or duplicate primitives.
   XL-BOMD) on GPW run only through `GPWEvaluator`, which also duplicates the
   BO write-back of a mounted `GpwDft`; QM/MM drives its engine on a private
   Context. Plan: [es-unification.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/specs/es-unification.md).
-- **Residual `int` step counters:** `Runtime::run(int)`, `Driver::run_nested`
-  / `run_nested_erased` budgets, PhaseBuilder budgets,
-  `Runtime::comm_refresh_(int slot, int step)` (truncates).
+- **Residual `int` step counters:** a nested loop takes its budget as `int`
+  (`Driver::run_nested`, `run_nested_erased`, the PhaseBuilder budgets).
 - **ES public shapes** diverge across families:
   [es-architecture-debt.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/es-architecture-debt.md).
 - Namespaces are not aligned to directories; aligning them is a deliberate

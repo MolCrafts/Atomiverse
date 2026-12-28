@@ -91,14 +91,14 @@ class Remd
     /// @brief Expand, build N MD programs, run `n_exchanges` rounds, collapse to T0.
     /// @param frame Initial system, receives cold geometry and serializable metadata.
     /// @param n_exchanges Positive number of exchange rounds.
-    void run(cpu::Frame& frame, int n_exchanges);
+    void run(cpu::Frame& frame, BigInt n_exchanges);
 
     /// @brief Count proposed swaps.
     /// @return Total attempts since construction.
-    [[nodiscard]] int exchange_attempts() const { return attempts_; }
+    [[nodiscard]] BigInt exchange_attempts() const { return attempts_; }
     /// @brief Count accepted swaps.
     /// @return Total accepts since construction.
-    [[nodiscard]] int exchange_accepts() const { return accepts_; }
+    [[nodiscard]] BigInt exchange_accepts() const { return accepts_; }
 
   private:
     void ensure_built_(cpu::Frame& frame);
@@ -119,8 +119,8 @@ class Remd
     std::vector<std::unique_ptr<cpu::md::MD>> programs_;
     std::mt19937_64 exchange_rng_;
     bool built_ = false;
-    int attempts_ = 0;
-    int accepts_ = 0;
+    BigInt attempts_ = 0;
+    BigInt accepts_ = 0;
 };
 
 } // namespace ATV::cpu::path

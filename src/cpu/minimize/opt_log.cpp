@@ -5,13 +5,13 @@
 #include "atomiverse/cpu/minimize/opt_log.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 #include "atomiverse/cpu/minimize/internal/optimizer_step.h"
 
 #include <cmath>
-#include <cstdio>
 
 namespace ATV::cpu::minimizer
 {
@@ -36,7 +36,7 @@ void OptLog::build(const cpu::BuildContext& ctx)
     os_.open(filename_, std::ios::out | std::ios::trunc);
     os_ << "step\tenergy_eV\tmax_force\trms_force\tstep_norm\n";
     if (also_stdout_)
-        std::printf("%6s  %15s  %12s  %12s  %12s\n", "step", "E[eV]", "max_F", "rms_F", "|dx|");
+        report_logger().info("{:>6}  {:>15}  {:>12}  {:>12}  {:>12}", "step", "E[eV]", "max_F", "rms_F", "|dx|");
 }
 
 // Row 0 is the initial state; iteration s ends at completed iteration s + 1; an
@@ -147,8 +147,8 @@ void OptLog::row_(const cpu::LaunchContext& ctx, BigInt step)
     }
     if (also_stdout_)
     {
-        std::printf("%6lld  %15.8e  %12.6e  %12.6e  %12.6e\n", static_cast<long long>(step), f.meta.get(kEnergy),
-                    max_force, rms_force, step_norm);
+        report_logger().info("{:6}  {:15.8e}  {:12.6e}  {:12.6e}  {:12.6e}", step, f.meta.get(kEnergy), max_force,
+                             rms_force, step_norm);
     }
     ++n_rows_;
 }

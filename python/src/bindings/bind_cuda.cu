@@ -7,6 +7,11 @@
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#ifdef ATV_HAS_HF
+#include "atomiverse/cuda/scf/rhf.cuh"
+#include "atomiverse/cuda/scf/uhf.cuh"
+#include "cuda_hf_handle.cuh"
+#endif
 #if defined(ATV_HAS_KSPACE) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cuda/longrange/lj_pme.cuh"
 #include "bind_modules.h"
@@ -275,7 +280,10 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls)
             self.require_configurable();
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.require_electronic_compatible();
-            self.driver.set_evaluator_ref(method);
+            if constexpr (requires { method.evaluator(); })
+                self.driver.set_evaluator_ref(method.evaluator());
+            else
+                self.driver.set_evaluator_ref(method);
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
             if constexpr (columns != RequiredColumns::None)
@@ -288,6 +296,10 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls)
 template <class Handle>
 void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls)
 {
+#ifdef ATV_HAS_HF
+    bind_cuda_evaluator<Handle, python::CudaHfHandle<cuda::scf::RHF>>(cls);
+    bind_cuda_evaluator<Handle, python::CudaHfHandle<cuda::scf::UHF>>(cls);
+#endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #ifndef ATV_GPU_HIP
     bind_cuda_evaluator<Handle, cuda::semiempirical::GFN1>(cls);

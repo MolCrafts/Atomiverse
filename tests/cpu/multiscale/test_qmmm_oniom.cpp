@@ -195,7 +195,8 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation)
     cpu::Context ctx;
     cpu::QmmmOniom term{{{1, 1, 0, 1}}, 6};
     term.set_link_scale(.25);
-    term.set_evaluator_ref(high).set_middle_evaluators_ref(intermediate, model);
+    term.set_evaluator_ref(high);
+    term.set_middle_evaluators_ref(intermediate, model);
     f.span(cpu::kAtomQmIntermediate)[0] = 0;
     EXPECT_THROW(term.build({ctx, f}), std::invalid_argument);
     EXPECT_EQ(high.prepared + model.prepared + intermediate.prepared, 0);

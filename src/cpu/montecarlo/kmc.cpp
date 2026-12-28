@@ -12,7 +12,7 @@ KMC::KMC(std::uint64_t seed) : MC(seed, EmptyPlan{}) {}
 
 KMC::~KMC() { this->flush_live_(); }
 
-KMC& KMC::set_event(std::shared_ptr<Event> event)
+void KMC::set_event(std::shared_ptr<Event> event)
 {
     this->require_mutable_();
     if (!event)
@@ -20,10 +20,9 @@ KMC& KMC::set_event(std::shared_ptr<Event> event)
     if (this->live_ || this->attached_runtime_)
         throw std::logic_error("Configure the KMC event before running");
     event_ = std::move(event);
-    return *this;
 }
 
-KMC& KMC::set_selector(std::shared_ptr<EventSelector> selector)
+void KMC::set_selector(std::shared_ptr<EventSelector> selector)
 {
     this->require_mutable_();
     if (!selector)
@@ -31,7 +30,6 @@ KMC& KMC::set_selector(std::shared_ptr<EventSelector> selector)
     if (this->live_ || this->attached_runtime_)
         throw std::logic_error("Configure the KMC selector before running");
     selector_ = std::move(selector);
-    return *this;
 }
 
 AccReal KMC::current_energy() const { throw std::logic_error("KMC does not evaluate energy"); }

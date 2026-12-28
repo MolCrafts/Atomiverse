@@ -117,8 +117,8 @@ cpu::minimizer::Minimize : search_direction → line_search → force → conver
 cpu::vib::Hessian        : setup → displace → force → accumulate → diagonalize → thermochem → end_of_step
 ```
 
-Any component with `role() == Evaluator` and `Capability::Force` (or, for
-single points, `Capability::Energy`) drops into that socket on *any* of the
+Any component whose `provides_force()` (or, for single points,
+`provides_energy()`) is true drops into that socket on *any* of the
 four drivers. The driver validates the socket is filled and sequences it; it
 never inspects what the evaluator *is*. That single indirection is the whole
 trick, and it is why this book could teach RHF, UHF, DFT, hybrids, plane

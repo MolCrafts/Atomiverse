@@ -24,8 +24,8 @@ class KMC : public MC
     KMC(KMC&&) = delete;
     KMC& operator=(KMC&&) = delete;
 
-    KMC& set_event(std::shared_ptr<Event> event);
-    KMC& set_selector(std::shared_ptr<EventSelector> selector);
+    void set_event(std::shared_ptr<Event> event);
+    void set_selector(std::shared_ptr<EventSelector> selector);
     AccReal current_energy() const override;
 
   protected:

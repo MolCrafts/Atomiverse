@@ -105,14 +105,14 @@ double Pimd::free_particle_rg2_analytic() const
     return ATV::path::internal::free_rg2(n_beads_, temperature_, mass_amu_, units_);
 }
 
-void Pimd::run(cpu::Frame& frame, int n_blocks)
+void Pimd::run(cpu::Frame& frame, BigInt n_blocks)
 {
     if (n_blocks < 1)
         throw std::invalid_argument("Pimd::run: n_blocks must be ≥ 1");
     ensure_built_(frame);
     if (pile_)
     {
-        const auto steps = static_cast<BigInt>(steps_per_block_) * n_blocks;
+        const auto steps = steps_per_block_ * n_blocks;
         for (BigInt step = 0; step < steps; ++step)
         {
             pile_->half_step(modes_->velocities());

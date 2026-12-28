@@ -26,7 +26,7 @@ struct RemdHandle
     const double tau;
     const units::UnitSystem system;
     std::optional<cpu::task::BondHarmonicParams> spring;
-    int attempts = 0, accepts = 0;
+    BigInt attempts = 0, accepts = 0;
 
     RemdHandle(std::vector<double> temperatures_, double dt_, int steps_, std::uint64_t seed_, double tau_,
                const std::optional<std::string>& style)
@@ -38,7 +38,7 @@ struct RemdHandle
     {
     }
 
-    void run(const nb::object& obj, int rounds)
+    void run(const nb::object& obj, BigInt rounds)
     {
         if (!spring)
             throw std::invalid_argument("Remd: call set_evaluator(BondHarmonic(...)) before run");

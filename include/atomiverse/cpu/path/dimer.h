@@ -61,7 +61,7 @@ class Dimer : private internal::StaticForces
     /// @param frame Midpoint with physical forces and energy on return.
     /// @param max_iter Maximum number of translations.
     /// @return Number of search iterations performed.
-    int run(cpu::Frame& frame, int max_iter);
+    BigInt run(cpu::Frame& frame, BigInt max_iter);
     /// @return Norm of the reflected midpoint force [eV/Å].
     double max_force() const;
 

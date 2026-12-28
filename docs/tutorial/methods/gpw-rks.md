@@ -694,7 +694,7 @@ converges in 13 steps
 (`ENERGY| Total FORCE_EVAL ( QS ) energy [hartree]     -15.802416412503845`).
 
 Exactness identities (unit-pinned in `internal/test_multigrid.cpp`,
-`GpwMultigridCells.*`):
+`Multigrid.*Cells*`):
 
 | Identity | Measured |
 | --- | --- |
@@ -1063,7 +1063,7 @@ and PW92 correlation; the larger \(\kappa\) softens the exchange enhancement at
 finite \(\sigma\), and revPBE ≡ PBE at \(\sigma = 0\). libxc / CP2K
 `GGA_X_PBE_R` + `GGA_C_PBE` / `XC_FUNCTIONAL revPBE`; `XCType::RevPBE` →
 `xc_grid_revpbe` → `xc_grid_gga(…, XCType::RevPBE)` (pointwise
-\(\kappa=1.245\) in `src/cpu/scf/xc_functional.cpp`). System, settings and code
+\(\kappa=1.245\) in `src/cpu/xc/xc_functional.cpp`). System, settings and code
 are the [gpw-pbesol-si](#gpw-pbesol-si) Si₂ fragment with
 `XCType::RevPBE`. Not RPBE — see [gpw-rpbe-water](#gpw-rpbe-water).
 

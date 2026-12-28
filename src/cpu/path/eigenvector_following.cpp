@@ -2,15 +2,14 @@
 #include "atomiverse/cpu/component/optimizer.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
-#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/path/internal/eigenvector_following.h"
+#include "atomiverse/cpu/path/internal/search_axes.h"
 #include <algorithm>
 #include <cblas.h>
 #include <cmath>
 #include <limits>
 #include <numeric>
 #include <stdexcept>
-#include <unordered_set>
 #include <utility>
 
 namespace ATV::cpu::path
@@ -20,59 +19,6 @@ namespace
 using internal::Vector;
 constexpr std::array positions{kAtom_x, kAtom_y, kAtom_z};
 constexpr std::array forces{kAtom_fx, kAtom_fy, kAtom_fz};
-
-std::vector<size_t> free_axes(const Frame& f)
-{
-    const auto mobile = cpu::minimizer::internal::mobile_count(f, false);
-    TagIndex rows;
-    std::vector<std::array<bool, 3>> frozen(f.nlocal());
-    const auto tags = std::as_const(f).span(kAtom_tag);
-    for (int i = 0; i < f.nlocal(); ++i)
-    {
-        if (!rows.emplace(tags[i], i).second)
-            throw std::invalid_argument("Supply unique atom tags");
-        if (mobile && f.span(ATV::minimizer::kAtomFixed)[i])
-            frozen[i].fill(true);
-    }
-    if (f.blocks.contains("fixed_axes"))
-    {
-        const auto& block = f.block("fixed_axes");
-        for (const auto& key : internal::fixed_axes)
-        {
-            if (!f.has(key.block, key.key) || block.columns().at(key.key).cols() != 1 ||
-                block.columns().at(key.key).dtype() != key.dtype)
-            {
-                throw std::invalid_argument("Supply integer fixed_axes columns "
-                                            "tag, fixed_x, fixed_y, fixed_z");
-            }
-        }
-        std::unordered_set<int> seen;
-        for (int i = 0; i < block.rows(); ++i)
-        {
-            int tag = f.span(internal::fixed_axes[0])[i];
-            if (!rows.contains(tag) || !seen.insert(tag).second)
-                throw std::invalid_argument("Supply known, unique fixed_axes tags");
-            for (int d = 0; d < 3; ++d)
-            {
-                int value = f.span(internal::fixed_axes[d + 1])[i];
-                if (value != 0 && value != 1)
-                    throw std::invalid_argument("Set fixed_axes to 0 or 1");
-                if (value)
-                    frozen[rows.at(tag)][d] = true;
-            }
-        }
-    }
-    std::vector<size_t> axes;
-    for (size_t i = 0; i < frozen.size(); ++i)
-    {
-        for (size_t d = 0; d < 3; ++d)
-        {
-            if (!frozen[i][d])
-                axes.push_back(3 * i + d);
-        }
-    }
-    return axes;
-}
 
 double checked_norm(const Vector& v)
 {
@@ -168,7 +114,6 @@ EigenvectorFollowing::EigenvectorFollowing(double displacement, double radius, d
     if (radius > max_radius || initial_mode < 0)
         throw std::invalid_argument("Require radius <= max_radius and a nonnegative initial mode");
 }
-void EigenvectorFollowing::set_force_fn(std::function<void(Frame&)> fn) { evaluate_ = std::move(fn); }
 
 class EigenvectorFollowing::Step final : public Optimizer
 {
@@ -178,53 +123,15 @@ class EigenvectorFollowing::Step final : public Optimizer
     std::vector<size_t> axes;
     size_t n;
     int dim_; // n for BLAS and LAPACK; run() bounds it
-    std::vector<TagInt> tags;
-    static constexpr std::array identity{kAtom_type, kAtom_atomic_number};
-    std::array<std::vector<int>, 2> species;
     Vector base;
-    std::vector<StorageReal> coordinates;
     Vector g, work, scratch, mode;
     Vector H, lapack, b, p, delta;
     double radius;
 
     void evaluate(Frame& f, Vector& gradient)
     {
-        constexpr double missing = std::numeric_limits<double>::quiet_NaN();
-        for (auto key : forces)
-            std::fill_n(f.span(key).data(), f.nlocal(), missing);
-        f.meta.get(kEnergy) = missing;
-        for (size_t d = 0; d < 3; ++d)
-            std::copy_n(f.span(positions[d]).data(), tags.size(), coordinates.data() + d * tags.size());
-        search.evaluate_(f);
-        if (f.nlocal() != static_cast<int>(tags.size()) ||
-            (!std::equal(tags.begin(), tags.end(), std::as_const(f).span(kAtom_tag).data()) &&
-             !f.restore_import_order(tags.data(), f.nlocal())))
-            throw std::domain_error("Evaluator changed atom identities");
-        for (size_t d = 0; d < 3; ++d)
-        {
-            if (!std::equal(coordinates.data() + d * tags.size(), coordinates.data() + (d + 1) * tags.size(),
-                            f.span(positions[d]).data()))
-                throw std::domain_error("Evaluator moved atoms");
-        }
-        for (size_t d = 0; d < identity.size(); ++d)
-        {
-            const auto key = identity[d];
-            const auto& expected = species[d];
-            if ((!expected.empty()) != f.has("atoms", key.key) ||
-                (!expected.empty() && !std::equal(expected.begin(), expected.end(), f.span(key).data())))
-                throw std::domain_error("Evaluator changed atom identities");
-        }
-        if (!std::isfinite(f.meta.get(kEnergy)))
-            throw std::domain_error("Supply finite energy");
+        search.evaluate(f);
         const std::array cols{f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
-        for (auto col : cols)
-        {
-            for (int i = 0; i < f.nlocal(); ++i)
-            {
-                if (!std::isfinite(col[i]))
-                    throw std::domain_error("Supply finite forces on every axis");
-            }
-        }
         for (size_t j = 0; j < n; ++j)
             gradient[j] = -cols[axes[j] % 3][axes[j] / 3];
     }
@@ -233,7 +140,7 @@ class EigenvectorFollowing::Step final : public Optimizer
         for (auto columns : {positions, forces})
         {
             for (auto key : columns)
-                std::copy_n(trial.span(key).data(), tags.size(), frame.span(key).data());
+                std::copy_n(trial.span(key).data(), frame.nlocal(), frame.span(key).data());
         }
         frame.meta.get(kEnergy) = trial.meta.get(kEnergy);
         frame.meta.get(kStress) = trial.meta.get(kStress);
@@ -287,36 +194,15 @@ class EigenvectorFollowing::Step final : public Optimizer
   public:
     Step(EigenvectorFollowing& owner, Frame& input, std::vector<size_t> free)
         : search(owner), frame(input), trial(input), axes(std::move(free)), n(axes.size()), dim_(static_cast<int>(n)),
-          coordinates(size_t{3} * frame.nlocal()), g(n), work(n), scratch(n), mode(n), H(n * n), lapack(34 * n), b(n),
-          p(n), delta(n), radius(search.radius_)
+          base(n), g(n), work(n), scratch(n), mode(n), H(n * n), lapack(34 * n), b(n), p(n), delta(n),
+          radius(search.radius_)
     {
     }
     [[nodiscard]] std::string name() const override { return "eigenvector_following"; }
     void build(const BuildContext& /*ctx*/) override
     {
-        auto ids = frame.span(kAtom_tag);
-        tags.assign(ids.data(), ids.data() + frame.nlocal());
-        base.resize(n);
-        for (size_t d = 0; d < identity.size(); ++d)
-        {
-            if (frame.has("atoms", identity[d].key))
-            {
-                auto col = frame.span(identity[d]);
-                species[d].assign(col.data(), col.data() + frame.nlocal());
-            }
-        }
         search.mode_.resize(n);
         search.spectrum_.resize(n);
-        for (auto key : positions)
-        {
-            auto col = frame.span(key);
-            for (int i = 0; i < frame.nlocal(); ++i)
-            {
-                if (!std::isfinite(col[i]))
-                    throw std::domain_error("Nonfinite position");
-            }
-        }
-
         evaluate(trial, g);
         publish();
     }
@@ -415,8 +301,6 @@ class SearchLoop final : public Driver<ATV::minimizer::Phase>
   public:
     BigInt run(Frame& frame, BigInt budget)
     {
-        if (units::has_frame_units(frame))
-            set_units(units::frame_profile(frame));
         compile();
         setup_pass(frame);
         BigInt moves = 0;
@@ -452,24 +336,24 @@ BigInt EigenvectorFollowing::run(Frame& frame, BigInt max_iter, SaddleConverged&
 {
     if (&criterion.search != this)
         throw std::invalid_argument("SaddleConverged must observe this optimizer");
-    auto axes = free_axes(frame);
+    auto axes = internal::free_axes(frame);
     const size_t n = axes.size();
     if (n > std::numeric_limits<int>::max() / 34)
         throw std::length_error("Too many free axes for LAPACK");
-    if (!evaluate_ || max_iter < 0 || static_cast<size_t>(initial_mode_) >= n)
-    {
-        throw std::invalid_argument("Set a force function, nonnegative budget "
-                                    "and a mode within the free axes");
-    }
+    if (max_iter < 0 || static_cast<size_t>(initial_mode_) >= n)
+        throw std::invalid_argument("Set a nonnegative budget and a mode within the free axes");
     iterations_ = rejections_ = 0;
     converged_ = false;
 
+    Session session(*this, frame);
     Step step(*this, frame, std::move(axes));
     SearchLoop loop;
+    loop.set_units(units().name());
     loop.on(ATV::minimizer::Phase::search_direction).add_ref(step);
     loop.add_criterion_ref(criterion);
     iterations_ = loop.run(frame, max_iter);
     converged_ = loop.converged();
+    session.close();
     return iterations_;
 }
 } // namespace ATV::cpu::path

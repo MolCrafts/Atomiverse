@@ -236,7 +236,7 @@ struct KMC::Graph
 KMC::KMC(std::uint64_t seed) : seed_(seed) {}
 KMC::~KMC() = default;
 
-KMC& KMC::set_event(const cpu::mc::StateTransitions& event)
+void KMC::set_event(const cpu::mc::StateTransitions& event)
 {
     if (!offsets_.empty())
         throw std::logic_error("Configure KMC before running");
@@ -282,14 +282,12 @@ KMC& KMC::set_event(const cpu::mc::StateTransitions& event)
     device_vector<int> keys(source);
     thrust::inclusive_scan_by_key(keys.begin(), keys.end(), g.prefix.begin(), g.prefix.begin());
     graph_ = std::move(graph);
-    return *this;
 }
-KMC& KMC::set_selector(const cpu::mc::LinearEventSelector& /*unused*/)
+void KMC::set_selector(const cpu::mc::LinearEventSelector& /*unused*/)
 {
     if (!offsets_.empty())
         throw std::logic_error("Configure KMC before running");
     direct_ = true;
-    return *this;
 }
 BigInt KMC::run(cpu::Frame& frame, BigInt n_events, std::vector<Record>* history)
 {

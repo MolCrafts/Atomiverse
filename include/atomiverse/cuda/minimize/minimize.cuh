@@ -114,22 +114,20 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase>
 
     /// @brief Configure the optimization algorithm.
     template <typename O>
-    Minimize& set_optimizer(O&& o)
+    void set_optimizer(O&& o)
         requires(!std::is_lvalue_reference_v<O>)
     {
         const std::string n = o.name();
         this->mount_singular_(optimizer_set_, n, "set_optimizer", nullptr,
                               [&] { this->bind_defaults(std::forward<O>(o)); });
-        return *this;
     }
     template <typename O>
-    Minimize& set_optimizer_ref(O& o)
+    void set_optimizer_ref(O& o)
     {
         this->mount_singular_(optimizer_set_, o.name(), "set_optimizer", &o, [&] { this->bind_defaults_ref(o); });
-        return *this;
     }
     template <typename O>
-    Minimize& set_optimizer(O&) = delete;
+    void set_optimizer(O&) = delete;
 
   protected:
     /// @brief Optimizer + energy or force plugin.

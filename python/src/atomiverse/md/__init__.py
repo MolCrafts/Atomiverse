@@ -622,6 +622,10 @@ class MD:
         Use metal units without the MPI launcher. The work [eV] contributes
         to ``energy`` and ``energy_charging_work`` and is available as ``last_work``.
 
+        On CUDA the electronic methods with forces in a loop are ``CudaRHF``,
+        ``CudaUHF``, ``GFN1``, ``AM1``, ``RM1``, ``MNDO`` and ``PM3``; any other
+        raises ``TypeError``.
+
         Gaussian methods (``RHF``, ``UHF``, ``RKS``, ``UKS``) and ``DFTB2``
         are borrowed as live native nodes/components. This driver keeps their
         Python owners alive; their diagnostics remain on the original object.
@@ -675,7 +679,14 @@ class MD:
         if method_device is not None and method_device != self.device:
             raise ValueError("Evaluator and driver must use the same device")
         if self.device == "cuda":
-            self._cpp.set_evaluator(component)
+            try:
+                self._cpp.set_evaluator(component)
+            except TypeError:
+                raise TypeError(
+                    f"CUDA MD does not support {type(component).__name__} as an evaluator. Electronic methods "
+                    "with forces in a CUDA loop: CudaRHF, CudaUHF, GFN1, AM1, RM1, MNDO and PM3. "
+                    'Use MD(device="cpu") for the others.'
+                ) from None
         else:
             _bind_evaluator(self._cpp, component, _MD_EVALUATORS)
         self._built = False
@@ -918,6 +929,7 @@ _MD_EVALUATORS = (
     _cpp.PairMieCut,
     _cpp.PairZBL,
     _cpp.PairSDK,
+    _cpp.StillingerWeber,
     _cpp.Tersoff,
 )
 if has_domain("kspace"):

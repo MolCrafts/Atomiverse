@@ -277,37 +277,33 @@ class MD : public cuda::Driver<ATV::md::Phase>
     /// @brief Configure the bond force evaluator. Bound at
     ///        `md::Phase::force @ 0`.
     template <typename B>
-    MD& set_bond(B&& b)
+    void set_bond(B&& b)
     {
         set_singular_at_(std::forward<B>(b), bond_set_, "set_bond", ATV::md::Phase::force, 0);
-        return *this;
     }
 
     /// @brief Configure the angle force evaluator. Bound at
     ///        `md::Phase::force @ 0`.
     template <typename A>
-    MD& set_angle(A&& a)
+    void set_angle(A&& a)
     {
         set_singular_at_(std::forward<A>(a), angle_set_, "set_angle", ATV::md::Phase::force, 0);
-        return *this;
     }
 
     /// @brief Configure the dihedral force evaluator. Bound at
     ///        `md::Phase::force @ 0`.
     template <typename D>
-    MD& set_dihedral(D&& d)
+    void set_dihedral(D&& d)
     {
         set_singular_at_(std::forward<D>(d), dihedral_set_, "set_dihedral", ATV::md::Phase::force, 0);
-        return *this;
     }
 
     /// @brief Configure the time integrator. Bound via the integrator's own
     ///        `default_bindings()`.
     template <typename I>
-    MD& set_integrator(I&& integ)
+    void set_integrator(I&& integ)
     {
         set_singular_default_(std::forward<I>(integ), integrator_set_, "set_integrator");
-        return *this;
     }
 
     /// @brief Borrow the time integrator (same singular slot as
@@ -315,40 +311,36 @@ class MD : public cuda::Driver<ATV::md::Phase>
     ///        `NoseHooverNH` so it can set the temperature-ramp span.
     /// @param integ Integrator; must outlive this driver.
     template <typename I>
-    MD& set_integrator_ref(I& integ)
+    void set_integrator_ref(I& integ)
     {
         this->mount_singular_(integrator_set_, integ.name(), "set_integrator", &integ,
                               [&] { this->bind_defaults_ref(integ); });
-        return *this;
     }
 
     /// @brief Add a thermostat. Plural: each call appends; insertion order
     /// preserved.
     template <typename T>
-    MD& set_thermostat(T&& t)
+    void set_thermostat(T&& t)
     {
         this->bind_defaults(std::forward<T>(t));
-        return *this;
     }
 
     /// @brief Borrow a thermostat so the caller can set its ramp span.
     /// The Python CUDA driver keeps the Langevin and calls
     /// `set_run_span` before a continued cool.
     template <typename T>
-    MD& set_thermostat_ref(T& t)
+    void set_thermostat_ref(T& t)
     {
         this->bind_defaults_ref(t);
-        return *this;
     }
 
     /// @brief Add a barostat. Plural. Its `requires_system_stress()` demands
     /// the virial every step; `KineticEnergy` writes the kinetic stress every
     /// step regardless.
     template <typename Bs>
-    MD& set_barostat(Bs&& b)
+    void set_barostat(Bs&& b)
     {
         this->bind_defaults(std::forward<Bs>(b));
-        return *this;
     }
 
     /// @brief Configure thermo output. Singular: a re-call with a different

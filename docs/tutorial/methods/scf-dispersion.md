@@ -10,7 +10,7 @@ Frame forces in eV/Å. Mounted beside RKS/UKS, it accumulates one correction
 into the parent's energy and requested forces. There is no molecular SCF
 `d3bj` flag.
 
-Use `D4.energy(frame)` and `D4.calc_forces(frame)` for a standalone dispersion
+Use `D4.calc_energy(frame)` and `D4.calc_forces(frame)` for a standalone dispersion
 correction. Both read the same geometry and leave the Frame unchanged.
 When a mean-field calculation already includes D4, adding the standalone
 energy again would count the correction twice.
@@ -254,7 +254,7 @@ int main() {
     }
     ATV::cuda::scf::RHF hf(ATV::cpu::scf::BasisSet::STO3G, 0, 1e-13, 200);
     ATV::cuda::scf::TkatchenkoScheffler ts(hf, .94, 20.);
-    auto total = ts.calc_energy(frame);
+    auto total = ts.calc_forces(frame);
     std::cout << total.energy << " " << ts.correction().total.energy << "\n";
 }
 ```

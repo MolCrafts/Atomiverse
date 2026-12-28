@@ -1,5 +1,5 @@
 /// @file cpu/component/pair_evaluator.h
-/// @brief PairPotential — Potential + NeighborConsumer (depth ≤ 2).
+/// @brief PairPotential — Potential + NeighborConsumer.
 #pragma once
 
 #include "atomiverse/core/precision.h"

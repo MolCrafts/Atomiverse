@@ -102,7 +102,7 @@ __global__ void expand(ReplicaBand band, Frame initial, const StorageReal* end, 
         b.image[3 * i + d] = a.image[3 * i + d];
 }
 
-__global__ void all_replicas_converged(Progress* p, int count, int budget, cudaGraphConditionalHandle handle)
+__global__ void all_replicas_converged(Progress* p, int count, BigInt budget, cudaGraphConditionalHandle handle)
 {
     ++p->completed;
     cudaGraphSetConditional(handle, static_cast<unsigned int>(p->satisfied != count && p->completed < budget));
@@ -169,7 +169,7 @@ void PathDriver::validate_components() const
     }
 }
 
-int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, int max_iter)
+BigInt PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, BigInt max_iter)
 {
     if (plan_.slots.empty())
         throw std::logic_error("Call PathDriver::build before run");

@@ -213,12 +213,10 @@ writes forces and energy; the integrator uses forces to update motion, and
 observers read the quantities they report. Sharing the frame does not mean
 that every component writes the same fields.
 
-The following inherited table relates component names to their physical
-contributions. Its capability column describes reported outputs; it should
-not be read as a specification of a current `capabilities()` C++ member.
+The following table relates component names to their physical contributions.
 Check registration and derivative support against the selected revision.
 
-| Component | Functional form | Capability |
+| Component | Functional form | Writes |
 |---|---|---|
 | `cpu::PairLJCut` | $4\varepsilon[(\sigma/r)^{12} - (\sigma/r)^6]$, shifted | Energy &#124; Force &#124; Stress |
 | `cpu::BondHarmonic` | $K(r - r_0)^2$ | Energy &#124; Force &#124; Stress |
@@ -331,9 +329,9 @@ rvalue form transfers ownership; pass an lvalue you own with
 
 The driver's auto-added infrastructure — `ZeroForces`, `ZeroEnergy`,
 `ZeroStress` at `pre_force @ -1000/-999/-998`, `KineticEnergy` at
-`end_of_step @ -100`, `ZeroKinetic` at `end_of_step @ -1000`,
-`SnapshotPublisher` at `end_of_step @ +10` — is wired by `cpu::md::MD`'s
-constructor before the user code runs. You almost never have to think
+`end_of_step @ -100`, `ZeroKinetic` at `end_of_step @ -1000` — is wired by
+`cpu::md::MD` itself (`ZeroStress` only when a component needs the
+stress). You almost never have to think
 about them, but if you ever wonder why `frame.meta.get(kEnergy)` is zero before the
 first force component runs each step, that is why.
 
@@ -378,12 +376,13 @@ is the right choice when you need a smooth power spectrum or want to
 reproduce a single trajectory exactly across runs. The two cannot be
 stacked — pick one.
 
-A bookkeeping note on Langevin: its role is `Thermostat`, but because
-its `launch()` writes additive forces into `fx/fy/fz`, its capability
-set advertises `Capability::Force`. That lets a *pure* Langevin run
+A bookkeeping note on Langevin: its kind is `Thermostat`, but because
+its `launch()` writes additive forces into `fx/fy/fz`, its
+`provides_force()` returns true. That lets a *pure* Langevin run
 (diffusion in a featureless box, no LJ at all) still satisfy
 `cpu::md::MD`'s "something must produce forces" build-time check.
-Roles describe structure; capabilities describe data flow.
+The kind describes structure; `provides_energy()` and `provides_force()`
+describe data flow.
 
 ## Pressure control
 
@@ -801,11 +800,12 @@ The auto-added components in `cpu::md::MD` are, in order:
    from current velocities each step.
 2. `KineticEnergy` (-100) — sum $\frac{1}{2} \sum_i m_i v_i^2$ with OpenMP
    reduction.
-3. `ReduceEnergy` (-50) — single-rank no-op; multi-rank
+3. `mpi::Reduce` (-50) — single-rank no-op; multi-rank
    `MPI_Allreduce` for `kEnergy`, `kKinetic`, and the stress
    components so every rank sees the same global totals.
-4. `SnapshotPublisher` (+10) — publishes a `FrameSnapshot` to async
-   observers (zero-cost early return when no observer is subscribed).
+
+Asynchronous observers and recorders need no component of their own: the
+Runtime copies the columns they ask for into the shared capture buffer.
 
 User-side, the canonical first additions are:
 

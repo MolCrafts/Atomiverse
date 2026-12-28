@@ -376,7 +376,7 @@ changes and \(T_e > 0\) is a hard gate there.
 
 | What | Path |
 | ---- | ---- |
-| CP composed node (`CarParrinelloMethod`, `ScfElectronicThermostat`) | `aimd_method.h` |
+| CP composed node (`CarParrinelloMethod`, `ElectronicThermostat`) | `aimd_method.h`, `electronic_thermostat.h` |
 | Mode storage, `TimestepConsumer`, seed/step | `mean_field_method.h`, `src/cpu/scf/mean_field_dynamics.cpp` |
 | Fixed-state gradient (`compute_at_density`) | `gradient.h`, `src/cpu/scf/internal/gradient.cpp` |
 | Fixed-density energy | `src/cpu/scf/internal/mean_field_energy.cpp` |

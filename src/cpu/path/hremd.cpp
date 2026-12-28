@@ -183,7 +183,7 @@ std::vector<Replica> internal::ordered_output(const ReplicaSet& band, const Fram
     return output;
 }
 
-void HRemd::run(cpu::Frame& frame, int n_exchanges)
+void HRemd::run(cpu::Frame& frame, BigInt n_exchanges)
 {
     if (n_exchanges < 1)
         throw std::invalid_argument("HRemd::run: n_exchanges must be ≥ 1");
@@ -192,7 +192,7 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges)
     ensure_built_(frame);
     const double beta = 1.0 / (units_.boltzmann_constant() * temperature_);
     std::uniform_real_distribution<double> u01(0.0, 1.0);
-    for (int r = 0; r < n_exchanges; ++r)
+    for (BigInt r = 0; r < n_exchanges; ++r)
     {
         // The first propagation resolves evaluator selections. A failed
         // initialization must rebuild every replica from the corrected Frame.

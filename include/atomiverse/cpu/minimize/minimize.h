@@ -152,21 +152,19 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     /// @brief Configure the optimization algorithm.
     template <typename O>
         requires(!std::is_lvalue_reference_v<O>)
-    Minimize& set_optimizer(O&& o)
+    void set_optimizer(O&& o)
     {
         this->set_singular_default_owned_(std::forward<O>(o), optimizer_set_, "set_optimizer");
-        return *this;
     }
 
     template <typename O>
-    Minimize& set_optimizer_ref(O& o)
+    void set_optimizer_ref(O& o)
     {
         this->set_singular_default_ref_(o, optimizer_set_, "set_optimizer_ref");
-        return *this;
     }
 
     template <typename O>
-    Minimize& set_optimizer(O&) = delete;
+    void set_optimizer(O&) = delete;
 
   protected:
     void validate_components() const override

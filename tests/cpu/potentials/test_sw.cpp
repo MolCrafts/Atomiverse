@@ -15,6 +15,7 @@
 #endif
 
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -148,6 +149,7 @@ TEST(StillingerWeber, LaunchHonoursRequestsWithFullListPairOwnership)
                     frame.meta.get(kStress)[d] = 10.0 + d;
                 ATV::test::PeriodicNeighborFixture fixture(frame, p.cutoff() + 0.3);
                 auto& context = fixture.context;
+                context.units = units::from_style("metal");
                 cpu::md::NeighborList<> neighbors{p.cutoff(), 0.3, 1, 0, true};
                 neighbors.configure_lists(false, true);
                 neighbors.build({context, frame});
@@ -186,6 +188,7 @@ TEST(StillingerWeber, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers
     const double cutoff = 3.77118;
     ATV::test::PeriodicNeighborFixture fixture(frame, cutoff + 0.3);
     auto& context = fixture.context;
+    context.units = units::from_style("metal");
     cpu::md::NeighborList<> neighbors{cutoff, 0.3, 1, 0, true};
     neighbors.configure_lists(false, true);
     neighbors.build({context, frame});
@@ -325,6 +328,7 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages)
     frame.span(kAtom_tag)[0] = 7;
     ATV::test::PeriodicNeighborFixture fixture(frame, potential.cutoff() + 0.2);
     auto& context = fixture.context;
+    context.units = units::from_style("metal");
     cpu::md::CellList cells(potential.cutoff(), 0.2);
     cells.init_extended(frame, potential.cutoff() + 0.2, context.md.dd, frame.capacity());
     cells.build(frame);
@@ -383,6 +387,7 @@ TEST(StillingerWeber, LaunchUsesDistinctGaAndNLegsAtBoundary)
     for (bool full : {true, false})
     {
         cpu::Evaluate eval;
+        eval.set_units("metal");
         cpu::StillingerWeber sw{"GaN", full};
         eval.set_neighbor(cpu::md::NeighborList<>{sw.neighbor_cutoff(), .3});
         eval.set_evaluator_ref(sw);
@@ -404,6 +409,7 @@ TEST(StillingerWeber, LaunchRejectsUnknownSpecies)
     cpu::md::PairList empty;
     ATV::test::PeriodicNeighborFixture fixture(frame, 3.66);
     auto& ctx = fixture.context;
+    ctx.units = units::from_style("metal");
     ctx.md.full_pair_list = &empty;
     cpu::StillingerWeber sw{"GaN"};
     EXPECT_THROW(sw.launch({ctx, frame, 0, 0}), std::invalid_argument);
@@ -433,10 +439,20 @@ TEST(StillingerWeber, LaunchCountsAnglesAcrossLongRowBatches)
     cpu::StillingerWeber sw{p};
     ATV::test::PeriodicNeighborFixture fixture(frame, 4, sw.declare_ghosts());
     auto& ctx = fixture.context;
+    ctx.units = units::from_style("metal");
     ctx.md.full_pair_list = &pairs;
     sw.build({ctx, frame});
     sw.launch({ctx, frame, 0, 0, false, false});
     const double leg = p.g(2) * (1 - p.cos_theta0());
     const double expected = 0.5 * n * (n - 1) * p.lambda_eps() * leg * leg;
     EXPECT_NEAR(frame.meta.get(kEnergy), expected, 1e-12 * expected);
+}
+
+TEST(StillingerWeber, BuildRejectsUnitsOtherThanMetal)
+{
+    cpu::Frame frame(0);
+    cpu::Context context;
+    context.units = units::from_style("real");
+    cpu::StillingerWeber sw{"GaN"};
+    EXPECT_THROW(sw.build({context, frame}), std::invalid_argument);
 }

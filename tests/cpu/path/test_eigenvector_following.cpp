@@ -1,11 +1,15 @@
 #include "atomiverse/cpu/path/eigenvector_following.h"
 #include "atomiverse/cpu/path/internal/eigenvector_following.h"
 #include <gtest/gtest.h>
+
+#include "../../support/model_surfaces.h"
+
 namespace
 {
 using namespace ATV;
 using cpu::path::EigenvectorFollowing;
 using namespace cpu::path::internal;
+using atv_test::FrameFunction;
 
 TEST(EigenvectorFollowing, ConstructorRejectsInvalidBounds)
 {
@@ -46,7 +50,7 @@ TEST(EigenvectorFollowing, RunSymmetrizesRichardsonHessianAtInitialPoint)
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         f.span(key)[0] = 0;
     EigenvectorFollowing search(.125);
-    search.set_force_fn([](cpu::Frame& image) {
+    search.set_evaluator(FrameFunction{[](cpu::Frame& image) {
         double x = image.span(kAtom_x)[0];
         double y = image.span(kAtom_y)[0];
         image.meta.get(kEnergy) = 1;
@@ -55,7 +59,7 @@ TEST(EigenvectorFollowing, RunSymmetrizesRichardsonHessianAtInitialPoint)
         image.span(kAtom_fx)[0] = 4 * x * (1 - x * x) - 2 * y;
         image.span(kAtom_fy)[0] = -4 * x - 4 * y;
         image.span(kAtom_fz)[0] = -2 * image.span(kAtom_z)[0];
-    });
+    }});
     search.run(f, 0);
     ASSERT_EQ(search.spectrum().size(), 3u);
     EXPECT_NEAR(search.spectrum()[0], -5, 1e-12);
@@ -71,7 +75,7 @@ TEST(EigenvectorFollowing, RunRejectsInconsistentTrialsWithoutPublishingThem)
         f.span(key)[0] = 0;
     EigenvectorFollowing search(.125);
     int samples = 0;
-    search.set_force_fn([&](cpu::Frame& image) {
+    search.set_evaluator(FrameFunction{[&](cpu::Frame& image) {
         // One base evaluation and four probes per coordinate.
         bool trial = ++samples > 13;
         image.meta.get(kEnergy) = trial ? 42 : 1;
@@ -79,7 +83,7 @@ TEST(EigenvectorFollowing, RunRejectsInconsistentTrialsWithoutPublishingThem)
         image.span(kAtom_fx)[0] = trial ? 100 : 1 + 2 * image.span(kAtom_x)[0];
         image.span(kAtom_fy)[0] = -2 * image.span(kAtom_y)[0];
         image.span(kAtom_fz)[0] = -2 * image.span(kAtom_z)[0];
-    });
+    }});
     EXPECT_EQ(search.run(f, 1), 0);
     EXPECT_FALSE(search.converged());
     EXPECT_GT(search.rejections(), 0);
@@ -100,14 +104,14 @@ TEST(EigenvectorFollowing, RunPublishesAcceptedFieldsInPlace)
     EigenvectorFollowing search(.125);
     const auto* x = f.span(kAtom_x).data();
     const auto* fx = f.span(kAtom_fx).data();
-    search.set_force_fn([](cpu::Frame& image) {
+    search.set_evaluator(FrameFunction{[](cpu::Frame& image) {
         const double q = image.span(kAtom_x)[0];
         image.meta.get(kEnergy) = 1 - q * q;
         image.meta.get(kStress)[0] = 3 + q;
         image.span(kAtom_fx)[0] = 2 * q;
         image.span(kAtom_fy)[0] = -2 * image.span(kAtom_y)[0];
         image.span(kAtom_fz)[0] = -2 * image.span(kAtom_z)[0];
-    });
+    }});
     ASSERT_EQ(search.run(f, 1), 1);
     EXPECT_EQ(f.span(kAtom_x).data(), x);
     EXPECT_EQ(f.span(kAtom_fx).data(), fx);
@@ -115,5 +119,13 @@ TEST(EigenvectorFollowing, RunPublishesAcceptedFieldsInPlace)
     EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
     EXPECT_NEAR(f.meta.get(kEnergy), 1, 1e-12);
     EXPECT_NEAR(f.meta.get(kStress)[0], 3, 1e-12);
+}
+
+TEST(EigenvectorFollowing, RunRequiresAForceEvaluator)
+{
+    cpu::Frame f(1);
+    f.span(kAtom_tag)[0] = 1;
+    EigenvectorFollowing search;
+    EXPECT_THROW(search.run(f, 0), std::runtime_error);
 }
 } // namespace

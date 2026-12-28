@@ -804,8 +804,7 @@ const RpaResult& r = mk.direct_rpa();   // multi-k URPA
 
 Hard gates: SCF converged; `C_k.size()==C_k_beta.size()==n_kpts`;
 `n_kpts==2`; `ri`; \(E_c\) finite and strictly negative; all \(\Omega>0\);
-\(e_{\mathrm{total}} \equiv e_{\mathrm{scf}}+e_{\mathrm{corr}}\). Unit tier:
-`UhfKpointsNk1DualGatesRhf`, `UhfFiniteQTwoKSpectrumShape`. Single-rank pin;
+\(e_{\mathrm{total}} \equiv e_{\mathrm{scf}}+e_{\mathrm{corr}}\). Single-rank pin;
 open-shell (\(n_\alpha\neq n_\beta\)) multi-k URPA runs the same kernel without
 a recorded value.
 

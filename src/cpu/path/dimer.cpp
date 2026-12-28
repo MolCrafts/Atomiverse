@@ -133,7 +133,7 @@ void Dimer::end_force_difference_(const Frame& mid, Frame& end, std::span<const 
 
 double Dimer::max_force() const { return sample_->force; }
 
-int Dimer::run(Frame& frame, int max_iter)
+BigInt Dimer::run(Frame& frame, BigInt max_iter)
 {
     const int n = frame.nlocal();
     if (max_iter < 1 || n < 1)
@@ -161,8 +161,8 @@ int Dimer::run(Frame& frame, int max_iter)
     Session session(*this, frame);
     Frame end = frame;
     evaluate(frame);
-    int done = 0;
-    for (int it = 0; it < max_iter; ++it)
+    BigInt done = 0;
+    for (BigInt it = 0; it < max_iter; ++it)
     {
         done = it + 1;
         // Henkelman & Jónsson, JCP 111, 7010 (1999). Always measure

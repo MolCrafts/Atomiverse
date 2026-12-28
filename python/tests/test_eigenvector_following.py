@@ -30,17 +30,13 @@ def freeze(frame, tags, y):
     frame["fixed_axes"] = mask
 
 
-def test_run_reuses_callback_columns_across_probes():
+def test_run_accepts_forces_written_in_place():
     frame = geometry()
     for key in ("type_id", "atomic_number"):
         frame["atoms"].insert(key, np.array([1, 2], dtype=np.uint64))
-    columns = {}
 
     def force(image):
         atoms = image["atoms"]
-        for key in ("x", "y", "z", "fx", "fy", "fz"):
-            view = atoms[key]
-            assert np.shares_memory(view, columns.setdefault(key, view))
         image.meta["energy"] = 0.0
         for key in "xyz":
             out = atoms["f" + key]
@@ -48,7 +44,7 @@ def test_run_reuses_callback_columns_across_probes():
             np.multiply(atoms[key], 2 if key == "x" else -2, out=out)
 
     method = EigenvectorFollowing()
-    method.set_force_fn(force)
+    method.set_evaluator(force)
     method.run(frame, 0)
     assert method.converged
 
@@ -76,9 +72,9 @@ def test_run_projects_both_masks_and_exports_reactions():
         atoms["fy"] = np.array([-2.0, 7.0])
 
     method = EigenvectorFollowing()
-    method.set_force_fn(force)
+    method.set_evaluator(force)
     assert method.run(frame, 0) == 0
-    assert len(images) > 1 and all(image is images[0] for image in images)
+    assert len(images) > 1 and len(set(map(id, images))) == len(images)
     assert method.converged
     assert method.spectrum == pytest.approx([-2, 2])
     np.testing.assert_array_equal(frame["atoms"]["fy"], [-2, 7])
@@ -91,13 +87,13 @@ def test_run_rejects_invalid_axis_masks(tags, y):
     frame = geometry()
     freeze(frame, tags, y)
     method = EigenvectorFollowing()
-    method.set_force_fn(lambda image: pytest.fail("invalid mask reached evaluator"))
+    method.set_evaluator(lambda image: pytest.fail("invalid mask reached evaluator"))
     with pytest.raises(ValueError, match="fixed_axes"):
         method.run(frame, 0)
 
 
 @pytest.mark.parametrize("fault", ["energy", "fz", "tag", "x", "atomic_number"])
-def test_run_isolates_callback_and_requires_fresh_outputs(fault):
+def test_run_isolates_the_frame_and_requires_fresh_outputs(fault):
     frame = geometry()
     frame["atoms"].insert("atomic_number", np.array([1, 2], dtype=np.uint64))
     frame.meta["energy"] = 1.0
@@ -114,7 +110,7 @@ def test_run_isolates_callback_and_requires_fresh_outputs(fault):
             image["atoms"][fault] = image["atoms"][fault][::-1].copy()
 
     method = EigenvectorFollowing()
-    method.set_force_fn(bad)
+    method.set_evaluator(bad)
     with pytest.raises(ValueError, match=r"finite energy|finite forces|atom identities|moved atoms"):
         method.run(frame, 0)
     assert frame.meta["energy"] == 1
@@ -122,7 +118,7 @@ def test_run_isolates_callback_and_requires_fresh_outputs(fault):
     np.testing.assert_array_equal(frame["atoms"]["tag"], [7, 2])
 
 
-def test_set_force_fn_allows_callback_cycle_collection():
+def test_set_evaluator_allows_function_cycle_collection():
     import gc
     import weakref
 
@@ -132,7 +128,7 @@ def test_set_force_fn_allows_callback_cycle_collection():
 
     callback = Evaluator()
     callback.search = EigenvectorFollowing()
-    callback.search.set_force_fn(callback)
+    callback.search.set_evaluator(callback)
     ref = weakref.ref(callback)
     del callback
     gc.collect()
@@ -154,7 +150,7 @@ def test_curvature_uses_stored_probe_distances():
 
     # Rounding at the binade boundary gives unequal left and right distances.
     method = EigenvectorFollowing(displacement=0.00125)
-    method.set_force_fn(force)
+    method.set_evaluator(force)
     method.run(frame, 0)
     assert method.curvature == pytest.approx(-2, abs=1e-12)
 
@@ -192,7 +188,7 @@ def test_minimize_certifies_only_the_followed_saddle():
         for key in "xyz":
             atoms["f" + key] = (sign if key == "x" else -2) * atoms[key]
 
-    search.set_force_fn(quadratic)
+    search.set_evaluator(quadratic)
     for sign in (-2, 2):
         result = driver.run(frame, 0)
         assert isinstance(result, MinimizeResult)
@@ -212,7 +208,7 @@ def test_minimize_releases_callback_capturing_driver():
     def configure():
         search = EigenvectorFollowing()
         driver = Minimize(SaddleConverged(search)).set_optimizer(search)
-        search.set_force_fn(lambda image: driver.units_style)
+        search.set_evaluator(lambda image: driver.units_style)
         return weakref.ref(driver)
 
     reference = configure()

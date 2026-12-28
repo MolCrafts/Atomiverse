@@ -83,20 +83,18 @@ class QmmmPolarizable : public Potential
     [[nodiscard]] bool reset_history_each_launch() const { return sub_.reset_history_each_launch(); }
 
     template <typename E>
-    QmmmPolarizable& set_evaluator(E&& e)
+    void set_evaluator(E&& e)
         requires(!std::is_lvalue_reference_v<E>)
     {
         sub_.set_evaluator(std::forward<E>(e));
-        return *this;
     }
     template <typename E>
-    QmmmPolarizable& set_evaluator_ref(E& e)
+    void set_evaluator_ref(E& e)
     {
         sub_.set_evaluator_ref(e);
-        return *this;
     }
     template <typename E>
-    QmmmPolarizable& set_evaluator(E&) = delete;
+    void set_evaluator(E&) = delete;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;

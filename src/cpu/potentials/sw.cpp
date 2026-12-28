@@ -9,6 +9,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "atomiverse/cpu/component/owned_range.h"
@@ -40,6 +41,8 @@ StillingerWeber::StillingerWeber(std::string_view name, bool threebody)
 
 void StillingerWeber::build(const cpu::BuildContext& ctx)
 {
+    if (std::string_view(ctx.runtime.units.name()) != "metal")
+        throw std::invalid_argument("StillingerWeber: set units to metal");
     int threads = 1;
 #ifdef _OPENMP
     threads = omp_get_max_threads();

@@ -40,7 +40,7 @@ struct ProbeDevice
 };
 struct ProbeFrame
 {
-    int steps = 0;
+    ATV::BigInt steps = 0;
     ATV::units::Style style = ATV::units::Style::lj;
 };
 struct ProbeNode
@@ -78,7 +78,7 @@ struct backend_traits<ProbeDevice>
     static constexpr const char* profile_backend = "probe";
     static constexpr const char* profile_clock = "none";
     static void run(backend_type& /*unused*/, frame_type& frame, const Plan<component_type>& plan,
-                    const units::UnitSystem& units, int steps)
+                    const units::UnitSystem& units, BigInt steps)
     {
         frame.style = units.style;
         EXPECT_EQ(plan.slots[slot_of(evaluate::Phase::evaluate)].ops.size(), 1u);
@@ -92,7 +92,7 @@ namespace
 
 struct ProbeDriver : ATV::Driver<ATV::evaluate::Phase, ProbeDevice>
 {
-    using ATV::Driver<ATV::evaluate::Phase, ProbeDevice>::run;
+    using ATV::Driver<ATV::evaluate::Phase, ProbeDevice>::run_plan_;
 };
 
 // ── CPU vehicles ──────────────────────────────────────────────────────────
@@ -249,13 +249,13 @@ using ATV::cpu::Evaluate;
 
 // ── Driver ────────────────────────────────────────────────────────────────
 
-TEST(Driver, RunDelegatesFrameAndStepCountToBackendTraits)
+TEST(Driver, RunPlanDelegatesFrameAndStepCountToBackendTraits)
 {
     ProbeDriver driver;
     driver.on(ATV::evaluate::Phase::evaluate).add(ProbeComponent{});
     driver.build();
     ProbeFrame frame;
-    driver.run(frame, 3);
+    driver.run_plan_(frame, 3);
     EXPECT_EQ(frame.steps, 3);
 }
 
@@ -286,14 +286,14 @@ TEST(Driver, SetUnitsSelectsNamedStyleAndRejectsUnknownOne)
     EXPECT_NEAR(driver.units().coulomb_constant(), 332.06371330062672, 1e-10);
 }
 
-TEST(Driver, RunPublishesChosenUnitsStyleToBackend)
+TEST(Driver, RunPlanPublishesChosenUnitsStyleToBackend)
 {
     ProbeDriver driver;
     driver.set_units("real");
     driver.on(ATV::evaluate::Phase::evaluate).add(ProbeComponent{});
     driver.build();
     ProbeFrame frame;
-    driver.run(frame, 1);
+    driver.run_plan_(frame, 1);
     EXPECT_EQ(frame.style, ATV::units::Style::real);
 }
 

@@ -9,16 +9,10 @@
 
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/driver/driver_node.h"
+#include "atomiverse/cpu/electronic/electronic_thermostat.h"
 
 namespace ATV::cpu::electronic
 {
-
-/// @brief Optional electronic thermostat for AO-CPMD (same numbers as GPW).
-struct ScfElectronicThermostat
-{
-    double ekin_target_ha = 1e-5;
-    double tau_e_fs = 50.0;
-};
 
 namespace internal
 {
@@ -80,19 +74,13 @@ class CarParrinelloMethod : public internal::MethodNode<Method>
             throw std::invalid_argument("CarParrinelloMethod: mu_au must be finite and > 0");
         this->method().cpmd_ = true;
         this->method().cpmd_mu_ = mu_au;
-        this->method().cpmd_thermostat_ = false;
+        this->method().cpmd_thermostat_.reset();
     }
 
-    CarParrinelloMethod(Method method, double mu_au, ScfElectronicThermostat th)
+    CarParrinelloMethod(Method method, double mu_au, ElectronicThermostat thermostat)
         : CarParrinelloMethod(std::move(method), mu_au)
     {
-        if (!(th.ekin_target_ha > 0.0) || !std::isfinite(th.ekin_target_ha))
-            throw std::invalid_argument("CarParrinelloMethod: ekin_target_ha must be finite and > 0");
-        if (!(th.tau_e_fs > 0.0) || !std::isfinite(th.tau_e_fs))
-            throw std::invalid_argument("CarParrinelloMethod: tau_e_fs must be finite and > 0");
-        this->method().cpmd_thermostat_ = true;
-        this->method().cpmd_ekin_target_ha_ = th.ekin_target_ha;
-        this->method().cpmd_tau_e_ = th.tau_e_fs;
+        this->method().cpmd_thermostat_ = thermostat;
     }
 };
 

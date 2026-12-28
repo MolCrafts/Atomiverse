@@ -609,6 +609,7 @@ if(ATV_BUILD_PATH)
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rpmd.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_contraction.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_modes.cpp>
+        src/cpu/path/internal/search_axes.cpp
         src/cpu/path/internal/static_forces.cpp
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
@@ -1824,6 +1825,37 @@ if(ATV_BUILD_PYTHON)
         target_link_libraries(_atomiverse PRIVATE ${FFTW3_LIB})
     endif()
     install(TARGETS _atomiverse LIBRARY DESTINATION atomiverse COMPONENT python)
+
+    # The signatures of the extension for type checkers and editors, beside
+    # it. The private names are in it because the package itself uses them.
+    if(ATV_BUILD_GPU)
+        # Writing them imports the extension, which needs the GPU driver. A
+        # machine that only compiles may have none, so do it at installation
+        # and go on without them there.
+        nanobind_add_stub(
+            atv_python_stub
+            INSTALL_TIME
+            INCLUDE_PRIVATE
+            COMPONENT python
+            MODULE _atomiverse
+            PYTHON_PATH atomiverse
+            OUTPUT atomiverse/_atomiverse.pyi
+        )
+    else()
+        nanobind_add_stub(
+            atv_python_stub
+            INCLUDE_PRIVATE
+            MODULE _atomiverse
+            PYTHON_PATH $<TARGET_FILE_DIR:_atomiverse>
+            OUTPUT _atomiverse.pyi
+            DEPENDS _atomiverse
+        )
+        install(
+            FILES "${CMAKE_CURRENT_BINARY_DIR}/_atomiverse.pyi"
+            DESTINATION atomiverse
+            COMPONENT python
+        )
+    endif()
 
     # The configuration this extension was compiled with, shipped beside
     # it so `python -m atomiverse status` reports the installed build.

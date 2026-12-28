@@ -121,8 +121,7 @@ They may omit initialization; use the complete model example when running code.
 
 ## Capturing analysis data
 
-A derived quantity is a **Component** with `role() == ComponentRole::Observer`
-— the Atomiverse spelling of a LAMMPS `compute`. But an observer has a problem
+A derived quantity is a **Component** of the kind `Observer` — the Atomiverse spelling of a LAMMPS `compute`. But an observer has a problem
 the integrator does not: analysis (an FFT, a histogram sweep, a curve fit) is
 often more expensive than a single MD step, and running it inline would throttle
 the hot loop.

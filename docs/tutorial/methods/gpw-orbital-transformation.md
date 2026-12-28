@@ -74,7 +74,7 @@ g = (I - S C C^\dagger)\,(2 H C f)\ \ \text{(RKS, } f_i\in[0,2]\text{)},\qquad
 g_\sigma = (I - S C_\sigma C_\sigma^\dagger)\,(H_\sigma C_\sigma f_\sigma)\ \ \text{(UKS, } f\in[0,1]\text{)}
 \]
 
-(column \(i\) of \(HC\) scaled by \(f_i\); `ot_gradient_k(..., f)`).
+(column \(i\) of \(HC\) scaled by \(f_i\)).
 
 **Minimization.** Preconditioned conjugate gradient on the manifold. Dense
 in-tree preconditioners (internal, not public API): FULL_KINETIC \(M = T + S\)
@@ -96,8 +96,7 @@ density until residual / energy criteria meet `tol`. Algorithm by combination:
 - smearing (with or without U): free-energy PR+ with Armijo over the **full**
   AO spectrum per spin channel with fractional occupations.
 
-All routes share the energy assembly (`build_k_energy` / `build_uks_k_energy`)
-of the corresponding DIIS path.
+All routes share the energy assembly of the corresponding DIIS path.
 
 **DIIS twin path.** OT off (default): generalized diagonalization of
 \((H_k^\sigma,S_k)\) + density mixing (`set_mixing`, ignored with OT). For a
@@ -724,7 +723,7 @@ ATV wall (A1–A3, OMP=8, Release) **≈ 0.48 s**.
 The full stack on multi-k collinear UKS: OT, Dudarev DFT+U and Fermi–Dirac
 occupations. The U + smear path uses free-energy PR+ Armijo OT on the full AO
 spectrum per spin with one \(\mu\) over \(\alpha+\beta\) (\(f_\sigma\in[0,1]\)) and
-\(V_U^\sigma\) folded into \(H_k^\sigma\) (`build_uks_k_energy`). Equal-spin seed
+\(V_U^\sigma\) folded into \(H_k^\sigma\). Equal-spin seed
 (\(n_\alpha=n_\beta=1\), CP2K `MULTIPLICITY 1`) keeps DIIS and free-energy OT on
 the same Mermin minimum; a high-spin integer seed (\(n_\alpha=2\), \(n_\beta=0\))
 can leave DIIS metastable while OT finds the lower closed-shell-like minimum.

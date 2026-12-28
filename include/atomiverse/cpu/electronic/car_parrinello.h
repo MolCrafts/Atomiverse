@@ -1,25 +1,19 @@
 /// @file cpu/electronic/car_parrinello.h
-#include <cmath>
 /// @brief CarParrinello — force-slot evaluator: fictitious-mass CP on a GPW method.
 #pragma once
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "atomiverse/cpu/component/gpw.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
+#include "atomiverse/cpu/electronic/electronic_thermostat.h"
 #include "atomiverse/cpu/gpw/gpw_evaluator.h"
 
 namespace ATV::cpu::electronic
 {
-
-/// @brief Optional Nosé–Hoover control of fictitious electronic kinetic energy.
-struct ElectronicThermostat
-{
-    double ekin_target_ha = 1e-5; ///< Target \(K_0\) [Hartree].
-    double tau_e_fs = 50.0;       ///< Coupling time \(\tau_e\) [fs].
-};
 
 /// @brief Car–Parrinello MD evaluator: owns a pure `GPWEvaluator` + \(\mu\).
 ///
@@ -38,14 +32,10 @@ class CarParrinello : public cpu::GPW, public cpu::TimestepConsumer
     }
 
     /// @brief Construct with fictitious mass + electronic Nosé–Hoover.
-    CarParrinello(gpw::GPWEvaluator method, double mu_au, ElectronicThermostat th)
+    CarParrinello(gpw::GPWEvaluator method, double mu_au, ElectronicThermostat thermostat)
         : CarParrinello(std::move(method), mu_au)
     {
-        if (!(th.ekin_target_ha > 0.0) || !std::isfinite(th.ekin_target_ha))
-            throw std::invalid_argument("CarParrinello: ekin_target_ha must be finite and > 0");
-        if (!(th.tau_e_fs > 0.0) || !std::isfinite(th.tau_e_fs))
-            throw std::invalid_argument("CarParrinello: tau_e_fs must be finite and > 0");
-        method_.mode_ = gpw::GPWEvaluator::CarParrinelloMode{mu_au, true, th.ekin_target_ha, th.tau_e_fs};
+        method_.mode_ = gpw::GPWEvaluator::CarParrinelloMode{mu_au, thermostat};
     }
 
     std::string name() const override { return "car_parrinello"; }

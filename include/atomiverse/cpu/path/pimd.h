@@ -48,7 +48,7 @@ class Pimd
     /// @brief Advance a polymer, continuing on the same Frame and parameters.
     /// @param frame Nonempty equal-mass system in run units, receiving centroid positions.
     /// @param n_blocks Positive number of blocks to advance.
-    void run(cpu::Frame& frame, int n_blocks);
+    void run(cpu::Frame& frame, BigInt n_blocks);
 
     /// @return Trotter number P.
     [[nodiscard]] int n_beads() const { return n_beads_; }
