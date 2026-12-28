@@ -19,6 +19,7 @@ def read_pin(source):
     atoms = len(pin['forces_ha_bohr'])
     mesh = {1: 1, 8: 2}[len(pin['states'])]
     # Both supported meshes are unshifted, last axis fastest.
+    certified = source.resolve().parent.parent.name == 'certified'
     ordered = []
     for point in product(range(mesh), repeat=3):
         state, = (row for row in pin['states']
@@ -26,6 +27,11 @@ def read_pin(source):
                          for x, i in zip(row['crystal'], point, strict=True)))
         if abs(state['weight'] - 1 / mesh**3) > 1e-12:
             raise ValueError('incorrect mesh weight')
+        if certified:
+            levels = state.get('eigenvalues_ha')
+            if (not isinstance(levels, list) or len(levels) != len(state['occupations'])
+                    or not all(type(x) in (int, float) and math.isfinite(x) for x in levels)):
+                raise ValueError(f'{name} at {point} requires one finite eigenvalue per occupation')
         ordered.append(state)
     pin['states'] = ordered
     bands = len(pin['states'][0]['occupations']) // 2

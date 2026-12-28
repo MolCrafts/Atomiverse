@@ -349,7 +349,9 @@ does not justify changing the analytic force or spin-XC endpoint law.
 Use the seven `certified/*/input.in` decks with the capture command above,
 substituting the archived input for the generated deck. Each adjacent
 record includes all QE 7.6 XML eigenvalues in Ha, including levels with
-zero filling. Run from the repository root with the PW Python package
+zero filling. The replay clients require one finite eigenvalue per occupation
+for every k point under `certified/`. Older captures outside that directory
+may omit spectra. Run from the repository root with the PW Python package
 and the standalone probe described above.
 
 ```sh
