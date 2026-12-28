@@ -75,3 +75,13 @@ if __name__ == "__main__":
     for order, shells in ((30, 4), (32, 5)):
         values = run(case, False, case["scale"], order, shells, 1)
         np.testing.assert_allclose(values, ref, rtol=1e-8, atol=0)
+
+    # Neutral probes force a finer grid without changing charged observables.
+    probes = [[i + 1.1, 6, 7] for i in range(5)]
+    extended = dict(
+        case, sites=case["sites"] + probes, charges=case["charges"] + [0] * 5
+    )
+    extended["final_sites"] = case["final_sites"] + np.ravel(probes).tolist()
+    values = run(extended, False, case["scale"], capacity=1)
+    np.testing.assert_allclose(np.r_[values[:13], values[-6:]], ref, rtol=1e-8, atol=0)
+    np.testing.assert_array_equal(values[13:-6], 0)

@@ -71,6 +71,7 @@
 ::: ATV::cpu::PairSDK
 ::: ATV::cpu::PairTable
 ::: ATV::cpu::PairZBL
+::: ATV::cpu::PeriodicFMM
 ::: ATV::cpu::path::Dimer
 ::: ATV::cpu::path::EigenvectorFollowing
 ::: ATV::cpu::path::SaddleConverged

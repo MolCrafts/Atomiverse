@@ -1037,8 +1037,7 @@ void bind_potentials(nb::module_& m) {
              nb::arg("rows"), nb::arg("cutoff"), nb::arg("alpha"),
              nb::arg("mesh"), nb::arg("order") = 5,
              nb::arg("mix") = LJMix::geometric, nb::arg("part") = LJPart::full,
-             nb::arg("special") = std::array<double, 3>{1, 1, 1},
-             nb::arg("leaf_capacity") = 96);
+             nb::arg("special") = std::array<double, 3>{1, 1, 1});
     nb::class_<cpu::task::KSpacePmeParams>(
         m, "KSpacePME",
         "Reciprocal-space half of the same Ewald/PME split — smooth "

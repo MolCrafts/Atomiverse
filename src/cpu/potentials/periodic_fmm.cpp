@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/potentials/periodic_fmm.h"
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
+#include <limits>
 #include <numbers>
 #include <xsimd/xsimd.hpp>
 
@@ -147,6 +148,13 @@ void PeriodicFMM::build(const BuildContext& ctx) {
     if (special_.active()) {
         const TagInt* tags = f.span(kAtom_tag);
         tags_.assign(tags, tags + count_);
+        for (int i = 0; i < count_; ++i)
+            for (auto [partner, scale] : special_.by_owner[i]) {
+                if (!special_.tag_to_owner.contains(partner)
+                    || special_.scale(partner, tags[i]) != scale)
+                    throw std::invalid_argument(
+                        "PeriodicFMM: provide symmetric owned special pairs");
+            }
     }
     x_.resize(count_);
     y_.resize(count_);
@@ -504,6 +512,26 @@ void PeriodicFMM::launch(const LaunchContext& ctx) {
                 throw std::invalid_argument(
                     "PeriodicFMM: rebuild after changing tags");
             it->second = i;
+        }
+        const auto counts = f.span(kAtom_nspecial);
+        const auto partners = f.span(kAtom_special);
+        for (int i = 0; i < count_; ++i) {
+            const int current = special_.tag_to_owner.at(tags_[i]);
+            size_t matches = 0;
+            for (int k = 0; k < counts(current, 2); ++k) {
+                double weight = k < counts(current, 0)   ? special_.s12
+                                : k < counts(current, 1) ? special_.s13
+                                                         : special_.s14;
+                if (weight != 1.) {
+                    if (special_.scale_owner(i, partners(current, k)) != weight)
+                        throw std::runtime_error(
+                            "PeriodicFMM: rebuild after topology change");
+                    ++matches;
+                }
+            }
+            if (matches != special_.by_owner[i].size())
+                throw std::runtime_error(
+                    "PeriodicFMM: rebuild after topology change");
         }
         for (int i = 0; i < count_; ++i)
             for (auto [tag, s] : special_.by_owner[i]) {
