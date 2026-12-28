@@ -466,11 +466,9 @@ std::string KSpacePPPM::map_stencils_(int n_local) {
                         + std::to_string(s) + ", brick ["
                         + std::to_string(lo[d]) + ", " + std::to_string(hi[d])
                         + "], K=" + std::to_string(K)
-                        + "). The atom drifted farther than the ghost "
-                          "depth since the last reneighbouring — the "
-                          "LAMMPS analogue is 'out of range atoms - "
-                          "cannot compute PPPM'. Reduce the timestep or "
-                          "reneighbour more often.");
+                        + "). The atom drifted farther than the ghost depth "
+                          "since the last reneighbouring. Reduce the "
+                          "timestep or reneighbour more often.");
             }
             stencil_min_[3 * i + d] = sm;
         }
@@ -1054,9 +1052,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx) {
                         bad ? drift
                             : std::string(
                                   "KSpacePPPM: another rank found an atom "
-                                  "outside its ghost-extended brick (LAMMPS "
-                                  "'out of range atoms - cannot compute "
-                                  "PPPM')"));
+                                  "outside its ghost-extended brick"));
             }
             // Disjoint x-plane slabs per thread, as in the full-mesh arm.
 #pragma omp parallel

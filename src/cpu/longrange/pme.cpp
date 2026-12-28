@@ -120,7 +120,7 @@ void KSpacePME::ensure_grid(const cpu::Frame& frame, bool initial_build) {
                 fftw_destroy_plan(static_cast<fftw_plan>(plan_bwd_));
             plan_fwd_ = nullptr;
             plan_bwd_ = nullptr;
-            throw std::runtime_error("KSpacePME: FFTW plan creation failed");
+            throw std::runtime_error("KSpacePME: FFT plan creation failed");
         }
         // MEASURE dirties the grid — clear for the first spread.
         std::fill(grid_.begin(), grid_.end(), std::complex<double>(0, 0));

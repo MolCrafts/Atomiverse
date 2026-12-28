@@ -89,10 +89,9 @@ double max_abs_delta(const std::vector<double>& a,
 NDDOSolver::NDDOSolver(NDDOConfig config) : config_(config) {
     set_scf_controls(config.max_iter, config.density_tol, config.energy_tol);
     result_.method = config_.method;
-    result_.reference =
-        std::string("Internal ")
-        + ATV::semiempirical::nddo_method_name(config_.method)
-        + (config_.sqm ? "/SQM STO-6G" : "/NDDO reference data");
+    result_.reference = std::string("Internal ")
+                        + ATV::semiempirical::nddo_method_name(config_.method)
+                        + (config_.sqm ? "/STO-6G" : "/NDDO reference data");
 }
 
 void NDDOSolver::set_scf_controls(int max_iter, double density_tol,

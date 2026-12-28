@@ -41,7 +41,7 @@ void KSpaceEwald::ensure_kvectors(const cpu::Frame& frame, bool initial_build) {
         throw std::invalid_argument("KSpaceEwald: slab_factor must be >= 0");
     if (slab_factor > 0.0 && slab_factor <= 1.0)
         throw std::invalid_argument(
-            "KSpaceEwald: slab_factor must be 0 (off) or > 1 (LAMMPS slab)");
+            "KSpaceEwald: slab_factor must be 0 (off) or > 1");
 
     Mat3 inv = box.inv_cell();
     if (slab_active()) {

@@ -280,10 +280,8 @@ int ComplexGHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
 
 GradientResult ComplexGHF::forces(Frame& /*frame*/) {
     throw std::runtime_error(
-        "ComplexGHF::forces: analytic complex-spinor nuclear forces are "
-        "not implemented (missing kernel complex_ghf_nuclear_forces; "
-        "PySCF GHF.nuc_grad_method and x2c.SCF.nuc_grad_method raise "
-        "NotImplementedError)");
+        "ComplexGHF::forces: analytic complex-spinor nuclear forces are not "
+        "implemented (missing kernel complex_ghf_nuclear_forces)");
 }
 
 } // namespace scf

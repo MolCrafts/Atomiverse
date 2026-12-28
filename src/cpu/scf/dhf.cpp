@@ -275,8 +275,7 @@ int DHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
 GradientResult DHF::forces(Frame& /*frame*/) {
     throw std::runtime_error(
         "DHF::forces: analytic Dirac–Hartree–Fock nuclear forces are not "
-        "implemented (missing kernel dhf_nuclear_forces; PySCF entry is "
-        "pyscf.grad.dhf.Gradients, outside this product)");
+        "implemented (missing kernel dhf_nuclear_forces)");
 }
 
 } // namespace scf

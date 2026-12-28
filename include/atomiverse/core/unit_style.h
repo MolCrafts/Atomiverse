@@ -38,7 +38,7 @@ inline constexpr std::array<const char*, kStyleCount> kStyleNames = {
         if (name == kStyleNames[i])
             return static_cast<Style>(i);
     throw std::invalid_argument(
-        "units: unknown LAMMPS style '" + std::string(name)
+        "units: unknown style '" + std::string(name)
         + "' (lj, real, metal, si, cgs, electron, micro, nano)");
 }
 

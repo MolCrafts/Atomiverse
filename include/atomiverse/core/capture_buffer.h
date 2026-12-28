@@ -60,8 +60,8 @@ struct CaptureColumns {
 
 /// @brief Why a capture was taken.
 enum class CaptureKind : std::uint8_t {
-    setup, ///< Start of a run: the current state.
-    step,  ///< End of a step on a consumer's cadence.
+    setup,       ///< Start of a run: the current state.
+    step,        ///< End of a step on a consumer's cadence.
     final_state, ///< A minimization stopped early.
 };
 

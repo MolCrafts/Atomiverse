@@ -88,7 +88,7 @@ double PairLJCut::evaluate(std::span<const double> x, std::span<const double> y,
             "columns; this kernel does not read a Frame.");
     }
     if (n > static_cast<std::size_t>(0x7fffffff)) {
-        bad("n exceeds the LAMMPS int neighbor index. This foothold launches "
+        bad("n exceeds the int neighbor index. This foothold launches "
             "parallel_reduce(inum) with inum as int.");
     }
     const int n_int = static_cast<int>(n);

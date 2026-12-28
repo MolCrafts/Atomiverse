@@ -63,7 +63,8 @@ int fft_grid_length(double length, double cutoff_ry, int levels) {
         if (level == levels)
             return *it;
     }
-    throw std::invalid_argument("GPW grid exceeds the CP2K FFTSG lengths");
+    throw std::invalid_argument("GPW grid exceeds the largest tabulated FFT "
+                                "length");
 }
 } // namespace
 

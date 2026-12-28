@@ -703,8 +703,8 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate,
         hubbard_du_ev[a] = hubbard_du_ha[type[a]] * units::kHartreeInEv;
     if (!warned_mixed_set_) {
         ATV_WARN("[dftb3] 3ob-3-1 README: 3ob supersedes the MIO parameter "
-                 "set; MioSketch SK + 3ob HubbardDerivs is a mixed-set pairing "
-                 "and must not be labelled oracle: dftb+");
+                 "set; MioSketch SK + 3ob HubbardDerivs is a mixed-set "
+                 "pairing and must not be labelled a reference result");
         warned_mixed_set_ = true;
     }
 

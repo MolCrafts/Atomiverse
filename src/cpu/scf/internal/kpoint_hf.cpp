@@ -355,8 +355,8 @@ void occupy(const std::vector<std::vector<double>>& eps, int nocc, double fill,
                 {eps[static_cast<std::size_t>(k)][static_cast<std::size_t>(a)],
                  k, a});
     if (nocc < 0 || nocc > static_cast<int>(all.size()))
-        throw std::runtime_error("k-point HF: occupied count exceeds the basis "
-                                 "(pyscf.pbc.scf.khf.get_occ / kuhf.get_occ)");
+        throw std::runtime_error("k-point HF: occupied count exceeds the "
+                                 "basis");
     std::sort(all.begin(), all.end());
     occ.resize(nk);
     for (int k = 0; k < nk; ++k)
@@ -772,8 +772,8 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     if (!frame.box.is_orthorhombic())
         throw std::runtime_error(
             std::string(tag)
-            + ": Frame.box must be orthorhombic "
-              "(PySCF FFTDF v1; triclinic cells are not supported)");
+            + ": Frame.box must be orthorhombic (triclinic cells are not "
+              "supported)");
     for (int d = 0; d < 3; ++d)
         if (k_mesh[d] < 1)
             throw std::runtime_error(std::string(tag)
@@ -842,10 +842,8 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
             std::string(tag)
             + (restricted
                    ? ": electron count across the k-mesh must be positive and "
-                     "even "
-                     "(pyscf.pbc.gto.cell.tot_electrons)"
-                   : ": electron count across the k-mesh must be positive "
-                     "(pyscf.pbc.gto.cell.tot_electrons)"));
+                     "even"
+                   : ": electron count across the k-mesh must be positive"));
     const int nocc = restricted ? ne_total / 2 : 0;
 
     const int ng = mesh[0] * mesh[1] * mesh[2];
@@ -984,10 +982,9 @@ Setup setup_kuhf(const Frame& frame, BasisSet basis, const int k_mesh[3],
     Setup s = setup_krhf(frame, basis, k_mesh, charge, "KUHF", false);
     if (n_alpha < 0 || n_beta < 0 || n_alpha != s.ne_total - n_beta)
         throw std::runtime_error(
-            "KUHF: n_alpha + n_beta must equal tot_electrons(nk) = "
-            "(sum Z)*nk - charge (pyscf.pbc.scf.kuhf.KUHF.nelec). "
-            "cell.spin = n_alpha - n_beta is the mesh total and is not "
-            "multiplied by nk; got n_alpha="
+            "KUHF: n_alpha + n_beta must equal the mesh electron count (sum "
+            "Z)*nk - charge. The spin n_alpha - n_beta is the mesh total and "
+            "is not multiplied by nk; got n_alpha="
             + std::to_string(n_alpha) + " n_beta=" + std::to_string(n_beta)
             + " ne=" + std::to_string(s.ne_total));
     int capacity = 0;

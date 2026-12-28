@@ -41,7 +41,7 @@ namespace internal {
 
 static_assert(std::is_same<AccReal, double>::value,
               "cuda::pw requires ATV_REAL=double (cuFFT Z2Z path, matching "
-              "the CPU PW solver which always runs FFTW in double)");
+              "the CPU PW solver which always runs in double)");
 
 namespace {
 

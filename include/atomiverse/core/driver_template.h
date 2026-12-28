@@ -254,9 +254,7 @@ class Driver {
             throw std::logic_error(
                 std::string("units: the run already bound its system in '")
                 + units_.name() + "'; the style cannot change to '"
-                + next.name()
-                + "' (LAMMPS refuses `units` after the box exists). Use a "
-                  "new driver.");
+                + next.name() + "' . Use a new driver.");
         units_ = next;
         units_explicit_ = true;
     }

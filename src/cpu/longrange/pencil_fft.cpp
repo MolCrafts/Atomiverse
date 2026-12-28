@@ -149,7 +149,7 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
             fftw_plan_many_dft_c2r(1, &K2, lines, half, nullptr, 1, n2c, real_,
                                    nullptr, 1, K2, FFTW_ESTIMATE);
         if (!plan_z_r2c_ || !plan_z_c2r_)
-            throw std::runtime_error("PencilFft: FFTW z plan failed");
+            throw std::runtime_error("PencilFft: FFT z plan failed");
     }
     if (mid_size_ > 0) {
         const int lines = static_cast<int>(mid_size_ / K1);
@@ -161,7 +161,7 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
             fftw_plan_many_dft(1, &K1, lines, mid, nullptr, 1, K1, mid, nullptr,
                                1, K1, FFTW_BACKWARD, FFTW_ESTIMATE);
         if (!plan_y_fwd_ || !plan_y_bwd_)
-            throw std::runtime_error("PencilFft: FFTW y plan failed");
+            throw std::runtime_error("PencilFft: FFT y plan failed");
     }
     if (spectrum_size_ > 0) {
         const int lines = static_cast<int>(spectrum_size_ / K0);
@@ -173,7 +173,7 @@ PencilFft::PencilFft(MPI_Comm comm, const std::array<int, 3>& mesh,
             fftw_plan_many_dft(1, &K0, lines, spec, nullptr, 1, K0, spec,
                                nullptr, 1, K0, FFTW_BACKWARD, FFTW_ESTIMATE);
         if (!plan_x_fwd_ || !plan_x_bwd_)
-            throw std::runtime_error("PencilFft: FFTW x plan failed");
+            throw std::runtime_error("PencilFft: FFT x plan failed");
     }
 }
 

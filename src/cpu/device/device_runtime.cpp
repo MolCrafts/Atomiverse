@@ -89,11 +89,11 @@ void DeviceRuntime::configure_threads(Context& ctx) {
                 const char* places = std::getenv("OMP_PLACES");
                 std::fprintf(
                     stderr,
-                    "[atv] warning: n_threads=%d but BLAS reports 1 thread"
-                    " (OMP_PROC_BIND=%s, OMP_PLACES=%s). Any OpenMP affinity"
-                    " setting collapses an OpenMP-flavour OpenBLAS to one"
-                    " thread; unset both if this run is BLAS-bound (SCF, GPW,"
-                    " plane-wave, DFTB SCC).\n",
+                    "[atv] warning: n_threads=%d but BLAS reports 1 thread "
+                    "(OMP_PROC_BIND=%s, OMP_PLACES=%s). Any OpenMP affinity "
+                    "setting collapses an OpenMP-threaded BLAS to one thread; "
+                    "unset both if this run is BLAS-bound (SCF, GPW, "
+                    "plane-wave, DFTB SCC).\n",
                     ctx.n_threads, bind ? bind : "(unset)",
                     places ? places : "(unset)");
                 std::fflush(stderr);

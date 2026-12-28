@@ -21,8 +21,7 @@ struct NDDOAtom {
     int first_ao = 0; ///< 0-based first orbital of the atom
     int last_ao = -1; ///< 0-based last orbital of the atom
     int n_orbitals = 0;
-    double core_charge =
-        0.0; ///< valence electron/core charge.
+    double core_charge = 0.0; ///< valence electron/core charge.
     /// Non-owning pointer into the static method parameter table.
     const ATV::semiempirical::AM1Parameter* params = nullptr;
 };

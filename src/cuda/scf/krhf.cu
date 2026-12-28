@@ -779,8 +779,7 @@ struct Engine {
         if (nocc < 0
             || static_cast<long long>(nocc) > static_cast<long long>(nk) * nao)
             throw std::runtime_error(
-                "cuda::scf::KRHF: occupied count exceeds the basis "
-                "(pyscf.pbc.scf.khf.get_occ)");
+                "cuda::scf::KRHF: occupied count exceeds the basis");
 
         tolerance = tol;
         const std::size_t nmat = static_cast<std::size_t>(nk) * nao * nao;

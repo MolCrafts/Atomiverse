@@ -49,7 +49,8 @@ const ATV::semiempirical::AM1Parameter& sqm_parameter(int z) {
         return rows;
     }();
     if (z < 0 || z >= static_cast<int>(table.size()) || !table[z].sqm)
-        throw std::invalid_argument("AM1 SQM supports H, C, N and O only");
+        throw std::invalid_argument("AM1 with STO-6G overlaps supports H, C, "
+                                    "N and O only");
     return table[z];
 }
 } // namespace

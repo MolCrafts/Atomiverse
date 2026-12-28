@@ -91,8 +91,9 @@ void validate_dispersion(const ATV::pw::Dispersion& dispersion, xc::XCType xc) {
         throw std::invalid_argument("PW D2: the scale s6 must be finite and "
                                     ">= 0 (pw::kD2PbeScale for PBE)");
     if (!std::isfinite(d2->cutoff_bohr) || d2->cutoff_bohr <= 0)
-        throw std::invalid_argument("PW D2: the cutoff must be finite and > 0 "
-                                    "Bohr (pw::kD2QeCutoffBohr is QE's)");
+        throw std::invalid_argument("PW D2: the cutoff must be finite and > "
+                                    "0 Bohr (pw::kD2QeCutoffBohr is the "
+                                    "default)");
     for (const auto& [z, element] : d2->elements)
         if (z < 1 || z > dispersion::kD2MaxElement
             || !std::isfinite(element.c6_ry_bohr6) || element.c6_ry_bohr6 < 0

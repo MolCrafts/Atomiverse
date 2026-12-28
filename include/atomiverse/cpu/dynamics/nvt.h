@@ -34,9 +34,9 @@ struct NVT {
     /// @brief Thermostat strategy bundled under NVT.
     enum class Thermostat { NoseHoover, CSVR };
 
-    double dt;  ///< Timestep [fs].
-    double T;   ///< Target temperature [K].
-    double tau; ///< Coupling time [fs].
+    double dt;                            ///< Timestep [fs].
+    double T;                             ///< Target temperature [K].
+    double tau;                           ///< Coupling time [fs].
     Thermostat thermo = Thermostat::CSVR; ///< Thermostat kind.
     std::uint32_t seed = 0u;              ///< RNG seed (CSVR; ignored by NH).
 

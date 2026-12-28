@@ -20,7 +20,7 @@ namespace ATV::cuda::md::nlist {
 /// `cuda::kOpenmmClusterSize`.
 inline constexpr int kClusterSize = kOpenmmClusterSize;
 static_assert(kClusterSize == warp::kSubgroupSize,
-              "One GPU subgroup processes each OpenMM cluster");
+              "One GPU subgroup processes each atom cluster");
 
 /// @brief uint64 words of interaction mask per CSR cluster-pair.
 ///

@@ -292,8 +292,7 @@ int KRHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget) {
 GradientResult KRHF::forces(Frame& /*frame*/) {
     throw std::runtime_error(
         "KRHF::forces: analytic k-point nuclear forces are not implemented "
-        "(missing kernel krhf_nuclear_forces; PySCF entry is "
-        "pyscf.pbc.grad.krhf.Gradients, outside this product)");
+        "(missing kernel krhf_nuclear_forces)");
 }
 
 } // namespace scf

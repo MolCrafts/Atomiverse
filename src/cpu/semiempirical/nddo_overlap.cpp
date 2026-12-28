@@ -651,7 +651,7 @@ LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
     if (pi.sqm) {
         if (pi.principal_s < 1 || pi.principal_s > 2 || pj.principal_s < 1
             || pj.principal_s > 2)
-            throw std::invalid_argument("SQM overlap requires 1s or 2s/2p");
+            throw std::invalid_argument("STO-6G overlap requires 1s or 2s/2p");
         // Stewart, JCP 52, 431 (1970), separate STO-6G fits for 1s, 2s, 2p.
         // Contract normalized Cartesian primitives once per shell pair,
         // including all p components.

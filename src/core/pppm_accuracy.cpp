@@ -187,8 +187,7 @@ struct Solver {
                 return;
         }
         throw std::runtime_error(
-            "pppm_from_accuracy: could not compute g_ewald (LAMMPS "
-            "adjust_gewald)");
+            "pppm_from_accuracy: could not solve for the Ewald parameter");
     }
 
     // Smallest mesh that meets the accuracy, for ik differentiation of a fully
@@ -251,7 +250,7 @@ double pppm_estimate_ik_error(double h, double prd, long long natoms, double q2,
                               double alpha, int order) {
     if (order < 1 || order > kPppmAccuracyMaxOrder)
         throw std::invalid_argument(
-            "pppm_estimate_ik_error: order must be in [1, 7] (LAMMPS acons)");
+            "pppm_estimate_ik_error: order must be in [1, 7]");
     if (natoms == 0)
         return 0.0;
     double sum = 0.0;
@@ -266,8 +265,7 @@ double pppm_estimate_ik_error(double h, double prd, long long natoms, double q2,
 PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req) {
     if (!(req.accuracy > 0.0) || !(req.accuracy <= 1.0))
         throw std::invalid_argument(
-            "pppm_from_accuracy: accuracy must be in (0, 1] (relative, LAMMPS "
-            "kspace_style pppm)");
+            "pppm_from_accuracy: accuracy must be in (0, 1] (relative)");
     if (!(req.cutoff > 0.0) || !std::isfinite(req.cutoff))
         throw std::invalid_argument(
             "pppm_from_accuracy: cutoff must be finite and > 0");
@@ -307,8 +305,7 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req) {
     if (!gewaldflag) {
         if (s.q2 == 0.0)
             throw std::invalid_argument(
-                "pppm_from_accuracy: an uncharged system needs a fixed alpha "
-                "(LAMMPS kspace_modify gewald)");
+                "pppm_from_accuracy: an uncharged system needs a fixed alpha");
         double g =
             s.accuracy
             * std::sqrt(static_cast<double>(s.natoms) * s.cutoff * s.volume())

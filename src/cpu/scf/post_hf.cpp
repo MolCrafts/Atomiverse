@@ -49,8 +49,7 @@ void refuse_ks(MeanFieldType method, const char* entry) {
         throw std::invalid_argument(
             std::string(entry)
             + ": a Kohn–Sham reference is refused. CC, CI, CAS, and MP3/MP4 "
-              "take a Hartree–Fock mean field (PySCF cc.ccsd.CCSD / "
-              "mcscf.CASCI / fci.FCI on scf.RHF). The explicit KS product is "
+              "take a Hartree–Fock mean field. The explicit KS product is "
               "MP2 on RKS (double hybrid), not this entry.");
 }
 
@@ -1151,8 +1150,7 @@ EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states) {
     if (mf.spin_ != SpinType::Restricted)
         throw std::invalid_argument(
             "CCSD::eom_ee_ccsd: closed-shell RHF reference only — EOM-EE "
-            "singlet is CCSD.eomee_ccsd_singlet (PySCF), not a UHF / ROHF / "
-            "GHF entry (no fallback). Use RHF.");
+            "singlet is not a UHF / ROHF / GHF entry (no fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "CCSD::eom_ee_ccsd");
     mf.materialize_eri_();
     return eom_ee_ccsd_energies(mf.integral_view_(), mf.determinant(),
@@ -1244,9 +1242,8 @@ EOMSFCCSDResult CCSD<Method>::eom_sf_ccsd(Frame& frame, int n_states,
     refuse_ks(mf.method_, "CCSD::eom_sf_ccsd");
     if constexpr (!std::is_same_v<Method, UHF>) {
         throw std::invalid_argument(
-            "CCSD::eom_sf_ccsd: unrestricted UHF reference required "
-            "(PySCF cc.UCCSD.eomsf_ccsd). Closed-shell EE is "
-            "CCSD::eom_ee_ccsd.");
+            "CCSD::eom_sf_ccsd: unrestricted UHF reference required. "
+            "Closed-shell EE is CCSD::eom_ee_ccsd.");
     } else {
         drive_converged(mf, frame, guess, "CCSD::eom_sf_ccsd");
         mf.materialize_eri_();
@@ -1489,9 +1486,9 @@ EOMCC2Result CC2<Method>::eom_cc2(Frame& frame, int n_states) {
     refuse_ks(mf.method_, "CC2::eom_cc2");
     if (mf.spin_ != SpinType::Restricted)
         throw std::invalid_argument(
-            "CC2::eom_cc2: closed-shell RHF reference only — EOM-CC2 is "
-            "the cc2=True EOM-EE singlet (PySCF), not a UHF / ROHF / GHF "
-            "entry (no fallback). Use RHF.");
+            "CC2::eom_cc2: closed-shell RHF reference only — EOM-CC2 is the "
+            "cc2=True EOM-EE singlet, not a UHF / ROHF / GHF entry (no "
+            "fallback). Use RHF.");
     drive_converged(mf, frame, nullptr, "CC2::eom_cc2");
     mf.materialize_eri_();
     return eom_cc2_energies(mf.integral_view_(), mf.determinant(), mf.energy(),

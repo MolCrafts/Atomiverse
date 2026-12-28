@@ -33,9 +33,9 @@ void refuse_x2c_hessian(bool x2c) {
     if (!x2c)
         return;
     throw std::runtime_error(
-        "Hessian::run: the analytic CPHF Hessian is not implemented "
-        "for x2c=true (pyscf.x2c.sfx2c1e_hess, deriv=2). The nuclear "
-        "gradient is sfx2c1e_grad; this path still differentiates T+V.");
+        "Hessian::run: the analytic CPHF Hessian is not implemented for "
+        "x2c=true (second derivatives of the one-electron X2C Hamiltonian). "
+        "This path still differentiates T+V.");
 }
 
 } // namespace

@@ -107,8 +107,7 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx) {
             if (!(t0_ >= 1e-6))
                 throw std::runtime_error(
                     "NoseHooverNH: current temperature too close to zero; "
-                    "give T_target as the barostat reference temperature "
-                    "(LAMMPS ptemp)");
+                    "give T_target as the barostat reference temperature");
         }
     }
     kT_ = boltz_ * (thermostat_ ? T_target_ : t0_);

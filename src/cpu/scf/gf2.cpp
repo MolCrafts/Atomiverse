@@ -30,8 +30,7 @@ namespace cpu {
 namespace scf {
 namespace {
 
-constexpr double kWeightTol =
-    1e-11; ///< Drop uncoupled SE poles (default).
+constexpr double kWeightTol = 1e-11; ///< Drop uncoupled SE poles (default).
 
 /// Occupied / virtual slice of an auxiliary space (energy + physical coupling).
 struct AuxSlice {

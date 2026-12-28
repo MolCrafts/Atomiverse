@@ -87,7 +87,7 @@ struct PairLJPME::State {
             reinterpret_cast<fftw_complex*>(gradient.data()), nullptr, 1, modes,
             field.data(), nullptr, 1, points, FFTW_ESTIMATE);
         if (!forward || !inverse)
-            throw std::runtime_error("PairLJPME: FFTW planning failed");
+            throw std::runtime_error("PairLJPME: FFT planning failed");
     }
 
     void refresh(const Box& box, const PairLJPME& pair) {

@@ -12,7 +12,7 @@
 /// Both lookups throw `std::invalid_argument`, not `std::out_of_range`: `Z`
 /// is a *value* the caller supplied that this table cannot honour, not an
 /// index into a container the caller may probe. The distinction is load-
-/// bearing at the Python boundary, where nanobind maps `invalid_argument` to
+/// bearing at the Python boundary, where the binding maps `invalid_argument` to
 /// `ValueError` (a bad argument) and `out_of_range` to `IndexError` (a bad
 /// subscript) — a frame carrying an unsupported element must surface as the
 /// former.
