@@ -1,0 +1,23 @@
+# Python: format and lint. Run by pre-commit; the version is pinned there.
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import order
+    "UP",           # current syntax
+    "B",            # likely bugs
+    "A", "C4", "PIE", "RET", "SIM", "PERF", "FURB",
+    "PT",           # pytest
+    "NPY", "PLE", "PLW", "RUF",
+    "S102", "S301", "S306", "S307", "S602", "S605",  # exec, pickle, eval, shell
+]
+ignore = [
+    "E501",                          # the formatter breaks lines
+    "PT018",                         # `assert a and b` is one physical statement
+    "RUF001", "RUF002", "RUF003",    # Greek letters and signs of formulas
+]
+
+[lint.flake8-pytest-style]
+parametrize-names-type = "csv"
