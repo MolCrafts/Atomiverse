@@ -1080,38 +1080,12 @@ void contracted_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b,
                 t += t_p;
                 continue;
             }
-            // On geometry miss: init + scan remaining monoms with same (α,α')
-            // to learn max L for a single fill_upto.
-            if (!key.matches(pa.alpha, pb.alpha, pa.center, bc)) {
-                hx.init(pa.alpha, pb.alpha, pa.center[0], bc[0]);
-                hy.init(pa.alpha, pb.alpha, pa.center[1], bc[1]);
-                hz.init(pa.alpha, pb.alpha, pa.center[2], bc[2]);
-                key.set(pa.alpha, pb.alpha, pa.center, bc);
-                int max_la = 0, max_lb = 0;
-                for (int ja = ia; ja < na; ++ja) {
-                    const auto& qa = a[static_cast<std::size_t>(ja)];
-                    if (qa.alpha != pa.alpha)
-                        continue;
-                    if (qa.center[0] != pa.center[0]
-                        || qa.center[1] != pa.center[1]
-                        || qa.center[2] != pa.center[2])
-                        continue;
-                    max_la = std::max(
-                        max_la, std::max(qa.l[0], std::max(qa.l[1], qa.l[2])));
-                }
-                for (int jb = 0; jb < nb; ++jb) {
-                    const auto& qb = b[static_cast<std::size_t>(jb)];
-                    if (qb.alpha != pb.alpha)
-                        continue;
-                    max_lb = std::max(
-                        max_lb, std::max(qb.l[0], std::max(qb.l[1], qb.l[2])));
-                }
-                // Kinetic uses S1d(i, j+2) ⇒ need j up to max_lb+2.
-                const int jfill = std::min(kMaxAng, max_lb + 2);
-                hx.fill_upto(max_la, jfill);
-                hy.fill_upto(max_la, jfill);
-                hz.fill_upto(max_la, jfill);
-            }
+            // Grow each axis only to the powers this pair reads. The kinetic
+            // term raises the ket by two, independently on each axis.
+            hermite_ensure(hx, hy, hz, key, pa.alpha, pb.alpha, pa.center, bc);
+            hx.fill_upto(pa.l[0], pb.l[0] + 2);
+            hy.fill_upto(pa.l[1], pb.l[1] + 2);
+            hz.fill_upto(pa.l[2], pb.l[2] + 2);
             // Direct filled-table ST (no recursive E).
             auto kin1d = [](const HermiteTab& h, int i, int j, double b_exp) {
                 double tt = -2.0 * b_exp * b_exp * h.S1d_filled(i, j + 2)

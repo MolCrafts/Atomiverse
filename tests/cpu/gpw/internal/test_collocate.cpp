@@ -17,6 +17,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
@@ -333,6 +334,19 @@ TEST(Collocate, PeriodicBasisPanelsPreserveDensityAndAdjointOnPartialTiles) {
         EXPECT_NEAR(V[i], expected[i], 1e-13);
 }
 
+TEST(Collocate, CollocateDensitySumsBothTrianglesAcrossColumnBlocks) {
+    constexpr int n = 49; // First column beyond the 48-column block.
+    CompactBasisGrid grid;
+    grid.npts = 1;
+    grid.tiles.push_back({{0}, std::vector<int>(n), std::vector<double>(n, 1)});
+    auto& functions = grid.tiles.front().functions;
+    std::iota(functions.begin(), functions.end(), 0);
+    std::vector<double> P(n * n);
+    P[48] = 2;
+    P[48 * n] = 3;
+    EXPECT_EQ(collocate_density(grid, n, P), std::vector<double>{5});
+}
+
 TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks) {
     const UniformGrid grid{{3, 3, 5}, {6, 6, 10}};
     constexpr int n = 103;
@@ -349,6 +363,18 @@ TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks) {
     const auto actual = integrate_potential(panels, n, potential);
     for (int i = 0; i < n * n; ++i)
         EXPECT_NEAR(actual[i], expected[i], 1e-13);
+}
+
+TEST(Collocate, IntegratePotentialOwnsSparseRowsAcrossBands) {
+    CompactBasisGrid grid;
+    grid.weight = 0.5;
+    grid.tiles.push_back({{0}, {1, 255, 256, 511}, {1, 2, 3, 4}});
+    grid.tiles.push_back({{1}, {1, 511}, {2, 1}});
+    const auto v = integrate_potential(grid, 512, {2, -4});
+    EXPECT_DOUBLE_EQ(v[512 + 511], 0);
+    EXPECT_DOUBLE_EQ(v[255 * 512 + 256], 6);
+    EXPECT_DOUBLE_EQ(v[511 * 512 + 256], 12);
+    EXPECT_DOUBLE_EQ(v[511 * 512 + 511], 14);
 }
 
 TEST(Collocate, PanelForcesRetainDerivativeOutsideScreenedOrbital) {
