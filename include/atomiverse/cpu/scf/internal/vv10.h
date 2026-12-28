@@ -17,6 +17,7 @@ class VV10 {
     std::vector<size_t> index;
     struct Scratch {
         Buffer p, t, block, local;
+        Buffer f, u, w;
     };
     std::vector<Scratch> scratch;
 };

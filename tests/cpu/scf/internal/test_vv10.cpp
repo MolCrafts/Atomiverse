@@ -4,22 +4,34 @@
 
 namespace ATV::cpu::scf::internal {
 TEST(VV10, AddMatchesPySCFOperatorForBothSpinPartitions) {
-    MolecularGrid grid;
-    grid.points = {{0, 0, 0, .8, 0}, {1, 2, -1, 1.3, 0}};
-    XCGridBasis basis;
-    auto& b = basis.blocks.emplace_back();
-    b.ng = 2;
-    b.ao = {0};
-    b.phi = {{1.}, {.7}};
-    b.dx = {{.1}, {.3}};
-    b.dy = b.dz = {{0.}, {0.}};
-    VV10 term;
-    term.prepare(2, 1);
-    for (double a : {.5, .8}) {
-        RealMatrix pa = {{a}}, pb = {{1 - a}}, v = {{0.}};
-        EXPECT_NEAR(term.add(basis, grid, pa, pb, v), .0068347180469902034,
-                    1e-15);
-        EXPECT_NEAR(v(0, 0), .0067787221754854205, 1e-15);
+    for (int copies : {1, 65}) {
+        MolecularGrid grid;
+        grid.points = {{0, 0, 0, .8, 0}, {1, 2, -1, 1.3, 0}};
+        XCGridBasis basis;
+        auto& b = basis.blocks.emplace_back();
+        b.ng = 2;
+        b.ao = {0};
+        b.phi = {{1.}, {.7}};
+        b.dx = {{.1}, {.3}};
+        b.dy = b.dz = {{0.}, {0.}};
+        // Splitting each weight across coincident copies preserves the
+        // PySCF integral and exercises reverse contributions in a partial tile.
+        for (auto& point : grid.points)
+            point.weight /= copies;
+        const auto pair = grid.points;
+        basis.blocks.resize(copies, b);
+        for (int i = 1; i < copies; ++i) {
+            grid.points.insert(grid.points.end(), pair.begin(), pair.end());
+            basis.blocks[i].g0 = 2 * i;
+        }
+        VV10 term;
+        term.prepare(grid.points.size(), 1);
+        for (double a : {.5, .8}) {
+            RealMatrix pa = {{a}}, pb = {{1 - a}}, v = {{0.}};
+            EXPECT_NEAR(term.add(basis, grid, pa, pb, v), .0068347180469902034,
+                        1e-15);
+            EXPECT_NEAR(v(0, 0), .0067787221754854205, 1e-15);
+        }
     }
 }
 TEST(VV10, AddIncludesThresholdSelfPairWithZeroGradient) {

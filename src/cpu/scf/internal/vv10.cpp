@@ -12,6 +12,8 @@ void VV10::prepare(size_t points, int nao) {
     index.resize(points);
     scratch.resize(omp_get_max_threads());
     for (auto& w : scratch) {
+        for (auto* a : {&w.f, &w.u, &w.w})
+            a->resize(points + Batch::size);
         w.p.resize(size_t(nao) * nao);
         w.t.resize(size_t(nao) * XCGridBasis::kBlockSize);
         w.block.resize(w.p.size());
@@ -74,27 +76,58 @@ double VV10::add(const XCGridBasis& basis, const MolecularGrid& grid,
         kappa[j] = 1;
     }
     double energy = 0;
-    // PySCF VXC_vv10nlc, including the diagonal. One division per pair.
+    // The VXC_vv10nlc denominator is symmetric. Visit off-diagonal
+    // tiles once, accumulating both derivatives in thread-private arrays.
+    // Full diagonal tiles include self interactions exactly once.
+    constexpr size_t tile = 128;
+    static_assert(tile % Batch::size == 0);
+    for (auto& work : scratch)
+        for (auto* a : {&work.f, &work.u, &work.w})
+            std::fill(a->begin(), a->end(), 0.);
+#pragma omp parallel for num_threads(scratch.size()) schedule(static, 1)
+    for (size_t ii = 0; ii < count; ii += tile) {
+        auto& work = scratch[omp_get_thread_num()];
+        for (size_t jj = ii; jj < count; jj += tile) {
+            for (size_t i = ii; i < std::min(ii + tile, count); ++i) {
+                Batch f(0.), u(0.), w(0.);
+                for (size_t j = jj; j < std::min(jj + tile, count);
+                     j += Batch::size) {
+                    auto load = [j](const Buffer& a) {
+                        return Batch::load_aligned(a.data() + j);
+                    };
+                    auto dx = Batch(x[i]) - load(x), dy = Batch(y[i]) - load(y),
+                         dz = Batch(z[i]) - load(z);
+                    auto d = dx * dx + dy * dy + dz * dz;
+                    auto g = Batch(kappa[i]) + Batch(omega[i]) * d,
+                         h = load(kappa) + load(omega) * d;
+                    auto r = Batch(1.) / (g * h * (g + h)), t = load(q) * r;
+                    auto a = t * h * (g + g + h) * r;
+                    f += t;
+                    u += a;
+                    w += d * a;
+                    if (ii != jj) {
+                        auto v = Batch(q[i]) * r;
+                        auto b = v * g * (h + h + g) * r;
+                        (load(work.f) + v).store_aligned(work.f.data() + j);
+                        (load(work.u) + b).store_aligned(work.u.data() + j);
+                        (load(work.w) + d * b).store_aligned(work.w.data() + j);
+                    }
+                }
+                work.f[i] += xsimd::reduce_add(f);
+                work.u[i] += xsimd::reduce_add(u);
+                work.w[i] += xsimd::reduce_add(w);
+            }
+        }
+    }
 #pragma omp parallel for reduction(+ : energy)
     for (size_t i = 0; i < count; ++i) {
-        Batch f(0.), u(0.), w(0.);
-        for (size_t j = 0; j < count; j += Batch::size) {
-            auto load = [j](const Buffer& a) {
-                return Batch::load_aligned(a.data() + j);
-            };
-            auto dx = Batch(x[i]) - load(x), dy = Batch(y[i]) - load(y),
-                 dz = Batch(z[i]) - load(z);
-            auto d = dx * dx + dy * dy + dz * dz;
-            auto g = Batch(kappa[i]) + Batch(omega[i]) * d,
-                 h = load(kappa) + load(omega) * d;
-            auto r = Batch(1.) / (g * h * (g + h)), t = load(q) * r;
-            auto a = t * h * (g + g + h) * r;
-            f += t;
-            u += a;
-            w += d * a;
+        double F = 0., U = 0., W = 0.;
+        for (const auto& work : scratch) {
+            F += work.f[i];
+            U += work.u[i];
+            W += work.w[i];
         }
-        const double F = -1.5 * xsimd::reduce_add(f), U = xsimd::reduce_add(u),
-                     W = xsimd::reduce_add(w);
+        F *= -1.5;
         const double t = s[i] / (n[i] * n[i]);
         energy += q[i] * (shift + .5 * F);
         vn[index[i]] =
