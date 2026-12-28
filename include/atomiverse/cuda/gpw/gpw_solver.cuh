@@ -252,6 +252,7 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
     std::vector<GpwAtom> prepare_(const cpu::Frame& frame);
     GpwGeometry assemble_geometry_(std::vector<GpwAtom> atoms) const;
     struct ScfAssembly;
+    struct DeviceState;
     void release_backend_();
     void drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget);
     GpwResult&
@@ -272,10 +273,10 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
                            const cpu::linalg::RealMatrix* guess_P_beta,
                            std::vector<std::array<double, 3>>* forces,
                            std::array<double, 6>* stress);
-    std::unique_ptr<internal::GpwForceWorkspace>
-    prepare_force_workspace_(const GpwGeometry& geometry,
-                             const gaussian_core::Model& core_overlap,
-                             cudaStream_t stream);
+    void build_force_workspace_(const GpwGeometry& geometry,
+                                const gaussian_core::Model& core_overlap,
+                                cudaStream_t stream,
+                                internal::GpwForceWorkspace& workspace) const;
     cpu::gpw::GpwDft cpu_shell_() const;
     std::vector<std::array<double, 3>>
     forces_from_state_(const GpwGeometry& geometry, const GpwResult& scf,
@@ -289,6 +290,7 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>,
     GpwResult result_{};
     bool built_ = false;
     std::unique_ptr<GpwLoopState> loop_;
+    std::unique_ptr<DeviceState> device_; ///< Freed with the owning stream.
 };
 
 } // namespace gpw

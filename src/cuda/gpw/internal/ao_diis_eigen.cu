@@ -68,17 +68,26 @@ void AoDiisEigenDevice::ensure_built_() const {
 void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m,
                               int max_vectors, int n_occ, double occ_factor,
                               double level_shift) {
-    destroy();
     if (n <= 0 || m <= 0 || m > n)
         throw std::invalid_argument(
             "AoDiisEigenDevice::build: need n>=1, 1<=m<=n");
     if (n_occ < 0 || n_occ > m)
         throw std::invalid_argument(
             "AoDiisEigenDevice::build: n_occ out of range");
+    if (built_ && stream_ == stream && n_ == n && m_ == m
+        && max_vectors_ == std::max(max_vectors, 0)) {
+        n_occ_ = n_occ;
+        occ_factor_ = occ_factor;
+        level_shift_ = level_shift;
+        have_C_ = false;
+        reset();
+        return;
+    }
+    destroy();
     stream_ = stream;
     n_ = n;
     m_ = m;
-    max_vectors_ = max_vectors > 0 ? max_vectors : 0;
+    max_vectors_ = std::max(max_vectors, 0);
     use_diis_ = max_vectors_ >= 1;
     n_occ_ = n_occ;
     occ_factor_ = occ_factor;

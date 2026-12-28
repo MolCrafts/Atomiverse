@@ -199,7 +199,6 @@ void ProductWeightPackDevice::build(cudaStream_t stream, int nb,
                                     const DevicePrimRef* d_prims,
                                     const DevicePrimContrib* d_contribs,
                                     int ncells) {
-    destroy();
     if (nb < 1)
         throw std::invalid_argument(
             "ProductWeightPackDevice::build: nb must be >= 1");
@@ -207,11 +206,19 @@ void ProductWeightPackDevice::build(cudaStream_t stream, int nb,
         throw std::invalid_argument(
             "ProductWeightPackDevice::build: incomplete primitive tables or "
             "invalid cell count");
+    const size_t v_bytes =
+        static_cast<size_t>(ncells) * nb * nb * sizeof(double);
+    if (built_ && stream_ == stream && nb_ == nb && v_bytes_ == v_bytes) {
+        d_prims_ = d_prims;
+        d_contribs_ = d_contribs;
+        return;
+    }
+    destroy();
     stream_ = stream;
     nb_ = nb;
     d_prims_ = d_prims;
     d_contribs_ = d_contribs;
-    v_bytes_ = static_cast<size_t>(ncells) * nb * nb * sizeof(double);
+    v_bytes_ = v_bytes;
     check_cuda(ATV::cuda::device_malloc(&d_V_, v_bytes_), "malloc d_V");
     check_cuda(
         ATV::cuda::device_malloc(

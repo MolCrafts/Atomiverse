@@ -260,6 +260,7 @@ void accumulate_local_pp_hf_forces_device(const CollocateGridDesc& grid,
 #include <climits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace ATV::cuda::gpw::internal {
 namespace {
@@ -335,28 +336,45 @@ struct GpwForceWorkspace::Impl {
     unsigned long long* fraction = nullptr;
     double* rho = nullptr;
     double weight = 0;
-    std::array<void*, 20> allocations{};
+    struct Slot {
+        void* pointer = nullptr;
+        std::size_t bytes = 0;
+    };
+    std::array<Slot, 20> slots{};
     std::size_t count = 0, fixed_bytes = 0, work_bytes = 0;
+    /// Take over the allocations of a previous geometry on the same stream.
+    Impl(cudaStream_t execution_stream, std::unique_ptr<Impl> previous)
+        : stream(execution_stream) {
+        if (previous && previous->stream == stream)
+            std::swap(slots, previous->slots);
+    }
     ~Impl() {
         cudaStreamSynchronize(stream);
-        while (count)
-            cudaFree(allocations[--count]);
+        for (const auto& slot : slots)
+            cudaFree(slot.pointer);
     }
     template <class T>
     T* allocate(std::size_t n, bool scratch = false) {
         if (!n)
             return nullptr;
-        if (count == allocations.size())
+        if (count == slots.size())
             throw std::logic_error(
                 "GPW force geometry scratch capacity exceeded");
         if (n > static_cast<std::size_t>(-1) / sizeof(T))
             throw std::overflow_error("GPW force geometry allocation overflow");
-        T* pointer = nullptr;
-        force_check(ATV::cuda::device_malloc(&pointer, n * sizeof(T)),
-                    "allocate cold force table");
-        allocations[count++] = pointer;
-        (scratch ? work_bytes : fixed_bytes) += n * sizeof(T);
-        return pointer;
+        auto& slot = slots[count++];
+        const std::size_t bytes = n * sizeof(T);
+        if (slot.bytes < bytes) {
+            // Work of the previous geometry can still read this slot.
+            force_check(cudaStreamSynchronize(stream), "grow force table");
+            cudaFree(std::exchange(slot.pointer, nullptr));
+            slot.bytes = 0;
+            force_check(ATV::cuda::device_malloc(&slot.pointer, bytes),
+                        "allocate cold force table");
+            slot.bytes = bytes;
+        }
+        (scratch ? work_bytes : fixed_bytes) += bytes;
+        return static_cast<T*>(slot.pointer);
     }
     template <class T>
     T* upload(const std::vector<T>& values) {
@@ -392,8 +410,7 @@ struct GpwForceWorkspace::Impl {
         force = allocate<double>(3 * ions.size(), true);
     }
     void prepare_density(const cpu::gpw::CompactBasisGrid& input,
-                         int basis_size, cudaStream_t execution_stream) {
-        stream = execution_stream;
+                         int basis_size) {
         nb = basis_size;
         weight = input.weight;
         upload_basis(input, cbg);
@@ -449,9 +466,9 @@ void GpwForceWorkspace::build(
     std::vector<int> g2a(static_cast<std::size_t>(npts), -1);
     for (std::size_t a = 0; a < cbg.gidx.size(); ++a)
         g2a[static_cast<std::size_t>(cbg.gidx[a])] = static_cast<int>(a);
-    auto candidate = std::make_unique<Impl>();
+    auto candidate = std::make_unique<Impl>(stream, std::move(impl_));
     candidate->na = static_cast<int>(atoms.size());
-    candidate->prepare_density(cbg, nb, stream);
+    candidate->prepare_density(cbg, nb);
     candidate->upload_basis(cbgd, candidate->cbgd);
     candidate->cbg.g2a = candidate->upload(g2a);
     candidate->upload_terms(grid, owner, atoms, ao_entries, core_pairs);
@@ -464,8 +481,7 @@ void GpwForceWorkspace::build(
     const std::vector<AoForceEntry>& ao_entries,
     const std::vector<gaussian_core::Pair>& core_pairs, cudaStream_t stream) {
     validate_terms(owner, atoms, ao_entries, core_pairs);
-    auto candidate = std::make_unique<Impl>();
-    candidate->stream = stream;
+    auto candidate = std::make_unique<Impl>(stream, std::move(impl_));
     candidate->nb = static_cast<int>(owner.size());
     candidate->na = static_cast<int>(atoms.size());
     candidate->fraction =
@@ -479,8 +495,8 @@ void GpwForceWorkspace::build_grid(const cpu::gpw::CompactBasisGrid& cbg,
     if (nb < 1 || nb > 46340)
         throw std::invalid_argument("Invalid compact GPW grid dimensions");
     validate_compact_grid(cbg, nb);
-    auto candidate = std::make_unique<Impl>();
-    candidate->prepare_density(cbg, nb, stream);
+    auto candidate = std::make_unique<Impl>(stream, std::move(impl_));
+    candidate->prepare_density(cbg, nb);
     impl_ = std::move(candidate);
 }
 

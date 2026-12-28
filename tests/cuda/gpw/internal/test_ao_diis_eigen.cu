@@ -622,6 +622,39 @@ TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals) {
     check();
 }
 
+TEST(AoDiisEigenDevice, BuildKeepsBuffersAndForgetsStateForEqualShape) {
+    RealMatrix S, H, P;
+    int occupied = 0;
+    make_toy(S, H, P, occupied);
+    CanonicalOrth orth(S, 1e-10);
+    const auto solve = [&](AoDiisEigenDevice& device) {
+        device.build(nullptr, 3, 3, 4, occupied, 2., .7);
+        device.upload_SX(S.data(), orth.X.data());
+        device.upload_P(P.data());
+        Probe::step(device, H.data());
+        return Probe::P(device);
+    };
+    AoDiisEigenDevice reused, fresh;
+    solve(reused);
+    H(0, 1) = H(1, 0) = .3; // the next geometry
+    const auto* density = reused.d_P();
+    const auto* orbitals = reused.d_C();
+    const auto expected = solve(fresh);
+    const auto actual = solve(reused);
+    EXPECT_EQ(reused.d_P(), density);
+    EXPECT_EQ(reused.d_C(), orbitals);
+    EXPECT_EQ(Probe::cursor(reused), Probe::cursor(fresh));
+    EXPECT_LE(max_abs_diff(actual.data(), expected.data(), 9), 1e-13);
+    // Another depth needs other buffers.
+    reused.build(nullptr, 3, 3, 0, occupied, 2., 0.);
+    reused.upload_SX(S.data(), orth.X.data());
+    reused.upload_P(P.data());
+    Probe::step(reused, H.data());
+    const auto [levels, C] = diagonalize_fock(H, orth.X);
+    const auto plain = build_density_matrix(C, occupied, 3, 2.);
+    EXPECT_LE(max_abs_diff(Probe::P(reused).data(), plain.data(), 9), 1e-10);
+}
+
 namespace {
 void paired_require(bool ok, const char* label) {
     if (!ok)

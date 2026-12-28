@@ -33,6 +33,8 @@ struct CollocateGridDesc {
     /// Multigrid tasks use CPU collint screening on all levels.
     double eps_win = 1.0e-14;
 
+    bool operator==(const CollocateGridDesc&) const = default;
+
     /// @brief Total real-space points.
     long npts() const { return static_cast<long>(n[0]) * n[1] * n[2]; }
     /// @brief Integration weight w = V_cell / npts [Bohr³].

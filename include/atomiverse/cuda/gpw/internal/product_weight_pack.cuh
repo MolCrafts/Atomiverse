@@ -66,6 +66,8 @@ class ProductWeightPackDevice {
 
     /// @brief Allocate V (ncells column-major nb×nb matrices).
     /// Pass two null tables for compact-grid matrix operations only.
+    /// A second call with the same stream and shape keeps the buffers and binds
+    /// the new tables.
     void build(cudaStream_t stream, int nb, const DevicePrimRef* d_prims,
                const DevicePrimContrib* d_contribs, int ncells = 1);
 

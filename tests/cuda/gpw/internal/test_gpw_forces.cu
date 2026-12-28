@@ -635,3 +635,37 @@ TEST(GpwForceWorkspace, EvaluateAddsCallerGridTermWithoutCompactGrid) {
                  std::invalid_argument);
     EXPECT_THROW(workspace.collocate(d_P), std::invalid_argument);
 }
+
+TEST(GpwForceWorkspace, BuildReusesAllocationsForSmallerGeometry) {
+    using ATV::cuda::gpw::internal::AoForceEntry;
+    using ATV::cuda::gpw::internal::GpwForceWorkspace;
+    ResidentTestStream execution;
+    ResidentTestBuffers scientific;
+    auto* d_P = scientific.upload(std::vector<double>(4, 2), execution.stream);
+    auto* d_v_es =
+        scientific.upload(std::vector<double>(8, 0), execution.stream);
+    const GpwForceWorkspace::GridTerm none = [](const int*, double*,
+                                                unsigned long long*) {};
+    const auto evaluate = [&](GpwForceWorkspace& workspace, int count) {
+        // Each entry adds P * one_body to the force it names.
+        workspace.build(resident_test_grid(), {0, 1},
+                        std::vector<DeviceForceAtom>(2),
+                        std::vector<AoForceEntry>(count, {4, 0, 0, .25}), {},
+                        execution.stream);
+        workspace.evaluate(d_P, d_P, d_v_es, nullptr, none);
+        std::vector<double> force(6);
+        check_cuda(cudaMemcpyAsync(force.data(), workspace.d_forces(),
+                                   force.size() * sizeof(double),
+                                   cudaMemcpyDeviceToHost, execution.stream));
+        check_cuda(cudaStreamSynchronize(execution.stream));
+        return force;
+    };
+    GpwForceWorkspace reused, fresh;
+    const auto larger = evaluate(reused, 8);
+    const auto* buffer = reused.d_forces();
+    const auto smaller = evaluate(reused, 3);
+    EXPECT_EQ(reused.d_forces(), buffer);
+    EXPECT_EQ(smaller, evaluate(fresh, 3));
+    EXPECT_NE(smaller, larger);
+    EXPECT_EQ(reused.geometry_bytes(), fresh.geometry_bytes());
+}

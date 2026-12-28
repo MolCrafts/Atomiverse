@@ -39,6 +39,9 @@ class AoDiisEigenDevice {
 
     /// @brief Allocate device buffers and cuBLAS/cuSOLVER handles.
     ///
+    /// A second call with the same stream, dimensions and depth keeps them,
+    /// takes the new occupations and forgets the previous history and orbitals.
+    ///
     /// @param stream     Non-default SCF stream (owned by caller).
     /// @param n          AO dimension (rows/cols of H, P, S).
     /// @param m          Orthonormal MO count (cols of X; m ≤ n).
