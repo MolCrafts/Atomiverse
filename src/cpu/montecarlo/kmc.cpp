@@ -71,7 +71,7 @@ bool KMC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt /*step*
     cpu::Runtime::DispatchScope dispatch(&runtime);
     event_rates_.clear();
     event_->rates(frame, event_rates_);
-    const auto selected = selector_->draw(event_rates_, rng_);
+    const auto selected = selector_->draw(event_rates_, rng_stream_());
     if (!selected)
         return false;
 
@@ -81,10 +81,11 @@ bool KMC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt /*step*
         throw std::overflow_error("KMC time cannot represent the next event");
 
     const auto metadata_before = frame.meta;
-    proposal_.begin(Transaction::Verb::None, frame);
+    Transaction& proposal = transaction_();
+    proposal.begin(Transaction::Verb::None, frame);
     try
     {
-        const auto result = event_->apply(frame, selected->index, proposal_);
+        const auto result = event_->apply(frame, selected->index, proposal);
         if (result.displacement &&
             !std::ranges::all_of(*result.displacement, [](double x) { return std::isfinite(x); }))
             throw std::invalid_argument("KMC event displacement must be finite");
@@ -96,7 +97,7 @@ bool KMC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt /*step*
     }
     catch (...)
     {
-        proposal_.rollback(frame);
+        proposal.rollback(frame);
         frame.meta = metadata_before;
         throw;
     }

@@ -117,8 +117,10 @@ ConstPotBO::ConstPotBO(double eta) : eta_(eta)
 void ConstPotBO::require_finite_cell_(const char* option) const
 {
     if (alpha_ != 0.0)
+    {
         throw std::invalid_argument(
             std::string("ConstPotBO: the slab solve is dense and neutral as a whole, it has no ") + option);
+    }
 }
 
 void ConstPotBO::set_neutrality(ATV::md::ElectrodeNeutrality neutrality)
@@ -296,7 +298,9 @@ void ConstPotBO::launch(const LaunchContext& ctx)
     sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
     if (alpha_ != 0.0)
     {
-        launch_slab_(ctx);
+        if (!slab_)
+            throw std::logic_error("ConstPotBO: build before launch");
+        launch_slab_(ctx, *slab_);
         return;
     }
     if (!matrix_ready_ || rebuild_matrix_every_step_)
@@ -402,6 +406,42 @@ void ConstPotBO::collect_electrodes_(const cpu::Frame& frame)
     multipliers_.reserve(columns);
 }
 
+// Thomas–Fermi metallicity (Scalfi et al. JCP 153, 174704 (2020)):
+// U_TF^(2) = Σ_i (l_TF² / (2 ε0 v_i)) Q_i² ⇒ A_ii += l_TF² / (ε0 v_i)
+// with 1/ε0 = 4π k_e and k_e = qqrd2e_ [eV·Å/e²]. The fixed-
+// density foothold uses v_i = 1/site_density for every site; the Voronoi
+// volumes supply per-site v_i.
+void ConstPotBO::add_thomas_fermi_(int nlocal)
+{
+    const int m = n_electrode();
+    constexpr double kPi = std::numbers::pi;
+    const double pref = 4.0 * kPi * qqrd2e_ * l_tf_ * l_tf_;
+    if (!site_volume_.empty())
+    {
+        if (site_volume_.size() != static_cast<std::size_t>(nlocal))
+        {
+            throw std::invalid_argument("ConstPotBO: site_volume size must equal the frame's "
+                                        "nlocal (per-site volumes are indexed by frame row)");
+        }
+        for (int a = 0; a < m; ++a)
+        {
+            const double v = site_volume_[static_cast<std::size_t>(elec_atoms_[static_cast<std::size_t>(a)])];
+            if (!(v > 0.0))
+            {
+                throw std::invalid_argument("ConstPotBO: site_volume must be > 0 [Å³] on every "
+                                            "electrode row");
+            }
+            A_[static_cast<std::size_t>(a) * m + a] += pref / v;
+        }
+    }
+    else
+    {
+        const double hardness = pref * site_density_;
+        for (int a = 0; a < m; ++a)
+            A_[static_cast<std::size_t>(a) * m + a] += hardness;
+    }
+}
+
 void ConstPotBO::build_matrix_(const cpu::Frame& frame)
 {
     ++matrix_generation_;
@@ -469,40 +509,14 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
         }
     }
 
-    // Thomas–Fermi metallicity (Scalfi et al. JCP 153, 174704 (2020)):
-    // U_TF^(2) = Σ_i (l_TF² / (2 ε0 v_i)) Q_i² ⇒ A_ii += l_TF² / (ε0 v_i)
-    // with 1/ε0 = 4π k_e and k_e = qqrd2e_ [eV·Å/e²]. The fixed-
-    // density foothold uses v_i = 1/site_density for every site; the Voronoi
-    // volumes supply per-site v_i.
     if (l_tf_ > 0.0)
-    {
-        constexpr double kPi = std::numbers::pi;
-        const double pref = 4.0 * kPi * qqrd2e_ * l_tf_ * l_tf_;
-        if (!site_volume_.empty())
-        {
-            if (site_volume_.size() != static_cast<std::size_t>(frame.nlocal()))
-            {
-                throw std::invalid_argument("ConstPotBO: site_volume size must equal the frame's "
-                                            "nlocal (per-site volumes are indexed by frame row)");
-            }
-            for (int a = 0; a < m; ++a)
-            {
-                const double v = site_volume_[static_cast<std::size_t>(elec_atoms_[static_cast<std::size_t>(a)])];
-                if (!(v > 0.0))
-                {
-                    throw std::invalid_argument("ConstPotBO: site_volume must be > 0 [Å³] on every "
-                                                "electrode row");
-                }
-                A_[static_cast<std::size_t>(a) * m + a] += pref / v;
-            }
-        }
-        else
-        {
-            const double hardness = pref * site_density_;
-            for (int a = 0; a < m; ++a)
-                A_[static_cast<std::size_t>(a) * m + a] += hardness;
-        }
-    }
+        add_thomas_fermi_(frame.nlocal());
+    factor_matrix_();
+}
+
+void ConstPotBO::factor_matrix_()
+{
+    const int m = static_cast<int>(elec_atoms_.size());
     if (use_cg_())
     {
         A_work_.clear();

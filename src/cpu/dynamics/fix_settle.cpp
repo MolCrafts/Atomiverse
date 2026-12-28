@@ -65,7 +65,7 @@ double safe_sqrt(double v) { return std::sqrt(v > 0.0 ? v : 0.0); }
 
 FixSettle::FixSettle(double dt, double d_oh, double d_hh) : dt_(dt), d_oh_(d_oh), d_hh_(d_hh)
 {
-    set_timestep(dt);
+    validate_timestep_(dt);
     if (!std::isfinite(d_oh) || !std::isfinite(d_hh) || d_oh <= 0 || d_hh <= 0)
         throw std::invalid_argument("FixSettle: distances must be finite and positive");
     if (d_hh >= 2.0 * d_oh)
@@ -200,9 +200,9 @@ void FixSettle::build(const BuildContext& ctx)
 
 void FixSettle::snapshot_(const Frame& f)
 {
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
 #pragma omp parallel for schedule(static)
     for (std::size_t k = 0; k < waters_.size(); ++k)
     {
@@ -227,20 +227,21 @@ void FixSettle::settle_positions_(Frame& f) const
     const double rc = 0.5 * d_hh_;
     const double height = std::sqrt(d_oh_ * d_oh_ - rc * rc);
 
-    auto x = f.span(kAtom_x);
-    auto y = f.span(kAtom_y);
-    auto z = f.span(kAtom_z);
-    const auto mass = f.span(kAtom_mass);
+    StorageReal* x = f.span(kAtom_x);
+    StorageReal* y = f.span(kAtom_y);
+    StorageReal* z = f.span(kAtom_z);
+    const StorageReal* mass = f.span(kAtom_mass);
 
-    auto vx = f.span(kAtom_vx);
-    auto vy = f.span(kAtom_vy);
-    auto vz = f.span(kAtom_vz);
+    StorageReal* vx = f.span(kAtom_vx);
+    StorageReal* vy = f.span(kAtom_vy);
+    StorageReal* vz = f.span(kAtom_vz);
     const double inv_dt = 1.0 / dt_;
 
     // Waters are disjoint (checked at build), so each is solved by one
     // thread; failures are flagged and thrown after the region.
     const auto n_waters = static_cast<std::ptrdiff_t>(waters_.size());
-    int no_rotation = 0, degenerate = 0;
+    int no_rotation = 0;
+    int degenerate = 0;
 #pragma omp parallel for schedule(static) reduction(max : no_rotation, degenerate)
     for (std::ptrdiff_t k = 0; k < n_waters; ++k)
     {
@@ -383,13 +384,13 @@ void FixSettle::settle_velocities_(Frame& f) const
     // Solve the SETTLE velocity projection in the rigid tangent space.
     // Subtracting constraint impulses from an almost pure stretch loses
     // the direction of the small remaining rotation.
-    auto vx = f.span(kAtom_vx);
-    auto vy = f.span(kAtom_vy);
-    auto vz = f.span(kAtom_vz);
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    const auto mass = f.span(kAtom_mass);
+    StorageReal* vx = f.span(kAtom_vx);
+    StorageReal* vy = f.span(kAtom_vy);
+    StorageReal* vz = f.span(kAtom_vz);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
+    const StorageReal* mass = f.span(kAtom_mass);
     const auto n_waters = static_cast<std::ptrdiff_t>(waters_.size());
     // The position stage subtracts two body-frame coordinates of order
     // d_oh and divides by dt. Allow for rounding in the two rotations

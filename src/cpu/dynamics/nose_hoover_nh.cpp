@@ -215,7 +215,9 @@ std::array<double, 3> NoseHooverNH::compute_axis_KE(const cpu::LaunchContext& ct
     const StorageReal* __restrict sp_vx = f.span(kAtom_vx);
     const StorageReal* __restrict sp_vy = f.span(kAtom_vy);
     const StorageReal* __restrict sp_vz = f.span(kAtom_vz);
-    double kx = 0.0, ky = 0.0, kz = 0.0;
+    double kx = 0.0;
+    double ky = 0.0;
+    double kz = 0.0;
 #pragma omp parallel for schedule(static) reduction(+ : kx, ky, kz)
     for (int i = 0; i < n; ++i)
     {

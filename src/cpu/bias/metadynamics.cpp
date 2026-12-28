@@ -41,7 +41,7 @@ void Metadynamics::build(const BuildContext& ctx)
     for (int a = 0; a < n; ++a)
     {
         cvs_[static_cast<std::size_t>(a)]->build(ctx.frame);
-        grads_[static_cast<std::size_t>(a)].assign(static_cast<std::size_t>(3 * ctx.frame.capacity()), 0.0);
+        grads_[static_cast<std::size_t>(a)].assign(3 * static_cast<std::size_t>(ctx.frame.capacity()), 0.0);
     }
     centers_.clear();
     heights_.clear();
@@ -101,7 +101,7 @@ void Metadynamics::launch(const LaunchContext& ctx)
     for (int a = 0; a < n; ++a)
     {
         if (static_cast<int>(grads_[static_cast<std::size_t>(a)].size()) < 3 * nat)
-            grads_[static_cast<std::size_t>(a)].assign(static_cast<std::size_t>(3 * f.capacity()), 0.0);
+            grads_[static_cast<std::size_t>(a)].assign(3 * static_cast<std::size_t>(f.capacity()), 0.0);
         last_s_[static_cast<std::size_t>(a)] = cvs_[static_cast<std::size_t>(a)]->evaluate(
             f, want_force ? grads_[static_cast<std::size_t>(a)].data() : nullptr);
     }

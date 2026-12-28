@@ -224,7 +224,7 @@ void DipoleElectrodeJoint::collect_electrodes_(const cpu::Frame& frame)
     Q_.assign(static_cast<std::size_t>(m), 0.0);
     b_.assign(static_cast<std::size_t>(m), 0.0);
     A_.assign(static_cast<std::size_t>(m) * m, 0.0);
-    last_mu_.assign(static_cast<std::size_t>(3 * n), 0.0);
+    last_mu_.assign(3 * static_cast<std::size_t>(n), 0.0);
 }
 
 void DipoleElectrodeJoint::build_matrix_(const cpu::Frame& frame)
@@ -297,6 +297,64 @@ void DipoleElectrodeJoint::build_matrix_(const cpu::Frame& frame)
     }
 }
 
+// α_elec = 0, so the potential is undamped (λ3 = 1).
+double DipoleElectrodeJoint::add_dipole_potential_(const Spans& s, const std::vector<double>& mu, int ia,
+                                                   double bi) const
+{
+    const StorageReal* x = s.x;
+    const StorageReal* y = s.y;
+    const StorageReal* z = s.z;
+    const cpu::Box& box = *s.box;
+    const double Lx = box.length(0);
+    const double Ly = box.length(1);
+    const int R = xy_image_range_;
+    const double k = qqrd2e_;
+    for (int j = 0; j < s.n; ++j)
+    {
+        if (is_elec_[static_cast<std::size_t>(j)])
+            continue;
+        const double aj = alpha_of_(s.type[j]);
+        if (!(aj > 0.0))
+            continue;
+        const double* muj = mu.data() + 3 * static_cast<std::ptrdiff_t>(j);
+        if (muj[0] == 0.0 && muj[1] == 0.0 && muj[2] == 0.0)
+            continue;
+        for (int nx = -R; nx <= R; ++nx)
+        {
+            for (int ny = -R; ny <= R; ++ny)
+            {
+                double dx = x[ia] - x[j];
+                double dy = y[ia] - y[j];
+                double dz = z[ia] - z[j];
+                if (R == 0)
+                {
+                    box.min_image(dx, dy, dz);
+                }
+                else
+                {
+                    dx += nx * Lx;
+                    dy += ny * Ly;
+                }
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                if (!(r2 > 1e-28))
+                {
+                    if (R == 0)
+                        break;
+                    continue;
+                }
+                const double r = std::sqrt(r2);
+                const double mdotr = muj[0] * dx + muj[1] * dy + muj[2] * dz;
+                bi += k * mdotr / (r2 * r);
+                if (R == 0)
+                    break;
+            }
+            if (R == 0)
+                break;
+        }
+    }
+    return bi;
+}
+
 void DipoleElectrodeJoint::build_rhs_(const Spans& s, const std::vector<double>& mu)
 {
     const int m = static_cast<int>(elec_atoms_.size());
@@ -305,12 +363,10 @@ void DipoleElectrodeJoint::build_rhs_(const Spans& s, const std::vector<double>&
     const StorageReal* y = s.y;
     const StorageReal* z = s.z;
     const StorageReal* q = s.charge;
-    const int* type = s.type;
     const cpu::Box& box = *s.box;
     const double Lx = box.length(0);
     const double Ly = box.length(1);
     const int R = xy_image_range_;
-    const double k = qqrd2e_;
 
     std::ranges::fill(b_, 0.0);
     for (int a = 0; a < m; ++a)
@@ -351,58 +407,7 @@ void DipoleElectrodeJoint::build_rhs_(const Spans& s, const std::vector<double>&
             }
         }
 
-        // Dipole potential at electrode (α_elec = 0 → undamped λ3=1).
-        for (int j = 0; j < n; ++j)
-        {
-            if (is_elec_[static_cast<std::size_t>(j)])
-                continue;
-            const double aj = alpha_of_(type[j]);
-            if (!(aj > 0.0))
-                continue;
-            const double* muj = mu.data() + 3 * j;
-            if (muj[0] == 0.0 && muj[1] == 0.0 && muj[2] == 0.0)
-                continue;
-            for (int nx = -R; nx <= R; ++nx)
-            {
-                for (int ny = -R; ny <= R; ++ny)
-                {
-                    double dx;
-                    double dy;
-                    double dz;
-                    double r2;
-                    if (R == 0)
-                    {
-                        dx = x[ia] - x[j];
-                        dy = y[ia] - y[j];
-                        dz = z[ia] - z[j];
-                        box.min_image(dx, dy, dz);
-                        r2 = dx * dx + dy * dy + dz * dz;
-                    }
-                    else
-                    {
-                        dx = x[ia] - x[j] + nx * Lx;
-                        dy = y[ia] - y[j] + ny * Ly;
-                        dz = z[ia] - z[j];
-                        r2 = dx * dx + dy * dy + dz * dz;
-                    }
-                    if (!(r2 > 1e-28))
-                    {
-                        if (R == 0)
-                            break;
-                        continue;
-                    }
-                    const double r = std::sqrt(r2);
-                    const double mdotr = muj[0] * dx + muj[1] * dy + muj[2] * dz;
-                    bi += k * mdotr / (r2 * r);
-                    if (R == 0)
-                        break;
-                }
-                if (R == 0)
-                    break;
-            }
-        }
-
-        b_[static_cast<std::size_t>(a)] = bi;
+        b_[static_cast<std::size_t>(a)] = add_dipole_potential_(s, mu, ia, bi);
     }
 }
 
@@ -475,40 +480,16 @@ void DipoleElectrodeJoint::write_charges_(const Spans& s) const
         s.charge[elec_atoms_[a]] = static_cast<StorageReal>(Q_[a]);
 }
 
-double DipoleElectrodeJoint::scc_mu_(const Spans& s)
+// Point charges, Thole damped when both sites are polarizable.
+std::vector<double> DipoleElectrodeJoint::permanent_field_(const Spans& s, const std::vector<double>& alpha) const
 {
     const int n = s.n;
     const StorageReal* x = s.x;
     const StorageReal* y = s.y;
     const StorageReal* z = s.z;
-    const StorageReal* charge = s.charge;
-    const int* type = s.type;
     const cpu::Box& box = *s.box;
-
-    std::vector<double> alpha(static_cast<std::size_t>(n), 0.0);
-    bool any_pol = false;
-    for (int i = 0; i < n; ++i)
-    {
-        // Electrode sites are never polarizable in the joint foothold.
-        if (is_elec_[static_cast<std::size_t>(i)])
-        {
-            alpha[static_cast<std::size_t>(i)] = 0.0;
-            continue;
-        }
-        alpha[static_cast<std::size_t>(i)] = alpha_of_(type[i]);
-        if (alpha[static_cast<std::size_t>(i)] > 0.0)
-            any_pol = true;
-    }
-
-    if (!any_pol)
-    {
-        std::ranges::fill(last_mu_, 0.0);
-        dipole_residual_ = 0.0;
-        return 0.0;
-    }
-
-    // Permanent field from all charges (point multipole, Thole when both α>0).
-    std::vector<double> e_perm(static_cast<std::size_t>(3 * n), 0.0);
+    const StorageReal* charge = s.charge;
+    std::vector<double> e_perm(3 * static_cast<std::size_t>(n), 0.0);
     for (int i = 0; i < n; ++i)
     {
         const double ai = alpha[static_cast<std::size_t>(i)];
@@ -538,70 +519,111 @@ double DipoleElectrodeJoint::scc_mu_(const Spans& s)
             (void)l5;
             (void)l7;
             const double fac = l3 * qj / (r2 * r);
-            e_perm[static_cast<std::size_t>(3 * i + 0)] += fac * dx;
-            e_perm[static_cast<std::size_t>(3 * i + 1)] += fac * dy;
-            e_perm[static_cast<std::size_t>(3 * i + 2)] += fac * dz;
+            e_perm[3 * static_cast<std::size_t>(i)] += fac * dx;
+            e_perm[3 * static_cast<std::size_t>(i) + 1] += fac * dy;
+            e_perm[3 * static_cast<std::size_t>(i) + 2] += fac * dz;
         }
     }
+    return e_perm;
+}
 
+void DipoleElectrodeJoint::add_dipole_field_(const Spans& s, const std::vector<double>& alpha,
+                                             const std::vector<double>& mu, std::vector<double>& field) const
+{
+    const int n = s.n;
+    const StorageReal* x = s.x;
+    const StorageReal* y = s.y;
+    const StorageReal* z = s.z;
+    const cpu::Box& box = *s.box;
+    for (int i = 0; i < n; ++i)
+    {
+        const double ai = alpha[static_cast<std::size_t>(i)];
+        if (!(ai > 0.0))
+            continue;
+        for (int j = 0; j < n; ++j)
+        {
+            if (i == j)
+                continue;
+            const double aj = alpha[static_cast<std::size_t>(j)];
+            if (!(aj > 0.0))
+                continue;
+            double dx = x[i] - x[j];
+            double dy = y[i] - y[j];
+            double dz = z[i] - z[j];
+            box.min_image(dx, dy, dz);
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            if (!(r2 > 0.0))
+                continue;
+            const double r = std::sqrt(r2);
+            const double r3 = r2 * r;
+            const double r5 = r3 * r2;
+            double l3 = 1.0;
+            double l5 = 1.0;
+            double l7 = 1.0;
+            if (thole_a_ > 0.0)
+                thole_lambda(thole_u(r, ai, aj, thole_a_), l3, l5, l7);
+            (void)l7;
+            const double f3 = l3 / r3;
+            const double f5 = l5 / r5;
+            const double* muj = mu.data() + 3 * static_cast<std::ptrdiff_t>(j);
+            const double mdotr = muj[0] * dx + muj[1] * dy + muj[2] * dz;
+            field[3 * static_cast<std::size_t>(i)] += 3.0 * f5 * mdotr * dx - f3 * muj[0];
+            field[3 * static_cast<std::size_t>(i) + 1] += 3.0 * f5 * mdotr * dy - f3 * muj[1];
+            field[3 * static_cast<std::size_t>(i) + 2] += 3.0 * f5 * mdotr * dz - f3 * muj[2];
+        }
+    }
+}
+
+double DipoleElectrodeJoint::scc_mu_(const Spans& s)
+{
+    const int n = s.n;
+    const int* type = s.type;
+
+    std::vector<double> alpha(static_cast<std::size_t>(n), 0.0);
+    bool any_pol = false;
+    for (int i = 0; i < n; ++i)
+    {
+        // Electrode sites are never polarizable in the joint foothold.
+        if (is_elec_[static_cast<std::size_t>(i)])
+        {
+            alpha[static_cast<std::size_t>(i)] = 0.0;
+            continue;
+        }
+        alpha[static_cast<std::size_t>(i)] = alpha_of_(type[i]);
+        if (alpha[static_cast<std::size_t>(i)] > 0.0)
+            any_pol = true;
+    }
+
+    if (!any_pol)
+    {
+        std::ranges::fill(last_mu_, 0.0);
+        dipole_residual_ = 0.0;
+        return 0.0;
+    }
+
+    const std::vector<double> e_perm = permanent_field_(s, alpha);
     std::vector<double> mu = last_mu_; // warm-start outer loop
     if (static_cast<int>(mu.size()) != 3 * n)
-        mu.assign(static_cast<std::size_t>(3 * n), 0.0);
+        mu.assign(3 * static_cast<std::size_t>(n), 0.0);
     // Zero electrode dipoles
     for (int i = 0; i < n; ++i)
     {
         if (is_elec_[static_cast<std::size_t>(i)] || !(alpha[static_cast<std::size_t>(i)] > 0.0))
         {
-            mu[static_cast<std::size_t>(3 * i + 0)] = 0.0;
-            mu[static_cast<std::size_t>(3 * i + 1)] = 0.0;
-            mu[static_cast<std::size_t>(3 * i + 2)] = 0.0;
+            mu[3 * static_cast<std::size_t>(i)] = 0.0;
+            mu[3 * static_cast<std::size_t>(i) + 1] = 0.0;
+            mu[3 * static_cast<std::size_t>(i) + 2] = 0.0;
         }
     }
 
-    std::vector<double> mu_new(static_cast<std::size_t>(3 * n), 0.0);
-    std::vector<double> e_tot(static_cast<std::size_t>(3 * n), 0.0);
+    std::vector<double> mu_new(3 * static_cast<std::size_t>(n), 0.0);
+    std::vector<double> e_tot(3 * static_cast<std::size_t>(n), 0.0);
     double dmax = 0.0;
     bool ok = false;
     for (int it = 0; it < dipole_max_iter_; ++it)
     {
         std::ranges::copy(e_perm, e_tot.begin());
-        for (int i = 0; i < n; ++i)
-        {
-            const double ai = alpha[static_cast<std::size_t>(i)];
-            if (!(ai > 0.0))
-                continue;
-            for (int j = 0; j < n; ++j)
-            {
-                if (i == j)
-                    continue;
-                const double aj = alpha[static_cast<std::size_t>(j)];
-                if (!(aj > 0.0))
-                    continue;
-                double dx = x[i] - x[j];
-                double dy = y[i] - y[j];
-                double dz = z[i] - z[j];
-                box.min_image(dx, dy, dz);
-                const double r2 = dx * dx + dy * dy + dz * dz;
-                if (!(r2 > 0.0))
-                    continue;
-                const double r = std::sqrt(r2);
-                const double r3 = r2 * r;
-                const double r5 = r3 * r2;
-                double l3 = 1.0;
-                double l5 = 1.0;
-                double l7 = 1.0;
-                if (thole_a_ > 0.0)
-                    thole_lambda(thole_u(r, ai, aj, thole_a_), l3, l5, l7);
-                (void)l7;
-                const double f3 = l3 / r3;
-                const double f5 = l5 / r5;
-                const double* muj = mu.data() + 3 * j;
-                const double mdotr = muj[0] * dx + muj[1] * dy + muj[2] * dz;
-                e_tot[static_cast<std::size_t>(3 * i + 0)] += 3.0 * f5 * mdotr * dx - f3 * muj[0];
-                e_tot[static_cast<std::size_t>(3 * i + 1)] += 3.0 * f5 * mdotr * dy - f3 * muj[1];
-                e_tot[static_cast<std::size_t>(3 * i + 2)] += 3.0 * f5 * mdotr * dz - f3 * muj[2];
-            }
-        }
+        add_dipole_field_(s, alpha, mu, e_tot);
 
         dmax = 0.0;
         for (int i = 0; i < n; ++i)
@@ -609,9 +631,9 @@ double DipoleElectrodeJoint::scc_mu_(const Spans& s)
             const double ai = alpha[static_cast<std::size_t>(i)];
             for (int c = 0; c < 3; ++c)
             {
-                const double m = ai * e_tot[static_cast<std::size_t>(3 * i + c)];
-                mu_new[static_cast<std::size_t>(3 * i + c)] = m;
-                dmax = std::max(dmax, std::fabs(m - mu[static_cast<std::size_t>(3 * i + c)]));
+                const double m = ai * e_tot[3 * static_cast<std::size_t>(i) + c];
+                mu_new[3 * static_cast<std::size_t>(i) + c] = m;
+                dmax = std::max(dmax, std::fabs(m - mu[3 * static_cast<std::size_t>(i) + c]));
             }
         }
         mu.swap(mu_new);
@@ -647,7 +669,7 @@ void DipoleElectrodeJoint::build(const BuildContext& ctx)
         throw std::runtime_error("DipoleElectrodeJoint: no atoms match registered electrode types");
     if (waves_)
     {
-        prepare_periodic_(ctx);
+        prepare_periodic_(ctx, *waves_);
     }
     else
     {
@@ -663,7 +685,7 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
 {
     if (waves_)
     {
-        periodic_(ctx);
+        periodic_(ctx, *waves_);
         return;
     }
     if (!matrix_ready_ || rebuild_matrix_every_step_)
@@ -698,7 +720,7 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
 
     const int m = static_cast<int>(elec_atoms_.size());
     if (static_cast<int>(last_mu_.size()) != 3 * s.n)
-        last_mu_.assign(static_cast<std::size_t>(3 * s.n), 0.0);
+        last_mu_.assign(3 * static_cast<std::size_t>(s.n), 0.0);
 
     std::vector<double> Q_prev(static_cast<std::size_t>(m), 0.0);
     last_joint_converged_ = false;

@@ -63,9 +63,9 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     /// @param dt Timestep \(\Delta t\) [run time] (must be \(> 0\)); \(t = n\cdot\Delta t\).
     /// @param phase Phase offset \(\varphi\) [rad] (default 0).
     FixOscillatingEfield(double Ex0, double Ey0, double Ez0, double period, double dt, double phase = 0.0)
+        : timestep_(dt)
     {
         ATV::md::internal::validate_oscillating_timestep(dt);
-        timestep_ = dt;
         set_field(Ex0, Ey0, Ez0);
         set_waveform(period, phase);
     }

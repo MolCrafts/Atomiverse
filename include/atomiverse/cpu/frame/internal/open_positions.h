@@ -13,13 +13,14 @@ namespace ATV::cpu::internal
 
 /// @brief Lattice shift that the image flags of one atom stand for.
 /// @param box Cell.
-/// @param image Image flags, three per atom.
+/// @param image Image flags, three per atom. A plain pointer, so a parallel loop may call this.
 /// @param i Atom row.
 /// @return Shift in the length unit of the cell.
-inline Vec3 image_offset(const Box& box, Span<const ImageInt> image, int i)
+inline Vec3 image_offset(const Box& box, const ImageInt* image, int i)
 {
+    const ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
     return box.to_cartesian(
-        {static_cast<double>(image(i, 0)), static_cast<double>(image(i, 1)), static_cast<double>(image(i, 2))});
+        {static_cast<double>(flags[0]), static_cast<double>(flags[1]), static_cast<double>(flags[2])});
 }
 
 /// @brief Undoes the periodic wrap of the owned atoms while it lives.

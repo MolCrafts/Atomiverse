@@ -31,8 +31,10 @@ void validate_types(const BuildContext& ctx)
         throw std::invalid_argument("Force projection: supply atoms.type_id (kAtom_type)");
     const auto types = ctx.frame.span(kAtom_type);
     for (int i = 0, n = owned_count(ctx); i < n; ++i)
+    {
         if (types[i] <= 0)
             throw std::invalid_argument("Force projection: supply positive atoms.type_id values");
+    }
 }
 
 template <bool Plane>
@@ -46,7 +48,9 @@ void project(const LaunchContext& ctx, const std::array<double, 3>& u, std::opti
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
     // Named copies: OpenMP cannot capture a structured binding.
-    const double a = u[0], b = u[1], c = u[2];
+    const double a = u[0];
+    const double b = u[1];
+    const double c = u[2];
     [[maybe_unused]] const int team = device::team_for(n, 4096);
     const auto apply = [&](auto selected) {
 #pragma omp parallel for simd schedule(static) num_threads(team) if (parallel : team > 1)
@@ -54,7 +58,9 @@ void project(const LaunchContext& ctx, const std::array<double, 3>& u, std::opti
         {
             if (!selected(i))
                 continue;
-            const double x = fx[i], y = fy[i], z = fz[i];
+            const double x = fx[i];
+            const double y = fy[i];
+            const double z = fz[i];
             const double s = x * a + y * b + z * c;
             if constexpr (Plane)
             {
@@ -76,7 +82,9 @@ void project(const LaunchContext& ctx, const std::array<double, 3>& u, std::opti
         apply([types, id = *type](int i) { return types[i] == id; });
     }
     else
+    {
         apply([](int) { return true; });
+    }
 }
 } // namespace
 

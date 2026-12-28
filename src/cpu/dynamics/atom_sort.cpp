@@ -123,7 +123,7 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize)
     // temporary storage at the high end of capacity after growing by 1 if needed.
 
     const int cap = f.capacity();
-    int scratch = -1;
+    int scratch = 0;
     if (cap > f.n_total())
     {
         scratch = f.n_total(); // unused capacity past ghosts
@@ -136,8 +136,6 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize)
     {
         // Grow by 1 for a scratch row (rare — usually capacity has headroom).
         f.grow(cap + 1);
-        scratch = f.n_total(); // old n_total is still owners+ghosts; new cap has room
-        // After grow, capacity increased; use last slot.
         scratch = f.capacity() - 1;
     }
 

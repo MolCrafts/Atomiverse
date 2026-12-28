@@ -145,7 +145,7 @@ class GearPC : public cpu::Integrator, public cpu::TimestepProvider, public cpu:
     void project_(const cpu::LaunchContext& ctx);
     void predict_(const cpu::LaunchContext& ctx);
     void correct_(const cpu::LaunchContext& ctx);
-    double* hist_(int var, int k) { return hist_store_.data() + (5 * var + (k - 1)) * n_; }
+    double* hist_(int var, int k) { return hist_store_.data() + static_cast<std::ptrdiff_t>(5 * var + (k - 1)) * n_; }
 
     double dt_;
     std::optional<GaussThermostat> gauss_;

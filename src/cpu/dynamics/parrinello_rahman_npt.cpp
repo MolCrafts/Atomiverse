@@ -170,7 +170,9 @@ std::array<double, 3> ParrinelloRahmanNPT::compute_axis_KE(const cpu::LaunchCont
     const StorageReal* __restrict sp_vx = f.span(kAtom_vx);
     const StorageReal* __restrict sp_vy = f.span(kAtom_vy);
     const StorageReal* __restrict sp_vz = f.span(kAtom_vz);
-    double kx = 0.0, ky = 0.0, kz = 0.0;
+    double kx = 0.0;
+    double ky = 0.0;
+    double kz = 0.0;
 #pragma omp parallel for schedule(static) reduction(+ : kx, ky, kz)
     for (int i = 0; i < n; ++i)
     {
@@ -210,7 +212,7 @@ void ParrinelloRahmanNPT::nhc_atoms_half(const cpu::LaunchContext& ctx, double h
 
     for (int k = M - 1; k >= 0; --k)
     {
-        const double expfac = (k < M - 1) ? std::exp(-eta_t_dot_[static_cast<std::size_t>(k + 1)] * eighth_dt) : 1.0;
+        const double expfac = (k < M - 1) ? std::exp(-eta_t_dot_[static_cast<std::size_t>(k) + 1] * eighth_dt) : 1.0;
         eta_t_dot_[static_cast<std::size_t>(k)] *= expfac;
         eta_t_dot_[static_cast<std::size_t>(k)] += G_t(k) * quarter_dt;
         eta_t_dot_[static_cast<std::size_t>(k)] *= tdrag_factor_;
@@ -235,7 +237,7 @@ void ParrinelloRahmanNPT::nhc_atoms_half(const cpu::LaunchContext& ctx, double h
 
     for (int k = 0; k < M; ++k)
     {
-        const double expfac = (k < M - 1) ? std::exp(-eta_t_dot_[static_cast<std::size_t>(k + 1)] * eighth_dt) : 1.0;
+        const double expfac = (k < M - 1) ? std::exp(-eta_t_dot_[static_cast<std::size_t>(k) + 1] * eighth_dt) : 1.0;
         eta_t_dot_[static_cast<std::size_t>(k)] *= expfac;
         eta_t_dot_[static_cast<std::size_t>(k)] += G_t(k) * quarter_dt;
         eta_t_dot_[static_cast<std::size_t>(k)] *= expfac;
@@ -273,7 +275,7 @@ void ParrinelloRahmanNPT::nhc_baro_half(double half_dt)
 
     for (int k = M - 1; k >= 0; --k)
     {
-        const double expfac = (k < M - 1) ? std::exp(-eta_b_dot_[static_cast<std::size_t>(k + 1)] * eighth_dt) : 1.0;
+        const double expfac = (k < M - 1) ? std::exp(-eta_b_dot_[static_cast<std::size_t>(k) + 1] * eighth_dt) : 1.0;
         eta_b_dot_[static_cast<std::size_t>(k)] *= expfac;
         eta_b_dot_[static_cast<std::size_t>(k)] += G_b(k) * quarter_dt;
         eta_b_dot_[static_cast<std::size_t>(k)] *= pdrag_factor_;
@@ -292,7 +294,7 @@ void ParrinelloRahmanNPT::nhc_baro_half(double half_dt)
 
     for (int k = 0; k < M; ++k)
     {
-        const double expfac = (k < M - 1) ? std::exp(-eta_b_dot_[static_cast<std::size_t>(k + 1)] * eighth_dt) : 1.0;
+        const double expfac = (k < M - 1) ? std::exp(-eta_b_dot_[static_cast<std::size_t>(k) + 1] * eighth_dt) : 1.0;
         eta_b_dot_[static_cast<std::size_t>(k)] *= expfac;
         eta_b_dot_[static_cast<std::size_t>(k)] += G_b(k) * quarter_dt;
         eta_b_dot_[static_cast<std::size_t>(k)] *= expfac;

@@ -43,7 +43,7 @@ class RmsdCV final : public CollectiveVariable
     friend class HarmonicBias;
     friend class ATV::cuda::bias::HarmonicBias;
     /// @endcond
-    double residuals(const Frame& frame, double* residual, bool packed = false) const;
+    double residuals(const Frame& frame, double* grad, bool packed = false) const;
     void resolve_tags(std::span<const TagInt> tags) const;
     void resolve(const Frame& frame) const;
 

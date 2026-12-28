@@ -13,8 +13,10 @@ FixAveForce::FixAveForce(std::optional<double> fx, std::optional<double> fy, std
     : offsets_{fx, fy, fz}, type_id_(type_id)
 {
     for (auto offset : offsets_)
+    {
         if (offset && !std::isfinite(*offset))
             throw std::invalid_argument("FixAveForce: supply finite offsets");
+    }
     if (type_id && *type_id <= 0)
         throw std::invalid_argument("FixAveForce: supply a positive type_id");
 }
@@ -29,8 +31,10 @@ void FixAveForce::build(const BuildContext& ctx)
         throw std::invalid_argument("FixAveForce: supply atoms.type_id (kAtom_type)");
     auto types = ctx.frame.span(kAtom_type);
     for (int i = 0, n = owned_count(ctx); i < n; ++i)
+    {
         if (types[i] <= 0)
             throw std::invalid_argument("FixAveForce: supply positive atoms.type_id values");
+    }
 }
 
 void FixAveForce::launch(const LaunchContext& ctx)
@@ -39,14 +43,16 @@ void FixAveForce::launch(const LaunchContext& ctx)
         return;
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    auto fx = f.span(kAtom_fx);
-    auto fy = f.span(kAtom_fy);
-    auto fz = f.span(kAtom_fz);
+    AccReal* fx = f.span(kAtom_fx);
+    AccReal* fy = f.span(kAtom_fy);
+    AccReal* fz = f.span(kAtom_fz);
     [[maybe_unused]] const int team = device::team_for(n, 4096);
     const auto average = [&](auto selected) {
-        double x = 0, y = 0, z = 0;
+        double x = 0;
+        double y = 0;
+        double z = 0;
         int count = 0;
-#pragma omp parallel for simd schedule(static) num_threads(team) if (parallel : team > 1) reduction(+ : x, y, z, count)
+#pragma omp parallel for schedule(static) num_threads(team) if (team > 1) reduction(+ : x, y, z, count)
         for (int i = 0; i < n; ++i)
         {
             if (!selected(i))
@@ -57,13 +63,17 @@ void FixAveForce::launch(const LaunchContext& ctx)
             ++count;
         }
         original_ = {x, y, z};
-        if (!count)
+        if (count == 0)
             return;
         // Named copies: OpenMP cannot capture a structured binding.
-        const auto dx = offsets_[0], dy = offsets_[1], dz = offsets_[2];
+        const auto dx = offsets_[0];
+        const auto dy = offsets_[1];
+        const auto dz = offsets_[2];
         if (!dx && !dy && !dz)
             return;
-        const double tx = x / count + dx.value_or(0), ty = y / count + dy.value_or(0), tz = z / count + dz.value_or(0);
+        const double tx = x / count + dx.value_or(0);
+        const double ty = y / count + dy.value_or(0);
+        const double tz = z / count + dz.value_or(0);
 #pragma omp parallel for simd schedule(static) num_threads(team) if (parallel : team > 1)
         for (int i = 0; i < n; ++i)
         {
@@ -83,6 +93,8 @@ void FixAveForce::launch(const LaunchContext& ctx)
         average([types, id = *type_id_](int i) { return types[i] == id; });
     }
     else
+    {
         average([](int) { return true; });
+    }
 }
 } // namespace ATV::cpu::md

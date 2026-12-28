@@ -150,7 +150,7 @@ struct Search
 };
 } // namespace
 
-ClosureRoots closure_roots(std::span<const Vec3> original, Vec3 driven)
+ClosureRoots closure_roots(std::span<const Vec3> original, const Vec3& driven)
 {
     if (original.size() != 6 && original.size() != 8)
         return {};

@@ -27,6 +27,7 @@ namespace ATV::cpu
 class Box; // frame/box.h — Spans holds a non-owning pointer
 namespace md
 {
+struct PairTotals;
 
 /// @brief Joint electrode \(Q\) + electrolyte induced-dipole Component.
 ///
@@ -178,13 +179,12 @@ class DipoleElectrodeJoint : public cpu::Component
     int dipole_max_iter_ = 100;
     std::optional<longrange::EwaldSum> waves_;
     double beta_ = 0, cutoff_ = 0, permanent_ = 0, work_ = 0;
-    std::array<double, 3> cell_{};
+    using Vec = std::array<double, 3>;
+    Vec cell_{};
     std::vector<int> qi_, mi_;
     std::vector<double> state_, batch_;
     std::vector<std::complex<double>> phases_;
     int dimension_ = 0;
-    void prepare_periodic_(const BuildContext& /*ctx*/);
-    void periodic_(const LaunchContext& /*ctx*/);
     units::Conversion potential_units_;
     units::Conversion field_units_;
     double qqrd2e_ = 1.0; ///< The run's qqrd2e, cached at build().
@@ -219,15 +219,41 @@ class DipoleElectrodeJoint : public cpu::Component
         const int* type = nullptr;
         int n = 0;
         const cpu::Box* box = nullptr;
+
+        [[nodiscard]] Vec position(int i) const { return {x[i], y[i], z[i]}; }
     };
 
     void collect_electrodes_(const cpu::Frame& frame);
     void build_matrix_(const cpu::Frame& frame);
     void build_rhs_(const Spans& s, const std::vector<double>& mu);
+    /// @brief `bi` plus the potential of every dipole at electrode row `ia`.
+    [[nodiscard]] double add_dipole_potential_(const Spans& s, const std::vector<double>& mu, int ia, double bi) const;
     void solve_Q_();
     void write_charges_(const Spans& s) const;
+    void prepare_periodic_(const BuildContext& ctx, longrange::EwaldSum& waves);
+    void periodic_(const LaunchContext& ctx, const longrange::EwaldSum& waves);
+    /// @brief Gives every electrode charge and dipole its row in the joint matrix.
+    void index_unknowns_(const Spans& s);
+    /// @brief Element of the symmetric joint matrix, of which A_ holds the lower half.
+    [[nodiscard]] double& curvature_(int i, int j);
+    [[nodiscard]] Vec moment_(int i) const;
+    template <class Visit>
+    void for_each_real_pair_(const Spans& s, Visit&& visit) const;
+    void real_curvature_(const Spans& s);
+    void wave_curvature_(const Spans& s, const longrange::EwaldSum& waves, double scale);
+    void solve_periodic_();
+    /// @brief Stores charges, group totals and residuals of the solution; returns its energy.
+    double stationary_energy_();
+    void real_forces_(const LaunchContext& ctx, const Spans& s, PairTotals& totals) const;
+    void wave_forces_(const LaunchContext& ctx, const Spans& s, const longrange::EwaldSum& waves, double scale,
+                      PairTotals& totals);
     /// @brief Inner PIM SCC; updates `last_mu_`. Returns max |\(\Delta\mu\)|.
     double scc_mu_(const Spans& s);
+    /// @brief Field of all charges on the polarizable rows.
+    [[nodiscard]] std::vector<double> permanent_field_(const Spans& s, const std::vector<double>& alpha) const;
+    /// @brief Adds the damped field of the dipoles `mu` on the polarizable rows.
+    void add_dipole_field_(const Spans& s, const std::vector<double>& alpha, const std::vector<double>& mu,
+                           std::vector<double>& field) const;
     [[nodiscard]] double alpha_of_(int type) const;
     [[nodiscard]] double pair_A_(double r, double eta_i, double eta_j) const;
     [[nodiscard]] double pair_b_(double r, double q, double eta_i) const;

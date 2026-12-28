@@ -52,7 +52,8 @@ FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed)
 
 FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std::vector<int> types,
                  ATV::md::TemperatureBias bias)
-    : T_start_(T_start), T_stop_(T_start), tau_(tau), dt_(dt), seed_(seed), types_(std::move(types)), bias_(bias)
+    : T_start_(T_start), T_stop_(T_start), tau_(tau), dt_(dt), seed_(seed), types_(std::move(types)), bias_(bias),
+      T_live_(T_start)
 {
     require_positive(T_start, "T_start");
     require_positive(tau, "tau");
@@ -67,7 +68,6 @@ FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std:
             member_.resize(static_cast<std::size_t>(t) + 1, 0);
         member_[static_cast<std::size_t>(t)] = 1;
     }
-    T_live_ = T_start_;
 }
 
 void FixCSVR::build(const cpu::BuildContext& ctx)

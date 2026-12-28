@@ -31,7 +31,7 @@ class DihedralCV : public CollectiveVariable
 
   private:
     friend struct internal::BuiltinCV;
-    TagInt tags_[4];
+    TagInt tags_[4]{};
     mutable int rows_[4]{};
     mutable std::uint64_t revision_ = 0;
 };

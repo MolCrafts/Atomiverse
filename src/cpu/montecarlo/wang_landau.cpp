@@ -140,7 +140,8 @@ Outcome WangLandau::after_stages(const LoopState& s)
     {
         log_dos_[current_] += gamma_;
         ++histogram_[current_];
-        if (++visits_ % interval_ == 0 && gamma_ * visits_ >= min_log_growth_ * histogram_.size())
+        ++visits_;
+        if (visits_ % interval_ == 0 && gamma_ * visits_ >= min_log_growth_ * histogram_.size())
         {
             const auto minimum = *std::ranges::min_element(histogram_);
             if (minimum > 0 && minimum >= flatness_ * visits_ / histogram_.size())

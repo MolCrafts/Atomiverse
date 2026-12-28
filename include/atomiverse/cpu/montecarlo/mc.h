@@ -24,6 +24,10 @@ class MC : public Driver<ATV::sampling::Phase>
     explicit MC(std::uint64_t seed = 0);
     MC(AccReal temperature_K, std::uint64_t seed);
     ~MC() override;
+    MC(const MC&) = delete;
+    MC& operator=(const MC&) = delete;
+    MC(MC&&) = delete;
+    MC& operator=(MC&&) = delete;
 
     void set_nvt(AccReal temperature_K);
     void set_npt(AccReal temperature_K, AccReal pressure);
@@ -86,10 +90,8 @@ class MC : public Driver<ATV::sampling::Phase>
     virtual void prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame);
     /// Return false to finish without consuming an iteration or observing it.
     virtual bool advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt step);
-    std::mt19937_64 rng_;
-    Transaction proposal_;
-
-    bool changed_connectivity_ = false;
+    [[nodiscard]] std::mt19937_64& rng_stream_() noexcept { return rng_; }
+    [[nodiscard]] Transaction& transaction_() noexcept { return proposal_; }
 
     virtual void require_trial_statistics_() const {}
 
@@ -102,6 +104,9 @@ class MC : public Driver<ATV::sampling::Phase>
     BigInt advance_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt budget);
     void score_(cpu::Runtime& runtime, BigInt step);
 
+    std::mt19937_64 rng_;
+    Transaction proposal_;
+    bool changed_connectivity_ = false;
     std::optional<std::string> mover_set_;
     bool bootstrapped_ = false;
     AccReal current_energy_ = 0;

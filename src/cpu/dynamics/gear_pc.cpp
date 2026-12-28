@@ -144,10 +144,11 @@ void GearPC::rates_(const cpu::LaunchContext& ctx)
     if (!gauss_)
         return;
     ATV_PROFILE_SCOPE(ctx, kGaussScope);
-    const internal::ConstRows3 v = {state_.data() + 3 * n_, state_.data() + 4 * n_, state_.data() + 5 * n_};
-    const internal::Rows3 w = {w_.data(), w_.data() + n_, w_.data() + 2 * n_};
+    const auto n = static_cast<std::ptrdiff_t>(n_);
+    const internal::ConstRows3 v = {state_.data() + 3 * n, state_.data() + 4 * n, state_.data() + 5 * n};
+    const internal::Rows3 w = {w_.data(), w_.data() + n, w_.data() + 2 * n};
     const internal::ConstRows3 wc = {w[0], w[1], w[2]};
-    const internal::ConstRows3 a = {rate_.data() + 3 * n_, rate_.data() + 4 * n_, rate_.data() + 5 * n_};
+    const internal::ConstRows3 a = {rate_.data() + 3 * n, rate_.data() + 4 * n, rate_.data() + 5 * n};
     constraint_.peculiar(n_, mass_.data(), f.span(kAtom_type).data(), v, w);
     alpha_ = internal::GaussConstraint::multiplier(n_, mass_.data(), wc, a);
     for (int d = 0; d < 3; ++d)
@@ -162,8 +163,9 @@ void GearPC::project_(const cpu::LaunchContext& ctx)
 {
     ATV_PROFILE_SCOPE(ctx, kGaussScope);
     Frame& f = ctx.frame;
-    const internal::ConstRows3 v = {state_.data() + 3 * n_, state_.data() + 4 * n_, state_.data() + 5 * n_};
-    const internal::Rows3 w = {w_.data(), w_.data() + n_, w_.data() + 2 * n_};
+    const auto n = static_cast<std::ptrdiff_t>(n_);
+    const internal::ConstRows3 v = {state_.data() + 3 * n, state_.data() + 4 * n, state_.data() + 5 * n};
+    const internal::Rows3 w = {w_.data(), w_.data() + n, w_.data() + 2 * n};
     constraint_.peculiar(n_, mass_.data(), f.span(kAtom_type).data(), v, w);
     const double twice_k = internal::GaussConstraint::twice_kinetic(n_, mass_.data(), {w[0], w[1], w[2]});
     if (!(twice_k > 0.0))
@@ -293,7 +295,7 @@ void GearPC::predict_(const cpu::LaunchContext& ctx)
         double* h4 = hist_(var, 4);
         double* h5 = hist_(var, 5);
         StorageReal* col = cols[var];
-        const double* y = state_.data() + var * n;
+        const double* y = state_.data() + static_cast<std::ptrdiff_t>(var) * n;
 #pragma omp for schedule(static) nowait
         for (int i = 0; i < n; ++i)
         {
@@ -328,8 +330,8 @@ void GearPC::correct_(const cpu::LaunchContext& ctx)
         double* h4 = hist_(var, 4);
         double* h5 = hist_(var, 5);
         StorageReal* col = cols[var];
-        double* y = state_.data() + var * n;
-        const double* rate = rate_.data() + var * n;
+        double* y = state_.data() + static_cast<std::ptrdiff_t>(var) * n;
+        const double* rate = rate_.data() + static_cast<std::ptrdiff_t>(var) * n;
 #pragma omp for schedule(static) nowait
         for (int i = 0; i < n; ++i)
         {

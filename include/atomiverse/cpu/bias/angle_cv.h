@@ -30,7 +30,7 @@ class AngleCV : public CollectiveVariable
 
   private:
     friend struct internal::BuiltinCV;
-    TagInt tags_[3];
+    TagInt tags_[3]{};
     mutable int rows_[3]{};
     mutable std::uint64_t revision_ = 0;
 };

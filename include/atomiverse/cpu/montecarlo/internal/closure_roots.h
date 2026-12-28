@@ -16,6 +16,6 @@ struct ClosureRoots
     bool resolved = false;
 };
 
-ClosureRoots closure_roots(std::span<const Vec3> original, Vec3 driven);
+ClosureRoots closure_roots(std::span<const Vec3> original, const Vec3& driven);
 
 } // namespace ATV::cpu::mc::internal

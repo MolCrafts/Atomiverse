@@ -100,6 +100,10 @@ class MD : public Driver<ATV::md::Phase>
   public:
     /// @brief Flush the deferred component `destroy()` of a live continuable run.
     ~MD() override { this->flush_live_(); }
+    MD(const MD&) = delete;
+    MD& operator=(const MD&) = delete;
+    MD(MD&&) = delete;
+    MD& operator=(MD&&) = delete;
 
     /// @brief Advance the system for `n_steps` MD steps.
     ///

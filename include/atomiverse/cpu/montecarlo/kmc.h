@@ -19,6 +19,10 @@ class KMC : public MC
   public:
     explicit KMC(std::uint64_t seed = 0);
     ~KMC() override;
+    KMC(const KMC&) = delete;
+    KMC& operator=(const KMC&) = delete;
+    KMC(KMC&&) = delete;
+    KMC& operator=(KMC&&) = delete;
 
     KMC& set_event(std::shared_ptr<Event> event);
     KMC& set_selector(std::shared_ptr<EventSelector> selector);

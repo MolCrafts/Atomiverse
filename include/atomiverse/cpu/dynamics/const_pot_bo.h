@@ -366,10 +366,18 @@ class ConstPotBO : public cpu::Component
     };
     std::vector<SlabPartial> partials_;
     double lx_ = 0, ly_ = 0;
-    void prepare_slab_(const Frame& /*frame*/);
-    void refresh_slab_(const Frame& /*frame*/);
+    void prepare_slab_(const Frame& frame);
+    void refresh_slab_(const Frame& frame, const Kernel& slab);
     void project_slab_(double* matrix, double* scratch) const;
-    void launch_slab_(const LaunchContext& /*ctx*/);
+    void launch_slab_(const LaunchContext& ctx, const Kernel& slab);
+    /// @brief Electrode charges, offset and residuals for the current ion charges.
+    void solve_slab_(const Frame& frame, const Kernel& slab);
+    /// @brief Rows of the electrode-ion table that fit its storage limit.
+    [[nodiscard]] std::size_t cached_mixed_rows_(std::size_t ions) const;
+    void slab_forces_(const LaunchContext& ctx, const Kernel& slab);
+    /// @brief Energy, virial and forces of every `blocks`-th row, starting at row `block`.
+    void slab_block_(SlabPartial& part, int block, int blocks, const StorageReal* q, int count, const Kernel& slab,
+                     bool forces) const;
     void reflect_(double* x) const;
     std::size_t matrix_generation_ = 0;
     units::Conversion potential_units_;
@@ -415,6 +423,9 @@ class ConstPotBO : public cpu::Component
 
     void collect_electrodes_(const cpu::Frame& frame);
     void build_matrix_(const cpu::Frame& frame);
+    void factor_matrix_();
+    /// @brief Adds the Thomas-Fermi hardness to the diagonal of the elastance.
+    void add_thomas_fermi_(int nlocal);
     void build_rhs_(const cpu::Frame& frame);
     void solve_(bool use_history);
     /// @brief CG solve \(A x = b\) (row-major SPD \(A\)), starting from \(x\).

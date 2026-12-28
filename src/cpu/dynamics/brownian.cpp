@@ -31,14 +31,14 @@ void Brownian::launch(const cpu::LaunchContext& ctx)
 
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    auto x = f.span(kAtom_x);
-    auto y = f.span(kAtom_y);
-    auto z = f.span(kAtom_z);
-    const auto fx = f.span(kAtom_fx);
-    const auto fy = f.span(kAtom_fy);
-    const auto fz = f.span(kAtom_fz);
+    StorageReal* x = f.span(kAtom_x);
+    StorageReal* y = f.span(kAtom_y);
+    StorageReal* z = f.span(kAtom_z);
+    const AccReal* fx = f.span(kAtom_fx);
+    const AccReal* fy = f.span(kAtom_fy);
+    const AccReal* fz = f.span(kAtom_fz);
 
-    const auto tags = std::as_const(f).span(kAtom_tag);
+    const TagInt* tags = std::as_const(f).span(kAtom_tag);
     // Reject before moving any atom. Every spatial rank participates so a bad
     // force cannot leave the other ranks proceeding into the next halo exchange.
     int invalid = 0;

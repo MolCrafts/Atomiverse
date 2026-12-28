@@ -78,7 +78,7 @@ class ChargeASPC
     [[nodiscard]] double coefficient(int k) const;
 
   private:
-    int K_;
+    int K_ = 0;
     friend class md::ConstPotBO;
     void prepare_(int dim);
     void select_order_(int order);

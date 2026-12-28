@@ -45,7 +45,9 @@ void FixSetForce::launch(const LaunchContext& ctx)
     AccReal* __restrict fz = ctx.frame.span(kAtom_fz);
     [[maybe_unused]] const int team = device::team_for(n, 4096);
     auto apply = [&]<int Mask>(auto selected) {
-        double x = 0, y = 0, z = 0;
+        double x = 0;
+        double y = 0;
+        double z = 0;
 #pragma omp parallel for schedule(static) num_threads(team) if (parallel : team > 1) reduction(+ : x, y, z)
         for (int i = 0; i < n; ++i)
         {
@@ -82,7 +84,7 @@ void FixSetForce::launch(const LaunchContext& ctx)
             return apply.template operator()<5>(selected);
         case 6:
             return apply.template operator()<6>(selected);
-        case 7:
+        default:
             return apply.template operator()<7>(selected);
         }
     };

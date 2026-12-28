@@ -32,7 +32,7 @@ void GaussConstraint::bind(int n, const int* type)
             throw std::invalid_argument("GaussThermostat: atom types must be >= 0");
         t_max = std::max(t_max, type[i]);
     }
-    species_of_type_.assign(static_cast<std::size_t>(t_max + 1), -1);
+    species_of_type_.assign(static_cast<std::size_t>(t_max) + 1, -1);
     n_species_ = 0;
     for (int i = 0; i < n; ++i)
     {
