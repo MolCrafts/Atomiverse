@@ -23,13 +23,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 namespace
 {
@@ -47,24 +41,24 @@ __global__ void uhf_build_fock_kernel(prec_t* __restrict__ Fa, prec_t* __restric
     {
         const int j = ij / n;
         const int i = ij - j * n;
-        work_t jtot = work_t(0);
-        work_t ka = work_t(0);
-        work_t kb = work_t(0);
+        auto jtot = static_cast<work_t>(0);
+        auto ka = static_cast<work_t>(0);
+        auto kb = static_cast<work_t>(0);
         for (int l = 0; l < n; ++l)
         {
             const int base_ij_l = i + j * n + l * n3;
             for (int k = 0; k < n; ++k)
             {
-                const work_t pa = static_cast<work_t>(Pa[k + l * n]);
-                const work_t pb = static_cast<work_t>(Pb[k + l * n]);
-                const work_t eri_j = static_cast<work_t>(ERI[base_ij_l + k * n2]);
-                const work_t eri_k = static_cast<work_t>(ERI[i + k * n + j * n2 + l * n3]);
+                const auto pa = static_cast<work_t>(Pa[k + l * n]);
+                const auto pb = static_cast<work_t>(Pb[k + l * n]);
+                const auto eri_j = static_cast<work_t>(ERI[base_ij_l + k * n2]);
+                const auto eri_k = static_cast<work_t>(ERI[i + k * n + j * n2 + l * n3]);
                 jtot += (pa + pb) * eri_j;
                 ka += pa * eri_k;
                 kb += pb * eri_k;
             }
         }
-        const work_t h = static_cast<work_t>(H[ij]);
+        const auto h = static_cast<work_t>(H[ij]);
         Fa[ij] = static_cast<prec_t>(h + jtot - ka);
         Fb[ij] = static_cast<prec_t>(h + jtot - kb);
     }
@@ -79,14 +73,16 @@ UHFFockDevice::UHFFockDevice(int n_shells, int n_ao, int n_prim, const double* a
 {
     const int max_l = *std::max_element(L_mol, L_mol + n_shells);
     if (max_l > 1)
+    {
         throw std::invalid_argument("cuda::scf::UHF: missing kernel launch_eri_sp for angular momentum "
                                     "l=" +
                                     std::to_string(max_l) + ". Use cpu::scf::UHF.");
+    }
 }
 
 void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     const int n = n_ao_;
     require_dense_eri_index_range(n);
     if (n_alpha_ < 0 || n_alpha_ > n || n_beta_ < 0 || n_beta_ > n)
@@ -101,7 +97,7 @@ void UHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& b
     for (auto* matrix : {&beta.H, &beta.P, &beta.P_old, &beta.C, &beta.C_prime, &beta.work, &beta.F_prime, &d_temp_})
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(matrix, bytes));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&beta.eig, n * sizeof(prec_t)));
-    cublasHandle_t handle;
+    cublasHandle_t handle = nullptr;
     if (cublasCreate(&handle) != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("UHF: failed to create cuBLAS handle");
     cublas_handle_ = handle;
@@ -117,8 +113,8 @@ void UHFFockDevice::refresh(const SolverContext& ctx, const Box& box, SCFWorkspa
 
 void UHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
     cublasSetStream(handle, stream);
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
     const int n = ws.n;
@@ -127,8 +123,8 @@ void UHFFockDevice::step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& be
     const int blocks = cuda::grid_size(nn, threads);
     uhf_build_fock_kernel<<<blocks, threads, 0, stream>>>(ws.work, beta.work, ws.Hcore, ws.P, beta.P, ws.ERI, n);
 
-    const work_t one = work_t(1);
-    const work_t zero = work_t(0);
+    const auto one = static_cast<work_t>(1);
+    const auto zero = static_cast<work_t>(0);
     auto to_prime = [&](prec_t* F, prec_t* Fp, prec_t* Hslot) {
         detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, F, n, ws.X, n, &zero, d_temp_, n);
         detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, ws.X, n, d_temp_, n, &zero, Fp, n);
@@ -151,9 +147,6 @@ void UHFFockDevice::destroy(SCFWorkspace& ws)
     d_temp_ = nullptr;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal
 
 #endif

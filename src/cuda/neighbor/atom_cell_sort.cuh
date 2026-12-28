@@ -110,12 +110,13 @@ struct AtomCellSortBuffers
 /// @param buf      scratch holder (resized as needed).
 /// @param stream   CUDA stream.
 void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx, int dy, int dz, bool periodic,
-                     AtomCellSortBuffers& buf, cudaStream_t stream = 0);
+                     AtomCellSortBuffers& buf, cudaStream_t stream = nullptr);
 
 /// @brief Apply an arbitrary permutation `order` (order[k] = source row) to
 /// every per-atom array of `frame`'s owned rows, in place via `buf` staging.
 /// Used by `cell_sort_owned`; exposed so the inverse can be applied to undo a
 /// previous sort (`order == buf.inverse`).
-void apply_permutation_owned(Frame& frame, const int* order, int n, AtomCellSortBuffers& buf, cudaStream_t stream = 0);
+void apply_permutation_owned(Frame& frame, const int* order, int n, AtomCellSortBuffers& buf,
+                             cudaStream_t stream = nullptr);
 
 } // namespace ATV::cuda::md::nlist

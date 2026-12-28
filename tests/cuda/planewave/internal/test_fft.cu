@@ -24,7 +24,9 @@ void* dmalloc(size_t bytes)
 // r2c -> c2r round trip recovers the input up to the unnormalized nr factor.
 TEST(FFTPlan3D, R2cThenC2rRecoversInputTimesNr)
 {
-    int nx = 12, ny = 12, nz = 12;
+    int nx = 12;
+    int ny = 12;
+    int nz = 12;
     FFTPlan3D plan(nx, ny, nz);
     int nr = plan.nr();
     int nc = plan.nc();
@@ -63,7 +65,9 @@ TEST(FFTPlan3D, R2cThenC2rRecoversInputTimesNr)
 // c2c forward -> backward round trip recovers the input up to the nr factor.
 TEST(FFTPlan3D, C2cFwdThenC2cBwdRecoversInputTimesNr)
 {
-    int nx = 8, ny = 10, nz = 6;
+    int nx = 8;
+    int ny = 10;
+    int nz = 6;
     FFTPlan3D plan(nx, ny, nz);
     int nr = plan.nr();
 

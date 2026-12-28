@@ -29,8 +29,10 @@ TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes)
             {
                 h(i, j) = i == j ? i - 3.0 : 0.07 / (1 + i + j);
                 for (int k = 0; k < n; ++k)
+                {
                     for (int l = 0; l < n; ++l)
                         g(i, j, k, l) = 0.1 / ((1 + i + j) * (1 + k + l));
+                }
             }
         }
         double nuclear = 0.42;

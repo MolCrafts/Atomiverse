@@ -10,11 +10,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace xc
+namespace ATV::cuda::xc
 {
 
 /// @brief Evaluate unpolarized Padé LDA V_xc and ε_xc on a real-space grid.
@@ -78,6 +74,4 @@ void xc_energy(const double* d_rho_r, const double* d_exc_r, int nr, double w, d
 void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b, const double* d_exc_r, int nr, double w, double* d_Exc,
                    cudaStream_t stream = nullptr);
 
-} // namespace xc
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::xc

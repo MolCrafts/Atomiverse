@@ -19,7 +19,7 @@ namespace ATV::cuda::scf
 {
 namespace
 {
-using Phase = ATV::scf::Phase;
+using ATV::scf::Phase;
 using cpu::scf::BasisSet;
 using internal::SolverContext;
 struct Result
@@ -31,7 +31,7 @@ struct Result
 void require_blas(cublasStatus_t status)
 {
     if (status != CUBLAS_STATUS_SUCCESS)
-        throw std::runtime_error("RKS cuBLAS failure " + std::to_string(int(status)));
+        throw std::runtime_error("RKS cuBLAS failure " + std::to_string(static_cast<int>(status)));
 }
 constexpr int threads = 256;
 using Sum = cub::BlockReduce<double, threads>;
@@ -141,7 +141,7 @@ struct RKS::Cycle
     }
     void setup(const Box& box, const int* z, const cpu::scf::native::Atom* atoms)
     {
-        auto stream = static_cast<cudaStream_t>(ctx.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.stream);
         order.reserve(stream);
         ATV_CUDA_CHECK(device_malloc(&device, sizeof(Result)));
         ATV_CUDA_CHECK(cudaMemsetAsync(device, 0, sizeof(Result), stream));
@@ -163,10 +163,14 @@ struct RKS::Cycle
     }
     void launch(Phase phase, int step)
     {
-        auto stream = static_cast<cudaStream_t>(ctx.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.stream);
         ctx.step = step;
-        int n = w.n, nn = n * n, blocks = (nn + threads - 1) / threads;
-        double one = 1, zero = 0, two = 2;
+        int n = w.n;
+        int nn = n * n;
+        int blocks = (nn + threads - 1) / threads;
+        double one = 1;
+        double zero = 0;
+        double two = 2;
         switch (phase)
         {
         case Phase::fock:
@@ -205,7 +209,7 @@ struct RKS::Stage : cuda::Component
     RKS& owner;
     Phase phase;
     Stage(RKS& method, Phase p) : owner(method), phase(p) {}
-    std::string name() const override { return "rks_" + std::to_string(ATV::slot_of(phase)); }
+    [[nodiscard]] std::string name() const override { return "rks_" + std::to_string(ATV::slot_of(phase)); }
     void launch(const cuda::LaunchContext& ctx) override
     {
         if (ctx.at(phase))
@@ -271,18 +275,21 @@ void RKS::calc_energy(cpu::Frame& frame)
     const size_t n = shells.n_ao;
     if (n > INT_MAX / n / n / n)
         throw std::overflow_error("CUDA RKS dense ERI index range");
-    size_t free_bytes, total_bytes;
+    size_t free_bytes;
+    size_t total_bytes;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total_bytes));
     if (n * n * n * n > free_bytes / sizeof(double))
         throw std::runtime_error("CUDA RKS dense ERIs exceed available memory");
     auto electrons = std::accumulate(z.begin(), z.end(), 0LL) - charge_;
     if (electrons <= 0 || electrons % 2 || electrons > 2 * shells.n_ao)
+    {
         throw std::invalid_argument("CUDA RKS requires a positive closed-shell "
                                     "occupation within the basis");
+    }
     try
     {
         setup_pass(frame);
-        auto stream = static_cast<cudaStream_t>(backend_->context().stream);
+        auto* stream = static_cast<cudaStream_t>(backend_->context().stream);
         Cycle cycle({stream, backend_->frame(), 0}, shells, electrons / 2, tol_, residual_tol());
         cycle.setup(backend_->context().host_box, z.data(), atoms.data());
         cycle_ = &cycle;

@@ -55,11 +55,7 @@
 #include "atomiverse/cuda/minimize/cell_relax.cuh"
 #include "atomiverse/cuda/minimize/projected_gradient.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 /// @brief CUDA energy-minimization preset.
@@ -163,6 +159,4 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase>
     std::optional<std::string> optimizer_set_;
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

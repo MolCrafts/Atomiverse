@@ -12,12 +12,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 
-namespace ATV
-{
-
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 struct Barostat::State
@@ -55,11 +50,11 @@ __global__ void berendsen_dilation_k(const geom_t* box, const SystemScalars* sca
     const double volume =
         fabs(box[0] * (box[4] * box[8] - box[5] * box[7]) - box[1] * (box[3] * box[8] - box[5] * box[6]) +
              box[2] * (box[3] * box[7] - box[4] * box[6]));
-    *mu = volume > 0.0 ? mixed_t(ATV::md::berendsen_dilation(
+    *mu = volume > 0.0 ? static_cast<mixed_t>(ATV::md::berendsen_dilation(
                              // In pressure units, like target and modulus.
                              ATV::md::isotropic_pressure(scalars->stress, scalars->stress_kinetic, volume) * nktv2p,
                              target, dt, damping, modulus))
-                       : mixed_t(1);
+                       : static_cast<mixed_t>(1);
 }
 
 __global__ void berendsen_scale_k(pos_t* x, pos_t* y, pos_t* z, pos_t* xc, pos_t* yc, pos_t* zc, geom_t* box,
@@ -70,8 +65,10 @@ __global__ void berendsen_scale_k(pos_t* x, pos_t* y, pos_t* z, pos_t* xc, pos_t
         return;
     const mixed_t mu = *dilation;
     if (threadIdx.x == 0 && blockIdx.x == 0)
+    {
         for (int d = 0; d < 9; ++d)
-            box[d] *= geom_t(mu);
+            box[d] *= static_cast<geom_t>(mu);
+    }
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n)
     {
@@ -91,11 +88,11 @@ void Barostat::build(const BuildContext& ctx)
 
 void Barostat::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     int n = f.n_atoms();
     int block = cuda::kDefaultBlock;
-    int grid = cuda::grid_size(static_cast<int>(n));
+    int grid = cuda::grid_size(n);
 
     berendsen_dilation_k<<<1, 1, 0, stream>>>(f.box, f.scalars, P_target_, dt_, tau_p_, bulk_modulus_,
                                               ctx.runtime.units.pressure.scale(), state_->d_mu);
@@ -105,12 +102,10 @@ void Barostat::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void Barostat::destroy(const DestroyContext&)
+void Barostat::destroy(const DestroyContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(cudaFree(state_->d_mu));
     *state_ = {};
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

@@ -19,11 +19,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <memory>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
+namespace ATV::cuda::scf
 {
 namespace internal
 {
@@ -90,9 +86,7 @@ struct SCFWorkspace
     bool response_reference = false; ///< Tight-gradient RHF for propagation.
 
     /// @brief Mix the transformed Fock and retain the physical AO Fock.
-    bool orthonormal_diis() const { return hermite || response_reference || polar_response; }
+    [[nodiscard]] bool orthonormal_diis() const { return hermite || response_reference || polar_response; }
 };
 
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf

@@ -65,7 +65,9 @@ __device__ inline ProductWindow product_window(const CollocateGridDesc& grid, co
     const bool grouped = product.geom_mag >= 0;
     if (grouped)
     {
-        const double x = grid.L[0] / grid.n[0], y = grid.L[1] / grid.n[1], z = grid.L[2] / grid.n[2];
+        const double x = grid.L[0] / grid.n[0];
+        const double y = grid.L[1] / grid.n[1];
+        const double z = grid.L[2] / grid.n[2];
         const double dr = fmin(x, fmin(y, z));
         if (2 * radius < fmax(x, fmax(y, z)))
             return {};
@@ -78,7 +80,7 @@ __device__ inline ProductWindow product_window(const CollocateGridDesc& grid, co
         const long center = static_cast<long>(floor(product.pc[axis] / spacing));
         const long half = static_cast<long>(grouped ? floor(radius / spacing + 1e-8) : ceil(radius / spacing));
         window.start[axis] = center - half;
-        window.length[axis] = 2 * half + 1 + grouped;
+        window.length[axis] = 2 * half + 1 + static_cast<long>(grouped);
     }
     return window;
 }
@@ -130,8 +132,10 @@ __device__ void visit_periodic_product(const CollocateGridDesc& grid, const Prod
     if (cached)
     {
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (long i = threadIdx.x; i < window.length[axis]; i += blockDim.x)
                 cache[offset[axis] + i] = make(axis, window.start[axis] + i, stride[axis]);
+        }
         __syncthreads();
     }
 

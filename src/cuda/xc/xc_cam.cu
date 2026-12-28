@@ -26,7 +26,8 @@ struct Diagonal
 };
 __device__ Diagonal diagonal(double x, double y, double delta)
 {
-    const double X = fmax(x, DBL_EPSILON), Y = fmax(y, DBL_EPSILON);
+    const double X = fmax(x, DBL_EPSILON);
+    const double Y = fmax(y, DBL_EPSILON);
     const double w = x * y;
     const double k = (45 - delta) / 72 + (delta - 11) * X / 72;
     const double v = w * k - 2. / 3 + Y * Y / 4;
@@ -44,23 +45,35 @@ __device__ cpu::xc::XCOutput point(double a, double b, double aa, double ab, dou
         return {};
     const double limit = 0.5 * (fmax(aa, 0.) + fmax(bb, 0.));
     ab = fmin(limit, fmax(-limit, ab));
-    const auto ea = exchange(a, aa, cam), eb = exchange(b, bb, cam);
-    double va, vb;
+    const auto ea = exchange(a, aa, cam);
+    const auto eb = exchange(b, bb, cam);
+    double va;
+    double vb;
     const double vwn = electronic::internal::VwnSpin::correlation<false>(a, b, va, vb);
 
     aa = fmax(aa, kSpinSigmaFloor);
     bb = fmax(bb, kSpinSigmaFloor);
-    const double ra = fmax(a, kSpinDensityFloor), rb = fmax(b, kSpinDensityFloor);
-    const double n = ra + rb, t = 1 / cbrt(n);
-    const double x = 2 * ra / n, y = 2 * rb / n, w = x * y;
-    const double inv = 1 / (1 + 0.349 * t), delta = t * (0.2533 + 0.349 * inv);
-    const double pref = 0.81 * 0.04918 * inv, damp = 0.132 * exp(-0.2533 * t);
-    const double grad = t * t / (n * n), sum = aa + 2 * ab + bb;
+    const double ra = fmax(a, kSpinDensityFloor);
+    const double rb = fmax(b, kSpinDensityFloor);
+    const double n = ra + rb;
+    const double t = 1 / cbrt(n);
+    const double x = 2 * ra / n;
+    const double y = 2 * rb / n;
+    const double w = x * y;
+    const double inv = 1 / (1 + 0.349 * t);
+    const double delta = t * (0.2533 + 0.349 * inv);
+    const double pref = 0.81 * 0.04918 * inv;
+    const double damp = 0.132 * exp(-0.2533 * t);
+    const double grad = t * t / (n * n);
+    const double sum = aa + 2 * ab + bb;
     const double common = 2. / 3 - w * (47 - 7 * delta) / 72;
-    const auto da = diagonal(x, y, delta), db = diagonal(y, x, delta);
+    const auto da = diagonal(x, y, delta);
+    const auto db = diagonal(y, x, delta);
     const double gradient = grad * (sum * common + aa * da.value + bb * db.value);
-    const double X = fmax(x, DBL_EPSILON), Y = fmax(y, DBL_EPSILON);
-    const double px = X * cbrt(X * X), py = Y * cbrt(Y * Y);
+    const double X = fmax(x, DBL_EPSILON);
+    const double Y = fmax(y, DBL_EPSILON);
+    const double px = X * cbrt(X * X);
+    const double py = Y * cbrt(Y * Y);
     constexpr double kinetic = 1.4356170000940957; // 3(3 pi^2)^(2/3)/20
     const double power = kinetic * (X * px + Y * py);
     const double lyp = pref * (damp * (gradient - w * power) - w);

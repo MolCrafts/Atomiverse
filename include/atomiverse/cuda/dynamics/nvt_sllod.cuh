@@ -22,11 +22,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
@@ -41,9 +37,9 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
 {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
-    const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt_fs` [fs].
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
     /// @param temperature_K Target temperature [K].
     /// @param tau_fs Thermostat damping time [fs].
     /// @param dt_fs Timestep [fs].
@@ -55,19 +51,19 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
     NvtSllod(NvtSllod&&) noexcept;
     NvtSllod& operator=(NvtSllod&&) noexcept;
 
-    bool changes_box(int stage) const override
+    [[nodiscard]] bool changes_box(int stage) const override
     {
         return stage == slot_of(ATV::md::Phase::end_of_step) ||
                (can_flip_ && stage == slot_of(ATV::md::Phase::pre_exchange));
     }
     /// @brief A shear direction (yz, xz, xy) writes a tilt factor, so the
     ///        plan must dispatch general-cell kernels from the first step.
-    bool tilts_box() const override { return dir_ >= 3; }
-    bool requires_system_stress() const override { return true; }
-    std::string name() const override { return "nvt_sllod"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] bool tilts_box() const override { return dir_ >= 3; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "nvt_sllod"; }
+    [[nodiscard]] Role role() const override { return 0; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {
             ATV::make_binding(ATV::md::Phase::initial_integrate, 0), ATV::make_binding(ATV::md::Phase::pre_exchange, 0),
@@ -76,8 +72,8 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
 
     /// @brief Kernels read the device step; the first-step kick and
     ///        measurement are host state folded into the graph epoch.
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return (kicked_ ? 1u : 0u) | (measured_ ? 2u : 0u); }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return (kicked_ ? 1u : 0u) | (measured_ ? 2u : 0u); }
 
     /// @brief Refuse atoms without a usable mass before the upload.
     /// @throws std::invalid_argument naming the first offending atom.
@@ -94,7 +90,7 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
     /// Diagnostic: synchronizes the device and copies the chain back, so it
     /// is for after a run (or tests), never inside a step.
     /// @return Chain positions [1] and velocities [1/fs], innermost first.
-    ATV::md::SllodChainState thermostat_chain() const;
+    [[nodiscard]] ATV::md::SllodChainState thermostat_chain() const;
 
   private:
     double T_, tau_, dt_, rate_;
@@ -109,6 +105,4 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

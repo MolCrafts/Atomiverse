@@ -38,26 +38,32 @@ class FixLincs : public cuda::Constraint, public cuda::ConstraintProvider, publi
     /// @brief Hold the endpoint distance [Å] of angles of the given type.
     void constrain_angle(int angle_type, double distance_13) { distances_.constrain_angle(angle_type, distance_13); }
     /// @brief Number of connected groups after setup.
-    int n_clusters() const { return distances_.n_clusters(); }
+    [[nodiscard]] int n_clusters() const { return distances_.n_clusters(); }
 
-    std::string name() const override { return distances_.name(); }
-    bool graph_capturable() const override { return distances_.graph_capturable(); }
-    std::vector<DefaultBinding> default_bindings() const override { return distances_.default_bindings(); }
-    const cuda::ConstraintProvider* as_constraint() const override { return this; }
-    BigInt n_constraints(const cpu::Frame& frame) const override { return distances_.n_constraints(frame); }
+    [[nodiscard]] std::string name() const override { return distances_.name(); }
+    [[nodiscard]] bool graph_capturable() const override { return distances_.graph_capturable(); }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
+        return distances_.default_bindings();
+    }
+    [[nodiscard]] const cuda::ConstraintProvider* as_constraint() const override { return this; }
+    [[nodiscard]] BigInt n_constraints(const cpu::Frame& frame) const override
+    {
+        return distances_.n_constraints(frame);
+    }
     void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override
     {
         distances_.count_constraints_by_type(frame, by_type);
     }
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return distances_.timestep_required(); }
+    [[nodiscard]] bool timestep_required() const override { return distances_.timestep_required(); }
     void set_timestep(double dt) override { distances_.set_timestep(dt); }
 
     void build(const BuildContext& ctx) override { distances_.build(ctx); }
     void initialize_forces(const LaunchContext& ctx) override { distances_.initialize_forces(ctx); }
     void launch(const LaunchContext& ctx) override { distances_.launch(ctx); }
     void destroy(const DestroyContext& ctx) override { distances_.destroy(ctx); }
-    std::size_t memory_bytes() const override { return distances_.memory_bytes(); }
+    [[nodiscard]] std::size_t memory_bytes() const override { return distances_.memory_bytes(); }
 
   private:
     DistanceConstraints distances_;

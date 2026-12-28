@@ -28,7 +28,9 @@ void* dmalloc(size_t bytes)
 TEST(Veff, VeffAssembleGMatchesHostSum)
 {
     const int n_g = 3333;
-    std::vector<cufftDoubleComplex> vloc(n_g), vh(n_g), vxc(n_g);
+    std::vector<cufftDoubleComplex> vloc(n_g);
+    std::vector<cufftDoubleComplex> vh(n_g);
+    std::vector<cufftDoubleComplex> vxc(n_g);
     std::mt19937 rng(99);
     std::uniform_real_distribution<double> d(-2, 2);
     double max_im_vloc = 0;
@@ -77,7 +79,9 @@ TEST(Veff, VeffAssembleGMatchesHostSum)
 TEST(Veff, VeffAssembleGSupportsInPlaceAliasing)
 {
     const int n_g = 777;
-    std::vector<cufftDoubleComplex> vloc(n_g), vh(n_g), vxc(n_g);
+    std::vector<cufftDoubleComplex> vloc(n_g);
+    std::vector<cufftDoubleComplex> vh(n_g);
+    std::vector<cufftDoubleComplex> vxc(n_g);
     std::mt19937 rng(3);
     std::uniform_real_distribution<double> d(-1, 1);
     for (int i = 0; i < n_g; ++i)

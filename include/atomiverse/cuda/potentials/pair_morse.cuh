@@ -22,10 +22,10 @@ class PairMorse : public Pair
     PairMorse(PairMorse&&) noexcept;
     PairMorse& operator=(PairMorse&&) noexcept;
 
-    std::string name() const override { return "morse"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "morse"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   protected:
     void compute(const LaunchContext& ctx) override;

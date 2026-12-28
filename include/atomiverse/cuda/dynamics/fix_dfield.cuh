@@ -67,14 +67,17 @@ class FixDfield : public cuda::Potential
 
     std::string name() const override { return "fix_dfield"; }
     bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return revision_.observe(Dx_, Dy_, Dz_, polarization_feedback_); }
+    std::uint64_t graph_epoch() const override
+    {
+        return revision_.observe(Dx_, Dy_, Dz_, static_cast<int>(polarization_feedback_));
+    }
     std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
     void build(const BuildContext& ctx) override { moments_.prepare(ctx, polarization_feedback_); }
-    bool supports_input_changes(InputChange) const override { return true; }
-    void invalidate_inputs(InputChange, const BuildContext& ctx) override
+    bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    void invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) override
     {
         moments_.prepare(ctx, polarization_feedback_);
     }

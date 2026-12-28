@@ -76,12 +76,12 @@ __global__ void vote_at(BigInt iteration, const int* enabled, Verdict* vote)
 class StopAtNine final : public cuda::Criterion
 {
   public:
-    std::string name() const override { return "stop_at_nine"; }
+    [[nodiscard]] std::string name() const override { return "stop_at_nine"; }
     Verdict verdict(const cuda::LoopState& state) override
     {
         return state.iteration == 8 ? Verdict::Stop : Verdict::Continue;
     }
-    DevicePolicy device_policy() const override
+    [[nodiscard]] DevicePolicy device_policy() const override
     {
         return [](const ConvergenceMetrics*, BigInt iteration, const int* enabled, Verdict* vote, void* stream) {
             vote_at<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(iteration, enabled, vote);

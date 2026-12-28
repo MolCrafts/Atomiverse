@@ -13,13 +13,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 namespace
 {
@@ -108,7 +102,8 @@ __global__ void group_max_mag_kernel(DeviceProduct* __restrict__ prods, const in
     const int end = task_end[blockIdx.x];
     int extent[3] = {1, 1, 1};
     double magnitude = 0;
-    int full = 0, live = 0;
+    int full = 0;
+    int live = 0;
     for (int i = beg; i < end; ++i)
     {
         const auto& q = prods[i];
@@ -143,8 +138,10 @@ __global__ void group_max_mag_kernel(DeviceProduct* __restrict__ prods, const in
                 const int power = powers[d];
                 double axis = 0;
                 for (int k = max(0, power - q.lb[d]); k <= min(power, q.la[d]); ++k)
+                {
                     axis += shifted_power(q.la[d], k, q.pc[d] - q.ra[d]) *
                             shifted_power(q.lb[d], power - k, q.pc[d] - q.rb[d]);
+                }
                 term *= axis;
             }
             coefficient += term;
@@ -213,8 +210,10 @@ void ProductWeightPackDevice::build(cudaStream_t stream, int nb, const DevicePri
     if (nb < 1)
         throw std::invalid_argument("ProductWeightPackDevice::build: nb must be >= 1");
     if ((d_prims == nullptr) != (d_contribs == nullptr) || ncells < 1)
+    {
         throw std::invalid_argument("ProductWeightPackDevice::build: incomplete primitive tables or "
                                     "invalid cell count");
+    }
     const size_t v_bytes = static_cast<size_t>(ncells) * nb * nb * sizeof(double);
     if (built_ && stream_ == stream && nb_ == nb && v_bytes_ == v_bytes)
     {
@@ -333,7 +332,4 @@ void ProductWeightPackDevice::ensure_built_() const
         throw std::runtime_error("ProductWeightPackDevice: build() not called");
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

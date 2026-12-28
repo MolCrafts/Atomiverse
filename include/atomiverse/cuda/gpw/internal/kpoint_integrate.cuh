@@ -15,13 +15,7 @@
 
 #include "atomiverse/cuda/gpw/internal/kpoint_basis.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Device χ^k integrate + H_k assemble workspace (one multi-k run).
@@ -72,15 +66,15 @@ class KpointIntegrateDevice
     void assemble_H(int ik);
 
     /// @brief Last integrated Vmat (nb×nb complex row-major, V(u,t) at u·nb+t).
-    const void* d_Vmat() const { return d_Vmat_; }
+    [[nodiscard]] const void* d_Vmat() const { return d_Vmat_; }
 
     /// @brief Last assembled H_k (nb×nb complex row-major).
-    const void* d_H() const { return d_H_; }
+    [[nodiscard]] const void* d_H() const { return d_H_; }
 
-    int nb() const { return nb_; }
-    long npts() const { return npts_; }
-    int nk() const { return nk_; }
-    bool built() const { return built_; }
+    [[nodiscard]] int nb() const { return nb_; }
+    [[nodiscard]] long npts() const { return npts_; }
+    [[nodiscard]] int nk() const { return nk_; }
+    [[nodiscard]] bool built() const { return built_; }
 
   private:
     void ensure_built_() const;
@@ -98,7 +92,4 @@ class KpointIntegrateDevice
     bool built_ = false;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

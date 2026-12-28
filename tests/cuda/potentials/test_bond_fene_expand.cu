@@ -38,6 +38,7 @@ TEST(BondFeneExpand, LaunchProjectsSignedCoreAndSpringAcrossImageWithIndependent
 {
     // First bond has s=-1, second is outside the core at s=1.5.
     for (bool energy : {false, true})
+    {
         for (bool stress : {false, true})
         {
             auto host = trimer();
@@ -57,6 +58,7 @@ TEST(BondFeneExpand, LaunchProjectsSignedCoreAndSpringAcrossImageWithIndependent
             EXPECT_NEAR(host.meta.get(kEnergy), energy ? expected : 0, 1e-10);
             EXPECT_NEAR(host.meta.get(kStress)[0], stress ? -6 : 0, 1e-10);
         }
+    }
 }
 
 TEST(BondFeneExpand, LaunchClampsWithoutFault)

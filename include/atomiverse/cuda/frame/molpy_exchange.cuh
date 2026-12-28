@@ -29,9 +29,7 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Build a .Frame into a new device-resident cuda::Frame.
@@ -58,5 +56,4 @@ Frame from_molpy(const molrs::FrameRef& src);
 /// @param dst molpy.Frame to update in place (compatible atom count).
 void to_molpy(const Frame& src, molrs::FrameRef& dst);
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

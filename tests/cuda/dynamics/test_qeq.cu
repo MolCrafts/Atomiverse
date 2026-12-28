@@ -145,8 +145,10 @@ TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff)
     for (int i = 0; i < 67; ++i)
     {
         for (int j = 0; j < 67; ++j)
+        {
             if (j != i)
                 exclusion.push_back(j);
+        }
         exclusion[i + 1] = static_cast<int>(exclusion.size()) - 68;
     }
     int* device = nullptr;

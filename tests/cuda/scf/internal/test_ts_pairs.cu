@@ -21,9 +21,11 @@ TEST(TsPairs, TsPairsMatchesCpuForFullAndPartialTiles)
     for (int n : {1, 15, 16, 17, 19, 31, 32, 33, 37, 79})
     {
         SCOPED_TRACE(n);
-        std::vector<double> xyz(3 * n), v(n);
+        std::vector<double> xyz(3 * n);
+        std::vector<double> v(n);
         std::vector<TsAtom> atoms(n);
-        std::vector<TsContribution> expected(n), actual(n);
+        std::vector<TsContribution> expected(n);
+        std::vector<TsContribution> actual(n);
         double energy = 0;
         for (int i = 0; i < n; ++i)
         {
@@ -36,8 +38,9 @@ TEST(TsPairs, TsPairsMatchesCpuForFullAndPartialTiles)
             xyz[3 * i + 2] = 3.2 * (i / 20) + 0.1 * (i % 7);
             for (int j = 0; j < i; ++j)
             {
-                const double x = xyz[3 * i] - xyz[3 * j], y = xyz[3 * i + 1] - xyz[3 * j + 1],
-                             zdist = xyz[3 * i + 2] - xyz[3 * j + 2];
+                const double x = xyz[3 * i] - xyz[3 * j];
+                const double y = xyz[3 * i + 1] - xyz[3 * j + 1];
+                const double zdist = xyz[3 * i + 2] - xyz[3 * j + 2];
                 const double r = std::hypot(x, y, zdist);
                 const TsPair pair{atoms[i].combine(atoms[j]), .94, 20};
                 const auto t = pair.evaluate(r, v[i], v[j], atoms[i].scaled(v[i]).radius, atoms[j].scaled(v[j]).radius);
@@ -53,8 +56,10 @@ TEST(TsPairs, TsPairsMatchesCpuForFullAndPartialTiles)
                 }
             }
         }
-        device_vector<double> positions(xyz), volumes(v);
-        device_vector<TsAtom> free_atoms(atoms), scaled(n);
+        device_vector<double> positions(xyz);
+        device_vector<double> volumes(v);
+        device_vector<TsAtom> free_atoms(atoms);
+        device_vector<TsAtom> scaled(n);
         device_vector<TsContribution> result(n);
         device_vector<int> invalid(1, 0);
         ts_pairs(n, raw_pointer_cast(positions.data()), raw_pointer_cast(free_atoms.data()),
@@ -92,8 +97,10 @@ TEST(TsPairs, TsPairsRejectsOversizedLaunch)
 
 TEST(TsPairs, TsPairsFlagsInvalidGeometryOrVolume)
 {
-    device_vector<double> xyz(6, 0.), v(2, 1.);
-    device_vector<TsAtom> atoms(2, TsAtom{4.5, 6.5, 3.1}), scaled(2);
+    device_vector<double> xyz(6, 0.);
+    device_vector<double> v(2, 1.);
+    device_vector<TsAtom> atoms(2, TsAtom{4.5, 6.5, 3.1});
+    device_vector<TsAtom> scaled(2);
     device_vector<TsContribution> result(2);
     device_vector<int> invalid(1, 0);
     auto run = [&] {

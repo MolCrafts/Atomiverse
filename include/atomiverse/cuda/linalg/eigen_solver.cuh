@@ -30,7 +30,7 @@ class EigenSolver
     void launch(int n, const double* matrix, double* vectors, double* values, cudaStream_t stream, int* info,
                 int* first_error = nullptr);
     void destroy();
-    std::size_t device_workspace_bytes() const { return device_work_bytes_; }
+    [[nodiscard]] std::size_t device_workspace_bytes() const { return device_work_bytes_; }
 
   private:
     void* cusolver_handle_ = nullptr;   ///< cuSOLVER handle.

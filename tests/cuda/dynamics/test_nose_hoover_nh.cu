@@ -34,7 +34,7 @@ TEST(NoseHooverNH, LaunchIsGraphCapturableWithoutHostReadback)
     host.box = ATV::cpu::Box::cubic(10);
     host.span(ATV::kAtom_mass)[0] = host.span(ATV::kAtom_mass)[1] = 1;
     auto device = ATV::cpu::to_cuda(host);
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     ATV::cuda::Context context{};
     context.stream = stream;
@@ -43,11 +43,11 @@ TEST(NoseHooverNH, LaunchIsGraphCapturableWithoutHostReadback)
     npt.build({context, device});
     npt.initialize_forces({context, device, ATV::slot_of(ATV::md::Phase::end_of_step), 0, true});
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    cudaGraph_t graph;
+    cudaGraph_t graph = nullptr;
     ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal));
     npt.launch({context, device, ATV::slot_of(ATV::md::Phase::initial_integrate), 0});
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
-    cudaGraphExec_t executable;
+    cudaGraphExec_t executable = nullptr;
     ATV_CUDA_CHECK(cudaGraphInstantiate(&executable, graph, 0));
     ATV_CUDA_CHECK(cudaGraphLaunch(executable, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -71,7 +71,8 @@ TEST(NoseHooverNH, LaunchRemapsInitialBoxWithAtomCountUnderConstrainedDof)
 {
     using namespace ATV;
     constexpr int n = 2;
-    constexpr double dt = 0.2, kT = 2.0;
+    constexpr double dt = 0.2;
+    constexpr double kT = 2.0;
     cpu::Frame host(n);
     host.box = cpu::Box::cubic(10.0);
     for (int i = 0; i < n; ++i)
@@ -172,7 +173,7 @@ TEST(NoseHooverNH, LaunchInNphModeCanBeCapturedWithoutHostReadback)
 {
     ATV::cpu::Frame host = moving_pair(1.0);
     auto device = ATV::cpu::to_cuda(host);
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     ATV::cuda::Context context{};
     context.stream = stream;
@@ -181,12 +182,12 @@ TEST(NoseHooverNH, LaunchInNphModeCanBeCapturedWithoutHostReadback)
     nph.build({context, device});
     nph.initialize_forces({context, device, ATV::slot_of(ATV::md::Phase::end_of_step), 0, true});
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    cudaGraph_t graph;
+    cudaGraph_t graph = nullptr;
     ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal));
     for (auto phase : {ATV::md::Phase::initial_integrate, ATV::md::Phase::final_integrate, ATV::md::Phase::end_of_step})
         nph.launch({context, device, ATV::slot_of(phase), 0});
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
-    cudaGraphExec_t executable;
+    cudaGraphExec_t executable = nullptr;
     ATV_CUDA_CHECK(cudaGraphInstantiate(&executable, graph, 0));
     ATV_CUDA_CHECK(cudaGraphLaunch(executable, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));

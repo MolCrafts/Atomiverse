@@ -91,8 +91,10 @@ void PairDpd::build(const BuildContext& ctx)
         std::vector<int> types(f.n_atoms());
         ATV_CUDA_CHECK(cudaMemcpy(types.data(), t.types, types.size() * sizeof(int), cudaMemcpyDeviceToHost));
         for (int type : types)
+        {
             if (type < 0 || static_cast<std::size_t>(type) >= t.width)
                 throw std::invalid_argument("PairDpd: atom type out of a_matrix range");
+        }
     }
     t.sigma = std::sqrt(2 * t.gamma * ctx.runtime.units.boltzmann_constant() * s.temperature);
     const auto bytes = s.amplitudes.size() * sizeof(double);
@@ -104,7 +106,7 @@ void PairDpd::build(const BuildContext& ctx)
     s.tiles.build(ctx, t, 0);
 }
 
-void PairDpd::destroy(const DestroyContext&)
+void PairDpd::destroy(const DestroyContext& /*ctx*/)
 {
     set_noise_scale(state_->single_point_scale);
     state_->tiles.destroy();
@@ -122,8 +124,8 @@ void PairDpd::compute(const LaunchContext& ctx)
     // unsigned origin so the first preparation wraps to draw -1.
     live.device_step = ctx.initializing_forces ? nullptr : ctx.runtime.device_step;
     live.step = ctx.step;
-    live.origin -= ctx.initializing_forces;
-    state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_), &live);
+    live.origin -= static_cast<std::uint64_t>(ctx.initializing_forces);
+    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_), &live);
 }
 
 } // namespace ATV::cuda

@@ -24,24 +24,24 @@ class FixFreeze : public cuda::Constraint, public cuda::ConstraintProvider
     FixFreeze& operator=(FixFreeze&&) noexcept;
 
     /// @return Frozen force-field type index.
-    int type_id() const noexcept { return type_id_; }
-    std::string name() const override { return "fix_freeze"; }
-    bool graph_capturable() const override { return true; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] int type_id() const noexcept { return type_id_; }
+    [[nodiscard]] std::string name() const override { return "fix_freeze"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +1000),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +200)};
     }
-    const cuda::ConstraintProvider* as_constraint() const override { return this; }
-    BigInt n_constraints(const cpu::Frame& frame) const override;
+    [[nodiscard]] const cuda::ConstraintProvider* as_constraint() const override { return this; }
+    [[nodiscard]] BigInt n_constraints(const cpu::Frame& frame) const override;
     void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override;
     void build(const BuildContext& ctx) override;
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
-    void destroy(const DestroyContext&) override;
-    std::size_t memory_bytes() const override;
+    void destroy(const DestroyContext& /*ctx*/) override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   private:
     int type_id_;

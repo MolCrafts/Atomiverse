@@ -43,7 +43,7 @@ __global__ void design_matrix(const double* grid, const double* sites, int point
             const double v = grid[3 * k + d] - sites[3ull * a + d];
             r2 += v * v;
         }
-        design[k + size_t(a) * points] = 1.0 / sqrt(r2);
+        design[k + static_cast<size_t>(a) * points] = 1.0 / sqrt(r2);
     }
 }
 
@@ -58,7 +58,7 @@ __global__ void constrain(double* matrix, double* rhs, int atoms, double total)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i <= atoms)
-        matrix[atoms + size_t(i) * (atoms + 1)] = i == atoms ? 0 : 1;
+        matrix[atoms + static_cast<size_t>(i) * (atoms + 1)] = i == atoms ? 0 : 1;
     if (i == atoms)
         rhs[i] = total;
 }
@@ -105,14 +105,18 @@ EspFit::EspFit(const cpu::Frame& frame, Points grid, std::optional<units::Unit> 
 {
     constexpr int limit = std::numeric_limits<int>::max() - kDefaultBlock;
     if (atoms_ <= 0 || atoms_ >= limit || grid_.empty() || grid_.size() > limit)
+    {
         throw std::invalid_argument("ESP requires nonempty sites and probes "
                                     "within dense solver limits");
+    }
     points_ = static_cast<int>(grid_.size());
     const units::Conversion length(grid_unit.value_or(source_.length()),
                                    units::PhysicalUnits::from_style("electronic").length());
     for (auto& p : grid_)
+    {
         for (auto& x : p)
             x = length(x) * units::kAngstromInBohr;
+    }
     charges_.resize(atoms_);
 }
 
@@ -146,8 +150,10 @@ EspFit::~EspFit()
     if (blas_)
         cublasDestroy(blas_);
     for (auto* p : {sites_, design_, potential_, matrix_, rhs_, eigen_, projection_, work_, cart_, temp_})
+    {
         if (p)
             cudaFree(p);
+    }
     if (info_)
         cudaFree(info_);
     if (host_)
@@ -165,9 +171,9 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws)
     auto alloc = [](double*& ptr, size_t count) { ATV_CUDA_CHECK(device_malloc(&ptr, count * sizeof(double))); };
     if (!grid_.empty())
         alloc(grid_d_, 3ull * points_);
-    alloc(design_, size_t(points_) * atoms_);
+    alloc(design_, static_cast<size_t>(points_) * atoms_);
     alloc(potential_, points_);
-    alloc(matrix_, size_t(n) * n);
+    alloc(matrix_, static_cast<size_t>(n) * n);
     alloc(rhs_, n + 3);
     alloc(eigen_, n);
     alloc(projection_, n);
@@ -182,8 +188,8 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws)
     alloc(work_, std::max(lwork_, n));
     if (ws && ws->d_c2s)
     {
-        alloc(temp_, size_t(ws->n_cart) * ws->n);
-        alloc(cart_, size_t(ws->n_cart) * ws->n_cart);
+        alloc(temp_, static_cast<size_t>(ws->n_cart) * ws->n);
+        alloc(cart_, static_cast<size_t>(ws->n_cart) * ws->n_cart);
     }
     if (grid_.empty())
     {
@@ -196,9 +202,13 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws)
             cudaMemcpyAsync(grid_d_, grid_.data(), 3ull * points_ * sizeof(double), cudaMemcpyHostToDevice, stream));
     }
     if (ws)
+    {
         prepare_pairs(*ws);
+    }
     else
+    {
         alloc(sites_, 3ull * atoms_);
+    }
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, charge_bytes_, rhs_, work_ + atoms_, atoms_, stream));
     ATV_CUDA_CHECK(device_malloc(&charge_scratch_, charge_bytes_));
     ATV_CUDA_CHECK(cudaMemsetAsync(rhs_ + n + 2, 0, sizeof(double), stream));
@@ -221,10 +231,14 @@ std::vector<double> EspFit::supplied(std::vector<double> values, double total,
     total_ = charge_(total);
     const units::Conversion length(source_.length(), e.length());
     Points positions(atoms_);
-    const auto x = frame_.span(kAtom_x), y = frame_.span(kAtom_y), z = frame_.span(kAtom_z);
+    const auto x = frame_.span(kAtom_x);
+    const auto y = frame_.span(kAtom_y);
+    const auto z = frame_.span(kAtom_z);
     for (int i = 0; i < atoms_; ++i)
+    {
         positions[i] = {length(x[i]) * units::kAngstromInBohr, length(y[i]) * units::kAngstromInBohr,
                         length(z[i]) * units::kAngstromInBohr};
+    }
     prepare(nullptr, nullptr);
     ATV_CUDA_CHECK(
         cudaMemcpyAsync(sites_, positions.data(), 3ull * atoms_ * sizeof(double), cudaMemcpyHostToDevice, stream_));
@@ -236,7 +250,8 @@ std::vector<double> EspFit::supplied(std::vector<double> values, double total,
 
 double EspFit::solve(const SCFWorkspace* ws, const double* energy)
 {
-    const double one = 1, zero = 0;
+    const double one = 1;
+    const double zero = 0;
     const int n = atoms_ + 1;
     const int blocks = grid_size(points_);
     design_matrix<<<dim3(blocks, std::min(atoms_, 65535)), kDefaultBlock, 0, stream_>>>(
@@ -244,7 +259,8 @@ double EspFit::solve(const SCFWorkspace* ws, const double* energy)
     ATV_CUDA_CHECK(cudaGetLastError());
     if (ws)
     {
-        const int c = ws->n_cart, s = ws->n;
+        const int c = ws->n_cart;
+        const int s = ws->n;
         if (ws->d_c2s)
         {
             checked(

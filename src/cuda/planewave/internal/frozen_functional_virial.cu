@@ -50,9 +50,13 @@ __global__ void sum_terms(dev::FrozenOperatorVirial* t)
     for (int i = 0; i < 6; ++i)
         value += lane ? t[i].virial_ha[lane - 1] : t[i].energy_ha;
     if (lane)
+    {
         t[6].virial_ha[lane - 1] = value;
+    }
     else
+    {
         t[6].energy_ha = value;
+    }
 }
 __global__ void publish_candidate(cuda::Frame target, const double* F, const dev::FrozenOperatorVirial* terms, int n,
                                   bool force, bool stress, double force_scale, double physical_energy_ev,
@@ -74,10 +78,13 @@ __global__ void publish_candidate(cuda::Frame target, const double* F, const dev
                 : physical_energy_ev;
         if (stress)
         {
-            const int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
+            const int a[6] = {0, 1, 2, 0, 0, 1};
+            const int b[6] = {0, 1, 2, 1, 2, 2};
             for (int v = 0; v < 6; ++v)
+            {
                 target.scalars->stress[v] +=
                     .5 * (terms[6].virial_ha[3 * a[v] + b[v]] + terms[6].virial_ha[3 * b[v] + a[v]]) * hartree_ev;
+            }
         }
     }
 }
@@ -93,33 +100,41 @@ __global__ void certificate_kernel(const FrozenOperatorVirial* terms, const doub
     __shared__ double anti[256], delta[256];
     __shared__ int finite[256], same[256];
     int t = threadIdx.x;
-    double maxanti = 0, diff = 0;
-    int good = 1, unchanged = 1;
+    double maxanti = 0;
+    double diff = 0;
+    int good = 1;
+    int unchanged = 1;
     if (want_force)
+    {
         for (int i = t; i < 3 * atoms; i += 256)
-            good &= isfinite(force[i]) && isfinite(force[i] * force_scale);
+            good &= static_cast<int>(isfinite(force[i]) && isfinite(force[i] * force_scale));
+    }
     if (want_stress)
     {
         for (int i = t; i < 70; i += 256)
         {
             const auto& term = terms[i / 10];
             double v = i % 10 ? term.virial_ha[i % 10 - 1] : term.energy_ha;
-            good &= isfinite(v);
+            good &= static_cast<int>(isfinite(v));
         }
         if (t < 9)
         {
-            int a = t / 3, b = t % 3;
+            int a = t / 3;
+            int b = t % 3;
             maxanti = fabs(terms[6].virial_ha[t] - terms[6].virial_ha[3 * b + a]);
             const double w = .5 * (terms[6].virial_ha[t] + terms[6].virial_ha[3 * b + a]);
-            good &= isfinite(w * hartree_ev) && isfinite(w * hartree_ev / volume);
+            good &= static_cast<int>(isfinite(w * hartree_ev) && isfinite(w * hartree_ev / volume));
         }
     }
     for (int i = t; i < ng0; i += 256)
     {
-        const auto r = reference[i], c = current[i], o = orbital[i];
-        good &= isfinite(r.x) && isfinite(r.y) && isfinite(c.x) && isfinite(c.y) && isfinite(o.x) && isfinite(o.y);
-        unchanged &= __double_as_longlong(r.x) == __double_as_longlong(c.x) &&
-                     __double_as_longlong(r.y) == __double_as_longlong(c.y);
+        const auto r = reference[i];
+        const auto c = current[i];
+        const auto o = orbital[i];
+        good &= static_cast<int>(isfinite(r.x) && isfinite(r.y) && isfinite(c.x) && isfinite(c.y) && isfinite(o.x) &&
+                                 isfinite(o.y));
+        unchanged &= static_cast<int>(__double_as_longlong(r.x) == __double_as_longlong(c.x) &&
+                                      __double_as_longlong(r.y) == __double_as_longlong(c.y));
         diff += (r.x - o.x) * (r.x - o.x) + (r.y - o.y) * (r.y - o.y);
     }
     anti[t] = maxanti;
@@ -146,12 +161,15 @@ __global__ void spin_domain_kernel(FrozenSpinDomainInput input, FrozenSpinDomain
 {
     __shared__ double minimum[2][256], polarization[256];
     __shared__ unsigned violations[256], finite[256];
-    double lo[2] = {INFINITY, INFINITY}, zmax = 0;
-    unsigned flags = 0, valid = 1;
+    double lo[2] = {INFINITY, INFINITY};
+    double zmax = 0;
+    unsigned flags = 0;
+    unsigned valid = 1;
     for (std::size_t i = threadIdx.x; i < static_cast<std::size_t>(input.count); i += blockDim.x)
     {
-        const double a = input.rho[0][i], b = input.rho[1][i];
-        valid &= isfinite(a) && isfinite(b);
+        const double a = input.rho[0][i];
+        const double b = input.rho[1][i];
+        valid &= static_cast<unsigned int>(isfinite(a) && isfinite(b));
         lo[0] = fmin(lo[0], a);
         lo[1] = fmin(lo[1], b);
         // This is an interior-domain qualification, not physical screening.
@@ -162,8 +180,10 @@ __global__ void spin_domain_kernel(FrozenSpinDomainInput input, FrozenSpinDomain
         // the SCF and the virial, including an exactly empty channel.
         if (!input.pz81 && (a <= 1e-15 || b <= 1e-15))
             flags |= 1u;
-        const double pa = fmax(a, 0.), pb = fmax(b, 0.), total = pa + pb;
-        valid &= isfinite(total);
+        const double pa = fmax(a, 0.);
+        const double pb = fmax(b, 0.);
+        const double total = pa + pb;
+        valid &= static_cast<unsigned int>(isfinite(total));
         if (!input.pz81 && total <= 1e-12)
             flags |= 2u;
         if (total > 0 && isfinite(total))
@@ -177,16 +197,20 @@ __global__ void spin_domain_kernel(FrozenSpinDomainInput input, FrozenSpinDomain
         {
             double g[2][3];
             for (int s = 0; s < 2; ++s)
+            {
                 for (int d = 0; d < 3; ++d)
                 {
                     g[s][d] = input.gradient[s][d][i];
-                    valid &= isfinite(g[s][d]);
+                    valid &= static_cast<unsigned int>(isfinite(g[s][d]));
                 }
+            }
             const double aa = g[0][0] * g[0][0] + g[0][1] * g[0][1] + g[0][2] * g[0][2];
             const double bb = g[1][0] * g[1][0] + g[1][1] * g[1][1] + g[1][2] * g[1][2];
             const double ab = g[0][0] * g[1][0] + g[0][1] * g[1][1] + g[0][2] * g[1][2];
-            const double average = .5 * (aa + bb), sigma = aa + 2 * ab + bb;
-            valid &= isfinite(aa) && isfinite(bb) && isfinite(ab) && isfinite(average) && isfinite(sigma);
+            const double average = .5 * (aa + bb);
+            const double sigma = aa + 2 * ab + bb;
+            valid &= static_cast<unsigned int>(isfinite(aa) && isfinite(bb) && isfinite(ab) && isfinite(average) &&
+                                               isfinite(sigma));
             if (ab < -average || ab > average || sigma < 0)
                 flags |= 8u;
         }
@@ -237,14 +261,14 @@ __global__ void qualify_candidate(DerivativePacket* packet, bool resident, bool 
                                   const FrozenOperatorVirial* terms, double hartree_ev, double volume)
 {
     const auto& cert = packet->certificate;
-    bool valid = cert.finite && cert.reference_unchanged && isfinite(cert.density_mismatch_squared) &&
+    bool valid = (cert.finite != 0) && (cert.reference_unchanged != 0) && isfinite(cert.density_mismatch_squared) &&
                  cert.max_antisymmetric_ha <= 1e-9;
     valid &= (!final_bands || (packet->bands[0].complete && (!spin || packet->bands[1].complete))) &&
-             !packet->filling.failure && !packet->scf.failure && (!resident || packet->scf.converged);
+             (packet->filling.failure == 0) && (packet->scf.failure == 0) && (!resident || packet->scf.converged);
     if (spin)
     {
         const auto& charge = packet->charge;
-        valid &= charge.finite && (!fixed || charge.prefix_exact) &&
+        valid &= (charge.finite != 0) && (!fixed || (charge.prefix_exact != 0)) &&
                  fabs(charge.f_count[0] + charge.f_count[1] - electrons) < 1e-8;
         for (int channel = 0; channel < 2; ++channel)
         {
@@ -254,18 +278,20 @@ __global__ void qualify_candidate(DerivativePacket* packet, bool resident, bool 
                      fabs(charge.rho_charge[channel] - count) < 1e-8;
         }
         if (terms)
-            valid &= packet->domain.finite && !packet->domain.violations;
+            valid &= (packet->domain.finite != 0u) && (packet->domain.violations == 0u);
     }
     if (terms && valid)
     {
         constexpr int row[] = {0, 1, 2, 0, 0, 1};
         constexpr int col[] = {0, 1, 2, 1, 2, 2};
         for (int lane = 0; lane < 6; ++lane)
+        {
             packet->stress_ev_ang3[lane] =
                 .5 * (terms[6].virial_ha[3 * row[lane] + col[lane]] + terms[6].virial_ha[3 * col[lane] + row[lane]]) *
                 hartree_ev / volume;
+        }
     }
-    packet->approved = valid;
+    packet->approved = static_cast<int>(valid);
 }
 __global__ void sum_spin_density(const cufftDoubleComplex* a, const cufftDoubleComplex* b, cufftDoubleComplex* total,
                                  int n)
@@ -281,7 +307,10 @@ __global__ void certify_spin_reference(const cufftDoubleComplex* before_a, const
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n)
     {
-        auto a = before_a[i], b = before_b[i], c = after_a[i], d = after_b[i];
+        auto a = before_a[i];
+        auto b = before_b[i];
+        auto c = after_a[i];
+        auto d = after_b[i];
         if (__double_as_longlong(a.x) != __double_as_longlong(c.x) ||
             __double_as_longlong(a.y) != __double_as_longlong(c.y) ||
             __double_as_longlong(b.x) != __double_as_longlong(d.x) ||
@@ -304,23 +333,24 @@ __global__ void spin_charge_packet(const cufftDoubleComplex* C, const double* f,
         for (int b = 0; b < nb; ++b)
         {
             int band = spin * nb + b;
-            double occ = f[band], expected = b < count[spin] ? 1. : 0.;
-            v.finite &= isfinite(occ) && occ >= 0 && occ <= 1;
+            double occ = f[band];
+            double expected = b < count[spin] ? 1. : 0.;
+            v.finite &= static_cast<int>(isfinite(occ) && occ >= 0 && occ <= 1);
             if (fixed)
-                v.prefix_exact &= __double_as_longlong(occ) == __double_as_longlong(expected);
+                v.prefix_exact &= static_cast<int>(__double_as_longlong(occ) == __double_as_longlong(expected));
             v.f_count[spin] += occ;
             double norm = 0;
             for (int g = 0; g < ng; ++g)
             {
-                auto c = C[std::size_t(band) * ng + g];
+                auto c = C[static_cast<std::size_t>(band) * ng + g];
                 norm += c.x * c.x + c.y * c.y;
             }
             v.orbital_charge[spin] += occ * norm;
         }
         auto rho = spin ? rb[zero] : ra[zero];
         v.rho_charge[spin] = omega * rho.x;
-        v.finite &= isfinite(rho.x) && isfinite(rho.y) && isfinite(v.f_count[spin]) &&
-                    isfinite(v.orbital_charge[spin]) && isfinite(v.rho_charge[spin]);
+        v.finite &= static_cast<int>(isfinite(rho.x) && isfinite(rho.y) && isfinite(v.f_count[spin]) &&
+                                     isfinite(v.orbital_charge[spin]) && isfinite(v.rho_charge[spin]));
     }
     *out = v;
 }
@@ -330,10 +360,16 @@ void classify_frozen_spin_domain(FrozenSpinDomainInput input, FrozenSpinDomainSt
     if (input.count <= 0 || !input.rho[0] || !input.rho[1] || !output)
         throw std::invalid_argument("spin XC domain input/status shape");
     if (input.gga)
+    {
         for (int s = 0; s < 2; ++s)
+        {
             for (int d = 0; d < 3; ++d)
+            {
                 if (!input.gradient[s][d])
                     throw std::invalid_argument("spin XC domain gradient shape");
+            }
+        }
+    }
     spin_domain_kernel<<<1, 256, 0, stream>>>(input, output);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -486,7 +522,7 @@ struct FrozenFunctionalWorkspace::Impl
         std::vector<Vec3> pos_ang;
         for (int i = 0; i < natoms; ++i)
         {
-            pos_ang.push_back({f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]});
+            pos_ang.emplace_back(f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]);
             for (int a = 0; a < 3; ++a)
                 positions.push_back(ions.positions[i][a]);
         }
@@ -498,15 +534,17 @@ struct FrozenFunctionalWorkspace::Impl
             ionic_term.virial_ha[3 * bb[v] + aa[v]] = ionic->virial_ha()[v];
         }
         for (const auto& F : ionic->forces_bohr())
+        {
             for (int a = 0; a < 3; ++a)
                 ionic_force.push_back(F[a]);
+        }
         atom_species.assign(ions.atom_species.begin(), ions.atom_species.end());
     }
     // Local pseudopotential radial table and reciprocal vectors of the
     // density sphere; the structure factor only for stress.
     void tabulate_local(const host::PWIons& ions, const host::GVectorList& density_modes)
     {
-        const auto local_extent = ions.species.size() * std::size_t(ng0);
+        const auto local_extent = ions.species.size() * static_cast<std::size_t>(ng0);
         local_value.resize(local_extent);
         if (need_stress)
         {
@@ -527,24 +565,30 @@ struct FrozenFunctionalWorkspace::Impl
         }
         core = !ions.core.empty();
         if (core && need_force)
+        {
             for (const auto& row : ions.core.form_factors())
                 core_value.insert(core_value.end(), row.begin(), row.end());
+        }
         if (core && need_stress)
+        {
             for (const auto& slope : ions.core.slope_over_g())
                 core_slope.push_back({slope.real(), slope.imag()});
+        }
         for (int i = 0; i < ng0; ++i)
         {
             const auto& g = density_modes.g[i];
             for (int a = 0; a < 3; ++a)
                 G[a].push_back(g[a]);
             if (need_stress)
+            {
                 for (int atom = 0; atom < natoms; ++atom)
                 {
                     const auto phase = -g.dot(ions.positions[atom]);
-                    auto& S = structure[std::size_t(atom_species[atom]) * ng0 + i];
+                    auto& S = structure[static_cast<std::size_t>(atom_species[atom]) * ng0 + i];
                     S.x += std::cos(phase);
                     S.y += std::sin(phase);
                 }
+            }
         }
     }
     // KB projector radial tables per k-point sphere and the projector
@@ -563,16 +607,23 @@ struct FrozenFunctionalWorkspace::Impl
         using ProjectorTable = host::RadialTable<std::function<host::ProjectorRadialJet(AccReal)>>;
         std::vector<ProjectorTable> projector_tables;
         for (const auto& nc : ions.species)
+        {
             for (int j = 0; j < nc->n_proj(); ++j)
+            {
                 projector_tables.emplace_back(
                     [nc = nc.get(), j](AccReal radius) { return host::nc_projector_radial_jet(*nc, j, radius); });
+            }
+        }
         for (const auto& modes : mesh.gv_k)
         {
             for (const auto& mode : modes.g)
+            {
                 for (int axis = 0; axis < 3; ++axis)
                     q[axis].push_back((mode + modes.kvec)[axis]);
+            }
             std::size_t table = 0;
             for (const auto& nc : ions.species)
+            {
                 for (int j = 0; j < nc->n_proj(); ++j)
                 {
                     auto& radial = projector_tables[table++];
@@ -584,6 +635,7 @@ struct FrozenFunctionalWorkspace::Impl
                             slope.push_back(jet.slope_over_q);
                     }
                 }
+            }
         }
         for (int atom = 0; atom < natoms; ++atom)
         {
@@ -593,14 +645,18 @@ struct FrozenFunctionalWorkspace::Impl
             {
                 int size = 0;
                 for (const auto& pr : nc.kb)
+                {
                     if (pr.l == l)
                         ++size;
+                }
                 for (int m = 0; m < 2 * l + 1; ++m)
                 {
                     const int first = columns.size();
                     for (int j = 0; j < nc.n_proj(); ++j)
+                    {
                         if (nc.kb[j].l == l)
                             columns.push_back({atom, l, m, j, first, size, kind});
+                    }
                 }
             }
         }
@@ -624,7 +680,7 @@ struct FrozenFunctionalWorkspace::Impl
         blas_check(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST));
         Gview = {upload(G[0]), upload(G[1]), upload(G[2]), ng0};
         const dev::FrozenReciprocalView qview{upload(q[0]), upload(q[1]), upload(q[2]), mesh.gv_k.front().count()};
-        local = {upload(local_value), upload(local_slope), upload(structure), int(species)};
+        local = {upload(local_value), upload(local_slope), upload(structure), static_cast<int>(species)};
         d_core_value = upload(core_value);
         d_core_slope = upload(core_slope);
         const dev::FrozenNonlocalDeviceGeometry nonlocal{qview,
@@ -634,8 +690,8 @@ struct FrozenFunctionalWorkspace::Impl
                                                          upload(positions),
                                                          upload(columns),
                                                          upload(projector_species),
-                                                         int(projector_species.size()),
-                                                         int(columns.size()),
+                                                         static_cast<int>(projector_species.size()),
+                                                         static_cast<int>(columns.size()),
                                                          4 * M_PI / std::sqrt(vol_bohr)};
         std::size_t offset = 0;
         for (const auto& modes : mesh.gv_k)
@@ -649,14 +705,16 @@ struct FrozenFunctionalWorkspace::Impl
             geometries.push_back(geometry);
             offset += modes.count();
         }
-        const auto bc = std::size_t(columns.size()) * packed_bands;
-        nl_scratch = {allocate<cufftDoubleComplex>(std::size_t(ng) * columns.size()), allocate<cufftDoubleComplex>(bc),
-                      allocate<cufftDoubleComplex>(bc), allocate<cufftDoubleComplex>(need_force ? 3 * bc : bc)};
+        const auto bc = static_cast<std::size_t>(columns.size()) * packed_bands;
+        nl_scratch = {allocate<cufftDoubleComplex>(static_cast<std::size_t>(ng) * columns.size()),
+                      allocate<cufftDoubleComplex>(bc), allocate<cufftDoubleComplex>(bc),
+                      allocate<cufftDoubleComplex>(need_force ? 3 * bc : bc)};
         dh = upload(density_modes.h);
         dk = upload(density_modes.k);
         dl = upload(density_modes.l);
-        df = filling == electronic::Smearing::none ? upload(occupation)
-                                                   : allocate<double>(std::size_t(packed_bands) * weights.size());
+        df = filling == electronic::Smearing::none
+                 ? upload(occupation)
+                 : allocate<double>(static_cast<std::size_t>(packed_bands) * weights.size());
         if (need_force)
         {
             d_atom_species = upload(atom_species);
@@ -664,8 +722,8 @@ struct FrozenFunctionalWorkspace::Impl
         }
         if (weights.size() == 1)
         {
-            dC = allocate<cufftDoubleComplex>(std::size_t(ng) * packed_bands);
-            residual_work = allocate<cufftDoubleComplex>(std::size_t(ng) * bands);
+            dC = allocate<cufftDoubleComplex>(static_cast<std::size_t>(ng) * packed_bands);
+            residual_work = allocate<cufftDoubleComplex>(static_cast<std::size_t>(ng) * bands);
             device_norms = allocate<double>(2 * bands);
             rho_acc = allocate<double>(base->nr());
         }
@@ -724,11 +782,13 @@ struct FrozenFunctionalWorkspace::Impl
                 {
                     spin_xc.derivative = allocate<cufftDoubleComplex>(ng0);
                     for (int channel = 0; channel < 2; ++channel)
+                    {
                         for (int axis = 0; axis < 3; ++axis)
                         {
                             spin_xc.raw_gradient[channel][axis] = allocate<double>(quad->nr());
                             spin_xc.flux[channel][axis] = allocate<double>(quad->nr());
                         }
+                    }
                 }
             }
             else
@@ -796,25 +856,28 @@ struct FrozenFunctionalWorkspace::Impl
                                      ions.n_elec <= 2LL * bands && std::isfinite(width_ha) && width_ha > 0));
             require((functional == cpu::xc::XCType::LSDA || functional == cpu::xc::XCType::PZ81 ||
                      cpu::xc::has_pbe_correlation(functional)) &&
-                        stream && bands > 0 &&
+                        (stream != nullptr) && bands > 0 &&
                         (weights.size() == 1 ? mesh.gv_k.front().kvec.norm_squared() == 0
                                              : !polarized && filling == electronic::Smearing::fermi_dirac) &&
                         ng0 > 0 && filling_valid,
                     "frozen functional admission");
             require(!polarized || bands <= std::numeric_limits<int>::max() / 2, "packed spin band-count overflow");
             packed_bands = polarized ? 2 * bands : bands;
-            require(std::size_t(packed_bands) <=
-                        std::numeric_limits<std::size_t>::max() / std::size_t(ng) / sizeof(cufftDoubleComplex),
+            require(static_cast<std::size_t>(packed_bands) <= std::numeric_limits<std::size_t>::max() /
+                                                                  static_cast<std::size_t>(ng) /
+                                                                  sizeof(cufftDoubleComplex),
                     "packed coefficient extent overflow");
             value.spin_channels = polarized ? 2 : 1;
             if (polarized)
             {
                 for (int i = 0; i < ng0; ++i)
+                {
                     if (density_modes.h[i] == 0 && density_modes.k[i] == 0 && density_modes.l[i] == 0)
                     {
                         require(zero_index < 0, "duplicate density zero mode");
                         zero_index = i;
                     }
+                }
                 require(zero_index >= 0, "missing density zero mode");
             }
             value.forces_requested = need_force;
@@ -869,8 +932,10 @@ struct FrozenFunctionalWorkspace::Impl
         if (polarized)
         {
             for (int channel = 0; channel < 2; ++channel)
+            {
                 ATV_CUDA_CHECK(cudaMemcpyAsync(rho_ref_spin[channel], view->rho[channel],
                                                ng0 * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice, stream));
+            }
             den.exchange_correlation_spin();
         }
         else
@@ -884,23 +949,25 @@ struct FrozenFunctionalWorkspace::Impl
             if (polarized)
                 den.assemble_veff_spin(channel);
             solver.enqueue_final_bands(
-                {ng, bands, dC + std::size_t(channel) * ng * bands, residual_work, device_norms, {}},
-                d_spectrum + std::size_t(channel) * bands, device_packet->bands + channel, band_tolerance,
+                {ng, bands, dC + static_cast<std::size_t>(channel) * ng * bands, residual_work, device_norms, {}},
+                d_spectrum + static_cast<std::size_t>(channel) * bands, device_packet->bands + channel, band_tolerance,
                 resident && !polarized && filling == electronic::Smearing::fermi_dirac ? solver.cached_ritz(0, 0)
                                                                                        : nullptr,
                 !polarized && filling == electronic::Smearing::none);
         }
         if (filling == electronic::Smearing::fermi_dirac)
+        {
             DeviceBandSolver::fill_fermi(d_spectrum, df, &device_packet->filling, bands, value.spin_channels, n_elec,
                                          width_ha, stream);
+        }
         solver.bind_grids(rho_acc, den.effective_potential());
         try
         {
             for (int channel = 0; channel < value.spin_channels; ++channel)
             {
                 ATV_CUDA_CHECK(cudaMemsetAsync(rho_acc, 0, base->nr() * sizeof(double), stream));
-                solver.accumulate_device_density(dC + std::size_t(channel) * ng * bands,
-                                                 df + std::size_t(channel) * bands, volume_bohr);
+                solver.accumulate_device_density(dC + static_cast<std::size_t>(channel) * ng * bands,
+                                                 df + static_cast<std::size_t>(channel) * bands, volume_bohr);
                 base->r2c(rho_acc, half);
                 gather_halfcomplex_to_g(half, dh, dk, dl, ng0, polarized ? rho_orb_spin[channel] : rho_orb, base->nx(),
                                         base->ny(), base->nz(), 1. / base->nr(), stream);
@@ -938,8 +1005,10 @@ struct FrozenFunctionalWorkspace::Impl
                                          cpu::xc::has_pbe_correlation(functional),
                                          functional == cpu::xc::XCType::PZ81};
             for (int channel = 0; channel < 2; ++channel)
+            {
                 for (int d = 0; d < 3; ++d)
                     domain.gradient[channel][d] = spin_xc.raw_gradient[channel][d];
+            }
             classify_frozen_spin_domain(domain, device_domain, stream);
         }
     }
@@ -949,7 +1018,7 @@ struct FrozenFunctionalWorkspace::Impl
     void check_spin_charge()
     {
         const auto& host_spin_charge = host_packet->charge;
-        require(host_spin_charge.finite && (!fixed_spin || host_spin_charge.prefix_exact) &&
+        require((host_spin_charge.finite != 0) && (!fixed_spin || (host_spin_charge.prefix_exact != 0)) &&
                     std::abs(host_spin_charge.f_count[0] + host_spin_charge.f_count[1] - n_elec) < 1e-8,
                 "spin occupation/charge certificate failed");
         for (int channel = 0; channel < 2; ++channel)
@@ -987,9 +1056,11 @@ struct FrozenFunctionalWorkspace::Impl
                                            geometries.front().positions, d_atom_species, ng0, natoms, volume_bohr,
                                            forces, stream);
             if (core)
+            {
                 accumulate_local_forces_device(fields.potential, Gview.x, Gview.y, Gview.z, d_core_value,
                                                geometries.front().positions, d_atom_species, ng0, natoms, volume_bohr,
                                                forces, stream);
+            }
         }
         for (std::size_t point = 0; (need_force || need_stress) && point < weights.size(); ++point)
         {
@@ -1012,14 +1083,20 @@ struct FrozenFunctionalWorkspace::Impl
             hartree_frozen_virial(Gview, rho_orb, volume_bohr, terms + 1, stream);
             local_potential_frozen_virial(Gview, rho_orb, volume_bohr, local, terms + 2, stream);
             if (polarized)
+            {
                 evaluate_spin_frozen_virial(functional, *quad, dh, dk, dl, Gview.x, Gview.y, Gview.z, ng0,
                                             fields.density[0], fields.density[1], 1, volume_bohr, spin_xc, stream);
+            }
             else if (cpu::xc::is_gga(functional))
+            {
                 evaluate_pbe_frozen_virial(functional, *quad, dh, dk, dl, Gview.x, Gview.y, Gview.z, ng0,
                                            fields.density[0], 1, volume_bohr, gga, stream);
+            }
             else
+            {
                 evaluate_lsda_frozen_virial(functional, *quad, dh, dk, dl, ng0, fields.density[0], 1, volume_bohr, xc,
                                             stream);
+            }
             if (core)
                 core_charge_frozen_virial(Gview, fields.potential, d_core_slope, volume_bohr, terms + 4, stream);
             sum_terms<<<1, 32, 0, stream>>>(terms);
@@ -1051,8 +1128,10 @@ struct FrozenFunctionalWorkspace::Impl
         final_orbital_density(den, solver, spin_view, occupations);
         enqueue_derivatives(den, solver);
         if (den.dispersion())
+        {
             den.dispersion()->add_derivatives(need_force ? forces : nullptr,
                                               need_stress ? terms[6].virial_ha : nullptr);
+        }
         certify_frozen_derivatives(terms, forces, rho_ref, den.device_rho_G(), rho_orb, ng0, natoms, need_force,
                                    need_stress, device_certificate, conversion, units::kHartreeInEv, volume, stream);
         if (polarized)
@@ -1077,10 +1156,10 @@ struct FrozenFunctionalWorkspace::Impl
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         const auto& host_certificate = host_packet->certificate;
         const auto& host_domain = host_packet->domain;
-        require(!host_packet->scf.failure, "resident SCF failed");
+        require(host_packet->scf.failure == 0, "resident SCF failed");
         if (resident && !host_packet->scf.converged)
             return FrozenFinishResult::unconverged;
-        require(host_certificate.finite && host_certificate.reference_unchanged &&
+        require((host_certificate.finite != 0) && (host_certificate.reference_unchanged != 0) &&
                     std::isfinite(host_certificate.density_mismatch_squared),
                 "accepted density/reference certificate failed");
         if (final_bands)
@@ -1110,7 +1189,7 @@ struct FrozenFunctionalWorkspace::Impl
             }
             if (filling == electronic::Smearing::fermi_dirac)
             {
-                require(!host_packet->filling.failure, "invalid final Fermi filling");
+                require(host_packet->filling.failure == 0, "invalid final Fermi filling");
                 value.auxiliary_mu_ha = host_packet->filling.mu;
                 value.auxiliary_entropy = -host_packet->filling.entropy_energy / width_ha;
                 value.auxiliary_electron_count = host_packet->filling.charge;
@@ -1123,7 +1202,7 @@ struct FrozenFunctionalWorkspace::Impl
             {
                 value.spin_domain = host_domain;
                 value.spin_domain_evaluated = true;
-                require(host_domain.finite, "nonfinite orbital spin XC domain");
+                require(host_domain.finite != 0u, "nonfinite orbital spin XC domain");
                 if (host_domain.violations)
                 {
                     unsupported_domain = true;
@@ -1131,15 +1210,17 @@ struct FrozenFunctionalWorkspace::Impl
                 }
             }
         }
-        require(host_packet->approved, "derivative finite/antisymmetry/reference certificate failed");
+        require(host_packet->approved != 0, "derivative finite/antisymmetry/reference certificate failed");
         value.certificate = host_certificate;
         if (force_out)
         {
             std::vector<std::array<double, 3>> forces_ev(natoms);
             const auto* packed = reinterpret_cast<const double*>(host_packet + 1);
             for (int atom = 0; atom < natoms; ++atom)
+            {
                 for (int axis = 0; axis < 3; ++axis)
                     forces_ev[atom][axis] = packed[3 * atom + axis] * conversion;
+            }
             *force_out = std::move(forces_ev);
         }
         if (stress_out && !target)
@@ -1163,15 +1244,20 @@ struct FrozenFunctionalWorkspace::Impl
                 "nonfinite fallback physical reference/units");
         require(!need_force || force_ev.size() == static_cast<std::size_t>(natoms), "fallback force candidate shape");
         if (need_force)
+        {
             for (int i = 0; i < natoms; ++i)
+            {
                 for (int a = 0; a < 3; ++a)
                 {
                     require(std::isfinite(force_ev[i][a]), "nonfinite fallback force");
                     force_values[3 * i + a] = force_ev[i][a] / conversion;
                     require(std::isfinite(force_values[3 * i + a]), "nonfinite fallback converted force");
                 }
+            }
+        }
         host_total = {};
         if (need_stress)
+        {
             for (int lane = 0; lane < 6; ++lane)
             {
                 const double extensive = sigma[lane] * volume;
@@ -1181,11 +1267,14 @@ struct FrozenFunctionalWorkspace::Impl
                 host_total.virial_ha[3 * aa[lane] + bb[lane]] = w;
                 host_total.virial_ha[3 * bb[lane] + aa[lane]] = w;
             }
+        }
         // Upload sources and certificate destination are owner members, alive
         // through the normal fence and release()'s exceptional drain.
         if (need_force)
+        {
             ATV_CUDA_CHECK(cudaMemcpyAsync(forces, force_values.data(), 3 * natoms * sizeof(double),
                                            cudaMemcpyHostToDevice, stream));
+        }
         if (need_stress)
             ATV_CUDA_CHECK(cudaMemcpyAsync(terms + 6, &host_total, sizeof(host_total), cudaMemcpyHostToDevice, stream));
         certify_frozen_derivatives(terms, forces, rho_ref, den.device_rho_G(), rho_orb, ng0, natoms, need_force,
@@ -1201,7 +1290,7 @@ struct FrozenFunctionalWorkspace::Impl
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         // The symmetric nine lanes above are reconstructed from legacy six
         // sigma, not qualification of a native nine-component derivative.
-        require(host_certificate.finite && host_certificate.reference_unchanged &&
+        require((host_certificate.finite != 0) && (host_certificate.reference_unchanged != 0) &&
                     std::isfinite(host_certificate.density_mismatch_squared),
                 "fallback finite/reference certificate failed");
         if (target)

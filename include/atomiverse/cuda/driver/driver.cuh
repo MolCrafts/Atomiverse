@@ -90,9 +90,7 @@
 #include "atomiverse/cuda/driver/criterion.cuh"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Phase traits for each CUDA workflow's phase enum.
@@ -378,10 +376,10 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     /// (`materialize`, H2D) before building components.
     /// @param frame Host-resident system state, transferred to the device.
     virtual bool uses_electronic_frame() const { return false; }
-    virtual void prepare_clocks_(const units::UnitSystem&) {}
+    virtual void prepare_clocks_(const units::UnitSystem& /*unused*/) {}
     /// @brief Publish the run's integration schedule (rRESPA) on the
     ///        Context before any component builds; mirrors the CPU hook.
-    virtual void publish_schedule_(cuda::Context&) {}
+    virtual void publish_schedule_(cuda::Context& /*unused*/) {}
 
     void setup_pass(cpu::Frame& frame)
     {
@@ -396,16 +394,22 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
                 throw std::invalid_argument("electronic driver requires a prepared electronic Frame");
         }
         else
+        {
             units::require_frame_units(frame, this->units_.style);
+        }
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
         // Evaluate retrieves immediately after its only step. Retrieval
         // checks the device fault record before publishing results, so no
         // later step can consume a poll from the pinned ring.
         if constexpr (kind_of(PhaseEnum{}) == PhaseKind::Evaluate)
+        {
             this->backend_->init_pass_();
+        }
         else
+        {
             this->backend_->init();
+        }
         // One unit style for the run, on the Context before any component
         // builds.
         this->backend_->context().units =
@@ -434,8 +438,10 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     {
         auto* execution = ctx.exec.backend;
         if (!execution || &execution->context() != &ctx || &execution->frame() != &frame)
+        {
             throw std::invalid_argument("CUDA nested driver requires its "
                                         "parent Backend and device Frame");
+        }
         if (borrowed_backend_)
         {
             if (borrowed_backend_ != execution || borrowed_frame_ != &frame)
@@ -502,8 +508,10 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
             throw std::logic_error("CUDA nested driver belongs to another parent");
         Plan<cuda::Component> acquired;
         for (auto* c : this->plan_.components())
-            if (built_plugins_.count(c))
+        {
+            if (built_plugins_.contains(c))
                 acquired.lifecycle_only.push_back(c);
+        }
         struct Guard
         {
             Driver* self;
@@ -581,8 +589,10 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     Verdict publish_verdict_(const driver::internal::DeviceVerdict& decision)
     {
         if (decision.invalid)
+        {
             throw std::logic_error("Criterion returned Converged without declaring "
                                    "contributes_to_convergence()");
+        }
         const Verdict result = decision.result();
         status_.converged = result == Verdict::Converged;
         status_.stop_requested = result == Verdict::Stop;
@@ -704,7 +714,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
             if (!participant)
                 return;
             const LongRangeContract contract = participant->long_range_contract();
-            if (!std::isfinite(contract.alpha) || contract.alpha <= AccReal(0))
+            if (!std::isfinite(contract.alpha) || contract.alpha <= static_cast<AccReal>(0))
             {
                 throw std::runtime_error("Driver::build(): long-range component '" + c.name() +
                                          "' reports invalid alpha " +
@@ -750,8 +760,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
 
         const AccReal a = real->contract.alpha;
         const AccReal b = reciprocal->contract.alpha;
-        const AccReal scale = std::max(AccReal(1), std::max(std::abs(a), std::abs(b)));
-        const AccReal tolerance = AccReal(64) * std::numeric_limits<AccReal>::epsilon() * scale;
+        const AccReal scale = std::max({AccReal(1), std::abs(a), std::abs(b)});
+        const AccReal tolerance = static_cast<AccReal>(64) * std::numeric_limits<AccReal>::epsilon() * scale;
         if (std::abs(a - b) > tolerance)
         {
             throw std::runtime_error("Driver::build(): long-range alpha mismatch between '" + real->component->name() +
@@ -793,10 +803,12 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
             if (drive)
                 drives.push_back(drive);
             if (c.provides_force() && !source && !drive)
+            {
                 throw std::runtime_error("Driver::build(): force term '" + c.name() +
                                          "' supplies no curvature (CurvatureSource) and is not "
                                          "an ExternalDrive, so the configurational temperature "
                                          "cannot account for it");
+            }
         });
         for (cuda::CurvatureConsumer* cc : consumers)
             cc->set_curvature_terms(sources, drives);
@@ -830,8 +842,10 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
             execution->validate_inputs(*boundary_inputs);
         Plan<cuda::Component> added;
         for (auto* c : this->plan_.components())
-            if (c && !built_plugins_.count(c))
+        {
+            if (c && !built_plugins_.contains(c))
                 added.lifecycle_only.push_back(c);
+        }
         // Acquire additions together so a later failed build rolls back every
         // new component from this refresh, preserving the accepted live set.
         execution->build_plan(added);
@@ -844,7 +858,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
         PlanBuilder<cuda::Component> builder;
         for (auto& pb : this->pending_)
         {
-            typename PlanBuilder<cuda::Component>::Entry e;
+            PlanBuilder<cuda::Component>::Entry e;
             e.phase = pb.phase;
             e.order = pb.order;
             e.component = pb.component;
@@ -868,7 +882,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     void release_mounted_(cuda::Component* c)
     {
         auto* execution = borrowed_backend_ ? borrowed_backend_ : this->backend_.get();
-        if (execution && built_plugins_.count(c))
+        if (execution && built_plugins_.contains(c))
         {
             Plan<cuda::Component> one;
             one.slots.resize(1);
@@ -897,8 +911,10 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
         if (slot)
         {
             if (*slot != n)
+            {
                 throw std::invalid_argument(std::string(setter_name) + " already configured with '" + *slot +
                                             "', rejected re-call with '" + n + "'");
+            }
             old = this->mounted_named_(n, criteria_);
             if (old == incoming)
                 return;
@@ -932,7 +948,6 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
         mount_singular_(slot, n, setter_name, &comp, [&] { this->on(phase).add_ref(comp, order); });
     }
 
-  protected:
     /// This loop's own status and metrics. **Not on the Context** — see LoopServices.
     IterationStatus status_{};
     ConvergenceMetrics metrics_{};
@@ -946,5 +961,4 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     std::optional<std::string> neighbor_set_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -17,13 +17,7 @@
 #include <complex>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 struct ScfControl;
 
@@ -156,7 +150,4 @@ class KpointDiisEigenDevice
     mutable std::vector<std::complex<double>> stage_;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

@@ -51,8 +51,10 @@ std::vector<GridBasisFunction> flatten_basis_local(const std::vector<ATV::cpu::g
 {
     std::vector<GridBasisFunction> basis;
     for (const auto& a : atoms)
+    {
         for (const auto& bf : a.basis)
             basis.push_back(bf);
+    }
     return basis;
 }
 
@@ -89,7 +91,8 @@ TEST(KpointStvnlDevice, ComputeMatchesHostOverlapAndKinetic)
     kpts[1].weight = 0.5;
     const int nk = 2;
 
-    std::vector<CplxMatrix> S_host, T_host;
+    std::vector<CplxMatrix> S_host;
+    std::vector<CplxMatrix> T_host;
     build_overlap_kinetic_k(basis, radii, cell, mimg, kScreen, kpts, S_host, T_host);
 
     std::vector<double> k_frac(static_cast<std::size_t>(nk) * 3);
@@ -118,8 +121,10 @@ TEST(KpointStvnlDevice, ComputeMatchesHostOverlapAndKinetic)
 
     constexpr double kAbsTol = 1.0e-10;
     constexpr double kRelTol = 1.0e-9;
-    double max_abs_S = 0.0, max_rel_S = 0.0;
-    double max_abs_T = 0.0, max_rel_T = 0.0;
+    double max_abs_S = 0.0;
+    double max_rel_S = 0.0;
+    double max_abs_T = 0.0;
+    double max_rel_T = 0.0;
     for (int ik = 0; ik < nk; ++ik)
     {
         for (int u = 0; u < nb; ++u)

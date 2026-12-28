@@ -87,8 +87,10 @@ EwaldComparison evaluate(Solver solver, const std::array<double, 9>& cell, bool 
     cpu::Frame host(kEwaldAtoms);
     Mat3 h;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             h(i, j) = cell[3 * i + j];
+    }
     host.box.set_cell(h);
     for (int i = 0; i < kEwaldAtoms; ++i)
     {
@@ -163,7 +165,10 @@ void check_against_ewald(const std::array<double, 9>& cell, bool neutral, const 
     const EwaldComparison ewald = evaluate(cuda::KSpaceEwald{kEwaldAlpha, 1.0e-12}, cell, neutral);
     const EwaldComparison pppm = evaluate(cuda::KSpacePPPM{kEwaldAlpha, kEwaldSpacing, kEwaldOrder}, cell, neutral);
 
-    double fmax = 0, wmax = 0, fdiff = 0, wdiff = 0;
+    double fmax = 0;
+    double wmax = 0;
+    double fdiff = 0;
+    double wdiff = 0;
     for (std::size_t i = 0; i < ewald.force.size(); ++i)
     {
         fmax = std::max(fmax, std::abs(ewald.force[i]));
@@ -255,8 +260,10 @@ Run run_cuda(const std::array<double, 9>& cell, const std::vector<double>& frac,
     host.set_nlocal(kStencilAtoms);
     Mat3 h;
     for (int r = 0; r < 3; ++r)
+    {
         for (int c = 0; c < 3; ++c)
             h(r, c) = cell[3 * r + c];
+    }
     host.box.set_cell(h);
     const ColKey<StorageReal>* axis[3] = {&kAtom_x, &kAtom_y, &kAtom_z};
     for (int i = 0; i < kStencilAtoms; ++i)
@@ -304,7 +311,7 @@ Run run_cuda(const std::array<double, 9>& cell, const std::vector<double>& frac,
         cudaSuccess);
     double qsq = 0.0;
     for (const cuda::force_t c : charge)
-        qsq += double(c) * double(c);
+        qsq += static_cast<double>(c) * static_cast<double>(c);
     Run out;
     out.energy = scalars.energy - longrange::self_energy_prefactor(kStencilAlpha, 1.0) * qsq;
     out.mesh = solver.mesh();
@@ -322,8 +329,10 @@ Run run_cuda(const std::array<double, 9>& cell, const std::vector<double>& frac,
     }
     out.force.resize(3 * kStencilAtoms);
     for (int i = 0; i < kStencilAtoms; ++i)
+    {
         for (int a = 0; a < 3; ++a)
             out.force[3 * i + a] = planes[a][i];
+    }
     solver.destroy({ctx, device});
     cudaFree(resident);
     cudaStreamDestroy(stream);
@@ -351,11 +360,13 @@ Run run_cuda(const std::array<double, 9>& cell, const std::vector<double>& frac,
         }
         const AccReal* forces[] = {host.span(kAtom_fx), host.span(kAtom_fy), host.span(kAtom_fz)};
         for (int i = 0; i < kStencilAtoms; ++i)
+        {
             for (int a = 0; a < 3; ++a)
             {
                 const double force = forces[a][i];
                 EXPECT_NEAR(out.force[3 * i + a], force, tolerance(force)) << "atom " << i << " axis " << a;
             }
+        }
         reference.destroy({runtime, host});
     }
     return out;
@@ -366,7 +377,8 @@ void check_stencil(const std::array<double, 9>& cell, int order, double spacing,
 {
     SCOPED_TRACE("order " + std::to_string(order) + ", mesh " + std::to_string(mesh[0]) + "x" +
                  std::to_string(mesh[1]) + "x" + std::to_string(mesh[2]));
-    std::vector<double> frac(3 * kStencilAtoms), q(kStencilAtoms);
+    std::vector<double> frac(3 * kStencilAtoms);
+    std::vector<double> q(kStencilAtoms);
     for (int i = 0; i < kStencilAtoms; ++i)
     {
         frac[3 * i + 0] = std::fmod(0.137 + x_shift + 0.618034 * i, 1.0);
@@ -392,7 +404,8 @@ void check_stencil(const std::array<double, 9>& cell, int order, double spacing,
     const double e_tol = atv_test::tolerance<ATV::cuda::force_t>(1e-11, 3 * 7 * 7);
     // Bound interpolation error relative to the largest force component.
     const double f_tol = atv_test::tolerance<ATV::cuda::force_t>(1e-10, 3 * 7 * 7);
-    double fmax = 0.0, dfmax = 0.0;
+    double fmax = 0.0;
+    double dfmax = 0.0;
     for (int k = 0; k < 3 * kStencilAtoms; ++k)
     {
         fmax = std::max(fmax, std::abs(lammps.force[k]));
@@ -400,7 +413,8 @@ void check_stencil(const std::array<double, 9>& cell, int order, double spacing,
     }
     EXPECT_NEAR(gpu.energy, lammps.energy, e_tol * std::abs(lammps.energy));
     EXPECT_LT(dfmax, f_tol * fmax);
-    double wmax = 0.0, dwmax = 0.0;
+    double wmax = 0.0;
+    double dwmax = 0.0;
     for (int c = 0; c < 6; ++c)
     {
         wmax = std::max(wmax, std::abs(lammps.virial[c]));

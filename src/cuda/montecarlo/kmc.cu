@@ -38,7 +38,7 @@ struct Lanes
 // both endpoints even after rounding to double.
 __device__ double uniform_open(unsigned hi, unsigned lo)
 {
-    return (double((static_cast<unsigned long long>(hi) << 20) | (lo >> 12)) + 0.5) * 0x1p-52;
+    return (static_cast<double>((static_cast<unsigned long long>(hi) << 20) | (lo >> 12)) + 0.5) * 0x1p-52;
 }
 
 __global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed, int steps, int* active, KMC::Record* trace)
@@ -55,7 +55,8 @@ __global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed, int 
     curand_init(seed, i, 4 * (a.offset[i] + done), &rng);
     for (int k = 0; k < steps; ++k)
     {
-        int lo = g.rows[s], hi = g.rows[s + 1];
+        int lo = g.rows[s];
+        int hi = g.rows[s + 1];
         if (lo == hi)
         {
             a.status[i] = 1;
@@ -73,9 +74,13 @@ __global__ void evolve(Channels g, Lanes a, int n, unsigned long long seed, int 
         {
             int mid = lo + (hi - lo) / 2;
             if (g.prefix[mid] <= target)
+            {
                 lo = mid + 1;
+            }
             else
+            {
                 hi = mid;
+            }
         }
         double w = -log(uniform_open(r.z, r.w)) / total;
         double next = t + w;
@@ -127,10 +132,10 @@ struct Batch final : Component
     {
     }
 
-    std::string name() const override { return "kmc_events"; }
+    [[nodiscard]] std::string name() const override { return "kmc_events"; }
     void launch(const LaunchContext& ctx) override
     {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         ATV_CUDA_CHECK(cudaMemsetAsync(live, 0, sizeof(int), stream));
         evolve<<<1 + (n - 1) / threads, threads, 0, stream>>>(channels, lanes, n, seed, steps, live, trace);
         ATV_CUDA_CHECK(cudaGetLastError());
@@ -148,9 +153,9 @@ struct Window final : Component
     std::vector<KMC::Record>* history;
     size_t delivered = 0;
     Window(const Batch& events, std::vector<KMC::Record>* out) : batch(events), history(out) {}
-    std::string name() const override { return "kmc_progress"; }
-    void build(const BuildContext&) override { ATV_CUDA_CHECK(cudaMallocHost(&host, sizeof(Publication))); }
-    void destroy(const DestroyContext&) override { cudaFreeHost(host); }
+    [[nodiscard]] std::string name() const override { return "kmc_progress"; }
+    void build(const BuildContext& /*ctx*/) override { ATV_CUDA_CHECK(cudaMallocHost(&host, sizeof(Publication))); }
+    void destroy(const DestroyContext& /*ctx*/) override { cudaFreeHost(host); }
 
     bool admit()
     {
@@ -163,11 +168,13 @@ struct Window final : Component
     }
     void launch(const LaunchContext& ctx) override
     {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         ATV_CUDA_CHECK(cudaMemcpyAsync(&host->active, batch.live, sizeof(int), cudaMemcpyDeviceToHost, stream));
         if (history)
+        {
             ATV_CUDA_CHECK(cudaMemcpyAsync(host->records, batch.trace, batch.steps * sizeof(KMC::Record),
                                            cudaMemcpyDeviceToHost, stream));
+        }
         ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, Window::publish, this));
     }
     static void publish(void* data) noexcept
@@ -209,7 +216,7 @@ class KineticLoop final : public Driver<Phase>
         backend_->build_components();
         for (BigInt i = 0; remaining > 0 && window.admit(); ++i)
         {
-            batch.steps = int(std::min<BigInt>(remaining, chunk));
+            batch.steps = static_cast<int>(std::min<BigInt>(remaining, chunk));
             remaining -= batch.steps;
             backend_->execute_phases(i, slot_of(Phase::propose), slot_of(Phase::end_of_step) + 1);
         }
@@ -237,10 +244,13 @@ KMC& KMC::set_event(const cpu::mc::StateTransitions& event)
     auto& g = *graph;
     if (event.states_.size() > INT_MAX)
         throw std::length_error("Too many KMC states");
-    std::vector<std::int64_t> labels(event.states_.begin(), event.states_.end()), ids;
+    std::vector<std::int64_t> labels(event.states_.begin(), event.states_.end());
+    std::vector<std::int64_t> ids;
     for (size_t i = 0; i < labels.size(); ++i)
-        g.index.emplace(labels[i], int(i));
-    std::vector<int> rows{0}, dest, source;
+        g.index.emplace(labels[i], static_cast<int>(i));
+    std::vector<int> rows{0};
+    std::vector<int> dest;
+    std::vector<int> source;
     std::vector<double> rate;
     for (auto label : labels)
     {
@@ -248,6 +258,7 @@ KMC& KMC::set_event(const cpu::mc::StateTransitions& event)
         // StateTransitions already validates every edge. Dropping disabled
         // rows before the parallel scan preserves original IDs and empty rows.
         if (it != event.outgoing_.end())
+        {
             for (auto edge : it->second)
             {
                 if (edge.rate == 0)
@@ -259,7 +270,8 @@ KMC& KMC::set_event(const cpu::mc::StateTransitions& event)
                 ids.push_back(edge.id);
                 rate.push_back(edge.rate);
             }
-        rows.push_back(int(rate.size()));
+        }
+        rows.push_back(static_cast<int>(rate.size()));
     }
     g.labels = labels;
     g.original = std::move(labels);
@@ -272,7 +284,7 @@ KMC& KMC::set_event(const cpu::mc::StateTransitions& event)
     graph_ = std::move(graph);
     return *this;
 }
-KMC& KMC::set_selector(const cpu::mc::LinearEventSelector&)
+KMC& KMC::set_selector(const cpu::mc::LinearEventSelector& /*unused*/)
 {
     if (!offsets_.empty())
         throw std::logic_error("Configure KMC before running");
@@ -296,9 +308,11 @@ std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget, st
         (!offsets_.empty() && offsets_.size() != frames.size()))
         throw std::invalid_argument("KMC requires a nonnegative budget and fixed nonempty ensemble");
     auto& g = *graph_;
-    const int n = int(frames.size());
-    std::vector<int> state(n), status(n);
-    std::vector<double> time(n), wait(n);
+    const int n = static_cast<int>(frames.size());
+    std::vector<int> state(n);
+    std::vector<int> status(n);
+    std::vector<double> time(n);
+    std::vector<double> wait(n);
     std::vector<std::int64_t> id(n);
     std::vector<BigInt> done(n);
     for (int i = 0; i < n; ++i)
@@ -315,8 +329,11 @@ std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget, st
     offsets_.resize(n);
     if (history)
         history->resize(budget);
-    device_vector<int> states(state), flags(n), active(1);
-    device_vector<double> times(time), waits(n);
+    device_vector<int> states(state);
+    device_vector<int> flags(n);
+    device_vector<int> active(1);
+    device_vector<double> times(time);
+    device_vector<double> waits(n);
     device_vector<std::int64_t> ids(n);
     device_vector<BigInt> counts(n);
     device_vector<std::uint64_t> offsets(offsets_);
@@ -337,9 +354,13 @@ std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget, st
     thrust::copy(counts.begin(), counts.end(), done.begin());
     const auto& labels = g.original;
     for (int code : status)
+    {
         if (code > 1)
+        {
             throw std::overflow_error(code == 2 ? "KMC total event rate is not finite"
                                                 : "KMC time cannot represent the next event");
+        }
+    }
     for (int i = 0; i < n; ++i)
     {
         auto& m = frames[i].meta;

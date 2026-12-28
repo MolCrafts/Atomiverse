@@ -49,11 +49,7 @@
 #include "atomiverse/cuda/observe/lowdin.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
+namespace ATV::cuda::scf
 {
 
 namespace internal
@@ -139,7 +135,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
 
     /// @brief Destroy owned device SCF workspace (defined in .cu).
     ~RHF() override;
-    RHF(RHF&&) noexcept;
+    RHF(RHF&& /*other*/) noexcept;
     RHF& operator=(RHF&&) = delete;
     RHF(const RHF&) = delete;
     RHF& operator=(const RHF&) = delete;
@@ -202,8 +198,10 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     double energy() const
     {
         if (!energy_available_)
+        {
             throw std::logic_error("cuda::scf::RHF::energy: no successful standalone result; "
                                    "nested energy is on the parent Frame");
+        }
         return energy_ha_;
     }
 
@@ -311,6 +309,4 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     std::vector<cpu::EmbeddingForce> site_forces_;
 };
 
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf

@@ -6,11 +6,7 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace xc
+namespace ATV::cuda::xc
 {
 
 /// @brief Evaluate a closed-shell PBE-family XC potential (local part), energy
@@ -100,6 +96,4 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a, const double*
                       SpinDensityPolicy policy = SpinDensityPolicy::PositivePart,
                       ATV::electronic::PbeEndpoint endpoint = ATV::electronic::PbeEndpoint::Native);
 
-} // namespace xc
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::xc

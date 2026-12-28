@@ -12,11 +12,7 @@
 #include <fstream>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 PressureSeries::PressureSeries(std::string path, int every, double epsilon_ev, int direction)
@@ -53,7 +49,9 @@ void PressureSeries::consume(const CaptureView& v)
     for (int i = 0; i < v.n_atoms; ++i)
     {
         const double m = v.mass[i] * mvv2e_;
-        const double vx = v.vx[i], vy = v.vy[i], vz = v.vz[i];
+        const double vx = v.vx[i];
+        const double vy = v.vy[i];
+        const double vz = v.vz[i];
         kinetic[0] += m * vx * vx;
         kinetic[1] += m * vy * vy;
         kinetic[2] += m * vz * vz;
@@ -76,7 +74,7 @@ void PressureSeries::consume(const CaptureView& v)
         throw std::runtime_error("cannot write the row");
 }
 
-void PressureSeries::on_destroy(const DestroyContext&)
+void PressureSeries::on_destroy(const DestroyContext& /*ctx*/)
 {
     if (file_.is_open())
     {
@@ -85,6 +83,4 @@ void PressureSeries::on_destroy(const DestroyContext&)
     }
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

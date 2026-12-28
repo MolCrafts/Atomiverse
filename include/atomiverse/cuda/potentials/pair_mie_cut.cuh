@@ -55,27 +55,27 @@ class PairMieCut final : public Potential, public NeighborConsumer
 
     /// @brief Identify the pair style.
     /// @return The style name `mie/cut`.
-    std::string name() const override { return "mie/cut"; }
+    [[nodiscard]] std::string name() const override { return "mie/cut"; }
 
     /// @brief Report whether force evaluation supports CUDA graph capture.
     /// @return Always true.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Schedule the interaction at the pair level of rRESPA.
     /// @return The pair term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
 
     /// @brief Request a neighbor list from the driver.
     /// @return This evaluator's neighbor requirements.
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     /// @brief Report the largest resolved pair radius.
     /// @return Maximum cutoff [length].
-    double pair_cutoff() const;
+    [[nodiscard]] double pair_cutoff() const;
 
     /// @brief Report the required neighbor coverage.
     /// @return Maximum cutoff [length].
-    double neighbor_cutoff() const override { return pair_cutoff(); }
+    [[nodiscard]] double neighbor_cutoff() const override { return pair_cutoff(); }
 
     /// @brief Evaluate Mie interactions on the neighbor tiles.
     /// @param ctx Driver launch context for this force evaluation.

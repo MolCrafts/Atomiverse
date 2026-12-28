@@ -35,15 +35,18 @@ __global__ void hermitian_jacobi(int n, T* a, T* vectors, double* levels, int* i
     if (control && !control->updating())
         return;
     auto grid = cooperative_groups::this_grid();
-    const int tid = grid.thread_rank(), stride = grid.size();
-    const int pairs = (n + 1) / 2, ring = 2 * pairs - 1;
+    const int tid = grid.thread_rank();
+    const int stride = grid.size();
+    const int pairs = (n + 1) / 2;
+    const int ring = 2 * pairs - 1;
     auto* pivots = reinterpret_cast<Pivot<T>*>(vectors + n * n);
     auto* changed = reinterpret_cast<int*>(pivots + pairs);
     if (!tid)
         *info = 0;
     for (int k = tid; k < n * n; k += stride)
     {
-        int i = k % n, j = k / n;
+        int i = k % n;
+        int j = k / n;
         if (i < j)
             a[k] = adjoint(a[j + n * i]);
         vectors[k] = T(i == j ? 1. : 0.);
@@ -58,15 +61,19 @@ __global__ void hermitian_jacobi(int n, T* a, T* vectors, double* levels, int* i
         {
             for (int p = tid; p < pairs; p += stride)
             {
-                int i = (round + p) % ring, j = p ? (round + ring - p) % ring : ring;
+                int i = (round + p) % ring;
+                int j = p ? (round + ring - p) % ring : ring;
                 Pivot<T> pivot{i, j, 1., T(0.)};
                 if (j < n)
                 {
-                    const double x = diagonal(a[i + n * i]), y = diagonal(a[j + n * j]);
+                    const double x = diagonal(a[i + n * i]);
+                    const double y = diagonal(a[j + n * j]);
                     const T b = a[j + n * i];
                     const double mag = sqrt(diagonal(b * adjoint(b)));
                     if (!isfinite(x) || !isfinite(y) || !isfinite(mag))
+                    {
                         atomicExch(info, -1);
+                    }
                     else if (mag > 2.22e-16 * fmax(1., fmax(fabs(x), fabs(y))))
                     {
                         const double gap = 0.5 * (y - x);
@@ -84,16 +91,21 @@ __global__ void hermitian_jacobi(int n, T* a, T* vectors, double* levels, int* i
             grid.sync();
             for (int task = tid; task < pairs * pairs; task += stride)
             {
-                int r = task % pairs, q = task / pairs;
+                int r = task % pairs;
+                int q = task / pairs;
                 if (r >= q)
                     continue;
                 auto [i, j, c, s] = pivots[r];
                 auto [k, l, d, u] = pivots[q];
                 // Only pair zero can include the dummy column (odd rank).
-                const T x = a[i + k * n], y = a[i + l * n];
-                const T z = j < n ? a[j + k * n] : T(0.), w = j < n ? a[j + l * n] : T(0.);
-                const T f = c * x - adjoint(s) * z, g = c * y - adjoint(s) * w;
-                const T h = s * x + c * z, v = s * y + c * w;
+                const T x = a[i + k * n];
+                const T y = a[i + l * n];
+                const T z = j < n ? a[j + k * n] : T(0.);
+                const T w = j < n ? a[j + l * n] : T(0.);
+                const T f = c * x - adjoint(s) * z;
+                const T g = c * y - adjoint(s) * w;
+                const T h = s * x + c * z;
+                const T v = s * y + c * w;
                 a[i + k * n] = d * f - u * g;
                 a[k + i * n] = adjoint(a[i + k * n]);
                 a[i + l * n] = adjoint(u) * f + d * g;
@@ -112,7 +124,8 @@ __global__ void hermitian_jacobi(int n, T* a, T* vectors, double* levels, int* i
                 if (j >= n)
                     continue;
                 int row = task % n;
-                T x = vectors[row + i * n], y = vectors[row + j * n];
+                T x = vectors[row + i * n];
+                T y = vectors[row + j * n];
                 vectors[row + i * n] = c * x - s * y;
                 vectors[row + j * n] = adjoint(s) * x + c * y;
             }

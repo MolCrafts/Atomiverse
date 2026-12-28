@@ -129,7 +129,7 @@ TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndCpuForcesAndVirial)
     EXPECT_GT(std::abs(cpu_frame.meta.get(kStress)[0]), 1e-3);
 }
 
-#if defined(ATV_CUDA_PRECISION_DOUBLE)
+#ifdef ATV_CUDA_PRECISION_DOUBLE
 TEST(AngleCosine, LaunchPreservesSmallCenterForceAfterCancellation)
 {
     // Opposing end forces leave a center component small enough that a

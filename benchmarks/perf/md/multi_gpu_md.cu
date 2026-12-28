@@ -29,13 +29,16 @@ using namespace atv_perf;
 // thermal jitter, so every reneighbor migrates atoms across the x split.
 cpu::Frame make_drifting_chains(int side)
 {
-    const double spacing = 1.2, L = side * spacing;
+    const double spacing = 1.2;
+    const double L = side * spacing;
     const int n = side * side * side;
     cpu::Frame f(n);
     f.box.set_cell(Mat3::cubic(L));
     auto tag_of = [side](int ix, int iy, int iz) { return (ix * side + iy) * side + iz; };
     for (int ix = 0; ix < side; ++ix)
+    {
         for (int iy = 0; iy < side; ++iy)
+        {
             for (int iz = 0; iz < side; ++iz)
             {
                 const int i = tag_of(ix, iy, iz);
@@ -49,11 +52,17 @@ cpu::Frame make_drifting_chains(int side)
                 f.span(kAtom_type)[i] = 0;
                 f.span(kAtom_tag)[i] = i;
             }
+        }
+    }
     f.rebuild_tag_index(0, f.nlocal());
     for (int iy = 0; iy < side; ++iy)
+    {
         for (int iz = 0; iz < side; ++iz)
+        {
             for (int ix = 0; ix < side - 1; ++ix)
                 f.add_bond(tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz), 0);
+        }
+    }
     f.build_special_list();
     return f;
 }
@@ -70,8 +79,10 @@ ATV_PERF_CASE(s, {"md.multi-gpu-nve",
     const BigInt steps = s.steps(200);
     const int reneigh = static_cast<int>(s.param_number("reneigh", 10));
     if (side < 8 || steps < 1 || reneigh < 1)
+    {
         throw UsageError("md.multi-gpu-nve: --size >= 8, --steps >= 1 and "
                          "--param reneigh >= 1 required");
+    }
     int visible = 0;
     ATV_CUDA_CHECK(cudaGetDeviceCount(&visible));
     if (visible < 2)

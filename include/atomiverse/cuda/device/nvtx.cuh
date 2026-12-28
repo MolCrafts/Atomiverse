@@ -24,11 +24,7 @@
 #include <nvtx3/nvToolsExt.h>
 #endif
 
-namespace ATV
-{
-namespace cuda
-{
-namespace nvtx
+namespace ATV::cuda::nvtx
 {
 
 #ifndef ATV_GPU_HIP
@@ -40,7 +36,7 @@ using RangeId = nvtxRangeId_t;
 
 /// @brief The "atomiverse" domain, created once with its categories named.
 /// @return Domain handle (null when no tool is attached).
-inline nvtxDomainHandle_t domain() noexcept
+static inline nvtxDomainHandle_t domain() noexcept
 {
     static const nvtxDomainHandle_t handle = [] {
         const nvtxDomainHandle_t d = nvtxDomainCreateA("atomiverse");
@@ -54,7 +50,7 @@ inline nvtxDomainHandle_t domain() noexcept
 /// @brief Register `text` as a domain string (build time: copies once).
 /// @param text Message, e.g. a profile key path.
 /// @return Handle for `Range` / `start` (null when no tool is attached).
-inline String register_string(const std::string& text) noexcept
+static inline String register_string(const std::string& text) noexcept
 {
     return nvtxDomainRegisterStringA(domain(), text.c_str());
 }
@@ -62,7 +58,7 @@ inline String register_string(const std::string& text) noexcept
 /// @brief ARGB colour of a category, so a timeline groups by section.
 /// @param category Category.
 /// @return 0xAARRGGBB.
-inline std::uint32_t color(ProfileCategory category) noexcept
+static inline std::uint32_t color(ProfileCategory category) noexcept
 {
     constexpr std::uint32_t kColors[] = {
         0xFF4E79A7u, // pair
@@ -84,7 +80,7 @@ inline std::uint32_t color(ProfileCategory category) noexcept
 /// @param category Category (NVTX category id = enum value + 1).
 /// @param payload Int64 payload (the step for step ranges).
 /// @return Attributes.
-inline nvtxEventAttributes_t attributes(String message, ProfileCategory category, BigInt payload) noexcept
+static inline nvtxEventAttributes_t attributes(String message, ProfileCategory category, BigInt payload) noexcept
 {
     nvtxEventAttributes_t a{};
     a.version = NVTX_VERSION;
@@ -104,7 +100,7 @@ inline nvtxEventAttributes_t attributes(String message, ProfileCategory category
 /// @param category Category.
 /// @param payload Int64 payload.
 /// @return Range id for `end`.
-inline RangeId start(String message, ProfileCategory category, BigInt payload = 0) noexcept
+static inline RangeId start(String message, ProfileCategory category, BigInt payload = 0) noexcept
 {
     const nvtxEventAttributes_t a = attributes(message, category, payload);
     return nvtxDomainRangeStartEx(domain(), &a);
@@ -112,20 +108,20 @@ inline RangeId start(String message, ProfileCategory category, BigInt payload = 
 
 /// @brief Close a range opened by `start`.
 /// @param id Range id.
-inline void end(RangeId id) noexcept { nvtxDomainRangeEnd(domain(), id); }
+static inline void end(RangeId id) noexcept { nvtxDomainRangeEnd(domain(), id); }
 
 /// @brief Push a nested range on the calling thread.
 /// @param message Registered message.
 /// @param category Category.
 /// @param payload Int64 payload.
-inline void push(String message, ProfileCategory category, BigInt payload = 0) noexcept
+static inline void push(String message, ProfileCategory category, BigInt payload = 0) noexcept
 {
     const nvtxEventAttributes_t a = attributes(message, category, payload);
     nvtxDomainRangePushEx(domain(), &a);
 }
 
 /// @brief Pop the innermost range pushed by `push` on the calling thread.
-inline void pop() noexcept { nvtxDomainRangePop(domain()); }
+static inline void pop() noexcept { nvtxDomainRangePop(domain()); }
 
 /// @brief RAII push/pop range on the calling thread.
 class Range
@@ -173,6 +169,4 @@ class Range
 
 #endif
 
-} // namespace nvtx
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::nvtx

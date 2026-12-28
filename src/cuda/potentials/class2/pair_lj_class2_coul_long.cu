@@ -19,7 +19,7 @@ namespace ATV::cuda
 {
 namespace
 {
-using Repulsion = potentials::class2::Repulsion;
+using potentials::class2::Repulsion;
 using Term = tile::Sum<tile::TypedLJForm<Repulsion>, tile::Coulomb>;
 } // namespace
 
@@ -38,9 +38,13 @@ PairLJClass2CoulLong::PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double
     for (int d = 0; d < 3; ++d)
     {
         for (double w : {lj_weights[d], coul_weights[d]})
+        {
             if (!std::isfinite(w) || w < 0 || w > 1)
+            {
                 throw std::invalid_argument("cuda::PairLJClass2CoulLong: "
                                             "special weights must be in [0,1]");
+            }
+        }
         lj_[d + 1] = lj_weights[d];
         coul_[d + 1] = coul_weights[d];
     }
@@ -56,15 +60,19 @@ void PairLJClass2CoulLong::build(const BuildContext& ctx)
     const auto& f = ctx.frame;
     const std::vector<int> types = internal::host_types(f, who);
     if (f.n_atoms() > 0 && !f.atoms.charge)
+    {
         throw std::invalid_argument(who +
                                     ": real-space Coulomb needs the charge "
                                     "column; " +
                                     atom_field_how_to("charge"));
+    }
     table_.build(internal::type_span(types));
     const int nt = table_.n_types();
     for (int t : types)
+    {
         if (table_(t, t).cut_lj == 0)
             throw std::invalid_argument(who + ": supply a diagonal row for atom type " + std::to_string(t));
+    }
     tail_pref_ = tail_ ? table_.tail(internal::type_counts(types, nt)) : LJTail{};
     state_ = std::make_unique<State>();
     const potentials::CoulKernel coul{ctx.runtime.units.coulomb_constant(), alpha_, cut_coul_ * cut_coul_};
@@ -86,11 +94,14 @@ void PairLJClass2CoulLong::compute(const LaunchContext& ctx)
     if (!internal::screened_pair_ready(ctx, "cuda::PairLJClass2CoulLong"))
         return;
     auto& f = ctx.frame;
-    state_->tiles.compute(ctx, force_t(cutoff_ * cutoff_), alpha_, force_t(cut_coul_ * cut_coul_));
+    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_ * cutoff_), alpha_,
+                          static_cast<force_t>(cut_coul_ * cut_coul_));
     if (tail_)
+    {
         internal::launch_lj_tail(
             ctx.runtime.host_box, tail_pref_, energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested),
             ctx.stress_requested ? f.scalars->stress : nullptr, static_cast<cudaStream_t>(ctx.runtime.stream));
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

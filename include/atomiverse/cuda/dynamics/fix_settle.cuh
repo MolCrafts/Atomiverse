@@ -15,11 +15,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/stage.h"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief SETTLE: analytic rigid-water constraint, one thread per water.
@@ -59,29 +55,32 @@ class FixSettle : public cuda::Constraint, public cuda::ConstraintProvider, publ
     /// @brief Register one water by stable tags.
     void add_water(TagInt tag_O, TagInt tag_H1, TagInt tag_H2);
 
-    std::string name() const override { return "settle"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "settle"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +200)};
     }
 
-    const cuda::ConstraintProvider* as_constraint() const override { return this; }
-    BigInt n_constraints(const cpu::Frame& /*frame*/) const override { return 3 * static_cast<BigInt>(waters_.size()); }
+    [[nodiscard]] const cuda::ConstraintProvider* as_constraint() const override { return this; }
+    [[nodiscard]] BigInt n_constraints(const cpu::Frame& /*frame*/) const override
+    {
+        return 3 * static_cast<BigInt>(waters_.size());
+    }
     /// @brief Three per water, on the oxygen's type.
     void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override;
 
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double dt) override;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   private:
     struct Water
@@ -95,6 +94,4 @@ class FixSettle : public cuda::Constraint, public cuda::ConstraintProvider, publ
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

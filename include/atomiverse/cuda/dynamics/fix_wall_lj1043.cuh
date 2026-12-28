@@ -34,22 +34,22 @@ class FixWallLJ1043 : public cuda::Potential
     [[nodiscard]] double sigma() const noexcept { return sigma_; }       ///< Length [Å].
     [[nodiscard]] double cutoff() const noexcept { return cutoff_; }     ///< Interaction cutoff [Å].
 
-    std::string name() const override { return "fix_wall_lj1043"; }
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override;
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "fix_wall_lj1043"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
-    void build(const BuildContext&) override;
+    void build(const BuildContext& /*ctx*/) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const LaunchContext& ctx) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
     /// @brief Read the wall contribution after retrieval.
     /// @return Energy written on the last successful launch [eV].
-    double last_energy() const noexcept { return last_u_; }
+    [[nodiscard]] double last_energy() const noexcept { return last_u_; }
 
   private:
     int axis_;

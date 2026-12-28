@@ -32,7 +32,7 @@ __device__ int lookup(std::int64_t tag, const std::int64_t* keys, const int* sor
 {
     if (!count)
         return -1;
-    auto it = thrust::lower_bound(thrust::seq, keys, keys + count, tag);
+    const auto* it = thrust::lower_bound(thrust::seq, keys, keys + count, tag);
     return it != keys + count && *it == tag ? sorted[it - keys] : -1;
 }
 
@@ -80,7 +80,7 @@ __global__ void tether(Frame::Atoms a, int n, Box box, const internal::SpringOri
         }
     }
     using Reduce = cub::BlockReduce<double, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage storage;
+    __shared__ Reduce::TempStorage storage;
     double total = Reduce(storage).Sum(u);
     if (threadIdx.x == 0)
     {
@@ -125,18 +125,24 @@ void FixSpringSelf::invalidate_inputs(InputChange changes, const BuildContext& c
     auto a = ctx.frame.atoms;
     if (ctx.frame.n_ghost() || (n && (!a.tag || !a.image)))
         throw std::invalid_argument("FixSpringSelf: provide a full Frame with tags and images");
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int count = origins_.size();
     const bool initial = epoch_ == 0;
     thrust::device_vector<std::int64_t> keys(n);
-    thrust::device_vector<int> sorted(n), rows(n, -1), invalid(1);
+    thrust::device_vector<int> sorted(n);
+    thrust::device_vector<int> rows(n, -1);
+    thrust::device_vector<int> invalid(1);
     if (n)
     {
         if (initial)
+        {
             snapshot<<<grid_size(n), kDefaultBlock, 0, stream>>>(a, n, ctx.runtime.host_box, !type_, type_.value_or(0),
                                                                  origins_.data().get(), rows.data().get());
+        }
         else
+        {
             thrust::sequence(rows.begin(), rows.end());
+        }
         size_t bytes = 0;
         auto sort = [&](void* temp) {
             ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(temp, bytes, a.tag, keys.data().get(), rows.data().get(),
@@ -147,9 +153,11 @@ void FixSpringSelf::invalidate_inputs(InputChange changes, const BuildContext& c
         sort(scratch.data().get());
     }
     if (n || count)
+    {
         match_tags<<<grid_size(std::max(n, count)), kDefaultBlock, 0, stream>>>(
             keys.data().get(), sorted.data().get(), n, origins_.data().get(), count,
             initial ? nullptr : rows.data().get(), invalid.data().get(), keys_.data().get(), sorted_.data().get());
+    }
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     int error = invalid[0];
     if (error & 1)
@@ -167,20 +175,21 @@ void FixSpringSelf::invalidate_inputs(InputChange changes, const BuildContext& c
 
 void FixSpringSelf::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    auto sum = sum_.data().get();
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* sum = sum_.data().get();
     ATV_CUDA_CHECK(cudaMemsetAsync(sum, 0, sizeof(double), stream));
     int n = ctx.frame.n_local();
     if (!n)
         return;
     tether<<<grid_size(n), kDefaultBlock, 0, stream>>>(
         ctx.frame.atoms, n, ctx.runtime.host_box, origins_.data().get(), keys_.data().get(), sorted_.data().get(),
-        origins_.size(), rows_.data().get(), k_, axes_[0] + 2 * axes_[1] + 4 * axes_[2], ctx.forces_requested,
-        ctx.frame.force_fault, sum, ctx.energy_requested ? &ctx.frame.scalars->energy : nullptr);
+        origins_.size(), rows_.data().get(), k_,
+        static_cast<int>(axes_[0]) + 2 * static_cast<int>(axes_[1]) + 4 * static_cast<int>(axes_[2]),
+        ctx.forces_requested, ctx.frame.force_fault, sum, ctx.energy_requested ? &ctx.frame.scalars->energy : nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
-void FixSpringSelf::on_retrieve(const BuildContext&) { energy_ = sum_[0]; }
-void FixSpringSelf::destroy(const DestroyContext&)
+void FixSpringSelf::on_retrieve(const BuildContext& /*ctx*/) { energy_ = sum_[0]; }
+void FixSpringSelf::destroy(const DestroyContext& /*ctx*/)
 {
     origins_ = decltype(origins_){};
     rows_ = decltype(rows_){};

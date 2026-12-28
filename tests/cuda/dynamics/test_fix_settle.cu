@@ -87,7 +87,8 @@ void check_coincident_pair(double hh, int moving, double speed)
     sim.set_observer(std::move(fix));
     sim.build();
     sim.run(f, 1);
-    const int first = (moving + 1) % 3, second = (moving + 2) % 3;
+    const int first = (moving + 1) % 3;
+    const int second = (moving + 2) % 3;
     for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
     {
         const auto v = f.span(key);

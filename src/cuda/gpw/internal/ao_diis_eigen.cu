@@ -18,13 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 namespace
 {
@@ -38,15 +32,19 @@ void check_cuda(cudaError_t e, const char* what)
 void check_cublas(cublasStatus_t s, const char* what)
 {
     if (s != CUBLAS_STATUS_SUCCESS)
+    {
         throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what +
-                                 " cublas status=" + std::to_string(int(s)));
+                                 " cublas status=" + std::to_string(static_cast<int>(s)));
+    }
 }
 
 void check_cusolver(cusolverStatus_t s, const char* what)
 {
     if (s != CUSOLVER_STATUS_SUCCESS)
+    {
         throw std::runtime_error(std::string("AoDiisEigenDevice: ") + what +
-                                 " cusolver status=" + std::to_string(int(s)));
+                                 " cusolver status=" + std::to_string(static_cast<int>(s)));
+    }
 }
 
 __global__ void add_diagonal_kernel(double* __restrict__ M, double lambda, int m)
@@ -105,7 +103,7 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m, int max_vectors
     const size_t nm = static_cast<size_t>(n) * m;
     const size_t mm = static_cast<size_t>(m) * m;
     // Scratch must cover n×n (commutator), n×m (X products), m×m (F′).
-    const size_t scratch = std::max(nn, std::max(nm, mm));
+    const size_t scratch = std::max({nn, nm, mm});
 
     check_cuda(ATV::cuda::device_malloc(&d_S_, nn * sizeof(double)), "malloc S");
     check_cuda(ATV::cuda::device_malloc(&d_X_, nm * sizeof(double)), "malloc X");
@@ -136,7 +134,7 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m, int max_vectors
                    "zero e_hist");
     }
 
-    cublasHandle_t blas;
+    cublasHandle_t blas = nullptr;
     check_cublas(cublasCreate(&blas), "cublasCreate");
     check_cublas(cublasSetStream(blas, stream_), "cublasSetStream");
     check_cublas(cublasSetPointerMode(blas, CUBLAS_POINTER_MODE_HOST), "cublasSetPointerMode");
@@ -149,7 +147,7 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m, int max_vectors
     check_cublas(cublasSetWorkspace(blas, d_blas_work_, bytes), "bind cuBLAS workspace");
 #endif
 
-    cusolverDnHandle_t sol;
+    cusolverDnHandle_t sol = nullptr;
     check_cusolver(cusolverDnCreate(&sol), "cusolverDnCreate");
     check_cusolver(cusolverDnSetStream(sol, stream_), "cusolverDnSetStream");
     cusolver_ = sol;
@@ -274,7 +272,7 @@ void AoDiisEigenDevice::reset()
 
 void AoDiisEigenDevice::form_error_()
 {
-    auto handle = static_cast<cublasHandle_t>(cublas_);
+    auto* handle = static_cast<cublasHandle_t>(cublas_);
     const int n = n_;
     const int m = m_;
     const double one = 1.0;
@@ -309,16 +307,21 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control, AoDiisEigenDevice
     if (!use_diis_)
         return;
     Pulay mixer(stream_, max_vectors_, control, d_c_);
-    const int nn = n_ * n_, mm = m_ * m_;
+    const int nn = n_ * n_;
+    const int mm = m_ * m_;
     auto push = [&](AoDiisEigenDevice& channel) {
         // Explicit single-step callers can pair channels after independent
         // steps. Check their cursor compatibility before any device mutation.
         if (!control)
         {
             if (channel.hist_count_ < max_vectors_)
+            {
                 ++channel.hist_count_;
+            }
             else
+            {
                 channel.hist_start_ = (channel.hist_start_ + 1) % max_vectors_;
+            }
         }
         // CPU DIISMixer duplicates the restricted residual for both spins.
         // Keep the same Gram scale relative to the unit constraint during
@@ -335,16 +338,18 @@ void AoDiisEigenDevice::diis_extrapolate_(ScfControl* control, AoDiisEigenDevice
     {
         mixer.mix(beta->d_H_, beta->d_H_hist_, nn, nn);
         if (!control)
+        {
             check_cuda(cudaMemcpyAsync(beta->d_c_, d_c_, pulay_bytes(max_vectors_), cudaMemcpyDeviceToDevice, stream_),
                        "paired Pulay cursor");
+        }
     }
 }
 
 void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control, double* density, const double* physical_H)
 {
-    const bool shift = !physical_H && level_shift_ > 0.0 && have_C_ && n_occ_ > 0;
-    auto handle = static_cast<cublasHandle_t>(cublas_);
-    auto sol = static_cast<cusolverDnHandle_t>(cusolver_);
+    const bool shift = (physical_H == nullptr) && level_shift_ > 0.0 && have_C_ && n_occ_ > 0;
+    auto* handle = static_cast<cublasHandle_t>(cublas_);
+    auto* sol = static_cast<cusolverDnHandle_t>(cusolver_);
     const int n = n_;
     const int m = m_;
     const double one = 1.0;
@@ -379,7 +384,7 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control, double* de
             "gemm level-shift projector");
     }
 
-    auto* levels = static_cast<double*>(d_t3_);
+    auto* levels = d_t3_;
 #ifdef ATV_GPU_HIP
     // syevd in-place on d_Cp_ → eigenvectors; eig → d_eig_
     check_cusolver(cusolverDnDsyevd(sol, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, d_Cp_, m, levels,
@@ -387,13 +392,17 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control, double* de
                    "syevd");
 #else
     if (m > batched_rank_limit)
+    {
         solve_jacobi<double>(m, d_Cp_, d_sy_work_, levels, d_info_, control, jacobi_blocks_, stream_);
+    }
     else
+    {
         check_cusolver(cusolverDnXsyevBatched(sol, static_cast<cusolverDnParams_t>(solver_params_),
                                               CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, CUDA_R_64F, d_Cp_, m,
                                               CUDA_R_64F, levels, CUDA_R_64F, d_sy_work_, sy_lwork_, nullptr, 0,
                                               d_info_, 1),
                        "XsyevBatched");
+    }
 #endif
     if (control)
     {
@@ -510,7 +519,7 @@ void AoDiisEigenDevice::finalize_physical_force_state(const double* d_H)
         check_cuda(cudaMemsetAsync(d_W_, 0, bytes, stream_), "zero physical W");
         return;
     }
-    const auto handle = static_cast<cublasHandle_t>(cublas_);
+    auto* const handle = static_cast<cublasHandle_t>(cublas_);
     // d_t1_ is available after the canonical eigen.
     check_cublas(cublasDdgmm(handle, CUBLAS_SIDE_RIGHT, n_, n_occ_, d_C_, n_, d_eig_, 1, d_t1_, n_),
                  "weight physical occupied orbitals");
@@ -552,7 +561,4 @@ void AoDiisEigenDevice::download_eigenpair(double* eig_host, double* C_host) con
         throw std::runtime_error("AoDiisEigenDevice: syevd info=" + std::to_string(info));
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

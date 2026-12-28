@@ -84,33 +84,39 @@ __global__ void pair_bounds(Space d)
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= d.n * d.n)
         return;
-    double f = d.h[p], bound = 0;
+    double f = d.h[p];
+    double bound = 0;
     for (int j = 0; j < d.n; ++j)
         f -= 0.5 * d.eri(p / d.n, j, j, p % d.n);
     f /= 2 * d.occ;
     for (int r = 0; r < d.n; ++r)
+    {
         for (int s = 0; s < d.n; ++s)
             bound = fmax(bound, 0.5 * fabs(d.eri(p / d.n, p % d.n, r, s) + (r == s ? f : 0.)));
+    }
     d.maxima[p] = bound;
 }
 
 __global__ void marginal(Space d, int side, double cutoff, double* weights, int* flags)
 {
     using Sum = cub::BlockReduce<double, threads>;
-    __shared__ typename Sum::TempStorage scratch;
-    const int row = blockIdx.x, cols = d.state->count[1];
+    __shared__ Sum::TempStorage scratch;
+    const int row = blockIdx.x;
+    const int cols = d.state->count[1];
     double sum = 0;
     if (row < d.state->count[side])
+    {
         for (int j = threadIdx.x; j < d.state->count[1 - side]; j += threads)
         {
             double v = d.coeff[side ? j * cols + row : row * cols + j];
             sum += v * v;
         }
+    }
     double norm = sqrt(Sum(scratch).Sum(sum));
     if (!threadIdx.x)
     {
         weights[row] = norm;
-        flags[row] = norm > cutoff;
+        flags[row] = static_cast<int>(norm > cutoff);
     }
 }
 
@@ -153,7 +159,8 @@ __global__ void remap(Space d, int side, const int* flags, const Mask* keys)
         spin.remap[i] = i;
         return;
     }
-    int lo = 0, hi = c.next[side];
+    int lo = 0;
+    int hi = c.next[side];
     if (flags[i])
     {
         Mask old = spin.masks[i];
@@ -161,9 +168,13 @@ __global__ void remap(Space d, int side, const int* flags, const Mask* keys)
         {
             int mid = (lo + hi) / 2;
             if (keys[mid] < old)
+            {
                 lo = mid + 1;
+            }
             else
+            {
                 hi = mid;
+            }
         }
     }
     spin.remap[i] = flags[i] ? lo : -1;
@@ -176,7 +187,8 @@ __global__ void scatter(Space d)
     auto& c = *d.state;
     if (t >= d.active() || c.failure)
         return;
-    int a = d.spin[0].remap[t / c.count[1]], b = d.spin[1].remap[t % c.count[1]];
+    int a = d.spin[0].remap[t / c.count[1]];
+    int b = d.spin[1].remap[t % c.count[1]];
     if (a >= 0 && b >= 0)
         d.direction[a * c.next[1] + b] = d.coeff[t];
 }
@@ -191,7 +203,7 @@ __global__ void begin_solve(Space d, double decay, double tol)
         stable &= 100 * abs(c.next[side] - c.count[side]) < c.count[side];
         c.count[side] = c.next[side];
     }
-    c.final = c.cycles && (stable || c.cycles >= d.n);
+    c.final = (c.cycles != 0) && (stable || c.cycles >= d.n);
     c.tolerance = c.final ? tol : fmax(c.tolerance * decay, 100 * tol);
     c.k = c.iterations = 0;
     c.previous = 0;
@@ -201,7 +213,9 @@ __global__ void begin_solve(Space d, double decay, double tol)
 // A warp compacts each row in target order, singles followed by doubles.
 __global__ void connect(Space d)
 {
-    int side = blockIdx.y, row = blockIdx.x, lane = threadIdx.x;
+    int side = blockIdx.y;
+    int row = blockIdx.x;
+    int lane = threadIdx.x;
     int count = d.state->count[side];
     if (row >= count || d.state->failure)
         return;
@@ -229,12 +243,14 @@ __global__ void connect(Space d)
         {
             int l = base + lane;
             Mask t = l < count ? spin.masks[l] : s;
-            Mask holes = s & ~t, parts = t & ~s;
+            Mask holes = s & ~t;
+            Mask parts = t & ~s;
             bool match = __popcll(holes) == rank;
-            unsigned bits = __ballot_sync(~0u, match);
+            unsigned bits = __ballot_sync(~0u, static_cast<int>(match));
             if (match)
             {
-                int i = first(holes), a = first(parts);
+                int i = first(holes);
+                int a = first(parts);
                 int sign = internal::excitation_sign(s, i, a);
                 double v = 0;
                 if (rank == 1)
@@ -248,7 +264,8 @@ __global__ void connect(Space d)
                 }
                 else
                 {
-                    int j = first(holes & (holes - 1)), b = first(parts & (parts - 1));
+                    int j = first(holes & (holes - 1));
+                    int b = first(parts & (parts - 1));
                     sign *= internal::excitation_sign(s ^ (Mask{1} << i) ^ (Mask{1} << a), j, b);
                     v = d.eri(i, a, j, b) - d.eri(i, b, j, a);
                 }
@@ -266,24 +283,30 @@ __global__ void diagonal(Space d)
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= d.active() || d.state->failure)
         return;
-    int i = t / d.state->count[1], j = t % d.state->count[1];
-    auto a = d.spin[0], b = d.spin[1];
+    int i = t / d.state->count[1];
+    int j = t % d.state->count[1];
+    auto a = d.spin[0];
+    auto b = d.spin[1];
     double v = a.energy[i] + b.energy[j];
     for (Mask p = a.masks[i]; p; p &= p - 1)
+    {
         for (Mask q = b.masks[j]; q; q &= q - 1)
             v += d.eri(first(p), first(p), first(q), first(q));
+    }
     d.diag[t] = v;
 }
 __global__ void seed(Space d, cudaGraphConditionalHandle inner)
 {
     using Min = cub::BlockReduce<cub::KeyValuePair<int, double>, threads>;
-    __shared__ typename Min::TempStorage scratch;
+    __shared__ Min::TempStorage scratch;
     if (!d.state->cycles && !d.state->failure)
     {
         cub::KeyValuePair<int, double> best(0, d.diag[0]);
         for (int t = threadIdx.x; t < d.active(); t += threads)
+        {
             if (d.diag[t] < best.value)
                 best = {t, d.diag[t]};
+        }
         auto result = Min(scratch).Reduce(best, cub::ArgMin());
         if (!threadIdx.x)
         {
@@ -294,7 +317,7 @@ __global__ void seed(Space d, cudaGraphConditionalHandle inner)
         }
     }
     if (!threadIdx.x)
-        cudaGraphSetConditional(inner, !d.state->failure);
+        cudaGraphSetConditional(inner, static_cast<unsigned int>(!d.state->failure));
 }
 
 __global__ void normalize(Space d)
@@ -304,19 +327,22 @@ __global__ void normalize(Space d)
         return;
     double v = t < d.active() ? d.direction[t] / d.state->length : 0.;
     d.direction[t] = v;
-    d.basis[std::size_t(d.state->k) * d.size + t] = v;
+    d.basis[static_cast<std::size_t>(d.state->k) * d.size + t] = v;
 }
 
 // One warp gathers one output determinant. No atomics on amplitudes.
 __global__ void action(Space d)
 {
-    int t = (blockIdx.x * blockDim.x + threadIdx.x) / 32, lane = threadIdx.x % 32;
+    int t = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
+    int lane = threadIdx.x % 32;
     if (t >= d.size)
         return;
     double sum = 0;
     if (t < d.active())
     {
-        int cols = d.state->count[1], i = t / cols, j = t % cols;
+        int cols = d.state->count[1];
+        int i = t / cols;
+        int j = t % cols;
         if (!lane)
             sum = d.diag[t] * d.direction[t];
         for (int side = 0; side < 2; ++side)
@@ -329,8 +355,10 @@ __global__ void action(Space d)
                 auto link = spin.links[row * d.cap + l];
                 double v = link.value;
                 if (l < spin.singles[row])
+                {
                     for (Mask p = spectator; p; p &= p - 1)
                         v += d.g[(link.pair * d.n + first(p)) * d.n + first(p)];
+                }
                 sum += link.sign * v * d.direction[side ? i * cols + link.target : link.target * cols + j];
             }
         }
@@ -347,14 +375,15 @@ __global__ void action(Space d)
     if (!lane)
     {
         d.image[t] = sum;
-        d.images[std::size_t(d.state->k) * d.size + t] = sum;
+        d.images[static_cast<std::size_t>(d.state->k) * d.size + t] = sum;
     }
 }
 
 // Pad with a diagonal above the active block's induced infinity norm.
 __global__ void project(Space d)
 {
-    int i = threadIdx.x, m = d.state->k + 1;
+    int i = threadIdx.x;
+    int m = d.state->k + 1;
     if (i < m)
         d.projected[(m - 1) * d.width + i] = d.dots[i];
     __syncthreads();
@@ -400,17 +429,23 @@ __global__ void advance(Space d, int limit, cudaGraphConditionalHandle inner)
 {
     auto& c = *d.state;
     if (++c.k >= min(d.width, d.active()))
+    {
         c.k = 0;
+    }
     else if (c.length < 1e-14 && !c.stop)
     {
         if (c.norm < sqrt(c.tolerance))
+        {
             c.stop = true;
+        }
         else
+        {
             c.failure = dependent;
+        }
     }
     if (!c.stop && !c.failure && c.iterations >= limit)
         c.failure = exhausted;
-    cudaGraphSetConditional(inner, !c.failure && !c.stop);
+    cudaGraphSetConditional(inner, static_cast<unsigned int>(!c.failure && !c.stop));
 }
 __global__ void restart(Space d)
 {
@@ -420,7 +455,7 @@ __global__ void restart(Space d)
     d.direction[t] = d.coeff[t];
     for (int j = 0; j < d.width; ++j)
     {
-        auto off = std::size_t(j) * d.size + t;
+        auto off = static_cast<std::size_t>(j) * d.size + t;
         d.basis[off] = d.images[off] = 0;
     }
 }
@@ -430,7 +465,7 @@ __global__ void finish(Space d, double tol, cudaGraphConditionalHandle outer)
     if (!c.final)
         ++c.cycles;
     c.skip_selection = (c.count[0] == d.full && c.count[1] == d.full) || fabs(c.energy - c.last_macro) < 1000 * tol;
-    cudaGraphSetConditional(outer, !c.final && !c.failure);
+    cudaGraphSetConditional(outer, static_cast<unsigned int>(!c.final && !c.failure));
 }
 
 void library(int status, const char* operation)
@@ -477,7 +512,7 @@ struct Workspace
             cusolverDnDestroy(solver);
         if (blas)
             cublasDestroy(blas);
-        for (auto p : arrays)
+        for (auto* p : arrays)
             cudaFree(p);
     }
     void begin(cudaGraph_t body, cudaStream_t stream, cudaGraphNode_t* after = nullptr)
@@ -510,7 +545,8 @@ cudaGraph_t while_body(cudaGraph_t graph, cudaGraphConditionalHandle handle, cud
 
 void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
 {
-    int n = ws.n, occ = ws.n_occ;
+    int n = ws.n;
+    int occ = ws.n_occ;
     if (n < 1 || n > cpu::scf::internal::selected_ci_max_orbitals || occ < 1 || occ > n || !ws.C || !ws.ERI ||
         !ws.Hcore || !ws.d_V_nuc)
         throw std::invalid_argument("SelectedCI: require live RHF integrals and 1 to 56 MOs");
@@ -526,7 +562,7 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     const int stride = 1 + holes + holes * (occ - 1) * (n - occ - 1) / 4;
     const int keys = cap * stride;
     const int blocks = (size + threads - 1) / threads;
-    const std::size_t vectors = std::size_t(size) * width;
+    const std::size_t vectors = static_cast<std::size_t>(size) * width;
     auto* c = d.state = w.allocate<Control>(1);
     for (auto& spin : d.spin)
     {
@@ -542,17 +578,20 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     auto* weights = w.allocate<double>(cap);
     auto* input = w.allocate<Mask>(keys);
     auto* sorted = w.allocate<Mask>(keys);
-    std::size_t scan = 0, sort = 0, unique = 0;
+    std::size_t scan = 0;
+    std::size_t sort = 0;
+    std::size_t unique = 0;
     ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, scan, flags, offsets, cap, stream));
     ATV_CUDA_CHECK(cub::DeviceRadixSort::SortKeys(nullptr, sort, input, sorted, keys, 0, 64, stream));
     ATV_CUDA_CHECK(cub::DeviceSelect::Unique(nullptr, unique, sorted, input, c->next, keys, stream));
     auto* temp = w.allocate<char>(std::max({scan, sort, unique}));
-    int square = n * n, fourth = square * square;
+    int square = n * n;
+    int fourth = square * square;
     d.h = w.allocate<double>(square);
     d.g = w.allocate<double>(fourth);
     d.maxima = w.allocate<double>(square);
     auto* ping = w.allocate<double>(fourth);
-    for (auto p : {&d.coeff, &d.diag, &d.direction, &d.image})
+    for (auto* p : {&d.coeff, &d.diag, &d.direction, &d.image})
         *p = w.allocate<double>(size);
     d.basis = w.allocate<double>(vectors);
     d.images = w.allocate<double>(vectors);
@@ -577,7 +616,8 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
 
     // A^T C contracts the fastest AO axis and puts its MO last. One full
     // rotation restores the original index order without a transpose kernel.
-    const double one = 1, zero = 0;
+    const double one = 1;
+    const double zero = 0;
     auto rotate = [&](const double* a, double* b, int rows) {
         library(cublasDgemm(w.blas, CUBLAS_OP_T, CUBLAS_OP_N, rows, n, n, &one, a, n, ws.C, n, &zero, b, rows),
                 "AO to MO");
@@ -594,10 +634,12 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     ATV_CUDA_CHECK(cudaGetLastError());
 
     ATV_CUDA_CHECK(cudaGraphCreate(&w.graph, 0));
-    cudaGraphConditionalHandle outer, inner;
-    cudaGraphNode_t macro, iteration;
+    cudaGraphConditionalHandle outer;
+    cudaGraphConditionalHandle inner;
+    cudaGraphNode_t macro;
+    cudaGraphNode_t iteration;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&outer, w.graph, 1, cudaGraphCondAssignDefault));
-    auto body = while_body(w.graph, outer, macro, {});
+    auto* body = while_body(w.graph, outer, macro, {});
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&inner, body, 0, cudaGraphCondAssignDefault));
     w.begin(body, stream);
     for (int side = 0; side < 2; ++side)
@@ -664,7 +706,7 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     ATV_CUDA_CHECK(cudaGraphLaunch(w.exec, stream));
 
     Control host{};
-    double nuclear;
+    double nuclear = 0.0;
     auto retrieve = [&](auto* dst, const auto* src, std::size_t len) {
         ATV_CUDA_CHECK(cudaMemcpyAsync(dst, src, len * sizeof(*src), cudaMemcpyDeviceToHost, stream));
     };

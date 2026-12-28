@@ -102,7 +102,8 @@ Primal primal(cpu::xc::XCType type, const std::vector<Point>& points, const Mat3
 {
     const double determinant = F.det();
     const auto map = F.inverse().transpose();
-    long double sum = 0, gp = 0;
+    long double sum = 0;
+    long double gp = 0;
     double minrho = 1e9;
     for (const auto& p : points)
     {
@@ -114,8 +115,8 @@ Primal primal(cpu::xc::XCType type, const std::vector<Point>& points, const Mat3
         gp += (xc.vsigma_aa + .5 * xc.vsigma_ab) * sigma;
         minrho = std::min(minrho, rho);
     }
-    return {double(sum * volume * determinant / points.size()), double(gp * volume * determinant / points.size()),
-            minrho};
+    return {static_cast<double>(sum * volume * determinant / points.size()),
+            static_cast<double>(gp * volume * determinant / points.size()), minrho};
 }
 std::array<double, 7> cpu_tensor(cpu::xc::XCType type, const host::GVectorList& g, const std::vector<C>& rho,
                                  double volume)
@@ -156,21 +157,27 @@ Primal primal(cpu::xc::XCType type, const std::vector<Point>& points, const Mat3
 {
     double det = F.det();
     auto map = F.inverse().transpose();
-    long double energy = 0, gp = 0, cross = 0;
+    long double energy = 0;
+    long double gp = 0;
+    long double cross = 0;
     double minrho = 1e9;
     for (const auto& p : points)
     {
-        double a = p.rho[0] / det, b = p.rho[1] / det;
-        auto ga = (map * p.gradient[0]) / det, gb = (map * p.gradient[1]) / det;
-        double aa = ga.norm_squared(), ab = ga.dot(gb), bb = gb.norm_squared();
+        double a = p.rho[0] / det;
+        double b = p.rho[1] / det;
+        auto ga = (map * p.gradient[0]) / det;
+        auto gb = (map * p.gradient[1]) / det;
+        double aa = ga.norm_squared();
+        double ab = ga.dot(gb);
+        double bb = gb.norm_squared();
         auto xc = cpu::xc::evaluate_xc(type, a, b, aa, ab, bb);
         energy += xc.energy_density;
         gp += 2 * xc.vsigma_aa * aa + 2 * xc.vsigma_ab * ab + 2 * xc.vsigma_bb * bb;
         cross += 2 * xc.vsigma_ab * ab;
-        minrho = std::min(minrho, std::min(a, b));
+        minrho = std::min({minrho, a, b});
     }
     double dv = volume * det / points.size();
-    return {double(energy * dv), double(gp * dv), minrho, double(cross * dv)};
+    return {static_cast<double>(energy * dv), static_cast<double>(gp * dv), minrho, static_cast<double>(cross * dv)};
 }
 std::vector<Point> points_from(const host::GVectorList& g, const std::array<std::vector<C>, 2>& rho, int qx, int qy,
                                int qz)
@@ -178,7 +185,9 @@ std::vector<Point> points_from(const host::GVectorList& g, const std::array<std:
     std::vector<Point> points;
     points.reserve(qx * qy * qz);
     for (int z = 0; z < qz; ++z)
+    {
         for (int y = 0; y < qy; ++y)
+        {
             for (int x = 0; x < qx; ++x)
             {
                 Point p{};
@@ -187,22 +196,26 @@ std::vector<Point> points_from(const host::GVectorList& g, const std::array<std:
                     C value{};
                     std::array<C, 3> gradient{};
                     for (int i = 0; i < g.count(); ++i)
+                    {
                         if (rho[s][i] != C{})
                         {
-                            auto term =
-                                rho[s][i] * std::polar(1., 2 * M_PI *
-                                                               (double(g.h[i]) * x / qx + double(g.k[i]) * y / qy +
-                                                                double(g.l[i]) * z / qz));
+                            auto term = rho[s][i] * std::polar(1., 2 * M_PI *
+                                                                       (static_cast<double>(g.h[i]) * x / qx +
+                                                                        static_cast<double>(g.k[i]) * y / qy +
+                                                                        static_cast<double>(g.l[i]) * z / qz));
                             value += term;
                             for (int d = 0; d < 3; ++d)
                                 gradient[d] += C{0, g.g[i][d]} * term;
                         }
+                    }
                     require(std::abs(value.imag()) < 1e-16, "Hermitian spin density");
                     p.rho[s] = value.real();
                     p.gradient[s] = {gradient[0].real(), gradient[1].real(), gradient[2].real()};
                 }
                 points.push_back(p);
             }
+        }
+    }
     return points;
 }
 std::array<double, 7> cpu_tensor(cpu::xc::XCType type, const host::GVectorList& g,
@@ -260,7 +273,9 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
     const std::array<std::array<int, 3>, 3> modes = {{{1, 0, 0}, {0, 1, 1}, {1, -1, 1}}};
     const std::array<C, 3> weights = {C{.0012, -.0009}, C{-.001, .00075}, C{.0006, .00045}};
     for (int l = -2; l <= 2; ++l)
+    {
         for (int k = -2; k <= 2; ++k)
+        {
             for (int h = -2; h <= 2; ++h)
             {
                 g.h.push_back(h);
@@ -279,31 +294,41 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
                 }
                 rho.push_back(z);
             }
-    const int qx = host::xc_quadrature_dimension(g.nx, true, g), qy = host::xc_quadrature_dimension(g.ny, true, g),
-              qz = host::xc_quadrature_dimension(g.nz, true, g);
+        }
+    }
+    const int qx = host::xc_quadrature_dimension(g.nx, true, g);
+    const int qy = host::xc_quadrature_dimension(g.ny, true, g);
+    const int qz = host::xc_quadrature_dimension(g.nz, true, g);
     std::vector<Point> points;
     points.reserve(qx * qy * qz);
     for (int z = 0; z < qz; ++z)
+    {
         for (int y = 0; y < qy; ++y)
+        {
             for (int x = 0; x < qx; ++x)
             {
                 C value{};
                 std::array<C, 3> gradient{};
                 for (int i = 0; i < g.count(); ++i)
+                {
                     if (rho[i] != C{})
                     {
-                        const auto term =
-                            rho[i] * std::polar(1., 2 * M_PI *
-                                                        (double(g.h[i]) * x / qx + double(g.k[i]) * y / qy +
-                                                         double(g.l[i]) * z / qz));
+                        const auto term = rho[i] * std::polar(1., 2 * M_PI *
+                                                                      (static_cast<double>(g.h[i]) * x / qx +
+                                                                       static_cast<double>(g.k[i]) * y / qy +
+                                                                       static_cast<double>(g.l[i]) * z / qz));
                         value += term;
                         for (int d = 0; d < 3; ++d)
                             gradient[d] += C{0, g.g[i][d]} * term;
                     }
+                }
                 require(std::abs(value.imag()) < 1e-16, "Hermitian density");
                 points.push_back({value.real(), {gradient[0].real(), gradient[1].real(), gradient[2].real()}});
             }
+        }
+    }
     std::vector<cufftDoubleComplex> device_rho;
+    device_rho.reserve(rho.size());
     for (auto z : rho)
         device_rho.push_back({z.real(), z.imag()});
     std::array<std::vector<double>, 3> physical;
@@ -345,8 +370,10 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
                 physical[d][i] = v[d];
         }
         for (int d = 0; d < 3; ++d)
+        {
             ATV_CUDA_CHECK(cudaMemcpyAsync(G[d], physical[d].data(), g.count() * sizeof(double), cudaMemcpyHostToDevice,
                                            gpu.stream));
+        }
     };
     auto run = [&](cpu::xc::XCType type, const Mat3& F) {
         setup(F);
@@ -367,23 +394,31 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
         close(ref.energy_ha, cpu[0], "CPU padded XC E");
         require(direct.minrho > .01, "strict positive density domain");
         require(std::abs(direct.gdotflux) > 1e-6, "isotropic gradient term distinguishable");
-        const int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
-        double cpu_error = 0, fd_error = 0, gpu_fd_error = 0, maxshear = 0;
+        const int a[6] = {0, 1, 2, 0, 0, 1};
+        const int b[6] = {0, 1, 2, 1, 2, 2};
+        double cpu_error = 0;
+        double fd_error = 0;
+        double gpu_fd_error = 0;
+        double maxshear = 0;
         for (int j = 0; j < 6; ++j)
         {
             cpu_error = std::max(cpu_error, std::abs(ref.virial_ha[3 * a[j] + b[j]] - cpu[j + 1]));
             close(ref.virial_ha[3 * a[j] + b[j]], cpu[j + 1], "CPU tensor");
         }
         for (int ab = 0; ab < 9; ++ab)
+        {
             if (ab / 3 != ab % 3)
                 maxshear = std::max(maxshear, std::abs(ref.virial_ha[ab]));
+        }
         require(maxshear > 1e-7, "nontrivial shear");
         for (double step : {1e-5, 3e-6})
         {
-            double local = 0, local_gpu = 0;
+            double local = 0;
+            double local_gpu = 0;
             for (int ab = 0; ab < 9; ++ab)
             {
-                double e[2], eg[2];
+                double e[2];
+                double eg[2];
                 for (int sign = 0; sign < 2; ++sign)
                 {
                     auto F = identity();
@@ -391,7 +426,8 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
                     e[sign] = primal(type, points, F, volume).energy;
                     eg[sign] = run(type, F).energy_ha;
                 }
-                const double fd = -(e[0] - e[1]) / (2 * step), fdg = -(eg[0] - eg[1]) / (2 * step);
+                const double fd = -(e[0] - e[1]) / (2 * step);
+                const double fdg = -(eg[0] - eg[1]) / (2 * step);
                 close(fd, ref.virial_ha[ab], "independent primal all9 affine FD");
                 close(fdg, ref.virial_ha[ab], "device production energy all9 affine FD");
                 local = std::max(local, std::abs(fd - ref.virial_ha[ab]));
@@ -401,7 +437,7 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
             gpu_fd_error = std::max(gpu_fd_error, local_gpu);
             std::printf("PBE_XC_FD model=%d h=%.17g "
                         "independent_max_Ha=%.17g device_max_Ha=%.17g\n",
-                        int(type), step, local, local_gpu);
+                        static_cast<int>(type), step, local, local_gpu);
         }
         auto rotation = identity();
         rotation(0, 0) = std::cos(.37);
@@ -411,20 +447,24 @@ TEST(XcFrozenVirial, EvaluatePbeFrozenVirialMatchesAffineEnergyDerivative)
         const auto rotated = run(type, rotation);
         Mat3 W;
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 W(a, b) = ref.virial_ha[3 * a + b];
+        }
         const auto target = rotation * W * rotation.transpose();
         close(rotated.energy_ha, ref.energy_ha, "rotation E");
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 close(rotated.virial_ha[3 * a + b], target(a, b), "rotation W9");
+        }
         std::printf("PASS CUDA_PW_PBE_XC model=%d E_Ha=%.17g "
                     "CPU_tensor_error_Ha=%.17g independent_9FD_Ha=%.17g "
                     "device_9FD_Ha=%.17g isotropic_gradflux_Ha=%.17g minrho=%.17g "
                     "maxshear_Ha=%.17g base=%dx%dx%d quadrature=%dx%dx%d "
                     "explicit_bytes=%zu scf=0 bands=0\n",
-                    int(type), ref.energy_ha, cpu_error, fd_error, gpu_fd_error, direct.gdotflux, direct.minrho,
-                    maxshear, g.nx, g.ny, g.nz, qx, qy, qz, gpu.bytes);
+                    static_cast<int>(type), ref.energy_ha, cpu_error, fd_error, gpu_fd_error, direct.gdotflux,
+                    direct.minrho, maxshear, g.nx, g.ny, g.nz, qx, qy, qz, gpu.bytes);
     }
 }
 
@@ -451,7 +491,9 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
     const std::array<std::array<int, 3>, 3> modes = {{{1, 0, 0}, {0, 1, 1}, {1, -1, 1}}};
     const std::array<C, 3> weights = {C{.0012, -.0009}, C{-.001, .00075}, C{.0006, .00045}};
     for (int l = -2; l <= 2; ++l)
+    {
         for (int k = -2; k <= 2; ++k)
+        {
             for (int h = -2; h <= 2; ++h)
             {
                 g.h.push_back(h);
@@ -478,16 +520,20 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
                     beta = {.0003, -.0002};
                 rho[1].push_back(beta);
             }
+        }
+    }
     const cpu::xc::XCType types[] = {cpu::xc::XCType::LSDA,   cpu::xc::XCType::PZ81,   cpu::xc::XCType::PBE,
                                      cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE,
                                      cpu::xc::XCType::PW86PBE};
     for (auto type : types)
     {
         const bool gga = cpu::xc::has_pbe_correlation(type);
-        const int qx = host::xc_quadrature_dimension(g.nx, gga, g), qy = host::xc_quadrature_dimension(g.ny, gga, g),
-                  qz = host::xc_quadrature_dimension(g.nz, gga, g);
+        const int qx = host::xc_quadrature_dimension(g.nx, gga, g);
+        const int qy = host::xc_quadrature_dimension(g.ny, gga, g);
+        const int qz = host::xc_quadrature_dimension(g.nz, gga, g);
         const auto points = points_from(g, rho, qx, qy, qz);
-        double mincross = 0, averagecross = 0;
+        double mincross = 0;
+        double averagecross = 0;
         for (const auto& p : points)
         {
             double ab = p.gradient[0].dot(p.gradient[1]);
@@ -497,16 +543,22 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
         require(mincross < -1e-7 && averagecross < -1e-7, "nontrivial negative raw spin cross invariant");
         std::array<std::vector<cufftDoubleComplex>, 2> device_rho;
         for (int spin = 0; spin < 2; ++spin)
+        {
             for (auto z : rho[spin])
                 device_rho[spin].push_back({z.real(), z.imag()});
+        }
         std::array<std::vector<double>, 3> physical;
         for (auto& v : physical)
             v.resize(g.count());
         std::array<std::array<std::vector<double>, 3>, 2> hostflux;
         if (gga)
+        {
             for (auto& spin : hostflux)
+            {
                 for (auto& axis : spin)
                     axis.resize(points.size());
+            }
+        }
         dev::FrozenOperatorVirial result{};
         Resources gpu;
         dev::FFTPlan3D fft(qx, qy, qz, gpu.stream);
@@ -528,11 +580,13 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
             w.rho[spin] = gpu.alloc<double>(fft.nr());
             w.v[spin] = gpu.alloc<double>(fft.nr());
             if (gga)
+            {
                 for (int d = 0; d < 3; ++d)
                 {
                     w.raw_gradient[spin][d] = gpu.alloc<double>(fft.nr());
                     w.flux[spin][d] = gpu.alloc<double>(fft.nr());
                 }
+            }
         }
         w.epsilon = gpu.alloc<double>(fft.nr());
         w.energy = gpu.alloc<double>(1);
@@ -548,8 +602,10 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
                     physical[d][i] = v[d];
             }
             for (int d = 0; d < 3; ++d)
+            {
                 ATV_CUDA_CHECK(cudaMemcpyAsync(G[d], physical[d].data(), g.count() * sizeof(double),
                                                cudaMemcpyHostToDevice, gpu.stream));
+            }
         };
         auto run = [&](cpu::xc::XCType type, const Mat3& F) {
             setup(F);
@@ -564,9 +620,13 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
         if (gga)
         {
             for (int spin = 0; spin < 2; ++spin)
+            {
                 for (int d = 0; d < 3; ++d)
+                {
                     ATV_CUDA_CHECK(cudaMemcpyAsync(hostflux[spin][d].data(), w.flux[spin][d],
                                                    points.size() * sizeof(double), cudaMemcpyDeviceToHost, gpu.stream));
+                }
+            }
             ATV_CUDA_CHECK(cudaStreamSynchronize(gpu.stream));
             for (std::size_t i = 0; i < points.size(); ++i)
             {
@@ -577,8 +637,8 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
                     cpu::xc::evaluate_xc(type, p.rho[0], p.rho[1], ga.norm_squared(), ga.dot(gb), gb.norm_squared());
                 for (int d = 0; d < 3; ++d)
                 {
-                    double pa = 2 * v.vsigma_aa * ga[d] + v.vsigma_ab * gb[d],
-                           pb = 2 * v.vsigma_bb * gb[d] + v.vsigma_ab * ga[d];
+                    double pa = 2 * v.vsigma_aa * ga[d] + v.vsigma_ab * gb[d];
+                    double pb = 2 * v.vsigma_bb * gb[d] + v.vsigma_ab * ga[d];
                     flux_error =
                         std::max({flux_error, std::abs(hostflux[0][d][i] - pa), std::abs(hostflux[1][d][i] - pb)});
                 }
@@ -594,24 +654,32 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
             require(std::abs(direct.cross) > 1e-6, "nonzero spin cross contribution distinguishes factor");
         if (gga)
             require(std::abs(direct.gdotflux) > 1e-6, "isotropic gradient term distinguishable");
-        const int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
-        double cpu_error = 0, fd_error = 0, gpu_fd_error = 0, maxshear = 0;
+        const int a[6] = {0, 1, 2, 0, 0, 1};
+        const int b[6] = {0, 1, 2, 1, 2, 2};
+        double cpu_error = 0;
+        double fd_error = 0;
+        double gpu_fd_error = 0;
+        double maxshear = 0;
         for (int j = 0; j < 6; ++j)
         {
             cpu_error = std::max(cpu_error, std::abs(ref.virial_ha[3 * a[j] + b[j]] - cpu[j + 1]));
             close(ref.virial_ha[3 * a[j] + b[j]], cpu[j + 1], "CPU tensor");
         }
         for (int ab = 0; ab < 9; ++ab)
+        {
             if (ab / 3 != ab % 3)
                 maxshear = std::max(maxshear, std::abs(ref.virial_ha[ab]));
+        }
         if (gga)
             require(maxshear > 1e-7, "nontrivial shear");
         for (double step : {1e-5, 3e-6})
         {
-            double local = 0, local_gpu = 0;
+            double local = 0;
+            double local_gpu = 0;
             for (int ab = 0; ab < 9; ++ab)
             {
-                double e[2], eg[2];
+                double e[2];
+                double eg[2];
                 for (int sign = 0; sign < 2; ++sign)
                 {
                     auto F = identity();
@@ -619,7 +687,8 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
                     e[sign] = primal(type, points, F, volume).energy;
                     eg[sign] = run(type, F).energy_ha;
                 }
-                const double fd = -(e[0] - e[1]) / (2 * step), fdg = -(eg[0] - eg[1]) / (2 * step);
+                const double fd = -(e[0] - e[1]) / (2 * step);
+                const double fdg = -(eg[0] - eg[1]) / (2 * step);
                 close(fd, ref.virial_ha[ab], "independent primal all9 affine FD");
                 close(fdg, ref.virial_ha[ab], "device production energy all9 affine FD");
                 local = std::max(local, std::abs(fd - ref.virial_ha[ab]));
@@ -629,7 +698,7 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
             gpu_fd_error = std::max(gpu_fd_error, local_gpu);
             std::printf("SPIN_XC_FD model=%d h=%.17g "
                         "independent_max_Ha=%.17g device_max_Ha=%.17g\n",
-                        int(type), step, local, local_gpu);
+                        static_cast<int>(type), step, local, local_gpu);
         }
         auto rotation = identity();
         rotation(0, 0) = std::cos(.37);
@@ -639,21 +708,25 @@ TEST(XcFrozenVirial, EvaluateSpinFrozenVirialMatchesAffineEnergyDerivative)
         const auto rotated = run(type, rotation);
         Mat3 W;
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 W(a, b) = ref.virial_ha[3 * a + b];
+        }
         const auto target = rotation * W * rotation.transpose();
         close(rotated.energy_ha, ref.energy_ha, "rotation E");
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 close(rotated.virial_ha[3 * a + b], target(a, b), "rotation W9");
+        }
         std::printf("PASS CUDA_PW_SPIN_XC model=%d E_Ha=%.17g "
                     "CPU_tensor_error_Ha=%.17g independent_9FD_Ha=%.17g "
                     "device_9FD_Ha=%.17g isotropic_gradflux_Ha=%.17g minrho=%.17g "
                     "maxshear_Ha=%.17g base=%dx%dx%d quadrature=%dx%dx%d "
                     "flux_point_error=%.17g cross_term_Ha=%.17g min_cross=%.17g "
                     "average_cross=%.17g explicit_bytes=%zu scf=0 bands=0\n",
-                    int(type), ref.energy_ha, cpu_error, fd_error, gpu_fd_error, direct.gdotflux, direct.minrho,
-                    maxshear, g.nx, g.ny, g.nz, qx, qy, qz, flux_error, direct.cross, mincross, averagecross,
-                    gpu.bytes);
+                    static_cast<int>(type), ref.energy_ha, cpu_error, fd_error, gpu_fd_error, direct.gdotflux,
+                    direct.minrho, maxshear, g.nx, g.ny, g.nz, qx, qy, qz, flux_error, direct.cross, mincross,
+                    averagecross, gpu.bytes);
     }
 }

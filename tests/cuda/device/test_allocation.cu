@@ -34,7 +34,8 @@ TEST(Allocation, DeviceMallocCountsIntoOpenScope)
 
 TEST(AllocationScope, DestructorAddsTallyToInterruptedScope)
 {
-    cuda::AllocationTally outer, inner;
+    cuda::AllocationTally outer;
+    cuda::AllocationTally inner;
     char* p = nullptr;
     char* q = nullptr;
     {

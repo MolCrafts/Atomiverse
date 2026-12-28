@@ -139,8 +139,10 @@ std::size_t multiply(std::size_t a, std::size_t b)
 void check_blas(cublasStatus_t status)
 {
     if (status != CUBLAS_STATUS_SUCCESS)
+    {
         throw std::runtime_error("cuda::scf::MP2: cuBLAS failed (status " + std::to_string(static_cast<int>(status)) +
                                  ")");
+    }
 }
 
 } // namespace
@@ -172,8 +174,10 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale, doubl
 {
     if (ws.n <= 0 || ws.n_occ < 0 || ws.n_occ > ws.n || frozen < 0 || frozen > ws.n_occ || !ws.C || !ws.eig ||
         !ws.ERI || !frame.scalars)
+    {
         throw std::invalid_argument("cuda::scf::MP2: require device C/energies/ERI/Frame scalars and "
                                     "0 <= frozen <= n_occ <= n_AO");
+    }
     if (!std::isfinite(os_scale) || !std::isfinite(ss_scale))
         throw std::invalid_argument("cuda::scf::MP2: spin scales must be finite");
 
@@ -197,17 +201,20 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale, doubl
     if (beta)
     {
         if (frozen || !beta->C || !beta->eig || beta->n_occ < 0 || beta->n_occ > n_)
+        {
             throw std::invalid_argument("cuda::scf::MP2: require all-electron "
                                         "UHF with valid beta orbitals");
+        }
         append(ws, *beta, false);
         append(*beta, *beta, true);
     }
-    restricted_ = !beta;
+    restricted_ = (beta == nullptr);
     const std::size_t n2 = count_ ? multiply(n_, n_) : 0;
     const std::size_t first_count = multiply(n2, n_);
     if (first_count > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         throw std::length_error("cuda::scf::MP2: AO cube exceeds cuBLAS int dimensions");
-    std::size_t free_bytes = 0, total_bytes = 0;
+    std::size_t free_bytes = 0;
+    std::size_t total_bytes = 0;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total_bytes));
     const auto limit = std::min(budget, free_bytes - free_bytes / 5);
     constexpr auto fixed = sizeof(Packet) + sizeof(Channels) + sizeof(unsigned);
@@ -219,7 +226,8 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale, doubl
         tile_width_ = std::max(tile_width_, blocks_[k].oi - frozen_);
         second_count = std::max(second_count, multiply(n2, n_ - blocks_[k].oi));
     }
-    std::size_t first_bytes = 0, second_bytes = 0;
+    std::size_t first_bytes = 0;
+    std::size_t second_bytes = 0;
     if (count_)
     {
         // Bounding B*N^3 also bounds all BLAS strides and CUB term counts.
@@ -251,8 +259,10 @@ void MP2Device::build(const SCFWorkspace& ws, int frozen, double os_scale, doubl
             --tile_width_;
         }
         if (!tile_width_)
+        {
             throw std::length_error("cuda::scf::MP2: occupied-tiled scratch exceeds "
                                     "workspace_budget_bytes or available memory");
+        }
         first_bytes = multiply(first_count * tile_width_, sizeof(double));
         second_bytes = multiply(second_count * tile_width_, sizeof(double));
     }
@@ -294,7 +304,8 @@ void MP2Device::evaluate(const SCFWorkspace& ws, cuda::Frame& frame, cudaStream_
 
     const int n2 = first_ ? n_ * n_ : 0;
     const int n3 = first_ ? n2 * n_ : 0;
-    const double one = 1.0, zero = 0.0;
+    const double one = 1.0;
+    const double zero = 0.0;
     for (int k = 0; k < count_;)
     {
         const auto& left = blocks_[k];
@@ -316,7 +327,8 @@ void MP2Device::evaluate(const SCFWorkspace& ws, cuda::Frame& frame, cudaStream_
             for (int t = k; t < end; ++t)
             {
                 const auto& spin = blocks_[t];
-                const int no = spin.oj - frozen_, nb = n_ - spin.oj;
+                const int no = spin.oj - frozen_;
+                const int nb = n_ - spin.oj;
                 // Keep second_[i,a,lambda,sigma] for both right spins.
                 // [i,a,j,sigma] and [i,a,j,b] fit together in first_
                 // because no*(N+nb) <= (N-nb)*(N+nb) <= N^2.
@@ -351,8 +363,10 @@ void MP2Device::validate(cudaStream_t stream) const
         throw std::logic_error("cuda::scf::MP2: no prepared result storage");
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (std::exchange(*h_status_, 0u))
+    {
         throw std::invalid_argument("cuda::scf::MP2: non-negative/non-finite "
                                     "orbital denominator or non-finite result");
+    }
 }
 
 cpu::scf::MP2Result MP2Device::result(cudaStream_t stream, double& reference_energy)
@@ -426,8 +440,10 @@ int MP2::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
         throw std::logic_error("cuda::scf::MP2: moved-from reference");
     mf_->energy_available_ = false;
     if (ctx.exec.forces_requested)
+    {
         throw std::invalid_argument("cuda::scf::MP2: nuclear forces are not implemented; mount in an "
                                     "energy-only phase");
+    }
     try
     {
         return mf_->drive_loop_(ctx, frame, budget, false, false, this, true);
@@ -441,7 +457,7 @@ int MP2::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget)
 
 void MP2::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool accumulate)
 {
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     // A nested solve keeps the scratch next to the workspace of its RHF.
     if (!device_)
     {
@@ -452,7 +468,7 @@ void MP2::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Fram
     device_->begin(frame, accumulate, stream);
 }
 
-void MP2::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool)
+void MP2::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool /*unused*/)
 {
     // A nested evaluator publishes only to the parent's device Frame, and
     // `retrieve_nested` reports an invalid result at the end of the run.
@@ -477,8 +493,10 @@ double MP2::retrieve_result_(cuda::Context& ctx)
 cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write, const cpu::scf::SCFInitialGuess* guess)
 {
     if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic",
                                   [&](cpu::Frame& native) { return solve_(native, write, guess); });
+    }
     if (uhf_)
     {
         uhf_->solve_(frame, this, guess);
@@ -499,9 +517,13 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write, const cpu::scf::S
         ctx.exec.stress_requested = false;
         mf_->drive_loop_(ctx, mf_->backend_->frame(), mf_->max_iter(), false, true, this, false);
         if (write)
+        {
             mf_->teardown_pass(frame, false);
+        }
         else
+        {
             mf_->release_backend_();
+        }
     }
     catch (...)
     {

@@ -45,18 +45,12 @@
 #include <type_traits>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
-static_assert(std::is_same<AccReal, double>::value, "cuda::pw::internal::DeviceDensity assumes ATV_REAL_WORK=double "
-                                                    "— every host↔device copy reinterprets std::complex<AccReal> as "
-                                                    "cufftDoubleComplex");
+static_assert(std::is_same_v<AccReal, double>, "cuda::pw::internal::DeviceDensity assumes ATV_REAL_WORK=double "
+                                               "— every host↔device copy reinterprets std::complex<AccReal> as "
+                                               "cufftDoubleComplex");
 static_assert(sizeof(std::complex<double>) == sizeof(cufftDoubleComplex),
               "std::complex<double> must be layout-compatible with "
               "cufftDoubleComplex for the raw G-sphere copies");
@@ -134,7 +128,9 @@ __global__ void project_potential(const cufftDoubleComplex* half, const int* off
     const int offset = offsets[i];
     const size_t j = offset < 0 ? ~offset : offset;
     const double sign = offset < 0 ? -1.0 : 1.0;
-    const auto x = half[j], y = half[j + nc], z = half[j + 2 * nc];
+    const auto x = half[j];
+    const auto y = half[j + nc];
+    const auto z = half[j + 2 * nc];
     const auto v = half[j + 3 * nc];
     const double re = gx[i] * x.x + gy[i] * y.x + gz[i] * z.x;
     const double im = gx[i] * x.y + gy[i] * y.y + gz[i] * z.y;
@@ -184,8 +180,10 @@ __device__ bool solve_bordered(double* matrix, int order, double* coefficients)
     {
         int pivot = col;
         for (int row = col + 1; row < order; ++row)
+        {
             if (fabs(matrix[row * stride + col]) > fabs(matrix[pivot * stride + col]))
                 pivot = row;
+        }
         auto* top = matrix + col * stride;
         auto* best = matrix + pivot * stride;
         if (!isfinite(best[col]) || best[col] == 0)
@@ -283,7 +281,8 @@ __global__ void pw_pulay_combine_kernel(cufftDoubleComplex* __restrict__ rho,
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig >= n_g)
         return;
-    double acc_r = 0.0, acc_i = 0.0;
+    double acc_r = 0.0;
+    double acc_i = 0.0;
     for (int i = 0; i < m; ++i)
     {
         const int slot = (hist_start + i) % max_depth;
@@ -330,7 +329,8 @@ __global__ void pw_reduce_terms_kernel(const cufftDoubleComplex* __restrict__ rh
         acc[0] += r.x * h.x + r.y * h.y;
         acc[1] += r.x * x.x + r.y * x.y;
         acc[2] += r.x * p.x + r.y * p.y;
-        const double dr = r.x - o.x, di = r.y - o.y;
+        const double dr = r.x - o.x;
+        const double di = r.y - o.y;
         acc[3] += dr * dr + di * di;
     }
 
@@ -345,9 +345,11 @@ __global__ void pw_reduce_terms_kernel(const cufftDoubleComplex* __restrict__ rh
             __syncthreads();
         }
         if (threadIdx.x == 0)
+        {
             // kReduceBlocks, not gridDim.x: the stride must match what
             // pw_reduce_finalize_kernel reads, by contract not by launch.
             partials[lane * kReduceBlocks + blockIdx.x] = s[0];
+        }
         // Write-after-read fence: thread 0's read of s[0] must complete on
         // every lane before the next iteration overwrites s[threadIdx.x].
         __syncthreads();
@@ -400,8 +402,10 @@ T* device_alloc(size_t n)
 inline void check_cublas(cublasStatus_t s, const char* what)
 {
     if (s != CUBLAS_STATUS_SUCCESS)
+    {
         throw std::runtime_error(std::string("cuda::pw::internal::DeviceDensity cuBLAS error in ") + what + ": " +
                                  std::to_string(static_cast<int>(s)));
+    }
 }
 
 } // namespace
@@ -425,14 +429,18 @@ DeviceDensity::DeviceDensity(cpu::pw::internal::PWGridView grid, std::span<const
     if (pulay_depth < 1)
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity: pulay_depth must be >= 1");
     if (!cpu::xc::internal::is_slater_lsda(xc_) && !cpu::xc::has_pbe_correlation(xc_))
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity: device XC supports LSDA, PZ81, "
                                     "PBE, PBEsol, revPBE, RPBE and PW86PBE");
+    }
     if (ng0_ <= 0 || nr_ <= 0 || nc_ <= 0)
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity: the assembled problem has an "
                                     "empty density G-sphere or FFT grid");
-    if (grid.local_potential.size() != std::size_t(ng0_) ||
-        (!grid.core_density.empty() && grid.core_density.size() != std::size_t(ng0_)) ||
-        initial_density.size() != std::size_t(ng0_))
+    }
+    if (grid.local_potential.size() != static_cast<std::size_t>(ng0_) ||
+        (!grid.core_density.empty() && grid.core_density.size() != static_cast<std::size_t>(ng0_)) ||
+        initial_density.size() != static_cast<std::size_t>(ng0_))
         throw std::invalid_argument("PW device density: inconsistent input modes");
     if (spin_ && ng0_ > std::numeric_limits<int>::max() / 2)
         throw std::invalid_argument("PW spin mixer: joint vector exceeds BLAS range");
@@ -462,10 +470,10 @@ DeviceDensity::DeviceDensity(cpu::pw::internal::PWGridView grid, std::span<const
         d_blas_work_ = device_alloc<unsigned char>(work_bytes);
         check_cublas(cublasSetWorkspace(blas_, d_blas_work_, work_bytes), "Pulay workspace");
 
-        const size_t ng = static_cast<size_t>(ng0_);
-        const size_t nr = static_cast<size_t>(nr_);
-        const size_t xc_nr = static_cast<size_t>(xc_fft_.nr());
-        const size_t xc_nc = static_cast<size_t>(xc_fft_.nc());
+        const auto ng = static_cast<size_t>(ng0_);
+        const auto nr = static_cast<size_t>(nr_);
+        const auto xc_nr = static_cast<size_t>(xc_fft_.nr());
+        const auto xc_nc = static_cast<size_t>(xc_fft_.nc());
         const size_t ring = static_cast<size_t>(depth_) * ng * (spin_ ? 2 : 1);
 
         d_h_ = device_alloc<int>(ng);
@@ -562,20 +570,23 @@ bool DeviceDensity::fits(const cpu::pw::internal::PWGridView& grid, int pulay_de
 void DeviceDensity::reset(cpu::pw::internal::PWGridView grid, std::span<const std::complex<AccReal>> initial_density,
                           double mix_beta, int n_alpha, int n_beta, int n_elec)
 {
-    if (!fits(grid, depth_, xc_, spin_, stream_) || grid.local_potential.size() != std::size_t(ng0_) ||
-        (has_core() && grid.core_density.size() != std::size_t(ng0_)) || initial_density.size() != std::size_t(ng0_))
+    if (!fits(grid, depth_, xc_, spin_, stream_) || grid.local_potential.size() != static_cast<std::size_t>(ng0_) ||
+        (has_core() && grid.core_density.size() != static_cast<std::size_t>(ng0_)) ||
+        initial_density.size() != static_cast<std::size_t>(ng0_))
         throw std::invalid_argument("PW device density: the new problem has another shape");
     mix_beta_ = mix_beta;
     omega_ = static_cast<double>(grid.volume);
     ts_ = nullptr;
-    const size_t ng = static_cast<size_t>(ng0_);
+    const auto ng = static_cast<size_t>(ng0_);
     const size_t ring = static_cast<size_t>(depth_) * ng * (spin_ ? 2 : 1);
     // Cold host upload sources also outlive failure-path stream draining in
     // catch. Each Cartesian axis has distinct storage until the final fence.
     std::vector<double> g2;
     std::array<std::vector<double>, 3> gcart;
     std::vector<int> offsets;
-    std::vector<std::complex<double>> rho_tot, rho_a, rho_b;
+    std::vector<std::complex<double>> rho_tot;
+    std::vector<std::complex<double>> rho_a;
+    std::vector<std::complex<double>> rho_b;
     try
     {
         ATV_CUDA_CHECK(cudaMemsetAsync(d_retained_, 0, sizeof(int), stream_));
@@ -602,8 +613,10 @@ void DeviceDensity::reset(cpu::pw::internal::PWGridView grid, std::span<const st
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_V_loc_G_, grid.local_potential.data(), ng * sizeof(cufftDoubleComplex),
                                        cudaMemcpyHostToDevice, stream_));
         if (d_core_G_)
+        {
             ATV_CUDA_CHECK(cudaMemcpyAsync(d_core_G_, grid.core_density.data(), ng * sizeof(cufftDoubleComplex),
                                            cudaMemcpyHostToDevice, stream_));
+        }
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_G_, initial_density.data(), ng * sizeof(cufftDoubleComplex),
                                        cudaMemcpyHostToDevice, stream_));
 
@@ -642,7 +655,9 @@ void DeviceDensity::reset(cpu::pw::internal::PWGridView grid, std::span<const st
         {
             // Fold once on the padded XC grid. No PW mode reaches Nyquist.
             offsets.resize(ng);
-            const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
+            const int nx = xc_fft_.nx();
+            const int ny = xc_fft_.ny();
+            const int nz = xc_fft_.nz();
             for (int i = 0; i < ng0_; ++i)
             {
                 const int sign = gv.h[i] < 0 ? -1 : 1;
@@ -797,7 +812,9 @@ void DeviceDensity::exchange_correlation() { restricted_xc(d_rho_G_); }
 
 void DeviceDensity::restricted_xc(const cufftDoubleComplex* valence)
 {
-    const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
+    const int nx = xc_fft_.nx();
+    const int ny = xc_fft_.ny();
+    const int nz = xc_fft_.nz();
     const int nr = xc_fft_.nr();
     const auto* density = xc_input(valence, 0);
     // Interpolate the unchanged density sphere onto private XC quadrature;
@@ -824,13 +841,11 @@ void DeviceDensity::restricted_xc(const cufftDoubleComplex* valence)
         project_gga(d_grad_r_, d_V_xc_G_);
         return;
     }
-    else
-    {
-        // Pointwise LSDA + the E_xc quadrature (dV = Ω/nr, as on the CPU).
-        ::ATV::cuda::xc::internal::xc_lsda_pw_grid(xc_, d_rho_r_in_, d_V_xc_r_, d_exc_r_, nr, stream_);
-        ::ATV::cuda::xc::xc_energy(d_rho_r_in_, d_exc_r_, nr, omega_ / static_cast<double>(nr), d_scalars_ + 0,
-                                   d_xc_partials_, stream_);
-    }
+
+    // Pointwise LSDA + the E_xc quadrature (dV = Ω/nr, as on the CPU).
+    ::ATV::cuda::xc::internal::xc_lsda_pw_grid(xc_, d_rho_r_in_, d_V_xc_r_, d_exc_r_, nr, stream_);
+    ::ATV::cuda::xc::xc_energy(d_rho_r_in_, d_exc_r_, nr, omega_ / static_cast<double>(nr), d_scalars_ + 0,
+                               d_xc_partials_, stream_);
 
     // V_xc(r) → V_xc(G), scaled by 1/nr (r2c is unnormalized).
     // NOTE: d_half_ is reused by every scatter/gather+FFT pair of an
@@ -856,7 +871,9 @@ __global__ void add_ts(cufftDoubleComplex* v, const cufftDoubleComplex* u, int n
 }
 void DeviceDensity::update_ts()
 {
-    const int nx = fft_.nx(), ny = fft_.ny(), nz = fft_.nz();
+    const int nx = fft_.nx();
+    const int ny = fft_.ny();
+    const int nz = fft_.nz();
     scatter_g_to_halfcomplex(d_rho_G_, d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny, nz, stream_);
     fft_.c2r(d_half_, d_rho_r_in_);
     fft_.r2c(ts_->evaluate(d_rho_r_in_), d_half_);
@@ -896,7 +913,7 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output, const cuff
 {
     if (iter < 0 || iter == std::numeric_limits<int>::max())
         throw std::invalid_argument("PW mixer: invalid iteration");
-    const size_t ng = static_cast<size_t>(count);
+    const auto ng = static_cast<size_t>(count);
     // Ring bookkeeping reproducing the CPU's front-trimmed std::vector:
     // history entry i of m corresponds to SCF iteration (iter - m + 1 + i).
     const int slot_push = step ? 0 : iter % depth_;
@@ -923,7 +940,8 @@ void DeviceDensity::mix_density(int iter, cufftDoubleComplex* output, const cuff
     // not-yet-filled slots are computed and discarded — depth ≤ 8 against
     // ng ~ 1e4, so the waste is noise, and one GEMM beats m(m+1)/2 dots each
     // of which would be its own launch.
-    const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
+    const cuDoubleComplex one{1.0, 0.0};
+    const cuDoubleComplex zero{0.0, 0.0};
     check_cublas(cublasZgemm(blas_, CUBLAS_OP_C, CUBLAS_OP_N, depth_, depth_, count, &one,
                              reinterpret_cast<const cuDoubleComplex*>(d_res_hist_), count,
                              reinterpret_cast<const cuDoubleComplex*>(d_res_hist_), count, &zero,
@@ -1016,7 +1034,9 @@ void DeviceDensity::fetch_rho_r(double* out)
 {
     // Unnormalized c2r: ρ(r) = Σ_G ρ(G) e^{iGr} — same convention as
     // exchange_correlation()'s first step and the CPU rho_g_to_real path.
-    const int nx = fft_.nx(), ny = fft_.ny(), nz = fft_.nz();
+    const int nx = fft_.nx();
+    const int ny = fft_.ny();
+    const int nz = fft_.nz();
     scatter_g_to_halfcomplex(d_rho_G_, d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny, nz, stream_);
     fft_.c2r(d_half_, d_rho_r_in_);
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
@@ -1026,8 +1046,10 @@ void DeviceDensity::fetch_rho_r(double* out)
 void DeviceDensity::load_rho_r_scaled(const double* rho_r0, int nr0, double scale)
 {
     if (rho_r0 == nullptr || nr0 != nr_)
+    {
         throw std::invalid_argument("PW frozen density requires its reference FFT shape; refusing "
                                     "to replace a nonuniform density by its mean");
+    }
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_rho_r_acc_, rho_r0, static_cast<size_t>(nr_) * sizeof(double),
                                    cudaMemcpyHostToDevice, stream_));
     fft_.r2c(d_rho_r_acc_, d_half_);
@@ -1043,14 +1065,20 @@ void DeviceDensity::load_rho_r_scaled(const double* rho_r0, int nr0, double scal
 void DeviceDensity::fetch_rho_spin_r(int spin, double* out)
 {
     if (!spin_)
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity::fetch_rho_spin_r: not a spin "
                                     "density object");
+    }
     if (spin < 0 || spin > 1)
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity::fetch_rho_spin_r: spin must "
                                     "be 0 or 1");
+    }
     if (out == nullptr)
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity::fetch_rho_spin_r: out is null");
-    const int nx = fft_.nx(), ny = fft_.ny(), nz = fft_.nz();
+    const int nx = fft_.nx();
+    const int ny = fft_.ny();
+    const int nz = fft_.nz();
     scatter_g_to_halfcomplex(d_rho_spin_G_[spin], d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny, nz, stream_);
     fft_.c2r(d_half_, d_rho_r_in_);
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
@@ -1060,8 +1088,10 @@ void DeviceDensity::fetch_rho_spin_r(int spin, double* out)
 void DeviceDensity::load_rho_spin_r_scaled(const double* rho_a0, const double* rho_b0, int nr0, double scale)
 {
     if (!spin_)
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity::load_rho_spin_r_scaled: not a "
                                     "spin density object");
+    }
     if (rho_a0 == nullptr || rho_b0 == nullptr || nr0 != nr_)
         throw std::invalid_argument("PW frozen spin densities require the reference FFT shape");
     auto load_one = [&](const double* rho0, cufftDoubleComplex* d_rho_G) {
@@ -1105,7 +1135,8 @@ __global__ void pw_reduce_hl_kernel(const cufftDoubleComplex* __restrict__ rho,
                                     const cufftDoubleComplex* __restrict__ vloc, int n_g, double* __restrict__ partials)
 {
     __shared__ double s[kBlock];
-    double acc0 = 0.0, acc1 = 0.0;
+    double acc0 = 0.0;
+    double acc1 = 0.0;
     for (int i = blockIdx.x * kBlock + threadIdx.x; i < n_g; i += kReduceBlocks * kBlock)
     {
         const cufftDoubleComplex r = rho[i];
@@ -1160,8 +1191,10 @@ __global__ void pw_reduce_hl_finalize(const double* __restrict__ partials, doubl
 void DeviceDensity::sync_total_rho()
 {
     if (!spin_)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceDensity::sync_total_rho: not a spin "
                                  "density object");
+    }
     pw_sum_spin_rho_kernel<<<n_blocks(ng0_), kBlock, 0, stream_>>>(d_rho_spin_G_[0], d_rho_spin_G_[1], d_rho_G_, ng0_);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -1188,10 +1221,14 @@ void DeviceDensity::exchange_correlation_spin() { spin_xc(d_rho_spin_G_[0], d_rh
 void DeviceDensity::spin_xc(const cufftDoubleComplex* up, const cufftDoubleComplex* down)
 {
     if (!spin_)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceDensity::exchange_correlation_spin: "
                                  "not a spin density object");
+    }
 
-    const int nx = xc_fft_.nx(), ny = xc_fft_.ny(), nz = xc_fft_.nz();
+    const int nx = xc_fft_.nx();
+    const int ny = xc_fft_.ny();
+    const int nz = xc_fft_.nz();
     const int nr = xc_fft_.nr();
     const double dV = omega_ / static_cast<double>(nr);
 
@@ -1253,11 +1290,15 @@ void DeviceDensity::spin_xc(const cufftDoubleComplex* up, const cufftDoubleCompl
 void DeviceDensity::assemble_veff_spin(int spin)
 {
     if (!spin_)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceDensity::assemble_veff_spin: not a "
                                  "spin density object");
+    }
     if (spin < 0 || spin > 1)
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity::assemble_veff_spin: spin must "
                                     "be 0 (α) or 1 (β)");
+    }
     // Copy V_xc_σ into the restricted V_xc slot, then the usual assembly.
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_V_xc_G_, d_V_xc_spin_G_[spin],
                                    static_cast<size_t>(ng0_) * sizeof(cufftDoubleComplex), cudaMemcpyDeviceToDevice,
@@ -1268,11 +1309,15 @@ void DeviceDensity::assemble_veff_spin(int spin)
 void DeviceDensity::collect_spin_out(int spin)
 {
     if (!spin_)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceDensity::collect_spin_out: not a spin "
                                  "density object");
+    }
     if (spin < 0 || spin > 1)
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceDensity::collect_spin_out: spin must "
                                     "be 0 (α) or 1 (β)");
+    }
     fft_.r2c(d_rho_r_acc_, d_half_);
     gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, d_rho_spin_out_G_[spin], fft_.nx(), fft_.ny(), fft_.nz(),
                             1.0 / static_cast<double>(nr_), stream_);
@@ -1282,8 +1327,10 @@ void DeviceDensity::collect_spin_out(int spin)
 void DeviceDensity::prepare_spin_mix()
 {
     if (!spin_)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceDensity::prepare_spin_mix: not a spin "
                                  "density object");
+    }
     // Form the joint UNMIXED residual with existing vendor primitives.
     // The output-input spin changes can cancel in total charge, and scaling
     // by the mixing fraction would change the meaning of method.tol.
@@ -1343,8 +1390,10 @@ void DeviceDensity::mix_spin(int iter, const int* step)
 const double* DeviceDensity::reduce_spin_device(double vol_bohr)
 {
     if (!spin_)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceDensity::reduce_spin: not a spin "
                                  "density object");
+    }
 
     // e_h, e_loc from total ρ (G-space Parseval); e_xc already in scalars[0]
     // and e_xc_int_spin in scalars[2] from exchange_correlation_spin.
@@ -1383,7 +1432,4 @@ DeviceDensity::IterationScalars DeviceDensity::reduce_spin(double vol_bohr)
     return out;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

@@ -12,9 +12,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Transfer CUDA Frame back to CPU Frame (D2H copy, no deallocation).
@@ -80,5 +78,4 @@ void destroy(Frame& frame);
 /// `destroy()` frees these (null-safe), so no separate teardown is needed.
 void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src);
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

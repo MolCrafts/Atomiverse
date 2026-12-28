@@ -23,9 +23,7 @@
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Radial distribution function g(r) observer (molpy-backed).
@@ -64,9 +62,9 @@ class RDF : public AsyncObserver
     RDF(RDF&&) noexcept = default;
     RDF& operator=(RDF&&) noexcept = default;
 
-    std::string name() const override { return "rdf"; }
-    int frequency() const override { return every_; }
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] std::string name() const override { return "rdf"; }
+    [[nodiscard]] int frequency() const override { return every_; }
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns c;
         c.positions = true;
@@ -75,13 +73,13 @@ class RDF : public AsyncObserver
 
     /// @brief Normalized g(r) curve; empty until the driver destroys its
     ///        components (its own end, or a run on another Frame).
-    const std::vector<double>& gr() const { return gr_; }
+    [[nodiscard]] const std::vector<double>& gr() const { return gr_; }
     /// @brief Bin centers [Å] of `gr()`.
-    const std::vector<double>& bin_centers() const { return bin_centers_; }
+    [[nodiscard]] const std::vector<double>& bin_centers() const { return bin_centers_; }
     /// @brief Frames accumulated so far [count].
-    long long n_frames() const { return acc_.n_frames(); }
+    [[nodiscard]] long long n_frames() const { return acc_.n_frames(); }
     /// @brief Frames the molpy accumulator refused [count].
-    int n_rejected() const { return n_rejected_; }
+    [[nodiscard]] int n_rejected() const { return n_rejected_; }
 
   protected:
     void consume(const CaptureView& v) override
@@ -105,7 +103,7 @@ class RDF : public AsyncObserver
         }
     }
 
-    void on_destroy(const DestroyContext&) override
+    void on_destroy(const DestroyContext& /*ctx*/) override
     {
         if (n_rejected_ > 0)
         {
@@ -140,5 +138,4 @@ class RDF : public AsyncObserver
     std::vector<double> bin_centers_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

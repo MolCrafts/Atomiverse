@@ -82,9 +82,11 @@ TEST(AngleHarmonic, BuildUploadsEveryTypeInWorkPrecision)
     ATV::cuda::to_cpu(input.frame, host);
     angle.destroy({input.context, input.frame});
 
-    const double d0 = units::pi / 2 - 1.1, d1 = units::pi / 2 - 2.2;
+    const double d0 = units::pi / 2 - 1.1;
+    const double d1 = units::pi / 2 - 2.2;
     EXPECT_NEAR(host.meta.get(kEnergy), 1.75 * d0 * d0 + 4.5 * d1 * d1, kTolerance);
-    const double g0 = 2 * 1.75 * d0, g1 = 2 * 4.5 * d1;
+    const double g0 = 2 * 1.75 * d0;
+    const double g1 = 2 * 4.5 * d1;
     const double expected_x[] = {0, -g0, g0, 0, -2 * g1, 2 * g1};
     const double expected_y[] = {g0, -g0, 0, g1 / 2, -g1 / 2, 0};
     for (int i = 0; i < 6; ++i)

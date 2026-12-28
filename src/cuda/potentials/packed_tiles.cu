@@ -46,14 +46,17 @@ __global__ void count_packed_tiles(PairList source, int* counts, int* valid ATV_
     if (ci > source.num_clusters)
         return;
     auto subgroup = warp::subgroup();
-    int columns = 0, entries = 0;
+    int columns = 0;
+    int entries = 0;
     if (ci < source.num_clusters)
+    {
         for (int p = source.cl_row_ptr[ci]; p < source.cl_row_ptr[ci + 1]; ++p)
         {
             const unsigned used = warp::reduce(subgroup, upper_mask(source, p, ci, lane), warp::BitOr<unsigned>{});
             columns += warp::popcount(used);
-            entries += used != 0;
+            entries += static_cast<int>(used != 0);
         }
+    }
     if (lane == 0)
     {
         counts[ci] = (columns + (kClusterSize - 1)) / kClusterSize;
@@ -80,7 +83,8 @@ __global__ void fill_packed_tiles(PairList source, internal::PackedTileWorkspace
         return;
     }
     auto subgroup = warp::subgroup();
-    int tile = out.offsets[ci], column = 0;
+    int tile = out.offsets[ci];
+    int column = 0;
     unsigned packed_bits = 0;
     for (int p = source.cl_row_ptr[ci]; p < source.cl_row_ptr[ci + 1]; ++p)
     {
@@ -90,7 +94,7 @@ __global__ void fill_packed_tiles(PairList source, internal::PackedTileWorkspace
         {
             const int j = warp::first_set(columns) - 1;
             columns &= columns - 1;
-            if (row & (warp::lane_bit(j)))
+            if (row & warp::lane_bit(j))
                 packed_bits |= warp::lane_bit(column);
             if (lane == column)
                 out.j[static_cast<std::size_t>(tile) * kClusterSize + lane] = source.cl_col_idx[p] * kClusterSize + j;

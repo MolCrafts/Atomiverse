@@ -8,37 +8,36 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/spectral_fft.cuh"
 
+#include <numbers>
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 constexpr double kTwoPi = 2.0 * kPi;
 constexpr int kBlock = 256;
 
 void check_cufft(cufftResult r, const char* what)
 {
     if (r != CUFFT_SUCCESS)
+    {
         throw std::runtime_error(std::string("cuda::gpw SpectralFftDevice: ") + what + " failed (cufftResult " +
                                  std::to_string(static_cast<int>(r)) + ")");
+    }
 }
 
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
+    {
         throw std::runtime_error(std::string("cuda::gpw SpectralFftDevice: ") + what + " failed (" +
                                  cudaGetErrorString(e) + ")");
+    }
 }
 
 int grid_blocks(long nwork)
@@ -76,9 +75,13 @@ __global__ void mul_ig_kernel(const cufftDoubleComplex* __restrict__ in, cufftDo
 
         double g = 0.0;
         if (axis == 0)
+        {
             g = g_component(i0, n0, gx_unit);
+        }
         else if (axis == 1)
+        {
             g = g_component(i1, n1, gy_unit);
+        }
         else
         {
             // r2c last axis: only non-negative freqs; Nyquist when 2*i2 == n2.
@@ -111,9 +114,13 @@ __global__ void axpy_ig_kernel(const cufftDoubleComplex* __restrict__ in, cufftD
 
         double g = 0.0;
         if (axis == 0)
+        {
             g = g_component(i0, n0, gx_unit);
+        }
         else if (axis == 1)
+        {
             g = g_component(i1, n1, gy_unit);
+        }
         else
         {
             int m2 = i2;
@@ -245,7 +252,4 @@ void SpectralFftDevice::divergence(const double* d_vx, const double* d_vy, const
     check_cuda(cudaGetLastError(), "scale div");
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

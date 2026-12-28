@@ -116,8 +116,8 @@ struct Contractions
     cublasHandle_t blas;
     cudaStream_t stream;
 
-    int extent(char axis) const { return axis < 'i' ? v : o; }
-    Layout layout(Axes physical, Axes packed, bool integral = false) const
+    [[nodiscard]] int extent(char axis) const { return axis < 'i' ? v : o; }
+    [[nodiscard]] Layout layout(Axes physical, Axes packed, bool integral = false) const
     {
         Layout view;
         if (physical.size() != packed.size() || packed.size() > 4)
@@ -145,26 +145,38 @@ struct Contractions
     void contract(double* out, Axes z, double alpha, const double* a, Axes x, const double* b, Axes y,
                   bool add = true) const
     {
-        char l[4], r[4], result[4];
-        int nl = 0, nr = 0, nz = 0, k = 1;
+        char l[4];
+        char r[4];
+        char result[4];
+        int nl = 0;
+        int nr = 0;
+        int nz = 0;
+        int k = 1;
         for (char c : x)
+        {
             if (y.find(c) == Axes::npos)
                 result[nz++] = l[nl++] = c;
+        }
         for (char c : y)
+        {
             if (x.find(c) == Axes::npos)
                 result[nz++] = r[nr++] = c;
+        }
         for (char c : x)
+        {
             if (y.find(c) != Axes::npos)
             {
                 l[nl++] = r[nr++] = c;
                 k *= extent(c);
             }
+        }
         auto lhs = layout(x, Axes(l, nl), a == mo);
         auto rhs = layout(y, Axes(r, nr), b == mo);
         auto dst = layout(z, Axes(result, nz));
         // Tile only free axes. Each output sees the entire K reduction
         // and is scattered once, even on partial boundary tiles.
-        const int m = lhs.size / k, n = rhs.size / k;
+        const int m = lhs.size / k;
+        const int n = rhs.size / k;
         const int width = std::min(n, capacity / k);
         const int height = capacity / std::max(k, width);
         constexpr double zero = 0;
@@ -206,7 +218,10 @@ __global__ void initialize(int o, int v, const double* eps, const double* drivin
     }
     if (p < s * s)
     {
-        int b = p % v, a = p / v % v, j = p / v / v % o, i = p / v / v / o;
+        int b = p % v;
+        int a = p / v % v;
+        int j = p / v / v % o;
+        int i = p / v / v / o;
         double d = (eps[i] - eps[o + a]) + (eps[j] - eps[o + b]);
         denom[s + p] = d;
         t[s + p] = driving[p] / d;
@@ -219,7 +234,8 @@ __global__ void increment(int size, const double* denom, double* trial, double* 
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= size)
         return;
-    double next = trial[p] / denom[p], delta = next - t[p];
+    double next = trial[p] / denom[p];
+    double delta = next - t[p];
     trial[p] = isfinite(delta) ? fabs(delta) : INFINITY;
     if (history)
     {
@@ -228,7 +244,9 @@ __global__ void increment(int size, const double* denom, double* trial, double* 
         errors[slot] = delta;
     }
     else
+    {
         t[p] = next;
+    }
 }
 
 __global__ void energy_terms(int o, int v, const double* t, const double* g, double* terms)
@@ -236,7 +254,10 @@ __global__ void energy_terms(int o, int v, const double* t, const double* g, dou
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= o * o * v * v)
         return;
-    int b = p % v, a = p / v % v, j = p / v / v % o, i = p / v / v / o;
+    int b = p % v;
+    int a = p / v % v;
+    int j = p / v / v % o;
+    int i = p / v / v / o;
     terms[p] = g[p] * (t[o * v + p] + t[i * v + a] * t[j * v + b]);
 }
 
@@ -247,10 +268,11 @@ __global__ void criterion(Packet* state, SystemScalars* scalars, double tol, int
     ++state->count;
     if (state->overflow || !isfinite(state->residual) || !isfinite(total))
         state->failure = 1;
-    state->converged = !state->failure && state->residual < tol;
+    state->converged = (state->failure == 0) && state->residual < tol;
     if (state->converged)
         scalars->energy = total * units::kHartreeInEv;
-    cudaGraphSetConditional(handle, !state->failure && !state->converged && state->count < cap);
+    cudaGraphSetConditional(handle,
+                            static_cast<unsigned int>(!state->failure && !state->converged && state->count < cap));
 }
 
 // All index strings follow CcsdSpatialCycle::update. i..l are occupied,
@@ -262,7 +284,9 @@ struct Amplitudes
     void update(const Contractions& c) const
     {
         int s = c.o * c.v;
-        auto t2 = t + s, r2 = trial + s, eri = c.mo;
+        auto t2 = t + s;
+        auto r2 = trial + s;
+        auto eri = c.mo;
         c.contract(tau, "ijab", 1, t, "ia", t, "jb", false);
         c.permute(tau, "ijab", 1, t2, "ijab", true);
 
@@ -338,7 +362,7 @@ __global__ void trivial(Packet* state, const SystemScalars* scalars)
 {
     state->reference = scalars->energy / units::kHartreeInEv;
     state->converged = isfinite(state->reference);
-    state->failure = !state->converged;
+    state->failure = static_cast<int>(!state->converged);
 }
 
 } // namespace
@@ -347,14 +371,16 @@ struct CCSD<RHF>::Storage
 {
 };
 #endif
-void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool)
+void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool /*unused*/)
 {
 #if CUDART_VERSION >= 12040
     storage_ = std::make_shared<Storage>();
     auto& store = *storage_;
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     auto* scalars = frame.scalars;
-    const int n = ws.n, o = ws.n_occ, v = n - o;
+    const int n = ws.n;
+    const int o = ws.n_occ;
+    const int v = n - o;
     if (o <= 0 || v < 0 || !ws.C || !ws.ERI || !ws.eig || !scalars)
         throw std::invalid_argument("CCSD: missing closed-shell reference data");
     ATV_CUDA_CHECK(device_malloc(&store.state, sizeof(Packet)));
@@ -365,25 +391,29 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda
     // Every flattened kernel index and cuBLAS dimension fits a signed int.
     if (n > 215)
         throw std::length_error("CCSD: fourth-power tensor exceeds int indexing");
-    const int s = o * v, d = s * s, len = s + d;
+    const int s = o * v;
+    const int d = s * s;
+    const int len = s + d;
 
     const internal::CcWorkspace plan(n, o, diis_history() > 0);
 
-    size_t max_bytes = 0, sum_bytes = 0;
+    size_t max_bytes = 0;
+    size_t sum_bytes = 0;
     double* empty = nullptr;
     ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, max_bytes, empty, &state->residual, len, stream));
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, sum_bytes, empty, &state->energy, d, stream));
     size_t scratch_bytes = std::max(max_bytes, sum_bytes);
-    size_t free_bytes, total;
+    size_t free_bytes;
+    size_t total;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total));
     if (plan.bytes + scratch_bytes > free_bytes - free_bytes / 5)
         throw std::length_error("CCSD: insufficient device memory for amplitudes and integrals");
     ATV_CUDA_CHECK(device_malloc(&store.scratch, scratch_bytes));
     ATV_CUDA_CHECK(device_malloc(&store.arena, plan.bytes));
     check(cublasCreate(&store.blas));
-    auto blas = store.blas;
+    auto* blas = store.blas;
     check(cublasSetStream(blas, stream));
-    check(cublasSetWorkspace(blas, store.arena, plan.blas_bytes));
+    check(cublasSetWorkspace(blas, store.arena, ATV::cuda::scf::internal::CcWorkspace::blas_bytes));
     store.max_bytes = max_bytes;
     store.sum_bytes = sum_bytes;
 #else
@@ -391,22 +421,28 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda
 #endif
 }
 
-void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool)
+void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool /*unused*/)
 {
 #if CUDART_VERSION >= 12040
     auto& store = *storage_;
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     auto* scalars = frame.scalars;
     auto* state = store.state;
-    const int n = ws.n, o = ws.n_occ, v = n - o;
+    const int n = ws.n;
+    const int o = ws.n_occ;
+    const int v = n - o;
     if (!v)
     {
         trivial<<<1, 1, 0, stream>>>(state, scalars);
         return;
     }
-    auto blas = store.blas;
-    auto max_bytes = store.max_bytes, sum_bytes = store.sum_bytes;
-    const int n3 = n * n * n, s = o * v, d = s * s, len = s + d;
+    auto* blas = store.blas;
+    auto max_bytes = store.max_bytes;
+    auto sum_bytes = store.sum_bytes;
+    const int n3 = n * n * n;
+    const int s = o * v;
+    const int d = s * s;
+    const int len = s + d;
     const internal::CcWorkspace plan(n, o, diis_history() > 0);
     auto* base = store.arena;
     double* rotation = base + plan.rotation;
@@ -420,7 +456,8 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cud
     double* errors = diis_history() ? base + plan.errors : nullptr;
     // Each A^T C moves the transformed fast index to the slow end. Four
     // rotations restore the original ordering (ERI reversal is symmetric).
-    constexpr double one = 1, zero = 0;
+    constexpr double one = 1;
+    constexpr double zero = 0;
     const double* input = ws.ERI;
     for (int j = 0; j < 4; ++j)
     {
@@ -435,14 +472,14 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cud
     ATV_CUDA_CHECK(cudaGetLastError());
 
     ATV_CUDA_CHECK(cudaGraphCreate(&store.graph, 0));
-    cudaGraphConditionalHandle handle;
+    cudaGraphConditionalHandle handle = 0;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, store.graph, 1, cudaGraphCondAssignDefault));
     cudaGraphNodeParams params{};
     params.type = cudaGraphNodeTypeConditional;
     params.conditional.type = cudaGraphCondTypeWhile;
     params.conditional.size = 1;
     params.conditional.handle = handle;
-    cudaGraphNode_t loop;
+    cudaGraphNode_t loop = nullptr;
     ATV_CUDA_CHECK(cudaGraphAddNode(&loop, store.graph, nullptr, nullptr, 0, &params));
     cudaGraph_t body = params.conditional.phGraph_out[0];
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
@@ -472,7 +509,7 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cud
 double CCSD<RHF>::retrieve_result_(cuda::Context& ctx)
 {
 #if CUDART_VERSION >= 12040
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     auto& store = *storage_;
     Packet final{};
     ATV_CUDA_CHECK(cudaMemcpyAsync(&final, store.state, sizeof(Packet), cudaMemcpyDeviceToHost, stream));

@@ -34,7 +34,7 @@ class ConstraintProvider
     /// @brief Number of scalar constraints this component imposes on `frame`.
     /// @param frame The host frame being materialized.
     /// @return Count of independent scalar constraints (3 per rigid water).
-    virtual BigInt n_constraints(const cpu::Frame& frame) const = 0;
+    [[nodiscard]] virtual BigInt n_constraints(const cpu::Frame& frame) const = 0;
 
     /// @brief Add the constraints to `by_type`, keyed by the force-field
     ///        type of the atom owning each one (bond owner row, angle centre,
@@ -49,7 +49,7 @@ class ConstraintProvider
     ///        only atoms an integrator may skip instead of moving. Mirrors
     ///        `cpu::ConstraintProvider::n_massless_sites`.
     /// @return Count of placed sites.
-    virtual int n_massless_sites() const { return 0; }
+    [[nodiscard]] virtual int n_massless_sites() const { return 0; }
 };
 
 } // namespace cuda

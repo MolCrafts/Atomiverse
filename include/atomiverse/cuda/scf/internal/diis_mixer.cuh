@@ -21,13 +21,7 @@
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 
 /// @brief Device CDIIS mixer for closed-shell RHF (single spin channel).
@@ -69,7 +63,7 @@ class DIISMixer
 
     /// @brief Pre-extrapolation physical commutator, retained for acceptance.
     /// @return Device X^T(FPS-SPF)X [n*n], valid after step().
-    const prec_t* error() const noexcept { return d_err_; }
+    [[nodiscard]] const prec_t* error() const noexcept { return d_err_; }
 
   private:
     void push_(const SolverContext& ctx, SCFWorkspace& ws, int slot);
@@ -99,7 +93,4 @@ class DIISMixer
     bool built_ = false;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

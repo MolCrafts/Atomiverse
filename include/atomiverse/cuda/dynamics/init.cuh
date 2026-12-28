@@ -12,11 +12,7 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/zero.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief Removes net linear COM momentum every `freq` steps.
@@ -51,7 +47,7 @@ class ZeroMomentum : public Component
 
     /// @brief Component name.
     /// @return "zero_momentum".
-    std::string name() const override { return "zero_momentum"; }
+    [[nodiscard]] std::string name() const override { return "zero_momentum"; }
 
     /// @brief Structural role — none. This is an integrity / drift-
     ///        cancellation hook, not a loop slot
@@ -63,7 +59,7 @@ class ZeroMomentum : public Component
     /// @brief Default binding: `end_of_step @ +25` — after thermo/recorder
     ///        writers (`+20`) and the integrator's `end_of_step` slot.
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +25)};
     }
@@ -85,7 +81,7 @@ class ZeroMomentum : public Component
 
     /// @brief Removal frequency.
     /// @return Integer frequency (always >= 1).
-    int frequency_steps() const { return freq_; }
+    [[nodiscard]] int frequency_steps() const { return freq_; }
 
   private:
     int freq_;
@@ -126,7 +122,7 @@ class InitVelocity : public Component
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Construct velocity initializer.
     /// @param temperature Target temperature [K].
     /// @param seed Random number seed.
@@ -134,13 +130,13 @@ class InitVelocity : public Component
 
     /// @brief Component name.
     /// @return "init_velocity".
-    std::string name() const override { return "init_velocity"; }
+    [[nodiscard]] std::string name() const override { return "init_velocity"; }
 
     /// @brief Write-set: seeds the Maxwell distribution into v (at build).
 
     /// @brief Default bindings: initial_integrate at order -2000 (before integrator).
     /// @return Single binding to initial_integrate.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -2000)};
     }
@@ -159,17 +155,15 @@ class InitVelocity : public Component
 
     /// @brief Target temperature.
     /// @return Temperature [K].
-    double temperature() const { return temperature_; }
+    [[nodiscard]] double temperature() const { return temperature_; }
 
     /// @brief Random seed.
     /// @return Seed value.
-    unsigned seed() const { return seed_; }
+    [[nodiscard]] unsigned seed() const { return seed_; }
 
   private:
     double temperature_; ///< Target temperature [K].
     unsigned seed_;      ///< RNG seed.
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

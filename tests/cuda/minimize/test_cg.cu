@@ -51,7 +51,8 @@ TEST(CG, LaunchMatchesCpuFletcherReevesAcrossBlocksAndRestart)
         const double z = force[1] * scale;
         host.span(kAtom_fx)[0] = x;
         host.span(kAtom_fz)[n - 1] = z;
-        ATV::cuda::fixed_t fx{}, fz{};
+        ATV::cuda::fixed_t fx{};
+        ATV::cuda::fixed_t fz{};
         ASSERT_TRUE(ATV::cuda::encode_force(x, fx));
         ASSERT_TRUE(ATV::cuda::encode_force(z, fz));
         ATV_CUDA_CHECK(cudaMemcpy(dev.frame.atoms.fx, &fx, sizeof(fx), cudaMemcpyHostToDevice));

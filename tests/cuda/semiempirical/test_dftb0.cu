@@ -13,9 +13,13 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp)
         // The single-precision Frame has no coordinate correction. Round once
         // before either solve so both methods see the same bond lengths.
         if constexpr (sizeof(ATV::cuda::mixed_t) == sizeof(float))
+        {
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
                 for (int i = 0; i < f.nlocal(); ++i)
                     f.span(key)[i] = static_cast<float>(f.span(key)[i]);
+            }
+        }
         auto ref = f;
         cpu::semiempirical::DFTB0{}.calc_forces(ref);
         DFTB0 method;
@@ -118,7 +122,7 @@ TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing)
         f.span(kAtom_atomic_number)[i] = 1;
         f.span(kAtom_mass)[i] = 1.008;
         f.span(kAtom_tag)[i] = i + 1;
-        f.span(kAtom_x)[i] = i == 1 ? 0.001 : double(i);
+        f.span(kAtom_x)[i] = i == 1 ? 0.001 : static_cast<double>(i);
         f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
     }
     f.meta.get(kEnergy) = 42;

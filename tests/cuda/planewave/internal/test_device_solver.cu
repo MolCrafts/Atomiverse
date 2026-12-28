@@ -102,9 +102,13 @@ TEST(DeviceBandSolver, FillFermiSpansBlocksAndClearsEntropyForEmptyBeta)
         EXPECT_NEAR(result.band, -2 * bands, 1e-10);
         EXPECT_NEAR(result.magnetization, alpha < 0 ? 0 : bands, 1e-10);
         if (alpha < 0)
+        {
             EXPECT_NEAR(result.entropy_energy, -2 * bands * std::log(2.), 1e-10);
+        }
         else
+        {
             EXPECT_EQ(result.entropy_energy, 0);
+        }
         for (int i = 0; i < 2 * bands; ++i)
             EXPECT_NEAR(data[i], alpha < 0 ? .5 : double(i < bands), 1e-13);
     }
@@ -143,7 +147,8 @@ TEST(DeviceBandSolver, FillFermiWeighsKpoints)
 TEST(DeviceBandSolver, FillFermiFixesOccupationsAtEveryKpoint)
 {
     Resources r;
-    constexpr int bands = 2, points = 2;
+    constexpr int bands = 2;
+    constexpr int points = 2;
     auto* levels = r.allocate<double>(2 * bands * points);
     auto* occupations = r.allocate<double>(2 * bands * points);
     auto* weights = r.allocate<double>(points);
@@ -184,8 +189,10 @@ TEST(DeviceBandSolver, FillFermiFixesOccupationsAtEveryKpoint)
 TEST(DeviceBandSolver, FillFermiRejectsImpossiblePopulations)
 {
     for (int alpha : {-2, 0, 3})
+    {
         EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2, 2, 3, 1., nullptr, alpha),
                      std::invalid_argument);
+    }
     EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2, 1, 2, 0., nullptr),
                  std::invalid_argument);
     // An odd closed shell, and k-points without weights.
@@ -356,7 +363,7 @@ static void compare_fourier_bands(int count, int extent, double amplitude, int b
         modes.h.push_back(mode);
         modes.k.push_back(0);
         modes.l.push_back(0);
-        modes.g.push_back({double(mode), 0, 0});
+        modes.g.emplace_back(static_cast<double>(mode), 0, 0);
         modes.ekin.push_back(.5 * mode * mode);
     }
     host::PWWorkspace workspace;
@@ -414,7 +421,9 @@ TEST(DeviceBandSolver, SolveFinalBandsRotatesOddPanelAcrossBlocks)
 
 TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector)
 {
-    constexpr int count = 10, extent = 32, bands = 2;
+    constexpr int count = 10;
+    constexpr int extent = 32;
+    constexpr int bands = 2;
     host::PWKMesh mesh;
     mesh.gv_k.resize(1);
     mesh.kb_proj_k.resize(1);
@@ -428,7 +437,7 @@ TEST(DeviceBandSolver, SolveFinalBandsPreservesDegenerateCpuProjector)
         modes.h.push_back(mode);
         modes.k.push_back(0);
         modes.l.push_back(0);
-        modes.g.push_back({double(mode), 0, 0});
+        modes.g.emplace_back(static_cast<double>(mode), 0, 0);
         modes.ekin.push_back(.5 * mode * mode);
     }
     host::PWWorkspace workspace;
@@ -584,7 +593,7 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling)
         for (std::size_t i = 0; i < c.size(); ++i)
             nonlocal_norm += std::norm(expected[i] - g.ekin[i % g.count()] * c[i]);
         ASSERT_GT(nonlocal_norm, 1e-4);
-        for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)})
+        for (AccReal scale : {static_cast<AccReal>(1), static_cast<AccReal>(1e9), static_cast<AccReal>(1e-35)})
         {
             SCOPED_TRACE(::testing::Message() << "k=" << nonzero_k << " scale=" << scale);
             const auto d = potential(scale, nonzero_k, 3);
@@ -593,7 +602,7 @@ TEST(DeviceBandSolver, ApplyHHostMatchesCpuHamiltonianUnderProjectorRescaling)
             prepare(p, p_ws, d, g, c);
             dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, 3);
             DeviceGrids grids(solver.stream());
-            const auto bytes = std::size_t(p_ws.nr) * sizeof(AccReal);
+            const auto bytes = static_cast<std::size_t>(p_ws.nr) * sizeof(AccReal);
             ASSERT_EQ(cudaMalloc(&grids.rho, bytes), cudaSuccess);
             ASSERT_EQ(cudaMalloc(&grids.veff, bytes), cudaSuccess);
             ASSERT_EQ(cudaMemsetAsync(grids.rho, 0, bytes, grids.stream), cudaSuccess);
@@ -619,8 +628,10 @@ TEST(DeviceBandSolver, BindKpointRestoresCoupledProjectorsAcrossUnequalSpheres)
     // Signed off-diagonal D within each angular channel (coupled KB).
     const auto d = potential(1., true);
     ASSERT_NE(d.d_ij.at(1), 0.);
-    PWSetup gamma, shifted;
-    PWWorkspace a, b;
+    PWSetup gamma;
+    PWSetup shifted;
+    PWWorkspace a;
+    PWWorkspace b;
     auto g = modes(false);
     const auto x = wave(g);
     prepare(gamma, a, d, g, x);
@@ -686,18 +697,21 @@ TEST(DeviceBandSolver, ApplyHHostConvolvesDistinctBandsAcrossBatchBoundaries)
     dev::DeviceBandSolver solver(g.nx, g.ny, g.nz, bands, gpu.stream);
     bind_cosine(solver, gpu, g);
     using C = std::complex<AccReal>;
-    std::vector<C> psi(bands * g.count()), actual(psi.size());
+    std::vector<C> psi(bands * g.count());
+    std::vector<C> actual(psi.size());
     for (int b = 0; b < bands; ++b)
         psi[b * g.count() + b] = C(b + 1, .5 - b);
     solver.apply_h_host(psi.data(), actual.data(), bands);
     // 2 cos(x) shifts a single Fourier mode to both adjacent modes.
     for (int b = 0; b < bands; ++b)
+    {
         for (int j = 0; j < g.count(); ++j)
         {
-            const double factor = j == b ? g.ekin[j] : std::abs(j - b) == 1;
+            const double factor = j == b ? g.ekin[j] : static_cast<double>(std::abs(j - b) == 1);
             const auto expected = factor * psi[b * g.count() + b];
             EXPECT_NEAR(std::abs(actual[b * g.count() + j] - expected), 0, 1e-12);
         }
+    }
     EXPECT_THROW(solver.apply_h_host(psi.data(), actual.data(), bands + 1), std::invalid_argument);
 }
 
@@ -784,12 +798,15 @@ TEST(DeviceBandSolver, EnqueueScfRepeatsFreshRunAfterBuildKpoints)
         frame.span(kAtom_y)[1] = frame.span(kAtom_z)[1] = 1.3575;
         Mat3 cell;
         for (int row = 0; row < 3; ++row)
+        {
             for (int column = 0; column < 3; ++column)
                 cell(row, column) = row == column ? 0 : 2.715;
+        }
         frame.box.set_cell(cell);
         host::setup_pw_problem(frame, std::span{&silicon, 1}, 6., 1, problem.setup, problem.ws);
     };
-    Problem first, moved;
+    Problem first;
+    Problem moved;
     prepare(first, 1.3575);
     prepare(moved, 1.5);
     Resources gpu;

@@ -29,6 +29,6 @@ class D4 : public cpu::scf::internal::D4Parameters
   private:
     struct Workspace;
     mutable std::unique_ptr<Workspace> workspace_;
-    cpu::scf::D4Result evaluate(const cpu::Frame&, bool) const;
+    cpu::scf::D4Result evaluate(const cpu::Frame& /*frame*/, bool /*forces*/) const;
 };
 } // namespace ATV::cuda::scf

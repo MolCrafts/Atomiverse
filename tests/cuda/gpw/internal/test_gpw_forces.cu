@@ -79,8 +79,10 @@ void host_ionic_hf(const UniformGrid& grid, const std::vector<GpwAtom>& atoms, c
             grid.point(g, r);
             double d[3] = {r[0] - Aatom.pos[0], r[1] - Aatom.pos[1], r[2] - Aatom.pos[2]};
             if (periodic)
+            {
                 for (int k = 0; k < 3; ++k)
                     d[k] -= grid.L[k] * std::nearbyint(d[k] / grid.L[k]);
+            }
             const double gauss = norm * std::exp(-(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) / (2.0 * s2));
             const double vg = v_es[static_cast<std::size_t>(g)] * gauss / s2;
             for (int k = 0; k < 3; ++k)
@@ -129,9 +131,9 @@ TEST(GpwForces, AccumulateIonicHfForcesDeviceMatchesHost)
     ha.rloc = a.rloc;
     ha.n_cloc = 0;
 
-    double* d_ves = d_alloc<double>(static_cast<std::size_t>(ng));
-    double* d_f = d_alloc<double>(3);
-    DeviceForceAtom* d_a = d_alloc<DeviceForceAtom>(1);
+    auto* d_ves = d_alloc<double>(static_cast<std::size_t>(ng));
+    auto* d_f = d_alloc<double>(3);
+    auto* d_a = d_alloc<DeviceForceAtom>(1);
     check_cuda(cudaMemcpy(d_ves, v_es.data(), static_cast<size_t>(ng) * sizeof(double), cudaMemcpyHostToDevice));
     check_cuda(cudaMemcpy(d_a, &ha, sizeof(ha), cudaMemcpyHostToDevice));
     check_cuda(cudaMemset(d_f, 0, 3 * sizeof(double)));
@@ -173,7 +175,9 @@ TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost)
     {
         double r[3];
         grid.point(g, r);
-        const double dx = r[0] - 3.2, dy = r[1] - 3.0, dz = r[2] - 3.0;
+        const double dx = r[0] - 3.2;
+        const double dy = r[1] - 3.0;
+        const double dz = r[2] - 3.0;
         rho[static_cast<std::size_t>(g)] = std::exp(-(dx * dx + dy * dy + dz * dz) / 0.5);
     }
 
@@ -190,9 +194,9 @@ TEST(GpwForces, AccumulateLocalPpHfForcesDeviceMatchesHost)
     for (int k = 0; k < ha.n_cloc && k < kMaxCloc; ++k)
         ha.cloc[k] = a.cloc[static_cast<std::size_t>(k)];
 
-    double* d_rho = d_alloc<double>(static_cast<std::size_t>(ng));
-    double* d_f = d_alloc<double>(3);
-    DeviceForceAtom* d_a = d_alloc<DeviceForceAtom>(1);
+    auto* d_rho = d_alloc<double>(static_cast<std::size_t>(ng));
+    auto* d_f = d_alloc<double>(3);
+    auto* d_a = d_alloc<DeviceForceAtom>(1);
     check_cuda(cudaMemcpy(d_rho, rho.data(), static_cast<size_t>(ng) * sizeof(double), cudaMemcpyHostToDevice));
     check_cuda(cudaMemcpy(d_a, &ha, sizeof(ha), cudaMemcpyHostToDevice));
     check_cuda(cudaMemset(d_f, 0, 3 * sizeof(double)));
@@ -273,7 +277,8 @@ TEST(GpwForceWorkspace, EvaluatePreservesSmallTermsAcrossCancellation)
     ATV::cpu::gpw::CompactBasisGrid empty;
     empty.npts = 8;
     empty.off = {0};
-    const std::vector<double> unit{1}, zero(8, 0);
+    const std::vector<double> unit{1};
+    const std::vector<double> zero(8, 0);
     auto* matrix = scientific.upload(unit, execution.stream);
     auto* potential = scientific.upload(zero, execution.stream);
     // Include both signs of half a coarse tick and many fractional carries.
@@ -388,7 +393,7 @@ TEST(GpwForceWorkspace, CollocateIncludesRowsBeyondOneWarp)
     ATV::cuda::gpw::internal::GpwForceWorkspace workspace;
     workspace.build_grid(basis, n, boundary.stream);
     workspace.collocate(buffers.upload(std::vector<double>(n * n, 1), boundary.stream));
-    double value;
+    double value = 0.0;
     check_cuda(cudaMemcpyAsync(&value, workspace.d_rho(), sizeof(value), cudaMemcpyDeviceToHost, boundary.stream));
     check_cuda(cudaStreamSynchronize(boundary.stream));
     EXPECT_DOUBLE_EQ(value, n * n);
@@ -406,7 +411,7 @@ TEST(GpwForceWorkspace, IntegrateRetainsSmallTermsAcrossCancellation)
     auto* output = buffers.upload(std::vector<double>{0}, boundary.stream);
     workspace.integrate(field, output);
     workspace.integrate(field, output);
-    double value;
+    double value = 0.0;
     check_cuda(cudaMemcpyAsync(&value, output, sizeof(value), cudaMemcpyDeviceToHost, boundary.stream));
     check_cuda(cudaStreamSynchronize(boundary.stream));
     EXPECT_EQ(value, 0x1p-60);
@@ -420,7 +425,8 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState)
     ResidentTestBuffers scientific;
     // A two-AO sparse grid with a derivative point outside the chi support.
     // Its huge derivative value must be ignored by g2a, as in the old kernel.
-    ATV::cpu::gpw::CompactBasisGrid cbg, cbgd;
+    ATV::cpu::gpw::CompactBasisGrid cbg;
+    ATV::cpu::gpw::CompactBasisGrid cbgd;
     cbg.npts = cbgd.npts = 8;
     cbg.gidx = {1, 6};
     cbg.off = {0, 2, 4};
@@ -433,8 +439,10 @@ TEST(GpwForceWorkspace, EvaluateContractsSparseAoAndGridTermsFromDeviceState)
     std::vector<int> owner = {0, 0};
     std::vector<DeviceForceAtom> atoms(1); // No ionic/local operator terms.
     std::vector<AoForceEntry> entries = {{0, 0, .5, -.3}, {1, 1, -.4, .2}, {2, 3, 0, -.6}, {0, 1, 1.2, 0}};
-    std::vector<double> P = {1, .2, .2, .7}, W = {.9, -.15, -.15, .3};
-    std::vector<double> veff(8, 0), v_es(8, 0);
+    std::vector<double> P = {1, .2, .2, .7};
+    std::vector<double> W = {.9, -.15, -.15, .3};
+    std::vector<double> veff(8, 0);
+    std::vector<double> v_es(8, 0);
     veff[1] = .7;
     veff[6] = -.4;
     auto* d_P = scientific.upload(P, execution.stream);
@@ -482,7 +490,8 @@ TEST(GpwForceWorkspace, EvaluateNeedsNoWeightMatrixForEmptyAoEntriesAndZeroCharg
     using ATV::cuda::gpw::internal::GpwForceWorkspace;
     ResidentTestStream execution;
     ResidentTestBuffers scientific;
-    ATV::cpu::gpw::CompactBasisGrid cbg, cbgd;
+    ATV::cpu::gpw::CompactBasisGrid cbg;
+    ATV::cpu::gpw::CompactBasisGrid cbgd;
     cbg.npts = cbgd.npts = 8;
     cbg.gidx = {2};
     cbg.off = {0, 2};
@@ -492,7 +501,9 @@ TEST(GpwForceWorkspace, EvaluateNeedsNoWeightMatrixForEmptyAoEntriesAndZeroCharg
     cbgd.off = {0, 1};
     cbgd.fu = {0};
     cbgd.fv = {.1};
-    const std::vector<double> zero_P(4, 0), potential(8, .7), zero_es(8, 0);
+    const std::vector<double> zero_P(4, 0);
+    const std::vector<double> potential(8, .7);
+    const std::vector<double> zero_es(8, 0);
     auto* d_P = scientific.upload(zero_P, execution.stream);
     auto* d_veff = scientific.upload(potential, execution.stream);
     auto* d_v_es = scientific.upload(zero_es, execution.stream);
@@ -518,7 +529,8 @@ TEST(GpwForceWorkspace, EvaluateMatchesCoreOverlapEnergyDerivativeAndSkipsSelfPa
     using ATV::gaussian_core::Pair;
     ResidentTestStream execution;
     ResidentTestBuffers scientific;
-    ATV::cpu::gpw::CompactBasisGrid cbg, cbgd;
+    ATV::cpu::gpw::CompactBasisGrid cbg;
+    ATV::cpu::gpw::CompactBasisGrid cbgd;
     cbg.npts = cbgd.npts = 8;
     cbg.off = cbgd.off = {0};
     // Cross a CUDA block boundary; each canonical pair updates both atoms.
@@ -526,7 +538,8 @@ TEST(GpwForceWorkspace, EvaluateMatchesCoreOverlapEnergyDerivativeAndSkipsSelfPa
     std::vector<Pair> pairs(count, {0, 1, {.6, -.8, 1.2}, 2.5, .7});
     // A periodic self-image contributes energy/virial but no atomic force.
     pairs.push_back({0, 0, {2, 0, 0}, 9, .3});
-    const std::vector<double> zero_P(1, 0), potential(8, 0);
+    const std::vector<double> zero_P(1, 0);
+    const std::vector<double> potential(8, 0);
     auto* d_P = scientific.upload(zero_P, execution.stream);
     auto* d_potential = scientific.upload(potential, execution.stream);
     GpwForceWorkspace workspace;
@@ -549,7 +562,8 @@ TEST(GpwForceWorkspace, EvaluateMatchesCoreOverlapEnergyDerivativeAndSkipsSelfPa
     };
     for (int k = 0; k < 3; ++k)
     {
-        std::array<double, 3> plus = {.6, -.8, 1.2}, minus = plus;
+        std::array<double, 3> plus = {.6, -.8, 1.2};
+        std::array<double, 3> minus = plus;
         constexpr double h = 1e-5;
         plus[k] += h;
         minus[k] -= h;
@@ -617,7 +631,8 @@ TEST(GpwForceWorkspace, BuildReusesAllocationsForSmallerGeometry)
         check_cuda(cudaStreamSynchronize(execution.stream));
         return force;
     };
-    GpwForceWorkspace reused, fresh;
+    GpwForceWorkspace reused;
+    GpwForceWorkspace fresh;
     const auto larger = evaluate(reused, 8);
     const auto* buffer = reused.d_forces();
     const auto smaller = evaluate(reused, 3);

@@ -17,7 +17,7 @@ struct ScfControl
     double previous;
     BigInt trace_count;
     bool retain, reset;
-    __device__ bool updating() const { return enabled && !error && !retain; }
+    __device__ bool updating() const { return (enabled != 0) && (error == 0) && !retain; }
 };
 
 struct History

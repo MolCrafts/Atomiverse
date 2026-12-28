@@ -71,7 +71,7 @@ __global__ void apply_wall(const pos_t* x, const pos_t* correction, int n, doubl
     if (energy)
     {
         using Reduce = cub::BlockReduce<acc_t, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage storage;
+        __shared__ Reduce::TempStorage storage;
         const acc_t sum = Reduce(storage).Sum(u);
         if (threadIdx.x == 0)
         {
@@ -92,13 +92,13 @@ FixWallLJ1043::FixWallLJ1043(int axis, int side, double wall_pos, double epsilon
 
 std::uint64_t FixWallLJ1043::graph_epoch() const
 {
-    std::uint64_t key = 2 * axis_ + (side_ > 0);
+    std::uint64_t key = 2 * axis_ + static_cast<int>(side_ > 0);
     for (double v : {wall_pos_, epsilon_, sigma_, cutoff_})
         key = key * 0x9E3779B97F4A7C15ull ^ std::bit_cast<std::uint64_t>(v);
     return key;
 }
 
-void FixWallLJ1043::build(const BuildContext&)
+void FixWallLJ1043::build(const BuildContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(device_malloc(&record_, sizeof(SteeleRecord)));
     const SteeleRecord clean{};
@@ -110,10 +110,10 @@ void FixWallLJ1043::launch(const LaunchContext& ctx)
     auto& frame = ctx.frame;
     const auto& a = frame.atoms;
     const int n = frame.n_local();
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    const auto x = axis_ == 0 ? a.x : axis_ == 1 ? a.y : a.z;
-    const auto correction = axis_ == 0 ? a.x_corr : axis_ == 1 ? a.y_corr : a.z_corr;
-    auto force = axis_ == 0 ? a.fx : axis_ == 1 ? a.fy : a.fz;
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const x = axis_ == 0 ? a.x : axis_ == 1 ? a.y : a.z;
+    auto* const correction = axis_ == 0 ? a.x_corr : axis_ == 1 ? a.y_corr : a.z_corr;
+    auto* force = axis_ == 0 ? a.fx : axis_ == 1 ? a.fy : a.fz;
     validate_wall<<<grid_size(n), kDefaultBlock, 0, stream>>>(x, correction, n, wall_pos_, side_, record_);
     apply_wall<<<grid_size(n), kDefaultBlock, 0, stream>>>(
         x, correction, n, wall_pos_, side_, cutoff_, ATV::md::internal::Steele(epsilon_, sigma_, cutoff_),
@@ -122,7 +122,7 @@ void FixWallLJ1043::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void FixWallLJ1043::on_retrieve(const BuildContext&)
+void FixWallLJ1043::on_retrieve(const BuildContext& /*ctx*/)
 {
     SteeleRecord host{};
     ATV_CUDA_CHECK(cudaMemcpy(&host, record_, sizeof(host), cudaMemcpyDeviceToHost));
@@ -135,7 +135,7 @@ void FixWallLJ1043::on_retrieve(const BuildContext&)
     last_u_ = host.energy;
 }
 
-void FixWallLJ1043::destroy(const DestroyContext&)
+void FixWallLJ1043::destroy(const DestroyContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(cudaFree(record_));
     record_ = nullptr;

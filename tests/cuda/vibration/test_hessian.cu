@@ -37,8 +37,8 @@ TEST(Hessian, RunFromCartesianProjectsRigidModesWithoutAForcePlan)
         for (int i = 0; i < atoms; ++i)
         {
             frame.span(kAtom_atomic_number)[i] = 1;
-            frame.span(kAtom_x)[i] = i == 1;
-            frame.span(kAtom_y)[i] = i == 2;
+            frame.span(kAtom_x)[i] = static_cast<double>(i == 1);
+            frame.span(kAtom_y)[i] = static_cast<double>(i == 2);
             frame.span(kAtom_z)[i] = 0;
         }
         const int n = 3 * atoms;
@@ -108,12 +108,14 @@ TEST(Hessian, RunMatchesCpuForUnstableStretch)
     ASSERT_EQ(actual.frequencies.size(), 1u);
     EXPECT_NEAR(actual.frequencies(0), expected.frequencies(0), rel * std::abs(expected.frequencies(0)));
     for (int i = 0; i < 6; ++i)
+    {
         for (int j = 0; j < 6; ++j)
         {
             EXPECT_NEAR(actual.hessian(i, j), expected.hessian(i, j), 1e-12 + rel * std::abs(expected.hessian(i, j)));
             EXPECT_NEAR(actual.normal_modes(i, 0) * actual.normal_modes(j, 0),
                         expected.normal_modes(i, 0) * expected.normal_modes(j, 0), 1e-9);
         }
+    }
 }
 
 TEST(Hessian, RefineSoftModesResolvesCurvatureAcrossRowBlocks)
@@ -125,7 +127,11 @@ TEST(Hessian, RefineSoftModesResolvesCurvatureAcrossRowBlocks)
     constexpr double unit = nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
     // Each 2x2 block has diagonal 1 + delta and off-diagonal -1.
     // Equal displacements cancel the stiff term across two row blocks.
-    thrust::device_vector<double> h(n * n), modes(3 * n), inv(n / 3, 0.5), values(3), scratch(n * n);
+    thrust::device_vector<double> h(n * n);
+    thrust::device_vector<double> modes(3 * n);
+    thrust::device_vector<double> inv(n / 3, 0.5);
+    thrust::device_vector<double> values(3);
+    thrust::device_vector<double> scratch(n * n);
     for (int i = 0; i < 2; ++i)
     {
         const int j = n - 3 + i;

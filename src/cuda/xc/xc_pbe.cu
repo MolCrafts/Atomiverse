@@ -16,16 +16,14 @@
 ///   * `nvcc` FMA contraction may fuse products the host keeps separate —
 ///     absorbed by the same bound (this file introduces no reduction; E_xc
 ///     reuses `xc_energy` from xc_lda.cu unchanged).
+#include <numbers>
+
 #include "atomiverse/cpu/xc/xc_internal.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #include "internal/pbe_spin_grid.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace xc
+namespace ATV::cuda::xc
 {
 
 using electronic::PbeParameters;
@@ -36,7 +34,7 @@ namespace
 constexpr int kBlock = ::ATV::cuda::kDefaultBlock; // 256
 
 // ── Constants (verbatim from xc_functional.cpp) ──────────────────────────
-__device__ constexpr double kPi = 3.14159265358979323846;
+__device__ constexpr double kPi = std::numbers::pi;
 __device__ constexpr double kRhoMin = 1e-12;      // total density cutoff
 __device__ constexpr double kSpinDensMin = 1e-15; // per-spin density floor
 // PBE correlation: H = γ φ³ ln{1 + (β/γ) t² (1+At²)/(1+At²+A²t⁴)}.
@@ -86,7 +84,8 @@ __device__ __forceinline__ void pw92_correlation_zeta0(double rho_a, double rho_
     const double rho = rho_a + rho_b;
     const double rs = pow(3.0 / (4.0 * kPi * rho), 1.0 / 3.0);
 
-    double ecP, decP_drs;
+    double ecP;
+    double decP_drs;
     pw92_G_paramagnetic(rs, ecP, decP_drs);
     ec = ecP;
     vc_a = ec - (rs / 3.0) * decP_drs;
@@ -185,18 +184,24 @@ __global__ void xc_pbe_kernel(const double* __restrict__ rho_r, double* __restri
     // sab clamp to ±½(sa+sb) = ±σ/4 leaves sab = σ/4 untouched.
 
     // PBE-family exchange, both spin channels identical.
-    double ex_s, vrho_x, vsig_x;
+    double ex_s;
+    double vrho_x;
+    double vsig_x;
     gga_exchange_spin(ra, cbrt(ra), sig4, ex_s, vrho_x, vsig_x, parameters);
     const double ex_pbe = (ex_s + ex_s) / rho; // (ex_a + ex_b)/ρ, per electron
 
     // PW92 LSDA correlation base (NOT VWN5 — see xc_functional.cpp).
-    double ec_lda, vc_lda;
+    double ec_lda;
+    double vc_lda;
     pw92_correlation_zeta0(ra, ra, ec_lda, vc_lda);
 
     // PBE H gradient correction. σ_total = σ_aa + 2σ_ab + σ_bb, in the CPU's
     // association.
     const double sigma_total = sig4 + 2.0 * sig4 + sig4;
-    double ec_pbe, vc_pbe, vsig_c_aa, vsig_c_ab;
+    double ec_pbe;
+    double vc_pbe;
+    double vsig_c_aa;
+    double vsig_c_ab;
     pbe_correlation_zeta0(rho, ec_lda, vc_lda, sigma_total, ec_pbe, vc_pbe, vsig_c_aa, vsig_c_ab, parameters.beta);
 
     exc_r[i] = ex_pbe + ec_pbe;
@@ -287,7 +292,12 @@ __device__ __forceinline__ void pw92_correlation_spin(double rho_a, double rho_b
     const double rs = pow(3.0 / (4.0 * kPi * rho), 1.0 / 3.0);
     const double zeta = (rho_a - rho_b) / rho;
 
-    double ecP, ecF, ac, decP_drs, decF_drs, dac_drs;
+    double ecP;
+    double ecF;
+    double ac;
+    double decP_drs;
+    double decF_drs;
+    double dac_drs;
     pw92_G_row(rs, kPwA, kPwAlpha1, kPwBeta1, kPwBeta2, kPwBeta3, kPwBeta4, ecP, decP_drs);
     pw92_G_row(rs, kPwF_A, kPwF_Alpha1, kPwF_Beta1, kPwF_Beta2, kPwF_Beta3, kPwF_Beta4, ecF, decF_drs);
     pw92_G_row(rs, kPwA_A, kPwA_Alpha1, kPwA_Beta1, kPwA_Beta2, kPwA_Beta3, kPwA_Beta4, ac, dac_drs);
@@ -364,7 +374,8 @@ __device__ __forceinline__ void pbe_correlation_spin(double rho_a, double rho_b,
     const double za = 1.0 + zeta;
     const double zb = 1.0 - zeta;
 
-    double dphi_drho_a, dphi_drho_b;
+    double dphi_drho_a;
+    double dphi_drho_b;
     {
         const double term_a_da = (za > kZetaThreshold) ? (1.0 / 3.0) * pow(za, -1.0 / 3.0) * zb / rho : 0.0;
         const double term_b_da = (zb > kZetaThreshold) ? -(1.0 / 3.0) * pow(zb, 2.0 / 3.0) / rho : 0.0;
@@ -417,17 +428,28 @@ struct NativeSpinPbe
         sab = fmin(fmax(sab, -s_ave), +s_ave);
 
         // PBE exchange per spin (per volume).
-        double ex_a, vrho_x_a, vsig_x_aa;
-        double ex_b, vrho_x_b, vsig_x_bb;
+        double ex_a;
+        double vrho_x_a;
+        double vsig_x_aa;
+        double ex_b;
+        double vrho_x_b;
+        double vsig_x_bb;
         gga_exchange_spin(ra, cbrt(ra), saa, ex_a, vrho_x_a, vsig_x_aa, parameters);
         gga_exchange_spin(rb, cbrt(rb), sbb, ex_b, vrho_x_b, vsig_x_bb, parameters);
         const double ex_pbe = (ex_a + ex_b) / rtot;
 
         // PW92 LSDA base + PBE H (full ζ).
-        double ec_lda, vc_lda_a, vc_lda_b;
+        double ec_lda;
+        double vc_lda_a;
+        double vc_lda_b;
         pw92_correlation_spin(ra, rb, ec_lda, vc_lda_a, vc_lda_b);
 
-        double ec_pbe, vc_pbe_a, vc_pbe_b, vsig_c_aa, vsig_c_ab, vsig_c_bb;
+        double ec_pbe;
+        double vc_pbe_a;
+        double vc_pbe_b;
+        double vsig_c_aa;
+        double vsig_c_ab;
+        double vsig_c_bb;
         pbe_correlation_spin(ra, rb, ec_lda, vc_lda_a, vc_lda_b, saa, sab, sbb, ec_pbe, vc_pbe_a, vc_pbe_b, vsig_c_aa,
                              vsig_c_ab, vsig_c_bb, parameters.beta);
 
@@ -450,11 +472,13 @@ void xc_pbe_spin_grid(cpu::xc::XCType type, const double* d_rho_a, const double*
     const internal::PbeSpinGrid grid{d_rho_a, d_rho_b, d_gax_r, d_gay_r, d_gaz_r, d_gbx_r, d_gby_r,
                                      d_gbz_r, d_vxc_a, d_vxc_b, d_exc_r, nr,      stream,  policy};
     if (endpoint == PbeEndpoint::Native)
+    {
         grid.launch(NativeSpinPbe{parameters});
+    }
     else
+    {
         grid.launch_low_density();
+    }
 }
 
-} // namespace xc
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::xc

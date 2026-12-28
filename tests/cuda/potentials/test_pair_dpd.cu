@@ -168,7 +168,8 @@ TEST(PairDpd, LaunchMatchesCpuAcrossPartialTile)
 {
     using namespace ATV;
     constexpr int n = 33;
-    cpu::Frame a(n), b(n);
+    cpu::Frame a(n);
+    cpu::Frame b(n);
     for (auto* f : {&a, &b})
     {
         f->box = cpu::Box::cubic(56);

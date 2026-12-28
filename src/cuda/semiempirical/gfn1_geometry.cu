@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
 #include "atomiverse/electronic/internal/gfn1_range.h"
+
 #include <cmath>
 #include <numbers>
 
@@ -42,7 +43,8 @@ __device__ double repulsive(G::Atom a, G::Atom b, double r, double& exponent)
 __global__ void onsite_terms(G g, int nat)
 {
     const int a = blockIdx.x;
-    double cn = 0, rep = 0;
+    double cn = 0;
+    double rep = 0;
     for (int b = threadIdx.x; b < nat; b += kDefaultBlock)
     {
         if (a == b)
@@ -52,7 +54,7 @@ __global__ void onsite_terms(G g, int nat)
         if (r > kShortRangeBohr)
             continue;
         cn += coordination(r, g.atoms[a].rcov + g.atoms[b].rcov);
-        double exponent;
+        double exponent = 0.0;
         rep += repulsive(g.atoms[a], g.atoms[b], r, exponent);
     }
     __shared__ Sum::TempStorage buf;
@@ -75,11 +77,14 @@ __global__ void matrices(G g, int m, int n)
     const int ij = blockIdx.x * blockDim.x + threadIdx.x;
     if (ij >= m * m)
         return;
-    const int i = ij / m, j = ij % m;
+    const int i = ij / m;
+    const int j = ij % m;
     if (i < j)
         return;
-    const auto u = g.shells[i], v = g.shells[j];
-    const int a = i / 2, b = j / 2;
+    const auto u = g.shells[i];
+    const auto v = g.shells[j];
+    const int a = i / 2;
+    const int b = j / 2;
     G::Vector d;
     const double rr = separation(g, a, b, d);
     const double inv = 0.5 * (1 / u.hardness + 1 / v.hardness);
@@ -93,6 +98,7 @@ __global__ void matrices(G g, int m, int n)
     g.scale[ij] = g.scale[j * m + i] = scale;
     const double h = 0.5 * (g.onsite[i] + g.onsite[j]) * scale;
     for (int x = 0; x < u.size; ++x)
+    {
         for (int y = 0; y < v.size; ++y)
         {
             if (i == j && x < y)
@@ -126,7 +132,8 @@ __global__ void matrices(G g, int m, int n)
                     }
                 }
             }
-            const int ab = (u.ao + x) * n + v.ao + y, ba = (v.ao + y) * n + u.ao + x;
+            const int ab = (u.ao + x) * n + v.ao + y;
+            const int ba = (v.ao + y) * n + u.ao + x;
             g.overlap[ab] = g.overlap[ba] = s;
             g.h0[ab] = g.h0[ba] = s * h;
             if constexpr (deriv)
@@ -136,6 +143,7 @@ __global__ void matrices(G g, int m, int n)
                     g.ds[ba].x[k] = -ds.x[k];
             }
         }
+    }
 }
 
 __global__ void cn_response(G g, int m, int n, const double* p, double* response)
@@ -150,8 +158,10 @@ __global__ void cn_response(G g, int m, int n, const double* p, double* response
             const auto u = g.shells[i];
             double ps = 0;
             for (int x = u.ao; x < u.ao + u.size; ++x)
+            {
                 for (int y = v.ao; y < v.ao + v.size; ++y)
                     ps += p[x * n + y] * g.overlap[x * n + y];
+            }
             value -= u.kcn * g.scale[i * m + j] * ps;
         }
     }
@@ -174,13 +184,14 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
             continue;
         const auto B = g.atoms[b];
         G::Vector d;
-        const double rr = separation(g, a, b, d), r = sqrt(rr);
+        const double rr = separation(g, a, b, d);
+        const double r = sqrt(rr);
         double radial = 0;
         if (r <= kShortRangeBohr)
         {
             const double rcov = A.rcov + B.rcov;
             const double f = coordination(r, rcov);
-            double exponent;
+            double exponent = 0.0;
             const double rep = repulsive(A, B, r, exponent);
             // Radial derivatives divided by r, multiplied by A-B below.
             radial = -(response[a] + response[b]) * f * (1 - f) * kGfn1D3k1 * rcov / (rr * r) -
@@ -188,9 +199,11 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
         }
         const double t = sqrt(r / (A.radius + B.radius));
         for (int i = 2 * a; i < 2 * a + 2; ++i)
+        {
             for (int j = 2 * b; j < 2 * b + 2; ++j)
             {
-                const auto u = g.shells[i], v = g.shells[j];
+                const auto u = g.shells[i];
+                const auto v = g.shells[j];
                 const int ij = i * (2 * nat) + j;
                 const double gamma = g.gamma[ij];
                 radial -= q[i] * q[j] * gamma * gamma * gamma;
@@ -198,6 +211,7 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
                 const double slope = g.hscale[ij] * (u.poly + v.poly + 2 * u.poly * v.poly * t) * 0.5 * t / rr;
                 const double coeff = h * g.scale[ij] + 0.5 * (potential[i] + potential[j]);
                 for (int x = u.ao; x < u.ao + u.size; ++x)
+                {
                     for (int y = v.ao; y < v.ao + v.size; ++y)
                     {
                         const int xy = x * n + y;
@@ -205,7 +219,9 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
                         for (int k = 0; k < 3; ++k)
                             grad[k] += 2 * (p[xy] * coeff - w[xy]) * g.ds[xy].x[k];
                     }
+                }
             }
+        }
         for (int k = 0; k < 3; ++k)
             grad[k] += radial * d.x[k];
     }
@@ -213,8 +229,10 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
     __shared__ Reduce::TempStorage buf;
     const auto total = Reduce(buf).Reduce(grad, SumComponents<double, 3>{});
     if (!threadIdx.x)
+    {
         for (int k = 0; k < 3; ++k)
             result[a].x[k] = total[k];
+    }
 }
 } // namespace
 
@@ -224,9 +242,13 @@ void Gfn1Geometry::update(int nat, int nao, cudaStream_t stream) const
     ATV_CUDA_CHECK(cudaGetLastError());
     const int blocks = grid_size(4 * nat * nat);
     if (ds)
+    {
         matrices<true><<<blocks, kDefaultBlock, 0, stream>>>(*this, 2 * nat, nao);
+    }
     else
+    {
         matrices<false><<<blocks, kDefaultBlock, 0, stream>>>(*this, 2 * nat, nao);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

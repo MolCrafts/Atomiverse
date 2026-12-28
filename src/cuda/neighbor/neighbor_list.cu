@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 
@@ -30,9 +31,7 @@
 
 using namespace ATV::cuda::md::nlist;
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 namespace
@@ -108,8 +107,8 @@ struct NeighborList::State
     bool periodic = true;
 
     // Cached force-path scalars (computed once in build())
-    force_t cut_skin_sq = force_t(0);
-    force_t cutoff_sq = force_t(0);
+    force_t cut_skin_sq = static_cast<force_t>(0);
+    force_t cutoff_sq = static_cast<force_t>(0);
 
     bool first_launch = true;
     std::uint64_t epoch = 0; // bumps when the active set changes
@@ -155,7 +154,7 @@ void NeighborList::build(const BuildContext& ctx)
 #endif
     ATV_CUDA_CHECK(cudaMemset(s.control.data(), 0, sizeof(Control)));
     ATV_CUDA_CHECK(cudaMemset(s.reference_box.data(), 0, sizeof(Box)));
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     s.num_atoms = ctx.frame.n_atoms();
     int n = s.num_atoms;
@@ -164,30 +163,30 @@ void NeighborList::build(const BuildContext& ctx)
     s.max_atoms = n; // all buffers below are sized for this atom count
     s.periodic = true;
 
-    force_t r_search = force_t(cutoff_ + skin_);
+    auto r_search = static_cast<force_t>(cutoff_ + skin_);
 
     // Cache squared cutoffs so launch() doesn't recompute every step.
     s.cut_skin_sq = r_search * r_search;
-    s.cutoff_sq = force_t(cutoff_) * force_t(cutoff_);
+    s.cutoff_sq = static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_);
 
     // Hilbert keys need the inverse cell; the hierarchy needs no cell grid,
     // atom-sized stencil, or dimensions readback.
     launch_update_inverse_cell(frame.box, s.d_inv_cell.data(), stream);
-    const double box_vol = double(ctx.runtime.host_box.volume());
+    const auto box_vol = static_cast<double>(ctx.runtime.host_box.volume());
 
     // The full directed CSR has at most nc*nc entries. The default reserve
     // combines a density estimate with the measured initial hierarchy count
     // below; an explicit reserve keeps its exact override meaning.
-    const double kPi = 3.141592653589793;
+    const double kPi = std::numbers::pi;
     long long cluster_cap_ll = static_cast<long long>(nc) * 128;
     if (box_vol > 0.0 && n > 0)
     {
-        double density = double(n) / box_vol;
-        double rs = double(r_search);
+        double density = static_cast<double>(n) / box_vol;
+        auto rs = static_cast<double>(r_search);
         double sphere = (4.0 / 3.0) * kPi * rs * rs * rs;
-        double neigh_clusters = density * sphere / double(kClusterSize);
+        double neigh_clusters = density * sphere / static_cast<double>(kClusterSize);
         double per_cluster = std::max(128.0, 8.0 * neigh_clusters);
-        cluster_cap_ll = std::max(cluster_cap_ll, static_cast<long long>(double(nc) * per_cluster));
+        cluster_cap_ll = std::max(cluster_cap_ll, static_cast<long long>(static_cast<double>(nc) * per_cluster));
     }
     cluster_cap_ll = std::min(cluster_cap_ll, static_cast<long long>(std::numeric_limits<int>::max()));
     const long long dense_limit = static_cast<long long>(nc) * nc;
@@ -253,8 +252,8 @@ void NeighborList::build(const BuildContext& ctx)
             throw std::overflow_error("NeighborList: initial cluster CSR exceeds int indexing");
         const long long measured_reserve = static_cast<long long>(initial_count) * 2;
         s.pair_capacity =
-            static_cast<int>(std::min(std::min(dense_limit, static_cast<long long>(std::numeric_limits<int>::max())),
-                                      std::max(cluster_cap_ll, measured_reserve)));
+            static_cast<int>(std::min({dense_limit, static_cast<long long>(std::numeric_limits<int>::max()),
+                                       std::max(cluster_cap_ll, measured_reserve)}));
     }
     s.buf.resize_pairs(std::max(s.pair_capacity, 1));
 
@@ -299,8 +298,10 @@ void NeighborList::invalidate_inputs(InputChange changes, const BuildContext& ct
     auto& s = *state_;
     const int n_active = ctx.frame.n_atoms();
     if (n_active > s.max_atoms)
+    {
         throw std::runtime_error("NeighborList: " + std::to_string(n_active) + " atoms exceed the build capacity " +
                                  std::to_string(s.max_atoms));
+    }
     s.num_atoms = n_active;
     s.num_clusters = (n_active + kClusterSize - 1) / kClusterSize;
     s.first_launch = true; // the atom SET changed — skin-gate cannot be trusted
@@ -438,7 +439,7 @@ void check_graph(cudaError_t e, const char* what)
 void NeighborList::launch(const LaunchContext& ctx)
 {
     auto& s = *state_;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
 
     // Re-publish the pair list (address is stable across the run). num_clusters
@@ -545,7 +546,7 @@ void NeighborList::launch(const LaunchContext& ctx)
     if (!s.step_graph.ready() || !(s.key == key))
     {
         s.release_graph();
-        const auto cs = s.capture_stream;
+        auto* const cs = s.capture_stream;
         constexpr auto mode = cudaStreamCaptureModeThreadLocal;
         // One capture per ring slot: a graph with a conditional node can be
         // instantiated only once.
@@ -554,7 +555,7 @@ void NeighborList::launch(const LaunchContext& ctx)
             check_graph(cudaGraphCreate(&graph, 0), "graph create");
             try
             {
-                cudaGraphConditionalHandle handle;
+                cudaGraphConditionalHandle handle = 0;
                 check_graph(cudaGraphConditionalHandleCreate(&handle, graph, 0, cudaGraphCondAssignDefault),
                             "conditional handle");
                 // Root: the skin gate, which sets the handle for this launch.
@@ -644,7 +645,7 @@ void NeighborList::launch(const LaunchContext& ctx)
 void NeighborList::rebuild_issue(const LaunchContext& ctx)
 {
     auto& s = *state_;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     ctx.runtime.md.pair_list = &pairs_;
     const int n = s.num_atoms;
     const int nc = s.num_clusters;
@@ -722,5 +723,4 @@ int NeighborList::candidate_tiles() const
     return count;
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

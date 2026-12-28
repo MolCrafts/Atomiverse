@@ -23,7 +23,7 @@ class TDA<UHF>
 
     /// @brief Jointly normalized X from the last successful solve.
     /// @return Alpha and beta tensors [root, occupied, virtual], dimensionless.
-    const auto& amplitudes() const { return x_; }
+    [[nodiscard]] const auto& amplitudes() const { return x_; }
 
   private:
     const UHF& mf_;
@@ -43,7 +43,7 @@ class TDHF<RHF>
     /// @param n_states Root count in [1, occupied × virtual].
     /// @param channel Spin channel.
     /// @return Energies [eV], dipoles [e·Bohr] and dimensionless strengths.
-    cpu::scf::ExcitedStatesResult solve(
+    [[nodiscard]] cpu::scf::ExcitedStatesResult solve(
         int n_states, cpu::scf::ExcitationChannel channel = cpu::scf::ExcitationChannel::singlet) const;
 
   private:

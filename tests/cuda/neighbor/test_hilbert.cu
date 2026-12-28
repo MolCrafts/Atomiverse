@@ -14,11 +14,14 @@ namespace
 template <int Bits>
 void check_curve()
 {
-    constexpr int side = 1 << Bits, count = side * side * side;
+    constexpr int side = 1 << Bits;
+    constexpr int count = side * side * side;
     std::vector<std::array<int, 3>> point(count);
     std::vector<bool> seen(count);
     for (int x = 0; x < side; ++x)
+    {
         for (int y = 0; y < side; ++y)
+        {
             for (int z = 0; z < side; ++z)
             {
                 const auto key = ATV::cuda::md::nlist::hilbert_3d<Bits>(x, y, z);
@@ -27,6 +30,8 @@ void check_curve()
                 seen[key] = true;
                 point[key] = {x, y, z};
             }
+        }
+    }
     for (int i = 1; i < count; ++i)
     {
         int distance = 0;

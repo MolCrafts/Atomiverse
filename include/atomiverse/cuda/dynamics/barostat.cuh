@@ -14,11 +14,7 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief Berendsen isotropic barostat.
@@ -38,11 +34,11 @@ class Barostat : public cuda::Barostat
     Barostat(Barostat&&) noexcept;
     Barostat& operator=(Barostat&&) noexcept;
 
-    bool changes_box(int) const override { return true; }
-    std::string name() const override { return "barostat"; }
-    bool graph_capturable() const override { return true; }
-    Role role() const override { return 0; }
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool changes_box(int /*unused*/) const override { return true; }
+    [[nodiscard]] std::string name() const override { return "barostat"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
 
     /// @brief Structural role — the pressure controller.
     ///
@@ -52,7 +48,7 @@ class Barostat : public cuda::Barostat
     /// @brief Reads — consumes `Stress` to drive the Berendsen volume
     ///        rescale, so it demands the virial every step (`demand()`).
 
-    std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -63,6 +59,4 @@ class Barostat : public cuda::Barostat
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

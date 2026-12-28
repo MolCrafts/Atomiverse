@@ -16,13 +16,7 @@
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 
 /// @brief Density, energy and orbital-gradient convergence of one HF solve.
@@ -68,7 +62,4 @@ class ConvergenceCheck
     int n_ = 0;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

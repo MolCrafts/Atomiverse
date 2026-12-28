@@ -50,12 +50,14 @@ struct MieTerm
             const double x = lj ? 0.0 : log2(q) * 0.5;
             const double s = lj ? q * q * q : exp2(e.m * x);
             const double r = lj ? s * s : exp2(e.n * x);
-            const double attr = e.b * s, energy = e.a * r - attr;
+            const double attr = e.b * s;
+            const double energy = e.a * r - attr;
             if (s >= DBL_MIN && s <= DBL_MAX && r >= DBL_MIN && r <= DBL_MAX && fabs(energy) >= 0.001 * attr)
-                return {force_t(w * (e.na * r - e.mb * s) * q), force_t(w * (energy - e.offset))};
+                return {static_cast<force_t>(w * (e.na * r - e.mb * s) * q),
+                        static_cast<force_t>(w * (energy - e.offset))};
         }
-        const auto c = e.radial(sqrt(double(r2)), w);
-        return {force_t(c.fpair), force_t(c.energy)};
+        const auto c = e.radial(sqrt(static_cast<double>(r2)), w);
+        return {static_cast<force_t>(c.fpair), static_cast<force_t>(c.energy)};
     }
 };
 } // namespace
@@ -98,14 +100,14 @@ void PairMieCut::build(const BuildContext& ctx)
         ctx, {thrust::raw_pointer_cast(state_->entries.data()), t.width, types, {ctx.frame, w[0], w[1], w[2]}, t.lj},
         0);
 }
-void PairMieCut::destroy(const DestroyContext&)
+void PairMieCut::destroy(const DestroyContext& /*ctx*/)
 {
     state_->tiles.destroy();
     thrust::device_vector<Table::Entry>().swap(state_->entries);
 }
 void PairMieCut::launch(const LaunchContext& ctx)
 {
-    const auto cutoff = force_t(pair_cutoff());
+    const auto cutoff = static_cast<force_t>(pair_cutoff());
     state_->tiles.compute(ctx, cutoff * cutoff);
 }
 } // namespace ATV::cuda

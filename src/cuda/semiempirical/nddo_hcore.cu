@@ -38,7 +38,7 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
     // Read the shared error word atomically: other blocks may publish a
     // geometry failure concurrently. Unsupported identities stop every block.
     if (threadIdx.x == 0)
-        invalid = atomicAdd(status, 0) == 2;
+        invalid = static_cast<int>(atomicAdd(status, 0) == 2);
     __syncthreads();
     if (invalid)
         return;
@@ -55,10 +55,12 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
             ++i;
         ia = i;
         ja = static_cast<int>(pair - static_cast<long long>(i) * (i - 1) / 2);
-        const double dx = x[ja] - x[ia], dy = y[ja] - y[ia], dz = z[ja] - z[ia];
+        const double dx = x[ja] - x[ia];
+        const double dy = y[ja] - y[ia];
+        const double dz = z[ja] - z[ia];
         const double r2 = dx * dx + dy * dy + dz * dz;
         const double r = sqrt(r2);
-        invalid = !isfinite(r) || r < 1e-12;
+        invalid = static_cast<int>(!isfinite(r) || r < 1e-12);
         for (int k = 0; k < 22; ++k)
             radial[k] = 0;
         if (!invalid)
@@ -67,11 +69,11 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
             detail::radial_integrals<false>(atoms[ia], atoms[ja], r, radial);
             detail::sto_overlap(atoms[ia], atoms[ja], r, r2, overlap);
             const double core = detail::core_repulsion(atoms[ia], atoms[ja], r, radial[0]);
-            invalid = !isfinite(core);
+            invalid = static_cast<int>(!isfinite(core));
             for (int k = 0; k < 22; ++k)
-                invalid |= !isfinite(radial[k]);
+                invalid |= static_cast<int>(!isfinite(radial[k]));
             for (int k = 0; k < 5; ++k)
-                invalid |= !isfinite(overlap[k]);
+                invalid |= static_cast<int>(!isfinite(overlap[k]));
             if (!invalid)
                 atomicAdd(core_energy, core);
         }
@@ -87,7 +89,8 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
     // Cross-atom resonance block: only this pair owns these matrix entries.
     if (lane < ai.n_orbitals * aj.n_orbitals)
     {
-        const int a = lane / aj.n_orbitals, b = lane % aj.n_orbitals;
+        const int a = lane / aj.n_orbitals;
+        const int b = lane % aj.n_orbitals;
         const double h = detail::resonance(ai, aj, a, b, axes, overlap);
         matrix[static_cast<std::size_t>(aj.first_ao + b) * n + ai.first_ao + a] = h;
         matrix[static_cast<std::size_t>(ai.first_ao + a) * n + aj.first_ao + b] = h;
@@ -99,7 +102,8 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
         const double charge = side == 0 ? aj.core_charge : ai.core_charge;
         if (lane >= a.n_orbitals * a.n_orbitals)
             continue;
-        const int mu = lane / a.n_orbitals, nu = lane % a.n_orbitals;
+        const int mu = lane / a.n_orbitals;
+        const int nu = lane % a.n_orbitals;
         const double value = detail::attraction(side, mu, nu, radial, axes);
         atomicAdd(matrix + static_cast<std::size_t>(a.first_ao + nu) * n + a.first_ao + mu, -charge * value);
     }

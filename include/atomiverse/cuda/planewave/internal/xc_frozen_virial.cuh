@@ -20,7 +20,7 @@ struct FrozenLsdaWorkspaceView
 // grid law and xc_energy, not a rewritten VWN model or the PBE sigma=0 limit.
 void evaluate_lsda_frozen_virial(cpu::xc::XCType type, FFTPlan3D& quadrature, const int* h, const int* k, const int* l,
                                  int ng, const cufftDoubleComplex* rho_orb, double density_scale, double omega,
-                                 FrozenLsdaWorkspaceView, cudaStream_t);
+                                 FrozenLsdaWorkspaceView /*scratch*/, cudaStream_t /*stream*/);
 
 struct FrozenPbeWorkspaceView
 {
@@ -37,9 +37,10 @@ struct FrozenPbeWorkspaceView
 // host transfer or synchronization; three nr D2D copies retain raw gradients
 // before the production point kernel overwrites flux. FFT c2r also preserves
 // its nc input with a D2D copy. The six independent entries include isotropic grad·flux.
-void evaluate_pbe_frozen_virial(cpu::xc::XCType, FFTPlan3D&, const int* h, const int* k, const int* l, const double* gx,
-                                const double* gy, const double* gz, int ng, const cufftDoubleComplex* density,
-                                double density_scale, double omega, FrozenPbeWorkspaceView, cudaStream_t);
+void evaluate_pbe_frozen_virial(cpu::xc::XCType /*type*/, FFTPlan3D& /*fft*/, const int* h, const int* k, const int* l,
+                                const double* gx, const double* gy, const double* gz, int ng,
+                                const cufftDoubleComplex* density, double density_scale, double omega,
+                                FrozenPbeWorkspaceView /*w*/, cudaStream_t /*stream*/);
 
 struct FrozenSpinWorkspaceView
 {
@@ -55,8 +56,10 @@ struct FrozenSpinWorkspaceView
 // immutable inputs. Caller owns scratch and FFT bound to this exact stream.
 // No allocations, host copies or synchronization. GGA: six nr D2D gradient
 // copies plus the existing FFT input-preservation copies are explicit.
-void evaluate_spin_frozen_virial(cpu::xc::XCType, FFTPlan3D&, const int*, const int*, const int*, const double*,
-                                 const double*, const double*, int, const cufftDoubleComplex*,
-                                 const cufftDoubleComplex*, double, double, FrozenSpinWorkspaceView, cudaStream_t);
+void evaluate_spin_frozen_virial(cpu::xc::XCType /*type*/, FFTPlan3D& /*fft*/, const int* /*h*/, const int* /*k*/,
+                                 const int* /*l*/, const double* /*gx*/, const double* /*gy*/, const double* /*gz*/,
+                                 int /*ng*/, const cufftDoubleComplex* /*alpha*/, const cufftDoubleComplex* /*beta*/,
+                                 double /*density_scale*/, double /*omega*/, FrozenSpinWorkspaceView /*w*/,
+                                 cudaStream_t /*stream*/);
 
 } // namespace ATV::cuda::pw::internal

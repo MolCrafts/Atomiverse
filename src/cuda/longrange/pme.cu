@@ -43,10 +43,7 @@
 #include "atomiverse/cuda/longrange/pme.cuh"
 #include "pme_stencil.cuh"
 
-namespace ATV
-{
-
-namespace cuda
+namespace ATV::cuda
 {
 
 static_assert(std::is_same_v<force_t, float> || std::is_same_v<force_t, double>);
@@ -78,8 +75,10 @@ __device__ __forceinline__ force_t pick(const force_t (&theta)[Extent], int k)
     force_t value = 0;
 #pragma unroll
     for (int j = 0; j < Extent; ++j)
+    {
         if (j == k)
             value = theta[j];
+    }
     return value;
 }
 
@@ -102,17 +101,21 @@ __global__ void pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict_
 {
     const int n = Order > 0 ? Order : g.order;
     const int gid = blockIdx.x * blockDim.x + threadIdx.x;
-    const int i = gid / n, c = gid % n;
+    const int i = gid / n;
+    const int c = gid % n;
     if (i >= natoms)
         return;
-    const force_t qi = force_t(q[i]);
+    const auto qi = force_t(q[i]);
     if (qi == 0.0)
         return;
     const Box box = box_arg.current();
     const double* inv_cell = box.inv_cell;
-    const double rx = double(x[i]), ry = double(y[i]), rz = double(z[i]);
+    const double rx = double(x[i]);
+    const double ry = double(y[i]);
+    const double rz = double(z[i]);
     constexpr int extent = Order > 0 ? Order : 12;
-    force_t th[3][extent], dth[3][extent];
+    force_t th[3][extent];
+    force_t dth[3][extent];
     int start[3];
     for (int d = 0; d < 3; ++d)
     {
@@ -122,11 +125,13 @@ __global__ void pme_spread(const pos_t* __restrict__ x, const pos_t* __restrict_
         // A non-finite coordinate has no grid point: depositing it would
         // index outside the mesh. Skipping it leaves the gather's NaN force
         // to raise the frame force fault.
-        if (!(u >= 0.0 && u <= double(g.K[d])))
+        if (!(u >= 0.0 && u <= static_cast<double>(g.K[d])))
             return;
         start[d] = mesh_stencil<Order, Pppm>(u, n, th[d], dth[d]);
     }
-    const int K0 = g.K[0], K1 = g.K[1], K2 = g.K[2];
+    const int K0 = g.K[0];
+    const int K1 = g.K[1];
+    const int K2 = g.K[2];
     // Adjacent threads write consecutive z stencil sites. Each issues n*n
     // atomics instead of n*n*n serial atomics. Keep the existing
     // (q*theta_x)*theta_y*theta_z multiplication order.
@@ -161,8 +166,10 @@ __global__ void pme_refresh_tables(Box box_arg, PmeTables* __restrict__ tables, 
     if (energy)
         energy.add(background);
     if constexpr (Virial)
+    {
         for (int d = 0; d < 3; ++d)
             atomicAdd(stress + d, background);
+    }
 }
 
 /// @brief Recompute conjugate-averaged influence (and virial coefficients)
@@ -184,10 +191,13 @@ __global__ void pme_refresh_influence(const PmeTables* __restrict__ tables, Box 
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= nhalf)
         return;
-    const int K0 = g.K[0], K1 = g.K[1], K2 = g.K[2];
+    const int K0 = g.K[0];
+    const int K1 = g.K[1];
+    const int K2 = g.K[2];
     const int half_z = K2 / 2 + 1;
     const int m[3] = {idx / (half_z * K1), (idx / half_z) % K1, idx % half_z};
-    double H = 0.0, coef[6] = {};
+    double H = 0.0;
+    double coef[6] = {};
     if (idx != 0)
     {
         const int K[3] = {K0, K1, K2};
@@ -223,8 +233,10 @@ __global__ void pme_refresh_influence(const PmeTables* __restrict__ tables, Box 
     }
     influence[idx] = H;
     if constexpr (Virial)
+    {
         for (int k = 0; k < 6; ++k)
             virial[static_cast<std::size_t>(k) * nhalf + idx] = coef[k];
+    }
 }
 
 /// @brief Influence function: energy (+ virial) + in-place convolution.
@@ -253,12 +265,15 @@ __global__ void pme_influence(PmeComplex* __restrict__ grid, PmeGeom g, Box box_
             // The kz boundary planes already contain both xy-conjugate
             // indices. Only interior kz modes stand for two full modes.
             const double weight = (m2 == 0 || (K2 % 2 == 0 && m2 == K2 / 2)) ? 1.0 : 2.0;
-            const double qr = grid[idx].x, qi = grid[idx].y;
+            const double qr = grid[idx].x;
+            const double qi = grid[idx].y;
             const double q2 = weight * escale * (qr * qr + qi * qi);
             values[0] = q2 * H;
             if constexpr (Virial)
+            {
                 for (int k = 0; k < 6; ++k)
                     values[k + 1] = q2 * virial[static_cast<std::size_t>(k) * nhalf + idx];
+            }
             grid[idx].x = H * qr;
             grid[idx].y = H * qi;
         }
@@ -277,8 +292,10 @@ __global__ void pme_influence(PmeComplex* __restrict__ grid, PmeGeom g, Box box_
         if (energy)
             energy.add(sum[0]);
         if constexpr (Virial)
+        {
             for (int k = 0; k < 6; ++k)
                 atomicAdd(stress + k, sum[k + 1]);
+        }
     }
 }
 
@@ -290,7 +307,7 @@ __global__ void pme_interp(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy, f
                            Box box_arg, const force_t* __restrict__ grid, double self_pref, EnergyTerm energy)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    const double qi = (i < natoms) ? double(q[i]) : 0.0;
+    const double qi = (i < natoms) ? static_cast<double>(q[i]) : 0.0;
     // Reduce before the neutral/tail early exit so every lane reaches the
     // block barriers, including partially populated final blocks. The
     // energy pointer is uniform: a step without eflag skips the reduction.
@@ -307,21 +324,27 @@ __global__ void pme_interp(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy, f
     const Box box = box_arg.current();
     const double* inv_cell = box.inv_cell;
     const double fscale = g.qqrd2e / (ATV::units::pi * box.volume());
-    const double rx = double(x[i]), ry = double(y[i]), rz = double(z[i]);
+    const double rx = double(x[i]);
+    const double ry = double(y[i]);
+    const double rz = double(z[i]);
     const int n = Order > 0 ? Order : g.order;
     constexpr int extent = Order > 0 ? Order : 12;
-    force_t th[3][extent], dth[3][extent];
+    force_t th[3][extent];
+    force_t dth[3][extent];
     int base[3];
     for (int d = 0; d < 3; ++d)
     {
         const double s = inv_cell[3 * d + 0] * rx + inv_cell[3 * d + 1] * ry + inv_cell[3 * d + 2] * rz;
         double u = s * g.K[d];
         u -= floor(u / g.K[d]) * g.K[d];
-        const int u0 = int(floor(u));
-        pme_bspline<Order>(force_t(u - u0), n, th[d], dth[d]);
+        const int u0 = static_cast<int>(floor(u));
+        pme_bspline<Order>(static_cast<force_t>(u - u0), n, th[d], dth[d]);
         base[d] = u0;
     }
-    const int K0 = g.K[0], K1 = g.K[1], K2 = g.K[2], nm1 = n - 1;
+    const int K0 = g.K[0];
+    const int K1 = g.K[1];
+    const int K2 = g.K[2];
+    const int nm1 = n - 1;
     force_t gd[3] = {0, 0, 0};
     for (int a = 0; a < n; ++a)
     {
@@ -339,18 +362,20 @@ __global__ void pme_interp(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy, f
             }
         }
     }
-    double fxv = 0, fyv = 0, fzv = 0;
+    double fxv = 0;
+    double fyv = 0;
+    double fzv = 0;
     for (int d = 0; d < 3; ++d)
     {
-        const double gk = double(gd[d]) * g.K[d];
+        const double gk = static_cast<double>(gd[d]) * g.K[d];
         fxv += gk * inv_cell[3 * d + 0];
         fyv += gk * inv_cell[3 * d + 1];
         fzv += gk * inv_cell[3 * d + 2];
     }
     // One thread owns atom i in this kernel.
-    add_force_owned(fx, i, force_t(-fscale * qi * fxv), fault);
-    add_force_owned(fy, i, force_t(-fscale * qi * fyv), fault);
-    add_force_owned(fz, i, force_t(-fscale * qi * fzv), fault);
+    add_force_owned(fx, i, static_cast<force_t>(-fscale * qi * fxv), fault);
+    add_force_owned(fy, i, static_cast<force_t>(-fscale * qi * fyv), fault);
+    add_force_owned(fz, i, static_cast<force_t>(-fscale * qi * fzv), fault);
 }
 
 /// @brief Folded half-spectrum PPPM tables (core/pppm_ik.h pppm_half_mode).
@@ -369,7 +394,9 @@ __global__ void pppm_refresh_influence(const PmeTables* __restrict__ tables, Box
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx >= nhalf)
         return;
-    const int K0 = g.K[0], K1 = g.K[1], K2 = g.K[2];
+    const int K0 = g.K[0];
+    const int K1 = g.K[1];
+    const int K2 = g.K[2];
     const int half_z = K2 / 2 + 1;
     const int m0 = idx / (half_z * K1);
     const int m1 = (idx / half_z) % K1;
@@ -382,8 +409,10 @@ __global__ void pppm_refresh_influence(const PmeTables* __restrict__ tables, Box
     for (int a = 0; a < 3; ++a)
         ik[static_cast<std::size_t>(a) * nhalf + idx] = hm.ik[a];
     if constexpr (Virial)
+    {
         for (int c = 0; c < 6; ++c)
             virial[static_cast<std::size_t>(c) * nhalf + idx] = hm.virial[c];
+    }
 }
 
 /// @brief PPPM energy and ρ̂/V (the ik fields multiply it by the folded ik
@@ -406,12 +435,15 @@ __global__ void pppm_energy(const PmeComplex* __restrict__ density, PmeComplex* 
         const double G = influence[idx];
         const int m2 = idx % half_z;
         const double weight = (m2 == 0 || (g.K[2] % 2 == 0 && m2 == g.K[2] / 2)) ? 1.0 : 2.0;
-        const double qr = density[idx].x, qi = density[idx].y;
+        const double qr = density[idx].x;
+        const double qi = density[idx].y;
         const double scaled = weight * escale * (qr * qr + qi * qi);
         values[0] = scaled * G;
         if constexpr (Virial)
+        {
             for (int k = 0; k < 6; ++k)
                 values[k + 1] = scaled * virial[static_cast<std::size_t>(k) * nhalf + idx];
+        }
         potential[idx].x = inv_vol * qr;
         potential[idx].y = inv_vol * qi;
     }
@@ -425,8 +457,10 @@ __global__ void pppm_energy(const PmeComplex* __restrict__ density, PmeComplex* 
         if (energy)
             energy.add(sum[0]);
         if constexpr (Virial)
+        {
             for (int k = 0; k < 6; ++k)
                 atomicAdd(stress + k, sum[k + 1]);
+        }
     }
 }
 
@@ -465,7 +499,7 @@ __global__ void pppm_gather(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy, 
                             EnergyTerm energy)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    const double qi = (i < natoms) ? double(q[i]) : 0.0;
+    const double qi = (i < natoms) ? static_cast<double>(q[i]) : 0.0;
     if (energy)
     { // uniform: no eflag skips the self energy
         using Reduce = cub::BlockReduce<double, kDefaultBlock>;
@@ -479,26 +513,31 @@ __global__ void pppm_gather(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy, 
     const Box box = box_arg.current();
     const double* inv_cell = box.inv_cell;
     const double coulomb = g.qqrd2e;
-    const double rx = double(x[i]), ry = double(y[i]), rz = double(z[i]);
+    const double rx = double(x[i]);
+    const double ry = double(y[i]);
+    const double rz = double(z[i]);
     const int n = Order > 0 ? Order : g.order;
     constexpr int extent = Order > 0 ? Order : 12;
-    force_t th[3][extent], dth[3][extent];
+    force_t th[3][extent];
+    force_t dth[3][extent];
     int start[3];
     for (int d = 0; d < 3; ++d)
     {
         const double s = inv_cell[3 * d + 0] * rx + inv_cell[3 * d + 1] * ry + inv_cell[3 * d + 2] * rz;
         double u = s * g.K[d];
         u -= floor(u / g.K[d]) * g.K[d];
-        if (!(u >= 0.0 && u <= double(g.K[d])))
+        if (!(u >= 0.0 && u <= static_cast<double>(g.K[d])))
         {
             // Non-finite coordinate: no mesh read; the NaN force raises the
             // frame force fault instead of a wild index.
-            add_force_owned(fx, i, force_t(nan("")), fault);
+            add_force_owned(fx, i, static_cast<force_t>(nan("")), fault);
             return;
         }
         start[d] = mesh_stencil<Order, true>(u, n, th[d], dth[d]);
     }
-    const int K0 = g.K[0], K1 = g.K[1], K2 = g.K[2];
+    const int K0 = g.K[0];
+    const int K1 = g.K[1];
+    const int K2 = g.K[2];
     const force_t* gx = grid;
     const force_t* gy = grid + static_cast<long long>(ntot);
     const force_t* gz = grid + 2LL * static_cast<long long>(ntot);
@@ -526,9 +565,9 @@ __global__ void pppm_gather(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy, 
         }
     }
     const double qe = -coulomb * qi;
-    add_force_owned(fx, i, force_t(qe * double(accx)), fault);
-    add_force_owned(fy, i, force_t(qe * double(accy)), fault);
-    add_force_owned(fz, i, force_t(qe * double(accz)), fault);
+    add_force_owned(fx, i, static_cast<force_t>(qe * static_cast<double>(accx)), fault);
+    add_force_owned(fy, i, static_cast<force_t>(qe * static_cast<double>(accy)), fault);
+    add_force_owned(fz, i, static_cast<force_t>(qe * static_cast<double>(accz)), fault);
 }
 
 } // namespace kernels
@@ -574,12 +613,13 @@ int good_fft_size(int n)
 {
     auto ok = [](int m) {
         for (int p : {2, 3, 5, 7})
+        {
             while (m % p == 0)
                 m /= p;
+        }
         return m == 1;
     };
-    if (n < 4)
-        n = 4;
+    n = std::max(n, 4);
     while (!ok(n))
     {
         if (n == std::numeric_limits<int>::max())
@@ -592,7 +632,8 @@ int good_fft_size(int n)
 std::vector<double> spline_moduli(int K, int n)
 {
     // M_n at integers via the host mirror of pme_bspline(frac=0).
-    std::vector<double> data(n, 0.0), dd(n, 0.0);
+    std::vector<double> data(n, 0.0);
+    std::vector<double> dd(n, 0.0);
     {
         double* theta = data.data();
         double* dtheta = dd.data();
@@ -620,7 +661,8 @@ std::vector<double> spline_moduli(int K, int n)
     std::vector<double> mod(K, 0.0);
     for (int i = 0; i < K; ++i)
     {
-        double sr = 0, si = 0;
+        double sr = 0;
+        double si = 0;
         for (int k = 0; k < n - 1; ++k)
         {
             const double arg = 2.0 * ATV::units::pi * i * k / K;
@@ -631,8 +673,10 @@ std::vector<double> spline_moduli(int K, int n)
         mod[i] = den > 1e-12 ? 1.0 / den : 0.0;
     }
     for (int i = 0; i < K; ++i)
+    {
         if (mod[i] == 0.0)
             mod[i] = 0.5 * (mod[(i - 1 + K) % K] + mod[(i + 1) % K]);
+    }
     return mod;
 }
 
@@ -649,7 +693,7 @@ KSpacePME::KSpacePME(double alpha, double grid_spacing, int order, ReciprocalKin
         throw std::invalid_argument("KSpacePME: order must be in [3,12]");
 }
 
-KSpacePME::~KSpacePME() {}
+KSpacePME::~KSpacePME() = default;
 
 KSpacePME::KSpacePME(double alpha, std::array<int, 3> mesh, int order)
     : KSpacePME(alpha, /*grid_spacing=*/1.0, order, ReciprocalKind::PppmIk)
@@ -683,11 +727,14 @@ void KSpacePME::build(const BuildContext& ctx)
             const double z = box.cell[6 + d];
             len = std::sqrt(x * x + y * y + z * z);
         }
-        const double requested = fixed_mesh_ ? double((*fixed_mesh_)[d]) : std::ceil(len / spacing_);
+        const double requested = fixed_mesh_ ? static_cast<double>((*fixed_mesh_)[d]) : std::ceil(len / spacing_);
         if (!std::isfinite(requested) || requested <= 0 || requested > std::numeric_limits<int>::max())
+        {
             throw std::overflow_error(pppm ? "KSpacePPPM: FFT dimension outside int indexing"
                                            : "KSpacePME: FFT dimension outside int indexing");
-        K_[d] = pppm ? longrange::pppm_fft_size(int(requested)) : good_fft_size(int(requested));
+        }
+        K_[d] =
+            pppm ? longrange::pppm_fft_size(static_cast<int>(requested)) : good_fft_size(static_cast<int>(requested));
         if (K_[d] < order_ + 1)
             K_[d] = pppm ? longrange::pppm_fft_size(order_ + 1) : good_fft_size(order_ + 1);
         if (!pppm)
@@ -704,7 +751,7 @@ void KSpacePME::build(const BuildContext& ctx)
             throw std::overflow_error("KSpacePME: FFT grid exceeds int indexing");
         real_count *= size;
     }
-    ntot_ = int(real_count);
+    ntot_ = static_cast<int>(real_count);
     const int half_z = K_[2] / 2 + 1;
     nhalf_ = K_[0] * K_[1] * half_z;
 
@@ -717,7 +764,7 @@ void KSpacePME::build(const BuildContext& ctx)
         ATV_CUDA_CHECK(
             cudaMemcpy(charge.data(), ctx.frame.atoms.charge, charge.size() * sizeof(force_t), cudaMemcpyDeviceToHost));
         for (const force_t q : charge)
-            net_charge += double(q);
+            net_charge += static_cast<double>(q);
     }
     background_coef_ = -longrange::background_energy(net_charge, 1.0, alpha_, ctx.runtime.units.coulomb_constant());
 
@@ -748,7 +795,8 @@ void KSpacePME::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_grid_, std::size_t(field_batch) * std::size_t(ntot_) * sizeof(force_t)));
     ATV_CUDA_CHECK(
         ATV::cuda::device_malloc(&d_spectrum_, std::size_t(field_batch) * std::size_t(nhalf_) * sizeof(PmeComplex)));
-    cufftHandle forward, inverse;
+    cufftHandle forward;
+    cufftHandle inverse;
     constexpr cufftType forward_type = std::is_same_v<PmeComplex, cufftDoubleComplex> ? CUFFT_D2Z : CUFFT_R2C;
     constexpr cufftType inverse_type = std::is_same_v<PmeComplex, cufftDoubleComplex> ? CUFFT_Z2D : CUFFT_C2R;
     if (cufftPlan3d(&forward, K_[0], K_[1], K_[2], forward_type) != CUFFT_SUCCESS)
@@ -770,7 +818,7 @@ void KSpacePME::build(const BuildContext& ctx)
     inverse_plan_ = static_cast<FftPlan>(inverse);
     if (built_atoms_ == 0)
         return;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     if (cufftSetStream(forward, stream) != CUFFT_SUCCESS || cufftSetStream(inverse, stream) != CUFFT_SUCCESS)
         throw std::runtime_error("KSpacePME: cufftSetStream failed");
     // cuFFT supports graph capture without callbacks. Allocate/instantiate
@@ -819,7 +867,7 @@ void KSpacePME::compute(const LaunchContext& ctx)
     if (ctx.frame.n_local() != built_atoms_)
         throw std::runtime_error("KSpacePME: atom set changed; rebuild the driver");
     const int variant = (ctx.energy_requested ? 1 : 0) | (ctx.stress_requested ? 2 : 0);
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     if (!built_atoms_)
         return;
     // Profiling at `scopes`: enqueue the stages themselves (into the step
@@ -832,191 +880,234 @@ void KSpacePME::compute(const LaunchContext& ctx)
         return;
     }
     if (graph_capture::active(stream))
+    {
         graph_capture::splice(stream, static_cast<cudaGraph_t>(graphs_[variant]));
+    }
     else
+    {
 #ifdef ATV_GPU_HIP
         enqueue_(ctx, ctx.energy_requested, ctx.stress_requested);
 #else
         ATV_CUDA_CHECK(graph_exec_[variant].launch(stream));
+    }
 #endif
-}
-
-void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy, bool want_virial)
-{
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    auto& frame = ctx.frame;
-    const int n = built_atoms_;
-    auto* grid = static_cast<force_t*>(d_grid_);
-    auto* spectrum = static_cast<PmeComplex*>(d_spectrum_);
-    auto* tables = static_cast<PmeTables*>(d_tables_);
-    const Box& box = ctx.runtime.host_box;
-    const cufftHandle forward = static_cast<cufftHandle>(forward_plan_);
-    const cufftHandle inverse = static_cast<cufftHandle>(inverse_plan_);
-
-    PmeGeom geom;
-    geom.K[0] = K_[0];
-    geom.K[1] = K_[1];
-    geom.K[2] = K_[2];
-    geom.order = order_;
-    geom.qqrd2e = ctx.runtime.units.coulomb_constant();
-
-    const double self_pref = longrange::self_energy_prefactor(alpha_, geom.qqrd2e);
-    const double inv_pi2_a2 = ATV::units::pi * ATV::units::pi / (alpha_ * alpha_);
-    const int blk = kDefaultBlock;
-    // Self, reciprocal and background energy are pair energy, as on CPU (the
-    // pair column includes the long-range part).
-    const EnergyTerm energy = energy_term(frame.scalars, EnergyKind::Pair, want_energy);
-    acc_t* stress = frame.scalars->stress;
-
-    const bool pppm = kind_ == ReciprocalKind::PppmIk;
-    // Influence and virial coefficients refresh together on a cell change,
-    // whatever this variant reports, so every variant reads current tables.
-    auto refresh = [&]<bool Virial>() {
-        kernels::pme_refresh_tables<Virial><<<1, 1, 0, stream>>>(box, tables, background_coef_, energy, stress);
-        if (pppm)
-            kernels::pppm_refresh_influence<true><<<grid_size(nhalf_), blk, 0, stream>>>(
-                tables, box, geom, d_gf_b_, alpha_, d_influence_, d_virial_, d_ik_, nhalf_);
-        else
-            kernels::pme_refresh_influence<true><<<grid_size(nhalf_), blk, 0, stream>>>(
-                tables, box, geom, d_moduli_, inv_pi2_a2, d_influence_, d_virial_, nhalf_);
-    };
-    {
-        ATV_PROFILE_SCOPE(ctx, "pme/tables");
-        if (want_virial)
-            refresh.template operator()<true>();
-        else
-            refresh.template operator()<false>();
     }
-    ATV_CUDA_CHECK(cudaMemsetAsync(grid, 0, std::size_t(ntot_) * sizeof(force_t), stream));
-    // PPPM spreads on the centred stencil, SPME on Essmann's.
-    auto spread = [&]<int Order, bool Pppm>() {
-        kernels::pme_spread<Order, Pppm><<<grid_size(n * order_), blk, 0, stream>>>(
-            frame.atoms.x, frame.atoms.y, frame.atoms.z, frame.atoms.charge, n, geom, box, grid);
-    };
-    auto spread_kind = [&]<int Order>() {
-        if (pppm)
-            spread.template operator()<Order, true>();
-        else
-            spread.template operator()<Order, false>();
-    };
+
+    void KSpacePME::enqueue_(const LaunchContext& ctx, bool want_energy, bool want_virial)
     {
-        ATV_PROFILE_SCOPE(ctx, "pme/spread");
-        if (order_ == 5)
-            spread_kind.template operator()<5>();
-        else if (order_ == 6)
-            spread_kind.template operator()<6>();
-        else
-            spread_kind.template operator()<0>();
-    }
-    {
-        ATV_PROFILE_SCOPE(ctx, "pme/fft");
-        if (execute_forward(forward, grid, spectrum) != CUFFT_SUCCESS)
-            throw std::runtime_error(pppm ? "KSpacePPPM: forward FFT failed" : "KSpacePME: forward FFT failed");
-    }
-    if (pppm)
-    {
-        auto* potential = static_cast<PmeComplex*>(d_potential_);
-        {
-            ATV_PROFILE_SCOPE(ctx, "pme/solve");
-            if (want_virial)
-                kernels::pppm_energy<true><<<grid_size(nhalf_), blk, 0, stream>>>(
-                    spectrum, potential, geom, box, d_influence_, d_virial_, nhalf_, energy, stress);
+        auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto& frame = ctx.frame;
+        const int n = built_atoms_;
+        auto* grid = static_cast<force_t*>(d_grid_);
+        auto* spectrum = static_cast<PmeComplex*>(d_spectrum_);
+        auto* tables = static_cast<PmeTables*>(d_tables_);
+        const Box& box = ctx.runtime.host_box;
+        const auto forward = static_cast<cufftHandle>(forward_plan_);
+        const auto inverse = static_cast<cufftHandle>(inverse_plan_);
+
+        PmeGeom geom;
+        geom.K[0] = K_[0];
+        geom.K[1] = K_[1];
+        geom.K[2] = K_[2];
+        geom.order = order_;
+        geom.qqrd2e = ctx.runtime.units.coulomb_constant();
+
+        const double self_pref = longrange::self_energy_prefactor(alpha_, geom.qqrd2e);
+        const double inv_pi2_a2 = ATV::units::pi * ATV::units::pi / (alpha_ * alpha_);
+        const int blk = kDefaultBlock;
+        // Self, reciprocal and background energy are pair energy, as on CPU (the
+        // pair column includes the long-range part).
+        const EnergyTerm energy = energy_term(frame.scalars, EnergyKind::Pair, want_energy);
+        acc_t* stress = frame.scalars->stress;
+
+        const bool pppm = kind_ == ReciprocalKind::PppmIk;
+        // Influence and virial coefficients refresh together on a cell change,
+        // whatever this variant reports, so every variant reads current tables.
+        auto refresh = [&]<bool Virial> {
+            kernels::pme_refresh_tables<Virial><<<1, 1, 0, stream>>>(box, tables, background_coef_, energy, stress);
+            if (pppm)
+            {
+                kernels::pppm_refresh_influence<true><<<grid_size(nhalf_), blk, 0, stream>>>(
+                    tables, box, geom, d_gf_b_, alpha_, d_influence_, d_virial_, d_ik_, nhalf_);
+            }
             else
-                kernels::pppm_energy<false><<<grid_size(nhalf_), blk, 0, stream>>>(
-                    spectrum, potential, geom, box, d_influence_, d_virial_, nhalf_, energy, stress);
-            kernels::pppm_ik_fields<<<grid_size(nhalf_), blk, 0, stream>>>(potential, d_ik_, spectrum, nhalf_);
+            {
+                kernels::pme_refresh_influence<true><<<grid_size(nhalf_), blk, 0, stream>>>(
+                    tables, box, geom, d_moduli_, inv_pi2_a2, d_influence_, d_virial_, nhalf_);
+            }
+        };
+        {
+            ATV_PROFILE_SCOPE(ctx, "pme/tables");
+            if (want_virial)
+            {
+                refresh.template operator()<true>();
+            }
+            else
+            {
+                refresh.template operator()<false>();
+            }
+        }
+        ATV_CUDA_CHECK(cudaMemsetAsync(grid, 0, std::size_t(ntot_) * sizeof(force_t), stream));
+        // PPPM spreads on the centred stencil, SPME on Essmann's.
+        auto spread = [&]<int Order, bool Pppm> {
+            kernels::pme_spread<Order, Pppm><<<grid_size(n * order_), blk, 0, stream>>>(
+                frame.atoms.x, frame.atoms.y, frame.atoms.z, frame.atoms.charge, n, geom, box, grid);
+        };
+        auto spread_kind = [&]<int Order> {
+            if (pppm)
+            {
+                spread.template operator()<Order, true>();
+            }
+            else
+            {
+                spread.template operator()<Order, false>();
+            }
+        };
+        {
+            ATV_PROFILE_SCOPE(ctx, "pme/spread");
+            if (order_ == 5)
+            {
+                spread_kind.template operator()<5>();
+            }
+            else if (order_ == 6)
+            {
+                spread_kind.template operator()<6>();
+            }
+            else
+            {
+                spread_kind.template operator()<0>();
+            }
         }
         {
             ATV_PROFILE_SCOPE(ctx, "pme/fft");
-            if (execute_inverse(inverse, spectrum, grid) != CUFFT_SUCCESS)
-                throw std::runtime_error("KSpacePPPM: inverse FFT failed");
+            if (execute_forward(forward, grid, spectrum) != CUFFT_SUCCESS)
+                throw std::runtime_error(pppm ? "KSpacePPPM: forward FFT failed" : "KSpacePME: forward FFT failed");
         }
-        auto gather = [&]<int Order>() {
-            kernels::pppm_gather<Order><<<grid_size(n), blk, 0, stream>>>(
-                frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, frame.force_fault, frame.atoms.x, frame.atoms.y,
-                frame.atoms.z, frame.atoms.charge, n, geom, box, grid, ntot_, self_pref, energy);
-        };
-        ATV_PROFILE_SCOPE(ctx, "pme/interp");
-        if (order_ == 5)
-            gather.template operator()<5>();
-        else if (order_ == 6)
-            gather.template operator()<6>();
-        else
-            gather.template operator()<0>();
-    }
-    else
-    {
+        if (pppm)
         {
-            ATV_PROFILE_SCOPE(ctx, "pme/solve");
-            if (want_virial)
-                kernels::pme_influence<true><<<grid_size(nhalf_), blk, 0, stream>>>(spectrum, geom, box, d_influence_,
-                                                                                    d_virial_, nhalf_, energy, stress);
+            auto* potential = static_cast<PmeComplex*>(d_potential_);
+            {
+                ATV_PROFILE_SCOPE(ctx, "pme/solve");
+                if (want_virial)
+                {
+                    kernels::pppm_energy<true><<<grid_size(nhalf_), blk, 0, stream>>>(
+                        spectrum, potential, geom, box, d_influence_, d_virial_, nhalf_, energy, stress);
+                }
+                else
+                {
+                    kernels::pppm_energy<false><<<grid_size(nhalf_), blk, 0, stream>>>(
+                        spectrum, potential, geom, box, d_influence_, d_virial_, nhalf_, energy, stress);
+                }
+                kernels::pppm_ik_fields<<<grid_size(nhalf_), blk, 0, stream>>>(potential, d_ik_, spectrum, nhalf_);
+            }
+            {
+                ATV_PROFILE_SCOPE(ctx, "pme/fft");
+                if (execute_inverse(inverse, spectrum, grid) != CUFFT_SUCCESS)
+                    throw std::runtime_error("KSpacePPPM: inverse FFT failed");
+            }
+            auto gather = [&]<int Order> {
+                kernels::pppm_gather<Order><<<grid_size(n), blk, 0, stream>>>(
+                    frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, frame.force_fault, frame.atoms.x, frame.atoms.y,
+                    frame.atoms.z, frame.atoms.charge, n, geom, box, grid, ntot_, self_pref, energy);
+            };
+            ATV_PROFILE_SCOPE(ctx, "pme/interp");
+            if (order_ == 5)
+            {
+                gather.template operator()<5>();
+            }
+            else if (order_ == 6)
+            {
+                gather.template operator()<6>();
+            }
             else
-                kernels::pme_influence<false><<<grid_size(nhalf_), blk, 0, stream>>>(spectrum, geom, box, d_influence_,
-                                                                                     d_virial_, nhalf_, energy, stress);
+            {
+                gather.template operator()<0>();
+            }
         }
-        {
-            ATV_PROFILE_SCOPE(ctx, "pme/fft");
-            if (execute_inverse(inverse, spectrum, grid) != CUFFT_SUCCESS)
-                throw std::runtime_error("KSpacePME: inverse FFT failed");
-        }
-        auto interpolate = [&]<int Order>() {
-            kernels::pme_interp<Order><<<grid_size(n), blk, 0, stream>>>(
-                frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, frame.force_fault, frame.atoms.x, frame.atoms.y,
-                frame.atoms.z, frame.atoms.charge, n, geom, box, grid, self_pref, energy);
-        };
-        ATV_PROFILE_SCOPE(ctx, "pme/interp");
-        if (order_ == 5)
-            interpolate.template operator()<5>();
-        else if (order_ == 6)
-            interpolate.template operator()<6>();
         else
-            interpolate.template operator()<0>();
-    }
-    ATV_CUDA_CHECK(cudaGetLastError());
-}
-
-void KSpacePME::destroy(const DestroyContext& ctx)
-{
-    ATV_CUDA_CHECK(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.runtime.stream)));
-    for (auto& ring : graph_exec_)
-        ring.reset();
-    for (auto& graph : graphs_)
-        if (graph)
         {
-            cudaGraphDestroy(static_cast<cudaGraph_t>(graph));
-            graph = nullptr;
+            {
+                ATV_PROFILE_SCOPE(ctx, "pme/solve");
+                if (want_virial)
+                {
+                    kernels::pme_influence<true><<<grid_size(nhalf_), blk, 0, stream>>>(
+                        spectrum, geom, box, d_influence_, d_virial_, nhalf_, energy, stress);
+                }
+                else
+                {
+                    kernels::pme_influence<false><<<grid_size(nhalf_), blk, 0, stream>>>(
+                        spectrum, geom, box, d_influence_, d_virial_, nhalf_, energy, stress);
+                }
+            }
+            {
+                ATV_PROFILE_SCOPE(ctx, "pme/fft");
+                if (execute_inverse(inverse, spectrum, grid) != CUFFT_SUCCESS)
+                    throw std::runtime_error("KSpacePME: inverse FFT failed");
+            }
+            auto interpolate = [&]<int Order> {
+                kernels::pme_interp<Order><<<grid_size(n), blk, 0, stream>>>(
+                    frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, frame.force_fault, frame.atoms.x, frame.atoms.y,
+                    frame.atoms.z, frame.atoms.charge, n, geom, box, grid, self_pref, energy);
+            };
+            ATV_PROFILE_SCOPE(ctx, "pme/interp");
+            if (order_ == 5)
+            {
+                interpolate.template operator()<5>();
+            }
+            else if (order_ == 6)
+            {
+                interpolate.template operator()<6>();
+            }
+            else
+            {
+                interpolate.template operator()<0>();
+            }
         }
-    built_atoms_ = 0;
-    if (valid_plan(forward_plan_))
-    {
-        cufftDestroy(static_cast<cufftHandle>(forward_plan_));
-        forward_plan_ = kInvalidPlan;
+        ATV_CUDA_CHECK(cudaGetLastError());
     }
-    if (valid_plan(inverse_plan_))
-    {
-        cufftDestroy(static_cast<cufftHandle>(inverse_plan_));
-        inverse_plan_ = kInvalidPlan;
-    }
-    cudaFree(d_tables_);
-    d_tables_ = nullptr;
-    cudaFree(d_moduli_);
-    d_moduli_ = nullptr;
-    cudaFree(d_gf_b_);
-    d_gf_b_ = nullptr;
-    cudaFree(d_potential_);
-    d_potential_ = nullptr;
-    cudaFree(d_ik_);
-    d_ik_ = nullptr;
-    cudaFree(d_influence_);
-    d_influence_ = nullptr;
-    cudaFree(d_virial_);
-    d_virial_ = nullptr;
-    cudaFree(d_spectrum_);
-    d_spectrum_ = nullptr;
-    cudaFree(d_grid_);
-    d_grid_ = nullptr;
-}
 
-} // namespace cuda
-} // namespace ATV
+    void KSpacePME::destroy(const DestroyContext& ctx)
+    {
+        ATV_CUDA_CHECK(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.runtime.stream)));
+        for (auto& ring : graph_exec_)
+            ring.reset();
+        for (auto& graph : graphs_)
+        {
+            if (graph)
+            {
+                cudaGraphDestroy(static_cast<cudaGraph_t>(graph));
+                graph = nullptr;
+            }
+        }
+        built_atoms_ = 0;
+        if (valid_plan(forward_plan_))
+        {
+            cufftDestroy(static_cast<cufftHandle>(forward_plan_));
+            forward_plan_ = kInvalidPlan;
+        }
+        if (valid_plan(inverse_plan_))
+        {
+            cufftDestroy(static_cast<cufftHandle>(inverse_plan_));
+            inverse_plan_ = kInvalidPlan;
+        }
+        cudaFree(d_tables_);
+        d_tables_ = nullptr;
+        cudaFree(d_moduli_);
+        d_moduli_ = nullptr;
+        cudaFree(d_gf_b_);
+        d_gf_b_ = nullptr;
+        cudaFree(d_potential_);
+        d_potential_ = nullptr;
+        cudaFree(d_ik_);
+        d_ik_ = nullptr;
+        cudaFree(d_influence_);
+        d_influence_ = nullptr;
+        cudaFree(d_virial_);
+        d_virial_ = nullptr;
+        cudaFree(d_spectrum_);
+        d_spectrum_ = nullptr;
+        cudaFree(d_grid_);
+        d_grid_ = nullptr;
+    }
+
+} // namespace ATV::cuda

@@ -60,11 +60,11 @@ class FIRE : public Optimizer
 
     /// @brief Identify this optimizer.
     /// @return "fire".
-    std::string name() const override { return "fire"; }
+    [[nodiscard]] std::string name() const override { return "fire"; }
 
     /// @brief Register the move and metric phases.
     /// @return Bindings in the Minimize loop.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -82,7 +82,7 @@ class FIRE : public Optimizer
 
     /// @brief Read the latest convergence measurement.
     /// @return Maximum atom force magnitude [eV/Å].
-    double max_force() const { return conv_.max_force(); }
+    [[nodiscard]] double max_force() const { return conv_.max_force(); }
 
   private:
     double dt0_ = 0.1;

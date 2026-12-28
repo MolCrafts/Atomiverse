@@ -23,7 +23,7 @@ class SelectedCI : public cpu::scf::internal::AdaptiveSelection<32>
 
     /// @brief Canonical coefficients used for determinant phases.
     /// @return AO-by-MO matrix in column-major order after success (dimensionless).
-    std::span<const double> orbitals() const { return orbitals_; }
+    [[nodiscard]] std::span<const double> orbitals() const { return orbitals_; }
 
   private:
     friend class RHF;

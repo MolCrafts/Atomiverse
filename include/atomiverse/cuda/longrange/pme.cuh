@@ -43,9 +43,7 @@
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/longrange/kspace.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Which influence and differentiation the shared mesh path uses.
@@ -76,11 +74,12 @@ class KSpacePME : public KSpace
     KSpacePME(KSpacePME&&) noexcept = default;
     KSpacePME& operator=(KSpacePME&&) noexcept = default;
 
-    std::string name() const override { return "pme"; }
-    bool graph_capturable() const override { return true; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] std::string name() const override { return "pme"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::ReciprocalSpace, AccReal(alpha_), AccReal(0), AccReal(0)};
+        return {LongRangeRole::ReciprocalSpace, static_cast<AccReal>(alpha_), static_cast<AccReal>(0),
+                static_cast<AccReal>(0)};
     }
 
     /// @brief Gate the reciprocal virial (set before build).
@@ -88,11 +87,11 @@ class KSpacePME : public KSpace
 
     /// @brief FFT dimensions chosen at build.
     /// @return {K0, K1, K2} [grid points]; zero before build.
-    std::array<int, 3> mesh() const { return {K_[0], K_[1], K_[2]}; }
+    [[nodiscard]] std::array<int, 3> mesh() const { return {K_[0], K_[1], K_[2]}; }
 
     // Charge-dependent background data (PME also captures it in a graph)
     // is fixed at build; reject edits until that cache has an update path.
-    bool supports_input_changes(InputChange changes) const override
+    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
     {
         return !has_input_change(changes, InputChange::Identity) && !has_input_change(changes, InputChange::Charge);
     }
@@ -183,8 +182,7 @@ class KSpacePPPM : public KSpacePME
         return KSpacePPPM(r.alpha, {r.mesh[0], r.mesh[1], r.mesh[2]}, r.order);
     }
 
-    std::string name() const override { return "pppm"; }
+    [[nodiscard]] std::string name() const override { return "pppm"; }
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

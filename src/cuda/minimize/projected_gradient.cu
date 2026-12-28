@@ -57,7 +57,7 @@ struct Workspace
     int n, m;
     double tolerance, fixed_residual;
     int projections;
-    __device__ int mobile(int i) const { return !fixed || !fixed[i]; }
+    __device__ int mobile(int i) const { return static_cast<int>(!fixed || !fixed[i]); }
     __device__ bool hub(int i) const { return offsets[i + 1] - offsets[i] > dense_limit; }
     // Signed, one-based CSR entries apply J^T without atomics.
     __device__ Vector gather(int i, bool direction) const
@@ -88,20 +88,24 @@ __device__ bool linearize(Workspace w, Edge& e, Box box, bool tangent)
             f[a] = i.force[a] * w.mobile(e.i) - j.force[a] * w.mobile(e.j);
     }
     box.min_image(e.r[0], e.r[1], e.r[2]);
-    const double q = dot(e.r, e.r), d2 = e.target * e.target;
+    const double q = dot(e.r, e.r);
+    const double d2 = e.target * e.target;
     e.diag = q * (w.mobile(e.i) + w.mobile(e.j));
     e.residual = tangent ? dot(e.r, f) : 0.5 * (q - d2);
-    const double lo = 1 - w.tolerance, hi = 1 + w.tolerance;
+    const double lo = 1 - w.tolerance;
+    const double hi = 1 + w.tolerance;
     return q >= d2 * lo * lo && q <= d2 * hi * hi;
 }
 __device__ void correct(Workspace w, int i, Vector delta)
 {
     if (w.mobile(i))
+    {
         for (int a = 0; a < 3; ++a)
         {
             auto& x = w.rows[i].trial[a];
-            x = mixed_t(x - delta[a]);
+            x = static_cast<mixed_t>(x - delta[a]);
         }
+    }
 }
 __global__ void dimers(Workspace w, int count, Box box, bool tangent)
 {
@@ -149,7 +153,8 @@ __device__ bool factor(Workspace w, Edge* edges, int n)
         {
             auto& a = edges[i];
             auto& b = edges[j];
-            int sign = w.mobile(a.i) * ((a.i == b.i) - (a.i == b.j)) + w.mobile(a.j) * ((a.j == b.j) - (a.j == b.i));
+            int sign = w.mobile(a.i) * (static_cast<int>(a.i == b.i) - static_cast<int>(a.i == b.j)) +
+                       w.mobile(a.j) * (static_cast<int>(a.j == b.j) - static_cast<int>(a.j == b.i));
             v = sign * dot(a.r, b.r);
             for (int k = 0; k < j; ++k)
                 v = fma(-L[i][k], L[j][k], v);
@@ -229,8 +234,10 @@ __device__ void transpose_product(Group team, Workspace w, ComponentRange g, boo
         {
             int i = side ? e.j : e.i;
             if (w.hub(i) && (!direction || w.mobile(i)))
+            {
                 for (int a = 0; a < 3; ++a)
                     atomicAdd(&w.rows[i].work[a], (side ? -v : v) * e.r[a]);
+            }
         }
     }
     team.sync();
@@ -247,7 +254,8 @@ __device__ bool conjugate_gradient(Group team, Workspace w, ComponentRange g)
         e.direction = e.residual / e.diag;
         sum += e.residual * e.direction;
     }
-    double rr = total(team, w.search, sum), threshold = rr * 1e-28;
+    double rr = total(team, w.search, sum);
+    double threshold = rr * 1e-28;
     for (BigInt iter = 0; iter < 4LL * g.count && rr > threshold; ++iter)
     {
         transpose_product(team, w, g, true);
@@ -291,14 +299,15 @@ __device__ void solve_component(Group team, Workspace w, ComponentRange g, Box b
     auto* edges = w.edges + g.start;
     for (int it = 0;; ++it)
     {
-        bool ok = true, valid = true;
+        bool ok = true;
+        bool valid = true;
         for (int k = team.thread_rank(); k < g.count; k += team.size())
         {
             auto& e = edges[k];
             ok &= linearize(w, e, box, tangent);
             valid &= e.diag > 0 && isfinite(e.diag);
         }
-        bool feasible;
+        bool feasible = false;
         if constexpr (std::is_same_v<Group, cooperative_groups::grid_group>)
         {
             if (total(team, w.search, !valid) > 0)
@@ -364,7 +373,7 @@ __global__ void load_rows(Workspace w, Frame::Atoms a, ForceFault* fault, BigInt
     // Correct division rounding before subtracting nearly equal reactions.
     // The two-word codec retains the low ticks lost by rounding the sum.
     auto force = []<class Word>(Word word) {
-        double value = decode_force<double, true>(word);
+        auto value = decode_force<double, true>(word);
         if constexpr (std::is_same_v<Word, ForceWords>)
         {
             const double residual =
@@ -385,7 +394,7 @@ __global__ void propose(Workspace w)
         return;
     auto& r = w.rows[i];
     for (int d = 0; d < 3; ++d)
-        r.trial[d] = mixed_t(fma(s.alpha, r.step[d], r.origin[d]));
+        r.trial[d] = static_cast<mixed_t>(fma(s.alpha, r.step[d], r.origin[d]));
 }
 __global__ void place(Workspace w, Frame::Atoms a, bool rollback)
 {
@@ -408,7 +417,7 @@ __global__ void judge(Workspace w, SystemScalars* scalars, ForceFault* fault, bo
     if (s.done || s.accepted)
         return;
     double base = s.saved.energy;
-    s.accepted = !s.invalid && !state_frozen(fault) && isfinite(scalars->energy) &&
+    s.accepted = (s.invalid == 0) && !state_frozen(fault) && isfinite(scalars->energy) &&
                  scalars->energy <= base + noise * fabs(base) - 1e-4 * s.alpha * s.slope;
     s.alpha *= 0.5;
     s.invalid = 0;
@@ -444,10 +453,11 @@ __global__ void measure(Workspace w, SystemScalars* scalars)
     }
     using Terms = ::cuda::std::array<double, 7>;
     using Sum = cub::BlockReduce<Terms, block>;
-    __shared__ typename Sum::TempStorage storage;
+    __shared__ Sum::TempStorage storage;
     __shared__ Reduce::TempStorage temp;
     Terms t{};
-    double maximum = 0, residual = 0;
+    double maximum = 0;
+    double residual = 0;
     if (k < w.n)
     {
         auto& r = w.rows[k];
@@ -587,13 +597,16 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx)
     w.fixed = ctx.runtime.opt.fixed;
     w.tolerance = tol_;
     w.projections = projections_;
-    std::vector<int> mobile, ends;
+    std::vector<int> mobile;
+    std::vector<int> ends;
     std::vector<Vec3> coords;
     std::vector<Edge> edges;
     cpu::minimizer::internal::distance_components(host, targets_, tol_, mobile, coords, edges, ends, w.fixed_residual);
     w.m = edges.size();
     // Single-device NeighborList sorts its own index array, leaving Frame rows stable.
-    std::vector<int> vertices, offsets(w.n + 1), incidence(2 * edges.size());
+    std::vector<int> vertices;
+    std::vector<int> offsets(w.n + 1);
+    std::vector<int> incidence(2 * edges.size());
     std::vector<ComponentRange> groups;
     int start = 0;
     for (int end : ends)
@@ -611,7 +624,7 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx)
             }
         }
         groups.push_back(
-            {start, end - start, int(vertices.size()), int(atoms.size()),
+            {start, end - start, static_cast<int>(vertices.size()), static_cast<int>(atoms.size()),
              std::any_of(atoms.begin(), atoms.end(), [&](int i) { return offsets[i + 1] > dense_limit; })});
         vertices.insert(vertices.end(), atoms.begin(), atoms.end());
         start = end;
@@ -623,14 +636,16 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx)
     state.trees = first_tree - groups.begin();
     if (first_tree != groups.end())
     {
-        int device, sms, active;
+        int device;
+        int sms;
+        int active;
         ATV_CUDA_CHECK(cudaGetDevice(&device));
         ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
         ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&active, large_trees, block, 0));
         int largest = 0;
         for (auto it = first_tree; it != groups.end(); ++it)
             largest = std::max(largest, it->atoms);
-        state.resident_blocks = std::min(active * sms, int(grid_size(largest, block)));
+        state.resident_blocks = std::min(active * sms, grid_size(largest, block));
         if (!state.resident_blocks)
             throw std::runtime_error("No resident blocks for distance projection");
     }
@@ -655,13 +670,13 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx)
     upload(w.incidence, incidence);
     ATV_CUDA_CHECK(device_malloc(&w.rows, w.n * sizeof(Row)));
     ATV_CUDA_CHECK(device_malloc(&w.search, sizeof(Search)));
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(w.search, 0, sizeof(Search), stream));
     int grid = grid_size(w.n, block);
     load_rows<<<grid, block, 0, stream>>>(w, ctx.frame.atoms, ctx.frame.force_fault, 0, true);
     state.project(ctx.runtime.host_box, false, stream);
     // Reject an infeasible input before the very first evaluator call.
-    int invalid;
+    int invalid = 0;
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     ATV_CUDA_CHECK(cudaMemcpy(&invalid, &w.search->invalid, sizeof(int), cudaMemcpyDeviceToHost));
     if (invalid)
@@ -678,7 +693,7 @@ __global__ void gate_distance(Search* search, internal::State* batch, bool commi
         search->done = true;
         return;
     }
-    batch->enabled = committed || !(search->accepted || search->done);
+    batch->enabled = static_cast<int>(committed || !(search->accepted || search->done));
 }
 
 __global__ void publish_distance(const Search* s, internal::State* batch, int mobile)
@@ -698,7 +713,7 @@ void ProjectedGradient::launch(const LaunchContext& ctx)
         return;
     auto& state = *state_;
     auto w = state.w;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     int grid = grid_size(w.n, block);
     if (ctx.at(Phase::line_search))
@@ -730,7 +745,7 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
 {
     auto& state = *state_;
     auto w = state.w;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     int grid = grid_size(w.n, block);
     begin_measure<<<1, 1, 0, stream>>>(w, f.scalars, f.force_fault);
@@ -747,8 +762,10 @@ void ProjectedGradient::finish(cpu::Frame& host, const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.runtime.stream)));
     ATV_CUDA_CHECK(cudaMemcpy(&s, w.search, sizeof(s), cudaMemcpyDeviceToHost));
     if (s.error)
+    {
         throw std::runtime_error("Distance tangent projection failed or "
                                  "nonfinite physical evaluation");
+    }
     auto& metrics = *ctx.runtime.loop.metrics;
     metrics.energy = s.saved.energy;
     metrics.max_force = s.maximum;
@@ -765,11 +782,13 @@ void ProjectedGradient::finish(cpu::Frame& host, const BuildContext& ctx)
     std::vector<Row> rows(w.n);
     ATV_CUDA_CHECK(cudaMemcpy(rows.data(), w.rows, w.n * sizeof(Row), cudaMemcpyDeviceToHost));
     for (int i = 0; i < w.n; ++i)
+    {
         for (int d = 0; d < 3; ++d)
         {
             reaction(i, d) = rows[i].reaction[d];
             gradient(i, d) = -rows[i].step[d];
         }
+    }
 }
-void ProjectedGradient::destroy(const DestroyContext&) { state_.reset(); }
+void ProjectedGradient::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 } // namespace ATV::cuda::minimizer

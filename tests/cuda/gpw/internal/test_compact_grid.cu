@@ -10,7 +10,8 @@ namespace
 using namespace ATV::cuda::gpw::internal;
 TEST(CompactGrid, CompactPotentialKernelMirrorsSignedSparseContributions)
 {
-    constexpr int n = 3, points = 1031;
+    constexpr int n = 3;
+    constexpr int points = 1031;
     ATV::cpu::gpw::CompactBasisGrid grid;
     grid.npts = points;
     grid.weight = 0.25;
@@ -32,7 +33,7 @@ TEST(CompactGrid, CompactPotentialKernelMirrorsSignedSparseContributions)
         std::size_t off[points + 1];
         int fu[2 * points];
         double fv[2 * points], v[points], matrix[n * n];
-    } host{}, *device;
+    } host{}, *device = nullptr;
     std::copy(grid.gidx.begin(), grid.gidx.end(), host.index);
     std::copy(grid.off.begin(), grid.off.end(), host.off);
     std::copy(grid.fu.begin(), grid.fu.end(), host.fu);

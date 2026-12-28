@@ -62,7 +62,7 @@ __global__ void apply_sites(Frame::Atoms atoms, const Site* sites, int count, Bo
 #pragma unroll
             for (int d = 0; d < 3; ++d)
             {
-                store_position(x[d], corr[d], s.site, mixed_t(r[d]));
+                store_position(x[d], corr[d], s.site, static_cast<mixed_t>(r[d]));
                 atoms.image[3 * s.site + d] = image[d];
             }
         }
@@ -94,7 +94,8 @@ __global__ void apply_sites(Frame::Atoms atoms, const Site* sites, int count, Bo
 #pragma unroll
             for (int d = 0; d < 3; ++d)
             {
-                const double g1 = s.a * f[d] + s.c * t1[d], g2 = s.b * f[d] + s.c * t2[d];
+                const double g1 = s.a * f[d] + s.c * t1[d];
+                const double g2 = s.b * f[d] + s.c * t2[d];
                 add_force(force[d], s.p0, f[d] - g1 - g2, fault);
                 add_force(force[d], s.p1, g1, fault);
                 add_force(force[d], s.p2, g2, fault);
@@ -157,8 +158,10 @@ std::shared_ptr<VirtualSites::State> VirtualSites::resolve(const BuildContext& c
     std::unordered_map<std::int64_t, int> rows;
     rows.reserve(n);
     for (int i = 0; i < n; ++i)
+    {
         if (!rows.emplace(tags[i], i).second)
             throw std::invalid_argument("VirtualSites: duplicate atom tag");
+    }
     auto row = [&](TagInt tag) {
         auto it = rows.find(tag);
         if (it == rows.end())

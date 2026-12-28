@@ -12,13 +12,7 @@
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 
 #ifdef ATV_HAS_HF
@@ -58,7 +52,4 @@ class UHFFockDevice
 
 #endif
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

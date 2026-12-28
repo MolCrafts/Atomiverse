@@ -70,11 +70,13 @@ __global__ void reduce_w(const double* rho, const double* v, const double* gx, c
 {
     __shared__ VirialReduce::TempStorage storage;
     const int lane = blockIdx.y;
-    const int a = tensor_index[lane] / 3, b = tensor_index[lane] % 3;
+    const int a = tensor_index[lane] / 3;
+    const int b = tensor_index[lane] % 3;
     double sum = 0;
     for (int i = blockIdx.x * block + threadIdx.x; i < n; i += gridDim.x * block)
     {
-        const double g[3] = {gx[i], gy[i], gz[i]}, p[3] = {px[i], py[i], pz[i]};
+        const double g[3] = {gx[i], gy[i], gz[i]};
+        const double p[3] = {px[i], py[i], pz[i]};
         double value = g[a] * p[b];
         if (a == b)
             value += rho[i] * v[i] + g[0] * p[0] + g[1] * p[1] + g[2] * p[2];
@@ -104,7 +106,8 @@ __global__ void reduce_spin_w(FrozenSpinWorkspaceView w, int n, bool gga)
 {
     __shared__ VirialReduce::TempStorage storage;
     const int lane = blockIdx.y;
-    const int a = tensor_index[lane] / 3, b = tensor_index[lane] % 3;
+    const int a = tensor_index[lane] / 3;
+    const int b = tensor_index[lane] % 3;
     double value = 0;
     for (int i = blockIdx.x * block + threadIdx.x; i < n; i += gridDim.x * block)
     {
@@ -117,8 +120,10 @@ __global__ void reduce_spin_w(FrozenSpinWorkspaceView w, int n, bool gga)
             {
                 point += w.raw_gradient[s][a][i] * w.flux[s][b][i];
                 if (a == b)
+                {
                     for (int d = 0; d < 3; ++d)
                         point += w.raw_gradient[s][d][i] * w.flux[s][d][i];
+                }
             }
         }
         value += point;
@@ -203,6 +208,7 @@ void evaluate_spin_frozen_virial(cpu::xc::XCType type, FFTPlan3D& fft, const int
         scatter_g_to_halfcomplex(w.scaled_density[s], h, k, l, ng, w.half, fft.nx(), fft.ny(), fft.nz(), stream);
         fft.c2r(w.half, w.rho[s]);
         if (gga)
+        {
             for (int d = 0; d < 3; ++d)
             {
                 derivative<<<(ng + block - 1) / block, block, 0, stream>>>(w.scaled_density[s], G[d], ng, w.derivative);
@@ -212,13 +218,18 @@ void evaluate_spin_frozen_virial(cpu::xc::XCType type, FFTPlan3D& fft, const int
                 ATV_CUDA_CHECK(cudaMemcpyAsync(w.flux[s][d], w.raw_gradient[s][d], fft.nr() * sizeof(double),
                                                cudaMemcpyDeviceToDevice, stream));
             }
+        }
     }
     if (gga)
+    {
         ATV::cuda::xc::xc_pbe_spin_grid(type, w.rho[0], w.rho[1], w.flux[0][0], w.flux[0][1], w.flux[0][2],
                                         w.flux[1][0], w.flux[1][1], w.flux[1][2], w.v[0], w.v[1], w.epsilon, fft.nr(),
                                         stream, ATV::cuda::xc::SpinDensityPolicy::PositivePart);
+    }
     else
+    {
         ATV::cuda::xc::xc_lsda_spin_grid(type, w.rho[0], w.rho[1], w.v[0], w.v[1], w.epsilon, fft.nr(), stream);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
     const double dV = omega / fft.nr();
     ATV::cuda::xc::xc_energy_spin(w.rho[0], w.rho[1], w.epsilon, fft.nr(), dV, w.energy, w.energy_partials, stream);

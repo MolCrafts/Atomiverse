@@ -11,9 +11,7 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class Dihedral : public cuda::Potential
@@ -21,10 +19,10 @@ class Dihedral : public cuda::Potential
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `dihedral` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
+    [[nodiscard]] Role role() const override { return 0; }
     ~Dihedral() override = default;
 
     /* role via Potential/kind base */
@@ -46,5 +44,4 @@ class Dihedral : public cuda::Potential
     std::vector<int> owned_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

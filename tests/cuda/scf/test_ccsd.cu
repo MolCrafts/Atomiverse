@@ -8,7 +8,7 @@ TEST(CCSD, ConstructorRejectsShiftedReference)
 {
     cuda::scf::RHF mf;
     EXPECT_NO_THROW(CCSD{mf});
-    cuda::scf::RHF shifted{cpu::scf::BasisSet::STO3G, 0, 1e-10, 100, /*level_shift=*/0.1};
+    cuda::scf::RHF shifted{cpu::scf::BasisSet::STO3G, 0, 1e-10, 100, /*level_shift_in=*/0.1};
     EXPECT_THROW(CCSD{shifted}, std::invalid_argument);
 }
 

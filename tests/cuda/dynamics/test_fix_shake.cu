@@ -35,9 +35,13 @@ TEST(FixShake, ConstructorEnforcesIntegrationPrecisionFloor)
     using Shake = ATV::cuda::md::FixShake;
     EXPECT_NO_THROW((Shake{0.1, Shake::precision_tolerance_floor()}));
     if constexpr (Shake::precision_tolerance_floor() > 1e-8)
+    {
         EXPECT_THROW((Shake{0.1, 1e-8}), std::invalid_argument);
+    }
     else
+    {
         EXPECT_NO_THROW((Shake{0.1, 1e-8}));
+    }
 }
 
 TEST(FixShake, LaunchRepairsVelocityChangeBeforeDrift)
@@ -72,7 +76,8 @@ TEST(FixShake, LaunchMatchesCpuForSharedAtomBeforeDrift)
 {
     using namespace ATV;
     using Shake = ATV::cuda::md::FixShake;
-    constexpr double dt = 0.125, tol = Shake::default_tolerance();
+    constexpr double dt = 0.125;
+    constexpr double tol = Shake::default_tolerance();
     // Two collinear bonds across a periodic face. Both reactions change
     // the centre atom's velocity. No external force or net momentum loss.
     cpu::Frame host(3);

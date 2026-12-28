@@ -21,10 +21,10 @@ class PairYukawa : public Pair
     PairYukawa(PairYukawa&&) noexcept;
     PairYukawa& operator=(PairYukawa&&) noexcept;
 
-    std::string name() const override { return "yukawa"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "yukawa"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   protected:
     void compute(const LaunchContext& ctx) override;

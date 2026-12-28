@@ -53,7 +53,7 @@ nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame)
 {
     nddo_water::Result out;
     nddo_water::with_method<cpu::semiempirical::AM1, cpu::semiempirical::RM1, cpu::semiempirical::MNDO,
-                            cpu::semiempirical::PM3>(method, [&]<class M>() {
+                            cpu::semiempirical::PM3>(method, [&]<class M> {
         M m(0, 1);
         nddo_water::set_controls(m);
         out = m.calc_energy(frame);
@@ -100,7 +100,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cold",
     auto frame = nddo_water::water_cluster(waters);
     const auto method = nddo_water::method_of(s.variant());
     ATV_CUDA_CHECK(cudaFree(nullptr));
-    with_cuda_method(method, [&]<class M>() {
+    with_cuda_method(method, [&]<class M> {
         auto fresh = [] {
             auto m = std::make_unique<M>(0, 1);
             nddo_water::set_controls(*m);
@@ -136,7 +136,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
     const BigInt calls = s.steps(20);
     auto frame = nddo_water::water_cluster(waters);
     const auto method = nddo_water::method_of(s.variant());
-    with_cuda_method(method, [&]<class M>() {
+    with_cuda_method(method, [&]<class M> {
         M m(0, 1);
         nddo_water::set_controls(m);
         s.warmup([&] {
@@ -158,7 +158,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.warm",
 class EnergyIntent final : public cuda::Component
 {
   public:
-    std::string name() const override { return "benchmark_energy_intent"; }
+    [[nodiscard]] std::string name() const override { return "benchmark_energy_intent"; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         ctx.runtime.exec.forces_requested = false;
@@ -221,7 +221,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.resident",
     const BigInt steps = s.steps(20);
     const auto method = nddo_water::method_of(s.variant());
     auto frame = nddo_water::water_cluster(waters);
-    with_cuda_method(method, [&]<class M>() {
+    with_cuda_method(method, [&]<class M> {
         M m(0, 1);
         nddo_water::set_controls(m);
         EnergyIntent intent;

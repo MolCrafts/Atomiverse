@@ -66,12 +66,13 @@ ATV_PERF_CASE(s, {"scf.mp2",
     const auto budget = static_cast<std::size_t>(budget_mb * 1024 * 1024);
     const double planned = wc::planned_bytes(7 * waters);
     ATV_CUDA_CHECK(cudaFree(nullptr));
-    std::size_t free_before = 0, total = 0;
+    std::size_t free_before = 0;
+    std::size_t total = 0;
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_before, &total));
-    if (planned > double(budget))
+    if (planned > static_cast<double>(budget))
         throw UsageError("planned workspace exceeds --param workspace_mb");
-    if (planned > 0.8 * double(free_before))
+    if (planned > 0.8 * static_cast<double>(free_before))
         throw UsageError("planned workspace exceeds 80% of free device memory");
 
     const auto prototype = wc::make(waters);
@@ -79,6 +80,7 @@ ATV_PERF_CASE(s, {"scf.mp2",
     const int calls = s.repeats();
     std::vector<cpu::Frame> frames(static_cast<std::size_t>(calls), prototype);
     std::vector<std::unique_ptr<CudaMp2>> methods;
+    methods.reserve((cold ? calls : 1));
     for (int k = 0; k < (cold ? calls : 1); ++k)
         methods.push_back(std::make_unique<CudaMp2>(budget));
     s.warmup([&] {
@@ -109,8 +111,8 @@ ATV_PERF_CASE(s, {"scf.mp2",
     s.metric("scf_iterations", iterations, "count");
     s.metric("nao", 7 * waters, "count");
     s.metric("planned_workspace_bytes", planned, "bytes");
-    s.metric("device_free_before_bytes", double(free_before), "bytes");
-    s.metric("device_free_after_bytes", double(free_after), "bytes");
+    s.metric("device_free_before_bytes", static_cast<double>(free_before), "bytes");
+    s.metric("device_free_after_bytes", static_cast<double>(free_after), "bytes");
 
     const auto ref = cpu_mp2(prototype);
     wc::require(ref);

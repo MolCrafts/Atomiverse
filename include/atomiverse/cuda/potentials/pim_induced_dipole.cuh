@@ -63,27 +63,27 @@ class PimInducedDipole final : public Potential, public NeighborConsumer
 
     /// @brief Last polarization energy.
     /// @return Energy in run units.
-    double last_pol_energy() const { return energy_; }
+    [[nodiscard]] double last_pol_energy() const { return energy_; }
     /// @brief Last iteration count.
     /// @return Zero for an inactive system.
-    int last_pol_iters() const { return iterations_; }
+    [[nodiscard]] int last_pol_iters() const { return iterations_; }
     /// @brief Last SCC status.
     /// @return True after successful convergence or an inactive solve.
-    bool last_pol_converged() const { return converged_; }
+    [[nodiscard]] bool last_pol_converged() const { return converged_; }
     /// @brief Retrieved moments.
     /// @return Packed xyz [e·Å] in evaluation row order.
-    const std::vector<double>& last_mu() const { return moments_; }
+    [[nodiscard]] const std::vector<double>& last_mu() const { return moments_; }
     /// @brief Atom identifiers for last_mu().
     /// @return Tags in evaluation row order.
-    std::span<const TagInt> dipole_tags() const { return tags_; }
+    [[nodiscard]] std::span<const TagInt> dipole_tags() const { return tags_; }
 
-    std::string name() const override { return "pim_induced_dipole"; }
-    double neighbor_cutoff() const override { return cutoff_; }
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    [[nodiscard]] std::string name() const override { return "pim_induced_dipole"; }
+    [[nodiscard]] double neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    void build(const BuildContext& /*ctx*/) override;
+    void launch(const LaunchContext& /*ctx*/) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
     ~PimInducedDipole() override;
     PimInducedDipole(PimInducedDipole&&) noexcept;
 

@@ -81,9 +81,10 @@ struct WilsonLayout
 
     WilsonLayout(int n, std::span<const WilsonRow> ordered, std::span<const int> fixed)
     {
-        if (n < 0 || (!fixed.empty() && fixed.size() != size_t(n)))
+        if (n < 0 || (!fixed.empty() && fixed.size() != static_cast<size_t>(n)))
             throw std::invalid_argument("Supply one fixed flag per atom");
-        std::vector<int> group(n, -1), local(n);
+        std::vector<int> group(n, -1);
+        std::vector<int> local(n);
         const auto roots = ATV::minimizer::internal::fragment_roots(n, ordered);
         for (int i = 0; i < n; ++i)
         {
@@ -95,9 +96,10 @@ struct WilsonLayout
             }
             local[i] = fragments[id].atoms++;
         }
-        for (auto& r : ordered)
+        for (const auto& r : ordered)
             ++fragments[group[roots[r.atom[0]]]].rows;
-        int a = 0, m = 0;
+        int a = 0;
+        int m = 0;
         for (auto& f : fragments)
         {
             f.first_atom = a;
@@ -105,7 +107,7 @@ struct WilsonLayout
             a += f.atoms;
             m += f.rows;
             f.scratch = workspace;
-            workspace += ATV::minimizer::internal::wilson_workspace(3 * size_t(f.atoms), f.rows);
+            workspace += ATV::minimizer::internal::wilson_workspace(3 * static_cast<size_t>(f.atoms), f.rows);
         }
         atoms.resize(n);
         for (int i = 0; i < n; ++i)
@@ -130,6 +132,7 @@ struct WilsonLayout
         incidence.resize(offsets.back());
         next = offsets;
         for (auto& f : fragments)
+        {
             for (int i = 0; i < f.rows; ++i)
             {
                 auto& r = rows[f.first_row + i];
@@ -140,6 +143,7 @@ struct WilsonLayout
                         incidence[next[k]++] = 4 * i + j;
                 }
             }
+        }
     }
 };
 
@@ -190,7 +194,9 @@ struct WilsonBlock
             cooperative_groups::this_grid().sync();
         }
         else
+        {
             __syncthreads();
+        }
     }
 
     // Maxima here are nonnegative. One partial per warp contributes to
@@ -210,10 +216,14 @@ struct WilsonBlock
             if (!threadIdx.x)
             {
                 if constexpr (std::is_same_v<Op, ::cuda::maximum<>>)
+                {
                     atomicMax(reinterpret_cast<unsigned long long*>(accumulator),
                               static_cast<unsigned long long>(__double_as_longlong(value)));
+                }
                 else
+                {
                     atomicAdd(accumulator, value);
+                }
             }
             sync();
             value = *accumulator;
@@ -231,7 +241,7 @@ struct WilsonBlock
     {
         if constexpr (Grid)
             return reduce(valid ? 0. : 1., ::cuda::maximum<>{}) == 0;
-        return __syncthreads_and(valid);
+        return __syncthreads_and(static_cast<int>(valid)) != 0;
     }
 
     __device__ double norm(const double* x, int size)
@@ -257,8 +267,10 @@ struct WilsonBlock
         double r[N][3];
         const auto& row = rows[i];
         for (int j = 0; j < N; ++j)
+        {
             for (int d = 0; d < 3; ++d)
                 r[j][d] = x[3 * row.atom[j] + d];
+        }
         auto image = [&](double& a, double& b, double& c) { box.min_image(a, b, c); };
         bias::internal::Geometry g{};
         if (!bias::internal::evaluate(r, image, true, g) || !isfinite(g.value) || (N == 3 && sin(g.value) < 1e-12))
@@ -322,8 +334,13 @@ struct WilsonBlock
     // in the CPU WilsonMatrix. A small pivot alone is not convergence.
     __device__ bool solve(bool transpose, const double* b, double* x)
     {
-        int p = transpose ? n : m, l = transpose ? m : n;
-        double *u = scratch, *r = u + p, *v = r + p, *w = v + l, *normal = w + l;
+        int p = transpose ? n : m;
+        int l = transpose ? m : n;
+        double* u = scratch;
+        double* r = u + p;
+        double* v = r + p;
+        double* w = v + l;
+        double* normal = w + l;
         for (int i = rank(); i < l; i += width())
             x[i] = 0;
         double beta = norm(b, p);
@@ -331,7 +348,8 @@ struct WilsonBlock
             return false;
         if (beta == 0 || scale == 0)
             return true;
-        double cutoff = 1e-12 * scale, tolerance = cutoff * beta;
+        double cutoff = 1e-12 * scale;
+        double tolerance = cutoff * beta;
         for (int i = rank(); i < p; i += width())
             u[i] = b[i] / beta;
         sync();
@@ -342,7 +360,8 @@ struct WilsonBlock
         for (int i = rank(); i < l; i += width())
             w[i] = v[i] /= alpha;
         sync();
-        double phi = beta, rho = alpha;
+        double phi = beta;
+        double rho = alpha;
         for (int k = 0; k < 256; ++k)
         {
             ++iterations;
@@ -350,8 +369,10 @@ struct WilsonBlock
                 apply(t, from, to, to, a);
                 double length = norm(to, size);
                 if (length > 0)
+                {
                     for (int i = rank(); i < size; i += width())
                         to[i] /= length;
+                }
                 sync();
                 return length;
             };
@@ -360,7 +381,8 @@ struct WilsonBlock
             double h = hypot(rho, beta);
             if (!(h > cutoff) || !isfinite(h))
                 return false;
-            double c = rho / h, s = beta / h;
+            double c = rho / h;
+            double s = beta / h;
             rho = -c * alpha;
             for (int i = rank(); i < l; i += width())
             {
@@ -493,9 +515,13 @@ struct WilsonSearch
         double noise = 8 * DBL_EPSILON * fmax(1., fabs(energy));
         double change = trial - energy;
         if (isfinite(trial) && (change <= 1e-4 * slope || (-slope <= noise && fabs(change) <= noise && endpoint <= 0)))
+        {
             accepted = true;
+        }
         else
+        {
             retry();
+        }
     }
 };
 
@@ -510,7 +536,8 @@ struct WilsonStorage
     template <bool Grid = false>
     __device__ WilsonStep<Grid> view(Fragment f) const
     {
-        int n = 3 * f.atoms, m = f.rows;
+        int n = 3 * f.atoms;
+        int m = f.rows;
         double* c = cartesian + 15 * f.first_atom;
         double* p = primitive + 4 * f.first_row;
         return {{n, m, rows + f.first_row, offsets + f.first_atom, incidence, jacobian + 12 * f.first_row,
@@ -541,15 +568,15 @@ struct TrialState
 
 struct WilsonTrials
 {
-    WilsonTrials(const Frame&, const int* fixed, cudaStream_t);
+    WilsonTrials(const Frame& /*f*/, const int* fixed, cudaStream_t /*stream*/);
     ~WilsonTrials();
-    void prepare(Box, double cap, cudaStream_t);
-    void direction(Box, double inverse, double cap, cudaStream_t, State* batch = nullptr);
-    const mixed_t* previous() const;
-    void propose(Box, double cap, cudaStream_t);
-    void judge(cudaStream_t);
-    void restore(cudaStream_t);
-    TrialState* device() const;
+    void prepare(Box /*box*/, double cap, cudaStream_t /*stream*/);
+    void direction(Box /*box*/, double inverse, double cap, cudaStream_t /*stream*/, State* batch = nullptr);
+    [[nodiscard]] const mixed_t* previous() const;
+    void propose(Box /*box*/, double cap, cudaStream_t /*stream*/);
+    void judge(cudaStream_t /*stream*/);
+    void restore(cudaStream_t /*stream*/);
+    [[nodiscard]] TrialState* device() const;
 
   private:
     struct Storage;

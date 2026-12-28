@@ -23,8 +23,11 @@ PairMorse& PairMorse::operator=(PairMorse&&) noexcept = default;
 
 void PairMorse::build(const BuildContext& ctx) { state_->tiles.build(ctx, state_->term, 0); }
 
-void PairMorse::destroy(const DestroyContext&) { state_->tiles.destroy(); }
+void PairMorse::destroy(const DestroyContext& /*ctx*/) { state_->tiles.destroy(); }
 
-void PairMorse::compute(const LaunchContext& ctx) { state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_)); }
+void PairMorse::compute(const LaunchContext& ctx)
+{
+    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+}
 
 } // namespace ATV::cuda

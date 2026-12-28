@@ -10,9 +10,7 @@
 /// sibling.
 #pragma once
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Consumer side of the neighbor-list contract. See
@@ -24,7 +22,7 @@ class NeighborConsumer
 
     /// @brief Interaction cutoff the neighbor list must cover [Å].
     /// @return Cutoff radius [Å]; `0` = no cutoff declared.
-    virtual double neighbor_cutoff() const = 0;
+    [[nodiscard]] virtual double neighbor_cutoff() const = 0;
 };
 
 /// @brief Supply side of the neighbor-list contract (pure tag; the
@@ -35,5 +33,4 @@ class NeighborProvider
     virtual ~NeighborProvider() = default;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

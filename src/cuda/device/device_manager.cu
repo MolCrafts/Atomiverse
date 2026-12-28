@@ -10,9 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 namespace
@@ -108,12 +106,15 @@ bool DeviceManager::all_peers_enabled() const
 {
     const auto& s = *impl_;
     for (int a = 0; a < s.n; ++a)
+    {
         for (int b = 0; b < s.n; ++b)
+        {
             if (!s.peer[static_cast<size_t>(a) * s.n + b])
                 return false;
+        }
+    }
     return true;
 }
 void DeviceManager::set_device(int i) const { check(cudaSetDevice(impl_->ids[i]), "set_device"); }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

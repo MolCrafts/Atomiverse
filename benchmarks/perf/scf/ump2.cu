@@ -26,7 +26,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
 {
     auto [frame, guess] = wc::cation(s);
     const int waters = s.size(4);
-    const int alpha = 5 * waters, beta = alpha - 1;
+    const int alpha = 5 * waters;
+    const int beta = alpha - 1;
     constexpr auto basis = cpu::scf::BasisSet::STO3G;
     auto gpu_frame = frame;
     const bool cold = wc::cold(s.variant());
@@ -36,8 +37,10 @@ ATV_PERF_CASE(s, {"scf.ump2",
     std::optional<cuda::scf::MP2> gpu_mp2;
     std::vector<std::pair<double, double>> samples;
     samples.reserve(s.repeats());
-    double cpu_seconds = 0, cuda_seconds = 0;
-    wc::Result ref{}, result{};
+    double cpu_seconds = 0;
+    double cuda_seconds = 0;
+    wc::Result ref{};
+    wc::Result result{};
     const auto pair = [&] {
         if (cold || !host)
         {
@@ -80,8 +83,8 @@ ATV_PERF_CASE(s, {"scf.ump2",
                          "CPU gradient 1e-10";
     s.metric("cpu_iterations", host->iterations(), "count");
     s.metric("cuda_iterations", device->iterations(), "count");
-    s.metric("cpu_converged", host->converged(), "bool");
-    s.metric("cuda_converged", device->converged(), "bool");
+    s.metric("cpu_converged", static_cast<double>(host->converged()), "bool");
+    s.metric("cuda_converged", static_cast<double>(device->converged()), "bool");
     s.check_cpu_twin("e_uhf", device->energy(), host->energy(), 0, 1e-9, "Ha", why);
     s.check_cpu_twin("e_tot", result.e_tot, ref.e_tot, 0, 1e-9, "Ha", why);
     s.check_cpu_twin("e_corr", result.e_corr, ref.e_corr, 0, 1e-9, "Ha", why);

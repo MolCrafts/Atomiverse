@@ -35,21 +35,21 @@ class FixMove : public cuda::Component, public cuda::TimestepConsumer
     {
     }
 
-    std::string name() const override { return "fix_move"; }
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "fix_move"; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {make_binding(ATV::md::Phase::initial_integrate, +200), make_binding(ATV::md::Phase::post_force, +150)};
     }
     TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double dt) override;
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return epoch_; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return epoch_; }
     void build(const BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   private:
     double vx_, vy_, vz_;

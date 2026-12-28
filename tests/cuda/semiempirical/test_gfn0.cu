@@ -97,7 +97,8 @@ TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces)
     }
     for (int i = 4; i < 13; ++i)
     {
-        const int m = (i - 4) / 3, a = (i - 4) % 3;
+        const int m = (i - 4) / 3;
+        const int a = (i - 4) % 3;
         cluster.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[a];
         cluster.span(kAtom_mass)[i] = water.span(kAtom_mass)[a];
         cluster.span(kAtom_x)[i] = 4 * m - 2 + water.span(kAtom_x)[a];

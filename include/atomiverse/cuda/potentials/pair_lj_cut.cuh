@@ -16,9 +16,7 @@ namespace ATV::internal
 struct Charmm14;
 }
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Lennard-Jones 12-6 pair potential evaluator (CUDA).
@@ -94,8 +92,8 @@ class PairLJCut : public Pair
     ///         σ / r_c <= 0.
     void set_r4_attraction(std::vector<R4TypeCoeff> rows);
 
-    std::string name() const override { return "lj"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "lj"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Set the special-bond weights of 1-2 / 1-3 / 1-4 pairs.
     ///
@@ -139,9 +137,9 @@ class PairLJCut : public Pair
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
-    double epsilon() const { return epsilon_; }
-    double sigma() const { return sigma_; }
-    double cutoff() const { return cutoff_; }
+    [[nodiscard]] double epsilon() const { return epsilon_; }
+    [[nodiscard]] double sigma() const { return sigma_; }
+    [[nodiscard]] double cutoff() const { return cutoff_; }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -189,5 +187,4 @@ class PairLJCut : public Pair
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

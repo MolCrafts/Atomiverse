@@ -57,7 +57,8 @@ TEST(PimInducedDipole, LaunchMatchesCpu)
         gpu_eval.set_evaluator_ref(device);
         cpu_eval.build();
         gpu_eval.build();
-        cpu::Frame a(3), g(3);
+        cpu::Frame a(3);
+        cpu::Frame g(3);
         populate(a);
         populate(g);
         cpu_eval.run(a);

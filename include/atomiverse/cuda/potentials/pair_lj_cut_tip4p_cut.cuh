@@ -35,19 +35,19 @@ class PairLJCutTip4pCut : public Pair
     void set_special_bonds(double s12, double s13, double s14);
     /// @brief M-site scale.
     /// @return Fraction of the O to H-midpoint displacement.
-    double alpha() const { return alpha_; }
+    [[nodiscard]] double alpha() const { return alpha_; }
     /// @brief Equilibrium charge displacement.
     /// @return O–M distance [length].
-    double qdist() const { return qdist_; }
+    [[nodiscard]] double qdist() const { return qdist_; }
 
-    std::string name() const override { return "lj/cut/tip4p/cut"; }
-    bool graph_capturable() const override { return true; }
-    void build(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
-    void invalidate_inputs(InputChange, const BuildContext&) override;
+    [[nodiscard]] std::string name() const override { return "lj/cut/tip4p/cut"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    void build(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
+    void invalidate_inputs(InputChange /*changes*/, const BuildContext& /*ctx*/) override;
 
   protected:
-    void compute(const LaunchContext&) override;
+    void compute(const LaunchContext& /*ctx*/) override;
 
   private:
     int oxygen_, hydrogen_;

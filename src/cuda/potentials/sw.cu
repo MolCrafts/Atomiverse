@@ -39,7 +39,8 @@ template <bool fill>
 __global__ void discover(Tiles t, Work w)
 {
     using warp::shuffle_converged;
-    const int s = blockIdx.x * blockDim.x + threadIdx.x, ci = s / width;
+    const int s = blockIdx.x * blockDim.x + threadIdx.x;
+    const int ci = s / width;
     if (ci >= t.clusters)
         return;
     if constexpr (!fill)
@@ -74,12 +75,16 @@ __global__ void discover(Tiles t, Work w)
         const int slot = t.cols[p] * width + s % width;
         const int row = t.index[slot];
         const int type = row >= 0 && row < t.n && t.species && t.species[row] == 7;
-        const double x = t.x[slot], y = t.y[slot], z = t.z[slot];
+        const double x = t.x[slot];
+        const double y = t.y[slot];
+        const double z = t.z[slot];
         for (int l = 0; l < width; ++l)
         {
-            const int j = shuffle_converged(row, l), b = shuffle_converged(type, l);
-            double dx = shuffle_converged(x, l) - t.x[s], dy = shuffle_converged(y, l) - t.y[s],
-                   dz = shuffle_converged(z, l) - t.z[s];
+            const int j = shuffle_converged(row, l);
+            const int b = shuffle_converged(type, l);
+            double dx = shuffle_converged(x, l) - t.x[s];
+            double dy = shuffle_converged(y, l) - t.y[s];
+            double dz = shuffle_converged(z, l) - t.z[s];
             if (!valid || j < 0 || j >= t.n)
                 continue;
             const auto& pair = w.table->pair[a][b];
@@ -125,7 +130,8 @@ __global__ void discover(Tiles t, Work w)
             }
             // A Cartesian ball projects to an interval on each reciprocal
             // axis. Enumerate its enclosing integer box, then test exactly.
-            int lo[3] = {}, hi[3] = {};
+            int lo[3] = {};
+            int hi[3] = {};
             bool safe = true;
             for (int d = 0; d < 3; ++d)
             {
@@ -138,8 +144,8 @@ __global__ void discover(Tiles t, Work w)
                     safe = false;
                     break;
                 }
-                lo[d] = int(ceil(f - bound[d]));
-                hi[d] = int(floor(f + bound[d]));
+                lo[d] = static_cast<int>(ceil(f - bound[d]));
+                hi[d] = static_cast<int>(floor(f + bound[d]));
             }
             if (!safe)
             {
@@ -148,7 +154,9 @@ __global__ void discover(Tiles t, Work w)
             }
             const auto* h = box.cell;
             for (int m = lo[0]; m <= hi[0]; ++m)
+            {
                 for (int n = lo[1]; n <= hi[1]; ++n)
+                {
                     for (int k = lo[2]; k <= hi[2]; ++k)
                     {
                         if (i == j && !m && !n && !k)
@@ -156,12 +164,18 @@ __global__ void discover(Tiles t, Work w)
                         accept(dx + h[0] * m + h[1] * n + h[2] * k, dy + h[3] * m + h[4] * n + h[5] * k,
                                dz + h[6] * m + h[7] * n + h[8] * k);
                     }
+                }
+            }
         }
     }
     if constexpr (!fill)
+    {
         w.count[s] = count;
+    }
     else if (count != w.count[s])
+    {
         atomicOr(w.error, 1);
+    }
 }
 
 __device__ void deposit(Frame::Atoms atoms, ForceFault* fault, int row, double3 f)
@@ -176,11 +190,13 @@ __device__ void deposit(Frame::Atoms atoms, ForceFault* fault, int row, double3 
 __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault, bool angles, bool forces)
 {
     const int s = (blockIdx.x * blockDim.x + threadIdx.x) / width;
-    double e = 0, v[6] = {};
+    double e = 0;
+    double v[6] = {};
     const auto legs = w.legs;
     if (s < t.clusters * width && !*w.error && t.index[s] >= 0)
     {
-        const int i = t.index[s], a = t.species && t.species[i] == 7;
+        const int i = t.index[s];
+        const int a = t.species && t.species[i] == 7;
         const auto end = w.offset[s] + w.count[s];
         double3 center{};
         auto moment = [&](long long q, double3 f) {
@@ -196,24 +212,32 @@ __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
         };
         for (auto q = w.offset[s] + threadIdx.x % width; q < end; q += width)
         {
-            const int j = legs.row[q], b = t.species && t.species[j] == 7;
-            const double x = legs.x[q], y = legs.y[q], z = legs.z[q], inv = legs.inv[q];
+            const int j = legs.row[q];
+            const int b = t.species && t.species[j] == 7;
+            const double x = legs.x[q];
+            const double y = legs.y[q];
+            const double z = legs.z[q];
+            const double inv = legs.inv[q];
             double3 fj{};
             // Each undirected pair has two directed images. Select one
             // orientation by row, then lexicographically for self images.
             if (i < j || (i == j && (z > 0 || (z == 0 && (y > 0 || (y == 0 && x > 0))))))
             {
-                double derivative;
+                double derivative = 0.0;
                 e += w.table->pair[a][b].two_body(1 / inv, &derivative);
                 const double scale = -derivative * inv;
                 fj = {x * scale, y * scale, z * scale};
             }
             if (angles)
+            {
                 for (auto r = q + 1; r < end; ++r)
                 {
-                    const int k = legs.row[r], c = t.species && t.species[k] == 7;
+                    const int k = legs.row[r];
+                    const int c = t.species && t.species[k] == 7;
                     const auto& angle = w.table->angle[a][b][c];
-                    const double u = legs.x[r], y2 = legs.y[r], z2 = legs.z[r];
+                    const double u = legs.x[r];
+                    const double y2 = legs.y[r];
+                    const double z2 = legs.z[r];
                     SWAngle::Coefficients coeff;
                     e += angle.three_body(x * u + y * y2 + z * z2, {inv, legs.g[q], legs.radial[q]},
                                           {legs.inv[r], legs.g[r], legs.radial[r]}, &coeff);
@@ -226,6 +250,7 @@ __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
                     if (forces)
                         deposit(atoms, fault, k, fk);
                 }
+            }
             moment(q, fj);
             if (forces)
                 deposit(atoms, fault, j, fj);
@@ -237,7 +262,7 @@ __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
             center.x = warp::reduce(group, center.x, sum);
             center.y = warp::reduce(group, center.y, sum);
             center.z = warp::reduce(group, center.z, sum);
-            if (!group.thread_rank())
+            if (!cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank())
                 deposit(atoms, fault, i, center);
         }
     }
@@ -255,7 +280,10 @@ struct StillingerWeber::State
     int n;
 };
 
-StillingerWeber::StillingerWeber(const cpu::SWPotential&, bool threebody) : table_(&sw_si), threebody_(threebody) {}
+StillingerWeber::StillingerWeber(const cpu::SWPotential& /*unused*/, bool threebody)
+    : table_(&sw_si), threebody_(threebody)
+{
+}
 StillingerWeber::StillingerWeber(std::string_view name, bool threebody) : table_(&sw_gan), threebody_(threebody)
 {
     if (name != "GaN")
@@ -263,7 +291,7 @@ StillingerWeber::StillingerWeber(std::string_view name, bool threebody) : table_
 }
 StillingerWeber::~StillingerWeber() = default;
 StillingerWeber::StillingerWeber(StillingerWeber&&) noexcept = default;
-void StillingerWeber::destroy(const DestroyContext&) { state_.reset(); }
+void StillingerWeber::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 
 void StillingerWeber::build(const BuildContext& ctx)
 {
@@ -289,7 +317,7 @@ void StillingerWeber::build(const BuildContext& ctx)
     const double cut = neighbor_cutoff();
     const double estimate = 2 * (4 * M_PI / 3) * cut * cut * cut * s.n / ctx.runtime.host_box.volume();
     const long long candidates = 1LL * width * width * list->cluster_pair_capacity;
-    const double reserve = std::max(estimate * s.n, double(std::min(candidates, 64LL * slots)));
+    const double reserve = std::max(estimate * s.n, static_cast<double>(std::min(candidates, 64LL * slots)));
     if (!(reserve >= 0 && reserve < static_cast<double>(SIZE_MAX / sizeof(double) / 6)))
         throw std::overflow_error("StillingerWeber: invalid leg reserve");
     const auto capacity = std::max<size_t>(slots, ceil(reserve));
@@ -331,7 +359,7 @@ void StillingerWeber::launch(const LaunchContext& ctx)
            {s.row.data().get(), v, v + cap, v + 2 * cap, v + 3 * cap, v + 4 * cap, v + 5 * cap, cap},
            s.error.data().get(),
            s.partial.data().get()};
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int blocks = grid_size(slots, threads);
     discover<false><<<blocks, threads, 0, stream>>>(t, w);
     size_t bytes = s.scan.size();
@@ -340,7 +368,7 @@ void StillingerWeber::launch(const LaunchContext& ctx)
     const int centers = grid_size(slots, threads / width);
     interact<<<centers, threads, 0, stream>>>(t, w, f.atoms, f.force_fault, threebody_, ctx.forces_requested);
     // CSR starts at zero. SW has no packed tiles, only vertex partials.
-    auto reduce = [&]<bool E, bool V>() {
+    auto reduce = [&]<bool E, bool V> {
         internal::reduce_partials<E, V, false><<<grid_size(centers), kDefaultBlock, 0, stream>>>(
             w.partial, t.rows, 0, centers, centers, energy_term(f.scalars, EnergyKind::Pair, E),
             V ? &f.scalars->stress[0] : nullptr, nullptr);
@@ -348,15 +376,21 @@ void StillingerWeber::launch(const LaunchContext& ctx)
     if (ctx.energy_requested)
     {
         if (ctx.stress_requested)
+        {
             reduce.template operator()<true, true>();
+        }
         else
+        {
             reduce.template operator()<true, false>();
+        }
     }
     else if (ctx.stress_requested)
+    {
         reduce.template operator()<false, true>();
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
-void StillingerWeber::on_retrieve(const BuildContext&)
+void StillingerWeber::on_retrieve(const BuildContext& /*ctx*/)
 {
     if (!state_->n)
         return;
@@ -364,8 +398,10 @@ void StillingerWeber::on_retrieve(const BuildContext&)
     if (error & 1)
         throw std::overflow_error("StillingerWeber: cluster or image reserve exceeded");
     if (error & 2)
+    {
         throw std::invalid_argument("StillingerWeber: check Frame rows and set "
                                     "GaN atomic numbers to 31 or 7");
+    }
     if (error & 4)
         throw std::invalid_argument("StillingerWeber: coincident or invalid positions");
 }

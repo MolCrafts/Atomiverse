@@ -66,14 +66,17 @@ TEST(XcPade, XcLdaGridMatchesCpuPadeClosedShell)
     xc_lda_grid(d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> vxc(nr), exc(nr);
+    std::vector<double> vxc(nr);
+    std::vector<double> exc(nr);
     ASSERT_EQ(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
     ASSERT_EQ(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
 
-    double max_vxc_err = 0, max_exc_err = 0;
+    double max_vxc_err = 0;
+    double max_exc_err = 0;
     for (int i = 0; i < nr; ++i)
     {
-        double ref_vxc, ref_exc;
+        double ref_vxc;
+        double ref_exc;
         host_ref_closed(rho[i], ref_vxc, ref_exc);
         // Relative-aware tol: device pow/cbrt vs host — ~1e-12 class.
         const double tv = 1e-12 * std::fmax(1.0, std::abs(ref_vxc));
@@ -113,7 +116,8 @@ TEST(XcPade, XcLdaGridLsdMatchesCpuPadeLsd)
         pts.push_back({f * tot, (1.0 - f) * tot});
     }
     const int nr = static_cast<int>(pts.size());
-    std::vector<double> ra(nr), rb(nr);
+    std::vector<double> ra(nr);
+    std::vector<double> rb(nr);
     for (int i = 0; i < nr; ++i)
     {
         ra[i] = pts[i].ra;
@@ -131,7 +135,9 @@ TEST(XcPade, XcLdaGridLsdMatchesCpuPadeLsd)
     xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> va(nr), vb(nr), exc(nr);
+    std::vector<double> va(nr);
+    std::vector<double> vb(nr);
+    std::vector<double> exc(nr);
     cudaMemcpy(va.data(), d_va, nr * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
@@ -179,10 +185,12 @@ TEST(XcPade, XcEnergyMatchesHostKahanSum)
     double E_dev = 0;
     cudaMemcpy(&E_dev, d_E, sizeof(double), cudaMemcpyDeviceToHost);
 
-    double sum = 0, c = 0;
+    double sum = 0;
+    double c = 0;
     for (int i = 0; i < nr; ++i)
     {
-        double vxc, exc;
+        double vxc;
+        double exc;
         host_ref_closed(rho[i], vxc, exc);
         const double y = rho[i] * exc - c;
         const double t = sum + y;
@@ -203,7 +211,8 @@ TEST(XcPade, XcEnergyMatchesHostKahanSum)
 TEST(XcPade, XcEnergyLsdMatchesHostKahanSum)
 {
     const int nr = 3000;
-    std::vector<double> ra(nr), rb(nr);
+    std::vector<double> ra(nr);
+    std::vector<double> rb(nr);
     std::mt19937 rng(7);
     std::uniform_real_distribution<double> dist(1e-3, 3.0);
     for (int i = 0; i < nr; ++i)
@@ -229,7 +238,8 @@ TEST(XcPade, XcEnergyLsdMatchesHostKahanSum)
     double E_dev = 0;
     cudaMemcpy(&E_dev, d_E, sizeof(double), cudaMemcpyDeviceToHost);
 
-    double sum = 0, c = 0;
+    double sum = 0;
+    double c = 0;
     for (int i = 0; i < nr; ++i)
     {
         const auto ref = evaluate_xc(XCType::PADE, ra[i], rb[i]);
@@ -262,7 +272,8 @@ TEST(XcPade, XcLdaGridReturnsExactZeroBelowCutoff)
     xc_lda_grid(d_rho, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> vxc(nr), exc(nr);
+    std::vector<double> vxc(nr);
+    std::vector<double> exc(nr);
     cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
     for (int i = 0; i < nr; ++i)
@@ -292,7 +303,8 @@ TEST(XcPade, XcLdaGridLsdGivesEqualSpinPotentialsForEqualSpinDensities)
     xc_lda_grid_lsd(d_ra, d_rb, d_va, d_vb, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> va(nr), vb(nr);
+    std::vector<double> va(nr);
+    std::vector<double> vb(nr);
     cudaMemcpy(va.data(), d_va, nr * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
     for (int i = 0; i < nr; ++i)

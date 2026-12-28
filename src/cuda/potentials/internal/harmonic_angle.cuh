@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/frame/energy_term.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+
 #include <cmath>
 
 namespace ATV::cuda::internal
@@ -34,12 +35,18 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
 
     if (idx < n_angles && idx < *live)
     {
-        int i = ai[idx], j = aj[idx], k = ak[idx];
+        int i = ai[idx];
+        int j = aj[idx];
+        int k = ak[idx];
         int type = at[idx];
 
         // Vectors from center atom j
-        force_t rij_x = x[i] - x[j], rij_y = y[i] - y[j], rij_z = z[i] - z[j];
-        force_t rkj_x = x[k] - x[j], rkj_y = y[k] - y[j], rkj_z = z[k] - z[j];
+        force_t rij_x = x[i] - x[j];
+        force_t rij_y = y[i] - y[j];
+        force_t rij_z = z[i] - z[j];
+        force_t rkj_x = x[k] - x[j];
+        force_t rkj_y = y[k] - y[j];
+        force_t rkj_z = z[k] - z[j];
 
         // Minimum image via cached inv_l on the by-value Box
         // (cuda-md-review-cleanup-04-box-by-value-pbc).
@@ -58,25 +65,26 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
             const force_t rt = sqrt(rij2) * sqrt(rkj2);
 
             force_t cos_theta = (rij_x * rkj_x + rij_y * rkj_y + rij_z * rkj_z) / rt;
-            cos_theta = fmin(fmax(cos_theta, force_t(-1)), force_t(1));
+            cos_theta = fmin(fmax(cos_theta, static_cast<force_t>(-1)), static_cast<force_t>(1));
             // The squared cosine table stores cos(theta0). Its derivative
             // stays finite at either collinear limit.
-            force_t a;
+            force_t a = 0.0;
             if constexpr (CosineSquared)
             {
                 const force_t delta = cos_theta - theta0[type];
                 const force_t kd = K[type] * delta;
-                v = acc_t(kd * delta);
-                a = force_t(2) * kd;
+                v = static_cast<acc_t>(kd * delta);
+                a = static_cast<force_t>(2) * kd;
             }
             else
             {
                 const force_t dtheta = acos(cos_theta) - theta0[type];
                 const force_t kd = K[type] * dtheta;
-                v = acc_t(kd * dtheta);
+                v = static_cast<acc_t>(kd * dtheta);
                 // Only the harmonic bend denominator is floored.
-                const force_t sine = fmax(force_t(0.001), sqrt(force_t(1) - cos_theta * cos_theta));
-                a = -force_t(2) * kd / sine;
+                const force_t sine =
+                    fmax(static_cast<force_t>(0.001), sqrt(static_cast<force_t>(1) - cos_theta * cos_theta));
+                a = -static_cast<force_t>(2) * kd / sine;
             }
             // Divide directly to limit cancellation on nearly parallel legs.
             const force_t a11 = a * cos_theta / rij2;
@@ -95,11 +103,14 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
             {
                 // The two wrapped legs select the molecular image. Never wrap
                 // their difference again, even beyond half the cell.
-                const force_t dx = rkj_x - rij_x, dy = rkj_y - rij_y, dz = rkj_z - rij_z;
+                const force_t dx = rkj_x - rij_x;
+                const force_t dy = rkj_y - rij_y;
+                const force_t dz = rkj_z - rij_z;
                 const force_t r = sqrt(dx * dx + dy * dy + dz * dz);
-                const force_t dr = r - r0[type], spring = Kub[type] * dr;
-                const force_t q = r > 0 ? -force_t(2) * spring / r : 0;
-                v += acc_t(spring * dr);
+                const force_t dr = r - r0[type];
+                const force_t spring = Kub[type] * dr;
+                const force_t q = r > 0 ? -static_cast<force_t>(2) * spring / r : 0;
+                v += static_cast<acc_t>(spring * dr);
                 fi_x -= q * dx;
                 fi_y -= q * dy;
                 fi_z -= q * dz;
@@ -121,12 +132,12 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
             // Angle virial:
             //   v_ab = r_ij_a·F_i_b + r_kj_a·F_k_b  (atom j contributes
             //   nothing extra thanks to translation invariance.)
-            my_v[0] = acc_t(rij_x * fi_x + rkj_x * fk_x);
-            my_v[1] = acc_t(rij_y * fi_y + rkj_y * fk_y);
-            my_v[2] = acc_t(rij_z * fi_z + rkj_z * fk_z);
-            my_v[3] = acc_t(rij_x * fi_y + rkj_x * fk_y);
-            my_v[4] = acc_t(rij_x * fi_z + rkj_x * fk_z);
-            my_v[5] = acc_t(rij_y * fi_z + rkj_y * fk_z);
+            my_v[0] = static_cast<acc_t>(rij_x * fi_x + rkj_x * fk_x);
+            my_v[1] = static_cast<acc_t>(rij_y * fi_y + rkj_y * fk_y);
+            my_v[2] = static_cast<acc_t>(rij_z * fi_z + rkj_z * fk_z);
+            my_v[3] = static_cast<acc_t>(rij_x * fi_y + rkj_x * fk_y);
+            my_v[4] = static_cast<acc_t>(rij_x * fi_z + rkj_x * fk_z);
+            my_v[5] = static_cast<acc_t>(rij_y * fi_z + rkj_y * fk_z);
         }
     }
 
@@ -156,10 +167,10 @@ __global__ __launch_bounds__(kAngleBlock, 4) void harmonic_angle_k(
 }
 
 template <bool Endpoint, bool CosineSquared = false>
-inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K, const force_t* theta0,
-                                  const force_t* Kub = nullptr, const force_t* r0 = nullptr)
+static inline void launch_harmonic_angle(const LaunchContext& ctx, const force_t* K, const force_t* theta0,
+                                         const force_t* Kub = nullptr, const force_t* r0 = nullptr)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     int na = f.n_angles();
     if (na == 0)

@@ -99,7 +99,7 @@ TEST(LBFGS, LaunchLineSearchComparesFirstTrialWithPreparedOriginEnergy)
     optimizer.build({backend.context(), backend.frame()});
     auto& ctx = backend.context();
     auto& device = backend.frame();
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     optimizer.launch({ctx, device, slot_of(minimizer::Phase::search_direction), 0});
     // A downhill trial from E=100 to E=99 must be accepted. Comparing E=99
     // against a fictitious origin E=0 would instead contract the first move.
@@ -333,9 +333,13 @@ TEST(LBFGS, LaunchResidentTrialsFreezeAcceptanceOrRestoreExactOrigin)
             EXPECT_EQ(word, unit);
             EXPECT_EQ(scalars.stress[0], 0);
             if (kind == TrialCase::BadOrigin)
+            {
                 EXPECT_TRUE(std::isnan(scalars.energy));
+            }
             else
+            {
                 EXPECT_EQ(scalars.energy, 0);
+            }
             EXPECT_EQ(image, 127);
             EXPECT_NEAR(x, 9.95, kImageTol);
         }

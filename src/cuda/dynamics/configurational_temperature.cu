@@ -14,9 +14,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 namespace
@@ -50,12 +48,14 @@ __global__ void curvature_reduce(CurvatureRows rows, double* __restrict__ sums)
     ::cuda::std::array<double, 2> values{};
     if (i < rows.n)
     {
-        const double ux = rows.ux[i], uy = rows.uy[i], uz = rows.uz[i];
+        const double ux = rows.ux[i];
+        const double uy = rows.uy[i];
+        const double uz = rows.uz[i];
         values[0] = ux * ux + uy * uy + uz * uz;
         values[1] = rows.lap[i];
     }
     using Reduce = cub::BlockReduce<::cuda::std::array<double, 2>, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     const auto out = Reduce(reduction).Reduce(values, SumComponents<double, 2>{});
     if (threadIdx.x == 0)
     {
@@ -109,11 +109,13 @@ void CurvatureAssembly::build(const BuildContext& ctx)
 {
     destroy();
     if (sources_.empty())
+    {
         throw std::runtime_error("configurational temperature: the run has no CurvatureSource "
                                  "(no interaction potential)");
+    }
     if (ctx.frame.n_ghost() != 0)
         throw std::runtime_error("configurational temperature: needs a single GPU (no ghost rows)");
-    const std::size_t stride = static_cast<std::size_t>(ctx.frame.capacity());
+    const auto stride = static_cast<std::size_t>(ctx.frame.capacity());
     const std::size_t count = kRowFields * stride + 2;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&store_, count * sizeof(double)));
     ATV_CUDA_CHECK(cudaMemset(store_, 0, count * sizeof(double)));
@@ -138,9 +140,11 @@ void CurvatureAssembly::evaluate(const LaunchContext& ctx) const
 {
     const int n = ctx.frame.n_local();
     if (store_ == nullptr || n != rows_.n)
+    {
         throw std::runtime_error("configurational temperature: evaluated before build, or the "
                                  "atom count changed since build");
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    }
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto& a = ctx.frame.atoms;
     const int stride = static_cast<int>(rows_.uy - rows_.ux);
     const int grid = grid_size(n);
@@ -238,12 +242,11 @@ void ConfigurationalTemperature::on_retrieve(const BuildContext& ctx)
     mean_.temperature = mean_.force_sq / (kB * mean_.laplacian);
 }
 
-void ConfigurationalTemperature::destroy(const DestroyContext&)
+void ConfigurationalTemperature::destroy(const DestroyContext& /*ctx*/)
 {
     assembly_.destroy();
     cudaFree(stats_);
     stats_ = nullptr;
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

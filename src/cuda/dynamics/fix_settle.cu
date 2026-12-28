@@ -25,11 +25,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 struct FixSettle::State
@@ -69,13 +65,16 @@ __device__ __forceinline__ mixed_t dot(const V3& a, const V3& b) { return a.x * 
 __device__ __forceinline__ bool normalized(const V3& v, V3& out)
 {
     const mixed_t n = sqrt(dot(v, v));
-    if (!(n > mixed_t(0)))
+    if (!(n > static_cast<mixed_t>(0)))
         return false;
     out = {v.x / n, v.y / n, v.z / n};
     return true;
 }
 
-__device__ __forceinline__ mixed_t safe_sqrt(mixed_t v) { return sqrt(v > mixed_t(0) ? v : mixed_t(0)); }
+__device__ __forceinline__ mixed_t safe_sqrt(mixed_t v)
+{
+    return sqrt(v > static_cast<mixed_t>(0) ? v : static_cast<mixed_t>(0));
+}
 
 struct Positions
 {
@@ -100,9 +99,15 @@ __global__ void settle_snapshot(Positions pos, const int3* __restrict__ rows, mi
         return;
     box = box.current();
     const int3 w = rows[k];
-    const V3 o = pos.load(w.x), a = pos.load(w.y), b = pos.load(w.z);
-    mixed_t h1x = a.x - o.x, h1y = a.y - o.y, h1z = a.z - o.z;
-    mixed_t h2x = b.x - o.x, h2y = b.y - o.y, h2z = b.z - o.z;
+    const V3 o = pos.load(w.x);
+    const V3 a = pos.load(w.y);
+    const V3 b = pos.load(w.z);
+    mixed_t h1x = a.x - o.x;
+    mixed_t h1y = a.y - o.y;
+    mixed_t h1z = a.z - o.z;
+    mixed_t h2x = b.x - o.x;
+    mixed_t h2y = b.y - o.y;
+    mixed_t h2z = b.z - o.z;
     box.min_image(h1x, h1y, h1z);
     box.min_image(h2x, h2y, h2z);
     mixed_t* r = ref + 6 * k;
@@ -124,18 +129,27 @@ __global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx, mixed_
         return;
     box = box.current();
     const int3 w = rows[k];
-    const int o = w.x, a = w.y, b = w.z;
+    const int o = w.x;
+    const int a = w.y;
+    const int b = w.z;
     // Canonical triangle in its centre-of-mass frame (eq. A1).
-    const mixed_t rc = mixed_t(0.5) * d_hh;
+    const mixed_t rc = static_cast<mixed_t>(0.5) * d_hh;
     const mixed_t height = sqrt(d_oh * d_oh - rc * rc);
-    const mixed_t m_o = mass[o], m_h = mass[a];
-    const mixed_t m_total = m_o + mixed_t(2) * m_h;
-    const mixed_t ra = mixed_t(2) * m_h * height / m_total;
+    const mixed_t m_o = mass[o];
+    const mixed_t m_h = mass[a];
+    const mixed_t m_total = m_o + static_cast<mixed_t>(2) * m_h;
+    const mixed_t ra = static_cast<mixed_t>(2) * m_h * height / m_total;
     const mixed_t rb = height - ra;
 
-    const V3 o1 = pos.load(o), pa = pos.load(a), pb = pos.load(b);
-    mixed_t b1x = pa.x - o1.x, b1y = pa.y - o1.y, b1z = pa.z - o1.z;
-    mixed_t c1x = pb.x - o1.x, c1y = pb.y - o1.y, c1z = pb.z - o1.z;
+    const V3 o1 = pos.load(o);
+    const V3 pa = pos.load(a);
+    const V3 pb = pos.load(b);
+    mixed_t b1x = pa.x - o1.x;
+    mixed_t b1y = pa.y - o1.y;
+    mixed_t b1z = pa.z - o1.z;
+    mixed_t c1x = pb.x - o1.x;
+    mixed_t c1y = pb.y - o1.y;
+    mixed_t c1z = pb.z - o1.z;
     box.min_image(b1x, b1y, b1z);
     box.min_image(c1x, c1y, c1z);
 
@@ -149,7 +163,8 @@ __global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx, mixed_
     const V3 b0{r[0], r[1], r[2]};
     const V3 c0{r[3], r[4], r[5]};
 
-    V3 ez, ex;
+    V3 ez;
+    V3 ex;
     if (!normalized(cross(b0, c0), ez) || !normalized(cross(a1, ez), ex))
     {
         raise_force_fault(fault, ForceFault::kConstraint, o);
@@ -157,22 +172,28 @@ __global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx, mixed_
     }
     const V3 ey = cross(ez, ex);
 
-    const mixed_t xb0d = dot(b0, ex), yb0d = dot(b0, ey);
-    const mixed_t xc0d = dot(c0, ex), yc0d = dot(c0, ey);
+    const mixed_t xb0d = dot(b0, ex);
+    const mixed_t yb0d = dot(b0, ey);
+    const mixed_t xc0d = dot(c0, ex);
+    const mixed_t yc0d = dot(c0, ey);
     const mixed_t za1d = dot(a1, ez);
-    const mixed_t xb1d = dot(b1, ex), yb1d = dot(b1, ey), zb1d = dot(b1, ez);
-    const mixed_t xc1d = dot(c1, ex), yc1d = dot(c1, ey), zc1d = dot(c1, ez);
+    const mixed_t xb1d = dot(b1, ex);
+    const mixed_t yb1d = dot(b1, ey);
+    const mixed_t zb1d = dot(b1, ez);
+    const mixed_t xc1d = dot(c1, ex);
+    const mixed_t yc1d = dot(c1, ey);
+    const mixed_t zc1d = dot(c1, ez);
 
     // φ about x′ and ψ about y′ (eq. A6/A7).
     const mixed_t sinphi = za1d / ra;
-    const mixed_t cosphi = safe_sqrt(mixed_t(1) - sinphi * sinphi);
-    if (!(cosphi > mixed_t(0)))
+    const mixed_t cosphi = safe_sqrt(static_cast<mixed_t>(1) - sinphi * sinphi);
+    if (!(cosphi > static_cast<mixed_t>(0)))
     { // oxygen left the plane
         raise_force_fault(fault, ForceFault::kConstraint, o);
         return;
     }
-    const mixed_t sinpsi = (zb1d - zc1d) / (mixed_t(2) * rc * cosphi);
-    const mixed_t cospsi = safe_sqrt(mixed_t(1) - sinpsi * sinpsi);
+    const mixed_t sinpsi = (zb1d - zc1d) / (static_cast<mixed_t>(2) * rc * cosphi);
+    const mixed_t cospsi = safe_sqrt(static_cast<mixed_t>(1) - sinpsi * sinpsi);
 
     const mixed_t ya2d = ra * cosphi;
     const mixed_t xb2d = -rc * cospsi;
@@ -186,13 +207,13 @@ __global__ void settle_positions(Positions pos, mixed_t* __restrict__ vx, mixed_
     const mixed_t beta = xb2d * (yc0d - yb0d) + xb0d * yb2d + xc0d * yc2d;
     const mixed_t gamma = xb0d * yb1d - xb1d * yb0d + xc0d * yc1d - xc1d * yc0d;
     const mixed_t al2be2 = alpha * alpha + beta * beta;
-    if (!(al2be2 > mixed_t(0)))
+    if (!(al2be2 > static_cast<mixed_t>(0)))
     { // degenerate reference triangle
         raise_force_fault(fault, ForceFault::kConstraint, o);
         return;
     }
     const mixed_t sinthe = (alpha * gamma - beta * safe_sqrt(al2be2 - gamma * gamma)) / al2be2;
-    const mixed_t costhe = safe_sqrt(mixed_t(1) - sinthe * sinthe);
+    const mixed_t costhe = safe_sqrt(static_cast<mixed_t>(1) - sinthe * sinthe);
 
     // Constrained positions in the body frame (eq. A12).
     const mixed_t xa3d = -ya2d * sinthe;
@@ -231,21 +252,26 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
     const int3 w = rows[k];
     const int atom[3] = {w.x, w.y, w.z};
     // Constraints as (plus, minus) local indices: O–H1, O–H2, H1–H2.
-    constexpr int pc[3] = {0, 0, 1}, qc[3] = {1, 2, 2};
+    constexpr int pc[3] = {0, 0, 1};
+    constexpr int qc[3] = {1, 2, 2};
     mixed_t inv_m[3];
     V3 p[3];
     for (int a = 0; a < 3; ++a)
     {
-        inv_m[a] = mixed_t(1) / mass[atom[a]];
+        inv_m[a] = static_cast<mixed_t>(1) / mass[atom[a]];
         p[a] = pos.load(atom[a]);
     }
-    mixed_t e[3][3], v[3];
+    mixed_t e[3][3];
+    mixed_t v[3];
     for (int c = 0; c < 3; ++c)
     {
-        const int i = atom[pc[c]], j = atom[qc[c]];
-        mixed_t dx = p[pc[c]].x - p[qc[c]].x, dy = p[pc[c]].y - p[qc[c]].y, dz = p[pc[c]].z - p[qc[c]].z;
+        const int i = atom[pc[c]];
+        const int j = atom[qc[c]];
+        mixed_t dx = p[pc[c]].x - p[qc[c]].x;
+        mixed_t dy = p[pc[c]].y - p[qc[c]].y;
+        mixed_t dz = p[pc[c]].z - p[qc[c]].z;
         box.min_image(dx, dy, dz);
-        const mixed_t inv_r = mixed_t(1) / sqrt(dx * dx + dy * dy + dz * dz);
+        const mixed_t inv_r = static_cast<mixed_t>(1) / sqrt(dx * dx + dy * dy + dz * dz);
         e[c][0] = dx * inv_r;
         e[c][1] = dy * inv_r;
         e[c][2] = dz * inv_r;
@@ -253,25 +279,33 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
     }
     mixed_t A[3][3];
     for (int c = 0; c < 3; ++c)
+    {
         for (int d = 0; d < 3; ++d)
         {
             const mixed_t ee = e[c][0] * e[d][0] + e[c][1] * e[d][1] + e[c][2] * e[d][2];
-            const mixed_t sp = mixed_t((pc[c] == pc[d]) - (pc[c] == qc[d])) * inv_m[pc[c]];
-            const mixed_t sq = mixed_t((qc[c] == pc[d]) - (qc[c] == qc[d])) * inv_m[qc[c]];
+            const mixed_t sp =
+                static_cast<mixed_t>(static_cast<int>(pc[c] == pc[d]) - static_cast<int>(pc[c] == qc[d])) *
+                inv_m[pc[c]];
+            const mixed_t sq =
+                static_cast<mixed_t>(static_cast<int>(qc[c] == pc[d]) - static_cast<int>(qc[c] == qc[d])) *
+                inv_m[qc[c]];
             A[c][d] = ee * (sp - sq);
         }
+    }
     // Cramer on the symmetric positive-definite 3×3.
     const mixed_t c00 = A[1][1] * A[2][2] - A[1][2] * A[2][1];
     const mixed_t c01 = A[1][2] * A[2][0] - A[1][0] * A[2][2];
     const mixed_t c02 = A[1][0] * A[2][1] - A[1][1] * A[2][0];
     const mixed_t det = A[0][0] * c00 + A[0][1] * c01 + A[0][2] * c02;
-    if (!(fabs(det) > mixed_t(1e-14) * A[0][0] * A[1][1] * A[2][2]))
+    if (!(fabs(det) > static_cast<mixed_t>(1e-14) * A[0][0] * A[1][1] * A[2][2]))
     {
         raise_force_fault(fault, ForceFault::kConstraint, atom[0]);
         return;
     }
-    const mixed_t inv_det = mixed_t(1) / det;
-    const mixed_t b0 = -v[0], b1 = -v[1], b2 = -v[2];
+    const mixed_t inv_det = static_cast<mixed_t>(1) / det;
+    const mixed_t b0 = -v[0];
+    const mixed_t b1 = -v[1];
+    const mixed_t b2 = -v[2];
     const mixed_t tau[3] = {
         (b0 * c00 + b1 * (A[0][2] * A[2][1] - A[0][1] * A[2][2]) + b2 * (A[0][1] * A[1][2] - A[0][2] * A[1][1])) *
             inv_det,
@@ -281,11 +315,13 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
             inv_det};
     mixed_t dv[3][3] = {};
     for (int c = 0; c < 3; ++c)
+    {
         for (int d = 0; d < 3; ++d)
         {
             dv[pc[c]][d] += tau[c] * e[c][d] * inv_m[pc[c]];
             dv[qc[c]][d] -= tau[c] * e[c][d] * inv_m[qc[c]];
         }
+    }
     mixed_t vnew[3][3];
     for (int a = 0; a < 3; ++a)
     {
@@ -312,7 +348,8 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
         // When two sites move together, the third site's relative velocity
         // must be normal to both incident bonds. The impulses are in-plane,
         // so take the normal component before the solve.
-        mixed_t n[3] = {}, speed = 0;
+        mixed_t n[3] = {};
+        mixed_t speed = 0;
         if (!(coincident[0] && coincident[1]))
         {
             V3 normal;
@@ -326,16 +363,22 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
             n[2] = normal.z;
             auto relative = [&](int h) { return V3{vx[w.x] - vx[h], vy[w.x] - vy[h], vz[w.x] - vz[h]}; };
             if (coincident[2])
-                speed = mixed_t(0.5) * (dot(normal, relative(w.y)) + dot(normal, relative(w.z)));
+            {
+                speed = static_cast<mixed_t>(0.5) * (dot(normal, relative(w.y)) + dot(normal, relative(w.z)));
+            }
             else
+            {
                 speed = dot(normal, relative(coincident[0] ? w.z : w.y));
+            }
             // As on CPU, round the speed once along the component most
             // exposed to rounding when the drift is added back.
             const mixed_t drift[3] = {vx[w.x], vy[w.x], vz[w.x]};
             int axis = 0;
             for (int d = 1; d < 3; ++d)
+            {
                 if (fabs(drift[d] * n[d]) > fabs(drift[axis] * n[axis]))
                     axis = d;
+            }
             if (n[axis] != 0)
             {
                 const mixed_t h = drift[axis] - speed * n[axis];
@@ -345,7 +388,8 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
             }
         }
         // Recover the shared translation from the original momentum.
-        const mixed_t ma = mass[w.y], mb = mass[w.z];
+        const mixed_t ma = mass[w.y];
+        const mixed_t mb = mass[w.z];
         const mixed_t total = mass[w.x] + ma + mb;
         auto store = [&](const mixed_t* column, int d) {
             const mixed_t va = column[w.x] - column[w.y];
@@ -385,16 +429,18 @@ __global__ void settle_velocities(Positions pos, mixed_t* __restrict__ vx, mixed
             // is kVelocityRoundoff times that scale.
             mixed_t scale = 0;
             for (int d = 0; d < 3; ++d)
+            {
                 scale += fabs(e[c][d]) *
                          (fabs(vnew[pc[c]][d]) + fabs(vnew[qc[c]][d]) + fabs(dv[pc[c]][d]) + fabs(dv[qc[c]][d]));
+            }
             // Negated comparison: a NaN along or an inf bound counts as bad.
             bad |= !(fabs(along) <= kVelocityRoundoff * scale) || !isfinite(scale);
         }
         else
         {
             const mixed_t norm2 = rel[0] * rel[0] + rel[1] * rel[1] + rel[2] * rel[2];
-            const mixed_t r = fabs(along) / sqrt(norm2 + mixed_t(1e-300));
-            bad |= !(r < mixed_t(1e-8));
+            const mixed_t r = fabs(along) / sqrt(norm2 + static_cast<mixed_t>(1e-300));
+            bad |= !(r < static_cast<mixed_t>(1e-8));
         }
     }
     if (bad)
@@ -439,8 +485,10 @@ void FixSettle::count_constraints_by_type(const cpu::Frame& frame, std::vector<B
     const auto tag = frame.span(kAtom_tag);
     const auto type = frame.span(kAtom_type);
     for (int i = 0; i < frame.nlocal(); ++i)
-        if (oxygens.count(tag[i]) != 0)
+    {
+        if (oxygens.contains(tag[i]))
             cpu::tally_constraints(by_type, static_cast<int>(type[i]), 3);
+    }
 }
 
 void FixSettle::build(const BuildContext& ctx)
@@ -456,11 +504,17 @@ void FixSettle::build(const BuildContext& ctx)
         std::unordered_set<TagInt> seen;
         seen.reserve(3 * waters_.size());
         for (const auto& w : waters_)
+        {
             for (const TagInt t : {w.o, w.h1, w.h2})
+            {
                 if (!seen.insert(t).second)
+                {
                     throw std::invalid_argument("cuda::md::FixSettle: atom tag " +
                                                 std::to_string(static_cast<long long>(t)) +
                                                 " belongs to more than one water");
+                }
+            }
+        }
     }
     const int n = f.n_atoms();
     std::vector<std::int64_t> tag(static_cast<std::size_t>(n));
@@ -475,19 +529,26 @@ void FixSettle::build(const BuildContext& ctx)
     rows.reserve(waters_.size());
     for (const auto& w : waters_)
     {
-        const auto io = row_of.find(w.o), ia = row_of.find(w.h1), ib = row_of.find(w.h2);
+        const auto io = row_of.find(w.o);
+        const auto ia = row_of.find(w.h1);
+        const auto ib = row_of.find(w.h2);
         if (io == row_of.end() || ia == row_of.end() || ib == row_of.end())
+        {
             throw std::runtime_error("cuda::md::FixSettle: water (" + std::to_string(static_cast<long long>(w.o)) +
                                      ", " + std::to_string(static_cast<long long>(w.h1)) + ", " +
                                      std::to_string(static_cast<long long>(w.h2)) +
                                      ") names a tag no row of this frame carries");
-        const double ma = mass[static_cast<std::size_t>(ia->second)], mb = mass[static_cast<std::size_t>(ib->second)];
+        }
+        const double ma = mass[static_cast<std::size_t>(ia->second)];
+        const double mb = mass[static_cast<std::size_t>(ib->second)];
         if (!(ma > 0.0) || !(mass[static_cast<std::size_t>(io->second)] > 0.0))
             throw std::runtime_error("cuda::md::FixSettle: water masses must be > 0");
         if (std::fabs(ma - mb) > 1e-12 * std::max(ma, mb))
+        {
             throw std::runtime_error("cuda::md::FixSettle: the two hydrogens of a water must have "
                                      "equal mass — SETTLE's closed form assumes an isosceles "
                                      "triangle. Use FixRattle for an asymmetric rigid triple.");
+        }
         rows.push_back({io->second, ia->second, ib->second});
     }
     destroy({ctx.runtime, ctx.frame});
@@ -503,27 +564,33 @@ void FixSettle::launch(const LaunchContext& ctx)
     const int nw = state_->n_waters;
     if (nw == 0)
         return;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     const auto& a = f.atoms;
     const Positions pos{a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr};
     const int block = cuda::kDefaultBlock;
     const int grid = cuda::grid_size(nw, block);
     if (ctx.at(ATV::md::Phase::initial_integrate))
+    {
         settle_snapshot<<<grid, block, 0, stream>>>(pos, state_->rows, state_->ref, nw, ctx.runtime.host_box,
                                                     f.force_fault);
+    }
     else if (ctx.at(ATV::md::Phase::post_integrate))
-        settle_positions<<<grid, block, 0, stream>>>(pos, a.vx, a.vy, a.vz, mixed_t(1.0 / dt_), a.mass, state_->rows,
-                                                     state_->ref, nw, mixed_t(d_oh_), mixed_t(d_hh_),
-                                                     ctx.runtime.host_box, f.force_fault);
+    {
+        settle_positions<<<grid, block, 0, stream>>>(pos, a.vx, a.vy, a.vz, static_cast<mixed_t>(1.0 / dt_), a.mass,
+                                                     state_->rows, state_->ref, nw, static_cast<mixed_t>(d_oh_),
+                                                     static_cast<mixed_t>(d_hh_), ctx.runtime.host_box, f.force_fault);
+    }
     else if (ctx.at(ATV::md::Phase::final_integrate))
+    {
         settle_velocities<<<grid, block, 0, stream>>>(pos, a.vx, a.vy, a.vz, a.mass, state_->rows, nw,
-                                                      kVelocityRoundoff * mixed_t(d_oh_ / dt_), ctx.runtime.host_box,
-                                                      f.force_fault);
+                                                      kVelocityRoundoff * static_cast<mixed_t>(d_oh_ / dt_),
+                                                      ctx.runtime.host_box, f.force_fault);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void FixSettle::destroy(const DestroyContext&)
+void FixSettle::destroy(const DestroyContext& /*ctx*/)
 {
     cudaFree(state_->rows);
     cudaFree(state_->ref);
@@ -535,6 +602,4 @@ std::size_t FixSettle::memory_bytes() const
     return static_cast<std::size_t>(state_->n_waters) * (sizeof(int3) + 6 * sizeof(mixed_t));
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

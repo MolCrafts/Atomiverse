@@ -5,9 +5,7 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Proposes a geometry-optimization search direction / step.
@@ -16,8 +14,7 @@ class Optimizer : public Component
   public:
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

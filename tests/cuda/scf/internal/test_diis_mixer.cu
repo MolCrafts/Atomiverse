@@ -27,7 +27,7 @@ class DIISMixer : public ::testing::Test
     {
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
         ws.n = 2;
-        for (auto ptr : {&ws.S, &ws.X, &ws.P, &ws.work, &ws.H, &ws.F_prime})
+        for (auto* ptr : {&ws.S, &ws.X, &ws.P, &ws.work, &ws.H, &ws.F_prime})
             ATV_CUDA_CHECK(cudaMalloc(ptr, 4 * sizeof(prec_t)));
         const std::array<prec_t, 4> identity{1, 0, 0, 1};
         const std::array<prec_t, 4> density{2, 0, 0, 0};
@@ -43,7 +43,7 @@ class DIISMixer : public ::testing::Test
     {
         cudaStreamSynchronize(stream);
         mixer.destroy();
-        for (auto ptr : {ws.S, ws.X, ws.P, ws.work, ws.H, ws.F_prime})
+        for (auto* ptr : {ws.S, ws.X, ws.P, ws.work, ws.H, ws.F_prime})
             cudaFree(ptr);
         cudaStreamDestroy(stream);
     }
@@ -120,11 +120,12 @@ TEST_F(DIISMixer, StepSharesWeightsAcrossOrthogonalSpinErrors)
     // Equal residuals confined to different spins give joint weights (1/2,1/2).
     // Their squared norms are below the absolute LU pivot guard.
     auto beta = ws;
-    for (auto ptr : {&beta.work, &beta.H, &beta.F_prime})
+    for (auto* ptr : {&beta.work, &beta.H, &beta.F_prime})
         ATV_CUDA_CHECK(cudaMalloc(ptr, 4 * sizeof(prec_t)));
     scfi::DIISMixer partner{2, 0};
     partner.build({stream, frame, 0}, beta);
-    const std::array<prec_t, 4> first{1, 1e-9, 1e-9, 2}, second{3, 0, 0, 4};
+    const std::array<prec_t, 4> first{1, 1e-9, 1e-9, 2};
+    const std::array<prec_t, 4> second{3, 0, 0, 4};
     for (int i : {0, 1})
     {
         ATV_CUDA_CHECK(
@@ -197,7 +198,9 @@ TEST_F(DIISMixer, CanonicalizePreservesPhysicalFockAndHistory)
     const std::array<prec_t, 4> physical{7, 4, 4, 9};
     ATV_CUDA_CHECK(cudaMemcpyAsync(ws.work, physical.data(), sizeof(physical), cudaMemcpyHostToDevice, stream));
     mixer.canonicalize({stream, frame, 1}, ws);
-    std::array<prec_t, 4> transformed{}, retained{}, error{};
+    std::array<prec_t, 4> transformed{};
+    std::array<prec_t, 4> retained{};
+    std::array<prec_t, 4> error{};
     ATV_CUDA_CHECK(cudaMemcpyAsync(transformed.data(), ws.H, sizeof(transformed), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(retained.data(), ws.work, sizeof(retained), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(error.data(), mixer.error(), sizeof(error), cudaMemcpyDeviceToHost, stream));
@@ -216,7 +219,8 @@ TEST_F(DIISMixer, StepReturnsBareFockWhilePolishing)
     // virtual level. The flag is decided on the device.
     scfi::DIISMixer shifted{2, 0, 0.5};
     const std::array<prec_t, 4> identity{1, 0, 0, 1};
-    const std::array<prec_t, 4> first{1, 1, 1, 2}, second{3, 2, 2, 4};
+    const std::array<prec_t, 4> first{1, 1, 1, 2};
+    const std::array<prec_t, 4> second{3, 2, 2, 4};
     ws.n_occ = 1;
     ATV_CUDA_CHECK(cudaMalloc(&ws.C_prime, sizeof(identity)));
     ATV_CUDA_CHECK(cudaMemcpyAsync(ws.C_prime, identity.data(), sizeof(identity), cudaMemcpyHostToDevice, stream));

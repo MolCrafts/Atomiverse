@@ -17,22 +17,24 @@ template <class Scalar, class T>
 void reserve_eigen(cusolverDnHandle_t solver, void*& params, cudaDataType type, int m, void* matrix, double* levels,
                    T*& work, size_t& capacity, int& blocks)
 {
-    size_t device = 0, host = 0;
+    size_t device = 0;
+    size_t host = 0;
     if (m > batched_rank_limit)
     {
-        int id, supported;
+        int id;
+        int supported;
         ATV_CUDA_CHECK(cudaGetDevice(&id));
         ATV_CUDA_CHECK(cudaDeviceGetAttribute(&supported, cudaDevAttrCooperativeLaunch, id));
         if (!supported)
             throw std::runtime_error("GPW: dense Jacobi requires cooperative launch");
         ATV_CUDA_CHECK(cudaDeviceGetAttribute(&blocks, cudaDevAttrMultiProcessorCount, id));
-        device = sizeof(Scalar) * size_t(m) * m + sizeof(Pivot<Scalar>) * ((m + 1) / 2) + sizeof(int);
+        device = sizeof(Scalar) * static_cast<size_t>(m) * m + sizeof(Pivot<Scalar>) * ((m + 1) / 2) + sizeof(int);
     }
     else
     {
         if (!params)
         {
-            cusolverDnParams_t p;
+            cusolverDnParams_t p = nullptr;
             if (cusolverDnCreateParams(&p) != CUSOLVER_STATUS_SUCCESS)
                 throw std::runtime_error("GPW: creating eigensolver parameters failed");
             params = p;

@@ -22,13 +22,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 struct ScfControl;
 
@@ -102,17 +96,17 @@ class AoDiisEigenDevice
     void destroy();
 
     /// @return true after successful `build`.
-    bool built() const { return built_; }
+    [[nodiscard]] bool built() const { return built_; }
 
-    int n() const { return n_; }
-    int m() const { return m_; }
+    [[nodiscard]] int n() const { return n_; }
+    [[nodiscard]] int m() const { return m_; }
 
     /// @brief Device pointer to current P (n×n); valid after build/upload/step.
-    const double* d_P() const { return d_P_; }
+    [[nodiscard]] const double* d_P() const { return d_P_; }
     /// @brief Device pointer to current C (n×m); valid after first step.
-    const double* d_C() const { return d_C_; }
+    [[nodiscard]] const double* d_C() const { return d_C_; }
     /// @brief Device eigenvalues (m); valid after first step.
-    const double* d_eig() const { return d_eig_; }
+    [[nodiscard]] const double* d_eig() const { return d_eig_; }
 
     /// Reserve immutable-force handoff scratch during cold geometry setup.
     /// P and W are n*n matrices from the same physical eigenspace.
@@ -128,8 +122,8 @@ class AoDiisEigenDevice
     void download_eigenpair(double* eig_host, double* C_host) const;
     /// @brief Occupied projector of the final physical H, paired with W.
     /// @return Device matrix in AO order after finalize_physical_force_state.
-    const double* d_physical_P() const { return d_physical_P_; }
-    const double* d_W() const { return d_W_; }
+    [[nodiscard]] const double* d_physical_P() const { return d_physical_P_; }
+    [[nodiscard]] const double* d_W() const { return d_W_; }
 
     /// @brief Device eigen of **device-resident** H (no DIIS, no level shift).
     ///
@@ -191,7 +185,4 @@ class AoDiisEigenDevice
     void* solver_params_ = nullptr;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

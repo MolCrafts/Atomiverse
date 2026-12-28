@@ -17,9 +17,7 @@
 #include "atomiverse/core/thermo_style.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Thermodynamic output.
@@ -134,7 +132,7 @@ class Thermo : public AsyncRecorder
         }
     }
 
-    void on_destroy(const DestroyContext&) override
+    void on_destroy(const DestroyContext& /*ctx*/) override
     {
         if (file_.is_open())
             file_.close();
@@ -151,5 +149,4 @@ class Thermo : public AsyncRecorder
     std::ofstream file_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -68,17 +68,21 @@ __global__ void lj_exceptions(const LJException* __restrict__ pairs, int count, 
         return;
     const auto box = box_arg.current().as<force_t>();
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
-    acc_t e = 0, v[6] = {};
+    acc_t e = 0;
+    acc_t v[6] = {};
     if (p < count)
     {
         const LJException t = pairs[p];
-        force_t dx = x[t.j] - x[t.i], dy = y[t.j] - y[t.i], dz = z[t.j] - z[t.i];
+        force_t dx = x[t.j] - x[t.i];
+        force_t dy = y[t.j] - y[t.i];
+        force_t dz = z[t.j] - z[t.i];
         box.min_image(dx, dy, dz);
         const force_t r2 = dx * dx + dy * dy + dz * dz;
-        if (r2 > force_t(0))
+        if (r2 > static_cast<force_t>(0))
         {
             const tile::Contribution c = tile::typed_lj(table + t.ab, r2, t.scale);
-            const force_t fr = c.fpair, en = c.energy;
+            const force_t fr = c.fpair;
+            const force_t en = c.energy;
             // fr = -(dU/dr)/r with d = x_j - x_i: F_i = -fr d, F_j = +fr d.
             add_force(fx, t.i, -fr * dx, fault);
             add_force(fy, t.i, -fr * dy, fault);
@@ -86,13 +90,13 @@ __global__ void lj_exceptions(const LJException* __restrict__ pairs, int count, 
             add_force(fx, t.j, fr * dx, fault);
             add_force(fy, t.j, fr * dy, fault);
             add_force(fz, t.j, fr * dz, fault);
-            e = acc_t(en);
-            v[0] = acc_t(fr * dx * dx);
-            v[1] = acc_t(fr * dy * dy);
-            v[2] = acc_t(fr * dz * dz);
-            v[3] = acc_t(fr * dx * dy);
-            v[4] = acc_t(fr * dx * dz);
-            v[5] = acc_t(fr * dy * dz);
+            e = static_cast<acc_t>(en);
+            v[0] = static_cast<acc_t>(fr * dx * dx);
+            v[1] = static_cast<acc_t>(fr * dy * dy);
+            v[2] = static_cast<acc_t>(fr * dz * dz);
+            v[3] = static_cast<acc_t>(fr * dx * dy);
+            v[4] = static_cast<acc_t>(fr * dx * dz);
+            v[5] = static_cast<acc_t>(fr * dy * dz);
         }
     }
     if constexpr (Energy || Virial)
@@ -106,8 +110,10 @@ __global__ void lj_exceptions(const LJException* __restrict__ pairs, int count, 
             if constexpr (Energy)
                 energy.add(out[0]);
             if constexpr (Virial)
+            {
                 for (int d = 0; d < 6; ++d)
                     atomicAdd(&stress[d], out[d + 1]);
+            }
         }
     }
 }
@@ -121,10 +127,12 @@ __global__ void lj_tail(cuda::Box box_arg, double etail, double ptail, EnergyTer
     const cuda::Box box = box_arg.current();
     const double inv_volume = 1.0 / static_cast<double>(box.volume());
     if (energy)
-        energy.add(acc_t(etail * inv_volume));
+        energy.add(static_cast<acc_t>(etail * inv_volume));
     if (stress != nullptr)
+    {
         for (int d = 0; d < 3; ++d)
-            atomicAdd(&stress[d], acc_t(ptail * inv_volume));
+            atomicAdd(&stress[d], static_cast<acc_t>(ptail * inv_volume));
+    }
 }
 
 } // namespace kernels
@@ -158,9 +166,11 @@ PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
     : Pair(cutoff), epsilon_(0.0), sigma_(0.0), state_(std::make_unique<State>())
 {
     if (coeffs.empty())
+    {
         throw std::invalid_argument("cuda::PairLJCut: the per-type constructor needs at least one "
                                     "coefficient; there is no system-wide epsilon/sigma to fall back "
                                     "on");
+    }
     table_.emplace(std::move(coeffs), cutoff);
     cutoff_ = table_->max_cutoff();
 }
@@ -172,9 +182,11 @@ PairLJCut& PairLJCut::operator=(PairLJCut&&) noexcept = default;
 void PairLJCut::set_type_coeff(const LJTypeCoeff& row)
 {
     if (!table_)
+    {
         throw std::logic_error("cuda::PairLJCut::set_type_coeff: this PairLJCut was built with a "
                                "single epsilon/sigma and has no type table. Construct it from a "
                                "coefficient list instead.");
+    }
     table_->set_coeff(row);
     cutoff_ = table_->max_cutoff();
 }
@@ -186,9 +198,11 @@ void PairLJCut::set_tail_correction(bool on) { tail_ = on; }
 void PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows)
 {
     if (!table_)
+    {
         throw std::logic_error("cuda::PairLJCut::set_r4_attraction: this PairLJCut was built "
                                "with a single epsilon/sigma and has no type table; the r^-4 term "
                                "is per type pair. Construct it from a coefficient list instead.");
+    }
     table_->set_r4(std::move(rows));
     cutoff_ = table_->max_cutoff();
 }
@@ -196,8 +210,10 @@ void PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows)
 void PairLJCut::set_special_bonds(double s12, double s13, double s14)
 {
     for (double w : {s12, s13, s14})
+    {
         if (!std::isfinite(w))
             throw std::invalid_argument("cuda::PairLJCut::set_special_bonds: weights must be finite");
+    }
     s12_ = s12;
     s13_ = s13;
     s14_ = s14;
@@ -227,8 +243,10 @@ void PairLJCut::build(const BuildContext& ctx)
     const auto fractional = [](double w) { return w != 0.0 && w != 1.0; };
     const bool any_fractional = fractional(s12_) || fractional(s13_) || fractional(s14_);
     if ((any_fractional || tail_) && ctx.frame.n_ghost() != 0)
+    {
         throw std::invalid_argument("cuda::PairLJCut: fractional special-bond weights and the tail "
                                     "correction need a single GPU (no ghost rows)");
+    }
     const double v_shift = !table_ && energy_shift_ ? kernels::lj_shift(epsilon_, sigma_, cutoff_) : 0.0;
     std::vector<int> types;
     if (table_)
@@ -238,9 +256,11 @@ void PairLJCut::build(const BuildContext& ctx)
         auto& fr = ctx.frame;
         const int rows = std::max(fr.n_atoms(), fr.n_all());
         if (rows > 0 && !fr.atoms.type)
+        {
             throw std::invalid_argument(std::string("cuda::PairLJCut: a per-type table needs the "
                                                     "force-field type column; ") +
                                         atom_field_how_to("type"));
+        }
         types.resize(static_cast<std::size_t>(rows));
         if (rows > 0)
             ATV_CUDA_CHECK(cudaMemcpy(types.data(), fr.atoms.type, types.size() * sizeof(int), cudaMemcpyDeviceToHost));
@@ -248,8 +268,10 @@ void PairLJCut::build(const BuildContext& ctx)
         for (int t : types)
         {
             if (t < 0)
+            {
                 throw std::invalid_argument("cuda::PairLJCut: atom types must be >= 0 for a per-type "
                                             "table");
+            }
             max_type = std::max(max_type, t);
         }
         table_->build(max_type + 1, energy_shift_);
@@ -258,9 +280,11 @@ void PairLJCut::build(const BuildContext& ctx)
         for (std::size_t k = 0; k < host.size(); ++k)
         {
             const LJPairCoeff& c = table_->pairs()[k];
-            host[k] = tile::TypedPairCoeff{
-                force_t(c.lj1),    force_t(c.lj2),  force_t(c.lj3),      force_t(c.lj4),       force_t(c.cut_ljsq),
-                force_t(c.offset), force_t(c.r4_a), force_t(c.r4_cutsq), force_t(c.r4_rc5inv), force_t(c.r4_e0)};
+            host[k] = tile::TypedPairCoeff{static_cast<force_t>(c.lj1),       static_cast<force_t>(c.lj2),
+                                           static_cast<force_t>(c.lj3),       static_cast<force_t>(c.lj4),
+                                           static_cast<force_t>(c.cut_ljsq),  static_cast<force_t>(c.offset),
+                                           static_cast<force_t>(c.r4_a),      static_cast<force_t>(c.r4_cutsq),
+                                           static_cast<force_t>(c.r4_rc5inv), static_cast<force_t>(c.r4_e0)};
         }
         cudaFree(d_table_);
         d_table_ = nullptr;
@@ -290,7 +314,7 @@ void PairLJCut::build(const BuildContext& ctx)
         }
         else
         {
-            tail_pref_ = lj_tail_pair(epsilon_, sigma_, cutoff_, double(n), double(n));
+            tail_pref_ = lj_tail_pair(epsilon_, sigma_, cutoff_, static_cast<double>(n), static_cast<double>(n));
         }
     }
     cudaFree(d_exceptions_);
@@ -364,10 +388,8 @@ void PairLJCut::build(const BuildContext& ctx)
             int n12 = clamp(ns[static_cast<std::size_t>(i) * 3 + 0]);
             int n13 = clamp(ns[static_cast<std::size_t>(i) * 3 + 1]);
             int n14 = clamp(ns[static_cast<std::size_t>(i) * 3 + 2]);
-            if (n13 < n12)
-                n13 = n12;
-            if (n14 < n13)
-                n14 = n13;
+            n13 = std::max(n13, n12);
+            n14 = std::max(n14, n13);
             const int begin[3] = {0, n12, n13};
             const int end[3] = {n12, n13, n14};
             // local partner -> nearest shell (1, 2, or 3).
@@ -394,7 +416,8 @@ void PairLJCut::build(const BuildContext& ctx)
                     continue; // an ordinary pair: stays in the tiles
                 excl[static_cast<std::size_t>(i)].insert(entry.first);
                 if (w != 0.0 && i < entry.first)
-                    exceptions.push_back({i, entry.first, table_ ? types[i] * nt + types[entry.first] : 0, force_t(w)});
+                    exceptions.push_back(
+                        {i, entry.first, table_ ? types[i] * nt + types[entry.first] : 0, static_cast<force_t>(w)});
             }
         }
     }
@@ -406,9 +429,12 @@ void PairLJCut::build(const BuildContext& ctx)
         int n_b = f.n_bonds();
         int n_a = f.n_angles();
         int n_d = f.n_dihedrals();
-        std::vector<int> bi(n_b), bj(n_b);
-        std::vector<int> ai(n_a), ak(n_a);
-        std::vector<int> di(n_d), dl(n_d);
+        std::vector<int> bi(n_b);
+        std::vector<int> bj(n_b);
+        std::vector<int> ai(n_a);
+        std::vector<int> ak(n_a);
+        std::vector<int> di(n_d);
+        std::vector<int> dl(n_d);
         if (n_b > 0)
         {
             ATV_CUDA_CHECK(cudaMemcpy(bi.data(), f.bonds.atomi, n_b * sizeof(int), cudaMemcpyDeviceToHost));
@@ -453,7 +479,8 @@ void PairLJCut::build(const BuildContext& ctx)
                     continue;
                 excl[static_cast<std::size_t>(i)].insert(entry.first);
                 if (w != 0.0 && i < entry.first)
-                    exceptions.push_back({i, entry.first, table_ ? types[i] * nt + types[entry.first] : 0, force_t(w)});
+                    exceptions.push_back(
+                        {i, entry.first, table_ ? types[i] * nt + types[entry.first] : 0, static_cast<force_t>(w)});
             }
         }
     }
@@ -464,16 +491,16 @@ void PairLJCut::build(const BuildContext& ctx)
         {
             // Single-type form: one record serves every exception.
             const double s6 = std::pow(sigma_, 6.0);
-            const tile::TypedPairCoeff one{force_t(48.0 * epsilon_ * s6 * s6),
-                                           force_t(24.0 * epsilon_ * s6),
-                                           force_t(4.0 * epsilon_ * s6 * s6),
-                                           force_t(4.0 * epsilon_ * s6),
-                                           force_t(cutoff_ * cutoff_),
-                                           force_t(v_shift),
-                                           force_t(0),
-                                           force_t(0),
-                                           force_t(0),
-                                           force_t(0)};
+            const tile::TypedPairCoeff one{static_cast<force_t>(48.0 * epsilon_ * s6 * s6),
+                                           static_cast<force_t>(24.0 * epsilon_ * s6),
+                                           static_cast<force_t>(4.0 * epsilon_ * s6 * s6),
+                                           static_cast<force_t>(4.0 * epsilon_ * s6),
+                                           static_cast<force_t>(cutoff_ * cutoff_),
+                                           static_cast<force_t>(v_shift),
+                                           static_cast<force_t>(0),
+                                           static_cast<force_t>(0),
+                                           static_cast<force_t>(0),
+                                           static_cast<force_t>(0)};
             cudaFree(d_table_);
             d_table_ = nullptr;
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_table_, sizeof(one)));
@@ -541,7 +568,7 @@ void PairLJCut::destroy(const DestroyContext& /*ctx*/)
 
 void PairLJCut::compute(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const PairList* pairs = ctx.runtime.md.pair_list;
     if (!pairs || pairs->num_clusters <= 0)
@@ -549,8 +576,10 @@ void PairLJCut::compute(const LaunchContext& ctx)
     // Every CSR partner (weight != 1) leaves the tiles through the baked
     // masks; fractional weights come back through the exception pass.
     if (has_exclusions_ && !ctx.runtime.md.exclusions_baked)
+    {
         throw std::runtime_error("cuda::PairLJCut: NeighborList must bake the special-bond masks "
                                  "before force evaluation");
+    }
     const force_t cutoff_sq = static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_);
     cuda::Box box = ctx.runtime.host_box;
     // Per-step energy and virial requests; set_compute_stress(false) vetoes the
@@ -570,18 +599,30 @@ void PairLJCut::compute(const LaunchContext& ctx)
         using T = std::true_type;
         using F = std::false_type;
         if (energy && virial)
+        {
             tiles(engine, T{}, T{});
+        }
         else if (energy)
+        {
             tiles(engine, T{}, F{});
+        }
         else if (virial)
+        {
             tiles(engine, F{}, T{});
+        }
         else
+        {
             tiles(engine, F{}, F{});
+        }
     };
     if (table_)
+    {
         by_flags(state_->typed);
+    }
     else
+    {
         by_flags(state_->single);
+    }
 
     if (n_exceptions_ > 0)
     {
@@ -597,17 +638,27 @@ void PairLJCut::compute(const LaunchContext& ctx)
         using T = std::true_type;
         using F = std::false_type;
         if (energy && virial)
+        {
             exceptions(T{}, T{});
+        }
         else if (energy)
+        {
             exceptions(T{}, F{});
+        }
         else if (virial)
+        {
             exceptions(F{}, T{});
+        }
         else
+        {
             exceptions(F{}, F{});
+        }
     }
     if (tail_)
+    {
         internal::launch_lj_tail(box, tail_pref_, energy_term(frame.scalars, EnergyKind::Pair, energy), stress_ptr,
                                  stream, ctx.runtime.opt.enabled);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

@@ -20,7 +20,7 @@ struct CellState
 
     __device__ bool frozen(const ForceFault* fault, const State* batch) const
     {
-        return !batch->enabled || invalid || guarded || state_frozen(fault);
+        return (batch->enabled == 0) || invalid || guarded || state_frozen(fault);
     }
 };
 } // namespace internal
@@ -46,7 +46,7 @@ struct Merge
 __device__ Norm reduce(Norm local)
 {
     using Reduction = cub::BlockReduce<Norm, kDefaultBlock>;
-    __shared__ typename Reduction::TempStorage storage;
+    __shared__ Reduction::TempStorage storage;
     return Reduction(storage).Reduce(local, Merge{});
 }
 
@@ -77,7 +77,7 @@ __global__ void atoms_k(Frame::Atoms a, int n, CellState* state, State* batch, d
         {
             if constexpr (pass == Pass::force)
             {
-                double force = decode_force<double>(forces[d][i]);
+                auto force = decode_force<double>(forces[d][i]);
                 local.sum += force * force;
             }
             else
@@ -89,13 +89,13 @@ __global__ void atoms_k(Frame::Atoms a, int n, CellState* state, State* batch, d
                     dx += s * inv * decode_force<double>(forces[d][i]);
                 if constexpr (pass == Pass::commit)
                 {
-                    store_position(pos[d], corr[d], i, mixed_t(x + dx));
+                    store_position(pos[d], corr[d], i, static_cast<mixed_t>(x + dx));
                 }
                 else
                 {
                     local.maximum = fmax(local.maximum, fabs(dx));
                     local.sum += dx * dx;
-                    if (!isfinite(pos_t(x + dx)))
+                    if (!isfinite(static_cast<pos_t>(x + dx)))
                         local.sum = INFINITY;
                 }
             }
@@ -150,8 +150,10 @@ __global__ void cell_vote(const CellState* state, CellRule rule, const int* enab
     if (rule.axes[0] || rule.axes[1] || rule.axes[2])
     {
         for (int d = 0; d < 3; ++d)
+        {
             if (rule.axes[d])
                 delta = fmax(delta, fabs(state->diagonal[d] - rule.target));
+        }
     }
     else
     {
@@ -250,10 +252,11 @@ void CellRelax<mode>::build(const BuildContext& ctx)
 template <CellMode mode>
 void CellRelax<mode>::launch(const LaunchContext& ctx)
 {
-    using Phase = ATV::minimizer::Phase;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    using ATV::minimizer::Phase;
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
-    int n = f.n_atoms(), grid = grid_size(n);
+    int n = f.n_atoms();
+    int grid = grid_size(n);
     auto* state = run_.device;
     if (!ctx.runtime.opt.batch)
         throw std::logic_error("Cell relaxation requires CUDA Minimize");
@@ -288,7 +291,7 @@ void CellRelax<mode>::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 template <CellMode mode>
-void CellRelax<mode>::on_retrieve(const BuildContext&)
+void CellRelax<mode>::on_retrieve(const BuildContext& /*ctx*/)
 {
     CellState result{};
     ATV_CUDA_CHECK(cudaMemcpy(&result, run_.device, sizeof(result), cudaMemcpyDeviceToHost));
@@ -299,7 +302,7 @@ void CellRelax<mode>::on_retrieve(const BuildContext&)
     run_.metrics = result.metrics;
 }
 template <CellMode mode>
-void CellRelax<mode>::destroy(const DestroyContext&)
+void CellRelax<mode>::destroy(const DestroyContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(cudaFree(run_.device));
     run_.device = nullptr;

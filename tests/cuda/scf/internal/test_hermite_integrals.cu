@@ -71,14 +71,20 @@ TEST_F(HermiteIntegrals, BuildMatchesCpuRysFourGShells)
     cpu::scf::native::rys_eri_block(a, b, b, b, ref.data());
     thrust::host_vector<double> got = eri;
     for (int i = 0; i < nc; i++)
+    {
         for (int j = nc; j < n; j++)
+        {
             for (int k = nc; k < n; k++)
+            {
                 for (int l = nc; l < n; l++)
                 {
                     int index = ((i * nc + j - nc) * nc + k - nc) * nc + l - nc;
                     ASSERT_NEAR(got[i + n * (j + n * (k + n * l))], ref[index], 1e-10) << index;
                     ASSERT_NEAR(got[l + n * (k + n * (j + n * i))], ref[index], 1e-10) << index;
                 }
+            }
+        }
+    }
 }
 
 TEST_F(HermiteIntegrals, BuildRestartsBraExpansionInsideKetContraction)
@@ -107,7 +113,8 @@ TEST_F(HermiteIntegrals, ForcesMatchesCpuFourthCenterDerivative)
 {
     // Zero nuclear charges, W = 0 and two unit diagonal populations
     // leave only the cross term (aa|bb) - (ab|ab)/2 in the derivative.
-    std::vector<double> direct(3 * block), exchange(3 * block);
+    std::vector<double> direct(3 * block);
+    std::vector<double> exchange(3 * block);
     cpu::scf::native::rys_eri_block_deriv(a, a, b, b, 3, direct.data());
     cpu::scf::native::rys_eri_block_deriv(a, b, a, b, 3, exchange.data());
     // Exercise both ends of the Cartesian batch range and reuse the same
@@ -135,7 +142,7 @@ TEST_F(HermiteIntegrals, BuildTransformsContractedGPair)
 {
     contracted_pair();
     ws.n = 18;
-    cublasHandle_t handle;
+    cublasHandle_t handle = nullptr;
     ASSERT_EQ(cublasCreate(&handle), CUBLAS_STATUS_SUCCESS);
     ATV::cuda::scf::internal::HermiteIntegrals spherical;
     spherical.build(ws, {4, 4}, {0, 1}, {2, 2}, {0, 0}, true, handle, nullptr);
@@ -150,7 +157,8 @@ TEST_F(HermiteIntegrals, BuildTransformsContractedGPair)
     EXPECT_EQ(thrust::device_pointer_cast(ws.d_nprim)[1], 2);
     EXPECT_EQ(thrust::device_pointer_cast(ws.d_prim_off)[1], 0);
     EXPECT_EQ(cublasDestroy(handle), CUBLAS_STATUS_SUCCESS);
-    constexpr int i = 4, j = 13;
+    constexpr int i = 4;
+    constexpr int j = 13;
     EXPECT_NEAR(got[i + 18 * j], -.003987080113879632, 1e-12);
     EXPECT_NEAR(got[nn + i + 18 * j], -.5304462617300343, 1e-12);
     EXPECT_NEAR(integrals[i + 18 * (i + 18 * (j + 18 * j))], .4638698409400606, 1e-12);

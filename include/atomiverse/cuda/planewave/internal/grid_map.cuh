@@ -8,13 +8,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 /// @brief Scatter a sparse G-space array onto the dense r2c half-complex grid.
@@ -64,7 +58,4 @@ void gather_halfcomplex_to_g(const cufftDoubleComplex* d_halfcomplex, const int*
                              int n_g, cufftDoubleComplex* d_gspace, int nx, int ny, int nz, double scale = 1.0,
                              cudaStream_t stream = nullptr);
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

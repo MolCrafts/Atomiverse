@@ -44,8 +44,10 @@ TEST(FixOscillatingEfield, LaunchMatchesCpuAcrossPartialFinalBlock)
     ATV::cuda::to_cpu(input.frame, result);
     EXPECT_NEAR(result.meta.get(kEnergy), host.meta.get(kEnergy), 1e-9 * std::abs(host.meta.get(kEnergy)));
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < n; ++i)
             EXPECT_NEAR(result.span(key)[i], host.span(key)[i], 1e-9 * std::abs(host.span(key)[i])) << i;
+    }
 }
 
 TEST(FixOscillatingEfield, LaunchSelectsSetupOrDeviceStepAndHonoursRequests)

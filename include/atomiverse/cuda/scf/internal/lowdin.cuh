@@ -19,8 +19,8 @@ class Lowdin
     void build(cudaStream_t stream, const SCFWorkspace& ws, const UhfBeta* beta);
     void enqueue();
     // Called only after the standalone energy retrieval has completed.
-    std::shared_ptr<const LowdinOutputs> result() const;
-    const double* ao_populations() const { return ao_; }
+    [[nodiscard]] std::shared_ptr<const LowdinOutputs> result() const;
+    [[nodiscard]] const double* ao_populations() const { return ao_; }
 
   private:
     const SCFWorkspace* ws_ = nullptr;

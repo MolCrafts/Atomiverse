@@ -13,7 +13,8 @@ namespace
 constexpr std::uint64_t mask = 0x80201000000015ULL;
 __global__ void signs(int* out)
 {
-    int i = blockIdx.x, a = threadIdx.x;
+    int i = blockIdx.x;
+    int a = threadIdx.x;
     if ((mask >> i & 1) && !(mask >> a & 1))
         out[i * 56 + a] = ATV::cuda::scf::internal::excitation_sign(mask, i, a);
 }
@@ -29,9 +30,13 @@ TEST(SelectedCI, ExcitationSignMatchesCpuAcrossWordBoundary)
     EXPECT_EQ(cudaFree(device), cudaSuccess);
     ASSERT_EQ(status, cudaSuccess);
     for (int i = 0; i < 56; ++i)
+    {
         for (int a = 0; a < 56; ++a)
+        {
             if ((mask >> i & 1) && !(mask >> a & 1))
                 EXPECT_EQ(host[i * 56 + a], ATV::cpu::scf::jw_single_sign(mask, i, a));
+        }
+    }
 }
 
 namespace

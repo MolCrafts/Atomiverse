@@ -14,11 +14,7 @@
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 namespace
@@ -52,13 +48,15 @@ __global__ void conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __re
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
-    acc_t f2 = acc_t(0), fmag = acc_t(0);
-    acc_t d2 = acc_t(0), dmax = acc_t(0);
+    acc_t f2 = acc_t(0);
+    acc_t fmag = acc_t(0);
+    acc_t d2 = acc_t(0);
+    acc_t dmax = acc_t(0);
     if (i < n && (!fixed || !fixed[i]))
     {
-        const acc_t fxi = decode_force<acc_t>(fx[i]);
-        const acc_t fyi = decode_force<acc_t>(fy[i]);
-        const acc_t fzi = decode_force<acc_t>(fz[i]);
+        const auto fxi = decode_force<acc_t>(fx[i]);
+        const auto fyi = decode_force<acc_t>(fy[i]);
+        const auto fzi = decode_force<acc_t>(fz[i]);
         f2 = fxi * fxi + fyi * fyi + fzi * fzi;
         fmag = sqrt(f2);
         if (x_prev != nullptr)
@@ -68,7 +66,9 @@ __global__ void conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __re
             mixed_t dz = load_position(z, zc, i) - x_prev[2 * n + i];
             if (!image_aligned)
                 box.min_image(dx, dy, dz);
-            const acc_t ax = acc_t(dx), ay = acc_t(dy), az = acc_t(dz);
+            const acc_t ax = acc_t(dx);
+            const acc_t ay = acc_t(dy);
+            const acc_t az = acc_t(dz);
             d2 = ax * ax + ay * ay + az * az;
             dmax = fmax(fabs(ax), fmax(fabs(ay), fabs(az)));
         }
@@ -77,10 +77,10 @@ __global__ void conv_metrics(const fixed_t* __restrict__ fx, const fixed_t* __re
     ::cuda::std::array<acc_t, 2> sums = {f2, d2};
 
     using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 2>, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     const auto out = Reduce(reduction).Reduce(sums, SumComponents<acc_t, 2>{});
     using Max = cub::BlockReduce<acc_t, kDefaultBlock>;
-    __shared__ typename Max::TempStorage max_reduction;
+    __shared__ Max::TempStorage max_reduction;
     const acc_t fmag_max = Max(max_reduction).Reduce(fmag, ::cuda::maximum<>{});
     __syncthreads(); // CUB temporary storage is reused by the second maximum.
     const acc_t dmax_max = Max(max_reduction).Reduce(dmax, ::cuda::maximum<>{});
@@ -178,7 +178,7 @@ void ConvCheck::measure(const LaunchContext& ctx, const mixed_t* x_prev, BigInt 
 
 void ConvCheck::publish(const LaunchContext& ctx, const mixed_t* x_prev, BigInt step)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = n_;
     int block = cuda::kDefaultBlock;
@@ -220,6 +220,4 @@ void ConvCheck::publish(const LaunchContext& ctx, const mixed_t* x_prev, BigInt 
     max_force_ = rec.max_force;
 }
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

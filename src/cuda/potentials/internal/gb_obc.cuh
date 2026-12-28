@@ -55,18 +55,22 @@ static __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const ObcType
     {
         int type = atoms.type[i];
         if (type < 0 || type >= count || !isfinite(atoms.charge[i]))
+        {
             atomicOr(w.error, 1);
+        }
         else
+        {
             slot = {i, types[type], atoms.charge[i]};
+        }
     }
     w.slots[s] = slot;
     if (w.open)
     {
         const auto r = i >= 0 ? cuda::internal::open_position(atoms, t.box.current(), i) : double3{};
         const int padded = t.clusters * width;
-        w.open[s] = pos_t(r.x);
-        w.open[padded + s] = pos_t(r.y);
-        w.open[2 * padded + s] = pos_t(r.z);
+        w.open[s] = static_cast<pos_t>(r.x);
+        w.open[padded + s] = static_cast<pos_t>(r.y);
+        w.open[2 * padded + s] = static_cast<pos_t>(r.z);
     }
     if (s == 0 && t.periodic)
     {
@@ -89,33 +93,44 @@ __global__ void walk(Tiles t, Work w, double k, Frame::Atoms atoms, ForceFault* 
 {
     using warp::shuffle_converged;
     const int s = blockIdx.x * blockDim.x + threadIdx.x;
-    const int ci = s / width, lane = s % width;
+    const int ci = s / width;
+    const int lane = s % width;
     const auto box = t.box.current();
-    double e = 0, ace = 0, v[6] = {};
+    double e = 0;
+    double ace = 0;
+    double v[6] = {};
     // An overflowing rebuild reports a capacity fault and skips filling columns.
     if (ci < t.clusters && (!t.rows || t.rows[t.clusters] <= t.capacity))
     {
         const Slot i = w.slots[s];
         const auto a = i.type;
-        const double x = i.row >= 0 ? t.x[s] : 0, y = i.row >= 0 ? t.y[s] : 0, z = i.row >= 0 ? t.z[s] : 0;
+        const double x = i.row >= 0 ? t.x[s] : 0;
+        const double y = i.row >= 0 ? t.y[s] : 0;
+        const double z = i.row >= 0 ? t.z[s] : 0;
         const double B = pass == Pass::Polar ? w.born[s] : 0;
         const double H = pass == Pass::Chain ? w.chain[s] : 0;
         double sum = 0;
         double3 f = {};
-        const int begin = t.rows ? t.rows[ci] : 0, end = t.rows ? t.rows[ci + 1] : t.clusters;
+        const int begin = t.rows ? t.rows[ci] : 0;
+        const int end = t.rows ? t.rows[ci + 1] : t.clusters;
         for (int entry = begin; entry < end; ++entry)
         {
             const int j = (t.cols ? t.cols[entry] : entry) * width + lane;
             const Slot b = w.slots[j];
-            const double bx = b.row >= 0 ? t.x[j] : 0, by = b.row >= 0 ? t.y[j] : 0, bz = b.row >= 0 ? t.z[j] : 0;
+            const double bx = b.row >= 0 ? t.x[j] : 0;
+            const double by = b.row >= 0 ? t.y[j] : 0;
+            const double bz = b.row >= 0 ? t.z[j] : 0;
             const double value = pass == Pass::Polar ? w.born[j] : (pass == Pass::Chain ? w.chain[j] : 0);
             for (int l = 0; l < width; ++l)
             {
                 const int row = shuffle_converged(b.row, l);
-                double dx = x - shuffle_converged(bx, l), dy = y - shuffle_converged(by, l),
-                       dz = z - shuffle_converged(bz, l);
-                const double offset = shuffle_converged(b.type.offset, l), scaled = shuffle_converged(b.type.scaled, l);
-                const double q = shuffle_converged(b.q, l), other = shuffle_converged(value, l);
+                double dx = x - shuffle_converged(bx, l);
+                double dy = y - shuffle_converged(by, l);
+                double dz = z - shuffle_converged(bz, l);
+                const double offset = shuffle_converged(b.type.offset, l);
+                const double scaled = shuffle_converged(b.type.scaled, l);
+                const double q = shuffle_converged(b.q, l);
+                const double other = shuffle_converged(value, l);
                 if (i.row < 0 || row < 0 || i.row == row)
                     continue;
                 if (t.periodic)
@@ -136,7 +151,7 @@ __global__ void walk(Tiles t, Work w, double k, Frame::Atoms atoms, ForceFault* 
                 }
                 else
                 {
-                    double factor;
+                    double factor = 0.0;
                     if constexpr (pass == Pass::Polar)
                     {
                         const auto p = obc_pair(r2, B * other, k * i.q * q, t.cutoff ? 1 / t.cutoff : 0);
@@ -210,8 +225,10 @@ __global__ void walk(Tiles t, Work w, double k, Frame::Atoms atoms, ForceFault* 
                 energy.add(w.channels[0] + w.channels[1]);
             }
             if (stress)
+            {
                 for (int d = 0; d < 6; ++d)
                     atomicAdd(stress + d, out[d + 1]);
+            }
         }
     }
 }
@@ -243,15 +260,20 @@ struct ObcState
         if (const auto* list = ctx.runtime.md.pair_list; self.model_.cutoff)
         {
             if (!(list->cutoff >= self.model_.cutoff))
+            {
                 throw std::invalid_argument(std::string(name) + ": neighbor cutoff must cover "
                                                                 "the interaction without skin");
+            }
             if (!obc1 && !(list->cutoff + list->skin > self.model_.cutoff))
+            {
                 throw std::invalid_argument("OBC-II requires positive skin or "
                                             "a larger neighbor cutoff");
+            }
         }
         types = self.model_.types(ctx.runtime.units, name);
         k = ctx.runtime.units.coulomb_constant() * self.model_.dielectric_difference;
-        const int n = f.n_local(), padded = ((n + width - 1) / width) * width;
+        const int n = f.n_local();
+        const int padded = ((n + width - 1) / width) * width;
         slots.resize(padded);
         born.resize(padded);
         chain.resize(padded);
@@ -301,7 +323,7 @@ struct ObcState
         Work w{slots.data().get(),    born.data().get(),   chain.data().get(), radii.data().get(),
                channels.data().get(), direct.data().get(), error.data().get(), whole};
         const int blocks = (n + threads - 1) / threads;
-        const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         gather<<<blocks, threads, 0, stream>>>(tiles, w, f.atoms, types.data().get(), types.size());
 
         auto energy = energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested);

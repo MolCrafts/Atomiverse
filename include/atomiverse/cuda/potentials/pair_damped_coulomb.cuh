@@ -32,24 +32,24 @@ class DampedPair final : public Potential, public NeighborConsumer
     /// @brief Override the run constant, including any dielectric divisor.
     /// @param k Positive constant [energy length / charge²].
     void set_coulomb_constant(double k);
-    std::string name() const override { return DSF ? "coul/dsf" : "coul/wolf"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return DSF ? "coul/dsf" : "coul/wolf"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Schedule this force at the pair level.
     /// @return Pair term for rRESPA.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
     /// @brief Request a neighbor list.
     /// @return This evaluator's neighbor requirements.
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Interaction radius.
     /// @return Cutoff in run length units.
-    double pair_cutoff() const { return cutoff_; }
+    [[nodiscard]] double pair_cutoff() const { return cutoff_; }
     /// @brief Required neighbor coverage.
     /// @return Cutoff in run length units.
-    double neighbor_cutoff() const override { return pair_cutoff(); }
+    [[nodiscard]] double neighbor_cutoff() const override { return pair_cutoff(); }
     void launch(const LaunchContext& ctx) override;
     void build(const BuildContext& ctx) override;
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   private:
     double cutoff_;

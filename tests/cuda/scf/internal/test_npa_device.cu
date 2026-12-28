@@ -11,7 +11,8 @@ TEST(NpaDevice, EvaluateMatchesCpuForWeightedValenceAndOpenShell)
     using cpu::scf::internal::NpaBasis;
     const NpaBasis basis{{1, 1}, {{0, 0, 0, 1, {{0}}}, {1, 0, 0, 1, {{1}}}}, 2};
     const cpu::scf::RealMatrix overlap{{1., 0.6}, {0.6, 1.}};
-    const cpu::scf::RealMatrix a{{1.}, {0.}}, b{{0.}, {1.}};
+    const cpu::scf::RealMatrix a{{1.}, {0.}};
+    const cpu::scf::RealMatrix b{{0.}, {1.}};
     const double data[] = {1., 0.6, 0.6, 1., 1., 0., 0., 1.};
     double* device = nullptr;
     ATV_CUDA_CHECK(cudaMalloc(&device, sizeof(data)));
@@ -36,8 +37,10 @@ TEST(NpaDevice, EvaluateMatchesCpuForWeightedValenceAndOpenShell)
         ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
         const auto actual = property.result();
         for (int i = 0; i < 2; ++i)
+        {
             for (int spin = 0; spin < 2; ++spin)
                 EXPECT_NEAR(actual[i][spin], expected[i][spin], 1e-9 * expected[i][spin]);
+        }
     }
     ATV_CUDA_CHECK(cudaFree(device));
 }

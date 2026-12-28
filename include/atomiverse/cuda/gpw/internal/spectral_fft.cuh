@@ -11,13 +11,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Device-resident spectral derivative engine for one orthorhombic grid.
@@ -60,11 +54,8 @@ class SpectralFftDevice
     /// @param d_div Output divergence, length npts.
     void divergence(const double* d_vx, const double* d_vy, const double* d_vz, double* d_div);
 
-    long ntot() const { return ntot_; }
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] long ntot() const { return ntot_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

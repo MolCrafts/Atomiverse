@@ -28,7 +28,8 @@ __global__ void accept_iteration(HfStatus* status, const int* converged, const d
 __global__ void keep_accepted(const HfStatus* status, int iteration, int n, const double* C, const double* P,
                               const double* eig, double* snapshot)
 {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x, nn = n * n;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int nn = n * n;
     if (status->iterations != iteration || i >= nn)
         return;
     snapshot[i] = C[i];
@@ -54,8 +55,10 @@ void HfControl::accept(const SCFWorkspace& ws, const UhfBeta* beta, const double
     keep_accepted<<<blocks, cuda::kDefaultBlock, 0, stream_>>>(status(), step + 1, n_, ws.C, ws.P, ws.eig,
                                                                snapshot_(0));
     if (beta)
+    {
         keep_accepted<<<blocks, cuda::kDefaultBlock, 0, stream_>>>(status(), step + 1, n_, beta->C, beta->P, beta->eig,
                                                                    snapshot_(1));
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -63,10 +66,12 @@ HfStatus HfControl::finish_(const SCFWorkspace& ws, const UhfBeta* beta, double*
 {
     const HfStatus result = window_.finish();
     if (!result.iterations)
+    {
         throw std::runtime_error(result.failed ? "CUDA HF: an eigensolver or density guess failed, status " +
                                                      std::to_string(result.failed)
                                                : "CUDA HF: SCF did not converge within " + std::to_string(cap) +
                                                      " iterations. Raise max_iter or add a level shift.");
+    }
     const std::size_t nn = static_cast<std::size_t>(n_) * n_;
     const auto restore = [&](int spin, double* C, double* P, double* eig) {
         const double* from = snapshot_(spin);

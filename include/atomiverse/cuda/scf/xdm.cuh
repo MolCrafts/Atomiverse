@@ -22,14 +22,14 @@ class XDM
     /// @return Correction energy [Ha].
     double calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDeterminant& determinant);
     /// @brief Integrated atomic properties. @return Frame-ordered diagnostics.
-    std::span<const Atom> atoms() const { return atoms_; }
+    [[nodiscard]] std::span<const Atom> atoms() const { return atoms_; }
     /// @brief Explicit forces holding moments and damping fixed. @return Ha/Bohr.
-    std::span<const std::array<double, 3>> forces() const { return forces_; }
+    [[nodiscard]] std::span<const std::array<double, 3>> forces() const { return forces_; }
     /// @brief Compute a pair on demand, including diagonal terms.
     /// @param i First Frame row.
     /// @param j Second Frame row.
     /// @return Pair coefficients and damping radius in atomic units.
-    Pair pair(std::size_t i, std::size_t j) const;
+    [[nodiscard]] Pair pair(std::size_t i, std::size_t j) const;
 
   private:
     cpu::scf::BasisSet basis_;

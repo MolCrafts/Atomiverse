@@ -86,7 +86,7 @@ struct Dpd
                 potentials::internal::dpd_gaussian(seed, origin + current_step(device_step, step), i.id.tag, j.id.tag);
             force = law.force(dot, gamma, sigma, inv_sqrt_dt, theta);
         }
-        return {force_t(force), force_t(law.energy), force_t(law.conservative)};
+        return {static_cast<force_t>(force), static_cast<force_t>(law.energy), static_cast<force_t>(law.conservative)};
     }
 };
 
@@ -124,7 +124,8 @@ __device__ __forceinline__ Contribution typed_lj(const TypedPairCoeff* c, force_
 {
     Contribution out{0, 0};
     // rsqrt, not a division: shared with the Coulomb term of a Sum.
-    const force_t inv = rsqrt(r2), inv2 = inv * inv;
+    const force_t inv = rsqrt(r2);
+    const force_t inv2 = inv * inv;
     if (r2 < __ldg(&c->cut_ljsq))
     {
         const force_t r6inv = inv2 * inv2 * inv2;
@@ -149,9 +150,12 @@ struct LJ
     struct Param
     {
     };
-    __device__ Param param(int) const { return {}; }
-    __device__ static Param shfl(Param p, int) { return p; }
-    __device__ Contribution pair(force_t r2, Param, Param) const { return kernel.raw(r2, force_t(0), force_t(0)); }
+    __device__ Param param(int /*unused*/) const { return {}; }
+    __device__ static Param shfl(Param p, int /*unused*/) { return p; }
+    __device__ Contribution pair(force_t r2, Param /*unused*/, Param /*unused*/) const
+    {
+        return kernel.raw(r2, static_cast<force_t>(0), static_cast<force_t>(0));
+    }
 };
 
 /// @brief Single-type shifted Yukawa, Buckingham or Morse law.
@@ -160,9 +164,9 @@ struct Radial
 {
     Law kernel;
     using Param = LJ::Param;
-    __device__ Param param(int) const { return {}; }
-    __device__ static Param shfl(Param p, int) { return p; }
-    __device__ Contribution pair(force_t r2, Param, Param) const { return kernel.raw(r2); }
+    __device__ Param param(int /*unused*/) const { return {}; }
+    __device__ static Param shfl(Param p, int /*unused*/) { return p; }
+    __device__ Contribution pair(force_t r2, Param /*unused*/, Param /*unused*/) const { return kernel.raw(r2); }
 };
 
 /// @brief Per-type LJ table (+ r⁻⁴), each pair inside its own cut_ljsq;
@@ -181,7 +185,8 @@ struct TypedLJForm
     __device__ static Param shfl(Param p, int lane) { return {warp::shuffle_converged(p.type, lane)}; }
     __device__ Contribution pair(force_t r2, Param a, Param b) const
     {
-        return typed_lj<Repulsion>(table + static_cast<std::size_t>(a.type) * n_types + b.type, r2, force_t(1));
+        return typed_lj<Repulsion>(table + static_cast<std::size_t>(a.type) * n_types + b.type, r2,
+                                   static_cast<force_t>(1));
     }
 };
 using TypedLJ = TypedLJForm<Repulsion126>;
@@ -208,12 +213,15 @@ struct LorentzBerthelotLJ
     {
         const force_t sig = a.sigma_half + b.sigma_half;
         const force_t eps = a.epsilon_root * b.epsilon_root;
-        const force_t inv = rsqrt(r2), inv2 = inv * inv;
-        const force_t sr2 = sig * sig * inv2, sr6 = sr2 * sr2 * sr2;
+        const force_t inv = rsqrt(r2);
+        const force_t inv2 = inv * inv;
+        const force_t sr2 = sig * sig * inv2;
+        const force_t sr6 = sr2 * sr2 * sr2;
         Contribution out{eps * (12 * sr6 - 6) * sr6 * inv2, eps * sr6 * (sr6 - 1)};
         if (shift)
         { // offset at the common cutoff
-            const force_t sc2 = sig * sig * inv_rc2, sc6 = sc2 * sc2 * sc2;
+            const force_t sc2 = sig * sig * inv_rc2;
+            const force_t sc6 = sc2 * sc2 * sc2;
             out.energy -= eps * sc6 * (sc6 - 1);
         }
         return out;
@@ -235,7 +243,7 @@ struct Coulomb
     __device__ static Param shfl(Param p, int lane) { return {warp::shuffle_converged(p.q, lane)}; }
     __device__ Contribution pair(force_t r2, Param a, Param b) const
     {
-        if (masked && !(r2 < force_t(kernel.cutoff_sq)))
+        if (masked && !(r2 < static_cast<force_t>(kernel.cutoff_sq)))
             return {0, 0};
         return kernel.raw(r2, a.q, b.q);
     }
@@ -244,20 +252,22 @@ struct Coulomb
     ///        ∇²U = 2α²c·e and its radial derivative −4α⁴c·r·e.
     __device__ RadialCurvature curvature(force_t r2, Param a, Param b, force_t excluded = 0) const
     {
-        if (masked && !(r2 < force_t(kernel.cutoff_sq)))
+        if (masked && !(r2 < static_cast<force_t>(kernel.cutoff_sq)))
             return {0, 0, 0, 0};
-        const force_t alpha = force_t(kernel.alpha);
-        const force_t c = force_t(potentials::CoulKernel::kEwaldF) * alpha;
-        const force_t qq = force_t(kernel.qqr2e) * a.q * b.q;
-        const force_t r = sqrt(r2), inv_r = force_t(1) / r;
+        const auto alpha = static_cast<force_t>(kernel.alpha);
+        const force_t c = static_cast<force_t>(potentials::CoulKernel::kEwaldF) * alpha;
+        const force_t qq = static_cast<force_t>(kernel.qqr2e) * a.q * b.q;
+        const force_t r = sqrt(r2);
+        const force_t inv_r = force_t(1) / r;
         const force_t e = exp(-alpha * alpha * r2);
         const force_t erfc_r = erfc(alpha * r) - excluded;
         const force_t ce = c * e;
         const force_t g1 = -erfc_r * inv_r * inv_r - ce * inv_r;
-        const force_t g2 = force_t(2) * erfc_r * inv_r * inv_r * inv_r + force_t(2) * ce * inv_r * inv_r +
-                           force_t(2) * alpha * alpha * ce;
+        const force_t g2 = static_cast<force_t>(2) * erfc_r * inv_r * inv_r * inv_r +
+                           static_cast<force_t>(2) * ce * inv_r * inv_r + static_cast<force_t>(2) * alpha * alpha * ce;
         const force_t a2 = alpha * alpha;
-        return {qq * g1, qq * g2, qq * force_t(2) * a2 * ce, -qq * force_t(4) * a2 * a2 * ce * r};
+        return {qq * g1, qq * g2, qq * static_cast<force_t>(2) * a2 * ce,
+                -qq * static_cast<force_t>(4) * a2 * a2 * ce * r};
     }
 };
 
@@ -292,13 +302,16 @@ struct TypedBorn
         if (!__ldg(&c->set))
             return {0, 0};
         // −U′/r = (A/ρ) e^{(σ−r)/ρ} / r − 6C/r⁸ + 8D/r¹⁰.
-        const force_t r = sqrt(r2), inv_r2 = force_t(1) / r2;
+        const force_t r = sqrt(r2);
+        const force_t inv_r2 = force_t(1) / r2;
         const force_t inv_r6 = inv_r2 * inv_r2 * inv_r2;
         const force_t inv_r8 = inv_r6 * inv_r2;
         const force_t inv_rho = __ldg(&c->inv_rho);
         const force_t ae = __ldg(&c->A) * exp((__ldg(&c->sigma) - r) * inv_rho);
-        const force_t C = __ldg(&c->C), D = __ldg(&c->D);
-        return {ae * inv_rho * (r * inv_r2) - force_t(6) * C * inv_r8 + force_t(8) * D * inv_r8 * inv_r2,
+        const force_t C = __ldg(&c->C);
+        const force_t D = __ldg(&c->D);
+        return {ae * inv_rho * (r * inv_r2) - static_cast<force_t>(6) * C * inv_r8 +
+                    static_cast<force_t>(8) * D * inv_r8 * inv_r2,
                 ae - C * inv_r6 + D * inv_r8 - __ldg(&c->offset)};
     }
     /// @brief U′ = −(A/ρ)e + 6C/r⁷ − 8D/r⁹, U″ = (A/ρ²)e − 42C/r⁸ + 72D/r¹⁰,
@@ -309,18 +322,23 @@ struct TypedBorn
         const BornPairCoeff* c = coeff(a, b);
         if (!__ldg(&c->set))
             return {0, 0, 0, 0};
-        const force_t r = sqrt(r2), inv_r = force_t(1) / r;
+        const force_t r = sqrt(r2);
+        const force_t inv_r = force_t(1) / r;
         const force_t inv_r2 = inv_r * inv_r;
         const force_t inv_r6 = inv_r2 * inv_r2 * inv_r2;
         const force_t inv_r8 = inv_r6 * inv_r2;
         const force_t k = __ldg(&c->inv_rho);
         const force_t ae = __ldg(&c->A) * exp((__ldg(&c->sigma) - r) * k);
-        const force_t C = __ldg(&c->C), D = __ldg(&c->D);
-        const force_t d1 = -ae * k + force_t(6) * C * inv_r6 * inv_r - force_t(8) * D * inv_r8 * inv_r;
-        const force_t d2 = ae * k * k - force_t(42) * C * inv_r8 + force_t(72) * D * inv_r8 * inv_r2;
-        const force_t d3 =
-            -ae * k * k * k + force_t(336) * C * inv_r8 * inv_r - force_t(720) * D * inv_r8 * inv_r2 * inv_r;
-        return {d1, d2, d2 + force_t(2) * d1 * inv_r, d3 + force_t(2) * d2 * inv_r - force_t(2) * d1 * inv_r2};
+        const force_t C = __ldg(&c->C);
+        const force_t D = __ldg(&c->D);
+        const force_t d1 =
+            -ae * k + static_cast<force_t>(6) * C * inv_r6 * inv_r - static_cast<force_t>(8) * D * inv_r8 * inv_r;
+        const force_t d2 =
+            ae * k * k - static_cast<force_t>(42) * C * inv_r8 + static_cast<force_t>(72) * D * inv_r8 * inv_r2;
+        const force_t d3 = -ae * k * k * k + static_cast<force_t>(336) * C * inv_r8 * inv_r -
+                           static_cast<force_t>(720) * D * inv_r8 * inv_r2 * inv_r;
+        return {d1, d2, d2 + static_cast<force_t>(2) * d1 * inv_r,
+                d3 + static_cast<force_t>(2) * d2 * inv_r - static_cast<force_t>(2) * d1 * inv_r2};
     }
 };
 
@@ -330,10 +348,11 @@ struct LJSoft
     potentials::internal::BeutlerKernel law{1, 0, 1};
     force_t sigma6, eps4, shift;
     using Param = LJ::Param;
-    __device__ Param param(int) const { return {}; }
-    __device__ static Param shfl(Param p, int) { return p; }
-    __device__ bool singular_at_zero(Param, Param) const { return law.offset == 0; }
-    __device__ potentials::internal::SoftContribution<force_t> pair(force_t r2, Param, Param) const
+    __device__ Param param(int /*unused*/) const { return {}; }
+    __device__ static Param shfl(Param p, int /*unused*/) { return p; }
+    __device__ bool singular_at_zero(Param /*unused*/, Param /*unused*/) const { return law.offset == 0; }
+    __device__ potentials::internal::SoftContribution<force_t> pair(force_t r2, Param /*unused*/,
+                                                                    Param /*unused*/) const
     {
         return law.lj(r2, sigma6, eps4, shift);
     }
@@ -365,8 +384,8 @@ struct Sum
     B b;
     struct Param
     {
-        typename A::Param a;
-        typename B::Param b;
+        A::Param a;
+        B::Param b;
     };
     __device__ Param param(int row) const { return {a.param(row), b.param(row)}; }
     __device__ static Param shfl(Param p, int lane) { return {A::shfl(p.a, lane), B::shfl(p.b, lane)}; }

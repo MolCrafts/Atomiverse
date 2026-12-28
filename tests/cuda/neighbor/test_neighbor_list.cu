@@ -49,17 +49,19 @@ namespace
 cpu::Frame make_frozen_lattice(int n_side, double spacing)
 {
     int n = n_side * n_side * n_side;
-    double box_len = double(n_side) * spacing;
+    double box_len = static_cast<double>(n_side) * spacing;
 
     cpu::Frame frame(n);
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
+    {
         for (int iy = 0; iy < n_side; ++iy)
+        {
             for (int iz = 0; iz < n_side; ++iz)
             {
-                frame.span(kAtom_x)[idx] = (double(ix) + 0.5) * spacing;
-                frame.span(kAtom_y)[idx] = (double(iy) + 0.5) * spacing;
-                frame.span(kAtom_z)[idx] = (double(iz) + 0.5) * spacing;
+                frame.span(kAtom_x)[idx] = (static_cast<double>(ix) + 0.5) * spacing;
+                frame.span(kAtom_y)[idx] = (static_cast<double>(iy) + 0.5) * spacing;
+                frame.span(kAtom_z)[idx] = (static_cast<double>(iz) + 0.5) * spacing;
                 frame.span(kAtom_mass)[idx] = 1.0;
                 frame.span(kAtom_type)[idx] = 0;
                 frame.span(kAtom_vx)[idx] = 0.0;
@@ -67,6 +69,8 @@ cpu::Frame make_frozen_lattice(int n_side, double spacing)
                 frame.span(kAtom_vz)[idx] = 0.0;
                 ++idx;
             }
+        }
+    }
     frame.box = cpu::Box::cubic(box_len);
     return frame;
 }
@@ -105,12 +109,14 @@ struct HostPairList
     }
 
     /// @return Every (i, j) carried by a set mask bit, i < j.
-    std::vector<std::pair<int, int>> pairs() const
+    [[nodiscard]] std::vector<std::pair<int, int>> pairs() const
     {
         const int CS = ATV::cuda::kNeighborClusterSize;
         std::vector<std::pair<int, int>> out;
         for (int ci = 0; ci < nc; ++ci)
+        {
             for (int p = row_ptr[ci]; p < row_ptr[ci + 1]; ++p)
+            {
                 for (int si = 0; si < CS; ++si)
                 {
                     const int ai = orig[ci * CS + si];
@@ -122,6 +128,8 @@ struct HostPairList
                             out.emplace_back(std::min(ai, aj), std::max(ai, aj));
                     }
                 }
+            }
+        }
         std::sort(out.begin(), out.end());
         out.erase(std::unique(out.begin(), out.end()), out.end());
         return out;
@@ -172,7 +180,7 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits)
 
     auto frame = make_frozen_lattice(n_side, spacing);
     const int n = n_side * n_side * n_side;
-    const double L = double(n_side) * spacing;
+    const double L = static_cast<double>(n_side) * spacing;
 
     ATV::cuda::Backend backend;
     backend.init();
@@ -216,7 +224,9 @@ TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits)
     cudaMemcpy(masks.data(), pl->cl_mask, masks.size() * sizeof(std::uint64_t), cudaMemcpyDeviceToHost);
 
     // Host positions
-    std::vector<double> x(n), y(n), z(n);
+    std::vector<double> x(n);
+    std::vector<double> y(n);
+    std::vector<double> z(n);
     for (int i = 0; i < n; ++i)
     {
         x[i] = frame.span(kAtom_x)[i];
@@ -306,7 +316,9 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
     // wide clusters. Pairs at the search radius ± 1e-4 A are present.
     // Liquid number density (~0.1 / A^3) so clusters are compact, as in MD.
     constexpr int n = 6337; // not a multiple of 32: partial final cluster
-    constexpr double L = 40.0, cutoff = 6.0, skin = 1.0;
+    constexpr double L = 40.0;
+    constexpr double cutoff = 6.0;
+    constexpr double skin = 1.0;
     const double rs = cutoff + skin;
     Mat3 cell = Mat3::diagonal(L, 0.9 * L, 1.1 * L);
     cell(0, 1) = 0.45 * L;  // xy
@@ -317,7 +329,7 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
     std::uint64_t state = 12345;
     auto uniform = [&state] {
         state = state * 6364136223846793005ull + 1442695040888963407ull;
-        return double(state >> 11) * (1.0 / 9007199254740992.0);
+        return static_cast<double>(state >> 11) * (1.0 / 9007199254740992.0);
     };
     std::vector<std::array<double, 3>> frac(n);
     for (int i = 0; i < n; ++i)
@@ -333,7 +345,8 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
     // Critical pairs: partner placed at exactly rs ∓ 1e-4 A along x.
     for (int k = 0; k < 8; ++k)
     {
-        const int a = 3 + 2 * k, b = a + 1;
+        const int a = 3 + 2 * k;
+        const int b = a + 1;
         const double offset = rs + (k % 2 ? 1e-4 : -1e-4);
         frac[b] = frac[a];
         frac[b][0] += offset / L;
@@ -341,6 +354,7 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
     }
     std::vector<std::array<double, 3>> pos(n);
     for (int i = 0; i < n; ++i)
+    {
         for (int a = 0; a < 3; ++a)
         {
             double r = 0;
@@ -350,6 +364,7 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
             const auto& key = a == 0 ? kAtom_x : (a == 1 ? kAtom_y : kAtom_z);
             frame.span(key)[i] = r;
         }
+    }
     for (int i = 0; i < n; ++i)
     {
         frame.span(kAtom_mass)[i] = 1.0;
@@ -376,8 +391,10 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
     const auto found = host.pairs();
 
     const Mat3 inv = frame.box.inv_cell();
-    int missing = 0, expected = 0;
+    int missing = 0;
+    int expected = 0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = i + 1; j < n; ++j)
         {
             double s[3];
@@ -404,6 +421,7 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
             if (!std::binary_search(found.begin(), found.end(), std::make_pair(i, j)))
                 ++missing;
         }
+    }
     EXPECT_GT(expected, 0);
     EXPECT_EQ(missing, 0) << missing << " of " << expected << " pairs inside the search radius are absent";
     // The bound must actually reject far cluster pairs.
@@ -550,7 +568,8 @@ TEST(NeighborList, LaunchCountsDeviceRebuildsIntoProfileSite)
     backend.step(2);
     backend.retrieve(frame);
     const Profile& profile = backend.profile();
-    std::uint64_t rebuilds = 0, calls = 0;
+    std::uint64_t rebuilds = 0;
+    std::uint64_t calls = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
     {
         const auto id = static_cast<SiteId>(i);
@@ -592,7 +611,7 @@ TEST(NeighborList, LaunchRebuildsWhenCellChangeConsumesSkin)
 // ── MD cadence: the constructor shared with `cpu::md::NeighborList` ────────
 
 /// Steps (0-based) on which a frozen lattice rebuilds in an MD plan.
-std::vector<int> rebuild_steps(cuda::NeighborList nl, ATV::PhaseKind kind)
+static std::vector<int> rebuild_steps(cuda::NeighborList nl, ATV::PhaseKind kind)
 {
     auto frame = make_frozen_lattice(4, 1.5);
     cuda::Backend backend;

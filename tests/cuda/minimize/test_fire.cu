@@ -43,7 +43,8 @@ TEST(FIRE, LaunchMatchesCpuMixAcrossBlocksAndPowerReversal)
     {
         host.span(kAtom_fx)[0] = x;
         host.span(kAtom_fy)[n - 1] = y;
-        ATV::cuda::fixed_t fx{}, fy{};
+        ATV::cuda::fixed_t fx{};
+        ATV::cuda::fixed_t fy{};
         ASSERT_TRUE(ATV::cuda::encode_force(x, fx));
         ASSERT_TRUE(ATV::cuda::encode_force(y, fy));
         ATV_CUDA_CHECK(cudaMemcpy(dev.frame.atoms.fx, &fx, sizeof(fx), cudaMemcpyHostToDevice));

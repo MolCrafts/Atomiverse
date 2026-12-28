@@ -35,8 +35,9 @@ struct Grid
 
     __device__ int bin(double3 p) const
     {
-        return index(min(nx - 1, max(0, int(p.x / width))), min(ny - 1, max(0, int(p.y / width))),
-                     min(nz - 1, max(0, int(p.z / width))));
+        return index(min(nx - 1, max(0, static_cast<int>(p.x / width))),
+                     min(ny - 1, max(0, static_cast<int>(p.y / width))),
+                     min(nz - 1, max(0, static_cast<int>(p.z / width))));
     }
 };
 
@@ -100,9 +101,9 @@ __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
     const Site left = sites[i];
     const auto r = left.position;
     const auto t = shifts[shift];
-    const int x = int(floor((r.x - t.x) / grid.width));
-    const int y = int(floor((r.y - t.y) / grid.width));
-    const int z = int(floor((r.z - t.z) / grid.width));
+    const int x = static_cast<int>(floor((r.x - t.x) / grid.width));
+    const int y = static_cast<int>(floor((r.y - t.y) / grid.width));
+    const int z = static_cast<int>(floor((r.z - t.z) / grid.width));
     if (x < -1 || x > grid.nx || y < -1 || y > grid.ny || z < -1 || z > grid.nz)
     {
         if (!threadIdx.x)
@@ -111,11 +112,13 @@ __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
     }
     Sum sum{};
     for (int iz = max(0, z - 1); iz <= min(grid.nz - 1, z + 1); ++iz)
+    {
         for (int iy = max(0, y - 1); iy <= min(grid.ny - 1, y + 1); ++iy)
         {
             const int begin = offsets[grid.index(max(0, x - 1), iy, iz)];
             const int end = offsets[grid.index(min(grid.nx, x + 2), iy, iz)];
-            for (long k = long(begin) + tile * threads + threadIdx.x; k < end; k += long(tiles) * threads)
+            for (long k = static_cast<long>(begin) + tile * threads + threadIdx.x; k < end;
+                 k += static_cast<long>(tiles) * threads)
             {
                 const int j = order[k];
                 if (!shift && j <= i)
@@ -151,6 +154,7 @@ __global__ void centers(const Site* sites, int n, Grid grid, const int* offsets,
                 sum.totals.virial[5] -= g * d[1] * d[2];
             }
         }
+    }
     __shared__ Reduce::TempStorage temp;
     const Sum total = Reduce(temp).Sum(sum);
     if (!threadIdx.x)
@@ -210,17 +214,19 @@ PeriodicD2::PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model, cudaSt
     s.stream = stream;
     const int n = s.n = frame.nlocal();
     const cpu::pw::internal::D2Species table(frame, model);
-    if (!n || !model.scale || model.cutoff_bohr <= 0.001)
+    if (!n || (model.scale == 0.0) || model.cutoff_bohr <= 0.001)
         return;
 
     const cpu::gpw::internal::D2Geometry geometry(frame, model.cutoff_bohr, std::numeric_limits<double>::epsilon());
     const auto& lengths = geometry.lengths;
     const double width = geometry.width;
-    Grid grid{int(lengths[0] / width) + 1, int(lengths[1] / width) + 1, int(lengths[2] / width) + 1, width};
-    const long bins = long(grid.nx) * grid.ny * grid.nz;
+    Grid grid{static_cast<int>(lengths[0] / width) + 1, static_cast<int>(lengths[1] / width) + 1,
+              static_cast<int>(lengths[2] / width) + 1, width};
+    const long bins = static_cast<long>(grid.nx) * grid.ny * grid.nz;
     const size_t shifts = geometry.shifts.size();
     const int tiles = 1 + (n - 1) / bins / threads;
-    if (bins >= std::numeric_limits<int>::max() || shifts > size_t(std::numeric_limits<int>::max()) / n / tiles)
+    if (bins >= std::numeric_limits<int>::max() ||
+        shifts > static_cast<size_t>(std::numeric_limits<int>::max()) / n / tiles)
         throw std::length_error("GPW D2: too many bins or image tiles");
 
     s.sites.allocate(n);

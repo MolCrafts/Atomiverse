@@ -23,10 +23,10 @@ class Poll : public cpu::Driver<minimizer::Phase>
 struct Vote : cpu::Criterion
 {
     Vote(int i, Verdict v, bool r) : index(i), value(v), required(r) {}
-    std::string name() const override { return std::to_string(index); }
-    bool contributes_to_convergence() const override { return required; }
-    void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override { return value; }
+    [[nodiscard]] std::string name() const override { return std::to_string(index); }
+    [[nodiscard]] bool contributes_to_convergence() const override { return required; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    Verdict verdict(const cpu::LoopState& /*state*/) override { return value; }
     int index;
     Verdict value;
     bool required;
@@ -45,7 +45,8 @@ __global__ void compose(DeviceVerdict* output)
 TEST(DeviceVerdict, AddMatchesCpuPollingForEveryOrderedTriple)
 {
     constexpr int count = 6 * 6 * 6;
-    DeviceVerdict host[count], *device = nullptr;
+    DeviceVerdict host[count];
+    DeviceVerdict* device = nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, sizeof(host)));
     compose<<<1, count>>>(device);
     ATV_CUDA_CHECK(cudaMemcpy(host, device, sizeof(host), cudaMemcpyDeviceToHost));

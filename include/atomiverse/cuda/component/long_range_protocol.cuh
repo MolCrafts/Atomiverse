@@ -5,9 +5,7 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Which half of a split long-range electrostatics method is provided.
@@ -33,8 +31,7 @@ class LongRangeParticipant
     virtual ~LongRangeParticipant() = default;
 
     /// @return Immutable metadata used only while compiling the Plan.
-    virtual LongRangeContract long_range_contract() const = 0;
+    [[nodiscard]] virtual LongRangeContract long_range_contract() const = 0;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

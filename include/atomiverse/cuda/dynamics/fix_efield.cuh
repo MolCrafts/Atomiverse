@@ -16,11 +16,7 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief CUDA sibling of `cpu::md::FixEfield`: a uniform field on charges.
@@ -105,6 +101,4 @@ class FixEfield : public cuda::Potential, public cuda::ExternalDrive
     units::Conversion field_units_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

@@ -207,7 +207,8 @@ double periodic_product_shape(const UniformGrid& grid, const DeviceProduct& q, c
         radius_squared = std::max(0.0, (log_magnitude + angular * std::log(radius) - log_eps) / q.p);
     }
     const double radius = std::sqrt(radius_squared);
-    int lower[3], upper[3];
+    int lower[3];
+    int upper[3];
     for (int d = 0; d < 3; ++d)
     {
         lower[d] = static_cast<int>(std::ceil((q.pc[d] - radius - r[d]) / grid.L[d]));
@@ -215,7 +216,9 @@ double periodic_product_shape(const UniformGrid& grid, const DeviceProduct& q, c
     }
     double result = 0;
     for (int i = lower[0]; i <= upper[0]; ++i)
+    {
         for (int j = lower[1]; j <= upper[1]; ++j)
+        {
             for (int k = lower[2]; k <= upper[2]; ++k)
             {
                 const double image[3] = {r[0] + i * grid.L[0], r[1] + j * grid.L[1], r[2] + k * grid.L[2]};
@@ -226,6 +229,8 @@ double periodic_product_shape(const UniformGrid& grid, const DeviceProduct& q, c
                     continue;
                 result += bare ? host_product_shape_bare(q, image) : host_product_shape(q, image);
             }
+        }
+    }
     return result;
 }
 
@@ -360,7 +365,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForSSProductPade)
     const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE,
                                        /*nonperiodic=*/false);
 
-    const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true);
+    const auto dev = run_device(grid, prods, n_ion, v_loc, /*do_integrate=*/true);
 
     const auto replay = run_device(grid, prods, n_ion, v_loc, true);
     EXPECT_EQ(dev.e.e_hartree, replay.e.e_hartree);
@@ -427,7 +432,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridWithIonAndLocalPotentialPade)
     }
 
     const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, /*nonperiodic=*/false);
-    const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true);
+    const auto dev = run_device(grid, prods, n_ion, v_loc, /*do_integrate=*/true);
 
     EXPECT_NEAR(dev.e.e_hartree, cpu.e_hartree, 1e-10 * std::max(1.0, std::abs(cpu.e_hartree)));
     EXPECT_NEAR(dev.e.e_xc, cpu.e_xc, 1e-10 * std::max(1.0, std::abs(cpu.e_xc)));
@@ -476,7 +481,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForPTypeProductPade)
     std::vector<double> v_loc;
 
     const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, /*nonperiodic=*/false);
-    const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true);
+    const auto dev = run_device(grid, prods, n_ion, v_loc, /*do_integrate=*/true);
 
     EXPECT_NEAR(dev.e.e_hartree, cpu.e_hartree, 1e-10 * std::max(1.0, std::abs(cpu.e_hartree)));
     EXPECT_NEAR(dev.e.e_xc, cpu.e_xc, 1e-10 * std::max(1.0, std::abs(cpu.e_xc)));
@@ -506,7 +511,7 @@ TEST_P(KsChainDevice, RunMatchesCpuKsGridForSSProductGga)
     const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, xc,
                                        /*nonperiodic=*/false);
 
-    const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true, xc);
+    const auto dev = run_device(grid, prods, n_ion, v_loc, /*do_integrate=*/true, xc);
 
     EXPECT_LE(max_abs_diff(dev.rho, rho), 1e-13 * std::max(1.0, max_abs(rho)));
 
@@ -577,7 +582,7 @@ TEST_P(KsChainDevice, RunMatchesCpuKsGridWithIonAndLocalPotentialGga)
     }
 
     const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, xc, /*nonperiodic=*/false);
-    const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/true, xc);
+    const auto dev = run_device(grid, prods, n_ion, v_loc, /*do_integrate=*/true, xc);
 
     EXPECT_LE(max_abs_diff(dev.rho, rho), 1e-13 * std::max(1.0, max_abs(rho)));
 
@@ -615,7 +620,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForProductWrappingCellBoundaryPade)
     std::vector<double> n_ion(n, 0.0);
     std::vector<double> v_loc;
     const auto cpu = ks_grid_build_rks(grid, rho, n_ion, v_loc, XCType::PADE, /*nonperiodic=*/false);
-    const auto dev = run_device(grid, prods, n_ion, v_loc, /*integrate=*/false, XCType::PADE);
+    const auto dev = run_device(grid, prods, n_ion, v_loc, /*do_integrate=*/false, XCType::PADE);
     EXPECT_LE(max_abs_diff(dev.rho, rho), 1e-13 * std::max(1.0, max_abs(rho)));
     EXPECT_NEAR(dev.e.e_xc, cpu.e_xc, 1e-10 * std::max(1.0, std::abs(cpu.e_xc)));
     const double peak_v = max_abs(cpu.veff);
@@ -670,9 +675,11 @@ struct SpinTestBuffers
     {
         auto* pointer = allocate<T>(values.size());
         if (pointer)
+        {
             check_cuda(
                 cudaMemcpyAsync(pointer, values.data(), values.size() * sizeof(T), cudaMemcpyHostToDevice, stream),
                 "spin input upload");
+        }
         return pointer;
     }
 };
@@ -718,13 +725,16 @@ struct SpinTestChain
         auto* aa = buffers.allocate<double>(a.size());
         auto* ab = buffers.allocate<double>(b.size());
         SpinChainHost out;
-        out.e = chain->run_uks(da, int(a.size()), db, int(b.size()), di, dl, aa, ab, xc).download();
+        out.e = chain->run_uks(da, static_cast<int>(a.size()), db, static_cast<int>(b.size()), di, dl, aa, ab, xc)
+                    .download();
         auto download = [&](std::vector<double>& target, const double* source, std::size_t count) {
             target.resize(count);
             if (count)
+            {
                 check_cuda(
                     cudaMemcpyAsync(target.data(), source, count * sizeof(double), cudaMemcpyDeviceToHost, stream),
                     "spin output download");
+            }
         };
         download(out.rho_a, chain->d_rho_a(), grid.npts());
         download(out.rho_b, chain->d_rho_b(), grid.npts());
@@ -740,7 +750,8 @@ void spin_matches_cpu(const UniformGrid& grid, const std::vector<DeviceProduct>&
                       const std::vector<double>& ions, const std::vector<double>& local, XCType xc,
                       const SpinChainHost& device)
 {
-    const auto ra = host_collocate_periodic(grid, a), rb = host_collocate_periodic(grid, b);
+    const auto ra = host_collocate_periodic(grid, a);
+    const auto rb = host_collocate_periodic(grid, b);
     const auto cpu = ATV::cpu::gpw::internal::ks_grid_build_uks(grid, ra, rb, ions, local, xc, /*nonperiodic=*/false);
     EXPECT_LE(max_abs_diff(device.rho_a, ra), 1e-13 * std::max(1., max_abs(ra)));
     EXPECT_LE(max_abs_diff(device.rho_b, rb), 1e-13 * std::max(1., max_abs(rb)));
@@ -749,7 +760,8 @@ void spin_matches_cpu(const UniformGrid& grid, const std::vector<DeviceProduct>&
     EXPECT_NEAR(device.e.e_locgrid, cpu.e_locgrid, 1e-10 * std::max(1., std::abs(cpu.e_locgrid)));
     for (auto pair : {std::pair{&device.va, &cpu.veff_a}, std::pair{&device.vb, &cpu.veff_b}})
         EXPECT_LE(max_abs_diff(*pair.first, *pair.second), 1e-9 * std::max(1., max_abs(*pair.second)) + 1e-12);
-    const auto aa = host_integrate_periodic(grid, a, cpu.veff_a), ab = host_integrate_periodic(grid, b, cpu.veff_b);
+    const auto aa = host_integrate_periodic(grid, a, cpu.veff_a);
+    const auto ab = host_integrate_periodic(grid, b, cpu.veff_b);
     EXPECT_LE(max_abs_diff(device.acc_a, aa), 1e-9 * std::max(1., max_abs(aa)) + 1e-12);
     EXPECT_LE(max_abs_diff(device.acc_b, ab), 1e-9 * std::max(1., max_abs(ab)) + 1e-12);
 }
@@ -778,7 +790,9 @@ TEST_P(KsChainDevice, RunCompactUksMatchesCpuForSparseRowsWiderThanAWarp)
                     continue;
             }
             else if (u == 1 || (g % 7 && u != 0 && u != 2 && u != 8))
+            {
                 continue;
+            }
             if (u == 2 && g % 3 == 0)
                 continue;
             basis.fu.push_back(u);
@@ -786,15 +800,20 @@ TEST_P(KsChainDevice, RunCompactUksMatchesCpuForSparseRowsWiderThanAWarp)
         }
         basis.off.push_back(basis.fu.size());
     }
-    std::vector<double> pa(nb * nb, 0.03), pb(nb * nb, -0.001);
+    std::vector<double> pa(nb * nb, 0.03);
+    std::vector<double> pb(nb * nb, -0.001);
     for (int u = 0; u < nb; ++u)
     {
         pa[u * nb + u] = 0.5;
         pb[u * nb + u] = 0.2;
     }
-    std::vector<double> ra, rb, va, vb;
+    std::vector<double> ra;
+    std::vector<double> rb;
+    std::vector<double> va;
+    std::vector<double> vb;
     ATV::cpu::gpw::collocate_density_spin(basis, nb, pa, pb, ra, rb);
-    const std::vector<double> ions(grid.npts(), 0.01), local(grid.npts(), -0.02);
+    const std::vector<double> ions(grid.npts(), 0.01);
+    const std::vector<double> local(grid.npts(), -0.02);
     const auto cpu =
         ATV::cpu::gpw::internal::ks_grid_build_uks(grid, ra, rb, ions, local, GetParam(), /*nonperiodic=*/false);
     ATV::cpu::gpw::integrate_potential_spin(basis, nb, cpu.veff_a, cpu.veff_b, va, vb);
@@ -839,9 +858,12 @@ TEST(KsChainDevice, PrepareUksReservesAndReusesSpinFields)
 TEST_P(KsChainDevice, RunUksMatchesCpuForUnequalChannelsAndSpinSwap)
 {
     const auto grid = cubic_grid(12, 6.);
-    const double ca[3] = {2.2, 2.5, 2.7}, cb[3] = {3.7, 3.1, 3.4};
-    const std::vector<DeviceProduct> a = {make_ss(.5, ca, .8)}, b = {make_ss(.7, cb, .4)};
-    const std::vector<double> ions(grid.npts(), .02), local(grid.npts(), -.03);
+    const double ca[3] = {2.2, 2.5, 2.7};
+    const double cb[3] = {3.7, 3.1, 3.4};
+    const std::vector<DeviceProduct> a = {make_ss(.5, ca, .8)};
+    const std::vector<DeviceProduct> b = {make_ss(.7, cb, .4)};
+    const std::vector<double> ions(grid.npts(), .02);
+    const std::vector<double> local(grid.npts(), -.03);
     SpinTestChain fixture(grid);
     const auto result = fixture.run(grid, a, b, ions, local, GetParam());
     spin_matches_cpu(grid, a, b, ions, local, GetParam(), result);
@@ -862,8 +884,10 @@ TEST_P(KsChainDevice, RunUksMatchesCpuForEmptyChannelAndZeroWeight)
 {
     const auto grid = cubic_grid(12, 6.);
     const double center[3] = {2.2, 2.5, 2.7};
-    const std::vector<DeviceProduct> a = {make_ss(.4, center, .8)}, empty;
-    const std::vector<double> ions(grid.npts(), 0), local;
+    const std::vector<DeviceProduct> a = {make_ss(.4, center, .8)};
+    const std::vector<DeviceProduct> empty;
+    const std::vector<double> ions(grid.npts(), 0);
+    const std::vector<double> local;
     SpinTestChain fixture(grid);
     const auto result = fixture.run(grid, a, empty, ions, local, GetParam());
     spin_matches_cpu(grid, a, empty, ions, local, GetParam(), result);
@@ -887,9 +911,12 @@ TEST_P(KsChainDevice, RunUksMatchesCpuForEmptyChannelAndZeroWeight)
 TEST_P(KsChainDevice, RunUksMatchesEnergyDerivativeAndReusesBuffersAcrossFunctionals)
 {
     const auto grid = cubic_grid(10, 6.);
-    const double ca[3] = {2.2, 2.5, 2.7}, cb[3] = {3.7, 3.1, 3.4};
-    const std::vector<DeviceProduct> a = {make_ss(.3, ca, .8)}, b = {make_ss(.3, cb, .4)};
-    const std::vector<double> ions(grid.npts(), .02), local(grid.npts(), -.03);
+    const double ca[3] = {2.2, 2.5, 2.7};
+    const double cb[3] = {3.7, 3.1, 3.4};
+    const std::vector<DeviceProduct> a = {make_ss(.3, ca, .8)};
+    const std::vector<DeviceProduct> b = {make_ss(.3, cb, .4)};
+    const std::vector<double> ions(grid.npts(), .02);
+    const std::vector<double> local(grid.npts(), -.03);
     SpinTestChain fixture(grid);
     const auto baseline = fixture.run(grid, a, b, ions, local, GetParam());
     auto total = [](const SpinChainHost& state) { return state.e.e_hartree + state.e.e_xc + state.e.e_locgrid; };
@@ -899,7 +926,10 @@ TEST_P(KsChainDevice, RunUksMatchesEnergyDerivativeAndReusesBuffersAcrossFunctio
     EXPECT_GT(*std::min_element(baseline.rho_b.begin(), baseline.rho_b.end()), 1e-6);
     for (int spin = 0; spin < 2; ++spin)
     {
-        auto plus_a = a, minus_a = a, plus_b = b, minus_b = b;
+        auto plus_a = a;
+        auto minus_a = a;
+        auto plus_b = b;
+        auto minus_b = b;
         constexpr double h = 1e-5;
         (spin ? plus_b : plus_a)[0].weight += h;
         (spin ? minus_b : minus_a)[0].weight -= h;
@@ -924,7 +954,8 @@ TEST_P(KsChainDevice, RunUksReducesToRunForEqualChannels)
     const std::vector<DeviceProduct> a = {make_ss(.4, center, .8)};
     auto total = a;
     total[0].weight *= 2;
-    const std::vector<double> ions(grid.npts(), 0), local;
+    const std::vector<double> ions(grid.npts(), 0);
+    const std::vector<double> local;
     SpinTestChain fixture(grid);
     const auto spin = fixture.run(grid, a, a, ions, local, GetParam());
     const auto restricted = run_device(grid, total, ions, local, true, GetParam());
@@ -985,7 +1016,8 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragment)
     std::vector<double> veff(n);
     check_cuda(cudaMemcpy(veff.data(), chain.fine_chain().d_veff(), n * sizeof(double), cudaMemcpyDeviceToHost),
                "D2H veff");
-    double a0 = 0.0, a1 = 0.0;
+    double a0 = 0.0;
+    double a1 = 0.0;
     check_cuda(cudaMemcpy(&a0, d_a0, sizeof(double), cudaMemcpyDeviceToHost), "D2H a0");
     check_cuda(cudaMemcpy(&a1, d_a1, sizeof(double), cudaMemcpyDeviceToHost), "D2H a1");
 
@@ -1047,7 +1079,8 @@ TEST(KsMultiGridChainDevice, CollocateReturnsFineDensityAndKeepsPotentials)
 {
     const UniformGrid fine = cubic_grid(16, 8.0);
     const UniformGrid coarse = cubic_grid(8, 8.0);
-    const double c0[3] = {4.0, 4.0, 4.0}, c1[3] = {3.5, 4.2, 4.5};
+    const double c0[3] = {4.0, 4.0, 4.0};
+    const double c1[3] = {3.5, 4.2, 4.5};
     const std::vector<DeviceProduct> products0 = {make_ss(4.0, c0, 1.1)};
     const std::vector<DeviceProduct> products1 = {make_ss(0.8, c1, 0.7)};
     auto rho = host_collocate(fine, products0);
@@ -1071,7 +1104,9 @@ TEST(KsMultiGridChainDevice, CollocateReturnsFineDensityAndKeepsPotentials)
     chain.run(levels, counts, nullptr, nullptr, integrals).download();
 
     const double* d_rho = chain.collocate(levels, counts);
-    std::vector<double> density(rho.size()), fine_v(rho.size()), coarse_v(coarse_potential.size());
+    std::vector<double> density(rho.size());
+    std::vector<double> fine_v(rho.size());
+    std::vector<double> coarse_v(coarse_potential.size());
     const auto download = [](std::vector<double>& host, const double* device) {
         check_cuda(cudaMemcpy(host.data(), device, host.size() * sizeof(double), cudaMemcpyDeviceToHost), "D2H");
     };
@@ -1145,7 +1180,8 @@ TEST(KsMultiGridChainDevice, RunMatchesCpuTwoLevelFragmentWithIonAndLocalPotenti
     double* ap[2] = {d_a0, d_a1};
 
     const auto e = chain.run(pp, np, d_ion, d_vloc, ap).download();
-    double a0 = 0.0, a1 = 0.0;
+    double a0 = 0.0;
+    double a1 = 0.0;
     check_cuda(cudaMemcpy(&a0, d_a0, sizeof(double), cudaMemcpyDeviceToHost), "a0");
     check_cuda(cudaMemcpy(&a1, d_a1, sizeof(double), cudaMemcpyDeviceToHost), "a1");
 

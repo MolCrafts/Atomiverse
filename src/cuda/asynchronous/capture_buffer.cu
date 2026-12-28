@@ -27,9 +27,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 namespace
@@ -135,7 +133,7 @@ __global__ void pack_k(const Control* __restrict__ c, unsigned char* __restrict_
     const auto un = static_cast<std::size_t>(n);
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     auto* h = reinterpret_cast<SlotHeader*>(base);
-    const bool valid = !enabled || *enabled;
+    const bool valid = (enabled == nullptr) || ((*enabled) != 0);
     if (i == 0)
         h->valid = valid;
     if (!valid)
@@ -257,8 +255,10 @@ CaptureBuffer::~CaptureBuffer() { release(); }
 std::uint64_t CaptureBuffer::frame_bytes(int n_atoms, CaptureColumns columns, std::uint64_t payload_bytes)
 {
     if (n_atoms < 1)
+    {
         throw std::invalid_argument("cuda::CaptureBuffer::frame_bytes: n_atoms must be >= 1, got " +
                                     std::to_string(n_atoms));
+    }
     return make_layout(n_atoms, columns, payload_bytes).bytes;
 }
 
@@ -292,8 +292,10 @@ void CaptureBuffer::unsubscribe(AsyncConsumer& consumer)
 bool CaptureBuffer::has_consumers() const
 {
     for (auto* s : ledger_.sinks())
+    {
         if (s)
             return true;
+    }
     return false;
 }
 
@@ -347,7 +349,7 @@ void CaptureBuffer::ensure(const BuildContext& ctx)
     {
         if (!sinks[id])
             continue;
-        auto* consumer = static_cast<AsyncConsumer*>(sinks[id]);
+        auto* consumer = dynamic_cast<AsyncConsumer*>(sinks[id]);
         columns = columns | consumer->capture_columns();
         const std::uint64_t bytes = consumer->payload_bytes(ctx);
         s.payload_offset[id] = payload;
@@ -386,10 +388,14 @@ void CaptureBuffer::ensure(const BuildContext& ctx)
         const Frame::Atoms& a = ctx.frame.atoms;
         s.tag.resize(un);
         if (a.tag)
+        {
             ATV_CUDA_CHECK(
                 cudaMemcpyAsync(s.tag.data(), a.tag, un * sizeof(std::int64_t), cudaMemcpyDeviceToHost, s.compute));
+        }
         else
+        {
             std::iota(s.tag.begin(), s.tag.end(), std::int64_t{1});
+        }
         s.has_type = a.type != nullptr;
         s.has_z = a.atomic_number != nullptr;
         s.type.assign(s.has_type ? un : 0, 0);
@@ -397,8 +403,10 @@ void CaptureBuffer::ensure(const BuildContext& ctx)
         if (s.has_type)
             ATV_CUDA_CHECK(cudaMemcpyAsync(s.type.data(), a.type, un * sizeof(int), cudaMemcpyDeviceToHost, s.compute));
         if (s.has_z)
+        {
             ATV_CUDA_CHECK(cudaMemcpyAsync(s.atomic_number.data(), a.atomic_number, un * sizeof(int),
                                            cudaMemcpyDeviceToHost, s.compute));
+        }
         ATV_CUDA_CHECK(cudaStreamSynchronize(s.compute));
     }
     catch (...)
@@ -432,10 +440,10 @@ void CaptureBuffer::launch(AsyncConsumer& consumer, const LaunchContext& ctx, co
     const int id = ledger_.id_of(consumer);
     if (id < 0)
         throw std::logic_error("cuda::CaptureBuffer: " + consumer.capture_name() + " is not subscribed");
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     // Tickets still advance after a terminal vote freezes the device step.
     // Each speculative label needs its own invalid slot, shared by observers.
-    const bool speculative = step && ctx.runtime.opt.batch;
+    const bool speculative = (step != nullptr) && (ctx.runtime.opt.batch != nullptr);
     acquire_k<<<1, 1, 0, stream>>>(s.control, speculative ? nullptr : step, speculative ? ctx.step + offset : offset,
                                    force ? 1 : 0, s.capacity);
     pack_k<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(s.control, s.buffer_dev, s.layout, ctx.frame.atoms,
@@ -508,8 +516,10 @@ void AsyncConsumer::build(const BuildContext& ctx)
 {
     buffer_ = ctx.runtime.capture;
     if (!buffer_)
+    {
         throw std::logic_error(capture_name() + ": an asynchronous consumer needs its driver's capture buffer; "
                                                 "build it through a cuda driver (cuda::md::MD, …)");
+    }
     if (graph_capturable() && !ctx.runtime.device_step)
         throw std::logic_error(capture_name() + ": the backend publishes no device step");
     buffer_->subscribe(*this);
@@ -605,5 +615,4 @@ void AsyncConsumer::consume_capture(const CaptureTicket& ticket)
     delivered_ = ticket.step;
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

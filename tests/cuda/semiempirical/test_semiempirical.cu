@@ -40,8 +40,10 @@ TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergyAndCharges)
     for_each_method([](auto method) {
         auto frame = qm::make_water();
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz, kAtom_charge})
+        {
             for (int i = 0; i < 3; ++i)
                 frame.span(key)[i] = 7;
+        }
         frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = 42;
         method.calc_energy(frame);
         EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), method.last_energy());

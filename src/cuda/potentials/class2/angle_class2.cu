@@ -32,6 +32,6 @@ void AngleClass2::build(const BuildContext& ctx) { state_->build(rows_, tuples(c
 
 void AngleClass2::compute(const LaunchContext& ctx) { state_->launch(ctx, tuples(ctx.frame), EnergyKind::Angle); }
 
-void AngleClass2::destroy(const DestroyContext&) { state_->release(); }
+void AngleClass2::destroy(const DestroyContext& /*ctx*/) { state_->release(); }
 
 } // namespace ATV::cuda

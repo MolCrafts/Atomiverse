@@ -14,12 +14,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace
@@ -43,7 +38,7 @@ __global__ void deform_box(geom_t* __restrict__ box, DeviceState* s, int axis, i
     if (state_frozen(fault))
         return;
     const long long step = current_step(step_ptr, host_step);
-    const double L_prev = static_cast<double>(box[4 * axis]);
+    const auto L_prev = static_cast<double>(box[4 * axis]);
     if (!s->armed)
     {
         s->L0 = L_prev;
@@ -108,7 +103,7 @@ std::vector<DefaultBinding> Deform::default_bindings() const
     return {ATV::make_binding(ATV::md::Phase::initial_integrate, 200)};
 }
 
-void Deform::build(const BuildContext&)
+void Deform::build(const BuildContext& /*ctx*/)
 {
     // Re-arm the activation snapshot: L0 is taken on the next launch.
     state_->release();
@@ -117,7 +112,7 @@ void Deform::build(const BuildContext&)
     ATV_CUDA_CHECK(cudaMemcpy(state_->device, &zero, sizeof(DeviceState), cudaMemcpyHostToDevice));
 }
 
-void Deform::destroy(const DestroyContext&)
+void Deform::destroy(const DestroyContext& /*ctx*/)
 {
     if (state_)
         state_->release();
@@ -127,7 +122,7 @@ void Deform::launch(const LaunchContext& ctx)
 {
     if (!state_ || !state_->device)
         throw std::logic_error("Deform: launch before build");
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     deform_box<<<1, 1, 0, stream>>>(f.box, state_->device, axis_, mode_ == Mode::trate ? 1 : 0, rate_, dt_,
                                     ctx.runtime.device_step, static_cast<long long>(ctx.step), f.force_fault);
@@ -138,6 +133,4 @@ void Deform::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

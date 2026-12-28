@@ -13,13 +13,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
@@ -30,15 +24,19 @@ constexpr int kBlock = 256;
 void check_cufft(cufftResult r, const char* what)
 {
     if (r != CUFFT_SUCCESS)
+    {
         throw std::runtime_error(std::string("cuda::gpw MultigridTransferDevice: ") + what + " failed (cufftResult " +
                                  std::to_string(static_cast<int>(r)) + ")");
+    }
 }
 
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
+    {
         throw std::runtime_error(std::string("cuda::gpw MultigridTransferDevice: ") + what + " failed (" +
                                  cudaGetErrorString(e) + ")");
+    }
 }
 
 int grid_blocks(long nwork)
@@ -111,8 +109,12 @@ __global__ void embed_kernel(const cufftDoubleComplex* __restrict__ Fc, cufftDou
         const int i1 = static_cast<int>(t % nc1);
         const int i0 = static_cast<int>(t / nc1);
 
-        int d0[2], d1[2], d2[2];
-        double w0[2], w1[2], w2[2];
+        int d0[2];
+        int d1[2];
+        int d2[2];
+        double w0[2];
+        double w1[2];
+        double w2[2];
         const int c0 = axis_coarse_to_fine(i0, nc0, nf0, d0, w0);
         const int c1 = axis_coarse_to_fine(i1, nc1, nf1, d1, w1);
         const int c2 = axis_coarse_to_fine(i2, nc2, nf2, d2, w2);
@@ -120,7 +122,9 @@ __global__ void embed_kernel(const cufftDoubleComplex* __restrict__ Fc, cufftDou
         const double vre = scale * Fc[idx].x;
         const double vim = scale * Fc[idx].y;
         for (int a = 0; a < c0; ++a)
+        {
             for (int b = 0; b < c1; ++b)
+            {
                 for (int c = 0; c < c2; ++c)
                 {
                     const double w = w0[a] * w1[b] * w2[c];
@@ -128,6 +132,8 @@ __global__ void embed_kernel(const cufftDoubleComplex* __restrict__ Fc, cufftDou
                     atomicAdd(&Ff[fidx].x, w * vre);
                     atomicAdd(&Ff[fidx].y, w * vim);
                 }
+            }
+        }
     }
 }
 
@@ -144,15 +150,22 @@ __global__ void gather_kernel(const cufftDoubleComplex* __restrict__ Ff, cufftDo
         const int i1 = static_cast<int>(t % nc1);
         const int i0 = static_cast<int>(t / nc1);
 
-        int d0[2], d1[2], d2[2];
-        double w0[2], w1[2], w2[2];
+        int d0[2];
+        int d1[2];
+        int d2[2];
+        double w0[2];
+        double w1[2];
+        double w2[2];
         const int c0 = axis_coarse_to_fine(i0, nc0, nf0, d0, w0);
         const int c1 = axis_coarse_to_fine(i1, nc1, nf1, d1, w1);
         const int c2 = axis_coarse_to_fine(i2, nc2, nf2, d2, w2);
 
-        double re = 0.0, im = 0.0;
+        double re = 0.0;
+        double im = 0.0;
         for (int a = 0; a < c0; ++a)
+        {
             for (int b = 0; b < c1; ++b)
+            {
                 for (int c = 0; c < c2; ++c)
                 {
                     const double w = w0[a] * w1[b] * w2[c];
@@ -160,6 +173,8 @@ __global__ void gather_kernel(const cufftDoubleComplex* __restrict__ Ff, cufftDo
                     re += w * Ff[fidx].x;
                     im += w * Ff[fidx].y;
                 }
+            }
+        }
         Fc[idx].x = re;
         Fc[idx].y = im;
     }
@@ -304,7 +319,4 @@ void device_copy_field(const double* d_x, double* d_y, long n, cudaStream_t stre
     copy_field_kernel<<<b, kBlock, 0, stream>>>(d_x, d_y, n);
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

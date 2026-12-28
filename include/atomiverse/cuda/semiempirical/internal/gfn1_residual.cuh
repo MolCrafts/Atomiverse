@@ -23,10 +23,10 @@ class SccResidual final : public cuda::Criterion
 
   public:
     explicit SccResidual(double tolerance) : threshold_{tolerance} {}
-    std::string name() const override { return "scc_residual"; }
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "scc_residual"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     Verdict verdict(const LoopState& state) override;
-    DevicePolicy device_policy() const override;
+    [[nodiscard]] DevicePolicy device_policy() const override;
 
     // The graph terminates for both success and failure. Retrieval uses
     // the first error to decide whether it can publish the result.
@@ -40,7 +40,7 @@ class SccResidual final : public cuda::Criterion
             error = -5;
         if (result == Verdict::Continue && iterations >= budget)
             error = -4;
-        return !error && result == Verdict::Continue;
+        return (error == 0) && result == Verdict::Continue;
     }
 };
 } // namespace ATV::cuda::semiempirical::internal

@@ -67,7 +67,9 @@ namespace
     molrs::frame_set_column_i32(*fr, "atoms", "tag", ::rust::Slice<const std::int32_t>(tag.data(), tag.size()));
 
     // molpy endpoints are zero-based rows into atoms, whose tags are 10, 11, 12.
-    const std::vector<std::uint64_t> bi = {0}, bj = {1}, bt = {1};
+    const std::vector<std::uint64_t> bi = {0};
+    const std::vector<std::uint64_t> bj = {1};
+    const std::vector<std::uint64_t> bt = {1};
     molrs::frame_set_column_u64(*fr, "bonds", "atomi", ::rust::Slice<const std::uint64_t>(bi.data(), bi.size()));
     molrs::frame_set_column_u64(*fr, "bonds", "atomj", ::rust::Slice<const std::uint64_t>(bj.data(), bj.size()));
     molrs::frame_set_column_u64(*fr, "bonds", "type_id", ::rust::Slice<const std::uint64_t>(bt.data(), bt.size()));

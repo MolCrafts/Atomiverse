@@ -16,9 +16,7 @@
 
 #include <array>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class SpatialGrid
@@ -39,23 +37,23 @@ class SpatialGrid
     /// @param Lx,Ly,Lz  Orthorhombic box edge lengths [Angstrom].
     SpatialGrid(int n_gpus, double Lx, double Ly, double Lz);
 
-    int count() const { return n_; }
-    std::array<int, 3> dims() const { return {dims_[0], dims_[1], dims_[2]}; }
+    [[nodiscard]] int count() const { return n_; }
+    [[nodiscard]] std::array<int, 3> dims() const { return {dims_[0], dims_[1], dims_[2]}; }
 
     /// Cartesian coords of a slot in the dims_ grid.
-    std::array<int, 3> coords(int slot) const;
+    [[nodiscard]] std::array<int, 3> coords(int slot) const;
     /// Owned slab lower / upper bounds [Angstrom] for a slot.
-    std::array<double, 3> sublo(int slot) const;
-    std::array<double, 3> subhi(int slot) const;
+    [[nodiscard]] std::array<double, 3> sublo(int slot) const;
+    [[nodiscard]] std::array<double, 3> subhi(int slot) const;
     /// Neighbor slot across `face` (periodic wrap). May equal `slot` when
     /// dims along that axis == 1 (the slot is its own periodic neighbor).
-    int face_neighbor(int slot, int face) const;
+    [[nodiscard]] int face_neighbor(int slot, int face) const;
 
     /// Owner slot of a position (wrapped into [0,L) first).
-    int owner_of(double x, double y, double z) const;
+    [[nodiscard]] int owner_of(double x, double y, double z) const;
 
     /// Linearize / delinearize Cartesian coords <-> slot (x-fastest).
-    int slot_of(int cx, int cy, int cz) const;
+    [[nodiscard]] int slot_of(int cx, int cy, int cz) const;
 
   private:
     int n_ = 1;
@@ -63,5 +61,4 @@ class SpatialGrid
     double L_[3] = {0, 0, 0};
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

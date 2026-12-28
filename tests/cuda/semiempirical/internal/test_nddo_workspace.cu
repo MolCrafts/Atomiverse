@@ -152,7 +152,7 @@ TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame)
         sei::NddoMetrics m{};
         m.verdict = ATV::Verdict::Converged;
         m.rotation_error = rotation;
-        m.pair_error = !rotation;
+        m.pair_error = static_cast<int>(!rotation);
         ASSERT_EQ(cudaMemcpyAsync(work.metrics, &m, sizeof(m), cudaMemcpyHostToDevice, stream), cudaSuccess);
         work.forces_valid = true;
         EXPECT_THROW(work.publish(frame, stream, false), std::runtime_error);
@@ -211,7 +211,9 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
 
         // Dirichlet second difference couples every adjacent pair of blocks.
         // Eigenvalues are 2 - 2 cos(j pi/(n+1)), spectral norm below four.
-        std::vector<double> a(n * n), vectors(n * n), values(n);
+        std::vector<double> a(n * n);
+        std::vector<double> vectors(n * n);
+        std::vector<double> values(n);
         const auto bytes = a.size() * sizeof(double);
         sei::NddoMetrics status{};
         // Reverse the coupling on replay. The spectrum is unchanged but
@@ -234,14 +236,16 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
                 cudaMemcpyAsync(values.data(), work.eigenvalues, n * sizeof(double), cudaMemcpyDeviceToHost, stream),
                 cudaSuccess);
             ASSERT_EQ(cudaMemcpyAsync(vectors.data(), work.c, bytes, cudaMemcpyDeviceToHost, stream), cudaSuccess);
-            const double one = 1., zero = 0.;
+            const double one = 1.;
+            const double zero = 0.;
             sei::check_blas(cublasDgemm(work.blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, work.c, n, work.c, n, &zero,
                                         work.f, n));
             ASSERT_EQ(cudaMemcpyAsync(a.data(), work.f, bytes, cudaMemcpyDeviceToHost, stream), cudaSuccess);
             ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
             ASSERT_EQ(status.eigen_info, 0);
             ASSERT_TRUE(std::is_sorted(values.begin(), values.end()));
-            double orthogonal = 0., residual = 0.;
+            double orthogonal = 0.;
+            double residual = 0.;
             for (int j = 0; j < n; ++j)
             {
                 ASSERT_NEAR(values[j], 2. - 2. * std::abs(coupling) * std::cos((j + 1) * std::acos(-1.) / (n + 1)),
@@ -254,7 +258,7 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
                                      coupling * (i + 1 < n ? vectors[k + 1] : 0.);
                     norm += r * r;
                     ASSERT_TRUE(std::isfinite(a[k]));
-                    orthogonal = std::max(orthogonal, std::abs(a[k] - (i == j)));
+                    orthogonal = std::max(orthogonal, std::abs(a[k] - static_cast<double>(i == j)));
                 }
                 ASSERT_TRUE(std::isfinite(norm));
                 residual = std::max(residual, std::sqrt(norm) / 4.);
@@ -417,7 +421,7 @@ TEST_F(NddoWorkspace, ConstructorRejectsInvalidMethod)
     EXPECT_THROW(sei::NddoWorkspace(static_cast<SemiEmpiricalMethod>(-1)), std::invalid_argument);
 }
 
-#if defined(ATV_CUDA_PRECISION_DOUBLE)
+#ifdef ATV_CUDA_PRECISION_DOUBLE
 TEST_F(NddoWorkspace, ReleaseClearsOutputViewsBeforeResizing)
 {
     prepare_hydrogen();
@@ -455,13 +459,13 @@ TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes)
 TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges)
 {
     prepare_trimer();
-    cudaGraph_t graph;
+    cudaGraph_t graph = nullptr;
     ASSERT_EQ(cudaGraphCreate(&graph, 0), cudaSuccess);
     ASSERT_EQ(cudaStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal),
               cudaSuccess);
     work.diagonalize(stream);
     ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
-    cudaGraphExec_t exec;
+    cudaGraphExec_t exec = nullptr;
     ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
     // The narrow beta gap cannot be resolved within the SP2 budget.
     // Reverse the level order to rule out reuse of the first projector.
@@ -495,9 +499,9 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges)
             EXPECT_DOUBLE_EQ(bound, std::max(1.0, std::abs(middle)));
         for (int i = 0; i < 18; ++i)
         {
-            double expected = double(i == 0 || i == 4 || i == (middle < -1 ? 13 : 9));
+            auto expected = static_cast<double>(i == 0 || i == 4 || i == (middle < -1 ? 13 : 9));
             if (middle == 1.)
-                expected = i % 9 == 4 ? double(i == 4) : (i % 9 % 2 == 0 ? 0.5 : 0.);
+                expected = i % 9 == 4 ? static_cast<double>(i == 4) : (i % 9 % 2 == 0 ? 0.5 : 0.);
             EXPECT_NEAR(result[i], expected, 1e-13);
         }
     }
@@ -596,7 +600,9 @@ TEST_F(NddoWorkspace, CheckSumsBothPhysicalSpinEnergiesBeforeMixing)
     prepare_trimer();
     sei::NddoMetrics initial{};
     initial.nuclear_energy = 7;
-    double p[27]{}, h[9]{}, f[18]{};
+    double p[27]{};
+    double h[9]{};
+    double f[18]{};
     p[9] = p[17] = p[22] = 1;
     h[0] = h[4] = h[8] = -2;
     f[0] = -3;
@@ -625,7 +631,8 @@ TEST_F(NddoWorkspace, CheckMixesBothSpinsWithCommonPulayWeights)
     ASSERT_EQ(cudaMemcpyAsync(work.p, p, sizeof(p), cudaMemcpyHostToDevice, stream), cudaSuccess);
     // Orthogonal errors in opposite spins with squared norms in ratio 1:4.
     // Minimize w0² + 4 w1² subject to w0 + w1 = 1.
-    double first[18]{}, second[18]{};
+    double first[18]{};
+    double second[18]{};
     first[2] = first[6] = 1;
     second[11] = second[15] = 2;
     for (const auto* f : {first, second})

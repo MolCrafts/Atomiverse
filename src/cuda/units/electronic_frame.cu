@@ -96,12 +96,14 @@ __global__ void export_frame(Frame source, Frame target, Scales s, bool forces)
     const fixed_t* input[3] = {source.atoms.fx, source.atoms.fy, source.atoms.fz};
     fixed_t* output[3] = {target.atoms.fx, target.atoms.fy, target.atoms.fz};
     for (int k = 0; k < 3; ++k)
+    {
         if (output[k])
         {
             const double value = decode_force<double>(input[k][i]) / s.force;
             if (!encode_force(value, output[k][i]))
                 raise_force_fault(target.force_fault, ForceFault::kConversion, i);
         }
+    }
 }
 } // namespace
 struct ElectronicFrame::Storage

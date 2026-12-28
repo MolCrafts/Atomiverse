@@ -72,11 +72,11 @@ TEST(FixFreeze, InitializeForcesProjectsOnlyWallRows)
     ASSERT_TRUE(ATV::cuda::encode_force(17.0 + 0x1p-33, forces[0]));
     ASSERT_TRUE(ATV::cuda::encode_force(23.0 + 0x1p-33, forces[1]));
     auto& a = input.frame.atoms;
-    for (auto axis : {a.fx, a.fy, a.fz})
+    for (auto* axis : {a.fx, a.fy, a.fz})
         ATV_CUDA_CHECK(cudaMemcpyAsync(axis, forces, sizeof(forces), cudaMemcpyHostToDevice, input.stream));
     wall.initialize_forces({input.context, input.frame, slot_of(md::Phase::post_force), 0});
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
-    for (auto axis : {a.fx, a.fy, a.fz})
+    for (auto* axis : {a.fx, a.fy, a.fz})
     {
         ATV::cuda::fixed_t result[2];
         ATV_CUDA_CHECK(cudaMemcpy(result, axis, sizeof(result), cudaMemcpyDeviceToHost));
@@ -116,8 +116,10 @@ TEST(FixFreeze, LaunchFinalIntegrateProjectsOnlyVelocityLikeCpu)
     auto actual = f;
     ATV::cuda::to_cpu(input.frame, actual);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         for (int i = 0; i < 2; ++i)
             EXPECT_EQ(actual.span(key)[i], f.span(key)[i]);
+    }
 }
 
 TEST(FixFreeze, LaunchPreservesStateAfterForceFault)
@@ -178,8 +180,10 @@ TEST(FixFreeze, LaunchRestoresReorderedRowsLikeCpu)
     auto actual = f;
     ATV::cuda::to_cpu(moved.frame, actual);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         for (int i = 0; i < 3; ++i)
             EXPECT_EQ(actual.span(key)[i], static_cast<ATV::cuda::mixed_t>(f.span(key)[i]));
+    }
 }
 
 TEST(FixFreeze, LaunchFaultsOnUnknownFrozenTag)

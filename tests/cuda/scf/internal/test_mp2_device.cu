@@ -37,10 +37,16 @@ struct Input
                 coefficients[mu + p * n] = 0.2 * std::sin(1.0 + mu + 2.0 * p) + (mu == p ? 0.8 : 0.0);
         }
         for (int s = 0; s < n; ++s)
+        {
             for (int l = 0; l < n; ++l)
+            {
                 for (int v = 0; v < n; ++v)
+                {
                     for (int m = 0; m < n; ++m)
                         eri[m + n * (v + n * (l + n * s))] = 0.005 * (1 + m + 2 * v + 3 * l + 5 * s + 0.1 * m * s);
+                }
+            }
+        }
         ATV_CUDA_CHECK(cudaStreamCreate(&stream));
         ATV_CUDA_CHECK(cudaMalloc(&ws.C, coefficients.size() * sizeof(double)));
         ATV_CUDA_CHECK(cudaMalloc(&ws.ERI, eri.size() * sizeof(double)));
@@ -78,7 +84,7 @@ struct Input
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
-    double energy_ev() const
+    [[nodiscard]] double energy_ev() const
     {
         ATV::SystemScalars scalars{};
         ATV_CUDA_CHECK(cudaMemcpyAsync(&scalars, frame.scalars, sizeof(scalars), cudaMemcpyDeviceToHost, stream));
@@ -86,16 +92,24 @@ struct Input
         return scalars.energy;
     }
 
-    double integral(int i, int a, int j, int b) const
+    [[nodiscard]] double integral(int i, int a, int j, int b) const
     {
         double value = 0.0;
         const int n = ws.n;
         for (int s = 0; s < n; ++s)
+        {
             for (int l = 0; l < n; ++l)
+            {
                 for (int v = 0; v < n; ++v)
+                {
                     for (int m = 0; m < n; ++m)
+                    {
                         value += eri[m + n * (v + n * (l + n * s))] * coefficients[m + n * i] *
                                  coefficients[v + n * a] * coefficients[l + n * j] * coefficients[s + n * b];
+                    }
+                }
+            }
+        }
         return value;
     }
 };
@@ -104,7 +118,8 @@ TEST(MP2Device, EvaluateMatchesDirectFourIndexSum)
 {
     Input input(5, 3);
     constexpr int frozen = 1;
-    constexpr double os_scale = 1.2, ss_scale = 1.0 / 3.0;
+    constexpr double os_scale = 1.2;
+    constexpr double ss_scale = 1.0 / 3.0;
     ATV::cuda::scf::internal::MP2Device mp2;
     mp2.build(input.ws, frozen, os_scale, ss_scale, 1u << 20, input.frame, input.stream);
     mp2.begin(input.frame, true, input.stream);
@@ -113,10 +128,14 @@ TEST(MP2Device, EvaluateMatchesDirectFourIndexSum)
     mp2.evaluate(input.ws, input.frame, input.stream);
     double reference = 0.0;
     const auto got = mp2.result(input.stream, reference);
-    double os = 0.0, ss = 0.0;
+    double os = 0.0;
+    double ss = 0.0;
     for (int i = frozen; i < input.ws.n_occ; ++i)
+    {
         for (int j = frozen; j < input.ws.n_occ; ++j)
+        {
             for (int a = input.ws.n_occ; a < input.ws.n; ++a)
+            {
                 for (int b = input.ws.n_occ; b < input.ws.n; ++b)
                 {
                     const double direct = input.integral(i, a, j, b);
@@ -125,6 +144,9 @@ TEST(MP2Device, EvaluateMatchesDirectFourIndexSum)
                     os += direct * direct / denom;
                     ss += direct * (direct - exchange) / denom;
                 }
+            }
+        }
+    }
     EXPECT_NEAR(got.e_corr_os, os, 1e-11);
     EXPECT_NEAR(got.e_corr_ss, ss, 1e-11);
     EXPECT_NEAR(got.e_corr, os_scale * os + ss_scale * ss, 1e-11);
@@ -141,19 +163,25 @@ TEST(MP2Device, EvaluateMatchesCpuUnrestrictedRectangularSpinBlocks)
     // The two transform buffers need about 500 KiB per occupied
     // column. Fit two, forcing a one-column alpha tail.
     constexpr int n = 32;
-    Input a(n, 3), b(n, 2);
+    Input a(n, 3);
+    Input b(n, 2);
     internal::IntegralWorkspace ints;
     ints.ERI.resize({n, n, n, n});
-    RealMatrix ca = RealMatrix::from_shape({n, n}), cb = ca;
+    RealMatrix ca = RealMatrix::from_shape({n, n});
+    RealMatrix cb = ca;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
         {
             ca(i, j) = a.coefficients[i + n * j];
             cb(i, j) = b.coefficients[i + n * j] = a.coefficients[n - 1 - i + n * j];
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                     ints.ERI(i, j, k, l) = a.eri[i + n * (j + n * (k + n * l))];
+            }
         }
+    }
     ATV_CUDA_CHECK(
         cudaMemcpyAsync(b.ws.C, b.coefficients.data(), n * n * sizeof(double), cudaMemcpyHostToDevice, a.stream));
     // With no beta electrons only the alpha exchange block survives.
@@ -162,7 +190,8 @@ TEST(MP2Device, EvaluateMatchesCpuUnrestrictedRectangularSpinBlocks)
     for (int occupied : {2, 0})
     {
         SCOPED_TRACE(occupied);
-        RealVector fa = xt::zeros<double>({n}), fb = fa;
+        RealVector fa = xt::zeros<double>({n});
+        RealVector fb = fa;
         fa(0) = fa(1) = fa(2) = 1;
         for (int j = 0; j < occupied; ++j)
             fb(j) = 1;

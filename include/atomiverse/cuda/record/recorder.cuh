@@ -16,9 +16,7 @@
 #include "atomiverse/cpu/io/frame_writer.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief XYZ trajectory recorder.
@@ -56,11 +54,11 @@ class XyzRecorder : public AsyncRecorder
     XyzRecorder(XyzRecorder&&) noexcept = default;
     XyzRecorder& operator=(XyzRecorder&&) noexcept = default;
 
-    std::string name() const override { return "xyz_recorder"; }
-    std::string capture_name() const override { return "cuda::XyzRecorder: writing '" + filename_ + "'"; }
-    int frequency() const override { return every_; }
+    [[nodiscard]] std::string name() const override { return "xyz_recorder"; }
+    [[nodiscard]] std::string capture_name() const override { return "cuda::XyzRecorder: writing '" + filename_ + "'"; }
+    [[nodiscard]] int frequency() const override { return every_; }
 
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns c;
         c.positions = true;
@@ -71,9 +69,11 @@ class XyzRecorder : public AsyncRecorder
     void on_build(const BuildContext& ctx) override
     {
         if (!ctx.frame.atoms.atomic_number)
+        {
             throw std::invalid_argument(std::string("cuda::XyzRecorder: device frame has no species "
                                                     "column; ") +
                                         atom_field_how_to("atomic_number"));
+        }
         // First frame of each build truncates any pre-existing file.
         wrote_any_ = false;
     }
@@ -102,5 +102,4 @@ class XyzRecorder : public AsyncRecorder
     bool wrote_any_ = false;           ///< false = next write truncates
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

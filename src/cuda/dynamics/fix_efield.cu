@@ -21,11 +21,7 @@
 #include <cstdint>
 #include <cstring>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 namespace
 {
@@ -71,7 +67,7 @@ __global__ void efield_k(const pos_t* __restrict__ x, const pos_t* __restrict__ 
     acc_t u = 0;
     if (i < n)
     {
-        const double qi = static_cast<double>(charge[i]);
+        const auto qi = static_cast<double>(charge[i]);
         const double fxi = qi * ex;
         const double fyi = qi * ey;
         const double fzi = qi * ez;
@@ -91,12 +87,16 @@ __global__ void efield_k(const pos_t* __restrict__ x, const pos_t* __restrict__ 
                                  static_cast<double>(load_position(z, zc, i))};
             double nimg[3] = {0, 0, 0};
             if (image != nullptr)
+            {
                 for (int d = 0; d < 3; ++d)
                     nimg[d] = static_cast<double>(image[3 * i + d]);
+            }
             double ru[3];
             for (int a = 0; a < 3; ++a)
+            {
                 ru[a] =
                     r[a] + box.cell[3 * a] * nimg[0] + box.cell[3 * a + 1] * nimg[1] + box.cell[3 * a + 2] * nimg[2];
+            }
             u = -(fxi * ru[0] + fyi * ru[1] + fzi * ru[2]);
         }
     }
@@ -119,7 +119,7 @@ __global__ void efield_subtract_k(const force_t* __restrict__ charge, double* __
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    const double qi = static_cast<double>(charge[i]);
+    const auto qi = static_cast<double>(charge[i]);
     fx[i] -= qi * ex;
     fy[i] -= qi * ey;
     fz[i] -= qi * ez;
@@ -139,7 +139,7 @@ void launch_field(const LaunchContext& ctx, double ex, double ey, double ez, Sch
     const int n = f.n_local();
     if (n == 0)
         return;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto& a = f.atoms;
     efield_k<Schedule><<<grid_size(n), kDefaultBlock, 0, stream>>>(
         a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.charge, a.image, a.fx, a.fy, a.fz, f.force_fault,
@@ -181,6 +181,4 @@ void FixEfield::subtract_drive_force(const LaunchContext& ctx, int n, double* fx
         ctx.frame.atoms.charge, fx, fy, fz, field_units_(Ex_), field_units_(Ey_), field_units_(Ez_), n);
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

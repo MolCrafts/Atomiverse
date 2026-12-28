@@ -66,8 +66,10 @@ struct DeviceInput
     {
         ATV::cuda::geom_t cell[9];
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell[3 * i + j] = source.box.cell()(i, j);
+        }
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { ATV::cuda::destroy(frame); }
@@ -170,7 +172,9 @@ TEST(FixCSVR, LaunchWithComBiasKeepsGroupMomentum)
     ATV::cuda::to_cpu(input.frame, out);
     th.destroy({input.context, input.frame});
     const cpu::Frame start = mixture();
-    double p0 = 0, p1 = 0, other = 0;
+    double p0 = 0;
+    double p1 = 0;
+    double other = 0;
     for (int i = 0; i < out.nlocal(); ++i)
     {
         if (start.span(kAtom_type)[i] == 3)
@@ -180,7 +184,7 @@ TEST(FixCSVR, LaunchWithComBiasKeepsGroupMomentum)
         }
         else
         {
-            other += std::fabs(out.span(kAtom_vx)[i] - ATV::cuda::mixed_t(start.span(kAtom_vx)[i]));
+            other += std::fabs(out.span(kAtom_vx)[i] - static_cast<ATV::cuda::mixed_t>(start.span(kAtom_vx)[i]));
         }
     }
     EXPECT_NEAR(p1, p0, 1e3 * kTol);

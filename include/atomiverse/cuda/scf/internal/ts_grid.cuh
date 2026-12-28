@@ -5,18 +5,17 @@
 #include "atomiverse/cpu/scf/tkatchenko_scheffler.h"
 #include "atomiverse/cuda/scf/internal/ts_pairs.cuh"
 #include "atomiverse/cuda/scf/internal/ts_response.cuh"
-namespace ATV::cuda::scf
-{
-namespace internal
+
+namespace ATV::cuda::scf::internal
 {
 class TsGrid
 {
   public:
     TsGrid(const cpu::Frame& frame, double sr, double damping);
     ~TsGrid();
-    void prepare(const SCFWorkspace&, cudaStream_t);
-    void evaluate(const SCFWorkspace&);
-    cpu::scf::TkatchenkoScheffler::Correction retrieve() const;
+    void prepare(const SCFWorkspace& /*w*/, cudaStream_t /*s*/);
+    void evaluate(const SCFWorkspace& /*w*/);
+    [[nodiscard]] cpu::scf::TkatchenkoScheffler::Correction retrieve() const;
 
   private:
     using Neutral = cpu::scf::internal::NeutralAtom;
@@ -39,5 +38,4 @@ class TsGrid
     thrust::device_vector<int> invalid;
     thrust::device_vector<double> volumes, gradient, phi, product, potential, adjustments;
 };
-} // namespace internal
-} // namespace ATV::cuda::scf
+} // namespace ATV::cuda::scf::internal

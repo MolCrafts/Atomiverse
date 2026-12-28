@@ -35,7 +35,8 @@ TEST(XDM, RunMatchesCpuForLocalizedRestrictedOrbital)
         match(device.calc_energy(frame, det), host.calc_energy(frame, det));
         for (int i = 0; i < n; ++i)
         {
-            const auto a = device.atoms()[i], b = host.atoms()[i];
+            const auto a = device.atoms()[i];
+            const auto b = host.atoms()[i];
             match(a.m1, b.m1);
             match(a.m2, b.m2);
             match(a.m3, b.m3);
@@ -46,7 +47,8 @@ TEST(XDM, RunMatchesCpuForLocalizedRestrictedOrbital)
                 match(device.forces()[i][k], host.forces()[i][k]);
             for (int j = 0; j <= i; ++j)
             {
-                const auto p = device.pair(i, j), q = host.pair(i, j);
+                const auto p = device.pair(i, j);
+                const auto q = host.pair(i, j);
                 match(p.c6, q.c6);
                 match(p.c8, q.c8);
                 match(p.c10, q.c10);

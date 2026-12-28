@@ -21,14 +21,14 @@ class Ewald2D final : public Pair
     Ewald2D(Ewald2D&&) noexcept;
     /// @brief Identify the interaction.
     /// @return Component name.
-    std::string name() const override { return "ewald/2d"; }
+    [[nodiscard]] std::string name() const override { return "ewald/2d"; }
     /// @brief Report CUDA graph support.
     /// @return True for the fixed slab.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Check whether cached modes and tile charges remain valid.
     /// @param changes Frame edits since the last evaluation.
     /// @return False if identity, cell or charge changed.
-    bool supports_input_changes(InputChange changes) const override
+    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
     {
         return !has_input_change(changes, InputChange::Identity | InputChange::Cell | InputChange::Charge);
     }

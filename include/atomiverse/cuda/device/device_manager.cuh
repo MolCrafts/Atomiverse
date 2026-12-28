@@ -14,9 +14,7 @@
 
 #include <memory>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class DeviceManager
@@ -32,21 +30,21 @@ class DeviceManager
     DeviceManager& operator=(const DeviceManager&) = delete;
 
     /// Number of GPUs this manager owns.
-    int count() const;
+    [[nodiscard]] int count() const;
 
     /// CUDA device id (the value passed to cudaSetDevice) for slot `i`.
-    int device_id(int i) const;
+    [[nodiscard]] int device_id(int i) const;
 
     /// Per-device main / deferrable streams (cudaStream_t as void*, matching
     /// cuda::Context's stream convention).
-    void* stream(int i) const;
-    void* defer_stream(int i) const;
+    [[nodiscard]] void* stream(int i) const;
+    [[nodiscard]] void* defer_stream(int i) const;
 
     /// True iff peer access slot a -> slot b was successfully enabled (P2P).
-    bool peer_enabled(int a, int b) const;
+    [[nodiscard]] bool peer_enabled(int a, int b) const;
 
     /// True iff every owned pair has peer access (full NVLink mesh).
-    bool all_peers_enabled() const;
+    [[nodiscard]] bool all_peers_enabled() const;
 
     /// cudaSetDevice(device_id(i)); throws on error.
     void set_device(int i) const;
@@ -56,5 +54,4 @@ class DeviceManager
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

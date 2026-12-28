@@ -13,13 +13,7 @@
 
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 
 /// @brief Minimal execution context threaded through the SCF step helpers.
@@ -31,7 +25,4 @@ struct SolverContext
     int step;           ///< SCF iteration index (0 for build/destroy).
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

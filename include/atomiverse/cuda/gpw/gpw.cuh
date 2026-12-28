@@ -56,13 +56,12 @@ namespace gaussian_core
 {
 class Model;
 }
-namespace cuda
-{
-namespace gpw
+
+namespace cuda::gpw
 {
 
 /// @brief Result type shared verbatim with the CPU method (energy in Hartree).
-using GpwResult = ::ATV::cpu::gpw::GpwResult;
+using ::ATV::cpu::gpw::GpwResult;
 struct GpwLoopState;
 namespace internal
 {
@@ -100,7 +99,7 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode, pu
     GpwDft(const GpwDft&) = delete;
     GpwDft& operator=(const GpwDft&) = delete;
     /// Move an unattached method; a live Runtime binding rejects moves.
-    GpwDft(GpwDft&&);
+    GpwDft(GpwDft&& /*other*/) noexcept;
     GpwDft& operator=(GpwDft&&) = delete;
 
     /// @brief Validate against a Frame and copy its orthorhombic cell.
@@ -219,6 +218,6 @@ class GpwDft : public cuda::Driver<ATV::gpw::Phase>, public cuda::DriverNode, pu
     std::unique_ptr<DeviceState> device_; ///< Freed with the owning stream.
 };
 
-} // namespace gpw
-} // namespace cuda
+} // namespace cuda::gpw
+
 } // namespace ATV

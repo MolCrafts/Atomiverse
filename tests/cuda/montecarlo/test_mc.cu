@@ -11,7 +11,7 @@
 namespace
 {
 using namespace ATV;
-using Trial = ATV::cuda::mc::internal::Trial;
+using ATV::cuda::mc::internal::Trial;
 
 struct Replay final : ATV::cuda::mc::TranslateMove
 {
@@ -19,7 +19,7 @@ struct Replay final : ATV::cuda::mc::TranslateMove
 
     // Empty trial, downhill across x, then reject the reverse crossing.
     Trial sequence[3] = {{-1, {}, 0}, {1, {0.5, 0, 0}, 0.9}, {1, {-0.5, 0, 0}, 0.9}};
-    std::span<const Trial> trials() const override { return sequence; }
+    [[nodiscard]] std::span<const Trial> trials() const override { return sequence; }
 };
 
 TEST(MC, ResolvePublishesCommittedWordsAfterRollback)
@@ -30,7 +30,8 @@ TEST(MC, ResolvePublishesCommittedWordsAfterRollback)
     fixed_t expected[6];
     for (int i = 0; i < 6; ++i)
         ASSERT_TRUE(ATV::cuda::encode_force((i - 3.5) / 7, expected[i]));
-    thrust::device_vector<fixed_t> live(expected, expected + 6), saved(6);
+    thrust::device_vector<fixed_t> live(expected, expected + 6);
+    thrust::device_vector<fixed_t> saved(6);
     ATV::cuda::Frame::Atoms atoms{};
     atoms.fx = raw_pointer_cast(live.data());
     atoms.fy = atoms.fx + 2;
@@ -76,9 +77,9 @@ TEST(MC, RunRejectsInvalidReplayBeforeDispatch)
     struct Reader final : ATV::cuda::Component
     {
         int samples = 0;
-        std::string name() const override { return "reader"; }
-        Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
-        void launch(const ATV::cuda::LaunchContext&) override { ++samples; }
+        [[nodiscard]] std::string name() const override { return "reader"; }
+        [[nodiscard]] Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
+        void launch(const ATV::cuda::LaunchContext& /*ctx*/) override { ++samples; }
     } reader;
     cpu::Frame f(2);
     f.box = cpu::Box::cubic(12);

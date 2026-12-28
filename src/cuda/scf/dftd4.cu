@@ -42,7 +42,9 @@ struct View
     __device__ double delta(int i, int j, int axis) const { return xyz[axis * n + i] - xyz[axis * n + j]; }
     __device__ double squared(int i, int j) const
     {
-        double x = delta(i, j, 0), y = delta(i, j, 1), z = delta(i, j, 2);
+        double x = delta(i, j, 0);
+        double y = delta(i, j, 1);
+        double z = delta(i, j, 2);
         return x * x + y * y + z * z;
     }
 };
@@ -56,7 +58,9 @@ __device__ double electronegativity(double a, double b)
 // One block writes one contiguous column of the symmetric EEQ system.
 __global__ void assemble(View v, double charge)
 {
-    int i = blockIdx.x, n = v.n, m = n + 1;
+    int i = blockIdx.x;
+    int n = v.n;
+    int m = n + 1;
     const auto& a = v.element(i);
     ::cuda::std::array<double, 2> local{};
     for (int j = threadIdx.x; j < n; j += threads)
@@ -64,7 +68,8 @@ __global__ void assemble(View v, double charge)
         if (i == j)
             continue;
         const auto& b = v.element(j);
-        double x = v.squared(i, j), r = sqrt(x);
+        double x = v.squared(i, j);
+        double r = sqrt(x);
         double gam = 1 / (a.rad * a.rad + b.rad * b.rad);
         v.matrix[i * m + j] = erf(sqrt(x * gam)) / r;
         if (x <= 900 && x >= 1e-12)
@@ -76,7 +81,7 @@ __global__ void assemble(View v, double charge)
         }
     }
     using Reduce = cub::BlockReduce<::cuda::std::array<double, 2>, threads>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     auto totals = Reduce(temp).Reduce(local, SumComponents<double, 2>{});
     if (threadIdx.x == 0)
     {
@@ -103,11 +108,15 @@ __global__ void weights(View v, Parameters p)
     if (i >= v.n)
         return;
     const auto& a = v.element(i);
-    double norm = 0, dnorm = 0, maxcn = 0;
+    double norm = 0;
+    double dnorm = 0;
+    double maxcn = 0;
     for (int r = 0; r < a.count; ++r)
     {
         const auto& ref = v.states[a.offset + r];
-        double d = v.cn[i] - ref.cn, w = 0, dw = 0;
+        double d = v.cn[i] - ref.cn;
+        double w = 0;
+        double dw = 0;
         maxcn = fmax(maxcn, ref.cn);
         for (int k = 1; k <= ref.multiplicity; ++k)
         {
@@ -125,7 +134,8 @@ __global__ void weights(View v, Parameters p)
     {
         const auto& ref = v.states[a.offset + r];
         int idx = r * v.n + i;
-        double w = fabs(maxcn - ref.cn) < 1e-12 ? 1 : 0, dw = 0;
+        double w = fabs(maxcn - ref.cn) < 1e-12 ? 1 : 0;
+        double dw = 0;
         if (norm > 1e-150)
         {
             w = v.weight[idx] / norm;
@@ -148,7 +158,8 @@ __global__ void weights(View v, Parameters p)
 // products give C6 and both partial derivatives for atom i.
 __global__ void pairs(View v, Parameters p)
 {
-    int i = blockIdx.x, n = v.n;
+    int i = blockIdx.x;
+    int n = v.n;
     const auto& a = v.element(i);
     ::cuda::std::array<double, 6> row{};
     for (int j = threadIdx.x; j < n; j += threads)
@@ -161,10 +172,15 @@ __global__ void pairs(View v, Parameters p)
         if (i == j || x > 3600 || x < 1e-24)
             continue;
         const auto& b = v.element(j);
-        double c = 0, dc = 0, dq = 0, cn = 0, dcn = 0;
+        double c = 0;
+        double dc = 0;
+        double dq = 0;
+        double cn = 0;
+        double dcn = 0;
         for (int r = 0; r < a.count; ++r)
         {
-            double charged = 0, neutral = 0;
+            double charged = 0;
+            double neutral = 0;
             for (int s = 0; s < b.count; ++s)
             {
                 double coeff = v.coeff[(a.offset + r) * v.stride + b.offset + s];
@@ -189,8 +205,10 @@ __global__ void pairs(View v, Parameters p)
             v.dc6[ij] = dcn;
             v.r0[ij] = radius;
         }
-        double r6 = x * x * x, r8 = r6 * x;
-        double t6 = 1 / (r6 + pow(radius, 6)), t8 = 1 / (r8 + pow(radius, 8));
+        double r6 = x * x * x;
+        double r8 = r6 * x;
+        double t6 = 1 / (r6 + pow(radius, 6));
+        double t8 = 1 / (r8 + pow(radius, 8));
         double factor = -p.s6 * t6 - p.s8 * ratio * t8;
         double radial = -c * (6 * p.s6 * r6 * t6 * t6 + 8 * p.s8 * ratio * r8 * t8 * t8) / x;
         row[0] += 0.5 * c * factor;
@@ -200,7 +218,7 @@ __global__ void pairs(View v, Parameters p)
             row[3 + k] += radial * v.delta(i, j, k);
     }
     using Reduce = cub::BlockReduce<::cuda::std::array<double, 6>, threads>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     auto sum = Reduce(temp).Reduce(row, SumComponents<double, 6>{});
     if (threadIdx.x == 0)
     {
@@ -221,8 +239,9 @@ __global__ void adjacency(View v)
     for (int base = i + 1; base < v.n; base += threads)
     {
         int j = base + threadIdx.x;
-        int valid = j < v.n && v.distance2[i * v.n + j] > 0;
-        int offset, total;
+        int valid = static_cast<int>(j < v.n && v.distance2[i * v.n + j] > 0);
+        int offset;
+        int total;
         Scan(temp).ExclusiveSum(valid, offset, total);
         if (valid)
             v.neighbors[i * v.n + count + offset] = j;
@@ -237,18 +256,26 @@ __global__ void adjacency(View v)
 // enforces i < j < k. Test jk independently to close the triangle.
 __global__ void triples(View v, double s9)
 {
-    int i = blockIdx.x, n = v.n;
+    int i = blockIdx.x;
+    int n = v.n;
     for (int u = blockIdx.y; u < v.degree[i]; u += gridDim.y)
     {
-        int j = v.neighbors[i * n + u], ij = i * n + j;
+        int j = v.neighbors[i * n + u];
+        int ij = i * n + j;
         for (int t = u + 1 + threadIdx.x; t < v.degree[i]; t += threads)
         {
-            int k = v.neighbors[i * n + t], ik = i * n + k, jk = j * n + k;
-            double x = v.distance2[ij], y = v.distance2[jk], z = v.distance2[ik];
+            int k = v.neighbors[i * n + t];
+            int ik = i * n + k;
+            int jk = j * n + k;
+            double x = v.distance2[ij];
+            double y = v.distance2[jk];
+            double z = v.distance2[ik];
             if (y == 0)
                 continue;
-            double prod = x * y * z, root = sqrt(prod);
-            double inv3 = 1 / (prod * root), inv5 = inv3 / prod;
+            double prod = x * y * z;
+            double root = sqrt(prod);
+            double inv3 = 1 / (prod * root);
+            double inv5 = inv3 / prod;
             double radius = v.r0[ij] * v.r0[jk] * v.r0[ik];
             double damp = 1 / (1 + 6 * pow(radius / root, 16.0 / 3));
             double poly = (x + y - z) * (x - y + z) * (-x + y + z);
@@ -274,7 +301,8 @@ __global__ void triples(View v, double s9)
 
 __global__ void neutral_response(View v)
 {
-    int i = blockIdx.x, n = v.n;
+    int i = blockIdx.x;
+    int n = v.n;
     ::cuda::std::array<double, 2> row{};
     for (int j = threadIdx.x; j < n; j += threads)
     {
@@ -288,7 +316,7 @@ __global__ void neutral_response(View v)
             row[1] += 0.5 * e * v.dc6[i * n + j] / v.c6[ij];
     }
     using Reduce = cub::BlockReduce<::cuda::std::array<double, 2>, threads>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     auto sum = Reduce(temp).Reduce(row, SumComponents<double, 2>{});
     if (threadIdx.x == 0)
     {
@@ -299,21 +327,25 @@ __global__ void neutral_response(View v)
 
 __global__ void response(View v, bool atm)
 {
-    int i = blockIdx.x, n = v.n;
+    int i = blockIdx.x;
+    int n = v.n;
     const auto& a = v.element(i);
     ::cuda::std::array<double, 3> row{};
     for (int j = threadIdx.x; j < n; j += threads)
     {
         if (i == j)
             continue;
-        double x = v.squared(i, j), r = sqrt(x);
+        double x = v.squared(i, j);
+        double r = sqrt(x);
         const auto& b = v.element(j);
-        double beta = 1 / sqrt(a.rad * a.rad + b.rad * b.rad), br = beta * r;
+        double beta = 1 / sqrt(a.rad * a.rad + b.rad * b.rad);
+        double br = beta * r;
         double dm = 2 * beta * exp(-br * br) / (sqrt_pi * r) - erf(br) / x;
         double radial = dm * (v.lambda[i] * v.q[j] + v.lambda[j] * v.q[i]);
         if (x <= 900 && x >= 1e-12)
         {
-            double rc = a.cov + b.cov, u = -7.5 * (r - rc) / rc;
+            double rc = a.cov + b.cov;
+            double u = -7.5 * (r - rc) / rc;
             double de = v.lambda[i] * v.rhs_prime[i] + v.lambda[j] * v.rhs_prime[j] +
                         electronegativity(a.en, b.en) * (v.dedcn[i] + v.dedcn[j]);
             radial += de * 7.5 * exp(-u * u) / (rc * sqrt_pi);
@@ -325,11 +357,13 @@ __global__ void response(View v, bool atm)
             row[k] += pref * v.delta(i, j, k);
     }
     using Reduce = cub::BlockReduce<::cuda::std::array<double, 3>, threads>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     auto sum = Reduce(temp).Reduce(row, SumComponents<double, 3>{});
     if (threadIdx.x == 0)
+    {
         for (int k = 0; k < 3; ++k)
             v.out[1 + k * n + i] += sum[k];
+    }
 }
 
 __global__ void validate(View v, bool forces)
@@ -337,10 +371,10 @@ __global__ void validate(View v, bool forces)
     int i = blockIdx.x * threads + threadIdx.x;
     if (i >= v.n)
         return;
-    bool bad = v.info[0] || v.info[1] || !isfinite(v.q[i]);
+    bool bad = (v.info[0] != 0) || (v.info[1] != 0) || !isfinite(v.q[i]);
     if (forces)
     {
-        bad = bad || v.info[2] || !isfinite(v.lambda[i]);
+        bad = bad || (v.info[2] != 0) || !isfinite(v.lambda[i]);
         for (int k = 0; k < 3; ++k)
             bad = bad || !isfinite(v.out[1 + k * v.n + i]);
     }
@@ -373,7 +407,7 @@ struct D4::Workspace
     {
         if (solver)
             cusolverDnDestroy(solver);
-        for (auto ptr : allocations)
+        for (auto* ptr : allocations)
             cudaFree(ptr);
         if (host)
             cudaFreeHost(host);
@@ -408,7 +442,7 @@ struct D4::Workspace
         v.stride = static_cast<int>(basis.states.size());
         size_t weights_count = 0;
         for (auto& a : basis.elements)
-            weights_count = std::max(weights_count, size_t(a.count) * n);
+            weights_count = std::max(weights_count, static_cast<size_t>(a.count) * n);
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
         solver_check(cusolverDnCreate(&solver));
         solver_check(cusolverDnSetStream(solver, stream));
@@ -443,7 +477,7 @@ struct D4::Workspace
             allocate(v.edge_energy, n * n);
             allocate(v.edge_grad, n * n);
         }
-        int lwork;
+        int lwork = 0;
         solver_check(cusolverDnDgetrf_bufferSize(solver, m, m, v.matrix, m, &lwork));
         allocate(lu_work, lwork);
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, v.energies, v.out, n, stream));
@@ -454,7 +488,9 @@ struct D4::Workspace
 
     void launch(Parameters p, bool forces)
     {
-        int n = v.n, m = n + 1, blocks = grid_size(n, threads);
+        int n = v.n;
+        int m = n + 1;
+        int blocks = grid_size(n, threads);
         ATV_CUDA_CHECK(cudaMemcpyAsync(v.xyz, host, 3 * n * sizeof(double), cudaMemcpyHostToDevice, stream));
         assemble<<<n, threads, 0, stream>>>(v, p.charge);
         solver_check(cusolverDnDgetrf(solver, m, m, v.matrix, m, lu_work, pivots, v.info));
@@ -490,7 +526,8 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const
         return {};
     if (frame.nlocal() > 46339)
         throw std::length_error("D4 EEQ matrix exceeds int indexing");
-    int n = static_cast<int>(frame.nlocal()), device;
+    int n = static_cast<int>(frame.nlocal());
+    int device;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     auto z = frame.span(kAtom_atomic_number);
     bool atm = fabs(s9()) >= 1e-30;
@@ -506,7 +543,9 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const
     // The box holds no lattice sum here, so the molecule must be whole.
     cpu::Frame whole(frame);
     const cpu::internal::OpenPositions open(whole);
-    auto x = whole.span(kAtom_x), y = whole.span(kAtom_y), posz = whole.span(kAtom_z);
+    auto x = whole.span(kAtom_x);
+    auto y = whole.span(kAtom_y);
+    auto posz = whole.span(kAtom_z);
     for (int i = 0; i < n; ++i)
     {
         w.host[i] = x[i] * units::kAngstromInBohr;
@@ -526,8 +565,10 @@ cpu::scf::D4Result D4::evaluate(const cpu::Frame& frame, bool forces) const
     {
         result.forces.resize(n);
         for (int i = 0; i < n; ++i)
+        {
             for (int k = 0; k < 3; ++k)
                 result.forces[i][k] = output[1 + k * n + i];
+        }
     }
     return result;
 }

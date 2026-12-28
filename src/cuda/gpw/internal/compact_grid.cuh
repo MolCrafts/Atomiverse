@@ -16,9 +16,10 @@ __global__ void compact_density_kernel(DeviceCbgView cbg, int nb, const double* 
     const int a = blockIdx.x * compact_warps + threadIdx.y;
     if (a >= cbg.n_active)
         return;
-    const auto start = cbg.off[a], end = cbg.off[a + 1];
+    const auto start = cbg.off[a];
+    const auto end = cbg.off[a + 1];
     using Reduce = cub::WarpReduce<double, 32>;
-    __shared__ typename Reduce::TempStorage scratch[compact_warps];
+    __shared__ Reduce::TempStorage scratch[compact_warps];
     double total = 0;
     for (auto j = start + threadIdx.x; j < end; j += 32)
     {
@@ -41,7 +42,8 @@ __global__ void compact_potential_kernel(DeviceCbgView cbg, int nb, double weigh
     if (a >= cbg.n_active)
         return;
     const double vw = weight * veff[cbg.gidx[a]];
-    const auto start = cbg.off[a], end = cbg.off[a + 1];
+    const auto start = cbg.off[a];
+    const auto end = cbg.off[a + 1];
     for (auto j = start + threadIdx.x; j < end; j += 32)
     {
         const int v = cbg.fu[j];

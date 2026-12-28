@@ -20,12 +20,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 // ── InitVelocity ─────────────────────────────────────────────────────
@@ -43,10 +38,10 @@ __global__ void scale_velocities(mixed_t* __restrict__ vx, mixed_t* __restrict__
     if (i >= *n_ptr)
         return;
     // A virtual site moves with its parents and has no velocity.
-    const mixed_t sigma = mass[i] > 0 ? sqrt(kbt_over_mvv2e / mass[i]) : mixed_t(0);
-    vx[i] = mixed_t(draws[3 * i]) * sigma;
-    vy[i] = mixed_t(draws[3 * i + 1]) * sigma;
-    vz[i] = mixed_t(draws[3 * i + 2]) * sigma;
+    const mixed_t sigma = mass[i] > 0 ? sqrt(kbt_over_mvv2e / mass[i]) : static_cast<mixed_t>(0);
+    vx[i] = static_cast<mixed_t>(draws[3 * i]) * sigma;
+    vy[i] = static_cast<mixed_t>(draws[3 * i + 1]) * sigma;
+    vz[i] = static_cast<mixed_t>(draws[3 * i + 2]) * sigma;
 }
 
 /// @brief CUB block sum of momentum/mass, one atomic per component/block.
@@ -58,12 +53,12 @@ __global__ void accumulate_momentum(const mixed_t* __restrict__ vx, const mixed_
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     using Values = ::cuda::std::array<acc_t, 4>;
     using Reduce = cub::BlockReduce<Values, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     Values values{};
     if (i < *n_ptr)
     {
-        const acc_t m = static_cast<acc_t>(mass[i]);
-        values = {m * acc_t(vx[i]), m * acc_t(vy[i]), m * acc_t(vz[i]), m};
+        const auto m = static_cast<acc_t>(mass[i]);
+        values = {m * static_cast<acc_t>(vx[i]), m * static_cast<acc_t>(vy[i]), m * static_cast<acc_t>(vz[i]), m};
     }
     const auto sum = Reduce(reduction).Reduce(values, SumComponents<acc_t, 4>{});
     if (threadIdx.x == 0)
@@ -111,10 +106,10 @@ __global__ void remove_com_from_scratch(mixed_t* __restrict__ vx, mixed_t* __res
         return;
 
     acc_t M = scratch_pM[3];
-    if (!(M > acc_t(0))) // zero or NaN: no-op
+    if (!(M > static_cast<acc_t>(0))) // zero or NaN: no-op
         return;
 
-    acc_t inv_M = acc_t(1) / M;
+    acc_t inv_M = static_cast<acc_t>(1) / M;
     acc_t vcm_x = scratch_pM[0] * inv_M;
     acc_t vcm_y = scratch_pM[1] * inv_M;
     acc_t vcm_z = scratch_pM[2] * inv_M;
@@ -133,18 +128,18 @@ void InitVelocity::check_frame(const cpu::Frame& frame, int massless_sites) cons
 
 void InitVelocity::build(const BuildContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     int n = ctx.frame.n_atoms();
     if (n == 0)
         return;
 
     int block = cuda::kDefaultBlock;
-    int grid = cuda::grid_size(static_cast<int>(n));
+    int grid = cuda::grid_size(n);
 
     // sigma^2 = kB * T / (mvv2e * m)  =>  pass kB*T/mvv2e as common factor
-    const mixed_t kbt_over_mvv2e = static_cast<mixed_t>(ctx.runtime.units.boltzmann_constant() * temperature_ /
-                                                        ctx.runtime.units.kinetic_energy.scale());
+    const auto kbt_over_mvv2e = static_cast<mixed_t>(ctx.runtime.units.boltzmann_constant() * temperature_ /
+                                                     ctx.runtime.units.kinetic_energy.scale());
 
     // 1. The CPU draw (Gaussian, by tag) on the host, scaled on the device.
     std::vector<std::int64_t> tags(static_cast<std::size_t>(n));
@@ -164,10 +159,10 @@ void InitVelocity::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 
     // 2. Compute total momentum + total mass
-    acc_t* d_px;
-    acc_t* d_py;
-    acc_t* d_pz;
-    acc_t* d_M;
+    acc_t* d_px = nullptr;
+    acc_t* d_py = nullptr;
+    acc_t* d_pz = nullptr;
+    acc_t* d_M = nullptr;
     ATV::cuda::device_malloc(&d_px, sizeof(acc_t));
     ATV::cuda::device_malloc(&d_py, sizeof(acc_t));
     ATV::cuda::device_malloc(&d_pz, sizeof(acc_t));
@@ -181,7 +176,10 @@ void InitVelocity::build(const BuildContext& ctx)
                                                     d_px, d_py, d_pz, d_M, frame.atoms.d_size);
 
     // 3. D2H momentum + mass (build-time D2H allowed)
-    acc_t px = 0, py = 0, pz = 0, M = 0;
+    acc_t px = 0;
+    acc_t py = 0;
+    acc_t pz = 0;
+    acc_t M = 0;
     cudaStreamSynchronize(stream);
     cudaMemcpy(&px, d_px, sizeof(acc_t), cudaMemcpyDeviceToHost);
     cudaMemcpy(&py, d_py, sizeof(acc_t), cudaMemcpyDeviceToHost);
@@ -194,7 +192,7 @@ void InitVelocity::build(const BuildContext& ctx)
     cudaFree(d_M);
 
     // 4. Remove center-of-mass velocity
-    if (M > acc_t(0))
+    if (M > static_cast<acc_t>(0))
     {
         acc_t vcm_x = px / M;
         acc_t vcm_y = py / M;
@@ -217,8 +215,9 @@ void InitVelocity::build(const BuildContext& ctx)
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         if (ke > 0)
         {
-            const mixed_t factor = mixed_t(sqrt(temperature_ * double(ctx.runtime.md.n_dof_global) *
-                                                ctx.runtime.units.boltzmann_constant() / (2 * ke)));
+            const auto factor =
+                static_cast<mixed_t>(sqrt(temperature_ * static_cast<double>(ctx.runtime.md.n_dof_global) *
+                                          ctx.runtime.units.boltzmann_constant() / (2 * ke)));
             cublasHandle_t handle = nullptr;
             if (cublasCreate(&handle) != CUBLAS_STATUS_SUCCESS)
                 throw std::runtime_error("InitVelocity: cublasCreate failed");
@@ -228,13 +227,19 @@ void InitVelocity::build(const BuildContext& ctx)
                 throw std::runtime_error("InitVelocity: cublasSetStream failed");
             auto scale = [&]<typename T>(T* values, const T* alpha) {
                 if constexpr (std::is_same_v<T, double>)
+                {
                     return cublasDscal(handle, n, alpha, values, 1);
+                }
                 else
+                {
                     return cublasSscal(handle, n, alpha, values, 1);
+                }
             };
             for (auto* values : {frame.atoms.vx, frame.atoms.vy, frame.atoms.vz})
+            {
                 if (scale(values, &factor) != CUBLAS_STATUS_SUCCESS)
                     throw std::runtime_error("InitVelocity: cuBLAS scaling failed");
+            }
             ATV_CUDA_CHECK(cudaMemsetAsync(&frame.scalars->kinetic, 0, sizeof(double), stream));
             ATV_CUDA_CHECK(cudaMemsetAsync(frame.scalars->stress_kinetic, 0, 6 * sizeof(double), stream));
             kinetic.launch({ctx.runtime, frame, slot_of(ATV::md::Phase::end_of_step), 0});
@@ -276,7 +281,7 @@ void ZeroMomentum::launch(const LaunchContext& ctx)
     if (step_++ % freq_ != 0)
         return;
 
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     int n = frame.n_atoms();
     if (n <= 0)
@@ -321,6 +326,4 @@ void ZeroMomentum::destroy(const DestroyContext& /*ctx*/)
     }
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

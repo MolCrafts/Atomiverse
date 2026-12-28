@@ -95,11 +95,12 @@ struct FrozenNonlocalDeviceScratch
 // outputs, BLAS handle and stream must remain live until the stream finishes.
 // No allocations or host/device copies occur in these operator calls.
 void kinetic_frozen_virial(FrozenReciprocalView q, FrozenBandDeviceView state, FrozenOperatorVirial* output,
-                           cudaStream_t);
+                           cudaStream_t /*stream*/);
 void hartree_frozen_virial(FrozenReciprocalView G, const cufftDoubleComplex* rho, double omega,
-                           FrozenOperatorVirial* output, cudaStream_t);
+                           FrozenOperatorVirial* output, cudaStream_t /*stream*/);
 void local_potential_frozen_virial(FrozenReciprocalView G, const cufftDoubleComplex* rho, double omega,
-                                   FrozenLocalDeviceView geometry, FrozenOperatorVirial* output, cudaStream_t);
+                                   FrozenLocalDeviceView geometry, FrozenOperatorVirial* output,
+                                   cudaStream_t /*stream*/);
 /// @brief NLCC core strain term W_ab += Ω Σ_G Re[V*(G) s(G)] G_a G_b [Ha] (CPU
 ///        `CoreCorrection::add_virial`); energy lane 0. The core volume term
 ///        already sits in the augmented XC virial.
@@ -110,7 +111,7 @@ void local_potential_frozen_virial(FrozenReciprocalView G, const cufftDoubleComp
 /// @param output Accumulated (not overwritten) virial.
 void core_charge_frozen_virial(FrozenReciprocalView G, const cufftDoubleComplex* potential,
                                const cufftDoubleComplex* slope_over_g, double omega, FrozenOperatorVirial* output,
-                               cudaStream_t);
+                               cudaStream_t /*stream*/);
 // Shared projection for force and tensor consumers. Packed rows may contain
 // independent spin blocks: no cross-band or cross-spin contractions occur, and
 // no inter-spin orthogonality or bands<=countG restriction is imposed here.

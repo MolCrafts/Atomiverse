@@ -18,9 +18,13 @@ ATV_PERF_CASE(s, {"scf.npa",
     npa::measure(s, [](ATV::cpu::Frame& frame, bool baseline) {
         RHF hf{ATV::cpu::scf::BasisSet::STO3G, 0, 1e-12, water_chain::kMaxIterations, 0., false};
         if (baseline)
+        {
             hf.calc_energy(frame);
+        }
         else
+        {
             NPA{hf}.run(frame);
+        }
     });
 }
 } // namespace

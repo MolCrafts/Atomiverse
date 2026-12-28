@@ -36,11 +36,21 @@ static constexpr double kA2B = ATV::units::kAngstromInBohr;
 TEST(DeviceIntegrals, LaunchBoysF0TestMatchesCpu)
 {
     // Generate test values: 0, small, medium, large
-    std::vector<double> h_x = {0,         double(1e-15), double(0.01), double(0.1), double(0.5), double(1),
-                               double(2), double(5),     double(10),   double(50),  double(100)};
+    std::vector<double> h_x = {0,
+                               1e-15,
+                               0.01,
+                               0.1,
+                               0.5,
+                               static_cast<double>(1),
+                               static_cast<double>(2),
+                               static_cast<double>(5),
+                               static_cast<double>(10),
+                               static_cast<double>(50),
+                               static_cast<double>(100)};
     int n = static_cast<int>(h_x.size());
 
-    double *d_x, *d_out;
+    double* d_x;
+    double* d_out;
     cudaMalloc(&d_x, n * sizeof(double));
     cudaMalloc(&d_out, n * sizeof(double));
     cudaMemcpy(d_x, h_x.data(), n * sizeof(double), cudaMemcpyHostToDevice);
@@ -83,14 +93,14 @@ struct DeviceBasis
 
         // Compute CPU reference
         cpu::Frame frame(2);
-        frame.span(kAtom_x)[0] = double(0);
-        frame.span(kAtom_y)[0] = double(0);
-        frame.span(kAtom_z)[0] = double(0);
-        frame.span(kAtom_x)[1] = double(0.74);
-        frame.span(kAtom_y)[1] = double(0);
-        frame.span(kAtom_z)[1] = double(0);
-        frame.span(kAtom_mass)[0] = double(1.008);
-        frame.span(kAtom_mass)[1] = double(1.008);
+        frame.span(kAtom_x)[0] = static_cast<double>(0);
+        frame.span(kAtom_y)[0] = static_cast<double>(0);
+        frame.span(kAtom_z)[0] = static_cast<double>(0);
+        frame.span(kAtom_x)[1] = 0.74;
+        frame.span(kAtom_y)[1] = static_cast<double>(0);
+        frame.span(kAtom_z)[1] = static_cast<double>(0);
+        frame.span(kAtom_mass)[0] = 1.008;
+        frame.span(kAtom_mass)[1] = 1.008;
         frame.span(kAtom_atomic_number)[0] = 1;
         frame.span(kAtom_atomic_number)[1] = 1;
         frame.box = cpu::Box::cubic(100.0);
@@ -114,12 +124,12 @@ struct DeviceBasis
                     h1s.coeff[static_cast<std::size_t>(p)] *
                     cpu::scf::native::phys_norm(h1s.alpha[static_cast<std::size_t>(p)]);
             }
-            h_centers[s * 3 + 0] = double(cx[s]);
-            h_centers[s * 3 + 1] = double(0);
-            h_centers[s * 3 + 2] = double(0);
-            h_pos[s * 3 + 0] = double(cx[s]);
-            h_pos[s * 3 + 1] = double(0);
-            h_pos[s * 3 + 2] = double(0);
+            h_centers[s * 3 + 0] = cx[s];
+            h_centers[s * 3 + 1] = static_cast<double>(0);
+            h_centers[s * 3 + 2] = static_cast<double>(0);
+            h_pos[s * 3 + 0] = cx[s];
+            h_pos[s * 3 + 1] = static_cast<double>(0);
+            h_pos[s * 3 + 2] = static_cast<double>(0);
         }
 
         const std::size_t n_ac = static_cast<std::size_t>(n_shells) * static_cast<std::size_t>(n_prim);
@@ -153,7 +163,9 @@ TEST(DeviceIntegrals, Launch1eIntegralsMatchesCpu)
     DeviceBasis db;
     int nn = db.n_shells * db.n_shells;
 
-    double *d_S, *d_T, *d_V;
+    double* d_S;
+    double* d_T;
+    double* d_V;
     cudaMalloc(&d_S, nn * sizeof(double));
     cudaMalloc(&d_T, nn * sizeof(double));
     cudaMalloc(&d_V, nn * sizeof(double));
@@ -162,12 +174,15 @@ TEST(DeviceIntegrals, Launch1eIntegralsMatchesCpu)
                                    db.n_prim, db.natm, nullptr);
     cudaDeviceSynchronize();
 
-    std::vector<double> h_S(nn), h_T(nn), h_V(nn);
+    std::vector<double> h_S(nn);
+    std::vector<double> h_T(nn);
+    std::vector<double> h_V(nn);
     cudaMemcpy(h_S.data(), d_S, nn * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(h_T.data(), d_T, nn * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(h_V.data(), d_V, nn * sizeof(double), cudaMemcpyDeviceToHost);
 
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
         {
             EXPECT_NEAR(static_cast<double>(h_S[i + j * 2]), static_cast<double>(db.ref.S(i, j)), 5e-7)
@@ -177,6 +192,7 @@ TEST(DeviceIntegrals, Launch1eIntegralsMatchesCpu)
             EXPECT_NEAR(static_cast<double>(h_V[i + j * 2]), static_cast<double>(db.ref.V(i, j)), 5e-7)
                 << "V(" << i << "," << j << ") GPU vs CPU mismatch";
         }
+    }
 
     cudaFree(d_S);
     cudaFree(d_T);
@@ -190,7 +206,7 @@ TEST(DeviceIntegrals, LaunchEriMatchesCpu)
     DeviceBasis db;
     int n4 = 16;
 
-    double* d_ERI;
+    double* d_ERI = nullptr;
     cudaMalloc(&d_ERI, n4 * sizeof(double));
 
     cuda::scf::launch_eri(d_ERI, db.d_alpha, db.d_coeff, db.d_centers, db.n_shells, db.n_prim, nullptr);
@@ -201,14 +217,20 @@ TEST(DeviceIntegrals, LaunchEriMatchesCpu)
 
     int n = 2;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     int idx = i + j * n + k * n * n + l * n * n * n;
                     EXPECT_NEAR(static_cast<double>(h_ERI[idx]), static_cast<double>(db.ref.ERI(i, j, k, l)), 5e-7)
                         << "ERI(" << i << "," << j << "," << k << "," << l << ") GPU vs CPU mismatch";
                 }
+            }
+        }
+    }
 
     cudaFree(d_ERI);
 }
@@ -274,16 +296,16 @@ struct PrimitiveQuartet
     }
 
     template <class Values>
-    auto copy(const Values& values) -> typename Values::value_type*
+    auto copy(const Values& values) -> Values::value_type*
     {
-        using T = typename Values::value_type;
+        using T = Values::value_type;
         T* p = nullptr;
         allocate(p, values.size());
         ATV_CUDA_CHECK(cudaMemcpyAsync(p, values.data(), values.size() * sizeof(T), cudaMemcpyHostToDevice, stream));
         return p;
     }
 
-    cpu::scf::native::ShellBlock block(int s) const
+    [[nodiscard]] cpu::scf::native::ShellBlock block(int s) const
     {
         return {1,          &alpha[s],          &coefficient[s], {center[s * 3], center[s * 3 + 1], center[s * 3 + 2]},
                 angular[s], angular[s] ? 3 : 1, start[s]};
@@ -305,7 +327,7 @@ TEST(DeviceIntegrals, LaunchDipoleSpMatchesCpuMultipoles)
     ws.d_shell_L = input.d_angular;
     ws.d_ao_shell = input.d_ao_shell;
     ws.d_ao_cart = input.d_ao_cart;
-    double* output;
+    double* output = nullptr;
     std::vector<double> got(3 * n * n);
     input.allocate(output, got.size());
     cuda::scf::launch_position_integrals(output, ws, nullptr, input.stream);
@@ -325,9 +347,13 @@ TEST(DeviceIntegrals, LaunchDipoleSpMatchesCpuMultipoles)
     const double origin[3]{};
     const cpu::scf::MultipoleIntegrals cpu(shells.data(), n, origin);
     for (int axis = 0; axis < 3; ++axis)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(got[axis * n * n + j * n + i], cpu.dipole(axis)(i, j), 1e-12);
+        }
+    }
 }
 
 TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesGaussianMomentsThroughG)
@@ -349,7 +375,7 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsMatchesGaussianMomentsThroughG)
         const std::array<int, 4> angular{l, l, l, l};
         const std::array<int, 5> offsets{0, 1, 2, 3, 4};
         ws.d_shell_L = q.copy(angular);
-        double* out;
+        double* out = nullptr;
         q.allocate(out, 48);
         cuda::scf::launch_position_integrals(out, ws, q.copy(offsets), q.stream);
         std::array<double, 48> moments;
@@ -392,7 +418,7 @@ TEST(DeviceIntegrals, LaunchResponseEriSpScreensOnlySmallPairProducts)
     EXPECT_LT(got[12 * 17], 1e-32);
     EXPECT_EQ(got[12], 0.);
     EXPECT_EQ(got[3 * 16], 0.);
-    double expected;
+    double expected = 0.0;
     cpu::scf::native::eri_block(input.block(0), input.block(0), input.block(3), input.block(3), &expected);
     EXPECT_GT(expected, 1e-3);
     EXPECT_NEAR(got[15], expected, 2e-12);
@@ -405,16 +431,19 @@ TEST(DeviceIntegrals, LaunchPositionIntegralsRaisesGAgainstPAndG)
     cuda::scf::SCFWorkspace ws;
     ws.n = 3;
     ws.n_prim = 1;
-    const std::array<double, 3> alpha{.5, .5, .5}, coeff{1, 1, 1};
+    const std::array<double, 3> alpha{.5, .5, .5};
+    const std::array<double, 3> coeff{1, 1, 1};
     const std::array<double, 9> centers{0, 0, 0, 0, 0, 0, 0, 0, 1};
-    const std::array<int, 3> shells{0, 1, 2}, angular{1, 4, 4}, cart{0, 0, 14};
+    const std::array<int, 3> shells{0, 1, 2};
+    const std::array<int, 3> angular{1, 4, 4};
+    const std::array<int, 3> cart{0, 0, 14};
     ws.d_shell_alpha = q.copy(alpha);
     ws.d_shell_coeff = q.copy(coeff);
     ws.d_shell_center = q.copy(centers);
     ws.d_ao_shell = q.copy(shells);
     ws.d_shell_L = q.copy(angular);
     ws.d_ao_cart = q.copy(cart);
-    double* out;
+    double* out = nullptr;
     q.allocate(out, 27);
     cuda::scf::launch_position_integrals(out, ws, nullptr, q.stream);
     std::array<double, 27> moments;
@@ -438,8 +467,8 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour)
             cudaMemsetAsync(input.d_eri, 0xff, input.n * input.n * input.n * input.n * sizeof(double), input.stream));
 #ifndef ATV_GPU_HIP
         // The pair reorder and quartet launch must use only reserved storage.
-        cudaGraph_t graph;
-        cudaGraphExec_t exec;
+        cudaGraph_t graph = nullptr;
+        cudaGraphExec_t exec = nullptr;
         ATV_CUDA_CHECK(cudaStreamBeginCapture(input.stream, cudaStreamCaptureModeThreadLocal));
 #endif
         cuda::scf::launch_eri_sp(order, input.d_eri, input.d_alpha, input.d_coefficient, input.d_center,
@@ -462,22 +491,32 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour)
         for (const auto& shells :
              {std::array<int, 4>{0, 1, 2, 3}, {0, 0, 0, 0}, {3, 3, 3, 3}, {0, 3, 0, 3}, {0, 3, 1, 3}})
         {
-            const auto a = input.block(shells[0]), b = input.block(shells[1]), c = input.block(shells[2]),
-                       d = input.block(shells[3]);
+            const auto a = input.block(shells[0]);
+            const auto b = input.block(shells[1]);
+            const auto c = input.block(shells[2]);
+            const auto d = input.block(shells[3]);
             std::array<double, 81> reference{};
             cpu::scf::native::eri_block(a, b, c, d, reference.data());
             int index = 0;
             for (int ia = 0; ia < a.n_cart; ++ia)
+            {
                 for (int ib = 0; ib < b.n_cart; ++ib)
+                {
                     for (int ic = 0; ic < c.n_cart; ++ic)
+                    {
                         for (int id = 0; id < d.n_cart; ++id)
                         {
-                            const int mu = a.ao_start + ia, nu = b.ao_start + ib, lam = c.ao_start + ic,
-                                      sig = d.ao_start + id;
+                            const int mu = a.ao_start + ia;
+                            const int nu = b.ao_start + ib;
+                            const int lam = c.ao_start + ic;
+                            const int sig = d.ao_start + id;
                             const int k = mu + input.n * (nu + input.n * (lam + input.n * sig));
                             EXPECT_NEAR(got[k], reference[index++], 2e-12)
                                 << "s/p mask=" << mask << " tuple=" << mu << ',' << nu << ',' << lam << ',' << sig;
                         }
+                    }
+                }
+            }
         }
     }
 }
@@ -500,7 +539,7 @@ TEST(DeviceIntegrals, LaunchEriSpScreensByWeightedPairMagnitude)
         q.d_coefficient = q.copy(q.coefficient);
         cuda::scf::launch_eri_sp(order, q.d_eri, q.d_alpha, q.d_coefficient, q.d_center, q.d_angular, q.d_start,
                                  q.d_ao_shell, q.d_ao_cart, 4, q.n, 1, q.stream);
-        double value;
+        double value = 0.0;
         ATV_CUDA_CHECK(
             cudaMemcpyAsync(&value, q.d_eri + q.n + q.n * q.n * q.n, sizeof(value), cudaMemcpyDeviceToHost, q.stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(q.stream));
@@ -519,12 +558,16 @@ TEST(DeviceIntegrals, LaunchEriSpScreensByWeightedPairMagnitude)
 TEST(DeviceIntegrals, LaunchEriSpSharesProductsAcrossPartialPairTiles)
 {
     PrimitiveQuartet storage(0);
-    constexpr int shells = 9, n = 25, primitives = 3;
-    std::array<double, shells * primitives> alpha{}, coeff{};
+    constexpr int shells = 9;
+    constexpr int n = 25;
+    constexpr int primitives = 3;
+    std::array<double, shells * primitives> alpha{};
+    std::array<double, shells * primitives> coeff{};
     std::array<double, shells * 3> center{};
     std::array<int, shells> angular{};
     std::array<int, shells + 1> start{};
-    std::vector<int> owner, cart;
+    std::vector<int> owner;
+    std::vector<int> cart;
     for (int s = 0; s < shells; ++s)
     {
         angular[s] = s == 0 ? 0 : 1;
@@ -576,14 +619,20 @@ TEST(DeviceIntegrals, LaunchEriSpSharesProductsAcrossPartialPairTiles)
         cpu::scf::native::eri_block(block(a), block(b), block(8), block(8), ref.data());
         int index = 0;
         for (int i = start[a]; i < start[a + 1]; ++i)
+        {
             for (int j = start[b]; j < start[b + 1]; ++j)
+            {
                 for (int k = start[8]; k < n; ++k)
+                {
                     for (int l = start[8]; l < n; ++l)
                     {
                         const double value = got[i + n * (j + n * (k + n * l))];
                         EXPECT_NEAR(value, ref[index++], 2e-12);
                         EXPECT_EQ(value, got[l + n * (k + n * (j + n * i))]);
                     }
+                }
+            }
+        }
     }
 }
 
@@ -629,9 +678,13 @@ TEST(DeviceIntegrals, LaunchEriSpPreservesScaledAndExceptionalQuartets)
             EXPECT_NEAR(got, expected, 1e-13 * expected);
         }
         else if (separation == 1e3)
+        {
             EXPECT_EQ(got, 0.0);
+        }
         else
+        {
             EXPECT_FALSE(std::isfinite(got));
+        }
     }
 }
 
@@ -641,11 +694,15 @@ TEST(DeviceIntegrals, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
     const int n = input.n;
     const int component[4] = {0, 1, 2, 0};
     const double weight[4] = {0.7, -0.4, 0.9, 0.3};
-    std::vector<double> density(n * n, 0), zero(n * n, 0);
+    std::vector<double> density(n * n, 0);
+    std::vector<double> zero(n * n, 0);
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = 0; j < 4; ++j)
             density[input.start[i] + component[i] + n * (input.start[j] + component[j])] = weight[i] * weight[j];
-    const std::array<int, 4> atom{0, 1, 2, 3}, nuclear_charge{};
+    }
+    const std::array<int, 4> atom{0, 1, 2, 3};
+    const std::array<int, 4> nuclear_charge{};
     int* d_atom = input.copy(atom);
     int* d_charge = input.copy(nuclear_charge);
     double* d_W = input.copy(zero);
@@ -670,17 +727,25 @@ TEST(DeviceIntegrals, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
         // The 1e contribution is odd in P; averaging +/-P isolates the
         // even 2e gradient without adding a special production launcher.
         for (int a = 0; a < 4; ++a)
+        {
             for (int axis = 0; axis < 3; ++axis)
                 even_force[a * 3 + axis] += 0.5 * got[a + axis * 4];
+        }
     }
     std::array<double, 12> gradient{};
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = 0; j < 4; ++j)
+        {
             for (int k = 0; k < 4; ++k)
+            {
                 for (int l = 0; l < 4; ++l)
                 {
                     const int shell[4] = {i, j, k, l};
-                    const auto a = input.block(i), b = input.block(j), c = input.block(k), d = input.block(l);
+                    const auto a = input.block(i);
+                    const auto b = input.block(j);
+                    const auto c = input.block(k);
+                    const auto d = input.block(l);
                     const int index = ((component[i] * 3 + component[j]) * 3 + component[k]) * 3 + component[l];
                     const double factor = 0.25 * weight[i] * weight[j] * weight[k] * weight[l];
                     for (int which = 0; which < 4; ++which)
@@ -691,11 +756,18 @@ TEST(DeviceIntegrals, LaunchRhfForcesSpMatchesCpuAtHermiteOrderFive)
                             gradient[shell[which] * 3 + axis] += factor * derivative[axis * 81 + index];
                     }
                 }
+            }
+        }
+    }
     for (int a = 0; a < 4; ++a)
+    {
         for (int axis = 0; axis < 3; ++axis)
+        {
             EXPECT_NEAR(even_force[a * 3 + axis],
                         -gradient[a * 3 + axis] * units::kHartreeInEv * units::kAngstromInBohr, 2e-11)
                 << "raised p quartet atom=" << a << " axis=" << axis;
+        }
+    }
 }
 
 #endif // ATV_HAS_HF

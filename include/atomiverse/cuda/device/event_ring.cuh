@@ -56,7 +56,7 @@ class GraphBrackets
     };
     /// @brief The brackets in capture order.
     /// @return Brackets.
-    const std::vector<Bracket>& brackets() const noexcept { return brackets_; }
+    [[nodiscard]] const std::vector<Bracket>& brackets() const noexcept { return brackets_; }
     /// @brief One host-known counter of the graph, added on every replay.
     struct Count
     {
@@ -66,7 +66,7 @@ class GraphBrackets
     };
     /// @brief The counters in capture order.
     /// @return Counts.
-    const std::vector<Count>& counts() const noexcept { return counts_; }
+    [[nodiscard]] const std::vector<Count>& counts() const noexcept { return counts_; }
     /// @brief Forget every bracket and counter (the graph is gone).
     void clear() noexcept
     {
@@ -109,16 +109,16 @@ class EventRing
     void shutdown() noexcept;
     /// @brief Whether `init` bound a profile.
     /// @return True once initialized.
-    bool active() const noexcept { return profile_ != nullptr; }
+    [[nodiscard]] bool active() const noexcept { return profile_ != nullptr; }
     /// @brief The bound profile, or null.
     /// @return Profile.
-    Profile* profile() const noexcept { return profile_; }
+    [[nodiscard]] Profile* profile() const noexcept { return profile_; }
     /// @brief Event pairs of the ring.
     /// @return Capacity.
-    std::size_t capacity() const noexcept { return entries_.size(); }
+    [[nodiscard]] std::size_t capacity() const noexcept { return entries_.size(); }
     /// @brief Recorded intervals not yet harvested.
     /// @return Count.
-    std::size_t pending() const noexcept { return count_; }
+    [[nodiscard]] std::size_t pending() const noexcept { return count_; }
 
     /// @brief The stream (and its trace lane) scopes record on: the stream of
     ///        the component launch in flight.
@@ -131,10 +131,10 @@ class EventRing
     }
     /// @brief Stream of the launch in flight.
     /// @return Stream.
-    cudaStream_t stream() const noexcept { return stream_; }
+    [[nodiscard]] cudaStream_t stream() const noexcept { return stream_; }
     /// @brief Trace lane of `stream()`.
     /// @return 0 main, 1 deferred.
-    std::uint8_t lane() const noexcept { return lane_; }
+    [[nodiscard]] std::uint8_t lane() const noexcept { return lane_; }
 
     /// @brief Record the trace origin on `stream` (start of a run).
     /// @param stream Stream.
@@ -186,12 +186,12 @@ class EventRing
     /// @param site Site id (the running component: `profile()->active()`).
     /// @param metric Counter.
     /// @return Device pointer or null.
-    unsigned long long* counter(SiteId site, Metric metric) const noexcept;
+    [[nodiscard]] unsigned long long* counter(SiteId site, Metric metric) const noexcept;
     /// @brief `counter(profile()->active(), metric)`: the counter of the
     ///        component launch in flight (or being captured).
     /// @param metric Counter.
     /// @return Device pointer or null.
-    unsigned long long* counter(Metric metric) const noexcept;
+    [[nodiscard]] unsigned long long* counter(Metric metric) const noexcept;
     /// @brief Add a host-known amount (the bytes of an async copy of known
     ///        size, a nested loop's iterations) to the counter of the site
     ///        running now. Enqueued work that a step graph captures is
@@ -205,10 +205,13 @@ class EventRing
     ///        is a prebuilt graph enqueues its stages instead when this holds,
     ///        so its scopes bracket them.
     /// @return True at `scopes` and above.
-    bool records_scopes() const noexcept { return profile_ && profile_->level() >= ProfileLevel::scopes; }
+    [[nodiscard]] bool records_scopes() const noexcept
+    {
+        return (profile_ != nullptr) && profile_->level() >= ProfileLevel::scopes;
+    }
     /// @brief Whether `begin` routes into a graph capture.
     /// @return True between `begin_capture` and `end_capture`.
-    bool capturing() const noexcept { return capture_ != nullptr; }
+    [[nodiscard]] bool capturing() const noexcept { return capture_ != nullptr; }
     /// @brief Fold the device counters into the profile and zero them:
     ///        one `cudaMemcpyAsync` into pinned memory and one wait on
     ///        `stream`. Retrieve-only (the sanctioned end-of-run sync).
@@ -277,7 +280,7 @@ class ProfileScope
 /// @param ring The backend's ring, may be null.
 /// @param site Interned scope literal.
 /// @return The RAII guard.
-inline cuda::ProfileScope profile_scope(cuda::EventRing* ring, const ProfileSite& site)
+static inline cuda::ProfileScope profile_scope(cuda::EventRing* ring, const ProfileSite& site)
 {
     return cuda::ProfileScope(ring, site);
 }

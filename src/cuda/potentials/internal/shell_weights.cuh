@@ -13,14 +13,16 @@ struct ShellWeights
 
     ShellWeights() = default;
     ShellWeights(const Frame& frame, double a12, double a13, double a14)
-        : shell{force_t(a12), force_t(a13), force_t(a14)}
+        : shell{static_cast<force_t>(a12), static_cast<force_t>(a13), static_cast<force_t>(a14)}
     {
         if (a12 == 1 && a13 == 1 && a14 == 1)
             return;
         const auto& a = frame.atoms;
         if (frame.n_bonds() && (!a.nspecial || !a.special || !a.maxspecial || !a.tag))
+        {
             throw std::invalid_argument("Pair shell weights require Frame::build_special_list() "
                                         "after adding bonds");
+        }
         counts = a.nspecial;
         partners = a.special;
         tags = a.tag;
@@ -32,10 +34,12 @@ struct ShellWeights
         if (!counts)
             return 1;
         const int* ends = counts + 3 * i;
-        const auto* list = partners + std::size_t(i) * stride;
+        const auto* list = partners + static_cast<std::size_t>(i) * stride;
         for (int k = 0; k < ends[2]; ++k)
+        {
             if (list[k] == tags[j])
-                return shell[(k >= ends[0]) + (k >= ends[1])];
+                return shell[static_cast<int>(k >= ends[0]) + static_cast<int>(k >= ends[1])];
+        }
         return 1;
     }
 };

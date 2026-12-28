@@ -19,7 +19,7 @@ namespace
 {
 using namespace ATV::path::internal;
 using Handle = cudaGraphConditionalHandle;
-using Phase = ATV::evaluate::Phase;
+using ATV::evaluate::Phase;
 
 constexpr int chunk_size = 8;
 static_assert(chunk_size <= minimizer::internal::TraceBlock::capacity);
@@ -42,9 +42,12 @@ struct State
 class Saddle final : public Criterion
 {
   public:
-    std::string name() const override { return "dimer_saddle"; }
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const LoopState&) override { throw std::logic_error("Dimer saddle requires device rotation data"); }
+    [[nodiscard]] std::string name() const override { return "dimer_saddle"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const LoopState& /*state*/) override
+    {
+        throw std::logic_error("Dimer saddle requires device rotation data");
+    }
     __device__ static Verdict vote(const State& sample, double force_tol, double rotation_tol)
     {
         return sample.rotation.at_saddle(sample.force, force_tol, rotation_tol) ? Verdict::Converged
@@ -57,7 +60,9 @@ class Saddle final : public Criterion
 __global__ void measure(Frame f, int n, const double* previous, State* s)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    double f2 = 0, d2 = 0, dmax = 0;
+    double f2 = 0;
+    double d2 = 0;
+    double dmax = 0;
     if (i < n)
     {
         auto a = f.atoms;
@@ -66,7 +71,7 @@ __global__ void measure(Frame f, int n, const double* previous, State* s)
         fixed_t* words[] = {a.fx, a.fy, a.fz};
         for (int k = 0; k < 3; ++k)
         {
-            double force = decode_force<double>(words[k][i]);
+            auto force = decode_force<double>(words[k][i]);
             f2 += force * force;
             if (s->iterations)
             {
@@ -111,7 +116,8 @@ __global__ void planar(Frame f, int n, double kx, double ky)
     if (i >= n)
         return;
     auto a = f.atoms;
-    double x = load_position(a.x, a.x_corr, i), y = load_position(a.y, a.y_corr, i);
+    double x = load_position(a.x, a.x_corr, i);
+    double y = load_position(a.y, a.y_corr, i);
     store_force(a.fx, i, -kx * x, f.force_fault);
     store_force(a.fy, i, ky * y, f.force_fault);
     atomicAdd(&f.scalars->energy, .5 * (kx * x * x - ky * y * y));
@@ -133,9 +139,13 @@ __global__ void midpoint(Frame f, int n, double* r, double* force, fixed_t* pack
     if (!i)
     {
         if (save)
+        {
             s->physical = *f.scalars;
+        }
         else
+        {
             *f.scalars = s->physical;
+        }
     }
     auto a = f.atoms;
     pos_t* x[] = {a.x, a.y, a.z};
@@ -177,7 +187,7 @@ __global__ void difference(Frame f, int n, double* d, bool plus)
     for (int k = 0; k < 3; ++k)
     {
         int j = k * n + i;
-        double value = decode_force<double>(words[k][i]);
+        auto value = decode_force<double>(words[k][i]);
         d[j] = plus ? value : d[j] - value;
     }
 }
@@ -225,22 +235,26 @@ __global__ void enter_chunk(State* s, int* enabled, Handle outer)
 __global__ void finish_iteration(const State* s, int* enabled, Handle outer)
 {
     // The translated midpoint evaluation can itself fail.
-    *enabled = !s->failed && s->decision.result() == Verdict::Continue && s->iterations < s->cap;
+    *enabled = static_cast<int>(!s->failed && s->decision.result() == Verdict::Continue && s->iterations < s->cap);
     if (outer)
-        cudaGraphSetConditional(outer, *enabled && s->iterations % chunk_size != 0);
+        cudaGraphSetConditional(outer, ((*enabled) != 0) && s->iterations % chunk_size != 0);
 }
 __global__ void reset(State* s, Handle inner)
 {
     s->rotations = 0;
-    cudaGraphSetConditional(inner, !s->failed);
+    cudaGraphSetConditional(inner, static_cast<unsigned int>(!s->failed));
 }
 __global__ void curvature(State* s, double delta, bool trial)
 {
     double c = -s->dot / (2 * delta);
     if (trial)
+    {
         s->angle = s->rotation.minimum_angle(s->angle, c);
+    }
     else
+    {
         s->rotation.curvature = c;
+    }
     if (!isfinite(c) || (trial && !isfinite(s->angle)))
         s->failed = true;
 }
@@ -255,8 +269,8 @@ __global__ void decide_rotation(State* s, double delta, double tol, int cap, Han
     bool again = !s->failed && s->rotations < cap && r.residual >= tol && s->angle != 0;
     if (again)
         ++s->rotations;
-    cudaGraphSetConditional(trial, again);
-    cudaGraphSetConditional(inner, again);
+    cudaGraphSetConditional(trial, static_cast<unsigned int>(again));
+    cudaGraphSetConditional(inner, static_cast<unsigned int>(again));
 }
 __global__ void decide_translation(State* s, double dR, double f_tol, double rot_tol, Handle move, const int* enabled,
                                    const Verdict* votes, const bool* required, size_t count, size_t saddle)
@@ -273,9 +287,13 @@ __global__ void decide_translation(State* s, double dR, double f_tol, double rot
     for (size_t i = 0; i < count; ++i)
     {
         if (i == saddle)
+        {
             decision.add(i, Saddle::vote(*s, f_tol, rot_tol), true);
+        }
         else
+        {
             decision.add(i, votes[i], required[i]);
+        }
     }
     s->decision = decision;
     ++s->iterations;
@@ -283,7 +301,7 @@ __global__ void decide_translation(State* s, double dR, double f_tol, double rot
     bool translate = search && s->force > 0;
     if (translate)
         s->scale = translation(dR, s->force) / s->force;
-    cudaGraphSetConditional(move, translate);
+    cudaGraphSetConditional(move, static_cast<unsigned int>(translate));
 }
 
 struct Search
@@ -375,8 +393,10 @@ struct Search
             }
             policies[i] = criteria[i]->device_policy();
             if (!policies[i] || !criteria[i]->default_bindings().empty())
+            {
                 throw std::invalid_argument("Dimer: supply a device policy without phase bindings for " +
                                             criteria[i]->name());
+            }
         }
         if (extra)
         {
@@ -386,20 +406,27 @@ struct Search
                                            cudaMemcpyHostToDevice, stream));
         }
         Frame& f = backend.frame();
-        const int n = f.n_atoms(), size = 3 * n;
-        const int atoms = (n + 255) / 256, blocks = (size + 255) / 256;
+        const int n = f.n_atoms();
+        const int size = 3 * n;
+        const int atoms = (n + 255) / 256;
+        const int blocks = (size + 255) / 256;
         ATV_CUDA_CHECK(device_malloc(&s, sizeof(State)));
         ATV_CUDA_CHECK(device_malloc(&arrays, 6ULL * size * sizeof(double)));
         ATV_CUDA_CHECK(device_malloc(&packed, size * sizeof(fixed_t)));
-        double *r = arrays, *force = r + size, *mode = force + size, *p = mode + size, *trial = p + size,
-               *work = trial + size;
+        double* r = arrays;
+        double* force = r + size;
+        double* mode = force + size;
+        double* p = mode + size;
+        double* trial = p + size;
+        double* work = trial + size;
         auto products = [](const double* a, const double* b) {
             return thrust::make_transform_iterator(thrust::make_counting_iterator(0), Product{a, b});
         };
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, products(mode, mode), &s->dot, size, stream));
         ATV_CUDA_CHECK(device_malloc(&temp, bytes));
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
-        std::vector<double> host(size), planes(size);
+        std::vector<double> host(size);
+        std::vector<double> planes(size);
         initial_mode(host, d.seed(), kx != 0);
         for (int j = 0; j < size; ++j)
             planes[(j % 3) * n + j / 3] = host[j];
@@ -438,12 +465,14 @@ struct Search
         evaluate(stream);
         internal::require_capturable(d.plan(), "Dimer");
         ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
-        Handle outer, inner;
-        cudaGraphNode_t outer_node, inner_node;
+        Handle outer;
+        Handle inner;
+        cudaGraphNode_t outer_node;
+        cudaGraphNode_t inner_node;
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&outer, graph, 0, cudaGraphCondAssignDefault));
         begin(graph);
         enter_chunk<<<1, 1, 0, stream>>>(s, enabled, outer);
-        auto body = loop(graph, outer, outer_node);
+        auto* body = loop(graph, outer, outer_node);
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&inner, body, 0, cudaGraphCondAssignDefault));
         begin(body);
         if (extra)
@@ -508,8 +537,10 @@ struct Search
                 {
                     ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
                     for (size_t i = 0; i < policies.size(); ++i)
+                    {
                         if (i != saddle)
                             policies[i](&s->metrics, cap - remaining + j, enabled, batch.votes + i, stream);
+                    }
                     ATV_CUDA_CHECK(cudaGraphLaunch(translation_exec, stream));
                 }
             }
@@ -559,16 +590,18 @@ void Dimer::use_inverted_harmonic(double kx, double ky)
 void Dimer::install_defaults()
 {
     for (auto* criterion : criteria_)
+    {
         if (dynamic_cast<Saddle*>(criterion))
             return;
+    }
     add_criterion(Saddle{});
 }
 void Dimer::validate_components() const
 {
     auto scan = scan_pending_infra_();
-    if (kx_ && scan.has_force)
+    if ((kx_ != 0.0) && scan.has_force)
         throw std::invalid_argument("Dimer: choose either planar or mounted forces");
-    if (!kx_)
+    if (kx_ == 0.0)
         require_force();
     throw_if_missing_neighbor_list_(scan, "cuda::path::Dimer", "Use set_neighbor.");
 }
@@ -578,9 +611,13 @@ BigInt Dimer::run(cpu::Frame& frame, BigInt max_iter)
     if (max_iter < 1 || frame.nlocal() < 1 || frame.nlocal() > (INT_MAX - 255) / 3)
         throw std::invalid_argument("Dimer: invalid atom count or iteration budget");
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
         for (int i = 0; i < frame.nlocal(); ++i)
+        {
             if (!std::isfinite(frame.span(key)[i]))
                 throw std::domain_error("Dimer: nonfinite position");
+        }
+    }
     build();
     internal::require_static_schedule(plan(), "Dimer");
     try

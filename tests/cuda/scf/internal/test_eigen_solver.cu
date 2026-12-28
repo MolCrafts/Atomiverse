@@ -66,7 +66,8 @@ struct Harness
             value *= input_scale;
         ATV_CUDA_CHECK(cudaMemcpyAsync(ws.H, scaled.data(), n * n * sizeof(double), cudaMemcpyHostToDevice, stream));
         EXPECT_EQ(solve(), 0);
-        std::vector<double> eig(n), vectors(n * n);
+        std::vector<double> eig(n);
+        std::vector<double> vectors(n * n);
         ATV_CUDA_CHECK(cudaMemcpyAsync(eig.data(), ws.eig, n * sizeof(double), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaMemcpyAsync(vectors.data(), ws.C, n * n * sizeof(double), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -76,7 +77,8 @@ struct Harness
             EXPECT_NEAR(lambda, expected[j], 5e-13) << "eigenvalue " << j;
             for (int i = 0; i < n; ++i)
             {
-                double av = 0, overlap = 0;
+                double av = 0;
+                double overlap = 0;
                 for (int k = 0; k < n; ++k)
                 {
                     av += matrix[i + k * n] * vectors[k + j * n];
@@ -93,26 +95,34 @@ struct Harness
         // core levels ~-30 Ha, valence ~-1 Ha, repeated virtual levels >0.
         // Q=I-2vv^T/(v^Tv), A=Q diag(expected) Q^T, so the exact spectrum
         // is prescribed without another eigensolver or a saved ATV result.
-        std::vector<double> matrix(n * n, 0), expected(n), v(n);
-        double ss = 0, weighted_ss = 0;
+        std::vector<double> matrix(n * n, 0);
+        std::vector<double> expected(n);
+        std::vector<double> v(n);
+        double ss = 0;
+        double weighted_ss = 0;
         for (int i = 0; i < n; ++i)
         {
             expected[i] = i < n / 5   ? -30.0 + 0.5 * (i / 2)
                           : i < n / 2 ? -1.0 + (n > 64 ? 0.01 : 0.05) * ((i - n / 5) / 2)
                                       : 0.2 + 0.01 * ((i - n / 2) / 3);
-            v[i] = std::sin(double(i + 1));
+            v[i] = std::sin(static_cast<double>(i + 1));
             ss += v[i] * v[i];
             weighted_ss += expected[i] * v[i] * v[i];
         }
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
+            {
                 matrix[i + j * n] = (i == j ? expected[i] : 0) - 2 * v[i] * v[j] * (expected[i] + expected[j]) / ss +
                                     4 * weighted_ss * v[i] * v[j] / (ss * ss);
+            }
+        }
         check(matrix, expected);
     }
     void check_tridiagonal(double input_scale = 1)
     {
-        std::vector<double> matrix(n * n, 0), expected(n);
+        std::vector<double> matrix(n * n, 0);
+        std::vector<double> expected(n);
         const double pi = std::acos(-1.0);
         for (int i = 0; i < n; ++i)
         {
@@ -139,11 +149,11 @@ TEST(EigenSolver, EnqueueDistributesJacobiAcrossResidentBlocks)
     {
         SCOPED_TRACE(order_trace(n));
         Harness h(n);
-        cudaGraph_t graph;
+        cudaGraph_t graph = nullptr;
         ATV_CUDA_CHECK(cudaStreamBeginCapture(h.stream, cudaStreamCaptureModeThreadLocal));
         h.solver.enqueue({h.stream, h.frame, 0}, h.ws);
         ATV_CUDA_CHECK(cudaStreamEndCapture(h.stream, &graph));
-        cudaGraphNode_t node;
+        cudaGraphNode_t node = nullptr;
         std::size_t count = 1;
         ATV_CUDA_CHECK(cudaGraphGetNodes(graph, &node, &count));
         cudaKernelNodeParams params{};
@@ -201,7 +211,8 @@ TEST(EigenSolver, EnqueueKeepsRepeatedEigenvaluesOrthonormal)
 {
     Harness h(33);
     const int n = h.n;
-    std::vector<double> matrix(n * n, 0), expected(n);
+    std::vector<double> matrix(n * n, 0);
+    std::vector<double> expected(n);
     for (int i = 0; i < n; ++i)
     {
         expected[i] = i / 3;

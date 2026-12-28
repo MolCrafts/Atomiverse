@@ -19,7 +19,7 @@ void certify_frozen_derivatives(const FrozenOperatorVirial* terms, const double*
                                 const cufftDoubleComplex* reference, const cufftDoubleComplex* current,
                                 const cufftDoubleComplex* orbital, int ng0, int atoms, bool force, bool stress,
                                 FrozenDerivativeCertificate* out, double force_scale, double hartree_ev, double volume,
-                                cudaStream_t);
+                                cudaStream_t /*stream*/);
 // `unconverged`: the resident SCF of this packet stopped at its iteration
 // limit. No derivative was published, to the host or to the parent frame.
 enum class FrozenFinishResult
@@ -43,7 +43,8 @@ struct FrozenSpinDomainStatus
 };
 // No allocation, transfers or synchronization. Inputs are the raw orbital XC
 // quadrature already owned for stress; caller owns one scalar status packet.
-void classify_frozen_spin_domain(FrozenSpinDomainInput, FrozenSpinDomainStatus*, cudaStream_t);
+void classify_frozen_spin_domain(FrozenSpinDomainInput /*input*/, FrozenSpinDomainStatus* /*output*/,
+                                 cudaStream_t /*stream*/);
 struct FixedSpinOccupations
 {
     int alpha = 0, beta = 0;
@@ -96,22 +97,24 @@ class FrozenFunctionalWorkspace
   public:
     // `previous` is a finished workspace of an earlier geometry. Its buffers,
     // FFT plans and BLAS handle are taken over where they still fit.
-    FrozenFunctionalWorkspace(const cpu::Frame&, const cpu::pw::internal::PWIons&,
-                              const cpu::pw::internal::GVectorList& density_modes, const cpu::pw::internal::PWKMesh&,
-                              int bands, cpu::xc::XCType, electronic::Smearing, double width_ha,
-                              std::optional<CollinearSpin>, cudaStream_t, bool forces, bool stress,
-                              double band_tolerance, std::unique_ptr<FrozenFunctionalWorkspace> previous = nullptr);
+    FrozenFunctionalWorkspace(const cpu::Frame& /*f*/, const cpu::pw::internal::PWIons& /*ions*/,
+                              const cpu::pw::internal::GVectorList& density_modes,
+                              const cpu::pw::internal::PWKMesh& /*mesh*/, int bands, cpu::xc::XCType /*type*/,
+                              electronic::Smearing /*kind*/, double width_ha, std::optional<CollinearSpin> /*spin*/,
+                              cudaStream_t /*stream*/, bool forces, bool stress, double band_tolerance,
+                              std::unique_ptr<FrozenFunctionalWorkspace> previous = nullptr);
     ~FrozenFunctionalWorkspace();
     FermiState* scf_destination();
-    FermiState scf_result() const;
-    FrozenFinishResult finish(DeviceDensity&, DeviceBandSolver&, const cpu::pw::PWResult&,
+    [[nodiscard]] FermiState scf_result() const;
+    FrozenFinishResult finish(DeviceDensity& /*den*/, DeviceBandSolver& /*solver*/, const cpu::pw::PWResult& /*r*/,
                               std::vector<std::array<double, 3>>* host_force, std::array<double, 6>* host_stress,
                               cuda::Frame* parent, std::span<const AccReal> occupations);
     // Finite unsupported domains use the inherited numerical epilogues with
     // the same accepted solve. Stage all completed legacy candidates first;
     // this method validates and commits them together, never another SCF.
-    void commit_fallback(DeviceDensity&, const cpu::pw::PWResult&, const std::vector<std::array<double, 3>>& force_ev,
-                         const std::array<double, 6>& sigma_ev_ang3, cuda::Frame* parent);
-    FrozenCandidateView candidate() const;
+    void commit_fallback(DeviceDensity& /*den*/, const cpu::pw::PWResult& /*result*/,
+                         const std::vector<std::array<double, 3>>& force_ev, const std::array<double, 6>& sigma_ev_ang3,
+                         cuda::Frame* parent);
+    [[nodiscard]] FrozenCandidateView candidate() const;
 };
 } // namespace ATV::cuda::pw::internal

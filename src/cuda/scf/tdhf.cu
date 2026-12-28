@@ -37,10 +37,12 @@ __global__ void scatter(double* matrix, int d, const double* block, Spin row, Sp
     if (p >= row.size() || q >= col.size() || row.offset + p < col.offset + q)
         return;
     double& entry = matrix[row.offset + p + d * (col.offset + q)];
-    const int a = p % row.nv, i = p / row.nv;
+    const int a = p % row.nv;
+    const int i = p / row.nv;
     if (exchange)
     {
-        const int b = q % row.nv, j = q / row.nv;
+        const int b = q % row.nv;
+        const int j = q / row.nv;
         entry -= block[a + row.nv * (b + row.nv * (i + row.no * j))];
     }
     else
@@ -56,14 +58,19 @@ __global__ void scatter(double* matrix, int d, const double* block, Spin row, Sp
 __global__ void select_roots(const double* a, const double* w, int d, int* info, double* x, double* energy)
 {
     const int root = blockIdx.x;
-    int lo = 0, hi = d;
+    int lo = 0;
+    int hi = d;
     while (lo < hi)
     {
         int mid = (lo + hi) / 2;
         if (w[mid] <= .001)
+        {
             lo = mid + 1;
+        }
         else
+        {
             hi = mid;
+        }
     }
     const int j = lo + root;
     const bool valid = info[0] == 0 && j < d && isfinite(w[j]) && w[j] > .001;
@@ -97,8 +104,10 @@ __global__ void properties(double* energy, double* strength, const double* dipol
 void check_library(int status, const char* operation)
 {
     if (status != 0)
+    {
         throw std::runtime_error(std::string("UHF-TDA: ") + operation + " failed with status " +
                                  std::to_string(status));
+    }
 }
 
 // Molecular SCF bounds N^4 by INT_MAX and the response bounds D by 512.
@@ -129,9 +138,9 @@ struct Response
 
 cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
 {
-    void* raw;
+    void* raw = nullptr;
     const auto& cycle = mf_.reference_(raw);
-    auto stream = static_cast<cudaStream_t>(raw);
+    auto* stream = static_cast<cudaStream_t>(raw);
     const auto& ws = cycle.workspace();
     const auto& beta = cycle.beta();
     const int n = ws.n;
@@ -148,7 +157,7 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     check_library(cublasSetStream(r.blas, stream), "cublasSetStream");
     check_library(cusolverDnCreate(&r.solver), "cusolverDnCreate");
     check_library(cusolverDnSetStream(r.solver, stream), "cusolverDnSetStream");
-    const std::size_t nn = std::size_t(n) * n;
+    const std::size_t nn = static_cast<std::size_t>(n) * n;
     const std::size_t slab = std::max(nn * nn, 3 * nn);
     const std::size_t output = (d + 5) * count;
     const auto elements = 2 * slab + d * d + 4 * d + output;
@@ -158,8 +167,15 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     ATV_CUDA_CHECK(device_malloc(&r.info, 2 * sizeof(int)));
     ATV_CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&r.host), output * sizeof(double)));
     ATV_CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&r.status), 2 * sizeof(int)));
-    double *first = r.arena, *second = first + slab, *a = second + slab, *w = a + d * d, *position = w + d,
-           *x = position + 3 * d, *energy = x + d * count, *strength = energy + count, *mu = strength + count;
+    double* first = r.arena;
+    double* second = first + slab;
+    double* a = second + slab;
+    double* w = a + d * d;
+    double* position = w + d;
+    double* x = position + 3 * d;
+    double* energy = x + d * count;
+    double* strength = energy + count;
+    double* mu = strength + count;
     int lwork = 0;
     constexpr auto mode = CUSOLVER_EIG_MODE_VECTOR;
     constexpr auto lower = CUBLAS_FILL_MODE_LOWER;
@@ -169,7 +185,8 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     ATV_CUDA_CHECK(device_malloc(&r.work, std::size_t(lwork) * sizeof(double)));
 
     ATV_CUDA_CHECK(cudaMemsetAsync(r.info, 0, 2 * sizeof(int), stream));
-    constexpr double one = 1., zero = 0.;
+    constexpr double one = 1.;
+    constexpr double zero = 0.;
     auto contract = [&](const double* input, int rest, Orbitals mo, double* out) {
         // T(n,rest)^T C(n,k) rotates the new orbital to the slowest axis.
         check_library(detail::gemm(r.blas, CUBLAS_OP_T, CUBLAS_OP_N, rest, mo.count, n, &one, input, n, mo.c, n, &zero,
@@ -181,7 +198,8 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     {
         if (!row.size())
             continue;
-        const Orbitals va{row.c + n * row.no, row.nv}, oa{row.c, row.no};
+        const Orbitals va{row.c + n * row.no, row.nv};
+        const Orbitals oa{row.c, row.no};
         // All blocks in this spin row start with the same virtual index.
         // Keep it in the first slab. The third contraction fits behind it:
         // n^3 nv + n nv nv_col no <= n^4 since nv_col <= n and no + nv = n.
@@ -192,7 +210,8 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
         // (<= n^4/16). Exchange can overwrite its second contraction.
         const int remaining = contract(first, rest, oa, second);
         auto scatter_block = [&](Spin col, bool exchange) {
-            const Orbitals vb{col.c + n * col.no, col.nv}, ob{col.c, col.no};
+            const Orbitals vb{col.c + n * col.no, col.nv};
+            const Orbitals ob{col.c, col.no};
             // Fastest axes are a,i,b,j for Coulomb and a,b,i,j for exchange.
             const int extent = exchange ? contract(first, rest, va, second) : remaining;
             const int last = contract(second, extent, exchange ? oa : vb, third);
@@ -245,12 +264,12 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
     const double* e = r.host + d * count;
     result.energy_ev.assign(e, e + count);
     result.oscillator_strength.assign(e + count, e + 2 * count);
-    result.transition_dipole_au.resize({std::size_t(count), 3});
+    result.transition_dipole_au.resize({static_cast<std::size_t>(count), 3});
     std::copy_n(e + 2 * count, 3 * count, result.transition_dipole_au.begin());
     for (Spin s : {alpha, b})
     {
         auto& block = x_[s.c == alpha.c ? 0 : 1];
-        block.resize({std::size_t(count), std::size_t(s.no), std::size_t(s.nv)});
+        block.resize({static_cast<std::size_t>(count), static_cast<std::size_t>(s.no), static_cast<std::size_t>(s.nv)});
         for (int j = 0; j < count && s.size(); ++j)
             std::copy_n(r.host + j * d + s.offset, s.size(), block.data() + j * s.size());
     }
@@ -259,13 +278,9 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int count)
 } // namespace ATV::cuda::scf
 
 #ifndef ATV_GPU_HIP
-#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
-#include "atomiverse/cuda/device/allocation.cuh"
-#include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/internal/tdhf_integrals.cuh"
-#include "atomiverse/cuda/scf/tdhf.cuh"
 #include "response_scratch.cuh"
 #include <cmath>
 
@@ -286,10 +301,16 @@ struct Root
 __global__ void assemble(double* plus, double* minus, const double* ovov, const double* oovv, const double* eig, int o,
                          int v, bool singlet)
 {
-    int t = blockIdx.x * blockDim.x + threadIdx.x, m = o * v;
+    int t = blockIdx.x * blockDim.x + threadIdx.x;
+    int m = o * v;
     if (t >= m * m)
         return;
-    int p = t % m, q = t / m, i = p % o, a = p / o, j = q % o, b = q / o;
+    int p = t % m;
+    int q = t / m;
+    int i = p % o;
+    int a = p / o;
+    int j = q % o;
+    int b = q / o;
     const double direct = ovov[a + v * (q + m * i)];
     const double coupling = ovov[b + v * (j + o * a + m * i)];
     const double diagonal = (p == q ? eig[o + a] - eig[i] : 0.) - oovv[j + o * (a + v * (b + v * i))];
@@ -336,10 +357,15 @@ __global__ void diagnostics(Root* out, const double* P, const double* Q, const d
         root.floor = lambda[0];
         root.info = info[0] ? info[0] : info[1];
         if (mu)
+        {
             for (int d = 0; d < 3; ++d)
                 root.mu[d] = mu[r + k * d];
+        }
     }
-    double p = P[t], q = Q[t], rp = MP[t] - w * q, rm = MQ[t] - w * p;
+    double p = P[t];
+    double q = Q[t];
+    double rp = MP[t] - w * q;
+    double rm = MQ[t] - w * p;
     atomicAdd(&root.residual.metric, p * q);
     atomicAdd(&root.residual.plus_squared, rp * rp);
     atomicAdd(&root.residual.minus_squared, rm * rm);
@@ -350,7 +376,9 @@ __global__ void diagnostics(Root* out, const double* P, const double* Q, const d
 cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChannel channel) const
 {
     const auto& ws = mf_.reference_();
-    int n = ws.n, o = ws.n_occ, v = n - o;
+    int n = ws.n;
+    int o = ws.n_occ;
+    int v = n - o;
     if (n > 215 || o <= 0 || v <= 0 || k < 1 || k > o * v)
         throw std::invalid_argument("CUDA TDHF: invalid orbital or root count");
     bool singlet = channel == cpu::scf::ExcitationChannel::singlet;
@@ -362,7 +390,10 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
         throw std::invalid_argument("CUDA TDHF requires Cartesian RHF orbitals");
     if (singlet)
         pack.prim_off.push_back(static_cast<int>(pack.alpha.size()));
-    const int m = o * v, n2 = n * n, mm = m * m, mk = m * k;
+    const int m = o * v;
+    const int n2 = n * n;
+    const int mm = m * m;
+    const int mk = m * k;
     internal::ResponseScratch<Root> s;
     // Reuse transformation storage for spectral factors, reduced matrix,
     // amplitudes and independent Hessian actions.
@@ -371,11 +402,22 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
     const size_t solve = 4 * mm + 4 * mk;
     const size_t count = 2 * mm + 2 * m + std::max(transform, solve) + (singlet ? 3 * (n2 + n * o + m + k) : 0);
     s.initialize(count, 2 + (singlet ? pack.prim_off.size() : 0), k);
-    auto stream = s.stream;
-    double *plus = s.data, *minus = plus + mm, *lambda = minus + mm, *w2 = lambda + m, *first = w2 + m,
-           *J = first + integrals.scratch_size(), *K = J + mm;
-    double *L = first, *invT = L + mm, *tmp = invT + mm, *Z = tmp + mm, *P = Z + mm, *Q = P + mk, *MP = Q + mk,
-           *MQ = MP + mk;
+    auto* stream = s.stream;
+    double* plus = s.data;
+    double* minus = plus + mm;
+    double* lambda = minus + mm;
+    double* w2 = lambda + m;
+    double* first = w2 + m;
+    double* J = first + integrals.scratch_size();
+    double* K = J + mm;
+    double* L = first;
+    double* invT = L + mm;
+    double* tmp = invT + mm;
+    double* Z = tmp + mm;
+    double* P = Z + mm;
+    double* Q = P + mk;
+    double* MP = Q + mk;
+    double* MQ = MP + mk;
     constexpr auto vec = CUSOLVER_EIG_MODE_VECTOR;
     constexpr auto lower = CUBLAS_FILL_MODE_LOWER;
     int work = 0;
@@ -383,8 +425,10 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
                             "metric workspace");
     ATV_CUDA_CHECK(device_malloc(&s.work, sizeof(double) * work));
     ATV_CUDA_CHECK(cudaMemsetAsync(s.device, 0, k * sizeof(Root), stream));
-    const double one = 1, zero = 0;
-    constexpr auto N = CUBLAS_OP_N, T = CUBLAS_OP_T;
+    const double one = 1;
+    const double zero = 0;
+    constexpr auto N = CUBLAS_OP_N;
+    constexpr auto T = CUBLAS_OP_T;
     integrals.transform(s.blas, first, J, K);
     assemble<<<(mm + 255) / 256, 256, 0, stream>>>(plus, minus, J, K, ws.eig, o, v, singlet);
     ATV_CUDA_CHECK(cudaMemcpyAsync(L, minus, mm * sizeof(double), cudaMemcpyDeviceToDevice, stream));
@@ -414,7 +458,7 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int k, cpu::scf::ExcitationChanne
     s.retrieve(k);
     cpu::scf::ExcitedStatesResult result;
     result.channel = channel;
-    result.transition_dipole_au.resize({size_t(k), size_t(3)});
+    result.transition_dipole_au.resize({static_cast<size_t>(k), static_cast<size_t>(3)});
     for (int i = 0; i < k; ++i)
     {
         const auto& r = s.host[i];

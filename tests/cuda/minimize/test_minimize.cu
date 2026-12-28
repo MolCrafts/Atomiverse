@@ -71,32 +71,32 @@ class Requirement : public cuda::Criterion
 {
   public:
     explicit Requirement(Verdict v) : value(v) {}
-    std::string name() const override { return "requirement"; }
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const cuda::LoopState&) override { return value; }
+    [[nodiscard]] std::string name() const override { return "requirement"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const cuda::LoopState& /*state*/) override { return value; }
     Verdict value;
 };
 
 class StubOptimizer : public cuda::Optimizer
 {
   public:
-    std::string name() const override { return "stub_optimizer"; }
-    void launch(const cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_optimizer"; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief An energy evaluator that does nothing (the minimal `Potential`).
 class StubEnergy : public cuda::Potential
 {
   public:
-    std::string name() const override { return "stub_energy"; }
-    void launch(const cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_energy"; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override {}
 };
 
 class StubForce : public cuda::Component
 {
   public:
-    std::string name() const override { return "stub_force"; }
-    bool provides_force() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "stub_force"; }
+    [[nodiscard]] bool provides_force() const override { return true; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         ++calls;
@@ -145,14 +145,14 @@ class StopAfter : public cuda::Criterion
 {
   public:
     explicit StopAfter(BigInt n) : n_(n) {}
-    DevicePolicy device_policy() const override
+    [[nodiscard]] DevicePolicy device_policy() const override
     {
         return
             [limit = n_](const ConvergenceMetrics*, BigInt iteration, const int* enabled, Verdict* vote, void* stream) {
                 stop_after<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(iteration + 1, limit, enabled, vote);
             };
     }
-    std::string name() const override { return "stop_after"; }
+    [[nodiscard]] std::string name() const override { return "stop_after"; }
     Verdict verdict(const cuda::LoopState& s) override
     {
         return s.iteration + 1 >= n_ ? Verdict::Stop : Verdict::Continue;
@@ -266,7 +266,8 @@ std::vector<std::pair<long long, double>> thermo_rows(const std::string& path)
         if (line.empty() || line[0] == '#')
             continue;
         std::istringstream ss(line);
-        double step = 0, pe = 0;
+        double step = 0;
+        double pe = 0;
         if (ss >> step >> pe)
             rows.emplace_back(static_cast<long long>(step), pe);
     }
@@ -276,6 +277,7 @@ std::vector<std::pair<long long, double>> thermo_rows(const std::string& path)
 std::vector<std::array<double, 3>> positions(const cpu::Frame& f)
 {
     std::vector<std::array<double, 3>> r;
+    r.reserve(f.nlocal());
     for (int i = 0; i < f.nlocal(); ++i)
         r.push_back({f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]});
     return r;
@@ -318,8 +320,10 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
         {
             int r = -1;
             for (int j = 0; j < kN; ++j)
+            {
                 if (rtag[j] == tag[i])
                     r = j;
+            }
             ASSERT_GE(r, 0);
             EXPECT_NEAR(got[i], want[r], kTol) << name << " of tag " << tag[i];
         }
@@ -428,13 +432,17 @@ TEST(Minimize, RunAdvancesStateOnEveryIteration)
 {
     for (int i = 0; i < 7; ++i)
     {
-        const cpu::Frame a = state_after(i), b = state_after(i + 1);
+        const cpu::Frame a = state_after(i);
+        const cpu::Frame b = state_after(i + 1);
         double d = 0.0;
         for (int j = 0; j < kN; ++j)
+        {
             d = std::max(d, std::abs(a.span(kAtom_x)[j] - b.span(kAtom_x)[j]) +
                                 std::abs(a.span(kAtom_y)[j] - b.span(kAtom_y)[j]));
+        }
         EXPECT_GT(d, 100 * kTol) << "iterations " << i << " and " << i + 1;
-        const double ea = a.meta.get(kEnergy), eb = b.meta.get(kEnergy);
+        const double ea = a.meta.get(kEnergy);
+        const double eb = b.meta.get(kEnergy);
         EXPECT_GT(std::abs(ea - eb), 1e-4 * std::abs(ea)) << "energies at iterations " << i << " and " << i + 1;
     }
     // The oracle's own setup state is the fixture.
@@ -591,7 +599,7 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu)
             host.span(kAtom_type)[i] = 0;
             host.span(kAtom_x)[i] = i == 0 ? 17 : 3;
             host.span(kAtom_image)(i, 0) = 7;
-            host.span(minimizer::kAtomFixed)[i] = i == 0 || all_fixed;
+            host.span(minimizer::kAtomFixed)[i] = static_cast<int>(i == 0 || all_fixed);
         }
         host.clear_tag_index();
         host.rebuild_tag_index(0, 2);
@@ -651,9 +659,13 @@ TEST(Minimize, RunProjectsFixedAtomsLikeCpu)
             for (int i = 0; i < 2; ++i)
             {
                 if (i == 0 || all_fixed)
+                {
                     EXPECT_EQ(device.span(kAtom_x)[i], host.span(kAtom_x)[i]);
+                }
                 else
+                {
                     EXPECT_NEAR(device.span(kAtom_x)[i], reference.span(kAtom_x)[i], tol);
+                }
                 EXPECT_EQ(device.span(kAtom_image)(i, 0), 7);
                 EXPECT_NEAR(device.span(kAtom_fx)[i], reference.span(kAtom_fx)[i], tol);
                 EXPECT_EQ(device.span(kAtom_fy)[i], reference.span(kAtom_fy)[i]);

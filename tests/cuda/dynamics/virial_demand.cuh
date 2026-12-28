@@ -16,11 +16,11 @@ namespace cuda_parity
 class VirialDemand final : public ATV::cuda::Observer
 {
   public:
-    std::string name() const override { return "virial_demand"; }
-    bool graph_capturable() const override { return true; }
-    ATV::cuda::EvaluationDemand demand() const override { return {false, true, 1}; }
+    [[nodiscard]] std::string name() const override { return "virial_demand"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] ATV::cuda::EvaluationDemand demand() const override { return {false, true, 1}; }
     /// @brief Launches nothing, so it may sit on any rRESPA level.
-    bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
     void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 

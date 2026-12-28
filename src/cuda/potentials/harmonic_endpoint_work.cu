@@ -54,12 +54,13 @@ __global__ void endpoint_energies(const int* bonds, int count, const double* coe
     ::cuda::std::array<double, 2> energy{};
     if (idx < count)
     {
-        const int i = bonds[idx], j = bonds[count + idx];
+        const int i = bonds[idx];
+        const int j = bonds[count + idx];
         const int type = bonds[2 * count + idx];
         double dx = xyz[i] - xyz[j];
         double dy = xyz[n + i] - xyz[n + j];
         double dz = xyz[2 * n + i] - xyz[2 * n + j];
-        double rr;
+        double rr = 0.0;
         if constexpr (std::is_same_v<Cell, Box>)
         {
             box.min_image(dx, dy, dz);
@@ -73,9 +74,12 @@ __global__ void endpoint_energies(const int* bonds, int count, const double* coe
         for (int s = 0; s < terms; ++s)
         {
             const auto* table = coefficients + 2 * s * ntypes;
-            const double k = table[type], rest = table[ntypes + type];
+            const double k = table[type];
+            const double rest = table[ntypes + type];
             if (rest == 0)
+            {
                 energy[s >= na] += k * rr;
+            }
             else
             {
                 if (r < 0)
@@ -149,6 +153,7 @@ std::array<double, 2> HarmonicEndpointWork::run(const cpu::Frame& frame,
         int idx = 0;
         int highest = -1;
         for (int i = 0; i < n; ++i)
+        {
             for (int m = 0; m < counts[i]; ++m)
             {
                 const int t = types(i, m);
@@ -160,17 +165,20 @@ std::array<double, 2> HarmonicEndpointWork::run(const cpu::Frame& frame,
                 bonds[2 * count + idx] = t;
                 ++idx;
             }
+        }
         // Each term has two contiguous type-indexed columns, K then r0.
         const int ntypes = highest + 1;
         std::vector<double> coefficients;
-        for (auto endpoint : {&a, &b})
+        for (const auto* endpoint : {&a, &b})
+        {
             for (const auto& p : *endpoint)
             {
-                if (p.K.size() <= size_t(highest) || p.K.size() != p.r0.size())
+                if (p.K.size() <= static_cast<size_t>(highest) || p.K.size() != p.r0.size())
                     throw std::invalid_argument("BondHarmonic needs K and r0 for every raw bond type");
-                for (auto column : {&p.K, &p.r0})
+                for (const auto* column : {&p.K, &p.r0})
                     coefficients.insert(coefficients.end(), column->begin(), column->begin() + ntypes);
             }
+        }
         auto state = std::make_unique<State>();
         state->count = count;
         state->ntypes = ntypes;
@@ -192,12 +200,14 @@ std::array<double, 2> HarmonicEndpointWork::run(const cpu::Frame& frame,
         ATV_CUDA_CHECK(cudaMemcpyAsync(xyz, coordinates.data(), coordinates.size_bytes(), cudaMemcpyHostToDevice));
     }
     else
+    {
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
             ATV_CUDA_CHECK(
                 cudaMemcpyAsync(xyz, frame.span(key).data(), n * sizeof(StorageReal), cudaMemcpyHostToDevice));
             xyz += n;
         }
+    }
     ATV_CUDA_CHECK(cudaMemsetAsync(energy, 0, 2 * sizeof(double)));
     auto launch = [&](auto box) {
         endpoint_energies<<<grid_size(d.count), kDefaultBlock>>>(
@@ -215,7 +225,8 @@ std::array<double, 2> HarmonicEndpointWork::run(const cpu::Frame& frame,
     }
     else
     {
-        cpu::internal::MicMatrix q, r;
+        cpu::internal::MicMatrix q;
+        cpu::internal::MicMatrix r;
         cpu::internal::mic_reduce(frame.box.cell(), q, r);
         ReducedCell reduced;
         std::copy(q.begin(), q.end(), reduced.q);

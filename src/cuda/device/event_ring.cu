@@ -10,9 +10,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 namespace
@@ -63,16 +61,22 @@ void EventRing::init(Profile& profile)
 void EventRing::shutdown() noexcept
 {
     for (cudaEvent_t& e : start_)
+    {
         if (e)
             cudaEventDestroy(e);
+    }
     for (cudaEvent_t& e : stop_)
+    {
         if (e)
             cudaEventDestroy(e);
+    }
     start_.clear();
     stop_.clear();
     for (cudaEvent_t& e : marks_)
+    {
         if (e)
             cudaEventDestroy(e);
+    }
     marks_.clear();
     marks_used_ = 0;
     if (origin_)
@@ -244,9 +248,13 @@ void EventRing::end_capture(cudaGraph_t graph)
         for (auto& b : into->brackets_)
         {
             if (event == b.start_mark)
+            {
                 b.start = node;
+            }
             else if (event == b.stop_mark)
+            {
                 b.stop = node;
+            }
         }
     }
 }
@@ -322,10 +330,14 @@ void EventRing::count(Metric metric, std::uint64_t value)
 {
     if (!profile_ || profile_->active() == kNoSite)
         return;
-    if (capture_) // build time: the capture of a step segment
+    if (capture_)
+    { // build time: the capture of a step segment
         capture_->counts_.push_back({profile_->active(), metric, value});
+    }
     else
+    {
         profile_->add(profile_->active(), metric, value);
+    }
 }
 
 void EventRing::collect_counters(cudaStream_t stream)
@@ -339,9 +351,13 @@ void EventRing::collect_counters(cudaStream_t stream)
     const std::size_t sites = profile_->size();
     constexpr auto kMetrics = static_cast<std::size_t>(Metric::kCount);
     for (std::size_t s = 0; s < sites; ++s)
+    {
         for (std::size_t m = 0; m < kMetrics; ++m)
+        {
             if (const unsigned long long v = counters_host_[s * kMetrics + m])
                 profile_->add(static_cast<SiteId>(s), static_cast<Metric>(m), static_cast<std::uint64_t>(v));
+        }
+    }
 }
 
 ProfileScope::ProfileScope(EventRing* ring, const ProfileSite& site)
@@ -382,5 +398,4 @@ ProfileScope::~ProfileScope()
         nvtx::pop();
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

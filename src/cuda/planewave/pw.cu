@@ -57,11 +57,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
+namespace ATV::cuda::pw
 {
 
 namespace
@@ -88,7 +84,7 @@ class PwStage final : public cuda::Component
 
   public:
     PwStage(Step& step, ATV::pw::Phase phase, const char* name) : step_(&step), phase_(phase), name_(name) {}
-    std::string name() const override { return name_; }
+    [[nodiscard]] std::string name() const override { return name_; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         if (ctx.at(phase_) && *step_)
@@ -101,9 +97,9 @@ class PwConverged final : public cuda::Criterion
 
   public:
     explicit PwConverged(const bool& gate) : gate_(&gate) {}
-    bool contributes_to_convergence() const override { return true; }
-    std::string name() const override { return "pw_converged"; }
-    ATV::Verdict verdict(const cuda::LoopState&) override
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "pw_converged"; }
+    ATV::Verdict verdict(const cuda::LoopState& /*state*/) override
     {
         return *gate_ ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
@@ -115,8 +111,10 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
 {
     const int n = device.n_atoms();
     if (n > 0 && !device.atoms.atomic_number)
+    {
         throw std::invalid_argument(std::string("cuda::pw::PW: parent frame has no species column; ") +
                                     atom_field_how_to("atomic_number"));
+    }
     if (n <= 0 || !device.atoms.x || !device.atoms.y || !device.atoms.z || !device.box)
         throw std::invalid_argument("cuda::pw::PW: incomplete parent geometry");
     cpu::Frame host(n);
@@ -125,14 +123,17 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
     if constexpr (kPositionCorrection)
     {
         for (const auto* column : correction)
+        {
             if (!column)
                 throw std::invalid_argument("cuda::pw::PW: missing position correction");
+        }
     }
-    std::array<std::vector<pos_t>, 3> hi, lo;
+    std::array<std::vector<pos_t>, 3> hi;
+    std::array<std::vector<pos_t>, 3> lo;
     for (int d = 0; d < 3; ++d)
     {
         hi[d].resize(n);
-        lo[d].assign(n, pos_t(0));
+        lo[d].assign(n, static_cast<pos_t>(0));
     }
     std::vector<int> types(n);
     geom_t cell[9];
@@ -162,7 +163,9 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
     ATV_CUDA_CHECK(cudaMemcpyAsync(cell, device.box, sizeof(cell), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     transfers.pending = false;
-    auto x = host.span(kAtom_x), y = host.span(kAtom_y), z = host.span(kAtom_z);
+    auto x = host.span(kAtom_x);
+    auto y = host.span(kAtom_y);
+    auto z = host.span(kAtom_z);
     auto type = host.span(kAtom_atomic_number);
     for (int i = 0; i < n; ++i)
     {
@@ -173,8 +176,10 @@ cpu::Frame host_geometry(const cuda::Frame& device, cudaStream_t stream)
     }
     Mat3 matrix;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             matrix(i, j) = cell[3 * i + j];
+    }
     host.box.set_cell(matrix);
     return host;
 }
@@ -190,8 +195,10 @@ __global__ void accumulate_scalars(SystemScalars* scalars, ScalarPublication val
     {
         scalars->energy += value.energy;
         if (stress)
+        {
             for (int k = 0; k < 6; ++k)
                 scalars->stress[k] += value.virial[k];
+        }
     }
 }
 } // namespace
@@ -230,8 +237,10 @@ PW::PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotent
     // One admission rule for restricted and collinear paths; each PBE-family
     // functional selects the shared physical parameters used by its kernel.
     if (!cpu::xc::internal::is_slater_lsda(xc) && !cpu::xc::has_pbe_correlation(xc))
+    {
         throw std::invalid_argument("cuda::pw::PW: device XC supports LSDA, PZ81, PBE, PBEsol, revPBE, RPBE and "
                                     "PW86PBE");
+    }
     const auto& term = this->dispersion();
     if (!std::holds_alternative<std::monostate>(term) && !std::holds_alternative<ATV::pw::TS>(term))
         dispersion_device_ = std::make_unique<internal::PeriodicDispersion>();
@@ -252,7 +261,7 @@ PW::~PW()
     {
     }
 }
-PW::PW(PW&& other)
+PW::PW(PW&& other) noexcept
     : cuda::Driver<ATV::pw::Phase>(std::move(other)), cpu::pw::PWParameters(std::move(other)), built_(other.built_),
       result_(std::move(other.result_)), loop_(std::move(other.loop_)), cached_stress_(std::move(other.cached_stress_)),
       dispersion_device_(std::move(other.dispersion_device_)), device_(std::move(other.device_))
@@ -334,9 +343,13 @@ void PW::drive_stages_(cuda::Context& ctx, cuda::Frame& frame, int budget)
     {
         this->mutable_outer_status().reset();
         if (this->backend_ && &this->backend_->context() == &ctx && &this->backend_->frame() == &frame)
+        {
             this->step_once(iter);
+        }
         else
+        {
             this->step_borrowed_(ctx, frame, iter);
+        }
         this->metrics_.energy = result_.energy_ha * units::kHartreeInEv;
         this->metrics_.energy_change =
             iter == 0 ? std::numeric_limits<double>::infinity() : std::abs(this->metrics_.energy - previous_energy);
@@ -384,9 +397,13 @@ PW::DerivativePublication PW::evaluate_(const cpu::Frame& frame, const cpu::pw::
     // nested publication put only forces on the device; energy and virial
     // reach it through the host result below.
     if (publication == DerivativePublication::device_committed)
+    {
         term_device->publish(device, force_target != nullptr, stress_out != nullptr, true);
+    }
     else if (force_target)
+    {
         term_device->publish(*force_target, true, false, false);
+    }
     // The host result needs the energy. The SCF's own host reads on this
     // stream already passed the staged copy, so this wait does not stall.
     const auto term = term_device->wait();
@@ -414,9 +431,11 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
     // only from the closed-form slice. Strain-FD stress is energy based and
     // carries the core through every strained setup.
     if (!prob.ions.core.empty() && !frozen_slice && (forces_out || force_target))
+    {
         throw std::invalid_argument("cuda::pw::PW: NLCC forces need Gamma RKS fixed/FD, collinear "
                                     "Gamma fixed or FD, or restricted FD on a "
                                     "k mesh");
+    }
 
     const bool use_smear = smearing() != ATV::electronic::Smearing::none;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
@@ -449,25 +468,28 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
 #endif
     const bool gamma = n_kpts == 1 && prob.mesh.gv_k[0].kvec.norm_squared() == 0;
     if (xc() == cpu::xc::XCType::PZ81 && !(resident && gamma && (use_smear || spin_polarized())))
+    {
         throw std::invalid_argument("cuda::pw::PW: PZ81 requires the resident "
                                     "Gamma FD or fixed spin SCF plan");
+    }
 
     // Keep the accepted result and its stress through input validation.
     cached_stress_.reset();
     result_ = PWResult{};
     const int n_elec = prob.ions.n_elec;
-    const int n_alpha = spin_occupations[0], n_beta = spin_occupations[1];
+    const int n_alpha = spin_occupations[0];
+    const int n_beta = spin_occupations[1];
     result_.magnetization = spin_polarized() ? n_alpha - n_beta : 0;
 
     // Mixing members are the method's, not the workspace defaults. The device
     // mixer reads them through DeviceDensity's constructor; the workspace
     // fields are kept in sync so the host `ws` never lies about the run.
-    ws.mix_beta = AccReal(mix_beta());
+    ws.mix_beta = static_cast<AccReal>(mix_beta());
     ws.pulay_depth = pulay_depth();
 
     // Band count: fixed occ uses n_elec/2 (or max spin channel); smear uses
     // ceil(n_e/2) + extra_bands so empty states sit near E_F for the μ search.
-    int n_bands = spin_polarized() ? std::max(std::max(n_alpha, n_beta), 1) : prob.n_bands;
+    int n_bands = spin_polarized() ? std::max({n_alpha, n_beta, 1}) : prob.n_bands;
     if (use_smear)
     {
         const int n_occ_ceil = std::max((n_elec + 1) / 2, 1);
@@ -479,7 +501,8 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
     const AccReal omega_bohr = ws.omega;
 
     const auto smear_kind = smearing();
-    const AccReal degauss_ha = AccReal(degauss()) * AccReal(cpu::pw::rounded_units::rydberg_to_hartree);
+    const AccReal degauss_ha =
+        static_cast<AccReal>(degauss()) * static_cast<AccReal>(cpu::pw::rounded_units::rydberg_to_hartree);
 
     // No MPI k-point distribution on this backend: every rank owns every k.
     result_.n_kpts = n_kpts;
@@ -492,10 +515,12 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
     // it here when the shape is unchanged.
     if (!device_)
         device_ = std::make_unique<DeviceState>();
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     const auto grid = prob.grid();
     if (device_->density && device_->density->fits(grid, pulay_depth(), xc(), spin_polarized(), stream))
+    {
         device_->density->reset(grid, ws.density().total, mix_beta(), n_alpha, n_beta, n_elec);
+    }
     else
     {
         device_->density.reset(); // its memory first
@@ -528,7 +553,8 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                 ? std::optional<internal::CollinearSpin>{internal::CollinearSpin{
                       use_smear ? std::nullopt : std::optional<internal::FixedSpinOccupations>{{n_alpha, n_beta}}}}
                 : std::nullopt,
-            stream, forces_out || force_target, stress_out != nullptr, band_target, std::move(device_->frozen));
+            stream, (forces_out != nullptr) || (force_target != nullptr), stress_out != nullptr, band_target,
+            std::move(device_->frozen));
         frozen = device_->frozen.get();
     }
     if (use_smear || spin_polarized())
@@ -538,7 +564,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
     // device reduces ‖ρ − ρ_old‖₂ itself, so feed the norm overload.
     const auto density_target = !use_smear && !spin_polarized() && fft_grid()
                                     ? cpu::pw::internal::fixed_grid_density_target(tol())
-                                    : AccReal(tol());
+                                    : static_cast<AccReal>(tol());
     cpu::pw::internal::ConvergenceCheck conv{density_target, 2};
 
     // Cross-phase scalars retain the original association and spin bookkeeping.
@@ -589,10 +615,13 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
     }
     else if (spin_polarized() && use_smear)
     {
-        AccReal mu_ha = 0, entropy_sum = 0, n_up = 0, n_dn = 0;
+        AccReal mu_ha = 0;
+        AccReal entropy_sum = 0;
+        AccReal n_up = 0;
+        AccReal n_dn = 0;
         const int n_bs = n_bands;
         std::vector<std::vector<AccReal>> evals_sk(2 * n_kpts);
-        loop_->veff = [&](int iter) {
+        loop_->veff = [&](int /*iter*/) {
             den.sync_total_rho();
             den.hartree();
             den.exchange_correlation_spin();
@@ -632,12 +661,12 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                     }
                 }
             }
-            mu_ha = ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(n_elec), degauss_ha, smear_kind,
-                                                      mp_order(), AccReal(1));
+            mu_ha = ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(n_elec), degauss_ha,
+                                                      smear_kind, mp_order(), static_cast<AccReal>(1));
 
             e_band = 0;
             auto fill = cpu::pw::internal::fill_pw_spectrum(all_evals, all_weights, mu_ha, degauss_ha, smear_kind,
-                                                            mp_order(), AccReal(1), n_elec);
+                                                            mp_order(), static_cast<AccReal>(1), n_elec);
             entropy_sum = fill.entropy;
             std::size_t offset = 0;
             n_up = 0;
@@ -660,9 +689,13 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                         n_s += w * occ[b];
                     }
                     if (s == 0)
+                    {
                         n_up += n_s;
+                    }
                     else
+                    {
                         n_dn += n_s;
+                    }
                     solver.accumulate_density(w, omega_bohr, occ, static_cast<int>(ev.size()));
                     offset += ev.size();
                 }
@@ -676,12 +709,14 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
         loop_->mix = [&](int iter) {
             den.mix_spin(iter);
             const auto s = den.reduce_spin(static_cast<double>(vol_bohr));
-            ws.E_xc = AccReal(s.e_xc);
-            auto terms = cpu::pw::internal::combine_energy_terms(e_band, AccReal(s.e_h), AccReal(s.e_xc_int),
-                                                                 AccReal(s.e_loc), ws.E_xc, prob.ions.ew_total);
-            terms.e_one = e_band - AccReal(2.0) * AccReal(s.e_h) - AccReal(s.e_xc_int);
+            ws.E_xc = static_cast<AccReal>(s.e_xc);
+            auto terms = cpu::pw::internal::combine_energy_terms(
+                e_band, static_cast<AccReal>(s.e_h), static_cast<AccReal>(s.e_xc_int), static_cast<AccReal>(s.e_loc),
+                ws.E_xc, prob.ions.ew_total);
+            terms.e_one =
+                e_band - static_cast<AccReal>(2.0) * static_cast<AccReal>(s.e_h) - static_cast<AccReal>(s.e_xc_int);
             const AccReal e_ent_ha = -degauss_ha * entropy_sum;
-            terms.total = terms.e_one + AccReal(s.e_h) + ws.E_xc + prob.ions.ew_total + e_ent_ha;
+            terms.total = terms.e_one + static_cast<AccReal>(s.e_h) + ws.E_xc + prob.ions.ew_total + e_ent_ha;
             cpu::pw::internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter);
             result_.iterations = iter + 1;
             result_.energy_ha = static_cast<double>(terms.total);
@@ -692,19 +727,19 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
             result_.e_fermi = static_cast<double>(mu_ha) / cpu::pw::rounded_units::rydberg_to_hartree;
             result_.e_entropy = static_cast<double>(e_ent_ha) / cpu::pw::rounded_units::rydberg_to_hartree;
             this->metrics_.residual = s.resid;
-            loop_->gate = conv.step(AccReal(s.resid));
+            loop_->gate = conv.step(static_cast<AccReal>(s.resid));
         };
         drive_stages_(ctx, device, budget);
     }
     else if (spin_polarized())
     {
         const int n_occ[2] = {n_alpha, n_beta};
-        loop_->veff = [&](int iter) {
+        loop_->veff = [&](int /*iter*/) {
             den.sync_total_rho();
             den.hartree();
             den.exchange_correlation_spin();
         };
-        loop_->diagonalize = [&](int iter) {
+        loop_->diagonalize = [&](int /*iter*/) {
             e_band = 0;
             for (int s = 0; s < 2; ++s)
             {
@@ -729,13 +764,15 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
         loop_->mix = [&](int iter) {
             den.mix_spin(iter);
             const auto s = den.reduce_spin(static_cast<double>(vol_bohr));
-            ws.E_xc = AccReal(s.e_xc);
+            ws.E_xc = static_cast<AccReal>(s.e_xc);
 
             // Spin energy: e_one = e_band − 2 e_h − ∫(ρ↑V↑+ρ↓V↓).
-            auto terms = cpu::pw::internal::combine_energy_terms(e_band, AccReal(s.e_h), AccReal(s.e_xc_int),
-                                                                 AccReal(s.e_loc), ws.E_xc, prob.ions.ew_total);
-            terms.e_one = e_band - AccReal(2.0) * AccReal(s.e_h) - AccReal(s.e_xc_int);
-            terms.total = terms.e_one + AccReal(s.e_h) + ws.E_xc + prob.ions.ew_total;
+            auto terms = cpu::pw::internal::combine_energy_terms(
+                e_band, static_cast<AccReal>(s.e_h), static_cast<AccReal>(s.e_xc_int), static_cast<AccReal>(s.e_loc),
+                ws.E_xc, prob.ions.ew_total);
+            terms.e_one =
+                e_band - static_cast<AccReal>(2.0) * static_cast<AccReal>(s.e_h) - static_cast<AccReal>(s.e_xc_int);
+            terms.total = terms.e_one + static_cast<AccReal>(s.e_h) + ws.E_xc + prob.ions.ew_total;
 
             cpu::pw::internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter);
 
@@ -744,7 +781,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
             result_.energy = result_.energy_ha / cpu::pw::rounded_units::rydberg_to_hartree;
 
             this->metrics_.residual = s.resid;
-            loop_->gate = conv.step(AccReal(s.resid));
+            loop_->gate = conv.step(static_cast<AccReal>(s.resid));
         };
         drive_stages_(ctx, device, budget);
     }
@@ -783,30 +820,30 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
         loop_->mix = [&](int iter) {
             den.mix(iter);
             const auto s = den.reduce(static_cast<double>(vol_bohr));
-            ws.E_xc = AccReal(s.e_xc);
+            ws.E_xc = static_cast<AccReal>(s.e_xc);
 
-            const auto terms =
-                cpu::pw::internal::combine_energy_terms(bands.band_energy_ha(), AccReal(s.e_h), AccReal(s.e_xc_int),
-                                                        AccReal(s.e_loc), ws.E_xc, prob.ions.ew_total);
+            const auto terms = cpu::pw::internal::combine_energy_terms(
+                bands.band_energy_ha(), static_cast<AccReal>(s.e_h), static_cast<AccReal>(s.e_xc_int),
+                static_cast<AccReal>(s.e_loc), ws.E_xc, prob.ions.ew_total);
             cpu::pw::internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter);
 
             result_.iterations = iter + 1;
             bands.publish(result_, terms.total);
 
             this->metrics_.residual = s.resid;
-            loop_->gate = conv.step(AccReal(s.resid)) && band_tol.at_target();
-            band_tol.tighten(AccReal(s.resid));
+            loop_->gate = conv.step(static_cast<AccReal>(s.resid)) && band_tol.at_target();
+            band_tol.tighten(static_cast<AccReal>(s.resid));
         };
         drive_stages_(ctx, device, budget);
     }
     else
     {
-        loop_->veff = [&](int iter) {
+        loop_->veff = [&](int /*iter*/) {
             den.hartree();              // PoissonSolver::step
             den.exchange_correlation(); // XCBuilder::step(ws, xc)
             den.assemble_veff();        // VeffBuilder::step
         };
-        loop_->diagonalize = [&](int iter) {
+        loop_->diagonalize = [&](int /*iter*/) {
             den.zero_accumulator(); // DensityBuilder::begin
 
             e_band = 0;
@@ -824,12 +861,12 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                 // they are already in ws (the Davidson subspace solve is a host
                 // step). No wavefunction or density array is read back.
                 for (int b = 0; b < n_bands; ++b)
-                    e_band += weight * ws.eigenvalues[b] * AccReal(2);
+                    e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
 
                 solver.accumulate_density(weight, omega_bohr);
             }
         };
-        loop_->density = [&](int iter) { den.collect(); };
+        loop_->density = [&](int /*iter*/) { den.collect(); };
         loop_->mix = [&](int iter) {
             // Match iteration_energy and DensityBuilder::finish. Pulay can
             // make the update small even when the SCF residual is large.
@@ -838,15 +875,16 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
 
             // The shared logger reads ws.E_xc; every other host density-side
             // array is stale after W2 and is deliberately never read again.
-            ws.E_xc = AccReal(s.e_xc);
+            ws.E_xc = static_cast<AccReal>(s.e_xc);
 
             // The SHARED decomposition. `iteration_energy` itself cannot be
             // called: its Parseval G-loop reads ws.rho_G / ws.V_*_G, which after
             // W2 live only on the device. Its combiner half can, and does — one
             // definition of e_one / total for both backends, so the
             // catastrophic-cancellation term order cannot drift apart.
-            const auto terms = cpu::pw::internal::combine_energy_terms(e_band, AccReal(s.e_h), AccReal(s.e_xc_int),
-                                                                       AccReal(s.e_loc), ws.E_xc, prob.ions.ew_total);
+            const auto terms = cpu::pw::internal::combine_energy_terms(
+                e_band, static_cast<AccReal>(s.e_h), static_cast<AccReal>(s.e_xc_int), static_cast<AccReal>(s.e_loc),
+                ws.E_xc, prob.ions.ew_total);
 
             cpu::pw::internal::log_iteration_energy(terms, ws, prob.ions.ew_total, iter);
 
@@ -855,7 +893,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
             result_.energy = result_.energy_ha / cpu::pw::rounded_units::rydberg_to_hartree;
 
             this->metrics_.residual = s.resid;
-            loop_->gate = conv.step(AccReal(s.resid));
+            loop_->gate = conv.step(static_cast<AccReal>(s.resid));
         };
         drive_stages_(ctx, device, budget);
     }
@@ -889,8 +927,10 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
         if (stress_kept)
             stress_out = nullptr;
         if (!prob.ions.core.empty() && (forces_out || force_target))
+        {
             throw std::runtime_error("cuda::pw::PW: NLCC forces outside the closed-form spin XC "
                                      "domain are not implemented");
+        }
         std::array<double, 6> legacy_sigma{};
         std::vector<std::array<double, 3>> legacy_force;
         // Unsupported finite XC domain only: retain the old same-accepted-state
@@ -898,9 +938,11 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
         if (stress_out)
             legacy_sigma = internal::pw_stress_from_state(frame, *this, prob.strain_reference(), den, n_alpha, n_beta);
         if (forces_out || force_target)
+        {
             legacy_force = internal::pw_forces_analytic_impl(
                 frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights, ws.eigenvalues, band_target, n_alpha,
                 n_beta, use_smear, n_elec, smear_kind, static_cast<double>(degauss_ha), mp_order(), nullptr);
+        }
         frozen->commit_fallback(den, result_, legacy_force, legacy_sigma, this->borrowed_backend_ ? &device : nullptr);
         if (forces_out)
             *forces_out = std::move(legacy_force);
@@ -911,8 +953,10 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
     // Both derivatives consume this same solve, before its device state is freed.
     // The stress capture must precede the force epilogue's refreshed potentials.
     if (stress_out)
+    {
         *stress_out = internal::pw_stress_from_state(frame, *this, prob.strain_reference(), den,
                                                      spin_polarized() ? n_alpha : -1, spin_polarized() ? n_beta : -1);
+    }
     if (forces_out || force_target)
     {
         auto force = internal::pw_forces_analytic_impl(frame, den, solver, prob.ions, prob.gv0, prob.mesh.kg.weights,
@@ -958,7 +1002,7 @@ PWResult& PW::evaluate_(const cpu::Frame& geometry, std::vector<std::array<doubl
     // a following stress() at the same geometry and settings.
     std::array<double, 6> speculative{};
     bool stress_kept = false;
-    const bool keep_stress = forces_out && !stress_out && geometry.box.volume() > 0 &&
+    const bool keep_stress = (forces_out != nullptr) && (stress_out == nullptr) && geometry.box.volume() > 0 &&
                              frozen_functional_admitted(spin_polarized(), smearing(), xc(), problem);
     if (keep_stress)
         stress_out = &speculative;
@@ -993,8 +1037,10 @@ PWResult& PW::calc_energy(const cpu::Frame& frame) { return evaluate_(frame, nul
 PWResult& PW::calc_energy(cpu::Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic",
                                   [&](cpu::Frame& native) -> PWResult& { return calc_energy(native); });
+    }
     PWResult& res = evaluate_(frame, nullptr, nullptr);
     frame.meta.get(kEnergy) = res.energy * cpu::pw::rounded_units::rydberg_to_ev;
     return res;
@@ -1016,8 +1062,10 @@ void PW::build_on(cuda::Context& ctx, cuda::Frame& frame)
 {
     require_loop_();
     if (std::holds_alternative<ATV::pw::TS>(dispersion()))
+    {
         throw std::invalid_argument("CUDA PW TS requires standalone execution. Nested evaluations "
                                     "cannot rebuild the TS grid during a parent step.");
+    }
     this->build_borrowed_(ctx, frame);
 }
 void PW::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
@@ -1038,7 +1086,7 @@ int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget)
         throw std::logic_error("cuda::pw::PW: nested entry requires a matching parent");
     if (!device.scalars || (ctx.exec.forces_requested && (!device.atoms.fx || !device.atoms.fy || !device.atoms.fz)))
         throw std::invalid_argument("cuda::pw::PW: parent Frame has incomplete output columns");
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     cpu::Frame geometry = host_geometry(device, stream);
     cpu::pw::internal::PWSetup problem;
     cpu::pw::internal::PWWorkspace ws;
@@ -1061,6 +1109,4 @@ int PW::run_nested_erased(cuda::Context& ctx, cuda::Frame& device, int budget)
     return result_.iterations;
 }
 
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw

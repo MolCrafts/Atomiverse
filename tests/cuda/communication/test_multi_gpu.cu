@@ -53,36 +53,40 @@ class StubPair : public cuda::Pair
 {
   public:
     StubPair() : cuda::Pair(1.0) {}
-    std::string name() const override { return "stub-pair"; }
+    [[nodiscard]] std::string name() const override { return "stub-pair"; }
 
   protected:
-    void compute(const cuda::LaunchContext&) override { ++StubLaunchCounts::pair; }
+    void compute(const cuda::LaunchContext& /*ctx*/) override { ++StubLaunchCounts::pair; }
 };
 
 class StubKSpace : public cuda::KSpace
 {
   public:
     StubKSpace() = default;
-    std::string name() const override { return "stub-kspace"; }
-    cuda::LongRangeContract long_range_contract() const override
+    [[nodiscard]] std::string name() const override { return "stub-kspace"; }
+    [[nodiscard]] cuda::LongRangeContract long_range_contract() const override
     {
-        return {cuda::LongRangeRole::ReciprocalSpace, AccReal(0.3), AccReal(0), AccReal(0)};
+        return {cuda::LongRangeRole::ReciprocalSpace, static_cast<AccReal>(0.3), static_cast<AccReal>(0),
+                static_cast<AccReal>(0)};
     }
 
   protected:
-    void compute(const cuda::LaunchContext&) override { ++StubLaunchCounts::kspace; }
+    void compute(const cuda::LaunchContext& /*ctx*/) override { ++StubLaunchCounts::kspace; }
 };
 
 // 4x4x4 grid of atoms in a cubic box, deterministic tags 0..63.
 cpu::Frame make_grid(double L)
 {
-    const int s = 4, n = s * s * s;
+    const int s = 4;
+    const int n = s * s * s;
     cpu::Frame f(n);
     f.box.set_cell(Mat3::cubic(L));
     double sp = L / s;
     int idx = 0;
     for (int ix = 0; ix < s; ++ix)
+    {
         for (int iy = 0; iy < s; ++iy)
+        {
             for (int iz = 0; iz < s; ++iz)
             {
                 f.span(kAtom_x)[idx] = (ix + 0.5) * sp;
@@ -94,6 +98,8 @@ cpu::Frame make_grid(double L)
                 f.span(kAtom_tag)[idx] = idx;
                 ++idx;
             }
+        }
+    }
     return f;
 }
 
@@ -108,6 +114,7 @@ cpu::Frame make_bonded_grid(double L)
     f.rebuild_tag_index(0, f.nlocal());
     auto tag_of = [&](int ix, int iy, int iz) { return (ix * s + iy) * s + iz; };
     for (int iy = 0; iy < s; ++iy)
+    {
         for (int iz = 0; iz < s; ++iz)
         {
             for (int ix = 0; ix < s - 1; ++ix)
@@ -115,9 +122,12 @@ cpu::Frame make_bonded_grid(double L)
             for (int ix = 1; ix < s - 1; ++ix)
                 f.add_angle(tag_of(ix - 1, iy, iz), tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz), 0);
             for (int ix = 1; ix < s - 2; ++ix)
+            {
                 f.add_dihedral(tag_of(ix - 1, iy, iz), tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz),
                                tag_of(ix + 2, iy, iz), 0);
+            }
         }
+    }
     f.build_special_list();
     return f;
 }
@@ -139,11 +149,14 @@ TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSetOnTwoGpus)
     // Reference: every bond once, from the global owner-filtered per-atom store.
     std::set<std::pair<long long, long long>> ref;
     for (int i = 0; i < g.nlocal(); ++i)
+    {
         for (int m = 0; m < g.span(kAtom_num_bond)[i]; ++m)
         {
-            long long a = g.span(kAtom_tag)[i], b = g.span(kAtom_bond_atom)(i, m);
+            long long a = g.span(kAtom_tag)[i];
+            long long b = g.span(kAtom_bond_atom)(i, m);
             ref.insert({std::min(a, b), std::max(a, b)});
         }
+    }
     ASSERT_FALSE(ref.empty());
 
     // Union over GPUs of re-materialized bonds, local rows mapped back to tags.
@@ -158,7 +171,8 @@ TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSetOnTwoGpus)
         ASSERT_EQ(cudaSuccess, cudaMemcpy(&nb, F.bonds.n_bonds, sizeof(int), cudaMemcpyDefault));
         if (nb == 0)
             continue;
-        std::vector<int> ai(nb), aj(nb);
+        std::vector<int> ai(nb);
+        std::vector<int> aj(nb);
         std::vector<long long> tags(nall);
         // UVA (cudaMemcpyDefault) infers the owning device — no set_device.
         cudaMemcpy(ai.data(), F.bonds.atomi, nb * sizeof(int), cudaMemcpyDefault);
@@ -166,7 +180,8 @@ TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSetOnTwoGpus)
         cudaMemcpy(tags.data(), F.atoms.tag, nall * sizeof(long long), cudaMemcpyDefault);
         for (int k = 0; k < nb; ++k)
         {
-            long long a = tags[ai[k]], b = tags[aj[k]];
+            long long a = tags[ai[k]];
+            long long b = tags[aj[k]];
             got.insert({std::min(a, b), std::max(a, b)});
         }
     }
@@ -174,12 +189,16 @@ TEST(MultiGpu, RebuildBondedTuplesReproducesGlobalBondSetOnTwoGpus)
     std::cerr << "[diag] ref=" << ref.size() << " got=" << got.size() << "\n";
     int shown = 0;
     for (const auto& p : ref)
-        if (!got.count(p) && shown++ < 8)
+    {
+        if (!got.contains(p) && shown++ < 8)
             std::cerr << "[diag] in ref, MISSING from got: (" << p.first << "," << p.second << ")\n";
+    }
     shown = 0;
     for (const auto& p : got)
-        if (!ref.count(p) && shown++ < 8)
+    {
+        if (!ref.contains(p) && shown++ < 8)
             std::cerr << "[diag] in got, EXTRA vs ref: (" << p.first << "," << p.second << ")\n";
+    }
     EXPECT_EQ(got, ref); // no dropped cross-GPU bonds, no duplicates
 }
 
@@ -192,9 +211,11 @@ TEST(MultiGpu, ComputeBondedForcesMatchesSingleGpuOnTwoGpus)
 {
     cuda::md::MultiGpu mg; // all visible GPUs
     ASSERT_GE(mg.count(), 2) << "cross-boundary bonds need two subdomains";
-    auto g = make_bonded_grid(12.0);             // x-bond length 3.0
-    const std::vector<double> K{100.0}, r0{2.0}; // stretched (force nonzero)
-    const std::vector<double> aK{50.0}, aT{109.5};
+    auto g = make_bonded_grid(12.0); // x-bond length 3.0
+    const std::vector<double> K{100.0};
+    const std::vector<double> r0{2.0}; // stretched (force nonzero)
+    const std::vector<double> aK{50.0};
+    const std::vector<double> aT{109.5};
     const std::vector<std::array<double, 5>> dC{{1.0, 0.5, -0.3, 0.2, 0.1}};
 
     auto run = [&](cuda::md::MultiGpu& m, cpu::Frame& out, double& e) {
@@ -209,8 +230,10 @@ TEST(MultiGpu, ComputeBondedForcesMatchesSingleGpuOnTwoGpus)
         e = m.bonded_energy();
     };
 
-    cpu::Frame fmulti(g.nlocal()), fref(g.nlocal());
-    double emulti = 0, eref = 0;
+    cpu::Frame fmulti(g.nlocal());
+    cpu::Frame fref(g.nlocal());
+    double emulti = 0;
+    double eref = 0;
     run(mg, fmulti, emulti);
     {
         cuda::md::MultiGpu mg1(1); // single-GPU reference (no ghosts/reverse)
@@ -236,8 +259,10 @@ TEST(MultiGpu, ComputeForcesMatchesSingleGpuWithSpecialBondsOnTwoGpus)
     cuda::md::MultiGpu mg;
     ASSERT_GE(mg.count(), 2) << "cross-boundary topology needs two subdomains";
     auto g = make_bonded_grid(12.0);
-    const std::vector<double> K{100.0}, r0{2.0};
-    const std::vector<double> aK{50.0}, aT{109.5};
+    const std::vector<double> K{100.0};
+    const std::vector<double> r0{2.0};
+    const std::vector<double> aK{50.0};
+    const std::vector<double> aT{109.5};
     const std::vector<std::array<double, 5>> dC{{1.0, 0.5, -0.3, 0.2, 0.1}};
 
     auto run = [&](cuda::md::MultiGpu& m, cpu::Frame& out, double& e) {
@@ -252,8 +277,10 @@ TEST(MultiGpu, ComputeForcesMatchesSingleGpuWithSpecialBondsOnTwoGpus)
         e = m.bonded_energy(); // total PE here
     };
 
-    cpu::Frame fmulti(g.nlocal()), fref(g.nlocal());
-    double emulti = 0, eref = 0;
+    cpu::Frame fmulti(g.nlocal());
+    cpu::Frame fref(g.nlocal());
+    double emulti = 0;
+    double eref = 0;
     run(mg, fmulti, emulti);
     {
         cuda::md::MultiGpu mg1(1);
@@ -282,7 +309,8 @@ TEST(MultiGpu, ComputeForcesCountsCrossBoundaryLjPairsOnceOnTwoGpus)
     cuda::md::MultiGpu mg;
     ASSERT_GE(mg.count(), 2) << "cross-boundary pairs need two subdomains";
     auto g = make_bonded_grid(12.0);
-    const std::vector<double> K{0.0}, r0{2.0}; // zero bonds ⇒ energy is pure LJ
+    const std::vector<double> K{0.0};
+    const std::vector<double> r0{2.0}; // zero bonds ⇒ energy is pure LJ
 
     auto run = [&](cuda::md::MultiGpu& m, cpu::Frame& out, double& e) {
         m.partition(g);
@@ -295,8 +323,10 @@ TEST(MultiGpu, ComputeForcesCountsCrossBoundaryLjPairsOnceOnTwoGpus)
         e = m.bonded_energy(); // total PE — here pure LJ
     };
 
-    cpu::Frame fmulti(g.nlocal()), fref(g.nlocal());
-    double emulti = 0, eref = 0;
+    cpu::Frame fmulti(g.nlocal());
+    cpu::Frame fref(g.nlocal());
+    double emulti = 0;
+    double eref = 0;
     run(mg, fmulti, emulti);
     {
         cuda::md::MultiGpu mg1(1); // no ghosts → trusted reference
@@ -322,7 +352,8 @@ TEST(MultiGpu, ComputeForcesDispatchesInjectedForceFamilies)
 {
     cuda::md::MultiGpu mg; // works on any GPU count (single-GPU included)
     auto g = make_bonded_grid(12.0);
-    const std::vector<double> K{100.0}, r0{2.0};
+    const std::vector<double> K{100.0};
+    const std::vector<double> r0{2.0};
 
     mg.partition(g);
     // Custom pair factory (stub) instead of the default PairLJCut.
@@ -390,9 +421,13 @@ TEST(MultiGpu, BuildHaloDeliversNeighborSlabGhostsOnTwoGpus)
         for (int k = 0; k < ng; ++k)
         {
             if (slot == 0)
+            {
                 EXPECT_GE(gx[k], 6.0f) << "slab0 ghost should be slab1 atom";
+            }
             else
+            {
                 EXPECT_LT(gx[k], 6.0f) << "slab1 ghost should be slab0 atom";
+            }
         }
     }
 }
@@ -437,23 +472,28 @@ TEST(MultiGpu, ForwardCommRefreshesGhostPositionsOnTwoGpus)
         cudaMemcpy(gz.data(), f.atoms.z + off, ng * sizeof(cuda::pos_t), cudaMemcpyDeviceToHost);
     };
 
-    std::vector<std::vector<cuda::pos_t>> bx(2), by(2), bz(2);
+    std::vector<std::vector<cuda::pos_t>> bx(2);
+    std::vector<std::vector<cuda::pos_t>> by(2);
+    std::vector<std::vector<cuda::pos_t>> bz(2);
     for (int s = 0; s < 2; ++s)
         read_ghosts(s, bx[s], by[s], bz[s]);
 
-    const cuda::mixed_t delta = cuda::mixed_t(0.123);
+    const auto delta = static_cast<cuda::mixed_t>(0.123);
     for (int s = 0; s < 2; ++s)
     {
         int nl = mg.n_local(s);
         cudaSetDevice(mg.devices().device_id(s));
-        int block = 128, grid = (nl + block - 1) / block;
+        int block = 128;
+        int grid = (nl + block - 1) / block;
         shift_owned_x<<<grid, block>>>(mg.frame(s).atoms.x, mg.frame(s).atoms.x_corr, nl, delta);
     }
     mg.forward_comm();
 
     for (int s = 0; s < 2; ++s)
     {
-        std::vector<cuda::pos_t> ax, ay, az;
+        std::vector<cuda::pos_t> ax;
+        std::vector<cuda::pos_t> ay;
+        std::vector<cuda::pos_t> az;
         read_ghosts(s, ax, ay, az);
         ASSERT_EQ(ax.size(), bx[s].size()) << "ghost count changed on slot " << s;
         for (size_t k = 0; k < ax.size(); ++k)
@@ -483,7 +523,9 @@ TEST(MultiGpu, ComputeLjBruteforceMatchesSingleGpuOnTwoGpus)
         g.span(kAtom_y)[i] += 0.4 * std::sin(1.3 * i + 0.2);
         g.span(kAtom_z)[i] += 0.4 * std::sin(1.9 * i + 0.3);
     }
-    const double cut = 3.5, eps = 1.0, sig = 2.5;
+    const double cut = 3.5;
+    const double eps = 1.0;
+    const double sig = 2.5;
 
     cuda::md::MultiGpu mg(2);
     ASSERT_EQ(mg.count(), 2);
@@ -530,7 +572,9 @@ cpu::Frame make_grid_n(int s, double L)
     double sp = L / s;
     int idx = 0;
     for (int ix = 0; ix < s; ++ix)
+    {
         for (int iy = 0; iy < s; ++iy)
+        {
             for (int iz = 0; iz < s; ++iz)
             {
                 f.span(kAtom_x)[idx] = (ix + 0.5) * sp;
@@ -541,6 +585,8 @@ cpu::Frame make_grid_n(int s, double L)
                 f.span(kAtom_tag)[idx] = idx;
                 ++idx;
             }
+        }
+    }
     return f;
 }
 } // namespace
@@ -563,7 +609,9 @@ TEST(MultiGpu, BuildHaloSendsOverlapBandOnceOnTwoGpus)
         g.span(kAtom_y)[i] += 0.3 * std::sin(1.3 * i + 0.2);
         g.span(kAtom_z)[i] += 0.3 * std::sin(1.9 * i + 0.3);
     }
-    const double cut = 4.5, eps = 1.0, sig = 2.5;
+    const double cut = 4.5;
+    const double eps = 1.0;
+    const double sig = 2.5;
 
     cuda::md::MultiGpu mg(2);
     ASSERT_EQ(mg.count(), 2);
@@ -642,7 +690,9 @@ TEST(MultiGpu, ComputeLjNlistMatchesBruteforceOnSingleGpu)
     const auto& g = data.g;
     const auto& ref = data.ref;
     const int n = g.nlocal();
-    const double cut = data.cut, eps = data.eps, sig = data.sig;
+    const double cut = data.cut;
+    const double eps = data.eps;
+    const double sig = data.sig;
     // Sanity: single-GPU brute force should roughly agree with the cluster path.
     cpu::Frame bf(n);
     for (int i = 0; i < n; ++i)
@@ -654,7 +704,8 @@ TEST(MultiGpu, ComputeLjNlistMatchesBruteforceOnSingleGpu)
         mg1.compute_lj_bruteforce(cut, eps, sig);
         mg1.gather_forces(bf);
     }
-    double maxabs = 0, maxdiff_bf = 0;
+    double maxabs = 0;
+    double maxdiff_bf = 0;
     for (int i = 0; i < n; ++i)
     {
         maxabs = std::max(maxabs, std::abs(ref.span(kAtom_fx)[i]));
@@ -676,7 +727,9 @@ TEST(MultiGpu, ComputeLjNlistMatchesSingleGpuOnTwoGpus)
     const auto& g = data.g;
     const auto& ref = data.ref;
     const int n = g.nlocal();
-    const double cut = data.cut, eps = data.eps, sig = data.sig;
+    const double cut = data.cut;
+    const double eps = data.eps;
+    const double sig = data.sig;
     mg.partition(g, 2.0);
     mg.setup_force_engine(cut, eps, sig);
     mg.reneighbor();
@@ -712,7 +765,9 @@ TEST(MultiGpu, BuildHaloCascadesCornerGhostsOnFourGpus)
         g.span(kAtom_y)[i] += 0.4 * std::sin(1.3 * i + 0.2);
         g.span(kAtom_z)[i] += 0.4 * std::sin(1.9 * i + 0.3);
     }
-    const double cut = 3.5, eps = 1.0, sig = 2.5;
+    const double cut = 3.5;
+    const double eps = 1.0;
+    const double sig = 2.5;
 
     cpu::Frame ref(n);
     for (int i = 0; i < n; ++i)
@@ -729,7 +784,7 @@ TEST(MultiGpu, BuildHaloCascadesCornerGhostsOnFourGpus)
 
     // Confirm the decomposition genuinely needs the cascade (>1 axis split).
     const auto dims = mg.domain().dims();
-    int split_axes = (dims[0] > 1) + (dims[1] > 1) + (dims[2] > 1);
+    int split_axes = static_cast<int>(dims[0] > 1) + static_cast<int>(dims[1] > 1) + static_cast<int>(dims[2] > 1);
     ASSERT_GE(split_axes, 2) << "4-GPU layout should split >=2 axes";
 
     mg.build_halo(cut);
@@ -774,7 +829,8 @@ TEST(MultiGpu, MigrateReassignsOwnersOnTwoGpus)
     {
         int nl = mg.n_local(s);
         cudaSetDevice(mg.devices().device_id(s));
-        int block = 128, grid = (nl + block - 1) / block;
+        int block = 128;
+        int grid = (nl + block - 1) / block;
         shift_owned_x<<<grid, block>>>(mg.frame(s).atoms.x, mg.frame(s).atoms.x_corr, nl, delta);
     }
     for (int s = 0; s < 2; ++s)
@@ -857,7 +913,9 @@ cpu::Frame make_drifting_chains(int side)
     f.box.set_cell(Mat3::cubic(side * spacing));
     auto tag_of = [side](int ix, int iy, int iz) { return (ix * side + iy) * side + iz; };
     for (int ix = 0; ix < side; ++ix)
+    {
         for (int iy = 0; iy < side; ++iy)
+        {
             for (int iz = 0; iz < side; ++iz)
             {
                 const int i = tag_of(ix, iy, iz);
@@ -871,11 +929,17 @@ cpu::Frame make_drifting_chains(int side)
                 f.span(kAtom_type)[i] = 0;
                 f.span(kAtom_tag)[i] = i;
             }
+        }
+    }
     f.rebuild_tag_index(0, f.nlocal());
     for (int iy = 0; iy < side; ++iy)
+    {
         for (int iz = 0; iz < side; ++iz)
+        {
             for (int ix = 0; ix < side - 1; ++ix)
                 f.add_bond(tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz), 0);
+        }
+    }
     f.build_special_list();
     return f;
 }
@@ -901,7 +965,10 @@ void setup_drifting_chains(cuda::md::MultiGpu& mg, const cpu::Frame& g, double g
 TEST(MultiGpu, ComputeForcesExcludesSpecialPartnersOfGhostsOnTwoGpus)
 {
     auto g = make_bonded_grid(12.0); // every x-row: one dihedral chain
-    const std::vector<double> K{0.0}, r0{2.0}, aK{0.0}, aT{1.9};
+    const std::vector<double> K{0.0};
+    const std::vector<double> r0{2.0};
+    const std::vector<double> aK{0.0};
+    const std::vector<double> aT{1.9};
     const std::vector<std::array<double, 5>> dC{{0.0, 0.0, 0.0, 0.0, 0.0}};
     auto run = [&](int gpus, cpu::Frame& out) {
         cuda::md::MultiGpu m(gpus);
@@ -914,8 +981,10 @@ TEST(MultiGpu, ComputeForcesExcludesSpecialPartnersOfGhostsOnTwoGpus)
         m.gather_forces(out);
         return m.bonded_energy(); // total PE: excluded LJ only
     };
-    cpu::Frame fmulti(g.nlocal()), fref(g.nlocal());
-    const double emulti = run(2, fmulti), eref = run(1, fref);
+    cpu::Frame fmulti(g.nlocal());
+    cpu::Frame fref(g.nlocal());
+    const double emulti = run(2, fmulti);
+    const double eref = run(1, fref);
     ASSERT_NE(eref, 0.0);
     EXPECT_NEAR(emulti, eref, 1e-5 * std::abs(eref));
     for (int i = 0; i < g.nlocal(); ++i)
@@ -965,11 +1034,13 @@ TEST(MultiGpu, RunNvePeContinuesAcrossCallsOnTwoGpus)
         EXPECT_EQ(mg.n_local(0) + mg.n_local(1), g.nlocal());
         mg.gather(out);
     };
-    cpu::Frame one = g, four = g;
+    cpu::Frame one = g;
+    cpu::Frame four = g;
     run(1, 200, one);
     run(4, 50, four);
     const double L = side * 1.2;
-    double worst = 0.0, moved = 0.0;
+    double worst = 0.0;
+    double moved = 0.0;
     for (int i = 0; i < g.nlocal(); ++i)
     {
         double d[3] = {four.span(kAtom_x)[i] - one.span(kAtom_x)[i], four.span(kAtom_y)[i] - one.span(kAtom_y)[i],

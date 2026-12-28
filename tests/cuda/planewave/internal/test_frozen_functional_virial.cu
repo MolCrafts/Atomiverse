@@ -34,8 +34,10 @@ struct Input
         rho[0].assign(nr, .2);
         rho[1].assign(nr, .1);
         for (int s = 0; s < 2; ++s)
+        {
             for (int a = 0; a < 3; ++a)
                 gradient[s][a].assign(nr, (s ? -.7 : 1.) * (a + 1) * .01);
+        }
     }
 };
 struct Resources
@@ -93,8 +95,10 @@ d::FrozenSpinDomainStatus classify(Input input, bool invalid_shape = false)
     {
         view.rho[s] = resources.upload(input.rho[s]);
         for (int a = 0; a < 3; ++a)
+        {
             if (input.gga)
                 view.gradient[s][a] = resources.upload(input.gradient[s][a]);
+        }
     }
     auto* output = resources.allocate<d::FrozenSpinDomainStatus>(1);
     if (cudaMemcpyAsync(output, &result, sizeof(result), cudaMemcpyHostToDevice, resources.stream) != cudaSuccess)
@@ -105,7 +109,9 @@ d::FrozenSpinDomainStatus classify(Input input, bool invalid_shape = false)
         EXPECT_THROW(d::classify_frozen_spin_domain(view, output, resources.stream), std::invalid_argument);
     }
     else
+    {
         d::classify_frozen_spin_domain(view, output, resources.stream);
+    }
     if (cudaMemcpyAsync(&result, output, sizeof(result), cudaMemcpyDeviceToHost, resources.stream) != cudaSuccess ||
         cudaStreamSynchronize(resources.stream) != cudaSuccess)
         throw std::runtime_error("domain result boundary");
@@ -178,13 +184,13 @@ TEST(FrozenFunctionalVirial, ClassifyFrozenSpinDomainFlagsOrbitalNodes)
     Input node;
     for (int i = 0; i < nr; ++i)
     {
-        double x = double(i) / (nr - 1), s = std::sin(2 * 3.14159265358979323846 * x);
+        double x = double(i) / (nr - 1);
+        double s = std::sin(2 * 3.14159265358979323846 * x);
         node.rho[1][i] = .01 * s * s;
         for (int a = 0; a < 3; ++a)
         {
             node.gradient[0][a][i] = 0;
-            node.gradient[1][a][i] =
-                a == 0 ? .02 * 3.14159265358979323846 * std::sin(4 * 3.14159265358979323846 * x) : 0;
+            node.gradient[1][a][i] = a == 0 ? .02 * std::numbers::pi * std::sin(4 * std::numbers::pi * x) : 0;
         }
     }
     auto r = classify(node);
@@ -258,7 +264,9 @@ TEST(FrozenFunctionalVirial, CertifyFrozenDerivativesAcceptsOnlyFiniteSymmetricU
 {
     std::array<d::FrozenOperatorVirial, 7> terms{};
     std::array<double, 3> force{};
-    cufftDoubleComplex reference{.2, 0}, current{}, orbital{};
+    cufftDoubleComplex reference{.2, 0};
+    cufftDoubleComplex current{};
+    cufftDoubleComplex orbital{};
     d::FrozenDerivativeCertificate status{};
     CertificateResources r;
     auto* t = r.alloc<d::FrozenOperatorVirial>(7);
@@ -298,7 +306,7 @@ TEST(FrozenFunctionalVirial, CertifyFrozenDerivativesAcceptsOnlyFiniteSymmetricU
                                       r.stream);
         checked(cudaMemcpyAsync(&status, out, sizeof(status), cudaMemcpyDeviceToHost, r.stream));
         checked(cudaStreamSynchronize(r.stream));
-        const bool allowed = status.finite && status.reference_unchanged &&
+        const bool allowed = (status.finite != 0) && (status.reference_unchanged != 0) &&
                              std::isfinite(status.density_mismatch_squared) && status.max_antisymmetric_ha <= 1e-9;
         EXPECT_EQ(allowed, test == 0);
     }
@@ -316,8 +324,10 @@ TEST(FrozenFunctionalWorkspace, ConstructorTakesOverBuffersOfFinishedWorkspace)
     frame.span(ATV::kAtom_x)[1] = frame.span(ATV::kAtom_y)[1] = frame.span(ATV::kAtom_z)[1] = 1.3575;
     ATV::Mat3 cell;
     for (int row = 0; row < 3; ++row)
+    {
         for (int column = 0; column < 3; ++column)
             cell(row, column) = row == column ? 0 : 2.715;
+    }
     frame.box.set_cell(cell);
     Resources r;
     std::unique_ptr<d::FrozenFunctionalWorkspace> workspace;

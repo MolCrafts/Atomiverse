@@ -6,8 +6,10 @@
 TEST(PairGaussianCoul, LaunchMatchesCpu)
 {
     for (double eta : {0.8, 0.04, -1.0})
+    {
         for (bool self : {false, true})
             radial::compare(ATV::cpu::PairGaussianCoul{3, {eta}, self}, ATV::cuda::PairGaussianCoul{3, {eta}, self});
+    }
 }
 
 TEST(PairGaussianCoul, ConstructorRejectsInvalidParameters)

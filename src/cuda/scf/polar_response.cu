@@ -33,10 +33,13 @@ __global__ void assemble(double* h, const double* tile, const double* eps, int i
     tile += blockIdx.z * (no + nv) * nv * (no + nv);
     int q = blockIdx.x * blockDim.x + threadIdx.x;
     int a = blockIdx.y * blockDim.y + threadIdx.y;
-    int m = no * nv, n = no + nv;
+    int m = no * nv;
+    int n = no + nv;
     if (q >= m || a >= nv)
         return;
-    int j = q % no, b = q / no, p = i + a * no;
+    int j = q % no;
+    int b = q / no;
+    int p = i + a * no;
     // H is symmetric. Store the panel as columns for contiguous warp writes.
     h[q + m * p] = 4 * tile[no + a + n * (b + nv * j)] - tile[j + n * (a + nv * (no + b))] -
                    tile[no + b + n * (a + nv * j)] + (p == q ? eps[no + a] - eps[i] : 0.);
@@ -92,7 +95,7 @@ constexpr int threads = 128;
 __global__ void contract(const double* rhs, const double* u, int m, double* tensor)
 {
     using Reduce = cub::BlockReduce<double, threads>;
-    __shared__ typename Reduce::TempStorage storage;
+    __shared__ Reduce::TempStorage storage;
     const int k = blockIdx.x * threads + threadIdx.x;
     const int d = blockIdx.y;
     const double product = k < m ? rhs[k + (d / 3) * m] * u[k + (d % 3) * m] : 0.;
@@ -105,14 +108,17 @@ __global__ void diagnostics(double* tensor, double* asymmetry)
 {
     double err = 0;
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b <= a; ++b)
         {
-            double x = tensor[3 * a + b], y = tensor[3 * b + a];
+            double x = tensor[3 * a + b];
+            double y = tensor[3 * b + a];
             if (!isfinite(x) || !isfinite(y))
                 err = INFINITY;
             err = fmax(err, fabs(x - y));
             tensor[3 * a + b] = tensor[3 * b + a] = 0.5 * x + 0.5 * y;
         }
+    }
     *asymmetry = err;
 }
 } // namespace
@@ -188,8 +194,10 @@ void PolarResponse::prepare_moments(const SCFWorkspace& ws, cudaStream_t stream)
     if (ws.d_c2s)
     {
         // Consume all Cartesian planes before compacting the result in place.
-        const int n = ws.n, nc = ws.n_cart;
-        const double one = 1, zero = 0;
+        const int n = ws.n;
+        const int nc = ws.n_cart;
+        const double one = 1;
+        const double zero = 0;
         check_blas(cublasDgemmStridedBatched(blas_, CUBLAS_OP_T, CUBLAS_OP_N, n, nc, nc, &one, ws.d_c2s, nc, 0, dipoles,
                                              nc, nc * nc, &zero, first_, n, n * nc, 3));
         check_blas(cublasDgemmStridedBatched(blas_, CUBLAS_OP_N, CUBLAS_OP_N, n, n, nc, &one, first_, n, n * nc,
@@ -201,9 +209,15 @@ double* PolarResponse::tensor() const { return host_->tensor; }
 
 double PolarResponse::retrieve(const SCFWorkspace& ws, cuda::Frame& frame, cudaStream_t stream)
 {
-    int n = ws.n, no = ws.n_occ, nv = n - no, m = no * nv, n2 = n * n;
+    int n = ws.n;
+    int no = ws.n_occ;
+    int nv = n - no;
+    int m = no * nv;
+    int n2 = n * n;
     const double* cv = ws.C + n * no;
-    const double one = 1, zero = 0, minus = -1;
+    const double one = 1;
+    const double zero = 0;
+    const double minus = -1;
     // Store -B as (R Co)^T Cv so i is contiguous. Reuse the tile
     // buffer for the three n x no intermediates (3*no <= n^2).
     check_blas(cublasDgemmStridedBatched(blas_, CUBLAS_OP_N, CUBLAS_OP_N, n, no, n, &one, dipoles, n, n2, ws.C, n, 0,

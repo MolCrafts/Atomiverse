@@ -35,73 +35,73 @@ class ConstPotBO : public Component
     /// @param type Frame type ID.
     /// @param q Finite group charge [e].
     void add_electrode_charge(int type, double q);
-    std::string name() const override { return "const_pot_bo"; }
-    bool updates_owned_charges() const override { return true; }
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    bool graph_capturable() const override { return true; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "const_pot_bo"; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
-    void build(const BuildContext&) override;
+    void build(const BuildContext& /*ctx*/) override;
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
-    void launch(const LaunchContext&) override;
+    void launch(const LaunchContext& /*ctx*/) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
     /// @brief Last group charge.
     /// @param g Registration index.
     /// @return Total [e].
-    double total_charge(size_t g) const { return totals_.at(g); }
+    [[nodiscard]] double total_charge(size_t g) const { return totals_.at(g); }
     /// @brief Last applied or solved group potential.
     /// @param g Registration index.
     /// @return Potential [run potential].
-    double electrode_potential(size_t g) const { return groups_.at(g).psi; }
+    [[nodiscard]] double electrode_potential(size_t g) const { return groups_.at(g).psi; }
     /// @return Last minus first group potential [run potential].
-    double delta_psi() const { return groups_.size() < 2 ? 0 : groups_.back().psi - groups_.front().psi; }
+    [[nodiscard]] double delta_psi() const { return groups_.size() < 2 ? 0 : groups_.back().psi - groups_.front().psi; }
     /// @return Absolute last group charge per potential difference.
-    double capacitance() const;
+    [[nodiscard]] double capacitance() const;
     /// @return Absolute net electrode charge [e].
-    double neutrality_residual() const;
+    [[nodiscard]] double neutrality_residual() const;
     /// @return Neutrality target [e].
-    double neutrality_target() const { return target_; }
+    [[nodiscard]] double neutrality_target() const { return target_; }
     /// @return Maximum raw stationarity residual [run energy/e].
-    double solve_residual() const { return residual_; }
+    [[nodiscard]] double solve_residual() const { return residual_; }
     /// @return Number of electrode sites.
-    int n_electrode() const { return static_cast<int>(q_.size()); }
+    [[nodiscard]] int n_electrode() const { return static_cast<int>(q_.size()); }
     /// @return Site charges in tag order [e].
-    const std::vector<double>& charges() const { return q_; }
+    [[nodiscard]] const std::vector<double>& charges() const { return q_; }
 
     /// @return Default inverse width [1/Å].
-    double eta() const noexcept { return eta_; }
+    [[nodiscard]] double eta() const noexcept { return eta_; }
     /// @brief Choose the charge constraint of the fixed-potential groups.
     /// @param neutrality Constraint on the sum of the site charges.
     void set_neutrality(ATV::md::ElectrodeNeutrality neutrality);
     /// @return Charge constraint, `Electrodes` by default.
-    ATV::md::ElectrodeNeutrality neutrality() const noexcept { return neutrality_; }
+    [[nodiscard]] ATV::md::ElectrodeNeutrality neutrality() const noexcept { return neutrality_; }
     /// @brief Add the point-ion forces to the electrode sites.
     /// @param write Whether to add them, default false.
     void set_write_electrode_forces(bool write);
     /// @return Whether the point-ion forces act on the electrode sites.
-    bool write_electrode_forces() const noexcept { return write_electrode_forces_; }
+    [[nodiscard]] bool write_electrode_forces() const noexcept { return write_electrode_forces_; }
     /// @brief Set the half-range of the explicit xy image sum.
     /// @param range Cells on each side, 0 for the minimum image (default).
     void set_xy_image_range(int range);
     /// @return Half-range of the explicit xy image sum.
-    int xy_image_range() const noexcept { return xy_image_range_; }
+    [[nodiscard]] int xy_image_range() const noexcept { return xy_image_range_; }
     /// @brief Recompute the factors on every launch, for sites that move.
     /// @param rebuild Default false: the electrodes are frozen.
     void set_rebuild_matrix_every_step(bool rebuild);
     /// @return Whether every launch computes the factors.
-    bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
+    [[nodiscard]] bool rebuild_matrix_every_step() const noexcept { return rebuild_matrix_every_step_; }
     /// @brief Set the uniform field in the potential of the sites.
     /// @param Ex Field along x [run field].
     /// @param Ey Field along y [run field].
     /// @param Ez Field along z [run field].
     void set_field(double Ex, double Ey, double Ez);
-    double Ex() const noexcept { return Ex_; } ///< Field along x [run field].
-    double Ey() const noexcept { return Ey_; } ///< Field along y [run field].
-    double Ez() const noexcept { return Ez_; } ///< Field along z [run field].
+    [[nodiscard]] double Ex() const noexcept { return Ex_; } ///< Field along x [run field].
+    [[nodiscard]] double Ey() const noexcept { return Ey_; } ///< Field along y [run field].
+    [[nodiscard]] double Ez() const noexcept { return Ez_; } ///< Field along z [run field].
     /// @brief Harden the electrodes with one site density.
     /// @param l_tf Screening length [Å], 0 for the perfect metal.
     /// @param site_density Density [1/Å³], > 0 unless `l_tf` is 0.
@@ -111,11 +111,11 @@ class ConstPotBO : public Component
     /// @param site_volume Volumes by initial Frame row [Å³].
     void set_thomas_fermi(double l_tf, std::vector<double> site_volume);
     /// @return Screening length [Å].
-    double l_tf() const noexcept { return l_tf_; }
+    [[nodiscard]] double l_tf() const noexcept { return l_tf_; }
     /// @return Common site density [1/Å³], 0 with site volumes.
-    double site_density() const noexcept { return site_density_; }
+    [[nodiscard]] double site_density() const noexcept { return site_density_; }
     /// @return Volumes by initial Frame row [Å³], empty with a common density.
-    const std::vector<double>& site_volume() const noexcept { return site_volume_; }
+    [[nodiscard]] const std::vector<double>& site_volume() const noexcept { return site_volume_; }
 
   private:
     void require_unbuilt_() const;

@@ -16,7 +16,8 @@ TEST(NeutralAtom, EvaluateMatchesCuspKnotsAndExterior)
     for (int z : {1, 6, 8})
     {
         NeutralAtom atom(z);
-        thrust::device_vector<NeutralAtom::Sample> values(atom.samples.begin(), atom.samples.end()), out(5);
+        thrust::device_vector<NeutralAtom::Sample> values(atom.samples.begin(), atom.samples.end());
+        thrust::device_vector<NeutralAtom::Sample> out(5);
         thrust::device_vector<double> tangent = atom.tangents;
         auto view = atom.view();
         view.samples = values.data().get();
@@ -47,8 +48,16 @@ TEST(TsGrid, EvaluateIntegratesSignedVolumeWithClippedUnitWeight)
     w.n_shells = 2;
     w.n_prim = 1;
     w.device_sp_shells = true;
-    device_vector<double> xyz(6, 0.), alpha(2, .5), coeff(2, 1.), eri(16, 0.), density(4, 0.), mo(4, 0.), eig(2, 0.);
-    device_vector<int> zero(2, 0), shell(2, 0), charge(1, 1);
+    device_vector<double> xyz(6, 0.);
+    device_vector<double> alpha(2, .5);
+    device_vector<double> coeff(2, 1.);
+    device_vector<double> eri(16, 0.);
+    device_vector<double> density(4, 0.);
+    device_vector<double> mo(4, 0.);
+    device_vector<double> eig(2, 0.);
+    device_vector<int> zero(2, 0);
+    device_vector<int> shell(2, 0);
+    device_vector<int> charge(1, 1);
     shell[1] = 1;
     density[0] = 1.;
     mo[0] = 1.;

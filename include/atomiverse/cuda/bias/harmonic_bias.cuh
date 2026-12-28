@@ -31,29 +31,29 @@ class HarmonicBias final : public Potential
     /// @param center Window centre [run length unit or radians].
     HarmonicBias(std::unique_ptr<cpu::bias::CollectiveVariable> cv, double k, double center);
 
-    std::string name() const override { return "harmonic_bias"; }
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    bool graph_capturable() const override { return true; }
-    void build(const BuildContext&) override;
-    void invalidate_inputs(InputChange, const BuildContext&) override;
+    [[nodiscard]] std::string name() const override { return "harmonic_bias"; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    void build(const BuildContext& /*ctx*/) override;
+    void invalidate_inputs(InputChange /*unused*/, const BuildContext& /*ctx*/) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
-    void launch(const LaunchContext&) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    void launch(const LaunchContext& /*ctx*/) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
     /// @brief Last retrieved collective variable.
     /// @return Distance or RMSD in run length units or angle in radians.
-    double last_cv() const { return last_cv_; }
+    [[nodiscard]] double last_cv() const { return last_cv_; }
     /// @brief Last retrieved restraint contribution.
     /// @return Energy in run units.
-    double last_bias_energy() const { return last_u_; }
+    [[nodiscard]] double last_bias_energy() const { return last_u_; }
 
   private:
     std::unique_ptr<cpu::bias::RmsdCV> cv_;
     double* data_ = nullptr;
     internal::SelectedTag* sorted_ = nullptr;
     int* rows_ = nullptr;
-    void resolve_rows(const BuildContext&);
+    void resolve_rows(const BuildContext& /*ctx*/);
     internal::Record* record_ = nullptr;
     TagInt tags_[4]{};
     int count_ = 0;

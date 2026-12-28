@@ -74,6 +74,7 @@ void make_closed_sweep(std::vector<double>& rho, std::vector<double>& gx, std::v
     // flux lanes are exercised with distinct values.
     const double g_vals[] = {0.0, 1e-10, 1e-6, 0.01, 0.3, 1.0, 8.0};
     for (const double r : rho_vals)
+    {
         for (const double g : g_vals)
         {
             rho.push_back(r);
@@ -81,6 +82,7 @@ void make_closed_sweep(std::vector<double>& rho, std::vector<double>& gx, std::v
             gy.push_back(-0.8 * g);
             gz.push_back(0.3 * g);
         }
+    }
 }
 
 /// Host reference of the PW spin path: positive-part densities, local
@@ -92,10 +94,8 @@ void host_ref_spin(XCType type, double ra, double rb, double gax, double gay, do
 {
     const bool active_a = ra > 0.0;
     const bool active_b = rb > 0.0;
-    if (ra < 0.0)
-        ra = 0.0;
-    if (rb < 0.0)
-        rb = 0.0;
+    ra = std::max(ra, 0.0);
+    rb = std::max(rb, 0.0);
     const double rtot = ra + rb;
     const double cutoff = endpoint == ATV::electronic::PbeEndpoint::Native
                               ? ATV::electronic::internal::kXcVacuumDensity
@@ -134,7 +134,9 @@ void make_spin_sweep(std::vector<double>& ra, std::vector<double>& rb, std::vect
     const double rho_b_vals[] = {0.0, 1e-14, 5e-9, 0.005, 0.1, 0.8, 2.5};
     const double g_vals[] = {0.0, 0.01, 0.5, 2.0};
     for (const double a : rho_a_vals)
+    {
         for (const double b : rho_b_vals)
+        {
             for (const double g : g_vals)
             {
                 ra.push_back(a);
@@ -147,6 +149,8 @@ void make_spin_sweep(std::vector<double>& ra, std::vector<double>& rb, std::vect
                 gby.push_back(0.7 * g);
                 gbz.push_back(-0.5 * g);
             }
+        }
+    }
 }
 
 void check_cuda(cudaError_t e, const char* what) { ASSERT_EQ(e, cudaSuccess) << what << ": " << cudaGetErrorString(e); }
@@ -180,9 +184,11 @@ struct SpinTestBuffers
     {
         auto* pointer = allocate<T>(values.size());
         if (pointer)
+        {
             check_cuda(
                 cudaMemcpyAsync(pointer, values.data(), values.size() * sizeof(T), cudaMemcpyHostToDevice, stream),
                 "spin input upload");
+        }
         return pointer;
     }
 };
@@ -210,7 +216,7 @@ std::vector<RawSpinValue> run_spin_points(XCType xc, const std::vector<RawSpinPo
     auto* vb = buffers.allocate<double>(n);
     auto* epsilon = buffers.allocate<double>(n);
     ATV::cuda::xc::xc_pbe_spin_grid(xc, device[0], device[1], device[2], device[3], device[4], device[5], device[6],
-                                    device[7], va, vb, epsilon, int(n), nullptr, policy, endpoint);
+                                    device[7], va, vb, epsilon, static_cast<int>(n), nullptr, policy, endpoint);
     std::array<const double*, 9> output = {va,        vb,        epsilon,   device[2], device[3],
                                            device[4], device[5], device[6], device[7]};
     std::vector<RawSpinValue> result(n);
@@ -236,7 +242,10 @@ INSTANTIATE_TEST_SUITE_P(PbeFamily, XcPbe,
 
 TEST_P(XcPbe, XcPbeGridMatchesCpuEvaluateXc)
 {
-    std::vector<double> rho, gx, gy, gz;
+    std::vector<double> rho;
+    std::vector<double> gx;
+    std::vector<double> gy;
+    std::vector<double> gz;
     make_closed_sweep(rho, gx, gy, gz);
     const int nr = static_cast<int>(rho.size());
 
@@ -254,7 +263,11 @@ TEST_P(XcPbe, XcPbeGridMatchesCpuEvaluateXc)
     xc_pbe_grid(GetParam(), d_rho, d_gx, d_gy, d_gz, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> vxc(nr), exc(nr), fx(nr), fy(nr), fz(nr);
+    std::vector<double> vxc(nr);
+    std::vector<double> exc(nr);
+    std::vector<double> fx(nr);
+    std::vector<double> fy(nr);
+    std::vector<double> fz(nr);
     ASSERT_EQ(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
     ASSERT_EQ(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
     // The kernel overwrites the gradient arrays with the flux.
@@ -264,7 +277,11 @@ TEST_P(XcPbe, XcPbeGridMatchesCpuEvaluateXc)
 
     for (int i = 0; i < nr; ++i)
     {
-        double rv, re, rfx, rfy, rfz;
+        double rv;
+        double re;
+        double rfx;
+        double rfy;
+        double rfz;
         host_ref_closed(GetParam(), rho[i], gx[i], gy[i], gz[i], rv, re, rfx, rfy, rfz);
         // Same relative-aware bound as the LDA kernel test (1e-12·max(1,|·|)):
         // the residual is the libdevice/libm spread over the chained
@@ -312,7 +329,8 @@ TEST_P(XcPbe, XcPbeGridUsesPw92BaseAtZeroGradient)
     std::vector<double> exc(nr);
     cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
 
-    double max_pbe_gap = 0, max_vwn5_gap = 1e300;
+    double max_pbe_gap = 0;
+    double max_vwn5_gap = 1e300;
     for (int i = 0; i < nr; ++i)
     {
         const double exc_pbe0 = evaluate_xc(GetParam(), rho[i] / 2.0, rho[i] / 2.0).energy_density / rho[i];
@@ -354,7 +372,9 @@ TEST_P(XcPbe, XcPbeGridReturnsExactZeroBelowCutoff)
     xc_pbe_grid(GetParam(), d_rho, d_gx, d_gy, d_gz, d_vxc, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> vxc(nr), exc(nr), fx(nr);
+    std::vector<double> vxc(nr);
+    std::vector<double> exc(nr);
+    std::vector<double> fx(nr);
     cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
     cudaMemcpy(fx.data(), d_gx, nr * sizeof(double), cudaMemcpyDeviceToHost);
@@ -383,7 +403,14 @@ TEST(XcPbe, XcPbeGridRejectsUnsupportedFunctionalBeforeDeviceAccess)
 
 TEST_P(XcPbe, XcPbeSpinGridMatchesCpuEvaluateXc)
 {
-    std::vector<double> ra, rb, gax, gay, gaz, gbx, gby, gbz;
+    std::vector<double> ra;
+    std::vector<double> rb;
+    std::vector<double> gax;
+    std::vector<double> gay;
+    std::vector<double> gaz;
+    std::vector<double> gbx;
+    std::vector<double> gby;
+    std::vector<double> gbz;
     make_spin_sweep(ra, rb, gax, gay, gaz, gbx, gby, gbz);
     const int nr = static_cast<int>(ra.size());
 
@@ -411,8 +438,15 @@ TEST_P(XcPbe, XcPbeSpinGridMatchesCpuEvaluateXc)
     xc_pbe_spin_grid(GetParam(), d_ra, d_rb, d_gax, d_gay, d_gaz, d_gbx, d_gby, d_gbz, d_vxa, d_vxb, d_exc, nr);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-    std::vector<double> vxa(nr), vxb(nr), exc(nr);
-    std::vector<double> fax(nr), fay(nr), faz(nr), fbx(nr), fby(nr), fbz(nr);
+    std::vector<double> vxa(nr);
+    std::vector<double> vxb(nr);
+    std::vector<double> exc(nr);
+    std::vector<double> fax(nr);
+    std::vector<double> fay(nr);
+    std::vector<double> faz(nr);
+    std::vector<double> fbx(nr);
+    std::vector<double> fby(nr);
+    std::vector<double> fbz(nr);
     ASSERT_EQ(cudaMemcpy(vxa.data(), d_vxa, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
     ASSERT_EQ(cudaMemcpy(vxb.data(), d_vxb, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
     ASSERT_EQ(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
@@ -430,7 +464,15 @@ TEST_P(XcPbe, XcPbeSpinGridMatchesCpuEvaluateXc)
     const auto tol = [](double ref) { return 1e-11 * std::fmax(1.0, std::abs(ref)); };
     for (int i = 0; i < nr; ++i)
     {
-        double rvxa, rvxb, re, rfax, rfay, rfaz, rfbx, rfby, rfbz;
+        double rvxa;
+        double rvxb;
+        double re;
+        double rfax;
+        double rfay;
+        double rfaz;
+        double rfbx;
+        double rfby;
+        double rfbz;
         host_ref_spin(GetParam(), ra[i], rb[i], gax[i], gay[i], gaz[i], gbx[i], gby[i], gbz[i], rvxa, rvxb, re, rfax,
                       rfay, rfaz, rfbx, rfby, rfbz);
         EXPECT_NEAR(vxa[i], rvxa, tol(rvxa)) << "i=" << i << " vxa";
@@ -466,7 +508,8 @@ TEST_P(XcPbe, XcPbeSpinGridPotentialAndFluxMatchEnergyFiniteDifference)
     constexpr int nr = 1 + 2 * nc;
     constexpr double h = 1e-6;
     const std::array<double, nc> base = {.2, .07, .1, -.2, .08, -.04, .06, .03};
-    std::array<std::array<double, nr>, nc> inputs{}, outputs{};
+    std::array<std::array<double, nr>, nc> inputs{};
+    std::array<std::array<double, nr>, nc> outputs{};
     std::array<double, nr> epsilon{};
     for (int c = 0; c < nc; ++c)
     {
@@ -476,7 +519,7 @@ TEST_P(XcPbe, XcPbeSpinGridPotentialAndFluxMatchEnergyFiniteDifference)
     }
     std::array<double*, nc> device{};
     std::array<double*, 2> potential{};
-    double* d_epsilon = static_cast<double*>(dmalloc(nr * sizeof(double)));
+    auto* d_epsilon = static_cast<double*>(dmalloc(nr * sizeof(double)));
     for (int c = 0; c < nc; ++c)
     {
         device[c] = static_cast<double*>(dmalloc(nr * sizeof(double)));
@@ -492,7 +535,8 @@ TEST_P(XcPbe, XcPbeSpinGridPotentialAndFluxMatchEnergyFiniteDifference)
     {
         const auto* source = c < 2 ? potential[c] : device[c];
         ASSERT_EQ(cudaMemcpy(outputs[c].data(), source, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
-        const int plus = 1 + 2 * c, minus = 2 + 2 * c;
+        const int plus = 1 + 2 * c;
+        const int minus = 2 + 2 * c;
         const double f_plus = (inputs[0][plus] + inputs[1][plus]) * epsilon[plus];
         const double f_minus = (inputs[0][minus] + inputs[1][minus]) * epsilon[minus];
         EXPECT_NEAR(outputs[c][0], (f_plus - f_minus) / (2 * h), 5e-9) << "density/gradient channel=" << c;
@@ -527,10 +571,14 @@ TEST_P(XcPbe, XcPbeSpinGridDistinguishesLocalMasksFromRawFluxes)
         host_ref_spin(GetParam(), p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], pw[0], pw[1], pw[2], pw[3], pw[4],
                       pw[5], pw[6], pw[7], pw[8]);
         for (int channel = 0; channel < 9; ++channel)
+        {
             EXPECT_NEAR(projected[i][channel], pw[channel],
                         std::min(1e-9 * std::abs(pw[channel]), 1e-11 * std::max(1., std::abs(pw[channel]))))
                 << "projected point=" << i << " channel=" << channel;
-        double saa = 0, sab = 0, sbb = 0;
+        }
+        double saa = 0;
+        double sab = 0;
+        double sbb = 0;
         for (int k = 0; k < 3; ++k)
         {
             saa += p[2 + k] * p[2 + k];
@@ -551,9 +599,11 @@ TEST_P(XcPbe, XcPbeSpinGridDistinguishesLocalMasksFromRawFluxes)
             }
         }
         for (int channel = 0; channel < 9; ++channel)
+        {
             EXPECT_NEAR(actual[i][channel], expected[channel],
                         std::min(1e-9 * std::abs(expected[channel]), 1e-11 * std::max(1., std::abs(expected[channel]))))
                 << "point=" << i << " channel=" << channel;
+        }
         EXPECT_NEAR((p[0] + p[1]) * actual[i][2], cpu.energy_density, 1e-11);
     }
 }
@@ -589,8 +639,10 @@ TEST(XcPbe, XcPbeSpinGridLibxc722MasksOnlyProjectedLocalPotential)
         host_ref_spin(XCType::PBE, p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], v[0], v[1], v[2], v[3], v[4], v[5],
                       v[6], v[7], v[8], analytic);
         for (int k = 0; k < 9; ++k)
+        {
             EXPECT_NEAR(pw[i][k], v[k], std::min(1e-9 * std::abs(v[k]), 1e-12 * std::max(1., std::abs(v[k]))))
                 << "point=" << i << " channel=" << k;
+        }
     }
     const auto ref = ATV::cpu::xc::evaluate_xc(XCType::PBE, .2, 0, .01, 0, 0, false, analytic);
     EXPECT_NEAR(raw[0][1], ref.vrho_beta, 1e-12 * std::abs(ref.vrho_beta));

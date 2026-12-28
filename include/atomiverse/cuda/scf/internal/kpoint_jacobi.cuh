@@ -19,6 +19,7 @@ __device__ inline void kpoint_jacobi(thrust::complex<double>* h, thrust::complex
     {
         bool changed = false;
         for (int p = 0; p < m; p++)
+        {
             for (int q = p + 1; q < m; q++)
             {
                 Z z = h[q * n + p];
@@ -34,13 +35,15 @@ __device__ inline void kpoint_jacobi(thrust::complex<double>* h, thrust::complex
                 {
                     if (i != p && i != q)
                     {
-                        Z u = h[p * n + i], w = h[q * n + i];
+                        Z u = h[p * n + i];
+                        Z w = h[q * n + i];
                         h[p * n + i] = c * u - conj(s) * w;
                         h[q * n + i] = s * u + c * w;
                         h[i * n + p] = conj(h[p * n + i]);
                         h[i * n + q] = conj(h[q * n + i]);
                     }
-                    Z u = v[p * n + i], w = v[q * n + i];
+                    Z u = v[p * n + i];
+                    Z w = v[q * n + i];
                     v[p * n + i] = c * u - conj(s) * w;
                     v[q * n + i] = s * u + c * w;
                 }
@@ -48,6 +51,7 @@ __device__ inline void kpoint_jacobi(thrust::complex<double>* h, thrust::complex
                 h[q * n + q] = Z(h[q * n + q].real() + t * r, 0);
                 h[p * n + q] = h[q * n + p] = Z{};
             }
+        }
         if (!changed)
             break;
     }

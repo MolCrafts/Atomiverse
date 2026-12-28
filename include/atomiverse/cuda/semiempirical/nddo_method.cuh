@@ -27,7 +27,7 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
 {
   public:
     bool uses_electronic_frame() const override { return true; }
-    ~NddoMethod();
+    ~NddoMethod() override;
     NddoMethod& operator=(NddoMethod&&) = delete;
     NddoMethod& operator=(const NddoMethod&) = delete;
     using cuda::Driver<ATV::nddo::Phase>::build;
@@ -66,7 +66,7 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     int default_budget() const override { return -1; }
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     bool supports_input_changes(InputChange changes) const override;
-    void invalidate_inputs(InputChange, cuda::Context&, cuda::Frame&) override;
+    void invalidate_inputs(InputChange /*changes*/, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override;
 
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override;
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
@@ -79,7 +79,7 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     /// @param charge Total molecular charge [e], zero.
     /// @param multiplicity Values above one need AM1.
     NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity);
-    NddoMethod(NddoMethod&& other);
+    NddoMethod(NddoMethod&& other) noexcept;
     NddoMethod(const NddoMethod& other);
     void validate_components() const override {}
 

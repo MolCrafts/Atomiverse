@@ -33,7 +33,7 @@ class QEq : public Component, public NeighborConsumer
 #endif
     /// @brief Count paired PCG updates.
     /// @return Updates for -chi and -1, zero for a direct solve.
-    std::array<int, 2> pcg_iterations() const { return iterations_; }
+    [[nodiscard]] std::array<int, 2> pcg_iterations() const { return iterations_; }
     ~QEq() override;
     QEq(QEq&&) noexcept;
     QEq& operator=(QEq&&) noexcept;
@@ -56,33 +56,33 @@ class QEq : public Component, public NeighborConsumer
 
     /// @brief Read the final FP64 solution in Frame order.
     /// @return Equilibrated charges [charge].
-    const std::vector<double>& charges() const { return charges_; }
+    [[nodiscard]] const std::vector<double>& charges() const { return charges_; }
     /// @brief Read the minimized objective separately from pair energy.
     /// @return Objective [energy].
-    double qeq_energy() const { return energy_; }
+    [[nodiscard]] double qeq_energy() const { return energy_; }
     /// @brief Sum the retrieved solution.
     /// @return Total [charge].
-    double net_charge() const;
+    [[nodiscard]] double net_charge() const;
     /// @brief Count equilibrated atoms.
     /// @return Size of the retrieved solution.
-    int n_solved() const { return static_cast<int>(charges_.size()); }
+    [[nodiscard]] int n_solved() const { return static_cast<int>(charges_.size()); }
 
-    std::string name() const override { return "qeq"; }
-    bool updates_owned_charges() const override { return true; }
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
-    double neighbor_cutoff() const override { return cutoff_; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "qeq"; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] double neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override;
-    void build(const BuildContext&) override;
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override;
+    void build(const BuildContext& /*ctx*/) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
-    void launch(const LaunchContext&) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    void launch(const LaunchContext& /*ctx*/) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   private:
     double cutoff_;

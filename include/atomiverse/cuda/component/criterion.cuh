@@ -20,7 +20,7 @@ struct LoopState
 class Criterion : public Component
 {
   public:
-    virtual ~Criterion() = default;
+    ~Criterion() override = default;
 
     /// @brief Enqueue one vote from device metrics, zero-based iteration,
     /// device enable flag, device vote destination and compute stream.
@@ -30,15 +30,15 @@ class Criterion : public Component
 
     /// @brief Bind a policy once at setup for bounded device submission.
     /// @return An empty callback denotes a host-only policy, rejected by CUDA GPW.
-    virtual DevicePolicy device_policy() const { return {}; }
+    [[nodiscard]] virtual DevicePolicy device_policy() const { return {}; }
 
     /// @brief Whether this policy is required for successful convergence.
     /// @return False for stop-only guards; convergence criteria override this.
-    virtual bool contributes_to_convergence() const { return false; }
+    [[nodiscard]] virtual bool contributes_to_convergence() const { return false; }
 
     /// @brief Identifier, used in the stop reason the driver reports.
     /// @brief Verdict-only policies have no scheduled measurement.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Judge the iteration just completed.
     /// @param state Iteration index, frame, context, metrics.

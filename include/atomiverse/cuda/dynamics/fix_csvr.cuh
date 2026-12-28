@@ -17,11 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief CUDA sibling of `cpu::md::FixCSVR`: same law, same group and bias
@@ -60,7 +56,7 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
     FixCSVR& operator=(FixCSVR&&) noexcept;
 
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     /// @throws std::invalid_argument when `dt_fs` is not finite and > 0.
     void set_timestep(double dt_fs) override;
 
@@ -81,11 +77,11 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
         ++epoch_;
     }
 
-    std::string name() const override { return "fix_csvr"; }
-    Role role() const override { return 0; }
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return epoch_; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "fix_csvr"; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return epoch_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +100)};
     }
@@ -95,13 +91,13 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
     void destroy(const DestroyContext& ctx) override;
 
     /// @return Live setpoint [K] (host mirror of the device ramp).
-    double T_target() const noexcept { return T_live_; }
+    [[nodiscard]] double T_target() const noexcept { return T_live_; }
     /// @return Group degrees of freedom `N_f` (after `build`).
-    std::int64_t n_dof() const noexcept { return n_dof_; }
+    [[nodiscard]] std::int64_t n_dof() const noexcept { return n_dof_; }
     /// @return Group force-field types (empty = every atom).
-    const std::vector<int>& types() const noexcept { return types_; }
+    [[nodiscard]] const std::vector<int>& types() const noexcept { return types_; }
     /// @return Velocity bias.
-    ATV::md::TemperatureBias bias() const noexcept { return bias_; }
+    [[nodiscard]] ATV::md::TemperatureBias bias() const noexcept { return bias_; }
 
   private:
     double T_start_, T_stop_, tau_, dt_;
@@ -118,6 +114,4 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

@@ -7,13 +7,7 @@
 #include "product_window.cuh"
 #include "scatter_sum.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
@@ -157,7 +151,4 @@ void collocate_integrate_rho(const double* d_rho, long nr, double w, double* d_s
     scale_scalar_kernel<<<1, 1, 0, stream>>>(d_sum, w);
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

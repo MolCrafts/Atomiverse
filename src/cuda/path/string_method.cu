@@ -21,7 +21,7 @@ namespace
 constexpr int width = 256;
 using Handle = cudaGraphConditionalHandle;
 using Control = minimizer::internal::State;
-using Phase = ATV::evaluate::Phase;
+using ATV::evaluate::Phase;
 constexpr BigInt chunk = minimizer::internal::TraceBlock::capacity;
 using ATV::path::internal::CompensatedSum;
 struct Band
@@ -37,9 +37,12 @@ struct Band
 class BandConverged final : public Criterion
 {
   public:
-    std::string name() const override { return "all_replicas_converged"; }
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const LoopState&) override { throw std::logic_error("StringMethod: the band is on the device"); }
+    [[nodiscard]] std::string name() const override { return "all_replicas_converged"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const LoopState& /*state*/) override
+    {
+        throw std::logic_error("StringMethod: the band is on the device");
+    }
     __device__ static Verdict vote(double max_force, double tol)
     {
         return max_force < tol ? Verdict::Converged : Verdict::Continue;
@@ -50,7 +53,7 @@ class BandConverged final : public Criterion
 __device__ void accumulate(double value, double* out)
 {
     using Reduce = cub::BlockReduce<double, width>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     double sum = Reduce(temp).Sum(value);
     if (threadIdx.x == 0)
         atomicAdd(out, sum);
@@ -61,7 +64,7 @@ __device__ void accumulate(double value, double* out)
 __device__ void accumulate(double value, CompensatedSum* out)
 {
     using Reduce = cub::BlockReduce<CompensatedSum, width>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     auto sum = Reduce(temp).Sum(CompensatedSum{value, 0});
     if (threadIdx.x == 0)
     {
@@ -78,7 +81,7 @@ __global__ void expand(Band b)
     if (j >= b.size)
         return;
     int i = j / b.n;
-    double t = double(i) / (b.m - 1);
+    double t = static_cast<double>(i) / (b.m - 1);
     for (int k = j; k < 3 * b.size; k += b.size)
     {
         int a = k - i * b.n;
@@ -115,11 +118,14 @@ __global__ void collect(Frame f, Band b, int i)
 }
 __global__ void tangents(Band b)
 {
-    int i = blockIdx.x / b.tiles, a = atom(b);
+    int i = blockIdx.x / b.tiles;
+    int a = atom(b);
     if (!i || i == b.m - 1)
         return;
-    double c2 = 0, fc = 0;
+    double c2 = 0;
+    double fc = 0;
     if (a < b.n)
+    {
         for (int k = i * b.n + a; k < 3 * b.size; k += b.size)
         {
             double c = b.x[k + b.n] - b.x[k - b.n];
@@ -127,12 +133,14 @@ __global__ void tangents(Band b)
             c2 = fma(c, c, c2);
             fc = fma(c, b.force[k], fc);
         }
+    }
     accumulate(c2, b.chord + i);
     accumulate(fc, b.dot + i);
 }
 __global__ void project(Band b)
 {
-    int i = blockIdx.x / b.tiles, a = atom(b);
+    int i = blockIdx.x / b.tiles;
+    int a = atom(b);
     if (!i || i == b.m - 1)
         return;
     double p2 = 0;
@@ -158,7 +166,8 @@ __global__ void advance(Band b, double step)
     int i = j / b.n;
     if (!i || i == b.m - 1)
         return;
-    double c = sqrt(b.chord[i].high + b.chord[i].low), p = sqrt(b.norm[i]);
+    double c = sqrt(b.chord[i].high + b.chord[i].low);
+    double p = sqrt(b.norm[i]);
     if (!isfinite(c) || !isfinite(p))
         atomicExch(&b.state->failure, 1);
     double scale = p > 0 && c > 0 ? fmin(step, 0.25 * c / p) : step;
@@ -167,16 +176,19 @@ __global__ void advance(Band b, double step)
 }
 __global__ void distances(Band b)
 {
-    int i = blockIdx.x / b.tiles, a = atom(b);
+    int i = blockIdx.x / b.tiles;
+    int a = atom(b);
     if (!i)
         return;
     double r2 = 0;
     if (a < b.n)
+    {
         for (int k = i * b.n + a; k < 3 * b.size; k += b.size)
         {
             double delta = b.trial[k] - b.trial[k - b.n];
             r2 = fma(delta, delta, r2);
         }
+    }
     accumulate(r2, b.arc + i);
 }
 __global__ void lengths(Band b)
@@ -190,15 +202,21 @@ __global__ void brackets(Band b)
     int i = blockIdx.x * width + threadIdx.x;
     if (!i || i >= b.m - 1)
         return;
-    double total = b.prefix[b.m - 1].high, target = total * (double(i) / (b.m - 1));
-    int lo = 0, hi = b.m - 1;
+    double total = b.prefix[b.m - 1].high;
+    double target = total * (double(i) / (b.m - 1));
+    int lo = 0;
+    int hi = b.m - 1;
     while (hi - lo > 1)
     {
         int mid = lo + (hi - lo) / 2;
         if (b.prefix[mid].high < target)
+        {
             lo = mid;
+        }
         else
+        {
             hi = mid;
+        }
     }
     double span = b.prefix[hi].high - b.prefix[lo].high;
     b.left[i] = total > 0 ? lo : i;
@@ -230,8 +248,8 @@ __global__ void finish(Band b, Handle h, BigInt budget, double tol)
     driver::internal::DeviceVerdict decision;
     decision.add(0, BandConverged::vote(s.metrics.max_force, tol), true);
     s.decision = decision;
-    s.enabled = !s.failure && s.completed < budget && decision.result() == Verdict::Continue;
-    cudaGraphSetConditional(h, s.enabled && s.completed % chunk != 0);
+    s.enabled = static_cast<int>(!s.failure && s.completed < budget && decision.result() == Verdict::Continue);
+    cudaGraphSetConditional(h, (s.enabled != 0) && s.completed % chunk != 0);
 }
 
 /// Device storage and the captured loop of one run.
@@ -268,9 +286,13 @@ struct Relaxation
     /// Fills @p host with the planes x, force, projection and the energies.
     Control run(const StringMethod& method, const cpu::Frame (&ends)[2], std::vector<double>& host)
     {
-        const int n = ends[0].nlocal(), m = method.n_images();
-        const int size = n * m, tiles = (n + width - 1) / width, blocks = tiles * m, flat = (size + width - 1) / width,
-                  images = (m + width - 1) / width;
+        const int n = ends[0].nlocal();
+        const int m = method.n_images();
+        const int size = n * m;
+        const int tiles = (n + width - 1) / width;
+        const int blocks = tiles * m;
+        const int flat = (size + width - 1) / width;
+        const int images = (m + width - 1) / width;
         const size_t plane = 3ULL * size;
         ATV_CUDA_CHECK(device_malloc(&data, (4 * plane + 11ULL * m + 1) * sizeof(double)));
         ATV_CUDA_CHECK(device_malloc(&left, m * sizeof(int)));
@@ -281,7 +303,7 @@ struct Relaxation
         const Control start{};
         ATV_CUDA_CHECK(cudaMemcpy(batch.device, &start, sizeof(start), cudaMemcpyHostToDevice));
         double* e = data + 4 * plane;
-        auto sums = reinterpret_cast<CompensatedSum*>(e + 2LL * m);
+        auto* sums = reinterpret_cast<CompensatedSum*>(e + 2LL * m);
         const Band b{n,
                      m,
                      size,
@@ -303,7 +325,7 @@ struct Relaxation
         host.resize(3 * plane + m);
         for (int i : {0, m - 1})
         {
-            size_t offset = size_t(i) * n;
+            size_t offset = static_cast<size_t>(i) * n;
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             {
                 std::copy_n(ends[i != 0].span(key).data(), n, host.data() + offset);
@@ -327,7 +349,8 @@ struct Relaxation
         };
         evaluate_band(stream);
         internal::require_capturable(method.plan(), "StringMethod");
-        size_t reduce = 0, scan = 0;
+        size_t reduce = 0;
+        size_t scan = 0;
         ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, reduce, b.norm, b.maximum, m, stream));
         ATV_CUDA_CHECK(cub::DeviceScan::InclusiveSum(nullptr, scan, b.prefix, b.prefix, m, stream));
         ATV_CUDA_CHECK(device_malloc(&scratch, std::max(reduce, scan)));
@@ -351,7 +374,7 @@ struct Relaxation
                     evaluate_band(lane);
                     finish<<<1, 1, 0, lane>>>(b, h, method.max_iter(), method.f_tol());
                 });
-            cudaGraph_t graph;
+            cudaGraph_t graph = nullptr;
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
             return graph;
         });
@@ -408,8 +431,10 @@ void StringMethod::install_defaults()
 void StringMethod::validate_components() const
 {
     if (criteria_.size() != 1 || !dynamic_cast<BandConverged*>(criteria_[0]))
+    {
         throw std::invalid_argument("cuda::path::StringMethod judges the band by f_tol only. Use "
                                     "cpu::path::StringMethod with other criteria");
+    }
     require_force();
     throw_if_missing_neighbor_list_(scan_pending_infra_(), "cuda::path::StringMethod", "Use set_neighbor.");
 }
@@ -490,11 +515,14 @@ std::vector<double> StringMethod::projected_force(int i) const
         throw std::runtime_error("StringMethod: run first");
     if (i < 1 || i >= count_ - 1)
         throw std::out_of_range("StringMethod: expected interior image");
-    const size_t n = ends_[0].nlocal(), size = count_ * n;
+    const size_t n = ends_[0].nlocal();
+    const size_t size = count_ * n;
     std::vector<double> result(3 * n);
     for (size_t a = 0; a < n; ++a)
+    {
         for (size_t d = 0; d < 3; ++d)
             result[3 * a + d] = band_[(6 + d) * size + i * n + a];
+    }
     return result;
 }
 } // namespace ATV::cuda::path

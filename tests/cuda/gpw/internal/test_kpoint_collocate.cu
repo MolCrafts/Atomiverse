@@ -47,8 +47,10 @@ std::vector<GridBasisFunction> flatten(const std::vector<GpwAtom>& atoms)
 {
     std::vector<GridBasisFunction> out;
     for (const auto& a : atoms)
+    {
         for (const auto& bf : a.basis)
             out.push_back(bf);
+    }
     return out;
 }
 
@@ -100,8 +102,10 @@ TEST(KpointCollocateDevice, CollocateKMatchesHostCollocateDensityK)
     // Host oracle
     std::vector<double> rho_host(static_cast<std::size_t>(npts), 0.0);
     for (int ik = 0; ik < 2; ++ik)
+    {
         collocate_density_k(kbg, ik, P_k[static_cast<std::size_t>(ik)], kpts[static_cast<std::size_t>(ik)].weight,
                             rho_host);
+    }
 
     // Device
     double* d_rho = nullptr;
@@ -111,8 +115,10 @@ TEST(KpointCollocateDevice, CollocateKMatchesHostCollocateDensityK)
     coll.build(device_basis);
     coll.zero_rho(d_rho);
     for (int ik = 0; ik < 2; ++ik)
+    {
         coll.collocate_k(ik, P_k[static_cast<std::size_t>(ik)].data(), kpts[static_cast<std::size_t>(ik)].weight,
                          d_rho);
+    }
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     std::vector<double> rho_dev(static_cast<std::size_t>(npts));

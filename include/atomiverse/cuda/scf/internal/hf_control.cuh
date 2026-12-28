@@ -18,7 +18,7 @@ struct HfStatus
     int iterations; ///< Accepted iteration count, zero while unconverged.
     int failed;     ///< First eigensolver or guess error, zero without one.
     double energy;  ///< Energy of the accepted iteration [eV].
-    bool ended() const { return iterations || failed; }
+    [[nodiscard]] bool ended() const { return (iterations != 0) || (failed != 0); }
 };
 
 /// @brief Decides on the device when an RHF or UHF solve has converged.

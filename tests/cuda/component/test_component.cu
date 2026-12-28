@@ -18,7 +18,7 @@ namespace
 class ProbeStub : public ATV::cuda::Component
 {
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cuda::LaunchContext& ctx) override { (void)ctx; }
 };
 

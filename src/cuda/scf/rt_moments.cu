@@ -26,10 +26,13 @@ RTMoments::~RTMoments()
 
 void RTMoments::launch(const SCFWorkspace& ws, cublasHandle_t handle, cudaStream_t stream)
 {
-    const int n = ws.n, nc = ws.n_cart;
+    const int n = ws.n;
+    const int nc = ws.n_cart;
     if (nc < n || (nc != n && !ws.d_c2s) || ws.max_l > 4 || ws.n_shells <= 0)
+    {
         throw std::invalid_argument("RTTDHF inconsistent Cartesian RHF basis "
                                     "or unsupported angular momentum");
+    }
     const int scratch = ws.d_c2s ? 3 * nc * (nc + n) : 0;
     ATV_CUDA_CHECK(
         device_malloc(&position, (3 * n * n + 3 + scratch) * sizeof(double) + (ws.n_shells + 1) * sizeof(int)));
@@ -46,7 +49,8 @@ void RTMoments::launch(const SCFWorkspace& ws, cublasHandle_t handle, cudaStream
     if (!ws.d_c2s)
         return;
     // Reuse RHF's overlap-normalized transform T for all three T^t r T.
-    const double one = 1., zero = 0.;
+    const double one = 1.;
+    const double zero = 0.;
     double* tmp = cart + 3 * nc * nc;
     if (cublasDgemmStridedBatched(handle, CUBLAS_OP_N, CUBLAS_OP_N, nc, n, nc, &one, cart, nc, nc * nc, ws.d_c2s, nc, 0,
                                   &zero, tmp, nc, nc * n, 3) != CUBLAS_STATUS_SUCCESS ||

@@ -18,17 +18,17 @@ class DistanceConverged final : public Criterion
     explicit DistanceConverged(double force, double tolerance = 1e-12);
     /// @brief Identify the termination policy.
     /// @return Driver stop reason.
-    std::string name() const override { return "distance_converged"; }
+    [[nodiscard]] std::string name() const override { return "distance_converged"; }
     /// @brief Require this verdict for convergence.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     /// @brief Judge the terminal metrics.
     /// @param state Last committed iteration.
     /// @return Converged if both bounds hold.
     Verdict verdict(const LoopState& state) override;
 
   private:
-    DevicePolicy device_policy() const override;
+    [[nodiscard]] DevicePolicy device_policy() const override;
     ATV::minimizer::internal::DistanceThresholds thresholds_;
 };
 
@@ -49,10 +49,10 @@ class ProjectedGradient final : public Optimizer
     ProjectedGradient(ProjectedGradient&&) noexcept;
     /// @brief Identify the optimizer.
     /// @return Driver name.
-    std::string name() const override { return "projected_gradient"; }
+    [[nodiscard]] std::string name() const override { return "projected_gradient"; }
     /// @brief Schedule descent and tangent projection.
     /// @return Search and post-force bindings.
-    std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
     /// @brief Enqueue a search or project the physical force.
     /// @param ctx Active stage.
     void launch(const LaunchContext& ctx) override;
@@ -67,8 +67,8 @@ class ProjectedGradient final : public Optimizer
     std::map<int, double> targets_;
     double scale_, cap_, tol_;
     int projections_, trials_;
-    void setup_output(const LaunchContext&) override;
-    void prepare(cpu::Frame&, const BuildContext&);
-    void finish(cpu::Frame&, const BuildContext&);
+    void setup_output(const LaunchContext& /*ctx*/) override;
+    void prepare(cpu::Frame& /*host*/, const BuildContext& /*ctx*/);
+    void finish(cpu::Frame& /*host*/, const BuildContext& /*ctx*/);
 };
 } // namespace ATV::cuda::minimizer

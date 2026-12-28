@@ -91,11 +91,11 @@ class DeviceVector
     }
 
     T* data() { return ptr_; }
-    const T* data() const { return ptr_; }
-    std::size_t size() const { return size_; }
-    std::size_t capacity() const { return capacity_; }
-    std::size_t bytes() const { return size_ * sizeof(T); }
-    bool empty() const { return size_ == 0; }
+    [[nodiscard]] const T* data() const { return ptr_; }
+    [[nodiscard]] std::size_t size() const { return size_; }
+    [[nodiscard]] std::size_t capacity() const { return capacity_; }
+    [[nodiscard]] std::size_t bytes() const { return size_ * sizeof(T); }
+    [[nodiscard]] bool empty() const { return size_ == 0; }
 
   private:
     T* ptr_ = nullptr;

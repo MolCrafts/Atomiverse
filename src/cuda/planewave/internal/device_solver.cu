@@ -34,17 +34,11 @@
 #include <type_traits>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
-static_assert(std::is_same<AccReal, double>::value, "cuda::pw requires ATV_REAL=double (cuFFT Z2Z path, matching "
-                                                    "the CPU PW solver which always runs in double)");
+static_assert(std::is_same_v<AccReal, double>, "cuda::pw requires ATV_REAL=double (cuFFT Z2Z path, matching "
+                                               "the CPU PW solver which always runs in double)");
 
 namespace
 {
@@ -72,7 +66,7 @@ __global__ void k_scatter(const cufftDoubleComplex* __restrict__ psi, const int*
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ng)
-        grid[size_t(blockIdx.y) * nr + idx[i]] = psi[size_t(blockIdx.y) * ng + i];
+        grid[static_cast<size_t>(blockIdx.y) * nr + idx[i]] = psi[static_cast<size_t>(blockIdx.y) * ng + i];
 }
 
 __global__ void k_mul_veff(cufftDoubleComplex* __restrict__ grid, const double* __restrict__ veff, int nr)
@@ -81,7 +75,7 @@ __global__ void k_mul_veff(cufftDoubleComplex* __restrict__ grid, const double* 
     if (i < nr)
     {
         double v = veff[i];
-        grid += size_t(blockIdx.y) * nr;
+        grid += static_cast<size_t>(blockIdx.y) * nr;
         grid[i].x *= v;
         grid[i].y *= v;
     }
@@ -95,9 +89,9 @@ __global__ void k_gather_combine(const cufftDoubleComplex* __restrict__ grid, co
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ng)
     {
-        grid += size_t(blockIdx.y) * nr;
-        psi += size_t(blockIdx.y) * ng;
-        hpsi += size_t(blockIdx.y) * ng;
+        grid += static_cast<size_t>(blockIdx.y) * nr;
+        psi += static_cast<size_t>(blockIdx.y) * ng;
+        hpsi += static_cast<size_t>(blockIdx.y) * ng;
         cufftDoubleComplex g = grid[idx[i]];
         hpsi[i].x = g.x * inv_nr + tg[i] * psi[i].x;
         hpsi[i].y = g.y * inv_nr + tg[i] * psi[i].y;
@@ -113,7 +107,7 @@ __global__ void k_accum_density(const cufftDoubleComplex* __restrict__ grid, dou
     double density = rho[i];
     for (int band = 0; band < bands; ++band)
     {
-        const auto value = grid[size_t(band) * nr + i];
+        const auto value = grid[static_cast<size_t>(band) * nr + i];
         const double weight = occupation ? scale * occupation[band] : scale;
         density += weight * (value.x * value.x + value.y * value.y);
     }
@@ -125,7 +119,7 @@ __global__ void k_scale_cols(cufftDoubleComplex* __restrict__ c, const double* _
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n)
     {
-        c += size_t(blockIdx.y) * n;
+        c += static_cast<size_t>(blockIdx.y) * n;
         c[i].x *= d[i];
         c[i].y *= d[i];
     }
@@ -210,11 +204,11 @@ __global__ void seed_bound(DavidsonState* state, const cuDoubleComplex* h, int l
     double local = 0;
     for (int i = threadIdx.x; i < state->seeds; i += kBlock)
     {
-        const auto z = h[size_t(blockIdx.x) * ld + i];
+        const auto z = h[static_cast<size_t>(blockIdx.x) * ld + i];
         local += fabs(z.x) + fabs(z.y);
     }
     using Reduction = cub::BlockReduce<double, kBlock>;
-    __shared__ typename Reduction::TempStorage storage;
+    __shared__ Reduction::TempStorage storage;
     const double sum = Reduction(storage).Sum(local);
     if (!threadIdx.x)
         atomic_max_nonneg(&state->seed_bound, sum);
@@ -271,9 +265,13 @@ __device__ void narrow(FermiState* state, double charge, int electrons)
     if (charge == electrons)
         return;
     if (charge < electrons)
+    {
         state->lower = state->mu;
+    }
     else
+    {
         state->upper = state->mu;
+    }
     state->mu = (state->lower + state->upper) * .5;
 }
 
@@ -323,14 +321,16 @@ __global__ void fill_spectrum(const double* levels, double* occupations, FermiSt
 {
     const int i = blockIdx.x * kBlock + threadIdx.x;
     const int spin_levels = bands * kpoints;
-    double f = 0, band = 0, entropy = 0;
+    double f = 0;
+    double band = 0;
+    double entropy = 0;
     if (i < spin_levels * channels)
     {
         const double e = levels[i];
         const double scale = 2. / channels;
         if (alpha >= 0)
         {
-            f = scale * (i % bands < (i < spin_levels ? alpha : electrons - alpha));
+            f = scale * static_cast<double>(i % bands < (i < spin_levels ? alpha : electrons - alpha));
         }
         else
         {
@@ -416,9 +416,11 @@ __global__ void begin_sweep(cudaGraphConditionalHandle handle, DavidsonState* pa
                                  : fmin(state->band_tolerance, Schedule::kTightening * state->residual);
         const double level = fmax(target, trial);
         state->band_tolerance = panel->tolerance = level;
-        if (guarded) // fixed_band_solve_target
+        if (guarded)
+        { // fixed_band_solve_target
             panel->tolerance =
                 fmin(level, fmax(cpu::pw::internal::kFixedBandFloor, level * cpu::pw::internal::kFixedBandGuard));
+        }
     }
     cudaGraphSetConditional(handle, 1);
 }
@@ -440,14 +442,15 @@ __global__ void finish_iteration(FermiState* state, const double* terms, double 
     ++state->iterations;
     if (!isfinite(state->energy) || !isfinite(state->residual))
         state->failure = 1;
-    state->converged =
-        !state->failure && state->iterations > 2 && state->residual < tolerance && state->band_tolerance <= band_target;
-    cudaGraphSetConditional(handle, !state->failure && !state->converged && state->iterations < budget);
+    state->converged = (state->failure == 0) && state->iterations > 2 && state->residual < tolerance &&
+                       state->band_tolerance <= band_target;
+    cudaGraphSetConditional(
+        handle, static_cast<unsigned int>(!state->failure && !state->converged && state->iterations < budget));
 }
 
 __global__ void repeat_sweep(const DavidsonState* state, cudaGraphConditionalHandle handle)
 {
-    cudaGraphSetConditional(handle, !state->failure && !state->frozen);
+    cudaGraphSetConditional(handle, static_cast<unsigned int>(!state->failure && !state->frozen));
 }
 #endif
 
@@ -492,8 +495,10 @@ struct ProjectionTile
         cuDoubleComplex v[4]{};
 #pragma unroll
         for (int i = 0; i < 4; ++i)
+        {
             if (col[i] < active)
                 v[i] = data[col[i] * stride];
+        }
 #pragma unroll
         for (int i = 0; i < 6; ++i)
         {
@@ -508,8 +513,10 @@ struct ProjectionTile
         }
 #pragma unroll
         for (int i = 0; i < 4; ++i)
+        {
             if (col[i] < active)
                 data[col[i] * stride] = v[i];
+        }
     }
 };
 
@@ -521,23 +528,25 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
         return;
     const int active = state->active;
     const int lane = threadIdx.x;
-    for (int index = grid.thread_rank(); index < width * width; index += grid.size())
+    for (int index = cooperative_groups::__v1::grid_group::thread_rank(); index < width * width;
+         index += cooperative_groups::__v1::grid_group::size())
     {
-        const int row = index % width, col = index / width;
-        vectors[index] = {double(row == col && row < active), 0};
+        const int row = index % width;
+        const int col = index / width;
+        vectors[index] = {static_cast<double>(row == col && row < active), 0};
         if (row > col)
         {
             const auto upper = matrix[row * width + col];
             matrix[index] = {upper.x, -upper.y};
         }
     }
-    if (!grid.thread_rank())
+    if (!cooperative_groups::__v1::grid_group::thread_rank())
         state->pending_sweep = 0;
     grid.sync();
     // A column has at most active - 1 off-diagonal entries. Bound their
     // combined L2 norm by the requested Davidson residual even for tight
     // final solves, keeping the existing absolute ceiling for loose solves.
-    const double pivot = fmin(1e-14, state->tolerance / sqrt(double(active)));
+    const double pivot = fmin(1e-14, state->tolerance / sqrt(static_cast<double>(active)));
     const int pairs = (active + 3) / 4;
     const int ring = 2 * pairs - 1;
     const int tiles = (active + blockDim.x - 1) / blockDim.x;
@@ -553,7 +562,8 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
             for (int pair = blockIdx.x; pair < pairs; pair += gridDim.x)
             {
                 const ProjectionTile tile(pair, round, ring);
-                int r = lane % 4, c = lane / 4;
+                int r = lane % 4;
+                int c = lane / 4;
                 if (lane < 16 && tile.col[c] < active && tile.col[r] < active)
                     local[c][r] = matrix[tile.col[c] * width + tile.col[r]];
                 __syncthreads();
@@ -571,10 +581,13 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
                             const auto z = local[j][i];
                             const double magnitude = hypot(z.x, z.y);
                             if (!isfinite(magnitude))
+                            {
                                 atomicExch(&state->failure, -1);
+                            }
                             else if (magnitude >= pivot)
                             {
-                                const double low = local[i][i].x, high = local[j][j].x;
+                                const double low = local[i][i].x;
+                                const double high = local[j][j].x;
                                 const double gap = .5 * (high - low);
                                 const double t = magnitude / (gap + copysign(hypot(gap, magnitude), gap));
                                 const double cosine = rsqrt(1 + t * t);
@@ -622,7 +635,7 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
                     if (!pass)
                         tile.apply(vectors + row, width, active, a, ph, false);
                     if (row / 2 != tile.col[0] / 2 && row / 2 != tile.col[2] / 2)
-                        tile.apply(matrix + (pass ? row * width : row), pass ? 1 : width, active, a, ph, pass);
+                        tile.apply(matrix + (pass ? row * width : row), pass ? 1 : width, active, a, ph, pass != 0);
                 }
                 grid.sync();
             }
@@ -631,9 +644,11 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
         // grid barriers per round. Check both triangles since the schedule
         // reads either orientation and roundoff can break exact symmetry.
         bool pending = false;
-        for (int index = grid.thread_rank(); index < active * active; index += grid.size())
+        for (int index = cooperative_groups::__v1::grid_group::thread_rank(); index < active * active;
+             index += cooperative_groups::__v1::grid_group::size())
         {
-            const int row = index % active, col = index / active;
+            const int row = index % active;
+            const int col = index / active;
             if (row != col)
             {
                 const auto z = matrix[col * width + row];
@@ -644,15 +659,16 @@ __global__ void diagonalize_projection(cuDoubleComplex* matrix, int width, cuDou
                 }
             }
         }
-        if (__syncthreads_or(pending) && !lane)
+        if (__syncthreads_or(static_cast<int>(pending)) && !lane)
             atomicExch(&state->pending_sweep, sweep);
         grid.sync();
         if (state->pending_sweep != sweep)
             break;
-        if (sweep == 48 && !grid.thread_rank() && !state->failure)
+        if (sweep == 48 && !cooperative_groups::__v1::grid_group::thread_rank() && !state->failure)
             state->failure = -2;
     }
-    for (int i = grid.thread_rank(); i < active; i += grid.size())
+    for (int i = cooperative_groups::__v1::grid_group::thread_rank(); i < active;
+         i += cooperative_groups::__v1::grid_group::size())
     {
         angles[i] = matrix[i * width + i];
         if (!isfinite(angles[i].x))
@@ -672,7 +688,7 @@ __global__ void select_ritz(const cuDoubleComplex* diagonal, int width, const cu
     const double value = diagonal[col].x;
     int preceding = 0;
     for (int i = threadIdx.x; i < active; i += blockDim.x)
-        preceding += diagonal[i].x < value || (diagonal[i].x == value && i < col);
+        preceding += static_cast<int>(diagonal[i].x < value || (diagonal[i].x == value && i < col));
     using Reduction = cub::BlockReduce<int, kBlock>;
     __shared__ Reduction::TempStorage storage;
     __shared__ int rank;
@@ -736,7 +752,7 @@ __global__ void append_images(int ng, const int* destinations, const cuDoubleCom
     const int index = blockIdx.x * blockDim.x + threadIdx.x;
     const int column = destinations[blockIdx.y];
     if (index < ng && column >= 0)
-        hsub[size_t(column) * ng + index] = images[size_t(blockIdx.y) * ng + index];
+        hsub[static_cast<size_t>(column) * ng + index] = images[static_cast<size_t>(blockIdx.y) * ng + index];
 }
 
 __global__ void finish_round(DavidsonState* state)
@@ -793,14 +809,18 @@ __global__ void k_build_beta(const double* __restrict__ gx, const double* __rest
     double fl = (i < col_fglen[j]) ? fg[col_fgoff[j] + i] : 0.0;
     if (fl != 0.0)
     {
-        double Gx = gx[i], Gy = gy[i], Gz = gz[i];
+        double Gx = gx[i];
+        double Gy = gy[i];
+        double Gz = gz[i];
         double Gr = sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
         const int l = col_l[j];
         const double y = cpu::pw::internal::real_spherical_harmonic(l, col_m[j], Gx, Gy, Gz, Gr);
         double phase = Gx * col_pos[3 * j] + Gy * col_pos[3 * j + 1] + Gz * col_pos[3 * j + 2];
-        double c = cos(phase), s = sin(phase);
+        double c = cos(phase);
+        double s = sin(phase);
         const auto il = cpu::pw::internal::minus_i_power(l);
-        const double re_il = il.re, im_il = il.im;
+        const double re_il = il.re;
+        const double im_il = il.im;
         // im_l · exp(−i·phase) = (re_il + i·im_il)(c − i·s)
         double pr = re_il * c + im_il * s;
         double pi = im_il * c - re_il * s;
@@ -843,7 +863,9 @@ __global__ void k_nl_force_from_proj(const cufftDoubleComplex* __restrict__ c,
     // Im(conj(c) * s) = c.x * s.y - c.y * s.x
     const cufftDoubleComplex cj = c[j];
     const double scale = 2.0 * Dj * pref;
-    const cufftDoubleComplex sjx = sx[j], sjy = sy[j], sjz = sz[j];
+    const cufftDoubleComplex sjx = sx[j];
+    const cufftDoubleComplex sjy = sy[j];
+    const cufftDoubleComplex sjz = sz[j];
     atomicAdd(forces + 3 * ia + 0, scale * (cj.x * sjx.y - cj.y * sjx.x));
     atomicAdd(forces + 3 * ia + 1, scale * (cj.x * sjy.y - cj.y * sjy.x));
     atomicAdd(forces + 3 * ia + 2, scale * (cj.x * sjz.y - cj.y * sjz.x));
@@ -914,9 +936,9 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz, int n_ban
         check_cublas(cublasSetStream(blas_dev_, stream_), "cublasSetStream device-pointer");
         constexpr size_t work_bytes = 4 * 1024 * 1024;
         d_blas_work_ = device_alloc<unsigned char>(work_bytes);
-        for (auto handle : {blas_, blas_dev_})
+        for (auto* handle : {blas_, blas_dev_})
             check_cublas(cublasSetWorkspace(handle, d_blas_work_, work_bytes), "Davidson workspace");
-        d_grid_ = device_alloc<cufftDoubleComplex>(size_t(nr_) * n_bands_);
+        d_grid_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(nr_) * n_bands_);
         d_destinations_ = device_alloc<int>(n_bands_);
         d_nrm_ = device_alloc<double>(3 + n_bands_);
         d_inv_ = device_alloc<double>(2);
@@ -932,9 +954,11 @@ DeviceBandSolver::DeviceBandSolver(int fft_nx, int fft_ny, int fft_nz, int n_ban
 
 void DeviceBandSolver::free_sweeps() noexcept
 {
-    for (auto sweep : sweeps_)
+    for (auto* sweep : sweeps_)
+    {
         if (sweep)
             cudaGraphExecDestroy(sweep);
+    }
     sweeps_.clear();
     swept_veff_ = nullptr;
 }
@@ -1059,8 +1083,10 @@ namespace
 inline void require_bound(const void* rho_accum, const void* veff_r)
 {
     if (!rho_accum || !veff_r)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceBandSolver: bind_grids() must run "
                                  "before solve()/accumulate_density()");
+    }
 }
 } // namespace
 
@@ -1069,10 +1095,14 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
 {
     const int n_k = static_cast<int>(mesh.gv_k.size());
     if (n_k <= 0)
+    {
         throw std::runtime_error("DeviceBandSolver::build_kpoints: mesh.gv_k is empty — "
                                  "setup_pw_problem() must run first");
+    }
 
-    const auto previous_ng = k_ng_, previous_ncol = k_ncol_, previous_nsub = k_nsub_;
+    const auto previous_ng = k_ng_;
+    const auto previous_ncol = k_ncol_;
+    const auto previous_nsub = k_nsub_;
     n_kpts_ = n_k;
     pref_ = 4.0 * M_PI / std::sqrt(static_cast<double>(volume));
 
@@ -1086,11 +1116,23 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
 
     // Host staging, filled once for every k-point. These are the exact
     // arrays the old per-iteration set_kpoint() rebuilt from scratch.
-    std::vector<int> h_idx, h_cl, h_cm, h_co, h_cn, h_cia;
-    std::vector<double> h_tg, h_qx, h_qy, h_qz, h_cd, h_cp, h_fg;
+    std::vector<int> h_idx;
+    std::vector<int> h_cl;
+    std::vector<int> h_cm;
+    std::vector<int> h_co;
+    std::vector<int> h_cn;
+    std::vector<int> h_cia;
+    std::vector<double> h_tg;
+    std::vector<double> h_qx;
+    std::vector<double> h_qy;
+    std::vector<double> h_qz;
+    std::vector<double> h_cd;
+    std::vector<double> h_cp;
+    std::vector<double> h_fg;
     std::vector<std::complex<AccReal>> h_sub0;
 
-    int max_ng = 0, max_ncol = 0;
+    int max_ng = 0;
+    int max_ncol = 0;
 
     for (int ik = 0; ik < n_k; ++ik)
     {
@@ -1127,7 +1169,7 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
             for (std::size_t ip = 0; ip < point.projectors[ia].size(); ++ip)
             {
                 const auto& proj = point.projectors[ia][ip];
-                if (proj.d == AccReal(0))
+                if (proj.d == static_cast<AccReal>(0))
                     continue;
                 const int fg_off = static_cast<int>(h_fg.size() - fg_base);
                 const int fg_len =
@@ -1165,14 +1207,14 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
     // Cache immutable, rotated KB columns for small meshes. Limit extra
     // storage to kBetaCacheBytes so a dense mesh retains the single-sphere
     // footprint (policy: a few % of the smallest supported device).
-    constexpr std::size_t kBetaCacheBytes = std::size_t(64) << 20;
-    const auto largest = std::size_t(max_ng) * max_ncol;
+    constexpr std::size_t kBetaCacheBytes = static_cast<std::size_t>(64) << 20;
+    const auto largest = static_cast<std::size_t>(max_ng) * max_ncol;
     constexpr std::size_t extra = kBetaCacheBytes / sizeof(cufftDoubleComplex);
     k_beta_offset_.resize(n_k);
     std::size_t beta_count = 0;
     for (int ik = 0; ik < n_k; ++ik)
     {
-        const auto count = std::size_t(k_ng_[ik]) * k_ncol_[ik];
+        const auto count = static_cast<std::size_t>(k_ng_[ik]) * k_ncol_[ik];
         if (count > largest + extra - beta_count)
         {
             k_beta_offset_.clear();
@@ -1186,7 +1228,7 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
     // Moving atoms change the values in these tables, not their layout: equal
     // extents keep the buffers and the captured sweeps that point into them.
     const std::array<std::size_t, 6> shape{h_idx.size(),  h_cl.size(), h_fg.size(),
-                                           h_sub0.size(), beta_count,  std::size_t(max_ncol)};
+                                           h_sub0.size(), beta_count,  static_cast<std::size_t>(max_ncol)};
     const bool keep =
         table_shape_ == shape && previous_ng == k_ng_ && previous_ncol == k_ncol_ && previous_nsub == k_nsub_;
     if (!keep)
@@ -1199,9 +1241,11 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
                                   (h_cl.size() + h_cm.size() + h_co.size() + h_cn.size() + h_cia.size()) * sizeof(int) +
                                   (h_cd.size() + h_cp.size() + h_fg.size()) * sizeof(double) +
                                   h_sub0.size() * sizeof(cufftDoubleComplex) + beta_count * sizeof(cufftDoubleComplex);
-        std::size_t free_b = 0, total_b = 0;
+        std::size_t free_b = 0;
+        std::size_t total_b = 0;
         ATV_CUDA_CHECK(cudaMemGetInfo(&free_b, &total_b));
         if (bytes >= free_b)
+        {
             throw std::runtime_error("DeviceBandSolver::build_kpoints: the per-k tables for " + std::to_string(n_k) +
                                      " k-points need " + std::to_string(bytes / (1024 * 1024)) + " MiB but only " +
                                      std::to_string(free_b / (1024 * 1024)) + " of " +
@@ -1209,6 +1253,7 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
                                      " MiB is free on this device. Reduce k_mesh or ecut_ry; "
                                      "batching the k-tables is not implemented. (The Davidson "
                                      "subspace is allocated after this and is not counted here.)");
+        }
     }
 
     auto upload_i = [this, keep](const std::vector<int>& h, int*& d) {
@@ -1266,11 +1311,15 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
         if (!keep)
             d_beta_storage_ = device_alloc<cufftDoubleComplex>(beta_count);
         if (!k_beta_offset_.empty())
+        {
             for (int ik = 0; ik < n_k; ++ik)
+            {
                 if (k_ncol_[ik])
                     build_beta(ik, d_beta_storage_ + k_beta_offset_[ik]);
+            }
+        }
         if (!keep)
-            d_proj_c_ = device_alloc<cufftDoubleComplex>(size_t(max_ncol) * n_bands_);
+            d_proj_c_ = device_alloc<cufftDoubleComplex>(static_cast<size_t>(max_ncol) * n_bands_);
     }
     // A sweep also points into the subspace buffers, which grow with the
     // layout only, and at the potential grid.
@@ -1293,16 +1342,19 @@ void DeviceBandSolver::build_kpoints(const cpu::pw::internal::PWKMesh& mesh, std
 void DeviceBandSolver::bind_kpoint(int ik)
 {
     if (ik < 0 || ik >= n_kpts_)
+    {
         throw std::runtime_error("DeviceBandSolver::bind_kpoint: k-point index " + std::to_string(ik) +
                                  " out of range for " + std::to_string(n_kpts_) +
                                  " built k-points (build_kpoints() must run first)");
+    }
 
     ng_ = k_ng_[ik];
     n_proj_ = k_ncol_[ik];
     n_sub0_ = k_nsub_[ik];
     bound_k_ = ik;
 
-    const std::size_t go = k_goff_[ik], co = k_coff_[ik];
+    const std::size_t go = k_goff_[ik];
+    const std::size_t co = k_coff_[ik];
     d_idx_ = d_idx_all_ + go;
     d_tg_ = d_tg_all_ + go;
     d_betad_ = d_cd_all_ ? d_cd_all_ + co : nullptr;
@@ -1319,7 +1371,8 @@ void DeviceBandSolver::bind_kpoint(int ik)
 
 void DeviceBandSolver::build_beta(int ik, cufftDoubleComplex* destination)
 {
-    const auto go = k_goff_[ik], co = k_coff_[ik];
+    const auto go = k_goff_[ik];
+    const auto co = k_coff_[ik];
     const dim3 grid(n_blocks(k_ng_[ik]), k_ncol_[ik]);
     k_build_beta<<<grid, kBlock, 0, stream_>>>(d_qx_all_ + go, d_qy_all_ + go, d_qz_all_ + go, d_cl_all_ + co,
                                                d_cm_all_ + co, d_cp_all_ + 3 * co, d_co_all_ + co, d_cn_all_ + co,
@@ -1348,7 +1401,7 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap)
     cap_sub_ = std::max(cap, cap_sub_);
     ng_cap_ = std::max(ng, ng_cap_);
     cap = cap_sub_;
-    size_t ngs = static_cast<size_t>(ng_cap_);
+    auto ngs = static_cast<size_t>(ng_cap_);
     d_sub_ = device_alloc<cufftDoubleComplex>(ngs * cap);
     d_hsub_ = device_alloc<cufftDoubleComplex>(ngs * cap);
     d_ritz_ = device_alloc<cufftDoubleComplex>(ngs * n_bands_);
@@ -1361,7 +1414,9 @@ void DeviceBandSolver::ensure_subspace_capacity(int ng, int cap)
     const size_t rotations = 6 * ((cap + 3) / 4);
     d_work_ = device_alloc<cufftDoubleComplex>(std::max(ngs, rotations));
     d_ovlp_ = device_alloc<cufftDoubleComplex>(rotations);
-    int device, sms, per_sm;
+    int device;
+    int sms;
+    int per_sm;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_sm, diagonalize_projection, 32, 0));
@@ -1390,7 +1445,8 @@ void DeviceBandSolver::apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex
 
     if (n_proj_ > 0)
     {
-        const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
+        const cuDoubleComplex one{1.0, 0.0};
+        const cuDoubleComplex zero{0.0, 0.0};
         // c = βᴴ ψ
         check_cublas(cublasZgemm(blas_, CUBLAS_OP_C, CUBLAS_OP_N, n_proj_, columns, ng_, &one, d_beta_, ng_, psi, ng_,
                                  &zero, d_proj_c_, n_proj_),
@@ -1408,8 +1464,10 @@ void DeviceBandSolver::solve(xt::xarray<AccReal>& eigenvalues, int max_iter, dou
 {
     require_bound(rho_accum_, veff_r_);
     if (bound_k_ < 0)
+    {
         throw std::runtime_error("DeviceBandSolver::solve: bind_kpoint() must select a k-point "
                                  "built by build_kpoints() first");
+    }
     if (!(tolerance > 0) || !std::isfinite(tolerance))
         throw std::invalid_argument("Davidson requires a finite positive tolerance");
     int nb = n_bands_;
@@ -1434,15 +1492,20 @@ void DeviceBandSolver::enqueue_solve(int max_iter, double tolerance, const cufft
 {
     initialize_panel(max_iter, tolerance, guesses);
     if (sweeps_[bound_k_])
+    {
         ATV_CUDA_CHECK(cudaGraphLaunch(sweeps_[bound_k_], stream_));
+    }
     else
+    {
         for (int round = 0; round < std::min(max_iter, 40); ++round)
             enqueue_sweep();
+    }
 }
 
 void DeviceBandSolver::initialize_panel(int max_iter, double tolerance, const cufftDoubleComplex* guesses)
 {
-    const int ng = ng_, nb = n_bands_;
+    const int ng = ng_;
+    const int nb = n_bands_;
 
     // ── Initial subspace ──
     // Identical to the CPU solver, but built once per k-point by
@@ -1471,7 +1534,9 @@ void DeviceBandSolver::initialize_panel(int max_iter, double tolerance, const cu
         // Retain the independent pool: project each guess twice against the
         // columns before it and zero the numerically dependent ones, whose
         // projected roots exclude_dependent then lifts above the window.
-        const cuDoubleComplex c_one{1.0, 0.0}, c_zero{0.0, 0.0}, c_mone{-1.0, 0.0};
+        const cuDoubleComplex c_one{1.0, 0.0};
+        const cuDoubleComplex c_zero{0.0, 0.0};
+        const cuDoubleComplex c_mone{-1.0, 0.0};
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_ + static_cast<size_t>(n_sub0_) * ng, guesses, guess_count * bytes,
                                        cudaMemcpyDeviceToDevice, stream_));
         for (int b = 0; b < guess_count; ++b)
@@ -1552,7 +1617,7 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
     ensure_ritz_cache(channels);
     if (guessed)
         ATV_CUDA_CHECK(cudaMemsetAsync(d_ritz_cache_, 0, channels * ritz_stride_ * sizeof(*d_ritz_cache_), stream_));
-    const std::size_t spin_levels = std::size_t(n_kpts_) * n_bands_;
+    const std::size_t spin_levels = static_cast<std::size_t>(n_kpts_) * n_bands_;
     const std::size_t levels = channels * spin_levels;
     const bool read_spectrum = channels == 2 && fixed_alpha < 0;
     if (level_count_ != levels || read_spectrum != bool(h_spin_occ_))
@@ -1571,20 +1636,20 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
         d_fermi_ = device_alloc<FermiState>(1);
     if (!destination && !h_fermi_)
         ATV_CUDA_CHECK(cudaMallocHost(&h_fermi_, sizeof(FermiState)));
-    owns_result_ = !destination;
+    owns_result_ = (destination == nullptr);
     auto* state = destination ? destination : d_fermi_;
     ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(FermiState), stream_));
     ATV_CUDA_CHECK(cudaGraphCreate(&run_, 0));
-    cudaGraphConditionalHandle outer;
+    cudaGraphConditionalHandle outer = 0;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&outer, run_, 1, cudaGraphCondAssignDefault));
     cudaGraphNodeParams params{};
     params.type = cudaGraphNodeTypeConditional;
     params.conditional.type = cudaGraphCondTypeWhile;
     params.conditional.size = 1;
     params.conditional.handle = outer;
-    cudaGraphNode_t loop;
+    cudaGraphNode_t loop = nullptr;
     ATV_CUDA_CHECK(cudaGraphAddNode(&loop, run_, nullptr, nullptr, 0, &params));
-    const auto body = params.conditional.phGraph_out[0];
+    auto* const body = params.conditional.phGraph_out[0];
     bool capturing = false;
     auto begin = [&](cudaGraph_t graph, cudaGraphNode_t* dependency = nullptr) {
         ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream_, graph, dependency, nullptr, dependency ? 1 : 0,
@@ -1603,7 +1668,9 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
             density.sync_total_rho();
         density.hartree();
         if (channels == 2)
+        {
             density.exchange_correlation_spin();
+        }
         else
         {
             density.exchange_correlation();
@@ -1619,7 +1686,7 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
             {
                 bind_kpoint(point);
                 initialize_panel(40, tolerance_, guessed ? cached_ritz(point, spin) : nullptr);
-                cudaGraphConditionalHandle inner;
+                cudaGraphConditionalHandle inner = 0;
                 ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&inner, body, 0, cudaGraphCondAssignDefault));
                 auto* panel = reinterpret_cast<DavidsonState*>(d_state_);
                 begin_sweep<<<1, 1, 0, stream_>>>(inner, panel, state, scheduled, guarded, guessed, tolerance_);
@@ -1634,7 +1701,7 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
                 sweep.conditional.type = cudaGraphCondTypeWhile;
                 sweep.conditional.size = 1;
                 sweep.conditional.handle = inner;
-                cudaGraphNode_t node;
+                cudaGraphNode_t node = nullptr;
                 ATV_CUDA_CHECK(cudaGraphAddNode(&node, body, dependencies.data(), nullptr, count, &sweep));
                 begin(sweep.conditional.phGraph_out[0]);
                 enqueue_sweep();
@@ -1659,18 +1726,26 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
                                           volume, weights[point]);
             }
             if (channels == 2)
+            {
                 density.collect_spin_out(spin);
+            }
             else
+            {
                 density.collect();
+            }
         }
         // Contract potentials with the density that generated them. collect()
         // saved the restricted input and exposed the unmixed output. Spin
         // mixing itself writes the joint residual into the same scalar packet.
         const double* terms = channels == 2 ? density.reduce_spin_device(volume) : density.reduce_device(volume, true);
         if (channels == 2)
+        {
             density.mix_spin(0, &state->iterations);
+        }
         else
+        {
             density.mix(0, &state->iterations);
+        }
         finish_iteration<<<1, 1, 0, stream_>>>(state, terms, ewald, tolerance, budget, tolerance_,
                                                density.dispersion() ? density.dispersion()->correction() : nullptr,
                                                outer);
@@ -1688,8 +1763,10 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
     ATV_CUDA_CHECK(cudaGraphInstantiate(&scf_graph_, run_, 0));
     ATV_CUDA_CHECK(cudaGraphLaunch(scf_graph_, stream_));
     if (h_spin_occ_)
+    {
         ATV_CUDA_CHECK(
             cudaMemcpyAsync(h_spin_occ_, occupations, levels * sizeof(double), cudaMemcpyDeviceToHost, stream_));
+    }
 #else
     throw std::runtime_error("the PW SCF graph requires CUDA 12.4");
 #endif
@@ -1724,14 +1801,14 @@ void DeviceBandSolver::capture_sweep()
     cudaGraph_t captured = nullptr;
     try
     {
-        cudaGraphConditionalHandle handle;
+        cudaGraphConditionalHandle handle = 0;
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, graph, 1, cudaGraphCondAssignDefault));
         cudaGraphNodeParams params{};
         params.type = cudaGraphNodeTypeConditional;
         params.conditional.handle = handle;
         params.conditional.type = cudaGraphCondTypeWhile;
         params.conditional.size = 1;
-        cudaGraphNode_t loop;
+        cudaGraphNode_t loop = nullptr;
         ATV_CUDA_CHECK(cudaGraphAddNode(&loop, graph, nullptr, nullptr, 0, &params));
         ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream_, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
                                                      cudaStreamCaptureModeThreadLocal));
@@ -1755,11 +1832,14 @@ void DeviceBandSolver::capture_sweep()
 
 void DeviceBandSolver::enqueue_sweep()
 {
-    const int ng = ng_, nb = n_bands_;
+    const int ng = ng_;
+    const int nb = n_bands_;
     const int capacity = panel_capacity(ng, n_sub0_, nb);
     const int n_sub = capacity;
     auto* state = reinterpret_cast<DavidsonState*>(d_state_);
-    const cuDoubleComplex c_one{1.0, 0.0}, c_zero{0.0, 0.0}, c_mone{-1.0, 0.0};
+    const cuDoubleComplex c_one{1.0, 0.0};
+    const cuDoubleComplex c_zero{0.0, 0.0};
+    const cuDoubleComplex c_mone{-1.0, 0.0};
     // Subspace Hamiltonian Hs = Vᴴ (HV)
     check_cublas(cublasZgemm(blas_, CUBLAS_OP_C, CUBLAS_OP_N, n_sub, n_sub, ng, &c_one,
                              reinterpret_cast<const cuDoubleComplex*>(d_sub_), ng,
@@ -1848,8 +1928,8 @@ void DeviceBandSolver::enqueue_sweep()
         direction_norm(d_nrm_ + 2, d_inv_ + 1);
 
         accept_direction<<<1, 1, 0, stream_>>>(d_nrm_, state, capacity);
-        append_direction<<<n_blocks(ng), kBlock, 0, stream_>>>(state, ng, d_work_, d_trial_ + size_t(b) * ng,
-                                                               d_destinations_ + b, d_sub_);
+        append_direction<<<n_blocks(ng), kBlock, 0, stream_>>>(
+            state, ng, d_work_, d_trial_ + static_cast<size_t>(b) * ng, d_destinations_ + b, d_sub_);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     apply_h(d_trial_, d_hdelta_, nb);
@@ -1864,7 +1944,7 @@ void DeviceBandSolver::apply_h_host(const std::complex<AccReal>* psi, std::compl
     if (columns < 1 || columns > n_bands_)
         throw std::invalid_argument("apply_h_host: invalid band count");
     ensure_subspace_capacity(ng_, columns);
-    const auto bytes = std::size_t(ng_) * columns * sizeof(cufftDoubleComplex);
+    const auto bytes = static_cast<std::size_t>(ng_) * columns * sizeof(cufftDoubleComplex);
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_sub_, psi, bytes, cudaMemcpyHostToDevice, stream_));
     apply_h(d_sub_, d_hsub_, columns);
     ATV_CUDA_CHECK(cudaMemcpyAsync(hpsi, d_hsub_, bytes, cudaMemcpyDeviceToHost, stream_));
@@ -1879,12 +1959,16 @@ void DeviceBandSolver::accumulate_density(AccReal weight, AccReal omega, int n_o
     // run — dereferencing them would be a silent out-of-bounds read rather
     // than a named error.
     if (!d_ritz_ || !d_idx_ || ng_ <= 0)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceBandSolver::accumulate_density: "
                                  "bind_kpoint() and solve() must run first (no Ritz vectors "
                                  "bound)");
+    }
     if (n_occ < 0 || n_occ > n_bands_)
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceBandSolver::accumulate_density: "
                                     "n_occ must be in [0, n_bands]");
+    }
     if (n_occ == 0)
         return;
     double scale = static_cast<double>(weight) * occ / static_cast<double>(omega);
@@ -1916,14 +2000,20 @@ void DeviceBandSolver::accumulate_fractional_density_(AccReal weight, AccReal om
 {
     require_bound(rho_accum_, veff_r_);
     if (!coefficients || !d_idx_ || ng_ <= 0)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceBandSolver::accumulate_density: "
                                  "bind_kpoint()/solve() or load_ritz() must run first");
+    }
     if (!occ && (!exact || n_use != 0))
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceBandSolver::accumulate_density: "
                                     "occ pointer is null");
+    }
     if (n_use < 0 || n_use > n_bands_)
+    {
         throw std::invalid_argument("cuda::pw::internal::DeviceBandSolver::accumulate_density: "
                                     "n_use must be in [0, n_bands]");
+    }
     if (n_use == 0)
         return;
     if (exact)
@@ -1931,14 +2021,16 @@ void DeviceBandSolver::accumulate_fractional_density_(AccReal weight, AccReal om
         if (!std::isfinite(weight) || !std::isfinite(omega) || omega <= 0)
             throw std::invalid_argument("final-density weight/volume");
         for (int b = 0; b < n_use; ++b)
+        {
             if (!std::isfinite(occ[b]))
                 throw std::invalid_argument("nonfinite final-density occupation");
+        }
     }
     const double inv_omega = 1.0 / static_cast<double>(omega);
-    const double w = static_cast<double>(weight);
+    const auto w = static_cast<double>(weight);
     for (int b = 0; b < n_use; ++b)
     {
-        const double f = static_cast<double>(occ[b]);
+        const auto f = static_cast<double>(occ[b]);
         if (exact ? f == 0. : std::abs(f) < 1e-14)
             continue;
         const double scale = w * f * inv_omega;
@@ -1958,8 +2050,10 @@ void DeviceBandSolver::ensure_ritz_cache(int spins)
     if (d_ritz_cache_ && ritz_spins_ >= spins)
         return;
     if (n_kpts_ <= 0 || n_bands_ <= 0 || k_ng_.empty())
+    {
         throw std::runtime_error("DeviceBandSolver::ensure_ritz_cache: build_kpoints() must run "
                                  "first");
+    }
     const std::size_t total = (k_goff_.back() + k_ng_.back()) * n_bands_;
     if (total == 0)
         throw std::runtime_error("DeviceBandSolver::ensure_ritz_cache: empty Ritz pack");
@@ -1973,8 +2067,10 @@ void DeviceBandSolver::ensure_ritz_cache(int spins)
 void DeviceBandSolver::stash_ritz(int spin)
 {
     if (bound_k_ < 0 || !d_ritz_ || ng_ <= 0)
+    {
         throw std::runtime_error("DeviceBandSolver::stash_ritz: bind_kpoint() and solve() must "
                                  "run first");
+    }
     if (!d_ritz_cache_)
         ensure_ritz_cache(spin + 1);
     const std::size_t n = static_cast<std::size_t>(ng_) * static_cast<std::size_t>(n_bands_);
@@ -2009,11 +2105,15 @@ void DeviceBandSolver::accumulate_nl_forces(double weight, int n_atoms, double* 
     if (n_proj_ <= 0 || !d_beta_ || !d_betad_ || !d_cia_all_)
         return; // pure-local potential (e.g. GTH-PBE-q1 H): F_nl = 0
     if (!d_ritz_ || bound_k_ < 0 || ng_ <= 0)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceBandSolver::accumulate_nl_forces: "
                                  "bind_kpoint() and solve() must run first");
+    }
     if (n_atoms <= 0 || !d_forces || !occ)
+    {
         throw std::runtime_error("cuda::pw::internal::DeviceBandSolver::accumulate_nl_forces: "
                                  "n_atoms must be > 0 and d_forces/occ non-null");
+    }
 
     // Ensure d_work_ is live (solve always allocates it via
     // ensure_subspace_capacity; force a capacity if a unit test skips solve).
@@ -2026,12 +2126,13 @@ void DeviceBandSolver::accumulate_nl_forces(double weight, int n_atoms, double* 
     const double* qz = d_qz_all_ + go;
     const int* cia = d_cia_all_ + co;
 
-    cufftDoubleComplex* d_c = device_alloc<cufftDoubleComplex>(n_proj_);
-    cufftDoubleComplex* d_sx = device_alloc<cufftDoubleComplex>(n_proj_);
-    cufftDoubleComplex* d_sy = device_alloc<cufftDoubleComplex>(n_proj_);
-    cufftDoubleComplex* d_sz = device_alloc<cufftDoubleComplex>(n_proj_);
+    auto* d_c = device_alloc<cufftDoubleComplex>(n_proj_);
+    auto* d_sx = device_alloc<cufftDoubleComplex>(n_proj_);
+    auto* d_sy = device_alloc<cufftDoubleComplex>(n_proj_);
+    auto* d_sz = device_alloc<cufftDoubleComplex>(n_proj_);
 
-    const cuDoubleComplex one{1.0, 0.0}, zero{0.0, 0.0};
+    const cuDoubleComplex one{1.0, 0.0};
+    const cuDoubleComplex zero{0.0, 0.0};
     const int nb = std::min(std::max(n_use, 0), n_bands_);
 
     for (int b = 0; b < nb; ++b)
@@ -2076,10 +2177,7 @@ void DeviceBandSolver::accumulate_nl_forces(double weight, int n_atoms, double* 
     device_free(d_sz);
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal
 
 namespace ATV::cuda::pw::internal
 {
@@ -2092,7 +2190,8 @@ __global__ void final_residual_in_place(cufftDoubleComplex* hpsi, const cufftDou
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < ng)
     {
-        const auto h = hpsi[i], c = psi[i];
+        const auto h = hpsi[i];
+        const auto c = psi[i];
         hpsi[i] = {h.x - *eps * c.x, h.y - *eps * c.y};
     }
 }
@@ -2101,7 +2200,8 @@ __global__ void certify_bands(DavidsonState* panel, const double* norms, int ban
     const int band = blockIdx.x * blockDim.x + threadIdx.x;
     if (band >= bands)
         return;
-    const double residual = norms[band], norm = norms[bands + band];
+    const double residual = norms[band];
+    const double norm = norms[bands + band];
     const double error = fabs(norm * norm - 1.);
     atomic_max_nonneg(&panel->max_residual, fmax(0., residual));
     atomic_max_nonneg(&panel->max_norm_error, fmax(0., error));
@@ -2111,7 +2211,7 @@ __global__ void certify_bands(DavidsonState* panel, const double* norms, int ban
 
 __global__ void publish_certificate(const DavidsonState* panel, FinalBandStatus* out)
 {
-    *out = {!panel->failure && !panel->invalid_band, panel->max_residual, panel->max_norm_error};
+    *out = {(panel->failure == 0) && (panel->invalid_band == 0), panel->max_residual, panel->max_norm_error};
 }
 } // namespace
 
@@ -2185,16 +2285,19 @@ FinalBandStatus DeviceBandSolver::retrieve_norms(FinalBandDestination out, doubl
     status.complete = true;
     for (int b = 0; b < n_bands_; ++b)
     {
-        const double r = out.host_norms[b], n = out.host_norms[n_bands_ + b];
+        const double r = out.host_norms[b];
+        const double n = out.host_norms[n_bands_ + b];
         status.max_residual_ha = std::max(status.max_residual_ha, r);
         status.max_normalization_error = std::max(status.max_normalization_error, std::abs(n * n - 1));
         status.complete =
             status.complete && std::isfinite(r) && std::isfinite(n) && r <= tolerance && std::abs(n * n - 1) <= 1e-8;
     }
     if (status.complete)
+    {
         ATV_CUDA_CHECK(cudaMemcpyAsync(out.coefficients, d_ritz_,
                                        static_cast<std::size_t>(ng_) * n_bands_ * sizeof(cufftDoubleComplex),
                                        cudaMemcpyDeviceToDevice, stream_));
+    }
     return status;
 }
 } // namespace ATV::cuda::pw::internal

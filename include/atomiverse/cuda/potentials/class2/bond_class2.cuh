@@ -25,8 +25,8 @@ class BondClass2 final : public Bond
     BondClass2(BondClass2&&) noexcept;
     BondClass2& operator=(BondClass2&&) noexcept;
 
-    std::string name() const override { return "bond/class2"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "bond/class2"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

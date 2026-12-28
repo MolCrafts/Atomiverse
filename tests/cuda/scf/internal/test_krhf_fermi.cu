@@ -32,16 +32,20 @@ TEST_F(KrhfBands, FillMatchesCpuAcrossUnequalRanksAndExcludesPadding)
         std::vector<int> valid;
         std::vector<double> padded(2 * nk, -1e8);
         for (int k = 0; k < nk; k++)
+        {
             for (int i = 0; i < static_cast<int>(eps[k].size()); i++)
             {
                 valid.push_back(2 * k + i);
                 padded[2 * k + i] = eps[k][i];
             }
+        }
         std::vector<double> spectrum;
         ATV::cpu::scf::internal::KrhfFilling cpu;
         ATV::cpu::scf::internal::krhf_fermi(eps, nk, 0.2, spectrum, cpu);
-        thrust::device_vector<int> indices(valid), info(nk, 0);
-        thrust::device_vector<double> energies(padded), occ(2 * nk, 0.);
+        thrust::device_vector<int> indices(valid);
+        thrust::device_vector<int> info(nk, 0);
+        thrust::device_vector<double> energies(padded);
+        thrust::device_vector<double> occ(2 * nk, 0.);
         thrust::device_vector<KrhfState> state(1, KrhfState{});
         ATV::cuda::scf::internal::KrhfBands bands{nk,
                                                   static_cast<int>(valid.size()),
@@ -61,8 +65,10 @@ TEST_F(KrhfBands, FillMatchesCpuAcrossUnequalRanksAndExcludesPadding)
         thrust::host_vector<double> actual = occ;
         EXPECT_EQ(actual[1], 0);
         for (int k = 0; k < nk; k++)
+        {
             for (int i = 0; i < static_cast<int>(eps[k].size()); i++)
                 EXPECT_NEAR(actual[2 * k + i], cpu.occupations[k][i], 1e-12);
+        }
     }
 }
 

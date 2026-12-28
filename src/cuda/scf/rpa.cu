@@ -97,7 +97,7 @@ __global__ void casida(double* k, const double* d, int m, double* diag, int* err
     int q = blockIdx.y * blockDim.y + threadIdx.y;
     if (p >= m || q > p)
         return;
-    double& cell = k[p + size_t(m) * q];
+    double& cell = k[p + static_cast<size_t>(m) * q];
     if (p == q)
         diag[p] = d[p] + 2 * cell;
     double value = d[m + p] * (4.0 * cell + (p == q ? d[p] : 0.0)) * d[m + q];
@@ -135,15 +135,21 @@ __global__ void publish(const Partial* sums, double energy, double* out, int* st
 
 cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy)
 {
-    const int n = ws.n, o = ws.n_occ;
+    const int n = ws.n;
+    const int o = ws.n_occ;
     if (o < 1 || o >= n)
         throw std::invalid_argument("Direct RPA requires occupied and virtual orbitals");
     // n³ must fit cuBLAS int dimensions. This also bounds all size_t byte counts.
     if (n > 1290)
         throw std::length_error("Direct RPA exceeds dense GEMM dimensions");
-    const int v = n - o, m = o * v, n2 = n * n, n3 = n2 * n;
-    const int x = std::min(o, v), y = n - x;
-    const double *cx = ws.C + (o <= v ? 0 : n * o), *cy = ws.C + (o <= v ? n * o : 0);
+    const int v = n - o;
+    const int m = o * v;
+    const int n2 = n * n;
+    const int n3 = n2 * n;
+    const int x = std::min(o, v);
+    const int y = n - x;
+    const double* cx = ws.C + (o <= v ? 0 : n * o);
+    const double* cy = ws.C + (o <= v ? n * o : 0);
     Scratch s;
     ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&s.stream, cudaStreamNonBlocking));
     check(cublasCreate(&s.blas), "cublasCreate");
@@ -152,20 +158,27 @@ cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy)
     check(cusolverDnSetStream(s.solver, s.stream), "cusolverDnSetStream");
     // Bound the AO intermediates by tiling sigma. Reuse the first buffer
     // for K once all [m,x,sigma] columns have been contracted.
-    const size_t square = size_t(m) * m, slab = size_t(x) * n2;
-    const size_t capacity = std::max(square, size_t(256) * 1024 * 1024 / sizeof(double));
+    const size_t square = size_t(m) * m;
+    const size_t slab = size_t(x) * n2;
+    const size_t capacity = std::max(square, static_cast<size_t>(256) * 1024 * 1024 / sizeof(double));
     const int tile = std::min<size_t>(n, std::max<size_t>(2, capacity / slab));
     const size_t first = std::max(square, slab * tile);
-    const size_t second = size_t(m) * n * tile;
-    const size_t third = size_t(m) * x * n;
+    const size_t second = static_cast<size_t>(m) * n * tile;
+    const size_t third = static_cast<size_t>(m) * x * n;
     const size_t count = first + second + third + 4 * m + 7;
-    size_t free, total;
+    size_t free;
+    size_t total;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
     if (count * sizeof(double) > free)
         throw std::length_error("Direct RPA exceeds available device memory");
     ATV_CUDA_CHECK(device_malloc(&s.data, count * sizeof(double)));
     ATV_CUDA_CHECK(device_malloc(&s.status, 2 * sizeof(int)));
-    double *a = s.data, *b = a + first, *c = b + second, *d = c + third, *diag = d + 2 * m, *w = diag + m;
+    double* a = s.data;
+    double* b = a + first;
+    double* c = b + second;
+    double* d = c + third;
+    double* diag = d + 2 * m;
+    double* w = diag + m;
     auto* sums = reinterpret_cast<Partial*>(w + m + 3);
     const size_t output_bytes = (m + 3) * sizeof(double);
     ATV_CUDA_CHECK(cudaMallocHost(&s.host, output_bytes + 2 * sizeof(int)));
@@ -189,17 +202,18 @@ cpu::scf::DirectRPAResult direct_rpa(const SCFWorkspace& ws, double energy)
     // First index contiguous. Contract the smaller subspace first in each pair.
     // [x,n,n,n] -> [x,y,n,n] -> [m,x,n] -> [m,m], reusing a for K.
     constexpr auto N = CUBLAS_OP_N;
-    const double one = 1, zero = 0;
+    const double one = 1;
+    const double zero = 0;
     for (int start = 0; start < n; start += tile)
     {
         const int width = std::min(tile, n - start);
-        check(cublasDgemm(s.blas, CUBLAS_OP_T, N, x, n2 * width, n, &one, cx, n, ws.ERI + size_t(start) * n3, n, &zero,
-                          a, x),
+        check(cublasDgemm(s.blas, CUBLAS_OP_T, N, x, n2 * width, n, &one, cx, n,
+                          ws.ERI + static_cast<size_t>(start) * n3, n, &zero, a, x),
               "mu");
         check(cublasDgemmStridedBatched(s.blas, N, N, x, y, n, &one, a, x, x * n, cy, n, 0, &zero, b, x, m, n * width),
               "nu");
         check(cublasDgemmStridedBatched(s.blas, N, N, m, x, n, &one, b, m, m * n, cx, n, 0, &zero,
-                                        c + size_t(start) * m * x, m, m * x, width),
+                                        c + static_cast<size_t>(start) * m * x, m, m * x, width),
               "lambda");
     }
     check(cublasDgemm(s.blas, N, N, m * x, y, n, &one, c, m * x, cy, n, &zero, a, m * x), "sigma");

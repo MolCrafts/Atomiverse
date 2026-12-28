@@ -24,10 +24,10 @@ class AngleCharmm : public Angle
     AngleCharmm& operator=(AngleCharmm&&) noexcept;
     /// @brief Identify this style.
     /// @return The CHARMM angle style name.
-    std::string name() const override { return "charmm_angle"; }
+    [[nodiscard]] std::string name() const override { return "charmm_angle"; }
     /// @brief Report CUDA graph support.
     /// @return Always true.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Validate angle types and upload coefficients.
     /// @param ctx Setup context.
     void build(const BuildContext& ctx) override;

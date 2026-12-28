@@ -11,9 +11,9 @@ using ATV::cuda::gpw::internal::ScfWindow;
 
 TEST(ScfWindow, AcquireStopsAfterFirstTerminalPublication)
 {
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
-    ScfControl* state;
+    ScfControl* state = nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state, sizeof(ScfControl)));
     for (int stop : {1, 2, 3, 7})
     {
@@ -43,8 +43,8 @@ TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse)
     {
         ScfControl state{};
         ScfTrace rows[ScfWindow::chunk]{};
-    } host{}, *device;
-    cudaStream_t stream;
+    } host{}, *device = nullptr;
+    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, sizeof(Batch)));
     {
@@ -55,7 +55,7 @@ TEST(ScfWindow, FinishDrainsShortTraceAfterSlotReuse)
         {
             host.rows[i % ScfWindow::chunk].energy = i;
             host.state.trace_count = i + 1;
-            host.state.enabled = i + 1 < budget;
+            host.state.enabled = static_cast<int>(i + 1 < budget);
             if ((i + 1) % ScfWindow::chunk && i + 1 < budget)
                 continue;
             EXPECT_TRUE(window.acquire());

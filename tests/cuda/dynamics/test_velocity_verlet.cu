@@ -53,8 +53,10 @@ void drift_once(cpu::Frame& host)
     ATV::cuda::Context context;
     ATV::cuda::geom_t cell[9];
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             cell[3 * i + j] = host.box.cell()(i, j);
+    }
     context.host_box.assign_cell(cell);
     ATV::cuda::md::VelocityVerlet vv(1.0);
     vv.launch({context, frame, slot_of(md::Phase::initial_integrate), 0});
@@ -125,18 +127,24 @@ TEST(VelocityVerlet, LaunchWrapsAndCountsImagesInOrthorhombicCell)
     cpu::Frame host = movers(cpu::Box::orthorhombic(10.0, 9.0, 8.0));
     double expected[2][3];
     for (int i = 0; i < 2; ++i)
+    {
         for (int a = 0; a < 3; ++a)
+        {
             expected[i][a] = unwrapped(host, i, a) + (a == 0   ? host.span(kAtom_vx)[i]
                                                       : a == 1 ? host.span(kAtom_vy)[i]
                                                                : host.span(kAtom_vz)[i]);
+        }
+    }
     drift_once(host);
     EXPECT_EQ(host.span(kAtom_image)(0, 0), 1);
     EXPECT_EQ(host.span(kAtom_image)(1, 1), -1);
     EXPECT_EQ(host.span(kAtom_image)(1, 2), 1);
     EXPECT_NEAR(host.span(kAtom_x)[0], 0.05, kTol);
     for (int i = 0; i < 2; ++i)
+    {
         for (int a = 0; a < 3; ++a)
             EXPECT_NEAR(unwrapped(host, i, a), expected[i][a], kTol) << "row " << i << " axis " << a;
+    }
 }
 
 TEST(VelocityVerlet, LaunchWrapsAndCountsImagesInTriclinicCell)
@@ -147,29 +155,39 @@ TEST(VelocityVerlet, LaunchWrapsAndCountsImagesInTriclinicCell)
     cpu::Frame host = movers(cpu::Box(cell));
     double expected[2][3];
     for (int i = 0; i < 2; ++i)
+    {
         for (int a = 0; a < 3; ++a)
+        {
             expected[i][a] = unwrapped(host, i, a) + (a == 0   ? host.span(kAtom_vx)[i]
                                                       : a == 1 ? host.span(kAtom_vy)[i]
                                                                : host.span(kAtom_vz)[i]);
+        }
+    }
     drift_once(host);
     int moved = 0;
     for (int i = 0; i < 2; ++i)
+    {
         for (int b = 0; b < 3; ++b)
-            moved += std::abs(int(host.span(kAtom_image)(i, b)));
+            moved += std::abs(static_cast<int>(host.span(kAtom_image)(i, b)));
+    }
     EXPECT_GT(moved, 0);
     for (int i = 0; i < 2; ++i)
+    {
         for (int a = 0; a < 3; ++a)
             EXPECT_NEAR(unwrapped(host, i, a), expected[i][a], kTol) << "row " << i << " axis " << a;
+    }
 }
 
 TEST(VelocityVerlet, LaunchWrapCountsImageAtIntegrationPrecision)
 {
-    constexpr double L = 40.0, dt = 1.0, v = 5.0e-7;
+    constexpr double L = 40.0;
+    constexpr double dt = 1.0;
+    constexpr double v = 5.0e-7;
     cpu::Frame host = precision_frame(1, L);
     host.span(kAtom_x)[0] = L - 2.0e-7;
     host.span(kAtom_vx)[0] = v;
     cuda::Frame d = cpu::to_cuda(host);
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     cuda::Context ctx{};
     ctx.stream = stream;
@@ -181,7 +199,7 @@ TEST(VelocityVerlet, LaunchWrapCountsImageAtIntegrationPrecision)
     cuda::to_cpu(d, host);
     // FP64 integration retains the offset. In FP32 the input rounds to L;
     // the drift is below half an ulp there and wraps exactly to zero.
-    const cuda::mixed_t after = cuda::mixed_t(L - 2.0e-7) + cuda::mixed_t(v);
+    const cuda::mixed_t after = static_cast<cuda::mixed_t>(L - 2.0e-7) + static_cast<cuda::mixed_t>(v);
     EXPECT_EQ(host.span(kAtom_image)(0, 0), 1);
     EXPECT_NEAR(host.span(kAtom_x)[0], after - L, 1.0e-12);
     EXPECT_EQ(host.span(kAtom_vx)[0],
@@ -200,7 +218,7 @@ TEST(VelocityVerlet, LaunchSkipsFaultedForcesAndStampsTagAndStep)
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     EXPECT_EQ(read_fault(d).kinds, cuda::ForceFault::kConversion);
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     cuda::Context ctx{};
     ctx.stream = stream;

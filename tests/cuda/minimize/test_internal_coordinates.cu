@@ -55,7 +55,7 @@ __global__ void measure(WilsonStorage storage, Fragment f, bool singular)
     bool ok = s.matrix.update(Box{}, s.origin, s.q);
     if (threadIdx.x == 0)
     {
-        s.x[0] = ok;
+        s.x[0] = static_cast<double>(ok);
         s.x[1] = s.matrix.rows[5].residual(6.4);
         s.x[2] = s.matrix.rows[3].residual(6.4);
     }
@@ -124,7 +124,8 @@ TEST_F(WilsonBlock, UpdateRejectsCollinearLegs)
 TEST_F(WilsonBlock, ApplySatisfiesAdjointAndCosineLaw)
 {
     run(false);
-    double a = 0, b = 0;
+    double a = 0;
+    double b = 0;
     for (int i = 0; i < 12; ++i)
         a += v[i] * double(data.cartesian[24 + i]);
     for (int i = 0; i < 7; ++i)
@@ -138,8 +139,8 @@ TEST_F(WilsonBlock, SolveProjectsOntoRankSixSubspace)
 {
     run(true);
     // Project off the sole left-null vector from the cosine law.
-    double normal[] = {1, 1, 0, 1, 0, 0, -sqrt(2.)};
-    double coefficient = (2 + 1 + 6 + 4 * sqrt(2.)) / 5;
+    double normal[] = {1, 1, 0, 1, 0, 0, -std::numbers::sqrt2};
+    double coefficient = (2 + 1 + 6 + 4 * std::numbers::sqrt2) / 5;
     for (int i = 0; i < 7; ++i)
         EXPECT_NEAR(double(data.primitive[7 + i]), rhs[i] - coefficient * normal[i], 1e-11);
     for (int d = 0; d < 3; ++d)
@@ -163,7 +164,9 @@ __global__ void displace(WilsonStorage storage, const Fragment* fragments, doubl
             s.g[3] = 2;
         }
         else
+        {
             s.g[0] = 1;
+        }
     }
     __syncthreads();
     Box box{};
@@ -182,7 +185,7 @@ __global__ void displace(WilsonStorage storage, const Fragment* fragments, doubl
         valid = s.transform(box, 0.1, cap);
     if (!threadIdx.x)
     {
-        s.correction[0] = valid;
+        s.correction[0] = static_cast<double>(valid);
         s.correction[1] = peak;
     }
 }
@@ -252,11 +255,11 @@ __global__ void tangent(WilsonStorage storage, Fragment f)
         s.g[4] = 1;
     }
     __syncthreads();
-    double peak;
+    double peak = 0.0;
     bool valid = s.direction(Box{}, peak) && s.transform(Box{}, 0.1, 0.2);
     if (!threadIdx.x)
     {
-        s.g[0] = valid;
+        s.g[0] = static_cast<double>(valid);
         s.g[1] = s.matrix.iterations;
     }
 }
@@ -275,23 +278,23 @@ TEST(WilsonStep, TransformCorrectsTangentMotionBackToUnitSphere)
 __global__ void search_cases(int* results)
 {
     WilsonSearch s{1, 1};
-    results[0] = !s.needs_force(false, -1, 1) && !s.needs_force(true, 1, 1) && s.step == 0.25;
-    results[1] = s.needs_force(true, -1, 1);
+    results[0] = static_cast<int>(!s.needs_force(false, -1, 1) && !s.needs_force(true, 1, 1) && s.step == 0.25);
+    results[1] = static_cast<int>(s.needs_force(true, -1, 1));
     s.judge(0.99, -1, 1);
     s.retry();
     s.judge(2, -1, 1);
-    results[2] = s.accepted && !s.active() && s.step == 0.25 && s.attempt == 2;
+    results[2] = static_cast<int>(s.accepted && !s.active() && s.step == 0.25 && s.attempt == 2);
     WilsonSearch tiny{1, 1};
     tiny.judge(1, -1e-16, 1e-16);
-    results[3] = !tiny.accepted && tiny.attempt == 1;
+    results[3] = static_cast<int>(!tiny.accepted && tiny.attempt == 1);
     tiny.judge(1, -1e-16, -1e-16);
-    results[4] = tiny.accepted;
+    results[4] = static_cast<int>(tiny.accepted);
     WilsonSearch exhausted{1, 1};
     for (int i = 0; i < 25; ++i)
         exhausted.judge(2, -1, 1);
-    results[5] = exhausted.attempt == 24 && !exhausted.active() && !exhausted.accepted;
+    results[5] = static_cast<int>(exhausted.attempt == 24 && !exhausted.active() && !exhausted.accepted);
     WilsonSearch stalled{1, 1};
-    results[6] = !stalled.needs_force(true, 0, 0) && !stalled.active() && stalled.attempt == 0;
+    results[6] = static_cast<int>(!stalled.needs_force(true, 0, 0) && !stalled.active() && stalled.attempt == 0);
 }
 
 TEST(WilsonSearch, JudgePreservesFirstAcceptanceAndEnforcesTrialLimit)
@@ -335,7 +338,8 @@ struct TrialFrame
         }
         frame = cpu::to_cuda(host);
         // Multiples of 2048 encode exactly even in the one-word force modes.
-        thrust::device_vector<double> fx{16384., -4096., 2048.}, zero(3);
+        thrust::device_vector<double> fx{16384., -4096., 2048.};
+        thrust::device_vector<double> zero(3);
         ATV::cuda::store_forces(frame, fx.data().get(), zero.data().get(), zero.data().get(), 3, nullptr);
     }
     ~TrialFrame() { ATV::cuda::destroy(frame); }
@@ -431,7 +435,8 @@ TEST(WilsonTrials, RestoreRecoversImagesForcesSharesAndVirialAfterRejection)
     WilsonTrials trials(data.frame, data.fixed.data().get(), nullptr);
     // Check the exact device representation, including the fixed reaction.
     // Host transfer multiplies by a rounded reciprocal when decoding.
-    ATV::cuda::fixed_t before[9], after[9];
+    ATV::cuda::fixed_t before[9];
+    ATV::cuda::fixed_t after[9];
     ATV_CUDA_CHECK(cudaMemcpy(before, data.frame.atoms.fx, sizeof(before), cudaMemcpyDeviceToHost));
     trials.direction(data.box, 9, 18, nullptr);
     trials.propose(data.box, 18, nullptr);
@@ -460,7 +465,7 @@ TEST(WilsonTrials, RestoreRecoversImagesForcesSharesAndVirialAfterRejection)
 TEST(InternalCoordinates, ConstructorRequiresFinitePositiveScales)
 {
     using ATV::cuda::minimizer::InternalCoordinates;
-    for (double bad : {0., -1., double(NAN), double(INFINITY)})
+    for (double bad : {0., -1., static_cast<double>(NAN), static_cast<double>(INFINITY)})
     {
         EXPECT_THROW(InternalCoordinates{bad}, std::invalid_argument);
         EXPECT_THROW(InternalCoordinates(1, bad), std::invalid_argument);
@@ -529,8 +534,10 @@ TEST(WilsonTrials, ProposeMatchesCpuBondTranslationAndIsolatedMotion)
     cpu::Frame actual(3);
     ATV::cuda::to_cpu(data.frame, actual);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
         for (int i = 0; i < 3; ++i)
             EXPECT_DOUBLE_EQ(actual.span(key)[i], data.host.span(key)[i]);
+    }
 }
 
 TEST(WilsonTrials, ProposeMatchesCpuAcrossCooperativeTilesAndSkipsAcceptedRetry)
@@ -554,11 +561,14 @@ TEST(WilsonTrials, ProposeMatchesCpuAcrossCooperativeTilesAndSkipsAcceptedRetry)
     host.clear_tag_index();
     host.rebuild_tag_index(0, n);
     for (int i = 1; i < n; ++i)
+    {
         if (i != 68)
             host.add_bond(i, i + 1, 0);
+    }
     host.build_special_list();
     auto frame = cpu::to_cuda(host);
-    thrust::device_vector<double> fx(force), zero(n);
+    thrust::device_vector<double> fx(force);
+    thrust::device_vector<double> zero(n);
     ATV::cuda::store_forces(frame, fx.data().get(), zero.data().get(), zero.data().get(), n, nullptr);
     ATV::cuda::to_cpu(frame, host);
     cpu::Context ctx;
@@ -570,7 +580,7 @@ TEST(WilsonTrials, ProposeMatchesCpuAcrossCooperativeTilesAndSkipsAcceptedRetry)
     Box box{};
     double cell[] = {100, 0, 0, 0, 100, 0, 0, 0, 100};
     box.assign_cell(cell);
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     {
         WilsonTrials trials(frame, nullptr, stream);
@@ -592,8 +602,10 @@ TEST(WilsonTrials, ProposeMatchesCpuAcrossCooperativeTilesAndSkipsAcceptedRetry)
         cpu::Frame actual(n);
         ATV::cuda::to_cpu(frame, actual);
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(actual.span(key)[i], host.span(key)[i], 1e-9 * std::abs(host.span(key)[i]));
+        }
     }
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
     ATV::cuda::destroy(frame);

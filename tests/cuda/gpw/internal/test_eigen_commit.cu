@@ -14,7 +14,7 @@ TEST(EigenCommit, LatchInfoPreservesFirstSolverFailure)
     {
         ScfControl control{};
         int first = 2, second = 7;
-    } host, *device;
+    } host, *device = nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, sizeof(State)));
     ATV_CUDA_CHECK(cudaMemcpy(device, &host, sizeof(host), cudaMemcpyHostToDevice));
     latch_info<<<1, 1>>>(&device->control, &device->first);
@@ -31,7 +31,7 @@ TEST(EigenCommit, CommitEigenKeepsAcceptedStateAfterFailure)
         ScfControl control{};
         double trial[3] = {4., 5., 6.};
         double accepted[3] = {1., 2., 3.};
-    } host, *device;
+    } host, *device = nullptr;
     host.control.error = 1;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, sizeof(State)));
     ATV_CUDA_CHECK(cudaMemcpy(device, &host, sizeof(host), cudaMemcpyHostToDevice));

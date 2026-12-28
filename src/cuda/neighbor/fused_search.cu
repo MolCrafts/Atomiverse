@@ -43,10 +43,12 @@ __global__ void bake_csr_exclusions_k(const int* __restrict__ row_ptr, const int
 {
     ATV_REBUILD_GATE_RETURN;
     const int slot = blockIdx.x * blockDim.x + threadIdx.x;
-    const int ci = slot / kClusterSize, si = slot % kClusterSize;
+    const int ci = slot / kClusterSize;
+    const int si = slot % kClusterSize;
     if (ci >= num_clusters)
         return;
-    const int begin = row_ptr[ci], end = row_ptr[ci + 1];
+    const int begin = row_ptr[ci];
+    const int end = row_ptr[ci + 1];
     const int ai = original_index[slot];
     if (ai < 0)
     {
@@ -144,14 +146,14 @@ __global__ __launch_bounds__(128) void compute_csr_masks_k(
             }
             const T r2 = dx * dx + dy * dy + dz * dz;
             if (r2 < search_sq)
-                bits |= (warp::lane_bit(j));
+                bits |= warp::lane_bit(j);
         }
         // Coincident sites can interact. Reject padding by slot identity.
         bits &= warp::ballot(original_index[cj * kClusterSize + lane] >= 0);
         if (original_index[ci * kClusterSize + lane] < 0)
             bits = 0;
         if (ci == cj)
-            bits &= ~(warp::lane_bit(lane));
+            bits &= ~warp::lane_bit(lane);
         mask_set_jbits(masks, p, lane, bits);
     }
 }
@@ -239,7 +241,7 @@ __device__ __forceinline__ void publish_cluster_image(bool live, T x, T y, T z, 
         }
         image.single = single ? 1 : 0;
     }
-    if (subgroup.thread_rank() == 0)
+    if (cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank() == 0)
         images[ci] = image;
 }
 
@@ -296,13 +298,17 @@ __global__ void skin_gate_k(const int* __restrict__ orig_index, int num_slots, c
     if constexpr (Gate)
     {
         if (threadIdx.x == 0)
+        {
             trigger_sq =
                 reference_box ? ATV::md::skin_trigger_sq(reference_box->cell, geom.cell, skin) : 0.25 * skin * skin;
+        }
         __syncthreads();
     }
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     const int a = k < num_slots ? orig_index[k] : -1;
-    T x = 0, y = 0, z = 0;
+    T x = 0;
+    T y = 0;
+    T z = 0;
     if (a >= 0)
     {
         x = pos_x[a];

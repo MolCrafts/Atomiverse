@@ -49,7 +49,7 @@ void AngleCosineSquared::launch(const LaunchContext& ctx)
     internal::launch_harmonic_angle<false, true>(ctx, K, K + n);
 }
 
-void AngleCosineSquared::destroy(const DestroyContext&)
+void AngleCosineSquared::destroy(const DestroyContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(cudaFree(state_->device));
     state_->device = nullptr;

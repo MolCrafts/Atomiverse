@@ -8,22 +8,17 @@
 #include "atomiverse/cuda/gpw/internal/gpw_forces.cuh"
 
 #include "compact_grid.cuh"
+#include <algorithm>
 #include <cmath>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
 {
 
 constexpr int kBlock = 256;
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 __device__ __forceinline__ void grid_r(long idx, int n0, int n1, int n2, double L0, double L1, double L2, double o0,
                                        double o1, double o2, double r[3])
@@ -88,7 +83,9 @@ __global__ void ionic_hf_kernel(int n_atoms, long npts, double w, int n0, int n1
         const double s2 = a.rloc * a.rloc;
         const double norm = a.z_val * pow(2.0 * kPi * s2, -1.5);
         const double inv_s2 = 1.0 / s2;
-        double sx = 0.0, sy = 0.0, sz = 0.0;
+        double sx = 0.0;
+        double sy = 0.0;
+        double sz = 0.0;
         for (long g = static_cast<long>(blockIdx.x) * blockDim.x + static_cast<long>(threadIdx.x); g < ntot;
              g += static_cast<long>(blockDim.x) * gridDim.x)
         {
@@ -146,7 +143,9 @@ __global__ void local_pp_hf_kernel(int n_atoms, long npts, double w, int n0, int
         if (a.n_cloc <= 0 || !(a.rloc > 0.0))
             continue;
         const double inv_s2 = 1.0 / (a.rloc * a.rloc);
-        double sx = 0.0, sy = 0.0, sz = 0.0;
+        double sx = 0.0;
+        double sy = 0.0;
+        double sz = 0.0;
         for (long g = static_cast<long>(blockIdx.x) * blockDim.x + static_cast<long>(threadIdx.x); g < npts;
              g += static_cast<long>(blockDim.x) * gridDim.x)
         {
@@ -222,8 +221,7 @@ void accumulate_ionic_hf_forces_device(const CollocateGridDesc& grid, const Devi
     const double w = grid.weight();
     // Enough blocks to cover the grid once per atom loop (grid-stride).
     int grid_dim = static_cast<int>((npts + kBlock - 1) / static_cast<long>(kBlock));
-    if (grid_dim > 1024)
-        grid_dim = 1024;
+    grid_dim = std::min(grid_dim, 1024);
     ionic_hf_kernel<<<grid_dim, kBlock, 0, stream>>>(
         n_atoms, npts, w, grid.n[0], grid.n[1], grid.n[2], grid.L[0], grid.L[1], grid.L[2], grid.origin[0],
         grid.origin[1], grid.origin[2], periodic, d_atoms, d_v_es, ScatterSum{d_forces, fraction});
@@ -240,21 +238,18 @@ void accumulate_local_pp_hf_forces_device(const CollocateGridDesc& grid, const D
         return;
     const double w = grid.weight();
     int grid_dim = static_cast<int>((npts + kBlock - 1) / static_cast<long>(kBlock));
-    if (grid_dim > 1024)
-        grid_dim = 1024;
+    grid_dim = std::min(grid_dim, 1024);
     local_pp_hf_kernel<<<grid_dim, kBlock, 0, stream>>>(
         n_atoms, npts, w, grid.n[0], grid.n[1], grid.n[2], grid.L[0], grid.L[1], grid.L[2], grid.origin[0],
         grid.origin[1], grid.origin[2], periodic, d_atoms, d_rho, ScatterSum{d_forces, fraction});
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal
 
 #include <algorithm>
 #include <array>
 #include <climits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -275,11 +270,15 @@ void validate_compact_grid(const cpu::gpw::CompactBasisGrid& grid, int nfunc)
         !std::is_sorted(grid.off.begin(), grid.off.end()))
         throw std::invalid_argument("Inconsistent compact GPW grid");
     for (long point : grid.gidx)
+    {
         if (point < 0 || point >= grid.npts)
             throw std::invalid_argument("GPW sparse point out of range");
+    }
     for (int function : grid.fu)
+    {
         if (function < 0 || function >= nfunc)
             throw std::invalid_argument("GPW basis function out of range");
+    }
 }
 
 // Independent immutable entries stream through contiguous memory. Each thread
@@ -380,9 +379,11 @@ struct GpwForceWorkspace::Impl
     {
         auto* pointer = allocate<T>(values.size());
         if (pointer)
+        {
             force_check(
                 cudaMemcpyAsync(pointer, values.data(), values.size() * sizeof(T), cudaMemcpyHostToDevice, stream),
                 "upload cold force table");
+        }
         return pointer;
     }
     void upload_basis(const cpu::gpw::CompactBasisGrid& input, DeviceCbgView& output)
@@ -427,16 +428,22 @@ void validate_terms(const std::vector<int>& owner, const std::vector<DeviceForce
     if (owner.empty() || atoms.empty() || owner.size() > 46340 || atoms.size() > static_cast<std::size_t>(INT_MAX / 3))
         throw std::invalid_argument("GPW force geometry has invalid AO/atom dimensions");
     for (int atom : owner)
+    {
         if (atom < 0 || atom >= static_cast<int>(atoms.size()))
             throw std::invalid_argument("GPW force AO owner out of range");
+    }
     for (const auto& entry : ao_entries)
+    {
         if (entry.force_lane < 0 || entry.force_lane >= 3 * static_cast<int>(atoms.size()) || entry.matrix_index < 0 ||
             entry.matrix_index >= static_cast<int>(owner.size() * owner.size()))
             throw std::invalid_argument("GPW force AO entry out of range");
+    }
     for (const auto& pair : core_pairs)
+    {
         if (pair.atom_a < 0 || pair.atom_b < 0 || pair.atom_a >= static_cast<int>(atoms.size()) ||
             pair.atom_b >= static_cast<int>(atoms.size()))
             throw std::invalid_argument("GPW force core pair atom out of range");
+    }
 }
 } // namespace
 void GpwForceWorkspace::build(const CollocateGridDesc& grid, const cpu::gpw::CompactBasisGrid& cbg,
@@ -558,8 +565,10 @@ void GpwForceWorkspace::evaluate(const double* P, const double* W, const double*
     accumulate_ionic_hf_forces_device(state.grid, state.atoms, state.na, v_es, state.grid.periodic, state.force,
                                       state.stream, state.fraction);
     if (rho)
+    {
         accumulate_local_pp_hf_forces_device(state.grid, state.atoms, state.na, rho, state.grid.periodic, state.force,
                                              state.stream, state.fraction);
+    }
     force_check(cudaGetLastError(), "resident grid-force launches");
     if (state.core_count)
     {

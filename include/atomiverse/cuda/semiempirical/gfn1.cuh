@@ -35,35 +35,35 @@ class GFN1 final : public Semiempirical,
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
-    std::string name() const override { return "gfn1"; }
+    [[nodiscard]] std::string name() const override { return "gfn1"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
     GFN1(GFN1&&) noexcept;
     ~GFN1() override;
-    bool graph_capturable() const override { return false; }
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    [[nodiscard]] bool graph_capturable() const override { return false; }
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
     /// @brief Spin-summed occupations in ascending orbital energy order.
     /// @return Electrons per orbital, valid until the next evaluation.
-    std::span<const double> last_occupations() const { return occupations_; }
+    [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
     /// @brief Accepted density trace.
     /// @return Tr(PS) [electrons].
-    double last_electron_count() const { return electron_count_; }
+    [[nodiscard]] double last_electron_count() const { return electron_count_; }
     /// @brief Electronic entropy.
     /// @return S/kB [dimensionless].
-    double last_entropy() const { return entropy_; }
+    [[nodiscard]] double last_entropy() const { return entropy_; }
     /// @brief Total energy before the electronic entropy correction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Helmholtz free energy U − TS.
-    double last_internal_energy() const { return internal_energy_ * energy_scale_; }
+    [[nodiscard]] double last_internal_energy() const { return internal_energy_ * energy_scale_; }
     /// @brief Shell charge residual of the last accepted SCC solve.
     /// @return Maximum absolute shell charge change [electrons].
-    double last_scc_residual() const { return scc_residual_; }
+    [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
     /// @brief Iteration count of the last accepted SCC solve.
     /// @return Number of SCC iterations through convergence.
-    int last_scc_iterations() const { return scc_iterations_; }
+    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
 
   private:
     InputGeometry* as_input_geometry() override { return this; }

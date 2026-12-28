@@ -17,11 +17,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// Raw launch wrappers for the NVE/limit half-steps, callable outside the
@@ -42,7 +38,7 @@ namespace md
 /// @param stream CUDA stream.
 /// @param step_ptr Device step copy read instead of `step` (null: `step`).
 void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box, mixed_t dt, mixed_t ftm2v, mixed_t xmax,
-                              long long step, cudaStream_t stream = 0, const long long* step_ptr = nullptr);
+                              long long step, cudaStream_t stream = nullptr, const long long* step_ptr = nullptr);
 /// @brief Second NVE/limit half-step on rows [0, n) of `frame`.
 /// @param frame Device frame (velocities, fixed-point forces); with
 ///        `row_counts` set the rows stop at its device owned count.
@@ -54,33 +50,33 @@ void launch_nve_limit_initial(Frame& frame, int n, const cuda::Box& box, mixed_t
 /// @param stream CUDA stream.
 /// @param step_ptr Device step copy read instead of `step` (null: `step`).
 void launch_nve_limit_final(Frame& frame, int n, mixed_t dt, mixed_t ftm2v, mixed_t xmax, long long step,
-                            cudaStream_t stream = 0, const long long* step_ptr = nullptr);
+                            cudaStream_t stream = nullptr, const long long* step_ptr = nullptr);
 
 class NVELimit : public cuda::Integrator, public cuda::TimestepProvider
 {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
-    const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt` [fs].
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Construct NVE/limit integrator.
     /// @param dt   Timestep [fs].
     /// @param xmax Maximum distance an atom may move in one step [Å].
     ///             Enforces `|v|·dt <= xmax`.
     NVELimit(double dt, double xmax) : dt_(dt), xmax_(xmax) {}
 
-    std::string name() const override { return "nve_limit"; }
+    [[nodiscard]] std::string name() const override { return "nve_limit"; }
     /* role via Integrator base */
     /// @brief Write-set: velocity Verlet with a per-step displacement cap.
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }
 
     /// @brief The fault stamp reads the device step: replayable.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Refuse atoms without a usable mass before the upload.
     /// @throws std::invalid_argument naming the first offending atom.
@@ -93,6 +89,4 @@ class NVELimit : public cuda::Integrator, public cuda::TimestepProvider
     double xmax_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

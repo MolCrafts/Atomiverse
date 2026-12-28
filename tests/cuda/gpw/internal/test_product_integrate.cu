@@ -445,11 +445,14 @@ TEST(ProductIntegrate, AccumulateProductCenterForcesMatchesCpuCenterGradient)
     basis[2] = {{0.7, {4.6, 4.9, 5.8}, {0, 1, 1}, 0.5}};
     basis[3] = {{0.6, {0.1, 4.0, 9.9}, {0, 0, 1}, 0.8}};
     const std::vector<int> owner = {0, 0, 1, 2};
-    const int nb = 4, atoms = 3;
+    const int nb = 4;
+    const int atoms = 3;
     std::vector<double> P(nb * nb);
     for (int i = 0; i < nb; ++i)
+    {
         for (int j = 0; j < nb; ++j)
             P[i * nb + j] = (i == j ? 1.0 : 0.0) + 0.1 * (i + j) - 0.05 * i * j;
+    }
     const auto mg = make_multigrid(cell, 60, 1);
     const auto set = build_products(mg, basis, cell, 40, eps, true);
     const auto& grid = mg.levels[0];
@@ -465,14 +468,19 @@ TEST(ProductIntegrate, AccumulateProductCenterForcesMatchesCpuCenterGradient)
     std::vector<DevicePrimRef> prims;
     std::vector<DevicePrimContrib> contribs;
     std::vector<DeviceProductGeom> geometry;
-    std::vector<int> begin, end;
+    std::vector<int> begin;
+    std::vector<int> end;
+    prims.reserve(set.prims.size());
     for (const auto& p : set.prims)
         prims.push_back({p.cbeg, p.cn, p.alpha});
+    contribs.reserve(set.contribs.size());
     for (const auto& c : set.contribs)
         contribs.push_back({c.mu, c.coeff});
     for (const auto& p : set.by_level[0])
+    {
         geometry.push_back(
             ATV::cuda::gpw::internal::to_device_geom(p.p, p.pc, p.ra, p.rb, p.la, p.lb, p.ua, p.ub, p.k));
+    }
     for (const auto& task : set.tasks_by_level[0])
     {
         for (int i = task.beg; i < task.end; ++i)
@@ -484,7 +492,7 @@ TEST(ProductIntegrate, AccumulateProductCenterForcesMatchesCpuCenterGradient)
     ASSERT_GT(count, 0);
 
     const auto upload = [](const auto& host) {
-        using T = typename std::decay_t<decltype(host)>::value_type;
+        using T = std::decay_t<decltype(host)>::value_type;
         auto* device = static_cast<T*>(dmalloc(host.size() * sizeof(T)));
         check_cuda(cudaMemcpy(device, host.data(), host.size() * sizeof(T), cudaMemcpyHostToDevice), "upload");
         return device;
@@ -517,11 +525,13 @@ TEST(ProductIntegrate, AccumulateProductCenterForcesMatchesCpuCenterGradient)
     const auto gradient =
         ATV::cpu::gpw::internal::multigrid_density_center_gradient(mg, set, nb, P, potential, owner, atoms, eps);
     for (int a = 0; a < atoms; ++a)
+    {
         for (int d = 0; d < 3; ++d)
         {
             EXPECT_GT(std::abs(gradient[a][d]), 1e-3);
             EXPECT_NEAR(forces[3 * a + d], -gradient[a][d], 1e-9) << "atom " << a << " axis " << d;
         }
+    }
 
     for (void* p : {static_cast<void*>(d_prims), static_cast<void*>(d_contribs), static_cast<void*>(d_geometry),
                     static_cast<void*>(d_begin), static_cast<void*>(d_end), static_cast<void*>(d_owner),

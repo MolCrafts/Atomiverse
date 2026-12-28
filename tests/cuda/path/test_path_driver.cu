@@ -16,8 +16,8 @@ __global__ void mark_images(gpu::ReplicaBand band)
 class MarkImages final : public gpu::Optimizer, public gpu::BandOperation
 {
   public:
-    std::string name() const override { return "mark_images"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "mark_images"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void launch(const gpu::LaunchContext& ctx) override
     {
         auto band = *ctx.runtime.replicas;

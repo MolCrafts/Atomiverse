@@ -27,16 +27,16 @@ class ImproperHarmonic final : public Potential
 
     /// @brief Identify the potential.
     /// @return The style name.
-    std::string name() const override { return "harmonic_improper"; }
+    [[nodiscard]] std::string name() const override { return "harmonic_improper"; }
     /// @brief Classify the potential for profiling.
     /// @return The bonded category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the rRESPA level.
     /// @return The improper term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
     /// @brief Report CUDA graph support.
     /// @return True for the allocation-free launch.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Validate topology types and upload coefficients.
     /// @param ctx Build context.

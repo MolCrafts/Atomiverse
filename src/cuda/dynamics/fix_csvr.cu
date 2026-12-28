@@ -22,11 +22,7 @@
 #include <string>
 #include <utility>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace
@@ -74,7 +70,9 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
     if (i < n)
     {
         const double m = mass[i];
-        const double x = vx[i], y = vy[i], z = vz[i];
+        const double x = vx[i];
+        const double y = vy[i];
+        const double z = vz[i];
         const double mvv = m * (x * x + y * y + z * z);
         v[5] = mvv;
         if (in_group(type, member, n_member, i))
@@ -88,12 +86,14 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
     }
     ::cuda::std::array<double, 6> vals = {v[0], v[1], v[2], v[3], v[4], v[5]};
     using Reduce = cub::BlockReduce<::cuda::std::array<double, 6>, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     const auto out = Reduce(reduction).Reduce(vals, SumComponents<double, 6>{});
     if (threadIdx.x == 0)
+    {
 #pragma unroll
         for (int c = 0; c < 6; ++c)
             atomicAdd(&st->sums[c], out[c]);
+    }
 
     __threadfence();
     __shared__ bool is_last;
@@ -126,7 +126,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void reduce_and_resample(
         return;
 
     const long long step = current_step(step_ptr, host_step);
-    const double T_live = ATV::md::ramp_target(p.T_start, p.T_stop, BigInt(step), p.nfirst, p.nlast);
+    const double T_live = ATV::md::ramp_target(p.T_start, p.T_stop, static_cast<BigInt>(step), p.nfirst, p.nlast);
     const double ke_bar = 0.5 * p.n_dof * p.boltz * T_live;
     const ATV::md::CsvrNoise noise =
         ATV::md::csvr_noise(p.seed, static_cast<std::int64_t>(step), static_cast<std::int64_t>(p.n_dof));
@@ -155,9 +155,9 @@ __global__ void rescale(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mixe
     if (i >= n || !in_group(type, member, n_member, i))
         return;
     const double a = st->alpha;
-    vx[i] = mixed_t(a * double(vx[i]) + st->shift[0]);
-    vy[i] = mixed_t(a * double(vy[i]) + st->shift[1]);
-    vz[i] = mixed_t(a * double(vz[i]) + st->shift[2]);
+    vx[i] = static_cast<mixed_t>(a * static_cast<double>(vx[i]) + st->shift[0]);
+    vy[i] = static_cast<mixed_t>(a * static_cast<double>(vy[i]) + st->shift[1]);
+    vz[i] = static_cast<mixed_t>(a * static_cast<double>(vz[i]) + st->shift[2]);
 }
 
 void require_positive(double value, const char* what)
@@ -207,8 +207,10 @@ FixCSVR& FixCSVR::operator=(FixCSVR&&) noexcept = default;
 void FixCSVR::set_timestep(double dt_fs)
 {
     if (!(dt_fs > 0.0) || !std::isfinite(dt_fs))
+    {
         throw std::invalid_argument("cuda::md::FixCSVR: timestep must be finite and > 0 fs, got " +
                                     std::to_string(dt_fs));
+    }
     dt_ = dt_fs;
 }
 
@@ -224,29 +226,41 @@ void FixCSVR::build(const BuildContext& ctx)
     else
     {
         if (f.atoms.type == nullptr)
+        {
             throw std::runtime_error("cuda::md::FixCSVR: a type group needs the per-atom "
                                      "force-field type column (kAtom_type); provide molpy "
                                      "atoms.type_id");
+        }
         if (!rt.md.constraints_by_type_known)
+        {
             throw std::runtime_error("cuda::md::FixCSVR: the backend could not attribute "
                                      "constraints to atom types, so the group's degrees of "
                                      "freedom are unknown");
+        }
         // Setup only: the group size is read once from the device types.
         std::vector<int> type(static_cast<std::size_t>(n));
         if (n > 0)
+        {
             ATV_CUDA_CHECK(cudaMemcpy(type.data(), f.atoms.type, sizeof(int) * static_cast<std::size_t>(n),
                                       cudaMemcpyDeviceToHost));
+        }
         BigInt n_group = 0;
         for (int t : type)
-            n_group +=
-                t >= 0 && static_cast<std::size_t>(t) < member_.size() && member_[static_cast<std::size_t>(t)] != 0;
+        {
+            n_group += static_cast<BigInt>(t >= 0 && static_cast<std::size_t>(t) < member_.size() &&
+                                           member_[static_cast<std::size_t>(t)] != 0);
+        }
         if (n_group == 0)
+        {
             throw std::runtime_error("cuda::md::FixCSVR: the type group selects no atoms of the "
                                      "frame");
+        }
         BigInt n_con = 0;
         for (int t : types_)
+        {
             if (t < rt.md.n_constraint_types)
                 n_con += rt.md.n_constraints_by_type[t];
+        }
         n_dof_ = ATV::md::csvr_group_dof(n_group, n_con);
     }
 
@@ -272,7 +286,7 @@ void FixCSVR::launch(const LaunchContext& ctx)
     // never device state.
     if (n_dof_ < 1)
         return;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     const int n = f.n_atoms();
     if (n == 0)
@@ -305,13 +319,11 @@ void FixCSVR::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void FixCSVR::destroy(const DestroyContext&)
+void FixCSVR::destroy(const DestroyContext& /*ctx*/)
 {
     cudaFree(state_->d_state);
     cudaFree(state_->d_member);
     *state_ = {};
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

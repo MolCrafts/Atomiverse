@@ -18,11 +18,7 @@
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace internal
@@ -61,7 +57,7 @@ class DistanceConstraints : public cuda::Constraint, public cuda::ConstraintProv
     ///        meet: 64 ulps of `mixed_t`.
     static constexpr double precision_tolerance_floor() noexcept
     {
-        return 64.0 * static_cast<double>(std::numeric_limits<mixed_t>::epsilon());
+        return 64.0 * std::numeric_limits<mixed_t>::epsilon();
     }
 
     /// @brief 1e-10, raised to the precision floor when that is coarser.
@@ -83,19 +79,21 @@ class DistanceConstraints : public cuda::Constraint, public cuda::ConstraintProv
     /// @brief Constrain the 1–3 distance of every angle of `angle_type`.
     void constrain_angle(int angle_type, double distance_13);
 
-    std::string name() const override
+    [[nodiscard]] std::string name() const override
     {
         if (expansion_order_)
             return "lincs";
         return velocity_projection_ ? "rattle" : "shake";
     }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         if (!velocity_projection_)
+        {
             return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                     ATV::make_binding(ATV::md::Phase::post_force, 120)};
+        }
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::post_force, 120),
@@ -103,23 +101,23 @@ class DistanceConstraints : public cuda::Constraint, public cuda::ConstraintProv
     }
     void initialize_forces(const LaunchContext& ctx) override;
 
-    const cuda::ConstraintProvider* as_constraint() const override { return this; }
-    BigInt n_constraints(const cpu::Frame& frame) const override;
+    [[nodiscard]] const cuda::ConstraintProvider* as_constraint() const override { return this; }
+    [[nodiscard]] BigInt n_constraints(const cpu::Frame& frame) const override;
     /// @brief One per held distance, on the owner row's type (bond owner,
     ///        angle centre).
     void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override;
 
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double dt) override;
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
     /// @brief Number of clusters solved per stage (after `build()`).
-    int n_clusters() const;
+    [[nodiscard]] int n_clusters() const;
 
   private:
     friend class FixLincs;
@@ -148,6 +146,4 @@ class DistanceConstraints : public cuda::Constraint, public cuda::ConstraintProv
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

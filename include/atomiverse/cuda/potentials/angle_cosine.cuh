@@ -11,9 +11,7 @@
 
 #include "atomiverse/cuda/potentials/angle.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Cosine angle style \(V = K(1+\cos\theta)\), per angle type.
@@ -33,8 +31,8 @@ class AngleCosine : public Angle
     AngleCosine(AngleCosine&&) noexcept;
     AngleCosine& operator=(AngleCosine&&) noexcept;
 
-    std::string name() const override { return "cosine_angle"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "cosine_angle"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Upload K and check every angle type against it (one D2H of the
     ///        angle types, at build only).
@@ -51,5 +49,4 @@ class AngleCosine : public Angle
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

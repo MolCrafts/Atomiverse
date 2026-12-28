@@ -7,13 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 namespace
@@ -21,14 +15,18 @@ namespace
 void check_cufft(cufftResult r, const char* what)
 {
     if (r != CUFFT_SUCCESS)
+    {
         throw std::runtime_error(std::string("cuda::pw FFTPlan3D: ") + what + " failed (cufftResult " +
                                  std::to_string(static_cast<int>(r)) + ")");
+    }
 }
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
+    {
         throw std::runtime_error(std::string("cuda::pw FFTPlan3D: ") + what + " failed (" + cudaGetErrorString(e) +
                                  ")");
+    }
 }
 } // namespace
 
@@ -109,7 +107,4 @@ void FFTPlan3D::c2c_bwd(cufftDoubleComplex* d_inout)
     check_cufft(cufftExecZ2Z(c2c_, d_inout, d_inout, CUFFT_INVERSE), "cufftExecZ2Z inverse");
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

@@ -333,9 +333,11 @@ TEST(MrecRecorder, ConsumeMatchesCpu)
         auto a = read_frame(cpu_path, f);
         auto b = read_frame(gpu_path, f);
         for (const char* col : {"tag", "ix", "iy", "iz"})
+        {
             EXPECT_EQ(as_vector(molrs::frame_column_i32(*a, "atoms", col)),
                       as_vector(molrs::frame_column_i32(*b, "atoms", col)))
                 << col;
+        }
         EXPECT_EQ(as_vector(molrs::frame_column_u64(*a, "atoms", "atomic_number")),
                   as_vector(molrs::frame_column_u64(*b, "atoms", "atomic_number")));
         EXPECT_EQ(as_vector(molrs::frame_box(*a).h), as_vector(molrs::frame_box(*b).h));
@@ -467,8 +469,10 @@ cpu::Frame make_identity_frame(Identity which)
 bool has_atoms_column(const molrs::FrameRef& fr, const char* col)
 {
     for (const auto& c : molrs::frame_block_columns(fr, "atoms"))
+    {
         if (std::string(c.data(), c.size()) == col)
             return true;
+    }
     return false;
 }
 
@@ -625,8 +629,10 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
         {
             int r = -1;
             for (int j = 0; j < ref.nlocal(); ++j)
+            {
                 if (rtag[j] == tag[i])
                     r = j;
+            }
             ASSERT_GE(r, 0);
             EXPECT_NEAR(got[i], want[r], tol) << name << " of tag " << tag[i];
         }
@@ -655,12 +661,17 @@ TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps)
     EXPECT_EQ(rec.times, (std::vector<double>{0.0, 2.0 * kDt, 4.0 * kDt, 6.0 * kDt}));
     {
         // The oracle separates consecutive steps far beyond the tolerance.
-        const cpu::Frame a = cuda_state_after(2), b = cuda_state_after(3);
+        const cpu::Frame a = cuda_state_after(2);
+        const cpu::Frame b = cuda_state_after(3);
         double d = 0.0;
         for (int i = 0; i < a.nlocal(); ++i)
+        {
             for (int j = 0; j < b.nlocal(); ++j)
+            {
                 if (a.span(kAtom_tag)[i] == b.span(kAtom_tag)[j])
                     d = std::max(d, std::abs(a.span(kAtom_x)[i] - b.span(kAtom_x)[j]));
+            }
+        }
         ASSERT_GT(d, 1e-4);
     }
     for (std::size_t f = 0; f < rec.steps.size(); ++f)

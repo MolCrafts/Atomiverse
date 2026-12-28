@@ -45,7 +45,8 @@ TEST(SpatialGrid, SubloSubhiTileTheBox)
     std::set<int> seen;
     for (int s = 0; s < dd.count(); ++s)
     {
-        auto lo = dd.sublo(s), hi = dd.subhi(s);
+        auto lo = dd.sublo(s);
+        auto hi = dd.subhi(s);
         vol += (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]);
         seen.insert(s);
         for (int d = 0; d < 3; ++d)
@@ -64,11 +65,14 @@ TEST(SpatialGrid, OwnerOfReturnsSlabContainingPoint)
     DD dd(8, 12.0, 12.0, 12.0);
     // Every atom's owner slab must actually contain it.
     for (double x = 0.5; x < 12; x += 2.0)
+    {
         for (double y = 0.5; y < 12; y += 2.0)
+        {
             for (double z = 0.5; z < 12; z += 2.0)
             {
                 int s = dd.owner_of(x, y, z);
-                auto lo = dd.sublo(s), hi = dd.subhi(s);
+                auto lo = dd.sublo(s);
+                auto hi = dd.subhi(s);
                 EXPECT_GE(x, lo[0]);
                 EXPECT_LT(x, hi[0]);
                 EXPECT_GE(y, lo[1]);
@@ -76,6 +80,8 @@ TEST(SpatialGrid, OwnerOfReturnsSlabContainingPoint)
                 EXPECT_GE(z, lo[2]);
                 EXPECT_LT(z, hi[2]);
             }
+        }
+    }
 }
 
 TEST(SpatialGrid, OwnerOfWrapsPeriodicImages)
@@ -89,6 +95,7 @@ TEST(SpatialGrid, FaceNeighborIsPeriodicInvolution)
 {
     DD dd(8, 12.0, 12.0, 12.0); // 2x2x2: dims==2 each axis
     for (int s = 0; s < dd.count(); ++s)
+    {
         for (int axis = 0; axis < 3; ++axis)
         {
             int plus = dd.face_neighbor(s, 2 * axis + 1);
@@ -99,4 +106,5 @@ TEST(SpatialGrid, FaceNeighborIsPeriodicInvolution)
             EXPECT_EQ(dd.face_neighbor(plus, 2 * axis), s);
             EXPECT_NE(plus, s);
         }
+    }
 }

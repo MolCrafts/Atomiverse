@@ -32,7 +32,9 @@ __device__ T min_aabb_dist_sq(T ci_min_x, T ci_min_y, T ci_min_z, T ci_max_x, T 
     T cy_j = (cj_min_y + cj_max_y) * T(0.5);
     T cz_j = (cj_min_z + cj_max_z) * T(0.5);
 
-    T dx = cx_j - cx_i, dy = cy_j - cy_i, dz = cz_j - cz_i;
+    T dx = cx_j - cx_i;
+    T dy = cy_j - cy_i;
+    T dz = cz_j - cz_i;
     if (periodic)
     {
         if constexpr (Ortho)
@@ -75,12 +77,12 @@ __global__ void large_cluster_bounds_k(ClusterBounds b, int num_clusters,
     if (group >= num_groups)
         return;
     int ci = group * kClusterSize + lane;
-    force_t lo_x = ci < num_clusters ? b.min_x[ci] : force_t(INFINITY);
-    force_t lo_y = ci < num_clusters ? b.min_y[ci] : force_t(INFINITY);
-    force_t lo_z = ci < num_clusters ? b.min_z[ci] : force_t(INFINITY);
-    force_t hi_x = ci < num_clusters ? b.max_x[ci] : force_t(-INFINITY);
-    force_t hi_y = ci < num_clusters ? b.max_y[ci] : force_t(-INFINITY);
-    force_t hi_z = ci < num_clusters ? b.max_z[ci] : force_t(-INFINITY);
+    force_t lo_x = ci < num_clusters ? b.min_x[ci] : static_cast<force_t>(INFINITY);
+    force_t lo_y = ci < num_clusters ? b.min_y[ci] : static_cast<force_t>(INFINITY);
+    force_t lo_z = ci < num_clusters ? b.min_z[ci] : static_cast<force_t>(INFINITY);
+    force_t hi_x = ci < num_clusters ? b.max_x[ci] : static_cast<force_t>(-INFINITY);
+    force_t hi_y = ci < num_clusters ? b.max_y[ci] : static_cast<force_t>(-INFINITY);
+    force_t hi_z = ci < num_clusters ? b.max_z[ci] : static_cast<force_t>(-INFINITY);
     auto subgroup = warp::subgroup();
     lo_x = warp::reduce(subgroup, lo_x, warp::Min<force_t>{});
     hi_x = warp::reduce(subgroup, hi_x, warp::Max<force_t>{});
@@ -139,7 +141,8 @@ __device__ T skew_periodic_lower_bound_sq(T ci_min_x, T ci_min_y, T ci_min_z, T 
                     T(0.5) * (ci_max_y - ci_min_y + cj_max_y - cj_min_y),
                     T(0.5) * (ci_max_z - ci_min_z + cj_max_z - cj_min_z)};
     constexpr T kSlack = T(64) * ::cuda::std::numeric_limits<T>::epsilon();
-    T projection = T(0), s_round[3];
+    T projection = T(0);
+    T s_round[3];
     bool images_bounded = true;
 #pragma unroll
     for (int k = 0; k < 3; ++k)
@@ -167,7 +170,9 @@ __device__ T skew_periodic_lower_bound_sq(T ci_min_x, T ci_min_y, T ci_min_z, T 
     {
         T nearest = ::cuda::std::numeric_limits<T>::infinity();
         for (int n0 = -1; n0 <= 1; ++n0)
+        {
             for (int n1 = -1; n1 <= 1; ++n1)
+            {
                 for (int n2 = -1; n2 <= 1; ++n2)
                 {
                     const T t[3] = {T(n0) - s_round[0], T(n1) - s_round[1], T(n2) - s_round[2]};
@@ -183,6 +188,8 @@ __device__ T skew_periodic_lower_bound_sq(T ci_min_x, T ci_min_y, T ci_min_z, T 
                     }
                     nearest = fmin(nearest, gap2);
                 }
+            }
+        }
         bound = fmax(bound, nearest);
     }
     return bound;
@@ -265,7 +272,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock) void fill_pairs(
             {
                 if (passes)
                 {
-                    int prefix = warp::popcount(accepted & ((warp::lane_bit(lane)) - 1));
+                    int prefix = warp::popcount(accepted & (warp::lane_bit(lane) - 1));
                     col_idx[write_offset + prefix] = cj;
                 }
                 write_offset += batch_count;
@@ -335,7 +342,7 @@ __global__ void close_csr_k(int* __restrict__ row_ptr, const int* __restrict__ p
     const int total = num_clusters > 0 ? row_ptr[num_clusters - 1] + pair_counts[num_clusters - 1] : 0;
     row_ptr[num_clusters] = total;
     const bool outgrown = total > capacity;
-    *overflow = outgrown;
+    *overflow = static_cast<int>(outgrown);
     if (outgrown)
         raise_capacity_fault(fault, total);
 }

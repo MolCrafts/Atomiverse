@@ -105,11 +105,7 @@
 #include "atomiverse/cuda/dynamics/kinetic_energy.cuh"
 #include "atomiverse/cuda/record/thermo.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief CUDA MD preset — a `cuda::Driver<md::Phase>` with the MD phase
@@ -257,7 +253,7 @@ class MD : public cuda::Driver<ATV::md::Phase>
         }
     }
 
-    ~MD()
+    ~MD() override
     {
         if (this->backend_)
         {
@@ -465,9 +461,11 @@ class MD : public cuda::Driver<ATV::md::Phase>
             const double scale = std::max(std::fabs(a), std::fabs(b));
             const bool disagree = std::isfinite(diff) ? diff > 1e-12 * scale : !(a == b);
             if (disagree)
+            {
                 throw std::runtime_error("MD::build(): conflicting MD timesteps — integrator '" + published[0].owner +
                                          "' publishes " + std::to_string(a) + " fs, integrator '" + published[i].owner +
                                          "' publishes " + std::to_string(b) + " fs; exactly one clock may own the run");
+            }
         }
         std::vector<std::pair<cuda::TimestepConsumer*, std::string>> consumers;
         std::unordered_set<const cuda::TimestepConsumer*> seen_consumers;
@@ -479,17 +477,21 @@ class MD : public cuda::Driver<ATV::md::Phase>
         if (consumers.empty())
             return;
         if (!published.empty() && (!(published[0].dt_fs > 0.0) || !std::isfinite(published[0].dt_fs)))
+        {
             throw std::runtime_error("MD::build(): integrator '" + published[0].owner +
                                      "' publishes an unusable timestep " + std::to_string(published[0].dt_fs) +
                                      " fs (must be finite and > 0)");
+        }
         for (auto& [consumer, owner] : consumers)
         {
             if (published.empty())
             {
                 if (consumer->timestep_required())
+                {
                     throw std::runtime_error("MD::build(): '" + owner +
                                              "' requires the nuclear timestep, but no registered "
                                              "component implements TimestepProvider");
+                }
                 continue;
             }
             const auto& clock = prepared ? *prepared : this->units_;
@@ -559,6 +561,4 @@ class MD : public cuda::Driver<ATV::md::Phase>
     BigInt step_counter_ = 0;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

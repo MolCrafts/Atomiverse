@@ -46,9 +46,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/system_scalars.h"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class AsyncConsumer;
@@ -162,5 +160,4 @@ class CaptureBuffer
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

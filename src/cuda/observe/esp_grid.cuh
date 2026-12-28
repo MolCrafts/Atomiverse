@@ -51,8 +51,10 @@ __global__ void site_bounds(const Site* sites, int n, Bounds* bounds)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n)
+    {
         for (int d = 0; d < 3; ++d)
             bounds[i].lo[d] = bounds[i].hi[d] = sites[i].x[d];
+    }
 }
 
 // Each lane owns a candidate. Splitting the atom axis also distributes
@@ -69,14 +71,19 @@ __global__ void candidates(const Site* sites, int atoms, Lattice box, const Surf
     double scale = 1;
     if (shells)
     {
-        int lo = 0, hi = groups;
+        int lo = 0;
+        int hi = groups;
         while (lo + 1 < hi)
         {
             int mid = (lo + hi) / 2;
             if (offsets[mid] <= i)
+            {
                 lo = mid;
+            }
             else
+            {
                 hi = mid;
+            }
         }
         owner = lo / scales;
         Surface s = shells[lo];
@@ -89,7 +96,7 @@ __global__ void candidates(const Site* sites, int atoms, Lattice box, const Surf
         int k = i;
         for (int d = 2; d >= 0; --d)
         {
-            p.x[d] = fma(double(k % box.size[d]), box.spacing, box.start[d]);
+            p.x[d] = fma(static_cast<double>(k % box.size[d]), box.spacing, box.start[d]);
             k /= box.size[d];
         }
     }
@@ -111,23 +118,29 @@ __global__ void candidates(const Site* sites, int atoms, Lattice box, const Surf
             mask |= 2;
     }
     if (gridDim.y == 1)
+    {
         flags[i] = mask;
+    }
     else
+    {
         atomicOr(flags + i, mask);
+    }
 }
 
 __global__ void outside(unsigned* flags, int count)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < count)
-        flags[i] = flags[i] == 2;
+        flags[i] = static_cast<unsigned int>(flags[i] == 2);
 }
 __global__ void to_bohr(double* points, int count)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < count)
+    {
         for (int d = 0; d < 3; ++d)
             points[3ull * i + d] *= units::kAngstromInBohr;
+    }
 }
 } // namespace
 
@@ -158,7 +171,8 @@ struct EspGrid
         thrust::device_vector<unsigned char> temp;
         size_t bytes = 0;
         Lattice box{};
-        int scales = 0, count = 0;
+        int scales = 0;
+        int count = 0;
         constexpr int limit = std::numeric_limits<int>::max() - kDefaultBlock;
         if constexpr (mk)
         {
@@ -168,6 +182,7 @@ struct EspGrid
             std::vector<int> lengths;
             scales = model.shell_scales().size();
             for (auto site : host)
+            {
                 for (double scale : model.shell_scales())
                 {
                     double r = site.radius * scale;
@@ -176,12 +191,15 @@ struct EspGrid
                         throw std::invalid_argument("MK grid exceeds index range");
                     auto [it, added] = patterns.emplace(n, dirs.size());
                     if (added)
+                    {
                         for (int i = 0; i < n; ++i)
                             dirs.push_back(cpu::internal::mk_direction(i, n));
+                    }
                     groups.push_back({it->second, scale, r});
                     lengths.push_back(n);
                     count += n;
                 }
+            }
             if (!count)
                 return;
             directions = dirs;
@@ -195,7 +213,7 @@ struct EspGrid
         else
         {
             thrust::device_vector<Bounds> bounds(atoms + 1);
-            auto ptr = bounds.data().get();
+            auto* ptr = bounds.data().get();
             site_bounds<<<grid_size(atoms), kDefaultBlock>>>(sites.data().get(), atoms, ptr);
             ATV_CUDA_CHECK(cudaGetLastError());
             Bounds init{};
@@ -216,10 +234,10 @@ struct EspGrid
                 double steps = (end - box.start[d]) / box.spacing;
                 if (!std::isfinite(steps) || steps >= limit / count)
                     throw std::invalid_argument("CHELPG grid exceeds index range");
-                int n = int(steps) + 1;
-                while (std::fma(double(n - 1), box.spacing, box.start[d]) > end)
+                int n = static_cast<int>(steps) + 1;
+                while (std::fma(static_cast<double>(n - 1), box.spacing, box.start[d]) > end)
                     --n;
-                while (n <= limit / count && std::fma(double(n), box.spacing, box.start[d]) <= end)
+                while (n <= limit / count && std::fma(static_cast<double>(n), box.spacing, box.start[d]) <= end)
                     ++n;
                 if (n > limit / count)
                     throw std::invalid_argument("CHELPG grid exceeds index range");
@@ -231,10 +249,10 @@ struct EspGrid
         thrust::device_vector<unsigned> flags(count, 0);
         thrust::device_vector<int> selected(1);
         coords.resize(3ull * count);
-        auto src = points.data().get();
-        auto dst = reinterpret_cast<Probe*>(coords.data().get());
-        auto keep = flags.data().get();
-        auto num = selected.data().get();
+        auto* src = points.data().get();
+        auto* dst = reinterpret_cast<Probe*>(coords.data().get());
+        auto* keep = flags.data().get();
+        auto* num = selected.data().get();
         candidates<<<dim3(grid_size(count), std::min(65535, grid_size(atoms, 32))), kDefaultBlock>>>(
             sites.data().get(), atoms, box, shells.data().get(), offsets.data().get(), shells.size(), scales,
             directions.data().get(), count, src, keep);
@@ -245,12 +263,14 @@ struct EspGrid
         ATV_CUDA_CHECK(cub::DeviceSelect::Flagged(temp.data().get(), bytes, src, keep, dst, num, count));
         size = selected[0];
     }
-    Points retrieve(const cpu::Frame& frame) const
+    [[nodiscard]] Points retrieve(const cpu::Frame& frame) const
     {
         Points result(size);
         if (size)
+        {
             ATV_CUDA_CHECK(cudaMemcpy(result.data(), coords.data().get(), size * sizeof(Points::value_type),
                                       cudaMemcpyDeviceToHost));
+        }
         cpu::internal::grid_to_frame_units(result, frame);
         return result;
     }

@@ -77,6 +77,7 @@ md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate, int steps
     cpu::md::NvtSllod sllod(300.0, 50.0, 1.0, rate, direction, tchain);
     sllod.build({ctx, f});
     for (int s = 0; s < steps; ++s)
+    {
         for (auto phase : kStep)
         {
             if (phase == md::Phase::pre_exchange)
@@ -88,6 +89,7 @@ md::SllodChainState cpu_run(cpu::Frame& f, int direction, double rate, int steps
             }
             sllod.launch({ctx, f, slot_of(phase), s});
         }
+    }
     return sllod.thermostat_chain();
 }
 
@@ -98,14 +100,18 @@ md::SllodChainState cuda_run(cpu::Frame& host, int direction, double rate, int s
     context.md.n_dof_global = md::degrees_of_freedom(host.nlocal());
     ATV::cuda::geom_t cell[9];
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             cell[3 * i + j] = host.box.cell()(i, j);
+    }
     context.host_box.assign_cell(cell);
     ATV::cuda::md::NvtSllod sllod(300.0, 50.0, 1.0, rate, direction, tchain);
     sllod.build({context, frame});
     for (int s = 0; s < steps; ++s)
+    {
         for (auto phase : kStep)
             sllod.launch({context, frame, slot_of(phase), s});
+    }
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
     auto chain = sllod.thermostat_chain();
     ATV::cuda::to_cpu(frame, host);
@@ -134,12 +140,16 @@ void expect_same_state(const cpu::Frame& device, const cpu::Frame& reference, do
         EXPECT_NEAR(device.span(kAtom_vy)[i], reference.span(kAtom_vy)[i], tol) << "row " << i;
         EXPECT_NEAR(device.span(kAtom_vz)[i], reference.span(kAtom_vz)[i], tol) << "row " << i;
         for (int d = 0; d < 3; ++d)
+        {
             EXPECT_EQ(device.span(kAtom_image)(i, d), reference.span(kAtom_image)(i, d))
                 << "row " << i << " axis " << d;
+        }
     }
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
             EXPECT_NEAR(device.box.cell()(a, b), reference.box.cell()(a, b), 1e-12) << "cell(" << a << "," << b << ")";
+    }
 }
 
 } // namespace
@@ -165,7 +175,7 @@ TEST(NvtSllod, LaunchMatchesCpuPositionsVelocitiesImagesAndCell)
             EXPECT_NEAR(device.span(kAtom_y)[i], reference.span(kAtom_y)[i], kTol) << "row " << i;
             EXPECT_NEAR(device.span(kAtom_z)[i], reference.span(kAtom_z)[i], kTol) << "row " << i;
             for (int d = 0; d < 3; ++d)
-                crossings += std::abs(int(reference.span(kAtom_image)(i, d)));
+                crossings += std::abs(static_cast<int>(reference.span(kAtom_image)(i, d)));
         }
         expect_same_state(device, reference, kTol);
         EXPECT_GT(crossings, 0) << "no row crossed a face; images untested";

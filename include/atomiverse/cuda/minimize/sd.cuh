@@ -44,11 +44,7 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 /// @brief Steepest-descent Optimizer component: `x += alpha * f / m * ftm2v`.
@@ -70,8 +66,8 @@ class SteepestDescent : public cuda::Optimizer
 
     /// @brief Component name.
     /// @return "steepest_descent".
-    std::string name() const override { return "steepest_descent"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "steepest_descent"; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role of this component.
     /// @return ComponentRole::Optimizer.
@@ -79,7 +75,7 @@ class SteepestDescent : public cuda::Optimizer
 
     /// @brief Default bindings: search_direction + convergence_check, both at order 0.
     /// @return The two bindings.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -99,13 +95,13 @@ class SteepestDescent : public cuda::Optimizer
 
     /// @brief Step-size parameter.
     /// @return alpha [fs].
-    double alpha() const { return alpha_; }
+    [[nodiscard]] double alpha() const { return alpha_; }
 
     /// @brief Max force magnitude at the latest convergence check [eV/Angstrom].
-    double max_force() const { return conv_.max_force(); }
+    [[nodiscard]] double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     double alpha_;
@@ -116,6 +112,4 @@ class SteepestDescent : public cuda::Optimizer
     std::vector<ATV::minimizer::OptRecord> trace_; ///< Per-step diagnostics.
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

@@ -54,12 +54,16 @@ void AngleCharmm::compute(const LaunchContext& ctx)
     const auto* K = state_->device;
     const int n = state_->types;
     if (state_->endpoint)
+    {
         internal::launch_harmonic_angle<true>(ctx, K, K + n, K + 2 * n, K + 3 * n);
+    }
     else
+    {
         internal::launch_harmonic_angle<false>(ctx, K, K + n);
+    }
 }
 
-void AngleCharmm::destroy(const DestroyContext&)
+void AngleCharmm::destroy(const DestroyContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(cudaFree(state_->device));
     state_->device = nullptr;

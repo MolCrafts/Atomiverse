@@ -33,7 +33,7 @@ ATV_PERF_CASE(s, {"cuda-ccsd.energy",
     s.metric("iterations", result.iterations, "count");
     s.metric("e_corr", result.e_corr, "Ha");
     s.metric("e_tot", result.e_tot, "Ha");
-    if (s.param_number("twin", 1))
+    if (s.param_number("twin", 1) != 0.0)
     {
         cpu::scf::RHF reference{basis, 0, 1e-12, water_chain::kMaxIterations};
         reference.set_convergence(1e-12, 1e-11);

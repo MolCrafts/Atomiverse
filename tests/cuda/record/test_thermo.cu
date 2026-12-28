@@ -47,7 +47,8 @@ void expect_rows_are_oracle_states(const std::vector<std::vector<double>>& rows)
         ASSERT_EQ(r.size(), 3u);
         SCOPED_TRACE("step " + std::to_string(r[0]));
         const cpu::Frame ref = cuda_state_after(static_cast<int>(r[0]));
-        const double pe = ref.meta.get(kEnergy), ke = ref.meta.get(kKinetic);
+        const double pe = ref.meta.get(kEnergy);
+        const double ke = ref.meta.get(kKinetic);
         EXPECT_NEAR(r[1], pe, 1e-7 * std::abs(pe) + 1e-14);
         EXPECT_NEAR(r[2], ke, 1e-7 * std::abs(ke) + 1e-14);
     }
@@ -56,6 +57,7 @@ void expect_rows_are_oracle_states(const std::vector<std::vector<double>>& rows)
 std::vector<long long> steps_of(const std::vector<std::vector<double>>& rows)
 {
     std::vector<long long> steps;
+    steps.reserve(rows.size());
     for (const auto& r : rows)
         steps.push_back(static_cast<long long>(r[0]));
     return steps;

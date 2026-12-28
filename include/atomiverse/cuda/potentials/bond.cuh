@@ -15,9 +15,7 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class Bond : public cuda::Potential
@@ -25,10 +23,10 @@ class Bond : public cuda::Potential
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `bond` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
+    [[nodiscard]] Role role() const override { return 0; }
     ~Bond() override = default;
 
     /* role via Potential/kind base */
@@ -51,5 +49,4 @@ class Bond : public cuda::Potential
     std::vector<int> owned_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

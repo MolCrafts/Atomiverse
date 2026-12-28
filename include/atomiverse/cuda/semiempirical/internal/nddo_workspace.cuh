@@ -51,7 +51,7 @@ struct NddoMetrics
     __host__ __device__ void measure()
     {
         ++iterations;
-        valid = !pair_error && !eigen_info && std::isfinite(energy) && std::isfinite(density_delta) &&
+        valid = (pair_error == 0) && (eigen_info == 0) && std::isfinite(energy) && std::isfinite(density_delta) &&
                 (iterations == 1 ? energy_delta == HUGE_VAL : std::isfinite(energy_delta));
     }
 
@@ -75,9 +75,9 @@ struct NddoWorkspace;
 class NddoStep final : public cuda::Component
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     NddoStep(NddoWorkspace& work, ATV::nddo::Phase phase) : work_(work), phase_(phase) {}
-    std::string name() const override;
+    [[nodiscard]] std::string name() const override;
     void launch(const cuda::LaunchContext& ctx) override;
 
   private:
@@ -88,10 +88,10 @@ class NddoStep final : public cuda::Component
 class NddoConverged final : public cuda::Criterion
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     explicit NddoConverged(NddoWorkspace& work) : work_(work) {}
-    std::string name() const override { return "nddo_converged"; }
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "nddo_converged"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     void judge_spins(cudaStream_t stream) const;
     Verdict verdict(const cuda::LoopState& state) override;
     // Fused into the graph decision so a device WHILE needs no host index.
@@ -106,8 +106,8 @@ class NddoConverged final : public cuda::Criterion
         density_tol_ = density;
         energy_tol_ = energy;
     }
-    double density_tol() const { return density_tol_; }
-    double energy_tol() const { return energy_tol_; }
+    [[nodiscard]] double density_tol() const { return density_tol_; }
+    [[nodiscard]] double energy_tol() const { return energy_tol_; }
 
   private:
     NddoWorkspace& work_;
@@ -180,9 +180,13 @@ struct NddoWorkspace
         if (!awaiting_retrieval)
             return;
         if (accepted_by_parent)
+        {
             ctx.exec.evaluation_transaction->enlist(method);
+        }
         else
+        {
             discard();
+        }
         finish(method, ctx, accepted_by_parent);
         // A trailing component or the force assembly can fail after a
         // successful SCF. Keep only diagnostics from a rejected evaluation.
@@ -192,7 +196,7 @@ struct NddoWorkspace
     }
     int solve(NddoMethod& method, cuda::Context& ctx, cuda::Frame& frame, int cap, bool nested)
     {
-        auto stream = static_cast<cudaStream_t>(ctx.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.stream);
         launch(ctx, frame, cap);
         if (!nested)
         {
@@ -235,7 +239,7 @@ struct NddoWorkspace
 #endif
     void attach(NddoMethod& method, cuda::Context& ctx, cuda::Frame& frame)
     {
-        const auto stream = static_cast<cudaStream_t>(ctx.stream);
+        auto* const stream = static_cast<cudaStream_t>(ctx.stream);
         ensure(frame, stream, ctx.exec.trial_evaluation);
         method.build_borrowed_(ctx, frame);
 #ifndef ATV_GPU_HIP

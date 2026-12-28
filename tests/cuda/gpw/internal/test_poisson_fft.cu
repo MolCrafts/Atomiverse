@@ -117,7 +117,8 @@ TEST(PoissonFftDevice, SolveResolvesHighestSineModeOnOddGrid)
 {
     const UniformGrid grid = cubic_grid(15, 9.4);
     const double g = 2 * M_PI * 7 / grid.L[2];
-    std::vector<double> rho(grid.npts()), potential(grid.npts());
+    std::vector<double> rho(grid.npts());
+    std::vector<double> potential(grid.npts());
     for (long i = 0; i < grid.npts(); ++i)
     {
         double r[3];
@@ -159,8 +160,10 @@ TEST(PoissonFftDevice, SolveMatchesCpuForPlaneWaveSuperposition)
         DeviceSolve dev = run_device(grid, rho);
         double max_dv = 0.0;
         for (long i = 0; i < ng; ++i)
+        {
             max_dv =
                 std::max(max_dv, std::abs(dev.v[static_cast<std::size_t>(i)] - cpu.v_r[static_cast<std::size_t>(i)]));
+        }
         EXPECT_LT(max_dv, 1e-10) << "max |V_cuda - V_cpu|";
         EXPECT_NEAR(dev.e_hartree, cpu.e_hartree, 1e-12 * std::max(1.0, std::abs(cpu.e_hartree)));
         EXPECT_GT(dev.e_hartree, 0.0);

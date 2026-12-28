@@ -8,16 +8,14 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Check a CUDA Runtime API call and throw on failure.
 /// @param err   Return code from a CUDA runtime call.
 /// @param file  Source file (__FILE__).
 /// @param line  Source line (__LINE__).
-inline void check(cudaError_t err, const char* file, int line)
+static inline void check(cudaError_t err, const char* file, int line)
 {
     if (err != cudaSuccess)
     {
@@ -26,8 +24,7 @@ inline void check(cudaError_t err, const char* file, int line)
     }
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda
 
 /// @brief Check a CUDA runtime call; throws std::runtime_error on failure.
 #define ATV_CUDA_CHECK(err) ::ATV::cuda::check((err), __FILE__, __LINE__)

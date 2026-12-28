@@ -13,19 +13,14 @@
 
 #include <atomiverse/cuda/device/compat/cuComplex.h>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/generators/xbuilder.hpp>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
@@ -39,7 +34,7 @@ void check_cuda(cudaError_t e, const char* what)
 
 constexpr int kMaxPrimsPerBf = 32;
 constexpr int kMaxAng = 4; // kinetic needs j+2; MOLOPT ≤ d (2)
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 constexpr double kTwoPi = 6.28318530717958647692;
 
 struct DevPrim
@@ -173,7 +168,9 @@ __device__ void prim_ST_dev(const DevPrim& a, double bcx, double bcy, double bcz
         st_ss_dev(a.alpha, b_alpha, a.c0, a.c1, a.c2, bcx, bcy, bcz, a.coeff, b_coeff, s_out, t_out);
         return;
     }
-    HermiteAxis hx, hy, hz;
+    HermiteAxis hx;
+    HermiteAxis hy;
+    HermiteAxis hz;
     hx.init(a.alpha, b_alpha, a.c0, bcx);
     hy.init(a.alpha, b_alpha, a.c1, bcy);
     hz.init(a.alpha, b_alpha, a.c2, bcz);
@@ -197,7 +194,8 @@ __device__ void prim_ST_dev(const DevPrim& a, double bcx, double bcy, double bcz
 __device__ void contracted_ST_shift_dev(const DevPrim* prims, const DevBf& a, const DevBf& b, double T0, double T1,
                                         double T2, double& s_out, double& t_out)
 {
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     for (int ia = 0; ia < a.nprim; ++ia)
     {
         const DevPrim& pa = prims[a.off + ia];
@@ -207,7 +205,8 @@ __device__ void contracted_ST_shift_dev(const DevPrim* prims, const DevBf& a, co
             const double bcx = pb.c0 + T0;
             const double bcy = pb.c1 + T1;
             const double bcz = pb.c2 + T2;
-            double sp = 0.0, tp = 0.0;
+            double sp = 0.0;
+            double tp = 0.0;
             prim_ST_dev(pa, bcx, bcy, bcz, pb.alpha, pb.coeff, pb.lx, pb.ly, pb.lz, sp, tp);
             s += sp;
             t += tp;
@@ -237,7 +236,8 @@ __device__ double pair_bound_dev(const DevPrim* prims, const DevBf& a, const Dev
             if (L[2] > 0.0)
                 e2 -= L[2] * nearbyint(e2 / L[2]);
             d2 = e0 * e0 + e1 * e1 + e2 * e2;
-            const double aa = p.alpha, bb = q.alpha;
+            const double aa = p.alpha;
+            const double bb = q.alpha;
             const double mag = fabs(p.coeff * q.coeff) * exp(-aa * bb / (aa + bb) * d2);
             best = best > mag ? best : mag;
         }
@@ -282,7 +282,10 @@ __global__ void build_ST_k_kernel(const DevPrim* __restrict__ prims, const DevBf
     // Accumulators: nk is small (≤ ~64 typical); stack for nk≤16, else phase
     // into global via atomics would be needed — foothold uses nk=2.
     constexpr int kMaxKStack = 32;
-    double s_re[kMaxKStack], s_im[kMaxKStack], t_re[kMaxKStack], t_im[kMaxKStack];
+    double s_re[kMaxKStack];
+    double s_im[kMaxKStack];
+    double t_re[kMaxKStack];
+    double t_im[kMaxKStack];
     if (nk > kMaxKStack)
         return; // fail silently; host rejects large nk in product
     for (int ik = 0; ik < nk; ++ik)
@@ -298,7 +301,8 @@ __global__ void build_ST_k_kernel(const DevPrim* __restrict__ prims, const DevBf
         const double dz = a.c2 - b.c2 - img.T2;
         if (dx * dx + dy * dy + dz * dz > reach2)
             continue;
-        double s_im_v = 0.0, t_im_v = 0.0;
+        double s_im_v = 0.0;
+        double t_im_v = 0.0;
         contracted_ST_shift_dev(prims, a, b, img.T0, img.T1, img.T2, s_im_v, t_im_v);
         for (int ik = 0; ik < nk; ++ik)
         {
@@ -387,8 +391,10 @@ void KpointStvnlDevice::compute(cudaStream_t stream, const std::vector<cpu::gpw:
     if (nk < 1)
         throw std::invalid_argument("KpointStvnlDevice::compute: nk < 1");
     if (nk > 32)
+    {
         throw std::invalid_argument("KpointStvnlDevice::compute: nk > 32 not "
                                     "supported in this foothold");
+    }
     if (static_cast<int>(radii.size()) != nb)
         throw std::invalid_argument("KpointStvnlDevice::compute: radii size mismatch");
     if (!k_frac)
@@ -429,8 +435,10 @@ void KpointStvnlDevice::compute(cudaStream_t stream, const std::vector<cpu::gpw:
                 dp.ly = p.l[1];
                 dp.lz = p.l[2];
                 if (dp.lx > 2 || dp.ly > 2 || dp.lz > 2)
+                {
                     throw std::runtime_error("KpointStvnlDevice: angular "
                                              "momentum > d not supported");
+                }
                 h_prims.push_back(dp);
                 ++dbf.nprim;
             }
@@ -439,13 +447,17 @@ void KpointStvnlDevice::compute(cudaStream_t stream, const std::vector<cpu::gpw:
     }
 
     // Images + phases (host build tables; scientific ST is device).
-    const int nx = 2 * mimg[0] + 1, ny = 2 * mimg[1] + 1, nz = 2 * mimg[2] + 1;
+    const int nx = 2 * mimg[0] + 1;
+    const int ny = 2 * mimg[1] + 1;
+    const int nz = 2 * mimg[2] + 1;
     const int nimg = nx * ny * nz;
     std::vector<DevImg> h_imgs(static_cast<std::size_t>(nimg));
     std::vector<cuDoubleComplex> h_phase(static_cast<std::size_t>(nk) * static_cast<std::size_t>(nimg));
     int ii = 0;
     for (int tx = -mimg[0]; tx <= mimg[0]; ++tx)
+    {
         for (int ty = -mimg[1]; ty <= mimg[1]; ++ty)
+        {
             for (int tz = -mimg[2]; tz <= mimg[2]; ++tz, ++ii)
             {
                 h_imgs[static_cast<std::size_t>(ii)].tx = tx;
@@ -464,6 +476,8 @@ void KpointStvnlDevice::compute(cudaStream_t stream, const std::vector<cpu::gpw:
                         make_cuDoubleComplex(std::cos(arg), std::sin(arg));
                 }
             }
+        }
+    }
 
     // Device buffers.
     const size_t mat_bytes =
@@ -531,13 +545,17 @@ void KpointStvnlDevice::compute(cudaStream_t stream, const std::vector<cpu::gpw:
         std::vector<cuDoubleComplex> h_V(static_cast<std::size_t>(nk) * static_cast<std::size_t>(nb) *
                                          static_cast<std::size_t>(nb));
         for (int ik = 0; ik < nk; ++ik)
+        {
             for (int u = 0; u < nb; ++u)
+            {
                 for (int t = 0; t < nb; ++t)
                 {
                     const Cplx v = V_k[static_cast<std::size_t>(ik)](u, t);
                     h_V[static_cast<std::size_t>(ik) * nb * nb + static_cast<std::size_t>(u) * nb +
                         static_cast<std::size_t>(t)] = make_cuDoubleComplex(v.real(), v.imag());
                 }
+            }
+        }
         check_cuda(cudaMemcpyAsync(d_Vnl_, h_V.data(), mat_bytes, cudaMemcpyHostToDevice, stream), "H2D Vnl");
     }
 
@@ -598,7 +616,4 @@ void KpointStvnlDevice::download_H0(std::complex<double>* out) const
     check_cuda(cudaMemcpy(out, d_H0_, bytes, cudaMemcpyDeviceToHost), "D2H H0");
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

@@ -45,11 +45,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief CUDA Nosé–Hoover integrator. Same parameters, NPH rule (t0 from
@@ -59,9 +55,9 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
 {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
-    const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt` [fs].
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Construct the integrator for temperature or pressure coupling.
     /// @param T_target Target or barostat reference temperature [run temperature units].
     /// @param tau_T Thermostat damping time [run time units], zero for NPH.
@@ -89,35 +85,35 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
     }
 
     /// @return Live thermostat setpoint [K] — for observers.
-    double T_target() const noexcept { return T_live_; }
+    [[nodiscard]] double T_target() const noexcept { return T_live_; }
     /// @brief Whether the atom thermostat runs (`tau_T > 0`).
     /// @return True when temperature coupling is enabled.
-    bool thermostat() const noexcept { return thermostat_; }
+    [[nodiscard]] bool thermostat() const noexcept { return thermostat_; }
     /// @brief Whether the barostat runs (`tau_P > 0`; 0 is NVT).
     /// @return True when pressure coupling is enabled.
-    bool barostat() const noexcept { return barostat_; }
+    [[nodiscard]] bool barostat() const noexcept { return barostat_; }
     /// @brief Reference temperature [K]: the live setpoint with a
     ///        thermostat, else the barostat t0 (0 before the first build).
     /// @return Thermostat target or barostat reference temperature [run temperature units].
-    double reference_temperature() const noexcept { return thermostat_ ? T_live_ : t0_; }
+    [[nodiscard]] double reference_temperature() const noexcept { return thermostat_ ? T_live_ : t0_; }
 
-    bool changes_box(int stage) const override
+    [[nodiscard]] bool changes_box(int stage) const override
     {
         return barostat_ && stage == slot_of(ATV::md::Phase::initial_integrate);
     }
-    std::string name() const override { return "nose_hoover_nh"; }
+    [[nodiscard]] std::string name() const override { return "nose_hoover_nh"; }
     /// @brief rRESPA hooks (chains and barostat outermost, kicks on every
     ///        level, remap and drift innermost).
-    bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
     /// @brief Pair/bonded virial must be on for the barostat — otherwise
     ///        P = 2KE/V only and the cell explodes (GH200 1335298, +28% in 80
     ///        steps). NVT does not read it.
-    bool requires_system_stress() const override { return barostat_; }
+    [[nodiscard]] bool requires_system_stress() const override { return barostat_; }
     /* role via Integrator base */
     /// @brief Write-set: MTK: propagates x and v, and scales the cell.
     /// @brief Reads — consumes `Stress` to drive ε̇ via `update_eps_dot_`.
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0),
@@ -129,8 +125,8 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
     NoseHooverNH& operator=(NoseHooverNH&&) noexcept;
     /// @brief Every kernel reads the device step; the run span is a kernel
     ///        argument (part of the graph epoch).
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return epoch_; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return epoch_; }
     void initialize_forces(const LaunchContext& ctx) override;
     /// @brief Refuse atoms without a usable mass before the upload.
     /// @throws std::invalid_argument naming the first offending atom.
@@ -163,6 +159,4 @@ class NoseHooverNH : public cuda::Integrator, public cuda::TimestepProvider
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

@@ -88,7 +88,8 @@ Criterion::DevicePolicy StopOnNaN::device_policy() const
 void Backend::init_pass_()
 {
     cuda::register_log_callback();
-    cudaStream_t main, defer;
+    cudaStream_t main;
+    cudaStream_t defer;
     ATV_CUDA_CHECK(cudaStreamCreate(&main));
     context_.stream = main;
     // Retain each acquired stream immediately so failure cleanup can release
@@ -167,7 +168,7 @@ void Backend::observe_fault_(BigInt step_idx)
     }
     if (step_idx % kFaultPollEvery != 0)
         return;
-    const auto stream = static_cast<cudaStream_t>(context_.stream);
+    auto* const stream = static_cast<cudaStream_t>(context_.stream);
     const int slot = fault_slot_;
     fault_slot_ = (fault_slot_ + 1) % kFaultRing;
     ATV_CUDA_CHECK(cudaMemcpyAsync(&fault_ring_[slot], &frame_.force_fault->kinds, sizeof(unsigned),
@@ -253,14 +254,20 @@ void Backend::publish_dof_(const cpu::Frame& frame)
 {
     BigInt n_constraints = 0;
     if (plan_)
+    {
         for (const Component* c : plan_->components())
+        {
             if (const ConstraintProvider* cp = c->as_constraint())
                 n_constraints += cp->n_constraints(frame);
+        }
+    }
     const BigInt ndof = ATV::md::degrees_of_freedom(frame.nlocal(), n_constraints);
     if (n_constraints > 0 && ndof <= 0)
+    {
         throw std::runtime_error("CUDA backend: the constraints leave no degrees of freedom (" +
                                  std::to_string(n_constraints) + " constraints on " + std::to_string(frame.nlocal()) +
                                  " atoms)");
+    }
     context_.md.n_dof_global = ndof;
 
     // Per-type attribution for group thermostats (the constrained count); needs
@@ -268,9 +275,13 @@ void Backend::publish_dof_(const cpu::Frame& frame)
     constraints_by_type_.clear();
     const bool typed = frame.has("atoms", "type");
     if (typed && plan_)
+    {
         for (const Component* c : plan_->components())
+        {
             if (const ConstraintProvider* cp = c->as_constraint())
                 cp->count_constraints_by_type(frame, constraints_by_type_);
+        }
+    }
     context_.md.n_constraints_by_type = constraints_by_type_.empty() ? nullptr : constraints_by_type_.data();
     context_.md.n_constraint_types = static_cast<int>(constraints_by_type_.size());
     context_.md.constraints_by_type_known = typed || n_constraints == 0;
@@ -282,8 +293,10 @@ void Backend::check_frame_(const cpu::Frame& frame) const
         return;
     int massless_sites = 0;
     for (const Component* c : plan_->components())
+    {
         if (const ConstraintProvider* cp = c->as_constraint())
             massless_sites += cp->n_massless_sites();
+    }
     for (const Component* c : plan_->components())
         c->check_frame(frame, massless_sites);
 }
@@ -300,8 +313,10 @@ void Backend::materialize(const cpu::Frame& frame)
     auto& box = context_.host_box;
     geom_t cell[9];
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             cell[3 * i + j] = frame.box.cell()(i, j);
+    }
     box.assign_cell(cell);
     if (general_cell_)
         box.ortho = false; // see Component::tilts_box
@@ -321,13 +336,17 @@ void Backend::load(const Plan<Component>& plan)
     // first Verlet half-kick's cached force as well as the captured graph.
     decltype(force_bindings_) bindings;
     if (plan.kind == PhaseKind::MD || plan.kind == PhaseKind::Minimizer)
+    {
         for (const auto& slot : plan.slots)
+        {
             for (const auto& op : slot.ops)
             {
                 auto* c = op.component;
                 const auto epoch = c && c->provides_force() ? c->graph_epoch() : 0;
                 bindings.emplace_back(slot.phase, c, epoch);
             }
+        }
+    }
     if (bindings != force_bindings_)
         forces_ready_ = false;
     force_bindings_ = std::move(bindings);
@@ -367,6 +386,7 @@ void Backend::load(const Plan<Component>& plan)
         forget_graphs_();
     report_step_ = -1;
     if (gate_evaluation_)
+    {
         for (auto* component : plan.components())
         {
             const auto d = component->demand();
@@ -376,6 +396,7 @@ void Backend::load(const Plan<Component>& plan)
             // reads it on the reported final step.
             virial_demanded_ |= d.virial;
         }
+    }
 }
 
 // A quantity is evaluated on a step when some consumer's cadence falls on it;
@@ -388,11 +409,13 @@ void Backend::apply_demand_(LaunchContext& ctx, BigInt step) const
     bool energy = step == report_step_;
     bool virial = energy && virial_demanded_;
     for (const auto& d : demands_)
+    {
         if (step % d.every == d.phase)
         {
             energy |= d.energy;
             virial |= d.virial;
         }
+    }
     ctx.energy_requested &= energy;
     ctx.stress_requested &= virial;
 }
@@ -440,8 +463,10 @@ SiteId Backend::site_of_component_(PlanSites& sites, const Plan<Component>& plan
     {
         const auto& ops = plan.slots[static_cast<std::size_t>(s)].ops;
         for (std::size_t o = 0; o < ops.size(); ++o)
+        {
             if (ops[o].component == &component)
                 return site_of_(sites, plan, s, o);
+        }
     }
     return kNoSite; // lifecycle-only (a criterion): no site
 }
@@ -476,9 +501,13 @@ void Backend::prepare_run(BigInt step_idx)
         // a step-0 barostat reads: energy always, virial when demanded.
         ctx.stress_requested &= slot.stress_requested && (!gate_evaluation_ || virial_demanded_);
         if (force_slot)
+        {
             op.component->launch(ctx);
+        }
         else
+        {
             op.component->initialize_forces(ctx);
+        }
     };
     if (respa_events_.empty())
     {
@@ -507,7 +536,7 @@ void Backend::prepare_run(BigInt step_idx)
                 visit(slot, slot.ops[o], phase == P::force);
             }
         };
-        const auto stream = static_cast<cudaStream_t>(context_.stream);
+        auto* const stream = static_cast<cudaStream_t>(context_.stream);
         for (P phase : {P::post_integrate, P::pre_exchange, P::pre_neighbor, P::neighbor})
             setup_phase(phase, -1);
         for (int level = 0; level < respa_levels_; ++level)
@@ -554,9 +583,13 @@ void Backend::output_pass_(BigInt step_idx, bool final)
         return;
     int phase = -1;
     if (plan_->kind == PhaseKind::MD)
+    {
         phase = slot_of(ATV::md::Phase::end_of_step);
+    }
     else if (plan_->kind == PhaseKind::Minimizer)
+    {
         phase = slot_of(ATV::minimizer::Phase::end_of_step);
+    }
     if (phase < 0)
         return;
     struct DispatchGuard
@@ -640,22 +673,30 @@ void Backend::enable_profiling(ProfileLevel level)
     if (timing != was_timing)
         forget_graphs_();
     if (!timing)
+    {
         ring_.shutdown();
+    }
     else if (context_.stream)
+    {
         ring_.init(profile_);
+    }
 }
 
 Backend::PlanSites& Backend::sites_for_(const Plan<Component>& plan)
 {
     for (auto& sites : plan_sites_)
+    {
         if (sites->plan == &plan)
             return *sites;
+    }
     auto sites = std::make_unique<PlanSites>();
     sites->plan = &plan;
     sites->slots.resize(plan.slots.size());
     for (int s = 0; s < static_cast<int>(plan.slots.size()); ++s)
+    {
         for (std::size_t o = 0; o < plan.slots[s].ops.size(); ++o)
             site_of_(*sites, plan, s, o);
+    }
     plan_sites_.push_back(std::move(sites));
     return *plan_sites_.back();
 }
@@ -693,8 +734,10 @@ void Backend::close_profiled_loop_()
         return;
     nvtx::end(run_range_);
     if (profile_.level() >= ProfileLevel::components)
+    {
         profile_.set_loop(std::chrono::duration<double>(std::chrono::steady_clock::now() - loop_t0_).count(),
                           loop_steps_, static_cast<LocalInt>(frame_.n_atoms()), 0);
+    }
     loop_open_ = false;
     loop_steps_ = 0;
 }
@@ -833,7 +876,7 @@ struct ActiveSite
 void Backend::launch_eager_(const Operation<Component>& op, LaunchContext& ctx, SiteId site)
 {
     const bool deferred = op.scheduling == Scheduling::deferrable;
-    const auto stream = static_cast<cudaStream_t>(deferred ? context_.defer_stream : context_.stream);
+    auto* const stream = static_cast<cudaStream_t>(deferred ? context_.defer_stream : context_.stream);
     const std::uint8_t lane = deferred ? 1 : 0;
     const ActiveSite active(profile_, ring_, site, stream, lane);
     const nvtx::Range range(ring_.name(profile_, site), profile_.category(site), ctx.step);
@@ -960,7 +1003,7 @@ void Backend::flush_segment_(BigInt step_idx)
 {
     if (segment_.empty())
         return;
-    const auto stream = static_cast<cudaStream_t>(context_.stream);
+    auto* const stream = static_cast<cudaStream_t>(context_.stream);
     auto& key = segment_key_;
     key.clear();
     for (const auto& e : segment_)
@@ -1062,9 +1105,13 @@ __global__ void respa_store_scalars_k(const SystemScalars* scalars, double* out)
 {
     const int t = threadIdx.x;
     if (t < kRespaEnergyTerms)
+    {
         out[t] = (&scalars->energy)[t];
+    }
     else if (t < kRespaScalars)
+    {
         out[t] = scalars->stress[t - kRespaEnergyTerms];
+    }
 }
 
 __global__ void respa_sum_scalars_k(SystemScalars* scalars, const double* in, int levels)
@@ -1076,9 +1123,13 @@ __global__ void respa_sum_scalars_k(SystemScalars* scalars, const double* in, in
     for (int k = 0; k < levels; ++k)
         total += in[k * kRespaScalars + t];
     if (t < kRespaEnergyTerms)
+    {
         (&scalars->energy)[t] = total;
+    }
     else
+    {
         scalars->stress[t - kRespaEnergyTerms] = total;
+    }
 }
 
 __global__ void respa_sum_forces_k(fixed_t* f, const fixed_t* in, std::size_t rows, int levels, ForceFault* fault)
@@ -1088,11 +1139,13 @@ __global__ void respa_sum_forces_k(fixed_t* f, const fixed_t* in, std::size_t ro
         return;
     fixed_t total = in[i];
     for (int k = 1; k < levels; ++k)
+    {
         if (!force_codec::sum_fixed(total, in[k * rows + i], total))
         {
             raise_force_fault(fault, ForceFault::kAccumulation, static_cast<int>(i % (rows / 3)));
             return; // Never publish a wrapped sum over the last level.
         }
+    }
     f[i] = total;
 }
 
@@ -1112,7 +1165,7 @@ void Backend::compile_respa_()
     const std::size_t ne = static_cast<std::size_t>(respa_levels_) * kRespaScalars;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&respa_f_, nf * sizeof(fixed_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&respa_e_, ne * sizeof(double)));
-    const auto stream = static_cast<cudaStream_t>(context_.stream);
+    auto* const stream = static_cast<cudaStream_t>(context_.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(respa_f_, 0, nf * sizeof(fixed_t), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(respa_e_, 0, ne * sizeof(double), stream));
 }
@@ -1300,10 +1353,14 @@ InputChange Backend::validate_inputs(const cpu::Frame& frame) const
     // checkpoint; that restoration is not a newly edited charge/identity.
     const auto invalidation = inputs_dirty_ ? changes | InputChange::Geometry | InputChange::Cell : changes;
     for (auto* component : plan_->components())
+    {
         if (!component->supports_input_changes(invalidation))
+        {
             throw std::invalid_argument("CUDA component '" + component->name() +
                                         "' does not support these input changes; its input-derived "
                                         "caches require a new run object");
+        }
+    }
     return changes;
 }
 
@@ -1340,8 +1397,10 @@ void Backend::refresh_inputs(const cpu::Frame& frame)
     auto& box = context_.host_box;
     geom_t cell[9];
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             cell[3 * i + j] = frame.box.cell()(i, j);
+    }
     box.assign_cell(cell);
     if (general_cell_)
         box.ortho = false; // see Component::tilts_box
@@ -1397,8 +1456,8 @@ void Backend::shutdown()
         cleanup([&] { ATV_CUDA_CHECK(cudaFree(const_cast<Box*>(context_.host_box.resident))); });
     cuda::destroy(frame_);
     frame_ = {};
-    auto main = static_cast<cudaStream_t>(context_.stream);
-    auto defer = static_cast<cudaStream_t>(context_.defer_stream);
+    auto* main = static_cast<cudaStream_t>(context_.stream);
+    auto* defer = static_cast<cudaStream_t>(context_.defer_stream);
     if (main)
         cleanup([&] { ATV_CUDA_CHECK(cudaStreamDestroy(main)); });
     if (defer)

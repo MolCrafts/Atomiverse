@@ -25,6 +25,7 @@
 #include "atomiverse/cuda/potentials/dihedral_multi_harmonic.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/thrust/binary_search.h>
@@ -41,11 +42,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 #define CKM(x)                                                                                                         \
@@ -142,7 +139,7 @@ class MultiGpu::PhaseScope
     PhaseScope& operator=(const PhaseScope&) = delete;
 
   private:
-    cudaStream_t stream_(std::size_t s) const { return mg_.stream_(static_cast<int>(s)); }
+    [[nodiscard]] cudaStream_t stream_(std::size_t s) const { return mg_.stream_(static_cast<int>(s)); }
     MultiGpu& mg_;
     std::size_t phase_;
     nvtx::Range range_;
@@ -153,17 +150,23 @@ void MultiGpu::enable_profiling(ProfileLevel level)
 {
     const int n = count();
     if (n > kMaxProfiledDevices)
+    {
         throw std::length_error("MultiGpu::enable_profiling: " + std::to_string(n) +
                                 " GPUs; a profiled run brackets at most " + std::to_string(kMaxProfiledDevices) +
                                 " (profile a subset with MultiGpu(n_gpus))");
+    }
     profile_.set_level(level);
     profile_.reset();
     phase_sites_.resize(static_cast<std::size_t>(n));
     for (int s = 0; s < n; ++s)
+    {
         for (std::size_t p = 0; p < std::size(kPhaseInfo); ++p)
+        {
             phase_sites_[static_cast<std::size_t>(s)][p] =
                 profile_.register_site(ProfileKey{"multi_gpu", kPhaseInfo[p].group, kPhaseInfo[p].category,
                                                   std::string(kPhaseInfo[p].name) + "@gpu" + std::to_string(s), ""});
+        }
+    }
     for (int s = 0; s < static_cast<int>(rings_.size()); ++s)
     {
         dm_.set_device(s);
@@ -232,7 +235,7 @@ int blocks_for(long long n) { return n > 0 ? static_cast<int>((n + kBlock - 1) /
 std::size_t align_segment(std::size_t bytes)
 {
     static_assert(alignof(fixed_t) <= 16);
-    return (bytes + 15) & ~std::size_t(15);
+    return (bytes + 15) & ~static_cast<std::size_t>(15);
 }
 constexpr std::size_t kHeaderBytes = 16; // live row count, padded
 
@@ -275,7 +278,8 @@ struct NearFace
         if (i >= *sendable)
             return false;
         const pos_t q = coordinate[i];
-        const bool near_low = q<low + cutoff, near_high = q> high - cutoff;
+        const bool near_low = q < low + cutoff;
+        const bool near_high = q > high - cutoff;
         return mode == 0 ? near_low : mode == 1 ? near_high : near_low || near_high;
     }
 };
@@ -406,7 +410,7 @@ __global__ void tag_keys_k(const std::int64_t* __restrict__ tag, const int* c, i
 __device__ inline int resolve_tag_bsearch(const std::int64_t* __restrict__ st, const int* __restrict__ si, int n,
                                           std::int64_t tag)
 {
-    const auto found = thrust::lower_bound(thrust::seq, st, st + n, tag);
+    const auto* const found = thrust::lower_bound(thrust::seq, st, st + n, tag);
     return found != st + n && *found == tag ? si[found - st] : -1;
 }
 
@@ -581,16 +585,17 @@ __global__ void stride_offsets_k(int* offsets, int rows, int stride)
 // mirror of SpatialGrid::owner_of: wrap into [0,L), bin per axis, x-fastest).
 __device__ inline int dev_owner(double x, double y, double z, int d0, int d1, int d2, double Lx, double Ly, double Lz)
 {
-    double c[3] = {x, y, z}, L[3] = {Lx, Ly, Lz};
-    int dims[3] = {d0, d1, d2}, ci[3];
+    double c[3] = {x, y, z};
+    double L[3] = {Lx, Ly, Lz};
+    int dims[3] = {d0, d1, d2};
+    int ci[3];
     for (int d = 0; d < 3; ++d)
     {
         double w = c[d] - floor(c[d] / L[d]) * L[d]; // wrap to [0,L)
         int k = static_cast<int>(w * dims[d] / L[d]);
         if (k >= dims[d])
             k = dims[d] - 1;
-        if (k < 0)
-            k = 0;
+        k = max(k, 0);
         ci[d] = k;
     }
     return (ci[2] * dims[1] + ci[1]) * dims[0] + ci[0];
@@ -792,8 +797,10 @@ __global__ void mig_keep_k(int* c, const int* selected, int slots, int self)
 {
     int leave = 0;
     for (int d = 0; d < slots; ++d)
+    {
         if (d != self)
             leave += selected[d];
+    }
     c[kKeep] = c[kOwned] - leave;
 }
 
@@ -866,23 +873,32 @@ __global__ void lj_bf_kernel(const pos_t* __restrict__ x, const pos_t* __restric
 {
     const auto box = box_arg.current().as<force_t>();
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    const int n_local = c[kOwned], n_all = c[kAll];
+    const int n_local = c[kOwned];
+    const int n_all = c[kAll];
     if (i >= rows || i >= n_local)
         return;
-    force_t xi = x[i], yi = y[i], zi = z[i];
-    force_t fxi = 0, fyi = 0, fzi = 0;
+    force_t xi = x[i];
+    force_t yi = y[i];
+    force_t zi = z[i];
+    force_t fxi = 0;
+    force_t fyi = 0;
+    force_t fzi = 0;
     for (int j = 0; j < n_all; ++j)
     {
         if (j == i)
             continue;
-        force_t dx = force_t(x[j]) - xi, dy = force_t(y[j]) - yi, dz = force_t(z[j]) - zi;
+        force_t dx = force_t(x[j]) - xi;
+        force_t dy = force_t(y[j]) - yi;
+        force_t dz = force_t(z[j]) - zi;
         box.min_image(dx, dy, dz);
         force_t r2 = dx * dx + dy * dy + dz * dz;
         if (r2 >= cut_sq || r2 < min_sq)
             continue;
-        force_t inv = force_t(1) / r2;
-        force_t s2 = sig_sq * inv, s6 = s2 * s2 * s2, s12 = s6 * s6;
-        force_t fr = force_t(24) * eps * (force_t(2) * s12 - s6) * inv;
+        force_t inv = static_cast<force_t>(1) / r2;
+        force_t s2 = sig_sq * inv;
+        force_t s6 = s2 * s2 * s2;
+        force_t s12 = s6 * s6;
+        force_t fr = static_cast<force_t>(24) * eps * (static_cast<force_t>(2) * s12 - s6) * inv;
         fxi += -fr * dx;
         fyi += -fr * dy;
         fzi += -fr * dz;
@@ -908,8 +924,8 @@ __global__ void vv_first(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= rows || i >= c[kOwned])
         return;
-    mixed_t inv_m = mixed_t(1) / mass[i];
-    mixed_t h = mixed_t(0.5) * dt * ftm2v * inv_m;
+    mixed_t inv_m = static_cast<mixed_t>(1) / mass[i];
+    mixed_t h = static_cast<mixed_t>(0.5) * dt * ftm2v * inv_m;
     const mixed_t ux = vx[i] + h * decode_force<mixed_t>(fx[i]);
     const mixed_t uy = vy[i] + h * decode_force<mixed_t>(fy[i]);
     const mixed_t uz = vz[i] + h * decode_force<mixed_t>(fz[i]);
@@ -932,7 +948,7 @@ __global__ void vv_second(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mi
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= rows || i >= c[kOwned])
         return;
-    mixed_t h = mixed_t(0.5) * dt * ftm2v / mass[i];
+    mixed_t h = static_cast<mixed_t>(0.5) * dt * ftm2v / mass[i];
     vx[i] += h * decode_force<mixed_t>(fx[i]);
     vy[i] += h * decode_force<mixed_t>(fy[i]);
     vz[i] += h * decode_force<mixed_t>(fz[i]);
@@ -943,7 +959,8 @@ __global__ void vv_second(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mi
 std::size_t collective_bytes(int capacity)
 {
     const thrust::counting_iterator<int> rows(0);
-    std::size_t need = 0, bytes = 0;
+    std::size_t need = 0;
+    std::size_t bytes = 0;
     CKM(cub::DeviceSelect::If(nullptr, bytes, rows, static_cast<int*>(nullptr), static_cast<int*>(nullptr), capacity,
                               NearFace{}));
     need = std::max(need, bytes);
@@ -1038,7 +1055,7 @@ void MultiGpu::bound_host_counts_(int slot)
         F.n_atoms_ = c[0];
     }
     // Bonded launches cover the tuple reserve and stop at the device count.
-    const std::size_t cap = static_cast<std::size_t>(F.capacity_);
+    const auto cap = static_cast<std::size_t>(F.capacity_);
     F.n_bonds_ = F.bonds.n_bonds ? static_cast<int>(cap * F.atoms.bond_per_atom) : 0;
     F.n_angles_ = F.angles.n_angles ? static_cast<int>(cap * F.atoms.angle_per_atom) : 0;
     F.n_dihedrals_ = F.dihedrals.n_dihedrals ? static_cast<int>(cap * F.atoms.dihedral_per_atom) : 0;
@@ -1138,16 +1155,23 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom, double
     // Detect bonded topology once: only then is per-atom bonded SoA carried
     // to each subdomain (a pure-LJ system keeps the device SoA null).
     bool has_bonded = false;
-    int MB = 0, MA = 0, MD = 0, MS = 0;
+    int MB = 0;
+    int MA = 0;
+    int MD = 0;
+    int MS = 0;
     if (global.has_bonded())
     {
         if (global.meta.get(kImproperPerAtom) > 0)
         {
             const auto count = global.span(kAtom_num_improper);
             for (int i = 0; i < ng; ++i)
+            {
                 if (count[i] != 0)
+                {
                     throw std::runtime_error("MultiGpu::partition: improper topology requires "
                                              "single-GPU transfer");
+                }
+            }
         }
         MB = static_cast<int>(global.meta.get(kBondPerAtom));
         MA = static_cast<int>(global.meta.get(kAnglePerAtom));
@@ -1157,11 +1181,13 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom, double
         const auto gna = global.span(kAtom_num_angle);
         const auto gnd = global.span(kAtom_num_dihedral);
         for (int i = 0; i < ng; ++i)
+        {
             if (gnb[i] || gna[i] || gnd[i])
             {
                 has_bonded = true;
                 break;
             }
+        }
     }
 
     frames_.resize(N);
@@ -1291,7 +1317,7 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom, double
         CKM(ATV::cuda::device_malloc(&scratch_[s], scratch_bytes_[s]));
         if (N > 1)
         {
-            const std::size_t cap = static_cast<std::size_t>(F.capacity_);
+            const auto cap = static_cast<std::size_t>(F.capacity_);
             CKM(ATV::cuda::device_malloc(&owner_[s], cap * sizeof(int)));
             CKM(ATV::cuda::device_malloc(&mig_idx_[s], cap * sizeof(int)));
             CKM(ATV::cuda::device_malloc(&mig_sel_[s], N * sizeof(int)));
@@ -1309,6 +1335,7 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom, double
         migrate_rows_ = std::min(min_capacity, std::max(64, static_cast<int>(std::ceil(max_owned * migrate_headroom))));
         const MigLayout layout = migration_layout(columns_of(frames_[0]), migrate_rows_);
         for (int src = 0; src < N; ++src)
+        {
             for (int dst = 0; dst < N; ++dst)
             {
                 if (dst == src)
@@ -1322,6 +1349,7 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom, double
                 CKM(ATV::cuda::device_malloc(&ch.landed, 2 * sizeof(int)));
                 CKM(cudaEventCreateWithFlags(&ch.free, cudaEventDisableTiming));
             }
+        }
     }
     // Bonded tag maps over every reserved row.
     if (bonded_)
@@ -1333,7 +1361,7 @@ void MultiGpu::partition(const cpu::Frame& global, double ghost_headroom, double
         for (int s = 0; s < N; ++s)
         {
             dm_.set_device(s);
-            const std::size_t cap = static_cast<std::size_t>(frames_[s].capacity_);
+            const auto cap = static_cast<std::size_t>(frames_[s].capacity_);
             CKM(ATV::cuda::device_malloc(&tagmap_key_[s], cap * sizeof(std::int64_t)));
             CKM(ATV::cuda::device_malloc(&tagmap_tag_[s], cap * sizeof(std::int64_t)));
             CKM(ATV::cuda::device_malloc(&tagmap_iota_[s], cap * sizeof(int)));
@@ -1384,6 +1412,7 @@ void MultiGpu::create_halo_plans_(const std::vector<int>& rows)
     // face-neighbors are the SAME GPU (dims == 2), one send (mode 2) serves
     // both faces; a periodic self-neighbor (dims == 1) sends nothing.
     for (int axis = 0; axis < 3; ++axis)
+    {
         for (int src = 0; src < N; ++src)
         {
             const int dlo = grid_->face_neighbor(src, 2 * axis);
@@ -1408,13 +1437,14 @@ void MultiGpu::create_halo_plans_(const std::vector<int>& rows)
                     add(dhi, 1);
             }
         }
+    }
     if (rows.size() != halo_plan_.size())
         throw std::logic_error("MultiGpu: one reserve per halo plan");
     for (std::size_t k = 0; k < halo_plan_.size(); ++k)
     {
         auto& p = halo_plan_[k];
         auto& L = p.layout;
-        const std::size_t R = static_cast<std::size_t>(rows[k]);
+        const auto R = static_cast<std::size_t>(rows[k]);
         L.rows = rows[k];
         L.x = kHeaderBytes;
         L.y = L.x + align_segment(R * sizeof(pos_t));
@@ -1475,7 +1505,8 @@ void MultiGpu::issue_build_halo_(double cutoff)
             const auto& L = p.layout;
             auto& sf = frames_[p.src];
             auto& df = frames_[p.dst];
-            const cudaStream_t ss = stream_(p.src), ds = stream_(p.dst);
+            const cudaStream_t ss = stream_(p.src);
+            const cudaStream_t ds = stream_(p.dst);
             dm_.set_device(p.src);
             const auto& a = sf.atoms;
             const pos_t* coordinate = axis == 0 ? a.x : axis == 1 ? a.y : a.z;
@@ -1516,16 +1547,19 @@ void MultiGpu::build_halo(double cutoff)
         // (1 + ghost_headroom) x the measured rows (at least 64).
         std::size_t plans = 0;
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (int src = 0; src < N; ++src)
             {
                 const int dlo = grid_->face_neighbor(src, 2 * axis);
                 const int dhi = grid_->face_neighbor(src, 2 * axis + 1);
-                plans += (dlo != src && dlo == dhi) ? 1 : (dlo != src) + (dhi != src);
+                plans += (dlo != src && dlo == dhi) ? 1 : static_cast<int>(dlo != src) + static_cast<int>(dhi != src);
             }
+        }
         std::vector<int> rows(plans);
         {
             std::size_t k = 0;
             for (int axis = 0; axis < 3; ++axis)
+            {
                 for (int src = 0; src < N; ++src)
                 {
                     const int dlo = grid_->face_neighbor(src, 2 * axis);
@@ -1542,6 +1576,7 @@ void MultiGpu::build_halo(double cutoff)
                             rows[k++] = frames_[dhi].capacity_;
                     }
                 }
+            }
         }
         create_halo_plans_(rows);
         issue_build_halo_(cutoff);
@@ -1554,7 +1589,7 @@ void MultiGpu::build_halo(double cutoff)
             int moved = 0;
             dm_.set_device(p.src);
             CKM(cudaMemcpy(&moved, p.selected, sizeof(int), cudaMemcpyDeviceToHost));
-            const long long want = static_cast<long long>(std::ceil(moved * (1.0 + ghost_headroom_)));
+            const auto want = static_cast<long long>(std::ceil(moved * (1.0 + ghost_headroom_)));
             rows[k] = static_cast<int>(std::min<long long>(frames_[p.dst].capacity_, std::max<long long>(64, want)));
         }
         create_halo_plans_(rows);
@@ -1566,12 +1601,14 @@ void MultiGpu::build_halo(double cutoff)
 void MultiGpu::forward_comm()
 {
     for (int axis = 0; axis < 3; ++axis)
+    {
         for (auto& p : halo_plan_)
         {
             if (p.axis != axis)
                 continue;
             const auto& L = p.layout;
-            const cudaStream_t ss = stream_(p.src), ds = stream_(p.dst);
+            const cudaStream_t ss = stream_(p.src);
+            const cudaStream_t ds = stream_(p.dst);
             dm_.set_device(p.src);
             const auto& a = frames_[p.src].atoms;
             halo_pack_positions_k<<<blocks_for(L.rows), kBlock, 0, ss>>>(p.blob_src, L.x, L.y, L.z, p.idx, p.selected,
@@ -1590,6 +1627,7 @@ void MultiGpu::forward_comm()
             CKM(cudaGetLastError());
             CKM(cudaEventRecord(p.dst_free, ds));
         }
+    }
 }
 
 void MultiGpu::reverse_comm()
@@ -1597,12 +1635,14 @@ void MultiGpu::reverse_comm()
     // Reverse cascade: a ghost force lands on its forwarding row before that
     // row is itself packed one axis down (same device, same stream).
     for (int axis = 2; axis >= 0; --axis)
+    {
         for (auto& p : halo_plan_)
         {
             if (p.axis != axis)
                 continue;
             const auto& L = p.layout;
-            const cudaStream_t ss = stream_(p.src), ds = stream_(p.dst);
+            const cudaStream_t ss = stream_(p.src);
+            const cudaStream_t ds = stream_(p.dst);
             dm_.set_device(p.dst);
             const auto& da = frames_[p.dst].atoms;
             halo_pack_forces_k<<<blocks_for(L.rows), kBlock, 0, ds>>>(p.blob_dst, L.fx, L.fy, L.fz, p.landed, da.fx,
@@ -1622,6 +1662,7 @@ void MultiGpu::reverse_comm()
             CKM(cudaGetLastError());
             CKM(cudaEventRecord(p.src_free, ss));
         }
+    }
 }
 
 // ── Brute-force LJ oracle and NVE ───────────────────────────────────────────
@@ -1629,17 +1670,17 @@ void MultiGpu::reverse_comm()
 void MultiGpu::compute_lj_bruteforce(double cutoff, double epsilon, double sigma)
 {
     const cuda::Box box = make_ortho_box(box_L_);
-    const force_t cut_sq = force_t(cutoff) * force_t(cutoff);
-    const force_t sig_sq = force_t(sigma) * force_t(sigma);
-    const force_t min_sq = force_t(1e-6);
+    const force_t cut_sq = static_cast<force_t>(cutoff) * static_cast<force_t>(cutoff);
+    const force_t sig_sq = static_cast<force_t>(sigma) * static_cast<force_t>(sigma);
+    const auto min_sq = static_cast<force_t>(1e-6);
     for (int s = 0; s < count(); ++s)
     {
         auto& F = frames_[s];
         dm_.set_device(s);
         auto& a = F.atoms;
-        lj_bf_kernel<<<blocks_for(F.n_local_), kBlock, 0, stream_(s)>>>(a.x, a.y, a.z, a.fx, a.fy, a.fz, F.force_fault,
-                                                                        counts_[s], F.n_local_, box, force_t(epsilon),
-                                                                        sig_sq, cut_sq, min_sq);
+        lj_bf_kernel<<<blocks_for(F.n_local_), kBlock, 0, stream_(s)>>>(
+            a.x, a.y, a.z, a.fx, a.fy, a.fz, F.force_fault, counts_[s], F.n_local_, box, static_cast<force_t>(epsilon),
+            sig_sq, cut_sq, min_sq);
         CKM(cudaGetLastError());
     }
 }
@@ -1648,8 +1689,8 @@ void MultiGpu::run_nve(int steps, double dt, double cutoff, double epsilon, doub
 {
     build_halo(cutoff);
     compute_lj_bruteforce(cutoff, epsilon, sigma);
-    const mixed_t dtr = static_cast<mixed_t>(dt);
-    const mixed_t ftm2v = static_cast<mixed_t>(units_.velocity_impulse.scale());
+    const auto dtr = static_cast<mixed_t>(dt);
+    const auto ftm2v = static_cast<mixed_t>(units_.velocity_impulse.scale());
     const auto t0 = std::chrono::steady_clock::now();
     {
         const nvtx::Range range(run_message(false), ProfileCategory::other);
@@ -1818,8 +1859,10 @@ void MultiGpu::setup_force_engine(double cutoff, double epsilon, double sigma, s
                  (max_owned >= kCellSortMinOwned || std::getenv("AV_CELL_SORT_FORCE") != nullptr);
     sort_buf_.clear();
     if (cell_sort_)
+    {
         for (int s = 0; s < N; ++s)
             sort_buf_.push_back(std::make_unique<nlist::AtomCellSortBuffers>());
+    }
     synchronize();
     engine_ready_ = true;
 }
@@ -1972,7 +2015,7 @@ void MultiGpu::compute_bonded_forces()
         auto& F = frames_[s];
         dm_.set_device(s);
         const cudaStream_t st = stream_(s);
-        const std::size_t rows = static_cast<std::size_t>(F.n_atoms_);
+        const auto rows = static_cast<std::size_t>(F.n_atoms_);
         CKM(cudaMemsetAsync(F.atoms.fx, 0, rows * sizeof(fixed_t), st));
         CKM(cudaMemsetAsync(F.atoms.fy, 0, rows * sizeof(fixed_t), st));
         CKM(cudaMemsetAsync(F.atoms.fz, 0, rows * sizeof(fixed_t), st));
@@ -1993,7 +2036,7 @@ void MultiGpu::compute_bonded_forces()
         cuda::throw_if_force_fault(frames_[s]);
         SystemScalars sc{};
         CKM(cudaMemcpy(&sc, frames_[s].scalars, sizeof(SystemScalars), cudaMemcpyDeviceToHost));
-        energy += acc_t(sc.energy);
+        energy += static_cast<acc_t>(sc.energy);
     }
     bonded_energy_ = energy;
 }
@@ -2004,12 +2047,18 @@ void MultiGpu::enable_special_bonds()
     if (static_cast<int>(pair_.size()) != N)
         throw std::runtime_error("MultiGpu::enable_special_bonds: call setup_force_engine first");
     if (!bonded_)
+    {
         throw std::invalid_argument("MultiGpu::enable_special_bonds: the frame has no bonded "
                                     "topology");
+    }
     for (int s = 0; s < N; ++s)
+    {
         if (frames_[s].atoms.maxspecial <= 0)
+        {
             throw std::invalid_argument("MultiGpu::enable_special_bonds: the frame carries no special "
                                         "list; build it first (cpu::Frame::build_special_list)");
+        }
+    }
     excl_offsets_.assign(N, nullptr);
     excl_partners_.assign(N, nullptr);
     excl_fill_.assign(N, nullptr);
@@ -2045,7 +2094,7 @@ void MultiGpu::compute_forces(bool read_energy)
         const cudaStream_t st = stream_(s);
         // Pair writes owned rows (full), bonded deposits on owned + ghost
         // rows, then one reverse_comm brings the ghost deposits home.
-        const std::size_t rows = static_cast<std::size_t>(F.n_atoms_);
+        const auto rows = static_cast<std::size_t>(F.n_atoms_);
         CKM(cudaMemsetAsync(F.atoms.fx, 0, rows * sizeof(fixed_t), st));
         CKM(cudaMemsetAsync(F.atoms.fy, 0, rows * sizeof(fixed_t), st));
         CKM(cudaMemsetAsync(F.atoms.fz, 0, rows * sizeof(fixed_t), st));
@@ -2079,7 +2128,7 @@ void MultiGpu::compute_forces(bool read_energy)
             cuda::throw_if_force_fault(frames_[s]);
             SystemScalars sc{};
             CKM(cudaMemcpy(&sc, frames_[s].scalars, sizeof(SystemScalars), cudaMemcpyDeviceToHost));
-            energy += acc_t(sc.energy);
+            energy += static_cast<acc_t>(sc.energy);
         }
         bonded_energy_ = energy;
     }
@@ -2103,6 +2152,7 @@ void MultiGpu::reneighbor()
     // tag maps and tuples all see the sorted rows. Grid dims mirror the
     // neighbor binning: binsize = 0.5*(cutoff+skin), dims = max(3, L/binsize).
     if (cell_sort_)
+    {
         timed(Phase::cell_sort, [&] {
             const double binsize = 0.5 * (force_cutoff_ + force_skin_);
             const int dx = std::max(3, static_cast<int>(box_L_[0] / binsize));
@@ -2115,6 +2165,7 @@ void MultiGpu::reneighbor()
                                        /*periodic=*/true, *sort_buf_[s], stream_(s));
             }
         });
+    }
     // Halo over cutoff+skin so ghosts cover the skin region — no
     // cross-boundary neighbor can appear before the next reneighbor.
     timed(Phase::build_halo, [&] { build_halo(force_cutoff_ + force_skin_); });
@@ -2144,7 +2195,7 @@ void MultiGpu::compute_lj_nlist()
         const cudaStream_t st = stream_(s);
         // The force kernel accumulates (fx[i] += ...), so zero first. Ghost
         // rows stay zero (owned-row pair force).
-        const std::size_t rows = static_cast<std::size_t>(F.n_atoms_);
+        const auto rows = static_cast<std::size_t>(F.n_atoms_);
         CKM(cudaMemsetAsync(F.atoms.fx, 0, rows * sizeof(fixed_t), st));
         CKM(cudaMemsetAsync(F.atoms.fy, 0, rows * sizeof(fixed_t), st));
         CKM(cudaMemsetAsync(F.atoms.fz, 0, rows * sizeof(fixed_t), st));
@@ -2160,9 +2211,8 @@ void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon
     setup_force_engine(cutoff, epsilon, sigma, skin);
     reneighbor();
     compute_lj_nlist();
-    const mixed_t dtr = static_cast<mixed_t>(dt);
-    if (reneigh_every < 1)
-        reneigh_every = 1;
+    const auto dtr = static_cast<mixed_t>(dt);
+    reneigh_every = std::max(reneigh_every, 1);
     auto timed = [&](Phase phase, auto&& fn) {
         const PhaseScope scope(*this, phase);
         fn();
@@ -2190,9 +2240,13 @@ void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon
                 }
             });
             if ((step + 1) % reneigh_every == 0)
+            {
                 timed(Phase::reneighbor, [&] { reneighbor(); });
+            }
             else
+            {
                 timed(Phase::forward_comm, [&] { forward_comm(); });
+            }
             timed(Phase::force, [&] { compute_lj_nlist(); });
             timed(Phase::vv_second, [&] {
                 for (int s = 0; s < count(); ++s)
@@ -2214,18 +2268,19 @@ void MultiGpu::run_nve_nlist(int steps, double dt, double cutoff, double epsilon
 void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every)
 {
     if (!engine_ready_ || bond_.empty())
+    {
         throw std::runtime_error("MultiGpu::run_nve_pe: call "
                                  "setup_force_engine + setup_bonded first");
+    }
     reneighbor();                          // migrate + halo + re-materialize topology + nlist
     compute_forces(/*read_energy=*/false); // initial pair + bonded force
-    const mixed_t dtw = static_cast<mixed_t>(dt);
+    const auto dtw = static_cast<mixed_t>(dt);
     // The MSU PE stage-1 deck integrates the UNRELAXED amorphous start-state
     // with a per-step displacement cap that tames the severe initial atom
     // overlap (plain velocity Verlet diverges within a few steps there). Unit:
     // Å.
-    constexpr mixed_t kNveLimitXmax = mixed_t(0.05);
-    if (reneigh_every < 1)
-        reneigh_every = 1;
+    constexpr auto kNveLimitXmax = static_cast<mixed_t>(0.05);
+    reneigh_every = std::max(reneigh_every, 1);
     auto timed = [&](Phase phase, auto&& fn) {
         const PhaseScope scope(*this, phase);
         fn();
@@ -2243,15 +2298,19 @@ void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every)
                     dm_.set_device(s);
                     // Rows stop at the frame's device owned count.
                     launch_nve_limit_initial(frames_[s], frames_[s].n_local_, ctx_[s].host_box, dtw,
-                                             mixed_t(ctx_[s].units.velocity_impulse.scale()), kNveLimitXmax, step,
-                                             stream_(s));
+                                             static_cast<mixed_t>(ctx_[s].units.velocity_impulse.scale()),
+                                             kNveLimitXmax, step, stream_(s));
                     CKM(cudaGetLastError());
                 }
             });
             if ((step + 1) % reneigh_every == 0)
+            {
                 timed(Phase::reneighbor, [&] { reneighbor(); });
+            }
             else
+            {
                 timed(Phase::forward_comm, [&] { forward_comm(); });
+            }
             timed(Phase::compute_forces, [&] { compute_forces(/*read_energy=*/false); });
             timed(Phase::integrate_final, [&] {
                 for (int s = 0; s < count(); ++s)
@@ -2260,8 +2319,8 @@ void MultiGpu::run_nve_pe(int steps, double dt, int reneigh_every)
                     // Owned forces are final after reverse_comm's adds, which
                     // precede this launch on the same stream.
                     launch_nve_limit_final(frames_[s], frames_[s].n_local_, dtw,
-                                           mixed_t(ctx_[s].units.velocity_impulse.scale()), kNveLimitXmax, step,
-                                           stream_(s));
+                                           static_cast<mixed_t>(ctx_[s].units.velocity_impulse.scale()), kNveLimitXmax,
+                                           step, stream_(s));
                     CKM(cudaGetLastError());
                 }
             });
@@ -2427,6 +2486,4 @@ void MultiGpu::gather(cpu::Frame& out) const
     }
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

@@ -50,7 +50,7 @@ nddo_water::Result cpu_twin(std::string_view method, cpu::Frame frame)
 {
     nddo_water::Result out;
     nddo_water::with_method<cpu::semiempirical::AM1, cpu::semiempirical::RM1, cpu::semiempirical::MNDO,
-                            cpu::semiempirical::PM3>(method, [&]<class M>() {
+                            cpu::semiempirical::PM3>(method, [&]<class M> {
         M m(0, 1);
         nddo_water::set_controls(m);
         out = m.calc_forces(frame);
@@ -66,7 +66,8 @@ void require_fp64()
 
 double free_device_bytes()
 {
-    std::size_t free = 0, total = 0;
+    std::size_t free = 0;
+    std::size_t total = 0;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
     return static_cast<double>(free);
 }
@@ -85,7 +86,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.cold",
     auto frame = nddo_water::water_cluster(waters);
     const auto method = nddo_water::method_of(s.variant());
     const auto twin = cpu_twin(method, frame);
-    with_cuda_method(method, [&]<class M>() {
+    with_cuda_method(method, [&]<class M> {
         auto fresh = [] {
             auto m = std::make_unique<M>(0, 1);
             nddo_water::set_controls(*m);
@@ -130,7 +131,7 @@ class MovingGeometry final : public cuda::Component
 {
   public:
     int step = 0;
-    std::string name() const override { return "benchmark_moving_geometry"; }
+    [[nodiscard]] std::string name() const override { return "benchmark_moving_geometry"; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         const int waters = ctx.frame.n_atoms() / 3;
@@ -198,7 +199,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces.resident",
     const auto method = nddo_water::method_of(s.variant());
     auto frame = nddo_water::water_cluster(waters);
     s.metric("device_free_before_bytes", free_device_bytes(), "bytes");
-    with_cuda_method(method, [&]<class M>() {
+    with_cuda_method(method, [&]<class M> {
         MovingGeometry geometry;
         M m(0, 1);
         nddo_water::set_controls(m);

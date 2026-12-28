@@ -55,18 +55,23 @@ __global__ void screened_exceptions(const ScreenedException* pairs, int count, c
 {
     const BoxGeometry<force_t> box = box_arg.current().as<force_t>();
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
-    acc_t e = 0, v[6] = {};
+    acc_t e = 0;
+    acc_t v[6] = {};
     DeferredForceAdds<6> adds;
     if (p < count)
     {
         const ScreenedException t = pairs[p];
-        const int i = t.i, j = t.j;
-        force_t dx = x[j] - x[i], dy = y[j] - y[i], dz = z[j] - z[i];
+        const int i = t.i;
+        const int j = t.j;
+        force_t dx = x[j] - x[i];
+        force_t dy = y[j] - y[i];
+        force_t dz = z[j] - z[i];
         box.min_image(dx, dy, dz);
         const force_t r2 = dx * dx + dy * dy + dz * dz;
         if (r2 > 0)
         {
-            force_t fr = 0, en = 0;
+            force_t fr = 0;
+            force_t en = 0;
             if constexpr (requires { Repulsion::screened(r2, alpha, t.lj_scale, table[t.ab]); })
             {
                 // Even scale zero must subtract the bare attraction supplied
@@ -98,10 +103,14 @@ __global__ void screened_exceptions(const ScreenedException* pairs, int count, c
                     }
                     else
                     {
-                        const force_t inv2 = 1 / r2, inv = 1 / sqrt(r2), ar = alpha / inv;
+                        const force_t inv2 = 1 / r2;
+                        const force_t inv = 1 / sqrt(r2);
+                        const force_t ar = alpha / inv;
                         const force_t qq = qqrd2e * q[i] * q[j] * inv;
                         const force_t screened = t.coul_scale - erf(ar);
-                        fr += qq * (screened + force_t(potentials::CoulKernel::kEwaldF) * ar * exp(-ar * ar)) * inv2;
+                        fr += qq *
+                              (screened + static_cast<force_t>(potentials::CoulKernel::kEwaldF) * ar * exp(-ar * ar)) *
+                              inv2;
                         en += qq * screened;
                     }
                 }
@@ -114,15 +123,15 @@ __global__ void screened_exceptions(const ScreenedException* pairs, int count, c
             adds.add(4, fy, j, f[1], fault);
             adds.add(5, fz, j, f[2], fault);
             if constexpr (Energy)
-                e = acc_t(en);
+                e = static_cast<acc_t>(en);
             if constexpr (Virial)
             {
-                v[0] = acc_t(fr * dx * dx);
-                v[1] = acc_t(fr * dy * dy);
-                v[2] = acc_t(fr * dz * dz);
-                v[3] = acc_t(fr * dx * dy);
-                v[4] = acc_t(fr * dx * dz);
-                v[5] = acc_t(fr * dy * dz);
+                v[0] = static_cast<acc_t>(fr * dx * dx);
+                v[1] = static_cast<acc_t>(fr * dy * dy);
+                v[2] = static_cast<acc_t>(fr * dz * dz);
+                v[3] = static_cast<acc_t>(fr * dx * dy);
+                v[4] = static_cast<acc_t>(fr * dx * dz);
+                v[5] = static_cast<acc_t>(fr * dy * dz);
             }
         }
     }
@@ -175,7 +184,8 @@ class ScreenedExceptions
         if (any_special)
         {
             const int nb = f.n_bonds();
-            std::vector<int> bi(nb), bj(nb);
+            std::vector<int> bi(nb);
+            std::vector<int> bj(nb);
             if (nb)
             {
                 ATV_CUDA_CHECK(cudaMemcpy(bi.data(), f.bonds.atomi, nb * sizeof(int), cudaMemcpyDeviceToHost));
@@ -189,7 +199,8 @@ class ScreenedExceptions
                 graph[bj[b]].push_back(bi[b]);
             }
         }
-        std::vector<int> offsets(n + 1), partners;
+        std::vector<int> offsets(n + 1);
+        std::vector<int> partners;
         std::vector<ScreenedException> pairs;
         for (int i = 0; i < n; ++i)
         {
@@ -198,15 +209,18 @@ class ScreenedExceptions
             std::vector<int> queue{i};
             for (std::size_t p = 0; p < queue.size(); ++p)
             {
-                const int u = queue[p], d = depth[u];
+                const int u = queue[p];
+                const int d = depth[u];
                 if (d == 3)
                     continue;
                 for (int j : graph[u])
-                    if (!depth.count(j))
+                {
+                    if (!depth.contains(j))
                     {
                         depth[j] = d + 1;
                         queue.push_back(j);
                     }
+                }
             }
             depth.erase(i);
             for (auto [j, d] : depth)
@@ -215,14 +229,15 @@ class ScreenedExceptions
                     continue; // an ordinary pair: stays in the tiles
                 partners.push_back(j);
                 if (i < j)
-                    pairs.push_back({i, j, types[i] * n_types + types[j], force_t(lj[d]), force_t(coul[d])});
+                    pairs.push_back({i, j, types[i] * n_types + types[j], static_cast<force_t>(lj[d]),
+                                     static_cast<force_t>(coul[d])});
             }
-            offsets[i + 1] = int(partners.size());
+            offsets[i + 1] = static_cast<int>(partners.size());
         }
         upload_rows(offsets_, offsets);
         upload_rows(partners_, partners);
         upload_rows(pairs_, pairs);
-        count_ = int(pairs.size());
+        count_ = static_cast<int>(pairs.size());
         blocks_ = count_ > 0 ? grid_size(count_) : 0;
     }
 
@@ -248,7 +263,7 @@ class ScreenedExceptions
     }
 
     /// @brief Partial slots the pass writes after the tiles.
-    int blocks() const { return blocks_; }
+    [[nodiscard]] int blocks() const { return blocks_; }
 
     /// @brief Enqueue the pass into the engine's extra partial slots.
     template <bool Energy, bool Virial, class Repulsion, class Engine, class Coeff>
@@ -261,8 +276,9 @@ class ScreenedExceptions
         screened_exceptions<Energy, Virial, Repulsion>
             <<<blocks_, kDefaultBlock, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
                 pairs_, count_, f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.charge, table, ctx.runtime.host_box,
-                force_t(alpha), force_t(ctx.runtime.units.coulomb_constant()), coul_cut2, f.atoms.fx, f.atoms.fy,
-                f.atoms.fz, f.force_fault, engine.partial(), engine.partial_stride(), engine.extra_offset());
+                static_cast<force_t>(alpha), static_cast<force_t>(ctx.runtime.units.coulomb_constant()), coul_cut2,
+                f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault, engine.partial(), engine.partial_stride(),
+                engine.extra_offset());
     }
 
   private:
@@ -281,16 +297,20 @@ inline std::vector<int> host_types(const Frame& f, const std::string& who)
     if (f.n_ghost() != 0)
         throw std::invalid_argument(who + ": single GPU required");
     if (n > 0 && !f.atoms.type)
+    {
         throw std::invalid_argument(who +
                                     ": the per-type LJ table needs the "
                                     "force-field type column; " +
                                     atom_field_how_to("type"));
+    }
     std::vector<int> types(n);
     if (n)
         ATV_CUDA_CHECK(cudaMemcpy(types.data(), f.atoms.type, n * sizeof(int), cudaMemcpyDeviceToHost));
     for (int t : types)
+    {
         if (t < 0)
             throw std::invalid_argument(who + ": atom types must be >= 0");
+    }
     return types;
 }
 
@@ -336,9 +356,11 @@ class ScreenedTiles
         for (std::size_t k = 0; k < host.size(); ++k)
         {
             const LJPairCoeff& c = table.pairs()[k];
-            host[k] = tile::TypedPairCoeff{
-                force_t(c.lj1),    force_t(c.lj2),  force_t(c.lj3),      force_t(c.lj4),       force_t(c.cut_ljsq),
-                force_t(c.offset), force_t(c.r4_a), force_t(c.r4_cutsq), force_t(c.r4_rc5inv), force_t(c.r4_e0)};
+            host[k] = tile::TypedPairCoeff{static_cast<force_t>(c.lj1),       static_cast<force_t>(c.lj2),
+                                           static_cast<force_t>(c.lj3),       static_cast<force_t>(c.lj4),
+                                           static_cast<force_t>(c.cut_ljsq),  static_cast<force_t>(c.offset),
+                                           static_cast<force_t>(c.r4_a),      static_cast<force_t>(c.r4_cutsq),
+                                           static_cast<force_t>(c.r4_rc5inv), static_cast<force_t>(c.r4_e0)};
         }
         upload_rows(table_, host);
         // Exceptions: the nearest bond-graph shell (1, 2, 3) of a pair
@@ -359,7 +381,8 @@ class ScreenedTiles
     {
         auto& f = ctx.frame;
         auto run = [&](auto e, auto v) {
-            constexpr bool E = decltype(e)::value, V = decltype(v)::value;
+            constexpr bool E = decltype(e)::value;
+            constexpr bool V = decltype(v)::value;
             tiles_.template tiles<E, V>(ctx, cut2);
             exceptions_.template launch<E, V, Repulsion>(ctx, tiles_, table_, alpha, coul_cut2);
             tiles_.template reduce<E, V>(ctx, energy_term(f.scalars, EnergyKind::Pair, E),
@@ -367,22 +390,31 @@ class ScreenedTiles
         };
         using T = std::true_type;
         using F = std::false_type;
-        const bool energy = ctx.energy_requested, virial = ctx.stress_requested;
+        const bool energy = ctx.energy_requested;
+        const bool virial = ctx.stress_requested;
         if (energy && virial)
+        {
             run(T{}, T{});
+        }
         else if (energy)
+        {
             run(T{}, F{});
+        }
         else if (virial)
+        {
             run(F{}, T{});
+        }
         else
+        {
             run(F{}, F{});
+        }
     }
 
     /// @brief Detach the exception masks while the neighbor list is alive.
     void retract(const DestroyContext& ctx) const { exceptions_.retract(ctx); }
 
-    int packed_tiles() const { return tiles_.packed_tiles(); }
-    int valid_tiles() const { return tiles_.valid_tiles(); }
+    [[nodiscard]] int packed_tiles() const { return tiles_.packed_tiles(); }
+    [[nodiscard]] int valid_tiles() const { return tiles_.valid_tiles(); }
 
   private:
     tile::TypedPairCoeff* table_ = nullptr;
@@ -398,11 +430,15 @@ inline bool screened_pair_ready(const LaunchContext& ctx, const std::string& who
     if (!p || p->num_clusters == 0)
         return false;
     if (p->cl_row_ptr == nullptr || p->generation == nullptr)
+    {
         throw std::runtime_error(who + ": run NeighborList before force "
                                        "evaluation");
+    }
     if (!ctx.runtime.md.exclusions_baked)
+    {
         throw std::runtime_error(who + ": NeighborList must bake exception masks "
                                        "before force evaluation");
+    }
     return true;
 }
 

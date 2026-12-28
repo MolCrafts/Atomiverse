@@ -36,9 +36,13 @@ __global__ void prepare_moments(Box box, Record<Result>* result, bool require_vo
     result->moment = {};
     const auto current = box.current();
     if (!supports_tilt<Result> && !current.ortho)
+    {
         result->triclinic = true;
+    }
     else if (require_volume && !(current.volume() > 0))
+    {
         result->invalid_volume = true;
+    }
 }
 
 template <class Result, class Apply>
@@ -61,11 +65,11 @@ __global__ void accumulate_moments(Frame::Atoms a, int n, Box box_arg, Record<Re
             if (supports_tilt<Result> && !box.ortho)
             {
                 for (int j = 0; j < 3; ++j)
-                    shift[d] += box.cell[3 * d + j] * double(image[j]);
+                    shift[d] += box.cell[3 * d + j] * static_cast<double>(image[j]);
             }
             else
             {
-                shift[d] = box.length(d) * double(image[d]);
+                shift[d] = box.length(d) * static_cast<double>(image[d]);
             }
         }
         m[0] = q * (load_position(a.x, a.x_corr, i) + shift[0]);
@@ -75,8 +79,10 @@ __global__ void accumulate_moments(Frame::Atoms a, int n, Box box_arg, Record<Re
     __shared__ MomentReduce::TempStorage storage;
     const Moment sum = MomentReduce(storage).Reduce(m, MomentAdd{});
     if (threadIdx.x == 0)
+    {
         for (int d = 0; d < 3; ++d)
             atomicAdd(&record->moment[d], sum[d]);
+    }
 }
 
 template <class Result, class Finish>
@@ -86,7 +92,7 @@ __global__ void finalize_moments(Box box, Record<Result>* result, Finish finish)
         finish(result->sample, result->moment, box.current().volume());
 }
 
-inline void require_positive_volume(double volume)
+static inline void require_positive_volume(double volume)
 {
     if (!(volume > 0))
         throw std::runtime_error("Itinerant polarization requires positive cell volume");
@@ -115,7 +121,7 @@ template <class Finish, class Apply>
 const Record<Result>* Polarization<Result>::reduce(const LaunchContext& ctx, Finish finish, Apply apply)
 {
     auto* device = records_.at(&ctx.runtime).get();
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int n = ctx.frame.n_local();
     const auto box = ctx.runtime.host_box;
     prepare_moments<<<1, 1, 0, stream>>>(box, device, finish.require_volume);

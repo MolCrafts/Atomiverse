@@ -15,11 +15,11 @@ TEST(CcDiis, MixAmplitudesRetriesSingularityAndTailOverflowAcrossWrap)
     {
         CcDiis state;
         double errors[8 * n], history[8 * n], out[n];
-    } host{}, *device;
+    } host{}, *device = nullptr;
     ASSERT_EQ(cudaSuccess, ATV::cuda::device_malloc(&device, sizeof(host)));
-    cudaStream_t stream;
-    cudaGraph_t graph;
-    cudaGraphExec_t exec;
+    cudaStream_t stream = nullptr;
+    cudaGraph_t graph = nullptr;
+    cudaGraphExec_t exec = nullptr;
     ASSERT_EQ(cudaSuccess, cudaStreamCreate(&stream));
     ASSERT_EQ(cudaSuccess, cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
     mix_amplitudes(&device->state, 8, n, device->errors, device->history, device->out, stream);

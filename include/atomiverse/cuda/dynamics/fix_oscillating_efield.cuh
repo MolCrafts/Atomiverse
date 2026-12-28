@@ -71,14 +71,14 @@ class FixOscillatingEfield : public cuda::Potential, public cuda::TimestepConsum
     }
     [[nodiscard]] double timestep() const noexcept { return timestep_; } ///< Timestep [run time].
 
-    std::string name() const override { return "fix_oscillating_efield"; }
+    [[nodiscard]] std::string name() const override { return "fix_oscillating_efield"; }
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Identify schedule changes at a run boundary.
     /// @return Hash of the six captured field parameters.
-    std::uint64_t graph_epoch() const override;
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::uint64_t graph_epoch() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }

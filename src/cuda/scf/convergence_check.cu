@@ -23,11 +23,7 @@ using cuda::prec_t;
 using cuda::real_t;
 using cuda::work_t;
 
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace cuda::scf::internal
 {
 
 namespace
@@ -62,20 +58,23 @@ __global__ void update_hf_converged(int* flag, prec_t* residual, prec_t* metrics
     metrics[0] = energy_ev;
     metrics[5] = delta_ha;
     *residual = orbital;
-    *flag = step > 0 && isfinite(energy_ev) && isfinite(delta_ha) && isfinite(density) && isfinite(orbital) &&
-            density < density_tol && delta_ha < energy_tol && orbital < orbital_limit;
+    *flag = static_cast<int>(step > 0 && isfinite(energy_ev) && isfinite(delta_ha) && isfinite(density) &&
+                             isfinite(orbital) && density < density_tol && delta_ha < energy_tol &&
+                             orbital < orbital_limit);
 }
 
 } // namespace
 
 void ConvergenceCheck::build(const SolverContext& ctx, SCFWorkspace& ws)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     if (cublas_handle_)
         throw std::logic_error("CUDA SCF convergence built twice without destroy");
     if (!(tol_ > 0) || !std::isfinite(tol_) || ws.n <= 0 || ws.n > std::numeric_limits<int>::max() / ws.n)
+    {
         throw std::invalid_argument("CUDA SCF convergence requires finite "
                                     "positive tol and valid matrix order");
+    }
     n_ = ws.n;
     try
     {
@@ -100,7 +99,7 @@ void ConvergenceCheck::reset(void* stream, double gradient_limit)
     // ±2 F_vo. Its Frobenius norm is sqrt(2) times the orbital gradient norm.
     orbital_limit_ = std::sqrt(tol_);
     if (gradient_limit > 0)
-        orbital_limit_ = std::min(orbital_limit_, std::sqrt(2.) * gradient_limit);
+        orbital_limit_ = std::min(orbital_limit_, std::numbers::sqrt2 * gradient_limit);
     reset_hf_convergence<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(d_metrics_);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -112,10 +111,12 @@ void ConvergenceCheck::step(const SolverContext& ctx, SCFWorkspace& ws, const pr
     if (!cublas_handle_ || !d_difference_ || !d_metrics_ || ws.n != n_ || !ws.P || !ws.P_old || !error_alpha ||
         !ws.d_residual || !ws.d_converged || !ctx.frame.scalars || beta != (density_beta != nullptr) ||
         beta != (old_density_beta != nullptr))
+    {
         throw std::invalid_argument("CUDA HF convergence requires prepared density, physical error and "
                                     "device control storage");
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    }
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
     check_blas(cublasSetStream(handle, stream));
     const int nn = n_ * n_;
     const std::size_t bytes = static_cast<std::size_t>(nn) * sizeof(prec_t);
@@ -129,15 +130,23 @@ void ConvergenceCheck::step(const SolverContext& ctx, SCFWorkspace& ws, const pr
     };
     density_norm(ws.P, ws.P_old, d_metrics_ + 1);
     if (beta)
+    {
         density_norm(density_beta, old_density_beta, d_metrics_ + 2);
+    }
     else
+    {
         ATV_CUDA_CHECK(cudaMemsetAsync(d_metrics_ + 2, 0, sizeof(prec_t), stream));
+    }
     check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_DEVICE));
     check_blas(detail::nrm2(handle, nn, error_alpha, 1, d_metrics_ + 3));
     if (beta)
+    {
         check_blas(detail::nrm2(handle, nn, error_beta, 1, d_metrics_ + 4));
+    }
     else
+    {
         ATV_CUDA_CHECK(cudaMemsetAsync(d_metrics_ + 4, 0, sizeof(prec_t), stream));
+    }
     // The eigensolver and C·Cᵀ leave each of the n² elements uncertain by some
     // roundings, so the density cannot settle below their Frobenius norm.
     const prec_t density_tol = std::max(static_cast<prec_t>(tol_), 16 * kRounding * n_);
@@ -161,7 +170,6 @@ void ConvergenceCheck::destroy()
     n_ = 0;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
+} // namespace cuda::scf::internal
+
 } // namespace ATV

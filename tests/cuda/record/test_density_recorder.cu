@@ -63,8 +63,10 @@ TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers)
     } // teardown drains the capture consumers
     std::string written;
     if (std::filesystem::is_directory(dir))
+    {
         for (const auto& entry : std::filesystem::directory_iterator(dir))
             written += entry.path().filename().string() + " ";
+    }
     ASSERT_EQ(written, cube.filename().string() + " ");
 
     std::ifstream in(cube);
@@ -72,21 +74,28 @@ TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers)
     std::getline(in, line);
     std::getline(in, line);
     int n_atoms = 0;
-    double ox = 0, oy = 0, oz = 0;
+    double ox = 0;
+    double oy = 0;
+    double oz = 0;
     ASSERT_TRUE(bool(in >> n_atoms >> ox >> oy >> oz));
     EXPECT_EQ(n_atoms, 2);
     const int want_dims[] = {6, 5, 4};
     for (int axis = 0; axis < 3; ++axis)
     {
         int n = 0;
-        double ax = 0, ay = 0, az = 0;
+        double ax = 0;
+        double ay = 0;
+        double az = 0;
         ASSERT_TRUE(bool(in >> n >> ax >> ay >> az));
         EXPECT_EQ(n, want_dims[axis]);
     }
     for (int a = 0; a < 2; ++a)
     {
         int z = 0;
-        double charge = 0, x = 0, y = 0, zz = 0;
+        double charge = 0;
+        double x = 0;
+        double y = 0;
+        double zz = 0;
         ASSERT_TRUE(bool(in >> z >> charge >> x >> y >> zz));
         EXPECT_EQ(z, 1);
     }

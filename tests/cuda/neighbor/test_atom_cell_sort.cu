@@ -17,6 +17,7 @@
 /// primitive permutes the per-atom bonded SoA which the single-GPU
 /// materialize leaves null.
 
+#include <algorithm>
 #include <cstdint>
 #include <gtest/gtest.h>
 #include <vector>
@@ -56,7 +57,7 @@ double lattice_coord(int idx, int n_side, double spacing, int axis)
 {
     const int stride = axis == 0 ? n_side * n_side : (axis == 1 ? n_side : 1);
     const int site = (idx / stride) % n_side;
-    return (double(site) + 0.5) * spacing + 1e-7 * double(idx) * (axis + 1);
+    return (static_cast<double>(site) + 0.5) * spacing + 1e-7 * static_cast<double>(idx) * (axis + 1);
 }
 
 /// A cubic lattice of n_side^3 atoms in a box split into dim^3 cells, with a
@@ -66,7 +67,7 @@ double lattice_coord(int idx, int n_side, double spacing, int axis)
 cpu::Frame make_bonded_lattice(int n_side, double spacing)
 {
     const int n = n_side * n_side * n_side;
-    const double box_len = double(n_side) * spacing;
+    const double box_len = static_cast<double>(n_side) * spacing;
 
     cpu::Frame frame(n);
     // Populate the wide bonded SoA directly (not via add_bond), so size the
@@ -101,7 +102,9 @@ cpu::Frame make_bonded_lattice(int n_side, double spacing)
 
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
+    {
         for (int iy = 0; iy < n_side; ++iy)
+        {
             for (int iz = 0; iz < n_side; ++iz)
             {
                 x[idx] = lattice_coord(idx, n_side, spacing, 0);
@@ -125,7 +128,7 @@ cpu::Frame make_bonded_lattice(int n_side, double spacing)
                 // Bonded SoA — partner tags are deterministic in idx so any
                 // mispermutation across arrays is observable. Every partner
                 // is an actual tag in the uploaded frame.
-                const TagInt t = static_cast<TagInt>(idx);
+                const auto t = static_cast<TagInt>(idx);
                 num_bond[idx] = 2;
                 for (int m = 0; m < MB; ++m)
                 {
@@ -154,6 +157,8 @@ cpu::Frame make_bonded_lattice(int n_side, double spacing)
                     special(idx, m) = (t * 400 + m) % n;
                 ++idx;
             }
+        }
+    }
     frame.box = cpu::Box::cubic(box_len);
     return frame;
 }
@@ -175,13 +180,14 @@ int host_cell_of(double x, double y, double z, double L, int dim)
         double f = q / L;
         f -= std::floor(f);
         int c = static_cast<int>(f * dim);
-        if (c < 0)
-            c = 0;
+        c = std::max(c, 0);
         if (c >= dim)
             c = dim - 1;
         return c;
     };
-    int cx = comp(x), cy = comp(y), cz = comp(z);
+    int cx = comp(x);
+    int cy = comp(y);
+    int cz = comp(z);
     return (cx * dim + cy) * dim + cz;
 }
 
@@ -193,7 +199,7 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell)
     const int n_side = 8; // 512 atoms across multiple cells
     const double spacing = 1.5;
     const int dim = 4; // 4^3 = 64 cells
-    const double L = double(n_side) * spacing;
+    const double L = static_cast<double>(n_side) * spacing;
 
     cpu::Frame frame = make_bonded_lattice(n_side, spacing);
     const int n = frame.nlocal();
@@ -202,7 +208,8 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell)
     cuda::materialize_per_atom_bonded(d, frame);
 
     AtomCellSortBuffers buf;
-    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L), dim, dim, dim, /*periodic=*/true, buf);
+    cell_sort_owned(d, static_cast<cuda::force_t>(L), static_cast<cuda::force_t>(L), static_cast<cuda::force_t>(L), dim,
+                    dim, dim, /*periodic=*/true, buf);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
     // Read back the sorted per-atom arrays.
@@ -220,13 +227,13 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell)
     auto h_type = read_back(d.atoms.type, n);
     auto h_species = read_back(d.atoms.atomic_number, n);
     auto h_charge = read_back(d.atoms.charge, n);
-    auto h_image = read_back(d.atoms.image, std::size_t(n) * 3);
+    auto h_image = read_back(d.atoms.image, static_cast<std::size_t>(n) * 3);
     auto h_num_bond = read_back(d.atoms.num_bond, n);
-    auto h_bond_atom = read_back(d.atoms.bond_atom, std::size_t(n) * MB);
-    auto h_bond_type = read_back(d.atoms.bond_type, std::size_t(n) * MB);
-    auto h_angle_atom = read_back(d.atoms.angle_atom, std::size_t(n) * 2 * MA);
-    auto h_dihedral_atom = read_back(d.atoms.dihedral_atom, std::size_t(n) * 3 * MD);
-    auto h_special = read_back(d.atoms.special, std::size_t(n) * MS);
+    auto h_bond_atom = read_back(d.atoms.bond_atom, static_cast<std::size_t>(n) * MB);
+    auto h_bond_type = read_back(d.atoms.bond_type, static_cast<std::size_t>(n) * MB);
+    auto h_angle_atom = read_back(d.atoms.angle_atom, static_cast<std::size_t>(n) * 2 * MA);
+    auto h_dihedral_atom = read_back(d.atoms.dihedral_atom, static_cast<std::size_t>(n) * 3 * MD);
+    auto h_special = read_back(d.atoms.special, static_cast<std::size_t>(n) * MS);
 
     // (c) cell index non-decreasing across sorted rows.
     int prev_cell = -1;
@@ -255,8 +262,11 @@ TEST(AtomCellSort, CellSortOwnedPermutesEveryArrayConsistentlyAndSortsByCell)
         const cuda::pos_t* h_pos[3] = {h_x.data(), h_y.data(), h_z.data()};
         for (int axis = 0; axis < 3; ++axis)
         {
-            cuda::pos_t hi, lo = cuda::pos_t(0);
-            cuda::split_position(cuda::mixed_t(StorageReal(lattice_coord(int(orig), n_side, spacing, axis))), hi, lo);
+            cuda::pos_t hi;
+            cuda::pos_t lo = cuda::pos_t(0);
+            cuda::split_position(static_cast<cuda::mixed_t>(static_cast<StorageReal>(
+                                     lattice_coord(static_cast<int>(orig), n_side, spacing, axis))),
+                                 hi, lo);
             EXPECT_EQ(h_pos[axis][k], hi) << "row " << k << " axis " << axis;
             if constexpr (cuda::kPositionCorrection)
                 EXPECT_EQ(h_corr[axis][k], lo) << "row " << k << " axis " << axis;
@@ -289,7 +299,7 @@ TEST(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn)
 {
     const int n_side = 4;
     const double spacing = 1.5;
-    const double L = double(n_side) * spacing;
+    const double L = static_cast<double>(n_side) * spacing;
     cpu::Frame frame = make_bonded_lattice(n_side, spacing);
     frame.block("atoms").erase(kAtom_atomic_number.key);
     const int n = frame.nlocal();
@@ -297,7 +307,8 @@ TEST(AtomCellSort, CellSortOwnedSkipsAbsentIdentityColumn)
     EXPECT_NE(d.atoms.type, nullptr);
     EXPECT_EQ(d.atoms.atomic_number, nullptr);
     AtomCellSortBuffers buf;
-    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L), 2, 2, 2, /*periodic=*/true, buf);
+    cell_sort_owned(d, static_cast<cuda::force_t>(L), static_cast<cuda::force_t>(L), static_cast<cuda::force_t>(L), 2,
+                    2, 2, /*periodic=*/true, buf);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     auto h_tag = read_back(d.atoms.tag, n);
     auto h_type = read_back(d.atoms.type, n);
@@ -312,7 +323,7 @@ TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray)
     const int n_side = 8;
     const double spacing = 1.5;
     const int dim = 4;
-    const double L = double(n_side) * spacing;
+    const double L = static_cast<double>(n_side) * spacing;
 
     cpu::Frame frame = make_bonded_lattice(n_side, spacing);
     const int n = frame.nlocal();
@@ -326,7 +337,8 @@ TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray)
     cuda::materialize_per_atom_bonded(d, frame);
 
     AtomCellSortBuffers buf;
-    cell_sort_owned(d, cuda::force_t(L), cuda::force_t(L), cuda::force_t(L), dim, dim, dim, true, buf);
+    cell_sort_owned(d, static_cast<cuda::force_t>(L), static_cast<cuda::force_t>(L), static_cast<cuda::force_t>(L), dim,
+                    dim, dim, true, buf);
     // Undo with the inverse produced by the sort.
     apply_permutation_owned(d, buf.inverse.data(), n, buf);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
@@ -353,7 +365,7 @@ TEST(AtomCellSort, ApplyPermutationOwnedInverseRestoresEveryArray)
         EXPECT_EQ(ha, hb);
     };
 
-    const std::size_t un = std::size_t(n);
+    const auto un = static_cast<std::size_t>(n);
     eq_r(d.atoms.x, ref.atoms.x, un);
     eq_r(d.atoms.y, ref.atoms.y, un);
     eq_r(d.atoms.z, ref.atoms.z, un);

@@ -21,16 +21,16 @@ class AngleCosineSquared : public Potential
     AngleCosineSquared& operator=(AngleCosineSquared&&) noexcept;
     /// @brief Identify this style.
     /// @return The squared cosine angle style name.
-    std::string name() const override { return "cosine_squared_angle"; }
+    [[nodiscard]] std::string name() const override { return "cosine_squared_angle"; }
     /// @brief Group bonded work in the profiler.
     /// @return The bond category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the angle force level for rRESPA.
     /// @return The angle term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
     /// @brief Report CUDA graph support.
     /// @return Always true.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Validate angle types and upload coefficients.
     /// @param ctx Setup context.
     void build(const BuildContext& ctx) override;

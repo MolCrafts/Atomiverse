@@ -10,7 +10,7 @@ using ATV::cuda::linalg::EigenSolver;
 TEST(EigenSolver, BuildRejectsMatrixIndexOverflow)
 {
     EigenSolver solver;
-    double dummy;
+    double dummy = 0.0;
     EXPECT_THROW(solver.build(46341, &dummy, &dummy, nullptr), std::invalid_argument);
 }
 
@@ -19,8 +19,8 @@ TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem)
     // S=diag(4,1), H={{8,2},{2,2}}, X=S^(-1/2). Check H C=S C e
     // after the X backtransform, without assuming eigenvector signs.
     double host[10] = {2, 1, 1, 2};
-    double* data;
-    int* info;
+    double* data = nullptr;
+    int* info = nullptr;
     ATV_CUDA_CHECK(cudaMalloc(&data, sizeof(host)));
     ATV_CUDA_CHECK(cudaMalloc(&info, 2 * sizeof(int)));
     ATV_CUDA_CHECK(cudaMemcpy(data, host, sizeof(host), cudaMemcpyHostToDevice));
@@ -30,7 +30,9 @@ TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem)
     ATV_CUDA_CHECK(cudaMemcpy(host, data, sizeof(host), cudaMemcpyDeviceToHost));
     for (int j = 0; j < 2; ++j)
     {
-        double x = 0.5 * host[4 + 2 * j], y = host[5 + 2 * j], e = host[8 + j];
+        double x = 0.5 * host[4 + 2 * j];
+        double y = host[5 + 2 * j];
+        double e = host[8 + j];
         EXPECT_NEAR(e, 1 + 2 * j, 1e-13);
         EXPECT_NEAR(8 * x + 2 * y, 4 * x * e, 1e-13);
         EXPECT_NEAR(2 * x + 2 * y, y * e, 1e-13);
@@ -57,8 +59,8 @@ TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange)
     // A sub-threshold coupling between blocks must not mix degenerate
     // eigenspaces while the order-one pivots are still being resolved.
     h[2] = 1e-18;
-    double* data;
-    int* info;
+    double* data = nullptr;
+    int* info = nullptr;
     ATV_CUDA_CHECK(cudaMalloc(&data, (2 * n * n + n) * sizeof(double)));
     ATV_CUDA_CHECK(cudaMalloc(&info, 2 * sizeof(int)));
     auto* vectors = data + n * n;
@@ -100,8 +102,8 @@ TEST(EigenSolver, LaunchKeepsFirstErrorUntilIndependentRun)
     for (int n : {2, 33, 257})
     {
         EigenSolver solver;
-        double* data;
-        int* info;
+        double* data = nullptr;
+        int* info = nullptr;
         ATV_CUDA_CHECK(cudaMalloc(&data, (2 * n * n + n) * sizeof(double)));
         ATV_CUDA_CHECK(cudaMalloc(&info, 3 * sizeof(int)));
         auto* vectors = data + n * n;

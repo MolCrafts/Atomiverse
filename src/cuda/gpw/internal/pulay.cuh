@@ -26,9 +26,13 @@ __global__ void residual_max(const T* err, int n, double* out)
     if (i < n)
     {
         if constexpr (std::is_same_v<T, double>)
+        {
             v = fabs(err[i]);
+        }
         else
+        {
             v = hypot(err[i].x, err[i].y);
+        }
     }
     using Max = cub::BlockReduce<double, kDefaultBlock>;
     __shared__ typename Max::TempStorage tmp;
@@ -47,9 +51,13 @@ __global__ void next_slot(History* ring, int depth, const ScfControl* control, d
     for (int j = 0; j < depth; ++j)
         gram[ring->latest * depth + j] = 0.;
     if (ring->count < depth)
+    {
         ++ring->count;
+    }
     else
+    {
         ring->start = (ring->start + 1) % depth;
+    }
 }
 
 __global__ void push_column(const History* ring, const ScfControl* control, const double* input, double* history,
@@ -70,21 +78,26 @@ __global__ void gram_row(const History* ring, const ScfControl* control, const d
 {
     if ((control && !control->updating()) || blockIdx.y >= ring->count)
         return;
-    const int i = ring->latest, j = (ring->start + blockIdx.y) % depth;
+    const int i = ring->latest;
+    const int j = (ring->start + blockIdx.y) % depth;
     double sum = 0;
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     double* row = partial + blockIdx.y * pitch;
     if (k < length)
         sum = step ? row[k * step] : history[i * stride + k] * history[j * stride + k];
     using Reduction = cub::BlockReduce<double, kDefaultBlock>;
-    __shared__ typename Reduction::TempStorage temp;
+    __shared__ Reduction::TempStorage temp;
     sum = Reduction(temp).Sum(sum);
     if (!threadIdx.x)
     {
         if (gridDim.x == 1)
+        {
             gram[i * depth + j] += weight * sum;
+        }
         else
+        {
             row[step ? k * step : blockIdx.x] = sum;
+        }
     }
 }
 
@@ -97,7 +110,8 @@ __global__ void solve_border(History* ring, const ScfControl* control, double* g
     if (control && !control->updating())
         return;
     ring->valid = false;
-    const int m = ring->count, n = m + 1;
+    const int m = ring->count;
+    const int n = m + 1;
     // Mirror once after all spin/k contributions to keep B symmetric.
     for (int j = 0; j < m; ++j)
     {
@@ -127,8 +141,10 @@ __global__ void solve_border(History* ring, const ScfControl* control, double* g
     {
         int p = k;
         for (int i = k + 1; i < n; ++i)
+        {
             if (fabs(a[i * n + k]) > fabs(a[p * n + k]))
                 p = i;
+        }
         if (a[p * n + k] == 0 || fabs(a[p * n + k]) < pivot_floor)
             return;
         if (p != k)

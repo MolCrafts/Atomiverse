@@ -162,7 +162,6 @@
 #include "atomiverse/cuda/minimize/lbfgs.cuh"
 #include "atomiverse/cuda/minimize/minimize.cuh"
 #include "atomiverse/cuda/minimize/sd.cuh"
-#include "atomiverse/cuda/potentials/bond_harmonic.cuh"
 #include "python_cg.h"
 #endif
 
@@ -177,9 +176,13 @@ struct FeneExpandBinding
         self.require_configurable();
         cuda::BondFeneExpand bond{p.coeffs_};
         if constexpr (requires { self.driver.set_bond(std::move(bond)); })
+        {
             self.driver.set_bond(std::move(bond));
+        }
         else
+        {
             self.driver.set_evaluator(std::move(bond));
+        }
     }
 };
 // Python CUDA MD mounts only classical fixed-charge terms. Native drivers
@@ -219,8 +222,10 @@ struct CudaEvaluateHandle
     void require_configurable() const
     {
         if (ran)
+        {
             throw std::runtime_error("Evaluate has already run; construct a "
                                      "new driver to change its plan");
+        }
     }
     void run(nb::object obj)
     {
@@ -232,8 +237,10 @@ struct CudaEvaluateHandle
         if (charging_work)
             require_charging_work_inputs(*frame, driver.units().name());
         if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
+        {
             throw std::runtime_error("Evaluate requires a charge "
                                      "column in frame['atoms']");
+        }
         if (requires_type && !has_molpy_column(*frame, "atoms", "type_id"))
             throw std::runtime_error("Evaluator requires type_id in frame['atoms']");
         auto work = cpu::from_molpy_for_run(*frame, driver.units().name());
@@ -387,7 +394,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
             self.requires_charge = true;
         },
         nb::arg("evaluator"));
-    auto damped = [&]<class CpuPair, class CudaPair>() {
+    auto damped = [&]<class CpuPair, class CudaPair> {
         cls.def(
             "set_evaluator",
             [](Handle& self, const ATV::python::DampedParams<CpuPair>& p) {
@@ -446,9 +453,13 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
             self.require_configurable();
             // ik differentiation, factors 2/3/5. Same alpha as CoulLong.
             if (p.mesh[0] > 0)
+            {
                 self.driver.set_evaluator(cuda::KSpacePPPM{p.alpha, p.mesh, p.order});
+            }
             else
+            {
                 self.driver.set_evaluator(cuda::KSpacePPPM{p.alpha, p.grid_spacing, p.order});
+            }
         },
         nb::arg("evaluator"));
 #endif
@@ -535,9 +546,11 @@ std::vector<std::array<double, 5>> cuda_multi_harmonic_rows(const cpu::task::Dih
     for (std::size_t t = 0; t < p.Cn.size(); ++t)
     {
         if (p.Cn[t].size() > 5)
+        {
             throw std::invalid_argument("CUDA DihedralMultiHarmonic: dihedral type " + std::to_string(t) + " has " +
                                         std::to_string(p.Cn[t].size()) +
                                         " coefficients; the CUDA kernel takes cos^0..cos^4 (five)");
+        }
         rows[t].fill(0.0);
         for (std::size_t k = 0; k < p.Cn[t].size(); ++k)
             rows[t][k] = p.Cn[t][k];
@@ -586,8 +599,10 @@ struct CudaMdHandle
     void require_configurable() const
     {
         if (ran)
+        {
             throw std::runtime_error("MD has already run; construct a new "
                                      "driver to change its plan");
+        }
     }
     void run(nb::object obj, BigInt steps)
     {
@@ -601,15 +616,21 @@ struct CudaMdHandle
         if (!charges.observers.empty())
         {
             if (!has_molpy_column(*frame, "atoms", "type_id"))
+            {
                 throw std::runtime_error("ElectrodeChargeObserver requires atoms.type_id. Add a "
                                          "UInt column of atom types before run().");
+            }
             if (!has_molpy_column(*frame, "atoms", "charge"))
+            {
                 throw std::runtime_error("ElectrodeChargeObserver requires atoms.charge. Add "
                                          "charges in the Frame's source units before run(), "
                                          "including explicit zeros.");
+            }
         }
         else if (requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
+        {
             throw std::runtime_error("MD requires a charge column in frame['atoms']");
+        }
         auto incoming = cpu::from_molpy_for_run(*frame, driver.units().name());
         if (!profiles.empty())
             Profile::validate_box(incoming);
@@ -691,24 +712,32 @@ struct CudaMdHandle
             frame_owner = obj;
         }
         if (steps > 0)
+        {
             for (const auto& profile : profiles)
                 profile->publish(*work);
+        }
         if (steps && !charges.observers.empty())
         {
             const auto& totals = charges.observers.back()->total_charges();
             MetaF64x3 prefix{};
             std::copy_n(totals.begin(), std::min(totals.size(), std::size_t{3}), prefix.begin());
             if (work->meta.contains(kElectrodeCharge.key))
+            {
                 work->meta.get(kElectrodeCharge) = prefix;
+            }
             else
+            {
                 work->meta.insert(kElectrodeCharge, prefix);
+            }
         }
         cpu::to_molpy(*work, *frame);
         const auto returned = cpu::from_molpy(*frame);
         written_back_valid = units::frame_profile(returned) != driver.units().name();
         if (written_back_valid)
+        {
             written_back.capture(cpu::from_molpy_for_run(*frame, driver.units().name()),
                                  cpu::FrameInputSnapshot::state_input);
+        }
         soft_run.success = true;
         ran = true;
     }
@@ -832,18 +861,22 @@ struct CudaMinimizeHandle
     static void require_compatible(bool conflict)
     {
         if (conflict)
+        {
             throw nb::value_error("CUDA CG and FIRE require harmonic bonds "
                                   "only, as do AnisotropicCellRelax and "
                                   "JointIsotropicRelax. LBFGS "
                                   "requires classical forces. Use "
                                   "SteepestDescent for electronic evaluators.");
+        }
     }
     bool ran = false;
     void require_configurable() const
     {
         if (ran)
+        {
             throw std::runtime_error("Minimize has already run; construct a "
                                      "new driver to change its plan");
+        }
     }
     cpu::task::TaskResult run(nb::object obj, BigInt steps)
     {
@@ -856,7 +889,7 @@ struct CudaMinimizeHandle
                                                plan == Plan::Steepest ? cpu::internal::FixedAtoms::import_mask
                                                                       : cpu::internal::FixedAtoms::reject,
                                                has_pair || has_electronic ? SpecialList::build : SpecialList::omit);
-        BigInt iterations;
+        BigInt iterations = 0;
         {
             nb::gil_scoped_release release;
             iterations = driver.run(work, steps);
@@ -1034,11 +1067,11 @@ void bind_cuda(nb::module_& m)
         "set_evaluator",
         [](CudaMdHandle& self, Spring& spring) {
             self.require_configurable();
-            if (self.attached_springs.contains(&spring))
+            if (CudaMdHandle::attached_springs.contains(&spring))
                 throw nb::value_error("FixSpringSelf already attached to MD");
             self.driver.set_evaluator_ref(spring);
             self.springs.push_back(&spring);
-            self.attached_springs.insert(&spring);
+            CudaMdHandle::attached_springs.insert(&spring);
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.attr("_integration_epsilon") = std::numeric_limits<cuda::mixed_t>::epsilon();
@@ -1326,8 +1359,10 @@ void bind_cuda(nb::module_& m)
             [](CudaMdHandle& self, std::int64_t nfirst, std::int64_t nlast) {
                 self.require_configurable();
                 if (!self.langevin && !self.npt)
+                {
                     throw std::runtime_error("set_run_span requires a Langevin thermostat or a "
                                              "NoseHooverNH integrator");
+                }
                 if (nlast <= nfirst)
                     throw std::invalid_argument("run span nlast must be greater than nfirst");
                 if (self.langevin)
@@ -1405,8 +1440,10 @@ void bind_cuda(nb::module_& m)
                 // set_thermo; cuda::Thermo prints from the shared capture
                 // buffer's worker, never a stepping-thread sync.
                 if (self.ran)
+                {
                     throw std::runtime_error("set_thermo: MD has already run; construct a new MD "
                                              "to change the configuration.");
+                }
                 self.driver.set_thermo(every, std::move(keywords));
             },
             nb::arg("every"), nb::arg("keywords") = std::vector<std::string>{},
@@ -1458,7 +1495,7 @@ void bind_cuda(nb::module_& m)
             "set_optimizer",
             [](CudaMinimizeHandle& self, const cpu::task::JointIsotropicRelaxParams& p) {
                 self.require_configurable();
-                self.require_compatible(self.has_electronic);
+                CudaMinimizeHandle::require_compatible(self.has_electronic);
                 self.require_no_pair();
                 cuda::minimizer::JointIsotropicRelax cell{p.P_target, p.atom_step};
                 cell.set_cell_step(p.alpha0, p.max_scale, p.bulk_mod);
@@ -1470,7 +1507,7 @@ void bind_cuda(nb::module_& m)
             "set_optimizer",
             [](CudaMinimizeHandle& self, const cpu::task::AnisotropicCellRelaxParams& p) {
                 self.require_configurable();
-                self.require_compatible(self.has_electronic);
+                CudaMinimizeHandle::require_compatible(self.has_electronic);
                 self.require_no_pair();
                 cuda::minimizer::AnisotropicCellRelax cell{p.P_target};
                 cell.set_cell_step(p.alpha0, p.max_scale, p.bulk_mod);
@@ -1483,7 +1520,7 @@ void bind_cuda(nb::module_& m)
             "set_optimizer",
             [](CudaMinimizeHandle& self, const cpu::task::LBFGSParams& p) {
                 self.require_configurable();
-                self.require_compatible(self.has_electronic);
+                CudaMinimizeHandle::require_compatible(self.has_electronic);
                 cuda::minimizer::LBFGS optimizer{p.memory, p.alpha0, p.max_ls};
                 optimizer.set_line_search();
                 self.driver.set_optimizer(std::move(optimizer));
@@ -1494,7 +1531,7 @@ void bind_cuda(nb::module_& m)
             "set_optimizer",
             [](CudaMinimizeHandle& self, const cpu::task::FIREParams& p) {
                 self.require_configurable();
-                self.require_compatible(self.has_electronic);
+                CudaMinimizeHandle::require_compatible(self.has_electronic);
                 self.require_no_pair();
                 cuda::minimizer::FIRE fire;
                 fire.set_timestep(p.dt0, p.dt_max);
@@ -1510,9 +1547,11 @@ void bind_cuda(nb::module_& m)
             [](CudaMinimizeHandle& self, const ATV::python::PythonCG& p) {
                 self.require_configurable();
                 if (!p.fixed_fletcher_reeves)
+                {
                     throw nb::type_error("CUDA CG requires fixed_fletcher_reeves=True. "
                                          "The CPU line search is unavailable.");
-                self.require_compatible(self.has_electronic);
+                }
+                CudaMinimizeHandle::require_compatible(self.has_electronic);
                 self.require_no_pair();
                 self.driver.set_optimizer(
                     cuda::minimizer::CG{p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves});

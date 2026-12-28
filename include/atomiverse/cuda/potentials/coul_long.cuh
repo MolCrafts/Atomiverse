@@ -15,9 +15,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/potentials/pair.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Real-space screened Coulomb force/energy (Ewald/PME real part).
@@ -36,12 +34,13 @@ class CoulLong : public Pair, public LongRangeParticipant, public CurvatureSourc
     CoulLong(CoulLong&&) noexcept;
     CoulLong& operator=(CoulLong&&) noexcept;
 
-    std::string name() const override { return "coul/long"; }
-    bool graph_capturable() const override { return true; }
-    const LongRangeParticipant* as_long_range_participant() const override { return this; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] std::string name() const override { return "coul/long"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::RealSpace, AccReal(alpha_), AccReal(pair_cutoff()), AccReal(0)};
+        return {LongRangeRole::RealSpace, static_cast<AccReal>(alpha_), static_cast<AccReal>(pair_cutoff()),
+                static_cast<AccReal>(0)};
     }
 
     CurvatureSource* as_curvature_source() override { return this; }
@@ -63,5 +62,4 @@ class CoulLong : public Pair, public LongRangeParticipant, public CurvatureSourc
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

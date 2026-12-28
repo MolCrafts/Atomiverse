@@ -22,13 +22,7 @@
 #include <memory>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Max GTH local C_k coefficients packed for one atom (GTH ≤ 5).
@@ -77,10 +71,10 @@ struct DeviceCbgView
 /// @param d_forces Device forces 3*n_atoms [Hartree/Bohr], accumulated.
 /// @param stream  CUDA stream (null ⇒ default).
 /// @param fraction Optional zeroed residual words, one per output lane.
-void accumulate_grid_veff_forces_device(const CollocateGridDesc& grid, const DeviceCbgView& cbg,
-                                        const DeviceCbgView& cbgd, const double* d_veff, const double* d_P, int nb,
-                                        const int* d_owner, double* d_forces, cudaStream_t stream = nullptr,
-                                        unsigned long long* fraction = nullptr);
+static void accumulate_grid_veff_forces_device(const CollocateGridDesc& grid, const DeviceCbgView& cbg,
+                                               const DeviceCbgView& cbgd, const double* d_veff, const double* d_P,
+                                               int nb, const int* d_owner, double* d_forces,
+                                               cudaStream_t stream = nullptr, unsigned long long* fraction = nullptr);
 
 /// @brief Ionic core Hellmann–Feynman: F_A += w Σ_g V_es ∂n_c^A/∂R_A.
 ///
@@ -157,18 +151,15 @@ class GpwForceWorkspace
     /// the fine grid, or null when the local potential is not on the grid.
     void evaluate(const double* d_P, const double* d_W, const double* d_v_es, const double* d_rho,
                   const GridTerm& grid_term);
-    const double* d_forces() const;
-    const double* d_rho() const;
-    std::size_t geometry_bytes() const;
-    std::size_t scratch_bytes() const;
-    std::size_t ao_entries() const;
+    [[nodiscard]] const double* d_forces() const;
+    [[nodiscard]] const double* d_rho() const;
+    [[nodiscard]] std::size_t geometry_bytes() const;
+    [[nodiscard]] std::size_t scratch_bytes() const;
+    [[nodiscard]] std::size_t ao_entries() const;
 
   private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

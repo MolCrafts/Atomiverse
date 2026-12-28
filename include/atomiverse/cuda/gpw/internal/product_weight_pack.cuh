@@ -15,13 +15,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstddef>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Device slice of `cpu::gpw::PrimRef` for weight, scatter and force.
@@ -135,10 +129,10 @@ class ProductWeightPackDevice
     /// @brief Free device memory.
     void destroy();
 
-    bool built() const { return built_; }
-    int nb() const { return nb_; }
+    [[nodiscard]] bool built() const { return built_; }
+    [[nodiscard]] int nb() const { return nb_; }
     double* d_V() { return d_V_; }
-    const double* d_V() const { return d_V_; }
+    [[nodiscard]] const double* d_V() const { return d_V_; }
 
   private:
     void ensure_built_() const;
@@ -156,8 +150,8 @@ class ProductWeightPackDevice
 };
 
 /// @brief Host→device geometry conversion (one product).
-inline DeviceProductGeom to_device_geom(double p, const double pc[3], const double ra[3], const double rb[3],
-                                        const int la[3], const int lb[3], int ua, int ub, double k)
+static inline DeviceProductGeom to_device_geom(double p, const double pc[3], const double ra[3], const double rb[3],
+                                               const int la[3], const int lb[3], int ua, int ub, double k)
 {
     DeviceProductGeom g;
     g.p = p;
@@ -175,7 +169,4 @@ inline DeviceProductGeom to_device_geom(double p, const double pc[3], const doub
     return g;
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

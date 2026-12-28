@@ -19,9 +19,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 struct LaunchContext;
@@ -80,7 +78,7 @@ class ExternalDrive
 
     /// @brief Changes whenever `subtract_drive_force` would enqueue different
     ///        kernel arguments; a consumer folds it into its `graph_epoch()`.
-    virtual std::uint64_t drive_epoch() const { return 0; }
+    [[nodiscard]] virtual std::uint64_t drive_epoch() const { return 0; }
 };
 
 /// @brief A component that needs every curvature source and drive of its
@@ -97,5 +95,4 @@ class CurvatureConsumer
                                      std::vector<const ExternalDrive*> drives) = 0;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

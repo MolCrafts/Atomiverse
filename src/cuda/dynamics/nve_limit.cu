@@ -11,11 +11,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace
@@ -50,7 +46,7 @@ __global__ void initial_integrate_limit(pos_t* __restrict__ x, pos_t* __restrict
     // Zero mass: a virtual site, placed from its parents (`check_frame`).
     if (i >= n || (live != nullptr && i >= *live) || mass[i] == 0)
         return;
-    const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
+    const mixed_t scale = static_cast<mixed_t>(0.5) * dt * ftm2v / mass[i];
     mixed_t vxi = vx[i] + scale * decode_force<mixed_t>(fx[i]);
     mixed_t vyi = vy[i] + scale * decode_force<mixed_t>(fy[i]);
     mixed_t vzi = vz[i] + scale * decode_force<mixed_t>(fz[i]);
@@ -81,7 +77,7 @@ __global__ void final_integrate_limit(mixed_t* __restrict__ vx, mixed_t* __restr
     // Zero mass: a virtual site, placed from its parents (`check_frame`).
     if (i >= n || (live != nullptr && i >= *live) || mass[i] == 0)
         return;
-    const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
+    const mixed_t scale = static_cast<mixed_t>(0.5) * dt * ftm2v / mass[i];
     mixed_t vxi = vx[i] + scale * decode_force<mixed_t>(fx[i]);
     mixed_t vyi = vy[i] + scale * decode_force<mixed_t>(fy[i]);
     mixed_t vzi = vz[i] + scale * decode_force<mixed_t>(fz[i]);
@@ -124,17 +120,20 @@ void NVELimit::check_frame(const cpu::Frame& frame, int massless_sites) const
 
 void NVELimit::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int n = ctx.frame.n_atoms();
     if (ctx.at(ATV::md::Phase::initial_integrate))
-        launch_nve_limit_initial(ctx.frame, n, ctx.runtime.host_box, mixed_t(dt_),
-                                 mixed_t(ctx.runtime.units.velocity_impulse.scale()), mixed_t(xmax_), ctx.step, stream,
-                                 ctx.runtime.device_step);
+    {
+        launch_nve_limit_initial(ctx.frame, n, ctx.runtime.host_box, static_cast<mixed_t>(dt_),
+                                 static_cast<mixed_t>(ctx.runtime.units.velocity_impulse.scale()),
+                                 static_cast<mixed_t>(xmax_), ctx.step, stream, ctx.runtime.device_step);
+    }
     else
-        launch_nve_limit_final(ctx.frame, n, mixed_t(dt_), mixed_t(ctx.runtime.units.velocity_impulse.scale()),
-                               mixed_t(xmax_), ctx.step, stream, ctx.runtime.device_step);
+    {
+        launch_nve_limit_final(ctx.frame, n, static_cast<mixed_t>(dt_),
+                               static_cast<mixed_t>(ctx.runtime.units.velocity_impulse.scale()),
+                               static_cast<mixed_t>(xmax_), ctx.step, stream, ctx.runtime.device_step);
+    }
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

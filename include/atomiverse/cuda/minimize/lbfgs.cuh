@@ -49,11 +49,7 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 /// @brief L-BFGS Optimizer component (two-loop recursion on device).
@@ -93,15 +89,15 @@ class LBFGS : public cuda::Optimizer
 
     /// @brief Component name.
     /// @return "lbfgs".
-    std::string name() const override { return "lbfgs"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "lbfgs"; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role of this component.
     /// @return ComponentRole::Optimizer.
     /* role via Optimizer base */
 
     /// @brief Default bindings: direction, bounded line search, measurement.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
@@ -118,10 +114,10 @@ class LBFGS : public cuda::Optimizer
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Max force magnitude at the latest convergence check.
-    double max_force() const { return conv_.max_force(); }
+    [[nodiscard]] double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     int memory_;    ///< Correction-pair capacity.
@@ -177,6 +173,4 @@ class LBFGS : public cuda::Optimizer
     std::vector<ATV::minimizer::OptRecord> trace_;
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

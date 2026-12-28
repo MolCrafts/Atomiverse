@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -76,15 +77,14 @@ __global__ void add_one_k(cuda::fixed_t* fx, cuda::fixed_t* fy, cuda::fixed_t* f
 class AddOne : public cuda::Component
 {
   public:
-    std::string name() const override { return "add_one"; }
+    [[nodiscard]] std::string name() const override { return "add_one"; }
     void launch(const cuda::LaunchContext& ctx) override
     {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         auto& frame = ctx.frame;
         int block = 256;
-        int grid = (static_cast<int>(ctx.frame.n_atoms()) + block - 1) / block;
-        if (grid < 1)
-            grid = 1;
+        int grid = (ctx.frame.n_atoms() + block - 1) / block;
+        grid = std::max(grid, 1);
         add_one_k<<<grid, block, 0, stream>>>(frame.atoms.fx, frame.atoms.fy, frame.atoms.fz, unit_force_word(),
                                               frame.force_fault, frame.atoms.d_size);
     }
@@ -94,7 +94,7 @@ __global__ void double_vel_k(cuda::mixed_t* vx, const int* n_ptr)
 {
     int idx = blockIdx.x * blockDim.x + threadIdx.x;
     if (idx < *n_ptr)
-        vx[idx] *= cuda::mixed_t(2);
+        vx[idx] *= static_cast<cuda::mixed_t>(2);
 }
 
 __global__ void level_force_k(cuda::fixed_t* force, cuda::ForceFault* fault, double value)
@@ -106,11 +106,11 @@ class LevelForce : public cuda::Component
 {
   public:
     LevelForce(md::RespaTerm term, double value) : term_(term), value_(value) {}
-    std::string name() const override { return "level_force"; }
-    std::optional<md::RespaTerm> respa_term() const override { return term_; }
+    [[nodiscard]] std::string name() const override { return "level_force"; }
+    [[nodiscard]] std::optional<md::RespaTerm> respa_term() const override { return term_; }
     void launch(const cuda::LaunchContext& ctx) override
     {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         level_force_k<<<1, 1, 0, stream>>>(ctx.frame.atoms.fz, ctx.frame.force_fault, value_);
     }
 
@@ -122,16 +122,15 @@ class LevelForce : public cuda::Component
 class DoubleVel : public cuda::Component
 {
   public:
-    std::string name() const override { return "double_vel"; }
-    Scheduling scheduling() const override { return Scheduling::deferrable; }
+    [[nodiscard]] std::string name() const override { return "double_vel"; }
+    [[nodiscard]] Scheduling scheduling() const override { return Scheduling::deferrable; }
     void launch(const cuda::LaunchContext& ctx) override
     {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         auto& frame = ctx.frame;
         int block = 256;
-        int grid = (static_cast<int>(ctx.frame.n_atoms()) + block - 1) / block;
-        if (grid < 1)
-            grid = 1;
+        int grid = (ctx.frame.n_atoms() + block - 1) / block;
+        grid = std::max(grid, 1);
         double_vel_k<<<grid, block, 0, stream>>>(frame.atoms.vx, frame.atoms.d_size);
     }
 };
@@ -139,16 +138,15 @@ class DoubleVel : public cuda::Component
 class FreqDoubler : public cuda::Component
 {
   public:
-    std::string name() const override { return "freq_doubler"; }
-    int frequency() const override { return 3; }
+    [[nodiscard]] std::string name() const override { return "freq_doubler"; }
+    [[nodiscard]] int frequency() const override { return 3; }
     void launch(const cuda::LaunchContext& ctx) override
     {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         auto& frame = ctx.frame;
         int block = 256;
-        int grid = (static_cast<int>(ctx.frame.n_atoms()) + block - 1) / block;
-        if (grid < 1)
-            grid = 1;
+        int grid = (ctx.frame.n_atoms() + block - 1) / block;
+        grid = std::max(grid, 1);
         double_vel_k<<<grid, block, 0, stream>>>(frame.atoms.vx, frame.atoms.d_size);
     }
 };
@@ -158,8 +156,8 @@ class FreqDoubler : public cuda::Component
 class CapturedAddOne : public AddOne
 {
   public:
-    std::string name() const override { return "captured_add_one"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "captured_add_one"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         ++host_launches;
@@ -173,9 +171,9 @@ class CapturedAddOne : public AddOne
 class RequestProbe : public cuda::Component
 {
   public:
-    std::string name() const override { return "request_probe"; }
-    bool provides_force() const override { return true; }
-    std::uint64_t graph_epoch() const override { return epoch; }
+    [[nodiscard]] std::string name() const override { return "request_probe"; }
+    [[nodiscard]] bool provides_force() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return epoch; }
     std::uint64_t epoch = 0;
     void launch(const cuda::LaunchContext& ctx) override
     {
@@ -192,7 +190,7 @@ class RequestProbe : public cuda::Component
 class HistoryProbe : public cuda::Component, public EvaluationHistory
 {
   public:
-    std::string name() const override { return "history_probe"; }
+    [[nodiscard]] std::string name() const override { return "history_probe"; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         auto& transaction = *ctx.runtime.exec.evaluation_transaction;
@@ -222,8 +220,8 @@ class BorrowedProbe : public cuda::Component
 {
   public:
     explicit BorrowedProbe(std::string label) : label_(std::move(label)) {}
-    std::string name() const override { return label_; }
-    void launch(const cuda::LaunchContext&) override
+    [[nodiscard]] std::string name() const override { return label_; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override
     {
         ++launches;
         if (fail_launch)
@@ -240,7 +238,7 @@ class BorrowedNode : public cuda::Driver<evaluate::Phase>, public cuda::DriverNo
 {
   public:
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override { build_borrowed_(ctx, frame); }
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int) override
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int /*budget*/) override
     {
         step_borrowed_(ctx, frame, iteration);
         ++iteration;
@@ -266,15 +264,15 @@ struct Session
 class InputProbe : public cuda::Component
 {
   public:
-    std::string name() const override { return "input_probe"; }
-    void build(const cuda::BuildContext&) override { ++builds; }
-    void launch(const cuda::LaunchContext&) override { ++launches; }
-    void destroy(const cuda::DestroyContext&) override { ++destroys; }
-    bool supports_input_changes(InputChange changes) const override
+    [[nodiscard]] std::string name() const override { return "input_probe"; }
+    void build(const cuda::BuildContext& /*ctx*/) override { ++builds; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override { ++launches; }
+    void destroy(const cuda::DestroyContext& /*ctx*/) override { ++destroys; }
+    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
     {
         return identity || Component::supports_input_changes(changes);
     }
-    void invalidate_inputs(InputChange changes, const cuda::BuildContext&) override
+    void invalidate_inputs(InputChange changes, const cuda::BuildContext& /*unused*/) override
     {
         ++invalidations;
         seen = changes;
@@ -314,8 +312,8 @@ class DemandProbe : public cuda::Observer
         : demand_(demand), seen_(std::move(seen))
     {
     }
-    std::string name() const override { return "demand_probe"; }
-    cuda::EvaluationDemand demand() const override { return demand_; }
+    [[nodiscard]] std::string name() const override { return "demand_probe"; }
+    [[nodiscard]] cuda::EvaluationDemand demand() const override { return demand_; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         seen_->push_back({ctx.step, ctx.energy_requested, ctx.stress_requested});
@@ -328,12 +326,15 @@ class DemandProbe : public cuda::Observer
 
 cpu::Frame make_lattice()
 {
-    const int side = 6, n = side * side * side;
+    const int side = 6;
+    const int n = side * side * side;
     const double spacing = 3.9;
     cpu::Frame frame(n);
     int i = 0;
     for (int x = 0; x < side; ++x)
+    {
         for (int y = 0; y < side; ++y)
+        {
             for (int z = 0; z < side; ++z, ++i)
             {
                 frame.span(kAtom_x)[i] = (x + 0.5) * spacing;
@@ -346,6 +347,8 @@ cpu::Frame make_lattice()
                 frame.span(kAtom_vy)[i] = 0.002 * ((i * 3) % 5 - 2);
                 frame.span(kAtom_vz)[i] = 0.002 * ((i * 11) % 5 - 2);
             }
+        }
+    }
     frame.box = cpu::Box::cubic(side * spacing);
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, frame.nlocal());
@@ -371,7 +374,8 @@ TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels)
         frame.span(kAtom_tag)[0] = 41;
         frame.box = cpu::Box::cubic(10.);
         md::Respa schedule({2});
-        LevelForce inner(md::RespaTerm::bond, sign * 1.e6), outer(md::RespaTerm::pair, sign * outer_force);
+        LevelForce inner(md::RespaTerm::bond, sign * 1.e6);
+        LevelForce outer(md::RespaTerm::pair, sign * outer_force);
         PlanBuilder<cuda::Component> builder;
         builder.add({slot_of(md::Phase::force), 0, &inner});
         builder.add({slot_of(md::Phase::force), 1, &outer});
@@ -385,7 +389,8 @@ TEST(Backend, PrepareRunRejectsOverflowOnlyInSumOfRespaLevels)
         backend.build_components();
         backend.prepare_run(0);
         backend.sync();
-        cuda::fixed_t retained{}, last_level{};
+        cuda::fixed_t retained{};
+        cuda::fixed_t last_level{};
         ASSERT_TRUE(cuda::encode_force(sign * outer_force, last_level));
         ASSERT_EQ(cudaMemcpy(&retained, backend.frame().atoms.fz, sizeof(retained), cudaMemcpyDeviceToHost),
                   cudaSuccess);
@@ -522,14 +527,17 @@ TEST(Backend, StepRecordsComponentSitesOfGraphedSteps)
     // Captured once per ring instance, replayed for the remaining steps.
     EXPECT_LT(adder.host_launches, kSteps);
     const Profile& profile = backend.profile();
-    std::uint64_t calls = 0, launches = 0;
+    std::uint64_t calls = 0;
+    std::uint64_t launches = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         if (profile.key(static_cast<SiteId>(i)).component == "captured_add_one")
         {
             const auto id = static_cast<SiteId>(i);
             calls += profile.stat(id).calls;
             launches += profile.metrics(id)[static_cast<std::size_t>(Metric::launches)];
         }
+    }
     EXPECT_EQ(calls, static_cast<std::uint64_t>(kSteps));
     // Host enqueues are counted apart from timed calls: replays add none.
     EXPECT_LT(launches, calls);
@@ -599,13 +607,13 @@ TEST(Backend, BuildPlanCountsComponentAllocationsOnItsSite)
     class Allocating : public AddOne
     {
       public:
-        std::string name() const override { return "allocating"; }
-        void build(const cuda::BuildContext&) override
+        [[nodiscard]] std::string name() const override { return "allocating"; }
+        void build(const cuda::BuildContext& /*ctx*/) override
         {
             ATV_CUDA_CHECK(cuda::device_malloc(&a_, 256));
             ATV_CUDA_CHECK(cuda::device_malloc(&b_, 64));
         }
-        void destroy(const cuda::DestroyContext&) override
+        void destroy(const cuda::DestroyContext& /*ctx*/) override
         {
             cudaFree(a_);
             cudaFree(b_);
@@ -666,8 +674,10 @@ TEST(Backend, StepCountsFaultWordCopiesOnRuntimeSite)
     const Profile& profile = backend.profile();
     std::uint64_t bytes = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         if (profile.key(static_cast<SiteId>(i)).path() == "md/runtime/fault_poll")
             bytes += profile.metrics(static_cast<SiteId>(i))[static_cast<std::size_t>(Metric::bytes_d2h)];
+    }
     EXPECT_EQ(bytes, sizeof(unsigned));
     backend.shutdown();
 }

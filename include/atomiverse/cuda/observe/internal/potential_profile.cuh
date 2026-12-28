@@ -13,9 +13,9 @@ class PotentialProfile final : public Observer
 {
   public:
     explicit PotentialProfile(cpu::PotentialProfile& result) : result_(result) {}
-    std::string name() const override { return result_.name(); }
-    std::vector<DefaultBinding> default_bindings() const override { return result_.default_bindings(); }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return result_.name(); }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override { return result_.default_bindings(); }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void on_retrieve(const BuildContext& ctx) override;

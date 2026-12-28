@@ -144,7 +144,8 @@ TEST(AoDiisEigenDevice, ResidualDeviceCapturesDenseGemmInConditionalNode)
     std::vector<double> identity(n * n);
     for (int i = 0; i < n; ++i)
         identity[i * (n + 1)] = 1;
-    cudaStream_t stream, side;
+    cudaStream_t stream;
+    cudaStream_t side;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     ASSERT_EQ(cudaStreamCreate(&side), cudaSuccess);
     AoDiisEigenDevice dev;
@@ -158,9 +159,9 @@ TEST(AoDiisEigenDevice, ResidualDeviceCapturesDenseGemmInConditionalNode)
         stream, side, cudaGraphCondTypeIf,
         [&](cudaGraphConditionalHandle handle) { enable_residual<<<1, 1, 0, stream>>>(handle); },
         [&](cudaStream_t, cudaGraphConditionalHandle) { residual = dev.residual_device(dev.d_P()); });
-    cudaGraph_t graph;
+    cudaGraph_t graph = nullptr;
     ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
-    cudaGraphExec_t exec;
+    cudaGraphExec_t exec = nullptr;
     ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
     ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
@@ -177,7 +178,9 @@ TEST(AoDiisEigenDevice, ResidualDeviceCapturesDenseGemmInConditionalNode)
 
 TEST(AoDiisEigenDevice, ResidualDeviceMatchesHostDiisError)
 {
-    RealMatrix S, H, P;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix P;
     int n_occ = 0;
     make_toy(S, H, P, n_occ);
     const int n = 3;
@@ -187,7 +190,7 @@ TEST(AoDiisEigenDevice, ResidualDeviceMatchesHostDiisError)
 
     const RealMatrix e_host = ATV::cpu::linalg::diis_error(H, P, S, orth.X);
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     AoDiisEigenDevice dev;
     dev.build(stream, n, m, /*max_vectors=*/4, n_occ, /*occ=*/2.0,
@@ -207,7 +210,9 @@ TEST(AoDiisEigenDevice, ResidualDeviceMatchesHostDiisError)
 /// Device-resident H → eigen payload (cuda-gpw-device-payload). No H2D of H.
 TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDiagonalizeAndDensity)
 {
-    RealMatrix S, H, P0;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix P0;
     int n_occ = 0;
     make_toy(S, H, P0, n_occ);
     const int n = 3;
@@ -217,7 +222,7 @@ TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDiagonalizeAndDensity)
     auto [eig_h, C_h] = diagonalize_fock(H, orth.X);
     RealMatrix P_h = build_density_matrix(C_h, n_occ, n, 2.0);
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     AoDiisEigenDevice dev;
     dev.build(stream, n, m, /*max_vectors=*/0, n_occ, 2.0, 0.0);
@@ -258,7 +263,9 @@ TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDiagonalizeAndDensity)
 
 TEST(AoDiisEigenDevice, FinalizePhysicalForceStateBuildsWeightAndKeepsAcceptedDensity)
 {
-    RealMatrix S, H, accepted;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix accepted;
     int occupied = 0;
     make_toy(S, H, accepted, occupied);
     CanonicalOrth orth(S, 1e-10);
@@ -271,9 +278,13 @@ TEST(AoDiisEigenDevice, FinalizePhysicalForceStateBuildsWeightAndKeepsAcceptedDe
         << "accepted P must differ from the raw-H canonical density";
     RealMatrix expected_W = xt::zeros<double>({3, 3});
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             for (int o = 0; o < occupied; ++o)
                 expected_W(i, j) += 2 * physical_eig(o) * physical_C(i, o) * physical_C(j, o);
+        }
+    }
 
     struct DeviceBoundary
     {
@@ -307,15 +318,17 @@ TEST(AoDiisEigenDevice, FinalizePhysicalForceStateBuildsWeightAndKeepsAcceptedDe
 #endif
         device.finalize_physical_force_state(boundary.H);
 #ifndef ATV_GPU_HIP
-        cudaGraph_t graph;
-        cudaGraphExec_t exec;
+        cudaGraph_t graph = nullptr;
+        cudaGraphExec_t exec = nullptr;
         ASSERT_EQ(cudaStreamEndCapture(boundary.stream, &graph), cudaSuccess);
         ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
         ASSERT_EQ(cudaGraphLaunch(exec, boundary.stream), cudaSuccess);
         cudaGraphExecDestroy(exec);
         cudaGraphDestroy(graph);
 #endif
-        std::array<double, 9> got_P{}, got_W{}, physical{};
+        std::array<double, 9> got_P{};
+        std::array<double, 9> got_W{};
+        std::array<double, 9> physical{};
         std::array<double, 3> got_eig{};
         device.download_P(got_P.data());
         device.download_eigenpair(got_eig.data(), nullptr);
@@ -334,7 +347,9 @@ TEST(AoDiisEigenDevice, FinalizePhysicalForceStateBuildsWeightAndKeepsAcceptedDe
 
 TEST(AoDiisEigenDevice, FinalizePhysicalForceStateGivesZeroWeightForEmptyChannel)
 {
-    RealMatrix S, H, unused;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix unused;
     int ignored = 0;
     make_toy(S, H, unused, ignored);
     CanonicalOrth orth(S, 1e-10);
@@ -361,7 +376,9 @@ TEST(AoDiisEigenDevice, FinalizePhysicalForceStateGivesZeroWeightForEmptyChannel
     device.reserve_force_state();
     device.finalize_physical_force_state(boundary.H);
     device.download_eigenpair(nullptr, nullptr);
-    std::array<double, 9> got_W{}, got_P{}, physical{};
+    std::array<double, 9> got_W{};
+    std::array<double, 9> got_P{};
+    std::array<double, 9> physical{};
     device.download_P(got_P.data());
     ASSERT_EQ(cudaMemcpyAsync(physical.data(), device.d_physical_P(), sizeof(physical), cudaMemcpyDeviceToHost,
                               boundary.stream),
@@ -381,14 +398,16 @@ TEST(AoDiisEigenDevice, StepKeepsElectronCountOverTwoDiisSteps)
 {
     // Two steps with DIIS depth 4: second advance must not throw and P stays
     // symmetric positive-ish (trace ≈ 2 * n_occ for RKS factor 2).
-    RealMatrix S, H, P;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix P;
     int n_occ = 0;
     make_toy(S, H, P, n_occ);
     const int n = 3;
     CanonicalOrth orth(S, 1e-10);
     const int m = static_cast<int>(orth.X.shape(1));
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     AoDiisEigenDevice dev;
     dev.build(stream, n, m, /*max_vectors=*/4, n_occ, 2.0, 0.0);
@@ -410,8 +429,10 @@ TEST(AoDiisEigenDevice, StepKeepsElectronCountOverTwoDiisSteps)
     // Closed-shell: Tr(P S) = 2 * n_occ (not Tr(P) when S ≠ I).
     double trPS = 0.0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             trPS += P_out(i, j) * S(j, i);
+    }
     EXPECT_NEAR(trPS, 2.0 * n_occ, 1e-8);
 
     cudaStreamDestroy(stream);
@@ -421,7 +442,9 @@ TEST(AoDiisEigenDevice, StepKeepsElectronCountOverTwoDiisSteps)
 
 TEST(AoDiisEigenDevice, ResidualDeviceMatchesHostDiisErrorForUksChannel)
 {
-    RealMatrix S, H, P_rks;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix P_rks;
     int n_occ_rks = 0;
     make_toy(S, H, P_rks, n_occ_rks);
     (void)P_rks;
@@ -435,7 +458,7 @@ TEST(AoDiisEigenDevice, ResidualDeviceMatchesHostDiisErrorForUksChannel)
 
     const RealMatrix e_host = ATV::cpu::linalg::diis_error(H, P_a, S, orth.X);
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     AoDiisEigenDevice dev;
     dev.build(stream, n, m, /*max_vectors=*/4, n_alpha, /*occ=*/1.0,
@@ -453,7 +476,9 @@ TEST(AoDiisEigenDevice, ResidualDeviceMatchesHostDiisErrorForUksChannel)
 
 TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDensityForUksChannel)
 {
-    RealMatrix S, H, P_rks;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix P_rks;
     int n_occ_rks = 0;
     make_toy(S, H, P_rks, n_occ_rks);
     (void)P_rks;
@@ -465,7 +490,7 @@ TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDensityForUksChannel)
     (void)eig_h;
     RealMatrix P_a = build_density_matrix(C_h, n_alpha, n, 1.0);
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
 
     // Eigen + density with occ_factor=1.
@@ -485,8 +510,10 @@ TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDensityForUksChannel)
 
     double trPS = 0.0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             trPS += P_d(i, j) * S(j, i);
+    }
     EXPECT_NEAR(trPS, 1.0 * n_alpha, 1e-8);
 
     cudaStreamDestroy(stream);
@@ -495,7 +522,9 @@ TEST(AoDiisEigenDevice, EigenFromDeviceMatchesHostDensityForUksChannel)
 TEST(AoDiisEigenDevice, StepGivesZeroDensityAndResidualForEmptyChannel)
 {
     // High-spin channel with n_occ=0 must yield P=0 and zero residual.
-    RealMatrix S, H, P_rks;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix P_rks;
     int n_occ_rks = 0;
     make_toy(S, H, P_rks, n_occ_rks);
     const int n = 3;
@@ -503,7 +532,7 @@ TEST(AoDiisEigenDevice, StepGivesZeroDensityAndResidualForEmptyChannel)
     const int m = static_cast<int>(orth.X.shape(1));
     RealMatrix P0 = xt::zeros<double>({n, n});
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     AoDiisEigenDevice beta;
     beta.build(stream, n, m, /*max_vectors=*/4, /*n_occ=*/0, 1.0, 0.0);
@@ -588,14 +617,17 @@ TEST(AoDiisEigenDevice, StepMixesResolvedResidualsAtSmallScale)
 
 TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals)
 {
-    RealMatrix S, H, P;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix P;
     int occupied = 0;
     make_toy(S, H, P, occupied);
     H(0, 0) += 0.1; // P commutes with the unperturbed generalized problem.
     auto check = [&] {
         CanonicalOrth orth(S, 1e-10);
         const auto residual = ATV::cpu::linalg::diis_error(H, P, S, orth.X);
-        double expected = 0., peak = 0.;
+        double expected = 0.;
+        double peak = 0.;
         for (double value : residual)
         {
             expected += 2. * value * value;
@@ -627,7 +659,9 @@ TEST(AoDiisEigenDevice, StepCountsBothRestrictedSpinResiduals)
 
 TEST(AoDiisEigenDevice, BuildKeepsBuffersAndForgetsStateForEqualShape)
 {
-    RealMatrix S, H, P;
+    RealMatrix S;
+    RealMatrix H;
+    RealMatrix P;
     int occupied = 0;
     make_toy(S, H, P, occupied);
     CanonicalOrth orth(S, 1e-10);
@@ -638,7 +672,8 @@ TEST(AoDiisEigenDevice, BuildKeepsBuffersAndForgetsStateForEqualShape)
         Probe::step(device, H.data());
         return Probe::P(device);
     };
-    AoDiisEigenDevice reused, fresh;
+    AoDiisEigenDevice reused;
+    AoDiisEigenDevice fresh;
     solve(reused);
     H(0, 1) = H(1, 0) = .3; // the next geometry
     const auto* density = reused.d_P();
@@ -677,6 +712,7 @@ RealMatrix paired_field(int n, int step, bool beta, bool near)
 {
     RealMatrix h = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j <= i; ++j)
         {
             double value = i == j ? -.8 + .33 * i : .03 * std::sin((i + 1) * (j + 2));
@@ -685,6 +721,7 @@ RealMatrix paired_field(int n, int step, bool beta, bool near)
                               .025 * std::cos(.31 * step * (i + j + 1) + (beta ? .7 : 0)));
             h(i, j) = h(j, i) = value;
         }
+    }
     return h;
 }
 struct CoupledStream
@@ -702,24 +739,31 @@ void check_coupled_oracle(const char* name, bool empty, bool near, bool singular
     constexpr int n = 4;
     RealMatrix S = xt::eye<double>(n);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < i; ++j)
             S(i, j) = S(j, i) = .03 / (1 + i - j);
+    }
     ATV::cpu::linalg::CanonicalOrth orth(S, 1e-12);
     const auto initial = paired_field(n, 1, false, false);
     auto [epsilon, C] = ATV::cpu::linalg::diagonalize_fock(initial, orth.X);
     const auto Pa = ATV::cpu::linalg::build_density_matrix(C, 2, n, 1.);
     const auto Pb = ATV::cpu::linalg::build_density_matrix(C, empty ? 0 : 1, n, 1.);
     CoupledStream execution;
-    const auto stream = execution.stream;
+    auto* const stream = execution.stream;
     {
         const int depth = near ? 2 : 3;
-        AoDiisEigenDevice a, b;
+        AoDiisEigenDevice a;
+        AoDiisEigenDevice b;
         a.build(stream, n, n, depth, 2, 1., 0);
         b.build(stream, n, n, depth, empty ? 0 : 1, 1., 0);
         a.upload_SX(S.data(), orth.X.data());
         b.upload_SX(S.data(), orth.X.data());
-        ATV::cpu::linalg::internal::DIISMixer cpu(depth), independent_a(depth), independent_b(depth);
-        double maxH = 0, maxP = 0, counterfactual = 0;
+        ATV::cpu::linalg::internal::DIISMixer cpu(depth);
+        ATV::cpu::linalg::internal::DIISMixer independent_a(depth);
+        ATV::cpu::linalg::internal::DIISMixer independent_b(depth);
+        double maxH = 0;
+        double maxP = 0;
+        double counterfactual = 0;
         for (int round = 0; round < 2; ++round)
         {
             a.reset();
@@ -730,38 +774,43 @@ void check_coupled_oracle(const char* name, bool empty, bool near, bool singular
             const int steps = near ? 5 : 9;
             for (int step = 0; step < steps; ++step)
             {
-                const auto Ha = paired_field(n, singular ? 2 : step + 2, false, near),
-                           Hb = paired_field(n, singular ? 2 : step + 2, true, near);
+                const auto Ha = paired_field(n, singular ? 2 : step + 2, false, near);
+                const auto Hb = paired_field(n, singular ? 2 : step + 2, true, near);
                 a.upload_P(Pa.data());
                 b.upload_P(Pb.data());
                 Probe::residual(a, Ha.data());
                 Probe::residual(b, Hb.data());
-                const auto ea = ATV::cpu::linalg::diis_error(Ha, Pa, S, orth.X),
-                           eb = ATV::cpu::linalg::diis_error(Hb, Pb, S, orth.X);
+                const auto ea = ATV::cpu::linalg::diis_error(Ha, Pa, S, orth.X);
+                const auto eb = ATV::cpu::linalg::diis_error(Hb, Pb, S, orth.X);
                 const auto [mixeda, mixedb] = cpu.step(Ha, ea, Hb, eb);
-                const auto own_a = independent_a.step(Ha, ea), own_b = independent_b.step(Hb, eb);
+                const auto own_a = independent_a.step(Ha, ea);
+                const auto own_b = independent_b.step(Hb, eb);
                 counterfactual =
                     std::max({counterfactual, paired_difference(mixeda, own_a), paired_difference(mixedb, own_b)});
                 a.advance_paired(b);
-                const auto actuala = Probe::H(a), actualb = Probe::H(b);
+                const auto actuala = Probe::H(a);
+                const auto actualb = Probe::H(b);
                 maxH = std::max({maxH, paired_difference(actuala, mixeda), paired_difference(actualb, mixedb)});
                 const auto [epsa, Ca] = ATV::cpu::linalg::diagonalize_fock(mixeda, orth.X);
                 const auto [epsb, Cb] = ATV::cpu::linalg::diagonalize_fock(mixedb, orth.X);
-                const auto expecteda = ATV::cpu::linalg::build_density_matrix(Ca, 2, n, 1.),
-                           expectedb = ATV::cpu::linalg::build_density_matrix(Cb, empty ? 0 : 1, n, 1.);
-                RealMatrix actualPa = xt::zeros<double>({n, n}), actualPb = actualPa;
+                const auto expecteda = ATV::cpu::linalg::build_density_matrix(Ca, 2, n, 1.);
+                const auto expectedb = ATV::cpu::linalg::build_density_matrix(Cb, empty ? 0 : 1, n, 1.);
+                RealMatrix actualPa = xt::zeros<double>({n, n});
+                RealMatrix actualPb = actualPa;
                 a.download_P(actualPa.data());
                 b.download_P(actualPb.data());
                 maxP = std::max({maxP, paired_difference(actualPa, expecteda), paired_difference(actualPb, expectedb)});
                 if (empty)
+                {
                     paired_require(std::all_of(actualPb.begin(), actualPb.end(), [](double x) { return x == 0; }),
                                    "empty beta density");
+                }
             }
         }
         std::printf("PAIRED_COMPONENT %s max_H=%.17g max_P=%.17g "
                     "independent_coeff_counterfactual=%.17g empty=%d depth=%d "
                     "reset_rounds=2\n",
-                    name, maxH, maxP, counterfactual, empty, depth);
+                    name, maxH, maxP, counterfactual, static_cast<int>(empty), depth);
         paired_require(maxH < 1e-8 && maxP < 1e-8, "coupled CPU mixer/eigen oracle gate");
         if (!singular && !empty)
             paired_require(counterfactual > 1e-6, "oracle must distinguish independent spin coefficients");
@@ -792,8 +841,10 @@ TEST(AoDiisEigenDevice, AdvancePairedRejectsMismatchedBindingsBeforeMutation)
     for (int mismatch = 0; mismatch < 7; ++mismatch)
     {
         SCOPED_TRACE(mismatch);
-        CoupledStream execution, another;
-        AoDiisEigenDevice a, b;
+        CoupledStream execution;
+        CoupledStream another;
+        AoDiisEigenDevice a;
+        AoDiisEigenDevice b;
         auto initialize = [](AoDiisEigenDevice& channel, int n, int m, int depth, cudaStream_t stream) {
             channel.build(stream, n, m, depth, 1, 1., 0.);
             RealMatrix S = xt::eye<double>(n);
@@ -821,9 +872,12 @@ TEST(AoDiisEigenDevice, AdvancePairedRejectsMismatchedBindingsBeforeMutation)
             for (int i = 0; i < 3; ++i)
                 b.advance();
         }
-        const auto before_a = Probe::cursor(a), before_b = Probe::cursor(b);
-        const auto Ha = Probe::H(a), Hb = Probe::H(b);
-        const auto Pa = Probe::P(a), Pb = Probe::P(b);
+        const auto before_a = Probe::cursor(a);
+        const auto before_b = Probe::cursor(b);
+        const auto Ha = Probe::H(a);
+        const auto Hb = Probe::H(b);
+        const auto Pa = Probe::P(a);
+        const auto Pb = Probe::P(b);
         EXPECT_THROW(a.advance_paired(mismatch == 6 ? a : b), std::invalid_argument);
         EXPECT_EQ(Probe::cursor(a), before_a);
         EXPECT_EQ(Probe::cursor(b), before_b);

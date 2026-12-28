@@ -38,7 +38,7 @@ __global__ void decide(State* state, const Verdict* votes, const bool* required,
     }
     ++state->completed;
     state->decision = decision;
-    state->enabled = decision.result() == Verdict::Continue;
+    state->enabled = static_cast<int>(decision.result() == Verdict::Continue);
 }
 } // namespace
 
@@ -181,7 +181,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter)
         opt.fixed = mask.get();
         opt.mobile = mobile.value_or(frame.nlocal());
         setup_pass(frame);
-        const auto stream = static_cast<cudaStream_t>(context.stream);
+        auto* const stream = static_cast<cudaStream_t>(context.stream);
         std::vector<Criterion::DevicePolicy> policies;
         bool resident = max_iter > 0;
         bool retain_trace = false;
@@ -236,25 +236,35 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter)
         }
         ProjectedGradient* projected = nullptr;
         for (auto* component : this->plan_.components())
+        {
             if (auto* p = dynamic_cast<ProjectedGradient*>(component))
                 projected = p;
+        }
         auto* distance = criteria_.size() == 1 ? dynamic_cast<DistanceConverged*>(criteria_.front()) : nullptr;
         if (projected)
         {
             if (!distance)
+            {
                 throw std::invalid_argument("Use DistanceConverged alone "
                                             "with CUDA ProjectedGradient");
+            }
             for (const auto& slot : this->plan_.slots)
+            {
                 for (const auto& op : slot.ops)
+                {
                     if (op.component->changes_box(slot.phase))
                         throw std::invalid_argument("ProjectedGradient requires a fixed cell");
+                }
+            }
             // Unpredicated extensions must see exactly the committed steps.
             batch.single_step = !resident;
             resident = max_iter > 0;
             projected->prepare(frame, {context, backend_->frame()});
         }
         else if (distance)
+        {
             throw std::invalid_argument("Use DistanceConverged with CUDA ProjectedGradient");
+        }
         if (resident)
         {
             batch.prepare(retain_trace, stream);

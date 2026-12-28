@@ -33,7 +33,7 @@ struct Result
 {
     int scf_steps, iterations, failed;
     double reference, corr, total, norm, maximum;
-    bool ended() const { return iterations || failed; }
+    [[nodiscard]] bool ended() const { return (iterations != 0) || (failed != 0); }
 };
 struct History
 {
@@ -61,8 +61,10 @@ struct Orbitals
     {
         if (beta(p) != beta(r) || beta(q) != beta(s))
             return 0;
-        int x = spatial(p) * n + spatial(r), y = spatial(q) * n + spatial(s);
-        return mo[int(beta(p)) + int(beta(q))][beta(p) && !beta(q) ? y * n * n + x : x * n * n + y];
+        int x = spatial(p) * n + spatial(r);
+        int y = spatial(q) * n + spatial(s);
+        return mo[static_cast<int>(beta(p)) + static_cast<int>(beta(q))]
+                 [beta(p) && !beta(q) ? y * n * n + x : x * n * n + y];
     }
     __device__ double g(int p, int q, int r, int s) const { return direct(p, q, r, s) - direct(p, q, s, r); }
 };
@@ -75,19 +77,21 @@ struct Cycle
     double *gap, *vectors, *errors, *terms, *absolute;
     History* history;
     Result* result;
-    __device__ bool stopped() const { return result->failed || result->iterations; }
+    __device__ bool stopped() const { return (result->failed != 0) || (result->iterations != 0); }
 };
 __device__ int lane() { return blockDim.x * blockIdx.x + threadIdx.x; }
 __global__ void start(Result* r, const internal::HfStatus* s)
 {
     r->reference = s->energy / units::kHartreeInEv;
     // `UhfScfCycle::iterate` has already reported a failed reference.
-    r->failed = !isfinite(r->reference);
+    r->failed = static_cast<int>(!isfinite(r->reference));
     r->scf_steps = r->failed ? 0 : s->iterations;
 }
 __global__ void fock(Cycle c, Orbitals u, const double* core)
 {
-    int n = u.n, p = blockIdx.x / (2 * n), q = blockIdx.x % (2 * n);
+    int n = u.n;
+    int p = blockIdx.x / (2 * n);
+    int q = blockIdx.x % (2 * n);
     if (c.stopped() || u.beta(p) != u.beta(q))
         return;
     using Sum = cub::BlockReduce<double, 64>;
@@ -97,16 +101,21 @@ __global__ void fock(Cycle c, Orbitals u, const double* core)
         value += u.g(p, i, q, i);
     double occupied = Sum(scratch).Sum(value);
     if (threadIdx.x == 0)
-        c.f(p, q) = core[(int(u.beta(p)) * n + u.spatial(p)) * n + u.spatial(q)] + occupied;
+        c.f(p, q) = core[(static_cast<int>(u.beta(p)) * n + u.spatial(p)) * n + u.spatial(q)] + occupied;
 }
 __global__ void integrals(Cycle c, Orbitals u)
 {
-    int k = lane(), o = c.o, v = c.v;
+    int k = lane();
+    int o = c.o;
+    int v = c.v;
     if (c.stopped())
         return;
     if (k < o * o * v * v)
     {
-        int i = k / (o * v * v), j = k / (v * v) % o, a = k / v % v, b = k % v;
+        int i = k / (o * v * v);
+        int j = k / (v * v) % o;
+        int a = k / v % v;
+        int b = k % v;
         c.interaction(i, a, j, b) = c.g(i, j, a, b) = u.g(i, j, o + a, o + b);
         c.ovov(i, a, j, b) = u.g(i, o + a, j, o + b);
     }
@@ -119,7 +128,9 @@ __device__ void store(Cycle c, Excitation x, double value)
 {
     auto [i, j, a, b] = x;
     if (j < 0)
+    {
         c.t(i, a) = value;
+    }
     else
     {
         c.doubles(i, j, a, b) = c.doubles(j, i, b, a) = value;
@@ -147,10 +158,15 @@ __global__ void initialize(Cycle c, Orbitals u)
 }
 __global__ void dress(Cycle c)
 {
-    int k = lane(), o = c.o, v = c.v;
+    int k = lane();
+    int o = c.o;
+    int v = c.v;
     if (k >= o * o * v * v || c.stopped())
         return;
-    int i = k / (o * v * v), j = k / (v * v) % o, a = k / v % v, b = k % v;
+    int i = k / (o * v * v);
+    int j = k / (v * v) % o;
+    int a = k / v % v;
+    int b = k % v;
     double x = c.t(i, a) * c.t(j, b) - c.t(i, b) * c.t(j, a);
     c.tau.data[k] = c.doubles.data[k] + x;
     c.half.data[k] = c.doubles.data[k] + .5 * x;
@@ -164,10 +180,15 @@ __global__ void dress(Cycle c)
 }
 __global__ void permute(Cycle c, bool singles)
 {
-    int k = lane(), o = c.o, v = c.v;
+    int k = lane();
+    int o = c.o;
+    int v = c.v;
     if (k >= o * o * v * v || c.stopped())
         return;
-    int i = k / (o * v * v), j = k / (v * v) % o, a = k / v % v, b = k % v;
+    int i = k / (o * v * v);
+    int j = k / (v * v) % o;
+    int a = k / v % v;
+    int b = k % v;
     c.left(i, a, j, b) = singles ? c.t(i, b) * c.t(j, a) : c.doubles.data[k];
     if (singles)
         c.right(i, a, j, b) = c.ovov(i, b, j, a);
@@ -175,12 +196,15 @@ __global__ void permute(Cycle c, bool singles)
 // The tau contributions are GEMMs over (m,n,f) or (n,e,f).
 __global__ void one_body(Cycle c)
 {
-    int k = lane(), o = c.o, v = c.v;
+    int k = lane();
+    int o = c.o;
+    int v = c.v;
     if (c.stopped())
         return;
     if (k < v * v)
     {
-        int a = k / v, e = k % v;
+        int a = k / v;
+        int e = k % v;
         double s = a == e ? 0 : c.f(o + a, o + e);
         for (int m = 0; m < o; ++m)
         {
@@ -192,7 +216,8 @@ __global__ void one_body(Cycle c)
     }
     if (k < o * o)
     {
-        int m = k / o, i = k % o;
+        int m = k / o;
+        int i = k % o;
         double s = m == i ? 0 : c.f(m, i);
         for (int e = 0; e < v; ++e)
         {
@@ -207,10 +232,14 @@ __global__ void one_body(Cycle c)
 }
 __global__ void occupied_ladder(Cycle c, Orbitals u)
 {
-    int k = lane(), o = c.o;
+    int k = lane();
+    int o = c.o;
     if (k >= o * o * o * o || c.stopped())
         return;
-    int m = k / (o * o * o), n = k / (o * o) % o, i = k / o % o, j = k % o;
+    int m = k / (o * o * o);
+    int n = k / (o * o) % o;
+    int i = k / o % o;
+    int j = k % o;
     double s = u.g(m, n, i, j);
     for (int e = 0; e < c.v; ++e)
         s += c.t(j, e) * c.ooov(m, n, i, e) - c.t(i, e) * c.ooov(m, n, j, e);
@@ -218,10 +247,17 @@ __global__ void occupied_ladder(Cycle c, Orbitals u)
 }
 __global__ void virtual_ladder(Cycle c, Orbitals u, double* w, int ab, int rows)
 {
-    int k = lane(), v = c.v, cols = v * v;
+    int k = lane();
+    int v = c.v;
+    int cols = v * v;
     if (k >= rows * cols || c.stopped())
         return;
-    int x = ab + k / cols, y = k % cols, a = x / v, b = x % v, e = y / v, f = y % v;
+    int x = ab + k / cols;
+    int y = k % cols;
+    int a = x / v;
+    int b = x % v;
+    int e = y / v;
+    int f = y % v;
     double s = u.g(c.o + a, c.o + b, c.o + e, c.o + f);
     for (int m = 0; m < c.o; ++m)
         s += c.t(m, a) * c.ovvv(m, b, f, e) - c.t(m, b) * c.ovvv(m, a, f, e);
@@ -233,13 +269,17 @@ __global__ void singles(Cycle c, double* out)
 {
     if (c.stopped())
         return;
-    int o = c.o, v = c.v, i = blockIdx.x / v, a = blockIdx.x % v;
+    int o = c.o;
+    int v = c.v;
+    int i = blockIdx.x / v;
+    int a = blockIdx.x % v;
     using Sum = cub::BlockReduce<double, 256>;
     __shared__ Sum::TempStorage scratch;
     double s = 0;
     for (int k = threadIdx.x; k < o * v; k += blockDim.x)
     {
-        int m = k / v, e = k % v;
+        int m = k / v;
+        int e = k % v;
         s += c.doubles(i, m, a, e) * c.fm(m, e) - c.t(m, e) * c.ovov(m, a, i, e);
         for (int f = 0; f < v; ++f)
             s -= .5 * c.doubles(i, m, f, e) * c.ovvv(m, a, f, e);
@@ -252,12 +292,15 @@ __global__ void singles(Cycle c, double* out)
 }
 __global__ void update(Cycle c, int slot, const double* contracted)
 {
-    int k = lane(), o = c.o, v = c.v;
+    int k = lane();
+    int o = c.o;
+    int v = c.v;
     if (k >= c.length || c.stopped())
         return;
     auto [i, j, a, b] = c.entries[k];
-    double s;
-    auto t = c.t, d = c.doubles;
+    double s = 0.0;
+    auto t = c.t;
+    auto d = c.doubles;
     if (j < 0)
     {
         s = c.f(i, o + a) + contracted[i * v + a];
@@ -281,7 +324,8 @@ __global__ void update(Cycle c, int slot, const double* contracted)
             s += t(m, b) * c.ooov(i, j, m, a) - t(m, a) * c.ooov(i, j, m, b);
         }
     }
-    double next = s / c.gap[k], delta = next - (j < 0 ? t(i, a) : d(i, j, a, b));
+    double next = s / c.gap[k];
+    double delta = next - (j < 0 ? t(i, a) : d(i, j, a, b));
     c.vectors[slot * c.length + k] = next;
     c.errors[slot * c.length + k] = delta;
     c.absolute[k] = fabs(delta);
@@ -316,9 +360,11 @@ __global__ void weights(Cycle c, int slot, const double* maximum, int diis_histo
         {
             int p = i;
             for (int j = i + 1; j <= n; ++j)
+            {
                 if (fabs(a[j][i]) > fabs(a[p][i]))
                     p = j;
-            if (!a[p][i])
+            }
+            if (a[p][i] == 0.0)
             {
                 ok = false;
                 break;
@@ -395,7 +441,7 @@ __global__ void record(Cycle c, const double* sum)
 __global__ void measure(Cycle c, int slot, const double* maximum)
 {
     auto& h = *c.history;
-    h.active = !c.stopped();
+    h.active = static_cast<int>(!c.stopped());
     if (!h.active)
         return;
     auto& r = *c.result;
@@ -426,10 +472,10 @@ class AmplitudeConverged final : public cuda::Criterion
 
   public:
     explicit AmplitudeConverged(double tol) : tol_(tol) {}
-    std::string name() const override { return "uccsd_amplitude"; }
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "uccsd_amplitude"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     Verdict verdict(const cuda::LoopState& state) override { return amplitude_vote(state.metrics, tol_); }
-    DevicePolicy device_policy() const override
+    [[nodiscard]] DevicePolicy device_policy() const override
     {
         return [tol = tol_](const ConvergenceMetrics* m, BigInt, const int* active, Verdict* vote, void* stream) {
             vote_amplitudes<<<1, 1, 0, static_cast<cudaStream_t>(stream)>>>(m, tol, active, vote);
@@ -449,7 +495,7 @@ class AmplitudeStage final : public cuda::Component
 
   public:
     AmplitudeStage(const char* name, std::function<void(int)> submit) : name_(name), submit_(std::move(submit)) {}
-    std::string name() const override { return name_; }
+    [[nodiscard]] std::string name() const override { return name_; }
     void launch(const cuda::LaunchContext& ctx) override { submit_(ctx.step); }
 };
 
@@ -463,7 +509,7 @@ class AmplitudeDriver final : public cuda::Driver<ATV::cc::Phase>
     void run(cuda::Context& ctx, cuda::Frame& frame, Cycle c, int cap, internal::StatusWindow<Result>& window,
              int chunk)
     {
-        auto stream = static_cast<cudaStream_t>(ctx.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.stream);
         auto policy = criteria_.front()->device_policy();
         build_borrowed_(ctx, frame);
         try
@@ -529,18 +575,26 @@ cpu::scf::CCSDResult CCSD<UHF>::calc_energy(cpu::Frame& frame)
 void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCycle& reference)
 {
     const auto& ws = reference.workspace();
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    int n = ws.n, na = mf_.n_alpha(), nb = mf_.n_beta(), o = na + nb, v = 2 * n - o;
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
+    int n = ws.n;
+    int na = mf_.n_alpha();
+    int nb = mf_.n_beta();
+    int o = na + nb;
+    int v = 2 * n - o;
     // Check flattened indices before evaluating products in cuBLAS integer widths.
     if (16LL * n * n * n * n > INT_MAX - 256)
         throw std::length_error("UCCSD spin tensor exceeds 32-bit indexing");
-    int oo = o * o, vv = v * v, ov = o * v, n4 = n * n * n * n;
+    int oo = o * o;
+    int vv = v * v;
+    int ov = o * v;
+    int n4 = n * n * n * n;
     using E = Excitation;
     int length = na * (n - na) + nb * (n - nb) + E::pairs(na) * E::pairs(n - na) + E::pairs(nb) * E::pairs(n - nb) +
                  na * nb * (n - na) * (n - nb);
     size_t count = 5ULL * n4 + 4 * n * n + ov * 2 + 10ULL * ov * ov + ov * (oo + vv) + oo + vv + oo * oo +
                    (2 * depth + 3ULL) * length + 2;
-    size_t free_bytes, total_bytes;
+    size_t free_bytes;
+    size_t total_bytes;
     ATV_CUDA_CHECK(cudaMemGetInfo(&free_bytes, &total_bytes));
     constexpr size_t workspace = 8 << 20;
     if (count * sizeof(double) + length * sizeof(Excitation) + workspace > free_bytes)
@@ -553,13 +607,14 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
     auto take = [&](size_t size) {
         if (size > count - static_cast<size_t>(cursor - buffer.data().get()))
             throw std::logic_error("UCCSD scratch overflow");
-        auto p = cursor;
+        auto* p = cursor;
         cursor += size;
         return p;
     };
     auto tensor = [&](int x, int y, int z = 1, int w = 1) { return Tensor{take(x * y * z * w), y, z, w}; };
     Orbitals u{n, o, na, ws.C, reference.beta().C, {take(n4), take(n4), take(n4)}};
-    auto tmp1 = take(n4), tmp2 = take(n4);
+    auto tmp1 = take(n4);
+    auto tmp2 = take(n4);
     Cycle c{o,
             v,
             length,
@@ -589,13 +644,16 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
             take(length),
             history.data().get(),
             result.data().get()};
-    auto sum = take(1), maximum = take(1);
+    auto sum = take(1);
+    auto maximum = take(1);
     if (cursor != buffer.data().get() + count)
         throw std::logic_error("UCCSD scratch size mismatch");
-    size_t bs = 0, bm = 0;
+    size_t bs = 0;
+    size_t bm = 0;
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bs, c.terms, sum, length, stream));
     ATV_CUDA_CHECK(cub::DeviceReduce::Max(nullptr, bm, c.absolute, maximum, length, stream));
-    thrust::device_vector<char> scratch(std::max(bs, bm)), blas(workspace);
+    thrust::device_vector<char> scratch(std::max(bs, bm));
+    thrust::device_vector<char> blas(workspace);
     Resources res;
     ATV_CUDA_CHECK(cudaMallocHost(&res.host, sizeof(Result)));
     check(cublasCreate(&res.handle));
@@ -622,7 +680,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
             const double* src = ws.ERI;
             for (int axis = 0; axis < 4; ++axis)
             {
-                auto dest = axis == 3 ? u.mo[block] : axis % 2 ? tmp2 : tmp1;
+                auto* dest = axis == 3 ? u.mo[block] : axis % 2 ? tmp2 : tmp1;
                 gemm(n * n * n, n, n, src, block == 2 || (block == 1 && axis >= 2) ? u.cb : u.ca, dest, true, true);
                 src = dest;
             }
@@ -630,14 +688,14 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
         // Reuse the two rotation buffers for C H C^T, then the virtual ladder.
         for (int spin = 0; spin < 2; ++spin)
         {
-            auto coeff = spin ? u.cb : u.ca;
+            const auto* coeff = spin ? u.cb : u.ca;
             gemm(n, n, n, coeff, ws.Hcore, tmp1);
             gemm(n, n, n, tmp1, coeff, tmp2 + spin * n * n, false, true);
         }
         fock<<<4 * n * n, 64, 0, stream>>>(c, u, tmp2);
         integrals<<<blocks(std::max(oo, vv) * ov), 256, 0, stream>>>(c, u);
         initialize<<<blocks(length), 256, 0, stream>>>(c, u);
-        auto evaluate = [&]() {
+        auto evaluate = [&] {
             energy<<<blocks(length), 256, 0, stream>>>(c);
             ATV_CUDA_CHECK(cub::DeviceReduce::Sum(scratch.data().get(), bs, c.terms, sum, length, stream));
             record<<<1, 1, 0, stream>>>(c, sum);
@@ -680,7 +738,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
             ATV_CUDA_CHECK(cub::DeviceReduce::Max(scratch.data().get(), bm, c.absolute, maximum, length, stream));
         };
         AmplitudeDriver amplitudes(tol());
-        using Phase = ATV::cc::Phase;
+        using ATV::cc::Phase;
         amplitudes.on(Phase::update).add(AmplitudeStage{"uccsd_update", [&](int step) {
                                                             if (!step)
                                                                 jacobi(0);

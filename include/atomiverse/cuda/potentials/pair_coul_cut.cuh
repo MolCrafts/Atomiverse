@@ -28,10 +28,10 @@ class PairCoulCut : public Pair
     PairCoulCut(PairCoulCut&&) noexcept;
     PairCoulCut& operator=(PairCoulCut&&) noexcept;
 
-    std::string name() const override { return "coul/cut"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "coul/cut"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
@@ -40,7 +40,7 @@ class PairCoulCut : public Pair
 
   private:
     friend class Backend;
-    bool excludes_14() const;
+    [[nodiscard]] bool excludes_14() const;
     std::optional<double> constant_; ///< Unset: the constant of the run's units.
     struct State;
     std::unique_ptr<State> state_;

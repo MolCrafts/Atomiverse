@@ -21,13 +21,18 @@ struct CcWorkspace
 
     CcWorkspace(int n, int occupied, bool diis)
     {
-        const std::size_t o = occupied, v = n - occupied;
-        const auto s = o * v, d = s * s, len = s + d;
-        const int n3 = n * n * n, n4 = n3 * n;
+        const std::size_t o = occupied;
+        const std::size_t v = n - occupied;
+        const auto s = o * v;
+        const auto d = s * s;
+        const auto len = s + d;
+        const int n3 = n * n * n;
+        const int n4 = n3 * n;
         // At most three contracted axes. Four cubic slabs per buffer
         // amortize launches while keeping packing scratch O(n^3).
         capacity = std::min(n4, 4 * n3);
-        const auto oo = o * o, vv = v * v;
+        const auto oo = o * o;
+        const auto vv = v * v;
         std::size_t cursor = blas_bytes / sizeof(double);
         auto take = [&](std::size_t count) { return std::exchange(cursor, cursor + count); };
         mo = take(n4);

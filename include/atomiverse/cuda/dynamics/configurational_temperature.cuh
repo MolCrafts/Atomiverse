@@ -23,9 +23,7 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/component/observer.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief One configurational-temperature evaluation.
@@ -67,11 +65,11 @@ class CurvatureAssembly
     void evaluate(const LaunchContext& ctx) const;
 
     /// @brief Device pair {N, D} of the last enqueued evaluation.
-    const double* sums() const { return sums_; }
+    [[nodiscard]] const double* sums() const { return sums_; }
     /// @brief Device rows of the last enqueued evaluation.
-    const CurvatureRows& rows() const { return rows_; }
+    [[nodiscard]] const CurvatureRows& rows() const { return rows_; }
     /// @brief Combined `drive_epoch()` of the run's drives.
-    std::uint64_t epoch() const;
+    [[nodiscard]] std::uint64_t epoch() const;
 
   private:
     std::vector<CurvatureSource*> sources_;
@@ -93,14 +91,14 @@ class ConfigurationalTemperature : public Observer, public CurvatureConsumer
     /// @param every Sampling stride in steps (>= 1).
     explicit ConfigurationalTemperature(int every = 1);
     ~ConfigurationalTemperature() override;
-    ConfigurationalTemperature(ConfigurationalTemperature&&) noexcept;
-    ConfigurationalTemperature& operator=(ConfigurationalTemperature&&) noexcept;
+    ConfigurationalTemperature(ConfigurationalTemperature&& /*other*/) noexcept;
+    ConfigurationalTemperature& operator=(ConfigurationalTemperature&& /*other*/) noexcept;
 
-    std::string name() const override { return "configurational_temperature"; }
-    int frequency() const override { return every_; }
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return assembly_.epoch(); }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "configurational_temperature"; }
+    [[nodiscard]] int frequency() const override { return every_; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return assembly_.epoch(); }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, 200)};
     }
@@ -114,13 +112,13 @@ class ConfigurationalTemperature : public Observer, public CurvatureConsumer
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Most recent sample, as of the last returned run.
-    const ConfigurationalSample& last() const { return last_; }
+    [[nodiscard]] const ConfigurationalSample& last() const { return last_; }
     /// @brief Averages over the last returned run.
-    const ConfigurationalSample& mean() const { return mean_; }
+    [[nodiscard]] const ConfigurationalSample& mean() const { return mean_; }
     /// @brief Samples accumulated in the last returned run.
-    long long samples() const { return samples_; }
+    [[nodiscard]] long long samples() const { return samples_; }
     /// @brief The device rows of the last evaluation.
-    const CurvatureAssembly& assembly() const { return assembly_; }
+    [[nodiscard]] const CurvatureAssembly& assembly() const { return assembly_; }
 
   private:
     int every_;
@@ -131,5 +129,4 @@ class ConfigurationalTemperature : public Observer, public CurvatureConsumer
     long long samples_ = 0;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

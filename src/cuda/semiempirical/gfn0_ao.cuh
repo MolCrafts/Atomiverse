@@ -92,7 +92,8 @@ __global__ void ao_pairs(System s, const Orbital* ao)
     }
     const auto& u = ao[mu];
     const auto& v = ao[nu];
-    const int i = u.atom, j = v.atom;
+    const int i = u.atom;
+    const int j = v.atom;
     const auto ij = static_cast<std::size_t>(mu) * s.m + nu;
     const auto ji = static_cast<std::size_t>(nu) * s.m + mu;
     if (i == j)
@@ -112,26 +113,35 @@ __global__ void ao_pairs(System s, const Orbital* ao)
         }
         return;
     }
-    double ri[3], rj[3];
+    double ri[3];
+    double rj[3];
     for (int k = 0; k < 3; ++k)
     {
         ri[k] = s.xyz[k * s.n + i];
         rj[k] = s.xyz[k * s.n + j];
     }
     static_assert(Orbital::capacity * Orbital::capacity <= width);
-    double overlap = 0.0, ds[3] = {};
+    double overlap = 0.0;
+    double ds[3] = {};
     if (lane < u.count * v.count)
     {
-        const int a = lane / v.count, b = lane % v.count;
+        const int a = lane / v.count;
+        const int b = lane % v.count;
         if constexpr (Grad)
+        {
             basis::primitive_overlap_grad(u.alp[a], ri, u.L, v.alp[b], rj, v.L, overlap, ds);
+        }
         else
+        {
             overlap = basis::primitive_overlap(u.alp[a], ri, u.L, v.alp[b], rj, v.L);
+        }
         const double weight = u.cont[a] * v.cont[b];
         overlap *= weight;
         if constexpr (Grad)
+        {
             for (double& d : ds)
                 d *= weight;
+        }
     }
     overlap = Reduce(scratch[group]).Sum(overlap);
     if constexpr (Grad)
@@ -147,7 +157,8 @@ __global__ void ao_pairs(System s, const Orbital* ao)
 
     const double km = basis::hamiltonian_scale(u, v, u.en - v.en);
     const double hav = 0.5 * km * (u.level(s) + v.level(s));
-    double poly, dpoly[3];
+    double poly;
+    double dpoly[3];
     basis::dshell_poly(u.poly, v.poly, u.radius, v.radius, ri, rj, poly, dpoly);
     if constexpr (Grad)
     {

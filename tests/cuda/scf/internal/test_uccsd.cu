@@ -15,15 +15,21 @@ TEST(Excitation, UnpackCoversEachAllowedAmplitudeOnce)
         ASSERT_TRUE(i >= 0 && i < 5 && a >= 0 && a < 5);
         EXPECT_EQ(i < 3, a < 2);
         if (j == -1)
+        {
             EXPECT_EQ(b, -1);
+        }
         else
         {
             ASSERT_TRUE(j >= 0 && j < 5 && b >= 0 && b < 5);
             EXPECT_EQ(j < 3, b < 2);
             if ((i < 3) == (j < 3))
+            {
                 EXPECT_TRUE(i > j && a > b);
+            }
             else
+            {
                 EXPECT_TRUE(i < 3);
+            }
         }
         EXPECT_TRUE(seen.emplace(i, j, a, b).second);
     }

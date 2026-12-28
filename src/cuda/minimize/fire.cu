@@ -46,7 +46,7 @@ __global__ void fire_dots(Frame::Atoms a, const mixed_t* velocity, FireState* st
         }
     }
     using Reduce = cub::BlockReduce<decltype(dots), kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage scratch;
+    __shared__ Reduce::TempStorage scratch;
     const auto sum = Reduce(scratch).Reduce(dots, SumComponents<acc_t, 3>{});
     if (threadIdx.x == 0)
     {
@@ -120,7 +120,7 @@ __global__ void fire_step(Frame::Atoms a, ForceFault* fault, BigInt step, Box bo
         norm2 += dx[c] * dx[c];
     }
     const mixed_t length = sqrt(norm2);
-    const mixed_t scale = cap > 0 && length > cap ? cap / length : mixed_t(1);
+    const mixed_t scale = cap > 0 && length > cap ? cap / length : static_cast<mixed_t>(1);
 #pragma unroll
     for (int c = 0; c < 3; ++c)
         pos[c] += scale * dx[c];
@@ -170,7 +170,7 @@ void FIRE::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(device_malloc(&previous_, bytes));
     ATV_CUDA_CHECK(device_malloc(&state_, sizeof(FireState)));
     ATV_CUDA_CHECK(cudaMemset(velocity_, 0, bytes));
-    const FireState initial{.dt = mixed_t(dt0_), .alpha = mixed_t(alpha0_)};
+    const FireState initial{.dt = static_cast<mixed_t>(dt0_), .alpha = static_cast<mixed_t>(alpha0_)};
     ATV_CUDA_CHECK(cudaMemcpy(state_, &initial, sizeof(initial), cudaMemcpyHostToDevice));
     conv_.build(n);
 }
@@ -182,14 +182,18 @@ void FIRE::launch(const LaunchContext& ctx)
         conv_.measure(ctx, previous_, step_, history_);
         // FIRE exposes only the latest maximum, never a trajectory.
         if (auto* batch = ctx.runtime.opt.batch)
+        {
             batch->trace = nullptr;
+        }
         else
+        {
             history_.clear();
+        }
         return;
     }
     if (!ctx.at(ATV::minimizer::Phase::search_direction))
         return;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto& frame = ctx.frame;
     const int n = frame.n_atoms();
     const int grid = grid_size(n);
@@ -202,7 +206,7 @@ void FIRE::launch(const LaunchContext& ctx)
     ++step_;
 }
 
-void FIRE::destroy(const DestroyContext&)
+void FIRE::destroy(const DestroyContext& /*ctx*/)
 {
     cudaFree(velocity_);
     cudaFree(previous_);

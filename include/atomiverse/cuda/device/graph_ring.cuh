@@ -20,9 +20,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class GraphRing
@@ -89,12 +87,12 @@ class GraphRing
         }
     }
 
-    bool ready() const noexcept { return exec_[0] != nullptr; }
+    [[nodiscard]] bool ready() const noexcept { return exec_[0] != nullptr; }
 
     /// @brief Slot the next `launch()` uses.
-    int next() const noexcept { return next_; }
+    [[nodiscard]] int next() const noexcept { return next_; }
     /// @brief Executable graph of a slot (null before `build`).
-    cudaGraphExec_t exec(int slot) const noexcept { return exec_[slot]; }
+    [[nodiscard]] cudaGraphExec_t exec(int slot) const noexcept { return exec_[slot]; }
 
     /// @brief Launch the next instance on `stream`.
     cudaError_t launch(cudaStream_t stream)
@@ -107,17 +105,21 @@ class GraphRing
     void reset() noexcept
     {
         for (auto& exec : exec_)
+        {
             if (exec)
             {
                 cudaGraphExecDestroy(exec);
                 exec = nullptr;
             }
+        }
         for (auto& graph : graph_)
+        {
             if (graph)
             {
                 cudaGraphDestroy(graph);
                 graph = nullptr;
             }
+        }
         next_ = 0;
     }
 
@@ -130,14 +132,14 @@ class GraphRing
 namespace graph_capture
 {
 
-inline void check(cudaError_t e, const char* what)
+static inline void check(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
         throw std::runtime_error(std::string("graph capture: ") + what + ": " + cudaGetErrorString(e));
 }
 
 /// @brief True while `stream` records into a graph (a step segment).
-inline bool active(cudaStream_t stream)
+static inline bool active(cudaStream_t stream)
 {
     cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
     check(cudaStreamIsCapturing(stream, &status), "status");
@@ -145,7 +147,7 @@ inline bool active(cudaStream_t stream)
 }
 
 /// @brief Make `node` the only tail of the capture on `stream`.
-inline void set_tail(cudaStream_t stream, cudaGraphNode_t node)
+static inline void set_tail(cudaStream_t stream, cudaGraphNode_t node)
 {
 #ifdef ATV_GPU_HIP
     check(cudaStreamUpdateCaptureDependencies(stream, &node, 1, cudaStreamSetCaptureDependencies),
@@ -159,7 +161,7 @@ inline void set_tail(cudaStream_t stream, cudaGraphNode_t node)
 /// @brief Embed a prebuilt graph into the capture on `stream` as a child
 ///        node, so a component with its own graph joins the step graph
 ///        instead of costing a separate launch.
-inline void splice(cudaStream_t stream, cudaGraph_t child)
+static inline void splice(cudaStream_t stream, cudaGraph_t child)
 {
     cudaStreamCaptureStatus status;
     cudaGraph_t graph = nullptr;
@@ -180,15 +182,15 @@ inline void splice(cudaStream_t stream, cudaGraph_t child)
 ///        `body(side, handle)` records the conditional body on the idle `side`
 ///        stream. The gate kernel sets the handle on the device.
 template <typename Gate, typename Body>
-void splice_conditional(cudaStream_t stream, cudaStream_t side, cudaGraphConditionalNodeType type, Gate&& gate,
-                        Body&& body)
+static void splice_conditional(cudaStream_t stream, cudaStream_t side, cudaGraphConditionalNodeType type, Gate&& gate,
+                               Body&& body)
 {
     cudaStreamCaptureStatus status;
     cudaGraph_t graph = nullptr;
     const cudaGraphNode_t* deps = nullptr;
     std::size_t count = 0;
     check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps, nullptr, &count), "capture info");
-    cudaGraphConditionalHandle handle;
+    cudaGraphConditionalHandle handle = 0;
     check(cudaGraphConditionalHandleCreate(&handle, graph, 0, cudaGraphCondAssignDefault), "conditional handle");
     gate(handle);
     check(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph, &deps, nullptr, &count), "capture info");
@@ -221,5 +223,4 @@ void splice_conditional(cudaStream_t stream, cudaStream_t side, cudaGraphConditi
 
 } // namespace graph_capture
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

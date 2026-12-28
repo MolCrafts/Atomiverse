@@ -40,11 +40,7 @@
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
+namespace ATV::cuda::scf
 {
 
 namespace
@@ -62,9 +58,13 @@ bool device_sp_sto3g_ok(cpu::scf::BasisSet basis, const int* h_Z, int natm)
             throw std::invalid_argument("cuda::scf::UHF: no s/p STO-3G target for Z=" + std::to_string(Z));
         const int np = cpu::scf::basis_data::sp_sto3g_n_prim(Z);
         if (n_prim0 < 0)
+        {
             n_prim0 = np;
+        }
         else if (np != n_prim0)
+        {
             return false;
+        }
     }
     return true;
 }
@@ -113,7 +113,7 @@ std::unique_ptr<internal::UhfScfCycle> make_device_solver(const int* h_Z, int na
             atom_of[static_cast<std::size_t>(s)] = a;
             for (int p = 0; p < n_prim; ++p)
             {
-                const std::size_t k = static_cast<std::size_t>(s * n_prim + p);
+                const auto k = static_cast<std::size_t>(s * n_prim + p);
                 alpha_mol[k] = sh.alpha[static_cast<std::size_t>(p)];
                 coeff_mol[k] = sh.coeff[static_cast<std::size_t>(p)];
             }
@@ -150,7 +150,7 @@ class UhfStage : public cuda::Component
         : slot_(slot), phase_(phase), name_(stage_name), step_(step)
     {
     }
-    std::string name() const override { return name_; }
+    [[nodiscard]] std::string name() const override { return name_; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         if (!ctx.at(phase_) || !slot_ || !slot_->cycle)
@@ -199,8 +199,10 @@ UHF::UHF(cpu::scf::BasisSet basis_in, int n_alpha_in, int n_beta_in, int charge_
       loop_(std::make_unique<UhfLoopState>())
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1 || !std::isfinite(level_shift_))
+    {
         throw std::invalid_argument("cuda::scf::UHF: tol must be finite and > 0, max_iter at least 1 and level_shift "
                                     "finite");
+    }
     wire_stages_();
 }
 
@@ -243,7 +245,7 @@ void UHF::wire_stages_()
 
 void UHF::cache_host_types(const cpu::Frame& frame)
 {
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     host_Z_.resize(static_cast<std::size_t>(n > 0 ? n : 0));
     if (n <= 0)
         return;
@@ -318,10 +320,13 @@ void UHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame)
     const auto& ws = loop_->slot.cycle->workspace();
     const auto& beta = loop_->slot.cycle->beta();
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
-    const bool ready = ws.device_sp_shells && ws.n > 0 && ws.P && ws.C && ws.eig && beta.P && beta.C && beta.eig &&
-                       ws.d_shell_alpha && ws.d_shell_atom && ws.d_shell_L && ws.d_ao_shell && ws.d_ao_cart &&
-                       ws.d_atom_pos && ws.d_W && ws.work && beta.work && ws.d_gradient && frame.atoms.fx &&
-                       frame.atoms.fy && frame.atoms.fz;
+    const bool ready = ws.device_sp_shells && ws.n > 0 && (ws.P != nullptr) && (ws.C != nullptr) &&
+                       (ws.eig != nullptr) && (beta.P != nullptr) && (beta.C != nullptr) && (beta.eig != nullptr) &&
+                       (ws.d_shell_alpha != nullptr) && (ws.d_shell_atom != nullptr) && (ws.d_shell_L != nullptr) &&
+                       (ws.d_ao_shell != nullptr) && (ws.d_ao_cart != nullptr) && (ws.d_atom_pos != nullptr) &&
+                       (ws.d_W != nullptr) && (ws.work != nullptr) && (beta.work != nullptr) &&
+                       (ws.d_gradient != nullptr) && (frame.atoms.fx != nullptr) && (frame.atoms.fy != nullptr) &&
+                       (frame.atoms.fz != nullptr);
     if (!ready)
     {
         throw std::runtime_error("cuda::scf::UHF: missing kernel launch_uhf_forces_sp — the device "
@@ -405,16 +410,22 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
     loop_->determinant.reset();
     this->status_.reset();
     if (!this->criteria_.empty())
+    {
         throw std::invalid_argument("cuda::scf::UHF: the device decides when the SCF ends; set tol and "
                                     "max_iter instead of adding a criterion");
+    }
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx && &this->backend_->frame() == &frame;
     loop_->populations.reset();
     if (loop_->analyze && (!retrieve || !frame.scalars))
         throw std::invalid_argument("lowdin: requires standalone HF retrieval");
     if (host_current)
+    {
         assemble_(ctx, frame);
+    }
     else if (loop_->slot.frame != &frame)
+    {
         mount_(ctx, frame);
+    }
     loop_->slot.cycle->refresh(ctx.stream, frame, ctx.host_box, loop_->order,
                                host_current && !loop_->positions_bohr.empty() ? loop_->positions_bohr.data() : nullptr);
     std::optional<internal::NpaDevice> npa;
@@ -425,11 +436,13 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
     }
     const auto& ws = loop_->slot.cycle->workspace();
     const auto& beta = loop_->slot.cycle->beta();
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     std::optional<internal::MP2Device> correlation;
     if (mp2)
+    {
         correlation.emplace().build(ws, mp2->frozen(), mp2->os_scale(), mp2->ss_scale(), mp2->workspace_budget_bytes(),
                                     frame, stream, &beta);
+    }
     internal::Lowdin analysis;
     if (loop_->analyze)
         analysis.build(stream, ws, &beta);
@@ -439,8 +452,10 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
         const std::size_t n = ws.n;
         const std::array<std::size_t, 2> shape{n, n};
         if (!guess->has_alpha || !guess->has_beta || guess->P_alpha.shape() != shape || guess->P_beta.shape() != shape)
+        {
             throw std::invalid_argument("cuda::scf::MP2: provide both UHF "
                                         "densities with shape [n_AO,n_AO]");
+        }
         // AO densities are symmetric, so row and column major layouts coincide.
         ATV_CUDA_CHECK(
             cudaMemcpyAsync(ws.P, guess->P_alpha.data(), n * n * sizeof(double), cudaMemcpyHostToDevice, stream));
@@ -499,7 +514,9 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
         mp2->result_ = correlation->result(stream, energy_ha_);
     }
     else if (retrieve)
+    {
         pull_energy_(ctx, frame);
+    }
     if (retrieve && loop_->analyze)
         loop_->populations = analysis.result();
     if (npa)
@@ -543,8 +560,10 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to, cpu
     this->status_.reset();
     loop_->determinant.reset();
     if ((style != MomStyle::IMOM && style != MomStyle::MOM) || from < 0 || from >= n_alpha_ || to < n_alpha_)
+    {
         throw std::invalid_argument("CUDA delta-SCF requires MOM or IMOM and "
                                     "an occupied to virtual alpha promotion");
+    }
     struct Reset
     {
         UhfLoopState& state;
@@ -609,7 +628,9 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* g
             // The integrals see the molecule whole; the Frame keeps its coordinates.
             cpu::Frame whole(frame);
             const cpu::internal::OpenPositions open(whole);
-            auto x = whole.span(kAtom_x), y = whole.span(kAtom_y), z = whole.span(kAtom_z);
+            auto x = whole.span(kAtom_x);
+            auto y = whole.span(kAtom_y);
+            auto z = whole.span(kAtom_z);
             for (size_t i = 0; i < frame.nlocal(); ++i)
             {
                 positions[3 * i] = x[i] * units::kAngstromInBohr;
@@ -695,7 +716,7 @@ cpu::scf::GradientResult UHF::calc_forces(cpu::Frame& frame)
         throw;
     }
     compute_force_ = prev;
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     xt::xtensor<double, 2> f = xt::zeros<double>(std::array<std::size_t, 2>{static_cast<std::size_t>(natm), 3});
     auto fx = frame.span(kAtom_fx);
     auto fy = frame.span(kAtom_fy);
@@ -706,12 +727,10 @@ cpu::scf::GradientResult UHF::calc_forces(cpu::Frame& frame)
         f(A, 1) = static_cast<double>(fy[A]);
         f(A, 2) = static_cast<double>(fz[A]);
     }
-    const double e_ev = static_cast<double>(frame.meta.get(kEnergy));
+    const auto e_ev = static_cast<double>(frame.meta.get(kEnergy));
     return cpu::scf::GradientResult{std::move(f), e_ev};
 }
 
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf
 
 #endif

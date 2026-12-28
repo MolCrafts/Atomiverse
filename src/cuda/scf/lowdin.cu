@@ -54,7 +54,9 @@ __global__ void diagonal(int n, const double* s, double* roots, int* status)
         roots[i] = 1;
     }
     else
+    {
         roots[i] = sqrt(x);
+    }
 }
 
 // Concatenate both spin blocks so the same pair of GEMMs handles UHF.
@@ -62,7 +64,8 @@ __global__ void normalize(int n, int na, int k, const double* s, const double* a
                           double* metric, double* occupied, int* status)
 {
     const int p = blockIdx.x * blockDim.x + threadIdx.x;
-    const int i = p % n, j = p / n;
+    const int i = p % n;
+    const int j = p / n;
     if (j < n)
     {
         const double v = i == j ? 1 : s[p] / (roots[i] * roots[j]);
@@ -85,7 +88,9 @@ __global__ void eigen_roots(int n, double* eig, int* status)
         eig[i] = 0;
     }
     else
+    {
         eig[i] = sqrt(eig[i]);
+    }
 }
 
 __global__ void scale_rows(int n, int k, const double* eig, double* x)
@@ -100,14 +105,19 @@ __global__ void norms(int n, int na, int k, bool restricted, const double* x, do
 {
     __shared__ Sum::TempStorage tmp;
     const int i = blockIdx.x;
-    double a = 0, b = 0;
+    double a = 0;
+    double b = 0;
     for (int j = threadIdx.x; j < k; j += block)
     {
         const double v = x[i + j * n];
         if (j < na)
+        {
             a += v * v;
+        }
         else
+        {
             b += v * v;
+        }
     }
     a = Sum(tmp).Sum(a);
     __syncthreads();
@@ -128,8 +138,10 @@ __global__ void reduce_atoms(int n, const int* shell, const int* atom, const int
     const int a = blockIdx.x;
     double value = 0;
     for (int i = threadIdx.x; i < n; i += block)
+    {
         if (atom[shell[i]] == a)
             value += ao[i + blockIdx.y * n];
+    }
     value = Sum(tmp).Sum(value);
     if (!threadIdx.x)
     {
@@ -160,7 +172,8 @@ Lowdin::~Lowdin()
 
 void Lowdin::build(cudaStream_t stream, const SCFWorkspace& ws, const UhfBeta* beta)
 {
-    const int n = ws.n, k = ws.n_occ + (beta ? beta->n_occ : 0);
+    const int n = ws.n;
+    const int k = ws.n_occ + (beta ? beta->n_occ : 0);
     if (ws_ || n <= 0 || ws.natm <= 0 || !ws.S || !ws.C || !ws.d_ao_shell || !ws.d_shell_atom || !ws.d_atom_Z ||
         (beta && !beta->C))
         throw std::invalid_argument("lowdin: expected live Cartesian HF workspace");
@@ -171,7 +184,7 @@ void Lowdin::build(cudaStream_t stream, const SCFWorkspace& ws, const UhfBeta* b
         cusolverDnCreate(&solver_) != CUSOLVER_STATUS_SUCCESS ||
         cusolverDnSetStream(solver_, stream) != CUSOLVER_STATUS_SUCCESS)
         throw std::runtime_error("lowdin: cannot bind linear algebra handles");
-    const size_t nk = size_t(n) * k;
+    const size_t nk = static_cast<size_t>(n) * k;
     ATV_CUDA_CHECK(device_malloc(&metric_, sizeof(double) * (size_t(n) * n + 4 * n + 2 * nk + 2 * ws.natm)));
     roots_ = metric_ + n * n;
     eig_ = roots_ + n;
@@ -191,7 +204,8 @@ void Lowdin::build(cudaStream_t stream, const SCFWorkspace& ws, const UhfBeta* b
 void Lowdin::enqueue()
 {
     const auto& ws = *ws_;
-    const int n = ws.n, k = ws.n_occ + (beta_ ? beta_->n_occ : 0);
+    const int n = ws.n;
+    const int k = ws.n_occ + (beta_ ? beta_->n_occ : 0);
     const int rows = (n + block - 1) / block;
     const int tiles = (n * std::max(n, k) + block - 1) / block;
     ATV_CUDA_CHECK(cudaMemsetAsync(status_, 0, 2 * sizeof(int), stream_));
@@ -204,7 +218,8 @@ void Lowdin::enqueue()
     eigen_roots<<<rows, block, 0, stream_>>>(n, eig_, status_);
     if (k)
     {
-        const double one = 1, zero = 0;
+        const double one = 1;
+        const double zero = 0;
         if (detail::gemm(blas_, CUBLAS_OP_T, CUBLAS_OP_N, n, k, n, &one, metric_, n, occupied_, n, &zero, projected_,
                          n) != CUBLAS_STATUS_SUCCESS)
             throw std::runtime_error("lowdin: occupied projection failed");
@@ -213,7 +228,7 @@ void Lowdin::enqueue()
                          n) != CUBLAS_STATUS_SUCCESS)
             throw std::runtime_error("lowdin: occupied transformation failed");
     }
-    norms<<<n, block, 0, stream_>>>(n, ws.n_occ, k, !beta_, occupied_, ao_);
+    norms<<<n, block, 0, stream_>>>(n, ws.n_occ, k, beta_ == nullptr, occupied_, ao_);
     reduce_atoms<<<dim3(ws.natm, 2), block, 0, stream_>>>(n, ws.d_ao_shell, ws.d_shell_atom, ws.d_atom_Z, ao_, atoms_,
                                                           status_);
     ATV_CUDA_CHECK(cudaGetLastError());

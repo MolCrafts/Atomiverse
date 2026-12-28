@@ -30,13 +30,7 @@
 #include <memory>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Host-side scalars from one KS-chain launch [Hartree].
@@ -57,7 +51,7 @@ struct KsEnergyView
 
     /// @brief Synchronize and retrieve the energy pieces at a host boundary.
     /// @return Electrostatic, XC and local grid contributions [Ha].
-    KsChainEnergies download() const;
+    [[nodiscard]] KsChainEnergies download() const;
 };
 
 /// @brief Device-resident restricted/collinear KS chain for one orthorhombic grid shape.
@@ -211,26 +205,26 @@ class KsChainDevice
                                   const double* d_v_loc, cpu::xc::XCType xc);
 
     /// @brief Device pointer to last V_eff (RKS) / V_eff^α (UKS) [Hartree].
-    const double* d_veff() const { return d_veff_; }
+    [[nodiscard]] const double* d_veff() const { return d_veff_; }
     /// @brief Device pointer to last V_eff^β (null before prepare_uks).
-    const double* d_veff_b() const { return d_veff_b_; }
+    [[nodiscard]] const double* d_veff_b() const { return d_veff_b_; }
     /// @brief Device pointer to last ρ (total; length npts).
-    const double* d_rho() const { return d_rho_; }
+    [[nodiscard]] const double* d_rho() const { return d_rho_; }
     /// @brief Device pointer to last ρ_α (null before prepare_uks).
-    const double* d_rho_a() const { return d_rho_a_; }
+    [[nodiscard]] const double* d_rho_a() const { return d_rho_a_; }
     /// @brief Device pointer to last ρ_β (null before prepare_uks).
-    const double* d_rho_b() const { return d_rho_b_; }
+    [[nodiscard]] const double* d_rho_b() const { return d_rho_b_; }
     /// @brief Device pointer to last V_es (length npts).
-    const double* d_v_es() const { return d_v_es_; }
+    [[nodiscard]] const double* d_v_es() const { return d_v_es_; }
     /// @brief Device pointer to last V_xc (RKS) / V_xc^α (UKS).
-    const double* d_vxc() const { return d_vxc_; }
+    [[nodiscard]] const double* d_vxc() const { return d_vxc_; }
     /// @brief Device pointer to last V_xc^β (null before prepare_uks).
-    const double* d_vxc_b() const { return d_vxc_b_; }
+    [[nodiscard]] const double* d_vxc_b() const { return d_vxc_b_; }
 
-    long ntot() const { return ntot_; }
-    double weight() const { return weight_; }
-    const CollocateGridDesc& coll_grid() const { return coll_grid_; }
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] long ntot() const { return ntot_; }
+    [[nodiscard]] double weight() const { return weight_; }
+    [[nodiscard]] const CollocateGridDesc& coll_grid() const { return coll_grid_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 
   private:
     void require_uks_fields_(cpu::xc::XCType xc) const;
@@ -297,15 +291,15 @@ class KsMultiGridChainDevice
 
     /// @brief V_eff [Hartree] the last `run` integrated on level `l`. Levels
     ///        without products keep no potential.
-    const double* d_veff(int l) const { return l ? d_v_level_[static_cast<std::size_t>(l)] : fine_->d_veff(); }
+    [[nodiscard]] const double* d_veff(int l) const
+    {
+        return l ? d_v_level_[static_cast<std::size_t>(l)] : fine_->d_veff();
+    }
 
-    const KsChainDevice& fine_chain() const { return *fine_; }
-    const MultigridDesc& multigrid() const { return mg_; }
-    int nlevels() const { return nlev_; }
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] const KsChainDevice& fine_chain() const { return *fine_; }
+    [[nodiscard]] const MultigridDesc& multigrid() const { return mg_; }
+    [[nodiscard]] int nlevels() const { return nlev_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

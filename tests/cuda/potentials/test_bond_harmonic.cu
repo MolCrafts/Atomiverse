@@ -78,7 +78,8 @@ TEST(BondHarmonic, BuildUploadsEveryTypeInWorkPrecision)
     ATV::cuda::to_cpu(input.frame, host);
     bond.destroy({input.context, input.frame});
 
-    const double d0 = 1.25 - 0.9, d1 = 2.0 - 1.1;
+    const double d0 = 1.25 - 0.9;
+    const double d1 = 2.0 - 1.1;
     EXPECT_NEAR(host.meta.get(kEnergy), 1.75 * d0 * d0 + 4.5 * d1 * d1, kTolerance);
     const double expected[] = {2 * 1.75 * d0, -2 * 1.75 * d0, 2 * 4.5 * d1, -2 * 4.5 * d1};
     for (int i = 0; i < 4; ++i)
@@ -123,7 +124,7 @@ TEST(BondHarmonic, LaunchKeepsCoincidentEnergyWithoutAffectingAdjacentBond)
             for (int i = 0; i < host.nlocal(); ++i)
             {
                 const double scale = i == 0 ? 0 : (i == 1 ? a : -a);
-                const double tol = scale ? kTolerance : 0;
+                const double tol = (scale != 0.0) ? kTolerance : 0;
                 EXPECT_NEAR(host.span(kAtom_fx)[i], scale * 0.75, tol);
                 EXPECT_NEAR(host.span(kAtom_fy)[i], scale * 0.5, tol);
                 EXPECT_NEAR(host.span(kAtom_fz)[i], scale * 0.25, tol);

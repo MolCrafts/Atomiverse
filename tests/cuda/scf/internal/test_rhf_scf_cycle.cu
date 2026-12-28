@@ -38,7 +38,8 @@ class RhfScfCycle : public ::testing::Test
 
     std::unique_ptr<internal::RhfScfCycle> make(bool ragged)
     {
-        const int nprim[] = {2, 2, 2, 2}, offset[] = {0, 2, 4, 6};
+        const int nprim[] = {2, 2, 2, 2};
+        const int offset[] = {0, 2, 4, 6};
         auto fock = ragged ? std::make_unique<internal::RHFFockDevice>(4, 8, alpha.data(), coeff.data(), 8, nprim,
                                                                        offset, L, atom, 1)
                            : std::make_unique<internal::RHFFockDevice>(4, 8, 2, alpha.data(), coeff.data(), L, atom, 1);
@@ -71,7 +72,8 @@ TEST_F(RhfScfCycle, RefreshMatchesAFreshBuildAtTheNewGeometry)
     for (bool ragged : {false, true})
     {
         SCOPED_TRACE(ragged ? "ragged shells" : "uniform s/p shells");
-        auto moved = make(ragged), fresh = make(ragged);
+        auto moved = make(ragged);
+        auto fresh = make(ragged);
         moved->refresh(nullptr, frame, {}, order, first);
         const auto old = integrals(moved->workspace());
         moved->refresh(nullptr, frame, {}, order, second);

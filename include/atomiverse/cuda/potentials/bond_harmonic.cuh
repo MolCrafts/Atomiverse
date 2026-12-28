@@ -8,9 +8,7 @@
 
 #include "atomiverse/cuda/potentials/bond.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class BondHarmonic : public Bond
@@ -23,8 +21,8 @@ class BondHarmonic : public Bond
     BondHarmonic(BondHarmonic&&) noexcept;
     BondHarmonic& operator=(BondHarmonic&&) noexcept;
 
-    std::string name() const override { return "harmonic_bond"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "harmonic_bond"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -38,5 +36,4 @@ class BondHarmonic : public Bond
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

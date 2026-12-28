@@ -13,11 +13,7 @@
 #include "atomiverse/cuda/component/hf.cuh"
 #include "atomiverse/cuda/driver/driver.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
+namespace ATV::cuda::scf
 {
 
 struct KuhfLoop;
@@ -117,6 +113,4 @@ class KUHF : public cuda::Driver<ATV::scf::Phase>, public cuda::HF
     int iterations_ = 0;
 };
 
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf

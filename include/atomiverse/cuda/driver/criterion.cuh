@@ -18,9 +18,7 @@
 #include "atomiverse/cuda/component/criterion.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 // ─── Built-in handlers ──────────────────────────────────────────────────────
@@ -59,7 +57,7 @@ struct ForceThresholds
 class ForceConverged : public Criterion
 {
   public:
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     /// @brief Construct the convergence test from its five tolerances.
     /// @param ftol Max force [eV/Å].
     /// @param rms_ftol RMS force [eV/Å].
@@ -74,7 +72,7 @@ class ForceConverged : public Criterion
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"force_converged"`.
-    std::string name() const override { return "force_converged"; }
+    [[nodiscard]] std::string name() const override { return "force_converged"; }
 
     /// @brief Declare convergence when all five criteria hold.
     /// @param s Iteration index, frame, context, metrics.
@@ -83,7 +81,7 @@ class ForceConverged : public Criterion
 
     /// @brief Bind the five tolerances to the CUDA convergence kernel.
     /// @return The stream-ordered policy for this criterion.
-    DevicePolicy device_policy() const override;
+    [[nodiscard]] DevicePolicy device_policy() const override;
 
   private:
     driver::internal::ForceThresholds thresholds_;
@@ -102,11 +100,11 @@ class StopOnNaN : public Criterion
   public:
     /// @brief Identifier reported as the stop reason.
     /// @return `"stop_on_nan"`.
-    std::string name() const override { return "stop_on_nan"; }
+    [[nodiscard]] std::string name() const override { return "stop_on_nan"; }
 
     /// @brief Bind the nonfinite energy guard.
     /// @return The stream-ordered policy for this criterion.
-    DevicePolicy device_policy() const override;
+    [[nodiscard]] DevicePolicy device_policy() const override;
 
     /// @brief Abandon the run when the measured energy is not finite.
     /// @param s Iteration index, frame, context, metrics.
@@ -118,5 +116,4 @@ class StopOnNaN : public Criterion
     }
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

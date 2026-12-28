@@ -19,8 +19,10 @@ __device__ inline Exchange exchange(double r, double sigma, cpu::xc::RshExchange
 {
     if (r <= electronic::internal::kSpinDensityFloor)
         return {};
-    constexpr double beta = 0.0042, c = 0.9305257363491000;
-    const double root = cbrt(r), r43 = r * root;
+    constexpr double beta = 0.0042;
+    constexpr double c = 0.9305257363491000;
+    const double root = cbrt(r);
+    const double r43 = r * root;
     const double x = sqrt(fmax(sigma, electronic::internal::kSpinSigmaFloor)) / r43;
     const double h = asinh(x);
     const double d = 1 + 6 * beta * x * h;
@@ -28,7 +30,8 @@ __device__ inline Exchange exchange(double r, double sigma, cpu::xc::RshExchange
     const double slope = beta * (2 + 6 * beta * x * (h - x / sqrt(1 + x * x))) / (d * d);
     const double e = -r43 * f;
     const double a = cam.mu * sqrt(-e / (18 * units::pi)) / r;
-    double attenuation, g;
+    double attenuation;
+    double g;
     if (a >= electronic::internal::kItyhSeriesStart)
     {
         const auto series = electronic::internal::ityh_series(a);

@@ -108,13 +108,18 @@ cpu::Frame molecular_lattice(int side, double spacing, const std::vector<std::ar
     std::mt19937_64 rng(20261106);
     std::normal_distribution<double> normal(0.0, 1.0);
     std::uniform_real_distribution<double> u(-tilt, tilt);
-    double p[3] = {}, m_sum = 0.0;
+    double p[3] = {};
+    double m_sum = 0.0;
     int i = 0;
     for (int ix = 0; ix < side; ++ix)
+    {
         for (int iy = 0; iy < side; ++iy)
+        {
             for (int iz = 0; iz < side; ++iz)
             {
-                const double a = u(rng), b = u(rng), c = u(rng);
+                const double a = u(rng);
+                const double b = u(rng);
+                const double c = u(rng);
                 const double com[3] = {(ix + 0.5) * spacing, (iy + 0.5) * spacing, (iz + 0.5) * spacing};
                 for (int s = 0; s < per; ++s, ++i)
                 {
@@ -138,6 +143,8 @@ cpu::Frame molecular_lattice(int side, double spacing, const std::vector<std::ar
                     m_sum += m;
                 }
             }
+        }
+    }
     for (int k = 0; k < n; ++k)
     {
         f.span(kAtom_vx)[k] -= p[0] / m_sum;
@@ -154,8 +161,11 @@ cpu::Frame molecular_lattice(int side, double spacing, const std::vector<std::ar
 /// H-O-H angle exist for the exclusions only.
 cpu::Frame make_water(int side)
 {
-    const double half = 0.5 * kDHH, h = std::sqrt(kDOH * kDOH - half * half);
-    const double m_o = 15.9994, m_h = 1.008, yo = 2 * m_h * h / (m_o + 2 * m_h);
+    const double half = 0.5 * kDHH;
+    const double h = std::sqrt(kDOH * kDOH - half * half);
+    const double m_o = 15.9994;
+    const double m_h = 1.008;
+    const double yo = 2 * m_h * h / (m_o + 2 * m_h);
     auto f = molecular_lattice(side, 3.104, {{0.0, yo, 0.0}, {-half, yo - h, 0.0}, {half, yo - h, 0.0}},
                                {m_o, m_h, m_h}, {0, 1, 1}, {-0.834, 0.417, 0.417}, 0.3);
     for (int k = 0; k < f.nlocal() / 3; ++k)
@@ -177,13 +187,15 @@ cpu::Frame make_ethane(int side)
     body[1] = {0.5 * kCC, 0.0, 0.0};
     for (int k = 0; k < 3; ++k)
     {
-        const double p1 = 2.0 * M_PI * k / 3.0, p2 = p1 + M_PI / 3.0;
+        const double p1 = 2.0 * M_PI * k / 3.0;
+        const double p2 = p1 + M_PI / 3.0;
         body[2 + k] = {-0.5 * kCC - kCH * std::cos(tp), kCH * std::sin(tp) * std::cos(p1),
                        kCH * std::sin(tp) * std::sin(p1)};
         body[5 + k] = {0.5 * kCC + kCH * std::cos(tp), kCH * std::sin(tp) * std::cos(p2),
                        kCH * std::sin(tp) * std::sin(p2)};
     }
-    std::vector<double> mass(8, 1.008), charge(8, 0.06);
+    std::vector<double> mass(8, 1.008);
+    std::vector<double> charge(8, 0.06);
     std::vector<int> type(8, 1);
     for (int c = 0; c < 2; ++c)
     {
@@ -220,8 +232,10 @@ void write_state(std::ostream& out, const cpu::Frame& f, int rebuilds)
     out << std::hexfloat << "energy " << f.meta.get(kEnergy) << "\nkinetic " << f.meta.get(kKinetic) << "\nrebuilds "
         << std::dec << rebuilds << std::hexfloat << '\n';
     for (int i = 0; i < f.nlocal(); ++i)
+    {
         out << f.span(kAtom_x)[i] << ' ' << f.span(kAtom_y)[i] << ' ' << f.span(kAtom_z)[i] << ' '
             << f.span(kAtom_vx)[i] << ' ' << f.span(kAtom_vy)[i] << ' ' << f.span(kAtom_vz)[i] << '\n';
+    }
 }
 
 /// Force-field classes of one backend, so the MD driver and both twins of
@@ -281,7 +295,7 @@ double box_length(System s, int side)
     case System::liquid:
         break;
     }
-    return std::cbrt(double(side) * side * side / 0.0177);
+    return std::cbrt(static_cast<double>(side) * side * side / 0.0177);
 }
 
 /// The minimum-image convention needs a box of at least twice the cutoff; a
@@ -289,10 +303,13 @@ double box_length(System s, int side)
 /// meets its own images), so it is refused rather than timed.
 void require_minimum_image(System s, int side)
 {
-    const double box = box_length(s, side), need = 2.0 * cutoff_of(s);
+    const double box = box_length(s, side);
+    const double need = 2.0 * cutoff_of(s);
     if (side < 1 || box < need)
+    {
         throw UsageError("--size " + std::to_string(side) + ": box " + std::to_string(box) +
                          " Å is below twice the cutoff (" + std::to_string(need) + " Å)");
+    }
 }
 
 cpu::Frame make_system(System s, int side)
@@ -472,8 +489,8 @@ class ForceProbe final : public cuda::Component, public cuda::minimizer::interna
 
   public:
     BigInt calls = 0;
-    std::string name() const override { return "force_probe"; }
-    void build(const cuda::BuildContext&) override
+    [[nodiscard]] std::string name() const override { return "force_probe"; }
+    void build(const cuda::BuildContext& /*ctx*/) override
     {
         ATV_CUDA_CHECK(cuda::device_malloc(&device_, sizeof(BigInt)));
         ATV_CUDA_CHECK(cudaMemset(device_, 0, sizeof(BigInt)));
@@ -484,11 +501,11 @@ class ForceProbe final : public cuda::Component, public cuda::minimizer::interna
             throw std::logic_error("L-BFGS benchmark requires device policies");
         count_force<<<1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(device_, ctx.runtime.opt.enabled);
     }
-    void on_retrieve(const cuda::BuildContext&) override
+    void on_retrieve(const cuda::BuildContext& /*ctx*/) override
     {
         ATV_CUDA_CHECK(cudaMemcpy(&calls, device_, sizeof(BigInt), cudaMemcpyDeviceToHost));
     }
-    void destroy(const cuda::DestroyContext&) override
+    void destroy(const cuda::DestroyContext& /*ctx*/) override
     {
         cudaFree(device_);
         device_ = nullptr;
@@ -528,8 +545,10 @@ ATV_PERF_CASE(s, {"minimize.lbfgs",
     auto max_force = [](const cpu::Frame& f) {
         double m = 0;
         for (int i = 0; i < f.nlocal(); ++i)
-            m = std::max({m, std::abs(double(f.span(kAtom_fx)[i])), std::abs(double(f.span(kAtom_fy)[i])),
-                          std::abs(double(f.span(kAtom_fz)[i]))});
+        {
+            m = std::max(
+                {m, std::abs((f.span(kAtom_fx)[i])), std::abs((f.span(kAtom_fy)[i])), std::abs((f.span(kAtom_fz)[i]))});
+        }
         return m;
     };
     // Energies and forces at a geometry, on cpu::Evaluate.

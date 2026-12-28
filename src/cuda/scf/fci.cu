@@ -57,7 +57,8 @@ struct Integrals
 
     __device__ double element(unsigned a, unsigned b) const
     {
-        unsigned holes = a & ~b, parts = b & ~a;
+        unsigned holes = a & ~b;
+        unsigned parts = b & ~a;
         int rank = __popc(holes);
         if (rank > 2)
             return 0;
@@ -79,11 +80,13 @@ struct Integrals
             }
             return value;
         }
-        int p = __ffs(holes) - 1, r = __ffs(parts) - 1;
+        int p = __ffs(holes) - 1;
+        int r = __ffs(parts) - 1;
         int sign = parity(a, p, r);
         if (rank == 2)
         {
-            int q = __ffs(holes & (holes - 1)) - 1, t = __ffs(parts & (parts - 1)) - 1;
+            int q = __ffs(holes & (holes - 1)) - 1;
+            int t = __ffs(parts & (parts - 1)) - 1;
             sign *= parity(a ^ (1u << p) ^ (1u << r), q, t);
             return sign * (eri(p, r, q, t) - (p / m == q / m ? eri(p, t, q, r) : 0.0));
         }
@@ -101,7 +104,8 @@ struct Integrals
 
 __global__ void assemble(Integrals ints, const std::uint64_t* masks, int count, double* H)
 {
-    int j = blockIdx.y, i = j + blockIdx.x * blockDim.x + threadIdx.x;
+    int j = blockIdx.y;
+    int i = j + blockIdx.x * blockDim.x + threadIdx.x;
     int d = count * count;
     if (i >= d)
         return;
@@ -125,12 +129,13 @@ __global__ void diagnostics(const double* vector, const double* values, const st
                             const SystemScalars* scalars, double* residual, FciPacket* packet)
 {
     using Reduce = cub::BlockReduce<Population, threads>;
-    __shared__ typename Reduce::TempStorage scratch;
+    __shared__ Reduce::TempStorage scratch;
     Population local{};
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < count * count)
     {
-        double c = vector[i], w = c * c;
+        double c = vector[i];
+        double w = c * c;
         residual[i] = c;
         local = {w, w * __popcll(masks[i / count]), w * __popcll(masks[i % count])};
     }
@@ -172,7 +177,7 @@ FCIDevice::~FCIDevice()
         cudaFreeHost(host_);
 }
 
-void FCIDevice::prepare_device_(const SCFWorkspace& ws, cuda::Context&, cuda::Frame& frame, bool)
+void FCIDevice::prepare_device_(const SCFWorkspace& ws, cuda::Context& /*unused*/, cuda::Frame& frame, bool /*unused*/)
 {
     orbitals_ = ws.n;
     occupied_ = ws.n_occ;
@@ -181,7 +186,7 @@ void FCIDevice::prepare_device_(const SCFWorkspace& ws, cuda::Context&, cuda::Fr
         throw std::invalid_argument("CUDA FCI: missing RHF integrals or orbitals");
     auto masks = cpu::scf::enumerate_strings(ws.n, occupied_);
     strings_ = masks.size();
-    auto stream = static_cast<cudaStream_t>(ctx_.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx_.stream);
     ATV_CUDA_CHECK(device_malloc(&masks_, strings_ * sizeof(*masks_)));
     ATV_CUDA_CHECK(cudaMemcpyAsync(masks_, masks.data(), strings_ * sizeof(*masks_), cudaMemcpyHostToDevice, stream));
     const int n2 = ws.n * ws.n;
@@ -214,12 +219,16 @@ void FCIDevice::prepare_device_(const SCFWorkspace& ws, cuda::Context&, cuda::Fr
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 }
 
-void FCIDevice::evaluate_device_(const SCFWorkspace& ws, cuda::Context&, cuda::Frame& frame, bool)
+void FCIDevice::evaluate_device_(const SCFWorkspace& ws, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
+                                 bool /*unused*/)
 {
-    auto stream = static_cast<cudaStream_t>(ctx_.stream);
-    int m = orbitals_, m3 = m * m * m, d = ci_.n;
+    auto* stream = static_cast<cudaStream_t>(ctx_.stream);
+    int m = orbitals_;
+    int m3 = m * m * m;
+    int d = ci_.n;
     ATV_CUDA_CHECK(cudaMemsetAsync(packet_, 0, sizeof(FciPacket), stream));
-    double one = 1, zero = 0;
+    double one = 1;
+    double zero = 0;
     check_blas(cublasDgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_N, m, m, m, &one, ws.Hcore, m, ws.C, m, &zero, first_, m));
     check_blas(cublasDgemm(blas_, CUBLAS_OP_T, CUBLAS_OP_N, m, m, m, &one, ws.C, m, first_, m, &zero, h_, m));
     const double* input = ws.ERI;
@@ -234,9 +243,9 @@ void FCIDevice::evaluate_device_(const SCFWorkspace& ws, cuda::Context&, cuda::F
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-double FCIDevice::retrieve_result_(cuda::Context&)
+double FCIDevice::retrieve_result_(cuda::Context& /*unused*/)
 {
-    auto stream = static_cast<cudaStream_t>(ctx_.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx_.stream);
     const int d = ci_.n;
     // syevdx returns a host eigenpair count. Keep it strictly in the final
     // retrieval after RHF, never in the iteration or device evaluation.

@@ -80,7 +80,8 @@ __global__ void prepare(Data<Pair> d, Frame::Atoms a, Box box, double search, Fo
     if (i >= d.n)
         return;
     const auto cell = box.current();
-    const auto p = read_atom(a, cell, i), origin = read_atom(a, cell, 0);
+    const auto p = read_atom(a, cell, i);
+    const auto origin = read_atom(a, cell, 0);
     // The diameter along each axis is bounded by twice the largest
     // displacement from the first atom, independent of global translation.
     if (p.species < 1 || p.species >= elements || !cell.ortho ||
@@ -101,13 +102,16 @@ __global__ void weights(Data<Pair> d)
     if (i >= d.n)
         return;
     const auto& ref = d.element[d.atom[i].species];
-    double delta[7], w[7], lowest = INFINITY;
+    double delta[7];
+    double w[7];
+    double lowest = INFINITY;
     for (int a = 0; a < ref.count; ++a)
     {
         delta[a] = ref.cn[a] - d.cn[i];
         lowest = fmin(lowest, delta[a] * delta[a]);
     }
-    double norm = 0, mean = 0;
+    double norm = 0;
+    double mean = 0;
     for (int a = 0; a < ref.count; ++a)
     {
         w[a] = exp(-4 * (delta[a] * delta[a] - lowest));
@@ -146,11 +150,14 @@ __global__ void walk(Data<Pair> d, PairList list, double cutoff2, double s6, dou
     const int i = list.cl_orig_index[slot];
     const Atom p = i >= 0 ? d.atom[i] : Atom{};
     const auto& ei = d.element[p.species];
-    double sum = 0, gradient = 0;
+    double sum = 0;
+    double gradient = 0;
     double3 f{};
     if constexpr (pass == Pass::chain)
+    {
         if (i >= 0)
             f = d.force[i];
+    }
     for (int t = list.cl_row_ptr[cluster]; t < list.cl_row_ptr[cluster + 1]; ++t)
     {
         const int row = list.cl_orig_index[list.cl_col_idx[t] * width + slot % width];
@@ -179,7 +186,8 @@ __global__ void walk(Data<Pair> d, PairList list, double cutoff2, double s6, dou
             {
                 const int pair = p.species * elements + z;
                 const auto term = d.damping[pair].radial(r2, s6, s8);
-                double c6 = 0, di = 0;
+                double c6 = 0;
+                double di = 0;
                 for (int a = 0; a < ei.count; ++a)
                 {
                     double contracted = 0;
@@ -194,12 +202,17 @@ __global__ void walk(Data<Pair> d, PairList list, double cutoff2, double s6, dou
             }
             else
             {
-                const double rc = ei.radius + ej.radius, r = sqrt(r2);
+                const double rc = ei.radius + ej.radius;
+                const double r = sqrt(r2);
                 const double count = 1 / (1 + exp(-16 * (rc / r - 1)));
                 if constexpr (pass == Pass::coordination)
+                {
                     sum += count;
+                }
                 else
+                {
                     factor = (d.dedcn[i] + d.dedcn[j]) * count * (1 - count) * 16 * rc / (r2 * r);
+                }
             }
             if constexpr (pass != Pass::coordination)
             {
@@ -230,7 +243,7 @@ __global__ void walk(Data<Pair> d, PairList list, double cutoff2, double s6, dou
 __global__ void publish(int n, const double* energies, double from_hartree, double* energy)
 {
     using Reduce = cub::BlockReduce<double, threads>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const double total = Reduce(temp).Sum(i < n ? energies[i] : 0.0);
     if (threadIdx.x == 0)
@@ -262,19 +275,27 @@ void Workspace<Pair>::build(const BuildContext& ctx, double cutoff, double a, do
     if (!d.n)
         return;
     if (!ctx.frame.atoms.atomic_number)
+    {
         throw std::invalid_argument("Molecular D3: populate Frame.span(kAtom_atomic_number) with "
                                     "elemental Z");
+    }
     d.units.prepare(ctx.runtime.units.physical());
     const auto* list = ctx.runtime.md.pair_list;
     if (!list || !(list->skin > 0 && list->cutoff >= cutoff / d.units.to_bohr))
+    {
         throw std::invalid_argument("Molecular D3: set NeighborList covering both "
                                     "cutoffs with positive skin");
+    }
     const auto& box = ctx.runtime.host_box;
     for (int axis = 0; axis < 3; ++axis)
+    {
         if (!box.ortho || !(box.length(axis) > 2 * (list->cutoff + list->skin)))
+        {
             throw std::invalid_argument("Molecular D3: pad an orthorhombic box "
                                         "beyond twice the neighbor "
                                         "search radius");
+        }
+    }
     const auto& ref = cpu::gpw::d3_molecular_reference();
     Element table[elements]{};
     for (int z = 1; z < elements; ++z)
@@ -301,13 +322,16 @@ void Workspace<Pair>::build(const BuildContext& ctx, double cutoff, double a, do
         // to this evaluator so different functionals may share a stream.
         std::vector<BJPair> pairs(elements * elements);
         for (int i = 1; i < elements; ++i)
+        {
             for (int j = 1; j < elements; ++j)
             {
                 const double q = 3 * ref.r2r4[i] * ref.r2r4[j];
-                const double r = a * std::sqrt(q) + b, r2 = r * r;
+                const double r = a * std::sqrt(q) + b;
+                const double r2 = r * r;
                 const double r6 = r2 * r2 * r2;
                 pairs[i * elements + j] = {q, r6, r6 * r2};
             }
+        }
         upload(d.damping, pairs.data(), pairs.size() * sizeof(BJPair));
     }
     upload(d.c6, ref.c6.data(), elements * sizeof(ref.c6[0]));
@@ -327,7 +351,7 @@ void Workspace<Pair>::launch(const LaunchContext& ctx, double cn_cutoff_, double
     const auto& d = data;
     if (!d.n)
         return;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto& list = *ctx.runtime.md.pair_list;
     const auto a = ctx.frame.atoms;
     auto* fault = ctx.frame.force_fault;
@@ -360,7 +384,7 @@ D3Zero::D3Zero(double s6, double s8, double rs6, double rs8, double cn_cutoff, d
 
 D3Zero::~D3Zero() = default;
 D3Zero::D3Zero(D3Zero&&) noexcept = default;
-void D3Zero::destroy(const DestroyContext&) { impl_.reset(); }
+void D3Zero::destroy(const DestroyContext& /*ctx*/) { impl_.reset(); }
 
 double D3Zero::neighbor_cutoff() const { return std::max(cn_cutoff_, pair_cutoff_) * units::kBohrInAngstrom; }
 
@@ -380,7 +404,7 @@ D3BJ::D3BJ(double s6, double s8, double a1, double a2, double cn_cutoff, double 
 
 D3BJ::~D3BJ() = default;
 D3BJ::D3BJ(D3BJ&&) noexcept = default;
-void D3BJ::destroy(const DestroyContext&) { impl_.reset(); }
+void D3BJ::destroy(const DestroyContext& /*ctx*/) { impl_.reset(); }
 
 double D3BJ::neighbor_cutoff() const { return std::max(cn_cutoff_, pair_cutoff_) * units::kBohrInAngstrom; }
 

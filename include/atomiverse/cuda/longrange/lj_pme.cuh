@@ -25,14 +25,17 @@ class PairLJPME final : public Pair
               std::array<double, 3> special = {1, 1, 1});
     PairLJPME(PairLJPME&&) noexcept;
     ~PairLJPME() override;
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return longrange::internal::lj_respa_term(part_); }
-    std::string name() const override { return "lj/pme"; }
-    bool graph_capturable() const override { return true; }
-    void build(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override
+    {
+        return longrange::internal::lj_respa_term(part_);
+    }
+    [[nodiscard]] std::string name() const override { return "lj/pme"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    void build(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   private:
-    void compute(const LaunchContext&) override;
+    void compute(const LaunchContext& /*ctx*/) override;
     struct State;
     LJTypeTable table_;
     double alpha_;

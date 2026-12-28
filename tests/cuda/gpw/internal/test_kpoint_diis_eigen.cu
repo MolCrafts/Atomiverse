@@ -116,9 +116,13 @@ void make_toy(CplxMatrix& S, CplxMatrix& H, CplxMatrix& P, int& n_occ)
     (void)eps;
     P = xt::zeros<Cplx>({n, n});
     for (int o = 0; o < n_occ; ++o)
+    {
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
                 P(i, j) += 2.0 * C(i, o) * std::conj(C(j, o));
+        }
+    }
 }
 
 double max_abs_cplx(const Cplx* a, const Cplx* b, int n)
@@ -144,8 +148,10 @@ std::vector<GridBasisFunction> flatten_basis_local(const std::vector<ATV::cpu::g
 {
     std::vector<GridBasisFunction> basis;
     for (const auto& a : atoms)
+    {
         for (const auto& bf : a.basis)
             basis.push_back(bf);
+    }
     return basis;
 }
 
@@ -171,7 +177,9 @@ CplxMatrix density_closed(const CplxMatrix& C, int n_occ, int nb)
 
 TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostKDiisError)
 {
-    CplxMatrix S, H, P;
+    CplxMatrix S;
+    CplxMatrix H;
+    CplxMatrix P;
     int n_occ = 0;
     make_toy(S, H, P, n_occ);
     const int n = 2;
@@ -181,7 +189,7 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostKDiisError)
 
     const CplxMatrix e_host = k_diis_error(H, P, S, orth.X);
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     KpointDiisEigenDevice dev;
     const std::vector<double> w = {1.0};
@@ -200,7 +208,9 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceMatchesHostKDiisError)
 
 TEST(KpointDiisEigenDevice, AdvanceMatchesHostDiagonalizeKAndDensity)
 {
-    CplxMatrix S, H, P0;
+    CplxMatrix S;
+    CplxMatrix H;
+    CplxMatrix P0;
     int n_occ = 0;
     make_toy(S, H, P0, n_occ);
     const int n = 2;
@@ -210,11 +220,15 @@ TEST(KpointDiisEigenDevice, AdvanceMatchesHostDiagonalizeKAndDensity)
     auto [eig_h, C_h] = diagonalize_k(H, orth);
     CplxMatrix P_h = xt::zeros<Cplx>({n, n});
     for (int o = 0; o < n_occ; ++o)
+    {
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
                 P_h(i, j) += 2.0 * C_h(i, o) * std::conj(C_h(j, o));
+        }
+    }
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     KpointDiisEigenDevice dev;
     const std::vector<double> w = {1.0};
@@ -277,14 +291,16 @@ TEST(KpointDiisEigenDevice, AdvanceGivesHostDensityOnWarmUpStepForTwoK)
 {
     // Smoke: two identical k weights, residual+advance does not throw and
     // updates P (history depth 4, two steps).
-    CplxMatrix S, H, P;
+    CplxMatrix S;
+    CplxMatrix H;
+    CplxMatrix P;
     int n_occ = 0;
     make_toy(S, H, P, n_occ);
     const int n = 2;
     KOrth orth(S, 1e-10);
     const int m = static_cast<int>(orth.X.shape(1));
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     KpointDiisEigenDevice dev;
     const std::vector<double> w = {0.5, 0.5};
@@ -305,9 +321,13 @@ TEST(KpointDiisEigenDevice, AdvanceGivesHostDensityOnWarmUpStepForTwoK)
     (void)eps;
     CplxMatrix P_ref = xt::zeros<Cplx>({n, n});
     for (int o = 0; o < n_occ; ++o)
+    {
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
                 P_ref(i, j) += 2.0 * C(i, o) * std::conj(C(j, o));
+        }
+    }
     // First advance with mh=1 is warm-up (no extrap) → pure eigen of H.
     const double dp = max_abs_cplx(P_ref.data(), P1.data(), n * n);
     EXPECT_LE(dp, 1e-9) << "warm-up density max|dP|=" << dp;
@@ -380,7 +400,9 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceTakesLargestErrorOverK)
 {
     // cuda-gpw-kpoint-h-residency: device RM H → ingest → residual_from_device
     // must match the CPU commutator (no full H D2H required in product).
-    CplxMatrix S, H, P;
+    CplxMatrix S;
+    CplxMatrix H;
+    CplxMatrix P;
     int n_occ = 0;
     make_toy(S, H, P, n_occ);
     const int n = 2;
@@ -394,13 +416,15 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceTakesLargestErrorOverK)
     H2(0, 1) = Cplx(-0.08, 0.04);
     H2(1, 0) = std::conj(H2(0, 1));
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
 
     double err_host = 0;
     for (const auto* h : {&H, &H2})
+    {
         for (const Cplx& e : k_diis_error(*h, P, S, orth.X))
             err_host = std::max(err_host, std::abs(e));
+    }
 
     const std::vector<double> w = {0.4, 0.6};
     KpointDiisEigenDevice dev_path;
@@ -421,7 +445,7 @@ TEST(KpointDiisEigenDevice, ResidualFromDeviceTakesLargestErrorOverK)
         dev_path.ingest_H_k_device_rm(ik, d_Hrm[ik]);
     }
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-    double err_dev;
+    double err_dev = 0.0;
     ASSERT_EQ(cudaSuccess, cudaMemcpyAsync(&err_dev, dev_path.residual_from_device(), sizeof(double),
                                            cudaMemcpyDeviceToHost, stream));
     ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));
@@ -505,7 +529,7 @@ TEST(KpointDiisEigenDevice, IngestHKDeviceRmAcceptsKpointIntegrateLayout)
         P[static_cast<std::size_t>(ik)] = density_closed(C0, /*n_occ=*/1, nb);
     }
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     check_cuda(cudaStreamCreate(&stream), "streamCreate");
     double* d_V = nullptr;
     check_cuda(cudaMalloc(&d_V, static_cast<size_t>(npts) * sizeof(double)), "malloc d_V");
@@ -552,7 +576,7 @@ TEST(KpointDiisEigenDevice, IngestHKDeviceRmAcceptsKpointIntegrateLayout)
     }
     check_cuda(cudaStreamSynchronize(stream), "sync assemble/ingest");
 
-    double err_dev;
+    double err_dev = 0.0;
     ASSERT_EQ(cudaSuccess, cudaMemcpyAsync(&err_dev, kdiis_dev.residual_from_device(), sizeof(double),
                                            cudaMemcpyDeviceToHost, stream));
     ASSERT_EQ(cudaSuccess, cudaStreamSynchronize(stream));

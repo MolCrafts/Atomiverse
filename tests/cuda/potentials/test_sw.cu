@@ -13,6 +13,7 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows)
     using namespace ATV;
     const cpu::SWPotential si{molrs::Element::Si, "stillinger-weber"};
     for (bool gan : {false, true})
+    {
         for (bool full : {false, true})
         {
             auto host = gan ? cpu::StillingerWeber{"GaN", full} : cpu::StillingerWeber{si, full};
@@ -28,7 +29,8 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows)
             a.build();
             b.build();
             const int n = gan ? 40 : 2;
-            cpu::Frame left(n), right(n);
+            cpu::Frame left(n);
+            cpu::Frame right(n);
             auto h = gan ? Mat3::diagonal(5, 5, 5) : Mat3::diagonal(3.1, 3.2, 3.3);
             h(0, 1) = .41;
             h(0, 2) = .22;
@@ -45,9 +47,9 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows)
                     f->span(kAtom_mass)[i] = 1;
                     f->span(kAtom_tag)[i] = n - i;
                     f->span(kAtom_atomic_number)[i] = gan ? (i % 3 ? 31 : 7) : 14;
-                    f->span(kAtom_x)[i] = Position(gan ? .8 + 1.1 * (i % 4) + .003 * i : .7 + 1.5 * i);
-                    f->span(kAtom_y)[i] = Position(gan ? .6 + 1.1 * (i / 4 % 4) + .005 * i : .6 + 1.3 * i);
-                    f->span(kAtom_z)[i] = Position(gan ? .4 + 1.4 * (i / 16) + .007 * i : .5 + 1.6 * i);
+                    f->span(kAtom_x)[i] = static_cast<Position>(gan ? .8 + 1.1 * (i % 4) + .003 * i : .7 + 1.5 * i);
+                    f->span(kAtom_y)[i] = static_cast<Position>(gan ? .6 + 1.1 * (i / 4 % 4) + .005 * i : .6 + 1.3 * i);
+                    f->span(kAtom_z)[i] = static_cast<Position>(gan ? .4 + 1.4 * (i / 16) + .007 * i : .5 + 1.6 * i);
                 }
             }
             a.run(left);
@@ -101,4 +103,5 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows)
                     check(left.span(key)[i], right.span(key)[j]);
             }
         }
+    }
 }

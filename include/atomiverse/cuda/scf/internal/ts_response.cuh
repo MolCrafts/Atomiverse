@@ -9,7 +9,8 @@
 #endif
 namespace ATV::cuda::scf::internal
 {
-void ts_skeleton(const SCFWorkspace&, const double* density, const double* overlap, double* gradient, cudaStream_t);
+void ts_skeleton(const SCFWorkspace& /*w*/, const double* density, const double* overlap, double* gradient,
+                 cudaStream_t /*s*/);
 #ifndef ATV_GPU_HIP
 class TsResponse
 {
@@ -18,8 +19,8 @@ class TsResponse
     TsResponse(const TsResponse&) = delete;
     TsResponse& operator=(const TsResponse&) = delete;
     ~TsResponse();
-    void prepare(const SCFWorkspace&, cudaStream_t);
-    void solve(const SCFWorkspace&, const double* potential);
+    void prepare(const SCFWorkspace& /*w*/, cudaStream_t /*s*/);
+    void solve(const SCFWorkspace& /*w*/, const double* potential);
     void check() const;
     cublasHandle_t blas{};
     thrust::device_vector<double> density, overlap;

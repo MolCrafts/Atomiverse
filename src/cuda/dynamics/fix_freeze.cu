@@ -49,7 +49,7 @@ __global__ void project(Frame::Atoms a, int n, int type, Projection action, cons
     if (action == Projection::velocity)
         return;
 
-    const auto it = thrust::lower_bound(thrust::seq, tags, tags + count, a.tag[i]);
+    const auto* const it = thrust::lower_bound(thrust::seq, tags, tags + count, a.tag[i]);
     if (it == tags + count || *it != a.tag[i])
     {
         raise_force_fault(fault, ForceFault::kConstraint, i);
@@ -62,9 +62,13 @@ __global__ void project(Frame::Atoms a, int n, int type, Projection action, cons
     for (int d = 0; d < (kPositionCorrection ? 6 : 3); ++d)
     {
         if (action == Projection::snapshot)
+        {
             ref.xyz[d] = columns[d][i];
+        }
         else
+        {
             columns[d][i] = ref.xyz[d];
+        }
     }
 }
 
@@ -88,7 +92,7 @@ struct FixFreeze::State
         const int n = frame.n_local();
         if (!count || !n)
             return;
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         project<<<cuda::grid_size(n), cuda::kDefaultBlock, 0, stream>>>(
             frame.atoms, n, type, action, tags, count, positions, frame.force_fault, ctx.runtime.device_step, ctx.step);
         ATV_CUDA_CHECK(cudaGetLastError());
@@ -117,8 +121,10 @@ void FixFreeze::build(const BuildContext& ctx)
     const auto& a = ctx.frame.atoms;
     const int n = ctx.frame.n_local();
     if (ctx.frame.n_ghost() != 0 || n != ctx.frame.n_atoms() || ctx.frame.row_counts)
+    {
         throw std::runtime_error("cuda::md::FixFreeze requires a single-GPU "
                                  "frame without halo or migrating rows");
+    }
     if (n && !a.type)
         throw std::invalid_argument(atom_field_how_to("type"));
     if (n && !a.tag)
@@ -132,8 +138,10 @@ void FixFreeze::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaMemcpy(tags.data(), a.tag, n * sizeof(std::int64_t), cudaMemcpyDeviceToHost));
     int count = 0;
     for (int i = 0; i < n; ++i)
+    {
         if (types[i] == type_id_)
             tags[count++] = tags[i];
+    }
     if (!count)
         return;
     tags.resize(count);
@@ -144,7 +152,7 @@ void FixFreeze::build(const BuildContext& ctx)
     const auto bytes = count * sizeof(std::int64_t);
     ATV_CUDA_CHECK(device_malloc(&state_->tags, bytes));
     ATV_CUDA_CHECK(device_malloc(&state_->positions, count * sizeof(Position)));
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     ATV_CUDA_CHECK(cudaMemcpyAsync(state_->tags, tags.data(), bytes, cudaMemcpyHostToDevice, stream));
     state_->apply({ctx.runtime, ctx.frame, 0, 0}, type_id_, Projection::snapshot);
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream)); // setup owns the upload buffer
@@ -160,14 +168,20 @@ void FixFreeze::launch(const LaunchContext& ctx)
 {
     using ATV::md::Phase;
     if (ctx.at(Phase::post_force))
+    {
         state_->apply(ctx, type_id_, Projection::force);
+    }
     else if (ctx.at(Phase::post_integrate))
+    {
         state_->apply(ctx, type_id_, Projection::restore);
+    }
     else if (ctx.at(Phase::final_integrate))
+    {
         state_->apply(ctx, type_id_, Projection::velocity);
+    }
 }
 
-void FixFreeze::destroy(const DestroyContext&) { state_.reset(); }
+void FixFreeze::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 
 std::size_t FixFreeze::memory_bytes() const
 {

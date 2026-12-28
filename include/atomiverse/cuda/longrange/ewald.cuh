@@ -21,9 +21,7 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/longrange/kspace.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Reciprocal-space Ewald summation for periodic electrostatics (CUDA).
@@ -37,12 +35,13 @@ class KSpaceEwald : public KSpace, public CurvatureSource
     explicit KSpaceEwald(double alpha, double accuracy = 1e-5);
     ~KSpaceEwald() override;
 
-    std::string name() const override { return "ewald"; }
+    [[nodiscard]] std::string name() const override { return "ewald"; }
 
-    bool graph_capturable() const override { return true; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::ReciprocalSpace, AccReal(alpha_), AccReal(0), AccReal(accuracy_)};
+        return {LongRangeRole::ReciprocalSpace, static_cast<AccReal>(alpha_), static_cast<AccReal>(0),
+                static_cast<AccReal>(accuracy_)};
     }
 
     /// @brief Record whether a consumer reads stress (enables the virial).
@@ -50,7 +49,7 @@ class KSpaceEwald : public KSpace, public CurvatureSource
 
     // Charge-dependent background data (PME also captures it in a graph)
     // is fixed at build; reject edits until that cache has an update path.
-    bool supports_input_changes(InputChange changes) const override
+    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
     {
         return !has_input_change(changes, InputChange::Identity) && !has_input_change(changes, InputChange::Charge);
     }
@@ -86,5 +85,4 @@ class KSpaceEwald : public KSpace, public CurvatureSource
     double* d_ti_ = nullptr; ///< Im T(k).
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

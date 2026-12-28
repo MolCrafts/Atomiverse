@@ -26,13 +26,7 @@
 #include "atomiverse/cuda/scf/internal/hf_control.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 
 class DeltaScf;
@@ -75,7 +69,7 @@ class UhfScfCycle
     /// @brief Reset DIIS and seed both densities.
     void begin(void* stream);
     /// @brief Device record of the current solve.
-    const HfStatus* status() const { return control_->status(); }
+    [[nodiscard]] const HfStatus* status() const { return control_->status(); }
     /// @copydoc RhfScfCycle::iterate
     template <class Step>
     HfStatus iterate(cuda::Frame& frame, int cap, Step&& step)
@@ -92,8 +86,8 @@ class UhfScfCycle
     void step_check(void* stream, cuda::Frame& frame, int step);
     void destroy();
 
-    const SCFWorkspace& workspace() const { return workspace_; }
-    const UhfBeta& beta() const { return beta_; }
+    [[nodiscard]] const SCFWorkspace& workspace() const { return workspace_; }
+    [[nodiscard]] const UhfBeta& beta() const { return beta_; }
 
   private:
     double tol_;
@@ -113,7 +107,4 @@ class UhfScfCycle
     std::unique_ptr<UhfMinaoGuess> guess_;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

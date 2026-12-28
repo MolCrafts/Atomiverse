@@ -59,9 +59,13 @@ cpu::Frame snapshot()
     sim.set_integrator(Verlet{.0005});
     sim.set_evaluator(Bond{{.7}, {1.4}});
     if constexpr (std::is_same_v<Driver, cpu::md::MD>)
+    {
         sim.add_criterion(cpu::PressureConverged{0, 1e-12});
+    }
     else
+    {
         sim.on(md::Phase::post_force).add(cuda_parity::VirialDemand{}, -50);
+    }
     sim.on(md::Phase::post_integrate).add_ref(place, 100);
     sim.on(md::Phase::pre_force).add_ref(place, 50);
     sim.set_observer(typename Sites::Redistribute(sites));
@@ -76,8 +80,10 @@ TEST(Redistribute, DefaultBindingsFollowLoadsAndPrecedeConstraints)
     VirtualSites sites;
     const auto order = [](const cuda::Component& component) {
         for (const auto& b : component.default_bindings())
+        {
             if (b.phase == slot_of(ATV::md::Phase::post_force))
                 return b.order;
+        }
         ADD_FAILURE() << component.name();
         return 0;
     };

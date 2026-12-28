@@ -123,8 +123,10 @@ TEST_P(NddoFock, OneCenterHcoreMatchesCpu)
     ASSERT_EQ(cudaMemcpyAsync(actual.data(), df, nn * sizeof(double), cudaMemcpyDeviceToHost, stream), cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     for (int j = 0; j < n; ++j)
+    {
         for (int i = 0; i < n; ++i)
             EXPECT_DOUBLE_EQ(actual[j * n + i], expected.packed_hcore[cpu::packed_index(i, j)]);
+    }
 }
 
 TEST_P(NddoFock, OneCenterFockMatchesCpuForIndependentSpinDensity)
@@ -141,9 +143,13 @@ TEST_P(NddoFock, OneCenterFockMatchesCpuForIndependentSpinDensity)
                   cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
+            {
                 EXPECT_NEAR(actual[j * n + i], expected[cpu::packed_index(i, j)], 2e-13)
                     << "i=" << i << " j=" << j << " inplace=" << inplace;
+            }
+        }
     }
 }
 
@@ -157,12 +163,14 @@ TEST_P(NddoFock, OneCenterFockBatchesDistinctSpinPlanes)
     ASSERT_EQ(cudaMemcpyAsync(actual.data(), df, 2 * nn * sizeof(double), cudaMemcpyDeviceToHost, stream), cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     for (int j = 0; j < n; ++j)
+    {
         for (int i = 0; i < n; ++i)
         {
             const auto k = cpu::packed_index(i, j);
             EXPECT_NEAR(actual[j * n + i], first[k], 2e-13);
             EXPECT_NEAR(actual[nn + j * n + i], second[k], 2e-13);
         }
+    }
 }
 
 TEST_P(NddoFock, AtomicChargesMatchCpu)
@@ -198,7 +206,8 @@ TEST_P(NddoFock, OneCenterFockScalesRestrictedSpinWithoutDensityCopy)
         spin[i] = 0.5 * p[i];
     ASSERT_EQ(cudaMemcpyAsync(ds, spin.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
     gpu::one_center_fock(4, n, atoms, dh, dp, ds, df, stream);
-    std::vector<double> expected(nn), actual(nn);
+    std::vector<double> expected(nn);
+    std::vector<double> actual(nn);
     ASSERT_EQ(cudaMemcpyAsync(expected.data(), df, nn * sizeof(double), cudaMemcpyDeviceToHost, stream), cudaSuccess);
     gpu::one_center_fock(4, n, atoms, dh, dp, dp, df, stream, 0.5);
     ASSERT_EQ(cudaMemcpyAsync(actual.data(), df, nn * sizeof(double), cudaMemcpyDeviceToHost, stream), cudaSuccess);

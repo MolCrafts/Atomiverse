@@ -29,9 +29,7 @@
 #include "atomiverse/cpu/record/mrec.h"
 #include "atomiverse/cuda/device/error.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 struct MrecRecorder::Impl
@@ -61,8 +59,10 @@ struct MrecRecorder::Impl
     {
         const int rows = v.n_atoms;
         if (rows != n)
+        {
             throw std::logic_error("cuda::MrecRecorder: a capture of " + std::to_string(rows) +
                                    " atoms reached a recorder built for " + std::to_string(n));
+        }
         const std::int64_t* tag = v.tag;
         order.resize(static_cast<std::size_t>(n));
         std::iota(order.begin(), order.end(), 0);
@@ -91,9 +91,11 @@ struct MrecRecorder::Impl
             // The identity copied when the buffer was allocated belongs to
             // device row s only if the row still holds the same atom.
             if (tag[s] != v.tag_at_build[s])
+            {
                 throw std::logic_error("cuda::MrecRecorder: device row " + std::to_string(s) + " now holds tag " +
                                        std::to_string(tag[s]) + " but held tag " + std::to_string(v.tag_at_build[s]) +
                                        " at build; rows must not move under the recorder");
+            }
             if (ty)
                 ty[row] = v.type[s];
             if (zz)
@@ -116,8 +118,10 @@ struct MrecRecorder::Impl
 
         Mat3 cell;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell(i, j) = static_cast<AccReal>(v.cell[i * 3 + j]);
+        }
         f.box.set_cell(cell);
 
         const SystemScalars& sc = *v.scalars;
@@ -131,7 +135,8 @@ struct MrecRecorder::Impl
         f.meta.set(kKinetic, sc.kinetic);
         f.meta.set(kConserved, sc.conserved);
         f.meta.set(kThermostatEnergy, sc.thermostat_energy);
-        MetaF64x6 w{}, k{};
+        MetaF64x6 w{};
+        MetaF64x6 k{};
         for (int c = 0; c < 6; ++c)
         {
             w[static_cast<std::size_t>(c)] = sc.stress[c];
@@ -172,18 +177,22 @@ CaptureColumns MrecRecorder::capture_columns() const
 void MrecRecorder::set_timestep(double dt_fs)
 {
     if (!(dt_fs > 0.0) || !std::isfinite(dt_fs))
+    {
         throw std::invalid_argument("MrecRecorder: timestep must be finite "
                                     "and > 0 fs, got " +
                                     std::to_string(dt_fs));
+    }
     dt_fs_ = dt_fs;
 }
 
 void MrecRecorder::require_open() const
 {
     if (impl_->closed.load(std::memory_order_acquire))
+    {
         throw std::logic_error("cuda::MrecRecorder: '" + filename_ +
                                "' is closed — one recorder records one run; construct a new "
                                "MrecRecorder for another");
+    }
 }
 
 void MrecRecorder::on_build(const BuildContext& ctx)
@@ -191,13 +200,17 @@ void MrecRecorder::on_build(const BuildContext& ctx)
     require_open();
     Impl& s = *impl_;
     if (s.writer.closed())
+    {
         throw std::logic_error("cuda::MrecRecorder: '" + filename_ +
                                "' is closed — one recorder records one run; construct a new "
                                "MrecRecorder for another");
+    }
     const int n = ctx.frame.n_local();
     if (n < 1)
+    {
         throw std::invalid_argument("cuda::MrecRecorder: the frame has no "
                                     "atoms");
+    }
     s.compute = static_cast<cudaStream_t>(ctx.runtime.stream);
     s.n = n;
     // Each identity column travels exactly when the device frame has it — a
@@ -344,5 +357,4 @@ std::uint64_t MrecRecorder::n_frames_committed() const
     return impl_->writer.committed();
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

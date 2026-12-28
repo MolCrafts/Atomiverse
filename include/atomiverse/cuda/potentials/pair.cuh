@@ -11,9 +11,7 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/neighbor_protocol.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Abstract base for non-bonded pair styles (CUDA backend).
@@ -21,21 +19,21 @@ class Pair : public cuda::Potential, public NeighborConsumer
 {
   public:
     /// @brief rRESPA: computes on the `pair` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    [[nodiscard]] Role role() const override { return 0; }
     ~Pair() override = default;
 
     /* role via Potential/kind base */
     /// @brief Pair styles depend on a neighbor list — used by
     ///        `cuda::md::MD::install_infra_` to detect a missing
     ///        `cuda::NeighborList` registration without `dynamic_cast`.
-    const NeighborConsumer* as_neighbor_consumer() const final { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return this; }
 
     /// @brief The neighbor list must cover the pair interaction cutoff —
     ///        the CUDA side now reports it through the protocol like the
     ///        CPU `PairEvaluator` (closes the historical hint gap).
     /// @return `pair_cutoff()` [Å].
-    double neighbor_cutoff() const final { return pair_cutoff(); }
+    [[nodiscard]] double neighbor_cutoff() const final { return pair_cutoff(); }
 
     /// @brief Framework dispatch — `final`, calls `compute()`.
     void launch(const LaunchContext& ctx) final { compute(ctx); }
@@ -43,7 +41,7 @@ class Pair : public cuda::Potential, public NeighborConsumer
     /// @brief Per-type pair cutoff [Å]. Reports the value stored at
     /// construction; derived classes can override to compute from
     /// per-type tables.
-    double pair_cutoff() const { return cutoff_; }
+    [[nodiscard]] double pair_cutoff() const { return cutoff_; }
 
     /// @brief Engine-facing hook: enable full 1-2/1-3/1-4 special-bonds
     ///        exclusions (s12=s13=s14=0). Default no-op so the force engine
@@ -62,5 +60,4 @@ class Pair : public cuda::Potential, public NeighborConsumer
     double cutoff_ = 0.0;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

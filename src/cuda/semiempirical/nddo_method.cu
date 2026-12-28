@@ -26,7 +26,8 @@ namespace
 #ifndef ATV_GPU_HIP
 __global__ void continue_spin_scf(const internal::NddoMetrics* metrics, int cap, cudaGraphConditionalHandle loop)
 {
-    cudaGraphSetConditional(loop, !metrics->failed && !metrics->converged && metrics->iterations < cap);
+    cudaGraphSetConditional(
+        loop, static_cast<unsigned int>(!metrics->failed && (metrics->converged == 0) && metrics->iterations < cap));
 }
 #endif
 constexpr bool kStandaloneFp64 =
@@ -40,14 +41,16 @@ NddoMethod::NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charg
 NddoMethod::NddoMethod(const NddoControls& controls)
     : NddoControls(controls), workspace_(std::make_unique<internal::NddoWorkspace>(method()))
 {
-    const auto name = ATV::semiempirical::nddo_method_name(method());
+    const auto* const name = ATV::semiempirical::nddo_method_name(method());
     const int mult = multiplicity();
     if (charge() != 0 || mult < 1)
         throw std::invalid_argument(std::string("CUDA ") + name + " requires zero charge and positive multiplicity");
     if (mult > 1 && method() != ATV::semiempirical::SemiEmpiricalMethod::AM1)
+    {
         throw std::invalid_argument(std::string("CUDA ") + name +
                                     " supports closed-shell molecules only; use AM1 for an open "
                                     "shell");
+    }
     // Each unpaired electron needs a distinct spatial orbital.
     if (mult - 1 > internal::NddoWorkspace::kMaxUhfOrbitals)
         throw std::invalid_argument("CUDA NDDO multiplicity exceeds the UHF orbital capacity");
@@ -68,7 +71,7 @@ NddoMethod::NddoMethod(const NddoMethod& o)
       }())
 {
 }
-NddoMethod::NddoMethod(NddoMethod&& o)
+NddoMethod::NddoMethod(NddoMethod&& o) noexcept
     : cuda::Driver<ATV::nddo::Phase>([&]() -> NddoMethod&& {
           if (o.active_ || o.attached_)
               throw std::logic_error("Cannot move an attached CUDA NDDO");
@@ -176,7 +179,7 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
         throw std::invalid_argument("CUDA NDDO requires FP64 host and device Frame storage");
     if (frame.nlocal() <= 0 || frame.nghost() != 0)
         throw std::invalid_argument("CUDA NDDO requires a nonempty complete molecule");
-    const int count = static_cast<int>(frame.nlocal());
+    const int count = frame.nlocal();
     if (!this->backend_ || standalone_atoms_ != count)
     {
         release_backend_();
@@ -203,7 +206,7 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
     }
     else
     {
-        const auto stream = static_cast<cudaStream_t>(this->backend_->context().stream);
+        auto* const stream = static_cast<cudaStream_t>(this->backend_->context().stream);
         auto& device = this->backend_->frame();
         const std::size_t bytes = static_cast<std::size_t>(count) * sizeof(double);
         ATV_CUDA_CHECK(
@@ -216,8 +219,10 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
                                        count * sizeof(int), cudaMemcpyHostToDevice, stream));
         double cell[9];
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell[i * 3 + j] = frame.box.cell()(i, j);
+        }
         ATV_CUDA_CHECK(cudaMemcpyAsync(device.box, cell, sizeof(cell), cudaMemcpyHostToDevice, stream));
         // The local cell buffer must outlive the asynchronous upload.
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -229,8 +234,10 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
     this->build_borrowed_(ctx, this->backend_->frame());
 #ifndef ATV_GPU_HIP
     if (multiplicity() == 1)
+    {
         workspace_->setup(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream), this->plan(), max_iter(),
                           this->criteria_);
+    }
 #endif
     last_stream_ = ctx.stream;
 }
@@ -278,7 +285,7 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
     if (multiplicity() == 1)
         return workspace_->solve(*this, ctx, frame, cap, accumulate);
 #endif
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->prepare(frame, stream, cap);
@@ -354,14 +361,14 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
             }
         } scf;
         ATV_CUDA_CHECK(cudaGraphCreate(&scf.graph, 0));
-        cudaGraphConditionalHandle loop;
+        cudaGraphConditionalHandle loop = 0;
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&loop, scf.graph, 1, cudaGraphCondAssignDefault));
         cudaGraphNodeParams params{};
         params.type = cudaGraphNodeTypeConditional;
         params.conditional.handle = loop;
         params.conditional.type = cudaGraphCondTypeWhile;
         params.conditional.size = 1;
-        cudaGraphNode_t node;
+        cudaGraphNode_t node = nullptr;
         ATV_CUDA_CHECK(cudaGraphAddNode(&node, scf.graph, nullptr, nullptr, 0, &params));
         ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
                                                      cudaStreamCaptureModeThreadLocal));
@@ -421,8 +428,10 @@ ATV::semiempirical::NDDOResult& NddoMethod::run_host_(const cpu::Frame& frame, b
     try
     {
         if (force_request)
+        {
             ATV_CUDA_CHECK(cudaMemsetAsync(this->backend_->frame().force_fault, 0, sizeof(cuda::ForceFault),
                                            static_cast<cudaStream_t>(ctx.stream)));
+        }
         solve_(ctx, this->backend_->frame(), -1, false);
         workspace_->download(static_cast<cudaStream_t>(ctx.stream));
         ctx.exec.evaluation_transaction->enlist(*this);
@@ -474,7 +483,8 @@ ATV::semiempirical::NDDOResult& NddoMethod::calc_forces(cpu::Frame& frame)
     frame.meta.get(kEnergy) = result.total_energy_ev;
     frame.meta.get(kEnergyElectronic) = result.total_energy_ev;
     auto q = frame.span(kAtom_charge);
-    auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy);
+    auto fx = frame.span(kAtom_fx);
+    auto fy = frame.span(kAtom_fy);
     auto fz = frame.span(kAtom_fz);
     for (int i = 0; i < frame.nlocal(); ++i)
     {
@@ -525,12 +535,14 @@ void NddoMethod::discard_evaluation() noexcept
         workspace_->discard();
 }
 bool NddoMethod::has_density() const noexcept { return workspace_ && workspace_->accepted; }
-bool NddoMethod::built() const noexcept { return workspace_ && workspace_->matrices; }
+bool NddoMethod::built() const noexcept { return workspace_ && (workspace_->matrices != nullptr); }
 bool NddoMethod::supports_input_changes(InputChange changes) const
 {
     for (auto* component : this->plan_.components())
+    {
         if (!component->supports_input_changes(changes))
             return false;
+    }
     return true;
 }
 void NddoMethod::invalidate_inputs(InputChange changes, cuda::Context& ctx, cuda::Frame& frame)
@@ -538,7 +550,7 @@ void NddoMethod::invalidate_inputs(InputChange changes, cuda::Context& ctx, cuda
     workspace_->accepted = false;
     workspace_->discard();
 #ifndef ATV_GPU_HIP
-    const auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->setup(frame, stream, this->plan(), max_iter(), this->criteria_);
 #endif
@@ -551,8 +563,10 @@ void NddoMethod::build_on(cuda::Context& ctx, cuda::Frame& frame)
     if (!workspace_)
         throw std::logic_error("Moved-from CUDA NDDO");
     if (multiplicity() > 1)
+    {
         throw std::invalid_argument("CUDA unrestricted NDDO requires "
                                     "standalone calc_energy or calc_forces");
+    }
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA NDDO is already attached");
     release_backend_();

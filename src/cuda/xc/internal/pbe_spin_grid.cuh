@@ -84,16 +84,22 @@ struct PbeSpinGrid
     void launch(Pbe pbe) const
     {
         constexpr int block = ATV::cuda::kDefaultBlock;
-        const auto run = [&]<SpinDensityPolicy Policy>() {
+        const auto run = [&]<SpinDensityPolicy Policy> {
             xc_pbe_spin_kernel<Policy><<<ATV::cuda::grid_size(nr, block), block, 0, stream>>>(
                 a, b, ax, ay, az, bx, by, bz, va, vb, energy, nr, pbe);
         };
         if (policy == SpinDensityPolicy::PositivePart)
+        {
             run.template operator()<SpinDensityPolicy::PositivePart>();
+        }
         else if (policy == SpinDensityPolicy::RawFunctional)
+        {
             run.template operator()<SpinDensityPolicy::RawFunctional>();
+        }
         else
+        {
             throw std::invalid_argument("xc_pbe_spin_grid: unsupported density policy");
+        }
     }
     void launch_low_density() const;
 };

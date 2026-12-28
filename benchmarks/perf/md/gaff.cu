@@ -77,8 +77,21 @@ System read_system(const std::string& path)
         throw UsageError("--param input: cannot open " + path);
     in.exceptions(std::ios::failbit | std::ios::badbit);
     System sys;
-    int n, nt, nbt, nat, ndt, nb, na, nd, nv;
-    double lx, ly, lz, xy, xz, yz;
+    int n;
+    int nt;
+    int nbt;
+    int nat;
+    int ndt;
+    int nb;
+    int na;
+    int nd;
+    int nv;
+    double lx;
+    double ly;
+    double lz;
+    double xy;
+    double xz;
+    double yz;
     in >> n >> lx >> ly >> lz >> xy >> xz >> yz >> nt >> nbt >> nat >> ndt >> nb >> na >> nd >> sys.alpha >>
         sys.cutoff >> sys.spacing >> sys.order >> sys.dt_fs >> nv;
     if (nv != 0 && nv != n)
@@ -87,7 +100,8 @@ System read_system(const std::string& path)
     // the per-atom fast tile path.
     for (int i = 0; i < nt; ++i)
     {
-        double eps, sig;
+        double eps;
+        double sig;
         in >> eps >> sig;
         sys.lj.push_back({i, i, eps, sig});
     }
@@ -101,8 +115,10 @@ System read_system(const std::string& path)
         in >> sys.ak[i] >> sys.at[i];
     sys.dc.resize(ndt);
     for (auto& c : sys.dc)
+    {
         for (double& v : c)
             in >> v;
+    }
     cpu::Frame& f = sys.frame;
     f = cpu::Frame(n);
     // LAMMPS-form H (lattice vectors are the columns): a = (lx,0,0),
@@ -122,19 +138,28 @@ System read_system(const std::string& path)
     f.rebuild_tag_index(0, n);
     for (int b = 0; b < nb; ++b)
     {
-        int i, j, t;
+        int i;
+        int j;
+        int t;
         in >> i >> j >> t;
         f.add_bond(i, j, t);
     }
     for (int a = 0; a < na; ++a)
     {
-        int i, j, k, t;
+        int i;
+        int j;
+        int k;
+        int t;
         in >> i >> j >> k >> t;
         f.add_angle(i, j, k, t);
     }
     for (int d = 0; d < nd; ++d)
     {
-        int i, j, k, l, t;
+        int i;
+        int j;
+        int k;
+        int l;
+        int t;
         in >> i >> j >> k >> l >> t;
         f.add_dihedral(i, j, k, l, t);
     }
@@ -145,7 +170,9 @@ System read_system(const std::string& path)
     // picosecond clock, converted here at the boundary.
     for (int i = 0; i < nv; ++i)
     { // initial velocities [Å/fs]
-        double vx, vy, vz;
+        double vx;
+        double vy;
+        double vz;
         in >> vx >> vy >> vz;
         f.span(kAtom_vx)[i] = vx * kFsPerPs;
         f.span(kAtom_vy)[i] = vy * kFsPerPs;
@@ -177,8 +204,10 @@ void check_forces(const std::vector<double>& got, const std::vector<double>& wan
 {
     std::size_t worst = 0;
     for (std::size_t k = 0; k < got.size(); ++k)
+    {
         if (!(std::abs(got[k] - want[k]) <= std::abs(got[worst] - want[worst])))
             worst = k;
+    }
     check(got.empty() ? 0.0 : got[worst], want.empty() ? 0.0 : want[worst], atol);
 }
 
@@ -202,7 +231,7 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
     const bool default_input = input == source_path(kDefaultInput);
     const BigInt steps = s.steps(100);
     const int drift_every = static_cast<int>(s.param_number("drift_every", 0));
-    const BigInt drift_steps = static_cast<BigInt>(s.param_number("drift_steps", double(steps)));
+    const auto drift_steps = static_cast<BigInt>(s.param_number("drift_steps", static_cast<double>(steps)));
     if (drift_every < 0 || drift_steps < 1)
         throw UsageError("--param drift_every >= 0 and drift_steps >= 1");
     const bool twin = s.param_number("twin", 1) != 0;
@@ -265,6 +294,7 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
         if (has(term, "dihedral"))
         {
             std::vector<std::vector<double>> dc;
+            dc.reserve(sys.dc.size());
             for (const auto& c : sys.dc)
                 dc.emplace_back(c.begin(), c.end());
             eval.set_evaluator(cpu::DihedralMultiHarmonic{dc});
@@ -287,7 +317,7 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
     {
         std::ifstream pin(source_path("benchmarks/perf/md/gaff_fragment.reference.txt"));
         pin.exceptions(std::ios::failbit | std::ios::badbit);
-        double e_pin;
+        double e_pin = 0.0;
         pin >> e_pin;
         std::vector<double> f_pin(3 * static_cast<std::size_t>(n));
         for (double& v : f_pin)
@@ -330,9 +360,11 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
     auto kinetic = [&](const cpu::Frame& x) {
         double ke = 0;
         for (int i = 0; i < x.nlocal(); ++i)
+        {
             ke += 0.5 * ke_scale * x.span(kAtom_mass)[i] *
                   (x.span(kAtom_vx)[i] * x.span(kAtom_vx)[i] + x.span(kAtom_vy)[i] * x.span(kAtom_vy)[i] +
                    x.span(kAtom_vz)[i] * x.span(kAtom_vz)[i]);
+        }
         return ke;
     };
     if (drift_every > 0)
@@ -346,7 +378,7 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
         std::vector<std::array<double, 3>> series;
         for (BigInt done = 0;; done += drift_every)
         {
-            series.push_back({double(done), d.meta.get(kEnergy), done == 0 ? ke0 : d.meta.get(kKinetic)});
+            series.push_back({static_cast<double>(done), d.meta.get(kEnergy), done == 0 ? ke0 : d.meta.get(kKinetic)});
             if (done >= drift_steps)
                 break;
             md.run(d, drift_every);
@@ -365,9 +397,11 @@ ATV_PERF_CASE(s, {"md.gaff-pme",
     s.attach(md);
     const double e_end = f.meta.get(kEnergy) + f.meta.get(kKinetic);
     for (int i = 0; i < n; ++i)
+    {
         if (!std::isfinite(f.span(kAtom_x)[i]) || !std::isfinite(f.span(kAtom_y)[i]) ||
             !std::isfinite(f.span(kAtom_z)[i]))
             throw std::runtime_error("md.gaff-pme: non-finite final position");
+    }
     s.artifact("final", [&](std::ostream& out) {
         out << std::setprecision(17);
         for (int i = 0; i < n; ++i)

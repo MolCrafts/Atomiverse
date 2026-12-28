@@ -67,8 +67,8 @@ bool message_mentions(const std::runtime_error& e, const std::string& needle)
 class StubIntegrator : public ATV::cuda::Integrator
 {
   public:
-    std::string name() const override { return "stub_integrator"; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_integrator"; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief The real `cuda::md::VelocityVerlet`, the integrator
@@ -82,16 +82,16 @@ class VelocityVerletIntegrator : public ATV::cuda::md::VelocityVerlet
 class StubOptimizer : public ATV::cuda::Optimizer
 {
   public:
-    std::string name() const override { return "stub_optimizer"; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_optimizer"; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief A generic component with no energy / force capability.
 class StubBareInfra : public ATV::cuda::Component
 {
   public:
-    std::string name() const override { return "stub_bare_infra"; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_bare_infra"; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief Structural-only stub — `RoleFlag::FrameImmutable | Deferred`, so it
@@ -99,33 +99,33 @@ class StubBareInfra : public ATV::cuda::Component
 class StubImmutableInfra : public ATV::cuda::Component
 {
   public:
-    std::string name() const override { return "stub_immutable_infra"; }
-    ATV::Role role() const override { return ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_immutable_infra"; }
+    [[nodiscard]] ATV::Role role() const override { return ATV::RoleFlag::FrameImmutable | ATV::RoleFlag::Deferred; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 class StubProbeEnergy : public ATV::cuda::Component
 {
   public:
-    std::string name() const override { return "stub_probe_energy"; }
-    bool provides_energy() const override { return true; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_probe_energy"; }
+    [[nodiscard]] bool provides_energy() const override { return true; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 class StubProbeForce : public ATV::cuda::Component
 {
   public:
-    std::string name() const override { return "stub_probe_force"; }
-    bool provides_force() const override { return true; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_probe_force"; }
+    [[nodiscard]] bool provides_force() const override { return true; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief Hot-path force source (a `cuda::Potential`).
 class StubForceEvaluator : public ATV::cuda::Potential
 {
   public:
-    std::string name() const override { return "stub_force"; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_force"; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief Hot-path energy source (a `cuda::Potential`, structurally identical
@@ -133,8 +133,8 @@ class StubForceEvaluator : public ATV::cuda::Potential
 class StubEnergyEvaluator : public ATV::cuda::Potential
 {
   public:
-    std::string name() const override { return "stub_energy"; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_energy"; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 // An HF method is a nestable loop node carrying the HF tag (the shape of
@@ -142,34 +142,37 @@ class StubEnergyEvaluator : public ATV::cuda::Potential
 class StubHFMethod : public ATV::cuda::DriverNode, public ATV::cuda::HF
 {
   public:
-    void build_on(ATV::cuda::Context&, ATV::cuda::Frame&) override {}
-    int run_nested_erased(ATV::cuda::Context&, ATV::cuda::Frame&, int) override { return 0; }
-    void destroy_on(ATV::cuda::Context&, ATV::cuda::Frame&) override {}
+    void build_on(ATV::cuda::Context& /*ctx*/, ATV::cuda::Frame& /*frame*/) override {}
+    int run_nested_erased(ATV::cuda::Context& /*ctx*/, ATV::cuda::Frame& /*frame*/, int /*budget*/) override
+    {
+        return 0;
+    }
+    void destroy_on(ATV::cuda::Context& /*ctx*/, ATV::cuda::Frame& /*frame*/) override {}
 };
 
 class EvaluateKindProbe : public ATV::cuda::Component
 {
   public:
-    std::string name() const override { return "evaluate_kind_probe"; }
-    std::vector<ATV::DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "evaluate_kind_probe"; }
+    [[nodiscard]] std::vector<ATV::DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::evaluate::Phase::evaluate, 0)};
     }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 class LiveProbe : public ATV::cuda::Potential
 {
   public:
-    std::string name() const override { return "live_probe"; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "live_probe"; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 class CountedObs : public ATV::cuda::Component
 {
   public:
-    std::string name() const override { return "counted_obs"; }
-    void launch(const ATV::cuda::LaunchContext&) override { ++launches; }
+    [[nodiscard]] std::string name() const override { return "counted_obs"; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override { ++launches; }
     int launches = 0;
 };
 
@@ -189,27 +192,27 @@ class Requirement : public cuda::Criterion
 {
   public:
     explicit Requirement(Verdict v) : value(v) {}
-    std::string name() const override { return "requirement"; }
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const cuda::LoopState&) override { return value; }
+    [[nodiscard]] std::string name() const override { return "requirement"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const cuda::LoopState& /*state*/) override { return value; }
     Verdict value;
 };
 
 class BadGuard : public cuda::Criterion
 {
   public:
-    std::string name() const override { return "bad_guard"; }
-    Verdict verdict(const cuda::LoopState&) override { return Verdict::Converged; }
+    [[nodiscard]] std::string name() const override { return "bad_guard"; }
+    Verdict verdict(const cuda::LoopState& /*state*/) override { return Verdict::Converged; }
 };
 
 class CountedCriterion : public cuda::Criterion
 {
   public:
-    std::string name() const override { return "counted_criterion"; }
-    void build(const cuda::BuildContext&) override { ++builds; }
-    void destroy(const cuda::DestroyContext&) override { ++destroys; }
-    Verdict verdict(const cuda::LoopState&) override { return Verdict::Continue; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "counted_criterion"; }
+    void build(const cuda::BuildContext& /*ctx*/) override { ++builds; }
+    void destroy(const cuda::DestroyContext& /*ctx*/) override { ++destroys; }
+    Verdict verdict(const cuda::LoopState& /*state*/) override { return Verdict::Continue; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {make_binding(minimizer::Phase::convergence_check), make_binding(minimizer::Phase::end_of_step)};
     }
@@ -220,8 +223,8 @@ class MutatingCriterion : public cuda::Criterion
 {
   public:
     explicit MutatingCriterion(CriterionDriver& p) : driver(p) {}
-    std::string name() const override { return "mutating_criterion"; }
-    Verdict verdict(const cuda::LoopState&) override
+    [[nodiscard]] std::string name() const override { return "mutating_criterion"; }
+    Verdict verdict(const cuda::LoopState& /*state*/) override
     {
         driver.add_criterion(cuda::StopOnNaN{});
         return Verdict::Continue;
@@ -235,8 +238,8 @@ class BorrowedProbe : public cuda::Component
 {
   public:
     explicit BorrowedProbe(std::string label) : label_(std::move(label)) {}
-    std::string name() const override { return label_; }
-    int frequency() const override { return every; }
+    [[nodiscard]] std::string name() const override { return label_; }
+    [[nodiscard]] int frequency() const override { return every; }
     void build(const cuda::BuildContext& ctx) override
     {
         ++builds;
@@ -255,7 +258,7 @@ class BorrowedProbe : public cuda::Component
         if (fail_launch)
             throw std::runtime_error("probe launch failure");
     }
-    void destroy(const cuda::DestroyContext&) override { ++destroys; }
+    void destroy(const cuda::DestroyContext& /*ctx*/) override { ++destroys; }
     int builds = 0, launches = 0, destroys = 0, every = 0;
     bool fail_build = false, fail_launch = false, force_request = true;
     cuda::Context* runtime = nullptr;
@@ -271,7 +274,7 @@ class BorrowedNode : public cuda::Driver<evaluate::Phase>, public cuda::DriverNo
 {
   public:
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override { build_borrowed_(ctx, frame); }
-    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int) override
+    int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int /*budget*/) override
     {
         step_borrowed_(ctx, frame, iteration);
         ++iteration;
@@ -811,7 +814,9 @@ TEST(Driver, UnfixRemovesCriterionBeforeBuild)
 
 TEST(Driver, BuildBorrowedSharesParentLifecycleAndSchedule)
 {
-    BorrowedProbe shared("shared"), periodic("periodic"), added("added");
+    BorrowedProbe shared("shared");
+    BorrowedProbe periodic("periodic");
+    BorrowedProbe added("added");
     periodic.every = 2;
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(shared);
@@ -859,7 +864,9 @@ TEST(Driver, BuildBorrowedSharesParentLifecycleAndSchedule)
 
 TEST(Driver, BuildBorrowedRollsBackFailedBatchAndRetries)
 {
-    BorrowedProbe stable("stable"), first("first"), failing("failing");
+    BorrowedProbe stable("stable");
+    BorrowedProbe first("first");
+    BorrowedProbe failing("failing");
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(stable);
     Session session;
@@ -911,7 +918,8 @@ TEST(Driver, BuildBorrowedBindsDriverToOneParent)
 
 TEST(Driver, StepBorrowedRestoresMutationLockAfterException)
 {
-    BorrowedProbe probe("probe"), added("added");
+    BorrowedProbe probe("probe");
+    BorrowedProbe added("added");
     BorrowedNode child;
     child.on(evaluate::Phase::evaluate).add_ref(probe);
     Session session;

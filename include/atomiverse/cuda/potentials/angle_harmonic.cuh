@@ -8,9 +8,7 @@
 
 #include "atomiverse/cuda/potentials/angle.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class AngleHarmonic : public Angle
@@ -23,8 +21,8 @@ class AngleHarmonic : public Angle
     AngleHarmonic(AngleHarmonic&&) noexcept;
     AngleHarmonic& operator=(AngleHarmonic&&) noexcept;
 
-    std::string name() const override { return "harmonic_angle"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "harmonic_angle"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -38,5 +36,4 @@ class AngleHarmonic : public Angle
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

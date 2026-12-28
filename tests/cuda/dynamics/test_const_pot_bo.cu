@@ -16,7 +16,7 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum)
     for (int i = 0; i < 4; ++i)
     {
         f.span(kAtom_tag)[i] = 10 - i;
-        f.span(kAtom_type)[i] = 1 + i / 2 + (i == 3);
+        f.span(kAtom_type)[i] = 1 + i / 2 + static_cast<int>(i == 3);
         f.span(kAtom_mass)[i] = 1;
         f.span(kAtom_charge)[i] = i == 3 ? .25 : 0;
         f.span(kAtom_x)[i] = i + 2;
@@ -41,20 +41,20 @@ TEST(ConstPotBO, LaunchMatchesCpuConstrainedMinimum)
     device.build({input.context, input.frame});
     ATV_CUDA_CHECK(cudaStreamBeginCapture(input.stream, cudaStreamCaptureModeThreadLocal));
     device.launch({input.context, input.frame, 0, 0});
-    cudaGraph_t graph;
+    cudaGraph_t graph = nullptr;
     ATV_CUDA_CHECK(cudaStreamEndCapture(input.stream, &graph));
     size_t count = 0;
     ATV_CUDA_CHECK(cudaGraphGetNodes(graph, nullptr, &count));
     std::vector<cudaGraphNode_t> nodes(count);
     ATV_CUDA_CHECK(cudaGraphGetNodes(graph, nodes.data(), &count));
-    for (auto node : nodes)
+    for (auto* node : nodes)
     {
         cudaGraphNodeType type;
         ATV_CUDA_CHECK(cudaGraphNodeGetType(node, &type));
         EXPECT_NE(type, cudaGraphNodeTypeMemAlloc);
         EXPECT_NE(type, cudaGraphNodeTypeMemFree);
     }
-    cudaGraphExec_t exec;
+    cudaGraphExec_t exec = nullptr;
     ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
     for (int step = 0; step < 3; ++step)
     {

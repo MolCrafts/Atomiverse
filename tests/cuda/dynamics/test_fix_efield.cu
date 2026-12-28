@@ -79,8 +79,10 @@ struct DeviceInput
     {
         ATV::cuda::geom_t cell[9];
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell[3 * i + j] = source.box.cell()(i, j);
+        }
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { ATV::cuda::destroy(frame); }
@@ -228,7 +230,9 @@ TEST(FixEfield, SubtractDriveForceRemovesLaunchedForce)
         double fx[2] = {q[0] * kEx * qe2f, q[1] * kEx * qe2f};
         double fy[2] = {q[0] * kEy * qe2f, q[1] * kEy * qe2f};
         double fz[2] = {q[0] * kEz * qe2f, q[1] * kEz * qe2f};
-        double *dx = nullptr, *dy = nullptr, *dz = nullptr;
+        double* dx = nullptr;
+        double* dy = nullptr;
+        double* dz = nullptr;
         ATV_CUDA_CHECK(cudaMalloc(&dx, sizeof fx));
         ATV_CUDA_CHECK(cudaMalloc(&dy, sizeof fy));
         ATV_CUDA_CHECK(cudaMalloc(&dz, sizeof fz));

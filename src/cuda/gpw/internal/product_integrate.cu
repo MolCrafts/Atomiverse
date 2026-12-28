@@ -13,13 +13,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
@@ -142,8 +136,10 @@ __global__ void potential_peak_kernel(const double* __restrict__ potential, long
     const double largest = Reduce(storage).Reduce(local, [](double a, double b) { return fmax(a, b); });
     // Nonnegative doubles order like their bit patterns.
     if (threadIdx.x == 0)
+    {
         atomicMax(reinterpret_cast<unsigned long long*>(peak),
                   static_cast<unsigned long long>(__double_as_longlong(largest)));
+    }
 }
 
 /// Axis factor and its derivative with respect to the bra center.
@@ -214,7 +210,7 @@ __global__ void product_center_forces_kernel(const DeviceProduct* __restrict__ p
         DeviceProduct raised = product;
         ++raised.integration_L;
         const int degree = product.la[0] + product.la[1] + product.la[2];
-        const double scale = fmax(1.0, fmax(2 * bra.alpha, double(degree)));
+        const double scale = fmax(1.0, fmax(2 * bra.alpha, static_cast<double>(degree)));
         window = product_window(grid, raised, product.mag * scale * *peak, true);
     }
     __syncthreads();
@@ -249,8 +245,10 @@ void accumulate_product_center_forces(const CollocateGridDesc& grid, const Devic
     if (nprod <= 0)
         return;
     if (!grid.periodic || !(grid.eps_win > 0))
+    {
         throw std::invalid_argument("accumulate_product_center_forces: only a "
                                     "periodic grid with a window tolerance");
+    }
     const auto check = [](cudaError_t error) {
         if (error != cudaSuccess)
             throw std::runtime_error(std::string("accumulate_product_center_forces: ") + cudaGetErrorString(error));
@@ -296,7 +294,4 @@ void integrate_product(const CollocateGridDesc& grid, const DeviceProduct* d_pro
     integrate_products(grid, d_prod, 1, d_V, d_acc, stream);
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

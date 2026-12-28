@@ -7,11 +7,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace xc
+namespace ATV::cuda::xc
 {
 
 /// @brief Evaluate the LSDA XC potential and energy density on the real grid.
@@ -112,6 +108,4 @@ void xc_energy_spin(const double* d_rho_a, const double* d_rho_b, const double* 
 void xc_int_spin(const double* d_rho_a, const double* d_rho_b, const double* d_vxc_a, const double* d_vxc_b, int nr,
                  double dV, double* d_e_xc_int, double* d_scratch, cudaStream_t stream = nullptr);
 
-} // namespace xc
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::xc

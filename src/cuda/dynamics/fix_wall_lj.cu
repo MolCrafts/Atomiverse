@@ -81,7 +81,7 @@ __global__ void apply_wall(const pos_t* x, const pos_t* correction, int n, ATV::
 } // namespace
 
 template <int P>
-void FixWallLJ<P>::build(const BuildContext&)
+void FixWallLJ<P>::build(const BuildContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(device_malloc(&record_, sizeof(WallRecord)));
     const WallRecord clean{};
@@ -93,8 +93,9 @@ void FixWallLJ<P>::launch(const LaunchContext& ctx)
 {
     auto& frame = ctx.frame;
     const auto& a = frame.atoms;
-    const int axis = wall_.axis, n = frame.n_local();
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    const int axis = wall_.axis;
+    const int n = frame.n_local();
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const pos_t* positions[] = {a.x, a.y, a.z};
     const pos_t* corrections[] = {a.x_corr, a.y_corr, a.z_corr};
     fixed_t* forces[] = {a.fx, a.fy, a.fz};
@@ -108,7 +109,7 @@ void FixWallLJ<P>::launch(const LaunchContext& ctx)
 }
 
 template <int P>
-void FixWallLJ<P>::on_retrieve(const BuildContext&)
+void FixWallLJ<P>::on_retrieve(const BuildContext& /*ctx*/)
 {
     WallRecord host{};
     ATV_CUDA_CHECK(cudaMemcpy(&host, record_, sizeof(host), cudaMemcpyDeviceToHost));
@@ -122,7 +123,7 @@ void FixWallLJ<P>::on_retrieve(const BuildContext&)
 }
 
 template <int P>
-void FixWallLJ<P>::destroy(const DestroyContext&)
+void FixWallLJ<P>::destroy(const DestroyContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(cudaFree(record_));
     record_ = nullptr;

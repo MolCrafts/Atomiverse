@@ -25,8 +25,8 @@ class AngleClass2 final : public Angle
     AngleClass2(AngleClass2&&) noexcept;
     AngleClass2& operator=(AngleClass2&&) noexcept;
 
-    std::string name() const override { return "angle/class2"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "angle/class2"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

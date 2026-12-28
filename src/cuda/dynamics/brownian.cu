@@ -12,12 +12,7 @@
 #include <atomiverse/cuda/device/compat/curand_kernel.h>
 #include <cstdint>
 
-namespace ATV
-{
-
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace
@@ -35,8 +30,10 @@ __global__ void brownian_integrate_kernel(pos_t* __restrict__ x, pos_t* __restri
         return;
     const long long step = current_step(step_ptr, host_step);
     box = box.current();
-    const mixed_t Lx = box.length(0), Ly = box.length(1), Lz = box.length(2);
-    const bool wrap = brownian_should_wrap(box.ortho, double(Lx));
+    const mixed_t Lx = box.length(0);
+    const mixed_t Ly = box.length(1);
+    const mixed_t Lz = box.length(2);
+    const bool wrap = brownian_should_wrap(box.ortho, static_cast<double>(Lx));
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
@@ -48,11 +45,13 @@ __global__ void brownian_integrate_kernel(pos_t* __restrict__ x, pos_t* __restri
     curand_init(seed, tag_i, (1ull << 62) + 8ull * static_cast<std::uint64_t>(step), &state);
     const double2 xy = curand_normal2_double(&state);
     const double2 zw = curand_normal2_double(&state);
-    const mixed_t gx = mixed_t(xy.x), gy = mixed_t(xy.y), gz = mixed_t(zw.x);
+    const mixed_t gx = mixed_t(xy.x);
+    const mixed_t gy = mixed_t(xy.y);
+    const mixed_t gz = mixed_t(zw.x);
 
-    const mixed_t fxi = decode_force<mixed_t>(fx[i]);
-    const mixed_t fyi = decode_force<mixed_t>(fy[i]);
-    const mixed_t fzi = decode_force<mixed_t>(fz[i]);
+    const auto fxi = decode_force<mixed_t>(fx[i]);
+    const auto fyi = decode_force<mixed_t>(fy[i]);
+    const auto fzi = decode_force<mixed_t>(fz[i]);
     const bool finite = brownian_forces_finite(fxi, fyi, fzi);
 
     mixed_t nx = brownian_advance(load_position(x, xc, i), fxi, finite, mobility, dt, noise, gx);
@@ -70,8 +69,10 @@ __global__ void brownian_integrate_kernel(pos_t* __restrict__ x, pos_t* __restri
             const mixed_t wrapped[3] = {nx, ny, nz};
             const mixed_t L[3] = {Lx, Ly, Lz};
             for (int d = 0; d < 3; ++d)
+            {
                 image[3 * i + d] = static_cast<ImageInt>(
                     image[3 * i + d] + static_cast<int>(nearbyint((unwrapped[d] - wrapped[d]) / L[d])));
+            }
         }
     }
     store_position(x, xc, i, nx);
@@ -88,22 +89,20 @@ void Brownian::launch(const LaunchContext& ctx)
 
     auto& frame = ctx.frame;
     const int n = frame.n_atoms();
-    const mixed_t dt = static_cast<mixed_t>(dt_);
-    const mixed_t D = static_cast<mixed_t>(D_);
-    const mixed_t temperature = static_cast<mixed_t>(temperature_);
+    const auto dt = static_cast<mixed_t>(dt_);
+    const auto D = static_cast<mixed_t>(D_);
+    const auto temperature = static_cast<mixed_t>(temperature_);
     const mixed_t mobility =
         brownian_mobility(D, temperature, static_cast<mixed_t>(ctx.runtime.units.boltzmann_constant()));
     const mixed_t noise = brownian_noise_amplitude(D, dt);
     const cuda::Box& box = ctx.runtime.host_box;
     const int block = cuda::kDefaultBlock;
     const int grid = cuda::grid_size(n);
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto& a = frame.atoms;
     brownian_integrate_kernel<<<grid, block, 0, stream>>>(
         a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, a.image, frame.force_fault, a.tag, mobility, dt,
         noise, box, seed_, ctx.runtime.device_step, static_cast<long long>(ctx.step), n);
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

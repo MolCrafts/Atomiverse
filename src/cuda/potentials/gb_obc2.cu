@@ -10,7 +10,7 @@ GbObc2::GbObc2(std::vector<double> radii, std::vector<double> scales, Mode mode,
 }
 GbObc2::~GbObc2() = default;
 GbObc2::GbObc2(GbObc2&&) noexcept = default;
-void GbObc2::destroy(const DestroyContext&) { state_.reset(); }
+void GbObc2::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 
 void GbObc2::build(const BuildContext& ctx)
 {

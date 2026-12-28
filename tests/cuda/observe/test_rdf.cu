@@ -49,26 +49,30 @@ constexpr double kCutoff = 2.5;  // Å — LJ force path only; the migrated RDF
 cpu::Frame make_static_lj_lattice(int n_side, double density)
 {
     int n = n_side * n_side * n_side;
-    double box_len = std::cbrt(double(n) / density);
-    double spacing = box_len / double(n_side);
+    double box_len = std::cbrt(static_cast<double>(n) / density);
+    double spacing = box_len / static_cast<double>(n_side);
 
     cpu::Frame frame(n);
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
+    {
         for (int iy = 0; iy < n_side; ++iy)
+        {
             for (int iz = 0; iz < n_side; ++iz)
             {
-                frame.span(kAtom_x)[idx] = (double(ix) + double(0.5)) * spacing;
-                frame.span(kAtom_y)[idx] = (double(iy) + double(0.5)) * spacing;
-                frame.span(kAtom_z)[idx] = (double(iz) + double(0.5)) * spacing;
-                frame.span(kAtom_vx)[idx] = double(0);
-                frame.span(kAtom_vy)[idx] = double(0);
-                frame.span(kAtom_vz)[idx] = double(0);
-                frame.span(kAtom_mass)[idx] = double(1.0);
+                frame.span(kAtom_x)[idx] = (static_cast<double>(ix) + 0.5) * spacing;
+                frame.span(kAtom_y)[idx] = (static_cast<double>(iy) + 0.5) * spacing;
+                frame.span(kAtom_z)[idx] = (static_cast<double>(iz) + 0.5) * spacing;
+                frame.span(kAtom_vx)[idx] = static_cast<double>(0);
+                frame.span(kAtom_vy)[idx] = static_cast<double>(0);
+                frame.span(kAtom_vz)[idx] = static_cast<double>(0);
+                frame.span(kAtom_mass)[idx] = 1.0;
                 frame.span(kAtom_type)[idx] = 0;
                 idx++;
             }
-    frame.box = cpu::Box::cubic(static_cast<double>(box_len));
+        }
+    }
+    frame.box = cpu::Box::cubic(box_len);
     return frame;
 }
 
@@ -78,10 +82,8 @@ cpu::Frame make_static_lj_lattice(int n_side, double density)
 void run_static_rdf_md(cpu::Frame& frame, cuda::RDF& rdf)
 {
     cuda::md::MD sim;
-    sim.set_integrator(cuda::md::VelocityVerlet{double(0.0)}); // dt = 0 fs → static
-    sim.on(md::Phase::force)
-        .add(cuda::NeighborList{kCutoff}, -10)
-        .add(cuda::PairLJCut{double(1.0), double(1.0), kCutoff});
+    sim.set_integrator(cuda::md::VelocityVerlet{0.0}); // dt = 0 fs → static
+    sim.on(md::Phase::force).add(cuda::NeighborList{kCutoff}, -10).add(cuda::PairLJCut{1.0, 1.0, kCutoff});
     sim.on(md::Phase::end_of_step).add_ref(rdf);
     sim.build();
     sim.run(frame, 5);
@@ -116,7 +118,7 @@ std::vector<double> host_reference_gr(const cpu::Frame& frame, int n, double box
 TEST(RDF, OnDestroyFillsCurveMatchingCpuAccumulator)
 {
     const int n = kNSide * kNSide * kNSide;
-    const double box_len = std::cbrt(double(n) / kDensity);
+    const double box_len = std::cbrt(static_cast<double>(n) / kDensity);
 
     auto frame = make_static_lj_lattice(kNSide, kDensity);
     cpu::Frame md_frame = frame; // keep the pristine copy for the reference
@@ -131,7 +133,7 @@ TEST(RDF, OnDestroyFillsCurveMatchingCpuAccumulator)
     auto ref = host_reference_gr(frame, n, box_len);
     ASSERT_EQ(static_cast<int>(ref.size()), kNBins) << "host RDFAccumulator returned the wrong bin count";
 
-    const double bin_width = kRMax / double(kNBins);
+    const double bin_width = kRMax / static_cast<double>(kNBins);
     for (int i = 0; i < kNBins; ++i)
     {
         EXPECT_NEAR(r[static_cast<std::size_t>(i)], (double(i) + 0.5) * bin_width, 1e-6)
@@ -171,9 +173,9 @@ namespace
 class SlowConsumer : public cuda::AsyncObserver
 {
   public:
-    std::string name() const override { return "slow"; }
-    int frequency() const override { return 1; }
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] std::string name() const override { return "slow"; }
+    [[nodiscard]] int frequency() const override { return 1; }
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns c;
         c.positions = true;
@@ -182,7 +184,7 @@ class SlowConsumer : public cuda::AsyncObserver
     int seen = 0;
 
   protected:
-    void consume(const cuda::CaptureView&) override
+    void consume(const cuda::CaptureView& /*view*/) override
     {
         std::this_thread::sleep_for(std::chrono::milliseconds(3));
         ++seen;

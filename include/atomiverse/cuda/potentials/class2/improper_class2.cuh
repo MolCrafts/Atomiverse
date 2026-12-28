@@ -20,7 +20,7 @@ class ImproperClass2 final : public Dihedral
 {
   public:
     /// @brief rRESPA: computes on the `improper` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
     /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by the original topology
     ///        type ID (the CPU `ImproperClass2` rows).
@@ -29,8 +29,8 @@ class ImproperClass2 final : public Dihedral
     ImproperClass2(ImproperClass2&&) noexcept;
     ImproperClass2& operator=(ImproperClass2&&) noexcept;
 
-    std::string name() const override { return "improper/class2"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "improper/class2"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

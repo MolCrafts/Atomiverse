@@ -62,15 +62,11 @@ namespace ATV::cuda::pw::internal
 class PeriodicDispersion;
 } // namespace ATV::cuda::pw::internal
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
+namespace ATV::cuda::pw
 {
 
 /// @brief Result type shared verbatim with the CPU method (energy in Ry).
-using PWResult = ::ATV::cpu::pw::PWResult;
+using ::ATV::cpu::pw::PWResult;
 
 /// @brief Concrete plane-wave DFT method on CUDA.
 ///
@@ -122,7 +118,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode, public 
        int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {});
     ~PW() override;
     /// @brief Move an unattached method; a live Runtime binding rejects moves.
-    PW(PW&&);
+    PW(PW&& /*other*/) noexcept;
     PW& operator=(PW&&) = delete;
     PW(const PW&) = delete;
     PW& operator=(const PW&) = delete;
@@ -257,6 +253,4 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode, public 
     std::unique_ptr<DeviceState> device_;
 };
 
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw

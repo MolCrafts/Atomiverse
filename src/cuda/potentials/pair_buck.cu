@@ -23,8 +23,11 @@ PairBuck& PairBuck::operator=(PairBuck&&) noexcept = default;
 
 void PairBuck::build(const BuildContext& ctx) { state_->tiles.build(ctx, state_->term, 0); }
 
-void PairBuck::destroy(const DestroyContext&) { state_->tiles.destroy(); }
+void PairBuck::destroy(const DestroyContext& /*ctx*/) { state_->tiles.destroy(); }
 
-void PairBuck::compute(const LaunchContext& ctx) { state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_)); }
+void PairBuck::compute(const LaunchContext& ctx)
+{
+    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+}
 
 } // namespace ATV::cuda

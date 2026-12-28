@@ -22,7 +22,7 @@ void check_blas(cublasStatus_t code)
 __global__ void score(const double* projection, int k, double* scores, int* indices)
 {
     using Reduce = cub::BlockReduce<double, threads>;
-    __shared__ typename Reduce::TempStorage scratch;
+    __shared__ Reduce::TempStorage scratch;
     int j = blockIdx.x;
     double sum = 0;
     for (int i = threadIdx.x; i < k; i += threads)
@@ -41,7 +41,8 @@ __global__ void score(const double* projection, int k, double* scores, int* indi
 __global__ void gather(int n, const int* order, const double* C, const double* prime, double* occupied,
                        double* selected_prime, double* mask)
 {
-    int j = blockIdx.x, col = order[j];
+    int j = blockIdx.x;
+    int col = order[j];
     if (threadIdx.x == 0)
         mask[col] = 1;
     for (int i = threadIdx.x; i < n; i += threads)
@@ -53,7 +54,8 @@ __global__ void gather(int n, const int* order, const double* C, const double* p
 
 __global__ void seed(int n, int from, int to, const double* C, double* reference)
 {
-    int j = blockIdx.x, col = j == from ? to : j;
+    int j = blockIdx.x;
+    int col = j == from ? to : j;
     for (int i = threadIdx.x; i < n; i += threads)
         reference[j * n + i] = C[col * n + i];
 }
@@ -82,7 +84,8 @@ DeltaScf::DeltaScf(int n, int na, int nb, cpu::scf::MomStyle style, cudaStream_t
 void DeltaScf::promote(cublasHandle_t handle, SCFWorkspace& ws, UhfBeta& beta, int from, int to)
 {
     excited_ = true;
-    const double one = 1, zero = 0;
+    const double one = 1;
+    const double zero = 0;
     for (int s = 0; s < 2; ++s)
     {
         auto& spin = spins_[s];
@@ -104,7 +107,8 @@ const double* DeltaScf::select(int s, cublasHandle_t handle, const double* C, do
 {
     auto& spin = spins_[s];
     int k = spin.k;
-    const double one = 1, zero = 0;
+    const double one = 1;
+    const double zero = 0;
     auto* B = spin.weighted.data().get();
     auto* projection = projection_.data().get();
     check_blas(detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, k, n_, n_, &one, B, n_, C, n_, &zero, projection, k));
@@ -128,8 +132,10 @@ const double* DeltaScf::select(int s, cublasHandle_t handle, const double* C, do
 void DeltaScf::keep_occupations(const HfStatus* status, int step)
 {
     for (auto& spin : spins_)
+    {
         keep_mask<<<(n_ + threads - 1) / threads, threads, 0, stream_>>>(status, step + 1, n_, spin.mask.data().get(),
                                                                          spin.occupations.data().get());
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -138,8 +144,10 @@ std::unique_ptr<cpu::scf::SlaterDeterminant> DeltaScf::retrieve(const SCFWorkspa
     using namespace cpu::scf;
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
     const auto n = static_cast<size_t>(n_);
-    RealMatrix S = RealMatrix::from_shape({n, n}), C[2];
-    RealVector eps[2], mask[2];
+    RealMatrix S = RealMatrix::from_shape({n, n});
+    RealMatrix C[2];
+    RealVector eps[2];
+    RealVector mask[2];
     ATV_CUDA_CHECK(cudaMemcpy(S.data(), ws.S, S.size() * sizeof(double), cudaMemcpyDeviceToHost));
     for (int s = 0; s < 2; ++s)
     {

@@ -12,12 +12,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace ATV
-{
-
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace
@@ -40,13 +35,13 @@ __global__ void apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __
     // The live setpoint follows the device step (matches CPU
     // compute_target), so a replayed graph ramps like the eager launch.
     const long long now = current_step(step_ptr, step);
-    const mixed_t T_live = static_cast<mixed_t>(ramp.target(now, setup));
+    const auto T_live = static_cast<mixed_t>(ramp.target(now, setup));
     const auto counter = ATV::md::internal::langevin_counter(now, setup);
     const mixed_t m = mass[i];
     // gfactor1 (drag): `-m / (damp · ftm2v)`. Force = gfactor1 · v.
     const mixed_t gfactor1 = -m / (damp * ftm2v);
     // gfactor2 (random): `sqrt(2 m kB T_live / (damp · dt · mvv2e)) / ftm2v`.
-    const mixed_t gfactor2_inside = mixed_t(2) * m * boltz * T_live / (damp * dt * mvv2e);
+    const mixed_t gfactor2_inside = static_cast<mixed_t>(2) * m * boltz * T_live / (damp * dt * mvv2e);
     const mixed_t gfactor2 = sqrt(gfactor2_inside) / ftm2v;
 
     // Two normal2_double calls consume eight 32-bit outputs per step.
@@ -57,9 +52,9 @@ __global__ void apply_langevin(const mixed_t* __restrict__ vx, const mixed_t* __
     const double2 xy = curand_normal2_double(&state);
     const double2 zw = curand_normal2_double(&state);
 
-    add_force_owned(fx, i, gfactor1 * vx[i] + gfactor2 * mixed_t(xy.x), fault);
-    add_force_owned(fy, i, gfactor1 * vy[i] + gfactor2 * mixed_t(xy.y), fault);
-    add_force_owned(fz, i, gfactor1 * vz[i] + gfactor2 * mixed_t(zw.x), fault);
+    add_force_owned(fx, i, gfactor1 * vx[i] + gfactor2 * static_cast<mixed_t>(xy.x), fault);
+    add_force_owned(fy, i, gfactor1 * vy[i] + gfactor2 * static_cast<mixed_t>(xy.y), fault);
+    add_force_owned(fz, i, gfactor1 * vz[i] + gfactor2 * static_cast<mixed_t>(zw.x), fault);
 }
 
 } // anonymous namespace
@@ -74,7 +69,7 @@ void FixLangevin::launch(const LaunchContext& ctx)
 {
     ATV::md::internal::validate_langevin_level(ctx);
 
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     int n = frame.n_atoms();
     int block = cuda::kDefaultBlock;
@@ -91,6 +86,4 @@ void FixLangevin::launch(const LaunchContext& ctx)
         static_cast<mixed_t>(ctx.runtime.units.kinetic_energy.scale()), n);
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

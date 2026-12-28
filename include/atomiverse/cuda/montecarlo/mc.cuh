@@ -36,7 +36,7 @@ class TranslateMove : public Component
     explicit TranslateMove(double delta);
     /// @brief Identify the move.
     /// @return Component name.
-    std::string name() const override { return "translate"; }
+    [[nodiscard]] std::string name() const override { return "translate"; }
     /// @brief Enqueue a proposal and save the touched row.
     /// @param ctx Resident frame and stream.
     void launch(const LaunchContext& ctx) final;
@@ -44,7 +44,7 @@ class TranslateMove : public Component
   protected:
     /// @brief Optional prescribed proposals for a deterministic replay.
     /// @return One trial per attempt in this run, or empty for Philox.
-    virtual std::span<const internal::Trial> trials() const { return {}; }
+    [[nodiscard]] virtual std::span<const internal::Trial> trials() const { return {}; }
 
   private:
     friend class MC;
@@ -95,7 +95,7 @@ class MC final : public Driver<sampling::Phase>
     double current_energy() const { return energy_; }
     /// @brief Fraction of committed trials.
     /// @return Zero before the first trial.
-    double acceptance_ratio() const { return attempts_ ? double(accepts_) / attempts_ : 0.; }
+    double acceptance_ratio() const { return attempts_ ? static_cast<double>(accepts_) / attempts_ : 0.; }
 
   private:
     void validate_components() const override;

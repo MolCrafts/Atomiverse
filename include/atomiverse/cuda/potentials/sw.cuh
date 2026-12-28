@@ -27,15 +27,15 @@ class StillingerWeber final : public Potential, public NeighborConsumer
     explicit StillingerWeber(std::string_view name, bool threebody = true);
     ~StillingerWeber() override;
     StillingerWeber(StillingerWeber&&) noexcept;
-    std::string name() const override { return "sw"; }
+    [[nodiscard]] std::string name() const override { return "sw"; }
     /// @brief Maximum physical leg length.
     /// @return Cutoff in angstrom.
-    double neighbor_cutoff() const override { return table_->cutoff; }
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    [[nodiscard]] double neighbor_cutoff() const override { return table_->cutoff; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    void build(const BuildContext& /*ctx*/) override;
+    void launch(const LaunchContext& /*ctx*/) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   private:
     struct State;

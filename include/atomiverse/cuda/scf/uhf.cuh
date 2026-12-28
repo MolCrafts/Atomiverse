@@ -52,11 +52,8 @@ namespace ATV::cpu::scf
 {
 struct SCFInitialGuess;
 }
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
+
+namespace ATV::cuda::scf
 {
 
 struct UhfLoopState;
@@ -119,7 +116,7 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     ~UHF() override;
     /// @brief Release the standalone reference and its stream.
     void shutdown() override;
-    UHF(UHF&&) noexcept;
+    UHF(UHF&& /*other*/) noexcept;
     UHF& operator=(UHF&&) = delete;
     UHF(const UHF&) = delete;
     UHF& operator=(const UHF&) = delete;
@@ -160,8 +157,10 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     double energy() const
     {
         if (!energy_available_)
+        {
             throw std::logic_error("cuda::scf::UHF::energy: no successful standalone result; "
                                    "nested energy is on the parent Frame");
+        }
         return energy_ha_;
     }
     /// @brief SCF iterations of the most recent solve.
@@ -180,7 +179,7 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     using Populations = std::vector<std::array<double, 2>>;
     void run_(cpu::Frame& frame, Populations* populations);
     friend class CCSD<UHF>;
-    void ground_state_(cpu::Frame&, CCSD<UHF>&);
+    void ground_state_(cpu::Frame& /*frame*/, CCSD<UHF>& /*correlation*/);
     friend class TDA<UHF>;
     const internal::UhfScfCycle& reference_(void*& stream) const;
     friend class MP2;
@@ -217,6 +216,4 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     std::vector<int> host_Z_;
 };
 
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf

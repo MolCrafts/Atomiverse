@@ -57,7 +57,8 @@ TEST(ImproperHarmonic, LaunchMatchesSignedEnergyAndCpuForcesAndVirial)
     host.add_improper(8, 9, 10, 11, 3);
     ChainsDeviceInput input(host);
 
-    const std::vector<double> K{0.75, 0.25, 0.5, 0}, chi0{2.0, -0.3, 0.5, 1};
+    const std::vector<double> K{0.75, 0.25, 0.5, 0};
+    const std::vector<double> chi0{2.0, -0.3, 0.5, 1};
     cpu::Context ctx;
     cpu::ImproperHarmonic ref(K, chi0);
     ref.build({ctx, host});
@@ -73,7 +74,8 @@ TEST(ImproperHarmonic, LaunchMatchesSignedEnergyAndCpuForcesAndVirial)
     style.destroy({input.context, input.frame});
 
     // The first displacement exceeds π in magnitude and must stay unwrapped.
-    const double d0 = -units::pi / 2 - chi0[0], d1 = units::pi / 2 - chi0[1];
+    const double d0 = -units::pi / 2 - chi0[0];
+    const double d1 = units::pi / 2 - chi0[1];
     const double energy = K[0] * d0 * d0 + K[1] * d1 * d1 + K[1] * chi0[1] * chi0[1] + K[2] * chi0[2] * chi0[2];
     constexpr double tol = atv_test::tolerance<ATV::cuda::force_t>(1e-11, 16 * 12);
     EXPECT_NEAR(result.meta.get(kEnergyImproper), energy, tol);
@@ -81,8 +83,10 @@ TEST(ImproperHarmonic, LaunchMatchesSignedEnergyAndCpuForcesAndVirial)
     EXPECT_NEAR(result.span(kAtom_fz)[8], 0.65, tol);
     expect_only_term(result, host, kEnergyImproper, tol);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 12; ++i)
             EXPECT_NEAR(result.span(key)[i], host.span(key)[i], tol) << "row " << i;
+    }
     for (int c = 0; c < 6; ++c)
         EXPECT_NEAR(result.meta.get(kStress)[c], host.meta.get(kStress)[c], tol) << "component " << c;
 }
@@ -102,8 +106,10 @@ TEST(ImproperHarmonic, LaunchEnergyOnlyLeavesForcesAndStressUntouched)
     style.destroy({input.context, input.frame});
     EXPECT_GT(host.meta.get(kEnergyImproper), 0);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < host.nlocal(); ++i)
             EXPECT_EQ(host.span(key)[i], 0);
+    }
     for (int c = 0; c < 6; ++c)
         EXPECT_EQ(host.meta.get(kStress)[c], 0);
 }
@@ -112,7 +118,8 @@ TEST(ImproperHarmonic, LaunchForceOnlyAccumulatesOverlappingTuples)
 {
     auto host = chains_frame();
     ChainsDeviceInput input(host);
-    const std::vector<double> K{0.1, 0.2}, chi0{0.2, -0.3};
+    const std::vector<double> K{0.1, 0.2};
+    const std::vector<double> chi0{0.2, -0.3};
     cpu::Context runtime;
     cpu::ImproperHarmonic ref(K, chi0);
     ref.build({runtime, host});
@@ -138,8 +145,10 @@ TEST(ImproperHarmonic, LaunchForceOnlyAccumulatesOverlappingTuples)
     // In mixed and single precision the wrapped chain uses FP32 coordinates.
     constexpr double tol = atv_test::tolerance<ATV::cuda::pos_t>(1e-11, 128);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < host.nlocal(); ++i)
             EXPECT_NEAR(result.span(key)[i], host.span(key)[i], tol) << "row " << i;
+    }
 }
 
 TEST(ImproperHarmonic, LaunchStressOnlyReducesAcrossBlocks)
@@ -149,7 +158,8 @@ TEST(ImproperHarmonic, LaunchStressOnlyReducesAcrossBlocks)
     for (int i = 0; i < 128; ++i)
         host.add_improper(0, 1, 2, 3, 2);
     ChainsDeviceInput input(host);
-    const std::vector<double> K{0.1, 0.2, 0.1 / 128}, chi0{0.2, -0.3, 0.4};
+    const std::vector<double> K{0.1, 0.2, 0.1 / 128};
+    const std::vector<double> chi0{0.2, -0.3, 0.4};
     cpu::Context runtime;
     cpu::ImproperHarmonic ref(K, chi0);
     ref.build({runtime, host});
@@ -171,8 +181,10 @@ TEST(ImproperHarmonic, LaunchStressOnlyReducesAcrossBlocks)
     EXPECT_EQ(result.meta.get(kEnergy), 0);
     EXPECT_EQ(result.meta.get(kEnergyImproper), 0);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < host.nlocal(); ++i)
             EXPECT_EQ(result.span(key)[i], 0);
+    }
     // FP32 coordinate rounding affects the wrapped chain's bond vectors.
     constexpr double tol = atv_test::tolerance<ATV::cuda::pos_t>(1e-11, 128);
     for (int c = 0; c < 6; ++c)

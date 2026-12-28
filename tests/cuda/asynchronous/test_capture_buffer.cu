@@ -129,9 +129,9 @@ class Probe : public cuda::AsyncObserver
     {
     }
 
-    std::string name() const override { return name_; }
-    int frequency() const override { return every_; }
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] std::string name() const override { return name_; }
+    [[nodiscard]] int frequency() const override { return every_; }
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns c;
         c.positions = c.velocities = c.tags = true;
@@ -218,7 +218,9 @@ std::vector<std::vector<double>> read_xyz_x(const std::string& path)
             std::getline(in, line);
             std::istringstream ss(line);
             std::string symbol;
-            double x = 0, y = 0, z = 0;
+            double x = 0;
+            double y = 0;
+            double z = 0;
             ss >> symbol >> x >> y >> z;
             xs.push_back(x);
         }
@@ -235,7 +237,8 @@ std::vector<std::vector<double>> read_xyz_x(const std::string& path)
 // consumer sees the state of an independent run of that many steps.
 TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers)
 {
-    constexpr int n = 8, k = 2;
+    constexpr int n = 8;
+    constexpr int k = 2;
     const std::string xyz = fresh_tmp("atv_cuda_capture_shared.xyz");
     Probe probe{"probe", k};
     cuda::XyzRecorder xyz_rec{xyz, k};
@@ -279,7 +282,8 @@ TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers)
     for (std::size_t i = 0; i < want.size(); ++i)
     {
         const Positions oracle = state_after(static_cast<int>(want[i]));
-        std::vector<double> got = frames[i], ref;
+        std::vector<double> got = frames[i];
+        std::vector<double> ref;
         for (const auto& [tag, x] : oracle)
             ref.push_back(x);
         std::sort(got.begin(), got.end());
@@ -357,7 +361,8 @@ TEST(CaptureBuffer, JoinBlocksAtFullBudgetWithoutLosingCaptures)
 // and each receives exactly its own steps.
 TEST(CaptureBuffer, JoinSharesCoincidentStepsAcrossCadences)
 {
-    Probe two{"two", 2}, three{"three", 3};
+    Probe two{"two", 2};
+    Probe three{"three", 3};
     CaptureStats st;
     {
         cpu::Frame f = make_frame();
@@ -495,7 +500,7 @@ TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery)
     // Reuse a single slot across an invalid ticket and a later valid one.
     for (long long step : {0, 1, 2})
     {
-        const int active = step != 1;
+        const int active = static_cast<const int>(step != 1);
         ATV_CUDA_CHECK(cudaMemcpy(label, &step, sizeof(step), cudaMemcpyHostToDevice));
         ATV_CUDA_CHECK(cudaMemcpy(enabled, &active, sizeof(active), cudaMemcpyHostToDevice));
         buffer.join(probe, step + 1, CaptureKind::step);

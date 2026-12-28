@@ -10,13 +10,7 @@
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 
 #ifdef ATV_HAS_HF
@@ -27,7 +21,7 @@ class UHFDensity
     UHFDensity() = default;
     void build(const SolverContext& ctx, SCFWorkspace& ws);
     void step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta, DeltaScf* delta = nullptr);
-    void* handle() const { return cublas_handle_; }
+    [[nodiscard]] void* handle() const { return cublas_handle_; }
     void destroy();
 
   private:
@@ -37,7 +31,4 @@ class UHFDensity
 
 #endif
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

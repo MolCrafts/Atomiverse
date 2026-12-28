@@ -15,9 +15,7 @@
 namespace ATV
 {
 
-namespace cuda
-{
-namespace kernels
+namespace cuda::kernels
 {
 
 __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
@@ -39,7 +37,9 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
 
     if (idx < n_bonds && idx < *live)
     {
-        int i = bi[idx], j = bj[idx], t = bt[idx];
+        int i = bi[idx];
+        int j = bj[idx];
+        int t = bt[idx];
 
         force_t dx = x[j] - x[i];
         force_t dy = y[j] - y[i];
@@ -50,17 +50,17 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
         box.min_image(dx, dy, dz);
 
         const force_t rr = dx * dx + dy * dy + dz * dz;
-        force_t f_over_r = force_t(-2) * K[t];
+        force_t f_over_r = static_cast<force_t>(-2) * K[t];
         if (r0[t] == 0)
         {
             // The Cartesian quadratic has no radial singularity.
-            v = acc_t(K[t] * rr);
+            v = static_cast<acc_t>(K[t] * rr);
         }
         else
         {
             const force_t r = sqrt(rr);
             const force_t dr = r - r0[t];
-            v = acc_t(K[t] * dr * dr);
+            v = static_cast<acc_t>(K[t] * dr * dr);
             // At coincidence the energy is kept but no force is applied.
             f_over_r = r > 0 ? f_over_r * dr / r : 0;
         }
@@ -77,12 +77,12 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
 
         // Bonded virial: w_ab = r_a · F_b (with our sign: dx = r_j - r_i,
         // F_b on atom j = f_over_r * d_ab). Filled here, reduced below.
-        my_v[0] = acc_t(dx * f_x);
-        my_v[1] = acc_t(dy * f_y);
-        my_v[2] = acc_t(dz * f_z);
-        my_v[3] = acc_t(dx * f_y);
-        my_v[4] = acc_t(dx * f_z);
-        my_v[5] = acc_t(dy * f_z);
+        my_v[0] = static_cast<acc_t>(dx * f_x);
+        my_v[1] = static_cast<acc_t>(dy * f_y);
+        my_v[2] = static_cast<acc_t>(dz * f_z);
+        my_v[3] = static_cast<acc_t>(dx * f_y);
+        my_v[4] = static_cast<acc_t>(dx * f_z);
+        my_v[5] = static_cast<acc_t>(dy * f_z);
     }
 
     // Reduce energy and six virial components in one CUB collective.
@@ -93,7 +93,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
     if (energy || stress != nullptr)
     {
         using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage reduction;
+        __shared__ Reduce::TempStorage reduction;
         const auto out = Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
         if (threadIdx.x == 0)
         {
@@ -110,8 +110,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void harmonic_bond_k(
     adds.check(fault);
 }
 
-} // namespace kernels
-} // namespace cuda
+} // namespace cuda::kernels
 
 namespace cuda
 {
@@ -147,14 +146,14 @@ void BondHarmonic::build(const BuildContext& ctx)
 
 void BondHarmonic::compute(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     int nb = f.n_bonds();
     if (nb == 0)
         return;
 
     int block = kDefaultBlock;
-    int grid = grid_size(static_cast<int>(nb));
+    int grid = grid_size(nb);
     constexpr int shmem = 0;
     kernels::harmonic_bond_k<<<grid, block, shmem, stream>>>(
         f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault,

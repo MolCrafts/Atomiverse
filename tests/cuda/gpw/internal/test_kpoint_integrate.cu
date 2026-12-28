@@ -55,8 +55,10 @@ std::vector<GridBasisFunction> flatten_basis_local(const std::vector<ATV::cpu::g
 {
     std::vector<GridBasisFunction> basis;
     for (const auto& a : atoms)
+    {
         for (const auto& bf : a.basis)
             basis.push_back(bf);
+    }
     return basis;
 }
 

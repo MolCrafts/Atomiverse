@@ -139,14 +139,17 @@ TEST(XcLsda, XcLsdaGridMatchesCpuEvaluateXc)
         xc_lsda_pw_grid(type, d_rho, d_vxc, d_exc, nr);
         ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-        std::vector<double> vxc(nr), exc(nr);
+        std::vector<double> vxc(nr);
+        std::vector<double> exc(nr);
         ASSERT_EQ(cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
         ASSERT_EQ(cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
 
-        double max_vxc_err = 0, max_exc_err = 0;
+        double max_vxc_err = 0;
+        double max_exc_err = 0;
         for (int i = 0; i < nr; ++i)
         {
-            double ref_vxc, ref_exc;
+            double ref_vxc;
+            double ref_exc;
             host_ref(type, rho[i], ref_vxc, ref_exc);
             // Relative-aware tolerance: values range ~1e-3 … few Hartree. The
             // residual spread is libdevice vs libm log/atan2/pow, ≲ 1 ulp each.
@@ -206,10 +209,12 @@ TEST(XcLsda, XcEnergyMatchesHostKahanSum)
     const double E_dev = c.energy();
 
     // Host reference: same exc per point (via CPU evaluate_xc), Kahan sum.
-    double sum = 0, comp = 0;
+    double sum = 0;
+    double comp = 0;
     for (int i = 0; i < EnergyCase::nr; ++i)
     {
-        double vxc, exc;
+        double vxc;
+        double exc;
         host_ref(XCType::LSDA, c.rho[i], vxc, exc);
         double y = c.rho[i] * exc - comp;
         double t = sum + y;
@@ -235,7 +240,8 @@ TEST(XcLsda, XcEnergyIsBitwiseReproducible)
 // Collinear LSDA: device vs evaluate_xc(LSDA, ρ_α, ρ_β) over a (ρ, ζ) grid.
 TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc)
 {
-    std::vector<double> rho_a, rho_b;
+    std::vector<double> rho_a;
+    std::vector<double> rho_b;
     // Sub-cutoff total
     rho_a.push_back(0.0);
     rho_b.push_back(0.0);
@@ -280,7 +286,9 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc)
         ATV::cuda::xc::xc_lsda_spin_grid(type, d_ra, d_rb, d_va, d_vb, d_exc, nr);
         ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-        std::vector<double> va(nr), vb(nr), exc(nr);
+        std::vector<double> va(nr);
+        std::vector<double> vb(nr);
+        std::vector<double> exc(nr);
         cudaMemcpy(va.data(), d_va, nr * sizeof(double), cudaMemcpyDeviceToHost);
         cudaMemcpy(vb.data(), d_vb, nr * sizeof(double), cudaMemcpyDeviceToHost);
         cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
@@ -297,7 +305,9 @@ TEST(XcLsda, XcLsdaSpinGridMatchesCpuEvaluateXc)
         {
             double ra = std::max(0.0, rho_a[i]);
             double rb = std::max(0.0, rho_b[i]);
-            double ref_va = 0, ref_vb = 0, ref_exc = 0;
+            double ref_va = 0;
+            double ref_vb = 0;
+            double ref_exc = 0;
             double fd_slack = 0;
             if (ra + rb >= 1e-12 && (ra == 0 || rb == 0))
             {
@@ -365,7 +375,8 @@ TEST(XcLsda, XcLsdaGridReturnsExactZeroBelowCutoff)
         xc_lsda_pw_grid(type, d_rho, d_vxc, d_exc, nr);
         ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
 
-        std::vector<double> vxc(nr), exc(nr);
+        std::vector<double> vxc(nr);
+        std::vector<double> exc(nr);
         cudaMemcpy(vxc.data(), d_vxc, nr * sizeof(double), cudaMemcpyDeviceToHost);
         cudaMemcpy(exc.data(), d_exc, nr * sizeof(double), cudaMemcpyDeviceToHost);
         for (int i = 0; i < nr; ++i)

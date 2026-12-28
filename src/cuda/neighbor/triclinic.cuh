@@ -64,7 +64,7 @@ __host__ __device__ inline Vec3<T> cart_to_frac(T rx, T ry, T rz, const force_t*
 /// @brief Clamp fractional coordinate to [0, 1).
 /// @brief Boundary epsilon for clamping fractional coordinates to [0,1).
 template <typename T>
-inline constexpr T kFracBoundaryEps = T(1e-6);
+inline constexpr T kFracBoundaryEps = static_cast<T>(1e-6);
 
 template <typename T>
 __device__ inline T clamp01(T v)

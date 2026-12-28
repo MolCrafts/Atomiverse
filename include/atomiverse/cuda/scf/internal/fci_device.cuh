@@ -25,9 +25,11 @@ class FCIDevice
     FCIDevice(const FCIDevice&) = delete;
     FCIDevice& operator=(const FCIDevice&) = delete;
 
-    void prepare_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&, bool);
-    void evaluate_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&, bool);
-    double retrieve_result_(cuda::Context&);
+    void prepare_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
+                         bool /*unused*/);
+    void evaluate_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
+                          bool /*unused*/);
+    double retrieve_result_(cuda::Context& /*unused*/);
     cpu::scf::FCIResult result{};
 
   private:

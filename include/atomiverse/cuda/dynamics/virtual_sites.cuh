@@ -34,7 +34,7 @@ class VirtualSites
 
     /// @brief Count independent sites.
     /// @return Registered site count.
-    int size() const { return static_cast<int>(sites_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(sites_.size()); }
 
     /// @brief Reconstruct positions before neighbor and force evaluation.
     class Place final : public Component, public ConstraintProvider
@@ -44,24 +44,27 @@ class VirtualSites
         /// @param table Borrowed table.
         explicit Place(VirtualSites& table) : table_(&table) {}
         // Only placement removes degrees of freedom, once per site.
-        const ConstraintProvider* as_constraint() const override { return this; }
-        BigInt n_constraints(const cpu::Frame&) const override { return BigInt{3} * table_->size(); }
-        int n_massless_sites() const override { return table_->size(); }
+        [[nodiscard]] const ConstraintProvider* as_constraint() const override { return this; }
+        [[nodiscard]] BigInt n_constraints(const cpu::Frame& /*frame*/) const override
+        {
+            return BigInt{3} * table_->size();
+        }
+        [[nodiscard]] int n_massless_sites() const override { return table_->size(); }
         void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override;
 
-        std::string name() const override { return "virtual_sites_place"; }
-        bool graph_capturable() const override { return true; }
-        std::vector<DefaultBinding> default_bindings() const override
+        [[nodiscard]] std::string name() const override { return "virtual_sites_place"; }
+        [[nodiscard]] bool graph_capturable() const override { return true; }
+        [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
         {
             return {ATV::make_binding(ATV::md::Phase::post_integrate, 100),
                     ATV::make_binding(ATV::md::Phase::pre_force, 50)};
         }
-        bool supports_input_changes(InputChange) const override { return true; }
+        [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
         void build(const BuildContext& ctx) override;
-        void invalidate_inputs(InputChange, const BuildContext& ctx) override { build(ctx); }
+        void invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) override { build(ctx); }
         void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
         void launch(const LaunchContext& ctx) override;
-        void destroy(const DestroyContext&) override { state_.reset(); }
+        void destroy(const DestroyContext& /*ctx*/) override { state_.reset(); }
 
       private:
         VirtualSites* table_;
@@ -75,13 +78,13 @@ class VirtualSites
         /// @brief Bind the site definitions.
         /// @param table Borrowed table.
         explicit Redistribute(VirtualSites& table) : table_(&table) {}
-        std::string name() const override { return "virtual_sites_redistribute"; }
-        bool graph_capturable() const override { return true; }
-        std::vector<DefaultBinding> default_bindings() const override
+        [[nodiscard]] std::string name() const override { return "virtual_sites_redistribute"; }
+        [[nodiscard]] bool graph_capturable() const override { return true; }
+        [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
         {
             return {ATV::make_binding(ATV::md::Phase::post_force, 110)};
         }
-        bool supports_input_changes(InputChange) const override { return true; }
+        [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
         void build(const BuildContext& ctx) override { state_ = table_->resolve(ctx); }
         void invalidate_inputs(InputChange changes, const BuildContext& ctx) override
         {
@@ -90,7 +93,7 @@ class VirtualSites
         }
         void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
         void launch(const LaunchContext& ctx) override;
-        void destroy(const DestroyContext&) override { state_.reset(); }
+        void destroy(const DestroyContext& /*ctx*/) override { state_.reset(); }
 
       private:
         VirtualSites* table_;

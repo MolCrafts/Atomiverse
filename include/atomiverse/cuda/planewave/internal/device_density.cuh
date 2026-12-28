@@ -57,13 +57,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 /// @brief Which device G-sphere array a diagnostic readback should fetch.
@@ -193,7 +187,7 @@ class DeviceDensity
 
     /// @brief Whether a nonlinear core correction is loaded.
     /// @return true when the constructor received a core density.
-    bool has_core() const { return d_core_G_ != nullptr; }
+    [[nodiscard]] bool has_core() const { return d_core_G_ != nullptr; }
 
     /// @brief V_eff(G) = V_loc + V_H + V_xc, then the UNNORMALIZED c2r to
     ///        V_eff(r) [Hartree]. Mirrors `VeffBuilder::step`.
@@ -203,7 +197,7 @@ class DeviceDensity
     void set_dispersion(TsDispersion* term) { ts_ = term; }
     /// @brief Self-consistent dispersion term, null without one.
     /// @return The term given to `set_dispersion`.
-    TsDispersion* dispersion() const { return ts_; }
+    [[nodiscard]] TsDispersion* dispersion() const { return ts_; }
     /// @brief Refresh the dispersion potential from the current density.
     void update_ts();
 
@@ -269,8 +263,8 @@ class DeviceDensity
     IterationScalars reduce_spin(double vol_bohr);
 
     /// @brief True when this object was constructed for collinear UKS.
-    bool spin_polarized() const { return spin_; }
-    SpinDensityDeviceView spin_density_device_view() const
+    [[nodiscard]] bool spin_polarized() const { return spin_; }
+    [[nodiscard]] SpinDensityDeviceView spin_density_device_view() const
     {
         if (!spin_)
             throw std::logic_error("spin density view requested from RKS");
@@ -283,21 +277,21 @@ class DeviceDensity
 
     /// @brief Real-space effective potential V_eff(r), nr doubles (device).
     ///        The band solver reads here; it never frees the buffer.
-    const double* effective_potential() const { return d_V_eff_r_; }
+    [[nodiscard]] const double* effective_potential() const { return d_V_eff_r_; }
 
     /// @brief Mixed density ρ(G) on the density sphere (device), ng0 entries.
     ///        Used by analytic ionic forces after SCF; never freed by the
     ///        caller. Valid after the last `mix()` of a completed run.
-    const cufftDoubleComplex* device_rho_G() const { return d_rho_G_; }
+    [[nodiscard]] const cufftDoubleComplex* device_rho_G() const { return d_rho_G_; }
 
     /// @brief Density-sphere G-count (`prob.gv0.count()`).
-    int n_g0() const { return ng0_; }
+    [[nodiscard]] int n_g0() const { return ng0_; }
 
     /// @brief Real-space FFT grid point count (`ws.nr`).
-    int nr() const { return nr_; }
+    [[nodiscard]] int nr() const { return nr_; }
 
     /// @brief Cell volume Ω [Bohr³] used by the density side.
-    double omega() const { return omega_; }
+    [[nodiscard]] double omega() const { return omega_; }
 
     /// @brief Diagnostic readback of one G-sphere array (device-to-host).
     ///        Never called inside the SCF loop — tests and diagnostics only.
@@ -356,7 +350,7 @@ class DeviceDensity
     /// Never null after a successful constructor. Pass to
     /// `DeviceBandSolver` so the band side shares the same serial chain.
     /// @return Owned stream handle (destroyed in the destructor).
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 
   private:
     void free_all();
@@ -461,7 +455,4 @@ class DeviceDensity
                                                  ///< e_loc, resid.
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

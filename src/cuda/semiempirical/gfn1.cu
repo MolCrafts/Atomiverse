@@ -20,6 +20,7 @@
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include "atomiverse/electronic/internal/gfn1_fermi.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
+
 #include <algorithm>
 #include <cub/device/device_scan.cuh>
 #include <limits>
@@ -95,7 +96,8 @@ __global__ void metadata(System s, const int* start)
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i >= 2 * s.atoms)
         return;
-    int a = i / 2, l = i % 2;
+    int a = i / 2;
+    int l = i % 2;
     const auto& e = s.table[s.z[a]];
     auto sh = e.shell[l];
     sh.ao = start[a] + l;
@@ -114,10 +116,12 @@ __global__ void metadata(System s, const int* start)
 }
 __global__ void scales(System s)
 {
-    const int k = blockDim.x * blockIdx.x + threadIdx.x, m = 2 * s.atoms;
+    const int k = blockDim.x * blockIdx.x + threadIdx.x;
+    const int m = 2 * s.atoms;
     if (k < m * m)
     {
-        int i = k / m, j = k % m;
+        int i = k / m;
+        int j = k % m;
         s.scale[k] = s.table[s.z[i / 2]].scale[i % 2][s.z[j / 2]][j % 2];
     }
 }
@@ -133,8 +137,10 @@ __global__ void coordinates(System s, Frame f, Box box)
         s.input ? cuda::internal::image_offset(cell, a.image, i) : cuda::internal::open_position(a, cell, i);
     Vec r{{r0.x * units::kAngstromInBohr, r0.y * units::kAngstromInBohr, r0.z * units::kAngstromInBohr}};
     if (s.input)
+    {
         for (int k = 0; k < 3; ++k)
             r.x[k] += s.input[i].x[k] * s.input_to_bohr;
+    }
     if (s.z[i] != a.atomic_number[i] || !isfinite(r.x[0]) || !isfinite(r.x[1]) || !isfinite(r.x[2]))
         atomicCAS(&s.state->error, 0, -1);
     s.xyz[i] = r;
@@ -173,7 +179,9 @@ __global__ void reference_weights(System s)
     if (threadIdx.x)
         return;
     auto& w = s.weights[i];
-    double minimum = HUGE_VAL, norm = 0, mean = 0;
+    double minimum = HUGE_VAL;
+    double norm = 0;
+    double mean = 0;
     for (int a = 0; a < e.references; ++a)
     {
         double dc = e.cn[a] - cn;
@@ -208,29 +216,37 @@ __global__ void dispersion(System s)
         Vec d;
         double r2 = separation(s, i, j, d);
         const auto& b = s.table[s.z[j]];
-        double slope;
+        double slope = 0.0;
         if constexpr (Chain)
         {
             if (r2 > kShortRangeBohr * kShortRangeBohr)
                 continue;
-            double rc = e.radius + b.radius, c = count(r2, rc);
+            double rc = e.radius + b.radius;
+            double c = count(r2, rc);
             slope = -(w.dedcn + s.weights[j].dedcn) * c * (1 - c) * 16 * rc / (r2 * sqrt(r2));
         }
         else
         {
             if (r2 > kPairRangeBohr * kPairRangeBohr)
                 continue;
-            double c6 = 0, dc = 0;
+            double c6 = 0;
+            double dc = 0;
             for (int a = 0; a < e.references; ++a)
+            {
                 for (int t = 0; t < b.references; ++t)
                 {
                     double ref = e.c6[s.z[j]][7 * a + t] * s.weights[j].w[t];
                     c6 += w.w[a] * ref;
                     dc += w.dw[a] * ref;
                 }
-            double rr = 3 * e.r2r4 * b.r2r4, r0 = kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
-            double u = r0 * r0, u6 = u * u * u, r4 = r2 * r2;
-            double t6 = 1 / (r4 * r2 + u6), t8 = 1 / (r4 * r4 + u6 * u);
+            }
+            double rr = 3 * e.r2r4 * b.r2r4;
+            double r0 = kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
+            double u = r0 * r0;
+            double u6 = u * u * u;
+            double r4 = r2 * r2;
+            double t6 = 1 / (r4 * r2 + u6);
+            double t8 = 1 / (r4 * r4 + u6 * u);
             double energy = kGfn1D3s6 * t6 + kGfn1D3s8 * rr * t8;
             double derivative = -6 * kGfn1D3s6 * r4 * t6 * t6 - 8 * kGfn1D3s8 * rr * r4 * r2 * t8 * t8;
             ATV::dispersion::internal::switch_d3_pair(r2, kPairRangeBohr, kSwitchWidthBohr, energy, derivative);
@@ -274,7 +290,8 @@ __global__ void inverse_root(System s, const double* u, double* scaled)
 constexpr int shell_threads = 64;
 __global__ void residual(System s, double beta)
 {
-    int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    int m = 2 * s.atoms;
     auto& st = *s.state;
     const int depth = s.depth;
     const int row = st.iterations % depth;
@@ -284,9 +301,13 @@ __global__ void residual(System s, double beta)
     {
         double d = s.out[i] - s.q[i];
         if (!isfinite(d))
+        {
             atomicCAS(&st.error, 0, -3);
+        }
         else
+        {
             atomic_max_nonneg(&st.metrics.residual, fabs(d));
+        }
         atomicAdd(&st.trace, s.out[i] + s.neutral[i]);
         // Each atom has two consecutive shells. Precondition only their
         // neutral contrast, after recording the raw convergence metrics.
@@ -303,15 +324,18 @@ __global__ void residual(System s, double beta)
     __shared__ Sum::TempStorage tmp;
     const auto dots = Sum(tmp).Reduce(products, SumComponents<double, gfn1_max_history>{});
     if (!threadIdx.x)
+    {
         for (int j = 0; j < depth && j <= st.iterations; ++j)
             atomicAdd(&st.gram[row][j], dots[j]);
+    }
 }
 // Bounded bordered system. Match ChargeMixer's pivot floor and
 // discard only the oldest residual on a rank-deficient history.
 __device__ bool coefficients(State& st, int depth)
 {
     int m = st.count;
-    double a[gfn1_max_history + 1][gfn1_max_history + 2] = {}, scale = 0;
+    double a[gfn1_max_history + 1][gfn1_max_history + 2] = {};
+    double scale = 0;
     for (int i = 0; i < m; ++i)
     {
         for (int j = 0; j < m; ++j)
@@ -325,15 +349,19 @@ __device__ bool coefficients(State& st, int depth)
     if (!(scale > 0) || !isfinite(scale))
         return false;
     for (int i = 0; i < m; ++i)
+    {
         for (int j = 0; j < m; ++j)
             a[i][j] /= scale;
+    }
     a[m][m + 1] = -1;
     for (int c = 0; c <= m; ++c)
     {
         int p = c;
         for (int r = c + 1; r <= m; ++r)
+        {
             if (fabs(a[r][c]) > fabs(a[p][c]))
                 p = r;
+        }
         if (fabs(a[p][c]) < 1e-14)
             return false;
         for (int j = c; j <= m + 1; ++j)
@@ -395,7 +423,7 @@ __global__ void finish_iteration(State* state, int budget, bool required, cudaGr
     if (!isfinite(st.entropy))
         atomicCAS(&st.error, 0, -3);
     st.more = internal::SccResidual::finish(st.vote, required, st.iterations, budget, st.error);
-    cudaGraphSetConditional(again, st.more);
+    cudaGraphSetConditional(again, static_cast<unsigned int>(st.more));
 }
 __global__ void prepare_mix(State* state, int depth)
 {
@@ -406,9 +434,13 @@ __global__ void prepare_mix(State* state, int depth)
     for (int j = 0; j < depth; ++j)
         st.gram[j][row] = st.gram[row][j];
     if (st.count == depth)
+    {
         st.first = (st.first + 1) % depth;
+    }
     else
+    {
         ++st.count;
+    }
     while (st.count > 1 && !coefficients(st, depth))
     {
         --st.count;
@@ -423,7 +455,8 @@ __global__ void prepare_mix(State* state, int depth)
 }
 __global__ void mix(System s)
 {
-    int i = blockIdx.x * blockDim.x + threadIdx.x, m = 2 * s.atoms;
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    int m = 2 * s.atoms;
     const auto& st = *s.state;
     if (i >= m || !st.more)
         return;
@@ -440,7 +473,8 @@ __global__ void site_symmetries(System s)
     __shared__ cpu::semiempirical::internal::Gfn1Symmetry symmetry;
     for (int k = 0; k < 3; ++k)
     {
-        double lo = HUGE_VAL, hi = -HUGE_VAL;
+        double lo = HUGE_VAL;
+        double hi = -HUGE_VAL;
         for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
         {
             lo = fmin(lo, s.xyz[j].x[k]);
@@ -455,8 +489,10 @@ __global__ void site_symmetries(System s)
     }
     unsigned row = 0;
     for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
+    {
         if (s.z[i] == s.z[j])
             row |= symmetry.matches(s.xyz[i].x, s.xyz[j].x);
+    }
     using Masks = cub::BlockReduce<unsigned, kDefaultBlock>;
     __shared__ Masks::TempStorage masks;
     row = Masks(masks).Reduce(row, [](unsigned a, unsigned b) { return a | b; });
@@ -518,8 +554,8 @@ class SccStage final : public cuda::Component
 
   public:
     SccStage(const char* name, std::function<void()> submit) : name_(name), submit_(std::move(submit)) {}
-    std::string name() const override { return name_; }
-    void launch(const LaunchContext&) override { submit_(); }
+    [[nodiscard]] std::string name() const override { return name_; }
+    void launch(const LaunchContext& /*ctx*/) override { submit_(); }
 };
 
 // Capture one traversal of the borrowed SCC plan. The stream replays only
@@ -537,7 +573,7 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase>
     }
 
   public:
-    ~SccDriver()
+    ~SccDriver() override
     {
         if (exec)
             cudaGraphExecDestroy(exec);
@@ -552,7 +588,7 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase>
     }
     void capture(const BuildContext& ctx, int max_scc)
     {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         budget = max_scc;
         build_borrowed_(ctx.runtime, ctx.frame);
         try
@@ -566,9 +602,9 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase>
             params.conditional.type = cudaGraphCondTypeWhile;
             params.conditional.size = 1;
             params.conditional.handle = again;
-            cudaGraphNode_t node;
+            cudaGraphNode_t node = nullptr;
             ATV_CUDA_CHECK(cudaGraphAddNode(&node, graph, nullptr, nullptr, 0, &params));
-            auto body = params.conditional.phGraph_out[0];
+            auto* body = params.conditional.phGraph_out[0];
             ATV_CUDA_CHECK(
                 cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
             cudaGraph_t result{};
@@ -613,7 +649,7 @@ struct GFN1::Workspace
     {
         if (blas)
             cublasDestroy(blas);
-        for (auto ptr : allocations)
+        for (auto* ptr : allocations)
             cudaFree(ptr);
     }
     template <class T>
@@ -634,7 +670,7 @@ struct GFN1::Workspace
     }
     void prepare(const BuildContext& ctx, const GFN1& method)
     {
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         const int a = s.atoms = ctx.frame.n_atoms();
         if (a <= 0 || !ctx.frame.atoms.atomic_number)
             throw std::invalid_argument("GFN1 needs a nonempty Frame with atomic_number for H/C/N/O");
@@ -651,7 +687,8 @@ struct GFN1::Workspace
             if (s.n > std::numeric_limits<int>::max() / s.n)
                 throw std::invalid_argument("GFN1 orbital matrix exceeds the 32-bit index range");
         }
-        const int n = s.n, m = 2 * a;
+        const int n = s.n;
+        const int m = 2 * a;
         if (electrons < 0 || electrons > 2 * n || electrons % 2)
             throw std::invalid_argument("GFN1 needs an even electron count within orbital capacity");
         native.configure(ctx.runtime, ctx.frame, true);
@@ -678,15 +715,22 @@ struct GFN1::Workspace
             {
                 shell[j].l = row.ang[j];
                 basis::fill_shell_prims(shell[j], row, j, row.valence[j] ? nullptr : &shell[0]);
-                e.shell[j] = {
-                    0,          2 * row.ang[j] + 1, int(primitives.size()), int(shell[j].prim.size()), row.level[j],
-                    row.kcn[j], row.shpoly[j],      row.gam * row.lgam[j]};
+                e.shell[j] = {0,
+                              2 * row.ang[j] + 1,
+                              static_cast<int>(primitives.size()),
+                              static_cast<int>(shell[j].prim.size()),
+                              row.level[j],
+                              row.kcn[j],
+                              row.shpoly[j],
+                              row.gam * row.lgam[j]};
                 for (auto prim : shell[j].prim)
                     primitives.push_back({prim.a, prim.c});
                 e.neutral[j] = row.refocc[j];
                 for (const auto& other : kGfn1Elements)
+                {
                     for (int k = 0; k < 2; ++k)
                         e.scale[j][other.z][k] = basis::hscale_pair(row, j, other, k);
+                }
             }
         }
         s.table = allocate(9, table);
@@ -714,7 +758,7 @@ struct GFN1::Workspace
         auto* start = allocate<int>(a);
         s.cubic = allocate<double>(a);
         s.charges = allocate<double>(a);
-        for (auto ptr : {&s.neutral, &s.q, &s.out, &s.v})
+        for (auto* ptr : {&s.neutral, &s.q, &s.out, &s.v})
             *ptr = allocate<double>(m);
         s.depth = cpu::semiempirical::internal::gfn1_history_depth(m);
         s.diff = allocate<double>(m * s.depth);
@@ -722,7 +766,7 @@ struct GFN1::Workspace
         s.occ = allocate<double>(n);
         s.eps = allocate<double>(n);
         scratch = allocate<double>(a);
-        for (auto ptr : {&u, &x, &h, &tmp, &p, &w, &c, &orth})
+        for (auto* ptr : {&u, &x, &h, &tmp, &p, &w, &c, &orth})
             *ptr = allocate<double>(n * n);
         info = allocate<int>(2);
         size_t bytes = 0;
@@ -742,7 +786,7 @@ struct GFN1::Workspace
         constexpr size_t blas_bytes = 4 << 20;
         check(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
         eigen.build(n, u, s.eps, stream);
-        using Phase = ATV::scc::Phase;
+        using ATV::scc::Phase;
         loop.on(Phase::shift).add(SccStage{"scc_shift", [this, stream] {
                                                scc->hamiltonian(s.q, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap,
                                                                 s.g.h0, s.v, h, stream);
@@ -843,7 +887,8 @@ void GFN1::on_retrieve(const BuildContext& ctx)
     State st;
     const auto& s = work_->s;
     ATV_CUDA_CHECK(cudaMemcpy(&st, s.state, sizeof(st), cudaMemcpyDeviceToHost));
-    std::vector<double> occupations(s.n), charges(s.atoms);
+    std::vector<double> occupations(s.n);
+    std::vector<double> charges(s.atoms);
     ATV_CUDA_CHECK(cudaMemcpy(occupations.data(), s.occ, s.n * sizeof(double), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.charges, s.atoms * sizeof(double), cudaMemcpyDeviceToHost));
     if (!standalone_forces_.empty())

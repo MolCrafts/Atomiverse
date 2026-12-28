@@ -1,3 +1,4 @@
+
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cuda/potentials/angle_cosine_squared.cuh"
 #include "cuda/potentials/energy_term_helpers.h"
@@ -109,7 +110,7 @@ TEST(AngleCosineSquared, LaunchRejectsZeroArm)
     cuda::AngleCosineSquared angle({2}, {0});
     angle.build({input.context, input.frame});
     angle.launch({input.context, input.frame, 0, 0});
-    double energy;
+    double energy = 0.0;
     ATV_CUDA_CHECK(cudaMemcpy(&energy, &input.frame.scalars->energy_angle, sizeof(energy), cudaMemcpyDeviceToHost));
     EXPECT_EQ(energy, 2);
     EXPECT_THROW(cuda::to_cpu(input.frame, host), std::runtime_error);

@@ -49,12 +49,14 @@ cpu::Frame make_drifting_lj(int n_side, double vx, double vy, double vz)
     cpu::Frame frame(n);
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
+    {
         for (int iy = 0; iy < n_side; ++iy)
+        {
             for (int iz = 0; iz < n_side; ++iz)
             {
-                frame.span(kAtom_x)[idx] = (double(ix) + 0.5) * spacing;
-                frame.span(kAtom_y)[idx] = (double(iy) + 0.5) * spacing;
-                frame.span(kAtom_z)[idx] = (double(iz) + 0.5) * spacing;
+                frame.span(kAtom_x)[idx] = (static_cast<double>(ix) + 0.5) * spacing;
+                frame.span(kAtom_y)[idx] = (static_cast<double>(iy) + 0.5) * spacing;
+                frame.span(kAtom_z)[idx] = (static_cast<double>(iz) + 0.5) * spacing;
                 frame.span(kAtom_vx)[idx] = vx;
                 frame.span(kAtom_vy)[idx] = vy;
                 frame.span(kAtom_vz)[idx] = vz;
@@ -62,7 +64,9 @@ cpu::Frame make_drifting_lj(int n_side, double vx, double vy, double vz)
                 frame.span(kAtom_type)[idx] = 0;
                 ++idx;
             }
-    frame.box = cpu::Box::cubic(double(n_side) * spacing);
+        }
+    }
+    frame.box = cpu::Box::cubic(static_cast<double>(n_side) * spacing);
     return frame;
 }
 
@@ -153,7 +157,7 @@ TEST(InitVelocity, BuildDrawsTargetTemperatureWithZeroMomentum)
     for (int i = 0; i < n; ++i)
     {
         host.span(kAtom_mass)[i] = 1 + i % 3;
-        host.span(kAtom_tag)[i] = (std::int64_t(1) << 40) + 7 * i;
+        host.span(kAtom_tag)[i] = (static_cast<std::int64_t>(1) << 40) + 7 * i;
     }
     host.rebuild_tag_index(0, n);
     StreamDeviceInput input(host);
@@ -161,7 +165,9 @@ TEST(InitVelocity, BuildDrawsTargetTemperatureWithZeroMomentum)
     initialize.build({input.context, input.frame});
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
-    double momentum[3] = {}, mv2 = 0, mass = 0;
+    double momentum[3] = {};
+    double mv2 = 0;
+    double mass = 0;
     for (int i = 0; i < n; ++i)
     {
         const double m = host.span(kAtom_mass)[i];

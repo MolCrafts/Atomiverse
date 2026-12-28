@@ -27,7 +27,8 @@ __global__ void finish_trials(Trial* trials)
 
 TEST(SccResidual, DevicePolicyRejectsInvalidAndRequiresStrictConvergence)
 {
-    constexpr double tol = 1e-11, inf = std::numeric_limits<double>::infinity();
+    constexpr double tol = 1e-11;
+    constexpr double inf = std::numeric_limits<double>::infinity();
     const double inputs[] = {0.,   std::nextafter(tol, 0.),
                              tol,  std::nextafter(tol, inf),
                              -tol, std::numeric_limits<double>::quiet_NaN(),

@@ -35,7 +35,9 @@ namespace
 __device__ __forceinline__ int sort_cell_of(pos_t x, pos_t y, pos_t z, force_t Lx, force_t Ly, force_t Lz, int dx,
                                             int dy, int dz, bool periodic)
 {
-    force_t fx = x / Lx, fy = y / Ly, fz = z / Lz;
+    force_t fx = x / Lx;
+    force_t fy = y / Ly;
+    force_t fz = z / Lz;
     if (periodic)
     {
         fx -= floor(fx);
@@ -168,7 +170,8 @@ void cell_sort_owned(Frame& frame, geom_t Lx, geom_t Ly, geom_t Lz, int dx, int 
         int block = ATV::cuda::kDefaultBlock;
         int grid = (n + block - 1) / block;
         compute_cell_key_k<<<grid, block, 0, stream>>>(frame.atoms.x, frame.atoms.y, frame.atoms.z, n, frame.row_counts,
-                                                       force_t(Lx), force_t(Ly), force_t(Lz), dx, dy, dz, periodic,
+                                                       static_cast<force_t>(Lx), static_cast<force_t>(Ly),
+                                                       static_cast<force_t>(Lz), dx, dy, dz, periodic,
                                                        buf.cell_key.data(), buf.perm.data());
         ATV_CUDA_CHECK(cudaGetLastError());
     }

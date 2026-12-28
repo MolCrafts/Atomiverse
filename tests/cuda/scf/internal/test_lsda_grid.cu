@@ -9,7 +9,8 @@ TEST(LsdaGrid, IntegrateMatchesRestrictedCpuWithSignedWeightsAndPartialTile)
     using namespace ATV::cpu::scf;
     native::Atom atom{8, {}};
     MolecularGrid grid(&atom, 1, GridLevel::Fine);
-    double alpha = 0.8, coeff = 0.7;
+    double alpha = 0.8;
+    double coeff = 0.7;
     std::vector<native::Shell> shells{{1, &alpha, &coeff, {}, 0, 0}, {1, &alpha, &coeff, {}, 1, 2}};
     XCGridBasis basis;
     basis.build(grid, shells, 2, false);
@@ -17,9 +18,14 @@ TEST(LsdaGrid, IntegrateMatchesRestrictedCpuWithSignedWeightsAndPartialTile)
     auto ref = evaluate_xc_batched(basis, grid, spin, spin, ATV::cpu::xc::BuiltinXc(ATV::cpu::xc::XCType::LSDA),
                                    ATV::electronic::XcSpin::Restricted);
 
-    thrust::device_vector<double> coordinates(6, 0.), exponents(2, alpha), coefficients(2, coeff), density(4),
-        potential(4), totals(2);
-    thrust::device_vector<int> angular(2), cart(2);
+    thrust::device_vector<double> coordinates(6, 0.);
+    thrust::device_vector<double> exponents(2, alpha);
+    thrust::device_vector<double> coefficients(2, coeff);
+    thrust::device_vector<double> density(4);
+    thrust::device_vector<double> potential(4);
+    thrust::device_vector<double> totals(2);
+    thrust::device_vector<int> angular(2);
+    thrust::device_vector<int> cart(2);
     angular[1] = 1;
     cart[1] = 2;
     for (int i = 0; i < 4; ++i)
@@ -35,7 +41,7 @@ TEST(LsdaGrid, IntegrateMatchesRestrictedCpuWithSignedWeightsAndPartialTile)
     w.d_ao_cart = cart.data().get();
     ATV::cuda::scf::internal::LsdaGrid device;
     device.build(&atom, w, nullptr);
-    cublasHandle_t blas;
+    cublasHandle_t blas = nullptr;
     ASSERT_EQ(cublasCreate(&blas), CUBLAS_STATUS_SUCCESS);
     device.integrate(density.data().get(), potential.data().get(), totals.data().get(), blas, nullptr);
     EXPECT_EQ(cublasDestroy(blas), CUBLAS_STATUS_SUCCESS);

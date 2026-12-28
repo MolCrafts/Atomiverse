@@ -36,13 +36,15 @@ struct Bond
 // Fixed lane-local storage replaces its three heap vectors.
 __device__ double interpolate(const double* y, int end, double step, double x)
 {
-    double d[8], c[8], t[8];
+    double d[8];
+    double c[8];
+    double t[8];
     for (int i = 0; i < 8; i++)
     {
         t[i] = (end - 7 + i) * step;
         c[i] = d[i] = y[end - 8 + i];
     }
-    int j = min(8, max(1, int(ceil((x - t[0]) / (t[1] - t[0]))))) - 1;
+    int j = min(8, max(1, static_cast<int>(ceil((x - t[0]) / (t[1] - t[0]))))) - 1;
     double result = c[j];
     for (int m = 1; m < 8; m++)
     {
@@ -60,15 +62,18 @@ __device__ double interpolate(const double* y, int end, double step, double x)
 __device__ double radial(Table t, const double* y, double r)
 {
     double x = r * kMioSk_AToBohr;
-    double last = t.grid * t.step, cut = last + kMioSk_distFudge_Bohr;
+    double last = t.grid * t.step;
+    double cut = last + kMioSk_distFudge_Bohr;
     if (x >= cut)
         return 0;
-    int i = int(x / t.step);
+    int i = static_cast<int>(x / t.step);
     if (i < t.grid)
         return interpolate(y, min(t.grid, max(8, i + 4)), t.step, x);
     constexpr double h = 1e-5;
-    double a = interpolate(y, t.grid, t.step, last - h), b = interpolate(y, t.grid, t.step, last + h);
-    double v = y[t.grid - 1], u = (cut - x) / kMioSk_distFudge_Bohr;
+    double a = interpolate(y, t.grid, t.step, last - h);
+    double b = interpolate(y, t.grid, t.step, last + h);
+    double v = y[t.grid - 1];
+    double u = (cut - x) / kMioSk_distFudge_Bohr;
     double first = (a - b) / (2 * h) * kMioSk_distFudge_Bohr;
     double second = (b + a - 2 * v) / (h * h) * kMioSk_distFudge_Bohr * kMioSk_distFudge_Bohr;
     return u * u * u *
@@ -82,8 +87,8 @@ __device__ double repulsion(Table t, const double* data, double r, bool derivati
     double x = r * kMioSk_AToBohr;
     if (x >= t.cut)
         return 0;
-    auto start = data + t.offset + 8 * t.grid;
-    double value;
+    const auto* start = data + t.offset + 8 * t.grid;
+    double value = 0.0;
     if (x < start[0])
     {
         double e = exp(t.b - t.a * x);
@@ -91,18 +96,23 @@ __device__ double repulsion(Table t, const double* data, double r, bool derivati
     }
     else
     {
-        int lo = 0, hi = t.splines;
+        int lo = 0;
+        int hi = t.splines;
         while (hi - lo > 1)
         {
             int mid = (lo + hi) / 2;
             if (start[mid] <= x)
+            {
                 lo = mid;
+            }
             else
+            {
                 hi = mid;
+            }
         }
-        auto c = start + t.splines + 4 * lo;
+        const auto* c = start + t.splines + 4 * lo;
         value = 0;
-        for (int k = lo + 1 == t.splines ? 5 : 3; k >= int(derivative); --k)
+        for (int k = lo + 1 == t.splines ? 5 : 3; k >= static_cast<int>(derivative); --k)
             value = value * (x - start[lo]) + c[k] * (derivative ? k : 1);
     }
     return value * kMioSk_HaToEV * (derivative ? kMioSk_AToBohr : 1);
@@ -115,15 +125,20 @@ template <bool Gradient>
 __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites, const Table* tables,
                       const double* data, int n, double* h, double* s, double* terms, Bond* bonds, int* error)
 {
-    int lane = threadIdx.x % 32, warp = threadIdx.x / 32;
+    int lane = threadIdx.x % 32;
+    int warp = threadIdx.x / 32;
     int id = blockIdx.x * 4 + warp;
     if (id >= count * count)
         return;
-    int a = id / count, b = id % count;
+    int a = id / count;
+    int b = id % count;
     if (a >= b)
         return;
-    Site A = sites[a], B = sites[b];
-    auto x = atoms.x, y = atoms.y, z = atoms.z;
+    Site A = sites[a];
+    Site B = sites[b];
+    auto x = atoms.x;
+    auto y = atoms.y;
+    auto z = atoms.z;
     double dx = load_position(x, atoms.x_corr, b) - load_position(x, atoms.x_corr, a);
     double dy = load_position(y, atoms.y_corr, b) - load_position(y, atoms.y_corr, a);
     double dz = load_position(z, atoms.z_corr, b) - load_position(z, atoms.z_corr, a);
@@ -148,7 +163,7 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
     {
         int k = lane % 5;
         Table row = k == 4 ? tables[9 * B.z + A.z] : t;
-        auto grid = data + row.offset + ((lane / 5) * 4 + (k == 4 ? 1 : k)) * row.grid;
+        const auto* grid = data + row.offset + ((lane / 5) * 4 + (k == 4 ? 1 : k)) * row.grid;
         double scale = lane < 5 ? kMioSk_HaToEV : 1;
         v[lane] = scale * radial(row, grid, r);
         if (Gradient)
@@ -159,15 +174,18 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
         }
     }
     __syncwarp();
-    int i = lane % 4, j = lane / 4;
+    int i = lane % 4;
+    int j = lane / 4;
     double f[3] = {};
     if (i < A.count && j < B.count && r <= (t.grid * t.step + kMioSk_distFudge_Bohr) * kMioSk_BohrToA)
     {
-        int ij = A.first + i + (B.first + j) * n, ji = B.first + j + (A.first + i) * n;
-        int p = max(i - 1, 0), q = max(j - 1, 0);
+        int ij = A.first + i + (B.first + j) * n;
+        int ji = B.first + j + (A.first + i) * n;
+        int p = max(i - 1, 0);
+        int q = max(j - 1, 0);
         int k = i ? (j ? 2 : 4) : (j ? 1 : 0);
         double w = i ? (j ? u[p] * u[q] : -u[p]) : (j ? u[q] : 1);
-        double pi = k == 2 ? double(i == j) - w : 0;
+        double pi = k == 2 ? static_cast<double>(i == j) - w : 0;
         if (!Gradient)
         {
             h[ij] = h[ji] = w * (v[k] - (k == 2 ? v[3] : 0)) + (k == 2 && i == j ? v[3] : 0);
@@ -175,12 +193,14 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
         }
         else
         {
-            double P = h[ij], W = s[ij];
+            double P = h[ij];
+            double W = s[ij];
             double radialPart = P * (w * v[k + 10] + pi * v[13]) - W * (w * v[k + 15] + pi * v[18]);
             double angular = P * (v[k] - (k == 2 ? v[3] : 0)) - W * (v[k + 5] - (k == 2 ? v[8] : 0));
             for (int l = 0; l < 3; l++)
             {
-                double dp = ((p == l) - u[p] * u[l]) / r, dq = ((q == l) - u[q] * u[l]) / r;
+                double dp = ((p == l) - u[p] * u[l]) / r;
+                double dq = ((q == l) - u[q] * u[l]) / r;
                 double dw = i ? (j ? dp * u[q] + u[p] * dq : -dp) : (j ? dq : 0);
                 f[l] = 2 * (radialPart * u[l] + angular * dw);
             }
@@ -224,7 +244,7 @@ __global__ void check_solution(int n, int occ, const double* eps, const double* 
         return;
     int j = id / n;
     double residual = hc[id] - sc[id] * eps[j];
-    double delta = metric[id] - double(id % n == j);
+    double delta = metric[id] - static_cast<double>(id % n == j);
     if (status[1] || status[2] || status[3] || !(fabs(residual) <= 1e-9 * (1 + fabs(hc[id]))) ||
         !(fabs(delta) <= 1e-10) || (j && eps[j] < eps[j - 1]))
         atomicCAS(status, 0, 2);
@@ -365,13 +385,13 @@ struct DFTB0::Workspace
         std::vector<Site> host;
         for (int z : species)
         {
-            auto row =
+            const auto* row =
                 std::find_if(std::begin(kDftbElements), std::end(kDftbElements), [z](auto& e) { return e.z == z; });
             if (row == std::end(kDftbElements))
                 throw std::runtime_error("CUDA DFTB0 supports H/C/N/O only");
             host.push_back({z, n, row->n_ao, row->n_val, row->e_s, row->e_p});
             n += row->n_ao;
-            occ += int(row->n_val);
+            occ += static_cast<int>(row->n_val);
         }
         if (occ % 2)
             throw std::invalid_argument("CUDA DFTB0: odd valence electron count");
@@ -381,11 +401,17 @@ struct DFTB0::Workspace
         sites = host;
         std::vector<Table> index(81);
         std::vector<double> packed;
-        for (auto& t : kMioSkPairs)
+        for (const auto& t : kMioSkPairs)
         {
-            index[t.za * 9 + t.zb] = {int(packed.size()), int(t.n_grid),   int(t.n_spline), t.grid_dist_bohr,
-                                      t.rep_cutoff_bohr,  t.exp_coeffs[0], t.exp_coeffs[1], t.exp_coeffs[2]};
-            for (auto channel : {t.H_sss, t.H_sps, t.H_pps, t.H_ppp, t.S_sss, t.S_sps, t.S_pps, t.S_ppp})
+            index[t.za * 9 + t.zb] = {static_cast<int>(packed.size()),
+                                      static_cast<int>(t.n_grid),
+                                      static_cast<int>(t.n_spline),
+                                      t.grid_dist_bohr,
+                                      t.rep_cutoff_bohr,
+                                      t.exp_coeffs[0],
+                                      t.exp_coeffs[1],
+                                      t.exp_coeffs[2]};
+            for (const auto* channel : {t.H_sss, t.H_sps, t.H_pps, t.H_ppp, t.S_sss, t.S_sps, t.S_pps, t.S_ppp})
                 packed.insert(packed.end(), channel, channel + t.n_grid);
             packed.insert(packed.end(), t.x_start_bohr, t.x_start_bohr + t.n_spline);
             packed.insert(packed.end(), t.sp_coeffs, t.sp_coeffs + 4 * (t.n_spline - 1));
@@ -397,7 +423,7 @@ struct DFTB0::Workspace
         status.resize(4);
         force.resize(count);
         bonds.resize(count * count);
-        const size_t nn = size_t(n) * n;
+        const size_t nn = static_cast<size_t>(n) * n;
         storage.resize(8 * nn + n + count * count + occ + 1 + count);
         h = storage.data().get();
         s = h + nn;
@@ -433,21 +459,23 @@ void DFTB0::build(const BuildContext& ctx)
     work_ = std::make_unique<Workspace>();
     work_->prepare(ctx);
 }
-void DFTB0::destroy(const DestroyContext&) { work_.reset(); }
+void DFTB0::destroy(const DestroyContext& /*ctx*/) { work_.reset(); }
 
 void DFTB0::launch(const LaunchContext& ctx)
 {
     auto& d = *work_;
     auto& f = ctx.frame;
-    auto stream = d.stream;
-    int n = d.n, m = d.count;
-    size_t bytes = size_t(n) * n * sizeof(double);
+    auto* stream = d.stream;
+    int n = d.n;
+    int m = d.count;
+    size_t bytes = static_cast<size_t>(n) * n * sizeof(double);
     int* status = d.status.data().get();
-    auto sites = d.sites.data().get();
-    auto tables = d.tables.data().get();
-    auto data = d.data.data().get();
-    auto bonds = d.bonds.data().get();
-    int blocks = (m + 127) / 128, tiles = (m * m + 3) / 4;
+    auto* sites = d.sites.data().get();
+    auto* tables = d.tables.data().get();
+    auto* data = d.data.data().get();
+    auto* bonds = d.bonds.data().get();
+    int blocks = (m + 127) / 128;
+    int tiles = (m * m + 3) / 4;
     ATV_CUDA_CHECK(cudaMemsetAsync(d.h, 0, bytes, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(d.s, 0, bytes, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(d.terms, 0, m * m * sizeof(double), stream));
@@ -459,7 +487,9 @@ void DFTB0::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaMemcpyAsync(d.l, d.s, bytes, cudaMemcpyDeviceToDevice, stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(d.a, d.h, bytes, cudaMemcpyDeviceToDevice, stream));
     DFTB_CHECK(cusolverDnDpotrfBatched(d.solver, CUBLAS_FILL_MODE_LOWER, n, d.factor.data().get(), n, status + 1, 1));
-    const double one = 1, zero = 0, two = 2;
+    const double one = 1;
+    const double zero = 0;
+    const double two = 2;
     auto solve = [&](double* x, cublasSideMode_t side, cublasOperation_t op) {
         DFTB_CHECK(
             cublasDtrsm(d.blas, side, CUBLAS_FILL_MODE_LOWER, op, CUBLAS_DIAG_NON_UNIT, n, n, &one, d.l, n, x, n));
@@ -508,14 +538,16 @@ void DFTB0::on_retrieve(const BuildContext& ctx)
 {
     clear_results_();
     auto& d = *work_;
-    int error;
+    int error = 0;
     ATV_CUDA_CHECK(cudaMemcpy(&error, d.status.data().get(), sizeof(int), cudaMemcpyDeviceToHost));
     if (error == 1)
         throw std::invalid_argument("CUDA DFTB0: invalid geometry or changed species");
     if (error == 2)
+    {
         throw std::runtime_error("CUDA DFTB0: generalized eigensolver failed "
                                  "convergence or metric check");
-    double e;
+    }
+    double e = 0.0;
     ATV_CUDA_CHECK(cudaMemcpy(&e, d.energy, sizeof(double), cudaMemcpyDeviceToHost));
     if (error || !std::isfinite(e))
         throw std::runtime_error("CUDA DFTB0: non-finite result");

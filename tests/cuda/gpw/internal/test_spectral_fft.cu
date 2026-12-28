@@ -110,9 +110,9 @@ TEST(SpectralFftDevice, GradientMatchesCpuGradient)
     const auto g_cpu = ATV::cpu::gpw::gradient(grid, f);
 
     double* d_f = upload(f);
-    double* d_gx = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
-    double* d_gy = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
-    double* d_gz = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
+    auto* d_gx = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
+    auto* d_gy = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
+    auto* d_gz = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
 
     SpectralFftDevice sp(to_poisson(grid));
     sp.gradient(d_f, d_gx, d_gy, d_gz);
@@ -148,7 +148,7 @@ TEST(SpectralFftDevice, DivergenceMatchesCpuDivergence)
     double* d_vx = upload(v[0]);
     double* d_vy = upload(v[1]);
     double* d_vz = upload(v[2]);
-    double* d_div = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
+    auto* d_div = static_cast<double*>(dmalloc(static_cast<size_t>(ng) * sizeof(double)));
 
     SpectralFftDevice sp(to_poisson(grid));
     sp.divergence(d_vx, d_vy, d_vz, d_div);

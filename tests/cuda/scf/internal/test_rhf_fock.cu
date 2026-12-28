@@ -18,8 +18,10 @@ TEST(RHFFockDevice, BuildRejectsDenseEriIndexOverflow)
     // 216^4 exceeds INT_MAX. The current dense integral kernels use int
     // indices, so build must refuse the shape before any device allocation.
     constexpr int n = 216;
-    std::vector<double> alpha(n, 1.0), coeff(n, 1.0);
-    std::vector<int> angular_momentum(n, 0), atom(n, 0);
+    std::vector<double> alpha(n, 1.0);
+    std::vector<double> coeff(n, 1.0);
+    std::vector<int> angular_momentum(n, 0);
+    std::vector<int> atom(n, 0);
     cuda::scf::internal::RHFFockDevice fock{n,           n, 1, alpha.data(), coeff.data(), angular_momentum.data(),
                                             atom.data(), 1};
     cuda::Frame device_frame;

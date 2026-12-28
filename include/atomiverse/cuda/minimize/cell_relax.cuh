@@ -27,12 +27,14 @@ class PressureConverged final : public Criterion
     {
         if (!std::isfinite(target) || !std::isfinite(tolerance) ||
             !(tolerance > 0 || tolerance == units::kStyleDefault))
+        {
             throw std::invalid_argument("PressureConverged requires finite "
                                         "target and positive tolerance");
+        }
     }
-    std::string name() const override { return "pressure_converged"; }
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const LoopState&) override
+    [[nodiscard]] std::string name() const override { return "pressure_converged"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const LoopState& /*state*/) override
     {
         throw std::logic_error("PressureConverged requires CUDA cell relaxation");
     }
@@ -58,12 +60,14 @@ class StressConverged final : public Criterion
     {
         if (!std::isfinite(target) || !std::isfinite(tolerance) ||
             !(tolerance > 0 || tolerance == units::kStyleDefault) || !(x || y || z))
+        {
             throw std::invalid_argument("StressConverged requires finite target, positive tolerance "
                                         "and at least one axis");
+        }
     }
-    std::string name() const override { return "stress_converged"; }
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const LoopState&) override
+    [[nodiscard]] std::string name() const override { return "stress_converged"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const LoopState& /*state*/) override
     {
         throw std::logic_error("StressConverged requires CUDA cell relaxation");
     }
@@ -118,7 +122,9 @@ class CellRelax final : public Optimizer
             atom_step_ = step;
         }
         else
+        {
             set_cell_step(step);
+        }
     }
 
     /// @brief Choose the cell step s − 1 = alpha0 (P − P_target) / bulk_mod, capped at max_scale.
@@ -147,55 +153,58 @@ class CellRelax final : public Optimizer
     }
 
     /// @return Target pressure [run pressure].
-    double P_target() const { return P_target_; }
+    [[nodiscard]] double P_target() const { return P_target_; }
     /// @return Strain gain (dimensionless).
-    double alpha0() const { return alpha0_; }
+    [[nodiscard]] double alpha0() const { return alpha0_; }
     /// @return Cap on |s − 1| of an edge (dimensionless).
-    double max_scale() const { return max_scale_; }
+    [[nodiscard]] double max_scale() const { return max_scale_; }
     /// @return Soft bulk modulus [run pressure]; empty means 1 eV/Å³.
-    std::optional<double> bulk_mod() const { return bulk_mod_; }
+    [[nodiscard]] std::optional<double> bulk_mod() const { return bulk_mod_; }
     /// @return Edges that may change, in x, y, z order.
-    const std::array<bool, 3>& relaxed_axes() const
+    [[nodiscard]] const std::array<bool, 3>& relaxed_axes() const
         requires(mode == Mode::aniso)
     {
         return relaxed_axes_;
     }
     /// @return Largest atom step before scaling [run length].
-    double atom_step() const
+    [[nodiscard]] double atom_step() const
         requires(mode == Mode::joint)
     {
         return atom_step_;
     }
 
-    std::string name() const override
+    [[nodiscard]] std::string name() const override
     {
         return mode == Mode::iso     ? "isotropic_cell_relax"
                : mode == Mode::joint ? "joint_isotropic_relax"
                                      : "anisotropic_cell_relax";
     }
-    bool graph_capturable() const override { return true; }
-    bool requires_system_stress() const override { return true; }
-    EvaluationDemand demand() const override { return {true, true, 1}; }
-    bool changes_box(int stage) const override { return stage == slot_of(ATV::minimizer::Phase::line_search); }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
+    [[nodiscard]] EvaluationDemand demand() const override { return {true, true, 1}; }
+    [[nodiscard]] bool changes_box(int stage) const override
     {
-        using Phase = ATV::minimizer::Phase;
+        return stage == slot_of(ATV::minimizer::Phase::line_search);
+    }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
+        using ATV::minimizer::Phase;
         return {make_binding(Phase::search_direction, 0), make_binding(Phase::line_search, 0),
                 make_binding(Phase::convergence_check, 0)};
     }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    void build(const BuildContext& /*ctx*/) override;
+    void launch(const LaunchContext& /*ctx*/) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
     /// @brief Read the pressure after retrieval.
     /// @return Final mean pressure in run pressure units.
-    double pressure() const { return run_.pressure; }
+    [[nodiscard]] double pressure() const { return run_.pressure; }
     /// @brief Read the error relative to P_target().
     /// @return Largest active pressure error in run pressure units.
-    double pressure_residual() const { return run_.residual; }
+    [[nodiscard]] double pressure_residual() const { return run_.residual; }
     /// @brief Read the maximum atomic force.
     /// @return Largest final force norm in run force units.
-    double max_force() const { return run_.metrics.max_force; }
+    [[nodiscard]] double max_force() const { return run_.metrics.max_force; }
 
   private:
     friend class Minimize;

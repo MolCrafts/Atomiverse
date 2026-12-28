@@ -18,8 +18,10 @@ __global__ void clear_forces(fixed_t* forces, std::size_t rows, const int* enabl
 __global__ void clear_scalars(unsigned char* base, std::size_t bytes, const int* enabled)
 {
     if (*enabled)
+    {
         for (std::size_t i = threadIdx.x; i < bytes; i += blockDim.x)
             base[i] = 0;
+    }
 }
 } // namespace
 
@@ -27,7 +29,7 @@ __global__ void clear_scalars(unsigned char* base, std::size_t bytes, const int*
 
 void ZeroForces::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = frame.n_atoms();
     if (n > 0)
@@ -46,7 +48,7 @@ void ZeroForces::launch(const LaunchContext& ctx)
 
 void ZeroEnergy::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     // The total and every per-term energy (pair .. improper).
     if (const int* enabled = ctx.runtime.opt.enabled)
@@ -62,7 +64,7 @@ void ZeroEnergy::launch(const LaunchContext& ctx)
 
 void ZeroStress::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     // Without this clear, force kernels (LJ + bond/angle/dihedral)
     // accumulate virial across steps and `NoseHooverNH` reads runaway
@@ -78,7 +80,7 @@ void ZeroStress::launch(const LaunchContext& ctx)
 
 void ZeroScalars::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     // Every per-step scalar; the persistent thermostat bath energy is the
     // last member and is kept (it accumulates over the whole trajectory).
     cudaMemsetAsync(ctx.frame.scalars, 0, offsetof(SystemScalars, thermostat_energy), stream);

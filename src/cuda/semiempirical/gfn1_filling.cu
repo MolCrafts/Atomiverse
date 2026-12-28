@@ -22,7 +22,8 @@ __global__ void occupations(int n, int pairs, double width, const double* eps, d
                             double* stats)
 {
     auto grid = cooperative_groups::this_grid();
-    const int t = grid.thread_rank(), stride = grid.size();
+    const int t = grid.thread_rank();
+    const int stride = grid.size();
     if (!t)
     {
         *entropy = 0;
@@ -36,7 +37,7 @@ __global__ void occupations(int n, int pairs, double width, const double* eps, d
         occ[i] = i < pairs ? 2. : 0.;
     }
     grid.sync();
-    if (!width || !pairs || pairs == n || !isfinite(*entropy))
+    if ((width == 0.0) || !pairs || pairs == n || !isfinite(*entropy))
         return;
     using Moments = ::cuda::std::array<double, 3>;
     using Reduce = cub::BlockReduce<Moments, threads>;
@@ -52,7 +53,7 @@ __global__ void occupations(int n, int pairs, double width, const double* eps, d
             const double tail = fabs(x) > 50 ? 0. : 1. / (1. + exp(fabs(x)));
             const double f = x < 0 ? 1. - tail : tail;
             occ[i] = 2 * f;
-            local[0] += f - (i < pairs);
+            local[0] += f - static_cast<double>(i < pairs);
             local[1] += tail * (1. - tail);
             if (fabs(x) <= 50)
                 local[2] += 2. * (log1p(exp(-fabs(x))) + fabs(x) * tail);
@@ -65,7 +66,8 @@ __global__ void occupations(int n, int pairs, double width, const double* eps, d
             atomicAdd(entropy, sum[2]);
         }
         grid.sync();
-        const double error = stats[0], slope = stats[1];
+        const double error = stats[0];
+        const double slope = stats[1];
         grid.sync();
         if (fabs(error) <= 5e-14)
             return;
@@ -88,7 +90,7 @@ __global__ void shell_excess(int n, const int* offsets, const double* neutral, c
     for (int i = n * offsets[shell] + threadIdx.x; i < n * offsets[shell + 1]; i += kDefaultBlock)
         pop += p[i] * s[i];
     using Sum = cub::BlockReduce<double, kDefaultBlock>;
-    __shared__ typename Sum::TempStorage buffer;
+    __shared__ Sum::TempStorage buffer;
     const double total = Sum(buffer).Sum(pop);
     if (!threadIdx.x)
         result[shell] = total - neutral[shell];
@@ -110,7 +112,9 @@ Gfn1Filling::Gfn1Filling(int n, int pairs, double kelvin)
 {
     if (n <= 0 || n > std::numeric_limits<int>::max() / n || pairs < 0 || pairs > n)
         throw std::invalid_argument("GFN1: invalid orbital count or filling");
-    int device, sms, resident;
+    int device;
+    int sms;
+    int resident;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&resident, occupations, threads, 0));
@@ -122,7 +126,8 @@ Gfn1Filling::~Gfn1Filling() { cudaFree(moments_); }
 
 void Gfn1Filling::fill(const double* spectrum, double* occ, double* entropy, cudaStream_t stream) const
 {
-    int n = n_, pairs = pairs_;
+    int n = n_;
+    int pairs = pairs_;
     double width = width_;
     auto* stats = moments_;
     void* args[] = {&n, &pairs, &width, &spectrum, &occ, &entropy, &stats};
@@ -145,7 +150,8 @@ void Gfn1Filling::density(cublasHandle_t blas, const double* coefficients, const
 {
     scale_columns<<<grid_size(n_ * n_), kDefaultBlock, 0, stream>>>(n_, coefficients, occ, spectrum, scratch);
     ATV_CUDA_CHECK(cudaGetLastError());
-    const double one = 1, zero = 0;
+    const double one = 1;
+    const double zero = 0;
     if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, n_, n_, n_, &one, scratch, n_, coefficients, n_, &zero, result,
                     n_) != CUBLAS_STATUS_SUCCESS)
         throw std::runtime_error("GFN1: density contraction failed");

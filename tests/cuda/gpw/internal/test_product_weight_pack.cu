@@ -123,7 +123,7 @@ TEST(ProductWeightPackDevice, PackWeightsMatchesHostDensityWeight)
     std::vector<double> P = {1.0, 0.2, 0.3, 2.0};
     const double w_host = host_weight(g, prims, contribs, nb, P);
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
 
     const PrimitiveTables tables(prims, contribs);
@@ -173,7 +173,7 @@ TEST(ProductWeightPackDevice, ScatterAccMatchesHostScatter)
     std::vector<double> V_host;
     host_scatter(geom, prims, contribs, nb, acc, w_grid, V_host);
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     const PrimitiveTables tables(prims, contribs);
     ProductWeightPackDevice pack;
@@ -242,12 +242,13 @@ TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct)
     for (int i = 0; i < count; ++i)
         host += P[static_cast<std::size_t>(i)] * M[static_cast<std::size_t>(i)];
 
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreate(&stream), cudaSuccess);
     ProductWeightPackDevice pack;
     pack.build(stream, nb, nullptr, nullptr);
 
-    double *d_P = nullptr, *d_M = nullptr;
+    double* d_P = nullptr;
+    double* d_M = nullptr;
     check_cuda(cudaMalloc(&d_P, count * sizeof(double)), "P");
     check_cuda(cudaMalloc(&d_M, count * sizeof(double)), "M");
     check_cuda(cudaMemcpy(d_P, P.data(), count * sizeof(double), cudaMemcpyHostToDevice), "H2D P");
@@ -256,7 +257,7 @@ TEST(ProductWeightPackDevice, FrobeniusMatchesHostInnerProduct)
     double* d_out = nullptr;
     check_cuda(cudaMalloc(&d_out, sizeof(double)), "energy");
     pack.frobenius(d_P, d_M, d_out);
-    double dev;
+    double dev = 0.0;
     check_cuda(cudaMemcpyAsync(&dev, d_out, sizeof(double), cudaMemcpyDeviceToHost, stream), "D2H energy");
     check_cuda(cudaStreamSynchronize(stream), "sync energy");
     cudaFree(d_out);

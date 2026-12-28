@@ -9,6 +9,7 @@
 #include <cfloat>
 #include <cublas_v2.h>
 #include <cusolverDn.h>
+#include <numbers>
 #include <numeric>
 #include <stdexcept>
 #include <thrust/binary_search.h>
@@ -63,9 +64,9 @@ __global__ void resolve(System s, Frame::Atoms a)
     int i = blockIdx.x * B + threadIdx.x;
     if (i >= s.n)
         return;
-    auto it = thrust::lower_bound(thrust::seq, s.tags, s.tags + s.m, a.tag[i]);
+    auto* it = thrust::lower_bound(thrust::seq, s.tags, s.tags + s.m, a.tag[i]);
     bool found = it != s.tags + s.m && *it == a.tag[i];
-    s.mask[i] = found;
+    s.mask[i] = static_cast<int>(found);
     if (found)
     {
         int j = it - s.tags;
@@ -82,9 +83,12 @@ __device__ double interaction(System s, const BoxGeometry<double>& box, double3 
     constexpr double C = 1.12837916709551257390;
     double value = 0;
     for (int x = -s.images; x <= s.images; ++x)
+    {
         for (int y = -s.images; y <= s.images; ++y)
         {
-            double dx = a.x - b.x + x * box.length(0), dy = a.y - b.y + y * box.length(1), dz = a.z - b.z;
+            double dx = a.x - b.x + x * box.length(0);
+            double dy = a.y - b.y + y * box.length(1);
+            double dz = a.z - b.z;
             if (!s.images)
                 box.min_image(dx, dy, dz);
             const double r2 = dx * dx + dy * dy + dz * dz;
@@ -111,7 +115,9 @@ __device__ double interaction(System s, const BoxGeometry<double>& box, double3 
                 }
                 continue;
             }
-            const double r = sqrt(r2), t = r * eta, u = t * t;
+            const double r = sqrt(r2);
+            const double t = r * eta;
+            const double u = t * t;
             const double g = erf(t) / r;
             value += weight * g;
             if (field)
@@ -123,35 +129,40 @@ __device__ double interaction(System s, const BoxGeometry<double>& box, double3 
                 field->z += weight * scale * dz;
             }
         }
+    }
     return value;
 }
 __global__ void assemble(System s, Box box)
 {
-    int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y * blockDim.y + threadIdx.y;
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    int j = blockIdx.y * blockDim.y + threadIdx.y;
     if (i >= s.m || j > i)
         return;
-    double a = s.sites[i].eta, b = s.sites[j].eta, ratio = fmin(a, b) / fmax(a, b);
+    double a = s.sites[i].eta;
+    double b = s.sites[j].eta;
+    double ratio = fmin(a, b) / fmax(a, b);
     double v = interaction(s, box.current().as<double>(), s.pos[j], s.pos[i], fmin(a, b) / sqrt(1 + ratio * ratio), s.k,
                            nullptr, i != j && a == b ? i : -1);
     if (i == j)
         v += s.sites[i].hardness;
-    size_t offset = size_t(j) * s.m + i;
-    s.factor[offset] = s.matrix[offset] = s.matrix[size_t(i) * s.m + j] = v;
+    size_t offset = static_cast<size_t>(j) * s.m + i;
+    s.factor[offset] = s.matrix[offset] = s.matrix[static_cast<size_t>(i) * s.m + j] = v;
 }
 __global__ void pivots(System s, int n, const double* L, const double* diagonal, int stride, int kind)
 {
     int i = blockIdx.x * B + threadIdx.x;
     if (i >= n)
         return;
-    double d = L[size_t(i) * (n + 1)];
-    if (*s.info || !isfinite(d) || d <= 0 || d * d <= n * DBL_EPSILON * diagonal[size_t(i) * stride])
+    double d = L[static_cast<size_t>(i) * (n + 1)];
+    if (*s.info || !isfinite(d) || d <= 0 || d * d <= n * DBL_EPSILON * diagonal[static_cast<size_t>(i) * stride])
         s.fail(kind, *s.info ? *s.info : i + 1);
 }
 __global__ void indicators(System s)
 {
     int i = blockIdx.x * B + threadIdx.x;
     if (i < s.m)
-        s.response[size_t(blockIdx.y) * s.m + i] = s.sites[i].column == int(blockIdx.y);
+        s.response[static_cast<size_t>(blockIdx.y) * s.m + i] =
+            static_cast<double>(s.sites[i].column == static_cast<int>(blockIdx.y));
 }
 // Scatter each nonzero of D once per RHS. No scan over unrelated groups.
 __global__ void project(System s, bool matrix)
@@ -163,9 +174,14 @@ __global__ void project(System s, bool matrix)
     if (col < 0)
         return;
     if (matrix)
-        atomicAdd(s.schur + size_t(blockIdx.y) * s.c + col, s.response[size_t(blockIdx.y) * s.m + i]);
+    {
+        atomicAdd(s.schur + static_cast<size_t>(blockIdx.y) * s.c + col,
+                  s.response[static_cast<size_t>(blockIdx.y) * s.m + i]);
+    }
     else
+    {
         atomicAdd(s.lambda + col, -s.q[i]);
+    }
 }
 __global__ void finish_projection(System s, bool matrix)
 {
@@ -173,9 +189,13 @@ __global__ void finish_projection(System s, bool matrix)
     if (col >= s.c)
         return;
     if (matrix)
-        s.diag[col] = s.schur[size_t(col) * (s.c + 1)];
+    {
+        s.diag[col] = s.schur[static_cast<size_t>(col) * (s.c + 1)];
+    }
     else
+    {
         s.lambda[col] += s.global ? *s.target : s.targets[col];
+    }
 }
 using Moments = ::cuda::std::array<double, 5>;
 // Each warp handles one electrode and a strip of ions. Adjacent warps reuse a coalesced tile
@@ -185,14 +205,16 @@ constexpr int lanes = warp::kSubgroupSize;
 constexpr int tile_size = sites_per_tile * lanes;
 __global__ void electrolyte(System s, Frame::Atoms a, Box box)
 {
-    const int w = threadIdx.x / lanes, lane = threadIdx.x % lanes;
+    const int w = threadIdx.x / lanes;
+    const int lane = threadIdx.x % lanes;
     const int i = blockIdx.y * sites_per_tile + w;
     const auto p = i < s.m ? s.pos[i] : double3{};
     const auto geometry = box.current().as<double>();
     __shared__ double3 coordinates[tile_size];
     __shared__ double charges[tile_size];
     double3 grad{};
-    double phi = 0, total = 0;
+    double phi = 0;
+    double total = 0;
     for (int base = blockIdx.x * tile_size; base < s.n; base += gridDim.x * tile_size)
     {
         const int j = base + threadIdx.x;
@@ -202,6 +224,7 @@ __global__ void electrolyte(System s, Frame::Atoms a, Box box)
             coordinates[threadIdx.x] = position(a, j);
         __syncthreads();
         if (i < s.m)
+        {
             for (int k = lane; k < tile_size; k += lanes)
             {
                 const double ion = charges[k];
@@ -212,6 +235,7 @@ __global__ void electrolyte(System s, Frame::Atoms a, Box box)
                 phi +=
                     interaction(s, geometry, p, coordinates[k], s.sites[i].eta, s.k * ion, s.forces ? &grad : nullptr);
             }
+        }
         __syncthreads();
     }
     using Sum = cub::WarpReduce<Moments, lanes>;
@@ -246,7 +270,8 @@ __global__ void validate_charges(System s)
         return;
     const double q = s.q[i];
     const auto g = s.forces ? s.gradient[i] : double3{};
-    if (!isfinite(force_t(q)) || (s.forces && (!isfinite(q * g.x) || !isfinite(q * g.y) || !isfinite(q * g.z))))
+    if (!isfinite(static_cast<force_t>(q)) ||
+        (s.forces && (!isfinite(q * g.x) || !isfinite(q * g.y) || !isfinite(q * g.z))))
         s.fail(4, i);
 }
 __global__ void diagnose(System s)
@@ -254,7 +279,7 @@ __global__ void diagnose(System s)
     int i = blockIdx.x;
     double v = 0;
     for (int j = threadIdx.x; j < s.m; j += B)
-        v += s.matrix[size_t(i) * s.m + j] * s.q[j];
+        v += s.matrix[static_cast<size_t>(i) * s.m + j] * s.q[j];
     __shared__ Reduce::TempStorage tmp;
     v = Reduce(tmp).Sum(v);
     if (!threadIdx.x)
@@ -262,9 +287,13 @@ __global__ void diagnose(System s)
         auto site = s.sites[i];
         double error = v - s.rhs[i] - (s.conq && site.column >= 0 ? s.lambda[site.column] : 0);
         if (!isfinite(error))
+        {
             s.fail(4, i);
+        }
         else
+        {
             atomic_max_nonneg(s.residual, fabs(error));
+        }
         double old = atomicAdd(s.totals + site.group, s.q[i]);
         if (!isfinite(old + s.q[i]))
             s.fail(4, i);
@@ -277,7 +306,7 @@ __global__ void publish(System s, Frame::Atoms a, ForceFault* fault)
         return;
     int row = s.rows[i];
     double q = s.q[i];
-    a.charge[row] = force_t(q);
+    a.charge[row] = static_cast<force_t>(q);
     if (s.forces)
     {
         auto g = s.gradient[i];
@@ -314,7 +343,7 @@ struct ConstPotBO::State
             cublasDestroy(blas);
         if (solver)
             cusolverDnDestroy(solver);
-        for (auto ptr : buffers)
+        for (auto* ptr : buffers)
             cudaFree(ptr);
     }
     template <class T>
@@ -332,8 +361,10 @@ struct ConstPotBO::State
     {
         constexpr double one = 1;
         for (auto op : {CUBLAS_OP_N, CUBLAS_OP_T})
+        {
             check(cublasDtrsm(blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, op, CUBLAS_DIAG_NON_UNIT, n, columns,
                               &one, L, n, x, n));
+        }
     }
     void factor(int n, double* L, const double* diagonal, int stride, int kind)
     {
@@ -471,8 +502,10 @@ void ConstPotBO::build(const BuildContext& ctx)
     const auto& f = ctx.frame;
     const auto& a = f.atoms;
     if (f.row_counts || f.n_ghost() || f.n_local() != f.n_atoms() || !a.type || !a.tag || !a.charge)
+    {
         throw std::invalid_argument("ConstPotBO: supply single-GPU kAtom_type, "
                                     "kAtom_tag and kAtom_charge");
+    }
     if (groups_.empty())
         throw std::invalid_argument("ConstPotBO: add an electrode");
     state_ = std::make_unique<State>();
@@ -485,11 +518,13 @@ void ConstPotBO::build(const BuildContext& ctx)
     s.field = {field(Ex_), field(Ey_), field(Ez_)};
     s.images = xy_image_range_;
     s.forces = write_electrode_forces_;
-    if (l_tf_ > 0 && !site_volume_.empty() && site_volume_.size() != size_t(s.n))
+    if (l_tf_ > 0 && !site_volume_.empty() && site_volume_.size() != static_cast<size_t>(s.n))
         throw std::invalid_argument("ConstPotBO: site_volume needs one volume for each frame row");
     const bool neutral = neutrality_ != ATV::md::ElectrodeNeutrality::None;
-    std::vector<int> types(s.n), order(s.n);
-    std::vector<std::int64_t> tags(s.n), selected;
+    std::vector<int> types(s.n);
+    std::vector<int> order(s.n);
+    std::vector<std::int64_t> tags(s.n);
+    std::vector<std::int64_t> selected;
     ATV_CUDA_CHECK(cudaStreamSynchronize(st.stream));
     ATV_CUDA_CHECK(cudaMemcpy(types.data(), a.type, s.n * sizeof(int), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpy(tags.data(), a.tag, s.n * sizeof(tags[0]), cudaMemcpyDeviceToHost));
@@ -505,12 +540,13 @@ void ConstPotBO::build(const BuildContext& ctx)
             double density = site_volume_.empty() ? site_density_ : 1 / site_volume_[i];
             if (!std::isfinite(density) || density <= 0)
                 throw std::invalid_argument("ConstPotBO: invalid electrode density");
-            hardness = 4 * 3.14159265358979323846 * s.k * l_tf_ * l_tf_ * density;
+            hardness = 4 * std::numbers::pi * s.k * l_tf_ * l_tf_ * density;
         }
         sites.push_back({g, column, group.eta ? group.eta : eta_,
                          group.const_charge ? 0 : ctx.runtime.units.electric_potential(group.psi), hardness});
     });
     std::vector<double> targets;
+    targets.reserve(st.prescribed.size());
     for (int g : st.prescribed)
         targets.push_back(groups_[g].q_target);
     st.potentials.resize(st.prescribed.size());
@@ -522,8 +558,10 @@ void ConstPotBO::build(const BuildContext& ctx)
     }
     s.c = targets.size();
     for (int i = 1; i < s.n; ++i)
+    {
         if (tags[order[i]] == tags[order[i - 1]])
             throw std::invalid_argument("ConstPotBO: supply distinct kAtom_tag values");
+    }
     s.m = sites.size();
     q_.resize(s.m);
     totals_.resize(groups_.size());
@@ -533,10 +571,10 @@ void ConstPotBO::build(const BuildContext& ctx)
     st.reserve(s.mask, s.n);
     st.reserve(s.pos, s.m);
     st.reserve(s.gradient, s.m);
-    st.reserve(s.matrix, size_t(s.m) * s.m);
-    st.reserve(s.factor, size_t(s.m) * s.m);
-    st.reserve(s.response, size_t(s.m) * s.c);
-    st.reserve(s.schur, size_t(s.c) * s.c);
+    st.reserve(s.matrix, static_cast<size_t>(s.m) * s.m);
+    st.reserve(s.factor, static_cast<size_t>(s.m) * s.m);
+    st.reserve(s.response, static_cast<size_t>(s.m) * s.c);
+    st.reserve(s.schur, static_cast<size_t>(s.c) * s.c);
     st.reserve(s.diag, s.c);
     st.reserve(s.lambda, s.c);
     st.reserve(s.targets, s.c, targets.data());
@@ -557,12 +595,14 @@ void ConstPotBO::build(const BuildContext& ctx)
     check(cusolverDnCreate(&st.solver));
     check(cusolverDnSetStream(st.solver, st.stream));
     for (int n : {s.m, s.c})
+    {
         if (n)
         {
             int size = 0;
             check(cusolverDnDpotrf_bufferSize(st.solver, CUBLAS_FILL_MODE_LOWER, n, s.factor, n, &size));
             st.work_size = std::max(st.work_size, size);
         }
+    }
     st.reserve(st.work, st.work_size);
     resolve<<<grid_size(s.n), B, 0, st.stream>>>(s, a);
     st.rebuild(ctx.runtime.host_box);
@@ -580,7 +620,7 @@ void ConstPotBO::launch(const LaunchContext& ctx)
 {
     auto& st = *state_;
     auto& s = st.s;
-    auto stream = st.stream;
+    auto* stream = st.stream;
     s.step = ctx.runtime.device_step;
     s.fallback = ctx.step;
     resolve<<<grid_size(s.n), B, 0, stream>>>(s, ctx.frame.atoms);
@@ -620,10 +660,12 @@ void ConstPotBO::on_retrieve(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaMemcpy(&residual_, s.residual, sizeof(double), cudaMemcpyDeviceToHost));
     auto& potentials = state_->potentials;
     if (!potentials.empty())
+    {
         ATV_CUDA_CHECK(
             cudaMemcpy(potentials.data(), s.lambda, potentials.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    }
     for (size_t e = 0; e < potentials.size(); ++e)
         groups_[state_->prescribed[e]].psi = ctx.runtime.units.electric_potential.inverse(potentials[e]);
 }
-void ConstPotBO::destroy(const DestroyContext&) { state_.reset(); }
+void ConstPotBO::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 } // namespace ATV::cuda::md

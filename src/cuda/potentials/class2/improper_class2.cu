@@ -36,6 +36,6 @@ void ImproperClass2::build(const BuildContext& ctx) { state_->build(rows_, tuple
 
 void ImproperClass2::compute(const LaunchContext& ctx) { state_->launch(ctx, tuples(ctx.frame), EnergyKind::Improper); }
 
-void ImproperClass2::destroy(const DestroyContext&) { state_->release(); }
+void ImproperClass2::destroy(const DestroyContext& /*ctx*/) { state_->release(); }
 
 } // namespace ATV::cuda

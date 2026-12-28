@@ -21,11 +21,7 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 /// @brief Fused force/displacement metric reduction, published to the loop.
@@ -66,10 +62,10 @@ class ConvCheck
                  std::vector<ATV::minimizer::OptRecord>& trace);
 
     /// @brief Potential energy read back by the most recent measure() [eV].
-    double last_energy() const { return last_energy_; }
+    [[nodiscard]] double last_energy() const { return last_energy_; }
 
     /// @brief Max force magnitude from the most recent measure() [eV/Angstrom].
-    double max_force() const { return max_force_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
 
   private:
     friend class Minimize;
@@ -87,6 +83,4 @@ class ConvCheck
     double max_force_ = 0;   ///< Max |F| at the latest measure [eV/Angstrom].
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

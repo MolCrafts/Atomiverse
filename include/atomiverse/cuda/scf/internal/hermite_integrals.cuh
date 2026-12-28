@@ -18,7 +18,7 @@ class HermiteIntegrals
     // can exceed INT_MAX even when every segment fits.
     __host__ __device__ static constexpr std::size_t derivative_index(int axis, int stride, int slot)
     {
-        return std::size_t(axis) * stride + slot;
+        return static_cast<std::size_t>(axis) * stride + slot;
     }
 
     /// Allocate, upload the shells and order the geometry-independent tiles.

@@ -1,6 +1,8 @@
 /// @file cuda/semiempirical/nddo_one_electron.cuh
 /// @brief Device scalar CHNO STO and core laws, used by values and derivatives.
 #pragma once
+#include <numbers>
+
 #include "nddo_pair.cuh"
 namespace ATV::cuda::semiempirical::internal::detail
 {
@@ -45,14 +47,17 @@ struct OverlapSet
                 Scalar sum = 0;
 #pragma unroll
                 for (int m = 0; m <= 6; ++m)
+                {
                     if ((m + i) % 2 == 0)
                         sum += powers[m] * 2.0 / (fact[m] * (m + i + 1));
+                }
                 b[i + 1] = sum;
             }
         }
         else
         {
-            const Scalar eb = exp(beta), emb = 1.0 / eb;
+            const Scalar eb = exp(beta);
+            const Scalar emb = 1.0 / eb;
             b[1] = (eb - emb) / beta;
             for (int i = 1; i <= k; ++i)
                 b[i + 1] = (i * b[i] + (i % 2 == 0 ? eb : -eb) - emb) / beta;
@@ -69,8 +74,9 @@ __device__ void sto_overlap(const NDDOAtom& pi, const NDDOAtom& pj, Scalar r, Sc
         s[i] = 0;
     if (r2 >= 225.0 || r < 0.001)
         return;
-    constexpr double inv_sqrt3 = 0.57735026918962576451;
-    const int za = pi.atomic_number, zb = pj.atomic_number;
+    constexpr double inv_sqrt3 = std::numbers::inv_sqrt3;
+    const int za = pi.atomic_number;
+    const int zb = pj.atomic_number;
     const int ii = za == 1 && zb == 1 ? 1 : (za == 1 || zb == 1 ? 2 : 4);
     const Scalar rab = r / kA0;
     OverlapSet<Scalar> st;
@@ -121,7 +127,8 @@ template <class Scalar>
 __device__ Scalar core_repulsion(const NDDOAtom& pi, const NDDOAtom& pj, Scalar r, Scalar ss)
 {
     const Scalar enuc = pi.core_charge * pj.core_charge * ss;
-    const Scalar eni = exp(-pi.alp * r), enj = exp(-pj.alp * r);
+    const Scalar eni = exp(-pi.alp * r);
+    const Scalar enj = exp(-pj.alp * r);
     Scalar scale = eni + enj;
     const int zsum = pi.atomic_number + pj.atomic_number;
     if (zsum == 8 || zsum == 9)
@@ -151,13 +158,21 @@ __device__ Scalar resonance(const NDDOAtom& ai, const NDDOAtom& aj, int a, int b
 {
     Scalar s = 0;
     if (a == 0 && b == 0)
+    {
         s = overlap[0];
+    }
     else if (a == 0)
+    {
         s = -overlap[1] * axes[b - 1];
+    }
     else if (b == 0)
+    {
         s = overlap[2] * axes[a - 1];
+    }
     else
+    {
         s = -overlap[3] * axes[a - 1] * axes[b - 1] + overlap[4] * ((a == b ? 1.0 : 0.0) - axes[a - 1] * axes[b - 1]);
+    }
     return 0.5 * ((a == 0 ? ai.betas : ai.betap) + (b == 0 ? aj.betas : aj.betap)) * s;
 }
 
@@ -166,9 +181,13 @@ __device__ Scalar attraction(int side, int mu, int nu, const Scalar* radial, con
 {
     Scalar value;
     if (mu == 0 && nu == 0)
+    {
         value = radial[0];
+    }
     else if (mu == 0 || nu == 0)
+    {
         value = radial[side == 0 ? 1 : 4] * axes[(mu == 0 ? nu : mu) - 1];
+    }
     else
     {
         const Scalar direction = axes[mu - 1] * axes[nu - 1];

@@ -19,9 +19,7 @@
 #include "atomiverse/cuda/component/curvature_protocol.cuh"
 #include "atomiverse/cuda/potentials/pair.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Born–Mayer–Huggins coefficients of one (type_i, type_j) pair;
@@ -52,8 +50,8 @@ class PairBorn : public Pair, public CurvatureSource
     PairBorn(PairBorn&&) noexcept;
     PairBorn& operator=(PairBorn&&) noexcept;
 
-    std::string name() const override { return "born"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "born"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Energy shift: subtract U(r_c) per pair (default on).
     void set_energy_shift(bool on);
@@ -85,5 +83,4 @@ class PairBorn : public Pair, public CurvatureSource
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -16,9 +16,7 @@
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Which `SystemScalars` per-term field a force-field style feeds.
@@ -58,7 +56,7 @@ struct EnergyTerm
 /// @param requested Whether this step evaluates energy; false gives an empty
 ///                  sink.
 /// @return The total/term pointer pair, or an empty sink.
-inline EnergyTerm energy_term(SystemScalars* scalars, EnergyKind kind, bool requested)
+static inline EnergyTerm energy_term(SystemScalars* scalars, EnergyKind kind, bool requested)
 {
     if (!requested || scalars == nullptr)
         return {};
@@ -87,5 +85,4 @@ inline EnergyTerm energy_term(SystemScalars* scalars, EnergyKind kind, bool requ
     return {&scalars->energy, term};
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

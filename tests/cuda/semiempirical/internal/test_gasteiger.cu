@@ -9,7 +9,8 @@ TEST(Gasteiger, EqualizePreservesRingSymmetryAcrossScratchSizes)
     for (std::size_t count : {6, 700})
     {
         std::vector<std::string> labels(3 * count, "h");
-        std::vector<std::size_t> first, second;
+        std::vector<std::size_t> first;
+        std::vector<std::size_t> second;
         for (std::size_t i = 0; i < count; ++i)
         {
             labels[i] = "c3";

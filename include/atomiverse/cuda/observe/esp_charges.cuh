@@ -30,7 +30,7 @@ class MKCharges
     /// @param frame Geometry (positions in Frame length units, species Z in `kAtom_atomic_number`).
     /// @return Grid points in Frame length units, in the documented deterministic order.
     /// @throws std::invalid_argument for an element without a Bondi radius.
-    std::vector<std::array<double, 3>> grid(const cpu::Frame& frame) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> grid(const cpu::Frame& frame) const;
 
     /// @brief Run restricted HF and fit its resident density before release.
     ///
@@ -53,10 +53,11 @@ class MKCharges
     /// @param potential_unit Defaults to Frame potential or Hartree/e if unannotated.
     /// @param grid_unit Defaults to Frame length or Å if unannotated.
     /// @return Charges in Frame order and charge units.
-    std::vector<double> fit_potential(const std::vector<double>& V, const std::vector<std::array<double, 3>>& points,
-                                      const cpu::Frame& frame, double total,
-                                      std::optional<units::Unit> potential_unit = {},
-                                      std::optional<units::Unit> grid_unit = {}) const;
+    [[nodiscard]] std::vector<double> fit_potential(const std::vector<double>& V,
+                                                    const std::vector<std::array<double, 3>>& points,
+                                                    const cpu::Frame& frame, double total,
+                                                    std::optional<units::Unit> potential_unit = {},
+                                                    std::optional<units::Unit> grid_unit = {}) const;
 
   private:
     std::vector<double> shell_scales_;
@@ -83,7 +84,7 @@ class ChelpgCharges
     /// @return Grid points in Frame length units, in the documented deterministic order.
     /// @throws std::invalid_argument for an element without a Bondi radius.
     /// @throws std::invalid_argument for an empty geometry.
-    std::vector<std::array<double, 3>> grid(const cpu::Frame& frame) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> grid(const cpu::Frame& frame) const;
 
     /// @brief Run restricted HF and fit its resident density before release.
     ///
@@ -106,10 +107,11 @@ class ChelpgCharges
     /// @param potential_unit Defaults to Frame potential or Hartree/e if unannotated.
     /// @param grid_unit Defaults to Frame length or Å if unannotated.
     /// @return Charges in Frame order and charge units.
-    std::vector<double> fit_potential(const std::vector<double>& V, const std::vector<std::array<double, 3>>& points,
-                                      const cpu::Frame& frame, double total,
-                                      std::optional<units::Unit> potential_unit = {},
-                                      std::optional<units::Unit> grid_unit = {}) const;
+    [[nodiscard]] std::vector<double> fit_potential(const std::vector<double>& V,
+                                                    const std::vector<std::array<double, 3>>& points,
+                                                    const cpu::Frame& frame, double total,
+                                                    std::optional<units::Unit> potential_unit = {},
+                                                    std::optional<units::Unit> grid_unit = {}) const;
 
   private:
     double spacing_ang_;

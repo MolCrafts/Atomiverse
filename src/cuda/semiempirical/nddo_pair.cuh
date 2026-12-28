@@ -198,7 +198,8 @@ __device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, 
             {
                 sqr[i] = sqrt(arg[i]);
             }
-            const Scalar dze = -ri[1], edz = -ri[4];
+            const Scalar dze = -ri[1];
+            const Scalar edz = -ri[4];
             const Scalar qzze = ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
             const Scalar qxxe = ev1 / sqr[6] - ev1 / sqr[5];
             const Scalar eqzz = ev2 / sqr[9] + ev2 / sqr[10] - ev1 / sqr[11];
@@ -279,8 +280,10 @@ static __device__ __constant__ int local_col[10] = {0, 0, 1, 0, 1, 2, 0, 1, 2, 3
 template <class Scalar>
 __device__ Scalar rotation_coefficient(const Scalar* axes, int global_pair, int molecular_pair)
 {
-    const int a = local_row[global_pair], b = local_col[global_pair];
-    const int k = local_row[molecular_pair], l = local_col[molecular_pair];
+    const int a = local_row[global_pair];
+    const int b = local_col[global_pair];
+    const int k = local_row[molecular_pair];
+    const int l = local_col[molecular_pair];
     if (a == 0)
         return k == 0 ? 1.0 : 0.0;
     if (b == 0)

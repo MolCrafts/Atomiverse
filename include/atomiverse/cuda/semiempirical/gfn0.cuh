@@ -21,12 +21,12 @@ class GFN0 final : public Semiempirical
     /// @return Charge [e].
     [[nodiscard]] int charge() const { return charge_; }
 
-    std::string name() const override { return "gfn0"; }
-    bool graph_capturable() const override { return true; }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    [[nodiscard]] std::string name() const override { return "gfn0"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    void build(const BuildContext& /*ctx*/) override;
+    void launch(const LaunchContext& /*ctx*/) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   private:
     struct Workspace;

@@ -66,7 +66,7 @@ TEST(Hirshfeld, HirshfeldChargeCombinesUnequalPeaksAcrossPartialTiles)
         for (int i = 0; i < n; ++i)
         {
             frame.span(kAtom_atomic_number)[i] = i == n - 1 ? 2 : 1;
-            frame.span(kAtom_x)[i] = (1 - double(i) / n) * b;
+            frame.span(kAtom_x)[i] = (1 - static_cast<double>(i) / n) * b;
         }
         cpu::DensityGrid grid{1, 1, 131, 0, 0, -b, b, b, 2 * b, std::vector<double>(131, 1.)};
         grid.rho[0] = 0;

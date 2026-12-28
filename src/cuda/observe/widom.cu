@@ -41,7 +41,8 @@ __global__ void gather(Coordinates src, Coordinates dst, int n, const int* keys,
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    const int j = rows[i], key = keys[i];
+    const int j = rows[i];
+    const int key = keys[i];
     dst.x[i] = src.x[j];
     dst.y[i] = src.y[j];
     dst.z[i] = src.z[j];
@@ -66,7 +67,8 @@ __global__ void insert(WidomGrid grid, Coordinates r, const int2* ranges, const 
     {
         const auto [x, y, z] = grid;
         const double3 t = trials[site];
-        const int nx = min(3, x.cells), ny = min(3, y.cells);
+        const int nx = min(3, x.cells);
+        const int ny = min(3, y.cells);
         const int count = nx * ny * min(3, z.cells);
         const int width = max(1, lanes / count);
         for (int bin = lane / width; bin < count; bin += lanes)
@@ -77,7 +79,9 @@ __global__ void insert(WidomGrid grid, Coordinates r, const int2* ranges, const 
             const int2 range = ranges[grid.index(i, j, k)];
             for (int q = range.x + lane % width; q < range.y; q += width)
             {
-                const double dx = x.image(t.x - r.x[q]), dy = y.image(t.y - r.y[q]), dz = z.image(t.z - r.z[q]);
+                const double dx = x.image(t.x - r.x[q]);
+                const double dy = y.image(t.y - r.y[q]);
+                const double dz = z.image(t.z - r.z[q]);
                 const double d2 = dx * dx + dy * dy + dz * dz;
                 if (d2 >= rc2)
                     continue;
@@ -86,7 +90,8 @@ __global__ void insert(WidomGrid grid, Coordinates r, const int2* ranges, const 
                     excluded = true;
                     break;
                 }
-                const double inv = 1.0 / d2, u = inv * inv * inv * sig6;
+                const double inv = 1.0 / d2;
+                const double u = inv * inv * inv * sig6;
                 du += 4 * epsilon * (u * u - u) - shift;
             }
             if (excluded)
@@ -186,8 +191,10 @@ struct Widom::Workspace
         std::uniform_real_distribution<double> uniform;
         const int count = std::min(batch_size, a.remaining);
         for (int i = 0; i < count; ++i)
+        {
             a.sites[slot * batch_size + i] = {uniform(a.rng) * a.grid.x.length, uniform(a.rng) * a.grid.y.length,
                                               uniform(a.rng) * a.grid.z.length};
+        }
         a.remaining -= count;
     }
 };
@@ -221,7 +228,7 @@ try
     a.remaining = w.n_trials();
     // Start the first fill while the host prepares the cell grid.
     ATV_CUDA_CHECK(cudaLaunchHostFunc(a.generate, Workspace::fill<0>, &a));
-    const auto stream = a.compute;
+    auto* const stream = a.compute;
     const int cells = grid.x.cells * grid.y.cells * grid.z.cells;
     const bool hard = w.potential() == cpu::WidomPotential::hard_sphere;
     const MergeWidomWeights merge{w.temperature()};
@@ -243,7 +250,8 @@ try
     auto reduce = [&](void* temp, size_t& bytes, int count) {
         ATV_CUDA_CHECK(cub::DeviceReduce::Reduce(temp, bytes, weights, batch, count, merge, WidomWeights{}, stream));
     };
-    size_t sort_bytes = 0, reduce_bytes = 0;
+    size_t sort_bytes = 0;
+    size_t reduce_bytes = 0;
     if (n)
         sort(nullptr, sort_bytes);
     if (!hard)
@@ -294,7 +302,7 @@ try
                                        cudaMemcpyHostToDevice, a.upload));
         ATV_CUDA_CHECK(cudaEventRecord(a.ready[slot], a.upload));
         ATV_CUDA_CHECK(cudaStreamWaitEvent(stream, a.ready[slot]));
-        auto launch = [&]<bool sphere, int lanes>() {
+        auto launch = [&]<bool sphere, int lanes> {
             insert<sphere, lanes><<<grid_size(count * lanes), kDefaultBlock, 0, stream>>>(
                 grid, sorted, ranges, sites, count, w.cutoff() * w.cutoff(), s * s * s * s * s * s, w.epsilon(),
                 w.v_shift_, weights, successes);
@@ -303,16 +311,24 @@ try
         if (hard)
         {
             if (dense)
+            {
                 launch.operator()<true, warp::kSubgroupSize>();
+            }
             else
+            {
                 launch.operator()<true, 1>();
+            }
         }
         else
         {
             if (dense)
+            {
                 launch.operator()<false, warp::kSubgroupSize>();
+            }
             else
+            {
                 launch.operator()<false, 1>();
+            }
         }
         ATV_CUDA_CHECK(cudaEventRecord(a.consumed[slot], stream));
         if (!hard)
@@ -326,9 +342,13 @@ try
     WidomWeights result{};
     int accepted = 0;
     if (hard)
+    {
         ATV_CUDA_CHECK(cudaMemcpyAsync(&accepted, successes, sizeof(int), cudaMemcpyDeviceToHost, stream));
+    }
     else
+    {
         ATV_CUDA_CHECK(cudaMemcpyAsync(&result, total, sizeof(WidomWeights), cudaMemcpyDeviceToHost, stream));
+    }
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (hard)
         result.sum = accepted;

@@ -64,8 +64,10 @@ TEST(FixRattle, BuildProjectsInitialStateWithoutDriftImpulse)
     ATV::cuda::to_cpu(input.frame, host);
     constexpr double tol = 10 * Rattle::default_tolerance();
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         for (int i : {0, 1})
             EXPECT_NEAR(host.span(key)[i], expected.span(key)[i], tol);
+    }
     EXPECT_NEAR(host.span(kAtom_x)[0], 6.03125, tol);
     EXPECT_NEAR(host.span(kAtom_x)[1], 5.03125, tol);
     for (int i : {0, 1})
@@ -146,7 +148,9 @@ TEST(FixRattle, BuildRejectsSharedAtomAcrossObservers)
     host.add_bond(1, 2, 2);
     atv_test::dynamics::StreamDeviceInput input(host);
     auto& ctx = input.context;
-    Rattle first(0.1), second(0.1), bridge(0.1);
+    Rattle first(0.1);
+    Rattle second(0.1);
+    Rattle bridge(0.1);
     first.constrain_bond(0, 1);
     second.constrain_bond(1, 1);
     bridge.constrain_bond(2, 1);

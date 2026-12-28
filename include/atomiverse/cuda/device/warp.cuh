@@ -25,7 +25,7 @@ __device__ __forceinline__ auto subgroup()
     return cooperative_groups::tiled_partition<kSubgroupSize>(cooperative_groups::this_thread_block());
 }
 
-__device__ __forceinline__ Mask full_mask() { return Mask(~Mask{0}) >> (sizeof(Mask) * 8 - hardware_width()); }
+__device__ __forceinline__ Mask full_mask() { return (~Mask{0}) >> (sizeof(Mask) * 8 - hardware_width()); }
 
 __device__ __forceinline__ int subgroup_offset()
 {
@@ -87,11 +87,14 @@ __device__ __forceinline__ void sync()
 #endif
 }
 
-__device__ __forceinline__ bool any(bool predicate) { return __any_sync(subgroup_mask(), predicate); }
+__device__ __forceinline__ bool any(bool predicate)
+{
+    return __any_sync(subgroup_mask(), static_cast<int>(predicate)) != 0;
+}
 
 __device__ __forceinline__ SubgroupMask ballot(bool predicate)
 {
-    return static_cast<SubgroupMask>(__ballot_sync(subgroup_mask(), predicate) >> subgroup_offset());
+    return static_cast<SubgroupMask>(__ballot_sync(subgroup_mask(), static_cast<int>(predicate)) >> subgroup_offset());
 }
 
 __device__ __forceinline__ int popcount(SubgroupMask mask) { return __popc(mask); }

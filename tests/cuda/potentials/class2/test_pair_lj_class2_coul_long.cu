@@ -44,12 +44,15 @@ std::vector<LJTypeCoeff> rows()
 /// also 1-3 and stay excluded), atoms 20-21-22-23 a chain with one 1-4 pair.
 cpu::Frame lattice(double box)
 {
-    constexpr int side = 4, n = side * side * side;
+    constexpr int side = 4;
+    constexpr int n = side * side * side;
     const double a = box / side;
     cpu::Frame f(n);
     int i = 0;
     for (int x = 0; x < side; ++x)
+    {
         for (int y = 0; y < side; ++y)
+        {
             for (int z = 0; z < side; ++z, ++i)
             {
                 const double j = 0.18 * std::sin(1.7 * i + 0.3);
@@ -61,6 +64,8 @@ cpu::Frame lattice(double box)
                 f.span(kAtom_mass)[i] = 10.0;
                 f.span(kAtom_tag)[i] = 1000 - 7 * i; // noncontiguous tags
             }
+        }
+    }
     f.box = cpu::Box::cubic(box);
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
@@ -122,14 +127,20 @@ void expect_parity(const cpu::Frame& g, const cpu::Frame& c)
     ASSERT_EQ(row_of.size(), static_cast<std::size_t>(c.nlocal()));
     double fmax = 0;
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < c.nlocal(); ++i)
             fmax = std::max(fmax, std::abs(c.span(key)[i]));
+    }
     ASSERT_GT(fmax, 1e-3);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < c.nlocal(); ++i)
+        {
             EXPECT_NEAR(g.span(key)[row_of.at(static_cast<long long>(c.span(kAtom_tag)[i]))], c.span(key)[i],
                         kParity * (1 + fmax))
                 << "tag " << c.span(kAtom_tag)[i];
+        }
+    }
     const auto& wc = c.meta.get(kStress);
     const auto& wg = g.meta.get(kStress);
     double wmax = 0;

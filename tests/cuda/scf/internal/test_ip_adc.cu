@@ -36,7 +36,8 @@ TEST_F(IpAdcDevice, EvaluateSolvesTwoOrbitalSecularEquation)
     internal::IpAdcDevice adc(ws, request, {nullptr, frame, 0});
     adc.evaluate(ws);
     // MP2 = 0.5^2 / (-4). Signed diagonal = (1-MP2, 3).
-    constexpr double a = 1.0625, b = 3;
+    constexpr double a = 1.0625;
+    constexpr double b = 3;
     const double gap = std::hypot(b - a, 0.5);
     EXPECT_NEAR(request.result.e_corr_mp2_ha, -0.0625, 1e-13);
     ASSERT_EQ(request.result.energy_ev.size(), 2u);

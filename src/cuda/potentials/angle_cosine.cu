@@ -19,9 +19,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 struct AngleCosine::State
@@ -35,8 +33,10 @@ AngleCosine::AngleCosine(std::vector<double> K) : K_(std::move(K)), state_(std::
     if (K_.empty())
         throw std::invalid_argument("AngleCosine: K must be non-empty");
     for (double k : K_)
+    {
         if (!std::isfinite(k))
             throw std::invalid_argument("AngleCosine: K must be finite");
+    }
 }
 
 AngleCosine::~AngleCosine() = default;
@@ -63,7 +63,9 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
 
     if (idx < n_angles && idx < *live)
     {
-        const int i = ai[idx], j = aj[idx], k = ak[idx];
+        const int i = ai[idx];
+        const int j = aj[idx];
+        const int k = ak[idx];
         // delx1 = x[i1] - x[i2], delx2 = x[i3] - x[i2] (i2 = centre).
         force_t d1[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
         force_t d2[3] = {x[k] - x[j], y[k] - y[j], z[k] - z[j]};
@@ -71,7 +73,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
         box.min_image(d2[0], d2[1], d2[2]);
 
         const AngleCosineTerm<force_t> term = angle_cosine_term<force_t>(K[at[idx]], d1, d2);
-        v = acc_t(term.energy);
+        v = static_cast<acc_t>(term.energy);
 
         adds.add(0, fx, i, term.f1[0], fault);
         adds.add(1, fy, i, term.f1[1], fault);
@@ -84,12 +86,12 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
         adds.add(8, fz, j, -(term.f1[2] + term.f3[2]), fault);
 
         // Virial tally: v_ab = d1_a F1_b + d2_a F3_b, Voigt xx yy zz xy xz yz.
-        my_v[0] = acc_t(d1[0] * term.f1[0] + d2[0] * term.f3[0]);
-        my_v[1] = acc_t(d1[1] * term.f1[1] + d2[1] * term.f3[1]);
-        my_v[2] = acc_t(d1[2] * term.f1[2] + d2[2] * term.f3[2]);
-        my_v[3] = acc_t(d1[0] * term.f1[1] + d2[0] * term.f3[1]);
-        my_v[4] = acc_t(d1[0] * term.f1[2] + d2[0] * term.f3[2]);
-        my_v[5] = acc_t(d1[1] * term.f1[2] + d2[1] * term.f3[2]);
+        my_v[0] = static_cast<acc_t>(d1[0] * term.f1[0] + d2[0] * term.f3[0]);
+        my_v[1] = static_cast<acc_t>(d1[1] * term.f1[1] + d2[1] * term.f3[1]);
+        my_v[2] = static_cast<acc_t>(d1[2] * term.f1[2] + d2[2] * term.f3[2]);
+        my_v[3] = static_cast<acc_t>(d1[0] * term.f1[1] + d2[0] * term.f3[1]);
+        my_v[4] = static_cast<acc_t>(d1[0] * term.f1[2] + d2[0] * term.f3[2]);
+        my_v[5] = static_cast<acc_t>(d1[1] * term.f1[2] + d2[1] * term.f3[2]);
     }
 
     ::cuda::std::array<acc_t, 7> my_vals = {v, my_v[0], my_v[1], my_v[2], my_v[3], my_v[4], my_v[5]};
@@ -98,7 +100,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void cosine_angle_k(
     if (energy || stress != nullptr)
     {
         using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage reduction;
+        __shared__ Reduce::TempStorage reduction;
         const auto out = Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
         if (threadIdx.x == 0)
         {
@@ -132,9 +134,13 @@ void AngleCosine::build(const BuildContext& ctx)
         ATV_CUDA_CHECK(
             cudaMemcpy(types.data(), ctx.frame.angles.type, types.size() * sizeof(int), cudaMemcpyDeviceToHost));
         for (int t : types)
+        {
             if (t < 0 || t >= nt)
+            {
                 throw std::invalid_argument("AngleCosine: angle type " + std::to_string(t) +
                                             " outside the K table of " + std::to_string(nt));
+            }
+        }
     }
 
     const std::vector<force_t> K_dev(K_.begin(), K_.end());
@@ -144,7 +150,7 @@ void AngleCosine::build(const BuildContext& ctx)
 
 void AngleCosine::compute(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     const int na = f.n_angles();
     if (na == 0)
@@ -165,5 +171,4 @@ void AngleCosine::destroy(const DestroyContext& /*ctx*/)
     *state_ = {};
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

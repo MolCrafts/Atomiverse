@@ -16,7 +16,7 @@ class TDA<RHF>
     /// @param n_states Root count in [1, occupied × virtual].
     /// @param channel Spin channel.
     /// @return Energies [eV], dipoles [e·Bohr] and dimensionless strengths.
-    cpu::scf::ExcitedStatesResult solve(
+    [[nodiscard]] cpu::scf::ExcitedStatesResult solve(
         int n_states, cpu::scf::ExcitationChannel channel = cpu::scf::ExcitationChannel::singlet) const;
 
   private:

@@ -15,16 +15,16 @@ class ChargingWork : public Potential
     ChargingWork(std::vector<int> types, std::vector<double> potentials);
     ~ChargingWork() override;
     ChargingWork(ChargingWork&&) noexcept;
-    std::string name() const override { return "charging_work"; }
-    bool graph_capturable() const override { return true; }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
+    [[nodiscard]] std::string name() const override { return "charging_work"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    void build(const BuildContext& /*ctx*/) override;
+    void launch(const LaunchContext& /*ctx*/) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
     /// @brief Read the last retrieved work.
     /// @return Negative potential times charge summed over electrodes [run energy].
-    double last_work() const { return last_; }
+    [[nodiscard]] double last_work() const { return last_; }
 
   private:
     std::vector<int> types_;

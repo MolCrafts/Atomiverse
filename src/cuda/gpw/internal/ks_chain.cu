@@ -12,7 +12,7 @@
 #include "atomiverse/electronic/gpw_pbe_spin_density.h"
 #include "grid_energy.cuh"
 
-#if defined(ATV_HAS_PW)
+#ifdef ATV_HAS_PW
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
 #endif
 
@@ -26,13 +26,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
@@ -43,8 +37,10 @@ constexpr int kBlock = 256;
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
+    {
         throw std::runtime_error(std::string("cuda::gpw KsChainDevice: ") + what + " failed (" + cudaGetErrorString(e) +
                                  ")");
+    }
 }
 
 // Publish a complete buffer set only after every allocation succeeds. Retrying
@@ -78,7 +74,8 @@ __global__ void n_tot_kernel(const double* __restrict__ rho, const double* __res
     n[i] = rho[i] - ion;
     if (pbe_density)
     {
-        double alpha = 0.5 * rho[i], beta = alpha;
+        double alpha = 0.5 * rho[i];
+        double beta = alpha;
         electronic::prepare_gpw_pbe_spin_density(alpha, beta);
         pbe_density[i] = alpha + beta;
     }
@@ -156,7 +153,8 @@ __global__ void sum_spin_fields(const double* a, const double* b, double* total,
     const long i = static_cast<long>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
-    double alpha = a[i], beta = b[i];
+    double alpha = a[i];
+    double beta = b[i];
     total[i] = alpha + beta;
     if constexpr (PreparePbe)
     {
@@ -203,16 +201,18 @@ constexpr int spin_warps = kBlock / 32;
 __global__ void spin_density(DeviceCbgView grid, int nb, const double* pa, const double* pb, double* ra, double* rb)
 {
     using Reduce = cub::WarpReduce<double, 32>;
-    __shared__ typename Reduce::TempStorage scratch[2][spin_warps];
+    __shared__ Reduce::TempStorage scratch[2][spin_warps];
     const int a = blockIdx.x * spin_warps + threadIdx.y;
     if (a >= grid.n_active)
         return;
-    double alpha = 0, beta = 0;
+    double alpha = 0;
+    double beta = 0;
     const auto end = grid.off[a + 1];
     for (auto i = grid.off[a] + threadIdx.x; i < end; i += 32)
     {
         const auto row = static_cast<std::size_t>(grid.fu[i]) * nb;
-        double upper_a = 0, upper_b = 0;
+        double upper_a = 0;
+        double upper_b = 0;
         for (auto j = i + 1; j < end; ++j)
         {
             const auto uv = row + grid.fu[j];
@@ -254,10 +254,11 @@ __global__ void index_spin_rows(DeviceCbgView grid, int groups, SpinSupport* sup
     const int point = a % chunk;
     for (auto i = grid.off[a] + threadIdx.x; i < grid.off[a + 1]; i += 32)
     {
-        const int u = grid.fu[i], slot = (a / chunk) * groups + u / width;
+        const int u = grid.fu[i];
+        const int slot = (a / chunk) * groups + u / width;
         if (basis)
         {
-            const size_t row = size_t(offsets[slot]) * width + u % width;
+            const size_t row = static_cast<size_t>(offsets[slot]) * width + u % width;
             basis[row * chunk + point] = grid.fv[i];
         }
         else
@@ -281,8 +282,10 @@ __global__ void index_spin_tiles(int groups, int slots, const SpinSupport* suppo
             continue;
         unsigned slices = 0;
         for (int i = 0; i < chunk / 32; ++i)
+        {
             if (support[left].bits[i] & support[right].bits[i])
                 slices |= 1u << i;
+        }
         if (!slices)
             continue;
         if (tiles)
@@ -300,17 +303,19 @@ __global__ void spin_integrate(DeviceCbgView grid, int nb, int groups, const Spi
                                double* beta)
 {
     using Reduce = cub::WarpReduce<double, 32>;
-    __shared__ typename Reduce::TempStorage scratch[2][width * width];
+    __shared__ Reduce::TempStorage scratch[2][width * width];
     const SpinTile tile = tiles[blockIdx.x];
-    const int pair = threadIdx.y, lane = threadIdx.x;
+    const int pair = threadIdx.y;
+    const int lane = threadIdx.x;
     const int u = tile.left % groups * width + pair / width;
     const int v = tile.right % groups * width + pair % width;
     if (u > v || v >= nb)
         return;
-    const size_t x = size_t(offsets[tile.left]) * width + pair / width;
-    const size_t y = size_t(offsets[tile.right]) * width + pair % width;
+    const size_t x = static_cast<size_t>(offsets[tile.left]) * width + pair / width;
+    const size_t y = static_cast<size_t>(offsets[tile.right]) * width + pair % width;
     const int first = tile.left / groups * chunk;
-    double sa = 0, sb = 0;
+    double sa = 0;
+    double sb = 0;
     for (unsigned mask = tile.slices; mask; mask &= mask - 1)
     {
         const int point = (__ffs(mask) - 1) * 32 + lane;
@@ -325,7 +330,7 @@ __global__ void spin_integrate(DeviceCbgView grid, int nb, int groups, const Spi
     sb = Reduce(scratch[1][pair]).Sum(sb);
     if (!lane)
     {
-        const auto uv = size_t(u) * nb + v;
+        const auto uv = static_cast<size_t>(u) * nb + v;
         atomicAdd(alpha + uv, weight * sa);
         atomicAdd(beta + uv, weight * sb);
     }
@@ -334,7 +339,8 @@ __global__ void spin_integrate(DeviceCbgView grid, int nb, int groups, const Spi
 __global__ void spin_mirror(int nb, double* va, double* vb)
 {
     const auto uv = static_cast<std::size_t>(blockIdx.x) * kBlock + threadIdx.x;
-    const auto u = uv / nb, v = uv % nb;
+    const auto u = uv / nb;
+    const auto v = uv % nb;
     if (u < v)
     {
         va[v * nb + u] = va[uv];
@@ -357,7 +363,7 @@ struct KsChainDevice::CompactSpin
     thrust::device_vector<double> basis;
     thrust::device_vector<SpinTile> tiles;
 
-    DeviceCbgView view(long npts) const
+    [[nodiscard]] DeviceCbgView view(long npts) const
     {
         return {gidx.data().get(),
                 off.data().get(),
@@ -392,7 +398,9 @@ void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid, 
         const int slots = static_cast<int>(rows);
         const auto view = state->view(ntot_);
         thrust::device_vector<SpinSupport> support(rows);
-        thrust::device_vector<int> occupied(rows + 1), counts(rows + 1), starts(rows + 1);
+        thrust::device_vector<int> occupied(rows + 1);
+        thrust::device_vector<int> counts(rows + 1);
+        thrust::device_vector<int> starts(rows + 1);
         state->offsets.resize(rows + 1);
         const dim3 threads(32, spin_warps);
         const int blocks = (n - 1) / spin_warps + 1;
@@ -417,11 +425,12 @@ void KsChainDevice::prepare_compact_uks(const cpu::gpw::CompactBasisGrid& grid, 
             check_cuda(cudaMemcpyAsync(&total, output + slots, sizeof(int), cudaMemcpyDeviceToHost, stream_),
                        "spin index size");
         };
-        int groups_used, tiles_used;
+        int groups_used;
+        int tiles_used;
         scan(occupied.data().get(), state->offsets.data().get(), groups_used);
         scan(counts.data().get(), starts.data().get(), tiles_used);
         check_cuda(cudaStreamSynchronize(stream_), "size compact spin storage");
-        state->basis.resize(size_t(groups_used) * width * chunk);
+        state->basis.resize(static_cast<size_t>(groups_used) * width * chunk);
         state->tiles.resize(tiles_used);
         index_spin_rows<<<blocks, threads, 0, stream_>>>(view, state->groups, nullptr, nullptr,
                                                          state->offsets.data().get(), state->basis.data().get());
@@ -513,7 +522,7 @@ void KsChainDevice::prepare_uks(cpu::xc::XCType xc)
 {
     if (xc != cpu::xc::XCType::PADE && !cpu::xc::is_pbe_family(xc))
         throw std::invalid_argument("cuda::gpw KsChainDevice::prepare_uks: unsupported XC type");
-#if !defined(ATV_HAS_PW)
+#ifndef ATV_HAS_PW
     if (cpu::xc::is_pbe_family(xc))
         throw std::runtime_error("cuda::gpw KsChainDevice: PBE-family spin XC "
                                  "requires ATV_BUILD_PW");
@@ -568,7 +577,7 @@ KsEnergyView KsChainDevice::run_from_rho(const double* d_rho_in, const double* d
     }
     else if (pbe)
     {
-#if defined(ATV_HAS_PW)
+#ifdef ATV_HAS_PW
         spectral_.gradient(d_rho_, d_gx_, d_gy_, d_gz_);
         ::ATV::cuda::xc::xc_pbe_grid(xc, d_veff_, d_gx_, d_gy_, d_gz_, d_vxc_, d_exc_, nr, stream_);
         spectral_.divergence(d_gx_, d_gy_, d_gz_, d_div_);
@@ -665,8 +674,10 @@ KsEnergyView KsChainDevice::run_uks_from_rho(const double* d_rho_a, const double
                                              const double* d_v_loc, cpu::xc::XCType xc)
 {
     if (d_rho_a == nullptr || d_rho_b == nullptr)
+    {
         throw std::invalid_argument("cuda::gpw KsChainDevice::run_uks_from_rho: need both spin "
                                     "densities");
+    }
     require_uks_fields_(xc);
     device_copy_field(d_rho_a, d_rho_a_, ntot_, stream_);
     device_copy_field(d_rho_b, d_rho_b_, ntot_, stream_);
@@ -704,7 +715,7 @@ void KsChainDevice::build_uks_fields_(const double* d_n_ion, const double* d_v_l
     }
     else
     {
-#if defined(ATV_HAS_PW)
+#ifdef ATV_HAS_PW
         spectral_.gradient(d_rho_a_, d_gx_, d_gy_, d_gz_);
         spectral_.gradient(d_rho_b_, d_gbx_, d_gby_, d_gbz_);
         ::ATV::cuda::xc::xc_pbe_spin_grid(xc, xc_a, xc_b, d_gx_, d_gy_, d_gz_, d_gbx_, d_gby_, d_gbz_, d_vxc_, d_vxc_b_,
@@ -811,8 +822,10 @@ const double* KsMultiGridChainDevice::collocate(const DeviceProduct* const* d_pr
         if (nprod_by_level[l] < 0)
             throw std::runtime_error("cuda::gpw KsMultiGridChainDevice: negative nprod");
         if (nprod_by_level[l] > 0 && d_prods_by_level[l] == nullptr)
+        {
             throw std::runtime_error("cuda::gpw KsMultiGridChainDevice: null prods on level with "
                                      "nprod>0");
+        }
         nprod_tot += nprod_by_level[l];
     }
     if (nprod_tot <= 0)
@@ -864,8 +877,10 @@ KsEnergyView KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_
             if (d_acc_by_level[l] == nullptr || nprod_by_level[l] <= 0)
                 continue;
             if (l > 0)
+            {
                 xfer_[static_cast<std::size_t>(l - 1)]->restrict(fine_->d_veff(),
                                                                  d_v_level_[static_cast<std::size_t>(l)]);
+            }
             integrate_products(mg_.level(l), d_prods_by_level[l], nprod_by_level[l], d_veff(l), d_acc_by_level[l],
                                stream_);
         }
@@ -873,7 +888,4 @@ KsEnergyView KsMultiGridChainDevice::run(const DeviceProduct* const* d_prods_by_
     return out;
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

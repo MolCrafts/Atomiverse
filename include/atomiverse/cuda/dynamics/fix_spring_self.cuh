@@ -41,23 +41,23 @@ class FixSpringSelf final : public cuda::Potential
 
     /// @brief Identify the component.
     /// @return Diagnostic name.
-    std::string name() const override { return "fix_spring_self"; }
+    [[nodiscard]] std::string name() const override { return "fix_spring_self"; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
     /// @brief Report whether spring evaluation supports CUDA graph capture.
     /// @return Always true.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Identify the atom mapping used by captured spring kernels.
     /// @return Generation incremented after each successful identity remap.
-    std::uint64_t graph_epoch() const override { return epoch_; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return epoch_; }
     /// @brief Report which Frame changes the live spring can handle.
     /// @param changes Flags describing the changed inputs.
     /// @return True for all flags. Identity changes require valid atom tags.
-    bool supports_input_changes([[maybe_unused]] InputChange changes) const override { return true; }
+    [[nodiscard]] bool supports_input_changes([[maybe_unused]] InputChange changes) const override { return true; }
     /// @brief Remap rows by tag on identity changes, preserving the initial
     /// selection and unwrapped origins. Other changes need no remapping.
     /// @param changes Flags describing the changed inputs.
@@ -82,7 +82,7 @@ class FixSpringSelf final : public cuda::Potential
     void destroy(const DestroyContext& ctx) override;
     /// @brief Read the spring contribution after MD.run returns.
     /// @return Energy in run units.
-    double last_energy() const noexcept { return energy_; }
+    [[nodiscard]] double last_energy() const noexcept { return energy_; }
 
   private:
     const double k_;

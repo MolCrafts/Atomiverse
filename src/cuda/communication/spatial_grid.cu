@@ -3,12 +3,11 @@
 
 #include "atomiverse/cuda/communication/spatial_grid.cuh"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 namespace
@@ -37,7 +36,9 @@ void factor3d(int n, const double L[3], int dims[3])
                 continue;
             int c = na / b;
             // Subdomain edge lengths under this split.
-            double ex = L[0] / a, ey = L[1] / b, ez = L[2] / c;
+            double ex = L[0] / a;
+            double ey = L[1] / b;
+            double ez = L[2] / c;
             // Surface area of one subdomain (∝ communication volume); pick the
             // split that minimizes it → most cubic cells along the real box.
             double surf = ex * ey + ey * ez + ez * ex;
@@ -115,12 +116,10 @@ int SpatialGrid::owner_of(double x, double y, double z) const
         int ci = static_cast<int>(w * dims_[d] / L_[d]);
         if (ci >= dims_[d])
             ci = dims_[d] - 1; // clamp the L⁻ boundary
-        if (ci < 0)
-            ci = 0;
+        ci = std::max(ci, 0);
         c[d] = ci;
     }
     return slot_of(c[0], c[1], c[2]);
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -15,13 +15,7 @@
 
 #include "atomiverse/cuda/gpw/internal/kpoint_basis.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Device workspace for multi-k χ^k density collocation.
@@ -72,11 +66,11 @@ class KpointCollocateDevice
     /// @brief Free device memory.
     void destroy();
 
-    bool built() const { return built_; }
-    int nk() const { return nk_; }
-    int nb() const { return nb_; }
-    long npts() const { return npts_; }
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] bool built() const { return built_; }
+    [[nodiscard]] int nk() const { return nk_; }
+    [[nodiscard]] int nb() const { return nb_; }
+    [[nodiscard]] long npts() const { return npts_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 
   private:
     cudaStream_t stream_ = nullptr;
@@ -89,7 +83,4 @@ class KpointCollocateDevice
     bool built_ = false;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

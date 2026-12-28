@@ -17,8 +17,8 @@ __global__ void evaluate_draws(const atv_test::CsvrCase* draws, double* results)
 TEST(Csvr, CsvrAlpha2MatchesHostAndShiftedGaussianNorm)
 {
     constexpr auto count = std::size(atv_test::csvr_cases);
-    atv_test::CsvrCase* draws;
-    double* results;
+    atv_test::CsvrCase* draws = nullptr;
+    double* results = nullptr;
     ATV_CUDA_CHECK(cudaMallocManaged(&draws, sizeof(atv_test::csvr_cases)));
     ATV_CUDA_CHECK(cudaMallocManaged(&results, count * sizeof(double)));
     std::copy_n(atv_test::csvr_cases, count, draws);

@@ -28,7 +28,12 @@ ATV_PERF_CASE(s, {"scf.tdhf",
     device.set_compute_force(false);
     cpu::scf::TDHF<cpu::scf::RHF> cpu_response{host};
     cuda::scf::TDHF<cuda::scf::RHF> gpu_response{device};
-    double cpu_total = 0, gpu_total = 0, cpu_time = 0, gpu_time = 0, ref = 0, value = 0;
+    double cpu_total = 0;
+    double gpu_total = 0;
+    double cpu_time = 0;
+    double gpu_time = 0;
+    double ref = 0;
+    double value = 0;
     auto run = [](auto& mf, auto& input, auto& response, double& total, double& elapsed) {
         using Clock = std::chrono::steady_clock;
         auto start = Clock::now();

@@ -35,10 +35,10 @@ __global__ void assemble_pulay_kernel(const prec_t* gram, prec_t* A, prec_t* rhs
     for (int i = 0; i < m; ++i)
         scale = fmax(scale, gram[i * (m + 1)]);
     A[idx] = row < m && col < m     ? gram[row + col * m] / (scale > 0 ? scale : 1)
-             : row == m && col == m ? prec_t(0)
-                                    : prec_t(-1);
+             : row == m && col == m ? static_cast<prec_t>(0)
+                                    : static_cast<prec_t>(-1);
     if (col == 0)
-        rhs[row] = row == m ? prec_t(-1) : prec_t(0);
+        rhs[row] = row == m ? static_cast<prec_t>(-1) : static_cast<prec_t>(0);
 }
 
 /// @brief On a singular/invalid solve select the most recent vector exactly.
@@ -53,8 +53,10 @@ __global__ void validate_pulay_kernel(const prec_t* lu, prec_t* c, const int* in
     for (int i = 0; i < dim; ++i)
         valid = valid && isfinite(c[i]) && isfinite(lu[i + i * dim]) && fabs(lu[i + i * dim]) >= 1e-14;
     if (!valid)
+    {
         for (int i = 0; i < m; ++i)
-            c[i] = i == latest ? prec_t(1) : prec_t(0);
+            c[i] = i == latest ? static_cast<prec_t>(1) : static_cast<prec_t>(0);
+    }
 }
 
 void check_solver(cusolverStatus_t status)

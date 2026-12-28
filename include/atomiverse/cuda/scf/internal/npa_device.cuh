@@ -22,7 +22,7 @@ class NpaDevice
     void build(const cpu::scf::internal::NpaBasis& basis);
     void evaluate(const SCFWorkspace& ws, const UhfBeta* beta);
     // Read only after the owning stream's final energy retrieval.
-    std::vector<std::array<double, 2>> result() const;
+    [[nodiscard]] std::vector<std::array<double, 2>> result() const;
 
   private:
     struct Batch

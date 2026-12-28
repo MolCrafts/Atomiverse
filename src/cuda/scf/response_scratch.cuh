@@ -10,7 +10,7 @@
 #include <string>
 namespace ATV::cuda::scf::internal
 {
-inline void check_library(int status, const char* operation)
+static inline void check_library(int status, const char* operation)
 {
     if (status)
         throw std::runtime_error(std::string(operation) + " failed with status " + std::to_string(status));
@@ -19,21 +19,30 @@ inline void check_library(int status, const char* operation)
 // Three Cartesian components of sqrt(2) P^T (C_occ^T r C_virt).
 // Scratch consists of three copies each of AO, occupied projection,
 // occupied-virtual projection and root moments.
-inline double* singlet_dipoles(const SCFWorkspace& ws, const int* offsets, cublasHandle_t blas, cudaStream_t stream,
-                               const double* P, int k, double* ao)
+static inline double* singlet_dipoles(const SCFWorkspace& ws, const int* offsets, cublasHandle_t blas,
+                                      cudaStream_t stream, const double* P, int k, double* ao)
 {
-    const int n = ws.n, o = ws.n_occ, v = n - o, n2 = n * n, m = o * v;
-    const double *co = ws.C, *cv = co + n * o;
-    constexpr auto N = CUBLAS_OP_N, T = CUBLAS_OP_T;
-    const double one = 1, zero = 0;
-    double *proj = ao + 3 * n2, *R = proj + 3 * n * o, *mu = R + 3 * m;
+    const int n = ws.n;
+    const int o = ws.n_occ;
+    const int v = n - o;
+    const int n2 = n * n;
+    const int m = o * v;
+    const double* co = ws.C;
+    const double* cv = co + n * o;
+    constexpr auto N = CUBLAS_OP_N;
+    constexpr auto T = CUBLAS_OP_T;
+    const double one = 1;
+    const double zero = 0;
+    double* proj = ao + 3 * n2;
+    double* R = proj + 3 * n * o;
+    double* mu = R + 3 * m;
     launch_position_integrals(ao, ws, offsets, stream);
     ATV_CUDA_CHECK(cudaGetLastError());
     check_library(cublasDgemmStridedBatched(blas, T, N, o, n, n, &one, co, n, 0, ao, n, n2, &zero, proj, o, o * n, 3),
                   "occupied projection");
     check_library(cublasDgemmStridedBatched(blas, N, N, o, v, n, &one, proj, o, o * n, cv, n, 0, &zero, R, o, m, 3),
                   "virtual projection");
-    const double scale = std::sqrt(2.);
+    const double scale = std::numbers::sqrt2;
     check_library(cublasDgemm(blas, T, N, k, 3, m, &scale, P, m, R, m, &zero, mu, k), "dipoles");
     return mu;
 }
@@ -49,7 +58,8 @@ struct ResponseScratch
         check_library(cublasSetStream(blas, stream), "cublasSetStream");
         check_library(cusolverDnCreate(&solver), "cusolverDnCreate");
         check_library(cusolverDnSetStream(solver, stream), "cusolverDnSetStream");
-        size_t free, total;
+        size_t free;
+        size_t total;
         ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
         if (count * sizeof(double) + ints * sizeof(int) + k * sizeof(Root) > free)
             throw std::length_error("CUDA response: insufficient device memory");

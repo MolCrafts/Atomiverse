@@ -24,13 +24,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 namespace
 {
@@ -47,12 +41,15 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
 {
     Mat3 F{};
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
-            F(a, b) = (a == b ? AccReal(1) : AccReal(0)) + strain(a, b);
+            F(a, b) = (a == b ? static_cast<AccReal>(1) : static_cast<AccReal>(0)) + strain(a, b);
+    }
 
     Mat3 cell = frame.box.cell();
     Mat3 cell_new;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
         {
             AccReal s = 0;
@@ -60,6 +57,7 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
                 s += F(i, k) * cell(k, j);
             cell_new(i, j) = s;
         }
+    }
     frame.box.set_cell(cell_new);
 
     auto x = frame.span(kAtom_x);
@@ -68,7 +66,9 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
     const int n = frame.nlocal();
     for (int a = 0; a < n; ++a)
     {
-        AccReal rx = x[a], ry = y[a], rz = z[a];
+        AccReal rx = x[a];
+        AccReal ry = y[a];
+        AccReal rz = z[a];
         x[a] = F(0, 0) * rx + F(0, 1) * ry + F(0, 2) * rz;
         y[a] = F(1, 0) * rx + F(1, 1) * ry + F(1, 2) * rz;
         z[a] = F(2, 0) * rx + F(2, 1) * ry + F(2, 2) * rz;
@@ -86,13 +86,13 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
     cpu::pw::internal::PWSetup prob;
     cpu::pw::internal::PWWorkspace ws;
     cpu::pw::internal::setup_pw_problem_fixed_basis(frame, reference, ecut_ry, k_mesh, prob, ws);
-    ws.mix_beta = AccReal(mix_beta);
+    ws.mix_beta = static_cast<AccReal>(mix_beta);
     ws.pulay_depth = pulay_depth;
 
     const int n_elec = prob.ions.n_elec;
     const bool use_smear = (smearing != ATV::electronic::Smearing::none);
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
-    int n_bands = spin_polarized ? std::max(std::max(n_alpha, n_beta), 1) : prob.n_bands;
+    int n_bands = spin_polarized ? std::max({n_alpha, n_beta, 1}) : prob.n_bands;
     if (use_smear)
     {
         // Match the reference SCF, including enough empty states in each
@@ -121,9 +121,11 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
             // with ONE chemical potential at fixed total electron count;
             // neither the reference occupations nor integer N_up/N_dn can
             // be reused when differentiating the Mermin free energy.
-            const AccReal width = AccReal(degauss) * AccReal(cpu::pw::rounded_units::rydberg_to_hartree);
+            const AccReal width =
+                static_cast<AccReal>(degauss) * static_cast<AccReal>(cpu::pw::rounded_units::rydberg_to_hartree);
             std::vector<std::vector<AccReal>> spectra(2 * n_kpts);
-            std::vector<AccReal> all_evals, all_weights;
+            std::vector<AccReal> all_evals;
+            std::vector<AccReal> all_weights;
             for (int spin = 0; spin < 2; ++spin)
             {
                 den.assemble_veff_spin(spin);
@@ -141,26 +143,31 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
                     }
                 }
             }
-            const AccReal mu = ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(n_elec), width,
-                                                                 smearing, mp_order, AccReal(1));
-            AccReal e_band = 0, entropy = 0;
+            const AccReal mu = ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(n_elec),
+                                                                 width, smearing, mp_order, static_cast<AccReal>(1));
+            AccReal e_band = 0;
+            AccReal entropy = 0;
             for (int spin = 0; spin < 2; ++spin)
+            {
                 for (int ik = 0; ik < n_kpts; ++ik)
                 {
                     const auto& ev = spectra[spin * n_kpts + ik];
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     const std::vector<AccReal> weights(ev.size(), weight);
-                    const auto fill =
-                        ATV::electronic::fill_occupations(ev, weights, mu, width, smearing, mp_order, AccReal(1));
+                    const auto fill = ATV::electronic::fill_occupations(ev, weights, mu, width, smearing, mp_order,
+                                                                        static_cast<AccReal>(1));
                     entropy += fill.entropy;
                     for (int band = 0; band < n_bands; ++band)
                         e_band += weight * ev[band] * fill.occ[band];
                 }
+            }
             const auto red = den.reduce_spin(static_cast<double>(vol_bohr));
             // The frozen input density supplies the double-counting terms;
             // only the band occupations are reoptimized at this geometry.
-            const AccReal e_one = e_band - AccReal(2) * AccReal(red.e_h) - AccReal(red.e_xc_int);
-            const AccReal energy = e_one + AccReal(red.e_h) + AccReal(red.e_xc) + prob.ions.ew_total - width * entropy;
+            const AccReal e_one =
+                e_band - static_cast<AccReal>(2) * static_cast<AccReal>(red.e_h) - static_cast<AccReal>(red.e_xc_int);
+            const AccReal energy = e_one + static_cast<AccReal>(red.e_h) + static_cast<AccReal>(red.e_xc) +
+                                   prob.ions.ew_total - width * entropy;
             return static_cast<double>(energy) / cpu::pw::rounded_units::rydberg_to_hartree;
         }
 
@@ -182,10 +189,12 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
         }
 
         const auto s = den.reduce_spin(static_cast<double>(vol_bohr));
-        auto terms = cpu::pw::internal::combine_energy_terms(e_band, AccReal(s.e_h), AccReal(s.e_xc_int),
-                                                             AccReal(s.e_loc), AccReal(s.e_xc), prob.ions.ew_total);
-        terms.e_one = e_band - AccReal(2.0) * AccReal(s.e_h) - AccReal(s.e_xc_int);
-        terms.total = terms.e_one + AccReal(s.e_h) + AccReal(s.e_xc) + prob.ions.ew_total;
+        auto terms = cpu::pw::internal::combine_energy_terms(
+            e_band, static_cast<AccReal>(s.e_h), static_cast<AccReal>(s.e_xc_int), static_cast<AccReal>(s.e_loc),
+            static_cast<AccReal>(s.e_xc), prob.ions.ew_total);
+        terms.e_one =
+            e_band - static_cast<AccReal>(2.0) * static_cast<AccReal>(s.e_h) - static_cast<AccReal>(s.e_xc_int);
+        terms.total = terms.e_one + static_cast<AccReal>(s.e_h) + static_cast<AccReal>(s.e_xc) + prob.ions.ew_total;
         return static_cast<double>(terms.total) / cpu::pw::rounded_units::rydberg_to_hartree;
     }
 
@@ -195,11 +204,12 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
     den.assemble_veff();
 
     AccReal e_band = 0;
-    AccReal entropy_sum = AccReal(0);
+    auto entropy_sum = static_cast<AccReal>(0);
 
     if (use_smear)
     {
-        const AccReal degauss_ha = AccReal(degauss) * AccReal(cpu::pw::rounded_units::rydberg_to_hartree);
+        const AccReal degauss_ha =
+            static_cast<AccReal>(degauss) * static_cast<AccReal>(cpu::pw::rounded_units::rydberg_to_hartree);
 
         std::vector<std::vector<AccReal>> evals_k(static_cast<std::size_t>(n_kpts));
         for (int ik = 0; ik < n_kpts; ++ik)
@@ -225,8 +235,8 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
                 all_weights.push_back(w);
             }
         }
-        const AccReal mu_ha =
-            ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(n_elec), degauss_ha, smearing, mp_order);
+        const AccReal mu_ha = ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(n_elec),
+                                                                degauss_ha, smearing, mp_order);
 
         for (int ik = 0; ik < n_kpts; ++ik)
         {
@@ -244,7 +254,8 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
 
         const auto s = den.reduce(static_cast<double>(vol_bohr));
         const auto terms = cpu::pw::internal::combine_energy_terms(
-            e_band, AccReal(s.e_h), AccReal(s.e_xc_int), AccReal(s.e_loc), AccReal(s.e_xc), prob.ions.ew_total);
+            e_band, static_cast<AccReal>(s.e_h), static_cast<AccReal>(s.e_xc_int), static_cast<AccReal>(s.e_loc),
+            static_cast<AccReal>(s.e_xc), prob.ions.ew_total);
         const AccReal e_ha = terms.total + (-degauss_ha * entropy_sum);
         return static_cast<double>(e_ha) / cpu::pw::rounded_units::rydberg_to_hartree;
     }
@@ -255,12 +266,13 @@ double nscf_energy_ry(const cpu::Frame& frame, cpu::pw::internal::PWStrainRefere
         solver.solve(ws.eigenvalues, 40, band_tolerance, false, 0);
         const AccReal weight = prob.mesh.kg.weights[ik];
         for (int b = 0; b < n_bands; ++b)
-            e_band += weight * ws.eigenvalues[b] * AccReal(2);
+            e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
     }
 
     const auto s = den.reduce(static_cast<double>(vol_bohr));
-    const auto terms = cpu::pw::internal::combine_energy_terms(e_band, AccReal(s.e_h), AccReal(s.e_xc_int),
-                                                               AccReal(s.e_loc), AccReal(s.e_xc), prob.ions.ew_total);
+    const auto terms = cpu::pw::internal::combine_energy_terms(
+        e_band, static_cast<AccReal>(s.e_h), static_cast<AccReal>(s.e_xc_int), static_cast<AccReal>(s.e_loc),
+        static_cast<AccReal>(s.e_xc), prob.ions.ew_total);
     return static_cast<double>(terms.total) / cpu::pw::rounded_units::rydberg_to_hartree;
 }
 
@@ -271,9 +283,11 @@ std::array<double, 6> pw_stress_from_state(const cpu::Frame& frame, const PW& me
                                            int n_alpha, int n_beta)
 {
     const bool spin_polarized = method.spin_polarized();
-    const auto stream = density.stream();
+    auto* const stream = density.stream();
     const int nr = density.nr();
-    std::vector<double> rho, rho_a, rho_b;
+    std::vector<double> rho;
+    std::vector<double> rho_a;
+    std::vector<double> rho_b;
     if (spin_polarized)
     {
         rho_a.resize(nr);
@@ -301,13 +315,14 @@ std::array<double, 6> pw_stress_from_state(const cpu::Frame& frame, const PW& me
     // Hellmann–Feynman strain-FD of the NSCF free/total energy (one SCF).
     // Same step as CPU `pw_stress_analytic_impl`.
     constexpr double h = 2e-3;
-    const double vol = static_cast<double>(frame.box.volume());
+    const auto vol = frame.box.volume();
     const double ry_to_ev = cpu::pw::rounded_units::rydberg_to_ev;
 
     std::array<double, 6> stress{};
     for (int v = 0; v < 6; ++v)
     {
-        int a = 0, b = 0;
+        int a = 0;
+        int b = 0;
         voigt_pair(v, a, b);
         Mat3 ep = Mat3{};
         Mat3 em = Mat3{};
@@ -341,7 +356,4 @@ std::array<double, 6> pw_stress_from_state(const cpu::Frame& frame, const PW& me
     return stress;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

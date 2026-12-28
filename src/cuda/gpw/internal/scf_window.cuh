@@ -119,7 +119,7 @@ class ScfWindow
         while (consumed_ < end)
         {
             const auto& slot = slots_[consumed_++ % capacity];
-            terminal_ |= !slot.enabled;
+            terminal_ |= slot.enabled == 0;
             while (printed_ < slot.count)
             {
                 slot.rows[printed_ % chunk].print(printed_);

@@ -27,11 +27,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 namespace
 {
@@ -122,7 +118,9 @@ __global__ void kick_bias(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mi
     if (i >= n || state_frozen(fault))
         return;
     const SllodFlow& flow = d->flow;
-    double ux = vx[i], uy = vy[i], uz = vz[i];
+    double ux = vx[i];
+    double uy = vy[i];
+    double uz = vz[i];
     ATV::md::sllod_apply_bias(ux, uy, uz, load_position(x, xc, i), load_position(y, yc, i), load_position(z, zc, i),
                               flow.h, flow.grad_u, 0.0);
     vx[i] = static_cast<mixed_t>(ux);
@@ -159,9 +157,9 @@ __global__ void measure_thermostat(mixed_t* __restrict__ vx, mixed_t* __restrict
     double val = 0;
     if (i < n)
     {
-        double ux = static_cast<double>(vx[i]);
-        double uy = static_cast<double>(vy[i]);
-        double uz = static_cast<double>(vz[i]);
+        auto ux = static_cast<double>(vx[i]);
+        auto uy = static_cast<double>(vy[i]);
+        auto uz = static_cast<double>(vz[i]);
         if constexpr (Kick)
         {
             const double kick = 0.5 * chain.dt * chain.ftm2v / static_cast<double>(mass[i]);
@@ -176,7 +174,9 @@ __global__ void measure_thermostat(mixed_t* __restrict__ vx, mixed_t* __restrict
             uz = static_cast<double>(vz[i]);
         }
         const SllodFlow& flow = d->flow;
-        double bx, by, bz;
+        double bx;
+        double by;
+        double bz;
         ATV::md::sllod_deform_bias(load_position(x, xc, i), load_position(y, yc, i), load_position(z, zc, i),
                                    flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
         const double px = ux - bx;
@@ -285,7 +285,9 @@ __global__ void flip_box(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __
         double pz = load_position(z, zc, i);
         // Null h_rate suppresses the velocity jump: the flip moves positions
         // only.
-        double ux = 0, uy = 0, uz = 0;
+        double ux = 0;
+        double uy = 0;
+        double uz = 0;
         int shift[3];
         ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flipped.h, flipped.h_inv, nullptr, shift);
         add_image_shift(image, i, shift);
@@ -346,7 +348,9 @@ __global__ void shift_edge(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* 
     double px = load_position(x, xc, i);
     double py = load_position(y, yc, i);
     double pz = load_position(z, zc, i);
-    double ux = vx[i], uy = vy[i], uz = vz[i];
+    double ux = vx[i];
+    double uy = vy[i];
+    double uz = vz[i];
     int lattice[3];
     ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow.h, flow.h_inv, flow.h_rate, lattice);
     add_image_shift(image, i, lattice);
@@ -435,8 +439,10 @@ void NvtSllod::build(const BuildContext& ctx)
     }
     std::vector<double> chain(3 * static_cast<std::size_t>(tchain_), 0.0);
     if (state_->ndof > 0)
+    {
         ATV::md::sllod_chain_masses(chain.data() + 2 * tchain_, tchain_, static_cast<double>(state_->ndof),
                                     ctx.runtime.units.boltzmann_constant() * T_, tau_);
+    }
     state_->mass0 = chain[2 * tchain_];
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->device, sizeof(Device)));
     ATV_CUDA_CHECK(cudaMemcpy(state_->device, &host, sizeof(Device), cudaMemcpyHostToDevice));
@@ -445,7 +451,7 @@ void NvtSllod::build(const BuildContext& ctx)
     armed_ = true;
 }
 
-void NvtSllod::destroy(const DestroyContext&)
+void NvtSllod::destroy(const DestroyContext& /*ctx*/)
 {
     if (state_)
         state_->release();
@@ -488,7 +494,7 @@ void NvtSllod::before_launch(const LaunchContext& ctx)
 
 void NvtSllod::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const auto& a = frame.atoms;
     const int n = frame.n_local();
@@ -510,7 +516,7 @@ void NvtSllod::launch(const LaunchContext& ctx)
                           ctx.runtime.units.velocity_impulse.scale(),
                           ctx.runtime.units.kinetic_energy.scale()};
     const int grid = cuda::grid_size(n);
-    auto scale = [&]() {
+    auto scale = [&] {
         scale_peculiar<<<grid, block, 0, stream>>>(a.vx, a.vy, a.vz, a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, d, n,
                                                    frame.force_fault);
     };
@@ -559,13 +565,13 @@ void NvtSllod::launch(const LaunchContext& ctx)
     {
         advance_box<<<1, 1, 0, stream>>>(frame.box, d, frame.force_fault);
         if (dir_ < 3)
+        {
             shift_edge<<<cuda::grid_size(n_all), block, 0, stream>>>(a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx,
                                                                      a.vy, a.vz, a.image, d, dir_, n, n_all,
                                                                      frame.force_fault);
+        }
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

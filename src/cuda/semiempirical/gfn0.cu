@@ -68,8 +68,10 @@ __global__ void occupied_levels(System s)
     if (i < s.occupied && !*s.error)
         atomicAdd(s.energy, 2 * s.eps[i] * kGfn0EvToAu);
     if constexpr (Grad)
+    {
         if (i < s.m * s.occupied)
             s.w[i] = *s.error ? 0.0 : s.h[i] * s.eps[i / s.m] * kGfn0EvToAu;
+    }
 }
 
 __global__ void validate(System s, bool forces)
@@ -123,7 +125,7 @@ struct GFN0::Workspace
             cusolverDnDestroy(solver);
         if (blas)
             cublasDestroy(blas);
-        for (auto ptr : allocations)
+        for (auto* ptr : allocations)
             cudaFree(ptr);
     }
     template <class T>
@@ -144,7 +146,7 @@ struct GFN0::Workspace
             throw std::invalid_argument("GFN0 requires a nonempty Frame with charges");
         if (!ctx.frame.atoms.atomic_number)
             throw std::invalid_argument(std::string("GFN0 needs species. ") + atom_field_how_to("atomic_number"));
-        auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         std::vector<int> z(n);
         ATV_CUDA_CHECK(
             cudaMemcpyAsync(z.data(), ctx.frame.atoms.atomic_number, n * sizeof(int), cudaMemcpyDeviceToHost, stream));
@@ -153,11 +155,14 @@ struct GFN0::Workspace
         const auto electrons = basis::resolve_elements(z, charge, elements);
         const auto basis_set = orbitals(elements);
         if (electrons <= 0 || electrons % 2 || electrons / 2 > static_cast<std::int64_t>(basis_set.size()))
+        {
             throw std::invalid_argument("GFN0 requires a positive closed-shell "
                                         "occupation within the basis");
+        }
         if (basis_set.size() > std::numeric_limits<int>::max() / basis_set.size())
             throw std::length_error("GFN0 dense matrix index overflow");
-        const int m = basis_set.size(), d = n + 1;
+        const int m = basis_set.size();
+        const int d = n + 1;
         s.n = n;
         s.m = m;
         s.charge = charge;
@@ -182,11 +187,11 @@ struct GFN0::Workspace
         s.eps = allocate<double>(m);
         s.error = allocate<int>(1);
         ATV_CUDA_CHECK(cudaMemsetAsync(s.error, 0, sizeof(int), stream));
-        for (auto ptr : {&s.j, &s.jd})
+        for (auto* ptr : {&s.j, &s.jd})
             *ptr = allocate<double>(d * d);
-        for (auto ptr : {&s.q, &s.qd, &s.adj, &s.ad})
+        for (auto* ptr : {&s.q, &s.qd, &s.adj, &s.ad})
             *ptr = allocate<double>(d);
-        for (auto ptr : {&s.h, &s.overlap, &s.p, &s.w})
+        for (auto* ptr : {&s.h, &s.overlap, &s.p, &s.w})
             *ptr = allocate<double>(m * m);
         double* pointers[] = {s.j, s.jd, s.q, s.qd, s.adj, s.ad, s.overlap};
         batch = allocate(7, pointers);
@@ -222,8 +227,11 @@ struct GFN0::Workspace
     template <bool Grad>
     void evaluate(Frame frame, const Box& box, cudaStream_t stream)
     {
-        int n = s.n, m = s.m, o = s.occupied;
-        int blocks = (n + 127) / 128, rows = (n + 3) / 4;
+        int n = s.n;
+        int m = s.m;
+        int o = s.occupied;
+        int blocks = (n + 127) / 128;
+        int rows = (n + 3) / 4;
         dim3 orbitals_grid((m + 3) / 4, m);
         ATV_CUDA_CHECK(cudaMemsetAsync(s.energy, 0, sizeof(double), stream));
         if constexpr (Grad)
@@ -244,7 +252,9 @@ struct GFN0::Workspace
 
         library(cusolverDnDpotrfBatched(solver, CUBLAS_FILL_MODE_LOWER, m, batch + 6, m, info + 2, 1));
         check_info<<<1, 1, 0, stream>>>(s.error, info + 2, 3);
-        const double one = 1, two = 2, zero = 0;
+        const double one = 1;
+        const double two = 2;
+        const double zero = 0;
         auto triangular = [&](double* x, cublasSideMode_t side, cublasOperation_t op) {
             library(cublasDtrsm(blas, side, CUBLAS_FILL_MODE_LOWER, op, CUBLAS_DIAG_NON_UNIT, m, m, &one, s.overlap, m,
                                 x, m));
@@ -291,18 +301,22 @@ void GFN0::build(const BuildContext& ctx)
 }
 void GFN0::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime, ctx.frame);
     if (ctx.forces_requested)
+    {
         work_->evaluate<true>(scope.frame(), ctx.runtime.host_box, stream);
+    }
     else
+    {
         work_->evaluate<false>(scope.frame(), ctx.runtime.host_box, stream);
+    }
     scope.publish();
 }
 void GFN0::on_retrieve(const BuildContext& ctx)
 {
     clear_results_();
-    int error;
+    int error = 0;
     ATV_CUDA_CHECK(cudaMemcpy(&error, work_->s.error, sizeof(int), cudaMemcpyDeviceToHost));
     if (error)
     {
@@ -322,13 +336,15 @@ void GFN0::on_retrieve(const BuildContext& ctx)
         std::vector<double> gradient(3 * s.n);
         ATV_CUDA_CHECK(cudaMemcpy(gradient.data(), s.grad, gradient.size() * sizeof(double), cudaMemcpyDeviceToHost));
         for (int i = 0; i < s.n; ++i)
+        {
             for (int k = 0; k < 3; ++k)
                 standalone_forces_[3 * i + k] = kForceScale * gradient[k * s.n + i];
+        }
     }
     ATV_CUDA_CHECK(cudaMemcpy(&energy_, s.energy, sizeof(double), cudaMemcpyDeviceToHost));
     energy_ *= units::kHartreeInEv;
     charges_ = std::move(charges);
     accept_results_(ctx);
 }
-void GFN0::destroy(const DestroyContext&) { work_.reset(); }
+void GFN0::destroy(const DestroyContext& /*ctx*/) { work_.reset(); }
 } // namespace ATV::cuda::semiempirical

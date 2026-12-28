@@ -93,11 +93,11 @@ class MultiGpu
             c.units = units_;
     }
     /// @brief The engine's unit style.
-    const units::UnitSystem& units() const noexcept { return units_; }
+    [[nodiscard]] const units::UnitSystem& units() const noexcept { return units_; }
 
-    int count() const { return dm_.count(); }
-    const DeviceManager& devices() const { return dm_; }
-    const SpatialGrid& domain() const { return *grid_; }
+    [[nodiscard]] int count() const { return dm_.count(); }
+    [[nodiscard]] const DeviceManager& devices() const { return dm_; }
+    [[nodiscard]] const SpatialGrid& domain() const { return *grid_; }
 
     /// @brief Split `global` by owner slab and materialize each subdomain on
     ///        its GPU. Frees any prior frames. Setup: synchronizes.
@@ -114,13 +114,13 @@ class MultiGpu
     void partition(const cpu::Frame& global, double ghost_headroom = 0.5, double migrate_headroom = 0.1);
 
     /// Owned atom count on subdomain `slot` (reads the device: waits for it).
-    int n_local(int slot) const;
+    [[nodiscard]] int n_local(int slot) const;
     /// Ghost atom count on subdomain `slot` (reads the device: waits for it).
-    int n_ghost(int slot) const;
+    [[nodiscard]] int n_ghost(int slot) const;
     /// The device frame for `slot` (owned in [0,n_local), ghosts in [n_local,
     /// n_local+n_ghost)). On more than one GPU its host counts are reserves;
     /// the live counts are `row_counts` on the device.
-    const cuda::Frame& frame(int slot) const { return frames_[slot]; }
+    [[nodiscard]] const cuda::Frame& frame(int slot) const { return frames_[slot]; }
     /// Wait until every device has finished the work enqueued so far.
     void synchronize() const;
 
@@ -198,7 +198,7 @@ class MultiGpu
 
     /// Total potential energy of the last `compute_bonded_forces` or
     /// `compute_forces(true)` (summed across subdomains).
-    double bonded_energy() const { return bonded_energy_; }
+    [[nodiscard]] double bonded_energy() const { return bonded_energy_; }
 
     /// Enable special-bonds exclusion (1-2/1-3/1-4 fully excluded) on every
     /// subdomain's pair style. The exclusion lists are rebuilt on the device
@@ -305,7 +305,7 @@ class MultiGpu
     void enable_profiling(ProfileLevel level);
     /// @brief The profile of the runs since `enable_profiling`.
     /// @return The profile (complete when a run returns).
-    const Profile& profile() const noexcept { return profile_; }
+    [[nodiscard]] const Profile& profile() const noexcept { return profile_; }
     /// Most GPUs a profiled run brackets.
     static constexpr int kMaxProfiledDevices = 64;
 
@@ -400,7 +400,7 @@ class MultiGpu
     /// Build the per-slot pair style over the published neighbor list and
     /// republish the device exclusion lists (setup only).
     void build_pairs_();
-    cudaStream_t stream_(int slot) const { return static_cast<cudaStream_t>(dm_.stream(slot)); }
+    [[nodiscard]] cudaStream_t stream_(int slot) const { return static_cast<cudaStream_t>(dm_.stream(slot)); }
 
     DeviceManager dm_;
     std::unique_ptr<SpatialGrid> grid_;

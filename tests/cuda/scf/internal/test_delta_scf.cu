@@ -12,7 +12,7 @@ TEST(DeltaScf, SelectBreaksTiesByOriginalIndexAndRefreshesOnlyMom)
 {
     // Promote e0 to e1. A 45-degree rotation has equal projections.
     // A subsequent 75-degree rotation from e1 distinguishes live and frozen.
-    cublasHandle_t handle;
+    cublasHandle_t handle = nullptr;
     ASSERT_EQ(cublasCreate(&handle), CUBLAS_STATUS_SUCCESS);
     for (auto style : {cpu::scf::MomStyle::MOM, cpu::scf::MomStyle::IMOM})
     {
@@ -29,13 +29,14 @@ TEST(DeltaScf, SelectBreaksTiesByOriginalIndexAndRefreshesOnlyMom)
         ATV_CUDA_CHECK(cudaMemcpy(p, identity, sizeof(identity), cudaMemcpyHostToDevice));
         delta.promote(handle, ws, beta, 0, 1);
         double x = std::sqrt(0.5);
-        double first[] = {x, x, -x, x}, second[] = {std::sin(1.31), std::cos(1.31), -std::cos(1.31), std::sin(1.31)};
+        double first[] = {x, x, -x, x};
+        double second[] = {std::sin(1.31), std::cos(1.31), -std::cos(1.31), std::sin(1.31)};
         for (auto* C : {first, second})
         {
             ATV_CUDA_CHECK(cudaMemcpy(p + 14, C, sizeof(first), cudaMemcpyHostToDevice));
             ATV_CUDA_CHECK(cudaMemcpy(p + 18, C, sizeof(first), cudaMemcpyHostToDevice));
-            auto* occupied = delta.select(0, handle, p + 14, p + 18, ws.S);
-            double value;
+            const auto* occupied = delta.select(0, handle, p + 14, p + 18, ws.S);
+            double value = 0.0;
             ATV_CUDA_CHECK(cudaMemcpy(&value, occupied, sizeof(double), cudaMemcpyDeviceToHost));
             EXPECT_DOUBLE_EQ(value, C[C == first || style == cpu::scf::MomStyle::MOM ? 0 : 2]);
         }

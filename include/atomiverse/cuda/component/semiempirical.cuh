@@ -9,9 +9,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Semiempirical electronic structure (GFN-xTB, DFTB).
@@ -26,10 +24,10 @@ class Semiempirical : public Component
   public:
     /// @brief An electronic method reports under Electronic.
     /// @return `ProfileCategory::electronic`.
-    ProfileCategory profile_category() const override { return ProfileCategory::electronic; }
-    bool provides_energy() const override { return true; }
-    bool provides_force() const override { return true; }
-    bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::electronic; }
+    [[nodiscard]] bool provides_energy() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
 
     /// @brief Overwrite energy and charges; keep the forces of the Frame.
     /// @param frame Geometry in, results out, in Frame units. A failed
@@ -43,11 +41,11 @@ class Semiempirical : public Component
     /// @brief Last energy, equal to the value added to the Frame.
     /// @return Energy in the units of the last Frame [eV without units]; NaN
     ///         before the first evaluation and after a failed one.
-    double last_energy() const { return energy_ * energy_scale_; }
+    [[nodiscard]] double last_energy() const { return energy_ * energy_scale_; }
     /// @brief Last gross atomic charges.
     /// @return Charges [e] in Frame order, valid until the next evaluation;
     ///         empty before the first evaluation and after a failed one.
-    std::span<const double> last_charges() const { return charges_; }
+    [[nodiscard]] std::span<const double> last_charges() const { return charges_; }
 
   protected:
     /// @brief Drop the last results: energies read as NaN, charges as empty.
@@ -71,5 +69,4 @@ class Semiempirical : public Component
     void evaluate_alone_(cpu::Frame& frame, bool forces);
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

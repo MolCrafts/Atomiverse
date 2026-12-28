@@ -3,9 +3,7 @@
 
 #include "atomiverse/cuda/potentials/dihedral.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 const std::vector<int>& Dihedral::select_owned_tuples(const LaunchContext& /*ctx*/, int n_tuples,
@@ -20,5 +18,4 @@ const std::vector<int>& Dihedral::select_owned_tuples(const LaunchContext& /*ctx
     return owned_;
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

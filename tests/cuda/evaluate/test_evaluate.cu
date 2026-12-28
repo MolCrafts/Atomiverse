@@ -33,9 +33,9 @@ class FailingEvaluator : public cuda::Component
 {
   public:
     explicit FailingEvaluator(std::string label = "failing_evaluator") : label_(std::move(label)) {}
-    std::string name() const override { return label_; }
-    bool provides_energy() const override { return true; }
-    bool provides_force() const override { return true; }
+    [[nodiscard]] std::string name() const override { return label_; }
+    [[nodiscard]] bool provides_energy() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
     void build(const cuda::BuildContext& ctx) override
     {
         ++builds;
@@ -55,7 +55,7 @@ class FailingEvaluator : public cuda::Component
         if (fail_launch)
             throw std::runtime_error("evaluate launch failure");
     }
-    void destroy(const cuda::DestroyContext&) override
+    void destroy(const cuda::DestroyContext& /*ctx*/) override
     {
         ++destroys;
         ATV_CUDA_CHECK(cudaFree(workspace));
@@ -79,8 +79,10 @@ std::uint64_t site_calls(const Profile& profile, const std::string& component)
 {
     std::uint64_t calls = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         if (profile.key(static_cast<SiteId>(i)).component == component)
             calls += profile.stat(static_cast<SiteId>(i)).calls;
+    }
     return calls;
 }
 
@@ -94,10 +96,10 @@ class ColumnSource final : public cuda::Component
 {
   public:
     explicit ColumnSource(bool updates) : updates_(updates) {}
-    std::string name() const override { return "column_source"; }
-    bool provides_energy() const override { return true; }
-    bool updates_owned_charges() const override { return updates_; }
-    void launch(const cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "column_source"; }
+    [[nodiscard]] bool provides_energy() const override { return true; }
+    [[nodiscard]] bool updates_owned_charges() const override { return updates_; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override {}
 
   private:
     bool updates_;
@@ -117,8 +119,10 @@ TEST(Evaluate, RunAddsOnlyTheColumnsItComputed)
         eval.run(frame);
         std::string added;
         for (const char* key : optional)
+        {
             if (!frame.block("atoms").unset(key))
                 added += std::string(key) + " ";
+        }
         return added;
     };
     EXPECT_EQ(run(false, false), "");
@@ -206,7 +210,8 @@ INSTANTIATE_TEST_SUITE_P(BuildOrLaunch, Evaluate, ::testing::Bool());
 
 TEST(Evaluate, RunContinuesCleanupWhenDestroyFailsAndKeepsLaunchError)
 {
-    FailingEvaluator earlier("earlier"), failing;
+    FailingEvaluator earlier("earlier");
+    FailingEvaluator failing;
     cuda::Evaluate evaluator;
     evaluator.on(evaluate::Phase::evaluate).add_ref(earlier, -1);
     evaluator.set_evaluator_ref(failing);

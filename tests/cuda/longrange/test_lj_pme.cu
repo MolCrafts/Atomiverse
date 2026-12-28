@@ -29,7 +29,8 @@ TEST(PairLJPME, LaunchMatchesCpuWithExcludedAndScaledPairs)
     const std::array<double, 3> special = {0, 0, .5};
     for (auto part : {LJPart::real, LJPart::reciprocal, LJPart::full})
     {
-        cpu::Frame host(5), gpu(5);
+        cpu::Frame host(5);
+        cpu::Frame gpu(5);
         for (auto* f : {&host, &gpu})
         {
             f->box = cpu::Box::orthorhombic(12, 13, 14);

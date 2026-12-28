@@ -44,15 +44,19 @@ __global__ void gather(const NpaBlock* blocks, const int* rows, const double* we
     const auto g = blocks[b];
     for (int ij = threadIdx.x; ij < r * r; ij += blockDim.x)
     {
-        double s = 0, q = 0;
+        double s = 0;
+        double q = 0;
         for (int m = 0; m < g.d; ++m)
+        {
             for (int k = 0; k < g.d; ++k)
             {
                 const double w = weights[g.weight + m * g.d + k];
-                const int a = rows[g.start + ij % r * g.d + m], c = rows[g.start + ij / r * g.d + k];
+                const int a = rows[g.start + ij % r * g.d + m];
+                const int c = rows[g.start + ij / r * g.d + k];
                 s += w * overlap[a + n * c];
                 q += w * density[a + n * c];
             }
+        }
         metric[b * r * r + ij] = s;
         p[b * r * r + ij] = q;
     }
@@ -83,14 +87,17 @@ __global__ void scatter(const NpaBlock* blocks, const int* indices, int n, int r
         atomicOr(error, 1);
     for (int t = threadIdx.x; t < r * r * g.d; t += blockDim.x)
     {
-        const int m = t % g.d, i = t / g.d % r, j = t / g.d / r;
+        const int m = t % g.d;
+        const int i = t / g.d % r;
+        const int j = t / g.d / r;
         const int k = r - 1 - j;
         const double e = occ[b * r + k];
         if (!isfinite(e) ||
             (j > 0 && (j == g.core || j == g.minimal) && occ[b * r + k + 1] - e <= Basis::occupation_tolerance))
             atomicOr(error, 4);
         const double w = j >= g.core && j < g.minimal ? e : 1.;
-        const int row = indices[g.start + i * g.d + m], col = indices[n + g.start + j * g.d + m];
+        const int row = indices[g.start + i * g.d + m];
+        const int col = indices[n + g.start + j * g.d + m];
         x[row + n * col] = w * v[b * r * r + i + r * k];
     }
 }
@@ -100,7 +107,7 @@ __global__ void squared_residual(double* gram, int n)
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n * n)
     {
-        const double e = gram[i] - double(i % n == i / n);
+        const double e = gram[i] - static_cast<double>(i % n == i / n);
         gram[i] = e * e;
     }
 }
@@ -110,8 +117,10 @@ __global__ void populations(const int* offsets, const int* columns, const double
                             int nb, double* out, const int* error, const double* norm_squared)
 {
     __shared__ Sum::TempStorage storage;
-    const int atom = blockIdx.x, spin = blockIdx.y;
-    const int start = offsets[atom], count = offsets[atom + 1] - start;
+    const int atom = blockIdx.x;
+    const int spin = blockIdx.y;
+    const int start = offsets[atom];
+    const int count = offsets[atom + 1] - start;
     const int first = blockIdx.z * occupied_tile;
     const int occupied = spin ? nb : na;
     const int width = min(occupied_tile, occupied - first);
@@ -125,9 +134,13 @@ __global__ void populations(const int* offsets, const int* columns, const double
     if (threadIdx.x == 0)
     {
         if (gridDim.z == 1)
+        {
             out[atom * gridDim.y + spin] = total;
+        }
         else if (width > 0)
+        {
             atomicAdd(out + atom * gridDim.y + spin, total);
+        }
         if (!atom && !spin && !blockIdx.z)
         {
             constexpr double tol = Basis::orthogonality_tolerance;
@@ -179,9 +192,10 @@ void NpaDevice::build(cpu::scf::BasisSet basis, const std::vector<int>& species,
 
 void NpaDevice::build(const Basis& basis)
 {
-    const int n = n_ = basis.dimension, nn = n * n;
+    const int n = n_ = basis.dimension;
+    const int nn = n * n;
     atoms_ = basis.species.size();
-    auto stream = static_cast<cudaStream_t>(ctx_.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx_.stream);
     std::vector<NpaBlock> blocks;
     std::vector<double> weights;
     // Three n-element maps (AO rows, scatter targets, columns by atom),
@@ -194,8 +208,10 @@ void NpaDevice::build(const Basis& basis)
     {
         starts.push_back(offset);
         for (const auto& row : g.radial)
+        {
             for (int a : row)
                 indices[offset++] = a;
+        }
     }
     int col = 0;
     for (int space = 0; space < 3; ++space)
@@ -205,13 +221,17 @@ void NpaDevice::build(const Basis& basis)
         {
             const auto& g = basis.groups[i];
             int pos = starts[i];
-            for (int j = 0; j < int(g.radial.size()); ++j)
+            for (int j = 0; j < static_cast<int>(g.radial.size()); ++j)
+            {
                 for (size_t m = 0; m < g.radial[j].size(); ++m, ++pos)
+                {
                     if (g.space(j) == space)
                     {
                         owners[g.atom].push_back(col);
                         indices[n + pos] = col++;
                     }
+                }
+            }
         }
         spaces_[space].n = col - first;
     }
@@ -229,15 +249,18 @@ void NpaDevice::build(const Basis& basis)
     for (int i : order)
     {
         const auto& g = basis.groups[i];
-        const int r = g.radial.size(), d = g.radial.front().size();
+        const int r = g.radial.size();
+        const int d = g.radial.front().size();
         if (batches_.empty() || batches_.back().order != r)
-            batches_.push_back({int(blocks.size()), 0, r});
+            batches_.push_back({static_cast<int>(blocks.size()), 0, r});
         ++batches_.back().count;
-        blocks.push_back({starts[i], int(weights.size()), d, g.core, g.minimal});
+        blocks.push_back({starts[i], static_cast<int>(weights.size()), d, g.core, g.minimal});
         const auto& w = Basis::angular_weights(g.l);
         for (int m = 0; m < d; ++m)
+        {
             for (int k = 0; k < d; ++k)
-                weights.push_back((basis.spherical ? double(m == k) : w(m, k)) / (2 * g.l + 1));
+                weights.push_back((basis.spherical ? static_cast<double>(m == k) : w(m, k)) / (2 * g.l + 1));
+        }
     }
     auto upload = [&](auto*& dst, const auto& src) {
         const auto bytes = src.size() * sizeof(*dst);
@@ -278,23 +301,40 @@ void NpaDevice::build(const Basis& basis)
         ws.C = scratch_ + 6 * nn;
         ws.eig = scratch_ + 9 * nn;
         if (ws.n > linalg::EigenSolver::library_limit)
+        {
             gram_blocks_[i] = linalg::EigenSolver::jacobi_blocks(ws.n);
+        }
         else
+        {
             gram_[i].build(ctx_, ws);
+        }
     }
 }
 
 void NpaDevice::evaluate(const SCFWorkspace& ws, const UhfBeta* beta)
 {
-    const int n = n_, nn = n * n, na = ws.n_occ, nb = beta ? beta->n_occ : na;
-    auto stream = static_cast<cudaStream_t>(ctx_.stream);
-    double *alpha = scratch_, *down = beta ? alpha + nn : alpha, *x = alpha + 2 * nn, *q = x + nn, *s = q + nn,
-           *p = s + nn, *u = p + nn, *tmp = u + nn, *v = tmp + nn, *eig = v + nn;
+    const int n = n_;
+    const int nn = n * n;
+    const int na = ws.n_occ;
+    const int nb = beta ? beta->n_occ : na;
+    auto* stream = static_cast<cudaStream_t>(ctx_.stream);
+    double* alpha = scratch_;
+    double* down = beta ? alpha + nn : alpha;
+    double* x = alpha + 2 * nn;
+    double* q = x + nn;
+    double* s = q + nn;
+    double* p = s + nn;
+    double* u = p + nn;
+    double* tmp = u + nn;
+    double* v = tmp + nn;
+    double* eig = v + nn;
     int* error = info_ + n;
     ATV_CUDA_CHECK(cudaMemsetAsync(error, 0, sizeof(int), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(x, 0, nn * sizeof(double), stream));
-    constexpr double one = 1, zero = 0;
-    constexpr auto N = CUBLAS_OP_N, T = CUBLAS_OP_T;
+    constexpr double one = 1;
+    constexpr double zero = 0;
+    constexpr auto N = CUBLAS_OP_N;
+    constexpr auto T = CUBLAS_OP_T;
     // q holds SDS until radial scatter completes. Only the occupied
     // products must survive through the final NAO projections.
     auto occupied = [&](const double* c, int k, double* sf, double factor, double add) {
@@ -408,9 +448,13 @@ void NPA<Method>::run(cpu::Frame& frame)
     Basis::validate_columns(frame);
     std::vector<std::array<double, 2>> values;
     if constexpr (std::is_same_v<Method, RHF>)
+    {
         method_.run_(frame, {}, &values);
+    }
     else
+    {
         method_.run_(frame, &values);
+    }
     const auto& z = method_.host_Z_;
     const int electrons = std::accumulate(z.begin(), z.end(), 0) - method_.charge();
     int spin = 0;

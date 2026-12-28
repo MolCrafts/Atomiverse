@@ -20,13 +20,7 @@
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 void free_workspace_device(SCFWorkspace& workspace);
 
@@ -88,7 +82,7 @@ class RhfScfCycle
     void destroy();
 
     /// @brief Device SCF workspace (after `build()`).
-    const SCFWorkspace& workspace() const { return workspace_; }
+    [[nodiscard]] const SCFWorkspace& workspace() const { return workspace_; }
 
   private:
     double tol_;
@@ -105,7 +99,4 @@ class RhfScfCycle
     std::unique_ptr<DIISMixer> diis_;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

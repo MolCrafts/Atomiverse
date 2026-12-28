@@ -81,7 +81,7 @@ TEST_F(Gfn1Filling, FillBalancesTailsAcrossBlocks)
     const double e = ATV::units::kB_ev_per_k * 10000 * ATV::units::kEvInHartree * std::log(3.);
     for (int i = 0; i < n; ++i)
         levels[i] = i < n / 2 ? -e : e;
-    double* buffer;
+    double* buffer = nullptr;
     ATV_CUDA_CHECK(cudaMalloc(&buffer, (2 * n + 1) * sizeof(double)));
     ATV_CUDA_CHECK(cudaMemcpy(buffer, levels, sizeof(levels), cudaMemcpyHostToDevice));
     Filling fill(n, n / 2, 10000);

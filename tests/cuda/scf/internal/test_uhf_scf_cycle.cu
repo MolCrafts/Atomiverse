@@ -13,8 +13,11 @@ TEST(UhfScfCycle, StepMixKeepsCommonCoulombShiftAcrossSpins)
     const int z = 2;
     ATV_CUDA_CHECK(cudaMalloc(&frame.atoms.atomic_number, sizeof(z)));
     ATV_CUDA_CHECK(cudaMemcpy(frame.atoms.atomic_number, &z, sizeof(z), cudaMemcpyHostToDevice));
-    const double center[3]{}, exponents[]{1.0, 0.25}, coefficients[]{1.0, 1.0};
-    const int angular[]{0, 0}, atoms[]{0, 0};
+    const double center[3]{};
+    const double exponents[]{1.0, 0.25};
+    const double coefficients[]{1.0, 1.0};
+    const int angular[]{0, 0};
+    const int atoms[]{0, 0};
     ATV::cuda::scf::internal::UhfScfCycle cycle(2, 2, 1, exponents, coefficients, angular, atoms, 1, 1, 1e-12, 0, &z,
                                                 1);
     ATV::cuda::scf::internal::EriPairOrder order;
@@ -23,7 +26,8 @@ TEST(UhfScfCycle, StepMixKeepsCommonCoulombShiftAcrossSpins)
     cycle.refresh(nullptr, frame, {}, order, center);
     const auto& alpha = cycle.workspace();
     const auto& beta = cycle.beta();
-    const double identity[]{1, 0, 0, 1}, occupied[]{1, 0, 0, 0};
+    const double identity[]{1, 0, 0, 1};
+    const double occupied[]{1, 0, 0, 0};
     for (auto* matrix : {alpha.S, alpha.X})
         ATV_CUDA_CHECK(cudaMemcpy(matrix, identity, sizeof(identity), cudaMemcpyHostToDevice));
     for (auto* matrix : {alpha.P, beta.P})
@@ -31,8 +35,10 @@ TEST(UhfScfCycle, StepMixKeepsCommonCoulombShiftAcrossSpins)
 
     // The error is in alpha alone, then beta alone. Equal norms give
     // weights (1/2, 1/2). Independent solves would select opposite slots.
-    const double first[]{1, 1, 1, 2}, second[]{3, 0, 0, 4};
-    const double first_beta[]{1, 0, 0, 2}, second_beta[]{3, 1, 1, 4};
+    const double first[]{1, 1, 1, 2};
+    const double second[]{3, 0, 0, 4};
+    const double first_beta[]{1, 0, 0, 2};
+    const double second_beta[]{3, 1, 1, 4};
     for (int i : {1, 2})
     {
         ATV_CUDA_CHECK(cudaMemcpy(alpha.work, i == 1 ? first : second, sizeof(first), cudaMemcpyHostToDevice));

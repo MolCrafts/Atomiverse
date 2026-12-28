@@ -21,10 +21,11 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture
   protected:
     // Canonical CPU analytic pair derivatives contracted at the same fixed P;
     // no SCF and no displaced-coordinate production reference.
-    std::array<double, 3 * na> reference_forces(double alpha) const
+    [[nodiscard]] std::array<double, 3 * na> reference_forces(double alpha) const
     {
         std::array<double, 3 * na> force{};
         for (int i = 1; i < na; ++i)
+        {
             for (int j = 0; j < i; ++j)
             {
                 cpu::NDDOSystem pair;
@@ -36,8 +37,11 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture
                 pair.atoms[0].last_ao = nj - 1;
                 pair.atoms[1].first_ao = nj;
                 pair.atoms[1].last_ao = nj + ni - 1;
-                const std::array<ATV::StorageReal, 2> xx{hx[j], hx[i]}, yy{hy[j], hy[i]}, zz{hz[j], hz[i]};
-                const std::array<double, 3> xi{hx[i], hy[i], hz[i]}, xj{hx[j], hy[j], hz[j]};
+                const std::array<ATV::StorageReal, 2> xx{hx[j], hx[i]};
+                const std::array<ATV::StorageReal, 2> yy{hy[j], hy[i]};
+                const std::array<ATV::StorageReal, 2> zz{hz[j], hz[i]};
+                const std::array<double, 3> xi{hx[i], hy[i], hz[i]};
+                const std::array<double, 3> xj{hx[j], hy[j], hz[j]};
                 const auto dh = cpu::internal::hcore_pair_derivative(pair, xi, xj);
                 const auto dw =
                     cpu::internal::two_center_integral_derivative(pair, xx.data(), yy.data(), zz.data(), 1, 0);
@@ -50,17 +54,22 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture
                 {
                     double g = dh[d].nuclear_repulsion_ev;
                     for (int a = 0; a < ni + nj; ++a)
+                    {
                         for (int b = 0; b <= a; ++b)
                             g += (a == b ? 1.0 : 2.0) * element(a, b) * dh[d].packed_hcore[cpu::packed_index(a, b)];
+                    }
                     int ip = 0;
                     for (int a = 0; a < ni; ++a)
+                    {
                         for (int b = 0; b <= a; ++b, ++ip)
                         {
                             int jp = 0;
                             for (int c = 0; c < nj; ++c)
+                            {
                                 for (int e = 0; e <= c; ++e, ++jp)
                                 {
-                                    const int aa = a + nj, bb = b + nj;
+                                    const int aa = a + nj;
+                                    const int bb = b + nj;
                                     const double exchange =
                                         0.25 * (alpha * alpha + (1 - alpha) * (1 - alpha)) *
                                         (element(aa, c) * element(bb, e) + element(aa, e) * element(bb, c) +
@@ -69,11 +78,14 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture
                                          (element(aa, bb) * element(c, e) - exchange) *
                                          dw[d][ip * (nj * (nj + 1) / 2) + jp];
                                 }
+                            }
                         }
+                    }
                     force[3 * i + d] -= g;
                     force[3 * j + d] += g;
                 }
             }
+        }
         return force;
     }
 
@@ -116,7 +128,9 @@ TEST_P(NddoForces, PairForcesContractUnequalSpinExchange)
 
 TEST_P(NddoForces, PairForcesMatchCpuAcrossCHNOAxesAndDistances)
 {
-    const auto x0 = x, y0 = y, z0 = z;
+    const auto x0 = x;
+    const auto y0 = y;
+    const auto z0 = z;
     for (double scale : {0.5, 1.0, 2.0, 8.0})
     {
         for (int i = 0; i < na; ++i)
@@ -148,8 +162,10 @@ TEST_P(NddoForces, PairForcesMatchCpuForIsolatedCoreAndDensityTerms)
     for (int mode = 0; mode < 3; ++mode)
     {
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
                 density[j * n + i] = mode == 0 ? 0.0 : (mode == 1 && i != j ? 0.0 : -0.37 * saved[j * n + i]);
+        }
         ASSERT_EQ(cudaMemcpyAsync(dp, density.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream),
                   cudaSuccess);
         check_forces();
@@ -158,7 +174,9 @@ TEST_P(NddoForces, PairForcesMatchCpuForIsolatedCoreAndDensityTerms)
 
 TEST_P(NddoForces, PairForcesReportInvalidInputAndRetryWithoutStaleOutput)
 {
-    const auto x0 = x, y0 = y, z0 = z;
+    const auto x0 = x;
+    const auto y0 = y;
+    const auto z0 = z;
     const auto expect_error = [&](int wanted) {
         gpu::pair_forces(na, n, atoms, dx, dy, dz, dp, tiles, status, stream);
         int error = 0;

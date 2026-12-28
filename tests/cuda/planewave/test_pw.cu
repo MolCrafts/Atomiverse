@@ -253,6 +253,7 @@ TEST(PW, ForcesAndStressRejectUnconvergedScf)
     auto frame = make_h2_cubic(6.0);
     frame.meta.get(kEnergy) = 123;
     for (const int k_mesh : {1, 2})
+    {
         for (const bool smear : {false, true})
         {
             auto method = make_supported(cpu::xc::XCType::LSDA, 5.0, k_mesh);
@@ -266,6 +267,7 @@ TEST(PW, ForcesAndStressRejectUnconvergedScf)
             EXPECT_EQ(frame.meta.get(kEnergy), 123);
             EXPECT_NO_THROW(method.calc_energy(std::as_const(frame)));
         }
+    }
 }
 
 TEST(PW, ForcesAndStressRejectsEmptyFrameLikeCpu)

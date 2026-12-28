@@ -56,11 +56,7 @@
 #include "atomiverse/cuda/scf/selected_ci.cuh"
 #endif
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
+namespace ATV::cuda::scf
 {
 namespace
 {
@@ -129,7 +125,7 @@ std::unique_ptr<internal::RhfScfCycle> make_device_sp_sto3g_solver(const int* h_
             atom_of[static_cast<std::size_t>(s)] = a;
             for (int p = 0; p < n_prim; ++p)
             {
-                const std::size_t k = static_cast<std::size_t>(s * n_prim + p);
+                const auto k = static_cast<std::size_t>(s * n_prim + p);
                 alpha_mol[k] = sh.alpha[static_cast<std::size_t>(p)];
                 coeff_mol[k] = sh.coeff[static_cast<std::size_t>(p)];
             }
@@ -177,7 +173,7 @@ class RhfStage : public cuda::Component
     {
     }
 
-    std::string name() const override { return name_; }
+    [[nodiscard]] std::string name() const override { return name_; }
 
     void launch(const cuda::LaunchContext& ctx) override
     {
@@ -232,8 +228,10 @@ RHF::RHF(cpu::scf::BasisSet basis_in, int charge_in, double tol_in, int max_iter
       compute_force_(compute_force_in), loop_(std::make_unique<RhfLoopState>())
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1 || !std::isfinite(level_shift_))
+    {
         throw std::invalid_argument("cuda::scf::RHF: tol must be finite and > 0, max_iter at least 1 and level_shift "
                                     "finite");
+    }
     wire_stages_();
 }
 
@@ -294,7 +292,7 @@ void RHF::wire_stages_()
 
 void RHF::cache_host_types(const cpu::Frame& frame)
 {
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     if (n <= 0)
     {
         host_Z_.clear();
@@ -309,7 +307,9 @@ void RHF::cache_host_types(const cpu::Frame& frame)
         // The integrals see the molecule whole; the Frame keeps its coordinates.
         cpu::Frame whole(frame);
         const cpu::internal::OpenPositions open(whole);
-        const auto x = whole.span(kAtom_x), y = whole.span(kAtom_y), z = whole.span(kAtom_z);
+        const auto x = whole.span(kAtom_x);
+        const auto y = whole.span(kAtom_y);
+        const auto z = whole.span(kAtom_z);
         for (std::size_t i = 0; i < frame.nlocal(); ++i)
         {
             positions[3 * i] = x[i] * units::kAngstromInBohr;
@@ -374,8 +374,10 @@ void RHF::mount_(cuda::Context& ctx, cuda::Frame& frame)
 const SCFWorkspace& RHF::workspace() const
 {
     if (!loop_ || !loop_->slot.cycle)
+    {
         throw std::logic_error("cuda::scf::RHF::workspace: no live solve; "
                                "mount the method on a driver first");
+    }
     return loop_->slot.cycle->workspace();
 }
 
@@ -383,10 +385,12 @@ void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame)
 {
     const auto& ws = loop_->slot.cycle->workspace();
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
-    const bool device_forces = (ws.device_sp_shells || ws.hermite) && ws.n > 0 && ws.P && ws.C && ws.eig &&
-                               ws.d_shell_alpha && ws.d_shell_atom && ws.d_shell_L && ws.d_ao_shell && ws.d_ao_cart &&
-                               ws.d_atom_pos && ws.d_W && ws.d_gradient && frame.atoms.fx && frame.atoms.fy &&
-                               frame.atoms.fz;
+    const bool device_forces = (ws.device_sp_shells || ws.hermite) && ws.n > 0 && (ws.P != nullptr) &&
+                               (ws.C != nullptr) && (ws.eig != nullptr) && (ws.d_shell_alpha != nullptr) &&
+                               (ws.d_shell_atom != nullptr) && (ws.d_shell_L != nullptr) &&
+                               (ws.d_ao_shell != nullptr) && (ws.d_ao_cart != nullptr) && (ws.d_atom_pos != nullptr) &&
+                               (ws.d_W != nullptr) && (ws.d_gradient != nullptr) && (frame.atoms.fx != nullptr) &&
+                               (frame.atoms.fy != nullptr) && (frame.atoms.fz != nullptr);
     if (!device_forces)
     {
         throw std::runtime_error("cuda::scf::RHF: compute_force is set but the device "
@@ -397,13 +401,19 @@ void RHF::assemble_forces_(cuda::Context& ctx, cuda::Frame& frame)
     // Frame's fixed-point force columns (overwrite semantics).
     double* d_grad = ws.d_gradient;
     if (ws.hermite)
+    {
         ws.hermite->forces(ws, stream);
+    }
     else
+    {
         launch_rhf_forces_sp(d_grad, d_grad + ws.natm, d_grad + 2 * ws.natm, ws.P, ws.d_W, ws.d_shell_alpha,
                              ws.d_shell_coeff, ws.d_shell_center, ws.d_shell_atom, ws.d_shell_L, ws.d_ao_shell,
                              ws.d_ao_cart, ws.d_atom_Z, ws.d_atom_pos, ws.n, ws.n_prim, ws.natm, stream);
+    }
     if (loop_->embedding)
+    {
         loop_->embedding->add_forces(ws, stream);
+    }
     else
     {
         project_reflections<<<1, 3, 0, stream>>>(ws.natm, ws.d_atom_pos, ws.d_atom_Z, d_grad);
@@ -473,8 +483,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     energy_available_ = false;
     this->status_.reset();
     if (!this->criteria_.empty())
+    {
         throw std::invalid_argument("cuda::scf::RHF: the device decides when the SCF ends; set tol and "
                                     "max_iter instead of adding a criterion");
+    }
     const bool retrieve = this->backend_ && &this->backend_->context() == &ctx && &this->backend_->frame() == &frame;
     loop_->bare.reset();
     loop_->populations.reset();
@@ -489,9 +501,13 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     if (response && (post_hf || after || esp || nuclear_forces || loop_->analyze || !point_charges_.empty()))
         throw std::invalid_argument("Polarizability requires standalone unembedded RHF");
     if (host_current)
+    {
         assemble_(ctx, frame, static_cast<bool>(after), response);
+    }
     else if (loop_->slot.frame != &frame)
+    {
         mount_(ctx, frame);
+    }
     loop_->slot.cycle->refresh(ctx.stream, frame, ctx.host_box, loop_->order,
                                host_current && !loop_->positions_bohr.empty() ? loop_->positions_bohr.data() : nullptr);
     if (!point_charges_.empty())
@@ -525,7 +541,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     const bool through_g =
         basis_ == cpu::scf::BasisSet::Def2TZVPPD || basis_ == cpu::scf::BasisSet::Def2TZVPPDCartesian;
     const double gradient_limit = after               ? ATV::scf::internal::RTImpulse::gradient_limit
-                                  : through_g         ? 1e-11 / std::sqrt(2.)
+                                  : through_g         ? 1e-11 / std::numbers::sqrt2
                                   : (esp || response) ? 1e-11
                                                       : (npa ? 1e-8 : 0.);
     loop_->slot.cycle->begin(ctx.stream, gradient_limit);
@@ -536,7 +552,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     std::optional<internal::UhfMinaoGuess> guess;
     if (npa && ws.device_sp_shells)
     {
-        const auto stream = static_cast<cudaStream_t>(ctx.stream);
+        auto* const stream = static_cast<cudaStream_t>(ctx.stream);
         guess.emplace(host_Z_.data(), ws.natm);
         guess->build(ws, stream);
         guess->seed(ws, nullptr, stream, loop_->slot.cycle->first_error());
@@ -741,9 +757,10 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after, Populations* population
     try
     {
         this->setup_pass(frame);
-        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(), max_iter_, compute_force_ && !populations,
+        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(), max_iter_,
+                         compute_force_ && (populations == nullptr),
                          /*host_current=*/true, nullptr, false, nullptr, nullptr, nullptr, after, nullptr, populations);
-        this->teardown_pass(frame, !populations && compute_force_);
+        this->teardown_pass(frame, (populations == nullptr) && compute_force_);
     }
     catch (...)
     {
@@ -835,7 +852,7 @@ cpu::scf::GradientResult RHF::calc_forces(cpu::Frame& frame)
     }
     compute_force_ = prev;
 
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     xt::xtensor<double, 2> f = xt::zeros<double>(std::array<std::size_t, 2>{static_cast<std::size_t>(natm), 3});
     auto fx = frame.span(kAtom_fx);
     auto fy = frame.span(kAtom_fy);
@@ -846,7 +863,7 @@ cpu::scf::GradientResult RHF::calc_forces(cpu::Frame& frame)
         f(A, 1) = static_cast<double>(fy[A]);
         f(A, 2) = static_cast<double>(fz[A]);
     }
-    const double e_ev = static_cast<double>(frame.meta.get(kEnergy));
+    const auto e_ev = static_cast<double>(frame.meta.get(kEnergy));
     cpu::scf::GradientResult result{std::move(f), e_ev};
     result.embedding_forces.resize({site_forces_.size(), std::size_t{3}});
     for (std::size_t i = 0; i < site_forces_.size(); ++i)
@@ -869,8 +886,6 @@ cpu::scf::GradientResult RHF::calc_forces(cpu::Frame& frame)
     return result;
 }
 
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf
 
 #endif // ATV_HAS_HF

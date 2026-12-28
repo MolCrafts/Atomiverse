@@ -7,8 +7,6 @@
 #include <cstddef>
 #include <vector>
 
-#include <atomiverse/cuda/device/compat/cuda_runtime.h>
-
 #include "atomiverse/cuda/device/device_manager.cuh"
 
 using namespace ATV;
@@ -42,6 +40,7 @@ TEST(DeviceManager, AllPeersEnabledReportsPeerCapabilityOnTwoGpus)
     // ordered pair of an NVLink mesh; none across a PCIe switch without P2P).
     bool every_pair = true;
     for (int a = 0; a < dm.count(); ++a)
+    {
         for (int b = 0; b < dm.count(); ++b)
         {
             if (a == b)
@@ -51,17 +50,20 @@ TEST(DeviceManager, AllPeersEnabledReportsPeerCapabilityOnTwoGpus)
             EXPECT_EQ(dm.peer_enabled(a, b), can != 0) << a << " -> " << b;
             every_pair = every_pair && can != 0;
         }
+    }
     EXPECT_EQ(dm.all_peers_enabled(), every_pair);
     // A peer copy between slot 0 and slot 1 is exact either way (direct
     // P2P, or staged through the host without it).
     cuda::DeviceManager& d = dm;
     const size_t N = 1u << 20;
-    int *a0 = nullptr, *a1 = nullptr;
+    int* a0 = nullptr;
+    int* a1 = nullptr;
     d.set_device(0);
     ASSERT_EQ(cudaMalloc(&a0, N * sizeof(int)), cudaSuccess);
     d.set_device(1);
     ASSERT_EQ(cudaMalloc(&a1, N * sizeof(int)), cudaSuccess);
-    std::vector<int> host(N), back(N);
+    std::vector<int> host(N);
+    std::vector<int> back(N);
     for (size_t k = 0; k < N; ++k)
         host[k] = static_cast<int>(k * 2654435761u);
     d.set_device(0);

@@ -9,22 +9,17 @@
 #include "grid_energy.cuh"
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 constexpr double kTwoPi = 2.0 * kPi;
 constexpr double kFourPi = 4.0 * kPi;
 constexpr int kBlock = 256;
@@ -32,15 +27,19 @@ constexpr int kBlock = 256;
 void check_cufft(cufftResult r, const char* what)
 {
     if (r != CUFFT_SUCCESS)
+    {
         throw std::runtime_error(std::string("cuda::gpw PoissonFftDevice: ") + what + " failed (cufftResult " +
                                  std::to_string(static_cast<int>(r)) + ")");
+    }
 }
 
 void check_cuda(cudaError_t e, const char* what)
 {
     if (e != cudaSuccess)
+    {
         throw std::runtime_error(std::string("cuda::gpw PoissonFftDevice: ") + what + " failed (" +
                                  cudaGetErrorString(e) + ")");
+    }
 }
 
 /// @brief One thread per half-complex G-mode: V(G) = 4π ρ(G)/|G|², V(0)=0.
@@ -219,7 +218,4 @@ void PoissonFftDevice::solve(const double* d_rho, double* d_v, double* d_e_hartr
     }
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

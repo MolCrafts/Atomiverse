@@ -15,13 +15,7 @@
 #include <array>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 /// @brief Local Hellmann–Feynman forces on device: ρ(G) × v(G) × phase.
@@ -69,7 +63,4 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     int n_elec = 0, ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac,
     double degauss_ha = 0.0, int mp_order = 1, cuda::Frame* accumulate_into = nullptr);
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

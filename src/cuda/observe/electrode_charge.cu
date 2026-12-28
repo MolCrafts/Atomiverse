@@ -24,14 +24,19 @@ __global__ void collect(int n, const int* types, const force_t* charges, const d
     if (i >= n)
         return;
     const int type = types[i];
-    int lo = 0, hi = count;
+    int lo = 0;
+    int hi = count;
     while (lo < hi)
     {
         const int mid = lo + (hi - lo) / 2;
         if (lookup[mid].x < type)
+        {
             lo = mid + 1;
+        }
         else
+        {
             hi = mid;
+        }
     }
     if (lo == count || lookup[lo].x != type)
         return;
@@ -97,10 +102,13 @@ void ElectrodeChargeObserver::prepare(BigInt steps, bool continued)
 void ElectrodeChargeObserver::build(const BuildContext& ctx)
 {
     if (ctx.frame.n_local() && !ctx.frame.atoms.type)
+    {
         throw std::invalid_argument(std::string("cuda::ElectrodeChargeObserver requires atom types. ") +
                                     atom_field_how_to("type"));
+    }
 
     std::vector<int2> entries;
+    entries.reserve(static_cast<int>(types_.size()));
     for (int i = 0; i < static_cast<int>(types_.size()); ++i)
         entries.push_back({types_[i], i});
     std::sort(entries.begin(), entries.end(), [](int2 a, int2 b) { return a.x < b.x; });
@@ -116,7 +124,7 @@ void ElectrodeChargeObserver::setup_output(const LaunchContext& ctx)
         capture_.resize(1);
         labels_.resize(budget_);
         values_.resize(budget_ * types_.size());
-        const BigInt first = ctx.step / every_ + (ctx.step % every_ != 0);
+        const BigInt first = ctx.step / every_ + static_cast<BigInt>(ctx.step % every_ != 0);
         capture_[0] = internal::ElectrodeCapture{labels_.data().get(), values_.data().get(), first, budget_, 0};
     }
     // Only the fixed-charge Python plan lends its converted host input.
@@ -135,12 +143,14 @@ void ElectrodeChargeObserver::launch(const LaunchContext& ctx)
         return;
     const auto& a = ctx.frame.atoms;
     const int n = ctx.frame.n_local();
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto* out = sums_.data().get();
     ATV_CUDA_CHECK(cudaMemsetAsync(out, 0, sums_.size() * sizeof(double), stream));
     if (n)
+    {
         collect<<<grid_size(n), kDefaultBlock, 0, stream>>>(n, a.type, a.charge, a.charge_result, lookup_.data().get(),
                                                             static_cast<int>(types_.size()), out);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
     if (every_)
     {
@@ -150,7 +160,7 @@ void ElectrodeChargeObserver::launch(const LaunchContext& ctx)
     }
 }
 
-void ElectrodeChargeObserver::on_retrieve(const BuildContext&)
+void ElectrodeChargeObserver::on_retrieve(const BuildContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(
         cudaMemcpy(totals_.data(), sums_.data().get(), totals_.size() * sizeof(double), cudaMemcpyDeviceToHost));

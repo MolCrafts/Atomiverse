@@ -23,13 +23,17 @@ struct InputGeometry
         std::vector<Position> positions;
         explicit Snapshot(cpu::Frame& f) : frame(f), positions(f.nlocal())
         {
-            const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+            const auto x = f.span(kAtom_x);
+            const auto y = f.span(kAtom_y);
+            const auto z = f.span(kAtom_z);
             for (int i = 0; i < f.nlocal(); ++i)
                 positions[i] = {{x[i], y[i], z[i]}};
         }
         ~Snapshot()
         {
-            auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+            auto x = frame.span(kAtom_x);
+            auto y = frame.span(kAtom_y);
+            auto z = frame.span(kAtom_z);
             for (size_t i = 0; i < positions.size(); ++i)
             {
                 x[i] = positions[i].x[0];

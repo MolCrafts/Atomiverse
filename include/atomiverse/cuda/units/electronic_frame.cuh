@@ -17,7 +17,7 @@ class ElectronicFrame
   public:
     ElectronicFrame();
     ~ElectronicFrame();
-    void configure(Context&, Frame&, bool electronic);
+    void configure(Context& /*context*/, Frame& /*parent*/, bool electronic);
     class Scope
     {
         ElectronicFrame& adapter_;
@@ -29,7 +29,7 @@ class ElectronicFrame
         const ATV::units::UnitSystem* inherited_ = nullptr;
 
       public:
-        Scope(ElectronicFrame&, Context&, Frame&, bool refresh = true);
+        Scope(ElectronicFrame& /*adapter*/, Context& /*context*/, Frame& /*parent*/, bool refresh = true);
         ~Scope();
         Scope(const Scope&) = delete;
         Frame& frame();

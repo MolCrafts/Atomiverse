@@ -29,15 +29,21 @@ __global__ void scatter(double* A, const double* slab, const double* eig, int o,
 {
     int q = blockIdx.x * blockDim.x + threadIdx.x;
     int a = blockIdx.y * blockDim.y + threadIdx.y;
-    int p = a * o + i, m = o * v;
+    int p = a * o + i;
+    int m = o * v;
     if (a >= v || q > p)
         return;
-    int j = q % o, b = q / o;
+    int j = q % o;
+    int b = q / o;
     double& cell = A[p + m * q];
     if (direct)
+    {
         cell = 2 * slab[a + v * q];
+    }
     else
+    {
         cell = (singlet ? cell : 0) - slab[j + o * (a + v * b)] + (p == q ? eig[o + a] - eig[i] : 0);
+    }
 }
 
 __global__ void publish(Root* out, const double* omega, const double* mu, const int* info, int k)
@@ -67,12 +73,16 @@ __global__ void publish(Root* out, const double* omega, const double* mu, const 
 cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel channel) const
 {
     const auto& ws = mf_.reference_();
-    const int n = ws.n, o = ws.n_occ, v = n - o;
+    const int n = ws.n;
+    const int o = ws.n_occ;
+    const int v = n - o;
     // n^3 must fit the int GEMV interface. With this bound all scratch
     // products below fit size_t and the dense index fits int for m <= 512.
     if (n > 1290 || o <= 0 || v <= 0 || k < 1 || k > o * v)
         throw std::invalid_argument("CUDA TDA: invalid orbital or root count");
-    const int m = o * v, n2 = n * n, n3 = n2 * n;
+    const int m = o * v;
+    const int n2 = n * n;
+    const int n3 = n2 * n;
     if (m > 512)
         throw std::length_error("CUDA TDA: dense limit is 512 orbital pairs");
     const bool singlet = channel == cpu::scf::ExcitationChannel::singlet;
@@ -88,32 +98,42 @@ cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel
     internal::ResponseScratch<Root> s;
     // After the first contraction the next two slabs have x*n² and
     // x*y*n elements. Direct and exchange swap x and y, with x*y = m.
-    const size_t second_size = size_t(singlet ? std::max(o, v) : o) * n2;
+    const size_t second_size = static_cast<size_t>(singlet ? std::max(o, v) : o) * n2;
     const size_t count =
-        size_t(m) * m + m + n3 + second_size + m * n + m * v + (singlet ? 3 * (n2 + n * o + m + k) : 0);
+        static_cast<size_t>(m) * m + m + n3 + second_size + m * n + m * v + (singlet ? 3 * (n2 + n * o + m + k) : 0);
     const size_t ints = 1 + (singlet ? pack.prim_off.size() : 0);
     s.initialize(count, ints, k);
-    double *A = s.data, *omega = A + m * m, *first = omega + m, *second = first + n3, *third = second + second_size,
-           *slab = third + m * n;
+    double* A = s.data;
+    double* omega = A + m * m;
+    double* first = omega + m;
+    double* second = first + n3;
+    double* third = second + second_size;
+    double* slab = third + m * n;
     int lwork = 0;
     constexpr auto vectors = CUSOLVER_EIG_MODE_VECTOR;
     constexpr auto lower = CUBLAS_FILL_MODE_LOWER;
     check_library(cusolverDnDsyevd_bufferSize(s.solver, vectors, lower, m, A, m, omega, &lwork), "Dsyevd_bufferSize");
     ATV_CUDA_CHECK(device_malloc(&s.work, sizeof(double) * lwork));
     if (singlet)
+    {
         ATV_CUDA_CHECK(cudaMemcpyAsync(s.status + 1, pack.prim_off.data(), (ints - 1) * sizeof(int),
                                        cudaMemcpyHostToDevice, s.stream));
+    }
 
-    const double one = 1, zero = 0;
-    const double *co = ws.C, *cv = co + n * o;
-    constexpr auto N = CUBLAS_OP_N, T = CUBLAS_OP_T;
+    const double one = 1;
+    const double zero = 0;
+    const double* co = ws.C;
+    const double* cv = co + n * o;
+    constexpr auto N = CUBLAS_OP_N;
+    constexpr auto T = CUBLAS_OP_T;
     for (int i = 0; i < o; ++i)
     {
         check_library(cublasDgemv(s.blas, T, n, n3, &one, ws.ERI, n, co + i * n, 1, &zero, first, 1), "contract mu");
         for (int branch = singlet ? 0 : 1; branch < 2; ++branch)
         {
             const bool direct = branch == 0;
-            const int x = direct ? v : o, y = direct ? o : v;
+            const int x = direct ? v : o;
+            const int y = direct ? o : v;
             check_library(cublasDgemm(s.blas, T, N, x, n2, n, &one, direct ? cv : co, n, first, n, &zero, second, x),
                           "contract nu");
             check_library(cublasDgemmStridedBatched(s.blas, N, N, x, y, n, &one, second, x, x * n, direct ? co : cv, n,
@@ -136,7 +156,7 @@ cpu::scf::ExcitedStatesResult TDA<RHF>::solve(int k, cpu::scf::ExcitationChannel
     result.channel = channel;
     result.energy_ev.reserve(k);
     result.oscillator_strength.reserve(k);
-    result.transition_dipole_au.resize({size_t(k), size_t(3)});
+    result.transition_dipole_au.resize({static_cast<size_t>(k), static_cast<size_t>(3)});
     for (int t = 0; t < k; ++t)
     {
         const Root& r = s.host[t];

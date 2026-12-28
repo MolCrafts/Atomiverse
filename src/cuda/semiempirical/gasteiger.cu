@@ -37,9 +37,13 @@ __global__ void initialize_graph(unsigned n, const Id* ids, unsigned char* types
         return;
     parent[i] = i;
     if (static_cast<unsigned>(ids[i]) >= sizeof(parameters.rows) / sizeof(parameters.rows[0]))
+    {
         atomicMax(error, type_id);
+    }
     else
+    {
         types[i] = ids[i];
+    }
 }
 
 // Always link the higher root downwards. A concurrent link can invalidate
@@ -61,7 +65,7 @@ template <class Index>
 __global__ void connect(unsigned n, std::size_t m, const Index* first, const Index* second, Key* keys, unsigned* parent,
                         int* error)
 {
-    const auto k = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto k = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (k >= m)
         return;
     if (static_cast<std::size_t>(first[k]) >= n || static_cast<std::size_t>(second[k]) >= n || first[k] == second[k])
@@ -70,9 +74,10 @@ __global__ void connect(unsigned n, std::size_t m, const Index* first, const Ind
         keys[2 * k] = keys[2 * k + 1] = 0;
         return;
     }
-    unsigned a = first[k], b = second[k];
-    keys[2 * k] = (Key(a) << 32) | b;
-    keys[2 * k + 1] = (Key(b) << 32) | a;
+    unsigned a = first[k];
+    unsigned b = second[k];
+    keys[2 * k] = (static_cast<Key>(a) << 32) | b;
+    keys[2 * k + 1] = (static_cast<Key>(b) << 32) | a;
     for (;;)
     {
         a = root(parent, a);
@@ -88,7 +93,7 @@ __global__ void connect(unsigned n, std::size_t m, const Index* first, const Ind
 __global__ void unpack(unsigned n, std::size_t count, const Key* sorted, const unsigned* parent, std::size_t* offsets,
                        std::size_t* neighbors, int* error)
 {
-    const auto i = std::size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     // Zero must be the only remaining root, including isolated vertices.
     if (i && i < n && parent[i] == i)
         atomicMax(error, disconnected);
@@ -147,7 +152,7 @@ void prepare(cudaStream_t stream, std::size_t n, const Id* ids, std::size_t m, c
     unpack<<<(std::max(n, 2 * m) + threads - 1) / threads, threads, 0, stream>>>(
         n, count, sorted.data().get(), parent.data().get(), offsets.data().get(), neighbors.data().get(), error);
     ATV_CUDA_CHECK(cudaGetLastError());
-    int result;
+    int result = 0;
     ATV_CUDA_CHECK(cudaMemcpyAsync(&result, error, sizeof(result), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     switch (result)
@@ -178,8 +183,8 @@ __global__ void peoe(std::size_t n, const unsigned char* types, const std::size_
     using Reduction = cub::BlockReduce<double, threads>;
     __shared__ Reduction::TempStorage reduction;
     const auto grid = cooperative_groups::this_grid();
-    const auto rank = grid.thread_rank();
-    const auto stride = grid.size();
+    const auto rank = cooperative_groups::__v1::grid_group::thread_rank();
+    const auto stride = cooperative_groups::__v1::grid_group::size();
     double* q = workspace;
     double* chi = q + n;
     double* next_chi = chi + n;
@@ -239,7 +244,10 @@ __global__ void peoe(std::size_t n, const unsigned char* types, const std::size_
 template <class Output>
 int resident_blocks(std::size_t n)
 {
-    int device, sms, per_sm, cooperative;
+    int device;
+    int sms;
+    int per_sm;
+    int cooperative;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaDeviceGetAttribute(&cooperative, cudaDevAttrCooperativeLaunch, device));
     if (!cooperative)
@@ -317,7 +325,7 @@ std::vector<double> equalize(const std::vector<std::string>& labels, const std::
         thrust::device_vector<std::size_t> a, b, starts, edges;
         thrust::device_vector<double> work;
     };
-    int device;
+    int device = 0;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     thread_local std::map<int, Workspace> workspaces;
     auto& [graph, input, types, a, b, starts, edges, work] = workspaces[device];

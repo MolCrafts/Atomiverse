@@ -24,20 +24,20 @@ class BondFeneExpand final : public Potential
 
     /// @brief Component identifier.
     /// @return The expanded FENE style name.
-    std::string name() const override { return "fene_expand_bond"; }
+    [[nodiscard]] std::string name() const override { return "fene_expand_bond"; }
 
     /// @brief Classify this style for profiling.
     /// @return The bonded category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the rRESPA level.
     /// @return The bond term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
     /// @brief Evaluate expanded FENE bonds.
     /// @param ctx Current step and requested tallies.
     void launch(const LaunchContext& ctx) override;
     /// @brief The launch uses only preallocated storage.
     /// @return True.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     /// @brief Upload the coefficient table and initialize the clamp indicator.
     /// @param ctx Setup context.
     void build(const BuildContext& ctx) override;

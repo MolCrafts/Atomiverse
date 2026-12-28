@@ -53,7 +53,8 @@ ATV::cpu::Frame make_si_fcc()
     f.span(ATV::kAtom_x)[0] = 0;
     f.span(ATV::kAtom_y)[0] = 0;
     f.span(ATV::kAtom_z)[0] = 0;
-    const double a = 5.43, h = a / 2;
+    const double a = 5.43;
+    const double h = a / 2;
     f.span(ATV::kAtom_x)[1] = f.span(ATV::kAtom_y)[1] = f.span(ATV::kAtom_z)[1] = a / 4;
     ATV::Mat3 cell;
     cell(0, 0) = 0;
@@ -89,9 +90,11 @@ std::vector<double> synth_accumulation(int nr, int t)
 {
     std::vector<double> v(static_cast<size_t>(nr));
     for (int i = 0; i < nr; ++i)
+    {
         v[static_cast<size_t>(i)] = 0.030 + 0.004 * t +
                                     0.020 * std::sin(0.011 * static_cast<double>(i) + 0.7 * static_cast<double>(t)) +
                                     0.006 * std::cos(0.003 * static_cast<double>(i * (t + 1)));
+    }
     return v;
 }
 
@@ -131,13 +134,17 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false, bo
         // atomic seed alone cannot reveal aliasing of non-polynomial XC.
         int mode = 1;
         for (int i = 1; i < ng; ++i)
+        {
             if (prob.gv0.g[i].norm_squared() > prob.gv0.g[mode].norm_squared())
                 mode = i;
+        }
         int mirror = -1;
         for (int i = 0; i < ng; ++i)
+        {
             if (prob.gv0.h[i] == -prob.gv0.h[mode] && prob.gv0.k[i] == -prob.gv0.k[mode] &&
                 prob.gv0.l[i] == -prob.gv0.l[mode])
                 mirror = i;
+        }
         ASSERT_GE(mirror, 0);
         ws.rho_G.fill(std::complex<AccReal>(0, 0));
         ws.rho_G[0] = 0.05;
@@ -153,7 +160,9 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false, bo
         int modes = 0;
         for (int i = 1; i < ng; ++i)
         {
-            const int h = prob.gv0.h[i], k = prob.gv0.k[i], l = prob.gv0.l[i];
+            const int h = prob.gv0.h[i];
+            const int k = prob.gv0.k[i];
+            const int l = prob.gv0.l[i];
             if (std::abs(h) + std::abs(k) + std::abs(l) == 1)
             {
                 ws.rho_G[i] = std::complex<AccReal>(0, 0.003 * h + 0.004 * k + 0.005 * l);
@@ -190,8 +199,10 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false, bo
         for (int i = 0; i < ng; ++i)
             ref_max = std::max(ref_max, std::abs(ws.V_H_G[i]));
         for (int i = 0; i < ng; ++i)
+        {
             EXPECT_NEAR(std::abs(dev[static_cast<size_t>(i)] - ws.V_H_G[i]), 0.0, 1e-13 * std::max(1.0, ref_max))
                 << "V_H(G) mismatch at ig=" << i;
+        }
         return;
     }
 
@@ -201,8 +212,10 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false, bo
         // libdevice/libm transcendental spread — absolute tolerance.
         den.fetch_g(GField::v_xc, dev.data());
         for (int i = 0; i < ng; ++i)
+        {
             EXPECT_NEAR(std::abs(dev[static_cast<size_t>(i)] - ws.V_xc_G[i]), 0.0, 1e-10)
                 << "V_xc(G) mismatch at ig=" << i;
+        }
         // Im[V_xc(G=0)] must be exactly zero on both backends.
         EXPECT_EQ(dev[0].imag(), 0.0);
 
@@ -218,8 +231,10 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false, bo
     // 2-atom fcc basis (structure factor Σ_a e^{-iG·R_a}).
     den.fetch_g(GField::v_eff, dev.data());
     for (int i = 0; i < ng; ++i)
+    {
         EXPECT_NEAR(std::abs(dev[static_cast<size_t>(i)] - ws.V_eff_G[i]), 0.0, 1e-10)
             << "V_eff(G) mismatch at ig=" << i;
+    }
 
     // Guard the guard: the test cell must actually have a complex V_loc, or
     // the check above proves nothing.
@@ -237,11 +252,13 @@ void expect_stage_parity(XCType xc, Stage stage, bool high_frequency = false, bo
     den.fetch_veff_r(veff_r.data());
     double veff_max = 0;
     for (int i = 0; i < nr; ++i)
-        veff_max = std::max(veff_max, std::abs(static_cast<double>(ws.V_eff_r[i])));
+        veff_max = std::max(veff_max, std::abs(ws.V_eff_r[i]));
     ASSERT_GT(veff_max, 0.0);
     for (int i = 0; i < nr; ++i)
+    {
         EXPECT_NEAR(veff_r[static_cast<size_t>(i)], static_cast<double>(ws.V_eff_r[i]), 1e-9 * veff_max)
             << "V_eff(r) mismatch at ir=" << i;
+    }
 }
 
 constexpr XCType kDeviceXc[] = {XCType::LSDA,   XCType::PZ81, XCType::PBE,    XCType::PBEsol,
@@ -292,16 +309,18 @@ TEST(DeviceDensity, ExchangeCorrelationProjectsPhasedPw86PbeModes)
 TEST(DeviceDensity, AssembleVeffMatchesCpuVeffBuilder)
 {
     for (const auto xc : kDeviceXc)
+    {
         for (const bool high_frequency : {false, true})
         {
             SCOPED_TRACE(static_cast<int>(xc));
             SCOPED_TRACE(high_frequency);
             expect_stage_parity(xc, Stage::assemble_veff, high_frequency);
         }
+    }
 }
 
 // ── Pulay mixing parity, including the ring wrap ─────────────────────────
-void compare_pulay_history(bool device_index)
+static void compare_pulay_history(bool device_index)
 {
     SCOPED_TRACE(device_index);
     cpupw::PWSetup prob;
@@ -314,7 +333,7 @@ void compare_pulay_history(bool device_index)
 
     // The CPU builder keeps no ctor snapshot: finish() honours the LIVE
     // workspace mixing parameters, so pin them to match DeviceDensity.
-    ws.mix_beta = AccReal(kMixBeta);
+    ws.mix_beta = static_cast<AccReal>(kMixBeta);
     ws.pulay_depth = kDepth;
     cpupw::DensityBuilder db;
     db.prepare(ws);
@@ -354,8 +373,10 @@ void compare_pulay_history(bool device_index)
         // DIIS solve amplifies that by its condition number. This is a
         // parity bound, not a bit-exactness claim.
         for (int i = 0; i < ng; ++i)
+        {
             EXPECT_NEAR(std::abs(dev[static_cast<size_t>(i)] - ws.rho_G[i]), 0.0, 1e-9 * ref_max)
                 << "mixed rho(G) mismatch at t=" << t << " ig=" << i;
+        }
     }
 
     if (device_index)
@@ -397,14 +418,14 @@ TEST(DeviceDensity, ReduceMatchesCpuIterationEnergy)
     const std::vector<double> synth = synth_accumulation(nr, 0);
     // The CPU builder keeps no ctor snapshot: finish() honours the LIVE
     // workspace mixing parameters, so pin them to match DeviceDensity.
-    ws.mix_beta = AccReal(kMixBeta);
+    ws.mix_beta = static_cast<AccReal>(kMixBeta);
     ws.pulay_depth = kDepth;
     cpupw::DensityBuilder db;
     db.prepare(ws);
     db.reset(ws);
     db.begin(ws);
     std::memcpy(db.accumulation(), synth.data(), static_cast<size_t>(nr) * sizeof(AccReal));
-    const auto input = cpupw::iteration_energy(ws, AccReal(0), prob.ions.ew_total, prob.ions.vol_bohr);
+    const auto input = cpupw::iteration_energy(ws, static_cast<AccReal>(0), prob.ions.ew_total, prob.ions.vol_bohr);
     const double unmixed = db.finish(ws);
 
     ASSERT_EQ(cudaMemcpy(den.density_accumulator(), synth.data(), static_cast<size_t>(nr) * sizeof(double),
@@ -428,10 +449,10 @@ TEST(DeviceDensity, ReduceMatchesCpuIterationEnergy)
     EXPECT_NEAR(before_mix.resid, unmixed, 1e-10 * unmixed);
     den.mix(0);
 
-    const double vol = static_cast<double>(prob.ions.vol_bohr);
+    const auto vol = static_cast<double>(prob.ions.vol_bohr);
     const auto s = den.reduce(vol);
 
-    const AccReal e_band_synth = AccReal(-1.234); // arbitrary; host-only term
+    const auto e_band_synth = static_cast<AccReal>(-1.234); // arbitrary; host-only term
     const auto ref = cpupw::iteration_energy(ws, e_band_synth, prob.ions.ew_total, prob.ions.vol_bohr);
 
     auto rel = [](double ref_v) { return 1e-10 * std::max(1.0, std::abs(ref_v)); };
@@ -461,7 +482,7 @@ TEST(DeviceDensity, ReduceIsBitwiseReproducible)
     build_problem(prob, ws);
 
     DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, XCType::LSDA);
-    const double vol = static_cast<double>(prob.ions.vol_bohr);
+    const auto vol = static_cast<double>(prob.ions.vol_bohr);
 
     // Re-run the WHOLE XC pass each time so the E_xc reduction is exercised
     // too — that is the one that used to be an atomicAdd.
@@ -561,8 +582,10 @@ TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder)
             den.assemble_veff_spin(spin);
             den.fetch_g(GField::v_xc, got.data());
             for (int i = 0; i < ng; ++i)
+            {
                 EXPECT_NEAR(std::abs(got[static_cast<std::size_t>(i)] - ws.V_xc_spin_G[spin][i]), 0.0, 1e-10)
                     << "xc=" << static_cast<int>(xc) << " spin=" << spin << " ig=" << i;
+            }
         }
         const auto scalars = den.reduce_spin(static_cast<double>(prob.ions.vol_bohr));
         EXPECT_NEAR(scalars.e_xc, static_cast<double>(ws.E_xc), 1e-10);
@@ -576,6 +599,7 @@ TEST(DeviceDensity, ExchangeCorrelationSpinMatchesCpuXcBuilder)
 TEST(DeviceDensity, CoreExchangeCorrelationMatchesCpuXcBuilder)
 {
     for (const bool spin : {false, true})
+    {
         for (const auto xc : {XCType::LSDA, XCType::PBE})
         {
             SCOPED_TRACE(::testing::Message() << "spin=" << spin << " xc=" << static_cast<int>(xc));
@@ -594,7 +618,8 @@ TEST(DeviceDensity, CoreExchangeCorrelationMatchesCpuXcBuilder)
             DeviceDensity den(grid, ws.density().total, kMixBeta, kDepth, xc, spin, 5, 3, 8);
             ASSERT_TRUE(den.has_core());
             cpupw::XCBuilder xc_builder;
-            std::vector<std::complex<double>> got(n), input(n);
+            std::vector<std::complex<double>> got(n);
+            std::vector<std::complex<double>> input(n);
             if (!spin)
             {
                 den.exchange_correlation();
@@ -644,6 +669,7 @@ TEST(DeviceDensity, CoreExchangeCorrelationMatchesCpuXcBuilder)
             for (int i = 0; i < ng; ++i)
                 EXPECT_NEAR(std::abs(got[i] - .5 * (ws.V_xc_spin_G[0][i] + ws.V_xc_spin_G[1][i])), 0, 1e-10);
         }
+    }
 }
 
 // The atomic seed stays positive. A near-cutoff cosine that rings below zero
@@ -660,13 +686,17 @@ TEST(DeviceDensity, ExchangeCorrelationSpinProjectsSignedDensityLikeCpu)
         const int ng = prob.gv0.count();
         int mode = 1;
         for (int i = 1; i < ng; ++i)
+        {
             if (prob.gv0.g[i].norm_squared() > prob.gv0.g[mode].norm_squared())
                 mode = i;
+        }
         int mirror = -1;
         for (int i = 0; i < ng; ++i)
+        {
             if (prob.gv0.h[i] == -prob.gv0.h[mode] && prob.gv0.k[i] == -prob.gv0.k[mode] &&
                 prob.gv0.l[i] == -prob.gv0.l[mode])
                 mirror = i;
+        }
         ASSERT_GE(mirror, 0);
         ASSERT_NE(mirror, mode);
         ws.rho_G.fill(std::complex<AccReal>(0, 0));
@@ -717,8 +747,10 @@ TEST(DeviceDensity, ExchangeCorrelationSpinProjectsSignedDensityLikeCpu)
             den.assemble_veff_spin(spin);
             den.fetch_g(GField::v_xc, got.data());
             for (int i = 0; i < ng; ++i)
+            {
                 EXPECT_NEAR(std::abs(got[static_cast<std::size_t>(i)] - ws.V_xc_spin_G[spin][i]), 0.0, 1e-8)
                     << "xc=" << static_cast<int>(xc) << " spin=" << spin << " ig=" << i;
+            }
         }
         const auto scalars = den.reduce_spin(static_cast<double>(prob.ions.vol_bohr));
         EXPECT_NEAR(scalars.e_xc, static_cast<double>(ws.E_xc), 1e-8);
@@ -735,7 +767,8 @@ TEST(DeviceDensity, MixSpinReportsJointUnmixedResidual)
         cpupw::PWSetup prob;
         cpupw::PWWorkspace ws;
         build_problem(prob, ws);
-        const int nr = ws.nr, ng = prob.gv0.count();
+        const int nr = ws.nr;
+        const int ng = prob.gv0.count();
         DeviceDensity den(prob.grid(), ws.density().total, beta, kDepth, XCType::LSDA, true, 4, 4, 8);
         den.hartree();
         den.exchange_correlation_spin();
@@ -771,7 +804,8 @@ TEST(DeviceDensity, LoadRhoSpinRScaledRetainsEveryModeAndVolumeScale)
     cpupw::PWWorkspace ws;
     build_problem(prob, ws);
     DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, XCType::LSDA, true, 5, 3, 8);
-    std::vector<double> alpha(static_cast<std::size_t>(ws.nr)), beta(alpha.size());
+    std::vector<double> alpha(static_cast<std::size_t>(ws.nr));
+    std::vector<double> beta(alpha.size());
     den.fetch_rho_spin_r(0, alpha.data());
     den.fetch_rho_spin_r(1, beta.data());
     constexpr double scale = 0.83;
@@ -788,7 +822,8 @@ TEST(DeviceDensity, LoadRhoSpinRScaledRejectsWrongGridSize)
     cpupw::PWWorkspace ws;
     build_problem(prob, ws);
     DeviceDensity den(prob.grid(), ws.density().total, kMixBeta, kDepth, XCType::LSDA, true, 5, 3, 8);
-    std::vector<double> alpha(static_cast<std::size_t>(ws.nr)), beta(alpha.size());
+    std::vector<double> alpha(static_cast<std::size_t>(ws.nr));
+    std::vector<double> beta(alpha.size());
     den.fetch_rho_spin_r(0, alpha.data());
     den.fetch_rho_spin_r(1, beta.data());
     constexpr double scale = 0.83;
@@ -811,6 +846,7 @@ TEST(DeviceDensity, LoadRhoRScaledRejectsWrongGridSize)
 TEST(DeviceDensity, MixSpinMatchesCpuPulayThroughHistoryWrap)
 {
     for (const int depth : {1, 3})
+    {
         for (const double beta : {0.2, 0.7})
         {
             SCOPED_TRACE(depth);
@@ -818,7 +854,8 @@ TEST(DeviceDensity, MixSpinMatchesCpuPulayThroughHistoryWrap)
             cpupw::PWSetup prob;
             cpupw::PWWorkspace ws;
             build_problem(prob, ws);
-            const int ng = prob.gv0.count(), nr = ws.nr;
+            const int ng = prob.gv0.count();
+            const int nr = ws.nr;
             DeviceDensity den(prob.grid(), ws.density().total, beta, depth, XCType::LSDA, true, 5, 3, 8);
             ws.nspin = 2;
             ws.mix_beta = beta;
@@ -862,19 +899,24 @@ TEST(DeviceDensity, MixSpinMatchesCpuPulayThroughHistoryWrap)
                         scale = std::max(scale, std::abs(value));
                     ASSERT_GT(scale, 0);
                     for (int g = 0; g < ng; ++g)
+                    {
                         EXPECT_LE(std::abs(got[g] - ws.rho_spin_G[spin][g]), 1e-9 * scale)
                             << "step=" << t << " spin=" << spin << " G=" << g;
+                    }
                 }
             }
         }
+    }
 }
 
 // A used object loaded with moved atoms must repeat a fresh one: no trace of
 // the first run's density, potential or mixing history (order 1e-2) remains.
 TEST(DeviceDensity, ResetRepeatsFreshObjectForMovedAtoms)
 {
-    cpupw::PWSetup first, moved;
-    cpupw::PWWorkspace first_ws, moved_ws;
+    cpupw::PWSetup first;
+    cpupw::PWSetup moved;
+    cpupw::PWWorkspace first_ws;
+    cpupw::PWWorkspace moved_ws;
     build_problem(first, first_ws);
     build_problem(moved, moved_ws, .2);
     for (const bool spin : {false, true})
@@ -882,36 +924,53 @@ TEST(DeviceDensity, ResetRepeatsFreshObjectForMovedAtoms)
         SCOPED_TRACE(spin);
         DeviceDensity used(first.grid(), first_ws.density().total, kMixBeta, kDepth, XCType::PBE, spin, 5, 3, 8);
         DeviceDensity fresh(moved.grid(), moved_ws.density().total, .5, kDepth, XCType::PBE, spin, 4, 4, 8);
-        const int nr = used.nr(), ng = used.n_g0();
+        const int nr = used.nr();
+        const int ng = used.n_g0();
         const auto drive = [&](DeviceDensity& den, int t) {
             const auto synth = synth_accumulation(nr, t);
-            std::vector<double> field((spin ? 2 : 1) * std::size_t(nr));
+            std::vector<double> field((spin ? 2 : 1) * static_cast<std::size_t>(nr));
             if (spin)
                 den.sync_total_rho();
             den.hartree();
             if (spin)
+            {
                 den.exchange_correlation_spin();
+            }
             else
+            {
                 den.exchange_correlation();
+            }
             for (int s = 0; s < (spin ? 2 : 1); ++s)
             {
                 if (spin)
+                {
                     den.assemble_veff_spin(s);
+                }
                 else
+                {
                     den.assemble_veff();
-                den.fetch_veff_r(field.data() + std::size_t(s) * nr);
+                }
+                den.fetch_veff_r(field.data() + static_cast<std::size_t>(s) * nr);
                 EXPECT_EQ(
                     cudaMemcpy(den.density_accumulator(), synth.data(), nr * sizeof(double), cudaMemcpyHostToDevice),
                     cudaSuccess);
                 if (spin)
+                {
                     den.collect_spin_out(s);
+                }
                 else
+                {
                     den.collect();
+                }
             }
             if (spin)
+            {
                 den.mix_spin(t);
+            }
             else
+            {
                 den.mix(t);
+            }
             return field;
         };
         const auto expect_near = [](const auto& got, const auto& expected) {
@@ -928,7 +987,8 @@ TEST(DeviceDensity, ResetRepeatsFreshObjectForMovedAtoms)
         EXPECT_EQ(used.density_accumulator(), buffer);
         for (int t = 0; t < 3; ++t)
             expect_near(drive(used, t), drive(fresh, t));
-        std::vector<std::complex<double>> got(ng), expected(ng);
+        std::vector<std::complex<double>> got(ng);
+        std::vector<std::complex<double>> expected(ng);
         used.fetch_g(GField::rho, got.data());
         fresh.fetch_g(GField::rho, expected.data());
         expect_near(got, expected);

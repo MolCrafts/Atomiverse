@@ -34,7 +34,8 @@ std::vector<ATV::cpu::gpw::internal::GpwAtom> h2_atoms()
 {
     const auto basis = GaussianBasis(molrs::Element::H, "DZV-GTH-PADE");
     const auto pot = GthPotential(molrs::Element::H, "GTH-PADE-q1");
-    const double a[3] = {5.5, 6.0, 6.0}, b[3] = {6.5, 6.0, 6.0};
+    const double a[3] = {5.5, 6.0, 6.0};
+    const double b[3] = {6.5, 6.0, 6.0};
     return {ATV::cpu::gpw::internal::GpwAtom(a, basis, pot, 1), ATV::cpu::gpw::internal::GpwAtom(b, basis, pot, 1)};
 }
 
@@ -142,15 +143,21 @@ TEST(ScfAssembly, ConstructorPreparesRealMatricesAndIonicGridOnlyAtGamma)
     ASSERT_EQ(gamma.C0.size(), n * n);
     // Both the orthogonalizer and cold-start orbitals are S-orthonormal.
     for (const auto* matrix : {&gamma.X, &gamma.C0})
+    {
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
             {
                 double overlap = 0;
                 for (int a = 0; a < n; ++a)
+                {
                     for (int b = 0; b < n; ++b)
                         overlap += (*matrix)(a, i) * gamma.S(a, b) * (*matrix)(b, j);
+                }
                 EXPECT_NEAR(overlap, i == j ? 1.0 : 0.0, 1e-12);
             }
+        }
+    }
     const GpwDftAccess::ScfAssembly warm(method, h2_atoms(), &gamma.X);
     EXPECT_EQ(warm.C0, gamma.X);
     EXPECT_EQ(gamma.S.size(), n * n);
@@ -230,8 +237,8 @@ TEST(GpwDft, RunRejectsUnsupportedScfExtensionsBeforeDispatch)
 {
     struct HostOnly final : ATV::cuda::Criterion
     {
-        std::string name() const override { return "host_only"; }
-        ATV::Verdict verdict(const ATV::cuda::LoopState&) override
+        [[nodiscard]] std::string name() const override { return "host_only"; }
+        ATV::Verdict verdict(const ATV::cuda::LoopState& /*state*/) override
         {
             ADD_FAILURE() << "host policy polled during CUDA GPW";
             return ATV::Verdict::Stop;
@@ -243,9 +250,13 @@ TEST(GpwDft, RunRejectsUnsupportedScfExtensionsBeforeDispatch)
         auto method = frame_method();
         method.build(frame);
         if (criterion)
+        {
             method.add_criterion_ref(extension);
+        }
         else
+        {
             method.on(ATV::gpw::Phase::ks_build).add_ref(extension);
+        }
         expect_run_rejected<std::invalid_argument>(method, frame);
     }
 }

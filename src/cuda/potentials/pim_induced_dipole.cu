@@ -94,23 +94,32 @@ template <Pass pass>
 __device__ double walk(Tiles t, Work w, int s, Frame::Atoms atoms, ForceFault* fault, bool forces)
 {
     using warp::shuffle_converged;
-    const int ci = s / width, lane = s % width;
+    const int ci = s / width;
+    const int lane = s % width;
     const int source = pass == Pass::Force ? w.status->accepted : w.status->iterations % 2;
     const auto box = t.box.current();
-    double e = 0, v[6] = {}, delta = 0;
+    double e = 0;
+    double v[6] = {};
+    double delta = 0;
     if (ci < t.clusters && t.rows[t.clusters] <= t.capacity)
     {
         const int i = t.index[s];
-        const double ai = w.alpha[s], qi = w.charge[s];
-        const double x = i >= 0 ? t.x[s] : 0, y = i >= 0 ? t.y[s] : 0, z = i >= 0 ? t.z[s] : 0;
-        double mi[3], sum[3] = {};
+        const double ai = w.alpha[s];
+        const double qi = w.charge[s];
+        const double x = i >= 0 ? t.x[s] : 0;
+        const double y = i >= 0 ? t.y[s] : 0;
+        const double z = i >= 0 ? t.z[s] : 0;
+        double mi[3];
+        double sum[3] = {};
         for (int c = 0; c < 3; ++c)
             mi[c] = pass == Pass::Permanent ? 0 : w.mu[source][c][s];
         for (int entry = t.rows[ci]; entry < t.rows[ci + 1]; ++entry)
         {
             const int j = t.cols[entry] * width + lane;
             const int jr = t.index[j];
-            const double bx = jr >= 0 ? t.x[j] : 0, by = jr >= 0 ? t.y[j] : 0, bz = jr >= 0 ? t.z[j] : 0;
+            const double bx = jr >= 0 ? t.x[j] : 0;
+            const double by = jr >= 0 ? t.y[j] : 0;
+            const double bz = jr >= 0 ? t.z[j] : 0;
             // Only induced fields can skip nonpolarizable sources. Vote
             // before broadcasting so all lanes still join every shuffle.
             auto sources = warp::kFullSubgroup;
@@ -121,20 +130,26 @@ __device__ double walk(Tiles t, Work w, int s, Frame::Atoms atoms, ForceFault* f
                 if (!(sources & warp::lane_bit(l)))
                     continue;
                 const int row = shuffle_converged(jr, l);
-                double dx = x - shuffle_converged(bx, l), dy = y - shuffle_converged(by, l),
-                       dz = z - shuffle_converged(bz, l);
-                const double root = shuffle_converged(w.root[j], l), qj = shuffle_converged(w.charge[j], l);
+                double dx = x - shuffle_converged(bx, l);
+                double dy = y - shuffle_converged(by, l);
+                double dz = z - shuffle_converged(bz, l);
+                const double root = shuffle_converged(w.root[j], l);
+                const double qj = shuffle_converged(w.charge[j], l);
                 double mj[3] = {};
                 if constexpr (pass != Pass::Permanent)
+                {
                     for (int c = 0; c < 3; ++c)
                         mj[c] = shuffle_converged(w.mu[source][c][j], l);
+                }
                 if (i < 0 || row < 0 || i == row || (ai == 0 && (pass != Pass::Force || root == 0)))
                     continue;
                 box.min_image(dx, dy, dz);
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (!(r2 > 0) || r2 >= t.rc2)
                     continue;
-                const double r = sqrt(r2), r3 = r2 * r, r5 = r3 * r2;
+                const double r = sqrt(r2);
+                const double r3 = r2 * r;
+                const double r5 = r3 * r2;
                 const auto d = potentials::internal::pim_damping(r, t.a3 * w.root[s] * root, t.b);
                 const double q = mj[0] * dx + mj[1] * dy + mj[2] * dz;
                 potentials::internal::PimCoefficients coef{};
@@ -239,8 +254,10 @@ __global__ void publish(Status* status, EnergyTerm energy, double* stress)
     if (energy)
         energy.add(status->energy);
     if (stress)
+    {
         for (int d = 0; d < 6; ++d)
             atomicAdd(stress + d, status->virial[d]);
+    }
 }
 
 // A resident grid owns the Jacobi loop. The first barrier publishes the
@@ -250,7 +267,7 @@ __global__ void solve(Tiles t, Work w, int budget, double tol)
     const auto grid = cooperative_groups::this_grid();
     auto& status = *w.status;
     using Reduce = cub::BlockReduce<double, threads>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     while (status.active && status.error == Failure::None)
     {
         double delta = 0;
@@ -260,18 +277,22 @@ __global__ void solve(Tiles t, Work w, int budget, double tol)
         if (!threadIdx.x)
             atomic_max_nonneg(&status.maximum, maximum);
         grid.sync();
-        if (grid.thread_rank() == 0)
+        if (cooperative_groups::__v1::grid_group::thread_rank() == 0)
         {
             ++status.iterations;
             if (!isfinite(status.maximum))
+            {
                 status.error = Failure::Nonfinite;
+            }
             else if (status.maximum < tol)
             {
                 status.accepted = status.iterations % 2;
                 status.active = 0;
             }
             else if (status.iterations == budget)
+            {
                 status.error = Failure::Exhausted;
+            }
             status.maximum = 0;
         }
         grid.sync();
@@ -296,7 +317,7 @@ PimInducedDipole::PimInducedDipole(double cutoff, std::vector<double> alpha_by_t
 }
 PimInducedDipole::~PimInducedDipole() = default;
 PimInducedDipole::PimInducedDipole(PimInducedDipole&&) noexcept = default;
-void PimInducedDipole::destroy(const DestroyContext&) { state_.reset(); }
+void PimInducedDipole::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 
 void PimInducedDipole::build(const BuildContext& ctx)
 {
@@ -324,7 +345,9 @@ void PimInducedDipole::build(const BuildContext& ctx)
     s.planes.resize(12 * slots);
     s.result.resize(3 * n);
     s.tags.resize(n);
-    int device, sms, per_sm;
+    int device;
+    int sms;
+    int per_sm;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_sm, solve, threads, 0));
@@ -349,7 +372,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     auto& s = *state_;
     auto& f = ctx.frame;
     const int n = f.n_local();
-    if (n != int(tags_.size()))
+    if (n != static_cast<int>(tags_.size()))
         throw std::runtime_error("PimInducedDipole: rebuild after changing atom count");
     if (!n)
         return;
@@ -374,7 +397,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
             ctx.runtime.host_box};
     auto w = s.work;
     const int blocks = grid_size(n, threads);
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     reset_status<<<1, 1, 0, stream>>>(w.status);
     gather<<<blocks, threads, 0, stream>>>(t, w, f.atoms, s.types.data().get(), s.types.size(), s.seed.data().get());
     evaluate<Pass::Permanent><<<blocks, threads, 0, stream>>>(t, w, f.atoms, nullptr, false);
@@ -391,7 +414,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void PimInducedDipole::on_retrieve(const BuildContext&)
+void PimInducedDipole::on_retrieve(const BuildContext& /*ctx*/)
 {
     const Status status = state_->status[0];
     energy_ = status.energy;

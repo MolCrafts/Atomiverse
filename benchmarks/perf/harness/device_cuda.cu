@@ -28,7 +28,8 @@ void check(cudaError_t e, const char* what)
 /// the list is symbolic (native, all, all-major).
 std::string sass_embedded(std::string_view archs, int cc)
 {
-    bool any = false, found = false;
+    bool any = false;
+    bool found = false;
     std::size_t start = 0;
     while (start < archs.size())
     {
@@ -55,7 +56,9 @@ std::string sass_embedded(std::string_view archs, int cc)
 
 std::string fingerprint_json(int index, std::string_view archs)
 {
-    int dev = 0, runtime = 0, driver = 0;
+    int dev = 0;
+    int runtime = 0;
+    int driver = 0;
     check(cudaGetDevice(&dev), "cudaGetDevice");
     cudaDeviceProp p{};
     check(cudaGetDeviceProperties(&p, dev), "cudaGetDeviceProperties");
@@ -71,10 +74,9 @@ std::string fingerprint_json(int index, std::string_view archs)
     std::snprintf(pci, sizeof pci, "%08x:%02x:%02x.0", p.pciDomainID, p.pciBusID, p.pciDeviceID);
     std::ostringstream o;
     o << "{\"index\":" << index << ",\"name\":" << json_string(p.name) << ",\"uuid\":" << json_string(uuid)
-      << ",\"pci_bus_id\":" << json_string(pci) << ",\"cc\":\"" << p.major << "." << p.minor
-      << "\",\"sm_count\":" << p.multiProcessorCount << ",\"memory_bytes\":" << p.totalGlobalMem
-      << ",\"cuda_runtime\":" << runtime << ",\"cuda_driver\":" << driver
-      << ",\"sass_embedded\":" << sass_embedded(archs, p.major * 10 + p.minor)
+      << ",\"pci_bus_id\":" << json_string(pci) << R"(,"cc":")" << p.major << "." << p.minor << R"(","sm_count":)"
+      << p.multiProcessorCount << ",\"memory_bytes\":" << p.totalGlobalMem << ",\"cuda_runtime\":" << runtime
+      << ",\"cuda_driver\":" << driver << ",\"sass_embedded\":" << sass_embedded(archs, p.major * 10 + p.minor)
       << ",\"ecc\":" << (p.ECCEnabled ? "true" : "false") << "}";
     return o.str();
 }

@@ -16,14 +16,17 @@ TEST(XcCam, XcCamGridMatchesScalarAndLibxc)
     using namespace cpu::xc;
     constexpr int pins = cam_extremes::points.size();
     constexpr int n = pins + 302;
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
-    double *host, *device;
+    double* host;
+    double* device;
     ATV_CUDA_CHECK(cudaMallocHost(reinterpret_cast<void**>(&host), 11 * n * sizeof(double)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device, 11 * n * sizeof(double)));
     for (int i = 0; i < pins; ++i)
+    {
         for (int k = 0; k < 5; ++k)
             host[k * n + i] = cam_extremes::points[i].input[k];
+    }
     // At zero gradient a is proportional to rho_s^(-1/3).
     for (int i = pins; i < n; ++i)
     {

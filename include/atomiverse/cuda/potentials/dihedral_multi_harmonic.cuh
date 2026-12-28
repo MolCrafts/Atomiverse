@@ -9,9 +9,7 @@
 
 #include "atomiverse/cuda/potentials/dihedral.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class DihedralMultiHarmonic : public Dihedral
@@ -23,8 +21,8 @@ class DihedralMultiHarmonic : public Dihedral
     DihedralMultiHarmonic(DihedralMultiHarmonic&&) noexcept;
     DihedralMultiHarmonic& operator=(DihedralMultiHarmonic&&) noexcept;
 
-    std::string name() const override { return "multi_harmonic_dihedral"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "multi_harmonic_dihedral"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -38,5 +36,4 @@ class DihedralMultiHarmonic : public Dihedral
     std::unique_ptr<State> state_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

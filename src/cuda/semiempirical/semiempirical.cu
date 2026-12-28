@@ -74,8 +74,10 @@ void Semiempirical::evaluate_alone_(cpu::Frame& frame, bool forces)
     frame.meta.get(kEnergyElectronic) = last_energy();
     std::copy(charges_.begin(), charges_.end(), frame.span(kAtom_charge).data());
     if (forces)
+    {
         for (auto key : columns)
             std::copy_n(work.span(key).data(), frame.nlocal(), frame.span(key).data());
+    }
 }
 
 } // namespace ATV::cuda

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <complex>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <random>
 #include <vector>
 
@@ -23,7 +24,7 @@ void* dmalloc(size_t bytes)
 // Host reference identical to cpu::pw::PW_Poisson::launch.
 std::complex<double> host_poisson(std::complex<double> rho, double g2)
 {
-    constexpr double four_pi = 4.0 * 3.141592653589793;
+    constexpr double four_pi = 4.0 * std::numbers::pi;
     if (g2 < 1e-16)
         return {0.0, 0.0};
     return four_pi * rho / g2;

@@ -19,7 +19,9 @@ __global__ void fene_expand_k(Frame::Atoms a, BondList bonds, int count, int cap
     DeferredForceAdds<6> adds;
     if (idx < count && idx < *bonds.n_bonds)
     {
-        const int i = bonds.atomi[idx], j = bonds.atomj[idx], t = bonds.type[idx];
+        const int i = bonds.atomi[idx];
+        const int j = bonds.atomj[idx];
+        const int t = bonds.type[idx];
         if (i < 0 || i >= capacity || j < 0 || j >= capacity || t < 0 || t >= types)
         {
             raise_force_fault(fault, ForceFault::kFeneExpandInvalid, i);
@@ -65,7 +67,9 @@ __global__ void fene_expand_k(Frame::Atoms a, BondList bonds, int count, int cap
                 }
                 const double factor = radial / r;
                 // Keep the projection in double through fixed-point scaling.
-                const double fx = factor * dx, fy = factor * dy, fz = factor * dz;
+                const double fx = factor * dx;
+                const double fy = factor * dy;
+                const double fz = factor * dz;
                 adds.add(0, a.fx, i, fx, fault);
                 adds.add(1, a.fy, i, fy, fault);
                 adds.add(2, a.fz, i, fz, fault);
@@ -88,7 +92,7 @@ __global__ void fene_expand_k(Frame::Atoms a, BondList bonds, int count, int cap
     if (stress)
     {
         using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage storage;
+        __shared__ Reduce::TempStorage storage;
         const auto out = Reduce(storage).Reduce(sums, SumComponents<acc_t, 7>{});
         if (threadIdx.x == 0)
         {
@@ -101,7 +105,7 @@ __global__ void fene_expand_k(Frame::Atoms a, BondList bonds, int count, int cap
     else if (energy)
     {
         using Reduce = cub::BlockReduce<acc_t, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage storage;
+        __shared__ Reduce::TempStorage storage;
         const auto out = Reduce(storage).Sum(sums[0]);
         if (threadIdx.x == 0)
             energy.add(out);
@@ -116,7 +120,7 @@ BondFeneExpand::BondFeneExpand(std::vector<double> K, std::vector<double> R0, st
     ATV::internal::prepare_fene_expand(coeffs_, K, R0, epsilon, sigma, delta);
 }
 
-void BondFeneExpand::build(const BuildContext&)
+void BondFeneExpand::build(const BuildContext& /*ctx*/)
 {
     const auto bytes = coeffs_.size() * sizeof(Row);
     ATV_CUDA_CHECK(device_malloc(&rows_, bytes));
@@ -130,22 +134,22 @@ void BondFeneExpand::launch(const LaunchContext& ctx)
     auto& f = ctx.frame;
     if (!f.n_bonds())
         return;
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     fene_expand_k<<<grid_size(f.n_bonds()), kDefaultBlock, 0, stream>>>(
         f.atoms, f.bonds, f.n_bonds(), f.capacity(), rows_, static_cast<int>(coeffs_.size()), ctx.runtime.host_box,
         f.force_fault, clamped_, energy_term(f.scalars, EnergyKind::Bond, ctx.energy_requested),
         ctx.stress_requested ? f.scalars->stress : nullptr);
 }
 
-void BondFeneExpand::on_retrieve(const BuildContext&)
+void BondFeneExpand::on_retrieve(const BuildContext& /*ctx*/)
 {
-    int clamped;
+    int clamped = 0;
     ATV_CUDA_CHECK(cudaMemcpy(&clamped, clamped_, sizeof(int), cudaMemcpyDeviceToHost));
     if (clamped)
         spdlog::warn("BondFeneExpand: stretched bond, clamping q to 0.1");
 }
 
-void BondFeneExpand::destroy(const DestroyContext&)
+void BondFeneExpand::destroy(const DestroyContext& /*ctx*/)
 {
     cudaFree(rows_);
     cudaFree(clamped_);

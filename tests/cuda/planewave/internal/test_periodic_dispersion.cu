@@ -51,8 +51,10 @@ void expect_matches(std::span<const double> actual, const cpu::pw::internal::Dis
     for (int lane = 0; lane < 6; ++lane)
         EXPECT_NEAR(actual[1 + lane], reference.virial_ha[lane], 1e-12);
     for (int atom = 0; atom < count; ++atom)
+    {
         for (int axis = 0; axis < 3; ++axis)
             EXPECT_NEAR(actual[7 + 3 * atom + axis], reference.forces_ha_bohr[atom][axis], 1e-12);
+    }
 }
 } // namespace
 
@@ -61,7 +63,9 @@ TEST(PeriodicDispersion, WaitMatchesHostForWrappedSkewCellsAndSelfImages)
     PeriodicDispersion device; // one evaluator across cell shapes: buffers grow
     // Distinct short-grid extents in the second cell exercise every stride.
     for (const auto& frame : {skew_water(5.4, 5.2, 5.1), skew_water(5.8, 4.6, 3.4)})
+    {
         for (auto damping : {pw::D3Damping::zero, pw::D3Damping::bj})
+        {
             for (bool atm : {false, true})
             {
                 const pw::D3 model{damping, atm};
@@ -69,6 +73,8 @@ TEST(PeriodicDispersion, WaitMatchesHostForWrappedSkewCellsAndSelfImages)
                 device.enqueue(frame, model, nullptr);
                 expect_matches(device.wait(), reference, 3);
             }
+        }
+    }
 }
 
 TEST(PeriodicDispersion, WaitMatchesHostD2ForSkewCellsAndSelfImages)
@@ -84,11 +90,13 @@ TEST(PeriodicDispersion, WaitMatchesHostD2ForSkewCellsAndSelfImages)
                              {0.82, 9.4, {{1, {6, 2.1}}, {8, {48, 2.7}}}},
                              {0.82, 22.7, {{1, {0, 2.1}}, {8, {48, 2.7}}}}};
     for (const auto& frame : {skew_water(5.4, 5.2, 5.1), skew_water(5.8, 4.6, 3.4), lone})
+    {
         for (const auto& model : models)
         {
             device.enqueue(frame, model, nullptr);
             expect_matches(device.wait(), cpu::pw::internal::periodic_d2(frame, model), frame.nlocal());
         }
+    }
 }
 
 TEST(PeriodicDispersion, WaitRejectsCoincidentSites)
@@ -128,7 +136,9 @@ TEST(PeriodicDispersion, PublishAddsOnlyTheRequestedObservables)
     const auto reference = cpu::pw::internal::periodic_d3(frame, model);
     for (int mask = 0; mask < 8; ++mask)
     {
-        const bool forces = mask & 1, stress = mask & 2, energy = mask & 4;
+        const bool forces = mask & 1;
+        const bool stress = mask & 2;
+        const bool energy = mask & 4;
         cpu::Frame host = frame;
         for (int atom = 0; atom < 3; ++atom)
         {
@@ -152,8 +162,10 @@ TEST(PeriodicDispersion, PublishAddsOnlyTheRequestedObservables)
         for (int lane = 0; lane < 6; ++lane)
             EXPECT_NEAR(scalars.stress[lane], stress ? reference.virial_ha[lane] * units::kHartreeInEv : 0, 1e-10);
         for (int atom = 0; atom < 3; ++atom)
+        {
             EXPECT_NEAR(host.span(kAtom_fx)[atom],
                         forces ? reference.forces_ha_bohr[atom][0] * units::kHartreePerBohrInEvPerAngstrom : 0, 1e-6);
+        }
         cuda::destroy(target);
     }
 }

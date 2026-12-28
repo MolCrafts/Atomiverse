@@ -17,13 +17,10 @@
 #include "atomiverse/cuda/xc/xc_lsda.cuh"
 #include "atomiverse/electronic/pz81.h"
 #include "atomiverse/electronic/vwn5_endpoint.h"
+#include <numbers>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace xc
+namespace ATV::cuda::xc
 {
 
 namespace
@@ -38,7 +35,7 @@ constexpr int kReduceBlocks = kXcEnergyPartials;
 static_assert(kReduceBlocks == kBlock, "stage 2 reduces kReduceBlocks partials with kBlock threads");
 
 // ── Constants (shared with xc_functional.cpp) ─────────────────────────────
-__device__ constexpr double kPi = 3.14159265358979323846;
+__device__ constexpr double kPi = std::numbers::pi;
 constexpr double kRhoMin = electronic::internal::kXcVacuumDensity;
 constexpr double kSpinDensMin = electronic::internal::kSpinDensityFloor;
 // Slater exchange constant C_x = (3/4)(3/π)^{1/3}.
@@ -225,6 +222,4 @@ void xc_int_spin(const double* d_rho_a, const double* d_rho_b, const double* d_v
     xc_energy_stage2<<<1, kReduceBlocks, 0, stream>>>(d_scratch, dV, d_e_xc_int);
 }
 
-} // namespace xc
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::xc

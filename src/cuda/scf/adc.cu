@@ -50,7 +50,10 @@ __global__ void amplitudes(int o, int v, const double* eps, const double* g, dou
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t >= o * v * o * v)
         return;
-    int a = t % v, j = t / v % o, b = t / (v * o) % v, i = t / (v * o * v);
+    int a = t % v;
+    int j = t / v % o;
+    int b = t / (v * o) % v;
+    int i = t / (v * o * v);
     double den = eps[i] + eps[j] - eps[o + a] - eps[o + b];
     if (!isfinite(den) || den >= -1e-12)
     {
@@ -67,24 +70,28 @@ __global__ void pack(Space space, int v, const double* eps, const double* ovoo, 
                      double* coupling, double* diag)
 {
     int t = blockIdx.x * blockDim.x + threadIdx.x;
-    int c = space.core(), o = space.occupied(), d = space.dimension() - c;
+    int c = space.core();
+    int o = space.occupied();
+    int d = space.dimension() - c;
     if (t < c * c)
     {
-        int i = t % c, j = t / c;
+        int i = t % c;
+        int j = t / c;
         m[t] = -0.5 * (raw[t] + raw[j + i * c]) - (i == j ? eps[i] : 0.);
         if (i == j)
             diag[i] = m[t];
     }
     if (t >= d * c)
         return;
-    int row = t % d, i = t / d;
+    int row = t % d;
+    int i = t / d;
     auto [a, j, k] = space.unpack(c + row);
     if (!i)
         diag[c + row] = eps[o + a] - eps[j] - eps[k];
     double direct = ovoo[a + v * (k + o * (i + c * j))];
     double exchange = ovoo[a + v * (j + o * (i + c * k))];
     // sqrt(2I-P) has eigenvalues 1 (symmetric) and sqrt(3) (antisymmetric).
-    coupling[t] = -0.5 * ((direct + exchange) + sqrt(3.) * (direct - exchange));
+    coupling[t] = -0.5 * ((direct + exchange) + std::numbers::sqrt3 * (direct - exchange));
 }
 
 struct Candidate
@@ -125,7 +132,7 @@ __global__ void seed(int n, int c, int count, const double* diag, double* q)
     for (int t = threadIdx.x; t < n * count; t += threads)
     {
         int j = t / n;
-        q[t] = t % n == (j < c ? j : selected[j]);
+        q[t] = static_cast<double>(t % n == (j < c ? j : selected[j]));
     }
 }
 
@@ -147,8 +154,10 @@ __global__ void pad(int m, const int* active, double* projected)
     __shared__ double bound;
     double sum = 0;
     if (i < m)
+    {
         for (int j = 0; j < m; ++j)
             sum += fabs(projected[i + j * m]);
+    }
     double largest = Reduce(temp).Reduce(sum, ::cuda::maximum<>{});
     if (!i)
         bound = largest + 1;
@@ -214,7 +223,7 @@ __global__ void residuals(int n, const double* diag, const double* eig, const do
     double norm2 = Reduce(temp).Sum(sum);
     if (!threadIdx.x)
     {
-        state[4 + j] = norm2 < 1e-20;
+        state[4 + j] = static_cast<int>(norm2 < 1e-20);
         packet[j + 1] = eig[j];
     }
 }
@@ -229,8 +238,10 @@ __global__ void check_roots(int roots, int* state, double* packet)
         return;
     }
     for (int i = 0; i < roots; ++i)
+    {
         if (!state[4 + i])
             return;
+    }
     packet[roots + 1] = 1;
     state[0] = 1;
 }
@@ -250,6 +261,7 @@ __global__ void expand(int n, int used, int roots, double* q, const double* r, c
             x[i] = state[4 + j] ? 0 : r[i + n * j];
         __syncthreads();
         for (int pass = 0; pass < 2; ++pass)
+        {
             for (int k = 0; k < used + j; ++k)
             {
                 const double* b = q + k * n;
@@ -264,13 +276,14 @@ __global__ void expand(int n, int used, int roots, double* q, const double* r, c
                     x[i] -= scale * b[i];
                 __syncthreads();
             }
+        }
         double sum = 0;
         for (int i = threadIdx.x; i < n; i += threads)
             sum += x[i] * x[i];
         double norm2 = Reduce(temp).Sum(sum);
         if (!threadIdx.x)
         {
-            active[used + j] = norm2 > 1e-24;
+            active[used + j] = static_cast<int>(norm2 > 1e-24);
             scale = norm2 > 1e-24 ? rsqrt(norm2) : 0;
         }
         __syncthreads();
@@ -284,9 +297,9 @@ __global__ void initialize(int n, int m, int count, double* q, int* active, bool
 {
     int t = blockIdx.x * blockDim.x + threadIdx.x;
     if (t < m)
-        active[t] = t < count;
+        active[t] = static_cast<int>(t < count);
     if (t < n * m && (dense || t >= count * n))
-        q[t] = dense && t % n == t / n;
+        q[t] = static_cast<double>(dense && t % n == t / n);
 }
 } // namespace
 
@@ -300,14 +313,19 @@ double* IpAdcDevice::allocate(std::size_t count)
 IpAdcDevice::IpAdcDevice(const SCFWorkspace& ws, IpRequest& request, SolverContext ctx)
     : request_(request), ctx_(ctx), space_(ws.n_occ, ws.n - ws.n_occ, request.core ? request.core : ws.n_occ)
 {
-    const int n = ws.n, o = ws.n_occ, v = n - o, c = space_.core(), dim = space_.dimension(), roots = request.roots;
+    const int n = ws.n;
+    const int o = ws.n_occ;
+    const int v = n - o;
+    const int c = space_.core();
+    const int dim = space_.dimension();
+    const int roots = request.roots;
     const bool dense = dim <= EigenSolver::jacobi_limit;
     if (roots < 1 || roots > (request.core ? dim : o) || (!dense && roots > 16))
         throw std::invalid_argument("IP-ADC root count outside supported range");
     if (!ws.C || !ws.ERI || !ws.eig)
         throw std::runtime_error("IP-ADC requires device RHF orbitals and ERIs");
     int m = projected_.n = dense ? dim : panel;
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     try
     {
         check_blas(cublasCreate(&blas_));
@@ -355,7 +373,7 @@ void IpAdcDevice::release() noexcept
     solver_.destroy();
     if (blas_)
         cublasDestroy(blas_);
-    for (auto p : buffers_)
+    for (auto* p : buffers_)
         cudaFree(p);
     if (host_)
         cudaFreeHost(host_);
@@ -363,10 +381,17 @@ void IpAdcDevice::release() noexcept
 
 void IpAdcDevice::evaluate(const SCFWorkspace& ws)
 {
-    auto stream = static_cast<cudaStream_t>(ctx_.stream);
-    int n = ws.n, o = ws.n_occ, v = n - o, c = space_.core(), dim = space_.dimension(), d = dim - c;
-    const double one = 1, zero = 0;
-    const auto N = CUBLAS_OP_N, T = CUBLAS_OP_T;
+    auto* stream = static_cast<cudaStream_t>(ctx_.stream);
+    int n = ws.n;
+    int o = ws.n_occ;
+    int v = n - o;
+    int c = space_.core();
+    int dim = space_.dimension();
+    int d = dim - c;
+    const double one = 1;
+    const double zero = 0;
+    const auto N = CUBLAS_OP_N;
+    const auto T = CUBLAS_OP_T;
     const double* cv = ws.C + o * n;
     const int tile = v * o * v;
     for (int i = 0; i < o; ++i)
@@ -386,7 +411,8 @@ void IpAdcDevice::evaluate(const SCFWorkspace& ws)
     check_blas(cublasDgemm(blas_, T, N, c, c, tile, &one, weighted_, tile, ovvo_, tile, &zero, first_, c));
     pack<<<blocks(d * c), threads, 0, stream>>>(space_, v, ws.eig, ovoo_, first_, matrix_, coupling_, diag_);
 
-    int m = projected_.n, roots = request_.roots;
+    int m = projected_.n;
+    int roots = request_.roots;
     bool dense = m == dim;
     int used = dense ? m : std::max(2 * roots, std::min(c + 12, 32));
     int* active = status_ + 4 + roots;

@@ -43,7 +43,9 @@ void Pimd::run(cpu::Frame& frame, int n_blocks)
         spring_ = spring;
     }
     else if (owner_ != &frame || mass != mass_ || !modes_->matches(frame))
+    {
         throw std::invalid_argument("Pimd: continue with the same Frame, atom order and masses");
+    }
     modes_->advance(time);
     rg2_ = modes_->retrieve(frame);
 }

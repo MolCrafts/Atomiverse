@@ -20,7 +20,8 @@ TEST(Widom, ConstructorRejectsInvalidParameters)
 
 TEST(Widom, SampleCountsEmptyAndExcludedTrialsAcrossFrames)
 {
-    ATV::cpu::Frame host(1), empty(0);
+    ATV::cpu::Frame host(1);
+    ATV::cpu::Frame empty(0);
     host.box = empty.box = ATV::cpu::Box::cubic(8.);
     host.span(ATV::kAtom_x)[0] = host.span(ATV::kAtom_y)[0] = host.span(ATV::kAtom_z)[0] = 0.;
     Widom w(1., 8., 257, 1, WidomPotential::hard_sphere);
@@ -39,8 +40,12 @@ TEST(Widom, SampleVisitsEachPeriodicBinOnceAndUsesStrictBoundaries)
     f.box = ATV::cpu::Box::cubic(8.);
     std::mt19937_64 rng(1);
     std::uniform_real_distribution<double> u(0., 8.);
-    const double x = u(rng), y = u(rng), z = u(rng);
-    auto a = f.span(ATV::kAtom_x), b = f.span(ATV::kAtom_y), c = f.span(ATV::kAtom_z);
+    const double x = u(rng);
+    const double y = u(rng);
+    const double z = u(rng);
+    auto a = f.span(ATV::kAtom_x);
+    auto b = f.span(ATV::kAtom_y);
+    auto c = f.span(ATV::kAtom_z);
     a[0] = x + 2;
     b[0] = y;
     c[0] = z;

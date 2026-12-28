@@ -76,7 +76,10 @@ TEST(PwForces, AccumulateLocalForcesDeviceMatchesHostForTwoSpecies)
     constexpr double omega = 100.0;
 
     std::vector<std::complex<double>> rho(ng);
-    std::vector<double> gx(ng), gy(ng), gz(ng), vg(2 * ng);
+    std::vector<double> gx(ng);
+    std::vector<double> gy(ng);
+    std::vector<double> gz(ng);
+    std::vector<double> vg(2 * ng);
     for (int i = 0; i < ng; ++i)
     {
         const double t = 0.3 * static_cast<double>(i + 1);
@@ -93,14 +96,14 @@ TEST(PwForces, AccumulateLocalForcesDeviceMatchesHostForTwoSpecies)
     std::vector<double> F_host;
     host_local_forces(rho, gx, gy, gz, vg, pos, species, n_atoms, omega, F_host);
 
-    cufftDoubleComplex* d_rho = d_alloc<cufftDoubleComplex>(ng);
-    double* d_gx = d_alloc<double>(ng);
-    double* d_gy = d_alloc<double>(ng);
-    double* d_gz = d_alloc<double>(ng);
-    double* d_vg = d_alloc<double>(vg.size());
+    auto* d_rho = d_alloc<cufftDoubleComplex>(ng);
+    auto* d_gx = d_alloc<double>(ng);
+    auto* d_gy = d_alloc<double>(ng);
+    auto* d_gz = d_alloc<double>(ng);
+    auto* d_vg = d_alloc<double>(vg.size());
     int* d_species = d_alloc<int>(species.size());
-    double* d_pos = d_alloc<double>(3 * n_atoms);
-    double* d_F = d_alloc<double>(3 * n_atoms);
+    auto* d_pos = d_alloc<double>(3 * n_atoms);
+    auto* d_F = d_alloc<double>(3 * n_atoms);
 
     ATV_CUDA_CHECK(cudaMemcpy(d_rho, rho.data(), ng * sizeof(cufftDoubleComplex), cudaMemcpyHostToDevice));
     ATV_CUDA_CHECK(cudaMemcpy(d_gx, gx.data(), ng * sizeof(double), cudaMemcpyHostToDevice));

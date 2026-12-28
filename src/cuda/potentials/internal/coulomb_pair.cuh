@@ -17,13 +17,13 @@ struct CoulombWeights
 {
     force_t shell[3] = {1, 1, 1};
 
-    bool ordinary() const { return shell[0] == 1 && shell[1] == 1 && shell[2] == 1; }
+    [[nodiscard]] bool ordinary() const { return shell[0] == 1 && shell[1] == 1 && shell[2] == 1; }
 
     void set(double a, double b, double c)
     {
         if (!std::isfinite(a) || !std::isfinite(b) || !std::isfinite(c))
             throw std::invalid_argument("Coulomb shell weights must be finite");
-        *this = {{force_t(a), force_t(b), force_t(c)}};
+        *this = {{static_cast<force_t>(a), static_cast<force_t>(b), static_cast<force_t>(c)}};
     }
 };
 
@@ -51,7 +51,7 @@ struct CoulombPair
     {
         const force_t s = weights.scale(a.row, b.row);
         if constexpr (Screened)
-            return base.kernel.raw(r2, a.q, b.q, force_t(1) - s);
+            return base.kernel.raw(r2, a.q, b.q, static_cast<force_t>(1) - s);
         if (s == 0)
             return {0, 0};
         const force_t inv = rsqrt(r2);
@@ -60,7 +60,7 @@ struct CoulombPair
     }
     __device__ tile::RadialCurvature curvature(force_t r2, Param a, Param b) const
     {
-        return base.curvature(r2, {a.q}, {b.q}, force_t(1) - weights.scale(a.row, b.row));
+        return base.curvature(r2, {a.q}, {b.q}, static_cast<force_t>(1) - weights.scale(a.row, b.row));
     }
 };
 } // namespace ATV::cuda::internal

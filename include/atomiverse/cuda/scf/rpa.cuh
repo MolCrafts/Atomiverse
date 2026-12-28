@@ -17,7 +17,7 @@ class DirectRPA<RHF>
     /// @brief Solve the full Coulomb-only singlet problem.
     /// @return Correlation and total energies, trace and ordered roots [Hartree].
     /// @throws std::runtime_error For missing references or unstable spectra.
-    cpu::scf::DirectRPAResult run() const;
+    [[nodiscard]] cpu::scf::DirectRPAResult run() const;
 
   private:
     const RHF& mf_;

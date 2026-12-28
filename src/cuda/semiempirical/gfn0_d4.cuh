@@ -1,3 +1,4 @@
+
 /// @file cuda/semiempirical/gfn0_d4.cuh
 /// @brief Molecular, two-body D4 for GFN0. See cpu/scf/dftd4.cpp for the
 /// general formulation. D4 has its own EEQ2019 charges, distinct from GFN0.
@@ -73,16 +74,16 @@ void setup_d4(std::vector<D4Atom>& atoms, const std::vector<const Gfn0Element*>&
             a.qref[r] = kD4Clsq[p] + a.zeff;
             // Gaussian multiplicity uses the rounded *unweighted* CN.
             const long cn = std::lround(kD4RefCn[p]);
-            int count = cn == 0;
+            int count = static_cast<int>(cn == 0);
             for (int j = 1; j <= a.nref; ++j)
-                count += std::lround(kD4RefCn[d4_idx2(j, z)]) == cn;
+                count += static_cast<int>(std::lround(kD4RefCn[d4_idx2(j, z)]) == cn);
             a.ngw[r] = count * (count + 1) / 2;
 
             const int sys = kD4RefSys[p];
             if (sys == 0)
                 continue;
             const double zeff = kD4Zeff[sys];
-            double unused;
+            double unused = 0.0;
             const double scale = d4_zeta(2.0 * kD4Hardness[sys], zeff, zeff + kD4Clsh[p], unused);
             for (int k = 0; k < kD4NFreq; ++k)
             {
@@ -93,6 +94,7 @@ void setup_d4(std::vector<D4Atom>& atoms, const std::vector<const Gfn0Element*>&
         }
     }
     for (int i = 0; i < kD4States; ++i)
+    {
         for (int j = 0; j <= i; ++j)
         {
             double integral = 0.0;
@@ -104,6 +106,7 @@ void setup_d4(std::vector<D4Atom>& atoms, const std::vector<const Gfn0Element*>&
             }
             table.c6[i][j] = table.c6[j][i] = (3.0 / ATV::units::pi) * integral;
         }
+    }
     atoms.resize(elements.size());
     for (std::size_t i = 0; i < elements.size(); ++i)
     {
@@ -125,7 +128,8 @@ __global__ void d4_setup(System s, D4Atom* a)
         return;
     auto& ai = a[i];
     const std::size_t ld = s.n + 1;
-    double cn = 0.0, raw = 0.0;
+    double cn = 0.0;
+    double raw = 0.0;
     for (int j = 0; j < s.n; ++j)
     {
         if (i == j)
@@ -171,11 +175,13 @@ __global__ void d4_weights(System s, D4Atom* a)
     if (i >= s.n || *s.error)
         return;
     auto& ai = a[i];
-    double norm = 0.0, dnorm = 0.0;
+    double norm = 0.0;
+    double dnorm = 0.0;
     for (int r = 0; r < ai.nref; ++r)
     {
         const double delta = ai.cn - ai.cnref[r];
-        double w = 0.0, dw = 0.0;
+        double w = 0.0;
+        double dw = 0.0;
         for (int g = 1; g <= ai.ngw[r]; ++g)
         {
             const double gaussian = exp(-6.0 * g * delta * delta);
@@ -192,7 +198,8 @@ __global__ void d4_weights(System s, D4Atom* a)
     }
     for (int r = 0; r < ai.nref; ++r)
     {
-        double w, dw;
+        double w;
+        double dw;
         if (norm > 1.e-150)
         {
             w = ai.weight[r] / norm;
@@ -204,7 +211,7 @@ __global__ void d4_weights(System s, D4Atom* a)
             w = fabs(ai.maxcn - ai.cnref[r]) < 1.e-12 ? 1.0 : 0.0;
             dw = 0.0;
         }
-        double dz;
+        double dz = 0.0;
         const double z = d4_zeta(ai.hardness, ai.qref[r], s.qd[i] + ai.zeff, dz);
         ai.weight[r] = w * z;
         if constexpr (Grad)
@@ -224,7 +231,10 @@ __global__ void d4_energy(System s, D4Atom* a, const D4Table* table)
     if (i >= s.n || *s.error)
         return;
     const auto& ai = a[i];
-    double energy = 0.0, dedcn = 0.0, dedq = 0.0, g[3]{};
+    double energy = 0.0;
+    double dedcn = 0.0;
+    double dedq = 0.0;
+    double g[3]{};
     for (int j = 0; j < s.n; ++j)
     {
         if (i == j)
@@ -233,7 +243,9 @@ __global__ void d4_energy(System s, D4Atom* a, const D4Table* table)
         if (p.r2 > 60.0 * 60.0 || p.r2 < 1.e-24)
             continue;
         const auto& aj = a[j];
-        double c6 = 0.0, dc6_dcn = 0.0, dc6_dq = 0.0;
+        double c6 = 0.0;
+        double dc6_dcn = 0.0;
+        double dc6_dq = 0.0;
         for (int r = 0; r < ai.nref; ++r)
         {
             double dc6_dw = 0.0;
@@ -248,9 +260,12 @@ __global__ void d4_energy(System s, D4Atom* a, const D4Table* table)
         }
         const double rr = 3.0 * ai.r4r2 * aj.r4r2;
         const double r0 = d4_basis::kGfn0D4a1 * sqrt(rr) + d4_basis::kGfn0D4a2;
-        const double r02 = r0 * r0, r06 = r02 * r02 * r02;
-        const double r6 = p.r2 * p.r2 * p.r2, r8 = r6 * p.r2;
-        const double t6 = 1.0 / (r6 + r06), t8 = 1.0 / (r8 + r06 * r02);
+        const double r02 = r0 * r0;
+        const double r06 = r02 * r02 * r02;
+        const double r6 = p.r2 * p.r2 * p.r2;
+        const double r8 = r6 * p.r2;
+        const double t6 = 1.0 / (r6 + r06);
+        const double t8 = 1.0 / (r8 + r06 * r02);
         const double scale8 = d4_basis::kGfn0D4s8 * rr;
         const double damp = t6 + scale8 * t8;
         energy -= c6 * damp;

@@ -24,9 +24,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/scf/rhf.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Evaluate and store electron density rho(r) on a uniform grid.
@@ -62,8 +60,8 @@ class DensityRecorder : public AsyncRecorder
     /// @param nx,ny,nz   Grid dimensions.
     /// @param padding    Bounding-box padding [Angstrom].
     /// @param every      Sampling stride in steps.
-    DensityRecorder(std::string store_path, const scf::RHF& evaluator, int nx, int ny, int nz,
-                    double padding = double(2.0), int every = 1)
+    DensityRecorder(std::string store_path, const scf::RHF& evaluator, int nx, int ny, int nz, double padding = 2.0,
+                    int every = 1)
         : store_path_(std::move(store_path)), evaluator_(&evaluator), nx_(nx), ny_(ny), nz_(nz), every_(every),
           padding_(padding)
     {
@@ -73,18 +71,18 @@ class DensityRecorder : public AsyncRecorder
     DensityRecorder(DensityRecorder&&) noexcept = default;
     DensityRecorder& operator=(DensityRecorder&&) noexcept = default;
 
-    std::string name() const override { return "density_recorder"; }
-    int frequency() const override { return every_; }
+    [[nodiscard]] std::string name() const override { return "density_recorder"; }
+    [[nodiscard]] int frequency() const override { return every_; }
     /// @brief The density pointer is resolved per launch: never graphed.
-    bool graph_capturable() const override { return false; }
+    [[nodiscard]] bool graph_capturable() const override { return false; }
     /// @brief Positions of the captured step; P is the payload block.
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns c;
         c.positions = true;
         return c;
     }
-    std::uint64_t payload_bytes(const BuildContext&) const override
+    [[nodiscard]] std::uint64_t payload_bytes(const BuildContext& /*ctx*/) const override
     {
         const auto nb = static_cast<std::uint64_t>(evaluator_->workspace().n);
         return nb * nb * sizeof(double);
@@ -95,9 +93,11 @@ class DensityRecorder : public AsyncRecorder
     {
         n_basis_ = evaluator_->workspace().n;
         if (!ctx.frame.atoms.atomic_number)
+        {
             throw std::invalid_argument(std::string("cuda::DensityRecorder: device frame has no "
                                                     "species column; ") +
                                         atom_field_how_to("atomic_number"));
+        }
         auto prefix = std::filesystem::path(store_path_);
         if (prefix.extension() == ".cube")
             prefix.replace_extension();
@@ -106,9 +106,15 @@ class DensityRecorder : public AsyncRecorder
         prefix_ = prefix.string();
     }
 
-    bool can_run(const LaunchContext&) const override { return evaluator_->workspace().P != nullptr && n_basis_ > 0; }
+    [[nodiscard]] bool can_run(const LaunchContext& /*ctx*/) const override
+    {
+        return evaluator_->workspace().P != nullptr && n_basis_ > 0;
+    }
 
-    const void* payload_source(const LaunchContext&) const override { return evaluator_->workspace().P; }
+    [[nodiscard]] const void* payload_source(const LaunchContext& /*ctx*/) const override
+    {
+        return evaluator_->workspace().P;
+    }
 
     void consume(const CaptureView& v) override
     {
@@ -149,7 +155,6 @@ class DensityRecorder : public AsyncRecorder
     std::vector<double> hx_, hy_, hz_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda
 
 #endif // ATV_HAS_HF

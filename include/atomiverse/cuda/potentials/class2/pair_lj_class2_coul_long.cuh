@@ -42,12 +42,12 @@ class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant
     PairLJClass2CoulLong(PairLJClass2CoulLong&&) noexcept;
     PairLJClass2CoulLong& operator=(PairLJClass2CoulLong&&) noexcept;
 
-    std::string name() const override { return "lj/class2/coul/long"; }
-    bool graph_capturable() const override { return true; }
-    const LongRangeParticipant* as_long_range_participant() const override { return this; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] std::string name() const override { return "lj/class2/coul/long"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::RealSpace, AccReal(alpha_), AccReal(cut_coul_), 0};
+        return {LongRangeRole::RealSpace, static_cast<AccReal>(alpha_), static_cast<AccReal>(cut_coul_), 0};
     }
     void build(const BuildContext& ctx) override;
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;

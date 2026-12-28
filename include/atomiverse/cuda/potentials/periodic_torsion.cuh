@@ -21,9 +21,7 @@
 #include "atomiverse/core/periodic_torsion.h"
 #include "atomiverse/cuda/component/potential.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 class DihedralCharmm;
 
@@ -67,9 +65,9 @@ class DihedralCharmm : public Potential
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `dihedral` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
     /// @param K Force constants per type [eV]; @param n multiplicities
     ///        (≥ 1); @param delta phases [rad].
     DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta);
@@ -82,12 +80,12 @@ class DihedralCharmm : public Potential
     DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta, std::vector<double> weights,
                    std::vector<LJTypeCoeff> lj14);
 
-    std::string name() const override { return "charmm_dihedral"; }
-    Role role() const override { return 0; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "charmm_dihedral"; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override { set_.compute(ctx); }
-    void destroy(const DestroyContext&) override { set_.destroy(); }
+    void destroy(const DestroyContext& /*ctx*/) override { set_.destroy(); }
 
   private:
     friend struct ATV::internal::Charmm14;
@@ -101,16 +99,16 @@ class DihedralFourier : public Potential
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `dihedral` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
     explicit DihedralFourier(std::vector<std::vector<TorsionTerm>> terms);
-    std::string name() const override { return "fourier_dihedral"; }
-    Role role() const override { return 0; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "fourier_dihedral"; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override { set_.build(ctx); }
     void launch(const LaunchContext& ctx) override { set_.compute(ctx); }
-    void destroy(const DestroyContext&) override { set_.destroy(); }
+    void destroy(const DestroyContext& /*ctx*/) override { set_.destroy(); }
 
   private:
     PeriodicTorsionSet set_;
@@ -122,20 +120,19 @@ class ImproperCvff : public Potential
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `improper` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
     ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n);
-    std::string name() const override { return "cvff_improper"; }
-    Role role() const override { return 0; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "cvff_improper"; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override { set_.build(ctx); }
     void launch(const LaunchContext& ctx) override { set_.compute(ctx); }
-    void destroy(const DestroyContext&) override { set_.destroy(); }
+    void destroy(const DestroyContext& /*ctx*/) override { set_.destroy(); }
 
   private:
     PeriodicTorsionSet set_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

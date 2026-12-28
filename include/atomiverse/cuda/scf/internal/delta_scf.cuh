@@ -30,7 +30,7 @@ class DeltaScf
     /// Read back the accepted excited determinant.
     std::unique_ptr<cpu::scf::SlaterDeterminant> retrieve(const SCFWorkspace& ws, const UhfBeta& beta);
 
-    bool excited() const { return excited_; }
+    [[nodiscard]] bool excited() const { return excited_; }
 
   private:
     struct Spin

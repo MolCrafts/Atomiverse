@@ -8,7 +8,7 @@ namespace
 struct Status
 {
     int iterations, failed;
-    bool ended() const { return iterations || failed; }
+    [[nodiscard]] bool ended() const { return (iterations != 0) || (failed != 0); }
 };
 
 TEST(StatusWindow, NextStopsWithinTwoPublishedRecords)

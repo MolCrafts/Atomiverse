@@ -33,12 +33,14 @@ constexpr double kCutoff = 2.5, kSkin = 0.3, kDensity = 0.8, kDt = 0.005;
 cpu::Frame make_lj(int n_side)
 {
     const int n = n_side * n_side * n_side;
-    const double box = std::cbrt(double(n) / kDensity);
-    const double spacing = box / double(n_side);
+    const double box = std::cbrt(static_cast<double>(n) / kDensity);
+    const double spacing = box / static_cast<double>(n_side);
     cpu::Frame frame(n);
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
+    {
         for (int iy = 0; iy < n_side; ++iy)
+        {
             for (int iz = 0; iz < n_side; ++iz)
             {
                 frame.span(kAtom_x)[idx] = (ix + 0.5) * spacing;
@@ -52,6 +54,8 @@ cpu::Frame make_lj(int n_side)
                 frame.span(kAtom_vz)[idx] = 0.01 * ((2 * ix + iz) % 3 - 1);
                 ++idx;
             }
+        }
+    }
     frame.box = cpu::Box::cubic(box);
     return frame;
 }
@@ -67,7 +71,7 @@ ATV_PERF_CASE(s, {"md.lj-cluster",
 {
     const int side = s.size(22);
     const BigInt steps = s.steps(100);
-    const double box = std::cbrt(double(side) * side * side / kDensity);
+    const double box = std::cbrt(static_cast<double>(side) * side * side / kDensity);
     if (side < 2 || box < 2.0 * (kCutoff + kSkin))
         throw UsageError("--size " + std::to_string(side) + ": the box is below twice cutoff + skin");
     auto frame = make_lj(side);

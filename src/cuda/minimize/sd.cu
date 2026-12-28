@@ -12,11 +12,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 namespace
@@ -51,9 +47,9 @@ __global__ void sd_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __r
     // Divide by the original tick scale as in CG. A rounded reciprocal
     // shifts the exact unit-force overshoot by one FP64 ulp.
     mixed_t scale = alpha * ftm2v / mass[i];
-    mixed_t dx = decode_force<mixed_t, true>(fx[i]);
-    mixed_t dy = decode_force<mixed_t, true>(fy[i]);
-    mixed_t dz = decode_force<mixed_t, true>(fz[i]);
+    auto dx = decode_force<mixed_t, true>(fx[i]);
+    auto dy = decode_force<mixed_t, true>(fy[i]);
+    auto dz = decode_force<mixed_t, true>(fz[i]);
     if (limit > 0)
     {
         // Normalize before multiplying by the acceleration scale. The raw
@@ -61,7 +57,9 @@ __global__ void sd_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __r
         const mixed_t peak = fmax(fabs(dx), fmax(fabs(dy), fabs(dz)));
         if (peak > 0)
         {
-            const mixed_t u = dx / peak, v = dy / peak, w = dz / peak;
+            const mixed_t u = dx / peak;
+            const mixed_t v = dy / peak;
+            const mixed_t w = dz / peak;
             const mixed_t cap = limit / sqrt(u * u + v * v + w * w);
             if (scale > cap / peak)
             {
@@ -119,16 +117,17 @@ void SteepestDescent::launch(const LaunchContext& ctx)
         return;
     }
 
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const auto& a = frame.atoms;
     int n = ctx.frame.n_atoms();
     int block = cuda::kDefaultBlock;
-    int grid = cuda::grid_size(static_cast<int>(n));
-    sd_step<<<grid, block, 0, stream>>>(a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, a.mass, a.image,
-                                        frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box, mixed_t(alpha_),
-                                        mixed_t(ctx.runtime.units.velocity_impulse.scale()), mixed_t(limit_),
-                                        ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
+    int grid = cuda::grid_size(n);
+    sd_step<<<grid, block, 0, stream>>>(
+        a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, a.mass, a.image, frame.force_fault, a.tag,
+        ctx.step, ctx.runtime.host_box, static_cast<mixed_t>(alpha_),
+        static_cast<mixed_t>(ctx.runtime.units.velocity_impulse.scale()), static_cast<mixed_t>(limit_),
+        ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
     ++step_;
 }
 
@@ -138,6 +137,4 @@ void SteepestDescent::destroy(const DestroyContext& ctx)
     conv_.destroy();
 }
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

@@ -32,9 +32,13 @@ void CoulLong::build(const BuildContext& ctx)
     const potentials::CoulKernel kernel{ctx.runtime.units.coulomb_constant(), alpha_, cutoff_ * cutoff_};
     // Only weighted pairs need to gather and shuffle row identities.
     if (state_->weights.ordinary())
+    {
         state_->tiles.emplace<State::Ordinary>().build(ctx, tile::Coulomb{kernel, ctx.frame.atoms.charge}, 0);
+    }
     else
+    {
         state_->tiles.emplace<State::Weighted>().build(ctx, {ctx.frame, kernel, state_->weights}, 0);
+    }
 }
 
 void CoulLong::invalidate_inputs(InputChange changes, const BuildContext& ctx)
@@ -43,19 +47,24 @@ void CoulLong::invalidate_inputs(InputChange changes, const BuildContext& ctx)
         std::visit([&](auto& tiles) { tiles.gather(static_cast<cudaStream_t>(ctx.runtime.stream)); }, state_->tiles);
 }
 
-void CoulLong::destroy(const DestroyContext&)
+void CoulLong::destroy(const DestroyContext& /*ctx*/)
 {
     std::visit([](auto& tiles) { tiles.destroy(); }, state_->tiles);
 }
 
 void CoulLong::compute(const LaunchContext& ctx)
 {
-    std::visit([&](const auto& tiles) { tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_)); }, state_->tiles);
+    std::visit(
+        [&](const auto& tiles) { tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_)); },
+        state_->tiles);
 }
 void CoulLong::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows)
 {
-    std::visit([&](const auto& tiles) { tiles.curvature(ctx, force_t(cutoff_) * force_t(cutoff_), rows); },
-               state_->tiles);
+    std::visit(
+        [&](const auto& tiles) {
+            tiles.curvature(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_), rows);
+        },
+        state_->tiles);
 }
 
 } // namespace ATV::cuda

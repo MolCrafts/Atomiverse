@@ -84,14 +84,19 @@ TEST(Precision, SplitPositionReconstructsHostCoordinate)
     for (int k = 0; k < 10000; ++k)
     {
         const double v = value(rng);
-        cuda::pos_t hi, lo = 0;
-        cuda::split_position(cuda::mixed_t(v), hi, lo);
+        cuda::pos_t hi;
+        cuda::pos_t lo = 0;
+        cuda::split_position(static_cast<cuda::mixed_t>(v), hi, lo);
         const double back = cuda::load_position(&hi, &lo, 0);
         if constexpr (cuda::kPositionCorrection)
+        {
             // float + float carries at least 48 significant bits.
             EXPECT_LE(std::abs(back - v), std::abs(v) * std::ldexp(1.0, -47));
+        }
         else
+        {
             EXPECT_EQ(back, double(cuda::mixed_t(v)));
+        }
     }
 }
 
@@ -106,7 +111,7 @@ TEST(Precision, StorePositionAccumulatesSubUlpDisplacements)
     cuda::Frame d = cpu::to_cuda(host);
     constexpr int kSteps = 4096;
     constexpr double kStep = 1.0e-6;
-    drift_k<<<1, 2>>>(d.atoms.x, d.atoms.x_corr, cuda::mixed_t(kStep), kSteps);
+    drift_k<<<1, 2>>>(d.atoms.x, d.atoms.x_corr, static_cast<cuda::mixed_t>(kStep), kSteps);
     ASSERT_EQ(cudaDeviceSynchronize(), cudaSuccess);
     cuda::to_cpu(d, host);
     // At 1 Å the increment is representable even in FP32, so a no-op fails.
@@ -114,7 +119,7 @@ TEST(Precision, StorePositionAccumulatesSubUlpDisplacements)
     {
         cuda::mixed_t expected = initial[i];
         for (int k = 0; k < kSteps; ++k)
-            expected += cuda::mixed_t(kStep);
+            expected += static_cast<cuda::mixed_t>(kStep);
         EXPECT_NEAR(host.span(kAtom_x)[i], expected, 1.0e-7);
     }
     cuda::destroy(d);
@@ -153,10 +158,11 @@ TEST(Precision, EncodeForceRejectsOutOfRangeAndTruncatesTowardZero)
     EXPECT_FALSE(cuda::encode_force(std::numeric_limits<double>::infinity(), word));
     EXPECT_FALSE(cuda::encode_force(std::numeric_limits<float>::infinity(), word));
     // Truncation toward zero is symmetric and below one resolution step.
-    cuda::fixed_t up{}, down{};
+    cuda::fixed_t up{};
+    cuda::fixed_t down{};
     ASSERT_TRUE(cuda::encode_force(1.234567890123, up));
     ASSERT_TRUE(cuda::encode_force(-1.234567890123, down));
-#if defined(ATV_CUDA_PRECISION_DOUBLE)
+#ifdef ATV_CUDA_PRECISION_DOUBLE
     EXPECT_EQ(up.coarse, -down.coarse);
     EXPECT_EQ(up.residual, -down.residual);
     EXPECT_EQ(up.coarse, static_cast<long long>(1.234567890123 * cuda::kForceFixedScale));
@@ -164,7 +170,7 @@ TEST(Precision, EncodeForceRejectsOutOfRangeAndTruncatesTowardZero)
     EXPECT_EQ(up, -down);
 #endif
     EXPECT_LE(std::abs(cuda::decode_force<double>(up) - 1.234567890123), cuda::kForceFixedResolution);
-#if defined(ATV_CUDA_PRECISION_DOUBLE)
+#ifdef ATV_CUDA_PRECISION_DOUBLE
     EXPECT_DOUBLE_EQ(1.234567890123, cuda::decode_force<double>(up));
 #else
     EXPECT_GE(1.234567890123, cuda::decode_force<double>(up));
@@ -195,7 +201,7 @@ TEST(Precision, StoreForceRaisesConversionFaultOnNan)
     cuda::destroy(d);
 }
 
-#if defined(ATV_CUDA_PRECISION_DOUBLE)
+#ifdef ATV_CUDA_PRECISION_DOUBLE
 namespace
 {
 __global__ void contend_k(cuda::fixed_t* force, cuda::ForceFault* fault, int permutation)
@@ -291,7 +297,7 @@ TEST(Precision, ForcesConsumableRefusesResidualOverflow)
 }
 #endif
 
-#if defined(ATV_CUDA_PRECISION_DOUBLE)
+#ifdef ATV_CUDA_PRECISION_DOUBLE
 namespace
 {
 __global__ void carry_k(cuda::fixed_t* force, cuda::ForceFault* fault, int sign, bool owned)

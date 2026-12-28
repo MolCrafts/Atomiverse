@@ -60,11 +60,12 @@ TEST(PressureSeries, ConsumeWritesStateAfterEachRowStep)
     {
         const auto& r = rows[f];
         ASSERT_EQ(r.size(), 14u);
-        const long long step = static_cast<long long>(r[0]);
+        const auto step = static_cast<long long>(r[0]);
         SCOPED_TRACE("row " + std::to_string(f) + " step " + std::to_string(step));
         EXPECT_EQ(step, static_cast<long long>(2 * f));
         const cpu::Frame ref = cpu_state_after(pressure_input(), static_cast<int>(step));
-        double stress[6], kinetic[6] = {};
+        double stress[6];
+        double kinetic[6] = {};
         for (int a = 0; a < 6; ++a)
             stress[a] = ref.meta.get(kStress)[a];
         for (int i = 0; i < kN; ++i)
@@ -80,18 +81,24 @@ TEST(PressureSeries, ConsumeWritesStateAfterEachRowStep)
         }
         double cell[9] = {};
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 cell[3 * a + b] = ref.box.cell()(a, b);
+        }
         cpu::PressureSeriesRow want;
         std::string error;
         ASSERT_TRUE(cpu::pressure_series_row(stress, kinetic, cell, cell, 0, kEps, step, want, error)) << error;
         EXPECT_NEAR(r[1], 0.0, 1e-12) << "no deformation: strain stays 0";
         for (int c = 0; c < 6; ++c)
+        {
             EXPECT_NEAR(r[2 + c], want.minus_p_star[c], tol * std::abs(want.minus_p_star[c]) + 1e-12)
                 << "-P* component " << c;
+        }
         if (f > 0)
+        {
             EXPECT_GT(std::abs(want.minus_p_star[0] - previous), 10 * tol * std::abs(previous))
                 << "the oracle must separate the sampled steps";
+        }
         previous = want.minus_p_star[0];
     }
     remove_file(path);

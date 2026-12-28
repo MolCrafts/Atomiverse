@@ -27,7 +27,8 @@ __device__ inline void emit_candidates(Occupation s, int n, int occ, const doubl
     __syncthreads();
     for (int p = threadIdx.x; p < n * n; p += blockDim.x)
     {
-        int a = p / n, i = p % n;
+        int a = p / n;
+        int i = p % n;
         if (!(s >> i & 1) || (s >> a & 1) || weight * maxima[p] <= cutoff)
             continue;
         auto single = s ^ (Occupation{1} << a) ^ (Occupation{1} << i);
@@ -35,10 +36,16 @@ __device__ inline void emit_candidates(Occupation s, int n, int occ, const doubl
         if (i >= occ || a < occ)
             continue;
         for (int j = 0; j < i; ++j)
+        {
             if (s >> j & 1)
+            {
                 for (int b = a + 1; b < n; ++b)
+                {
                     if (!(s >> b & 1) && 0.5 * fabs(g[(p * n + b) * n + j]) * weight > cutoff)
                         out[atomicAdd(&used, 1)] = single ^ (Occupation{1} << b) ^ (Occupation{1} << j);
+                }
+            }
+        }
     }
 }
 } // namespace ATV::cuda::scf::internal

@@ -36,22 +36,13 @@
 
 namespace ATV
 {
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+
+namespace cpu::pw::internal
 {
 struct PWKMesh; ///< Defined in cpu/planewave/internal/pw_setup.h.
-} // namespace internal
-} // namespace pw
-} // namespace cpu
+} // namespace cpu::pw::internal
 
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace cuda::pw::internal
 {
 
 class DeviceDensity;
@@ -123,7 +114,7 @@ class DeviceBandSolver
     DeviceBandSolver& operator=(const DeviceBandSolver&) = delete;
 
     /// @brief Stream every band-side launch uses (never the default stream).
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 
     /// @brief Bind the device grids owned by `internal::DeviceDensity`.
     ///
@@ -237,13 +228,13 @@ class DeviceBandSolver
     FermiState retrieve_fermi();
     /// @brief Occupations of the last graph sweep on the device, ordered spin,
     ///        k-point, band; null before `enqueue_scf`.
-    const double* device_occupations() const { return d_occupations_; }
+    [[nodiscard]] const double* device_occupations() const { return d_occupations_; }
 
     /// Last spin FD occupations (spin, k-point, band), valid after standalone
     /// or frozen retrieval.
-    std::span<const double> spin_occupations() const
+    [[nodiscard]] std::span<const double> spin_occupations() const
     {
-        return h_spin_occ_ ? std::span<const double>(h_spin_occ_, std::size_t(2) * n_kpts_ * n_bands_)
+        return h_spin_occ_ ? std::span<const double>(h_spin_occ_, static_cast<std::size_t>(2) * n_kpts_ * n_bands_)
                            : std::span<const double>{};
     }
 
@@ -311,7 +302,7 @@ class DeviceBandSolver
     ///         valid until the next `stash_ritz` or `upload_kpoints`.
     /// @throws std::logic_error before `ensure_ritz_cache` covers `spin` or
     ///         for an out-of-range point.
-    const cufftDoubleComplex* cached_ritz(std::size_t point, int spin) const
+    [[nodiscard]] const cufftDoubleComplex* cached_ritz(std::size_t point, int spin) const
     {
         if (!d_ritz_cache_ || point >= static_cast<std::size_t>(n_kpts_) || spin < 0 || spin >= ritz_spins_)
             throw std::logic_error("missing cached PW orbitals");
@@ -391,7 +382,8 @@ class DeviceBandSolver
     const double* swept_veff_ = nullptr; ///< Potential grid the sweeps read.
     double tolerance_;
     unsigned char* d_blas_work_ = nullptr;
-    FinalBandStatus copy_final_bands(FinalBandDestination, std::span<const AccReal> eigenvalues, double tolerance);
+    FinalBandStatus copy_final_bands(FinalBandDestination /*out*/, std::span<const AccReal> eigenvalues,
+                                     double tolerance);
     /// H·ψ for a device band block (cuFFT + V_eff + KB projectors): whole
     /// n_bands panels through the batched plan, the rest one band at a time.
     void apply_h(const cufftDoubleComplex* psi, cufftDoubleComplex* hpsi, int columns);
@@ -516,7 +508,6 @@ class DeviceBandSolver
     cufftDoubleComplex* d_ovlp_ = nullptr; ///< cap scratch (⟨V|δ⟩).
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
+} // namespace cuda::pw::internal
+
 } // namespace ATV

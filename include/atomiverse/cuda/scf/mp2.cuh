@@ -39,7 +39,7 @@ class MP2Device;
 class MP2 : public cuda::DriverNode
 {
   public:
-    bool uses_electronic_frame() const override { return true; }
+    [[nodiscard]] bool uses_electronic_frame() const override { return true; }
     /// @brief Bind an RHF reference and bound additional correlation scratch.
     /// @param mf Borrowed CUDA RHF; must outlive this object.
     /// @param workspace_budget_bytes Maximum MP2 scratch [bytes], excluding HF.
@@ -51,7 +51,7 @@ class MP2 : public cuda::DriverNode
     /// @brief Release private device correlation storage.
     ~MP2() override;
     /// @brief Move the borrowed reference and private workspace.
-    MP2(MP2&&) noexcept;
+    MP2(MP2&& /*other*/) noexcept;
     MP2& operator=(MP2&&) = delete;
     MP2(const MP2&) = delete;
     MP2& operator=(const MP2&) = delete;
@@ -89,13 +89,13 @@ class MP2 : public cuda::DriverNode
 
     /// @brief This method contributes a system total energy.
     /// @return True.
-    bool provides_energy() const { return true; }
+    [[nodiscard]] bool provides_energy() const { return true; }
     /// @brief Analytic MP2 forces are unavailable on CUDA.
     /// @return False.
-    bool provides_force() const { return false; }
+    [[nodiscard]] bool provides_force() const { return false; }
     /// @brief Reference SCF iteration budget [dimensionless].
     /// @return Bound reference iteration cap.
-    int default_budget() const override;
+    [[nodiscard]] int default_budget() const override;
     /// @brief Prepare the borrowed RHF plan on the parent's execution owner.
     /// @param ctx Parent CUDA context.
     /// @param frame Parent device Frame.

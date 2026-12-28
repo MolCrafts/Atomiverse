@@ -20,13 +20,7 @@
 #include <string>
 #include <utility>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 namespace
 {
@@ -123,7 +117,7 @@ void UhfScfCycle::begin(void* stream)
     {
         throw std::runtime_error("cuda::scf::UHF: UhfScfCycle::begin before build()");
     }
-    auto cu = static_cast<cudaStream_t>(stream);
+    auto* cu = static_cast<cudaStream_t>(stream);
     const size_t bytes = static_cast<size_t>(workspace_.n) * workspace_.n * sizeof(prec_t);
     for (auto* matrix : {workspace_.P, workspace_.P_old, workspace_.C_prime, beta_.P, beta_.P_old, beta_.C_prime})
         ATV_CUDA_CHECK(cudaMemsetAsync(matrix, 0, bytes, cu));
@@ -203,7 +197,4 @@ void UhfScfCycle::destroy()
     built_ = false;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

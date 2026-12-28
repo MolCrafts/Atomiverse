@@ -63,7 +63,7 @@ void reserve_tuples(std::size_t capacity, int count, int*& device_count, std::in
         throw std::overflow_error("CUDA bonded list exceeds the local row range");
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device_count, sizeof(int)));
     ATV_CUDA_CHECK(cudaMemcpy(device_count, &count, sizeof(int), cudaMemcpyHostToDevice));
-    for (auto column : columns)
+    for (auto* column : columns)
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(column, capacity * sizeof(int)));
 }
 
@@ -99,8 +99,10 @@ void copy_d2h(H* h_dst, const D* d_src, int n)
         if constexpr (std::is_integral_v<H> && sizeof(H) < sizeof(D))
         {
             for (D value : tmp)
+            {
                 if (value < std::numeric_limits<H>::min() || value > std::numeric_limits<H>::max())
                     throw std::overflow_error("cuda::to_cpu: atom tag exceeds host TagInt range");
+            }
         }
         for (int i = 0; i < n; ++i)
             h_dst[i] = static_cast<H>(tmp[i]);
@@ -111,7 +113,8 @@ void copy_d2h(H* h_dst, const D* d_src, int n)
 template <typename H>
 void upload_position(pos_t* d_primary, pos_t* d_correction, const H* h_src, int n)
 {
-    std::vector<pos_t> hi(n), lo(n, pos_t(0));
+    std::vector<pos_t> hi(n);
+    std::vector<pos_t> lo(n, pos_t(0));
     for (int i = 0; i < n; ++i)
         cuda::split_position(static_cast<cuda::mixed_t>(h_src[i]), hi[i], lo[i]);
     ATV_CUDA_CHECK(cudaMemcpy(d_primary, hi.data(), n * sizeof(pos_t), cudaMemcpyHostToDevice));
@@ -123,7 +126,8 @@ void upload_position(pos_t* d_primary, pos_t* d_correction, const H* h_src, int 
 template <typename H>
 void download_position(H* h_dst, const pos_t* d_primary, const pos_t* d_correction, int n)
 {
-    std::vector<pos_t> hi(n), lo(n, pos_t(0));
+    std::vector<pos_t> hi(n);
+    std::vector<pos_t> lo(n, pos_t(0));
     ATV_CUDA_CHECK(cudaMemcpy(hi.data(), d_primary, n * sizeof(pos_t), cudaMemcpyDeviceToHost));
     if constexpr (cuda::kPositionCorrection)
         ATV_CUDA_CHECK(cudaMemcpy(lo.data(), d_correction, n * sizeof(pos_t), cudaMemcpyDeviceToHost));
@@ -151,9 +155,13 @@ double meta_or_zero(const cpu::Frame& f, const MetaKey<double>& k)
 void meta_put(cpu::Frame& f, const MetaKey<double>& k, double v)
 {
     if (f.meta.contains(k.key))
+    {
         f.meta.set(k, v);
+    }
     else
+    {
         f.meta.insert(k, v);
+    }
 }
 
 /// @brief Read an int topology stride from meta, or 0 when absent.
@@ -212,13 +220,21 @@ void scatter_scalars(cpu::Frame& f, const SystemScalars& sc)
         stress_kin[i] = sc.stress_kinetic[i];
     }
     if (f.meta.contains(kStress.key))
+    {
         f.meta.set(kStress, stress);
+    }
     else
+    {
         f.meta.insert(kStress, stress);
+    }
     if (f.meta.contains(kStressKinetic.key))
+    {
         f.meta.set(kStressKinetic, stress_kin);
+    }
     else
+    {
         f.meta.insert(kStressKinetic, stress_kin);
+    }
 }
 
 } // anonymous namespace
@@ -264,21 +280,38 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
     {
         rebuilt.reserve(n);
         for (int i = 0; i < n; ++i)
+        {
             if (!rebuilt.emplace(tags[i], i).second)
                 throw std::runtime_error("cpu::to_cuda: duplicate atom tag " + std::to_string(tags[i]));
+        }
     }
     const auto& rows = current ? index : rebuilt;
     const auto device_row = [&](TagInt tag) {
         const auto it = rows.find(tag);
         if (it == rows.end())
+        {
             throw std::runtime_error("cpu::to_cuda: unresolved topology tag " + std::to_string(tag) +
                                      "; upload the complete bonded frame");
+        }
         return it->second;
     };
-    std::vector<int> flat_bond_i, flat_bond_j, flat_bond_t;
-    std::vector<int> flat_ang_i, flat_ang_j, flat_ang_k, flat_ang_t;
-    std::vector<int> flat_dih_i, flat_dih_j, flat_dih_k, flat_dih_l, flat_dih_t;
-    std::vector<int> flat_imp_i, flat_imp_j, flat_imp_k, flat_imp_l, flat_imp_t;
+    std::vector<int> flat_bond_i;
+    std::vector<int> flat_bond_j;
+    std::vector<int> flat_bond_t;
+    std::vector<int> flat_ang_i;
+    std::vector<int> flat_ang_j;
+    std::vector<int> flat_ang_k;
+    std::vector<int> flat_ang_t;
+    std::vector<int> flat_dih_i;
+    std::vector<int> flat_dih_j;
+    std::vector<int> flat_dih_k;
+    std::vector<int> flat_dih_l;
+    std::vector<int> flat_dih_t;
+    std::vector<int> flat_imp_i;
+    std::vector<int> flat_imp_j;
+    std::vector<int> flat_imp_k;
+    std::vector<int> flat_imp_l;
+    std::vector<int> flat_imp_t;
     if (frame.has_bonded())
     {
         const int MB = stride_or_zero(frame, kBondPerAtom);
@@ -328,6 +361,7 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
             const auto improper_atom = frame.span(kAtom_improper_atom);
             const auto improper_type = frame.span(kAtom_improper_type);
             for (int i = 0; i < n; ++i)
+            {
                 for (int m = 0; m < num_improper[i]; ++m)
                 {
                     const auto* row = &improper_atom[i * 3 * MI + 3 * m];
@@ -337,6 +371,7 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
                     flat_imp_l.push_back(device_row(row[2]));
                     flat_imp_t.push_back(improper_type[i * MI + m]);
                 }
+            }
         }
     }
 
@@ -409,11 +444,15 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
     copy_h2d(d.atoms.mass, frame.span(kAtom_mass).data(), n);
     copy_h2d(d.atoms.charge, frame.span(kAtom_charge).data(), n);
     if (has_type)
+    {
         ATV_CUDA_CHECK(
             cudaMemcpy(d.atoms.type, frame.span(kAtom_type).data(), n * sizeof(int), cudaMemcpyHostToDevice));
+    }
     if (has_species)
+    {
         ATV_CUDA_CHECK(cudaMemcpy(d.atoms.atomic_number, frame.span(kAtom_atomic_number).data(), n * sizeof(int),
                                   cudaMemcpyHostToDevice));
+    }
     copy_h2d(d.atoms.tag, tags.data(), n);
     ATV_CUDA_CHECK(
         cudaMemcpy(d.atoms.image, frame.span(kAtom_image).data(), 3 * n * sizeof(ImageInt), cudaMemcpyHostToDevice));
@@ -425,8 +464,10 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
     geom_t box_data[9];
     const Mat3& cell = frame.box.cell();
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             box_data[i * 3 + j] = static_cast<geom_t>(cell(i, j));
+    }
     ATV_CUDA_CHECK(cudaMemcpy(d.box, box_data, 9 * sizeof(geom_t), cudaMemcpyHostToDevice));
 
     auto upload = [](int* dst, const std::vector<int>& rows) {
@@ -469,11 +510,13 @@ cuda::Frame to_cuda(const Frame& frame, int capacity)
         {
             const auto counts = frame.span(kAtom_nspecial);
             for (int row : flat_bond_i)
+            {
                 if (counts(row, 0) == 0)
                 {
                     MS = 0;
                     break;
                 }
+            }
         }
         d.atoms.maxspecial = MS;
         if (MS > 0 && n > 0)
@@ -566,8 +609,10 @@ void throw_if_force_fault(const Frame& d)
     if (fault.kinds & ForceFault::kSoftOverlap)
         what += std::string(what.empty() ? "" : "; ") + "coincident interacting sites require positive softening";
     if (fault.kinds & ForceFault::kMolecule)
+    {
         what += std::string(what.empty() ? "" : "; ") + "D3Zero requires Z=1..103, distinct finite positions and "
                                                         "an isolated padded box";
+    }
     if (fault.kinds & ForceFault::kFeneExpandInvalid)
         what += std::string(what.empty() ? "" : "; ") + "BondFeneExpand: invalid bond type or singular geometry";
     if (fault.kinds & ForceFault::kFeneExpandStretch)
@@ -577,6 +622,7 @@ void throw_if_force_fault(const Frame& d)
     if (fault.kinds & ForceFault::kBond)
         what += std::string(what.empty() ? "" : "; ") + "a FENE bond length reached R0";
     if (fault.kinds & ForceFault::kCapacity)
+    {
         throw std::runtime_error(
             "CUDA neighbor fault: the cluster pair reserve is too small; a "
             "rebuild needed " +
@@ -584,10 +630,12 @@ void throw_if_force_fault(const Frame& d)
             std::to_string(fault.required) + ") or reserve more" +
             (fault.step >= 0 ? " (integration refused at step " + std::to_string(fault.step) + ")" : std::string()) +
             ". The device state is frozen at that step.");
+    }
     // A reserve overflow drops rows (unsent migrants, unlanded ghosts), so a
     // missing bonded partner recorded after it is its consequence: report
     // the cause.
     if (fault.kinds & ForceFault::kDomainReserve)
+    {
         throw std::runtime_error(
             "CUDA multi-GPU fault: a halo or migration reserve is too small (" + std::to_string(fault.required) +
             " rows needed); partition with a larger ghost_headroom "
@@ -595,12 +643,16 @@ void throw_if_force_fault(const Frame& d)
             "(migration transfers)" +
             (fault.step >= 0 ? " (integration refused at step " + std::to_string(fault.step) + ")" : std::string()) +
             ". The device state is frozen at that step.");
+    }
     if (fault.kinds & ForceFault::kHalo)
+    {
         throw std::runtime_error("CUDA multi-GPU fault: a bonded partner of local row " + std::to_string(fault.row) +
                                  " is missing from its subdomain's owned and ghost rows; check "
                                  "the global tags and widen the halo (cutoff + skin) past the "
                                  "longest bonded interaction. The device state is frozen.");
+    }
     if (fault.kinds & ForceFault::kConstraint)
+    {
         throw std::runtime_error(
             "CUDA constraint fault: a SETTLE/RATTLE constraint could not be "
             "satisfied (unconverged iteration, singular system, or a "
@@ -609,6 +661,7 @@ void throw_if_force_fault(const Frame& d)
             (fault.step >= 0 ? ", integration refused at step " + std::to_string(fault.step) : std::string()) +
             ". An unsatisfied constraint is a corrupted molecule, not an "
             "approximation; the device state is frozen at that step.");
+    }
     throw std::runtime_error("CUDA force fault: " + what + " (|F| must stay below " +
                              std::to_string(kFixedLimit * kForceFixedResolution) + " in run force units); atom tag " +
                              std::to_string(tag) +
@@ -643,8 +696,10 @@ void update_inputs(const cpu::Frame& src, Frame& dst, InputChange changes)
     {
         geom_t cell[9];
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell[3 * i + j] = src.box.cell()(i, j);
+        }
         ATV_CUDA_CHECK(cudaMemcpy(dst.box, cell, sizeof(cell), cudaMemcpyHostToDevice));
     }
 }
@@ -685,9 +740,13 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces)
     // Per-atom partial charge. A component that assigns `atoms.charge` itself
     // says so (`Component::updates_owned_charges`); see `Backend::retrieve`.
     if (d.atoms.charge_result)
+    {
         copy_d2h(frame.span(kAtom_charge).data(), d.atoms.charge_result, n);
+    }
     else if (d.atoms.charge)
+    {
         carry(kAtom_charge, [&](auto* q) { copy_d2h(q, d.atoms.charge, n); });
+    }
 
     // Per-atom PBC image counts (mutable: updated as atoms cross box faces).
     // Counts the caller did not give are a result only once an atom crossed a
@@ -718,8 +777,10 @@ void to_cpu(const Frame& d, cpu::Frame& frame, bool copy_forces)
         ATV_CUDA_CHECK(cudaMemcpy(box_data, d.box, 9 * sizeof(geom_t), cudaMemcpyDeviceToHost));
         Mat3 m;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 m(i, j) = static_cast<AccReal>(box_data[i * 3 + j]);
+        }
         frame.box.set_cell(m);
     }
 }
@@ -737,15 +798,21 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src)
     const int MS = stride_or_zero(src, kMaxSpecial);
     // A partition may acquire bonds on migration even if it owns none yet.
     if (!d.bonds.n_bonds)
+    {
         reserve_tuples(static_cast<std::size_t>(cap) * MB, 0, d.bonds.n_bonds,
                        {&d.bonds.atomi, &d.bonds.atomj, &d.bonds.type});
+    }
     if (!d.angles.n_angles)
+    {
         reserve_tuples(static_cast<std::size_t>(cap) * MA, 0, d.angles.n_angles,
                        {&d.angles.atomi, &d.angles.atomj, &d.angles.atomk, &d.angles.type});
+    }
     if (!d.dihedrals.n_dihedrals)
+    {
         reserve_tuples(
             static_cast<std::size_t>(cap) * MD, 0, d.dihedrals.n_dihedrals,
             {&d.dihedrals.atomi, &d.dihedrals.atomj, &d.dihedrals.atomk, &d.dihedrals.atoml, &d.dihedrals.type});
+    }
     d.atoms.bond_per_atom = MB;
     d.atoms.angle_per_atom = MA;
     d.atoms.dihedral_per_atom = MD;
@@ -770,7 +837,7 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src)
     };
     // Allocate to capacity (+ zero) so ghost/headroom rows are inert (num_*=0)
     // until a halo/migrate fills them. Per-atom storage is row-major [cap, cols].
-    const std::size_t c = static_cast<std::size_t>(cap);
+    const auto c = static_cast<std::size_t>(cap);
     alloc_i(d.atoms.num_bond, c);
     alloc_t(d.atoms.bond_atom, c * MB);
     alloc_i(d.atoms.bond_type, c * MB);
@@ -795,7 +862,7 @@ void materialize_per_atom_bonded(Frame& d, const cpu::Frame& src)
     // each is one contiguous block). For a bonded-free frame the topology
     // columns do not exist and the device arrays stay allocated-and-zeroed
     // (num_*=0), so the GPU never reads them — handled by the guard above.
-    const std::size_t un = static_cast<std::size_t>(n);
+    const auto un = static_cast<std::size_t>(n);
     auto h2d_i = [](int* dst, const int* s, std::size_t cnt) {
         cudaMemcpy(dst, s, cnt * sizeof(int), cudaMemcpyHostToDevice);
     };

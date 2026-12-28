@@ -24,15 +24,15 @@ class PairGaussianCoul : public Pair
     PairGaussianCoul& operator=(PairGaussianCoul&&) noexcept;
 
     /// @return Whether Gaussian self energy is included.
-    bool include_self() const { return include_self_; }
+    [[nodiscard]] bool include_self() const { return include_self_; }
     /// @return Inverse widths [Å⁻¹] indexed by atom type.
-    const std::vector<double>& eta_by_type() const { return eta_by_type_; }
+    [[nodiscard]] const std::vector<double>& eta_by_type() const { return eta_by_type_; }
 
-    std::string name() const override { return "gaussian/coul"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "gaussian/coul"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   protected:
     void compute(const LaunchContext& ctx) override;

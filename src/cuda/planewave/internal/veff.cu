@@ -2,13 +2,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/planewave/internal/veff.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 namespace
@@ -41,7 +35,4 @@ void veff_assemble_g(const cufftDoubleComplex* d_Vloc_G, const cufftDoubleComple
                                                                                      d_Veff_G, n_g);
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

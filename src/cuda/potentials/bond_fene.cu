@@ -14,9 +14,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 namespace kernels
 {
@@ -37,7 +35,9 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
 
     if (idx < n_bonds && idx < *live)
     {
-        int i = bi[idx], j = bj[idx], t = bt[idx];
+        int i = bi[idx];
+        int j = bj[idx];
+        int t = bt[idx];
         // A rounded endpoint shifts the steep spring energy by F times the
         // lost displacement. Reconstruct both sites before differencing.
         mixed_t dx = load_position(x, xc, j) - load_position(x, xc, i);
@@ -54,23 +54,23 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
         }
         else
         {
-            v = acc_t(term.energy);
+            v = static_cast<acc_t>(term.energy);
             // `dx` is r_j - r_i, so fpair * dx is the force on j.
-            const force_t f_x = force_t(term.fpair) * force_t(dx);
-            const force_t f_y = force_t(term.fpair) * force_t(dy);
-            const force_t f_z = force_t(term.fpair) * force_t(dz);
+            const force_t f_x = static_cast<force_t>(term.fpair) * static_cast<force_t>(dx);
+            const force_t f_y = static_cast<force_t>(term.fpair) * static_cast<force_t>(dy);
+            const force_t f_z = static_cast<force_t>(term.fpair) * static_cast<force_t>(dz);
             adds.add(0, fx, j, f_x, fault);
             adds.add(1, fy, j, f_y, fault);
             adds.add(2, fz, j, f_z, fault);
             adds.add(3, fx, i, -f_x, fault);
             adds.add(4, fy, i, -f_y, fault);
             adds.add(5, fz, i, -f_z, fault);
-            my_v[0] = acc_t(dx * f_x);
-            my_v[1] = acc_t(dy * f_y);
-            my_v[2] = acc_t(dz * f_z);
-            my_v[3] = acc_t(dx * f_y);
-            my_v[4] = acc_t(dx * f_z);
-            my_v[5] = acc_t(dy * f_z);
+            my_v[0] = static_cast<acc_t>(dx * f_x);
+            my_v[1] = static_cast<acc_t>(dy * f_y);
+            my_v[2] = static_cast<acc_t>(dz * f_z);
+            my_v[3] = static_cast<acc_t>(dx * f_y);
+            my_v[4] = static_cast<acc_t>(dx * f_z);
+            my_v[5] = static_cast<acc_t>(dy * f_z);
         }
     }
 
@@ -80,7 +80,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fene_bond_k(
     if (energy || stress != nullptr)
     {
         using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage reduction;
+        __shared__ Reduce::TempStorage reduction;
         const auto out = Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
         if (threadIdx.x == 0)
         {
@@ -136,13 +136,13 @@ void BondFene::build(const BuildContext& /*ctx*/)
 
 void BondFene::compute(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     int nb = f.n_bonds();
     if (nb == 0)
         return;
     int block = kDefaultBlock;
-    int grid = grid_size(static_cast<int>(nb));
+    int grid = grid_size(nb);
     kernels::fene_bond_k<<<grid, block, 0, stream>>>(
         f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.x_corr, f.atoms.y_corr, f.atoms.z_corr, f.atoms.fx, f.atoms.fy,
         f.atoms.fz, f.force_fault, energy_term(f.scalars, EnergyKind::Bond, ctx.energy_requested),
@@ -157,5 +157,4 @@ void BondFene::destroy(const DestroyContext& /*ctx*/)
     *state_ = {};
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

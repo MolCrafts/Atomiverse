@@ -30,8 +30,8 @@ class StubIntegrator : public ATV::cuda::md::VelocityVerlet
 class StubForceEvaluator : public ATV::cuda::Potential
 {
   public:
-    std::string name() const override { return "stub_force"; }
-    void launch(const ATV::cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_force"; }
+    void launch(const ATV::cuda::LaunchContext& /*ctx*/) override {}
 };
 
 } // namespace

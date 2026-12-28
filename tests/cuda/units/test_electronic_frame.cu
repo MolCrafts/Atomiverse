@@ -75,8 +75,10 @@ struct DeviceInput
     {
         ATV::cuda::geom_t cell[9];
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell[3 * i + j] = source.box.cell()(i, j);
+        }
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { ATV::cuda::destroy(frame); }

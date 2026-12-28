@@ -30,9 +30,9 @@ __host__ __device__ inline uint32_t morton_from_frac(T fx, T fy, T fz)
 {
     const uint32_t resolution = 1023; // 10-bit per axis
     auto clamp = [](T v, T lo, T hi) { return v < lo ? lo : (v > hi ? hi : v); };
-    uint32_t ix = static_cast<uint32_t>(clamp(fx * 1024, T(0), T(resolution)));
-    uint32_t iy = static_cast<uint32_t>(clamp(fy * 1024, T(0), T(resolution)));
-    uint32_t iz = static_cast<uint32_t>(clamp(fz * 1024, T(0), T(resolution)));
+    auto ix = static_cast<uint32_t>(clamp(fx * 1024, T(0), T(resolution)));
+    auto iy = static_cast<uint32_t>(clamp(fy * 1024, T(0), T(resolution)));
+    auto iz = static_cast<uint32_t>(clamp(fz * 1024, T(0), T(resolution)));
     return morton_3d(ix, iy, iz);
 }
 

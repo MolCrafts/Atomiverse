@@ -14,13 +14,7 @@
 
 #include "atomiverse/cpu/gpw/gpw.h" // GpwAtom, GridBasisFunction
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Device phased STVnl workspace (one multi-k geometry setup).
@@ -69,17 +63,17 @@ class KpointStvnlDevice
     void download_H0(std::complex<double>* out) const;
 
     /// @brief Device pointer to \(S_k\) pack (nk·nb·nb complex).
-    const void* d_S() const { return d_S_; }
+    [[nodiscard]] const void* d_S() const { return d_S_; }
     /// @brief Device pointer to \(T_k\) pack.
-    const void* d_T() const { return d_T_; }
+    [[nodiscard]] const void* d_T() const { return d_T_; }
     /// @brief Device pointer to \(V_{\mathrm{nl}}^k\) pack.
-    const void* d_Vnl() const { return d_Vnl_; }
+    [[nodiscard]] const void* d_Vnl() const { return d_Vnl_; }
     /// @brief Device pointer to \(H0_k = T+Vnl\) pack.
-    const void* d_H0() const { return d_H0_; }
+    [[nodiscard]] const void* d_H0() const { return d_H0_; }
 
-    int nb() const { return nb_; }
-    int nk() const { return nk_; }
-    bool built() const { return built_; }
+    [[nodiscard]] int nb() const { return nb_; }
+    [[nodiscard]] int nk() const { return nk_; }
+    [[nodiscard]] bool built() const { return built_; }
 
   private:
     void ensure_built_() const;
@@ -94,7 +88,4 @@ class KpointStvnlDevice
     bool built_ = false;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

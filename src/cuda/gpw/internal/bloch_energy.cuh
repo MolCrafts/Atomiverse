@@ -20,7 +20,7 @@ __global__ void bloch_partials(const BlochTerm* terms, int elements, int tiles, 
 {
     using Pair = ::cuda::std::array<double, 2>;
     using Reduce = cub::BlockReduce<Pair, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage storage;
+    __shared__ Reduce::TempStorage storage;
     const int i = (blockIdx.x % tiles) * kDefaultBlock + threadIdx.x;
     const auto term = terms[blockIdx.x / tiles];
     Pair value{};

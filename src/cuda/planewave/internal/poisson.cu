@@ -1,19 +1,15 @@
 /// @file cuda/planewave/internal/poisson.cu
+#include <numbers>
+
 #include "atomiverse/cuda/planewave/internal/poisson.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 namespace
 {
 
-constexpr double kFourPi = 4.0 * 3.141592653589793;
+constexpr double kFourPi = 4.0 * std::numbers::pi;
 constexpr double kG2Floor = 1e-16; ///< |G|² below this is treated as G=0.
 
 /// @brief One thread per G-vector: V_H(G) = 4π ρ(G)/|G|², V_H(0) = 0.
@@ -49,7 +45,4 @@ void poisson_hartree(const cufftDoubleComplex* d_rho_G, const double* d_g2, cuff
     poisson_hartree_kernel<<<grid, kBlock, 0, stream>>>(d_rho_G, d_g2, d_V_H_G, n_g);
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

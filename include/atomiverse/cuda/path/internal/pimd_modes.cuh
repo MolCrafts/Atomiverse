@@ -13,13 +13,13 @@ class PimdModes
   public:
     PimdModes(const cpu::Frame& frame, int beads, double mass, double thermal, double spring, double trap,
               std::uint64_t seed);
-    bool matches(const cpu::Frame& frame) const;
+    [[nodiscard]] bool matches(const cpu::Frame& frame) const;
     void advance(double time);
     double retrieve(cpu::Frame& frame);
 
     // Mode-major device rows.
-    double* positions() const { return q_; }
-    double* velocities() const { return v_; }
+    [[nodiscard]] double* positions() const { return q_; }
+    [[nodiscard]] double* velocities() const { return v_; }
 
   private:
     double *q_, *v_;

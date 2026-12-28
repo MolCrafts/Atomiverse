@@ -12,13 +12,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Orthorhombic real-space grid for product collocation (Bohr).
@@ -40,9 +34,9 @@ struct CollocateGridDesc
     bool operator==(const CollocateGridDesc&) const = default;
 
     /// @brief Total real-space points.
-    long npts() const { return static_cast<long>(n[0]) * n[1] * n[2]; }
+    [[nodiscard]] long npts() const { return static_cast<long>(n[0]) * n[1] * n[2]; }
     /// @brief Integration weight w = V_cell / npts [Bohr³].
-    double weight() const { return (L[0] * L[1] * L[2]) / static_cast<double>(npts()); }
+    [[nodiscard]] double weight() const { return (L[0] * L[1] * L[2]) / static_cast<double>(npts()); }
 };
 
 /// @brief One primitive-pair product Gaussian for device collocation.
@@ -108,7 +102,4 @@ void collocate_product(const CollocateGridDesc& grid, const DeviceProduct* d_pro
 /// @param stream CUDA stream (default stream if null).
 void collocate_integrate_rho(const double* d_rho, long nr, double w, double* d_sum, cudaStream_t stream = nullptr);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

@@ -33,7 +33,7 @@ namespace ATV::cuda::vib
 {
 namespace
 {
-using Phase = ATV::vib::Phase;
+using ATV::vib::Phase;
 constexpr double h = cpu::vib::kHessianStepAngstrom;
 
 __global__ void displace(Frame::Atoms a, const double* ref, int n, int step)
@@ -101,7 +101,8 @@ __global__ void rayleigh_parts(const double* matrix, const double* modes, const 
         const double* q = modes + mode * n;
         for (int j = threadIdx.x / rows; j < n; j += kDefaultBlock / rows)
         {
-            double a = matrix[i + j * n], b = q[j + cross * n] * inv[j / 3];
+            double a = matrix[i + j * n];
+            double b = q[j + cross * n] * inv[j / 3];
             term = term + Curvature{a, 0, 0}.scaled(b);
         }
         term = term.scaled(q[i] * inv[i / 3]);
@@ -129,11 +130,11 @@ __global__ void refine(const Curvature* parts, int count, double* values, double
 {
     int mode = blockIdx.y;
     auto a = parts[mode * count];
-    if (!a.norm || (mode && parts[(mode - 1 + m) * count].norm))
+    if ((a.norm == 0.0) || (mode && (parts[(mode - 1 + m) * count].norm != 0.0)))
         return;
     auto b = parts[(mode + m) * count];
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (!b.norm)
+    if (b.norm == 0.0)
     {
         if (!i)
             values[mode] = a.value();
@@ -143,7 +144,8 @@ __global__ void refine(const Curvature* parts, int count, double* values, double
         return;
     SoftRotation rot(a, b, parts[(mode + 1) * count]);
     double* q = modes + mode * n + i;
-    double x = q[0], y = q[n];
+    double x = q[0];
+    double y = q[n];
     q[0] = rot.c * x - rot.s * y;
     q[n] = rot.s * x + rot.c * y;
     if (!i)
@@ -161,7 +163,7 @@ __global__ void wavenumbers(double* values, int m, double scale, int* count, dou
 {
     using Terms = ::cuda::std::array<double, 3>;
     using Reduce = cub::BlockReduce<Terms, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage storage;
+    __shared__ Reduce::TempStorage storage;
     Terms terms{};
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < m)
@@ -181,8 +183,10 @@ __global__ void wavenumbers(double* values, int m, double scale, int* count, dou
         return;
     auto partial = Reduce(storage).Reduce(terms, SumComponents<double, 3>{});
     if (threadIdx.x == 0)
+    {
         for (int j = 0; j < 3; ++j)
             atomicAdd(sums + j, partial[j]);
+    }
 }
 
 __global__ void rrho(Rrho model, const double* sum, double* out) { model.totals(sum, out); }
@@ -233,7 +237,8 @@ struct Workspace
         stream = s;
         int atoms = frame.nlocal();
         n = 3 * atoms;
-        std::vector<double> mass(atoms), xyz(n);
+        std::vector<double> mass(atoms);
+        std::vector<double> xyz(n);
         for (int i = 0; i < atoms; ++i)
         {
             mass[i] = cpu::vib::mass_amu(frame.span(kAtom_atomic_number)[i]);
@@ -249,7 +254,7 @@ struct Workspace
         m = n - r;
         for (auto& x : mass)
             x = 1 / std::sqrt(x);
-        freq_offset = size_t(n) * n + n * m;
+        freq_offset = static_cast<size_t>(n) * n + n * m;
         thermal_offset = freq_offset + m;
         outputs = thermal_offset + (thermal ? Rrho::kThermalFields : 0);
         // Supplied curvature already belongs to the result. Stage only the
@@ -275,8 +280,10 @@ struct Workspace
         if (!m)
             return;
         for (int j = 0; j < r; ++j)
+        {
             ATV_CUDA_CHECK(
                 cudaMemcpyAsync(qr + j * n, rigid.columns[j].data(), n * sizeof(double), cudaMemcpyHostToDevice, s));
+        }
         solver_check(cusolverDnCreate(&solver));
         solver_check(cusolverDnSetStream(solver, s));
         int sizes[5];
@@ -296,7 +303,8 @@ struct Workspace
 
     void finish()
     {
-        dim3 tile(16, 16), grid(grid_size(n, 16), grid_size(n, 16));
+        dim3 tile(16, 16);
+        dim3 grid(grid_size(n, 16), grid_size(n, 16));
         weight<<<grid, tile, 0, stream>>>(matrix, weighted, inv, n);
         ATV_CUDA_CHECK(cudaGetLastError());
         if (m)
@@ -306,7 +314,8 @@ struct Workspace
                                           scratch, lwork, info + 1));
             solver_check(cusolverDnDormqr(solver, CUBLAS_SIDE_RIGHT, CUBLAS_OP_N, n, n, r, qr, n, tau, weighted, n,
                                           scratch, lwork, info + 2));
-            size_t pitch = n * sizeof(double), width = m * sizeof(double);
+            size_t pitch = n * sizeof(double);
+            size_t width = m * sizeof(double);
             ATV_CUDA_CHECK(cudaMemcpy2DAsync(small, width, weighted + r * n + r, pitch, width, m,
                                              cudaMemcpyDeviceToDevice, stream));
             solver_check(cusolverDnDsyevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, small, m, freq,
@@ -341,21 +350,25 @@ struct Workspace
     void unpack()
     {
         for (int i = 0; i < 5; ++i)
+        {
             if (status[i])
+            {
                 throw std::runtime_error("Hessian solver stage " + std::to_string(i) + " info " +
                                          std::to_string(status[i]));
+            }
+        }
         if (thermal)
             Rrho::publish(host + (thermal_offset - supplied_elements), output);
         if (!supplied_elements)
         {
-            output.hessian.resize(std::array<size_t, 2>{size_t(n), size_t(n)});
+            output.hessian.resize(std::array<size_t, 2>{static_cast<size_t>(n), static_cast<size_t>(n)});
             std::copy_n(host, n * n, output.hessian.begin());
         }
         output.n_atoms = n / 3;
         output.is_linear = r == 5;
         output.n_imaginary = status[5];
-        output.normal_modes.resize(std::array<size_t, 2>{size_t(n), size_t(m)});
-        output.frequencies.resize(std::array<size_t, 1>{size_t(m)});
+        output.normal_modes.resize(std::array<size_t, 2>{static_cast<size_t>(n), static_cast<size_t>(m)});
+        output.frequencies.resize(std::array<size_t, 1>{static_cast<size_t>(m)});
         // Refinement can exchange nearly degenerate modes.
         std::vector<int> order(m);
         std::iota(order.begin(), order.end(), 0);
@@ -365,7 +378,7 @@ struct Workspace
         {
             output.frequencies(j) = values[order[j]];
             for (int i = 0; i < n; ++i)
-                output.normal_modes(i, j) = host[size_t(n) * n - supplied_elements + order[j] * n + i];
+                output.normal_modes(i, j) = host[static_cast<size_t>(n) * n - supplied_elements + order[j] * n + i];
         }
     }
 };
@@ -388,7 +401,7 @@ void internal::refine_soft_modes(const double* matrix, double* modes, const doub
 struct Hessian::Pass final : Component
 {
     Workspace* ws = nullptr;
-    std::string name() const override { return "hessian_pass"; }
+    [[nodiscard]] std::string name() const override { return "hessian_pass"; }
     void launch(const LaunchContext& ctx) override
     {
         int n = ws->n;
@@ -408,7 +421,7 @@ struct Hessian::Pass final : Component
         }
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    void on_retrieve(const BuildContext&) override { ws->unpack(); }
+    void on_retrieve(const BuildContext& /*ctx*/) override { ws->unpack(); }
 };
 
 Hessian::Hessian(double temperature, double pressure, int multiplicity, int symmetry_number)
@@ -461,7 +474,7 @@ void Hessian::validate_components() const
 #ifdef ATV_HAS_NEIGHBOR
             if (b.order == -10 && typeid(c) == typeid(NeighborList))
             {
-                list_cutoff = static_cast<const NeighborList&>(c).cutoff();
+                list_cutoff = dynamic_cast<const NeighborList&>(c).cutoff();
                 continue;
             }
             if (b.order > -10 && (typeid(c) == typeid(PairLJCut) || typeid(c) == typeid(CoulLong)))
@@ -480,8 +493,10 @@ void Hessian::validate_components() const
     }
 #ifdef ATV_HAS_NEIGHBOR
     if (list_cutoff < required_cutoff)
+    {
         throw std::invalid_argument("Hessian: increase the neighbor list "
                                     "cutoff to cover all pair evaluators");
+    }
 #endif
     if (!forces || !energy || !stress || !is_mounted({pass_.get()}))
         throw std::invalid_argument("Hessian requires its displacement and clearing components");

@@ -14,13 +14,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 
 // Free workspace device arrays (shared destroy epilogue).
@@ -90,7 +84,7 @@ void RhfScfCycle::begin(void* stream, double gradient_limit)
     {
         throw std::runtime_error("cuda::scf::RHF: RhfScfCycle::begin before build()");
     }
-    auto cu_stream = static_cast<cudaStream_t>(stream);
+    auto* cu_stream = static_cast<cudaStream_t>(stream);
     const size_t bytes = static_cast<size_t>(workspace_.n) * workspace_.n * sizeof(prec_t);
     for (auto* matrix : {workspace_.P, workspace_.P_old, workspace_.C_prime})
         ATV_CUDA_CHECK(cudaMemsetAsync(matrix, 0, bytes, cu_stream));
@@ -164,7 +158,4 @@ void RhfScfCycle::destroy()
     built_ = false;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

@@ -69,7 +69,7 @@ TEST(FixLangevin, LaunchNoiseIsUncorrelatedWithInitVelocitySamples)
     ATV::cuda::to_cpu(input.frame, host);
     const double sigma_v =
         std::sqrt(units::UnitSystem::lj().boltzmann_constant() * T / units::UnitSystem::lj().kinetic_energy.scale());
-    const double sigma_f = std::sqrt(2.0) * sigma_v / units::UnitSystem::lj().velocity_impulse.scale();
+    const double sigma_f = std::numbers::sqrt2 * sigma_v / units::UnitSystem::lj().velocity_impulse.scale();
     double cross[3] = {};
     for (int i = 0; i < n; ++i)
     {
@@ -89,7 +89,7 @@ TEST(FixLangevin, InitializeForcesDrawsNoiseIndependentOfFirstLaunch)
     for (int i = 0; i < n; ++i)
     {
         host.span(kAtom_mass)[i] = 1;
-        host.span(kAtom_tag)[i] = (std::int64_t(1) << 40) + i;
+        host.span(kAtom_tag)[i] = (static_cast<std::int64_t>(1) << 40) + i;
     }
     StreamDeviceInput input(host);
     ATV::cuda::md::FixLangevin thermostat(300, 300, 1, 1, 42);
@@ -105,7 +105,9 @@ TEST(FixLangevin, InitializeForcesDrawsNoiseIndependentOfFirstLaunch)
     thermostat.launch({input.context, input.frame, phase, 0});
     ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
     ATV::cuda::to_cpu(input.frame, host);
-    double dot = 0, a2 = 0, b2 = 0;
+    double dot = 0;
+    double a2 = 0;
+    double b2 = 0;
     for (int i = 0; i < n; ++i)
     {
         const double b = host.span(kAtom_fx)[i];
@@ -272,7 +274,7 @@ TEST(FixLangevin, LaunchRespaSelectsEachTaggedDrawFromDeviceStep)
 {
     cpu::Frame host(1);
     // Match the first tag and unit noise amplitude in sample_noise.
-    host.span(kAtom_tag)[0] = std::int64_t(1) << 40;
+    host.span(kAtom_tag)[0] = static_cast<std::int64_t>(1) << 40;
     host.span(kAtom_mass)[0] = 1;
     StreamDeviceInput input(host);
     const md::Respa schedule({2, 3});
@@ -295,9 +297,13 @@ TEST(FixLangevin, LaunchRespaSelectsEachTaggedDrawFromDeviceStep)
             step[0] = setup ? 99 : completed - 1;
             zero.launch({input.context, input.frame, phase, completed});
             if (setup)
+            {
                 thermostat.initialize_forces({input.context, input.frame, phase, completed, true});
+            }
             else
+            {
                 thermostat.launch({input.context, input.frame, phase, 0});
+            }
             ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
             ATV::cuda::to_cpu(input.frame, host);
             int axis = 0;

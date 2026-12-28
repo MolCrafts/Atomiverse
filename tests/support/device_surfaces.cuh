@@ -29,8 +29,8 @@ static __global__ void double_well_kernel(ATV::cuda::Frame f, int n)
 class DeviceDoubleWell : public ATV::cuda::Potential
 {
   public:
-    std::string name() const override { return "double_well"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "double_well"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void launch(const ATV::cuda::LaunchContext& ctx) override
     {
         const int n = ctx.frame.n_atoms();

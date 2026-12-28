@@ -47,19 +47,22 @@ __global__ void pairs(int n, const double* xyz, const TsAtom* atoms, const doubl
     using Reduce = cub::WarpReduce<TsContribution, width>;
     __shared__ Reduce::TempStorage temp[width];
     __shared__ TsContribution transpose[width][width + 1];
-    const int x = threadIdx.x, y = threadIdx.y;
+    const int x = threadIdx.x;
+    const int y = threadIdx.y;
     // Row i starts at triangular number i(i+1)/2.
     const unsigned tile = blockIdx.x;
-    const unsigned i = static_cast<unsigned>((sqrt(8.0 * tile + 1) - 1) * 0.5);
+    const auto i = static_cast<unsigned>((sqrt(8.0 * tile + 1) - 1) * 0.5);
     const unsigned j = tile - i * (i + 1) / 2;
     const int a = i * width + y;
     const int base = j * width;
     const int b = base + x;
-    TsContribution left{}, right{};
+    TsContribution left{};
+    TsContribution right{};
     if (a < n && b < n && a > b)
     {
-        const double dx = xyz[3 * a] - xyz[3 * b], dy = xyz[3 * a + 1] - xyz[3 * b + 1],
-                     dz = xyz[3 * a + 2] - xyz[3 * b + 2];
+        const double dx = xyz[3 * a] - xyz[3 * b];
+        const double dy = xyz[3 * a + 1] - xyz[3 * b + 1];
+        const double dz = xyz[3 * a + 2] - xyz[3 * b + 2];
         const double r = sqrt(dx * dx + dy * dy + dz * dz);
         if (r > 0 && isfinite(r))
         {

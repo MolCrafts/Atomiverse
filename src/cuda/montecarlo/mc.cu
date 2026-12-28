@@ -34,7 +34,7 @@ __global__ void bootstrap(Transaction* tx, std::uint64_t seed, bool initialize, 
 __device__ double uniform(Transaction* tx)
 {
     const auto high = static_cast<unsigned long long>(curand(&tx->rng)) << 21;
-    return double(high | (curand(&tx->rng) >> 11)) * 0x1p-53;
+    return static_cast<double>(high | (curand(&tx->rng) >> 11)) * 0x1p-53;
 }
 
 __global__ void propose(Transaction* tx, Frame::Atoms a, Box box, unsigned n, double delta)
@@ -47,7 +47,7 @@ __global__ void propose(Transaction* tx, Frame::Atoms a, Box box, unsigned n, do
     else
     {
         // Discard the incomplete residue cycle of the 32-bit range.
-        unsigned word;
+        unsigned word = 0;
         do
         {
             word = curand(&tx->rng);
@@ -69,7 +69,7 @@ __global__ void propose(Transaction* tx, Frame::Atoms a, Box box, unsigned n, do
         tx->position[k] = p[k][i];
         if constexpr (kPositionCorrection)
             tx->correction[k] = c[k][i];
-        r[k] = load_position(p[k], c[k], i) + mixed_t(t.displacement[k]);
+        r[k] = load_position(p[k], c[k], i) + static_cast<mixed_t>(t.displacement[k]);
     }
     box.wrap_position(r[0], r[1], r[2], image);
     for (int k = 0; k < 3; ++k)
@@ -80,7 +80,7 @@ __global__ void metropolis(Transaction* tx, const SystemScalars* trial, double k
 {
     const double de = trial->energy - tx->accepted.energy;
     tx->commit = tx->move.row >= 0 && (de <= 0 || (tx->replay ? tx->move.uniform : uniform(tx)) < exp(-de / kt));
-    tx->accepts += tx->commit;
+    tx->accepts += static_cast<BigInt>(tx->commit);
 }
 
 } // namespace
@@ -95,11 +95,15 @@ __global__ void internal::resolve(Transaction* tx, Frame::Atoms a, SystemScalars
     fixed_t* forces[]{a.fx, a.fy, a.fz};
     for (int k = 0; k < 3; ++k)
     {
-        auto& word = saved[std::size_t(k) * n + i];
+        auto& word = saved[static_cast<std::size_t>(k) * n + i];
         if (tx->commit)
+        {
             word = forces[k][i];
+        }
         else
+        {
             forces[k][i] = word;
+        }
     }
     if (i != 0)
         return;
@@ -154,7 +158,10 @@ MC::~MC()
 
 void MC::validate_components() const
 {
-    int moves = 0, forces = 0, energy = 0, stress = 0;
+    int moves = 0;
+    int forces = 0;
+    int energy = 0;
+    int stress = 0;
     NeighborList* list = nullptr;
     const NeighborConsumer* pair = nullptr;
     for (const auto& b : mounted())
@@ -193,13 +200,17 @@ void MC::validate_components() const
             ++stress;
         }
         else
+        {
             throw std::invalid_argument("MC supports stateless PairLJCut scoring only");
+        }
     }
     if (forces != 1 || energy != 1 || stress != 1)
         throw std::invalid_argument("MC needs one force, energy and stress clear before scoring");
     if (moves != 1 || !list || !pair || has_criterion())
+    {
         throw std::invalid_argument("MC needs one TranslateMove, NeighborList "
                                     "and PairLJCut with a fixed budget");
+    }
     const double required = pair->neighbor_cutoff();
     if (!std::isfinite(list->cutoff()) || !std::isfinite(required) || required < 0 || list->cutoff() < required)
         throw std::invalid_argument("MC NeighborList cutoff must cover PairLJCut without the skin");
@@ -214,17 +225,22 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget)
     validate_components();
     const int n = frame.nlocal();
     if (budget < 0 || budget > std::numeric_limits<BigInt>::max() - attempts_ || n <= 0 || frame.nghost())
+    {
         throw std::invalid_argument("MC needs a nonnegative budget and a "
                                     "nonempty local frame without ghosts");
-    constexpr int energy = slot_of(Phase::energy), end = slot_of(Phase::end_of_step);
+    }
+    constexpr int energy = slot_of(Phase::energy);
+    constexpr int end = slot_of(Phase::end_of_step);
     auto& move = dynamic_cast<TranslateMove&>(*plan().slots[slot_of(Phase::propose)].ops.front().component);
     auto replay = move.trials();
-    if (!replay.empty() && replay.size() != std::size_t(budget))
+    if (!replay.empty() && replay.size() != static_cast<std::size_t>(budget))
         throw std::invalid_argument("Supply one replay proposal per trial");
     for (const auto& t : replay)
+    {
         if (t.row < -1 || t.row >= n || !(t.uniform >= 0 && t.uniform < 1) || !std::isfinite(t.displacement[0]) ||
             !std::isfinite(t.displacement[1]) || !std::isfinite(t.displacement[2]))
             throw std::invalid_argument("Invalid replay row or uniform");
+    }
     DispatchGuard dispatch{*this};
     struct RunCleanup
     {
@@ -243,10 +259,10 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget)
         auto& ctx = backend_->context();
         auto& f = backend_->frame();
         const double kt = ctx.units.thermal_energy(temperature_);
-        auto stream = static_cast<cudaStream_t>(ctx.stream);
-        thrust::device_vector<fixed_t> forces(3 * std::size_t(n));
+        auto* stream = static_cast<cudaStream_t>(ctx.stream);
+        thrust::device_vector<fixed_t> forces(3 * static_cast<std::size_t>(n));
         thrust::device_vector<Trial> trials(replay.begin(), replay.end());
-        const bool initialize = !transaction_;
+        const bool initialize = transaction_ == nullptr;
         if (initialize)
             ATV_CUDA_CHECK(device_malloc(&transaction_, sizeof(Transaction)));
         move.transaction_ = transaction_;
@@ -260,8 +276,10 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget)
         snapshot();
         NeighborList* list = nullptr;
         for (const auto& op : plan().slots[energy].ops)
+        {
             if (auto* provider = dynamic_cast<NeighborList*>(op.component))
                 list = provider;
+        }
         const bool observe = !plan().slots[end].ops.empty();
         if (budget > 0)
             backend_->set_report_step(attempts_ + budget - 1);
@@ -281,7 +299,7 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget)
         }
         ATV_CUDA_CHECK(cudaGetLastError());
         teardown_pass(frame);
-        BigInt accepts;
+        BigInt accepts = 0;
         ATV_CUDA_CHECK(cudaMemcpy(&accepts, &transaction_->accepts, sizeof(accepts), cudaMemcpyDeviceToHost));
         attempts_ += budget;
         accepts_ += accepts;

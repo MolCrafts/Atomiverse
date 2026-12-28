@@ -15,7 +15,7 @@ struct KrhfState
     unsigned long long minimum, maximum, change;
     double sum;
     int iteration, accepted, failed, active;
-    bool ended() const { return accepted || failed; }
+    [[nodiscard]] bool ended() const { return (accepted != 0) || (failed != 0); }
 };
 
 // All pointers refer to engine storage. valid maps compact retained bands

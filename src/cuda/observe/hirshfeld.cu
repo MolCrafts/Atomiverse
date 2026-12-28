@@ -23,7 +23,9 @@ struct Point
 
     __device__ double log_density(const Atom& a) const
     {
-        const double dx = x - a.x, dy = y - a.y, dz = z - a.z;
+        const double dx = x - a.x;
+        const double dy = y - a.y;
+        const double dz = z - a.z;
         return (a.log_norm - a.beta * (dx * dx + dy * dy)) - a.beta * (dz * dz);
     }
 };
@@ -82,7 +84,7 @@ __global__ void normalize(HirshfeldGrid::Geometry grid, const Atom* atoms, int n
         }
     }
     if (gridDim.x > 1)
-        parts[std::size_t(i) * gridDim.x + blockIdx.x] = part;
+        parts[static_cast<std::size_t>(i) * gridDim.x + blockIdx.x] = part;
     if (blockIdx.x == 0)
     {
         p.peak = part.peak;
@@ -100,7 +102,7 @@ __global__ void merge_tiles(Point* points, const Partition* parts, int tiles)
     const auto i = blockIdx.x;
     Partition local{};
     for (int t = threadIdx.x; t < tiles; t += blockDim.x)
-        local = Combine{}(local, parts[std::size_t(i) * tiles + t]);
+        local = Combine{}(local, parts[static_cast<std::size_t>(i) * tiles + t]);
     const Partition total = Merge(storage).Reduce(local, Combine{});
     if (threadIdx.x == 0 && total.sum > 0)
     {
@@ -123,7 +125,7 @@ __global__ void populations(const Atom* atoms, const Point* points, int count, d
     }
     const double sum = Reduce(storage).Sum(value);
     if (threadIdx.x == 0)
-        partial[std::size_t(blockIdx.x) * gridDim.y + blockIdx.y] = sum;
+        partial[static_cast<std::size_t>(blockIdx.x) * gridDim.y + blockIdx.y] = sum;
 }
 
 __global__ void accumulate(const Atom* atoms, const double* partial, int tiles, double* totals, bool last, double scale)
@@ -132,7 +134,7 @@ __global__ void accumulate(const Atom* atoms, const double* partial, int tiles, 
     const auto a = blockIdx.x;
     double value = 0;
     for (int j = threadIdx.x; j < tiles; j += threads)
-        value += partial[std::size_t(a) * tiles + j];
+        value += partial[static_cast<std::size_t>(a) * tiles + j];
     const double sum = Reduce(storage).Sum(value);
     if (threadIdx.x == 0)
     {
@@ -195,7 +197,7 @@ std::vector<double> hirshfeld_charge(const cpu::Frame& frame, const cpu::Density
     ATV_CUDA_CHECK(cudaMemcpyAsync(result, totals.get(), n * sizeof(double), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpyAsync(status, invalid.get(), sizeof(unsigned), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
-    HirshfeldGrid::validate_result(*status, {result, n});
+    HirshfeldGrid::validate_result((*status) != 0u, {result, n});
     return {result, result + n};
 }
 } // namespace ATV::cuda

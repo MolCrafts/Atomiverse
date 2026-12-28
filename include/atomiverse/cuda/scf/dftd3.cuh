@@ -31,11 +31,11 @@ class D3BJ final : public cuda::Potential, public NeighborConsumer
     D3BJ(D3BJ&&) noexcept;
 
     /// @brief Component name. @return "d3bj".
-    std::string name() const override { return "d3bj"; }
+    [[nodiscard]] std::string name() const override { return "d3bj"; }
     /// @brief Require a full cluster list. @return This consumer.
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Required interaction radius. @return Radius in Å.
-    double neighbor_cutoff() const override;
+    [[nodiscard]] double neighbor_cutoff() const override;
     /// @brief Prepare storage and conversions. @param ctx Parent setup.
     void build(const BuildContext& ctx) override;
     /// @brief Accumulate energy and requested forces. @param ctx Parent execution.

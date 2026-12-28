@@ -50,12 +50,12 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     PairLJCutCoulLong(PairLJCutCoulLong&&) noexcept;
     PairLJCutCoulLong& operator=(PairLJCutCoulLong&&) noexcept;
 
-    std::string name() const override { return "lj/cut/coul/long"; }
-    bool graph_capturable() const override { return true; }
-    const LongRangeParticipant* as_long_range_participant() const override { return this; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] std::string name() const override { return "lj/cut/coul/long"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::RealSpace, AccReal(alpha_), AccReal(cut_coul_), 0};
+        return {LongRangeRole::RealSpace, static_cast<AccReal>(alpha_), static_cast<AccReal>(cut_coul_), 0};
     }
     /// @brief Set Amber LJ (0,0,1/2) and Coulomb (0,0,5/6) exceptions.
     void set_special_bonds_amber();
@@ -115,17 +115,17 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     /// @brief Packed I×J tiles of the latest neighbor rebuild (diagnostics).
     ///        Reads the device count; call outside a run (it synchronizes).
     /// @return Tile count [dimensionless]; 0 before the first force call.
-    int packed_tiles() const;
+    [[nodiscard]] int packed_tiles() const;
     /// @brief Cluster-pair CSR entries with at least one interacting pair in
     ///        the upper triangle at the latest rebuild (diagnostics). Reads
     ///        the device count; call outside a run (it synchronizes).
     /// @return Entry count [dimensionless]; 0 before the first force call.
-    int valid_tiles() const;
+    [[nodiscard]] int valid_tiles() const;
     /// @brief Whether the last build selected the typed (device table) tile
     ///        kernel rather than the per-atom Lorentz–Berthelot one
     ///        (diagnostics; kept after destroy).
     /// @return True for the typed path; false before the first build.
-    bool typed_kernel() const;
+    [[nodiscard]] bool typed_kernel() const;
     void build(const BuildContext& ctx) override;
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

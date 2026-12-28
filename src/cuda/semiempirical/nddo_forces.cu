@@ -43,11 +43,11 @@ __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x, const
     __shared__ PairDerivative ri[22], axes[9], transform[100], overlap[5], core;
     __shared__ int ai_index, aj_index, invalid;
     using Reduce = cub::WarpReduce<double, warp::kSubgroupSize>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     const int lane = threadIdx.x;
     if (lane == 0)
     {
-        invalid = atomicAdd(status, 0) != 0;
+        invalid = static_cast<int>(atomicAdd(status, 0) != 0);
         const long long pair = blockIdx.x;
         int i = static_cast<int>((1.0 + ::sqrt(1.0 + 8.0 * pair)) * 0.5);
         while (static_cast<long long>(i) * (i - 1) / 2 > pair)
@@ -59,11 +59,13 @@ __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x, const
         if (!invalid)
         {
             // Differentiate with respect to atom i; displacement is Rj-Ri.
-            PairDerivative dx(x[aj_index] - x[i]), dy(y[aj_index] - y[i]), dz(z[aj_index] - z[i]);
+            PairDerivative dx(x[aj_index] - x[i]);
+            PairDerivative dy(y[aj_index] - y[i]);
+            PairDerivative dz(z[aj_index] - z[i]);
             dx.gradient[0] = dy.gradient[1] = dz.gradient[2] = -1.0;
             const auto r2 = dx * dx + dy * dy + dz * dz;
             const auto r = sqrt(r2);
-            invalid = !finite(r) || r.value < 1e-12;
+            invalid = static_cast<int>(!finite(r) || r.value < 1e-12);
             if (!invalid)
             {
                 for (int k = 0; k < 22; ++k)
@@ -72,13 +74,13 @@ __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x, const
                 radial_integrals<true>(atoms[i], atoms[aj_index], r, ri);
                 sto_overlap(atoms[i], atoms[aj_index], r, r2, overlap);
                 core = core_repulsion(atoms[i], atoms[aj_index], r, ri[0]);
-                invalid = !finite(core);
+                invalid = static_cast<int>(!finite(core));
                 for (int k = 0; k < 22; ++k)
-                    invalid |= !finite(ri[k]);
+                    invalid |= static_cast<int>(!finite(ri[k]));
                 for (int k = 0; k < 9; ++k)
-                    invalid |= !finite(axes[k]);
+                    invalid |= static_cast<int>(!finite(axes[k]));
                 for (int k = 0; k < 5; ++k)
-                    invalid |= !finite(overlap[k]);
+                    invalid |= static_cast<int>(!finite(overlap[k]));
             }
         }
         if (invalid)
@@ -99,28 +101,33 @@ __global__ void force_pairs(int n, const NDDOAtom* atoms, const double* x, const
         const auto& a = side == 0 ? ai : aj;
         if (lane < a.n_orbitals * a.n_orbitals)
         {
-            const int mu = lane / a.n_orbitals, nu = lane % a.n_orbitals;
+            const int mu = lane / a.n_orbitals;
+            const int nu = lane % a.n_orbitals;
             const double charge = side == 0 ? aj.core_charge : ai.core_charge;
             gradient -= charge * p[(a.first_ao + nu) * n + a.first_ao + mu] * attraction(side, mu, nu, ri, axes);
         }
     }
     if (lane < ai.n_orbitals * aj.n_orbitals)
     {
-        const int mu = lane / aj.n_orbitals, nu = lane % aj.n_orbitals;
+        const int mu = lane / aj.n_orbitals;
+        const int nu = lane % aj.n_orbitals;
         gradient += 2.0 * p[(aj.first_ao + nu) * n + ai.first_ao + mu] * resonance(ai, aj, mu, nu, axes, overlap);
     }
     const int ni = ai.n_orbitals * (ai.n_orbitals + 1) / 2;
     const int nj = aj.n_orbitals * (aj.n_orbitals + 1) / 2;
     for (int k = lane; k < 100; k += 32)
     {
-        const int ip = k / 10, jp = k % 10;
+        const int ip = k / 10;
+        const int jp = k % 10;
         if (ip >= ni || jp >= nj)
             continue;
         PairDerivative eri(0.0);
         for (int term = 0; term < 34; ++term)
             eri += transform[ip * 10 + pair_row[term]] * transform[jp * 10 + pair_col[term]] * ri[radial_index[term]];
-        const int a = ai.first_ao + local_row[ip], b = ai.first_ao + local_col[ip];
-        const int c = aj.first_ao + local_row[jp], d = aj.first_ao + local_col[jp];
+        const int a = ai.first_ao + local_row[ip];
+        const int b = ai.first_ao + local_col[ip];
+        const int c = aj.first_ao + local_row[jp];
+        const int d = aj.first_ao + local_col[jp];
         const double multiplicity = (a == b ? 1.0 : 2.0) * (c == d ? 1.0 : 2.0);
         const auto products = [&](const double* q) {
             return q[c * n + a] * q[d * n + b] + q[d * n + a] * q[c * n + b];

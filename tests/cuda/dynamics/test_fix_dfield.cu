@@ -65,8 +65,10 @@ TEST_F(FixDfield, LaunchMatchesCpuFeedbackAcrossPartialBlocks)
     EXPECT_NEAR(field.last_Ez(), ref.last_Ez(), 1e-9 * std::abs(ref.last_Ez()));
     EXPECT_NEAR(result.meta.get(kEnergy), host.meta.get(kEnergy), 1e-9 * std::abs(host.meta.get(kEnergy)));
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < n; ++i)
             EXPECT_NEAR(result.span(key)[i], host.span(key)[i], 1e-9 * std::abs(host.span(key)[i]));
+    }
     for (int i = 0; i < 6; ++i)
         EXPECT_EQ(result.meta.get(kStress)[i], 2);
 }
@@ -213,7 +215,8 @@ TEST_F(FixDfield, GraphEpochTracksFieldsAndFeedback)
     for (int k = 0; k < 3; ++k)
     {
         const auto key = field.graph_epoch();
-        field.set_field(field.Dx() + (k == 0), field.Dy() + (k == 1), field.Dz() + (k == 2));
+        field.set_field(field.Dx() + static_cast<double>(k == 0), field.Dy() + static_cast<double>(k == 1),
+                        field.Dz() + static_cast<double>(k == 2));
         EXPECT_NE(field.graph_epoch(), key);
     }
     const auto key = field.graph_epoch();

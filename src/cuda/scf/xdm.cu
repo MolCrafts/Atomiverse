@@ -53,27 +53,34 @@ struct Status
 using Node = cpu::scf::internal::XDMQuadrature::RadialNode;
 __global__ void radial(const Center* centers, Node* nodes)
 {
-    int i = blockIdx.x, j = threadIdx.x;
+    int i = blockIdx.x;
+    int j = threadIdx.x;
     auto a = centers[i];
     if (j >= a.nr)
         return;
-    double q = double(j + 1) / (a.nr + 1), r = a.scale * q / (1 - q);
+    double q = double(j + 1) / (a.nr + 1);
+    double r = a.scale * q / (1 - q);
     nodes[a.start + j] = {i, r, 4 * std::numbers::pi * r * r * a.scale / ((a.nr + 1) * (1 - q) * (1 - q))};
 }
 
 __global__ void separations(int n, const Center* centers, double* inverse, Status* status)
 {
-    int i = blockIdx.y, j = blockIdx.x * lanes + threadIdx.x;
+    int i = blockIdx.y;
+    int j = blockIdx.x * lanes + threadIdx.x;
     if (j >= n || i == j)
         return;
-    auto a = centers[i].pos, b = centers[j].pos;
-    double x = a.x - b.x, y = a.y - b.y, z = a.z - b.z, r = sqrt(x * x + y * y + z * z);
+    auto a = centers[i].pos;
+    auto b = centers[j].pos;
+    double x = a.x - b.x;
+    double y = a.y - b.y;
+    double z = a.z - b.z;
+    double r = sqrt(x * x + y * y + z * z);
     if (!isfinite(r) || r <= 1e-5)
     {
         atomicOr(&status->invalid, 2);
         r = 1;
     }
-    inverse[size_t(i) * n + j] = 1 / r;
+    inverse[static_cast<size_t>(i) * n + j] = 1 / r;
 }
 
 __global__ void gather(double* maxima, const double* raw, const int* columns, int k, int no, double* coeff,
@@ -85,13 +92,13 @@ __global__ void gather(double* maxima, const double* raw, const int* columns, in
     double m = 0;
     for (int j = threadIdx.x; j < no; j += lanes)
     {
-        double c = raw[size_t(columns[j]) * k + i];
+        double c = raw[static_cast<size_t>(columns[j]) * k + i];
         if (!isfinite(c))
         {
             atomicOr(&status->invalid, 4);
             c = 0;
         }
-        coeff[size_t(i) * no + j] = c;
+        coeff[static_cast<size_t>(i) * no + j] = c;
         m = fmax(m, fabs(c));
     }
     m = Max(temp).Reduce(m, ::cuda::maximum<>{});
@@ -101,10 +108,11 @@ __global__ void gather(double* maxima, const double* raw, const int* columns, in
 
 __global__ void validate(int k, const double* p, const double* ps, const double* psp, Status* status)
 {
-    int i = blockIdx.y, j = blockIdx.x * lanes + threadIdx.x;
+    int i = blockIdx.y;
+    int j = blockIdx.x * lanes + threadIdx.x;
     if (j >= k)
         return;
-    size_t t = size_t(i) * k + j;
+    size_t t = static_cast<size_t>(i) * k + j;
     if (!(fabs(psp[t] - p[t]) <= 1e-8))
         atomicOr(&status->invalid, 1);
     if (i == j)
@@ -114,12 +122,15 @@ __global__ void validate(int k, const double* p, const double* ps, const double*
 __global__ void grid_points(Grid g, int first, int count, const Center* centers, const Node* nodes,
                             const leb::Point* directions, const Cubic* spline)
 {
-    int p = blockIdx.x * lanes + threadIdx.x, i = blockIdx.y;
+    int p = blockIdx.x * lanes + threadIdx.x;
+    int i = blockIdx.y;
     int index = first + (p < count ? p : 0);
     auto node = nodes[index / angular];
     auto dir = directions[index % angular];
     auto origin = centers[node.center].pos;
-    double x = origin.x + node.r * dir.x, y = origin.y + node.r * dir.y, z = origin.z + node.r * dir.z;
+    double x = origin.x + node.r * dir.x;
+    double y = origin.y + node.r * dir.y;
+    double z = origin.z + node.r * dir.z;
     if (!i)
     {
         g.x[p] = x;
@@ -127,15 +138,17 @@ __global__ void grid_points(Grid g, int first, int count, const Center* centers,
         g.z[p] = z;
     }
     const auto a = centers[i];
-    const double dx = x - a.pos.x, dy = y - a.pos.y, dz = z - a.pos.z;
+    const double dx = x - a.pos.x;
+    const double dy = y - a.pos.y;
+    const double dz = z - a.pos.z;
     const double r = sqrt(dx * dx + dy * dy + dz * dz);
     g.distance[i * batch + p] = r;
 
     const double q = isfinite(r) ? r / (r + a.scale) : 0;
-    const size_t k = static_cast<size_t>(q * a.count);
+    const auto k = static_cast<size_t>(q * a.count);
     const size_t j = k < a.count ? k : a.count - 1;
     const auto c = spline[a.offset + j];
-    const double u = q - double(j) / a.count;
+    const double u = q - static_cast<double>(j) / a.count;
     const double density = r == 0 ? 0 : fabs(c.a + u * (c.b + u * (c.c + u * c.d))) / (r * r);
     g.neutral[i * batch + p] = density;
 }
@@ -147,13 +160,15 @@ __global__ void partition(Grid g, int n, const double* inverse)
 {
     constexpr int span = 32 / partners;
     int p = (blockIdx.x * lanes + threadIdx.x) / 32 * span + threadIdx.x % span;
-    int i = blockIdx.y, group = threadIdx.x % 32 / span;
-    double r = g.distance[i * batch + p], product = 1;
+    int i = blockIdx.y;
+    int group = threadIdx.x % 32 / span;
+    double r = g.distance[i * batch + p];
+    double product = 1;
     for (int k = group; k < n && product != 0; k += partners)
     {
         if (i == k)
             continue;
-        double u = (r - g.distance[k * batch + p]) * inverse[size_t(i) * n + k];
+        double u = (r - g.distance[k * batch + p]) * inverse[static_cast<size_t>(i) * n + k];
         for (int l = 0; l < 4; ++l)
             u *= 1.5 - 0.5 * u * u;
         product *= 0.5 * (1 - u);
@@ -168,7 +183,8 @@ constexpr int rows = 8;
 __device__ double column_sum(double value)
 {
     __shared__ double buf[rows][32];
-    int x = threadIdx.x, y = threadIdx.y;
+    int x = threadIdx.x;
+    int y = threadIdx.y;
     buf[y][x] = value;
     __syncthreads();
     for (int stride = rows / 2; stride; stride /= 2)
@@ -185,7 +201,8 @@ __device__ double column_sum(double value)
 __global__ void weights(Grid g, int first, int count, int n, const Node* nodes, const leb::Point* directions)
 {
     int p = blockIdx.x * 32 + threadIdx.x;
-    double total = 0, sum = 0;
+    double total = 0;
+    double sum = 0;
     for (int i = threadIdx.y; i < n; i += rows)
     {
         int j = i * batch + p;
@@ -208,7 +225,8 @@ __global__ void weights(Grid g, int first, int count, int n, const Node* nodes, 
 __global__ void gaussian(Grid g, const Center* centers, Basis basis, int pitch, double* ao)
 {
     const int p = blockIdx.x * lanes + threadIdx.x;
-    const int i = blockIdx.y, cart = basis.cart[i];
+    const int i = blockIdx.y;
+    const int cart = basis.cart[i];
     const auto a = centers[basis.center[i]].pos;
     const double max_c = basis.max_c[i];
     const double d[] = {g.x[p] - a.x, g.y[p] - a.y, g.z[p] - a.z};
@@ -217,13 +235,17 @@ __global__ void gaussian(Grid g, const Center* centers, Basis basis, int pitch, 
     double v[5] = {};
     for (int j = 0; j < 3; ++j)
     {
-        const double alpha = basis.alpha[3 * i + j], u = 2 * alpha, f = basis.coeff[3 * i + j] * exp(-alpha * r2);
+        const double alpha = basis.alpha[3 * i + j];
+        const double u = 2 * alpha;
+        const double f = basis.coeff[3 * i + j] * exp(-alpha * r2);
         if (fabs(poly * f) * max_c > 1e-15)
             v[0] += poly * f;
         for (int k = 0; k < 3; ++k)
         {
-            const double dp = k == cart, b = u * d[k];
-            const double grad = (dp - b * poly) * f, lap = ((b * b - u) * poly - 2 * b * dp) * f;
+            const double dp = k == cart;
+            const double b = u * d[k];
+            const double grad = (dp - b * poly) * f;
+            const double lap = ((b * b - u) * poly - 2 * b * dp) * f;
             if (fabs(grad) * max_c > 1e-15)
                 v[k + 1] += grad;
             if (fabs(lap) * max_c > 1e-15)
@@ -231,16 +253,20 @@ __global__ void gaussian(Grid g, const Center* centers, Basis basis, int pitch, 
         }
     }
     for (int k = 0; k < 5; ++k)
-        ao[(size_t(blockIdx.y) * 5 + k) * pitch + p] = v[k];
+        ao[(static_cast<size_t>(blockIdx.y) * 5 + k) * pitch + p] = v[k];
 }
 
 __global__ void density(Grid g, const double* mo, int pitch, int no, Status* status)
 {
     const int p = blockIdx.x * 32 + threadIdx.x;
-    double rho = 0, lap = 0, dx = 0, dy = 0, dz = 0;
+    double rho = 0;
+    double lap = 0;
+    double dx = 0;
+    double dy = 0;
+    double dz = 0;
     for (int j = threadIdx.y; j < no; j += rows)
     {
-        const auto* v = mo + size_t(j) * 5 * pitch + p;
+        const auto* v = mo + static_cast<size_t>(j) * 5 * pitch + p;
         rho += v[0] * v[0];
         dx += v[0] * v[pitch];
         dy += v[0] * v[2 * pitch];
@@ -272,7 +298,8 @@ using Reduce = cub::BlockReduce<Atom, lanes>;
 __global__ void integrate(Grid g, Atom* partial)
 {
     __shared__ Reduce::TempStorage storage;
-    const int p = blockIdx.x * lanes + threadIdx.x, i = blockIdx.y * batch + p;
+    const int p = blockIdx.x * lanes + threadIdx.x;
+    const int i = blockIdx.y * batch + p;
     Atom a{};
     math::accumulate(a, g.weight[p] * g.neutral[i], g.distance[i], g.hole[p]);
     a = Reduce(storage).Reduce(a, Add{});
@@ -319,16 +346,19 @@ __global__ void pairs(int n, const Center* centers, const Atom* atoms, const dou
     using Sum = cub::BlockReduce<double, size>;
     __shared__ Sum::TempStorage storage;
     __shared__ double3 f[size];
-    const int t = threadIdx.x, i = blockIdx.x * width + t / width, j = blockIdx.y * width + t % width;
+    const int t = threadIdx.x;
+    const int i = blockIdx.x * width + t / width;
+    const int j = blockIdx.y * width + t % width;
     double e = 0;
     f[t] = {};
     if (i < n && j < i)
     {
         const auto c = math::xdm_pair<XDM::Pair>(atoms[i], atoms[j], a1, a2);
-        const double r = 1 / sep[size_t(i) * n + j];
+        const double r = 1 / sep[static_cast<size_t>(i) * n + j];
         const auto [energy, force] = math::damped_pair(c, r * r);
         e = energy;
-        const auto a = centers[i].pos, b = centers[j].pos;
+        const auto a = centers[i].pos;
+        const auto b = centers[j].pos;
         f[t] = {force * (b.x - a.x), force * (b.y - a.y), force * (b.z - a.z)};
     }
     __syncthreads();
@@ -337,13 +367,15 @@ __global__ void pairs(int n, const Center* centers, const Atom* atoms, const dou
         atomicAdd(&status->energy, e);
     if (t < width)
     {
-        double3 row{}, col{};
+        double3 row{};
+        double3 col{};
         for (int k = 0; k < width; ++k)
         {
             add_force(row, f[t * width + k], 1);
             add_force(col, f[k * width + t], -1);
         }
-        int a = blockIdx.x * width + t, b = blockIdx.y * width + t;
+        int a = blockIdx.x * width + t;
+        int b = blockIdx.y * width + t;
         auto scatter = [&](int index, double3 v) {
             if (index < n)
             {
@@ -415,7 +447,9 @@ double XDM::calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDetermina
     cpu::Frame whole(frame);
     const cpu::internal::OpenPositions open(whole);
     const Input in(whole, det, basis_, references_);
-    const int n = frame.nlocal(), nao = in.shells.n_basis, no = in.no;
+    const int n = frame.nlocal();
+    const int nao = in.shells.n_basis;
+    const int no = in.no;
     if (nao > 65535)
         throw std::length_error("XDM AO count exceeds CUDA grid height");
     std::vector<Center> centers;
@@ -444,8 +478,13 @@ double XDM::calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDetermina
     }
     // ShellList carries primitive normalization already. Both sides of
     // the overlap and the derivative panels use those exact coefficients.
-    std::vector<double> alpha(3 * nao), contraction(3 * nao), pos(3 * nao);
-    std::vector<int> l(nao), cart(nao), index(nao), offset(nao + 1);
+    std::vector<double> alpha(3 * nao);
+    std::vector<double> contraction(3 * nao);
+    std::vector<double> pos(3 * nao);
+    std::vector<int> l(nao);
+    std::vector<int> cart(nao);
+    std::vector<int> index(nao);
+    std::vector<int> offset(nao + 1);
     for (int i = 0; i < nao; ++i)
     {
         const auto& s = in.shells.shells[i];
@@ -462,41 +501,47 @@ double XDM::calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDetermina
 
     Workspace w;
     ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&w.stream, cudaStreamNonBlocking));
-    const auto stream = w.stream;
+    auto* const stream = w.stream;
     check_blas(cublasCreate(&w.blas));
     check_blas(cublasSetStream(w.blas, stream));
     constexpr size_t bytes = 32 << 20;
     check_blas(cublasSetWorkspace(w.blas, w.alloc<char>(bytes), bytes));
     Grid g{w.alloc<double>(batch), w.alloc<double>(batch),     w.alloc<double>(batch),     w.alloc<double>(batch),
            w.alloc<double>(batch), w.alloc<double>(batch * n), w.alloc<double>(batch * n), w.alloc<double>(batch * n)};
-    auto ao = w.alloc<double>(size_t(batch) * 5 * nao), mo = w.alloc<double>(size_t(batch) * 5 * no);
+    auto ao = w.alloc<double>(size_t(batch) * 5 * nao);
+    auto mo = w.alloc<double>(size_t(batch) * 5 * no);
     const int tiles = (n + width - 1) / width;
-    auto partial = w.alloc<Atom>(lanes * n);
+    auto* partial = w.alloc<Atom>(lanes * n);
     const size_t result_size = sizeof(Status) + n * (sizeof(Atom) + sizeof(double3));
     ATV_CUDA_CHECK(cudaMallocHost(&w.output, result_size));
-    auto result = w.alloc<char>(result_size);
-    auto status = reinterpret_cast<Status*>(result);
-    auto atoms = reinterpret_cast<Atom*>(status + 1);
-    auto forces = reinterpret_cast<double3*>(atoms + n);
-    auto a = w.upload<Center>(centers);
+    auto* result = w.alloc<char>(result_size);
+    auto* status = reinterpret_cast<Status*>(result);
+    auto* atoms = reinterpret_cast<Atom*>(status + 1);
+    auto* forces = reinterpret_cast<double3*>(atoms + n);
+    auto* a = w.upload<Center>(centers);
     Basis s{w.upload<double>(alpha), w.upload<double>(contraction), w.upload<int>(in.shells.atom_of),
             w.upload<int>(cart), w.alloc<double>(nao)};
-    auto xyz = w.upload<double>(pos);
-    auto angular_momentum = w.upload<int>(l), identity = w.upload<int>(index), starts = w.upload<int>(offset);
-    auto cubics = w.upload<Cubic>(spline);
-    auto nodes = w.alloc<Node>(radial_count);
-    auto dirs = w.upload<leb::Point>(leb::grid_194);
-    auto sep = w.alloc<double>(size_t(n) * n);
-    auto coeff = w.alloc<double>(size_t(nao) * no);
+    auto* xyz = w.upload<double>(pos);
+    auto angular_momentum = w.upload<int>(l);
+    auto identity = w.upload<int>(index);
+    auto starts = w.upload<int>(offset);
+    auto* cubics = w.upload<Cubic>(spline);
+    auto* nodes = w.alloc<Node>(radial_count);
+    auto* dirs = w.upload<leb::Point>(leb::grid_194);
+    auto* sep = w.alloc<double>(static_cast<size_t>(n) * n);
+    auto* coeff = w.alloc<double>(static_cast<size_t>(nao) * no);
     ATV_CUDA_CHECK(cudaMemsetAsync(partial, 0, sizeof(Atom) * lanes * n, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(result, 0, result_size, stream));
 
-    const double one = 1, zero = 0;
+    const double one = 1;
+    const double zero = 0;
     const auto& c = det.coefficients(cpu::scf::SlaterDeterminant::Spin::alpha);
-    auto raw = w.upload<double>({c.data(), c.size()});
-    auto columns = w.upload<int>(in.columns);
-    const size_t square = size_t(nao) * nao;
-    auto metric = w.alloc<double>(square), p = w.alloc<double>(square), ps = w.alloc<double>(square);
+    auto* raw = w.upload<double>({c.data(), c.size()});
+    auto* columns = w.upload<int>(in.columns);
+    const size_t square = static_cast<size_t>(nao) * nao;
+    auto metric = w.alloc<double>(square);
+    auto p = w.alloc<double>(square);
+    auto ps = w.alloc<double>(square);
     const dim3 matrix((nao + lanes - 1) / lanes, nao);
     radial<<<n, 64, 0, stream>>>(a, nodes);
     separations<<<dim3((n + lanes - 1) / lanes, n), lanes, 0, stream>>>(n, a, sep, status);
@@ -505,9 +550,11 @@ double XDM::calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDetermina
     // matrices by columns so rounding the grid up cannot overflow.
     const int columns_per_launch = (std::numeric_limits<int>::max() - lanes) / nao;
     for (int j = 0; j < nao; j += columns_per_launch)
-        launch_overlap_minao_sp(metric + size_t(j) * nao, s.alpha, s.coeff, xyz, angular_momentum, identity, s.cart,
-                                nao, 3, s.alpha, s.coeff, starts, angular_momentum, identity, identity + j, s.cart + j,
-                                std::min(nao - j, columns_per_launch), xyz, stream);
+    {
+        launch_overlap_minao_sp(metric + static_cast<size_t>(j) * nao, s.alpha, s.coeff, xyz, angular_momentum,
+                                identity, s.cart, nao, 3, s.alpha, s.coeff, starts, angular_momentum, identity,
+                                identity + j, s.cart + j, std::min(nao - j, columns_per_launch), xyz, stream);
+    }
     // SlaterDeterminant::validate for integer occupations. Reuse S for PSP.
     check_blas(cublasDgemm(w.blas, CUBLAS_OP_T, CUBLAS_OP_N, nao, nao, no, &one, coeff, no, coeff, no, &zero, p, nao));
     check_blas(cublasDgemm(w.blas, CUBLAS_OP_N, CUBLAS_OP_N, nao, nao, nao, &one, p, nao, metric, nao, &zero, ps, nao));
@@ -517,7 +564,8 @@ double XDM::calc_energy(const cpu::Frame& frame, const cpu::scf::SlaterDetermina
     for (int first = 0; first < points; first += batch)
     {
         const int count = std::min(batch, points - first);
-        const int blocks = (count + lanes - 1) / lanes, pitch = blocks * lanes;
+        const int blocks = (count + lanes - 1) / lanes;
+        const int pitch = blocks * lanes;
         const dim3 slab(blocks, n);
         grid_points<<<slab, lanes, 0, stream>>>(g, first, count, a, nodes, dirs, cubics);
         partition<<<dim3(blocks * partners, n), lanes, 0, stream>>>(g, n, sep);

@@ -106,7 +106,8 @@ TEST(BondFene, LaunchMatchesAnalyticEnergyForcesVirialAndCpu)
     double virial[6] = {};
     for (const Bond& bond : kBonds)
     {
-        const double K = kK[bond.type], R0 = kR0[bond.type];
+        const double K = kK[bond.type];
+        const double R0 = kR0[bond.type];
         const double r2 = bond.d[0] * bond.d[0] + bond.d[1] * bond.d[1] + bond.d[2] * bond.d[2];
         const double one_m = 1.0 - r2 / (R0 * R0);
         energy += -0.5 * K * R0 * R0 * std::log(one_m);
@@ -158,12 +159,14 @@ TEST(BondFene, LaunchMatchesAnalyticEnergyForcesVirialAndCpu)
     EXPECT_NEAR(cpu_frame.meta.get(kEnergy), energy, 1e-12 * (1 + energy));
     const ColKey<AccReal>* fkeys[3] = {&kAtom_fx, &kAtom_fy, &kAtom_fz};
     for (int i = 0; i < 6; ++i)
+    {
         for (int a = 0; a < 3; ++a)
         {
             EXPECT_NEAR(host.span(*fkeys[a])[i], force[i][a], tol(force[i][a])) << "row " << i << " axis " << a;
             EXPECT_NEAR(cpu_frame.span(*fkeys[a])[i], force[i][a], 1e-12 * (1 + std::abs(force[i][a])))
                 << "cpu row " << i << " axis " << a;
         }
+    }
     for (int c = 0; c < 6; ++c)
     {
         EXPECT_NEAR(host.meta.get(kStress)[c], virial[c], tol(virial[c])) << "virial component " << c;

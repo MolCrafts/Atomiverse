@@ -52,10 +52,12 @@ GList make_glist(int nx, int ny, int nz, unsigned seed)
     std::uniform_real_distribution<double> dist(-1, 1);
     std::vector<char> used(static_cast<size_t>((nx / 2 + 1) * ny * nz), 0);
     for (int h = -nx / 2; h <= nx / 2; ++h)
+    {
         for (int k = -ny / 2; k <= ny / 2; ++k)
+        {
             for (int l = -nz / 2; l <= nz / 2; ++l)
             {
-                bool conj;
+                bool conj = false;
                 int idx = host_fold(h, k, l, nx, ny, nz, conj);
                 if (used[idx])
                     continue; // keep first → no scatter collision
@@ -65,13 +67,17 @@ GList make_glist(int nx, int ny, int nz, unsigned seed)
                 g.l.push_back(l);
                 g.val.push_back({dist(rng), dist(rng)});
             }
+        }
+    }
     return g;
 }
 } // namespace
 
 TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold)
 {
-    const int nx = 8, ny = 6, nz = 4;
+    const int nx = 8;
+    const int ny = 6;
+    const int nz = 4;
     const int nc = (nx / 2 + 1) * ny * nz;
     GList g = make_glist(nx, ny, nz, 11);
     const int n_g = static_cast<int>(g.h.size());
@@ -80,7 +86,7 @@ TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold)
     std::vector<cufftDoubleComplex> ref(nc, {0.0, 0.0});
     for (int ig = 0; ig < n_g; ++ig)
     {
-        bool conj;
+        bool conj = false;
         int idx = host_fold(g.h[ig], g.k[ig], g.l[ig], nx, ny, nz, conj);
         ref[idx].x = g.val[ig].x;
         ref[idx].y = conj ? -g.val[ig].y : g.val[ig].y;
@@ -132,15 +138,19 @@ TEST(GridMap, ScatterGToHalfcomplexMatchesHostFold)
 // grid is ~2× the G-sphere extent, so |h| never reaches nx/2.
 TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently)
 {
-    const int nx = 8, ny = 6, nz = 4;
+    const int nx = 8;
+    const int ny = 6;
+    const int nz = 4;
     const int nc = (nx / 2 + 1) * ny * nz;
 
     GList g;
     std::mt19937 rng(2027);
     std::uniform_real_distribution<double> dist(-1, 1);
     int n_folded = 0;
-    for (int h = 1; h <= 3; ++h) // 0 < kx < nx/2 ⇒ −G folds back onto +G
+    for (int h = 1; h <= 3; ++h)
+    { // 0 < kx < nx/2 ⇒ −G folds back onto +G
         for (int k : {0, 1, -2})
+        {
             for (int l : {0, 1})
             {
                 const cufftDoubleComplex v{dist(rng), dist(rng)};
@@ -156,6 +166,8 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently)
                 g.val.push_back({v.x, -v.y});
                 ++n_folded;
             }
+        }
+    }
     const int n_g = static_cast<int>(g.h.size());
     ASSERT_GT(n_folded, 0);
 
@@ -166,7 +178,7 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently)
     int n_collisions = 0;
     for (int ig = 0; ig < n_g; ++ig)
     {
-        bool conj;
+        bool conj = false;
         int idx = host_fold(g.h[ig], g.k[ig], g.l[ig], nx, ny, nz, conj);
         cufftDoubleComplex stored{g.val[ig].x, conj ? -g.val[ig].y : g.val[ig].y};
         if (touched[idx])
@@ -215,7 +227,9 @@ TEST(GridMap, ScatterGToHalfcomplexStoresHermitianPairConsistently)
 
 TEST(GridMap, GatherHalfcomplexToGInvertsScatter)
 {
-    const int nx = 10, ny = 8, nz = 6;
+    const int nx = 10;
+    const int ny = 8;
+    const int nz = 6;
     const int nc = (nx / 2 + 1) * ny * nz;
     GList g = make_glist(nx, ny, nz, 29);
     const int n_g = static_cast<int>(g.h.size());
@@ -257,7 +271,9 @@ TEST(GridMap, GatherHalfcomplexToGInvertsScatter)
 
 TEST(GridMap, GatherHalfcomplexToGAppliesScale)
 {
-    const int nx = 8, ny = 8, nz = 8;
+    const int nx = 8;
+    const int ny = 8;
+    const int nz = 8;
     const int nc = (nx / 2 + 1) * ny * nz;
     GList g = make_glist(nx, ny, nz, 5);
     const int n_g = static_cast<int>(g.h.size());

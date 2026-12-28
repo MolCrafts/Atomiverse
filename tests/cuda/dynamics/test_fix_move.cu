@@ -19,7 +19,8 @@ TEST(FixMove, BuildRejectsDuplicateOrAbsentSelection)
     host.span(kAtom_type)[0] = host.span(kAtom_type)[1] = 1;
     auto device = cpu::to_cuda(host);
     ATV::cuda::Context ctx;
-    ATV::cuda::md::FixMove duplicate(0, 0, 1, 1, .5), absent(0, 0, 1, 2, .5);
+    ATV::cuda::md::FixMove duplicate(0, 0, 1, 1, .5);
+    ATV::cuda::md::FixMove absent(0, 0, 1, 2, .5);
     ATV_CUDA_CHECK(cudaMemcpy(device.atoms.tag + 1, device.atoms.tag, sizeof(std::int64_t), cudaMemcpyDeviceToDevice));
     EXPECT_THROW(duplicate.build({ctx, device}), std::invalid_argument);
     EXPECT_THROW(absent.build({ctx, device}), std::runtime_error);
@@ -41,14 +42,14 @@ TEST(FixMove, InitializeForcesProjectsOnlyRequestedSelection)
     ATV::cuda::md::FixMove move(1, 2, 3, 1, .5);
     move.build({ctx, device});
     using Word = ATV::cuda::fixed_t;
-    for (auto p : {device.atoms.fx, device.atoms.fy, device.atoms.fz})
+    for (auto* p : {device.atoms.fx, device.atoms.fy, device.atoms.fz})
         ATV_CUDA_CHECK(cudaMemset(p, 1, 2 * sizeof(Word)));
     ATV::cuda::LaunchContext post{ctx, device, slot_of(md::Phase::post_force), 12};
     for (bool requested : {false, true})
     {
         post.forces_requested = requested;
         move.initialize_forces(post);
-        for (auto p : {device.atoms.fx, device.atoms.fy, device.atoms.fz})
+        for (auto* p : {device.atoms.fx, device.atoms.fy, device.atoms.fz})
         {
             Word words[2];
             ATV_CUDA_CHECK(cudaMemcpy(words, p, sizeof(words), cudaMemcpyDeviceToHost));
@@ -103,16 +104,16 @@ TEST(FixMove, LaunchReplaysDeviceStepAcrossPermutationAndBothFaces)
     reference.copy_row_from(host, 1, 0);
     std::int64_t tags[] = {host.span(kAtom_tag)[1], host.span(kAtom_tag)[0]};
     ATV_CUDA_CHECK(cudaMemcpy(device.atoms.tag, tags, sizeof(tags), cudaMemcpyHostToDevice));
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     ctx.stream = stream;
     thrust::device_vector<long long> step(1);
     ctx.device_step = step.data().get();
-    cudaGraph_t graph;
+    cudaGraph_t graph = nullptr;
     ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeGlobal));
     move.launch({ctx, device, slot_of(md::Phase::initial_integrate), 99});
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
-    cudaGraphExec_t exec;
+    cudaGraphExec_t exec = nullptr;
     ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
     for (int s = 12; s <= 13; ++s)
     {

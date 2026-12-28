@@ -23,8 +23,12 @@ __global__ void refresh_sites(const int3* waters, int count, Frame::Atoms atoms,
         return;
     const auto w = waters[i];
     const auto box = box_arg.current().as<force_t>();
-    force_t x1 = atoms.x[w.y] - atoms.x[w.x], y1 = atoms.y[w.y] - atoms.y[w.x], z1 = atoms.z[w.y] - atoms.z[w.x];
-    force_t x2 = atoms.x[w.z] - atoms.x[w.x], y2 = atoms.y[w.z] - atoms.y[w.x], z2 = atoms.z[w.z] - atoms.z[w.x];
+    force_t x1 = atoms.x[w.y] - atoms.x[w.x];
+    force_t y1 = atoms.y[w.y] - atoms.y[w.x];
+    force_t z1 = atoms.z[w.y] - atoms.z[w.x];
+    force_t x2 = atoms.x[w.z] - atoms.x[w.x];
+    force_t y2 = atoms.y[w.z] - atoms.y[w.x];
+    force_t z2 = atoms.z[w.z] - atoms.z[w.x];
     box.min_image(x1, y1, z1);
     box.min_image(x2, y2, z2);
     offsets[w.x] = half_alpha * (x1 + x2);
@@ -71,11 +75,12 @@ struct WaterTerm
     {
         if (electrostatic)
         {
-            if (!(r2 > 0 && r2 < force_t(coul.base.kernel.cutoff_sq)))
+            if (!(r2 > 0 && r2 < static_cast<force_t>(coul.base.kernel.cutoff_sq)))
                 return {};
             return coul.pair(r2, a.atom, b.atom);
         }
-        const int i = a.atom.row, j = b.atom.row;
+        const int i = a.atom.row;
+        const int j = b.atom.row;
         if (parent[i] != i || parent[j] != j)
             return {};
         const auto scale = coul.weights.scale(i, j);
@@ -109,9 +114,13 @@ __global__ void distribute(const int* parent, const fixed_t* sites, int n, force
     {
         auto f = decode_force<force_t>(sites[d * n + i]);
         if (o == i)
+        {
             f *= 1 - alpha;
+        }
         else if (o >= 0)
-            f += force_t(.5) * alpha * decode_force<force_t>(sites[d * n + o]);
+        {
+            f += static_cast<force_t>(.5) * alpha * decode_force<force_t>(sites[d * n + o]);
+        }
         add_force_owned(columns[d], i, f, fault);
     }
 }
@@ -142,8 +151,10 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, doubl
           coul_ > 0) ||
         !std::isfinite(cutoff_) || !std::isfinite(coul_) || !std::isfinite(r_oh) || !std::isfinite(epsilon_) ||
         !std::isfinite(sigma_))
+    {
         throw std::invalid_argument("PairLJCutTip4pCut: expected distinct O/H types, finite TIP4P "
                                     "geometry and LJ parameters");
+    }
     alpha_ = qdist / (r_oh * std::cos(theta_hoh * .5));
 }
 PairLJCutTip4pCut::~PairLJCutTip4pCut() = default;
@@ -163,7 +174,8 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx)
     if (f.n_ghost() || f.n_local() != n || f.row_counts)
         throw std::invalid_argument("PairLJCutTip4pCut requires a single GPU without halo rows");
     std::vector<std::int64_t> tags(n);
-    std::vector<int> types(n), parent(n, -1);
+    std::vector<int> types(n);
+    std::vector<int> parent(n, -1);
     if (n)
     {
         ATV_CUDA_CHECK(cudaMemcpy(tags.data(), f.atoms.tag, n * sizeof(tags[0]), cudaMemcpyDeviceToHost));
@@ -172,8 +184,10 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx)
     std::unordered_map<std::int64_t, int> rows;
     rows.reserve(n);
     for (int i = 0; i < n; ++i)
+    {
         if (!rows.emplace(tags[i], i).second)
             throw std::invalid_argument("PairLJCutTip4pCut: assign unique atom tags");
+    }
     std::vector<int3> waters;
     for (int i = 0; i < n; ++i)
     {
@@ -189,7 +203,8 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx)
             throw std::invalid_argument("PairLJCutTip4pCut: oxygen tag " + std::to_string(tags[i]) +
                                         " requires hydrogen tags t+1 and t+2");
         };
-        const int h1 = hydrogen(1), h2 = hydrogen(2);
+        const int h1 = hydrogen(1);
+        const int h2 = hydrogen(2);
         parent[i] = parent[h1] = parent[h2] = i;
         waters.push_back({i, h1, h2});
     }
@@ -217,7 +232,7 @@ void PairLJCutTip4pCut::build(const BuildContext& ctx)
     s->tiles.build(ctx, term, 0);
     state_ = std::move(s);
 }
-void PairLJCutTip4pCut::destroy(const DestroyContext&) { state_.reset(); }
+void PairLJCutTip4pCut::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 void PairLJCutTip4pCut::invalidate_inputs(InputChange changes, const BuildContext& ctx)
 {
     if (has_input_change(changes, InputChange::Charge))
@@ -230,21 +245,22 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
     const int n = term.n;
     if (!n)
         return;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     if (s.count)
     {
         refresh_sites<<<grid_size(s.count), kDefaultBlock, 0, stream>>>(
-            s.waters, s.count, ctx.frame.atoms, ctx.runtime.host_box, force_t(.5 * alpha_), term.offsets, n);
+            s.waters, s.count, ctx.frame.atoms, ctx.runtime.host_box, static_cast<force_t>(.5 * alpha_), term.offsets,
+            n);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     ATV_CUDA_CHECK(cudaMemsetAsync(term.sites, 0, 3ull * n * sizeof(fixed_t), stream));
     if (epsilon_ > 0)
-        s.tiles.compute(ctx, force_t(lj_ * lj_));
+        s.tiles.compute(ctx, static_cast<force_t>(lj_ * lj_));
     term.electrostatic = true;
     const double reach = coul_ + 2 * qdist_;
-    s.tiles.compute(ctx, force_t(reach * reach), &term);
-    distribute<<<grid_size(n), kDefaultBlock, 0, stream>>>(term.parent, term.sites, n, force_t(alpha_), ctx.frame.atoms,
-                                                           ctx.frame.force_fault);
+    s.tiles.compute(ctx, static_cast<force_t>(reach * reach), &term);
+    distribute<<<grid_size(n), kDefaultBlock, 0, stream>>>(term.parent, term.sites, n, static_cast<force_t>(alpha_),
+                                                           ctx.frame.atoms, ctx.frame.force_fault);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 } // namespace ATV::cuda

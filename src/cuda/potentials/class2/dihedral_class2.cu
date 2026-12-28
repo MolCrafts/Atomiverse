@@ -36,6 +36,6 @@ void DihedralClass2::build(const BuildContext& ctx) { state_->build(rows_, tuple
 
 void DihedralClass2::compute(const LaunchContext& ctx) { state_->launch(ctx, tuples(ctx.frame), EnergyKind::Dihedral); }
 
-void DihedralClass2::destroy(const DestroyContext&) { state_->release(); }
+void DihedralClass2::destroy(const DestroyContext& /*ctx*/) { state_->release(); }
 
 } // namespace ATV::cuda

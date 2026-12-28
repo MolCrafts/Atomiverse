@@ -18,13 +18,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 namespace
 {
@@ -85,14 +79,16 @@ __global__ void k_local_hf_forces(const cufftDoubleComplex* __restrict__ rho, co
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig >= ng)
         return;
-    const double Gx = gx[ig], Gy = gy[ig], Gz = gz[ig];
+    const double Gx = gx[ig];
+    const double Gy = gy[ig];
+    const double Gz = gz[ig];
     const double g2 = Gx * Gx + Gy * Gy + Gz * Gz;
     if (g2 < 1e-16)
         return;
     const cufftDoubleComplex r = rho[ig];
     for (int ia = 0; ia < n_atoms; ++ia)
     {
-        const double v = vg[std::size_t(atom_species[ia]) * ng + ig];
+        const double v = vg[static_cast<std::size_t>(atom_species[ia]) * ng + ig];
         const double ax = pos[3 * ia + 0];
         const double ay = pos[3 * ia + 1];
         const double az = pos[3 * ia + 2];
@@ -137,16 +133,22 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
 
     const bool spin = (n_alpha >= 0);
     if (spin && !den.spin_polarized())
+    {
         throw std::runtime_error("cuda::pw::PW::calc_forces: spin occupations require a spin "
                                  "DeviceDensity");
+    }
     if (spin && n_beta < 0)
         throw std::invalid_argument("cuda::pw::PW::calc_forces: n_beta must be >= 0 on spin path");
     if (use_smear && !(degauss_ha > 0.0))
+    {
         throw std::invalid_argument("cuda::pw::PW::calc_forces: degauss must be > 0 for smear force "
                                     "path");
+    }
     if (use_smear && n_elec <= 0)
+    {
         throw std::invalid_argument("cuda::pw::PW::calc_forces: n_elec must be > 0 on smear force "
                                     "path");
+    }
 
     if (accumulate_into && (accumulate_into->n_atoms() != n || !accumulate_into->atoms.fx ||
                             !accumulate_into->atoms.fy || !accumulate_into->atoms.fz))
@@ -167,7 +169,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     }
     const auto vloc = cpu::pw::internal::nc_vloc_to_gspace(ions.species, density_modes, ions.vol_bohr);
     std::vector<double> h_vg;
-    h_vg.reserve(std::size_t(ng0) * vloc.size());
+    h_vg.reserve(static_cast<std::size_t>(ng0) * vloc.size());
     for (const auto& form : vloc)
         h_vg.insert(h_vg.end(), form.begin(), form.end());
     const std::vector<int> atom_species(ions.atom_species.begin(), ions.atom_species.end());
@@ -248,7 +250,8 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 }
             }
             const AccReal mu_ha = ATV::electronic::find_fermi_level(
-                all_evals, all_weights, AccReal(n_elec), AccReal(degauss_ha), smear_kind, mp_order, AccReal(1));
+                all_evals, all_weights, static_cast<AccReal>(n_elec), static_cast<AccReal>(degauss_ha), smear_kind,
+                mp_order, static_cast<AccReal>(1));
             for (int s = 0; s < 2; ++s)
             {
                 den.assemble_veff_spin(s);
@@ -260,9 +263,12 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                     const int nb = static_cast<int>(ev.size());
                     std::vector<double> occ(static_cast<std::size_t>(nb));
                     for (int b = 0; b < nb; ++b)
-                        occ[static_cast<std::size_t>(b)] = static_cast<double>(ATV::electronic::smear_f_spinor(
-                            ev[static_cast<std::size_t>(b)], mu_ha, AccReal(degauss_ha), smear_kind, mp_order));
-                    const double weight = static_cast<double>(k_weights[static_cast<std::size_t>(ik)]);
+                    {
+                        occ[static_cast<std::size_t>(b)] = static_cast<double>(
+                            ATV::electronic::smear_f_spinor(ev[static_cast<std::size_t>(b)], mu_ha,
+                                                            static_cast<AccReal>(degauss_ha), smear_kind, mp_order));
+                    }
+                    const auto weight = static_cast<double>(k_weights[static_cast<std::size_t>(ik)]);
                     solver.accumulate_nl_forces(weight, n, d_F, occ.data(), nb);
                 }
             }
@@ -282,7 +288,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 {
                     solver.bind_kpoint(ik);
                     solver.solve(eigenvalues, 40, band_tolerance, false, 0);
-                    const double weight = static_cast<double>(k_weights[static_cast<std::size_t>(ik)]);
+                    const auto weight = static_cast<double>(k_weights[static_cast<std::size_t>(ik)]);
                     solver.accumulate_nl_forces(weight, n, d_F, n_occ[s],
                                                 /*occ=*/1.0);
                 }
@@ -315,8 +321,9 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                     all_weights.push_back(w);
                 }
             }
-            const AccReal mu_ha = ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(n_elec),
-                                                                    AccReal(degauss_ha), smear_kind, mp_order);
+            const AccReal mu_ha =
+                ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(n_elec),
+                                                  static_cast<AccReal>(degauss_ha), smear_kind, mp_order);
 
             for (int ik = 0; ik < n_kpts; ++ik)
             {
@@ -325,9 +332,12 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
                 const int nb = static_cast<int>(ev.size());
                 std::vector<double> occ(static_cast<std::size_t>(nb));
                 for (int b = 0; b < nb; ++b)
-                    occ[static_cast<std::size_t>(b)] = static_cast<double>(ATV::electronic::smear_f_band(
-                        ev[static_cast<std::size_t>(b)], mu_ha, AccReal(degauss_ha), smear_kind, mp_order));
-                const double weight = static_cast<double>(k_weights[static_cast<std::size_t>(ik)]);
+                {
+                    occ[static_cast<std::size_t>(b)] = static_cast<double>(
+                        ATV::electronic::smear_f_band(ev[static_cast<std::size_t>(b)], mu_ha,
+                                                      static_cast<AccReal>(degauss_ha), smear_kind, mp_order));
+                }
+                const auto weight = static_cast<double>(k_weights[static_cast<std::size_t>(ik)]);
                 solver.accumulate_nl_forces(weight, n, d_F, occ.data(), nb);
             }
         }
@@ -340,7 +350,7 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
             {
                 solver.bind_kpoint(ik);
                 solver.solve(eigenvalues, 40, band_tolerance, false, 0);
-                const double weight = static_cast<double>(k_weights[static_cast<std::size_t>(ik)]);
+                const auto weight = static_cast<double>(k_weights[static_cast<std::size_t>(ik)]);
                 solver.accumulate_nl_forces(weight, n, d_F);
             }
         }
@@ -352,8 +362,10 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     const StorageReal* sy = frame.span(kAtom_y);
     const StorageReal* sz = frame.span(kAtom_z);
     for (int i = 0; i < n; ++i)
+    {
         pos_ang[static_cast<std::size_t>(i)] = {static_cast<AccReal>(sx[i]), static_cast<AccReal>(sy[i]),
                                                 static_cast<AccReal>(sz[i])};
+    }
 
     cpu::pw::internal::EwaldSummation ewald(pos_ang, ions.ionic_charges, frame.box);
     const auto& few = ewald.forces_bohr();
@@ -365,8 +377,10 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
         // Ewald remains the existing host classical term, uploaded once.
         std::vector<double> h_ewald(static_cast<std::size_t>(3 * n));
         for (int i = 0; i < n; ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 h_ewald[3 * i + d] = few[static_cast<std::size_t>(i)][d];
+        }
         double* d_ewald = scratch.allocate(h_ewald.size());
         StreamFence ewald_fence{den.stream()};
         ATV_CUDA_CHECK(cudaMemcpyAsync(d_ewald, h_ewald.data(), h_ewald.size() * sizeof(double), cudaMemcpyHostToDevice,
@@ -382,8 +396,10 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     ATV_CUDA_CHECK(cudaMemcpyAsync(h_F.data(), d_F, h_F.size() * sizeof(double), cudaMemcpyDeviceToHost, den.stream()));
     ATV_CUDA_CHECK(cudaStreamSynchronize(den.stream()));
     for (int i = 0; i < n; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             h_F[3 * i + d] += few[static_cast<std::size_t>(i)][d];
+    }
 
     std::vector<std::array<double, 3>> out(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i)
@@ -395,7 +411,4 @@ std::vector<std::array<double, 3>> pw_forces_analytic_impl(
     return out;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

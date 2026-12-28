@@ -36,7 +36,7 @@ TEST(RHFDensity, StepRestoresCoreNormalizationAndPairsPhysicalFockWithInputDensi
         const ATV::cuda::scf::internal::SolverContext ctx{nullptr, frame, 1};
         density.build(ctx, ws);
         density.step(ctx, ws);
-        double energy;
+        double energy = 0.0;
         ATV_CUDA_CHECK(cudaMemcpy(values, data, sizeof(values), cudaMemcpyDeviceToHost));
         ATV_CUDA_CHECK(cudaMemcpy(&energy, &frame.scalars->energy, sizeof(energy), cudaMemcpyDeviceToHost));
         EXPECT_DOUBLE_EQ(values[3], 2.);

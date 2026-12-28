@@ -6,13 +6,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 /// @brief Assemble V_eff(G) = V_loc(G) + V_H(G) + V_xc(G), elementwise.
@@ -38,7 +32,4 @@ void veff_assemble_g(const cufftDoubleComplex* d_Vloc_G, const cufftDoubleComple
                      const cufftDoubleComplex* d_Vxc_G, cufftDoubleComplex* d_Veff_G, int n_g,
                      cudaStream_t stream = nullptr);
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

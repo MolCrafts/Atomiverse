@@ -34,8 +34,10 @@ void fluorinated_alkane(Session& s)
     }
     int terminal = carbons;
     for (int i = 1; i <= carbons; ++i)
+    {
         for (int j = 0; j < valence[i]; ++j)
             frame.add_bond(i, ++terminal, 0);
+    }
 
     const BigInt calls = s.steps(3);
     auto run = [&] {

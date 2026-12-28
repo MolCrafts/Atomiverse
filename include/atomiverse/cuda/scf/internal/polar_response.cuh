@@ -22,7 +22,7 @@ class PolarResponse
     std::vector<double> positions_bohr;
     std::vector<int> offsets;
     void prepare_moments(const SCFWorkspace& ws, cudaStream_t stream);
-    double* tensor() const;
+    [[nodiscard]] double* tensor() const;
 
   private:
     double* dipoles = nullptr;

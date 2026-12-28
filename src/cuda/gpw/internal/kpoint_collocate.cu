@@ -11,13 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 namespace
 {
@@ -73,8 +67,10 @@ KpointBasisDevice::KpointBasisDevice(cudaStream_t stream, const cpu::gpw::intern
         throw std::invalid_argument("GPW device Bloch table requires nonempty dimensions");
     const auto stride = static_cast<std::size_t>(npts_) * nb_;
     for (const auto& values : host.chi)
+    {
         if (values.size() != stride)
             throw std::invalid_argument("GPW device Bloch table requires dense AO values");
+    }
     static_assert(sizeof(std::complex<double>) == sizeof(double2));
     check_cuda(ATV::cuda::device_malloc(&values_, stride * nk_ * sizeof(double2)), "malloc Bloch AO table");
     try
@@ -157,8 +153,10 @@ void KpointCollocateDevice::collocate_k_device_cm(int ik, const void* d_P_cm, do
     if (ik < 0 || ik >= nk_)
         throw std::invalid_argument("KpointCollocateDevice::collocate_k_device_cm: ik out of range");
     if (!d_P_cm || !d_rho)
+    {
         throw std::invalid_argument("KpointCollocateDevice::collocate_k_device_cm: null d_P_cm or "
                                     "d_rho");
+    }
     const int nn = nb_ * nb_;
     constexpr int kBlock = 256;
     const int tgrid = (nn + kBlock - 1) / kBlock;
@@ -186,7 +184,4 @@ void KpointCollocateDevice::destroy()
     built_ = false;
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

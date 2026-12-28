@@ -10,11 +10,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace
@@ -40,7 +36,7 @@ __global__ void initial_integrate(pos_t* __restrict__ x, pos_t* __restrict__ y, 
     // Zero mass: a virtual site, placed from its parents (`check_frame`).
     if (i >= n || mass[i] == 0)
         return;
-    const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
+    const mixed_t scale = static_cast<mixed_t>(0.5) * dt * ftm2v / mass[i];
     const mixed_t ux = vx[i] + scale * decode_force<mixed_t>(fx[i]);
     const mixed_t uy = vy[i] + scale * decode_force<mixed_t>(fy[i]);
     const mixed_t uz = vz[i] + scale * decode_force<mixed_t>(fz[i]);
@@ -70,7 +66,7 @@ __global__ void final_integrate(mixed_t* __restrict__ vx, mixed_t* __restrict__ 
     // Zero mass: a virtual site, placed from its parents (`check_frame`).
     if (i >= n || mass[i] == 0)
         return;
-    const mixed_t scale = mixed_t(0.5) * dt * ftm2v / mass[i];
+    const mixed_t scale = static_cast<mixed_t>(0.5) * dt * ftm2v / mass[i];
     vx[i] += scale * decode_force<mixed_t>(fx[i]);
     vy[i] += scale * decode_force<mixed_t>(fy[i]);
     vz[i] += scale * decode_force<mixed_t>(fz[i]);
@@ -85,33 +81,31 @@ void VelocityVerlet::check_frame(const cpu::Frame& frame, int massless_sites) co
 
 void VelocityVerlet::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     int n = ctx.frame.n_atoms();
     int block = cuda::kDefaultBlock;
-    int grid = cuda::grid_size(static_cast<int>(n));
+    int grid = cuda::grid_size(n);
     const auto& a = frame.atoms;
     // Under rRESPA each level kicks with its own step; only the innermost level
     // drifts.
     const int level = ctx.runtime.md.respa_level;
     const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
     const double dt = respa ? respa->step(level, dt_) : dt_;
-    const bool drift = !respa || level == 0;
+    const bool drift = (respa == nullptr) || level == 0;
     if (ctx.at(ATV::md::Phase::initial_integrate) && drift)
     {
         initial_integrate<<<grid, block, 0, stream>>>(
             a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, a.image,
-            frame.force_fault, a.tag, ctx.runtime.device_step, ctx.step, ctx.runtime.host_box, mixed_t(dt),
-            mixed_t(ctx.runtime.units.velocity_impulse.scale()), n);
+            frame.force_fault, a.tag, ctx.runtime.device_step, ctx.step, ctx.runtime.host_box, static_cast<mixed_t>(dt),
+            static_cast<mixed_t>(ctx.runtime.units.velocity_impulse.scale()), n);
     }
     else
     {
-        final_integrate<<<grid, block, 0, stream>>>(a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, frame.force_fault,
-                                                    a.tag, ctx.runtime.device_step, ctx.step, mixed_t(dt),
-                                                    mixed_t(ctx.runtime.units.velocity_impulse.scale()), n);
+        final_integrate<<<grid, block, 0, stream>>>(
+            a.vx, a.vy, a.vz, a.fx, a.fy, a.fz, a.mass, frame.force_fault, a.tag, ctx.runtime.device_step, ctx.step,
+            static_cast<mixed_t>(dt), static_cast<mixed_t>(ctx.runtime.units.velocity_impulse.scale()), n);
     }
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

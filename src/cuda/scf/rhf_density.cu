@@ -21,11 +21,7 @@ using cuda::prec_t;
 using cuda::real_t;
 using cuda::work_t;
 
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace cuda::scf::internal
 {
 
 // First-order eigenspace correction in the orthonormal basis. A tiny
@@ -55,13 +51,13 @@ static __global__ void damp_response_density(double* density, const double* old,
 __global__ void write_rhf_energy_ev_kernel(prec_t* __restrict__ energy_ev, const prec_t* __restrict__ dot_HFP,
                                            const double* __restrict__ d_V_nuc, prec_t ha2ev)
 {
-    const prec_t e_ha = prec_t(0.5) * (*dot_HFP) + static_cast<prec_t>(*d_V_nuc);
+    const prec_t e_ha = static_cast<prec_t>(0.5) * (*dot_HFP) + static_cast<prec_t>(*d_V_nuc);
     *energy_ev = e_ha * ha2ev;
 }
 
 void RHFDensity::build(const SolverContext& ctx, SCFWorkspace& ws)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     auto& scf = ws;
     int n = scf.n;
 
@@ -69,7 +65,7 @@ void RHFDensity::build(const SolverContext& ctx, SCFWorkspace& ws)
 
     ATV::cuda::device_malloc(&d_HplusF_, n * n * sizeof(prec_t));
 
-    cublasHandle_t handle;
+    cublasHandle_t handle = nullptr;
     cublasCreate(&handle);
     cublasSetStream(handle, stream);
     // Device pointer mode: dot result stays on GPU (no implicit D2H).
@@ -81,8 +77,8 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws)
 {
     auto& scf = ws;
 
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
     int n = scf.n;
     int nn = n * n;
 
@@ -92,14 +88,15 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws)
     // only applies to result of reductions; alpha/beta stay host for gemm.
     // Temporarily switch to HOST for gemm constants, then back to DEVICE.
     cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST);
-    prec_t one = prec_t(1);
-    prec_t zero = prec_t(0);
+    auto one = static_cast<prec_t>(1);
+    auto zero = static_cast<prec_t>(0);
     if (scf.orthonormal_diis() || scf.device_sp_shells)
     {
         // A few ulps of lost orthogonality in a deep core orbital can move
         // the energy by more than the SCF tolerance. One Newton polar step
         // squares the orthogonality defect without changing the eigenspace.
-        const prec_t half_neg = -0.5, three_halves = 1.5;
+        const prec_t half_neg = -0.5;
+        const prec_t three_halves = 1.5;
         detail::gemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, scf.C, n, scf.C, n, &zero, d_HplusF_, n);
         detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &half_neg, scf.C, n, d_HplusF_, n, &three_halves,
                      scf.C_prime, n);
@@ -120,12 +117,14 @@ void RHFDensity::step(const SolverContext& ctx, SCFWorkspace& ws)
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, scf.X, n, scf.C_prime, n, &zero, scf.C, n);
 
     cudaMemcpyAsync(scf.P_old, scf.P, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream);
-    prec_t two = prec_t(2);
+    auto two = static_cast<prec_t>(2);
     detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, n_occ_, &two, scf.C, n, scf.C, n, &zero, scf.P, n);
 
     if (scf.polar_response && ctx.step > 0)
+    {
         damp_response_density<<<cuda::grid_size(nn, cuda::kDefaultBlock), cuda::kDefaultBlock, 0, stream>>>(
             scf.P, scf.P_old, scf.d_residual, nn);
+    }
 
     // Hcore + F → d_HplusF_
     cudaMemcpyAsync(d_HplusF_, scf.Hcore, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream);
@@ -156,9 +155,8 @@ void RHFDensity::destroy()
     d_HplusF_ = nullptr;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
+} // namespace cuda::scf::internal
+
 } // namespace ATV
 
 #endif // ATV_HAS_HF

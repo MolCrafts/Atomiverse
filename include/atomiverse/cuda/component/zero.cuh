@@ -14,12 +14,12 @@ class ZeroForces : public Component
 {
   public:
     /// @brief rRESPA: clears on every level.
-    bool supports_respa() const override { return true; }
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Component name.
     /// @return "zero_forces".
-    std::string name() const override { return "zero_forces"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "zero_forces"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Structural role — none. Zeroing an accumulator is not a
     ///        loop slot; the driver decides where it binds.
@@ -42,12 +42,12 @@ class ZeroEnergy : public Component
 {
   public:
     /// @brief rRESPA: clears on every level.
-    bool supports_respa() const override { return true; }
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Component name.
     /// @return "zero_energy".
-    std::string name() const override { return "zero_energy"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "zero_energy"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Structural role — none. Zeroing an accumulator is not a
     ///        loop slot; the driver decides where it binds.
@@ -68,10 +68,10 @@ class ZeroStress : public Component
 {
   public:
     /// @brief rRESPA: clears on every level.
-    bool supports_respa() const override { return true; }
-    bool supports_input_changes(InputChange) const override { return true; }
-    std::string name() const override { return "zero_stress"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    [[nodiscard]] std::string name() const override { return "zero_stress"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void launch(const LaunchContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
 };
@@ -88,10 +88,10 @@ class ZeroScalars : public Component
 {
   public:
     /// @brief rRESPA: clears on every level.
-    bool supports_respa() const override { return true; }
-    bool supports_input_changes(InputChange) const override { return true; }
-    std::string name() const override { return "zero_scalars"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    [[nodiscard]] std::string name() const override { return "zero_scalars"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void launch(const LaunchContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
 };

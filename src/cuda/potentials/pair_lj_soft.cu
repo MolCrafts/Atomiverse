@@ -18,7 +18,10 @@ PairLJSoft::PairLJSoft(double epsilon, double sigma, double cutoff, double alpha
 {
     const potentials::internal::LJSoftCoefficients coeffs{epsilon, sigma, cutoff, alpha, p};
     alpha_sigma6_ = coeffs.alpha_sigma6;
-    state_->term = {{1, 0, 1}, force_t(coeffs.sigma6), force_t(coeffs.eps4), force_t(coeffs.shift)};
+    state_->term = {{1, 0, 1},
+                    static_cast<force_t>(coeffs.sigma6),
+                    static_cast<force_t>(coeffs.eps4),
+                    static_cast<force_t>(coeffs.shift)};
 }
 
 PairLJSoft::~PairLJSoft() = default;
@@ -31,16 +34,16 @@ void PairLJSoft::build(const BuildContext& ctx)
     state_->tiles.build(ctx, state_->term, 0);
 }
 
-void PairLJSoft::destroy(const DestroyContext&) { state_->tiles.destroy(); }
+void PairLJSoft::destroy(const DestroyContext& /*ctx*/) { state_->tiles.destroy(); }
 
 std::uint64_t PairLJSoft::graph_epoch() const { return std::bit_cast<std::uint64_t>(lambda_); }
 
-void PairLJSoft::on_retrieve(const BuildContext&) { derivative_ = state_->tiles.derivative(); }
+void PairLJSoft::on_retrieve(const BuildContext& /*ctx*/) { derivative_ = state_->tiles.derivative(); }
 
 void PairLJSoft::compute(const LaunchContext& ctx)
 {
     state_->tiles.set_law({lambda_, alpha_sigma6_, p_});
-    state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_));
+    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
 }
 
 } // namespace ATV::cuda

@@ -11,7 +11,9 @@ using namespace ATV;
 TEST(PotentialProfile, LaunchIntegratesHalfOpenSlabsAcrossScanBlocks)
 {
     constexpr int bins = 8193;
-    constexpr double h = 0.5, lo = 1, hi = lo + bins * h;
+    constexpr double h = 0.5;
+    constexpr double lo = 1;
+    constexpr double hi = lo + bins * h;
     constexpr double z[] = {0.75, lo, 1.25, 1.5, hi - h, hi};
     constexpr double q[] = {7, 2, -1, -1, 2, -8};
     cpu::Frame host(6);

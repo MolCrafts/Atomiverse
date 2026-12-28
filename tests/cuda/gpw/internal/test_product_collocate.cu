@@ -15,6 +15,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <vector>
 
 using ATV::cpu::gpw::GridProduct;
@@ -300,7 +301,8 @@ TEST(ProductCollocate, CollocateIntegrateRhoMatchesHostKahanSum)
     check_cuda(cudaMemcpy(&sum_dev, d_sum, sizeof(double), cudaMemcpyDeviceToHost), "D2H sum");
 
     const auto rho_host = host_collocate(grid, prods);
-    double sum = 0.0, c = 0.0;
+    double sum = 0.0;
+    double c = 0.0;
     for (double v : rho_host)
     {
         const double y = v - c;
@@ -331,7 +333,8 @@ TEST(ProductCollocate, CollocateProductsWrapsEdgeCenteredProductLikeCollint)
     const auto rho_dev = run_device(grid, prods);
     const auto rho_cpu = cpu_collint(grid, prods, /*eps=*/1e-16);
 
-    double sum_dev = 0.0, sum_cpu = 0.0;
+    double sum_dev = 0.0;
+    double sum_cpu = 0.0;
     for (std::size_t i = 0; i < rho_dev.size(); ++i)
     {
         sum_dev += rho_dev[i];
@@ -341,7 +344,7 @@ TEST(ProductCollocate, CollocateProductsWrapsEdgeCenteredProductLikeCollint)
     sum_cpu *= grid.weight();
 
     // Analytic ∫ exp(−p r²) d³r = (π/p)^{3/2} for weight=1 s–s (infinite space).
-    const double charge_exact = std::pow(3.14159265358979323846 / 3.0, 1.5);
+    const double charge_exact = std::pow(std::numbers::pi / 3.0, 1.5);
     // Collint + device must recover nearly full charge (PBC wrap).
     EXPECT_NEAR(sum_cpu, charge_exact, 2e-3 * charge_exact)
         << "collint charge=" << sum_cpu << " exact=" << charge_exact;

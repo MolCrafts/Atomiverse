@@ -134,28 +134,28 @@ class MrecRecorder : public AsyncRecorder, public TimestepConsumer
     MrecRecorder(const MrecRecorder&) = delete;
     MrecRecorder& operator=(const MrecRecorder&) = delete;
 
-    std::string name() const override { return "mrec"; }
+    [[nodiscard]] std::string name() const override { return "mrec"; }
     /// @brief `cuda::MrecRecorder: writing '<path>'` (errors, warnings).
-    std::string capture_name() const override;
+    [[nodiscard]] std::string capture_name() const override;
 
     /// @brief Host-side cadence gate on the host step counter: launched at
     ///        the end of step index `k` when `(k + 1) % freq == 0`.
-    int frequency() const override { return freq_; }
+    [[nodiscard]] int frequency() const override { return freq_; }
     /// @brief Energy and virial of each recorded step are evaluated.
-    EvaluationDemand demand() const override { return {true, true, freq_, freq_ - 1}; }
+    [[nodiscard]] EvaluationDemand demand() const override { return {true, true, freq_, freq_ - 1}; }
     /// @brief Every per-atom column but the static identity.
-    CaptureColumns capture_columns() const override;
+    [[nodiscard]] CaptureColumns capture_columns() const override;
 
     /// @brief After the step is complete, behind the observers (order +10),
     ///        the same slot as `cpu::MrecRecorder`.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +10)};
     }
 
     TimestepConsumer* as_timestep_consumer() override { return this; }
     /// @brief A run without an integrator still records (steps only).
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     /// @brief Receive the nuclear MD timestep [style time].
     /// @throws std::invalid_argument when `dt_fs` is not finite and > 0.
     void set_timestep(double dt_fs) override;
@@ -176,9 +176,9 @@ class MrecRecorder : public AsyncRecorder, public TimestepConsumer
     void close();
 
     /// @brief Frames appended to the store so far [count] (live).
-    std::uint64_t n_frames_written() const;
+    [[nodiscard]] std::uint64_t n_frames_written() const;
     /// @brief Frames committed to the store so far [count].
-    std::uint64_t n_frames_committed() const;
+    [[nodiscard]] std::uint64_t n_frames_committed() const;
 
   protected:
     /// @brief Worker-thread sink for one converted frame (rows in tag

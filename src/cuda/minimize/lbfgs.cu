@@ -25,11 +25,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 namespace
@@ -43,7 +39,9 @@ __device__ __forceinline__ void wrap_store(pos_t* __restrict__ x, pos_t* __restr
                                            pos_t* __restrict__ xc, pos_t* __restrict__ yc, pos_t* __restrict__ zc,
                                            ImageInt* image, int i, const mixed_t pos[3], const cuda::Box& box)
 {
-    mixed_t px = pos[0], py = pos[1], pz = pos[2];
+    mixed_t px = pos[0];
+    mixed_t py = pos[1];
+    mixed_t pz = pos[2];
     box.wrap_position(px, py, pz, image);
     store_position(x, xc, i, px);
     store_position(y, yc, i, py);
@@ -78,7 +76,7 @@ enum DotSlot : int
 __device__ __forceinline__ void block_sum_into(acc_t v, acc_t* out)
 {
     using Reduce = cub::BlockReduce<acc_t, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     const acc_t sum = Reduce(reduction).Sum(v);
     if (threadIdx.x == 0)
         atomicAdd(out, sum);
@@ -88,7 +86,7 @@ __device__ __forceinline__ void block_sum_into(acc_t v, acc_t* out)
 __device__ __forceinline__ void block_max_into(acc_t v, acc_t* out)
 {
     using Reduce = cub::BlockReduce<acc_t, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     const acc_t m = Reduce(reduction).Reduce(v, ::cuda::maximum<>{});
     if (threadIdx.x == 0)
         ATV::cuda::atomic_max_nonneg(out, m);
@@ -110,8 +108,8 @@ __global__ void pack_xg(const pos_t* __restrict__ x, const pos_t* __restrict__ y
     if (i == 0)
     {
         for (int k = 0; k < n_dots; ++k)
-            dots[k] = acc_t(0);
-        ls[1] = acc_t(0);
+            dots[k] = static_cast<acc_t>(0);
+        ls[1] = static_cast<acc_t>(0);
         ls[2] = *energy; // line-search origin energy
     }
     if (i >= n)
@@ -147,7 +145,7 @@ __global__ void sy_dot(const mixed_t* __restrict__ xc, const mixed_t* __restrict
     const std::size_t n3 = 3 * static_cast<std::size_t>(n);
     mixed_t* s_slot = s_all + ring.state[2] * n3;
     mixed_t* y_slot = y_all + ring.state[2] * n3;
-    ::cuda::std::array<acc_t, 2> mine = {acc_t(0), acc_t(0)};
+    ::cuda::std::array<acc_t, 2> mine = {static_cast<acc_t>(0), static_cast<acc_t>(0)};
     if (i < n)
     {
         mixed_t sx = xc[i] - x_prev[i];
@@ -161,12 +159,12 @@ __global__ void sy_dot(const mixed_t* __restrict__ xc, const mixed_t* __restrict
             const mixed_t yv = gc[c * n + i] - g_prev[c * n + i];
             s_slot[c * n + i] = sv[c];
             y_slot[c * n + i] = yv;
-            mine[0] += acc_t(yv) * acc_t(sv[c]);
-            mine[1] += acc_t(yv) * acc_t(yv);
+            mine[0] += static_cast<acc_t>(yv) * static_cast<acc_t>(sv[c]);
+            mine[1] += static_cast<acc_t>(yv) * static_cast<acc_t>(yv);
         }
     }
     using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 2>, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     const auto out = Reduce(reduction).Reduce(mine, SumComponents<acc_t, 2>{});
     if (threadIdx.x == 0)
     {
@@ -183,13 +181,13 @@ __global__ void ring_accept(Ring ring, const acc_t* __restrict__ dots, const int
     if (enabled && !*enabled)
         return;
     const acc_t ys = dots[kYs];
-    if (!(ys > acc_t(1e-10)))
+    if (!(ys > static_cast<acc_t>(1e-10)))
         return;
     int& n_stored = ring.state[0];
     int& oldest = ring.state[1];
     int& spare = ring.state[2];
     const int fresh = spare;
-    ring.rho[fresh] = acc_t(1) / ys;
+    ring.rho[fresh] = static_cast<acc_t>(1) / ys;
     ring.yy[fresh] = dots[kYy];
     if (n_stored < ring.memory)
     {
@@ -214,17 +212,18 @@ __global__ void q_init(const mixed_t* __restrict__ g, mixed_t* __restrict__ q, c
         return;
     const int j = blockIdx.x * blockDim.x + threadIdx.x;
     const int stored = ring.stored();
-    const mixed_t gj = j < n3 ? g[j] : mixed_t(0);
+    const mixed_t gj = j < n3 ? g[j] : static_cast<mixed_t>(0);
     if (j < n3)
         q[j] = gj;
     if (stored > 0)
     {
-        const mixed_t* s = s_all + std::size_t(ring.buffer(stored - 1)) * n3;
-        block_sum_into(j < n3 ? acc_t(s[j]) * acc_t(gj) : acc_t(0), &dots[kFirstPass + stored - 1]);
+        const mixed_t* s = s_all + static_cast<std::size_t>(ring.buffer(stored - 1)) * n3;
+        block_sum_into(j < n3 ? static_cast<acc_t>(s[j]) * static_cast<acc_t>(gj) : static_cast<acc_t>(0),
+                       &dots[kFirstPass + stored - 1]);
     }
     else
     {
-        block_max_into(fabs(acc_t(gj)), &dots[kDirMax]);
+        block_max_into(fabs(static_cast<acc_t>(gj)), &dots[kDirMax]);
     }
 }
 
@@ -240,10 +239,10 @@ __global__ void backward_pass(mixed_t* __restrict__ q, const mixed_t* __restrict
         return;
     const int j = blockIdx.x * blockDim.x + threadIdx.x;
     const int b = ring.buffer(k);
-    const mixed_t a = mixed_t(ring.rho[b] * dots[kFirstPass + k]);
+    const auto a = static_cast<mixed_t>(ring.rho[b] * dots[kFirstPass + k]);
     if (j == 0)
         alpha[k] = a;
-    const mixed_t* yk = y_all + std::size_t(b) * n3;
+    const mixed_t* yk = y_all + static_cast<std::size_t>(b) * n3;
     mixed_t qj = 0;
     if (j < n3)
     {
@@ -251,10 +250,10 @@ __global__ void backward_pass(mixed_t* __restrict__ q, const mixed_t* __restrict
         q[j] = qj;
     }
     // Next: s_{k-1}·q into its backward slot, or y_0·q into forward slot 0.
-    const mixed_t* next =
-        k > 0 ? s_all + std::size_t(ring.buffer(k - 1)) * n3 : y_all + std::size_t(ring.buffer(0)) * n3;
+    const mixed_t* next = k > 0 ? s_all + static_cast<std::size_t>(ring.buffer(k - 1)) * n3
+                                : y_all + static_cast<std::size_t>(ring.buffer(0)) * n3;
     acc_t* out = k > 0 ? &dots[kFirstPass + k - 1] : &dots[kFirstPass + ring.memory];
-    block_sum_into(j < n3 ? acc_t(next[j]) * acc_t(qj) : acc_t(0), out);
+    block_sum_into(j < n3 ? static_cast<acc_t>(next[j]) * static_cast<acc_t>(qj) : static_cast<acc_t>(0), out);
 }
 
 /// @brief Forward pass k: r += s_k (a_k − ρ_k y_k·r), with the initial
@@ -277,12 +276,12 @@ __global__ void forward_pass(mixed_t* __restrict__ q, const mixed_t* __restrict_
     {
         const int newest = ring.buffer(stored - 1);
         const acc_t y2 = ring.yy[newest];
-        if (y2 > acc_t(1e-30))
-            gamma = mixed_t(acc_t(1) / (ring.rho[newest] * y2));
+        if (y2 > static_cast<acc_t>(1e-30))
+            gamma = static_cast<mixed_t>(static_cast<acc_t>(1) / (ring.rho[newest] * y2));
     }
-    const acc_t yr = dots[kFirstPass + ring.memory + k] * (k == 0 ? acc_t(gamma) : acc_t(1));
-    const mixed_t coef = alpha[k] - mixed_t(ring.rho[b] * yr);
-    const mixed_t* sk = s_all + std::size_t(b) * n3;
+    const acc_t yr = dots[kFirstPass + ring.memory + k] * (k == 0 ? static_cast<acc_t>(gamma) : static_cast<acc_t>(1));
+    const mixed_t coef = alpha[k] - static_cast<mixed_t>(ring.rho[b] * yr);
+    const mixed_t* sk = s_all + static_cast<std::size_t>(b) * n3;
     mixed_t rj = 0;
     if (j < n3)
     {
@@ -291,12 +290,13 @@ __global__ void forward_pass(mixed_t* __restrict__ q, const mixed_t* __restrict_
     }
     if (k + 1 < stored)
     {
-        const mixed_t* yn = y_all + std::size_t(ring.buffer(k + 1)) * n3;
-        block_sum_into(j < n3 ? acc_t(yn[j]) * acc_t(rj) : acc_t(0), &dots[kFirstPass + ring.memory + k + 1]);
+        const mixed_t* yn = y_all + static_cast<std::size_t>(ring.buffer(k + 1)) * n3;
+        block_sum_into(j < n3 ? static_cast<acc_t>(yn[j]) * static_cast<acc_t>(rj) : static_cast<acc_t>(0),
+                       &dots[kFirstPass + ring.memory + k + 1]);
     }
     else
     {
-        block_max_into(fabs(acc_t(rj)), &dots[kDirMax]);
+        block_max_into(fabs(static_cast<acc_t>(rj)), &dots[kDirMax]);
     }
 }
 
@@ -324,10 +324,10 @@ __global__ void apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* 
     box = box.current();
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
-    const mixed_t dmax = mixed_t(fmax(*dir_max, acc_t(1e-20)));
-    const mixed_t alpha = fmin(alpha0, mixed_t(0.1) / dmax);
+    const auto dmax = static_cast<mixed_t>(fmax(*dir_max, static_cast<acc_t>(1e-20)));
+    const mixed_t alpha = fmin(alpha0, static_cast<mixed_t>(0.1) / dmax);
     if (i == 0)
-        ls[0] = acc_t(alpha);
+        ls[0] = static_cast<acc_t>(alpha);
 
     acc_t gd = 0;
     if (i < n && (!fixed || !fixed[i]))
@@ -341,7 +341,7 @@ __global__ void apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* 
             x_prev[c * n + i] = xc[c * n + i];
             g_prev[c * n + i] = gc[c * n + i];
             pos[c] = xc[c * n + i] + alpha * d;
-            gd += acc_t(gc[c * n + i]) * acc_t(d);
+            gd += static_cast<acc_t>(gc[c * n + i]) * static_cast<acc_t>(d);
         }
         ImageInt* row = nullptr;
         if (image != nullptr)
@@ -396,9 +396,13 @@ __global__ void trial_snapshot(Frame::Atoms atoms, SystemScalars* scalars, LineS
     if (i == 0)
     {
         if constexpr (Restore)
+        {
             *scalars = line->origin;
+        }
         else
+        {
             line->origin = *scalars;
+        }
     }
     if (i >= n)
         return;
@@ -407,9 +411,13 @@ __global__ void trial_snapshot(Frame::Atoms atoms, SystemScalars* scalars, LineS
     for (int c = 0; c < 3; ++c)
     {
         if constexpr (Restore)
+        {
             force[c][i] = origin[c * n + i];
+        }
         else
+        {
             origin[c * n + i] = force[c][i];
+        }
     }
 }
 
@@ -421,12 +429,17 @@ __global__ void line_begin(const acc_t* __restrict__ ls, LineState* state, volat
 {
     if (enabled && !*enabled)
         return;
-    const acc_t gd = ls[1], e0 = ls[2];
+    const acc_t gd = ls[1];
+    const acc_t e0 = ls[2];
     int v = kSearching;
     if (!isfinite(e0) || !isfinite(gd))
+    {
         v = kNonfiniteOrigin;
-    else if (!(gd < acc_t(0)))
+    }
+    else if (!(gd < static_cast<acc_t>(0)))
+    {
         v = kNoDescent;
+    }
     else
     {
         // Only the first two unchanged measurements may supply the
@@ -439,8 +452,8 @@ __global__ void line_begin(const acc_t* __restrict__ ls, LineState* state, volat
     }
     state->verdict = v;
     state->attempt = 0;
-    state->move = v != kSearching;
-    state->target = acc_t(0);
+    state->move = static_cast<int>(v != kSearching);
+    state->target = static_cast<acc_t>(0);
 #ifndef ATV_GPU_HIP
     if (verdict)
         *verdict = v;
@@ -470,13 +483,21 @@ __global__ void line_judge(const acc_t* __restrict__ energy, const ForceFault* _
     const acc_t e = *energy;
     int v = kSearching;
     if (fault != nullptr && fault->kinds != 0)
+    {
         v = kFault;
+    }
     else if (!isfinite(e))
+    {
         v = kNonfiniteEnergy;
+    }
     else if (e - ls[2] <= c1 * ls[0] * ls[1])
+    {
         v = kAccepted;
+    }
     else if (ls[0] <= min_alpha || state->attempt + 1 == max_ls)
+    {
         v = kExhausted;
+    }
     state->move = 0;
     if (v == kSearching)
     {
@@ -505,7 +526,7 @@ __global__ void gate_trial(internal::State* batch, const LineState* state, bool 
         return;
     if (finish && state->verdict >= kNonfiniteOrigin)
         batch->failure = state->verdict;
-    batch->enabled = finish ? !batch->failure : state->verdict == kSearching;
+    batch->enabled = static_cast<int>(finish ? !batch->failure : state->verdict == kSearching);
 }
 
 /// Reconstruct the trial from the saved coordinates and image flags.
@@ -522,7 +543,7 @@ __global__ void line_move(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* _
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n || (fixed && fixed[i]))
         return;
-    const mixed_t alpha = state ? mixed_t(state->target) : mixed_t(0);
+    const mixed_t alpha = state ? static_cast<mixed_t>(state->target) : static_cast<mixed_t>(0);
     mixed_t pos[3];
 #pragma unroll
     for (int c = 0; c < 3; ++c)
@@ -564,6 +585,7 @@ void replay(GraphRing& ring, cudaStream_t stream, Enqueue&& enqueue)
         return;
     }
     if (!ring.ready())
+    {
         ring.build([&](int) -> cudaGraph_t {
             cudaGraph_t graph = nullptr;
             ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
@@ -581,6 +603,7 @@ void replay(GraphRing& ring, cudaStream_t stream, Enqueue&& enqueue)
             ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
             return graph;
         });
+    }
     ATV_CUDA_CHECK(ring.launch(stream));
 #endif
 }
@@ -611,8 +634,10 @@ void LBFGS::build(const BuildContext& ctx)
         (ls_enabled_ &&
          (!std::isfinite(ls_c1_) || ls_c1_ <= 0 || ls_c1_ >= 1 || !std::isfinite(ls_contract_) || ls_contract_ <= 0 ||
           ls_contract_ >= 1 || !std::isfinite(ls_min_alpha_) || ls_min_alpha_ <= 0)))
+    {
         throw std::invalid_argument("CUDA LBFGS requires finite positive "
                                     "controls and Armijo c1/contract in (0,1)");
+    }
     n_ = ctx.frame.n_atoms();
     n3_ = 3 * n_;
     const size_t bytes3n = static_cast<size_t>(n3_) * sizeof(mixed_t);
@@ -662,7 +687,7 @@ void LBFGS::build(const BuildContext& ctx)
 
 void LBFGS::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
 
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
@@ -689,9 +714,10 @@ void LBFGS::launch(const LaunchContext& ctx)
         // The direction phase opened the search. Only synchronous host
         // policies and unguarded evaluators use the mapped verdict.
         auto judge = [&] {
-            line_judge<<<1, 1, 0, stream>>>(&frame.scalars->energy, frame.force_fault, d_ls_, state, acc_t(ls_c1_),
-                                            acc_t(ls_contract_), acc_t(ls_min_alpha_), max_ls_,
-                                            batch ? nullptr : d_verdict_, ctx.runtime.opt.enabled);
+            line_judge<<<1, 1, 0, stream>>>(&frame.scalars->energy, frame.force_fault, d_ls_, state,
+                                            static_cast<acc_t>(ls_c1_), static_cast<acc_t>(ls_contract_),
+                                            static_cast<acc_t>(ls_min_alpha_), max_ls_, batch ? nullptr : d_verdict_,
+                                            ctx.runtime.opt.enabled);
             line_move<<<cuda::grid_size(n_), cuda::kDefaultBlock, 0, stream>>>(
                 a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.image, d_image_prev_, d_xprev_, d_dir_, state,
                 ctx.runtime.host_box, ctx.runtime.opt.fixed, n_, ctx.runtime.opt.enabled);
@@ -797,11 +823,15 @@ void LBFGS::launch(const LaunchContext& ctx)
         }
         q_init<<<grid3, block, 0, stream>>>(d_g_, d_q_, d_s_, ring, d_dot_, n3, ctx.runtime.opt.enabled);
         for (int k = memory_ - 1; k >= 0; --k)
+        {
             backward_pass<<<grid3, block, 0, stream>>>(d_q_, d_s_, d_y_, ring, d_alpha_, d_dot_, k, n3,
                                                        ctx.runtime.opt.enabled);
+        }
         for (int k = 0; k < memory_; ++k)
+        {
             forward_pass<<<grid3, block, 0, stream>>>(d_q_, d_s_, d_y_, ring, d_alpha_, d_dot_, k, n3,
                                                       ctx.runtime.opt.enabled);
+        }
         apply_step<<<grid, block, 0, stream>>>(a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, d_x_, d_g_, d_q_, d_dir_,
                                                d_xprev_, d_gprev_, a.image, d_image_prev_, d_dot_ + kDirMax,
                                                static_cast<mixed_t>(alpha0_), d_ls_, ls_enabled_, frame.force_fault,
@@ -827,16 +857,20 @@ void LBFGS::launch(const LaunchContext& ctx)
     // the optimizer on it); an enclosing capture records the kernels itself.
     // Keep the first two host trace decisions out of the reused graph.
     if (ctx.runtime.opt.batch || (ls_enabled_ && step_ < 2))
+    {
         enqueue();
+    }
     else
+    {
         replay(graphs_[with_pair ? 1 : 0], stream, enqueue);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 
     has_prev_ = true;
     ++step_;
 }
 
-void LBFGS::destroy(const DestroyContext& ctx)
+void LBFGS::destroy(const DestroyContext& /*ctx*/)
 {
     for (auto& g : graphs_)
         g.reset();
@@ -867,6 +901,4 @@ void LBFGS::destroy(const DestroyContext& ctx)
     conv_.destroy();
 }
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

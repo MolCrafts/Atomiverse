@@ -22,11 +22,7 @@
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/driver/driver_node.h"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
+namespace ATV::cuda::scf
 {
 
 struct KrhfLoop;
@@ -62,7 +58,7 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     /// @brief Release a live device workspace. Defined in the .cu.
     ~KRHF() override;
     /// @brief Move. Stage pointers address a heap loop and stay valid.
-    KRHF(KRHF&&) noexcept;
+    KRHF(KRHF&& /*other*/) noexcept;
     KRHF& operator=(KRHF&&) = delete;
     KRHF(const KRHF&) = delete;
     KRHF& operator=(const KRHF&) = delete;
@@ -170,6 +166,4 @@ class KRHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publ
     int iterations_ = 0;
 };
 
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf

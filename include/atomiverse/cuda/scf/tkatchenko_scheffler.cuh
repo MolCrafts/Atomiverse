@@ -22,7 +22,7 @@ class TkatchenkoScheffler
     /// @brief The dispersion part of one calculation.
     using Correction = cpu::scf::TkatchenkoScheffler::Correction;
     /// @brief The dispersion part of the last `calc_forces`.
-    const Correction& correction() const { return correction_; }
+    [[nodiscard]] const Correction& correction() const { return correction_; }
 
   private:
     RHF& hf_;

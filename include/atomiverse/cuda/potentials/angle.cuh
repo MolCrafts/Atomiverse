@@ -11,9 +11,7 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 class Angle : public cuda::Potential
@@ -21,10 +19,10 @@ class Angle : public cuda::Potential
   public:
     /// @brief A bonded style reports under Bond.
     /// @return `ProfileCategory::bond`.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `angle` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
+    [[nodiscard]] Role role() const override { return 0; }
     ~Angle() override = default;
 
     /* role via Potential/kind base */
@@ -46,5 +44,4 @@ class Angle : public cuda::Potential
     std::vector<int> owned_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

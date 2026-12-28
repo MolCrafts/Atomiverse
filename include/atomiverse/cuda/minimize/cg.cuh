@@ -59,11 +59,7 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/minimize/conv_check.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 /// @brief Polak-Ribière+ or Fletcher–Reeves conjugate-gradient Optimizer.
@@ -85,15 +81,15 @@ class CG : public cuda::Optimizer
 
     /// @brief Component name.
     /// @return "cg".
-    std::string name() const override { return "cg"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "cg"; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role of this component.
     /// @return ComponentRole::Optimizer.
     /* role via Optimizer base */
 
     /// @brief Default bindings: search_direction + convergence_check.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -109,10 +105,10 @@ class CG : public cuda::Optimizer
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Max force magnitude at the latest convergence check.
-    double max_force() const { return conv_.max_force(); }
+    [[nodiscard]] double max_force() const { return conv_.max_force(); }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     double alpha0_; ///< Step size [Angstrom^2/eV].
@@ -135,6 +131,4 @@ class CG : public cuda::Optimizer
     std::vector<ATV::minimizer::OptRecord> trace_;
 };
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

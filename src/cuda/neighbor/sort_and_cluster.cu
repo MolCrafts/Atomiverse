@@ -8,6 +8,7 @@
 #include "triclinic.cuh"
 
 #include "atomiverse/cuda/frame/types.cuh"
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
@@ -43,7 +44,9 @@ __global__ void compute_spatial_keys(const pos_t* __restrict__ pos_x, const pos_
         return;
     }
 
-    T rx = pos_x[i], ry = pos_y[i], rz = pos_z[i];
+    T rx = pos_x[i];
+    T ry = pos_y[i];
+    T rz = pos_z[i];
 
     // Cartesian → fractional
     Vec3<T> frac = cart_to_frac(rx, ry, rz, inv_cell);
@@ -228,11 +231,12 @@ CubTempBytes query_cub_temp_bytes(int num_atoms, int num_clusters)
         uint32_t* dummy_keys = nullptr;
         int* dummy_values = nullptr;
         cub::DeviceRadixSort::SortPairs(nullptr, out.sort_bytes, dummy_keys, dummy_keys, dummy_values, dummy_values,
-                                        num_atoms, 0, 30, cudaStream_t{0});
+                                        num_atoms, 0, 30, cudaStream_t{nullptr});
         // Exclusive sum over `num_atoms` ints (largest scan path).
         int* dummy_in = nullptr;
         int* dummy_out = nullptr;
-        cub::DeviceScan::ExclusiveSum(nullptr, out.scan_bytes_atoms, dummy_in, dummy_out, num_atoms, cudaStream_t{0});
+        cub::DeviceScan::ExclusiveSum(nullptr, out.scan_bytes_atoms, dummy_in, dummy_out, num_atoms,
+                                      cudaStream_t{nullptr});
     }
     if (num_clusters > 0)
     {
@@ -240,7 +244,7 @@ CubTempBytes query_cub_temp_bytes(int num_atoms, int num_clusters)
         int* dummy_in = nullptr;
         int* dummy_out = nullptr;
         cub::DeviceScan::ExclusiveSum(nullptr, out.scan_bytes_clusters, dummy_in, dummy_out, num_clusters,
-                                      cudaStream_t{0});
+                                      cudaStream_t{nullptr});
     }
     return out;
 }
@@ -273,7 +277,9 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
     bool valid = (i < num_atoms);
 
     // Phase 1: Scatter
-    T vx, vy, vz;
+    T vx;
+    T vy;
+    T vz;
     T huge = T(1e30);
 
     if (valid)
@@ -304,8 +310,7 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
     {
         int first = ci * kClusterSize;
         int last = first + kClusterSize;
-        if (last > num_atoms)
-            last = num_atoms;
+        last = min(last, num_atoms);
         cluster_count[ci] = (last > first) ? (last - first) : 0;
     }
 

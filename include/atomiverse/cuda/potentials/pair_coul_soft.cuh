@@ -24,10 +24,10 @@ class PairCoulSoft : public Pair
     PairCoulSoft(PairCoulSoft&&) noexcept;
     PairCoulSoft& operator=(PairCoulSoft&&) noexcept;
 
-    std::string name() const override { return "coul/soft"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "coul/soft"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
     /// @brief Set the alchemical coupling, used from the next launch on.
     /// @param lambda Dimensionless, in [0, 1]; below 1 when the soft-core power p < 1.
@@ -37,9 +37,9 @@ class PairCoulSoft : public Pair
     [[nodiscard]] double lambda() const { return lambda_; }
     /// @brief Last retrieved derivative with respect to coupling.
     /// @return Extensive derivative in run energy units.
-    double dU_dlambda() const { return derivative_; }
-    std::uint64_t graph_epoch() const override;
-    void on_retrieve(const BuildContext&) override;
+    [[nodiscard]] double dU_dlambda() const { return derivative_; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
   protected:

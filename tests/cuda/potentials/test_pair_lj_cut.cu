@@ -55,7 +55,7 @@ cpu::Frame make_chain4()
         auto tag = frame.span(kAtom_tag);
         for (int i = 0; i < 4; ++i)
         {
-            x[i] = double(i) * 1.0;
+            x[i] = static_cast<double>(i) * 1.0;
             y[i] = 0.0;
             z[i] = 0.0;
             vx[i] = vy[i] = vz[i] = 0.0;
@@ -201,7 +201,7 @@ TEST(PairLJCut, LaunchMatchesShiftedLJAtWellMinimum)
     sim.build();
     sim.run(frame, 1);
 
-    double e = static_cast<double>(frame.meta.get(kEnergy));
+    auto e = static_cast<double>(frame.meta.get(kEnergy));
     ASSERT_TRUE(std::isfinite(e));
     // float work path + FULL 0.5 energy; tol loose for single+double mix
     EXPECT_NEAR(e, e_ref, 1e-3) << "e=" << e << " e_ref=" << e_ref;
@@ -239,7 +239,7 @@ TEST(PairLJCut, SetEnergyShiftOffMatchesCpuForTilesAndExceptions)
     for (bool typed : {false, true})
     {
         SCOPED_TRACE(typed);
-        auto unshifted = [typed]<class Pair>() {
+        auto unshifted = [typed]<class Pair> {
             auto pair = typed ? Pair{lj_rows(), kCut} : Pair{0.012, 2.9, kCut};
             auto scaled = std::move(pair);
             scaled.set_energy_shift(false);
@@ -513,7 +513,8 @@ TEST(PairLJCut, SetTailCorrectionAddsTypedTailBeyondEachPairCutoff)
 
 TEST(PairLJCut, SetTailCorrectionCountsEveryAtomForSingleType)
 {
-    const double edge = 45.0, v = edge * edge * edge;
+    const double edge = 45.0;
+    const double v = edge * edge * edge;
     auto with_tail = cuda::PairLJCut{kEps0, kSig0, kCut0};
     with_tail.set_tail_correction(true);
     expect_tail(evaluate_full(far_triplet(edge), std::move(with_tail)), lj_tail_energy(kEps0, kSig0, kCut0, 3, 3) / v,

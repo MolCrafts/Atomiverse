@@ -91,7 +91,10 @@ struct View
     int* error;
 };
 
-__host__ __device__ inline std::size_t key(int left, int right) { return std::size_t(right) * (right + 1) / 2 + left; }
+__host__ __device__ inline std::size_t key(int left, int right)
+{
+    return static_cast<std::size_t>(right) * (right + 1) / 2 + left;
+}
 
 __device__ const math::D3Pair& table(const View& data, int left, int right)
 {
@@ -108,11 +111,13 @@ __device__ double squared(double3 delta) { return delta.x * delta.x + delta.y * 
 /// coordination weights to both endpoints (twice for a self image).
 __global__ void compact(View data, int3 small, int3 large)
 {
-    const int left = blockIdx.y, right = blockIdx.x;
+    const int left = blockIdx.y;
+    const int right = blockIdx.x;
     if (right < left)
         return;
     const std::size_t index = key(left, right);
-    const auto first = data.sites[left], second = data.sites[right];
+    const auto first = data.sites[left];
+    const auto second = data.sites[right];
     const auto offset = difference(second.position, first.position);
     const double covalent = table(data, left, right).covalent;
     using Scan = cub::BlockScan<int, kThreads>;
@@ -138,8 +143,9 @@ __global__ void compact(View data, int3 small, int3 large)
         const double norm = squared(delta);
         if (image < data.capacity && norm == 0)
             atomicExch(data.error, 1);
-        const int keep = norm > 0 && norm <= math::kCoordinationCutoff2;
-        int prefix, total;
+        const int keep = static_cast<const int>(norm > 0 && norm <= math::kCoordinationCutoff2);
+        int prefix;
+        int total;
         Scan(scan).ExclusiveSum(keep, prefix, total);
         __syncthreads();
         if (keep)
@@ -167,10 +173,13 @@ __global__ void compact(View data, int3 small, int3 large)
 __global__ void interpolate(View data)
 {
     const int index = blockIdx.x * kThreads + threadIdx.x;
-    const int left = index / data.count, right = index % data.count;
+    const int left = index / data.count;
+    const int right = index % data.count;
     if (index < data.count * data.count && left <= right)
+    {
         data.pairs[key(left, right)].coefficient =
             math::interpolate(table(data, left, right), data.cn[left], data.cn[right]);
+    }
 }
 
 /// Register sums of one block over up to three sites.
@@ -239,7 +248,8 @@ struct Sum
 template <bool Chain>
 __global__ void pairs(View data, D3Damping damping)
 {
-    const int left = blockIdx.z, right = blockIdx.y;
+    const int left = blockIdx.z;
+    const int right = blockIdx.y;
     if (right < left)
         return;
     const std::size_t index = key(left, right);
@@ -278,7 +288,8 @@ __global__ void pairs(View data, D3Damping damping)
 /// strided over `gridDim.x` blocks.
 __global__ void london_pairs(View data, const london::D2Pair* tables, double cutoff2)
 {
-    const int left = blockIdx.z, right = blockIdx.y;
+    const int left = blockIdx.z;
+    const int right = blockIdx.y;
     if (right < left)
         return;
     const auto pair = tables[data.sites[left].species * data.species + data.sites[right].species];
@@ -308,7 +319,8 @@ __global__ void london_pairs(View data, const london::D2Pair* tables, double cut
 
 __global__ void triangles(View data)
 {
-    const int left = blockIdx.z, right = blockIdx.y;
+    const int left = blockIdx.z;
+    const int right = blockIdx.y;
     if (right < left)
         return;
     const std::size_t first = key(left, right);
@@ -318,9 +330,10 @@ __global__ void triangles(View data)
     for (int last = right; last < data.count; ++last)
     {
         const std::size_t second = key(left, last);
-        const auto alt = data.pairs[second], closing = data.pairs[key(right, last)];
+        const auto alt = data.pairs[second];
+        const auto closing = data.pairs[key(right, last)];
         const int stride = (alt.size + kTile - 1) / kTile;
-        const auto tiles = std::size_t((base.size + kTile - 1) / kTile) * stride;
+        const auto tiles = static_cast<std::size_t>((base.size + kTile - 1) / kTile) * stride;
         if (blockIdx.x >= tiles)
             continue;
         const double radius_product = radius_left * table(data, left, last).radius * table(data, right, last).radius;
@@ -328,7 +341,8 @@ __global__ void triangles(View data)
         Sum<3> sum{};
         for (std::size_t tile = blockIdx.x; tile < tiles; tile += gridDim.x)
         {
-            const int row = (tile / stride) * kTile, col = (tile % stride) * kTile;
+            const int row = (tile / stride) * kTile;
+            const int col = (tile % stride) * kTile;
             if (right == last && col < row)
                 continue;
             if (threadIdx.x < kTile)
@@ -339,10 +353,12 @@ __global__ void triangles(View data)
                     columns[threadIdx.x] = data.edges[second * data.capacity + col + threadIdx.x];
             }
             __syncthreads();
-            const int across = threadIdx.x % kTile, down = threadIdx.x / kTile;
+            const int across = threadIdx.x % kTile;
+            const int down = threadIdx.x / kTile;
             if (row + down < base.size && col + across < alt.size && (right != last || row + down < col + across))
             {
-                const auto side = rows[down], next = columns[across];
+                const auto side = rows[down];
+                const auto next = columns[across];
                 const auto delta = difference(next.delta, side.delta);
                 const double norm = squared(delta);
                 if (norm <= math::kCoordinationCutoff2 && norm > 0)
@@ -375,11 +391,13 @@ __global__ void merge(View data, cuda::Frame target, bool forces, bool stress, b
     if (atom == 0 && energy)
         target.scalars->energy += data.output[0] * energy_scale;
     if (atom == 0 && stress)
+    {
         for (int lane = 0; lane < 6; ++lane)
             target.scalars->stress[lane] += data.output[1 + lane] * energy_scale;
+    }
     if (forces && atom < data.count)
     {
-        const auto force = data.output + 7 + 3 * atom;
+        auto* const force = data.output + 7 + 3 * atom;
         add_force(target.atoms.fx, atom, force[0] * force_scale, target.force_fault);
         add_force(target.atoms.fy, atom, force[1] * force_scale, target.force_fault);
         add_force(target.atoms.fz, atom, force[2] * force_scale, target.force_fault);
@@ -487,36 +505,45 @@ void PeriodicDispersion::enqueue(const cpu::Frame& frame, const ATV::pw::Dispers
     }
     const int count = frame.nlocal();
     if (count <= 0 || count > 46340)
+    {
         throw std::invalid_argument("PW dispersion requires between 1 and "
                                     "46340 atoms in a periodic cell");
+    }
     // Host tables first: they validate the species before any allocation.
     std::optional<cpu::pw::internal::D3Species> d3_species;
     std::optional<cpu::pw::internal::D2Species> d2_species;
     if (d3)
+    {
         d3_species.emplace(frame);
+    }
     else
+    {
         d2_species.emplace(frame, *d2);
+    }
     const auto& site_species = d3 ? d3_species->species : d2_species->species;
     const int species_count = d3 ? d3_species->count : d2_species->count;
     const cpu::pw::internal::DispersionGeometry geometry =
         d3 ? cpu::pw::internal::DispersionGeometry(frame, std::sqrt(math::kPairCutoff2), math::kCoordinationCutoff)
            : cpu::pw::internal::DispersionGeometry(frame, d2->cutoff_bohr, 0);
-    const int images = int(geometry.shifts.size());
+    const int images = static_cast<int>(geometry.shifts.size());
     const int capacity = geometry.capacity;
     const std::size_t pair_count = key(0, count);
     const std::size_t edge_count = d3 ? pair_count * capacity : 0;
     if (edge_count > s.edges.size)
     {
-        std::size_t free = 0, total = 0;
+        std::size_t free = 0;
+        std::size_t total = 0;
         ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
         const std::size_t bytes = edge_count * (sizeof(Edge) + sizeof(double));
         if (bytes > free)
+        {
             throw std::length_error("PW D3: the coordination edges of " + std::to_string(count) + " atoms need " +
                                     std::to_string(bytes >> 20) + " MiB of device memory, " +
                                     std::to_string(free >> 20) + " MiB are free; use the CPU PW or a larger cell");
+        }
     }
-    const std::size_t table_count = std::size_t(species_count) * species_count;
-    const std::size_t outputs = 7 + 3 * std::size_t(count);
+    const std::size_t table_count = static_cast<std::size_t>(species_count) * species_count;
+    const std::size_t outputs = 7 + 3 * static_cast<std::size_t>(count);
     s.sites.reserve(count);
     s.shifts.reserve(images);
     s.cn.reserve(count);
@@ -620,7 +647,7 @@ std::span<const double> PeriodicDispersion::wait()
     s.pending = false;
     if (*s.host_error.data)
         throw std::invalid_argument("PW dispersion: coincident atoms");
-    return {s.host.data, 7 + 3 * std::size_t(s.view.count)};
+    return {s.host.data, 7 + 3 * static_cast<std::size_t>(s.view.count)};
 }
 
 } // namespace ATV::cuda::pw::internal

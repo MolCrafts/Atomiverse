@@ -15,7 +15,7 @@ class PeriodicD2
   public:
     PeriodicD2(const cpu::Frame& frame, const ATV::pw::D2& model, cudaStream_t stream);
     ~PeriodicD2();
-    cpu::pw::internal::DispersionTerm retrieve() const;
+    [[nodiscard]] cpu::pw::internal::DispersionTerm retrieve() const;
 
   private:
     struct Storage;

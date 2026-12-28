@@ -22,13 +22,7 @@
 #include "atomiverse/cuda/scf/internal/solver_context.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 
 /// @brief Symmetric eigendecomposition of `ws.H`.
@@ -61,14 +55,11 @@ class EigenSolver
 
     /// @brief Global device workspace reserved in setup [bytes].
     /// @return Library or Jacobi scratch, excluding SCF matrices.
-    std::size_t device_workspace_bytes() const { return solver_.device_workspace_bytes(); }
+    [[nodiscard]] std::size_t device_workspace_bytes() const { return solver_.device_workspace_bytes(); }
 
   private:
     linalg::EigenSolver solver_;
     int* d_info_ = nullptr; ///< Status of the last enqueued solve.
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

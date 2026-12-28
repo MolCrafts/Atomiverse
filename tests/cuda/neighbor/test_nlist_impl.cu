@@ -37,14 +37,17 @@ struct WideClusterBounds
         std::vector<force_t> host(6 * count);
         for (int i = 0; i < count; ++i)
         {
-            force_t x = i == 0 ? force_t(0) : i == 1 ? force_t(100.5) : force_t(100 + 10 * i);
+            force_t x = i == 0   ? static_cast<force_t>(0)
+                        : i == 1 ? static_cast<force_t>(100.5)
+                                 : static_cast<force_t>(100 + 10 * i);
             host[i] = x;
-            host[3 * count + i] = i == 0 ? force_t(100) : x;
+            host[3 * count + i] = i == 0 ? static_cast<force_t>(100) : x;
         }
         std::vector<force_t> coarse(6 * groups);
         for (int group = 0; group < groups; ++group)
         {
-            int begin = group * 32, end = std::min(begin + 32, count);
+            int begin = group * 32;
+            int end = std::min(begin + 32, count);
             for (int axis = 0; axis < 3; ++axis)
             {
                 coarse[axis * groups + group] =
@@ -58,9 +61,9 @@ struct WideClusterBounds
         box.ortho = true;
     }
 
-    ATV::cuda::md::nlist::ClusterBounds bounds() const
+    [[nodiscard]] ATV::cuda::md::nlist::ClusterBounds bounds() const
     {
-        auto* p = atoms.data();
+        const auto* p = atoms.data();
         return {p, p + count, p + 2 * count, p + 3 * count, p + 4 * count, p + 5 * count};
     }
 };
@@ -74,7 +77,8 @@ struct ExclusionMaskInput
 
     ExclusionMaskInput()
     {
-        const int host_rows[] = {0, 1}, host_columns[] = {0};
+        const int host_rows[] = {0, 1};
+        const int host_columns[] = {0};
         const int host_offsets[] = {0, 1, 2, 3, 4};
         const int host_partners[] = {3, 2, 1, 0};
         std::vector<int> host_index(32, -1);
@@ -138,7 +142,7 @@ TEST(NlistImpl, LaunchCountClusterPairsCountsWideClustersBeyondCenterStencil)
     WideClusterBounds input;
     DeviceVector<int> counts(WideClusterBounds::count);
     launch_count_cluster_pairs<ATV::cuda::force_t>(input.bounds(), input.large.data(), WideClusterBounds::count, false,
-                                                   ATV::cuda::force_t(1), input.box, counts.data());
+                                                   static_cast<ATV::cuda::force_t>(1), input.box, counts.data());
     std::vector<int> actual(WideClusterBounds::count);
     ASSERT_EQ(cudaSuccess,
               cudaMemcpy(actual.data(), counts.data(), actual.size() * sizeof(int), cudaMemcpyDeviceToHost));
@@ -157,13 +161,14 @@ TEST(NlistImpl, LaunchFillClusterPairsMatchesExactOffsets)
     std::vector<int> rows(WideClusterBounds::count + 1, 0);
     for (int i = 0; i < WideClusterBounds::count; ++i)
         rows[i + 1] = rows[i] + (i < 2 ? 2 : 1);
-    DeviceVector<int> device_rows(rows.size()), columns(rows.back());
+    DeviceVector<int> device_rows(rows.size());
+    DeviceVector<int> columns(rows.back());
     cudaMemcpy(device_rows.data(), rows.data(), rows.size() * sizeof(int), cudaMemcpyHostToDevice);
     DeviceVector<int> overflow(1);
     ASSERT_EQ(cudaSuccess, cudaMemset(overflow.data(), 0, sizeof(int)));
     launch_fill_cluster_pairs<ATV::cuda::force_t>(input.bounds(), input.large.data(), WideClusterBounds::count, false,
-                                                  ATV::cuda::force_t(1), input.box, device_rows.data(), columns.data(),
-                                                  overflow.data());
+                                                  static_cast<ATV::cuda::force_t>(1), input.box, device_rows.data(),
+                                                  columns.data(), overflow.data());
     std::vector<int> actual(rows.back());
     ASSERT_EQ(cudaSuccess,
               cudaMemcpy(actual.data(), columns.data(), actual.size() * sizeof(int), cudaMemcpyDeviceToHost));
@@ -182,14 +187,15 @@ TEST(NlistImpl, LaunchFillClusterPairsEmptiesCsrOnOverflow)
     std::vector<int> rows(WideClusterBounds::count + 1, 0);
     for (int i = 0; i < WideClusterBounds::count; ++i)
         rows[i + 1] = rows[i] + (i < 2 ? 2 : 1);
-    DeviceVector<int> device_rows(rows.size()), columns(rows.back());
+    DeviceVector<int> device_rows(rows.size());
+    DeviceVector<int> columns(rows.back());
     cudaMemcpy(device_rows.data(), rows.data(), rows.size() * sizeof(int), cudaMemcpyHostToDevice);
     DeviceVector<int> overflow(1);
     // An outgrown reserve empties the CSR instead of writing past it.
     ASSERT_EQ(cudaSuccess, cudaMemset(overflow.data(), 1, sizeof(int)));
     launch_fill_cluster_pairs<ATV::cuda::force_t>(input.bounds(), input.large.data(), WideClusterBounds::count, false,
-                                                  ATV::cuda::force_t(1), input.box, device_rows.data(), columns.data(),
-                                                  overflow.data());
+                                                  static_cast<ATV::cuda::force_t>(1), input.box, device_rows.data(),
+                                                  columns.data(), overflow.data());
     std::vector<int> emptied(rows.size(), -1);
     ASSERT_EQ(cudaSuccess,
               cudaMemcpy(emptied.data(), device_rows.data(), emptied.size() * sizeof(int), cudaMemcpyDeviceToHost));
@@ -233,8 +239,12 @@ TEST(NlistImpl, LaunchSkinGateDecidesCurrentPeriodicMotionOnDevice)
     constexpr int n = 257;
     // Slot k holds atom k; the slots of the last cluster past n are pads.
     constexpr int slots = ((n + 31) / 32) * 32;
-    DeviceVector<force_t> x(n), ref(slots), zero(slots);
-    DeviceVector<force_t> cl_x(slots), cl_y(slots), cl_z(slots);
+    DeviceVector<force_t> x(n);
+    DeviceVector<force_t> ref(slots);
+    DeviceVector<force_t> zero(slots);
+    DeviceVector<force_t> cl_x(slots);
+    DeviceVector<force_t> cl_y(slots);
+    DeviceVector<force_t> cl_z(slots);
     DeviceVector<int> orig(slots);
     DeviceVector<ATV::cuda::ClusterImage> images(slots / 32);
     std::vector<int> host_orig(slots, -1);
@@ -243,10 +253,11 @@ TEST(NlistImpl, LaunchSkinGateDecidesCurrentPeriodicMotionOnDevice)
     ASSERT_EQ(cudaSuccess, cudaMemcpy(orig.data(), host_orig.data(), slots * sizeof(int), cudaMemcpyHostToDevice));
     DeviceVector<Control> control(1);
     DeviceVector<int> body_ran(1);
-    std::vector<force_t> host(n, 0), reference(slots, 0);
-    reference[0] = force_t(9.9);
-    host[0] = force_t(0.1);     // Only 0.2 A across the periodic face.
-    host[n - 1] = force_t(0.6); // The partial final block must request rebuild.
+    std::vector<force_t> host(n, 0);
+    std::vector<force_t> reference(slots, 0);
+    reference[0] = static_cast<force_t>(9.9);
+    host[0] = static_cast<force_t>(0.1);     // Only 0.2 A across the periodic face.
+    host[n - 1] = static_cast<force_t>(0.6); // The partial final block must request rebuild.
     ASSERT_EQ(cudaSuccess, cudaMemcpy(ref.data(), reference.data(), slots * sizeof(force_t), cudaMemcpyHostToDevice));
     ASSERT_EQ(cudaSuccess, cudaMemset(zero.data(), 0, slots * sizeof(force_t)));
     ASSERT_EQ(cudaSuccess, cudaMemset(control.data(), 0, sizeof(Control)));
@@ -264,7 +275,7 @@ TEST(NlistImpl, LaunchSkinGateDecidesCurrentPeriodicMotionOnDevice)
     ASSERT_EQ(cudaSuccess, cudaStreamCreateWithFlags(&cs, cudaStreamNonBlocking));
     cudaGraph_t graph = nullptr;
     ASSERT_EQ(cudaSuccess, cudaGraphCreate(&graph, 0));
-    cudaGraphConditionalHandle handle;
+    cudaGraphConditionalHandle handle = 0;
     ASSERT_EQ(cudaSuccess, cudaGraphConditionalHandleCreate(&handle, graph, 0, cudaGraphCondAssignDefault));
     constexpr auto mode = cudaStreamCaptureModeThreadLocal;
     cudaGraph_t captured = nullptr;

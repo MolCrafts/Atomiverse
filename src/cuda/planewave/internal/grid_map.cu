@@ -1,13 +1,7 @@
 /// @file cuda/planewave/internal/grid_map.cu
 #include "atomiverse/cuda/planewave/internal/grid_map.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 namespace
@@ -44,7 +38,7 @@ __global__ void scatter_kernel(const cufftDoubleComplex* __restrict__ gspace, co
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig >= n_g)
         return;
-    bool conj;
+    bool conj = false;
     const int idx = fold_index(h[ig], k[ig], l[ig], nx, ny, nz, conj);
     if (idx < 0 || idx >= nc)
         return;
@@ -60,7 +54,7 @@ __global__ void gather_kernel(const cufftDoubleComplex* __restrict__ halfcomplex
     const int ig = blockIdx.x * blockDim.x + threadIdx.x;
     if (ig >= n_g)
         return;
-    bool conj;
+    bool conj = false;
     const int idx = fold_index(h[ig], k[ig], l[ig], nx, ny, nz, conj);
     if (idx < 0 || idx >= nc)
     {
@@ -99,7 +93,4 @@ void gather_halfcomplex_to_g(const cufftDoubleComplex* d_halfcomplex, const int*
     gather_kernel<<<grid, kBlock, 0, stream>>>(d_halfcomplex, d_h, d_k, d_l, n_g, d_gspace, nx, ny, nz, nc, scale);
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

@@ -10,25 +10,25 @@ template <int Order>
 __device__ __forceinline__ void pme_bspline(force_t frac, int runtime_order, force_t* theta, force_t* dtheta)
 {
     const int n = Order > 0 ? Order : runtime_order;
-    theta[n - 1] = force_t(0);
+    theta[n - 1] = static_cast<force_t>(0);
     theta[1] = frac;
-    theta[0] = force_t(1) - frac;
+    theta[0] = static_cast<force_t>(1) - frac;
     for (int k = 3; k < n; ++k)
     {
-        const force_t div = force_t(1) / (k - 1);
+        const force_t div = static_cast<force_t>(1) / (k - 1);
         theta[k - 1] = div * frac * theta[k - 2];
         for (int j = 1; j < k - 1; ++j)
             theta[k - 1 - j] = div * ((frac + j) * theta[k - 2 - j] + (k - j - frac) * theta[k - 1 - j]);
-        theta[0] = div * (force_t(1) - frac) * theta[0];
+        theta[0] = div * (static_cast<force_t>(1) - frac) * theta[0];
     }
     dtheta[0] = -theta[0];
     for (int j = 1; j < n; ++j)
         dtheta[j] = theta[j - 1] - theta[j];
-    const force_t div = force_t(1) / (n - 1);
+    const force_t div = static_cast<force_t>(1) / (n - 1);
     theta[n - 1] = div * frac * theta[n - 2];
     for (int j = 1; j < n - 1; ++j)
         theta[n - 1 - j] = div * ((frac + j) * theta[n - 2 - j] + (n - j - frac) * theta[n - 1 - j]);
-    theta[0] = div * (force_t(1) - frac) * theta[0];
+    theta[0] = div * (static_cast<force_t>(1) - frac) * theta[0];
 }
 
 // Each grid dimension is at least order+1 and every stencil index lies in
@@ -55,13 +55,13 @@ __device__ __forceinline__ int mesh_stencil(double u, int n, force_t* theta, for
     {
         double frac = 0.0;
         const int nx = longrange::pppm_particle_map(u, n, frac);
-        pme_bspline<Order>(force_t(frac), n, theta, dtheta);
+        pme_bspline<Order>(static_cast<force_t>(frac), n, theta, dtheta);
         return nx + longrange::pppm_stencil_lower(n);
     }
     else
     {
-        const int u0 = int(floor(u));
-        pme_bspline<Order>(force_t(u - u0), n, theta, dtheta);
+        const int u0 = static_cast<int>(floor(u));
+        pme_bspline<Order>(static_cast<force_t>(u - u0), n, theta, dtheta);
         return u0 - (n - 1);
     }
 }

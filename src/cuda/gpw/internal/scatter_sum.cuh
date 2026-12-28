@@ -24,7 +24,7 @@ struct ScatterSum
         // Screened tails fit directly in the signed fractional word.
         // Keep the positive half-tick boundary on the split path.
         double coarse = 0;
-        long long low;
+        long long low = 0;
         if (fabs(x) < 0x1p-13)
         {
             low = __double2ll_rn(x * 0x1p76);
@@ -40,7 +40,7 @@ struct ScatterSum
         if (low)
         {
             const auto old = atomicAdd(fraction + i, static_cast<unsigned long long>(low));
-            long long sum;
+            long long sum = 0;
             if (!force_codec::sum_word(static_cast<long long>(old), low, sum))
                 coarse += low > 0 ? 0x1p-12 : -0x1p-12;
         }

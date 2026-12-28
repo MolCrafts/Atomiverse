@@ -19,11 +19,7 @@
 #include <fstream>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 class PressureSeries : public AsyncRecorder
@@ -64,6 +60,4 @@ class PressureSeries : public AsyncRecorder
     std::ofstream file_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

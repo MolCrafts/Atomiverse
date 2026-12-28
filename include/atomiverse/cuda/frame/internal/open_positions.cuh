@@ -23,7 +23,8 @@ namespace ATV::cuda::internal
 /// @return Shift in the length unit of the cell.
 __device__ __forceinline__ double3 image_offset(const Box& box, const ImageInt* image, int i)
 {
-    const double n[3] = {double(image[3 * i]), double(image[3 * i + 1]), double(image[3 * i + 2])};
+    const double n[3] = {static_cast<double>(image[3 * i]), static_cast<double>(image[3 * i + 1]),
+                         static_cast<double>(image[3 * i + 2])};
     const auto row = [&](int d) {
         return box.cell[3 * d] * n[0] + box.cell[3 * d + 1] * n[1] + box.cell[3 * d + 2] * n[2];
     };

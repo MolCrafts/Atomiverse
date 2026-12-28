@@ -14,9 +14,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 namespace
@@ -33,7 +31,8 @@ struct AngleFourier::State
     {
         rows.reserve(validated.size());
         for (const auto& p : validated)
-            rows.push_back({force_t(p.scale), force_t(p.c0), force_t(p.c1), force_t(p.c2)});
+            rows.push_back({static_cast<force_t>(p.scale), static_cast<force_t>(p.c0), static_cast<force_t>(p.c1),
+                            static_cast<force_t>(p.c2)});
     }
 
     std::vector<FourierRow> rows;
@@ -79,7 +78,9 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fourier_angle_k(
 
     if (idx < n_angles && idx < *live)
     {
-        const int i = ai[idx], j = aj[idx], k = ak[idx];
+        const int i = ai[idx];
+        const int j = aj[idx];
+        const int k = ak[idx];
         // delx1 = x[i1] - x[i2], delx2 = x[i3] - x[i2] (i2 = centre).
         force_t d1[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
         force_t d2[3] = {x[k] - x[j], y[k] - y[j], z[k] - z[j]};
@@ -97,11 +98,13 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fourier_angle_k(
         {
             const auto p = rows[at[idx]];
             const force_t dot = d1[0] * d2[0] + d1[1] * d2[1] + d1[2] * d2[2];
-            const force_t c = fmin(force_t(1), fmax(force_t(-1), dot / ab));
-            v = acc_t(p.scale * (p.c0 + p.c1 * c + p.c2 * (2 * c * c - 1)));
+            const force_t c = fmin(static_cast<force_t>(1), fmax(static_cast<force_t>(-1), dot / ab));
+            v = static_cast<acc_t>(p.scale * (p.c0 + p.c1 * c + p.c2 * (2 * c * c - 1)));
             // Differentiate in cos(theta) to keep straight and folded angles finite.
             const force_t g = p.scale * (p.c1 + 4 * p.c2 * c);
-            const force_t a11 = g * c / aa, a22 = g * c / bb, a12 = -g / ab;
+            const force_t a11 = g * c / aa;
+            const force_t a22 = g * c / bb;
+            const force_t a12 = -g / ab;
             force_t f1[3], f3[3];
 #pragma unroll
             for (int d = 0; d < 3; ++d)
@@ -121,12 +124,12 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fourier_angle_k(
 
             // Virial tally: v_ab = d1_a F1_b + d2_a F3_b, Voigt xx yy zz xy xz
             // yz.
-            my_v[0] = acc_t(d1[0] * f1[0] + d2[0] * f3[0]);
-            my_v[1] = acc_t(d1[1] * f1[1] + d2[1] * f3[1]);
-            my_v[2] = acc_t(d1[2] * f1[2] + d2[2] * f3[2]);
-            my_v[3] = acc_t(d1[0] * f1[1] + d2[0] * f3[1]);
-            my_v[4] = acc_t(d1[0] * f1[2] + d2[0] * f3[2]);
-            my_v[5] = acc_t(d1[1] * f1[2] + d2[1] * f3[2]);
+            my_v[0] = static_cast<acc_t>(d1[0] * f1[0] + d2[0] * f3[0]);
+            my_v[1] = static_cast<acc_t>(d1[1] * f1[1] + d2[1] * f3[1]);
+            my_v[2] = static_cast<acc_t>(d1[2] * f1[2] + d2[2] * f3[2]);
+            my_v[3] = static_cast<acc_t>(d1[0] * f1[1] + d2[0] * f3[1]);
+            my_v[4] = static_cast<acc_t>(d1[0] * f1[2] + d2[0] * f3[2]);
+            my_v[5] = static_cast<acc_t>(d1[1] * f1[2] + d2[1] * f3[2]);
         }
     }
     ::cuda::std::array<acc_t, 7> my_vals = {v, my_v[0], my_v[1], my_v[2], my_v[3], my_v[4], my_v[5]};
@@ -135,7 +138,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void fourier_angle_k(
     if (energy || stress != nullptr)
     {
         using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage reduction;
+        __shared__ Reduce::TempStorage reduction;
         const auto out = Reduce(reduction).Reduce(my_vals, SumComponents<acc_t, 7>{});
         if (threadIdx.x == 0)
         {
@@ -168,9 +171,13 @@ void AngleFourier::build(const BuildContext& ctx)
         ATV_CUDA_CHECK(
             cudaMemcpy(types.data(), ctx.frame.angles.type, types.size() * sizeof(int), cudaMemcpyDeviceToHost));
         for (int t : types)
+        {
             if (t < 0 || t >= nt)
+            {
                 throw std::invalid_argument("AngleFourier: angle type " + std::to_string(t) +
                                             " outside the coefficient table of " + std::to_string(nt));
+            }
+        }
     }
 
     const auto bytes = state_->rows.size() * sizeof(FourierRow);
@@ -180,7 +187,7 @@ void AngleFourier::build(const BuildContext& ctx)
 
 void AngleFourier::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& f = ctx.frame;
     const int na = f.n_angles();
     if (na == 0)
@@ -201,5 +208,4 @@ void AngleFourier::destroy(const DestroyContext& /*ctx*/)
     state_->device = nullptr;
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

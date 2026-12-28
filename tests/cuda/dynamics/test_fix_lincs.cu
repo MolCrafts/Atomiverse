@@ -47,7 +47,8 @@ double project_cluster(int n, bool star)
             double phi = 2.399963229728653 * i;
             double z = i ? (2. * i - n) / (n - 1) : 0.;
             double r = i ? std::sqrt(1. - z * z) : 0.;
-            double x = r * std::cos(phi), y = r * std::sin(phi);
+            double x = r * std::cos(phi);
+            double y = r * std::sin(phi);
             f.span(kAtom_x)[i] = 8. + 4. * x;
             f.span(kAtom_y)[i] = 8. + 4. * y;
             f.span(kAtom_z)[i] = 8. + 4. * z;
@@ -62,7 +63,7 @@ double project_cluster(int n, bool star)
         f.add_bond(star ? 1 : i, i + 1, 0);
     f.build_special_list();
     Fix fix{dt, ATV::cuda::md::FixLincs::default_tolerance(), stretched ? 1 : 500, 1};
-    fix.constrain_bond(0, star ? 4. : stretched ? 1. : std::sqrt(2.) / 16.);
+    fix.constrain_bond(0, star ? 4. : stretched ? 1. : std::numbers::sqrt2 / 16.);
     Driver sim;
     sim.set_units("lj");
     sim.set_neighbor(Neighbor{2.5, .3});

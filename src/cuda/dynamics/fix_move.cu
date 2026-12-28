@@ -37,7 +37,7 @@ __global__ void drift(Frame::Atoms a, int n, int type, Box cell, const internal:
     int j = index[i];
     if (j < 0 || origins[j].tag != a.tag[i])
     {
-        const auto found =
+        const auto* const found =
             thrust::lower_bound(thrust::seq, origins, origins + count, a.tag[i],
                                 [](const internal::MoveOrigin& origin, std::int64_t tag) { return origin.tag < tag; });
         if (found == origins + count || found->tag != a.tag[i])
@@ -45,8 +45,10 @@ __global__ void drift(Frame::Atoms a, int n, int type, Box cell, const internal:
         j = found - origins;
     }
     const auto& r = origins[j];
-    const double t = double(current_step(device_step, step) - start + 1) * dt;
-    double x = r.x + vx * t, y = r.y + vy * t, z = r.z + vz * t;
+    const double t = static_cast<double>(current_step(device_step, step) - start + 1) * dt;
+    double x = r.x + vx * t;
+    double y = r.y + vy * t;
+    double z = r.z + vz * t;
     // Verlet already wrapped its tentative drift. Replace those flags
     // with the absolute images of the prescribed unwrapped point.
     auto* image = a.image + 3 * i;
@@ -124,7 +126,7 @@ void FixMove::initialize_forces(const LaunchContext& ctx)
 
 void FixMove::launch(const LaunchContext& ctx)
 {
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int n = ctx.frame.n_local();
     if (ctx.at(ATV::md::Phase::initial_integrate))
     {
@@ -139,7 +141,7 @@ void FixMove::launch(const LaunchContext& ctx)
     }
 }
 
-void FixMove::destroy(const DestroyContext&)
+void FixMove::destroy(const DestroyContext& /*ctx*/)
 {
     origins_ = decltype(origins_){};
     index_ = decltype(index_){};

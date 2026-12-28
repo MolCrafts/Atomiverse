@@ -56,7 +56,9 @@ static __global__ void solve_weights(CcDiis* state, int depth, bool first, cudaG
         --state->history;
     }
     else
+    {
         return;
+    }
     state->overflow = 0;
     const double* gram = state->gram;
     double* weights = state->weights;
@@ -87,8 +89,10 @@ static __global__ void solve_weights(CcDiis* state, int depth, bool first, cudaG
             {
                 int pivot = k;
                 for (int i = k + 1; i <= m; ++i)
+                {
                     if (fabs(a[i][k]) > fabs(a[pivot][k]))
                         pivot = i;
+                }
                 if (!isfinite(a[pivot][k]) || a[pivot][k] == 0)
                 {
                     failed = 1;
@@ -133,7 +137,8 @@ static __global__ void apply_weights(CcDiis* state, int size, const double* hist
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= size)
         return;
-    int m = state->history, start = (state->count + 1 - m) % 8;
+    int m = state->history;
+    int start = (state->count + 1 - m) % 8;
     double sum = 0;
     for (int i = 0; i < m; ++i)
         sum += state->weights[i] * history[((start + i) % 8) * size + p];
@@ -143,21 +148,21 @@ static __global__ void apply_weights(CcDiis* state, int size, const double* hist
 }
 
 /// @brief Extrapolate `t` from the last `depth` amplitude vectors (1 to 8) of the eight-slot ring.
-inline void mix_amplitudes(CcDiis* state, int depth, int size, const double* errors, const double* history, double* t,
-                           cudaStream_t stream)
+static inline void mix_amplitudes(CcDiis* state, int depth, int size, const double* errors, const double* history,
+                                  double* t, cudaStream_t stream)
 {
     const int blocks = (size + 255) / 256;
     gram_row<<<dim3(blocks, 8), 256, 0, stream>>>(state, size, errors);
     // As in the plane-wave Davidson sweep, insert a nested WHILE between
     // two captures of the outer iteration. Reset its handle on every entry.
     cudaStreamCaptureStatus status;
-    cudaGraph_t outer;
+    cudaGraph_t outer = nullptr;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &outer));
-    cudaGraphConditionalHandle retry;
+    cudaGraphConditionalHandle retry = 0;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&retry, outer, 0, cudaGraphCondAssignDefault));
     solve_weights<<<1, 1, 0, stream>>>(state, depth, true, retry);
-    const cudaGraphNode_t* tails;
-    size_t count;
+    const cudaGraphNode_t* tails = nullptr;
+    size_t count = 0;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
     // The scalar solve is the sole predecessor on this stream.
     cudaGraphNode_t solve = tails[0];
@@ -167,7 +172,7 @@ inline void mix_amplitudes(CcDiis* state, int depth, int size, const double* err
     params.conditional.type = cudaGraphCondTypeWhile;
     params.conditional.size = 1;
     params.conditional.handle = retry;
-    cudaGraphNode_t node;
+    cudaGraphNode_t node = nullptr;
     ATV_CUDA_CHECK(cudaGraphAddNode(&node, outer, &solve, nullptr, 1, &params));
     cudaGraph_t body = params.conditional.phGraph_out[0];
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));

@@ -47,7 +47,8 @@ __global__ void bounds(KrhfBands a, const int* infos)
     bool valid = i < a.count;
     double e = valid ? a.eps[a.valid[i]] : 0.;
     bad |= valid && !isfinite(e);
-    double lo = bad ? -inf : (valid ? e : inf), hi = bad ? inf : (valid ? e : -inf);
+    double lo = bad ? -inf : (valid ? e : inf);
+    double hi = bad ? inf : (valid ? e : -inf);
     __shared__ Reduce::TempStorage tmp;
     lo = Reduce(tmp).Reduce(lo, [](double x, double y) { return fmin(x, y); });
     __syncthreads();
@@ -64,11 +65,12 @@ __global__ void bracket(KrhfBands a)
     auto& r = *a.state;
     if (r.accepted || r.failed)
         return;
-    double lo = value(r.minimum), hi = value(r.maximum);
+    double lo = value(r.minimum);
+    double hi = value(r.maximum);
     bool invalid = !isfinite(lo) || !isfinite(hi);
     r.current = {};
-    r.failed = invalid;
-    r.active = !invalid && a.sigma > 0 && a.pairs < a.count;
+    r.failed = static_cast<int>(invalid);
+    r.active = static_cast<int>(!invalid && a.sigma > 0 && a.pairs < a.count);
     if (!r.active)
         return;
     double margin = fmax(10., a.sigma * log(2. * a.count));
@@ -89,7 +91,8 @@ __device__ double midpoint(const KrhfState& r, bool discrete)
 {
     if (discrete)
     {
-        Key lo = ordered(r.lo), hi = ordered(r.hi);
+        Key lo = ordered(r.lo);
+        Key hi = ordered(r.hi);
         return value(lo + (hi - lo) / 2);
     }
     return fabs(r.lo) > 1e307 || fabs(r.hi) > 1e307 ? r.lo * .5 + r.hi * .5 : (r.lo + r.hi) * .5;
@@ -112,7 +115,8 @@ __global__ void solve(KrhfBands a, bool discrete)
     auto& r = *a.state;
     if (!r.active)
         return;
-    double mid = midpoint(r, discrete), error = r.sum - a.pairs;
+    double mid = midpoint(r, discrete);
+    double error = r.sum - a.pairs;
     r.sum = 0;
     if (error == 0 || mid == r.lo || mid == r.hi)
     {
@@ -137,7 +141,8 @@ __global__ void scatter(KrhfBands a)
     if (r.failed || r.accepted)
         return;
     __shared__ Reduce::TempStorage tmp;
-    double entropy = 0, electrons = 0;
+    double entropy = 0;
+    double electrons = 0;
     int i = blockIdx.x * threads + threadIdx.x;
     if (i < a.count)
     {
@@ -181,7 +186,7 @@ __global__ void save_occupations(KrhfBands a)
     if (i == 0)
     {
         r.evaluated = r.current;
-        if (!a.sigma)
+        if (a.sigma == 0.0)
             r.evaluated.electrons = 2. * a.pairs / a.nk;
     }
 }
@@ -210,8 +215,8 @@ __global__ void criterion(KrhfBands a, const double* electronic, double enuc, do
     r.free_energy = free_energy;
     r.residual = change;
     ++r.iteration;
-    r.failed = !isfinite(free_energy);
-    r.accepted = !r.failed && r.delta < tol && (!a.sigma || change < 1e-10);
+    r.failed = static_cast<int>(!isfinite(free_energy));
+    r.accepted = static_cast<int>(!r.failed && r.delta < tol && ((a.sigma == 0.0) || change < 1e-10));
 }
 } // namespace
 void KrhfBands::fill(const int* infos, cudaStream_t stream) const
@@ -220,7 +225,7 @@ void KrhfBands::fill(const int* infos, cudaStream_t stream) const
     reset_bounds<<<1, 1, 0, stream>>>(*this);
     bounds<<<blocks, threads, 0, stream>>>(*this, infos);
     bracket<<<1, 1, 0, stream>>>(*this);
-    if (!sigma)
+    if (sigma == 0.0)
         return;
     for (int i = 0; i < 96 + 65; ++i)
     {

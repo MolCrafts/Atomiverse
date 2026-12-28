@@ -16,19 +16,14 @@
 
 #include "atomiverse/cuda/frame/types.cuh"
 
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cuda::scf::internal
 {
 namespace
 {
@@ -73,8 +68,10 @@ __global__ void condition_joint_gram(double* gram, int m)
     }
     __syncthreads();
     if (scale > 0)
+    {
         for (int i = threadIdx.x; i < m * m; i += blockDim.x)
             gram[i] = gram[i] / scale + (i % (m + 1) == 0 ? 1e-12 : 0.0);
+    }
 }
 
 /// A polishing iteration diagonalizes the bare Fock matrix.
@@ -110,7 +107,7 @@ void DIISMixer::build(const SolverContext& ctx, SCFWorkspace& ws)
 {
     if (built_)
         throw std::logic_error("CUDA DIIS: build called twice without destroy");
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     n_ = ws.n;
     if (n_ <= 0)
     {
@@ -154,8 +151,7 @@ void DIISMixer::build(const SolverContext& ctx, SCFWorkspace& ws)
         {
             int required = 0;
             check_solver(cusolverDnDgetrf_bufferSize(solver, order, order, d_pulay_, order, &required));
-            if (required > lwork)
-                lwork = required;
+            lwork = std::max(required, lwork);
         }
         if (lwork > 0)
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_solver_work_, static_cast<size_t>(lwork) * sizeof(prec_t)));
@@ -186,16 +182,16 @@ void DIISMixer::measure_error_(const SolverContext& ctx, SCFWorkspace& ws)
     if (!scf.S || !scf.X || !scf.work || !scf.P || !scf.H || !scf.F_prime)
         throw std::invalid_argument("CUDA DIIS: missing overlap, density or Fock workspace");
 
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
     check_blas(cublasSetStream(handle, stream));
     check_blas(cublasSetPointerMode(handle, CUBLAS_POINTER_MODE_HOST));
 
     const int n = scf.n;
     const int nn = n * n;
-    const work_t one = work_t(1);
-    const work_t zero = work_t(0);
-    const work_t neg_one = work_t(-1);
+    const auto one = static_cast<work_t>(1);
+    const auto zero = static_cast<work_t>(0);
+    const auto neg_one = static_cast<work_t>(-1);
 
     if (scf.orthonormal_diis())
     {
@@ -234,12 +230,12 @@ void DIISMixer::measure_error_(const SolverContext& ctx, SCFWorkspace& ws)
 void DIISMixer::transform_fock_(const SolverContext& ctx, SCFWorkspace& ws)
 {
     auto& scf = ws;
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
     const int n = scf.n;
     const int nn = n * n;
-    const work_t one = work_t(1);
-    const work_t zero = work_t(0);
+    const auto one = static_cast<work_t>(1);
+    const auto zero = static_cast<work_t>(0);
     if (!scf.orthonormal_diis())
     {
         // ── F′ = Xᵀ F X → H / F_prime (EigenSolver input) ────────────────
@@ -262,7 +258,7 @@ void DIISMixer::canonicalize(const SolverContext& ctx, SCFWorkspace& ws)
 
 void DIISMixer::push_(const SolverContext& ctx, SCFWorkspace& scf, int slot)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
     const int nn = scf.n * scf.n;
     ATV_CUDA_CHECK(cudaMemcpyAsync(d_F_hist_ + static_cast<size_t>(slot) * nn,
                                    scf.orthonormal_diis() ? scf.F_prime : scf.work,
@@ -283,18 +279,18 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws, DIISMixer* part
     if (scf.n <= 0 || !built_)
         return;
     measure_error_(ctx, ws);
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
     const int n = scf.n;
     const int nn = n * n;
-    const work_t one = work_t(1);
-    const work_t zero = work_t(0);
+    const auto one = static_cast<work_t>(1);
+    const auto zero = static_cast<work_t>(0);
     // ── Push history + Pulay extrapolation (CPU: iter >= diis_start) ──
     const int iter = ctx.step;
     if (iter >= start_iter_)
     {
         // Circular push of (F, e): overwrite oldest when full.
-        int slot;
+        int slot = 0;
         if (hist_count_ < max_vectors_)
         {
             slot = (hist_start_ + hist_count_) % max_vectors_;
@@ -321,7 +317,7 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws, DIISMixer* part
                                        partner->d_e_hist_, nn, &one, d_B_, m));
                 condition_joint_gram<<<1, 64, 0, stream>>>(d_B_, m);
             }
-            auto solver = static_cast<cusolverDnHandle_t>(cusolver_handle_);
+            auto* solver = static_cast<cusolverDnHandle_t>(cusolver_handle_);
             if (!partner && scf.orthonormal_diis())
             {
                 normalize_gram<<<1, 64, 0, stream>>>(d_B_, m);
@@ -332,8 +328,10 @@ void DIISMixer::step(const SolverContext& ctx, SCFWorkspace& ws, DIISMixer* part
             check_blas(cublasDgemv(handle, CUBLAS_OP_N, nn, m, &one, d_F_hist_, nn, d_c_, 1, &zero,
                                    scf.orthonormal_diis() ? scf.F_prime : scf.work, 1));
             if (partner)
+            {
                 check_blas(cublasDgemv(handle, CUBLAS_OP_N, nn, m, &one, partner->d_F_hist_, nn, d_c_, 1, &zero,
                                        other->work, 1));
+            }
         }
         if (polishing)
         {
@@ -358,8 +356,8 @@ void DIISMixer::finish_(const SolverContext& ctx, SCFWorkspace& scf, const int* 
 {
     const int n = scf.n;
     const int iter = ctx.step;
-    auto stream = static_cast<cudaStream_t>(ctx.stream);
-    auto handle = static_cast<cublasHandle_t>(cublas_handle_);
+    auto* stream = static_cast<cudaStream_t>(ctx.stream);
+    auto* handle = static_cast<cublasHandle_t>(cublas_handle_);
     transform_fock_(ctx, scf);
 
     // ── Level shift on F′ only (energy keeps unshifted F in work) ────
@@ -367,17 +365,19 @@ void DIISMixer::finish_(const SolverContext& ctx, SCFWorkspace& scf, const int* 
     // Skipped on step 0 (no C′) and |λ| ≤ 1e-4 (threshold).
     if (std::abs(level_shift_) > 1e-4 && iter > 0 && scf.C_prime && scf.n_occ > 0)
     {
-        const prec_t lambda = static_cast<prec_t>(level_shift_);
+        const auto lambda = static_cast<prec_t>(level_shift_);
         int dblocks = cuda::grid_size(n, cuda::kDefaultBlock);
         add_diagonal_kernel<<<dblocks, cuda::kDefaultBlock, 0, stream>>>(scf.H, lambda, n);
         ATV_CUDA_CHECK(cudaGetLastError());
-        const work_t neg_lambda = static_cast<work_t>(-level_shift_);
-        const work_t one_b = work_t(1);
+        const auto neg_lambda = static_cast<work_t>(-level_shift_);
+        const auto one_b = static_cast<work_t>(1);
         check_blas(detail::gemm(handle, CUBLAS_OP_N, CUBLAS_OP_T, n, n, scf.n_occ, &neg_lambda, scf.C_prime, n,
                                 scf.C_prime, n, &one_b, scf.H, n));
         if (polishing)
+        {
             copy_if_polishing<<<cuda::grid_size(n * n, cuda::kDefaultBlock), cuda::kDefaultBlock, 0, stream>>>(
                 polishing, scf.F_prime, scf.H, n * n);
+        }
     }
 }
 
@@ -421,7 +421,4 @@ void DIISMixer::destroy()
     built_ = false;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::scf::internal

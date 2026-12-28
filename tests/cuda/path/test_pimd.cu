@@ -18,7 +18,8 @@ TEST(Pimd, ConstructorRejectsInvalidParameters)
 }
 TEST(Pimd, RunRejectsInvalidInputAndChangedPolymer)
 {
-    cpu::Frame f(2), other(2);
+    cpu::Frame f(2);
+    cpu::Frame other(2);
     Pimd d;
     f.span(kAtom_mass)[0] = 1;
     f.span(kAtom_mass)[1] = 2;

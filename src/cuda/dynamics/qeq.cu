@@ -62,7 +62,7 @@ enum class Stage
 __device__ void partial(Vec v, Vec* out)
 {
     using Reduce = cub::BlockReduce<Vec, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     Vec sum = Reduce(temp).Reduce(v, SumComponents<double, 2>{});
     if (threadIdx.x == 0)
         out[blockIdx.x] = sum;
@@ -77,7 +77,7 @@ __global__ void finish(Work w, int blocks, Stage stage, double total)
     for (int i = threadIdx.x; i < blocks; i += blockDim.x)
         v = SumComponents<double, 2>{}(v, w.partial[i]);
     using Reduce = cub::BlockReduce<Vec, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage temp;
+    __shared__ Reduce::TempStorage temp;
     const Vec sum = Reduce(temp).Reduce(v, SumComponents<double, 2>{});
     if (threadIdx.x != 0)
         return;
@@ -128,9 +128,13 @@ __global__ void finish(Work w, int blocks, Stage stage, double total)
             break;
         case Stage::check:
             if (c.active[d] && !c.failed)
+            {
                 c.failed = 2;
+            }
             else if (!c.failed && a > pcg::recomputed_tol_sq * c.initial[d])
+            {
                 c.failed = 1;
+            }
             break;
         default:
             break;
@@ -184,7 +188,9 @@ __global__ void multiply(Work w, PairList list, Box geometry, double k, double r
         const int i = list.cl_orig_index[slot];
         const Vec* v = check ? w.x : w.p;
         const Box box = geometry.current();
-        const double x = list.cl_x[slot], y = list.cl_y[slot], z = list.cl_z[slot];
+        const double x = list.cl_x[slot];
+        const double y = list.cl_y[slot];
+        const double z = list.cl_z[slot];
         Vec hv{};
         if (i >= 0)
         {
@@ -198,19 +204,24 @@ __global__ void multiply(Work w, PairList list, Box geometry, double k, double r
             int s = list.cl_col_idx[e] * width + slot % width;
             int j = list.cl_orig_index[s];
             Vec b = j >= 0 ? v[j] : Vec{};
-            const double bx = list.cl_x[s], by = list.cl_y[s], bz = list.cl_z[s];
+            const double bx = list.cl_x[s];
+            const double by = list.cl_y[s];
+            const double bz = list.cl_z[s];
             for (int lane = 0; lane < width; ++lane)
             {
                 int row = warp::shuffle(j, lane);
-                double dx = x - warp::shuffle(bx, lane), dy = y - warp::shuffle(by, lane),
-                       dz = z - warp::shuffle(bz, lane);
+                double dx = x - warp::shuffle(bx, lane);
+                double dy = y - warp::shuffle(by, lane);
+                double dz = z - warp::shuffle(bz, lane);
                 Vec q{warp::shuffle(b[0], lane), warp::shuffle(b[1], lane)};
                 if (i < 0 || row < 0 || i == row)
                     continue;
                 box.min_image(dx, dy, dz);
                 double r2 = dx * dx + dy * dy + dz * dz;
                 if (!(r2 > 0) || !isfinite(r2))
+                {
                     atomicExch(&w.c->failed, 1);
+                }
                 else if (r2 <= rc2)
                 {
                     const double h = k / sqrt(r2);
@@ -259,8 +270,10 @@ __global__ void direction(Work w)
     if (i >= w.n)
         return;
     for (int d = 0; d < 2; ++d)
+    {
         if (w.c->active[d])
             w.p[i][d] = w.r[i][d] / w.coeff[i][1] + w.c->beta[d] * w.p[i][d];
+    }
 }
 
 __global__ void sums(Work w)
@@ -396,15 +409,21 @@ struct Geometry
     {
         double a[3] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
         if (fully_periodic_ortho || (box.ortho && box.periodic[0] && box.periodic[1] && box.periodic[2]))
+        {
             box.min_image(a[0], a[1], a[2]);
+        }
         else if (box.ortho)
         {
             for (int d = 0; d < 3; ++d)
+            {
                 if (box.periodic[d])
                     a[d] -= box.cell[4 * d] * nearbyint(a[d] / box.cell[4 * d]);
+            }
         }
         else
+        {
             skew_image(a);
+        }
         for (double& v : a)
             v *= scale;
         double r2 = a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
@@ -422,7 +441,9 @@ __global__ void wrap_sites(Geometry g, Frame::Atoms atoms, int n, int* failed)
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    double a = g.x[i], b = g.y[i], c = g.z[i];
+    double a = g.x[i];
+    double b = g.y[i];
+    double c = g.z[i];
     if (!isfinite(a) || !isfinite(b) || !isfinite(c))
     {
         atomicExch(failed, 1);
@@ -446,7 +467,7 @@ template <bool fill>
 __global__ void compact(Geometry g, PairList list, Work w, Edges edges, int* dense)
 {
     auto group = warp::subgroup();
-    int lane = group.thread_rank();
+    int lane = cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank();
     int slot = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
     int ci = slot / 32;
     if (ci >= list.num_clusters)
@@ -476,7 +497,9 @@ __global__ void compact(Geometry g, PairList list, Work w, Edges edges, int* den
             }
         }
         else
+        {
             sum += h;
+        }
         cursor += __popc(mask);
     }
     if constexpr (!fill)
@@ -497,7 +520,7 @@ __global__ void product(Work w, Edges edges, bool check)
     Vec dot{};
     if (i < w.n)
     {
-        auto v = check ? w.x : w.p;
+        auto* v = check ? w.x : w.p;
         Vec hv{w.coeff[i][1] * v[i][0], w.coeff[i][1] * v[i][1]};
         for (Offset e = edges.row[i]; e < edges.row[i + 1]; ++e)
         {
@@ -517,8 +540,9 @@ __global__ void product(Work w, Edges edges, bool check)
 
 __global__ void gate(Control* c, cudaGraphConditionalHandle handle)
 {
-    cudaGraphSetConditional(handle, !c->failed && (c->active[0] || c->active[1]) &&
-                                        max(c->iterations[0], c->iterations[1]) < pcg::max_iterations);
+    cudaGraphSetConditional(handle,
+                            static_cast<unsigned int>(!c->failed && (c->active[0] || c->active[1]) &&
+                                                      max(c->iterations[0], c->iterations[1]) < pcg::max_iterations));
 }
 
 __global__ void assemble(Work w, Geometry g, double* matrix, double* rhs)
@@ -527,7 +551,7 @@ __global__ void assemble(Work w, Geometry g, double* matrix, double* rhs)
     int j = blockIdx.y * blockDim.y + threadIdx.y;
     if (i >= w.n || j > i)
         return;
-    matrix[size_t(j) * w.n + i] = i == j ? w.coeff[i][1] : g.weight<false>(i, j, &w.c->failed);
+    matrix[static_cast<size_t>(j) * w.n + i] = i == j ? w.coeff[i][1] : g.weight<false>(i, j, &w.c->failed);
     if (i == j)
     {
         rhs[i] = -w.coeff[i][0];
@@ -566,14 +590,16 @@ void solver_check(cusolverStatus_t status)
 void direct(Work w, Geometry g)
 {
     int n = w.n;
-    cusolverDnHandle_t handle;
+    cusolverDnHandle_t handle = nullptr;
     solver_check(cusolverDnCreate(&handle));
     std::unique_ptr<std::remove_pointer_t<cusolverDnHandle_t>, decltype(&cusolverDnDestroy)> owner(handle,
                                                                                                    cusolverDnDestroy);
-    thrust::device_vector<double> matrix(size_t(n) * n), rhs(2 * n);
+    thrust::device_vector<double> matrix(size_t(n) * n);
+    thrust::device_vector<double> rhs(2 * n);
     thrust::device_vector<int> info(1);
-    auto a = matrix.data().get(), b = rhs.data().get();
-    int size;
+    auto a = matrix.data().get();
+    auto b = rhs.data().get();
+    int size = 0;
     solver_check(cusolverDnDpotrf_bufferSize(handle, CUBLAS_FILL_MODE_LOWER, n, a, n, &size));
     thrust::device_vector<double> scratch(size);
     assemble<<<dim3(grid_size(n, 32), grid_size(n, 8)), dim3(32, 8)>>>(w, g, a, b);
@@ -596,7 +622,8 @@ __global__ void combine(const Vec* input, int n, Vec* output)
 void QEq::run(cpu::Frame& frame, std::string_view style)
 {
     auto run_units = units::from_style(style);
-    units::Conversion length, restore;
+    units::Conversion length;
+    units::Conversion restore;
     if (units::needs_conversion(frame, style))
     {
         auto source = units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
@@ -629,8 +656,12 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
     work.allocate(params, n);
     Work w = work.w;
     thrust::device_vector<int> ids(types.data(), types.data() + n);
-    auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
-    thrust::device_vector<double> dx(x.data(), x.data() + n), dy(y.data(), y.data() + n), dz(z.data(), z.data() + n);
+    auto x = frame.span(kAtom_x);
+    auto y = frame.span(kAtom_y);
+    auto z = frame.span(kAtom_z);
+    thrust::device_vector<double> dx(x.data(), x.data() + n);
+    thrust::device_vector<double> dy(y.data(), y.data() + n);
+    thrust::device_vector<double> dz(z.data(), z.data() + n);
     Box box{};
     double cell[9];
     for (int i = 0; i < 9; ++i)
@@ -648,7 +679,8 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
     Geometry geometry{dx.data().get(), dy.data().get(), dz.data().get(), box, length.scale(), cutoff_ * cutoff_, k};
     if (!box.ortho)
     {
-        cpu::internal::MicMatrix q, r;
+        cpu::internal::MicMatrix q;
+        cpu::internal::MicMatrix r;
         cpu::internal::mic_reduce(frame.box.cell(), q, r);
         std::copy(q.begin(), q.end(), geometry.q);
         std::copy(r.begin(), r.end(), geometry.r);
@@ -717,7 +749,7 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
             // and final projection, without a host wait between phases.
             ATV_CUDA_CHECK(cudaStreamCreate(&graph.stream));
             ATV_CUDA_CHECK(cudaStreamCreate(&graph.side));
-            auto stream = graph.stream;
+            auto* stream = graph.stream;
             ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
             graph_capture::splice_conditional(
                 stream, graph.side, cudaGraphCondTypeWhile,
@@ -772,9 +804,13 @@ void QEq::set_type(int type, double chi, double eta)
     auto& params = state_->params;
     auto it = std::find_if(params.begin(), params.end(), [&](Param p) { return p.type == type; });
     if (it == params.end())
+    {
         params.push_back({type, chi, eta});
+    }
     else
+    {
         *it = {type, chi, eta};
+    }
 }
 std::uint64_t QEq::graph_epoch() const
 {
@@ -797,8 +833,10 @@ void QEq::build(const BuildContext& ctx)
     std::vector<int> types(n);
     ATV_CUDA_CHECK(cudaMemcpy(types.data(), ctx.frame.atoms.type, n * sizeof(int), cudaMemcpyDeviceToHost));
     for (int type : types)
+    {
         if (std::none_of(s.params.begin(), s.params.end(), [&](Param p) { return p.type == type; }))
             throw std::runtime_error("QEq: missing set_type for type " + std::to_string(type));
+    }
     s.release();
     auto& w = s.w;
     w.n = n;
@@ -814,7 +852,7 @@ void QEq::launch(const LaunchContext& ctx)
     Work w = s.w;
     if (!w.n)
         return;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     if (cutoff_ > ctx.runtime.md.neighbor_cutoff)
         throw std::invalid_argument("QEq: the neighbor list must cover the QEq cutoff");
     const auto& list = *ctx.runtime.md.pair_list;
@@ -841,7 +879,7 @@ void QEq::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void QEq::on_retrieve(const BuildContext&)
+void QEq::on_retrieve(const BuildContext& /*ctx*/)
 {
     const auto& s = *state_;
     Control result{};

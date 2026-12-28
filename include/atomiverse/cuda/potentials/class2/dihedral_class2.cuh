@@ -25,8 +25,8 @@ class DihedralClass2 final : public Dihedral
     DihedralClass2(DihedralClass2&&) noexcept;
     DihedralClass2& operator=(DihedralClass2&&) noexcept;
 
-    std::string name() const override { return "dihedral/class2"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "dihedral/class2"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

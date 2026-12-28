@@ -29,15 +29,15 @@ class CCSD<RHF> : public cpu::scf::internal::AmplitudeIteration
     cpu::scf::CCSDResult calc_energy(const cpu::Frame& frame);
     /// @brief Report the last solve status.
     /// @return True on successful convergence.
-    bool converged() const { return result_.converged; }
+    [[nodiscard]] bool converged() const { return result_.converged; }
 
   private:
     friend class RHF;
     struct Storage;
     std::shared_ptr<Storage> storage_;
-    void prepare_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&, bool);
-    void evaluate_device_(const SCFWorkspace&, cuda::Context&, cuda::Frame&, bool);
-    double retrieve_result_(cuda::Context&);
+    void prepare_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, bool /*unused*/);
+    void evaluate_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, bool /*unused*/);
+    double retrieve_result_(cuda::Context& /*ctx*/);
     RHF& mf_;
     cpu::scf::CCSDResult result_{};
 };
@@ -65,17 +65,17 @@ class CCSD<UHF> : public cpu::scf::internal::AmplitudeIteration
     cpu::scf::CCSDResult calc_energy(const cpu::Frame& frame);
     /// @brief Last solve status.
     /// @return Whether both amplitude checks passed.
-    bool converged() const { return result_.converged; }
+    [[nodiscard]] bool converged() const { return result_.converged; }
     /// @brief Returned-amplitude diagnostic.
     /// @return Packed increment norm (dimensionless).
-    double residual_l2() const { return norm_; }
+    [[nodiscard]] double residual_l2() const { return norm_; }
     /// @brief Returned-amplitude diagnostic.
     /// @return Largest absolute increment (dimensionless).
-    double residual_max() const { return maximum_; }
+    [[nodiscard]] double residual_max() const { return maximum_; }
 
   private:
     friend class UHF;
-    void solve(cuda::Context&, cuda::Frame&, internal::UhfScfCycle& reference);
+    void solve(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, internal::UhfScfCycle& reference);
     UHF& mf_;
     cpu::scf::CCSDResult result_{};
     double norm_ = 0, maximum_ = 0;

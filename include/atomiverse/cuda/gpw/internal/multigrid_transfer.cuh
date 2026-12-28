@@ -15,13 +15,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Multigrid level list (finest first), matching CPU `MultiGrid::levels`.
@@ -34,9 +28,9 @@ struct MultigridDesc
 
     bool operator==(const MultigridDesc&) const = default;
 
-    int nlevels() const { return static_cast<int>(levels.size()); }
-    const CollocateGridDesc& fine() const { return levels.at(0); }
-    const CollocateGridDesc& level(int l) const { return levels.at(static_cast<std::size_t>(l)); }
+    [[nodiscard]] int nlevels() const { return static_cast<int>(levels.size()); }
+    [[nodiscard]] const CollocateGridDesc& fine() const { return levels.at(0); }
+    [[nodiscard]] const CollocateGridDesc& level(int l) const { return levels.at(static_cast<std::size_t>(l)); }
 };
 
 /// @brief Device spectral transfer between one coarse and one fine grid.
@@ -82,9 +76,9 @@ class MultigridTransferDevice
     /// @param d_coarse Device coarse field out, length coarse.npts() (overwritten).
     void restrict(const double* d_fine, double* d_coarse);
 
-    long ntot_coarse() const { return ntot_c_; }
-    long ntot_fine() const { return ntot_f_; }
-    cudaStream_t stream() const { return stream_; }
+    [[nodiscard]] long ntot_coarse() const { return ntot_c_; }
+    [[nodiscard]] long ntot_fine() const { return ntot_f_; }
+    [[nodiscard]] cudaStream_t stream() const { return stream_; }
 };
 
 /// @brief Add two device fields: y[i] += x[i] for i in [0, n).
@@ -93,7 +87,4 @@ void device_axpy_add(const double* d_x, double* d_y, long n, cudaStream_t stream
 /// @brief Copy device field x → y (length n).
 void device_copy_field(const double* d_x, double* d_y, long n, cudaStream_t stream = nullptr);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

@@ -96,17 +96,21 @@ __device__ void tally(acc_t e, const acc_t* v, acc_t* partial, int partial_strid
     if constexpr (Derivative)
         values[base] = derivative;
     if constexpr (Virial)
+    {
         for (int d = 0; d < 6; ++d)
             values[d + 1] = v[d];
+    }
     const auto out = Reduce(reduction).Reduce(values, SumComponents<acc_t, components>{});
     if (threadIdx.x == 0)
     {
         partial[slot] = out[0];
         if constexpr (Derivative)
-            partial[std::size_t(7) * partial_stride + slot] = out[base];
+            partial[static_cast<std::size_t>(7) * partial_stride + slot] = out[base];
         if constexpr (Virial)
+        {
             for (int d = 0; d < 6; ++d)
                 partial[static_cast<std::size_t>(d + 1) * partial_stride + slot] = out[d + 1];
+        }
     }
 }
 
@@ -136,7 +140,7 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count, int
         for (int d = 0; d < base; ++d)
             values[d] = partial[static_cast<std::size_t>(d) * stride + slot];
         if constexpr (Derivative)
-            values[base] = partial[std::size_t(7) * stride + slot];
+            values[base] = partial[static_cast<std::size_t>(7) * stride + slot];
     }
     const auto reduced = Reduce(reduction).Reduce(values, SumComponents<acc_t, components>{});
     if (threadIdx.x == 0)
@@ -146,8 +150,10 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count, int
         if constexpr (Derivative)
             atomicAdd(derivative, reduced[base]);
         if constexpr (Virial)
+        {
             for (int d = 0; d < 6; ++d)
                 atomicAdd(stress + d, reduced[d + 1]);
+        }
     }
 }
 
@@ -171,7 +177,7 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
 {
     if (enabled && !*enabled)
         return;
-    using Param = typename Term::Param;
+    using Param = Term::Param;
     constexpr bool checks_overlap = requires(Term t, Param p) { t.singular_at_zero(p, p); };
     const ForceBox box = box_arg.current().as<force_t>();
     // Device-decided owned count (multi-GPU), else the host count.
@@ -183,7 +189,9 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
         return;
     const int lane = threadIdx.x % kClusterSize;
     const int p = chunk * warps + threadIdx.x / kClusterSize;
-    acc_t e = 0, derivative = 0, v[6] = {};
+    acc_t e = 0;
+    acc_t derivative = 0;
+    acc_t v[6] = {};
     DeferredForceAdds<6> adds;
     if (p < num_pairs)
     {
@@ -191,9 +199,14 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
         const int si = ci * kClusterSize + lane;
         const std::size_t slot = static_cast<std::size_t>(p) * kClusterSize + lane;
         const int sj = packed_j[slot];
-        const int ai = index[si], bj = sj >= 0 ? index[sj] : -1;
-        force_t ax = cx[si], ay = cy[si], az = cz[si];
-        force_t bx = 0, by = 0, bz = 0;
+        const int ai = index[si];
+        const int bj = sj >= 0 ? index[sj] : -1;
+        force_t ax = cx[si];
+        force_t ay = cy[si];
+        force_t az = cz[si];
+        force_t bx = 0;
+        force_t by = 0;
+        force_t bz = 0;
         const Param pa = params[si];
         Param pb{};
         if (sj >= 0)
@@ -205,11 +218,16 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
         }
         const auto site = [&](Param id, int row) {
             if constexpr (requires { term.live(id, row); })
+            {
                 return term.live(id, row);
+            }
             else
+            {
                 return id;
+            }
         };
-        const auto a = site(pa, ai), b = site(pb, bj);
+        const auto a = site(pa, ai);
+        const auto b = site(pb, bj);
         if constexpr (OpenZ)
         {
             // Open coordinates follow Frame rows, not sorted cluster slots.
@@ -219,7 +237,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 bz = open_z[bj];
         }
         const unsigned mask = masks[slot];
-        force_t fi[3] = {}, fj[3] = {};
+        force_t fi[3] = {};
+        force_t fj[3] = {};
         if (warp::any(mask != 0))
         {
             bool single_copy = false;
@@ -259,7 +278,7 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                 }
                 force_t r2 = dx * dx + dy * dy + dz * dz;
                 force_t contribution[3] = {};
-                if (ai >= 0 && aj >= 0 && ai != aj && (mask & (warp::lane_bit(jlane))) && (r2 > 0 || checks_overlap) &&
+                if (ai >= 0 && aj >= 0 && ai != aj && (mask & warp::lane_bit(jlane)) && (r2 > 0 || checks_overlap) &&
                     r2 < cut2)
                 {
                     // Virtual sites keep the physical neighbor guard but
@@ -279,9 +298,13 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                             }
                         }
                         if constexpr (requires { term.pair(r2, a, pj, dx, dy, dz); })
+                        {
                             return term.pair(r2, a, pj, dx, dy, dz);
+                        }
                         else
+                        {
                             return term.pair(r2, a, pj);
+                        }
                     }();
                     const force_t fr = c.fpair;
                     contribution[0] = fr * dx;
@@ -291,7 +314,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                         fi[d] -= contribution[d];
                     if constexpr (Energy || Virial || soft_term<Term>)
                     {
-                        const acc_t w = acc_t(0.5) * acc_t(int(ai < n_owned) + int(aj < n_owned));
+                        const acc_t w = static_cast<acc_t>(0.5) * static_cast<acc_t>(static_cast<int>(ai < n_owned) +
+                                                                                     static_cast<int>(aj < n_owned));
                         if constexpr (Energy)
                             e += w * acc_t(c.energy);
                         if constexpr (soft_term<Term>)
@@ -301,12 +325,12 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
                             force_t fv = fr;
                             if constexpr (requires { c.fvirial; })
                                 fv = c.fvirial;
-                            v[0] += w * acc_t(fv * dx * dx);
-                            v[1] += w * acc_t(fv * dy * dy);
-                            v[2] += w * acc_t(fv * dz * dz);
-                            v[3] += w * acc_t(fv * dx * dy);
-                            v[4] += w * acc_t(fv * dx * dz);
-                            v[5] += w * acc_t(fv * dy * dz);
+                            v[0] += w * static_cast<acc_t>(fv * dx * dx);
+                            v[1] += w * static_cast<acc_t>(fv * dy * dy);
+                            v[2] += w * static_cast<acc_t>(fv * dz * dz);
+                            v[3] += w * static_cast<acc_t>(fv * dx * dy);
+                            v[4] += w * static_cast<acc_t>(fv * dx * dz);
+                            v[5] += w * static_cast<acc_t>(fv * dy * dz);
                         }
                     }
                 }
@@ -348,7 +372,7 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curva
     const int* __restrict__ packed_j, const std::uint32_t* __restrict__ masks, const int* __restrict__ tile_count,
     Box box_arg, const ClusterImage* __restrict__ images, force_t cut2, CurvatureRows rows)
 {
-    using Param = typename Term::Param;
+    using Param = Term::Param;
     constexpr int kFields = 7; // (Hu)xyz, ∇²U, (∇ Σ∇²U)xyz
     const ForceBox box = box_arg.current().as<force_t>();
     const int num_pairs = *tile_count;
@@ -361,9 +385,14 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curva
     const int si = ci * kClusterSize + lane;
     const std::size_t slot = static_cast<std::size_t>(p) * kClusterSize + lane;
     const int sj = packed_j[slot];
-    const int ai = index[si], bj = sj >= 0 ? index[sj] : -1;
-    force_t ax = cx[si], ay = cy[si], az = cz[si];
-    force_t bx = 0, by = 0, bz = 0;
+    const int ai = index[si];
+    const int bj = sj >= 0 ? index[sj] : -1;
+    force_t ax = cx[si];
+    force_t ay = cy[si];
+    force_t az = cz[si];
+    force_t bx = 0;
+    force_t by = 0;
+    force_t bz = 0;
     const Param pa = params[si];
     Param pb{};
     if (sj >= 0)
@@ -392,7 +421,8 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curva
                 wrap_to(bx, by, bz, image, box);
         }
     }
-    double acc_i[kFields] = {}, acc_j[kFields] = {};
+    double acc_i[kFields] = {};
+    double acc_j[kFields] = {};
     for (int step = 0; step < kClusterSize; ++step)
     {
         const int jlane = (lane + step) & (kClusterSize - 1);
@@ -425,16 +455,17 @@ __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile_curva
             const tile::RadialCurvature k = term.curvature(r2, pa, pj);
             const double inv_r = 1.0 / sqrt(static_cast<double>(r2));
             // e = (r_i − r_j)/r; the tile holds d = r_j − r_i.
-            const double e[3] = {-double(dx) * inv_r, -double(dy) * inv_r, -double(dz) * inv_r};
+            const double e[3] = {-static_cast<double>(dx) * inv_r, -static_cast<double>(dy) * inv_r,
+                                 -static_cast<double>(dz) * inv_r};
             const double eu = e[0] * du[0] + e[1] * du[1] + e[2] * du[2];
-            const double radial = double(k.d1) * inv_r;
-            const double along = (double(k.d2) - radial) * eu;
+            const double radial = static_cast<double>(k.d1) * inv_r;
+            const double along = (static_cast<double>(k.d2) - radial) * eu;
             for (int d = 0; d < 3; ++d)
             {
                 c[d] = radial * du[d] + along * e[d];
-                c[4 + d] = 2.0 * double(k.dlap) * e[d];
+                c[4 + d] = 2.0 * static_cast<double>(k.dlap) * e[d];
             }
-            c[3] = double(k.lap);
+            c[3] = static_cast<double>(k.lap);
             for (int d = 0; d < kFields; ++d)
                 acc_i[d] += c[d];
         }
@@ -480,11 +511,15 @@ class ClusterTileEngine
         destroy();
         const PairList* list = ctx.runtime.md.pair_list;
         if (!list)
+        {
             throw std::invalid_argument("cuda pair tile engine: build NeighborList before the pair "
                                         "style");
+        }
         if (!list->hooks)
+        {
             throw std::invalid_argument("cuda pair tile engine: the neighbor "
                                         "list publishes no rebuild hooks");
+        }
         list_ = list;
         term_ = term;
         fault_ = ctx.frame.force_fault;
@@ -507,7 +542,7 @@ class ClusterTileEngine
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packed_.scan_temp, packed_.scan_bytes));
         if (packed_.capacity)
         {
-            const std::size_t cap = static_cast<std::size_t>(packed_.capacity);
+            const auto cap = static_cast<std::size_t>(packed_.capacity);
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packed_.ci, cap * sizeof(int)));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packed_.j, cap * kClusterSize * sizeof(int)));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&packed_.masks, cap * kClusterSize * sizeof(std::uint32_t)));
@@ -521,12 +556,14 @@ class ClusterTileEngine
         extra_ = extra_partials;
         partial_capacity_ = tile_slots_ + extra_;
         if (partial_capacity_ > 0 || soft_term<Term>)
+        {
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(
                 &partial_,
                 (std::size_t(partial_capacity_) * (soft_term<Term> ? 8 : 7) + int(soft_term<Term>)) * sizeof(acc_t)));
+        }
         hooks_ = list->hooks;
         hooks_->add(this, [this](void* stream ATV_REBUILD_GATE_PARAM) {
-            const auto s = static_cast<cudaStream_t>(stream);
+            auto* const s = static_cast<cudaStream_t>(stream);
             pack_tiles(*list_, packed_, fault_, s ATV_REBUILD_GATE_ARG);
             gather(s ATV_REBUILD_GATE_ARG);
         });
@@ -552,20 +589,24 @@ class ClusterTileEngine
     {
         const PairList* p = ctx.runtime.md.pair_list;
         if (p != list_ || p->hooks != hooks_)
+        {
             throw std::runtime_error("cuda pair tile engine: neighbor list "
                                      "replaced after pair build");
+        }
         if (p->num_clusters * kClusterSize > slots_)
             throw std::runtime_error("cuda pair tile engine: Frame grew after build");
         if (!tile_slots_ || p->num_clusters == 0)
             return;
-        const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         // Rebuild hooks run before pre_force, even on a rebuild step.
         if (ctx.runtime.md.dynamic_charges)
             gather(stream);
         auto& f = ctx.frame;
         const int n_owned = f.n_local();
         const auto& term = live ? *live : term_;
-        auto fx = f.atoms.fx, fy = f.atoms.fy, fz = f.atoms.fz;
+        auto fx = f.atoms.fx;
+        auto fy = f.atoms.fy;
+        auto fz = f.atoms.fz;
         if constexpr (requires { term.force_columns(fx, fy, fz); })
             term.force_columns(fx, fy, fz);
         auto run = [&](auto ortho) {
@@ -576,9 +617,13 @@ class ClusterTileEngine
                 fz, f.force_fault, partial_, partial_capacity_, ctx.runtime.opt.enabled);
         };
         if (ctx.runtime.host_box.ortho)
+        {
             run(std::true_type{});
+        }
         else
+        {
             run(std::false_type{});
+        }
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 
@@ -591,11 +636,13 @@ class ClusterTileEngine
     {
         const PairList* p = ctx.runtime.md.pair_list;
         if (p != list_ || p->hooks != hooks_)
+        {
             throw std::runtime_error("cuda pair tile engine: neighbor list "
                                      "replaced after pair build");
+        }
         if (!tile_slots_ || p->num_clusters == 0)
             return;
-        const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         auto run = [&](auto ortho) {
             constexpr bool O = decltype(ortho)::value;
             cluster_tile_curvature<Term, O><<<tile_grid_, kTileBlock, 0, stream>>>(
@@ -603,9 +650,13 @@ class ClusterTileEngine
                 tile_count_(), ctx.runtime.host_box, p->cl_image, cut2, rows);
         };
         if (ctx.runtime.host_box.ortho)
+        {
             run(std::true_type{});
+        }
         else
+        {
             run(std::false_type{});
+        }
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 
@@ -618,7 +669,7 @@ class ClusterTileEngine
         {
             // The final word after the eight planes belongs to this evaluator.
             // Clear it even when the new list has no live tiles.
-            derivative = partial_ + std::size_t(8) * partial_capacity_;
+            derivative = partial_ + static_cast<std::size_t>(8) * partial_capacity_;
             ATV_CUDA_CHECK(
                 cudaMemsetAsync(derivative, 0, sizeof(acc_t), static_cast<cudaStream_t>(ctx.runtime.stream)));
         }
@@ -635,10 +686,10 @@ class ClusterTileEngine
     }
 
     /// @brief Read the last soft derivative during end-of-run retrieval.
-    acc_t derivative() const
+    [[nodiscard]] acc_t derivative() const
         requires soft_term<Term>
     {
-        acc_t value;
+        acc_t value = 0.0;
         ATV_CUDA_CHECK(
             cudaMemcpy(&value, partial_ + std::size_t(8) * partial_capacity_, sizeof(value), cudaMemcpyDeviceToHost));
         return value;
@@ -647,7 +698,7 @@ class ClusterTileEngine
     /// @brief Enqueue an uncorrected pair pass with the requested tallies.
     void compute(const LaunchContext& ctx, force_t cut2, const Term* live = nullptr) const
     {
-        auto run = [&]<bool E, bool V>() {
+        auto run = [&]<bool E, bool V> {
             tiles<E, V>(ctx, cut2, live);
             auto* scalars = ctx.frame.scalars;
             reduce<E, V>(ctx, energy_term(scalars, EnergyKind::Pair, E), V ? &scalars->stress[0] : nullptr);
@@ -655,14 +706,22 @@ class ClusterTileEngine
         if (ctx.energy_requested)
         {
             if (ctx.stress_requested)
+            {
                 run.template operator()<true, true>();
+            }
             else
+            {
                 run.template operator()<true, false>();
+            }
         }
         else if (ctx.stress_requested)
+        {
             run.template operator()<false, true>();
+        }
         else
+        {
             run.template operator()<false, false>();
+        }
     }
 
     /// @brief Update the by-value kernel argument before launch or capture.
@@ -672,13 +731,13 @@ class ClusterTileEngine
         term_.law = law;
     }
 
-    acc_t* partial() const { return partial_; }
-    int partial_stride() const { return partial_capacity_; }
+    [[nodiscard]] acc_t* partial() const { return partial_; }
+    [[nodiscard]] int partial_stride() const { return partial_capacity_; }
     /// First extra partial slot (after the tile reserve).
-    int extra_offset() const { return tile_slots_; }
+    [[nodiscard]] int extra_offset() const { return tile_slots_; }
 
     /// @brief Packed tiles of the latest rebuild (synchronizes).
-    int packed_tiles() const
+    [[nodiscard]] int packed_tiles() const
     {
         if (!packed_.offsets || !list_)
             return 0;
@@ -687,7 +746,7 @@ class ClusterTileEngine
         return count;
     }
     /// @brief CSR entries with an upper-triangle bit (synchronizes).
-    int valid_tiles() const
+    [[nodiscard]] int valid_tiles() const
     {
         if (!packed_.valid)
             return 0;
@@ -719,13 +778,13 @@ class ClusterTileEngine
     }
 
   private:
-    const int* tile_count_() const { return packed_.offsets + list_->num_clusters; }
+    [[nodiscard]] const int* tile_count_() const { return packed_.offsets + list_->num_clusters; }
 
     const PairList* list_ = nullptr;
     RebuildHooks* hooks_ = nullptr;
     Term term_{};
     ForceFault* fault_ = nullptr;
-    typename Term::Param* params_ = nullptr;
+    Term::Param* params_ = nullptr;
     PackedTileWorkspace packed_{};
     acc_t* partial_ = nullptr; ///< Energy, six virials, optional derivative plane and total.
     int slots_ = 0;

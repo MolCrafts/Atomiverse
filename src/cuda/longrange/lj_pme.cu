@@ -27,11 +27,11 @@ struct Dispersion
     __device__ static tile::Contribution screened(force_t r2, double alpha, force_t scale, const Coeff& c)
     {
         auto t = longrange::internal::lj_screened(r2, alpha, scale, c);
-        return {force_t(t.fpair), force_t(t.energy)};
+        return {static_cast<force_t>(t.fpair), static_cast<force_t>(t.energy)};
     }
     __device__ tile::Contribution pair(force_t r2, Param a, Param b) const
     {
-        return screened(r2, alpha, 1, table[std::size_t(a.type) * width + b.type]);
+        return screened(r2, alpha, 1, table[static_cast<std::size_t>(a.type) * width + b.type]);
     }
 };
 struct Mesh
@@ -92,7 +92,8 @@ __global__ void map_sites(Box cell, Mesh m, Frame::Atoms atoms, int n, Stencil* 
             raise_force_fault(fault, ForceFault::kConversion, i);
             s = 0;
         }
-        force_t deriv[7], weight[7];
+        force_t deriv[7];
+        force_t weight[7];
         const int base = kernels::mesh_stencil<0, true>((s - floor(s)) * m.k[d], m.order, weight, deriv);
         for (int a = 0; a < m.order; ++a)
         {
@@ -116,34 +117,39 @@ __global__ void interpolate(Mesh m, Frame::Atoms atoms, int n, const Stencil* si
     const auto& s = sites[i];
     const int p = m.order;
     double f[3] = {};
-    for (int t = group.thread_rank(); t < p * p * p; t += warp::kSubgroupSize)
+    for (int t = cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank();
+         t < p * p * p; t += warp::kSubgroupSize)
     {
-        const int x = t / p / p, y = t / p % p, z = t % p;
+        const int x = t / p / p;
+        const int y = t / p % p;
+        const int z = t % p;
         const int j = s.offset[0][x] + s.offset[1][y] + s.offset[2][z];
-        const double w = double(s.weight[0][x]) * s.weight[1][y] * s.weight[2][z];
+        const double w = static_cast<double>(s.weight[0][x]) * s.weight[1][y] * s.weight[2][z];
         for (int a = 0; a < m.channels; ++a)
         {
-            const double v = w * weights[std::size_t(atoms.type[i]) * m.channels + a];
+            const double v = w * weights[static_cast<std::size_t>(atoms.type[i]) * m.channels + a];
             if (!v)
                 continue;
             if constexpr (Gather)
             {
                 for (int d = 0; d < 3; ++d)
-                    f[d] += v * field[std::size_t(3 * a + d) * m.points + j];
+                    f[d] += v * field[static_cast<std::size_t>(3 * a + d) * m.points + j];
             }
             else
-                atomicAdd(field + std::size_t(a) * m.points + j, v);
+            {
+                atomicAdd(field + static_cast<std::size_t>(a) * m.points + j, v);
+            }
         }
     }
     if constexpr (Gather)
     {
         for (int d = 0; d < 3; ++d)
             f[d] = warp::reduce(group, f[d], [](double x, double y) { return x + y; });
-        if (group.thread_rank() == 0)
+        if (cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank() == 0)
         {
-            add_force_owned(atoms.fx, i, force_t(f[0]), fault);
-            add_force_owned(atoms.fy, i, force_t(f[1]), fault);
-            add_force_owned(atoms.fz, i, force_t(f[2]), fault);
+            add_force_owned(atoms.fx, i, static_cast<force_t>(f[0]), fault);
+            add_force_owned(atoms.fy, i, static_cast<force_t>(f[1]), fault);
+            add_force_owned(atoms.fz, i, static_cast<force_t>(f[2]), fault);
         }
     }
 }
@@ -154,7 +160,8 @@ __global__ void contract(Box cell, Mesh m, const PppmHalfMode* modes, const doub
                          Complex* gradient, double* partial)
 {
     const int j = blockIdx.x * blockDim.x + threadIdx.x;
-    double e = 0, v[6] = {};
+    double e = 0;
+    double v[6] = {};
     if (j < m.modes)
     {
         const auto& mode = modes[j];
@@ -167,22 +174,26 @@ __global__ void contract(Box cell, Mesh m, const PppmHalfMode* modes, const doub
             {
                 for (int b = 0; b < m.channels; ++b)
                 {
-                    const double c = coupling[std::size_t(a) * m.channels + b];
-                    const Complex r = rho[std::size_t(b) * m.modes + j];
+                    const double c = coupling[static_cast<std::size_t>(a) * m.channels + b];
+                    const Complex r = rho[static_cast<std::size_t>(b) * m.modes + j];
                     phi.x += c * r.x;
                     phi.y += c * r.y;
                 }
             }
             else
-                phi = rho[std::size_t(m.channels - 1 - a) * m.modes + j];
-            const Complex r = rho[std::size_t(a) * m.modes + j];
+            {
+                phi = rho[static_cast<std::size_t>(m.channels - 1 - a) * m.modes + j];
+            }
+            const Complex r = rho[static_cast<std::size_t>(a) * m.modes + j];
             norm += r.x * phi.x + r.y * phi.y;
             if (gradient)
+            {
                 for (int d = 0; d < 3; ++d)
                 {
                     const double k = mode.ik[d] * inv;
-                    gradient[std::size_t(3 * a + d) * m.modes + j] = {k * phi.y, -k * phi.x};
+                    gradient[static_cast<std::size_t>(3 * a + d) * m.modes + j] = {k * phi.y, -k * phi.x};
                 }
+            }
         }
         const int z = j % (m.k[2] / 2 + 1);
         const double w = (z == 0 || 2 * z == m.k[2] ? .5 : 1.) * inv * norm;
@@ -196,11 +207,11 @@ __global__ void contract(Box cell, Mesh m, const PppmHalfMode* modes, const doub
 __global__ void finish(Box cell, Mesh m, const double* partial, int blocks, EnergyTerm energy, acc_t* stress)
 {
     using Reduce = cub::BlockReduce<double, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage tmp;
+    __shared__ Reduce::TempStorage tmp;
     const int d = blockIdx.x;
     double sum = 0;
     for (int i = threadIdx.x; i < blocks; i += blockDim.x)
-        sum += partial[std::size_t(d) * blocks + i];
+        sum += partial[static_cast<std::size_t>(d) * blocks + i];
     sum = Reduce(tmp).Sum(sum);
     if (threadIdx.x == 0)
     {
@@ -212,13 +223,15 @@ __global__ void finish(Box cell, Mesh m, const double* partial, int blocks, Ener
                 energy.add(sum + m.self);
         }
         else
+        {
             stress[d - 1] += sum;
+        }
     }
 }
 void check_fft(cufftResult result)
 {
     if (result != CUFFT_SUCCESS)
-        throw std::runtime_error("PairLJPME: cuFFT error " + std::to_string(int(result)));
+        throw std::runtime_error("PairLJPME: cuFFT error " + std::to_string(static_cast<int>(result)));
 }
 } // namespace
 
@@ -320,7 +333,8 @@ void PairLJPME::build(const BuildContext& ctx)
         for (const auto& c : table_.pairs())
             coeff.push_back({c.lj3, c.lj4});
         internal::upload_rows(s.coeff, coeff);
-        const double lj[] = {1, special_[0], special_[1], special_[2]}, unit[] = {1, 1, 1, 1};
+        const double lj[] = {1, special_[0], special_[1], special_[2]};
+        const double unit[] = {1, 1, 1, 1};
         s.exceptions.build(ctx.frame, types, nt, lj, unit, who, false);
         s.tiles.build(ctx, {s.coeff, nt, ctx.frame.atoms.type, alpha_}, s.exceptions.blocks());
         s.exceptions.publish(ctx);
@@ -329,7 +343,7 @@ void PairLJPME::build(const BuildContext& ctx)
 void PairLJPME::compute(const LaunchContext& ctx)
 {
     auto& s = *state_;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto box = ctx.runtime.host_box;
     auto& f = ctx.frame;
     const auto energy = energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested);
@@ -337,9 +351,10 @@ void PairLJPME::compute(const LaunchContext& ctx)
     refresh<<<1, 1, 0, stream>>>(box, s.revision, cutoff_, f.force_fault);
     if (s.coeff && internal::screened_pair_ready(ctx, "lj/pme"))
     {
-        const force_t cut2 = force_t(cutoff_ * cutoff_);
+        const auto cut2 = static_cast<force_t>(cutoff_ * cutoff_);
         auto run = [&](auto e, auto v) {
-            constexpr bool E = decltype(e)::value, V = decltype(v)::value;
+            constexpr bool E = decltype(e)::value;
+            constexpr bool V = decltype(v)::value;
             s.tiles.tiles<E, V>(ctx, cut2);
             s.exceptions.launch<E, V, Dispersion>(ctx, s.tiles, s.coeff, alpha_, cut2);
             s.tiles.reduce<E, V>(ctx, energy, stress);
@@ -347,18 +362,27 @@ void PairLJPME::compute(const LaunchContext& ctx)
         using T = std::true_type;
         using F = std::false_type;
         if (ctx.energy_requested && stress)
+        {
             run(T{}, T{});
+        }
         else if (ctx.energy_requested)
+        {
             run(T{}, F{});
+        }
         else if (stress)
+        {
             run(F{}, T{});
+        }
         else
+        {
             run(F{}, F{});
+        }
     }
     if (s.revision)
     {
         const auto& m = s.mesh;
-        const int n = f.n_atoms(), blocks = grid_size(m.modes);
+        const int n = f.n_atoms();
+        const int blocks = grid_size(m.modes);
         const int groups = grid_size(n, warp::subgroups_per_block(kDefaultBlock));
         influence<<<blocks, kDefaultBlock, 0, stream>>>(box, m, s.revision, s.spectral);
         ATV_CUDA_CHECK(cudaMemsetAsync(s.field, 0, std::size_t(m.channels) * m.points * sizeof(double), stream));

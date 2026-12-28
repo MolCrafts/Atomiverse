@@ -4,13 +4,11 @@
 ///        from src/cpu/xc/pade.cpp so device results match the CPU oracle to
 ///        ~1e-12. All scientific loops are device kernels — no host loops over
 ///        grid points.
+#include <numbers>
+
 #include "atomiverse/cuda/xc/xc_pade.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace xc
+namespace ATV::cuda::xc
 {
 
 namespace
@@ -39,7 +37,7 @@ __device__ constexpr double db4 = 0.4200005045691381e-2;
 __device__ constexpr double f13 = 1.0 / 3.0;
 __device__ constexpr double f43 = 4.0 / 3.0;
 __device__ constexpr double kRhoMin = 1.0e-12;
-__device__ constexpr double kPi = 3.14159265358979323846;
+__device__ constexpr double kPi = std::numbers::pi;
 
 /// @brief Spin-interpolation f(x), df/dx.
 __device__ __forceinline__ void spin_function(double x, double& f, double& df)
@@ -79,7 +77,8 @@ __device__ __forceinline__ void pade_lsd_point(double rho_a, double rho_b, doubl
     const double rs = rsfac * pow(rhoab, -f13);
 
     const double x = (rho_a - rho_b) / rhoab;
-    double fx1, fx2;
+    double fx1;
+    double fx2;
     spin_function(x, fx1, fx2);
 
     const double fa0 = a0 + fx1 * da0;
@@ -114,7 +113,9 @@ __global__ void xc_lda_kernel(const double* __restrict__ rho_r, double* __restri
     if (i >= nr)
         return;
     const double rho = rho_r[i];
-    double exc, va, vb;
+    double exc;
+    double va;
+    double vb;
     pade_lsd_point(0.5 * rho, 0.5 * rho, exc, va, vb);
     vxc_r[i] = va;
     exc_r[i] = exc;
@@ -127,7 +128,9 @@ __global__ void xc_lda_lsd_kernel(const double* __restrict__ rho_a, const double
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= nr)
         return;
-    double exc, va, vb;
+    double exc;
+    double va;
+    double vb;
     pade_lsd_point(rho_a[i], rho_b[i], exc, va, vb);
     vxc_a[i] = va;
     vxc_b[i] = vb;
@@ -216,6 +219,4 @@ void xc_energy_lsd(const double* d_rho_a, const double* d_rho_b, const double* d
     scale_scalar_kernel<<<1, 1, 0, stream>>>(d_Exc, w);
 }
 
-} // namespace xc
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::xc

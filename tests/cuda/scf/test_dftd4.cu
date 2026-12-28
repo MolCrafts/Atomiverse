@@ -57,8 +57,10 @@ TEST_F(D4, ForcesMatchCpuAfterChangingSpeciesAndDamping)
         auto got = gpu.calc_forces(frame);
         ASSERT_EQ(got.size(), ref.size());
         for (size_t i = 0; i < ref.size(); ++i)
+        {
             for (int k = 0; k < 3; ++k)
                 EXPECT_NEAR(got[i][k], ref[i][k], 1e-9 * std::abs(ref[i][k]));
+        }
     }
 }
 
@@ -89,8 +91,10 @@ TEST_F(D4, ForcesKeepAMoleculeAcrossTheCellFaceWhole)
     EXPECT_NEAR(gpu.calc_energy(frame), energy, 1e-12 * std::abs(energy));
     const auto got = gpu.calc_forces(frame);
     for (size_t i = 0; i < ref.size(); ++i)
+    {
         for (int k = 0; k < 3; ++k)
             EXPECT_NEAR(got[i][k], ref[i][k], 1e-12);
+    }
 }
 
 TEST_F(D4, EnergyRejectsMissingReference)

@@ -23,11 +23,7 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace
@@ -186,7 +182,9 @@ __device__ void gauss_tally(const GaussSetup& g, GearScalars* s, double m, const
 __global__ void gauss_measure(GearColumns c, GaussSetup g, GearScalars* s, double ftm2v, bool with_force, int n)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    double m = 0.0, v[3] = {}, ma[3] = {};
+    double m = 0.0;
+    double v[3] = {};
+    double ma[3] = {};
     int species = 0;
     if (i < n)
     {
@@ -210,7 +208,8 @@ __global__ void gauss_measure(GearColumns c, GaussSetup g, GearScalars* s, doubl
 /// Σ m w·a = Σ m v·a − Σ_g V_g·(Σ_g m a) and Σ m w² = Σ m v² − Σ_g V_g·P_g.
 __global__ void gauss_finalize(GaussSetup g, GearScalars* s, const ForceFault* fault, bool projection)
 {
-    double num = 0.0, den = 0.0;
+    double num = 0.0;
+    double den = 0.0;
     for (int d = 0; d < 3; ++d)
     {
         if (g.mode[d] == kFree)
@@ -270,7 +269,7 @@ __global__ void gauss_project(GearColumns c, GaussSetup g, const GearScalars* s,
     mixed_t* const vel[3] = {c.vx, c.vy, c.vz};
     for (int d = 0; d < 3; ++d)
     {
-        const double v = static_cast<double>(vel[d][i]);
+        const auto v = static_cast<double>(vel[d][i]);
         vel[d][i] = static_cast<mixed_t>(v + gain * peculiar(g, s, d, species, v));
     }
 }
@@ -285,7 +284,8 @@ __global__ void configurational_rate(const double* __restrict__ sums, GearScalar
 {
     if (state_frozen(fault) || s->status != 0)
         return;
-    const double force_sq = sums[0], laplacian = sums[1];
+    const double force_sq = sums[0];
+    const double laplacian = sums[1];
     s->t_c1 = force_sq / (kB * laplacian);
     s->xi_rate = (force_sq - kB * t0 * laplacian) / q;
     if (start)
@@ -341,7 +341,9 @@ __device__ __forceinline__ void load_state(const GearColumns& c, int i, double* 
 /// velocities back to the frame.
 __device__ __forceinline__ void store_state(const GearColumns& c, const Box& box, int i, const double* y)
 {
-    mixed_t px = static_cast<mixed_t>(y[0]), py = static_cast<mixed_t>(y[1]), pz = static_cast<mixed_t>(y[2]);
+    mixed_t px = static_cast<mixed_t>(y[0]);
+    mixed_t py = static_cast<mixed_t>(y[1]);
+    mixed_t pz = static_cast<mixed_t>(y[2]);
     box.wrap_position(px, py, pz, c.image ? c.image + 3 * i : nullptr);
     store_position(c.x, c.xc, i, px);
     store_position(c.y, c.yc, i, py);
@@ -361,7 +363,9 @@ __global__ void gear_start(GearColumns c, GaussSetup g, const GearScalars* s, Cu
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    double y[kVars], rate[kVars], push[3] = {};
+    double y[kVars];
+    double rate[kVars];
+    double push[3] = {};
     load_state(c, i, y);
     if (configurational)
         interaction_force(rows, i, push);
@@ -411,13 +415,16 @@ __global__ void gear_correct_step(GearColumns c, Box box_arg, GaussSetup g, Gear
 {
     const bool live = forces_consumable(c.fault, c.tag, c.step_ptr, c.step) && s->status == 0;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    double m = 0.0, v[3] = {};
+    double m = 0.0;
+    double v[3] = {};
     const double no_push[3] = {};
     int species = 0;
     if (live && i < n)
     {
         const Box box = box_arg.current();
-        double y[kVars], rate[kVars], push[3] = {};
+        double y[kVars];
+        double rate[kVars];
+        double push[3] = {};
         load_state(c, i, y);
         if (configurational)
             interaction_force(rows, i, push);
@@ -521,8 +528,10 @@ GearPC::GearPC(double dt, cpu::md::GaussThermostat thermostat) : GearPC(dt)
 GearPC::GearPC(double dt, cpu::md::ConfigurationalThermostat thermostat) : GearPC(dt)
 {
     if (!(thermostat.temperature > 0.0) || !std::isfinite(thermostat.temperature))
+    {
         throw std::invalid_argument("GearPC: configurational thermostat "
                                     "temperature must be finite and > 0");
+    }
     if (!(thermostat.Q > 0.0) || !std::isfinite(thermostat.Q))
         throw std::invalid_argument("GearPC: configurational thermostat Q must be finite and > 0");
     configurational_ = thermostat;
@@ -539,7 +548,7 @@ void GearPC::set_curvature_terms(std::vector<CurvatureSource*> sources, std::vec
     assembly_.set_terms(std::move(sources), std::move(drives));
 }
 
-void GearPC::invalidate_inputs(InputChange changes, const BuildContext&)
+void GearPC::invalidate_inputs(InputChange changes, const BuildContext& /*unused*/)
 {
     if (has_input_change(changes, InputChange::Geometry) || has_input_change(changes, InputChange::Velocity) ||
         has_input_change(changes, InputChange::Cell))
@@ -555,14 +564,18 @@ void GearPC::build(const BuildContext& ctx)
 {
     auto& fr = ctx.frame;
     if (fr.n_ghost() != 0)
+    {
         throw std::runtime_error("GearPC: needs a single GPU (the Nordsieck history and the "
                                  "Gaussian sums need every atom on the device)");
+    }
     const BigInt n = fr.n_local();
-    if (static_cast<BigInt>(ctx.runtime.md.n_dof_global) != ATV::md::degrees_of_freedom(n))
+    if (ctx.runtime.md.n_dof_global != ATV::md::degrees_of_freedom(n))
+    {
         throw std::runtime_error("GearPC: holonomic constraints are not supported (the run "
                                  "publishes " +
                                  std::to_string(ctx.runtime.md.n_dof_global) + " degrees of freedom, 3N - 3 = " +
                                  std::to_string(ATV::md::degrees_of_freedom(n)) + ")");
+    }
     State& st = *state_;
     st.release();
     st.stride = fr.capacity();
@@ -584,9 +597,11 @@ void GearPC::build(const BuildContext& ctx)
     // Species = the distinct frame types, numbered by first appearance
     // (`cpu::md::internal::GaussConstraint::bind`).
     if (n > 0 && !fr.atoms.type)
+    {
         throw std::invalid_argument(std::string("GearPC: the Gaussian thermostat needs the "
                                                 "force-field type column; ") +
                                     atom_field_how_to("type"));
+    }
     std::vector<int> types(static_cast<std::size_t>(n));
     if (n > 0)
         ATV_CUDA_CHECK(cudaMemcpy(types.data(), fr.atoms.type, types.size() * sizeof(int), cudaMemcpyDeviceToHost));
@@ -600,17 +615,21 @@ void GearPC::build(const BuildContext& ctx)
     std::vector<int> species(static_cast<std::size_t>(t_max + 1), -1);
     int n_species = 0;
     for (int t : types)
+    {
         if (species[static_cast<std::size_t>(t)] < 0)
             species[static_cast<std::size_t>(t)] = n_species++;
+    }
     GaussSetup& g = st.gauss;
     g.active = true;
     long long dof = 3 * (static_cast<long long>(n) - 1);
     if (gauss_->kind == cpu::md::GaussKind::Flow)
     {
         if (n_species > kMaxSpecies)
+        {
             throw std::invalid_argument("GearPC: the flow-free Gaussian thermostat supports at most " +
                                         std::to_string(kMaxSpecies) + " species on CUDA, got " +
                                         std::to_string(n_species));
+        }
         g.mode[gauss_->axis] = kSpecies;
         g.species_axis = gauss_->axis;
         g.n_species = n_species;
@@ -634,7 +653,7 @@ void GearPC::build(const BuildContext& ctx)
                  ctx.runtime.units.kinetic_energy.scale();
 }
 
-void GearPC::destroy(const DestroyContext&)
+void GearPC::destroy(const DestroyContext& /*ctx*/)
 {
     state_->release();
     assembly_.destroy();
@@ -645,7 +664,7 @@ void GearPC::destroy(const DestroyContext&)
 // projection scale.
 void GearPC::measure_(const LaunchContext& ctx, bool with_force, bool projection)
 {
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int n = ctx.frame.n_local();
     const State& st = *state_;
     gauss_measure<<<grid_size(n, kGearBlock), kGearBlock, 0, stream>>>(
@@ -655,7 +674,7 @@ void GearPC::measure_(const LaunchContext& ctx, bool with_force, bool projection
 
 void GearPC::project_(const LaunchContext& ctx)
 {
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int n = ctx.frame.n_local();
     const State& st = *state_;
     gauss_finalize<<<1, 1, 0, stream>>>(st.gauss, st.scalars, ctx.frame.force_fault, true);
@@ -665,8 +684,10 @@ void GearPC::project_(const LaunchContext& ctx)
 void GearPC::throw_on_fault_(int status) const
 {
     if (status & kZeroKinetic)
+    {
         throw std::runtime_error("GearPC: the constrained kinetic energy is zero; give the atoms "
                                  "peculiar velocities before a Gaussian-thermostatted run");
+    }
 }
 
 // Setup, outside the step loop: project onto the constraint, evaluate the
@@ -674,7 +695,7 @@ void GearPC::throw_on_fault_(int status) const
 // fault word.
 void GearPC::start_(const LaunchContext& ctx)
 {
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int n = ctx.frame.n_local();
     const State& st = *state_;
     ATV_CUDA_CHECK(cudaMemsetAsync(st.scalars, 0, sizeof(GearScalars), stream));
@@ -716,7 +737,7 @@ void GearPC::launch(const LaunchContext& ctx)
         return;
     if (!started_)
         throw std::logic_error("GearPC: integration before the initial force evaluation");
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int n = ctx.frame.n_local();
     const State& st = *state_;
     const bool configurational = configurational_.has_value();
@@ -746,7 +767,7 @@ void GearPC::launch(const LaunchContext& ctx)
 }
 
 // The run has synchronized: read the diagnostics back (end-of-run only).
-void GearPC::on_retrieve(const BuildContext&)
+void GearPC::on_retrieve(const BuildContext& /*ctx*/)
 {
     if (state_->scalars == nullptr)
         return;
@@ -759,6 +780,4 @@ void GearPC::on_retrieve(const BuildContext&)
     throw_on_fault_(host.status);
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

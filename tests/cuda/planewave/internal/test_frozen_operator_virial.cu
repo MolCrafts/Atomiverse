@@ -116,8 +116,11 @@ double value_nl(const internal_data& d, const GList& g, std::span<const Vec3> r,
     setup_kb_projectors(proj, g, d, atoms, volume);
     double e = 0;
     for (std::size_t b = 0; b < o.occupations.size(); ++b)
+    {
         for (const auto& site : proj)
+        {
             for (const auto& p : site)
+            {
                 for (int m = 0; m < 2 * p.l + 1; ++m)
                 {
                     C overlap{};
@@ -125,6 +128,9 @@ double value_nl(const internal_data& d, const GList& g, std::span<const Vec3> r,
                         overlap += std::conj(p.beta_G(m, i)) * o.coefficients[b * g.count() + i];
                     e += o.k_weight * o.occupations[b] * p.d * std::norm(overlap);
                 }
+            }
+        }
+    }
     return e;
 }
 double value_h(const GList& g, std::span<const C> rho, double volume)
@@ -146,9 +152,13 @@ double value_t(const GList& g, Orbitals o)
 {
     double e = 0;
     for (std::size_t b = 0; b < o.occupations.size(); ++b)
+    {
         for (int i = 0; i < g.count(); ++i)
+        {
             e += o.k_weight * o.occupations[b] * std::norm(o.coefficients[b * g.count() + i]) * .5 *
                  (g.g[i] + g.kvec).norm_squared();
+        }
+    }
     return e;
 }
 struct DeviceResources
@@ -211,14 +221,28 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g, std::span<co
             "cold shape validation");
     // All cold upload sources precede the stream-owning resource object so an
     // exceptional stream drain occurs before the source vectors are destroyed.
-    std::vector<double> Gx, Gy, Gz, qx, qy, qz, R, slope, local_value, local_slope, positions,
-        occupation(state.occupations.begin(), state.occupations.end());
-    std::vector<cufftDoubleComplex> coefficients, density_values, structure;
+    std::vector<double> Gx;
+    std::vector<double> Gy;
+    std::vector<double> Gz;
+    std::vector<double> qx;
+    std::vector<double> qy;
+    std::vector<double> qz;
+    std::vector<double> R;
+    std::vector<double> slope;
+    std::vector<double> local_value;
+    std::vector<double> local_slope;
+    std::vector<double> positions;
+    std::vector<double> occupation(state.occupations.begin(), state.occupations.end());
+    std::vector<cufftDoubleComplex> coefficients;
+    std::vector<cufftDoubleComplex> density_values;
+    std::vector<cufftDoubleComplex> structure;
     std::vector<FrozenProjectorColumn> columns;
     const std::vector<FrozenProjectorSpecies> species{{0, 0, d.n_proj()}};
     for (const auto& r : atoms)
+    {
         for (int k = 0; k < 3; ++k)
             positions.push_back(r[k]);
+    }
     for (const auto& c : state.coefficients)
         coefficients.push_back({c.real(), c.imag()});
     for (const auto& c : rho)
@@ -253,23 +277,29 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g, std::span<co
         }
     }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
+    {
         for (int l = 0; l <= d.l_max; ++l)
+        {
             for (int m = 0; m < 2 * l + 1; ++m)
             {
                 const int start = columns.size();
                 std::vector<int> radial;
                 for (int p = 0; p < d.n_proj(); ++p)
+                {
                     if (d.kb[p].l == l)
                         radial.push_back(p);
+                }
                 for (int p : radial)
-                    columns.push_back({int(atom), l, m, p, start, int(radial.size()), 0});
+                    columns.push_back({static_cast<int>(atom), l, m, p, start, static_cast<int>(radial.size()), 0});
             }
+        }
+    }
     std::array<ATV::cuda::pw::internal::FrozenOperatorVirial, 4> downloaded;
     DeviceResources device;
-    const FrozenReciprocalView G{device.upload(Gx), device.upload(Gy), device.upload(Gz), g.count()},
-        q{device.upload(qx), device.upload(qy), device.upload(qz), g.count()};
-    const FrozenBandDeviceView orbital{device.upload(coefficients), device.upload(occupation), int(occupation.size()),
-                                       state.k_weight};
+    const FrozenReciprocalView G{device.upload(Gx), device.upload(Gy), device.upload(Gz), g.count()};
+    const FrozenReciprocalView q{device.upload(qx), device.upload(qy), device.upload(qz), g.count()};
+    const FrozenBandDeviceView orbital{device.upload(coefficients), device.upload(occupation),
+                                       static_cast<int>(occupation.size()), state.k_weight};
     const FrozenLocalDeviceView lv{device.upload(local_value), device.upload(local_slope), device.upload(structure), 1};
     const auto* density = device.upload(density_values);
     auto* output = device.allocate<ATV::cuda::pw::internal::FrozenOperatorVirial>(4);
@@ -284,7 +314,7 @@ std::array<Term, 4> run_gpu(const internal_data& d, const GList& g, std::span<co
                                     device.upload(columns),
                                     device.upload(species),
                                     1,
-                                    int(columns.size()),
+                                    static_cast<int>(columns.size()),
                                     4 * M_PI / std::sqrt(volume)};
     const std::size_t bc = columns.size() * occupation.size();
     FrozenNonlocalDeviceScratch scratch{
@@ -371,10 +401,13 @@ void run(int term, bool unequal, bool shifted_k, double amplitude = 1)
         close(terms[t].energy, values[t], "independent operator energy");
         double antisym = 0;
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 antisym = std::max(antisym, std::abs(terms[t].W[3 * a + b] - terms[t].W[3 * b + a]));
+        }
         close(antisym, 0, "unprojected antisymmetric tensor");
-        std::printf("TERM %s unequal=%d k=%d E_Ha=%.12g W9=", names[t], unequal, shifted_k, terms[t].energy);
+        std::printf("TERM %s unequal=%d k=%d E_Ha=%.12g W9=", names[t], static_cast<int>(unequal),
+                    static_cast<int>(shifted_k), terms[t].energy);
         for (double w : terms[t].W)
             std::printf(" %.12g", w);
         std::printf("\n");
@@ -383,6 +416,7 @@ void run(int term, bool unequal, bool shifted_k, double amplitude = 1)
     {
         std::array<double, 4> errors{};
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
             {
                 std::array<std::array<double, 4>, 2> e{};
@@ -399,21 +433,28 @@ void run(int term, bool unequal, bool shifted_k, double amplitude = 1)
                     e[sign] = {value_t(gs, o), value_h(gs, rh, vs), value_local(d, gs, rs, rh, vs),
                                value_nl(d, gs, rs, o, vs)};
                     for (int ig = 0; ig < g.count(); ++ig)
+                    {
                         for (std::size_t site = 0; site < r.size(); ++site)
+                        {
                             close((gs.g[ig] + gs.kvec).dot(rs[site]), (g.g[ig] + g.kvec).dot(r[site]),
                                   "affine atom phase cancellation");
+                        }
+                    }
                 }
                 for (int t : {term})
                 {
                     const double fd = -(e[0][t] - e[1][t]) / (2 * h);
                     errors[t] = std::max(errors[t], std::abs(fd - terms[t].W[3 * a + b]));
                     if (h <= 1e-5)
+                    {
                         close(fd, terms[t].W[3 * a + b], "all-nine frozen operator strain derivative",
                               t >= 2 ? kRadialSlopeSlackHa : 1e-8);
+                    }
                 }
             }
-        std::printf("SWEEP unequal=%d k=%d h=%.4g max_dW_Ha=%.6g %.6g %.6g %.6g\n", unequal, shifted_k, h, errors[0],
-                    errors[1], errors[2], errors[3]);
+        }
+        std::printf("SWEEP unequal=%d k=%d h=%.4g max_dW_Ha=%.6g %.6g %.6g %.6g\n", static_cast<int>(unequal),
+                    static_cast<int>(shifted_k), h, errors[0], errors[1], errors[2], errors[3]);
     }
     // Rigid Cartesian rotation must leave energies invariant and rotate the full tensor.
     auto rot = identity();
@@ -429,20 +470,28 @@ void run(int term, bool unequal, bool shifted_k, double amplitude = 1)
         close(rotated[t].energy, terms[t].energy, "rotated energy");
         Mat3 tensor;
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 tensor(a, b) = terms[t].W[3 * a + b];
+        }
         const auto want = rot * tensor * rot.transpose();
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 close(rotated[t].W[3 * a + b], want(a, b), "rotated unprojected tensor");
+        }
     }
     if (term == 3)
     {
         auto dropped = d;
         for (int i = 0; i < 6; ++i)
+        {
             for (int j = 0; j < 6; ++j)
+            {
                 if (i != j)
                     dropped.d_ij[6 * i + j] = 0;
+            }
+        }
         require(std::abs(nonlocal(dropped, g, r, o, volume).energy - terms[3].energy) > 1e-5,
                 "nonlocal off-diagonal D negative control must be nontrivial");
     }
@@ -454,7 +503,8 @@ void run(int term, bool unequal, bool shifted_k, double amplitude = 1)
         require(std::abs(kinetic(g, Orbitals{c, clipped, .73}).energy - terms[0].energy) > 1e-4,
                 "signed occupation negative control must be nontrivial");
     }
-    std::printf("PASS CUDA_PW_OPERATOR_COMPONENTS term=%d unequal=%d k=%d\n", term, unequal, shifted_k);
+    std::printf("PASS CUDA_PW_OPERATOR_COMPONENTS term=%d unequal=%d k=%d\n", term, static_cast<int>(unequal),
+                static_cast<int>(shifted_k));
 }
 
 /// `run(term, ...)` over the six configurations: Γ and shifted k, equal and
@@ -488,14 +538,28 @@ PackedOutput run_gpu(const internal_data& d, const GList& g, std::span<const Vec
             "cold shape validation");
     // All cold upload sources precede the stream-owning resource object so an
     // exceptional stream drain occurs before the source vectors are destroyed.
-    std::vector<double> Gx, Gy, Gz, qx, qy, qz, R, slope, local_value, local_slope, positions,
-        occupation(state.occupations.begin(), state.occupations.end());
-    std::vector<cufftDoubleComplex> coefficients, density_values, structure;
+    std::vector<double> Gx;
+    std::vector<double> Gy;
+    std::vector<double> Gz;
+    std::vector<double> qx;
+    std::vector<double> qy;
+    std::vector<double> qz;
+    std::vector<double> R;
+    std::vector<double> slope;
+    std::vector<double> local_value;
+    std::vector<double> local_slope;
+    std::vector<double> positions;
+    std::vector<double> occupation(state.occupations.begin(), state.occupations.end());
+    std::vector<cufftDoubleComplex> coefficients;
+    std::vector<cufftDoubleComplex> density_values;
+    std::vector<cufftDoubleComplex> structure;
     std::vector<FrozenProjectorColumn> columns;
     const std::vector<FrozenProjectorSpecies> species{{0, 0, d.n_proj()}};
     for (const auto& r : atoms)
+    {
         for (int k = 0; k < 3; ++k)
             positions.push_back(r[k]);
+    }
     for (const auto& c : state.coefficients)
         coefficients.push_back({c.real(), c.imag()});
     for (const auto& c : rho)
@@ -530,25 +594,31 @@ PackedOutput run_gpu(const internal_data& d, const GList& g, std::span<const Vec
         }
     }
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
+    {
         for (int l = 0; l <= d.l_max; ++l)
+        {
             for (int m = 0; m < 2 * l + 1; ++m)
             {
                 const int start = columns.size();
                 std::vector<int> radial;
                 for (int p = 0; p < d.n_proj(); ++p)
+                {
                     if (d.kb[p].l == l)
                         radial.push_back(p);
+                }
                 for (int p : radial)
-                    columns.push_back({int(atom), l, m, p, start, int(radial.size()), 0});
+                    columns.push_back({static_cast<int>(atom), l, m, p, start, static_cast<int>(radial.size()), 0});
             }
+        }
+    }
     std::array<ATV::cuda::pw::internal::FrozenOperatorVirial, 4> downloaded;
     std::vector<double> downloaded_force(3 * atoms.size());
     std::vector<cufftDoubleComplex> overlaps(columns.size());
     DeviceResources device(cudaStreamNonBlocking);
-    const FrozenReciprocalView G{device.upload(Gx), device.upload(Gy), device.upload(Gz), g.count()},
-        q{device.upload(qx), device.upload(qy), device.upload(qz), g.count()};
-    const FrozenBandDeviceView orbital{device.upload(coefficients), device.upload(occupation), int(occupation.size()),
-                                       state.k_weight};
+    const FrozenReciprocalView G{device.upload(Gx), device.upload(Gy), device.upload(Gz), g.count()};
+    const FrozenReciprocalView q{device.upload(qx), device.upload(qy), device.upload(qz), g.count()};
+    const FrozenBandDeviceView orbital{device.upload(coefficients), device.upload(occupation),
+                                       static_cast<int>(occupation.size()), state.k_weight};
     const FrozenLocalDeviceView lv{device.upload(local_value), device.upload(local_slope), device.upload(structure), 1};
     const auto* density = device.upload(density_values);
     auto* output = device.allocate<ATV::cuda::pw::internal::FrozenOperatorVirial>(4);
@@ -563,7 +633,7 @@ PackedOutput run_gpu(const internal_data& d, const GList& g, std::span<const Vec
                                     device.upload(columns),
                                     device.upload(species),
                                     1,
-                                    int(columns.size()),
+                                    static_cast<int>(columns.size()),
                                     4 * M_PI / std::sqrt(volume)};
     const std::size_t bc = columns.size() * occupation.size();
     FrozenNonlocalDeviceScratch scratch{
@@ -656,11 +726,16 @@ void packing_case(bool shifted, double amplitude, int kind, bool small = false)
     orthonormal(alpha, ng);
     auto beta = alpha;
     for (int b = 0; b < 3; ++b)
+    {
         for (int i = 0; i < ng; ++i)
+        {
             beta[b * ng + i] = std::polar(1., .13 * (i + 1) * (b + 2)) *
                                (.63 * alpha[((b + 1) % 3) * ng + i] + C{0, .37} * alpha[((b + 2) % 3) * ng + i]);
+        }
+    }
     orthonormal(beta, ng);
-    std::vector<double> fa = {1, 1, 1}, fb = {1, 1, 0};
+    std::vector<double> fa = {1, 1, 1};
+    std::vector<double> fb = {1, 1, 0};
     double scale = 1;
     if (kind == 1)
     {
@@ -690,6 +765,7 @@ void packing_case(bool shifted, double amplitude, int kind, bool small = false)
     f.insert(f.end(), fb.begin(), fb.end());
     double crossgram = 0;
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
         {
             C x{};
@@ -697,13 +773,18 @@ void packing_case(bool shifted, double amplitude, int kind, bool small = false)
                 x += std::conj(alpha[a * ng + i]) * beta[b * ng + i];
             crossgram = std::max(crossgram, std::abs(x));
         }
+    }
     require(crossgram > 1e-3, "cross-spin Gram intentionally nonzero");
     std::vector<Vec3> atoms = {{.2, .4, .7}, {1.1, -.3, .5}};
     std::vector<C> rho(ng);
-    double volume = 125, weight = .37;
-    Orbitals oa{alpha, fa, weight}, ob{beta, fb, weight}, op{packed, f, weight};
-    auto a = run_gpu(d, g, atoms, rho, oa, volume), b = run_gpu(d, g, atoms, rho, ob, volume),
-         both = run_gpu(d, g, atoms, rho, op, volume);
+    double volume = 125;
+    double weight = .37;
+    Orbitals oa{alpha, fa, weight};
+    Orbitals ob{beta, fb, weight};
+    Orbitals op{packed, f, weight};
+    auto a = run_gpu(d, g, atoms, rho, oa, volume);
+    auto b = run_gpu(d, g, atoms, rho, ob, volume);
+    auto both = run_gpu(d, g, atoms, rho, op, volume);
     double error = 0;
     for (int t : {0, 3})
     {
@@ -720,7 +801,8 @@ void packing_case(bool shifted, double amplitude, int kind, bool small = false)
         error = std::max(error, std::abs(scale * (both.force[i] - a.force[i] - b.force[i])));
         close(scale * both.force[i], scale * (a.force[i] + b.force[i]), "packed full NL forces sum");
     }
-    auto ct = kinetic(g, op), cn = nonlocal(d, g, atoms, op, volume);
+    auto ct = kinetic(g, op);
+    auto cn = nonlocal(d, g, atoms, op, volume);
     close(scale * both.terms[0].energy, scale * ct.energy, "raw CPU T");
     close(scale * both.terms[3].energy, scale * cn.energy, "raw fullD CPU NL");
     for (int ab = 0; ab < 9; ++ab)
@@ -728,12 +810,14 @@ void packing_case(bool shifted, double amplitude, int kind, bool small = false)
         close(scale * both.terms[0].W[ab], scale * ct.W[ab], "CPU T W9");
         close(scale * both.terms[3].W[ab], scale * cn.W[ab], "CPU NL W9");
     }
-    double fd_error = 0, force_error = 0;
+    double fd_error = 0;
+    double force_error = 0;
     for (double h : {1e-5, 3e-6})
     {
         for (int ab = 0; ab < 9; ++ab)
         {
-            double et[2], en[2];
+            double et[2];
+            double en[2];
             for (int sign = 0; sign < 2; ++sign)
             {
                 auto F = identity();
@@ -743,13 +827,15 @@ void packing_case(bool shifted, double amplitude, int kind, bool small = false)
                 et[sign] = value_t(gf, op);
                 en[sign] = value_nl(d, gf, rf, op, volume * F.det());
             }
-            double dt = -(et[0] - et[1]) / (2 * h), dn = -(en[0] - en[1]) / (2 * h);
+            double dt = -(et[0] - et[1]) / (2 * h);
+            double dn = -(en[0] - en[1]) / (2 * h);
             close(scale * both.terms[0].W[ab], scale * dt, "T production value all9FD");
             close(scale * both.terms[3].W[ab], scale * dn, "NL production value all9FD", kRadialSlopeSlackHa);
             fd_error = std::max(
                 {fd_error, scale * std::abs(dt - both.terms[0].W[ab]), scale * std::abs(dn - both.terms[3].W[ab])});
         }
         for (int atom = 0; atom < 2; ++atom)
+        {
             for (int axis = 0; axis < 3; ++axis)
             {
                 double e[2];
@@ -763,6 +849,7 @@ void packing_case(bool shifted, double amplitude, int kind, bool small = false)
                 close(scale * both.force[3 * atom + axis], scale * fd, "NL production fullF FD");
                 force_error = std::max(force_error, scale * std::abs(fd - both.force[3 * atom + axis]));
             }
+        }
     }
     double wrong_last = scale * std::abs(both.terms[0].energy - b.terms[0].energy);
     require(wrong_last > 1e-6, "beta-only counterfactual distinguishable");
@@ -791,8 +878,8 @@ void packing_case(bool shifted, double amplitude, int kind, bool small = false)
                 "sum_error_scaled=%.17g all9FD_scaled=%.17g "
                 "fullF_FD_scaled=%.17g beta_only_error_scaled=%.17g "
                 "coherent_error_scaled=%.17g comparison_scale=%.17g SCF=0\n",
-                shifted, amplitude, kind, ng, crossgram, error, fd_error, force_error, wrong_last, wrong_coherent,
-                scale);
+                static_cast<int>(shifted), amplitude, kind, ng, crossgram, error, fd_error, force_error, wrong_last,
+                wrong_coherent, scale);
 }
 } // namespace packed
 } // namespace
@@ -916,8 +1003,10 @@ TEST(FrozenOperatorVirial, ProjectFrozenNonlocalPackedSpinsMatchIndependentSpinS
     for (bool shifted : {false, true})
     {
         for (double gauge : {1., std::ldexp(1., 30), std::ldexp(1., -30)})
+        {
             for (int kind : {0, 1})
                 packing_case(shifted, gauge, kind);
+        }
         packing_case(shifted, 1., 2);
         packing_case(shifted, 1., 3);
     }
@@ -973,7 +1062,8 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialRejectsBlasMismatchPreservingOutp
 {
     namespace dev = ATV::cuda::pw::internal;
     // Host sources outlive the resources' exception-path stream drain.
-    std::vector<double> scalar{1}, position{0, 0, 0};
+    std::vector<double> scalar{1};
+    std::vector<double> position{0, 0, 0};
     std::vector<cufftDoubleComplex> coefficient{{1, 0}};
     std::vector<dev::FrozenProjectorColumn> columns{{0, 0, 0, 0, 0, 1, 0}};
     std::vector<dev::FrozenProjectorSpecies> species{{0, 0, 1}};
@@ -1021,11 +1111,14 @@ TEST(FrozenOperatorVirial, CoreChargeFrozenVirialAccumulatesCpuStrainTerm)
     constexpr double omega = 2;
     std::vector<double> axes[3];
     for (const auto& mode : g)
+    {
         for (int a = 0; a < 3; ++a)
             axes[a].push_back(mode[a]);
+    }
     double* d_axes[3];
-    cufftDoubleComplex *d_potential, *d_slope;
-    dev::FrozenOperatorVirial* d_out;
+    cufftDoubleComplex* d_potential;
+    cufftDoubleComplex* d_slope;
+    dev::FrozenOperatorVirial* d_out = nullptr;
     for (int a = 0; a < 3; ++a)
     {
         ASSERT_EQ(cudaMalloc(&d_axes[a], g.size() * sizeof(double)), cudaSuccess);
@@ -1044,6 +1137,7 @@ TEST(FrozenOperatorVirial, CoreChargeFrozenVirialAccumulatesCpuStrainTerm)
     ASSERT_EQ(cudaMemcpy(&result, d_out, sizeof result, cudaMemcpyDeviceToHost), cudaSuccess);
     EXPECT_EQ(result.energy_ha, .5);
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
         {
             double expected = initial.virial_ha[3 * a + b];
@@ -1051,6 +1145,7 @@ TEST(FrozenOperatorVirial, CoreChargeFrozenVirialAccumulatesCpuStrainTerm)
                 expected += omega * (potential[m].x * slope[m].x + potential[m].y * slope[m].y) * g[m][a] * g[m][b];
             EXPECT_NEAR(result.virial_ha[3 * a + b], expected, 1e-13);
         }
+    }
     EXPECT_THROW(dev::core_charge_frozen_virial(view, nullptr, d_slope, omega, d_out, nullptr), std::exception);
     for (auto* axis : d_axes)
         cudaFree(axis);

@@ -10,12 +10,14 @@ using ATV::cuda::gpw::internal::BlochTerm;
 TEST(BlochEnergy, BlochEnergyCombinesComplexSpinPairsWithSignedWeights)
 {
     // More than 256 partials, including a final tile with one entry.
-    constexpr int n = 129, nn = n * n, count = 4;
+    constexpr int n = 129;
+    constexpr int nn = n * n;
+    constexpr int count = 4;
     const int blocks = count * ATV::cuda::grid_size(nn);
     std::vector<double2> host((count + 2) * nn);
-    double2* matrices;
-    double* scratch;
-    BlochTerm* terms;
+    double2* matrices = nullptr;
+    double* scratch = nullptr;
+    BlochTerm* terms = nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&matrices, host.size() * sizeof(double2)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, (2 * blocks + 2) * sizeof(double)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&terms, count * sizeof(BlochTerm)));

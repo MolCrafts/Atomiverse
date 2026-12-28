@@ -36,7 +36,9 @@ TEST(NoseHoover, LaunchReducesEveryBlockBeforeScalingVelocities)
         host.span(kAtom_vx)[i] = v;
         ke += 0.5 * units::UnitSystem::lj().kinetic_energy.scale() * v * v;
     }
-    const double T = 300, tau = 10, dt = 0.25;
+    const double T = 300;
+    const double tau = 10;
+    const double dt = 0.25;
     const double target = (3 * host.nlocal() - 3) * units::UnitSystem::lj().boltzmann_constant() * T;
     const double xi = 0.5 * dt * (2 * ke - target) / (target * tau * tau);
     const double scale = std::exp(-0.5 * dt * xi);
@@ -66,7 +68,9 @@ TEST(NoseHoover, SetTimestepOverridesConstructorTimestep)
         host.span(kAtom_vy)[i] = v;
         ke += 0.5 * units::UnitSystem::lj().kinetic_energy.scale() * 2 * v * v;
     }
-    const double T = 50, tau = 20, dt = 0.5;
+    const double T = 50;
+    const double tau = 20;
+    const double dt = 0.5;
     const double target = (3 * host.nlocal() - 3) * units::UnitSystem::lj().boltzmann_constant() * T;
     const double xi = 0.5 * dt * (2 * ke - target) / (target * tau * tau);
     const double scale = std::exp(-0.5 * dt * xi);

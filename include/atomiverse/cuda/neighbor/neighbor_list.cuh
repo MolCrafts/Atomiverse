@@ -26,9 +26,7 @@
 #include "atomiverse/cuda/component/neighbor_protocol.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Cluster tile width (atoms per cluster). Must match
@@ -152,7 +150,7 @@ class NeighborList : public Component, public NeighborProvider
   public:
     /// @brief Neighbor-list builds report under Neigh.
     /// @return `ProfileCategory::neigh`.
-    ProfileCategory profile_category() const override { return ProfileCategory::neigh; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::neigh; }
     /// @brief Construct with cutoff and optional skin width.
     /// @param cutoff Interaction cutoff [Angstrom].
     /// @param skin Verlet skin width [length]; unset, the default of the run's
@@ -182,12 +180,12 @@ class NeighborList : public Component, public NeighborProvider
 
     /// @brief Component name.
     /// @return "neighbor_list".
-    std::string name() const override { return "neighbor_list"; }
-    Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
+    [[nodiscard]] std::string name() const override { return "neighbor_list"; }
+    [[nodiscard]] Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
 
     /// @brief Identifies this component as the neighbor-list supplier
     ///        for `cuda::md::MD::install_infra_`'s typed query.
-    const NeighborProvider* as_neighbor_provider() const override { return this; }
+    [[nodiscard]] const NeighborProvider* as_neighbor_provider() const override { return this; }
 
     /// @brief Allocate the owned PairList + all internal GPU buffers, and
     ///        publish the pair list to `ctx.runtime.md.pair_list`.
@@ -251,15 +249,15 @@ class NeighborList : public Component, public NeighborProvider
 
     /// @brief Access the owned neighbor pair list.
     /// @return Device-resident pair list (valid after `build()`).
-    const PairList& pairs() const { return pairs_; }
+    [[nodiscard]] const PairList& pairs() const { return pairs_; }
 
     /// @brief Get interaction cutoff.
     /// @return Interaction cutoff [Angstrom].
-    double cutoff() const { return cutoff_; }
+    [[nodiscard]] double cutoff() const { return cutoff_; }
 
     /// @brief Get Verlet skin width.
     /// @return Skin width [Angstrom].
-    double skin() const { return skin_; }
+    [[nodiscard]] double skin() const { return skin_; }
 
     /// @brief Number of full neighbor-list rebuilds since `build()`.
     ///
@@ -270,17 +268,17 @@ class NeighborList : public Component, public NeighborProvider
     /// public contract).
     /// Reads the device counter; call outside a run (it synchronizes).
     /// @return Rebuild count over the lifetime of this component.
-    int rebuild_count() const;
+    [[nodiscard]] int rebuild_count() const;
 
     /// @brief Candidate cluster pairs (directed CSR entries) of the latest
     ///        rebuild, before exact masks (diagnostics). Reads the device
     ///        CSR; call outside a run (it synchronizes).
     /// @return Entry count [dimensionless].
-    int candidate_tiles() const;
+    [[nodiscard]] int candidate_tiles() const;
 
     /// Captured into the step graph after the forced first rebuild.
-    bool graph_capturable() const override;
-    std::uint64_t graph_epoch() const override;
+    [[nodiscard]] bool graph_capturable() const override;
+    [[nodiscard]] std::uint64_t graph_epoch() const override;
 
   private:
     double cutoff_;                   ///< Interaction cutoff [Angstrom].
@@ -296,5 +294,4 @@ class NeighborList : public Component, public NeighborProvider
     std::unique_ptr<State> state_;    ///< Internal GPU buffers.
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

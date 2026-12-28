@@ -8,9 +8,7 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 Frame from_molpy(const molrs::FrameRef& src)
@@ -29,5 +27,4 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst)
     cpu::to_molpy(host, dst);
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

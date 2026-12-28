@@ -23,8 +23,10 @@ struct DeviceArray
     void upload(const std::vector<T>& values, cudaStream_t stream)
     {
         if (!values.empty())
+        {
             ATV_CUDA_CHECK(
                 cudaMemcpyAsync(data, values.data(), values.size() * sizeof(T), cudaMemcpyHostToDevice, stream));
+        }
     }
     std::vector<T> download(std::size_t size, cudaStream_t stream) const
     {
@@ -50,13 +52,13 @@ struct Input
         : rows(host_rows.size()), columns(host_columns.size()), counts(host_rows.size()), offsets(host_rows.size()),
           ci(host_columns.size()), j(host_columns.size() * 32), masks(host_columns.size() * 32),
           packed_masks(host_columns.size() * 32),
-          temp(ATV::cuda::internal::packed_tiles_scan_bytes(int(host_rows.size()) - 1))
+          temp(ATV::cuda::internal::packed_tiles_scan_bytes(static_cast<int>(host_rows.size()) - 1))
     {
         ATV_CUDA_CHECK(cudaStreamCreate(&stream));
         rows.upload(host_rows, stream);
         columns.upload(host_columns, stream);
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        source.num_clusters = int(host_rows.size()) - 1;
+        source.num_clusters = static_cast<int>(host_rows.size()) - 1;
         source.cl_row_ptr = rows.data;
         source.cl_col_idx = columns.data;
         source.cl_mask = reinterpret_cast<const std::uint64_t*>(masks.data);
@@ -65,7 +67,7 @@ struct Input
         work.ci = ci.data;
         work.j = j.data;
         work.masks = packed_masks.data;
-        work.capacity = int(host_columns.size());
+        work.capacity = static_cast<int>(host_columns.size());
         work.scan_temp = temp.data;
         work.scan_bytes = ATV::cuda::internal::packed_tiles_scan_bytes(source.num_clusters);
     }

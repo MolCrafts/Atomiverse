@@ -65,10 +65,12 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates)
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&device_steps, sizeof(clock_steps)));
     ATV_CUDA_CHECK(cudaMemcpy(device_steps, clock_steps, sizeof(clock_steps), cudaMemcpyHostToDevice));
     for (const bool trate : {false, true})
+    {
         for (const int axis : {0, 1, 2})
         {
             SCOPED_TRACE(std::string(trate ? "trate" : "erate") + " axis " + std::to_string(axis));
-            const double rate = 2e-3, dt = 1.0;
+            const double rate = 2e-3;
+            const double dt = 1.0;
 
             cpu::Frame reference = input;
             {
@@ -111,9 +113,13 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates)
                 ATV::cuda::destroy(frame);
 
                 for (int a = 0; a < 3; ++a)
+                {
                     for (int b = 0; b < 3; ++b)
+                    {
                         EXPECT_NEAR(device.box.cell()(a, b), reference.box.cell()(a, b), 1e-12)
                             << "cell(" << a << "," << b << ")";
+                    }
+                }
                 for (int i = 0; i < 4; ++i)
                 {
                     const Vec3 r{device.span(kAtom_x)[i], device.span(kAtom_y)[i], device.span(kAtom_z)[i]};
@@ -128,6 +134,7 @@ TEST(Deform, LaunchMatchesCpuCellRowAndCoordinates)
                 }
             }
         }
+    }
     ATV_CUDA_CHECK(cudaFree(device_steps));
 }
 

@@ -38,9 +38,7 @@
 #include "atomiverse/cuda/driver/driver.cuh"
 #include "atomiverse/cuda/evaluate/internal/input_geometry.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief One-pass CUDA evaluator preset.
@@ -133,7 +131,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
     /// @brief Require an energy, force or charge source.
     void validate_components() const override
     {
-        ATV::evaluate::internal::require_output(this->scan_pending_infra_(), this->throw_missing);
+        ATV::evaluate::internal::require_output(this->scan_pending_infra_(), ATV::cuda::Evaluate::throw_missing);
     }
 
   private:
@@ -141,5 +139,4 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
     bool compute_stress_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

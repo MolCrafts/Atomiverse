@@ -9,11 +9,7 @@
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace minimizer
+namespace ATV::cuda::minimizer
 {
 
 namespace
@@ -39,12 +35,12 @@ __global__ void cg_dots(const fixed_t* __restrict__ fx, const fixed_t* __restric
 #pragma unroll
         for (int c = 0; c < 3; ++c)
         {
-            const acc_t gc = acc_t(g[c]);
-            const acc_t gp = acc_t(g_prev[c * n + i]);
+            const auto gc = static_cast<acc_t>(g[c]);
+            const auto gp = static_cast<acc_t>(g_prev[c * n + i]);
             if constexpr (FR)
             {
                 vals[0] += gc * gc;
-                vals[2] += gc * acc_t(d_prev[c * n + i]);
+                vals[2] += gc * static_cast<acc_t>(d_prev[c * n + i]);
             }
             else
             {
@@ -72,8 +68,9 @@ __global__ void pr_beta(acc_t* __restrict__ pr, const int* enabled)
 {
     if (enabled && !*enabled)
         return;
-    const acc_t num = pr[0], den = pr[1];
-    pr[2] = (den > acc_t(0)) ? fmax(acc_t(0), num / den) : acc_t(0);
+    const acc_t num = pr[0];
+    const acc_t den = pr[1];
+    pr[2] = (den > static_cast<acc_t>(0)) ? fmax(static_cast<acc_t>(0), num / den) : static_cast<acc_t>(0);
 }
 
 __global__ void fr_beta(acc_t* pr, const int* enabled)
@@ -119,7 +116,7 @@ __global__ void cg_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __r
         }
         return;
     }
-    const mixed_t beta = mixed_t(pr[2]);
+    const auto beta = static_cast<mixed_t>(pr[2]);
     const mixed_t g[3] = {-decode_force<mixed_t, FR>(fx[i]), -decode_force<mixed_t, FR>(fy[i]),
                           -decode_force<mixed_t, FR>(fz[i])};
     mixed_t pos[3] = {load_position(x, xc, i), load_position(y, yc, i), load_position(z, zc, i)};
@@ -172,7 +169,7 @@ void CG::launch(const LaunchContext& ctx)
     }
 
     // ── Search direction (GPU-pure) ──────────────────
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     const int n = n_;
     int block = cuda::kDefaultBlock;
@@ -180,28 +177,36 @@ void CG::launch(const LaunchContext& ctx)
     constexpr int shmem = 0;
 
     const auto& a = frame.atoms;
-    auto update = [&]<bool FR>() {
+    auto update = [&]<bool FR> {
         cudaMemsetAsync(d_pr_, 0, (FR ? 4 : 2) * sizeof(acc_t), stream);
         cg_dots<FR><<<grid, block, shmem, stream>>>(a.fx, a.fy, a.fz, d_gprev_, d_dprev_, d_pr_, ctx.runtime.opt.fixed,
                                                     n, ctx.runtime.opt.enabled);
         if constexpr (FR)
+        {
             fr_beta<<<1, 1, 0, stream>>>(d_pr_, ctx.runtime.opt.enabled);
+        }
         else
+        {
             pr_beta<<<1, 1, 0, stream>>>(d_pr_, ctx.runtime.opt.enabled);
+        }
         cg_step<FR><<<grid, block, 0, stream>>>(a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.fx, a.fy, a.fz, d_xprev_,
                                                 d_gprev_, d_dprev_, d_pr_, static_cast<mixed_t>(alpha0_), a.image,
                                                 frame.force_fault, a.tag, ctx.step, ctx.runtime.host_box,
                                                 ctx.runtime.opt.fixed, n, ctx.runtime.opt.enabled);
     };
     if (formula_ == ATV::minimizer::CGFormula::FletcherReeves)
+    {
         update.operator()<true>();
+    }
     else
+    {
         update.operator()<false>();
+    }
 
     ++step_;
 }
 
-void CG::destroy(const DestroyContext& ctx)
+void CG::destroy(const DestroyContext& /*ctx*/)
 {
     cudaFree(d_xprev_);
     cudaFree(d_gprev_);
@@ -214,6 +219,4 @@ void CG::destroy(const DestroyContext& ctx)
     conv_.destroy();
 }
 
-} // namespace minimizer
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::minimizer

@@ -13,13 +13,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 namespace
@@ -180,15 +174,12 @@ void KpointIntegrateDevice::assemble_H(int ik)
     if (ik < 0 || ik >= nk_)
         throw std::invalid_argument("KpointIntegrateDevice::assemble_H: ik out of range");
     const int nn = nb_ * nb_;
-    auto* d_H0 = static_cast<const cuDoubleComplex*>(d_H0_[static_cast<std::size_t>(ik)]);
-    auto* d_Vmat = static_cast<const cuDoubleComplex*>(d_Vmat_);
+    const auto* d_H0 = static_cast<const cuDoubleComplex*>(d_H0_[static_cast<std::size_t>(ik)]);
+    const auto* d_Vmat = static_cast<const cuDoubleComplex*>(d_Vmat_);
     auto* d_H = static_cast<cuDoubleComplex*>(d_H_);
     const int blocks = (nn + kBlock - 1) / kBlock;
     assemble_h_kernel<<<blocks, kBlock, 0, stream_>>>(d_H0, d_Vmat, d_H, nn);
     check_cuda(cudaGetLastError(), "assemble_h_kernel");
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

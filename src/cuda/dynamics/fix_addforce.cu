@@ -31,9 +31,9 @@ __global__ void addforce_k(Frame::Atoms a, int n, Box box_arg, int type_id, doub
         {
             const Box box = box_arg.current();
             const ImageInt* image = a.image + 3 * i;
-            const acc_t x = load_position(a.x, a.x_corr, i) + acc_t(image[0]) * box.cell[0];
-            const acc_t y = load_position(a.y, a.y_corr, i) + acc_t(image[1]) * box.cell[4];
-            const acc_t z = load_position(a.z, a.z_corr, i) + acc_t(image[2]) * box.cell[8];
+            const acc_t x = load_position(a.x, a.x_corr, i) + static_cast<acc_t>(image[0]) * box.cell[0];
+            const acc_t y = load_position(a.y, a.y_corr, i) + static_cast<acc_t>(image[1]) * box.cell[4];
+            const acc_t z = load_position(a.z, a.z_corr, i) + static_cast<acc_t>(image[2]) * box.cell[8];
             u = -(fx * x + fy * y + fz * z);
         }
     }
@@ -41,7 +41,7 @@ __global__ void addforce_k(Frame::Atoms a, int n, Box box_arg, int type_id, doub
     if (energy)
     {
         using Reduce = cub::BlockReduce<acc_t, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage storage;
+        __shared__ Reduce::TempStorage storage;
         const acc_t sum = Reduce(storage).Sum(u);
         if (threadIdx.x == 0)
             atomicAdd(energy, sum);
@@ -57,8 +57,10 @@ void FixAddForce::build(const BuildContext& ctx)
     if (!ctx.runtime.host_box.ortho)
         throw std::runtime_error("cuda::md::FixAddForce requires an orthorhombic box");
     if (ctx.frame.n_local() && !ctx.frame.atoms.type)
+    {
         throw std::invalid_argument(std::string("cuda::md::FixAddForce requires atom types. ") +
                                     atom_field_how_to("type"));
+    }
 }
 
 void FixAddForce::invalidate_inputs(InputChange changes, const BuildContext& ctx)
@@ -73,7 +75,7 @@ void FixAddForce::launch(const LaunchContext& ctx)
     const int n = f.n_local();
     if (!n || (!ctx.forces_requested && !ctx.energy_requested))
         return;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     addforce_k<<<grid_size(n), kDefaultBlock, 0, stream>>>(f.atoms, n, ctx.runtime.host_box, type_id_, Fx_, Fy_, Fz_,
                                                            f.force_fault, ctx.forces_requested,
                                                            ctx.energy_requested ? &f.scalars->energy : nullptr);

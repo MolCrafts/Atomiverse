@@ -13,7 +13,8 @@ constexpr double kTol = ATV::cuda::kPrecisionMode == ATV::cuda::PrecisionMode::D
 TEST(StringMethod, RunMatchesCpuAcrossTilesAndPartialChunks)
 {
     constexpr int n = 513;
-    cpu::Frame a(n), b(n);
+    cpu::Frame a(n);
+    cpu::Frame b(n);
     a.box = b.box = cpu::Box::cubic(20);
     for (int j = 0; j < n; ++j)
     {
@@ -31,19 +32,22 @@ TEST(StringMethod, RunMatchesCpuAcrossTilesAndPartialChunks)
     EXPECT_FALSE(device.converged());
     for (int i = 0; i < 7; ++i)
     {
-        cpu::Frame x, y;
+        cpu::Frame x;
+        cpu::Frame y;
         ref.image(i, x);
         device.image(i, y);
         EXPECT_NEAR(device.energy(i), ref.energy(i), kTol * std::abs(ref.energy(i)));
         for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz})
         {
-            auto u = x.span(key), v = y.span(key);
+            auto u = x.span(key);
+            auto v = y.span(key);
             for (int j = 0; j < n; ++j)
                 ASSERT_NEAR(u[j], v[j], kTol);
         }
         if (i && i < 6)
         {
-            auto p = ref.projected_force(i), q = device.projected_force(i);
+            auto p = ref.projected_force(i);
+            auto q = device.projected_force(i);
             for (int j = 0; j < 3 * n; ++j)
                 ASSERT_NEAR(p[j], q[j], kTol);
         }
@@ -76,7 +80,8 @@ TEST(StringMethod, ProjectedForceRetainsSmallTangentContribution)
 {
     // All y chords are one. Opposing large forces in different tiles leave a
     // dot product of -2^-34, divided by 1024 in the projection.
-    cpu::Frame a(1024), b(1024);
+    cpu::Frame a(1024);
+    cpu::Frame b(1024);
     a.box = b.box = cpu::Box::cubic(4e6);
     a.span(kAtom_y)[0] = 0x1p20;
     a.span(kAtom_y)[256] = 0x1p-34;
@@ -97,7 +102,8 @@ TEST(StringMethod, RunRejectsMissingEvaluatorAndSecondCriterion)
 {
     cpu::Frame a(1);
     a.box = cpu::Box::cubic(20);
-    ATV::cuda::path::StringMethod bare(3), judged(3);
+    ATV::cuda::path::StringMethod bare(3);
+    ATV::cuda::path::StringMethod judged(3);
     EXPECT_THROW(bare.run(a, a), std::runtime_error);
     judged.set_evaluator(atv_test::DeviceDoubleWell{});
     judged.add_criterion(ATV::cuda::ForceConverged{.01});

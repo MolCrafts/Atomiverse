@@ -30,8 +30,8 @@ TEST(PimdModes, AdvanceMatchesPinnedImpulseAndReversesMatchedState)
         // y and z also exercise the paired sine modes.
         // Finish private-stream initialization before default-stream writes.
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
-        const std::vector<double> q(ref.positions().begin(), ref.positions().end()),
-            v(ref.velocities().begin(), ref.velocities().end());
+        const std::vector<double> q(ref.positions().begin(), ref.positions().end());
+        const std::vector<double> v(ref.velocities().begin(), ref.velocities().end());
         const auto bytes = q.size() * sizeof(double);
         ATV_CUDA_CHECK(cudaMemcpy(gpu.positions(), q.data(), bytes, cudaMemcpyHostToDevice));
         ATV_CUDA_CHECK(cudaMemcpy(gpu.velocities(), v.data(), bytes, cudaMemcpyHostToDevice));
@@ -40,15 +40,17 @@ TEST(PimdModes, AdvanceMatchesPinnedImpulseAndReversesMatchedState)
         const auto modal = ref.positions();
         const double rg = std::inner_product(modal.begin() + 3, modal.end(), modal.begin() + 3, 0.) / p;
         EXPECT_NEAR(gpu.retrieve(f), rg, 1e-9 * rg);
-        std::vector<double> x(q.size()), u(q.size());
-        auto read = [&]() {
+        std::vector<double> x(q.size());
+        std::vector<double> u(q.size());
+        auto read = [&] {
             ATV_CUDA_CHECK(cudaMemcpy(x.data(), gpu.positions(), bytes, cudaMemcpyDeviceToHost));
             ATV_CUDA_CHECK(cudaMemcpy(u.data(), gpu.velocities(), bytes, cudaMemcpyDeviceToHost));
         };
         read();
         for (int s = 0; s < p; ++s)
         {
-            double pos = 0, vel = 0;
+            double pos = 0;
+            double vel = 0;
             for (int j = 0; j < p; ++j)
             {
                 pos += ref.basis(s, j) * x[3 * j];

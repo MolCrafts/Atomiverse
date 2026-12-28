@@ -64,7 +64,7 @@ TEST_F(FixWallLJ1043, OnRetrieveLatchesFirstContactUntilReported)
     using ATV::cuda::pos_t;
     const pos_t bad[] = {21, 20};
     const pos_t good[] = {16, 16};
-    auto y = device.atoms.y;
+    auto* y = device.atoms.y;
     ATV_CUDA_CHECK(cudaMemcpy(y + 300, bad, sizeof(bad), cudaMemcpyHostToDevice));
     wall.launch({runtime, device, 0, 0});
     ATV_CUDA_CHECK(cudaMemcpy(y + 300, good, sizeof(good), cudaMemcpyHostToDevice));

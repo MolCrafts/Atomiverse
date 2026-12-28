@@ -26,9 +26,13 @@ TEST(PeriodicD2, RetrieveMatchesGpwCpuForDirectedPeriodicImages)
         const auto actual = PeriodicD2(frame, model, nullptr).retrieve();
         EXPECT_NEAR(actual.energy_ha, expected.energy_ha, 1e-9 * std::abs(expected.energy_ha));
         for (int i = 0; i < n; ++i)
+        {
             for (int a = 0; a < 3; ++a)
+            {
                 EXPECT_NEAR(actual.forces_ha_bohr[i][a], expected.forces_ha_bohr[i][a],
                             1e-9 * std::abs(expected.forces_ha_bohr[i][a]));
+            }
+        }
         for (int a = 0; a < 6; ++a)
             EXPECT_NEAR(actual.virial_ha[a], expected.virial_ha[a], 1e-9 * std::abs(expected.virial_ha[a]));
     }

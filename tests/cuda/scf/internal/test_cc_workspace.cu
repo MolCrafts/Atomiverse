@@ -13,7 +13,9 @@ TEST(CcWorkspace, ConstructorSizesOverlappingArena)
 
     for (std::size_t o : {2, 8})
     {
-        const auto v = 10 - o, s = o * v, d = s * s;
+        const auto v = 10 - o;
+        const auto s = o * v;
+        const auto d = s * s;
         for (bool diis : {false, true})
         {
             const ATV::cuda::scf::internal::CcWorkspace layout(10, o, diis);

@@ -29,8 +29,8 @@ __global__ void work(Frame::Atoms a, int n, const Applied* groups, int count, do
     if (i < n)
     {
         const int type = a.type[i];
-        const auto end = groups + count;
-        const auto it = thrust::lower_bound(thrust::seq, groups, end, Applied{type, 0});
+        const auto* const end = groups + count;
+        const auto* const it = thrust::lower_bound(thrust::seq, groups, end, Applied{type, 0});
         if (it != end && it->type == type)
             local = -it->psi * a.charge[i];
     }
@@ -66,6 +66,7 @@ void ChargingWork::build(const BuildContext& ctx)
         throw std::invalid_argument("ChargingWork: provide single-GPU kAtom_type and kAtom_charge");
     state_ = std::make_unique<State>();
     std::vector<Applied> groups;
+    groups.reserve(types_.size());
     for (size_t g = 0; g < types_.size(); ++g)
         groups.push_back({types_[g], ctx.runtime.units.electric_potential(volts_[g])});
     if (!groups.empty())
@@ -79,7 +80,7 @@ void ChargingWork::build(const BuildContext& ctx)
 }
 void ChargingWork::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(state_->last, 0, sizeof(double), stream));
     if (types_.empty() || !ctx.frame.n_local())
         return;
@@ -88,9 +89,9 @@ void ChargingWork::launch(const LaunchContext& ctx)
         energy_term(ctx.frame.scalars, EnergyKind::ChargingWork, ctx.energy_requested));
     ATV_CUDA_CHECK(cudaGetLastError());
 }
-void ChargingWork::on_retrieve(const BuildContext&)
+void ChargingWork::on_retrieve(const BuildContext& /*ctx*/)
 {
     ATV_CUDA_CHECK(cudaMemcpy(&last_, state_->last, sizeof(double), cudaMemcpyDeviceToHost));
 }
-void ChargingWork::destroy(const DestroyContext&) { state_.reset(); }
+void ChargingWork::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 } // namespace ATV::cuda::electrodes

@@ -9,9 +9,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 struct AngleHarmonic::State
@@ -55,5 +53,4 @@ void AngleHarmonic::destroy(const DestroyContext& /*ctx*/)
     *state_ = {};
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

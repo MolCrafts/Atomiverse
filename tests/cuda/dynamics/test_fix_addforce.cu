@@ -77,8 +77,8 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks)
         ATV::cuda::md::FixAddForce pull(.5, -.25, .125, type);
         pull.build({ctx, device});
         ATV::cuda::LaunchContext launch{ctx, device, 0, 0};
-        launch.forces_requested = mask & 1;
-        launch.energy_requested = mask & 2;
+        launch.forces_requested = ((mask & 1) != 0);
+        launch.energy_requested = ((mask & 2) != 0);
         pull.launch(launch);
         ATV::cuda::to_cpu(device, result);
         cpu::LaunchContext cpu_launch{cpu_ctx, host, 0, 0};
@@ -90,8 +90,10 @@ TEST(FixAddForce, LaunchMatchesCpuAcrossBlocksAndRequestMasks)
         EXPECT_EQ(result.meta.get(kEnergy), host.meta.get(kEnergy));
         EXPECT_EQ(result.meta.get(kStress), host.meta.get(kStress));
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(result.span(key)[i], host.span(key)[i], 1e-12);
+        }
     }
     ATV::cuda::destroy(device);
 }
@@ -107,7 +109,8 @@ TEST(FixAddForce, GraphEpochTracksEveryLaunchParameter)
     for (int k = 0; k < 3; ++k)
     {
         const auto before = pull.graph_epoch();
-        pull.set_force(pull.Fx() + (k == 0), pull.Fy() + (k == 1), pull.Fz() + (k == 2));
+        pull.set_force(pull.Fx() + static_cast<double>(k == 0), pull.Fy() + static_cast<double>(k == 1),
+                       pull.Fz() + static_cast<double>(k == 2));
         EXPECT_NE(before, pull.graph_epoch());
     }
 }

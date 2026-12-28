@@ -6,13 +6,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/cufft.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cuda::pw::internal
 {
 
 /// @brief 3D FFT plans (cuFFT) for the plane-wave SCF grid.
@@ -66,14 +60,11 @@ class FFTPlan3D
     /// @brief Rebind every plan to a new stream.
     void set_stream(cudaStream_t stream);
 
-    int nx() const { return nx_; }
-    int ny() const { return ny_; }
-    int nz() const { return nz_; }
-    int nr() const { return nr_; }
-    int nc() const { return nc_; }
+    [[nodiscard]] int nx() const { return nx_; }
+    [[nodiscard]] int ny() const { return ny_; }
+    [[nodiscard]] int nz() const { return nz_; }
+    [[nodiscard]] int nr() const { return nr_; }
+    [[nodiscard]] int nc() const { return nc_; }
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::pw::internal

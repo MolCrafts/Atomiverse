@@ -32,8 +32,8 @@ class HarmonicBias : public ::testing::Test
         {
             host.span(kAtom_tag)[i] = tags[i];
             host.span(kAtom_mass)[i] = 1;
-            host.span(kAtom_x)[i] = i >= 2;
-            host.span(kAtom_y)[i] = i == 0 || i == 4;
+            host.span(kAtom_x)[i] = static_cast<double>(i >= 2);
+            host.span(kAtom_y)[i] = static_cast<double>(i == 0 || i == 4);
             host.span(kAtom_z)[i] = i == 3 ? 7 : 0;
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
                 host.span(key)[i] = 0;
@@ -53,7 +53,9 @@ class HarmonicBias : public ::testing::Test
 TEST_F(HarmonicBias, LaunchMatchesCpuForStridedReorderedSubset)
 {
     constexpr int n = 517;
-    cpu::Frame ref(n), host(n + 1), result(n + 1);
+    cpu::Frame ref(n);
+    cpu::Frame host(n + 1);
+    cpu::Frame result(n + 1);
     host.box = cpu::Box::cubic(50);
     for (int i = 0; i <= n; ++i)
     {
@@ -62,7 +64,9 @@ TEST_F(HarmonicBias, LaunchMatchesCpuForStridedReorderedSubset)
         host.span(kAtom_mass)[row] = 1;
         host.span(kAtom_type)[row] = 0;
         host.span(kAtom_fx)[row] = host.span(kAtom_fy)[row] = host.span(kAtom_fz)[row] = 0;
-        const double x = i % 7, y = i % 11, z = i % 13;
+        const double x = i % 7;
+        const double y = i % 11;
+        const double z = i % 13;
         host.span(kAtom_x)[row] = 15 - y;
         host.span(kAtom_y)[row] = 2 + x + 0.125 * (i % 3);
         host.span(kAtom_z)[row] = z + 0.25 * (i % 5);
@@ -106,6 +110,7 @@ TEST_F(HarmonicBias, LaunchMatchesCpuForStridedReorderedSubset)
         EXPECT_NEAR(result.meta.get(kStress)[j], expected, 1e-9 * std::abs(expected)) << j;
     }
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i <= n; ++i)
         {
             const double expected = host.span(key)[i];
@@ -113,11 +118,13 @@ TEST_F(HarmonicBias, LaunchMatchesCpuForStridedReorderedSubset)
                                                                                   : ATV::cuda::kForceFixedResolution;
             EXPECT_NEAR(result.span(key)[i], expected, tolerance) << i;
         }
+    }
 }
 
 TEST_F(HarmonicBias, LaunchLeavesForcesUntouchedForEnergyOnly)
 {
-    cpu::Frame ref(2), host(2);
+    cpu::Frame ref(2);
+    cpu::Frame host(2);
     host.box = cpu::Box::cubic(20);
     for (int i = 0; i < 2; ++i)
     {
@@ -163,9 +170,9 @@ TEST_F(HarmonicBias, LaunchRemapsTagsAndMatchesCpuWithIndependentRequests)
     {
         ATV::cuda::LaunchContext gpu{runtime, device, 0, 0};
         cpu::LaunchContext cpu_step{context, host, 0, 0};
-        gpu.forces_requested = cpu_step.forces_requested = mask & 1;
-        gpu.energy_requested = mask & 2;
-        gpu.stress_requested = cpu_step.stress_requested = mask & 4;
+        gpu.forces_requested = cpu_step.forces_requested = ((mask & 1) != 0);
+        gpu.energy_requested = ((mask & 2) != 0);
+        gpu.stress_requested = cpu_step.stress_requested = ((mask & 4) != 0);
         const double before = host.meta.get(kEnergy);
         ref.launch(cpu_step);
         if (!gpu.energy_requested)
@@ -179,8 +186,10 @@ TEST_F(HarmonicBias, LaunchRemapsTagsAndMatchesCpuWithIndependentRequests)
         for (int i = 0; i < 6; ++i)
             EXPECT_NEAR(result.meta.get(kStress)[i], host.meta.get(kStress)[i], 1e-9);
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
             for (int i = 0; i < 5; ++i)
                 EXPECT_NEAR(result.span(key)[i], host.span(key)[i], 1e-9);
+        }
     }
 }
 
@@ -194,7 +203,8 @@ TEST_F(HarmonicBias, BuildRejectsAmbiguousSelection)
 TEST_F(HarmonicBias, OnRetrieveReportsTransientMissingTag)
 {
     bias.build({runtime, device});
-    const std::int64_t missing = 99, restored = 4;
+    const std::int64_t missing = 99;
+    const std::int64_t restored = 4;
     ATV_CUDA_CHECK(cudaMemcpy(device.atoms.tag, &missing, sizeof(missing), cudaMemcpyHostToDevice));
     bias.launch({runtime, device, 0, 0});
     ATV_CUDA_CHECK(cudaMemcpy(device.atoms.tag, &restored, sizeof(restored), cudaMemcpyHostToDevice));

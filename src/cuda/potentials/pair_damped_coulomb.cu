@@ -15,12 +15,12 @@ struct DampedTerm : CoulombPair<false>
 
     __device__ potentials::PairContribution<double> pair(force_t r2, Param a, Param b) const
     {
-        const double r = sqrt(double(r2));
+        const double r = sqrt(static_cast<double>(r2));
         const double inv = 1 / r;
         const double x = law.alpha * r;
         const double g = exp(-x * x);
         const double screened = DSF ? law.dsf_erfc(x, g) : potentials::av_erfc_exp(x, g);
-        const auto factors = law.factors(double(r2), r, inv, screened, g);
+        const auto factors = law.factors(static_cast<double>(r2), r, inv, screened, g);
         const double qq = base.kernel.qqr2e * a.q * b.q;
         // A zero shell weight still leaves the screening and shift terms.
         const double bare = (1.0 - weights.scale(a.row, b.row)) * qq * inv;
@@ -32,7 +32,7 @@ struct DampedTerm : CoulombPair<false>
 __global__ void add_damped_self(const force_t* q, double coefficient, int owned, const int* counts, EnergyTerm energy)
 {
     using Reduce = cub::BlockReduce<acc_t, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage tmp;
+    __shared__ Reduce::TempStorage tmp;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     const acc_t charge = i < (counts ? counts[0] : owned) ? q[i] : 0;
     const acc_t sum = Reduce(tmp).Sum(charge * charge);
@@ -106,7 +106,7 @@ void DampedPair<DSF>::launch(const LaunchContext& ctx)
 }
 
 template <bool DSF>
-void DampedPair<DSF>::destroy(const DestroyContext&)
+void DampedPair<DSF>::destroy(const DestroyContext& /*ctx*/)
 {
     state_->tiles.destroy();
 }

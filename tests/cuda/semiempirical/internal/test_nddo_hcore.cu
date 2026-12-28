@@ -21,7 +21,9 @@ class NddoHcore : public atv_test::semiempirical::NddoTwoCenterFixture
 
 TEST_P(NddoHcore, HcoreMatchesCpuAcrossAllCHNOPairs)
 {
-    const auto x0 = x, y0 = y, z0 = z;
+    const auto x0 = x;
+    const auto y0 = y;
+    const auto z0 = z;
     for (double scale : {0.5, 1.0, 2.0, 8.0})
     {
         for (int i = 0; i < na; ++i)
@@ -42,9 +44,13 @@ TEST_P(NddoHcore, HcoreMatchesCpuAcrossAllCHNOPairs)
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
         ASSERT_EQ(error, 0);
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
+            {
                 EXPECT_NEAR(actual[j * n + i], expected.packed_hcore[cpu::packed_index(i, j)], 3e-10)
                     << "i=" << i << " j=" << j << " scale=" << scale;
+            }
+        }
         EXPECT_NEAR(actual_core, expected.nuclear_repulsion_ev, 1e-10);
     }
 }
@@ -87,8 +93,10 @@ TEST_P(NddoHcore, HcoreRejectsInvalidAndUnsupportedInputsThenRetries)
     const auto expected = cpu::NDDOHCoreBuilder{}.build(system, hx.data(), hy.data(), hz.data());
     EXPECT_NEAR(actual_core, expected.nuclear_repulsion_ev, 1e-10);
     for (int j = 0; j < n; ++j)
+    {
         for (int i = 0; i < n; ++i)
             EXPECT_NEAR(actual[j * n + i], expected.packed_hcore[cpu::packed_index(i, j)], 3e-10);
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(AM1AndRM1, NddoHcore, ::testing::Bool());

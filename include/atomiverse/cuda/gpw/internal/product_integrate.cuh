@@ -17,13 +17,7 @@
 
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-namespace cuda
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cuda::gpw::internal
 {
 
 /// @brief Integrate V against product shapes → per-product accumulators.
@@ -83,7 +77,4 @@ void accumulate_product_center_forces(const CollocateGridDesc& grid, const Devic
                                       const double* d_V, double* d_peak, double* d_forces, cudaStream_t stream,
                                       unsigned long long* fraction = nullptr);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::gpw::internal

@@ -22,7 +22,9 @@ class NddoTwoElectron : public atv_test::semiempirical::NddoTwoCenterFixture
 
 TEST_P(NddoTwoElectron, TwoCenterIntegralsMatchCpuAcrossElementsAxesAndDistances)
 {
-    const auto x0 = x, y0 = y, z0 = z;
+    const auto x0 = x;
+    const auto y0 = y;
+    const auto z0 = z;
     for (const double scale : {0.5, 1.0, 2.0, 8.0})
     {
         for (int i = 0; i < na; ++i)
@@ -48,12 +50,14 @@ TEST_P(NddoTwoElectron, TwoCenterIntegralsMatchCpuAcrossElementsAxesAndDistances
                 cpu::build_two_center_integral_block(system, hx.data(), hy.data(), hz.data(), i, j, expected);
                 const int pair = i * (i - 1) / 2 + j;
                 for (int p = 0; p < 10; ++p)
+                {
                     for (int q = 0; q < 10; ++q)
                     {
                         const double want = p < expected.n_pairs_i && q < expected.n_pairs_j ? expected.at(p, q) : 0.0;
                         EXPECT_NEAR(actual[pair * 100 + p * 10 + q], want, 3e-12)
                             << "atoms=" << i << ',' << j << " local=" << p << ',' << q << " scale=" << scale;
                     }
+                }
             }
         }
     }
@@ -105,8 +109,10 @@ TEST_P(NddoTwoElectron, TwoCenterFockMatchesCpuWithMixedSpinDensity)
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
         ASSERT_EQ(error, 0);
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(actual[j * n + i], expected[cpu::packed_index(i, j)], 1e-11) << "i=" << i << " j=" << j;
+        }
         EXPECT_NEAR(actual_energy, want_energy, 1e-10);
     }
 }
@@ -118,7 +124,8 @@ TEST_P(NddoTwoElectron, TwoCenterFockScalesRestrictedSpinWithoutDensityCopy)
     ASSERT_EQ(cudaMemcpyAsync(ds, spin.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
     ASSERT_EQ(cudaMemcpyAsync(df, dh, nn * sizeof(double), cudaMemcpyDeviceToDevice, stream), cudaSuccess);
     gpu::two_center_fock(na, n, atoms, dx, dy, dz, dp, ds, df, status, stream);
-    std::vector<double> expected(nn), actual(nn);
+    std::vector<double> expected(nn);
+    std::vector<double> actual(nn);
     ASSERT_EQ(cudaMemcpyAsync(expected.data(), df, nn * sizeof(double), cudaMemcpyDeviceToHost, stream), cudaSuccess);
     ASSERT_EQ(cudaMemcpyAsync(df, dh, nn * sizeof(double), cudaMemcpyDeviceToDevice, stream), cudaSuccess);
     gpu::two_center_fock(na, n, atoms, dx, dy, dz, dp, dp, df, status, stream, 0.5);
@@ -145,8 +152,10 @@ TEST_P(NddoTwoElectron, TwoCenterFockContractsBothSpinPlanes)
         const auto expected = cpu::NDDOFockBuilder{}.add_two_center(system, hx.data(), hy.data(), hz.data(), zero,
                                                                     packed_p, k ? packed_h : packed_spin);
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(actual[k * nn + j * n + i], expected[cpu::packed_index(i, j)], 1e-11);
+        }
     }
 }
 

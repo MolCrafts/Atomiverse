@@ -46,7 +46,8 @@ struct SwitchRow
     force_t a, b, offset;
 
     explicit SwitchRow(const ATV::internal::LJForceSwitch& sw)
-        : a(force_t(sw.quadratic_force)), b(force_t(sw.cubic_force)), offset(force_t(sw.energy_offset))
+        : a(static_cast<force_t>(sw.quadratic_force)), b(static_cast<force_t>(sw.cubic_force)),
+          offset(static_cast<force_t>(sw.energy_offset))
     {
     }
 };
@@ -59,7 +60,7 @@ struct SwitchedLJ : tile::TypedLJ
     __device__ tile::Contribution pair(force_t r2, Param i, Param j) const
     {
         const auto k = static_cast<std::size_t>(i.type) * n_types + j.type;
-        auto out = tile::typed_lj(table + k, r2, force_t(1));
+        auto out = tile::typed_lj(table + k, r2, static_cast<force_t>(1));
         if (r2 < __ldg(&table[k].cut_ljsq))
         {
             const auto sw = rows[k];
@@ -121,13 +122,15 @@ void PairLJCutCoulLong::refresh_cutoff_()
 void PairLJCutCoulLong::set_special_bonds_amber()
 {
     // AMBER 1-4 scales.
-    return set_special_bonds(0.0, 0.0, 0.5, 0.0, 0.0, 5.0 / 6.0);
+    set_special_bonds(0.0, 0.0, 0.5, 0.0, 0.0, 5.0 / 6.0);
 }
 void PairLJCutCoulLong::set_special_bonds(double lj12, double lj13, double lj14, double c12, double c13, double c14)
 {
     for (double w : {lj12, lj13, lj14, c12, c13, c14})
+    {
         if (!std::isfinite(w))
             throw std::invalid_argument("cuda::PairLJCutCoulLong: special-bond weights must be finite");
+    }
     lj_[1] = lj12;
     lj_[2] = lj13;
     lj_[3] = lj14;
@@ -165,8 +168,10 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
     // site.
     const bool switched = switch_inner_ > 0;
     if (switched && tail_)
+    {
         throw std::invalid_argument("cuda::PairLJCutCoulLong: LJ tail "
                                     "correction requires a hard cutoff");
+    }
     table_.build(internal::type_span(types), shift_ && !switched);
     const int nt = table_.n_types();
     // Tail over this build's global type counts.
@@ -189,7 +194,8 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
         s.tiles.emplace<State::Tiles<SwitchedTerm>>().build(
             ctx, table_, types, lj_, coul_, who,
             [&](const tile::TypedPairCoeff* table) {
-                return SwitchedTerm{{{table, nt, f.atoms.type}, s.switches, force_t(switch_inner_)}, coulomb};
+                return SwitchedTerm{{{table, nt, f.atoms.type}, s.switches, static_cast<force_t>(switch_inner_)},
+                                    coulomb};
             },
             /*list_all=*/true);
         return;
@@ -201,18 +207,20 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
             [&](const tile::TypedPairCoeff* table) { return TypedTerm{{table, nt, f.atoms.type}, coulomb}; });
         return;
     }
-    std::vector<force_t> sig(n), eps(n);
+    std::vector<force_t> sig(n);
+    std::vector<force_t> eps(n);
     for (int i = 0; i < n; ++i)
     {
         const LJPairCoeff& d = table_(types[i], types[i]);
-        sig[i] = force_t(d.sigma * 0.5);
-        eps[i] = force_t(2 * std::sqrt(d.epsilon));
+        sig[i] = static_cast<force_t>(d.sigma * 0.5);
+        eps[i] = static_cast<force_t>(2 * std::sqrt(d.epsilon));
     }
     internal::upload_rows(s.sigma, sig);
     internal::upload_rows(s.epsilon, eps);
     std::get<State::Tiles<FusedTerm>>(s.tiles).build(
         ctx, table_, types, lj_, coul_, who, [&](const tile::TypedPairCoeff*) {
-            return FusedTerm{{s.sigma, s.epsilon, force_t(1.0 / (cut_coul_ * cut_coul_)), shift_}, coulomb};
+            return FusedTerm{{s.sigma, s.epsilon, static_cast<force_t>(1.0 / (cut_coul_ * cut_coul_)), shift_},
+                             coulomb};
         });
 }
 
@@ -221,7 +229,7 @@ void PairLJCutCoulLong::invalidate_inputs(InputChange changes, const BuildContex
     // Charges sit in the tiles' slot parameters, gathered at each rebuild.
     if (!state_ || !has_input_change(changes, InputChange::Charge))
         return;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     std::visit([&](auto& tiles) { tiles.gather(stream); }, state_->tiles);
 }
 
@@ -238,13 +246,15 @@ void PairLJCutCoulLong::compute(const LaunchContext& ctx)
     // pair cutoff. The reported cutoff can only be larger through epsilon = 0
     // rows, which must not extend Coulomb (or any LJ pair) beyond cut_coul.
     const double pair_cut = typed_ ? cutoff_ : cut_coul_;
-    const force_t cut2 = force_t(pair_cut * pair_cut);
-    const force_t coul_cut2 = force_t(cut_coul_ * cut_coul_);
+    const auto cut2 = static_cast<force_t>(pair_cut * pair_cut);
+    const auto coul_cut2 = static_cast<force_t>(cut_coul_ * cut_coul_);
     std::visit([&](auto& tiles) { tiles.compute(ctx, cut2, alpha_, coul_cut2); }, s.tiles);
     if (tail_)
+    {
         internal::launch_lj_tail(
             ctx.runtime.host_box, tail_pref_, energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested),
             ctx.stress_requested ? f.scalars->stress : nullptr, static_cast<cudaStream_t>(ctx.runtime.stream));
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

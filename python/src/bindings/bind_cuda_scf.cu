@@ -221,7 +221,9 @@ void bind_cuda_scf(nb::module_& m)
     m.def(
         "cuda_hf_backend_info",
         [] {
-            int count = 0, driver = 0, runtime = 0;
+            int count = 0;
+            int driver = 0;
+            int runtime = 0;
             ATV_CUDA_CHECK(cudaGetDeviceCount(&count));
             ATV_CUDA_CHECK(cudaDriverGetVersion(&driver));
             ATV_CUDA_CHECK(cudaRuntimeGetVersion(&runtime));
@@ -249,7 +251,8 @@ void bind_cuda_scf(nb::module_& m)
             if (count > 0)
             {
                 int device = 0;
-                std::size_t free = 0, total = 0;
+                std::size_t free = 0;
+                std::size_t total = 0;
                 ATV_CUDA_CHECK(cudaGetDevice(&device));
                 cudaDeviceProp properties{};
                 ATV_CUDA_CHECK(cudaGetDeviceProperties(&properties, device));

@@ -46,15 +46,17 @@ __global__ void validate_rows(const std::int64_t* tags, int owned, const interna
         const int row = rows[index];
         miss |= row < 0 || row >= owned || tags[row] != tag;
     }
-    const bool refresh = __syncthreads_or(miss) && !result[2];
+    const bool refresh = (__syncthreads_or(static_cast<int>(miss)) != 0) && (result[2] == 0.0);
     if (!threadIdx.x)
     {
-        rows[n] = refresh;
+        rows[n] = static_cast<int>(refresh);
         rows[n + 1] = 0;
     }
     if (refresh)
+    {
         for (int i = threadIdx.x; i < n; i += blockDim.x)
             rows[i] = -1;
+    }
 }
 
 __global__ void lookup_rows(const std::int64_t* tags, int owned, const internal::SelectedTag* sorted, int n, int* rows)
@@ -63,7 +65,7 @@ __global__ void lookup_rows(const std::int64_t* tags, int owned, const internal:
     if (!rows[n] || row >= owned)
         return;
     const auto tag = tags[row];
-    const auto it = thrust::lower_bound(thrust::seq, sorted, sorted + n, internal::SelectedTag{tag, 0});
+    const auto* const it = thrust::lower_bound(thrust::seq, sorted, sorted + n, internal::SelectedTag{tag, 0});
     if (it != sorted + n && it->tag == tag && atomicCAS(rows + it->index, -1, row) != -1)
         atomicExch(rows + n + 1, 1);
 }
@@ -72,10 +74,10 @@ __global__ void check_rows(const int* rows, int n, double* result)
 {
     if (!rows[n])
         return;
-    bool invalid = rows[n + 1];
+    bool invalid = rows[n + 1] != 0;
     for (int i = threadIdx.x; i < n; i += blockDim.x)
         invalid |= rows[i] < 0;
-    if (__syncthreads_or(invalid) && !threadIdx.x)
+    if (__syncthreads_or(static_cast<int>(invalid)) && !threadIdx.x)
         result[2] = 2;
 }
 
@@ -84,14 +86,14 @@ __global__ void check_rows(const int* rows, int n, double* result)
 __global__ void restrain(Frame::Atoms a, const int* rows, int n, const double* reference, double* residual, double k,
                          double target, double* result, acc_t* energy, bool forces, acc_t* stress, ForceFault* fault)
 {
-    if (result[2])
+    if (result[2] != 0.0)
         return;
     using Centroid = cub::BlockReduce<Point, kDefaultBlock>;
     using Covariance = cub::BlockReduce<Moments, kDefaultBlock>;
     using Norm = cub::BlockReduce<double, kDefaultBlock>;
-    __shared__ typename Centroid::TempStorage centers;
-    __shared__ typename Covariance::TempStorage products;
-    __shared__ typename Norm::TempStorage norms;
+    __shared__ Centroid::TempStorage centers;
+    __shared__ Covariance::TempStorage products;
+    __shared__ Norm::TempStorage norms;
     __shared__ double center[3], rotation[3][3], factor;
     __shared__ bool valid;
     const int lane = threadIdx.x;
@@ -105,8 +107,10 @@ __global__ void restrain(Frame::Atoms a, const int* rows, int n, const double* r
     }
     const auto total = Centroid(centers).Reduce(offsets, SumComponents<double, 3>{});
     if (!lane)
+    {
         for (int j = 0; j < 3; ++j)
             center[j] = total[j] / n;
+    }
     __syncthreads();
 
     Moments local{};
@@ -114,16 +118,20 @@ __global__ void restrain(Frame::Atoms a, const int* rows, int n, const double* r
     {
         const auto p = position(a, rows[i]);
         for (int j = 0; j < 3; ++j)
+        {
             for (int m = 0; m < 3; ++m)
                 local[3 * j + m] += (p[j] - origin[j] - center[j]) * reference[m * n + i];
+        }
     }
     const auto moments = Covariance(products).Reduce(local, SumComponents<double, 9>{});
     if (!lane)
     {
         double c[3][3];
         for (int j = 0; j < 3; ++j)
+        {
             for (int m = 0; m < 3; ++m)
                 c[j][m] = moments[3 * j + m];
+        }
         valid = ATV::bias::internal::rmsd_fit(c, rotation);
         if (!valid)
             result[2] = 1;
@@ -151,7 +159,9 @@ __global__ void restrain(Frame::Atoms a, const int* rows, int n, const double* r
     {
         valid = isfinite(square);
         if (!valid)
+        {
             result[2] = 1;
+        }
         else
         {
             const double r = ATV::bias::internal::rmsd_from_mean_square(square);
@@ -171,7 +181,9 @@ __global__ void restrain(Frame::Atoms a, const int* rows, int n, const double* r
     for (int i = lane; i < n; i += kDefaultBlock)
     {
         const int row = rows[i];
-        const double fx = factor * residual[i], fy = factor * residual[n + i], fz = factor * residual[2 * n + i];
+        const double fx = factor * residual[i];
+        const double fy = factor * residual[n + i];
+        const double fz = factor * residual[2 * n + i];
         if (forces)
         {
             add_force_owned(a.fx, row, fx, fault);
@@ -181,8 +193,9 @@ __global__ void restrain(Frame::Atoms a, const int* rows, int n, const double* r
         if (stress)
         {
             const auto p = position(a, row);
-            const double x = p[0] - origin[0] - center[0], y = p[1] - origin[1] - center[1],
-                         z = p[2] - origin[2] - center[2];
+            const double x = p[0] - origin[0] - center[0];
+            const double y = p[1] - origin[1] - center[1];
+            const double z = p[2] - origin[2] - center[2];
             v[0] += x * fx;
             v[1] += y * fy;
             v[2] += z * fz;
@@ -194,11 +207,13 @@ __global__ void restrain(Frame::Atoms a, const int* rows, int n, const double* r
     if (stress)
     {
         using Reduce = cub::BlockReduce<Virial, kDefaultBlock>;
-        __shared__ typename Reduce::TempStorage scratch;
+        __shared__ Reduce::TempStorage scratch;
         const auto net = Reduce(scratch).Reduce(v, SumComponents<double, 6>{});
         if (!lane)
+        {
             for (int j = 0; j < 6; ++j)
-                atomicAdd(stress + j, acc_t(net[j]));
+                atomicAdd(stress + j, static_cast<acc_t>(net[j]));
+        }
     }
 }
 } // namespace
@@ -244,7 +259,7 @@ __device__ bool resolve(Record& rec, const std::int64_t* tags, int n)
         const int row = rec.rows[lane];
         miss = row < 0 || row >= n || tags[row] != rec.tags[lane];
     }
-    if (!__syncthreads_or(miss))
+    if (!__syncthreads_or(static_cast<int>(miss)))
         return true;
     __shared__ int found[4];
     if (lane < rec.count)
@@ -252,11 +267,15 @@ __device__ bool resolve(Record& rec, const std::int64_t* tags, int n)
     __syncthreads();
     bool duplicate = false;
     for (int row = lane; row < n; row += blockDim.x)
+    {
         for (int i = 0; i < rec.count; ++i)
+        {
             if (tags[row] == rec.tags[i] && atomicCAS(found + i, -1, row) != -1)
                 duplicate = true;
+        }
+    }
     __syncthreads();
-    if (__syncthreads_or(duplicate || (lane < rec.count && found[lane] < 0)))
+    if (__syncthreads_or(static_cast<int>(duplicate || (lane < rec.count && found[lane] < 0))))
     {
         if (lane == 0)
             rec.error = Record::invalid_tag;
@@ -301,7 +320,8 @@ __global__ void restrain(Record* state, Frame::Atoms a, int n, Box box_arg, Forc
         rec.error = Record::undefined_cv;
         return;
     }
-    const double d = g.value - rec.center, scale = -rec.k * d;
+    const double d = g.value - rec.center;
+    const double scale = -rec.k * d;
     rec.cv = g.value;
     rec.energy = 0.5 * rec.k * d * d;
     DeferredForceAdds<12> adds;
@@ -317,13 +337,13 @@ __global__ void restrain(Record* state, Frame::Atoms a, int n, Box box_arg, Forc
         }
     }
     if (energy)
-        atomicAdd(energy, acc_t(rec.energy));
+        atomicAdd(energy, static_cast<acc_t>(rec.energy));
     if (stress)
     {
         double v[6]{};
         g.virial(N, scale, v);
         for (int i = 0; i < 6; ++i)
-            atomicAdd(stress + i, acc_t(v[i]));
+            atomicAdd(stress + i, static_cast<acc_t>(v[i]));
     }
     adds.check(fault);
 }
@@ -357,8 +377,10 @@ void HarmonicBias::build(const BuildContext& ctx)
         // Last RMSD, last energy, sticky failure flag, then reference and scratch.
         std::vector<double> upload(3 + 3 * n);
         for (std::size_t i = 0; i < n; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 upload[3 + j * n + i] = cv_->reference_[j][i];
+        }
         ATV_CUDA_CHECK(device_malloc(&data_, (3 + 6 * n) * sizeof(double)));
         try
         {
@@ -366,7 +388,7 @@ void HarmonicBias::build(const BuildContext& ctx)
             ATV_CUDA_CHECK(device_malloc(&sorted_, n * sizeof(*sorted_)));
             ATV_CUDA_CHECK(cudaMemcpy(data_, upload.data(), upload.size() * sizeof(double), cudaMemcpyHostToDevice));
             ATV_CUDA_CHECK(cudaMemcpy(sorted_, sorted.data(), n * sizeof(*sorted_), cudaMemcpyHostToDevice));
-            const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+            auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
             ATV_CUDA_CHECK(cudaMemsetAsync(rows_, -1, n * sizeof(int), stream));
             resolve_rows(ctx);
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -385,7 +407,7 @@ void HarmonicBias::build(const BuildContext& ctx)
     initial.k = k_;
     initial.center = center_;
     ATV_CUDA_CHECK(device_malloc(&record_, sizeof(Record)));
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     setup<<<1, kDefaultBlock, 0, stream>>>(record_, initial, ctx.frame.atoms.tag, ctx.frame.n_local());
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -395,7 +417,7 @@ void HarmonicBias::build(const BuildContext& ctx)
 void HarmonicBias::resolve_rows(const BuildContext& ctx)
 {
     const auto& frame = ctx.frame;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     validate_rows<<<1, kDefaultBlock, 0, stream>>>(frame.atoms.tag, frame.n_local(), sorted_, count_, rows_, data_);
     lookup_rows<<<grid_size(frame.n_local()), kDefaultBlock, 0, stream>>>(frame.atoms.tag, frame.n_local(), sorted_,
                                                                           count_, rows_);
@@ -403,11 +425,11 @@ void HarmonicBias::resolve_rows(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void HarmonicBias::invalidate_inputs(InputChange, const BuildContext& ctx)
+void HarmonicBias::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
     if (cv_)
     {
-        const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         ATV_CUDA_CHECK(cudaMemsetAsync(data_ + 2, 0, sizeof(double), stream));
         // A duplicate outside cached rows can leave every cached tag intact.
         ATV_CUDA_CHECK(cudaMemsetAsync(rows_, -1, count_ * sizeof(int), stream));
@@ -423,7 +445,7 @@ void HarmonicBias::launch(const LaunchContext& ctx)
     if (cv_)
     {
         const int n = count_;
-        const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+        auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         resolve_rows({ctx.runtime, ctx.frame});
         restrain<<<1, kDefaultBlock, 0, stream>>>(
             ctx.frame.atoms, rows_, n, data_ + 3, data_ + 3 + 3 * n, k_, center_, data_,
@@ -433,23 +455,29 @@ void HarmonicBias::launch(const LaunchContext& ctx)
         return;
     }
     auto& f = ctx.frame;
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    auto submit = [&]<int N>() {
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto submit = [&]<int N> {
         restrain<N><<<1, kDefaultBlock, 0, stream>>>(record_, f.atoms, f.n_local(), ctx.runtime.host_box, f.force_fault,
                                                      ctx.forces_requested,
                                                      ctx.energy_requested ? &f.scalars->energy : nullptr,
                                                      ctx.stress_requested ? &f.scalars->stress[0] : nullptr);
     };
     if (count_ == 2)
+    {
         submit.operator()<2>();
+    }
     else if (count_ == 3)
+    {
         submit.operator()<3>();
+    }
     else
+    {
         submit.operator()<4>();
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void HarmonicBias::on_retrieve(const BuildContext&)
+void HarmonicBias::on_retrieve(const BuildContext& /*ctx*/)
 {
     if (cv_)
     {
@@ -457,7 +485,7 @@ void HarmonicBias::on_retrieve(const BuildContext&)
         ATV_CUDA_CHECK(cudaMemcpy(result, data_, sizeof(result), cudaMemcpyDeviceToHost));
         if (result[2] == 2)
             throw std::runtime_error("RmsdCV: provide each selected tag exactly once locally");
-        if (result[2])
+        if (result[2] != 0.0)
             throw std::runtime_error("RmsdCV: nonfinite fit or unconverged rotation");
         last_cv_ = result[0];
         last_u_ = result[1];
@@ -473,7 +501,7 @@ void HarmonicBias::on_retrieve(const BuildContext&)
     last_u_ = host.energy;
 }
 
-void HarmonicBias::destroy(const DestroyContext&)
+void HarmonicBias::destroy(const DestroyContext& /*ctx*/)
 {
     if (cv_)
     {

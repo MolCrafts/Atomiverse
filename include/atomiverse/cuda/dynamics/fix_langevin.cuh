@@ -17,11 +17,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief CUDA sibling of `cpu::md::FixLangevin` — Schneider-Stoll
@@ -53,7 +49,7 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer
 {
   public:
     cuda::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double dt) override
     {
         ATV::md::internal::validate_langevin_timestep(dt);
@@ -95,31 +91,31 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer
     /// @brief Setup uses the current step. Each Verlet or outer rRESPA
     /// step uses its end temperature, including the final ramp endpoint.
     /// @return Live thermostat setpoint [temperature], updated before each launch.
-    double T_target() const noexcept { return T_live_; }
+    [[nodiscard]] double T_target() const noexcept { return T_live_; }
 
-    std::string name() const override { return "fix_langevin"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] std::string name() const override { return "fix_langevin"; }
+    [[nodiscard]] Role role() const override { return 0; }
     /* role via Thermostat base */
     /// @brief Apply setup and production forces on the outermost level.
-    bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
     /// @brief Writes drag + random forces; the Thermostat kind stays
     ///        energy/force-false so only this concrete overrides.
-    bool provides_force() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
     /// @brief Langevin's role is Thermostat, but it functionally writes
     /// drag + random forces into fx/fy/fz — so it advertises
     /// `provides_force()`. This lets a pure Langevin run (no LJ / bonded
     /// evaluator) satisfy `cuda::md::MD::validate_components()`'s "something
     /// writes forces" contract.
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +500)};
     }
 
     /// @brief The ramp and the noise counter read the device step; the run
     ///        span is a kernel argument (part of the graph epoch).
-    bool graph_capturable() const override { return true; }
-    std::uint64_t graph_epoch() const override { return epoch_; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return epoch_; }
 
     void before_launch(const LaunchContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
@@ -138,6 +134,4 @@ class FixLangevin : public cuda::Thermostat, public cuda::TimestepConsumer
     std::uint64_t epoch_ = 0;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

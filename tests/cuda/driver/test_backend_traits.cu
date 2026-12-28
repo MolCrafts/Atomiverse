@@ -29,7 +29,7 @@ namespace
 class RequestProbe : public cuda::Component
 {
   public:
-    std::string name() const override { return "request_probe"; }
+    [[nodiscard]] std::string name() const override { return "request_probe"; }
     void launch(const cuda::LaunchContext& ctx) override
     {
         observed = {nullptr, ctx.forces_requested, ctx.stress_requested, ctx.initializing_forces, ctx.trial_evaluation};
@@ -45,12 +45,12 @@ class RequestProbe : public cuda::Component
 class RequestNode : public cuda::DriverNode
 {
   public:
-    bool provides_energy() const { return energy; }
-    bool provides_force() const { return force; }
-    bool provides_system_stress() const { return stress; }
-    bool requires_system_stress() const { return stress_required; }
-    void build_on(cuda::Context&, cuda::Frame&) override {}
-    void destroy_on(cuda::Context&, cuda::Frame&) override {}
+    [[nodiscard]] bool provides_energy() const { return energy; }
+    [[nodiscard]] bool provides_force() const { return force; }
+    [[nodiscard]] bool provides_system_stress() const { return stress; }
+    [[nodiscard]] bool requires_system_stress() const { return stress_required; }
+    void build_on(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override {}
+    void destroy_on(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override {}
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, int budget) override
     {
         runtime = &ctx;
@@ -81,10 +81,10 @@ class RequestNode : public cuda::DriverNode
 class InputNode : public cuda::DriverNode
 {
   public:
-    void build_on(cuda::Context&, cuda::Frame&) override {}
-    void destroy_on(cuda::Context&, cuda::Frame&) override {}
-    int run_nested_erased(cuda::Context&, cuda::Frame&, int) override { return 0; }
-    bool supports_input_changes(InputChange changes) const override
+    void build_on(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override {}
+    void destroy_on(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override {}
+    int run_nested_erased(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, int /*budget*/) override { return 0; }
+    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
     {
         return !has_input_change(changes, InputChange::Charge);
     }

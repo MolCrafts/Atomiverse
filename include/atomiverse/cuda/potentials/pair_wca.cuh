@@ -20,10 +20,10 @@ class PairWCA : public Pair
     PairWCA(PairWCA&&) noexcept;
     PairWCA& operator=(PairWCA&&) noexcept;
 
-    std::string name() const override { return "wca"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "wca"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   protected:
     void compute(const LaunchContext& ctx) override;

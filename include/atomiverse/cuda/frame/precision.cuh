@@ -16,9 +16,7 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 // ── Coordinates ───────────────────────────────────────────────────────
@@ -31,9 +29,13 @@ namespace cuda
 __host__ __device__ __forceinline__ mixed_t load_position(const pos_t* primary, const pos_t* correction, int i)
 {
     if constexpr (kPositionCorrection)
-        return mixed_t(primary[i]) + mixed_t(correction[i]);
+    {
+        return static_cast<mixed_t>(primary[i]) + static_cast<mixed_t>(correction[i]);
+    }
     else
-        return mixed_t(primary[i]);
+    {
+        return static_cast<mixed_t>(primary[i]);
+    }
 }
 
 /// @brief Split an integration coordinate into its stored representation.
@@ -42,9 +44,9 @@ __host__ __device__ __forceinline__ mixed_t load_position(const pos_t* primary, 
 /// @param correction Receives the remainder (unchanged without correction).
 __host__ __device__ __forceinline__ void split_position(mixed_t value, pos_t& primary, pos_t& correction)
 {
-    primary = pos_t(value);
+    primary = static_cast<pos_t>(value);
     if constexpr (kPositionCorrection)
-        correction = pos_t(value - mixed_t(primary));
+        correction = static_cast<pos_t>(value - static_cast<mixed_t>(primary));
 }
 
 /// @brief Store an integration coordinate into the stored columns.
@@ -54,7 +56,8 @@ __host__ __device__ __forceinline__ void split_position(mixed_t value, pos_t& pr
 /// @param value Coordinate [Angstrom].
 __host__ __device__ __forceinline__ void store_position(pos_t* primary, pos_t* correction, int i, mixed_t value)
 {
-    pos_t hi, lo = pos_t(0);
+    pos_t hi;
+    pos_t lo = pos_t(0);
     split_position(value, hi, lo);
     primary[i] = hi;
     if constexpr (kPositionCorrection)
@@ -98,7 +101,7 @@ __device__ __forceinline__ bool state_frozen(const ForceFault* fault) { return f
 /// @brief Check an atomic limb addition without invoking signed overflow.
 __device__ __forceinline__ void check_fixed_sum(long long old, long long added, ForceFault* fault, int i)
 {
-    long long sum;
+    long long sum = 0;
     if (!force_codec::sum_word(old, added, sum) || (std::is_same_v<fixed_t, long long> && sum == LLONG_MIN))
         raise_force_fault(fault, ForceFault::kAccumulation, i);
 }
@@ -120,8 +123,8 @@ __device__ __forceinline__ long long deposit_fixed(Word* force, int i, Word enco
         check_fixed_sum(static_cast<long long>(previous), encoded.residual, fault, i);
         added = encoded.coarse;
         __threadfence(); // Publish the residual before the coarse RMW.
-        const U old = atomicAdd(reinterpret_cast<U*>(&force[i].coarse), U(added));
-        const auto coarse = static_cast<long long>(old + U(added));
+        const U old = atomicAdd(reinterpret_cast<U*>(&force[i].coarse), static_cast<U>(added));
+        const auto coarse = static_cast<long long>(old + static_cast<U>(added));
         constexpr long long max_carry = (LLONG_MAX / kResidualScale + 1);
         if (coarse <= LLONG_MIN + max_carry || coarse >= LLONG_MAX - max_carry)
         {
@@ -135,7 +138,7 @@ __device__ __forceinline__ long long deposit_fixed(Word* force, int i, Word enco
     else
     {
         added = encoded;
-        return static_cast<long long>(atomicAdd(reinterpret_cast<U*>(force + i), U(added)));
+        return static_cast<long long>(atomicAdd(reinterpret_cast<U*>(force + i), static_cast<U>(added)));
     }
 }
 
@@ -188,8 +191,10 @@ struct DeferredForceAdds
     {
 #pragma unroll
         for (int k = 0; k < N; ++k)
+        {
             if (row[k] >= 0)
                 check_fixed_sum(old[k], added[k], fault, row[k]);
+        }
     }
 };
 
@@ -200,7 +205,7 @@ struct DeferredForceAdds
 /// @param fault Frame fault record.
 __device__ __forceinline__ void add_fixed(fixed_t* force, int i, fixed_t encoded, ForceFault* fault)
 {
-    long long added;
+    long long added = 0;
     const auto old = deposit_fixed(force, i, encoded, fault, added);
     check_fixed_sum(old, added, fault, i);
 }
@@ -298,5 +303,4 @@ __device__ __forceinline__ bool forces_consumable(ForceFault* fault, const std::
     return forces_consumable(fault, tag, current_step(step_ptr, step));
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -53,7 +53,8 @@ struct backend_traits<cuda::device_tag>
     template <typename Node>
     static std::pair<bool, bool> node_outputs(const Node& node)
     {
-        bool energy = false, force = false;
+        bool energy = false;
+        bool force = false;
         if constexpr (requires { node.provides_energy(); })
             energy = node.provides_energy();
         if constexpr (requires { node.provides_force(); })
@@ -62,7 +63,8 @@ struct backend_traits<cuda::device_tag>
     }
 
     template <typename Node>
-    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, int cap, bool, bool)
+    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, int cap,
+                                                       bool /*unused*/, bool /*unused*/)
     {
         struct Slot : component_type
         {
@@ -71,8 +73,8 @@ struct backend_traits<cuda::device_tag>
             {
             }
 
-            std::string name() const override { return "nested_driver"; }
-            ProfileCategory profile_category() const override
+            [[nodiscard]] std::string name() const override { return "nested_driver"; }
+            [[nodiscard]] ProfileCategory profile_category() const override
             {
                 // An electronic loop (SCF) nested as a force provider is the
                 // Electronic section; any other nested loop is Other.
@@ -80,27 +82,27 @@ struct backend_traits<cuda::device_tag>
                     return ProfileCategory::electronic;
                 return ProfileCategory::other;
             }
-            bool provides_energy() const override { return backend_traits::node_outputs(*node_).first; }
-            bool provides_force() const override { return backend_traits::node_outputs(*node_).second; }
-            bool updates_owned_charges() const override
+            [[nodiscard]] bool provides_energy() const override { return backend_traits::node_outputs(*node_).first; }
+            [[nodiscard]] bool provides_force() const override { return backend_traits::node_outputs(*node_).second; }
+            [[nodiscard]] bool updates_owned_charges() const override
             {
                 if constexpr (requires { node_->updates_owned_charges(); })
                     return node_->updates_owned_charges();
                 return false;
             }
-            bool provides_system_stress() const override
+            [[nodiscard]] bool provides_system_stress() const override
             {
                 if constexpr (requires { node_->provides_system_stress(); })
                     return node_->provides_system_stress();
                 return false;
             }
-            bool requires_system_stress() const override
+            [[nodiscard]] bool requires_system_stress() const override
             {
                 if constexpr (requires { node_->requires_system_stress(); })
                     return node_->requires_system_stress();
                 return false;
             }
-            bool supports_input_changes(InputChange changes) const override
+            [[nodiscard]] bool supports_input_changes(InputChange changes) const override
             {
                 return node_->supports_input_changes(changes);
             }

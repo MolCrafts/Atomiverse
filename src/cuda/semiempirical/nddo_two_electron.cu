@@ -46,7 +46,9 @@ __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const
         if constexpr (!Cached)
         {
             const int j = atom_j;
-            const double dx = x[j] - x[i], dy = y[j] - y[i], dz = z[j] - z[i];
+            const double dx = x[j] - x[i];
+            const double dy = y[j] - y[i];
+            const double dz = z[j] - z[i];
             const double r = sqrt(dx * dx + dy * dy + dz * dz);
             invalid = !isfinite(r) || r < 1e-12;
             for (int k = 0; k < 22; ++k)
@@ -68,8 +70,10 @@ __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const
         if (invalid)
         {
             if constexpr (!Contract)
+            {
                 for (int entry = threadIdx.x; entry < 100; entry += blockDim.x)
                     output[static_cast<std::size_t>(blockIdx.x) * 100 + entry] = nan("");
+            }
             return;
         }
         for (int entry = threadIdx.x; entry < 100; entry += blockDim.x)
@@ -82,13 +86,18 @@ __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const
     const int nj = aj.n_orbitals * (aj.n_orbitals + 1) / 2;
     for (int entry = threadIdx.x; entry < 100; entry += blockDim.x)
     {
-        const int p = entry / 10, q = entry % 10;
+        const int p = entry / 10;
+        const int q = entry % 10;
         double value = 0.0;
         if constexpr (Cached)
+        {
             value = tiles[static_cast<std::size_t>(blockIdx.x) * 100 + entry];
+        }
         else if (p < ni && q < nj)
+        {
             for (int k = 0; k < 34; ++k)
                 value += transform[p * 10 + pair_row[k]] * transform[q * 10 + pair_col[k]] * ri[radial_index[k]];
+        }
         if (!isfinite(value))
         {
             atomicExch(status, 1);
@@ -166,11 +175,15 @@ void two_center_fock(int n_atoms, int n, const NDDOAtom* atoms, const double* x,
     if (count == 0)
         return;
     if (tiles)
+    {
         pair_kernel<true, true><<<count, warp::kSubgroupSize, 0, stream>>>(n, atoms, x, y, z, density, spin_density,
                                                                            fock, status, spin_scale, both_spins, tiles);
+    }
     else
+    {
         pair_kernel<true><<<count, warp::kSubgroupSize, 0, stream>>>(n, atoms, x, y, z, density, spin_density, fock,
                                                                      status, spin_scale, both_spins, nullptr);
+    }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 } // namespace ATV::cuda::semiempirical::internal

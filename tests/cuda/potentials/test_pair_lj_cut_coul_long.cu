@@ -118,7 +118,8 @@ TEST(PairLJCutCoulLong, ConstructorZeroEpsilonRowCutoffExtendsNeitherCoulombNorL
     // reported (neighbor) cutoff but must not move the Coulomb cutoff or an
     // interacting LJ pair's cutoff: the table is still Lorentz-Berthelot at
     // the global cutoff (the CUDA per-atom tile path).
-    const double r = 9.5, q = 0.5;
+    const double r = 9.5;
+    const double q = 0.5;
     const std::vector<LJTypeCoeff> wide = {{0, 0, 0.0, 1.0, 10.0}, {1, 1, kEps0, kSig0}};
     const std::vector<LJTypeCoeff> plain = {{0, 0, 0.0, 1.0}, {1, 1, kEps0, kSig0}};
     cuda::PairLJCutCoulLong probe{wide, kTypedAlpha, kCutoff};
@@ -141,11 +142,13 @@ TEST(PairLJCutCoulLong, LaunchAddsNothingForBondedPairBeyondCutoffs)
     // LAMMPS lj/cut/coul/long: an excluded (Amber 1-2) pair beyond the LJ
     // and Coulomb cutoffs gets no LJ and no -(1 - factor_coul) qq/r term, so
     // the bonded (exception-pass) and unbonded runs agree (k-space only).
-    const double r = 9.5, q = 0.5;
+    const double r = 9.5;
+    const double q = 0.5;
     auto run = [&](bool bonded) {
         return coul_long(dimer(0, 0, r, bonded, q, -q), {diagonal_rows(), kTypedAlpha, kCutoff});
     };
-    const TypedResult bonded = run(true), free = run(false);
+    const TypedResult bonded = run(true);
+    const TypedResult free = run(false);
     ASSERT_NE(free.energy, 0.0);
     EXPECT_NEAR(bonded.energy, free.energy, kTypedTol);
     EXPECT_NEAR(bonded.fx1, free.fx1, kTypedTol);
@@ -216,7 +219,8 @@ TEST(PairLJCutCoulLong, SetSpecialBondsScalesLJAndR4ByLJWeight)
 
 TEST(PairLJCutCoulLong, SetSpecialBondsCoulombWeightRemovesPlainCoulombShare)
 {
-    const double r = 3.0, q = 0.5;
+    const double r = 3.0;
+    const double q = 0.5;
     auto make = [](double c12) {
         auto scaled = cuda::PairLJCutCoulLong{{{0, 0, 0.0, 1.0}}, kTypedAlpha, kCutoff};
         scaled.set_special_bonds(1, 1, 1, c12, 1, 1);
@@ -298,12 +302,12 @@ TEST(PairLJCutCoulLong, SetForceSwitchPreservesScreenedUnitWeightEnergy)
     // and place the charged pair beyond the LJ cutoff but inside kCut.
     struct ZeroReciprocal final : cuda::KSpace
     {
-        std::string name() const override { return "zero-reciprocal"; }
-        cuda::LongRangeContract long_range_contract() const override
+        [[nodiscard]] std::string name() const override { return "zero-reciprocal"; }
+        [[nodiscard]] cuda::LongRangeContract long_range_contract() const override
         {
             return {cuda::LongRangeRole::ReciprocalSpace, 1.5};
         }
-        void compute(const cuda::LaunchContext&) override {}
+        void compute(const cuda::LaunchContext& /*ctx*/) override {}
     };
     auto energy = [](bool bonded) {
         auto switched = cuda::PairLJCutCoulLong({{0, 0, 1, 1, 3}}, 1.5, kCut);

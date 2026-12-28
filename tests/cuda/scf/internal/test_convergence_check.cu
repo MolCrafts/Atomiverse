@@ -29,7 +29,7 @@ class ConvergenceCheck : public ::testing::Test
     {
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
         ws.n = 2;
-        for (auto ptr : {&ws.P, &ws.P_old, &alpha_error, &beta_error, &beta_density, &beta_old})
+        for (auto* ptr : {&ws.P, &ws.P_old, &alpha_error, &beta_error, &beta_density, &beta_old})
         {
             ATV_CUDA_CHECK(cudaMalloc(ptr, 4 * sizeof(double)));
             ATV_CUDA_CHECK(cudaMemsetAsync(*ptr, 0, 4 * sizeof(double), stream));
@@ -45,7 +45,7 @@ class ConvergenceCheck : public ::testing::Test
     {
         cudaStreamSynchronize(stream);
         check.destroy();
-        for (auto ptr : {ws.P, ws.P_old, alpha_error, beta_error, beta_density, beta_old, ws.d_residual})
+        for (auto* ptr : {ws.P, ws.P_old, alpha_error, beta_error, beta_density, beta_old, ws.d_residual})
             cudaFree(ptr);
         cudaFree(ws.d_converged);
         cudaFree(frame.scalars);

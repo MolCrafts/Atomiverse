@@ -129,7 +129,9 @@ __global__ void pair_energy(System s, PairAtom* a)
     if (i >= s.n || *s.error)
         return;
     const auto& u = a[i];
-    double energy = 0, dc = 0, g[3] = {};
+    double energy = 0;
+    double dc = 0;
+    double g[3] = {};
     for (int j = lane; j < s.n; j += kPairWidth)
     {
         if (i == j)
@@ -168,8 +170,10 @@ __global__ void pair_energy(System s, PairAtom* a)
             }
         }
         if constexpr (Grad)
+        {
             for (int k = 0; k < 3; ++k)
                 g[k] += radial * p.d[k];
+        }
     }
     energy = pair_sum(energy);
     if (lane == 0)

@@ -12,11 +12,11 @@ class DFTB0 final : public Semiempirical
     /// @brief Construct an idle method.
     DFTB0();
     ~DFTB0() override;
-    std::string name() const override { return "dftb0"; }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
-    void on_retrieve(const BuildContext&) override;
-    void destroy(const DestroyContext&) override;
+    [[nodiscard]] std::string name() const override { return "dftb0"; }
+    void build(const BuildContext& /*ctx*/) override;
+    void launch(const LaunchContext& /*ctx*/) override;
+    void on_retrieve(const BuildContext& /*ctx*/) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
   private:
     struct Workspace;

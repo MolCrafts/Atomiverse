@@ -19,11 +19,7 @@
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief Uniaxial constant-strain-rate deformation (mirrors
@@ -35,7 +31,7 @@ class Deform : public Component, public TimestepConsumer
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Per-axis strain mode.
     enum class Mode
     {
@@ -59,7 +55,7 @@ class Deform : public Component, public TimestepConsumer
     TimestepConsumer* as_timestep_consumer() override { return this; }
     /// @brief Allow standalone use with the constructor timestep.
     /// @return False.
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     /// @brief Adopt the integrator clock before build.
     /// @param dt Step in run time units.
     void set_timestep(double dt) override
@@ -69,23 +65,23 @@ class Deform : public Component, public TimestepConsumer
         dt_ = dt;
     }
 
-    bool changes_box(int) const override { return true; }
-    std::string name() const override { return "deform"; }
-    Role role() const override { return 0; }
+    [[nodiscard]] bool changes_box(int /*unused*/) const override { return true; }
+    [[nodiscard]] std::string name() const override { return "deform"; }
+    [[nodiscard]] Role role() const override { return 0; }
     /// @brief The strain clock is the device step: replayable.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Write-set: affine remap of coordinates as the box strains.
-    std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
     /// @return Current strain rate `R` [inverse run time].
-    double rate() const noexcept { return rate_; }
+    [[nodiscard]] double rate() const noexcept { return rate_; }
 
     /// @return Strain mode.
-    Mode mode() const noexcept { return mode_; }
+    [[nodiscard]] Mode mode() const noexcept { return mode_; }
 
   private:
     Mode mode_;
@@ -95,6 +91,4 @@ class Deform : public Component, public TimestepConsumer
     std::unique_ptr<State> state_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

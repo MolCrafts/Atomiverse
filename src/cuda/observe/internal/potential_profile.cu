@@ -19,8 +19,8 @@ __global__ void deposit(Frame::Atoms atoms, int count, double lo, double hi, dou
     const double z = load_position(atoms.z, atoms.z_corr, i);
     if (z >= lo && z < hi)
     {
-        const int bin = min(int((z - lo) / h), bins - 1);
-        atomicAdd(charge + bin, atoms.charge_result ? atoms.charge_result[i] : double(atoms.charge[i]));
+        const int bin = min(static_cast<int>((z - lo) / h), bins - 1);
+        atomicAdd(charge + bin, atoms.charge_result ? atoms.charge_result[i] : static_cast<double>(atoms.charge[i]));
     }
 }
 
@@ -30,7 +30,7 @@ __global__ void increments(int n, double* rho, double* field, Box geometry, doub
     if (i >= n)
         return;
     const auto box = geometry.current();
-    const double area = double(box.cell[0]) * box.cell[4];
+    const double area = static_cast<double>(box.cell[0]) * box.cell[4];
     if (!isfinite(area) || area <= 0)
     {
         if (i == 0)
@@ -75,7 +75,7 @@ void PotentialProfile::build(const BuildContext& ctx)
 {
     const int n = result_.n_bins();
     // Three bin arrays followed by the edge drop and a sample status.
-    snapshot_.resize(3 * std::size_t(n) + 2);
+    snapshot_.resize(3 * static_cast<std::size_t>(n) + 2);
     rows_.resize(snapshot_.size());
     std::size_t bytes = 0;
     double* row = rows_.data().get();
@@ -86,7 +86,7 @@ void PotentialProfile::build(const BuildContext& ctx)
 
 void PotentialProfile::launch(const LaunchContext& ctx)
 {
-    const auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const auto& units = ctx.runtime.units;
     const double factor = 4 * ATV::units::pi * units.coulomb_constant();
     const int n = result_.n_bins();
@@ -117,8 +117,10 @@ void PotentialProfile::on_retrieve(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaMemsetAsync(rows_.data().get() + rows_.size() - 1, 0, sizeof(double),
                                    static_cast<cudaStream_t>(ctx.runtime.stream)));
     if (snapshot_.back() < 0)
+    {
         throw std::invalid_argument("PotentialProfile: frame.box must retain a "
                                     "finite, positive xy area");
+    }
 }
 
 void PotentialProfile::publish(cpu::Frame& frame) const
@@ -133,7 +135,7 @@ void PotentialProfile::publish(cpu::Frame& frame) const
     result_.publish_drop(frame, snapshot_[snapshot_.size() - 2]);
 }
 
-void PotentialProfile::destroy(const DestroyContext&)
+void PotentialProfile::destroy(const DestroyContext& /*ctx*/)
 {
     decltype(rows_){}.swap(rows_);
     decltype(scratch_){}.swap(scratch_);

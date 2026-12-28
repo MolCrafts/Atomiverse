@@ -29,13 +29,18 @@ TEST(TsDispersion, EvaluateMatchesHostUnderShear)
     for (int i = 0; i < (33 * 33 * 33); ++i)
         density[i] = .018 + .001 * std::sin(i);
     TsDispersion ref(frame, setup, 1e-9);
-    cpu::pw::PWResult expected, actual, expected_scaled, scaled;
+    cpu::pw::PWResult expected;
+    cpu::pw::PWResult actual;
+    cpu::pw::PWResult expected_scaled;
+    cpu::pw::PWResult scaled;
     ref.evaluate(density, expected);
-    cudaStream_t stream;
+    cudaStream_t stream = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&stream));
     {
         cuda::pw::internal::TsDispersion ts(frame, setup, 1e-9, stream);
-        double *rho, *forces, *virial;
+        double* rho;
+        double* forces;
+        double* virial;
         ATV_CUDA_CHECK(cudaMalloc(&rho, (33 * 33 * 33) * sizeof(double)));
         ATV_CUDA_CHECK(cudaMalloc(&forces, 6 * sizeof(double)));
         ATV_CUDA_CHECK(cudaMalloc(&virial, 9 * sizeof(double)));
@@ -43,20 +48,21 @@ TEST(TsDispersion, EvaluateMatchesHostUnderShear)
         ATV_CUDA_CHECK(cudaMemcpy(rho, input.data(), (33 * 33 * 33) * sizeof(double), cudaMemcpyHostToDevice));
         ATV_CUDA_CHECK(cudaMemsetAsync(forces, 0, 6 * sizeof(double), stream));
         ATV_CUDA_CHECK(cudaMemsetAsync(virial, 0, 9 * sizeof(double), stream));
-        cudaGraph_t graph;
+        cudaGraph_t graph = nullptr;
         ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
         ATV_CUDA_CHECK(
             cudaStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
         ts.evaluate(rho);
         ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
-        cudaGraphExec_t exec;
+        cudaGraphExec_t exec = nullptr;
         ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
         ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
         ts.add_derivatives(forces, virial);
         ts.stage();
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         ts.publish(actual);
-        double f[6], v[9];
+        double f[6];
+        double v[9];
         ATV_CUDA_CHECK(cudaMemcpy(f, forces, sizeof(f), cudaMemcpyDeviceToHost));
         ATV_CUDA_CHECK(cudaMemcpy(v, virial, sizeof(v), cudaMemcpyDeviceToHost));
         // Reuse the captured graph with larger radii, then a zero volume.
@@ -73,7 +79,7 @@ TEST(TsDispersion, EvaluateMatchesHostUnderShear)
         EXPECT_NEAR(scaled.ts_energy_ha, expected_scaled.ts_energy_ha, 1e-9 * std::abs(expected_scaled.ts_energy_ha));
         ATV_CUDA_CHECK(cudaMemsetAsync(rho, 0, input.size() * sizeof(double), stream));
         ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
-        double delta;
+        double delta = 0.0;
         ATV_CUDA_CHECK(cudaMemcpyAsync(&delta, ts.correction(), sizeof(double), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         EXPECT_TRUE(std::isnan(delta));

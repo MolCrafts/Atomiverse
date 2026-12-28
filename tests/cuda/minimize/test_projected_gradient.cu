@@ -38,9 +38,9 @@ TEST(ProjectedGradient, LaunchMatchesCpuTangentOnDimerChainAndSparseTree)
             f.span(kAtom_tag)[i] = 3 * i + 1;
             f.span(kAtom_mass)[i] = 1;
             f.span(kAtom_type)[i] = 0;
-            f.span(kAtom_x)[i] = i == n ? 1 : 2 + (n > 128 ? 2.0 : 2.125) * (star ? int(i != 0) : i);
+            f.span(kAtom_x)[i] = i == n ? 1 : 2 + (n > 128 ? 2.0 : 2.125) * (star ? static_cast<int>(i != 0) : i);
             f.span(kAtom_y)[i] = i == n ? 3 : 2;
-            f.span(minimizer::kAtomFixed)[i] = i == n;
+            f.span(minimizer::kAtomFixed)[i] = static_cast<int>(i == n);
         }
         f.clear_tag_index();
         f.rebuild_tag_index(0, n + 1);
@@ -76,8 +76,10 @@ TEST(ProjectedGradient, LaunchMatchesCpuTangentOnDimerChainAndSparseTree)
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
                 compare(f.span(key)[i], device.span(key)[i]);
             for (auto key : {minimizer::kDistanceReaction, minimizer::kProjectedGradient})
+            {
                 for (int d = 0; d < 3; ++d)
                     compare(f.span(key)(i, d), device.span(key)(i, d));
+            }
         }
     }
 }
@@ -94,7 +96,7 @@ TEST(ProjectedGradient, LaunchRestoresPhysicalStateAfterRejectedTrial)
         f.span(kAtom_type)[i] = 0;
         f.span(kAtom_x)[i] = 4 + 2 * i;
         f.span(kAtom_image)(i, 0) = i + 1;
-        f.span(minimizer::kAtomFixed)[i] = i == 2;
+        f.span(minimizer::kAtomFixed)[i] = static_cast<int>(i == 2);
     }
     f.clear_tag_index();
     f.rebuild_tag_index(0, 3);

@@ -29,8 +29,10 @@ TEST(KineticEnergy, LaunchSumsKineticEnergyAndSixStressComponents)
     double expected[7] = {};
     for (int i = 0; i < host.nlocal(); ++i)
     {
-        const double m = 1 + i % 3, x = (i % 5 - 2) * 0.125;
-        const double y = (i % 7 - 3) * 0.25, z = (i % 11 - 5) * 0.5;
+        const double m = 1 + i % 3;
+        const double x = (i % 5 - 2) * 0.125;
+        const double y = (i % 7 - 3) * 0.25;
+        const double z = (i % 11 - 5) * 0.5;
         host.span(kAtom_mass)[i] = m;
         host.span(kAtom_vx)[i] = x;
         host.span(kAtom_vy)[i] = y;

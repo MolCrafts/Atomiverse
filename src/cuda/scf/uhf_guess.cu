@@ -42,7 +42,8 @@ __global__ void publish_minao_spin_density(const double* total, double* alpha, d
     const int k = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (k >= n * n || status[0] || status[1])
         return;
-    const int i = k % n, j = k / n;
+    const int i = k % n;
+    const int j = k / n;
     // CPU symmetrizes P then halves it for each spin. Read an immutable
     // temporary so the transpose reads cannot race with density publication.
     const double value = 0.25 * (total[k] + total[j + i * n]);
@@ -56,8 +57,10 @@ __global__ void publish_minao_spin_density(const double* total, double* alpha, d
 __global__ void retain_minao_error(const int* status, int* first_error)
 {
     for (int i = 0; i < 3; ++i)
+    {
         if (!*first_error)
             *first_error = status[i];
+    }
 }
 
 } // namespace
@@ -135,8 +138,10 @@ void UhfMinaoGuess::build(const SCFWorkspace& ws, cudaStream_t stream)
         if (potrf_size_ < 0)
             throw std::runtime_error("CUDA UHF MINAO: invalid solver workspace");
         if (potrf_size_)
+        {
             ATV_CUDA_CHECK(
                 ATV::cuda::device_malloc(&potrf_work_, static_cast<std::size_t>(potrf_size_) * sizeof(double)));
+        }
         // Normalization, factorization, then solve or density.
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_status_, 3 * sizeof(int)));
         ATV_CUDA_CHECK(cudaMemsetAsync(d_status_, 0, 3 * sizeof(int), stream));
@@ -176,7 +181,8 @@ void UhfMinaoGuess::seed(const SCFWorkspace& ws, prec_t* beta_density, cudaStrea
     weight_minao_columns<<<cuda::grid_size(n_ * m_, threads), threads, 0, stream>>>(scaled_, projected_, occupation_,
                                                                                     n_, m_);
     ATV_CUDA_CHECK(cudaGetLastError());
-    const double one = 1, zero = 0;
+    const double one = 1;
+    const double zero = 0;
     // The Cholesky factor is dead after potrs, so reuse its matrix storage
     // for P_total rather than materializing another nAO^2 temporary.
     check_blas(cublasDgemm(blas_, CUBLAS_OP_N, CUBLAS_OP_T, n_, n_, m_, &one, scaled_, n_, projected_, n_, &zero,

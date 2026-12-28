@@ -32,6 +32,6 @@ void BondClass2::build(const BuildContext& ctx) { state_->build(rows_, tuples(ct
 
 void BondClass2::compute(const LaunchContext& ctx) { state_->launch(ctx, tuples(ctx.frame), EnergyKind::Bond); }
 
-void BondClass2::destroy(const DestroyContext&) { state_->release(); }
+void BondClass2::destroy(const DestroyContext& /*ctx*/) { state_->release(); }
 
 } // namespace ATV::cuda

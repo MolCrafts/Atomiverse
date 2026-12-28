@@ -7,12 +7,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
-namespace ATV
-{
-
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 namespace
@@ -34,7 +29,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void kinetic_energy_st
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
 
-    acc_t my_ke = acc_t(0);
+    auto my_ke = static_cast<acc_t>(0);
     acc_t my_s[6] = {};
 #ifdef ATV_GPU_HIP
     const int stride = blockDim.x * gridDim.x;
@@ -59,12 +54,12 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void kinetic_energy_st
 #else
     if (i < n)
     {
-        acc_t m = static_cast<acc_t>(mass[i]);
-        acc_t vxi = static_cast<acc_t>(vx[i]);
-        acc_t vyi = static_cast<acc_t>(vy[i]);
-        acc_t vzi = static_cast<acc_t>(vz[i]);
+        auto m = static_cast<acc_t>(mass[i]);
+        auto vxi = static_cast<acc_t>(vx[i]);
+        auto vyi = static_cast<acc_t>(vy[i]);
+        auto vzi = static_cast<acc_t>(vz[i]);
         acc_t v2 = vxi * vxi + vyi * vyi + vzi * vzi;
-        my_ke = acc_t(0.5) * mvv2e * m * v2;
+        my_ke = static_cast<acc_t>(0.5) * mvv2e * m * v2;
         if (stress_kinetic != nullptr)
         {
             my_s[0] = m * vxi * vxi; // xx
@@ -80,7 +75,7 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void kinetic_energy_st
     ::cuda::std::array<acc_t, 7> vals = {my_ke, my_s[0], my_s[1], my_s[2], my_s[3], my_s[4], my_s[5]};
 
     using Reduce = cub::BlockReduce<::cuda::std::array<acc_t, 7>, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage reduction;
+    __shared__ Reduce::TempStorage reduction;
     const auto out = Reduce(reduction).Reduce(vals, SumComponents<acc_t, 7>{});
     if (threadIdx.x == 0)
     {
@@ -98,11 +93,11 @@ __global__ __launch_bounds__(ATV::cuda::kDefaultBlock, 4) void kinetic_energy_st
 
 void KineticEnergy::launch(const LaunchContext& ctx)
 {
-    auto stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     int n = ctx.frame.n_atoms();
     int block = cuda::kDefaultBlock;
-    int grid = cuda::grid_size(static_cast<int>(n));
+    int grid = cuda::grid_size(n);
 #ifdef ATV_GPU_HIP
     // Each block atomically adds to the same seven words. Grid-stride
     // accumulation keeps those updates bounded as the atom count grows.
@@ -117,6 +112,4 @@ void KineticEnergy::launch(const LaunchContext& ctx)
         static_cast<acc_t>(ctx.runtime.units.kinetic_energy.scale()), n);
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

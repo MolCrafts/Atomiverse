@@ -50,8 +50,11 @@ struct DeviceInput
         ws.natm = static_cast<int>(cpu.atoms.size());
         ws.n_prim = 3;
         const int n = ws.n;
-        std::vector<double> alpha(n * 3), coefficient(n * 3);
-        std::vector<int> angular(n), ao(n), cart(n);
+        std::vector<double> alpha(n * 3);
+        std::vector<double> coefficient(n * 3);
+        std::vector<int> angular(n);
+        std::vector<int> ao(n);
+        std::vector<int> cart(n);
         for (int i = 0; i < n; ++i)
         {
             const auto& shell = cpu.shells[i];
@@ -106,20 +109,30 @@ struct DeviceInput
     void refresh(const cpu::scf::internal::IntegralWorkspace& cpu)
     {
         const int n = ws.n;
-        std::vector<double> S(n * n), centers(n * 3), pos(cpu.atoms.size() * 3);
+        std::vector<double> S(n * n);
+        std::vector<double> centers(n * 3);
+        std::vector<double> pos(cpu.atoms.size() * 3);
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i < n; ++i)
                 S[i + j * n] = cpu.S(i, j);
+        }
         for (int i = 0; i < n; ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 centers[i * 3 + d] = cpu.shells[i].center[d];
+        }
         for (std::size_t a = 0; a < cpu.atoms.size(); ++a)
+        {
             for (int d = 0; d < 3; ++d)
                 pos[a * 3 + d] = cpu.atoms[a].pos[d];
+        }
         for (const auto& item : {std::make_pair(ws.S, &S), std::make_pair(ws.d_shell_center, &centers),
                                  std::make_pair(ws.d_atom_pos, &pos)})
+        {
             ATV_CUDA_CHECK(cudaMemcpyAsync(item.first, item.second->data(), item.second->size() * sizeof(double),
                                            cudaMemcpyHostToDevice, stream));
+        }
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     }
 
@@ -149,15 +162,18 @@ void expect_projection(DeviceInput& input, cuda::scf::internal::UhfMinaoGuess& g
 {
     const auto reference = cpu::scf::build_minao_density(cpu);
     ASSERT_EQ(input.seed(guess, input.beta), 0);
-    const auto alpha = input.read(input.ws.P), beta = input.read(input.beta);
+    const auto alpha = input.read(input.ws.P);
+    const auto beta = input.read(input.beta);
     ASSERT_EQ(alpha, beta);
     ASSERT_EQ(input.seed(guess, nullptr), 0);
     const auto total = input.read(input.ws.P);
     for (std::size_t k = 0; k < total.size(); ++k)
         EXPECT_NEAR(total[k], 2 * alpha[k], 4e-12);
     for (int j = 0; j < input.ws.n; ++j)
+    {
         for (int i = 0; i < input.ws.n; ++i)
             EXPECT_NEAR(alpha[i + j * input.ws.n], 0.5 * reference(i, j), 2e-12) << "row=" << i << " col=" << j;
+    }
 }
 
 TEST(UhfMinaoGuess, SeedMatchesCpuProjectionForSupportedElements)
@@ -182,7 +198,7 @@ TEST(UhfMinaoGuess, SeedMatchesCpuProjectionForSupportedElements)
 
 TEST(UhfMinaoGuess, SeedReusesSetupForChangedGeometryAndNeutralAtomicOccupations)
 {
-    for (const std::vector<int> z : {std::vector<int>{8, 1}, {8, 8}, {2, 1}, {3, 1}, {4, 1}, {5, 1}})
+    for (const std::vector<int>& z : {std::vector<int>{8, 1}, {8, 8}, {2, 1}, {3, 1}, {4, 1}, {5, 1}})
     {
         auto frame = geometry(z, {0.13, -0.21, 0.37, 1.62, 0.49, -1.13});
         cpu::scf::internal::IntegralWorkspace cpu{frame, cpu::scf::BasisSet::STO3G, /*charge=*/1};
@@ -259,7 +275,8 @@ TEST(UhfMinaoGuess, SeedKeepsCoreHamiltonianStartForUnsupportedElement)
     EXPECT_NE(::testing::internal::GetCapturedStdout().find("MINAO unavailable for Z=10, using Hcore"),
               std::string::npos);
     guess.build(input.ws, input.stream);
-    const double alpha = 0.75, beta = 0.25;
+    const double alpha = 0.75;
+    const double beta = 0.25;
     ATV_CUDA_CHECK(cudaMemcpyAsync(input.ws.P, &alpha, sizeof(double), cudaMemcpyHostToDevice, input.stream));
     ATV_CUDA_CHECK(cudaMemcpyAsync(input.beta, &beta, sizeof(double), cudaMemcpyHostToDevice, input.stream));
     EXPECT_EQ(input.seed(guess, input.beta), 0);

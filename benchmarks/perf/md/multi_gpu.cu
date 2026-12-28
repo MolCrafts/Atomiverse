@@ -43,7 +43,9 @@ cpu::Frame make_bonded_grid()
     const double sp = kL / kSide;
     int idx = 0;
     for (int ix = 0; ix < kSide; ++ix)
+    {
         for (int iy = 0; iy < kSide; ++iy)
+        {
             for (int iz = 0; iz < kSide; ++iz)
             {
                 f.span(kAtom_x)[idx] = (ix + 0.5) * sp;
@@ -55,10 +57,13 @@ cpu::Frame make_bonded_grid()
                 f.span(kAtom_tag)[idx] = idx;
                 ++idx;
             }
+        }
+    }
     // add_bond/add_angle resolve tags through the tag→local map.
     f.rebuild_tag_index(0, f.nlocal());
     auto tag_of = [](int ix, int iy, int iz) { return (ix * kSide + iy) * kSide + iz; };
     for (int iy = 0; iy < kSide; ++iy)
+    {
         for (int iz = 0; iz < kSide; ++iz)
         {
             for (int ix = 0; ix < kSide - 1; ++ix)
@@ -66,9 +71,12 @@ cpu::Frame make_bonded_grid()
             for (int ix = 1; ix < kSide - 1; ++ix)
                 f.add_angle(tag_of(ix - 1, iy, iz), tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz), 0);
             for (int ix = 1; ix < kSide - 2; ++ix)
+            {
                 f.add_dihedral(tag_of(ix - 1, iy, iz), tag_of(ix, iy, iz), tag_of(ix + 1, iy, iz),
                                tag_of(ix + 2, iy, iz), 0);
+            }
         }
+    }
     f.build_special_list();
     return f;
 }
@@ -86,9 +94,14 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     int visible = 0;
     ATV_CUDA_CHECK(cudaGetDeviceCount(&visible));
     if (gpus < 1 || visible < gpus)
+    {
         throw UsageError("md.multi-gpu-force: --param gpus=" + std::to_string(gpus) +
                          " needs that many visible GPUs, found " + std::to_string(visible));
-    const std::vector<double> K{100.0}, r0{2.0}, aK{50.0}, aT{109.5 * 3.14159265358979323846 / 180.0};
+    }
+    const std::vector<double> K{100.0};
+    const std::vector<double> r0{2.0};
+    const std::vector<double> aK{50.0};
+    const std::vector<double> aT{109.5 * 3.14159265358979323846 / 180.0};
     const std::vector<std::array<double, 5>> dC{{1.0, 0.5, -0.3, 0.2, 0.1}};
     auto g = make_bonded_grid();
 
@@ -124,6 +137,7 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     eval.set_evaluator(cpu::BondHarmonic{K, r0});
     eval.set_evaluator(cpu::AngleHarmonic{aK, aT});
     std::vector<std::vector<double>> dcpu;
+    dcpu.reserve(dC.size());
     for (const auto& c : dC)
         dcpu.emplace_back(c.begin(), c.end());
     eval.set_evaluator(cpu::DihedralMultiHarmonic{dcpu});
@@ -131,7 +145,8 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     eval.run(ref);
     // Both frames keep the global tag order of the input (gather_forces
     // writes by tag; the CPU twin is evaluated on an unsorted copy).
-    std::vector<double> by_tag_gpu(3 * g.nlocal()), by_tag_ref(3 * g.nlocal());
+    std::vector<double> by_tag_gpu(3 * g.nlocal());
+    std::vector<double> by_tag_ref(3 * g.nlocal());
     double fmax = 0;
     for (int i = 0; i < g.nlocal(); ++i)
     {
@@ -148,8 +163,10 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     }
     std::size_t worst = 0;
     for (std::size_t k = 0; k < by_tag_gpu.size(); ++k)
+    {
         if (!(std::abs(by_tag_gpu[k] - by_tag_ref[k]) <= std::abs(by_tag_gpu[worst] - by_tag_ref[worst])))
             worst = k;
+    }
     s.check_cpu_twin("max_force", by_tag_gpu[worst], by_tag_ref[worst], twin::force_rtol() * std::max(fmax, 1.0), 0.0,
                      "eps/sigma", twin::kWhy);
 }

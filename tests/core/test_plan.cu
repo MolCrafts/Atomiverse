@@ -20,8 +20,8 @@ class DummyComponent : public cuda::Component
   public:
     DummyComponent(std::string n) : name_(std::move(n)) {}
 
-    std::string name() const override { return name_; }
-    void launch(const cuda::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return name_; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override {}
 
   private:
     std::string name_;

@@ -83,10 +83,16 @@ TEST_F(RpaDevice, DirectRpaMatchesCpuForUnequalPairStrides)
     // Symmetric rank-one Coulomb tensor, invariant under axis reversal.
     xt::xtensor<double, 4> ao = xt::zeros<double>({n, n, n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                     ao(i, j, k, l) = (1 + i + j) * (1 + k + l) / 256.;
+            }
+        }
+    }
     const cpu::internal::OrbitalHessian h{det, ao};
     const auto reference = h.direct_rpa(cpu::internal::Channel::singlet, 0.);
     c.assign(columns.begin(), columns.end());

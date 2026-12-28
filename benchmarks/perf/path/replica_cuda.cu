@@ -23,8 +23,8 @@ class InteriorStep final : public gpu::Optimizer, public gpu::BandOperation
 
   public:
     InteriorStep(int atoms, int budget) : atoms_(atoms), budget_(budget) {}
-    std::string name() const override { return "interior_step"; }
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "interior_step"; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
     void launch(const gpu::LaunchContext& ctx) override
     {
         auto band = *ctx.runtime.replicas;

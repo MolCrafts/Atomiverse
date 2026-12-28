@@ -42,7 +42,10 @@ void PairCoulCut::invalidate_inputs(InputChange changes, const BuildContext& ctx
         state_->tiles.gather(static_cast<cudaStream_t>(ctx.runtime.stream));
 }
 
-void PairCoulCut::destroy(const DestroyContext&) { state_->tiles.destroy(); }
+void PairCoulCut::destroy(const DestroyContext& /*ctx*/) { state_->tiles.destroy(); }
 
-void PairCoulCut::compute(const LaunchContext& ctx) { state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_)); }
+void PairCoulCut::compute(const LaunchContext& ctx)
+{
+    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+}
 } // namespace ATV::cuda

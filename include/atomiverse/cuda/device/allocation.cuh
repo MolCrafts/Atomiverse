@@ -19,9 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Device allocations counted while an `AllocationScope` was open.
@@ -43,7 +41,7 @@ inline thread_local AllocationTally* allocation_tally = nullptr;
 /// @param bytes Size [B].
 /// @return The `cudaMalloc` status.
 template <typename T>
-cudaError_t device_malloc(T** ptr, std::size_t bytes)
+static cudaError_t device_malloc(T** ptr, std::size_t bytes)
 {
     const cudaError_t status = cudaMalloc(reinterpret_cast<void**>(ptr), bytes);
     if (status == cudaSuccess && detail::allocation_tally)
@@ -82,5 +80,4 @@ class AllocationScope
     AllocationTally* outer_;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

@@ -47,16 +47,22 @@ __global__ void contract(int shells, const double* q, const double* gamma, const
         }
     }
     if constexpr (energy)
+    {
         for (int j = t; j < n; j += kDefaultBlock)
             value += p[i * n + j] * h0[i * n + j];
+    }
     __shared__ typename Sum::TempStorage buffer;
     const double total = Sum(buffer).Sum(value);
     if (!t)
     {
         if constexpr (energy)
+        {
             atomicAdd(result, total);
+        }
         else
+        {
             result[i] = total;
+        }
     }
 }
 

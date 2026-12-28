@@ -51,7 +51,8 @@ __global__ __launch_bounds__(kDefaultBlock) void class2_tuples_k(
 {
     using T = potentials::class2::Tuple<Row>;
     using potentials::class2::Vec;
-    constexpr int A = T::kAtoms, L = T::kLegs;
+    constexpr int A = T::kAtoms;
+    constexpr int L = T::kLegs;
     const Box box = box_arg.current();
     const int idx = blockIdx.x * blockDim.x + threadIdx.x;
     // Tail lanes contribute zero and still join the block reduction.
@@ -67,8 +68,11 @@ __global__ __launch_bounds__(kDefaultBlock) void class2_tuples_k(
 #pragma unroll
         for (int l = 0; l < L; ++l)
         {
-            const int i = atom[T::end(l)], j = atom[T::near(l)];
-            double dx = double(x[i]) - double(x[j]), dy = double(y[i]) - double(y[j]), dz = double(z[i]) - double(z[j]);
+            const int i = atom[T::end(l)];
+            const int j = atom[T::near(l)];
+            double dx = double(x[i]) - double(x[j]);
+            double dy = double(y[i]) - double(y[j]);
+            double dz = double(z[i]) - double(z[j]);
             box.min_image(dx, dy, dz);
             leg[l] = {dx, dy, dz};
         }
@@ -80,15 +84,16 @@ __global__ __launch_bounds__(kDefaultBlock) void class2_tuples_k(
 #pragma unroll
             for (int l = 0; l < L; ++l)
             {
-                const Vec d = leg[l], f = term.f[l];
+                const Vec d = leg[l];
+                const Vec f = term.f[l];
                 force[T::end(l)] = force[T::end(l)] + f;
                 force[T::near(l)] = force[T::near(l)] - f;
-                sums[1] += acc_t(d.x * f.x);
-                sums[2] += acc_t(d.y * f.y);
-                sums[3] += acc_t(d.z * f.z);
-                sums[4] += acc_t(d.x * f.y);
-                sums[5] += acc_t(d.x * f.z);
-                sums[6] += acc_t(d.y * f.z);
+                sums[1] += static_cast<acc_t>(d.x * f.x);
+                sums[2] += static_cast<acc_t>(d.y * f.y);
+                sums[3] += static_cast<acc_t>(d.z * f.z);
+                sums[4] += static_cast<acc_t>(d.x * f.y);
+                sums[5] += static_cast<acc_t>(d.x * f.z);
+                sums[6] += static_cast<acc_t>(d.y * f.z);
             }
         }
         else
@@ -114,9 +119,11 @@ __global__ __launch_bounds__(kDefaultBlock) void class2_tuples_k(
             if (energy)
                 energy.add(out[0]);
             if (stress != nullptr)
+            {
 #pragma unroll
                 for (int c = 0; c < 6; ++c)
                     atomicAdd(&stress[c], out[c + 1]);
+            }
         }
     }
     adds.check(fault);
@@ -145,10 +152,12 @@ class Class2Tuples
             span = std::max(span, r.type_id + 1);
         std::vector<int> row_of(static_cast<std::size_t>(span), -1);
         for (std::size_t k = 0; k < rows.size(); ++k)
-            row_of[static_cast<std::size_t>(rows[k].type_id)] = int(k);
+            row_of[static_cast<std::size_t>(rows[k].type_id)] = static_cast<int>(k);
         for (int t : types)
+        {
             if (t < 0 || t >= span || row_of[static_cast<std::size_t>(t)] < 0)
                 throw std::invalid_argument(style + ": supply coefficients for topology type " + std::to_string(t));
+        }
         if (rows.empty())
             return;
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(&rows_, sizeof(Row) * rows.size()));

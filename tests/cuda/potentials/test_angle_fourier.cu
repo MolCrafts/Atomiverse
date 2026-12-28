@@ -22,8 +22,10 @@ TEST(AngleFourier, LaunchMatchesCpuOnWrappedChains)
     angle.destroy({input.context, input.frame});
     expect_only_term(result, frame, kEnergyAngle, kParity);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < frame.nlocal(); ++i)
             EXPECT_NEAR(result.span(key)[i], frame.span(key)[i], rel(frame.span(key)[i], kParity));
+    }
     for (int c = 0; c < 6; ++c)
         EXPECT_NEAR(result.meta.get(kStress)[c], frame.meta.get(kStress)[c], rel(frame.meta.get(kStress)[c], kParity));
 }

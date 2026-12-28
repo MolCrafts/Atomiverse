@@ -40,34 +40,43 @@ struct Site
 template <bool fill>
 __global__ void screen(Mesh m, const Site* sites, Offset count, Offset* scan, Offset* indices)
 {
-    Offset i = Offset(blockIdx.x) * block + threadIdx.x;
+    Offset i = static_cast<Offset>(blockIdx.x) * block + threadIdx.x;
     if (i >= count)
         return;
     if (fill && scan[i] == scan[i + 1])
         return;
-    int a = 0, end = m.n;
+    int a = 0;
+    int end = m.n;
     while (end - a > 1)
     {
         int mid = (a + end) / 2;
         if (sites[mid].first <= i)
+        {
             a = mid;
+        }
         else
+        {
             end = mid;
+        }
     }
     const auto& site = sites[a];
     Offset j = i - site.first;
-    int g = 0, stride = 1, parity = 0;
-    double frac[3], d[3], r2 = 0;
+    int g = 0;
+    int stride = 1;
+    int parity = 0;
+    double frac[3];
+    double d[3];
+    double r2 = 0;
     for (int k = 0; k < 3; ++k)
     {
         int n = m.dims[k];
-        int image = site.box.lo[k] + int(j % site.box.width[k]);
+        int image = site.box.lo[k] + static_cast<int>(j % site.box.width[k]);
         int x = (image % n + n) % n;
         j /= site.box.width[k];
         g += x * stride;
         stride *= n;
         parity |= x;
-        frac[k] = double(image) / n - site.box.pos[k];
+        frac[k] = static_cast<double>(image) / n - site.box.pos[k];
     }
     for (int k = 0; k < 3; ++k)
     {
@@ -82,8 +91,9 @@ __global__ void screen(Mesh m, const Site* sites, Offset count, Offset* scan, Of
     if (r > site.cutoff)
         return;
     double x = r / site.spacing;
-    int t = int(x);
-    auto left = site.table[t], right = site.table[t + 1];
+    int t = static_cast<int>(x);
+    auto left = site.table[t];
+    auto right = site.table[t + 1];
     double rho = left.rho + (x - t) * (right.rho - left.rho);
     if (!fill)
     {
@@ -111,8 +121,8 @@ __global__ void geometry(Mesh m, const Site* sites)
     int p = blockIdx.x * block + threadIdx.x;
     if (p >= m.np)
         return;
-    int a = int((sqrt(8. * p + 1) - 1) * .5);
-    int b = p - Offset(a) * (a + 1) / 2;
+    int a = static_cast<int>((sqrt(8. * p + 1) - 1) * .5);
+    int b = p - static_cast<Offset>(a) * (a + 1) / 2;
     m.a[p] = a;
     m.b[p] = b;
     m.c6[p] = ts::mixed_c6(sites[a].element, sites[b].element);
@@ -129,7 +139,7 @@ __global__ void geometry(Mesh m, const Site* sites)
 }
 __device__ double sum(double x)
 {
-    __shared__ typename Sum::TempStorage temp;
+    __shared__ Sum::TempStorage temp;
     double total = Sum(temp).Sum(x);
     __syncthreads();
     return total;
@@ -140,8 +150,8 @@ __device__ double sum(double x)
 __device__ void accumulate(const int* keys, Offset i, Offset size, double value, double* out)
 {
     using Warp = cub::WarpReduce<double, 32>;
-    __shared__ typename Warp::TempStorage temp[block / 32];
-    bool head = !(threadIdx.x % 32) || i >= size || keys[i] != keys[i - 1];
+    __shared__ Warp::TempStorage temp[block / 32];
+    bool head = ((threadIdx.x % 32) == 0u) || i >= size || keys[i] != keys[i - 1];
     double v = Warp(temp[threadIdx.x / 32]).HeadSegmentedSum(value, head);
     if (head && i < size)
         atomicAdd(out + keys[i], v);
@@ -149,7 +159,7 @@ __device__ void accumulate(const int* keys, Offset i, Offset size, double value,
 }
 __global__ void contributions(Mesh m)
 {
-    Offset i = Offset(blockIdx.x) * block + threadIdx.x;
+    Offset i = static_cast<Offset>(blockIdx.x) * block + threadIdx.x;
     double v = i < m.size ? m.weight[i] * m.density[m.grid[i]] : 0;
     accumulate(m.atom, i, m.size, v, m.volume);
 }
@@ -170,7 +180,7 @@ __global__ void start(Mesh m, cudaGraphConditionalHandle handle)
 {
     *m.shell = 0;
     *m.energy = 0;
-    cudaGraphSetConditional(handle, !*m.failed);
+    cudaGraphSetConditional(handle, static_cast<unsigned int>(!*m.failed));
 }
 // A cache entry holds unit-C6 moments only when damping is exactly saturated.
 // A new density may enlarge the radii, so test the bound again on every use.
@@ -179,22 +189,26 @@ __device__ double* moments(Mesh m, int p, int s, double radii)
     namespace d2 = ATV::pw::internal::d2;
     if (s >= m.capacity || (s - .5) * m.height < .94 * radii * (1 + d2::kSaturation / d2::kSteepness))
         return nullptr;
-    return m.cache + 10 * (Offset(s) * m.np + p);
+    return m.cache + 10 * (static_cast<Offset>(s) * m.np + p);
 }
 // Each face pair excludes edges already covered by earlier axes.
 __global__ void images(Mesh m)
 {
-    int p = blockIdx.x / m.tiles, a = m.a[p], b = m.b[p];
+    int p = blockIdx.x / m.tiles;
+    int a = m.a[p];
+    int b = m.b[p];
     int s = *m.shell;
-    Offset width = 2LL * s + 1, count = s ? 24LL * s * s + 2 : 1;
+    Offset width = 2LL * s + 1;
+    Offset count = s ? 24LL * s * s + 2 : 1;
     double radii = m.radius[a] + m.radius[b];
     auto* cache = moments(m, p, s, radii);
     int tile = blockIdx.x % m.tiles;
-    if ((cache && cache[0]) || Offset(tile) * block >= count)
+    if ((cache && (cache[0] != 0.0)) || static_cast<Offset>(tile) * block >= count)
         return;
     const ATV::pw::internal::d2::D2Pair scaled{cache ? 1. : m.c6[p] * m.ratio[a] * m.ratio[b], .94 * radii};
     double part[12] = {};
-    for (Offset i = Offset(tile) * block + threadIdx.x; i < count; i += Offset(m.tiles) * block)
+    for (Offset i = static_cast<Offset>(tile) * block + threadIdx.x; i < count;
+         i += static_cast<Offset>(m.tiles) * block)
     {
         int xyz[3] = {};
         if (s)
@@ -202,21 +216,23 @@ __global__ void images(Mesh m)
             Offset j = i / 2;
             for (int k = 0; k < 3; ++k)
             {
-                Offset u = width - (k > 0 ? 2 : 0), v = width - (k > 1 ? 2 : 0);
+                Offset u = width - (k > 0 ? 2 : 0);
+                Offset v = width - (k > 1 ? 2 : 0);
                 if (j >= u * v)
                 {
                     j -= u * v;
                     continue;
                 }
                 xyz[k] = (i & 1) ? s : -s;
-                xyz[k == 0 ? 1 : 0] = int(j % u) - s + (k > 0);
-                xyz[k == 2 ? 1 : 2] = int(j / u) - s + (k > 1);
+                xyz[k == 0 ? 1 : 0] = static_cast<int>(j % u) - s + static_cast<int>(k > 0);
+                xyz[k == 2 ? 1 : 2] = static_cast<int>(j / u) - s + static_cast<int>(k > 1);
                 break;
             }
         }
         if (a == b && (xyz[0] ? xyz[0] : xyz[1] ? xyz[1] : xyz[2]) <= 0)
             continue;
-        double d[3], r2 = 0;
+        double d[3];
+        double r2 = 0;
         for (int k = 0; k < 3; ++k)
         {
             d[k] = m.offset[k][p];
@@ -243,7 +259,7 @@ __global__ void images(Mesh m)
     {
         double v = sum(part[k]);
         if (!threadIdx.x)
-            atomicAdd(m.partial + Offset(k) * m.np + p, v);
+            atomicAdd(m.partial + static_cast<Offset>(k) * m.np + p, v);
     }
 }
 __global__ void combine(Mesh m)
@@ -251,18 +267,20 @@ __global__ void combine(Mesh m)
     int p = blockIdx.x * block + threadIdx.x;
     if (p < m.np)
     {
-        int a = m.a[p], b = m.b[p], s = *m.shell;
+        int a = m.a[p];
+        int b = m.b[p];
+        int s = *m.shell;
         auto* cache = moments(m, p, s, m.radius[a] + m.radius[b]);
         double c6 = m.c6[p] * m.ratio[a] * m.ratio[b];
-        if (cache && !cache[0])
+        if (cache && (cache[0] == 0.0))
         {
             cache[0] = m.partial[p];
             for (int k = 3; k < 12; ++k)
-                cache[k - 2] = m.partial[Offset(k) * m.np + p];
+                cache[k - 2] = m.partial[static_cast<Offset>(k) * m.np + p];
         }
         for (int k = 0; k < 12; ++k)
         {
-            Offset j = Offset(k) * m.np + p;
+            Offset j = static_cast<Offset>(k) * m.np + p;
             double v = m.partial[j];
             if (cache)
             {
@@ -286,7 +304,7 @@ __global__ void advance(Mesh m, cudaGraphConditionalHandle handle)
     if (!isfinite(*m.energy) || s >= 619925131)
         *m.failed = 1;
     *m.shell = s + 1;
-    cudaGraphSetConditional(handle, !*m.failed && (!s || fabs(e) > m.tolerance));
+    cudaGraphSetConditional(handle, static_cast<unsigned int>(!*m.failed && ((s == 0) || fabs(e) > m.tolerance)));
 }
 #endif
 __global__ void gather_pairs(Mesh m)
@@ -294,12 +312,13 @@ __global__ void gather_pairs(Mesh m)
     int p = blockIdx.x * block + threadIdx.x;
     if (p >= m.np)
         return;
-    int a = m.a[p], b = m.b[p];
+    int a = m.a[p];
+    int b = m.b[p];
     atomicAdd(m.adjoint + a, m.pair[m.np + p]);
     atomicAdd(m.adjoint + b, m.pair[2LL * m.np + p]);
     for (int k = 0; k < 9; ++k)
     {
-        double x = m.pair[Offset(k + 3) * m.np + p];
+        double x = m.pair[static_cast<Offset>(k + 3) * m.np + p];
         atomicAdd(m.site + k * m.n + a, x);
         if (k < 3)
             atomicAdd(m.site + k * m.n + b, -x);
@@ -307,7 +326,7 @@ __global__ void gather_pairs(Mesh m)
 }
 __global__ void potential(Mesh m)
 {
-    Offset i = Offset(blockIdx.x) * block + threadIdx.x;
+    Offset i = static_cast<Offset>(blockIdx.x) * block + threadIdx.x;
     Offset j = i < m.size ? m.order[i] : 0;
     double v = i < m.size ? m.adjoint[m.atom[j]] * m.q[j] : 0;
     accumulate(m.sorted_grid, i, m.size, v, m.u);
@@ -322,11 +341,12 @@ __global__ void correction_energy(Mesh m)
 __global__ void finalize(Mesh m) { *m.delta = *m.failed ? NAN : *m.energy - m.dv * (*m.delta); }
 __global__ void response(Mesh m)
 {
-    Offset i = Offset(blockIdx.x) * block + threadIdx.x;
+    Offset i = static_cast<Offset>(blockIdx.x) * block + threadIdx.x;
     double terms[9] = {};
     if (i < m.size)
     {
-        int a = m.atom[i], g = m.grid[i];
+        int a = m.atom[i];
+        int g = m.grid[i];
         double r2 = 0;
         for (int k = 0; k < 3; ++k)
             r2 += m.dx[k][i] * m.dx[k][i];
@@ -350,13 +370,16 @@ __global__ void publish_terms(Mesh m, double* force, double* virial)
     if (i >= m.n)
         return;
     if (force)
+    {
         for (int k = 0; k < 3; ++k)
         {
             force[3 * i + k] += m.site[k * m.n + i];
             atomicAdd(m.drift + k, force[3 * i + k]);
         }
+    }
     constexpr int index[] = {0, 1, 2, 4, 5, 8};
     if (virial)
+    {
         for (int k = 0; k < 6; ++k)
         {
             int j = index[k];
@@ -365,13 +388,16 @@ __global__ void publish_terms(Mesh m, double* force, double* virial)
             if (j % 4)
                 atomicAdd(virial + 3 * (j % 3) + j / 3, x);
         }
+    }
 }
 __global__ void center(Mesh m, double* force)
 {
     int i = blockIdx.x * block + threadIdx.x;
     if (i < m.n)
+    {
         for (int k = 0; k < 3; ++k)
             force[3 * i + k] -= m.drift[k] / m.n;
+    }
 }
 } // namespace
 struct TsDispersion::Storage
@@ -410,7 +436,7 @@ struct TsDispersion::Storage
     {
         if (host)
             cudaFreeHost(host);
-        for (auto p : allocations)
+        for (auto* p : allocations)
             cudaFree(p);
     }
 };
@@ -427,14 +453,16 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
     m.dims[0] = setup.gv0.nx;
     m.dims[1] = setup.gv0.ny;
     m.dims[2] = setup.gv0.nz;
-    Offset grid = Offset(m.dims[0]) * m.dims[1] * m.dims[2];
+    Offset grid = static_cast<Offset>(m.dims[0]) * m.dims[1] * m.dims[2];
     if (m.n <= 0 || !(frame.box.volume() > 0) || grid <= 0 || !(tolerance > 0) || !std::isfinite(tolerance))
+    {
         throw std::invalid_argument("PW TS requires atoms, periodic grid and "
                                     "positive finite tolerance");
-    if (grid > INT_MAX || Offset(m.n) * (m.n + 1LL) / 2 > INT_MAX)
+    }
+    if (grid > INT_MAX || static_cast<Offset>(m.n) * (m.n + 1LL) / 2 > INT_MAX)
         throw std::length_error("TS grid overflow");
     m.nr = grid;
-    m.np = Offset(m.n) * (m.n + 1) / 2;
+    m.np = static_cast<Offset>(m.n) * (m.n + 1) / 2;
     m.dv = ions.vol_bohr / grid;
     m.reduced = ions.vol_bohr;
     m.tolerance = tolerance;
@@ -455,7 +483,8 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
         tables.push_back(d.upload(profiles.back().table));
     }
     std::vector<Site> sites(m.n);
-    std::vector<double> free, radius;
+    std::vector<double> free;
+    std::vector<double> radius;
     Offset count = 0;
     double max_c6 = 0;
     for (int a = 0; a < m.n; ++a)
@@ -473,7 +502,7 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
         radius.push_back(site.element.radius);
         site.box = profile.cutoff_box(frame.box, ions.positions[a], m.dims);
         const auto& width = site.box.width;
-        count += Offset(width[0]) * width[1] * width[2];
+        count += static_cast<Offset>(width[0]) * width[1] * width[2];
     }
     if (!count || count >= INT_MAX)
         throw std::length_error("PW TS invalid cutoff box capacity");
@@ -508,7 +537,7 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
     auto* temp = d.allocate<char>(bytes);
     ATV_CUDA_CHECK(cub::DeviceScan::ExclusiveSum(temp, bytes, scan, scan, int(count + 1), stream));
     geometry<<<(m.np - 1) / block + 1, block, 0, stream>>>(m, device_sites);
-    Offset size;
+    Offset size = 0;
     ATV_CUDA_CHECK(cudaMemcpyAsync(&size, scan + count, sizeof(size), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     m.blocks = std::max<Offset>(1, (size + block - 1) / block);
@@ -533,15 +562,16 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
     auto* sort_temp = sort_bytes <= bytes ? temp : d.allocate<char>(sort_bytes);
     ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(sort_temp, sort_bytes, m.grid, m.sorted_grid, indices, m.order,
                                                    int(size), 0, 32, stream));
-    int failed;
+    int failed = 0;
     ATV_CUDA_CHECK(cudaMemcpyAsync(&failed, m.failed, sizeof(int), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (failed)
         throw std::invalid_argument("PW TS: nonpositive promolecule density");
     // Capacity only. Larger shells still traverse every image by grid stride.
     double estimate = 2 + std::ceil(std::pow(26 * max_c6 * m.np / (tolerance * std::pow(m.height, 6)), .25));
-    m.capacity = int(std::min(estimate, double((64LL << 20) / (10 * sizeof(double) * m.np))));
-    m.tiles = int(std::min(ceil((24 * estimate * estimate + 2) / block), double(std::max(1, 65536 / m.np))));
+    m.capacity = static_cast<int>(std::min(estimate, static_cast<double>((64LL << 20) / (10 * sizeof(double) * m.np))));
+    m.tiles = static_cast<int>(
+        std::min(ceil((24 * estimate * estimate + 2) / block), static_cast<double>(std::max(1, 65536 / m.np))));
     size_t entries = 10LL * m.capacity * m.np;
     m.cache = d.allocate<double>(entries);
     ATV_CUDA_CHECK(cudaMemsetAsync(m.cache, 0, entries * sizeof(double), stream));
@@ -559,11 +589,11 @@ double* TsDispersion::evaluate(double* valence)
 #if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
     auto& d = *data_;
     auto m = d.m;
-    auto stream = d.stream;
+    auto* stream = d.stream;
     cudaGraph_t graph{};
     cudaStreamCaptureStatus status;
     ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &graph));
-    cudaGraphConditionalHandle handle;
+    cudaGraphConditionalHandle handle = 0;
     ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, graph, 0, cudaGraphCondAssignDefault));
     ATV_CUDA_CHECK(cudaMemcpyAsync(m.density, valence, m.nr * sizeof(double), cudaMemcpyDeviceToDevice, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(m.failed, 0, sizeof(int), stream));
@@ -582,7 +612,7 @@ double* TsDispersion::evaluate(double* valence)
     params.conditional.type = cudaGraphCondTypeWhile;
     params.conditional.handle = handle;
     params.conditional.size = 1;
-    cudaGraphNode_t node;
+    cudaGraphNode_t node = nullptr;
     ATV_CUDA_CHECK(cudaGraphAddNode(&node, graph, deps.data(), nullptr, count, &params));
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
                                                  cudaStreamCaptureModeThreadLocal));
