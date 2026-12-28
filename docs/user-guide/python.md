@@ -755,6 +755,45 @@ For example, it skips the M–M interaction when the O–O distance is at
 least `cut_coul + 2 * qdist` (9.30 Å here). Increasing the neighbor skin
 cannot change this internal check.
 
+### Implicit TIP4P with periodic PPPM
+
+Reuse the two-water frame above, including its bonds. Install both terms
+on a fresh local evaluator. The mesh copies the equilibrium geometry,
+type IDs and Ewald splitting from the pair. The driver checks that both
+terms use the same charge positions and splitting.
+
+```python
+from atomiverse import longrange
+
+pair = av.PairLJCutTip4pLong(
+    1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365,
+    cut_lj=9, cut_coul=10, g=0.4, shift=True,
+    lj_weights=(0, 0, 0), coul_weights=(0, 0, 0),
+)
+sim = av.Evaluate(device="cpu", units="real")
+sim.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), 1.0))
+sim.set_evaluator(pair)
+sim.set_evaluator(longrange.KSpacePPPMTip4p(pair, (32, 32, 32), order=5))
+sim.run(frame)
+print(frame.meta["energy"], pair.lj_energy, pair.coul_energy)
+```
+
+For local MD, replace the `av.Evaluate` line with
+`sim = av.MD(dt=1.0, device="cpu", units="real")` and call
+`sim.run(frame, 0)` for the initial forces. Keep both registrations and
+the same neighbor list. For positive step counts, supply the bonded
+forces or constraints needed to maintain the water geometry.
+
+Use a fully periodic box, including tilted cells. Supply the splitting
+`g` in inverse run lengths and the mesh in grid points. The LJ shift
+defaults to true. Each weight tuple defaults to three ones and controls
+1–2, 1–3 and 1–4 interactions separately. A zero Coulomb weight keeps the
+correction for the mesh interaction. The same equilibrium reach assumption
+as for cutoff water applies. Each oxygen keeps its charge column and its
+two consecutive hydrogen tags. No massless atom is added. For diagnostics
+only, set `isolated=True` on the pair and register just the pair or just
+the mesh to obtain that part's energy, forces and virial.
+
 ## Periodic Lennard-Jones dispersion
 
 Use `PairLJPME` with the `kspace` module for unshifted 12–6 Lennard-Jones

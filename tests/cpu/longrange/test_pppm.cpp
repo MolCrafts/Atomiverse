@@ -32,6 +32,7 @@
 #include "atomiverse/cpu/longrange/pme.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #include "atomiverse/cpu/potentials/coul_long.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_long.h"
 
 #include "core/pppm_lammps_reference.h"
 #include "cpu/longrange/kspace_test_helpers.h"
@@ -362,4 +363,17 @@ TEST(Pppm, PppmSelectMeshArmUsesBrickSubgroupForFewerFftRanks) {
 TEST(Pppm, PppmSelectMeshArmRejectsMoreFftRanksThanProcesses) {
     EXPECT_THROW(cpu::pppm_select_mesh_arm(32, 16, 32), std::invalid_argument);
     EXPECT_THROW(cpu::pppm_select_mesh_arm(32, 4, 8), std::invalid_argument);
+}
+
+TEST(KSpacePPPM, ConstructorCopiesImplicitChargeMapAcrossMove) {
+    ATV::cpu::KSpacePPPM mesh(
+        ATV::cpu::PairLJCutTip4pLong{1, 2, .15, .9572, 1.8, 1, 3, 5, 6, .4},
+        {16, 16, 16});
+    ATV::cpu::KSpacePPPM moved(std::move(mesh));
+    auto split = moved.long_range_contract();
+    EXPECT_DOUBLE_EQ(split.alpha, .4);
+    EXPECT_EQ(split.sites.oxygen, 1);
+    EXPECT_EQ(split.sites.hydrogen, 2);
+    EXPECT_DOUBLE_EQ(split.sites.bisector, .15 / (.9572 * std::cos(.9)));
+    EXPECT_TRUE(moved.requires_tag_index());
 }

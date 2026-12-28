@@ -41,6 +41,7 @@
 #ifdef ATV_HAS_KSPACE
 #include "atomiverse/core/pppm_accuracy.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
+#include "atomiverse/cpu/longrange/pppm.h"
 #include "frame_guards.h"
 #include "lj_pme_params.h"
 #include "molpy_frame_bridge.h"
@@ -458,6 +459,34 @@ void bind_potentials(nb::module_& m) {
             "cutoff", [](const Table& p) { return p.pair_cutoff(); },
             "Largest interaction radius in run length units.");
 
+    using LongWater = cpu::PairLJCutTip4pLong;
+    using Weights = std::array<double, 3>;
+    nb::class_<LongWater>(
+        m, "PairLJCutTip4pLong",
+        "Screened implicit TIP4P. Use radians and run units, g in inverse "
+        "length. Shell weights follow bond distance.")
+        .def(nb::init<int, int, double, double, double, double, double, double,
+                      double, double, bool, Weights, Weights, bool>(),
+             nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"),
+             nb::arg("r_oh"), nb::arg("theta_hoh"), nb::arg("epsilon_OO"),
+             nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul"),
+             nb::arg("g"), nb::arg("shift") = true,
+             nb::arg("lj_weights") = Weights{1, 1, 1},
+             nb::arg("coul_weights") = Weights{1, 1, 1},
+             nb::arg("isolated") = false)
+        .def("neighbor_cutoff",
+             [](const LongWater& pair) { return pair.neighbor_cutoff(); })
+        .def_prop_ro("lj_energy", &LongWater::lj_energy,
+                     "Last LJ energy in run units.")
+        .def_prop_ro("coul_energy", &LongWater::coul_energy,
+                     "Last screened energy in run units.");
+#ifdef ATV_HAS_KSPACE
+    nb::class_<cpu::KSpacePPPM>(
+        m, "KSpacePPPMTip4p",
+        "Local periodic ik mesh. Copies site geometry and splitting from pair.")
+        .def(nb::init<const LongWater&, std::array<int, 3>, int>(),
+             nb::arg("pair"), nb::arg("mesh"), nb::arg("order") = 5);
+#endif
     using Tip4p = cpu::PairLJCutTip4pCut;
     nb::class_<Tip4p>(
         m, "PairLJCutTip4pCut",
