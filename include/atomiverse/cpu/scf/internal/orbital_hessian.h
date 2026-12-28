@@ -107,6 +107,9 @@ class OrbitalHessian {
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
     void sigma_A(const RealMatrix& V, RealMatrix& W, int first, int end,
                  Channel ch, double alpha_hf) const;
+    /// Apply both A+B and A-B to columns [first,end) of a common trial panel.
+    void sigma_pair(const RealMatrix& V, RealMatrix& plus, RealMatrix& minus,
+                    int first, int end, Channel ch, double alpha_hf) const;
 
     /// @brief Matrix-free product σ = (A + B)_ch · v.
     /// @param v  Trial vector, length n_ov(), composite index a·n_occ + i
