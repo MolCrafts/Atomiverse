@@ -48,8 +48,9 @@ class BeadPass final : public Evaluate {
 bool fixed_input(std::string_view block, const ColumnRef& col) {
     return FrameInputSnapshot::state_input(block, col)
            && !(block == "atoms"
-                && (col.key == "x" || col.key == "y" || col.key == "z"
-                    || col.key == "vx" || col.key == "vy" || col.key == "vz"));
+                && (col.key == "image" || col.key == "x" || col.key == "y"
+                    || col.key == "z" || col.key == "vx" || col.key == "vy"
+                    || col.key == "vz"));
 }
 } // namespace
 Rpmd::Rpmd(int beads, double temperature, double dt, double trap,
@@ -83,10 +84,11 @@ void Rpmd::set_evaluator(double epsilon, double sigma, double cutoff,
     cutoff_ = cutoff;
     shift_ = shift;
 }
-void Rpmd::initialize(std::vector<Frame> frames) {
+void Rpmd::initialize(std::vector<Frame> frames, bool infer_images) {
     if (owner_ || frames.size() != size_t(p_))
         throw std::invalid_argument(
             "Rpmd: supply one initial Frame per bead before run");
+    infer_images_ = infer_images;
     initial_ = std::move(frames);
 }
 const Frame& Rpmd::bead(int index) const {
@@ -145,6 +147,10 @@ void Rpmd::run(Frame& frame, BigInt steps) {
         FrameInputSnapshot fixed;
         fixed.capture(frame, fixed_input);
         for (auto& f : initial_) {
+            if (cutoff_ && n > 1
+                && !f.restore_import_order(frame.span(kAtom_tag).data(), n))
+                throw std::invalid_argument(
+                    "Rpmd: match unique tags on all beads");
             if (fixed.changes(f, fixed_input) != InputChange::None)
                 throw std::invalid_argument(
                     "Rpmd: match bead tags, masses, topology and box");
@@ -160,6 +166,38 @@ void Rpmd::run(Frame& frame, BigInt steps) {
         if (!initial_.empty())
             for (int b = 0; b < p_; ++b)
                 band_->frame(b) = initial_[b];
+    }
+    // Only the force evaluator sees wrapped positions during propagation.
+    // At run boundaries Frame images carry the exact lift, including long links.
+    if (cutoff_) {
+        const bool infer = !owner_ && !initial_.empty() && infer_images_;
+        for (int b = 0; b < p_; ++b) {
+            auto& f = band_->frame(b);
+            auto image = f.span(kAtom_image);
+            for (int d = 0; d < 3; ++d) {
+                auto q = f.span(position[d]);
+                const double length = f.box.length(d);
+                auto prev = band_->frame(b ? b - 1 : 0).span(position[d]);
+                auto first = band_->frame(0).span(position[d]);
+                for (int i = 0; i < n; ++i) {
+                    auto& offset = image[3 * i + d];
+                    if (infer) {
+                        double delta = std::remainder(q[i] - prev[i], length);
+                        if (std::abs(delta) == length / 2
+                            || (b == p_ - 1
+                                && std::abs(prev[i] + delta - first[i])
+                                       >= length / 2))
+                            throw std::invalid_argument(
+                                "Rpmd: ambiguous or winding ring requires "
+                                "explicit images");
+                        q[i] = prev[i] + delta;
+                    } else {
+                        q[i] += length * offset;
+                    }
+                    offset = 0;
+                }
+            }
+        }
     }
     const auto system = units::for_frame(units_, frame);
     const double scale = system.kinetic_energy.scale();
@@ -195,17 +233,32 @@ void Rpmd::run(Frame& frame, BigInt steps) {
         else
             for (BigInt step = 0; step < steps; ++step) {
                 modes.advance(dt_ / 2);
+                std::exception_ptr failure;
+#if defined(_OPENMP) && !defined(ATV_USE_MPI)
+#pragma omp parallel for schedule(static) if (cutoff_                          \
+                                                  && size_t(n) * p_ >= 16384)
+#endif
                 for (int b = 0; b < p_; ++b) {
-                    passes[b]->evaluate(steps_ + step + 1);
-                    auto& f = band_->frame(b);
-                    auto mass = f.span(kAtom_mass);
-                    for (int d = 0; d < 3; ++d) {
-                        auto v = f.span(velocity[d]);
-                        auto g = f.span(force[d]);
-                        for (int i = 0; i < n; ++i)
-                            v[i] += dt_ * g[i] / (2 * scale * mass[i]);
+                    try {
+                        passes[b]->evaluate(steps_ + step + 1);
+                        auto& f = band_->frame(b);
+                        auto mass = f.span(kAtom_mass);
+                        for (int d = 0; d < 3; ++d) {
+                            auto v = f.span(velocity[d]);
+                            auto g = f.span(force[d]);
+                            for (int i = 0; i < n; ++i)
+                                v[i] += dt_ * g[i] / (2 * scale * mass[i]);
+                        }
+                    } catch (...) {
+#ifdef _OPENMP
+#pragma omp critical(rpmd_error)
+#endif
+                        if (!failure)
+                            failure = std::current_exception();
                     }
                 }
+                if (failure)
+                    std::rethrow_exception(failure);
             }
     }
     for (auto& pass : passes)
@@ -244,6 +297,16 @@ void Rpmd::run(Frame& frame, BigInt steps) {
     }
     if (!std::isfinite(total_energy()))
         throw std::runtime_error("Rpmd: nonfinite Hamiltonian");
+    if (cutoff_) {
+        for (int b = 0; b <= p_; ++b) {
+            auto& f = b == p_ ? frame : band_->frame(b);
+            auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+            auto images = f.span(kAtom_image);
+            std::fill_n(images.data(), 3 * n, 0);
+            for (int i = 0; i < n; ++i)
+                f.box.wrap_into(x[i], y[i], z[i], images.data() + 3 * i);
+        }
+    }
     frame.meta.get(kEnergy) = potential_ / p_;
     steps_ += steps;
     owner_ = &frame;

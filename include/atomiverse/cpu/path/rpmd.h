@@ -29,7 +29,8 @@ class Rpmd {
                        bool shift = true);
     /// @brief Supply independent initial coordinates and velocities in bead order.
     /// @param frames Matching Frames in run units.
-    void initialize(std::vector<Frame> frames);
+    /// @param infer_images Lift shortest cyclic links when image columns were absent.
+    void initialize(std::vector<Frame> frames, bool infer_images = false);
     /// @brief Advance or initialize at zero steps.
     /// @param frame Same centroid Frame throughout, receiving mean positions, velocities and physical forces.
     /// @param steps Additional steps.
@@ -60,7 +61,7 @@ class Rpmd {
     units::UnitSystem units_;
     std::vector<double> K_, r0_;
     double epsilon_ = 0, sigma_ = 0, cutoff_ = 0;
-    bool shift_ = true;
+    bool shift_ = true, infer_images_ = false;
     std::vector<Frame> initial_;
     std::unique_ptr<ReplicaSet> band_;
     const Frame* owner_ = nullptr;

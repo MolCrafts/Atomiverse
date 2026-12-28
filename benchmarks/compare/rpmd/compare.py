@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 for key in ("OPENMM_CPU_THREADS", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
-    os.environ[key] = "1"
+    os.environ[key] = "16"
 
 import numpy as np
 
@@ -116,7 +116,7 @@ def compare():
                     beads=beads,
                     steps=steps,
                     warmup=2,
-                    threads=1,
+                    threads=16,
                     dt_ps=dt,
                     temperature_K=temperature,
                     temperature_lj=reduced,

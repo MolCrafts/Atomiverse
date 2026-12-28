@@ -129,5 +129,6 @@ def test_production_blocks_cross_periodic_face():
     d.run(f, 1)
     d.run(f, 2)
     assert d.steps == 6
-    assert d.bead(0)["atoms"]["x"][0] > 8.0
+    assert d.bead(0)["atoms"]["ix"][0] == 1
+    assert 0 < d.bead(0)["atoms"]["x"][0] < 8.0
     assert d.spring == pytest.approx(0.0, abs=1e-20)

@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/path/rpmd.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "frame_guards.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 #include <nanobind/stl/string.h>
@@ -19,10 +20,29 @@ struct RpmdHandle {
           driver(p, temperature, dt, trap, units::from_style(style)) {}
     void initialize(nb::iterable beads) {
         std::vector<cpu::Frame> frames;
-        for (auto bead : beads)
-            frames.push_back(cpu::from_molpy(
-                *borrow_molpy_frame(nb::borrow<nb::object>(bead))));
-        driver.initialize(std::move(frames));
+        std::optional<bool> images;
+        std::vector<nb::object> inputs;
+        for (auto bead : beads) {
+            for (const auto& other : inputs)
+                if (other.is(bead))
+                    throw std::invalid_argument(
+                        "Rpmd: supply distinct bead Frames");
+            auto ref = borrow_molpy_frame(
+                inputs.emplace_back(nb::borrow<nb::object>(bead)));
+            for (auto key : {"vx", "vy", "vz", "tag"})
+                if (!has_molpy_column(*ref, "atoms", key))
+                    throw std::invalid_argument(
+                        "Rpmd: supply tags and complete velocities");
+            for (auto key : {"ix", "iy", "iz"}) {
+                bool present = has_molpy_column(*ref, "atoms", key);
+                if (images && *images != present)
+                    throw std::invalid_argument(
+                        "Rpmd: supply all three images on all beads or none");
+                images = present;
+            }
+            frames.push_back(cpu::from_molpy(*ref));
+        }
+        driver.initialize(std::move(frames), !images.value_or(false));
     }
     void run(nb::object frame, BigInt steps) {
         auto ref = borrow_molpy_frame(frame);
