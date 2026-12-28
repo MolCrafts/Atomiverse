@@ -499,7 +499,15 @@ OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 GFORTRAN_UNBUFFERED_ALL=y \
   python benchmarks/compare/gfn1-spin/compare.py
 ```
 
-The script uses the archived formamide and NH₂ coordinates at 0 K.
+The speed case is a bonded zigzag CₙH₂ₙ₊₁ doublet at 300 K. Start with
+64, 128 and 256 carbons and increase by 128 until either force call
+takes at least 120 seconds. Use the last size below that limit for
+alternating measurements. Check the public energy call against the
+force call and compare both with the xtb single point. The xtb time
+includes XYZ parsing and result extraction. The two programs use
+different SCC residual definitions as printed in the settings.
+
+For separate controls the script uses the archived formamide and NH₂ coordinates at 0 K.
 It adds the radical after 12, 24, 48 and 96 formamides spaced 12 Å
 apart, then runs the compact doublet above. Each pair of force calls
 uses the spin replay gates above. Discard the warmup pair for each size.
