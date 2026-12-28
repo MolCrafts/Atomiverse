@@ -229,7 +229,7 @@ class BuiltinXc final : public ATV::electronic::XcFunctional
     /// @brief Built-in identity, including its separately applied exact exchange.
     /// @return Selected built-in functional.
     [[nodiscard]] XCType type() const noexcept { return type_; }
-    [[nodiscard]] ATV::electronic::XcIngredients ingredients() const noexcept override;
+    [[nodiscard]] ATV::electronic::XcIngredients ingredients() const noexcept override { return ingredients_; }
     [[nodiscard]] bool supports(ATV::electronic::XcSpin spin, ATV::electronic::XcOrder order) const noexcept override;
 
   protected:
@@ -238,6 +238,7 @@ class BuiltinXc final : public ATV::electronic::XcFunctional
 
   private:
     XCType type_;
+    ATV::electronic::XcIngredients ingredients_ = ATV::electronic::XcIngredients::Rho;
 };
 
 } // namespace ATV::cpu::xc

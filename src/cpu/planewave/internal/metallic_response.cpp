@@ -66,7 +66,7 @@ void MetallicResponse::project(int ng, const Cx* u, const Cx* vu, Cx* matrix, Ac
 void MetallicResponse::apply(int ng, const Cx* u, Cx* matrix, AccReal shift, Cx* out) const
 {
     for (int i = 0; i < bands; ++i)
-        matrix[i * (bands + 1)] -= shift;
+        matrix[static_cast<std::ptrdiff_t>(i) * (bands + 1)] -= shift;
     for (std::size_t i = 0; i < slope.size(); ++i)
         matrix[i] *= slope[i];
     constexpr double half[] = {0.5, 0};

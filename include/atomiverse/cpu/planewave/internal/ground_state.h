@@ -23,8 +23,8 @@ void require_secondary_scf(const PW& method);
 ///
 /// `PW` is move-only because it owns the solver state. A calculation that
 /// needs an independent solve of the same method (a displaced geometry, a
-/// ground state for post-processing) takes this copy. It must list every
-/// public member of `PW`. The immutable potentials are shared.
+/// ground state for post-processing) takes this copy.
+/// The immutable potentials are shared.
 ///
 /// @param m Source method, not changed.
 /// @return `PW` with equal parameters and no state.

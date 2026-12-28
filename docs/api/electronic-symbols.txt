@@ -24,6 +24,7 @@
 ::: ATV::cpu::pw::Dos
 ::: ATV::cpu::pw::DosResult
 ::: ATV::cpu::pw::PW
+::: ATV::cpu::pw::PWParameters
 ::: ATV::cpu::pw::PWResult
 ::: ATV::cpu::pw::PeriodicWannier
 ::: ATV::cpu::pw::PeriodicWannierResult

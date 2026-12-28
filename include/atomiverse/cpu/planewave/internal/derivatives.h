@@ -15,7 +15,7 @@ namespace ATV::cpu::pw::internal
 class Derivatives
 {
   public:
-    enum Request
+    enum class Request
     {
         forces,
         stress,
@@ -29,7 +29,7 @@ class Derivatives
         auto sigma = units::needs_conversion(frame, "electronic")
                          ? units::evaluate_in(frame, "electronic", evaluate_native)
                          : evaluate_native(frame);
-        if (request != forces && units::has_frame_units(frame))
+        if (request != Request::forces && units::has_frame_units(frame))
         {
             const auto source =
                 units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
@@ -45,8 +45,8 @@ class Derivatives
     template <class Method>
     static std::array<double, 6> publish(Method& method, Frame& native, Request request)
     {
-        const bool want_forces = request != Derivatives::stress;
-        const bool want_stress = request != Derivatives::forces;
+        const bool want_forces = request != Request::stress;
+        const bool want_stress = request != Request::forces;
         std::array<double, 6> sigma{};
         std::vector<std::array<double, 3>> values;
         method.evaluate_(native, want_forces ? &values : nullptr, want_stress ? &sigma : nullptr);

@@ -1050,8 +1050,9 @@ struct FrozenFunctionalWorkspace::Impl
         }
         final_orbital_density(den, solver, spin_view, occupations);
         enqueue_derivatives(den, solver);
-        if (den.ts)
-            den.ts->add_derivatives(need_force ? forces : nullptr, need_stress ? terms[6].virial_ha : nullptr);
+        if (den.dispersion())
+            den.dispersion()->add_derivatives(need_force ? forces : nullptr,
+                                              need_stress ? terms[6].virial_ha : nullptr);
         certify_frozen_derivatives(terms, forces, rho_ref, den.device_rho_G(), rho_orb, ng0, natoms, need_force,
                                    need_stress, device_certificate, conversion, units::kHartreeInEv, volume, stream);
         if (polarized)

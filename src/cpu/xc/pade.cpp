@@ -35,7 +35,6 @@ constexpr double db3 = 0.2052004607777787e+0;
 constexpr double db4 = 0.4200005045691381e-2;
 
 constexpr double f13 = 1.0 / 3.0;
-constexpr double f23 = 2.0 / 3.0;
 constexpr double f43 = 4.0 / 3.0;
 
 // Project density cutoff (matches cpu/xc/xc_functional.cpp). It only affects
@@ -84,8 +83,8 @@ PadePoint pade_lsd(double rho_a, double rho_b)
 
     // Spin-interpolation function f(x) and derivative, x = (rhoa-rhob)/rho.
     const double x = (rho_a - rho_b) / rhoab;
-    double fx1;
-    double fx2;
+    double fx1 = 0;
+    double fx2 = 0;
     spin_function(x, fx1, fx2);
 
     // Density-interpolated Padé coefficients.

@@ -16,6 +16,7 @@
 #include <complex>
 #include <gtest/gtest.h>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <vector>
 #include <xtensor/generators/xbuilder.hpp>
@@ -89,7 +90,7 @@ TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair)
     solver.prepare_seeds(ws, seeds);
     ASSERT_EQ(seeds.size(), 25u);
     for (int j = 0; j < 5; ++j)
-        EXPECT_EQ(seeds[5 * j], std::conj(seeds[5 * j + 4]));
+        EXPECT_EQ(seeds[5 * static_cast<std::size_t>(j)], std::conj(seeds[5 * static_cast<std::size_t>(j) + 4]));
 }
 
 TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance)
@@ -145,8 +146,9 @@ TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine)
     ws.V_eff_r = xt::zeros<AccReal>({ws.nr});
     for (int index = 0; index < ws.nr; ++index)
     {
-        const double phase = static_cast<double>(index % 17) / 17 - static_cast<double>(index / 17 % 5) / 5 +
-                             static_cast<double>(index / 85) / 3;
+        const int plane = index / 85;
+        const double phase =
+            static_cast<double>(index % 17) / 17 - static_cast<double>(index / 17 % 5) / 5 + plane / 3.0;
         ws.V_eff_r[index] = 0.4 * std::cos(2 * std::acos(-1.0) * phase);
     }
     DavidsonSolver solver(2, 1e-9, 40);
@@ -194,7 +196,7 @@ TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns)
             Complex projector{};
             for (int band : {1, 2})
                 projector += ws.wfc(band, row) * std::conj(ws.wfc(band, col));
-            const double expected = static_cast<const double>(row == col && std::abs(modes.h[row]) == 1);
+            const auto expected = static_cast<double>(row == col && std::abs(modes.h[row]) == 1);
             EXPECT_LT(std::abs(projector - expected), 1e-12);
         }
     }
@@ -244,6 +246,33 @@ TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports)
         EXPECT_LT(std::abs((1 - energy) * ws.wfc(0, 0) + Complex(0, .5) * ws.wfc(0, 1)), 1e-12);
     }
 }
+
+namespace
+{
+/// c(-G) = conj(c(G)) on a sphere whose reflection reverses the mode order.
+void expect_bloch_real(std::span<const Complex> column)
+{
+    for (std::size_t i = 0; i < column.size(); ++i)
+        EXPECT_LT(std::abs(column[i] - std::conj(column[column.size() - 1 - i])), 1e-12);
+}
+
+/// Residual of one band in V = amplitude sin(2πx/L) with the first mode
+/// raised by @p shift.
+void expect_eigenvector_of_sine(const PWWorkspace& ws, int band, double shift, double amplitude)
+{
+    const int ng = ws.n_g;
+    const auto* v = ws.wfc.data() + static_cast<std::ptrdiff_t>(band) * ng;
+    for (int i = 0; i < ng; ++i)
+    {
+        Complex r = (ws.gvec->ekin[i] + (i == 0 ? shift : 0.) - ws.eigenvalues[band]) * v[i];
+        if (i > 0)
+            r -= Complex(0, amplitude / 2) * v[i - 1];
+        if (i + 1 < ng)
+            r += Complex(0, amplitude / 2) * v[i + 1];
+        EXPECT_LT(std::abs(r), 1e-11);
+    }
+}
+} // namespace
 
 TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors)
 {
@@ -305,18 +334,9 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors)
             ASSERT_EQ(seeds.size(), 3u * ng);
             for (int b = 0; b < 3; ++b)
             {
-                const auto* v = ws.wfc.data() + b * ng;
-                for (int i = 0; i < ng; ++i)
-                {
-                    if (variant != 2)
-                        EXPECT_LT(std::abs(seeds[b * ng + i] - std::conj(seeds[(b + 1) * ng - 1 - i])), 1e-12);
-                    Complex r = (modes.ekin[i] + (i == 0 ? shift : 0.) - ws.eigenvalues[b]) * v[i];
-                    if (i > 0)
-                        r -= Complex(0, amplitude / 2) * v[i - 1];
-                    if (i + 1 < ng)
-                        r += Complex(0, amplitude / 2) * v[i + 1];
-                    EXPECT_LT(std::abs(r), 1e-11);
-                }
+                if (variant != 2)
+                    expect_bloch_real(std::span<const Complex>(seeds).subspan(static_cast<std::size_t>(b) * ng, ng));
+                expect_eigenvector_of_sine(ws, b, shift, amplitude);
             }
             if (k == .5 && variant == 0)
             {
@@ -651,6 +671,68 @@ TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection)
     EXPECT_LE(std::sqrt(residual2), 1e-10);
 }
 
+namespace
+{
+/// Independent dense H(G,H) = T + Σ D β(G) conj(β(H));
+/// checks the complex BLAS conjugation/layout at roundoff scale.
+void expect_dense_action(const PWWorkspace& ws, const std::vector<Complex>& psi, const std::vector<Complex>& result)
+{
+    for (int g = 0; g < 4; ++g)
+    {
+        Complex dense_action{};
+        for (int h = 0; h < 4; ++h)
+        {
+            Complex matrix_element = g == h ? Complex(ws.gvec->ekin[g], 0) : Complex{};
+            for (const auto& atom : ws.kb_proj)
+            {
+                for (const auto& projector : atom)
+                {
+                    for (int m = 0; m < 2 * projector.l + 1; ++m)
+                    {
+                        matrix_element += projector.d * projector.beta_G(m, g) * std::conj(projector.beta_G(m, h));
+                    }
+                }
+            }
+            dense_action += matrix_element * psi[h];
+        }
+        EXPECT_NEAR(result[g].real(), dense_action.real(), 1e-12);
+        EXPECT_NEAR(result[g].imag(), dense_action.imag(), 1e-12);
+    }
+}
+
+/// Plane-wave action of a separable Gaussian projector from the addition
+/// theorem.
+void expect_gaussian_action(const PWWorkspace& ws, int l, double alpha, double strength,
+                            const std::vector<Complex>& psi, const std::vector<Complex>& result)
+{
+    const auto& modes = *ws.gvec;
+    for (int g = 0; g < 4; ++g)
+    {
+        const Vec3 q = modes.g[g] + modes.kvec;
+        Complex expected = modes.ekin[g] * psi[g];
+        for (int h = 0; h < 4; ++h)
+        {
+            const Vec3 p = modes.g[h] + modes.kvec;
+            const double cosine = (q[0] * p[0] + q[1] * p[1] + q[2] * p[2]) / (q.norm() * p.norm());
+            const double legendre = l == 0   ? 1
+                                    : l == 1 ? cosine
+                                    : l == 2 ? .5 * (3 * cosine * cosine - 1)
+                                             : .5 * cosine * (5 * cosine * cosine - 3);
+            const double radial = strength * 4 * M_PI / ws.omega * (2 * l + 1) * legendre *
+                                  pwt::gaussian_radial(l, alpha, q.norm()) * pwt::gaussian_radial(l, alpha, p.norm());
+            for (const auto& position : ws.atom_pos_bohr)
+            {
+                const Vec3 delta = q - p;
+                const double phase = delta[0] * position[0] + delta[1] * position[1] + delta[2] * position[2];
+                expected += radial * Complex(std::cos(phase), -std::sin(phase)) * psi[h];
+            }
+        }
+        EXPECT_NEAR(result[g].real(), expected.real(), 2e-6);
+        EXPECT_NEAR(result[g].imag(), expected.imag(), 2e-6);
+    }
+}
+} // namespace
+
 TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian)
 {
     using Cx = std::complex<AccReal>;
@@ -706,55 +788,8 @@ TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian)
                 EXPECT_EQ(atom[0].beta_G.shape()[1], 4u);
             }
             pw_apply_h(ws, psi.data(), result.data(), work.data());
-            // Independent dense H(G,H) = T + Σ D β(G) conj(β(H));
-            // checks the complex BLAS conjugation/layout at roundoff scale.
-            for (int g = 0; g < 4; ++g)
-            {
-                Cx dense_action{};
-                for (int h = 0; h < 4; ++h)
-                {
-                    Cx matrix_element = g == h ? Cx(modes.ekin[g], 0) : Cx{};
-                    for (const auto& atom : ws.kb_proj)
-                    {
-                        for (const auto& projector : atom)
-                        {
-                            for (int m = 0; m < 2 * projector.l + 1; ++m)
-                            {
-                                matrix_element +=
-                                    projector.d * projector.beta_G(m, g) * std::conj(projector.beta_G(m, h));
-                            }
-                        }
-                    }
-                    dense_action += matrix_element * psi[h];
-                }
-                EXPECT_NEAR(result[g].real(), dense_action.real(), 1e-12);
-                EXPECT_NEAR(result[g].imag(), dense_action.imag(), 1e-12);
-            }
-            for (int g = 0; g < 4; ++g)
-            {
-                const Vec3 q = modes.g[g] + modes.kvec;
-                Cx expected = modes.ekin[g] * psi[g];
-                for (int h = 0; h < 4; ++h)
-                {
-                    const Vec3 p = modes.g[h] + modes.kvec;
-                    const double cosine = (q[0] * p[0] + q[1] * p[1] + q[2] * p[2]) / (q.norm() * p.norm());
-                    const double legendre = l == 0   ? 1
-                                            : l == 1 ? cosine
-                                            : l == 2 ? .5 * (3 * cosine * cosine - 1)
-                                                     : .5 * cosine * (5 * cosine * cosine - 3);
-                    const double radial = strength * 4 * M_PI / ws.omega * (2 * l + 1) * legendre *
-                                          pwt::gaussian_radial(l, alpha, q.norm()) *
-                                          pwt::gaussian_radial(l, alpha, p.norm());
-                    for (const auto& position : ws.atom_pos_bohr)
-                    {
-                        const Vec3 delta = q - p;
-                        const double phase = delta[0] * position[0] + delta[1] * position[1] + delta[2] * position[2];
-                        expected += radial * Cx(std::cos(phase), -std::sin(phase)) * psi[h];
-                    }
-                }
-                EXPECT_NEAR(result[g].real(), expected.real(), 2e-6);
-                EXPECT_NEAR(result[g].imag(), expected.imag(), 2e-6);
-            }
+            expect_dense_action(ws, psi, result);
+            expect_gaussian_action(ws, l, alpha, strength, psi, result);
             projectors[0][0].beta_G = xt::xarray<Cx>{};
             EXPECT_THROW(pw_apply_h(ws, psi.data(), result.data(), work.data()), std::invalid_argument);
         }
@@ -787,7 +822,10 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale)
             prepare(p, p_ws, d, g, c);
             std::vector<C> actual(c.size());
             for (int b = 0; b < 3; ++b)
-                pw_apply_h(p_ws, c.data() + b * g.count(), actual.data() + b * g.count());
+            {
+                const auto first = static_cast<std::ptrdiff_t>(b) * g.count();
+                pw_apply_h(p_ws, c.data() + first, actual.data() + first);
+            }
             for (std::size_t i = 0; i < c.size(); ++i)
             {
                 const AccReal gate = 1e-8 + 1e-7 * std::abs(expected[i]);

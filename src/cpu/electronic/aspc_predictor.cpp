@@ -29,7 +29,7 @@ unsigned long long binomial(int n, int k)
     unsigned long long r = 1ULL;
     for (int i = 1; i <= k; ++i)
     {
-        const auto num = static_cast<unsigned long long>(n - k + i);
+        const auto num = static_cast<unsigned long long>(n - k) + static_cast<unsigned long long>(i);
         if (r > std::numeric_limits<unsigned long long>::max() / num)
             throw std::overflow_error("kolafa_aspc_weights: order too large");
         r = r * num / static_cast<unsigned long long>(i); // exact at each step

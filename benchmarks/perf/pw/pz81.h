@@ -39,12 +39,13 @@ void pz81_derivatives(Session& s)
     {
         for (int j = 0; j < atoms; ++j)
         {
+            const int layer = c / n;
             int i = c * atoms + j;
             const double* r = spin ? h[j] : al[j];
             frame.span(kAtom_tag)[i] = i + 1;
             frame.span(kAtom_atomic_number)[i] = spin ? 1 : 13;
             frame.span(kAtom_mass)[i] = spin ? 1.008 : 26.9815385;
-            frame.span(kAtom_x)[i] = r[0] + 4.2 * (c / n) + .3 * (c % n);
+            frame.span(kAtom_x)[i] = r[0] + 4.2 * layer + .3 * (c % n);
             frame.span(kAtom_y)[i] = r[1] + 4 * (c % n);
             frame.span(kAtom_z)[i] = r[2];
         }
@@ -66,15 +67,13 @@ void pz81_derivatives(Session& s)
             nc = std::make_shared<cpu::pw::UpfPseudopotential>(path);
         }
         Method method{{nc}, spin ? 6. : 16., 1, cpu::xc::XCType::PZ81};
-        method.fft_grid = {72 * n, 72 * n, 72};
-        method.spin_polarized = spin;
-        method.multiplicity = spin ? copies + 1 : 1;
-        method.smearing = electronic::Smearing::fermi_dirac;
-        method.degauss = .02;
-        method.extra_bands = copies * (spin ? 3 : 5);
-        method.mix_beta = .35;
-        method.max_iter = spin ? 250 : 200;
-        method.tol = tolerance;
+        method.set_grid({72 * n, 72 * n, 72});
+        method.set_spin(spin, spin ? copies + 1 : 1);
+        method.set_smearing(electronic::Smearing::fermi_dirac, .02);
+        method.set_extra_bands(copies * (spin ? 3 : 5));
+        method.set_mixing(.35);
+        method.set_max_iter(spin ? 250 : 200);
+        method.set_convergence(tolerance);
         const auto& result = method.calc_forces(frame);
         if (!result.converged || !std::isfinite(result.energy_ha))
             throw std::runtime_error("PZ81 force SCF failed");

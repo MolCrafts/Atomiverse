@@ -7,6 +7,7 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
+#include <span>
 #include <vector>
 
 namespace ATV::cpu::pw::internal
@@ -81,6 +82,24 @@ class DavidsonSolver
               ProjectorPanel* panel = nullptr, bool converge_trial = false);
 
   private:
+    struct Start
+    {
+        int count; // Orthonormal starting vectors.
+        bool warm; // They are the last Ritz block alone.
+    };
+    /// Fill `basis_`. Clears @p partner when a vector is not Bloch-real.
+    Start start_basis_(const PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
+                       std::vector<int>& partner);
+    /// Turn the images H ψ in `residuals_` into Hψ − εψ and store the energies.
+    /// @return Largest squared residual norm.
+    AccReal form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues);
+    /// Replace the basis and its images by the Ritz block.
+    void restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues);
+    /// Append orthonormal corrections for the unconverged bands.
+    /// @return New number of basis vectors.
+    int append_corrections_(const PWWorkspace& ws, std::span<const double> eigenvalues, int count, int capacity,
+                            std::span<const int> partner);
+
     int n_bands_;
     AccReal tol_;
     int max_iter_ = 50;

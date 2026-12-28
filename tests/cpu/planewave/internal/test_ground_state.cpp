@@ -18,7 +18,7 @@ namespace
 PW hydrogen(int max_iter)
 {
     PW method({std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6, 1);
-    method.max_iter = max_iter;
+    method.set_max_iter(max_iter);
     return method;
 }
 
@@ -43,7 +43,7 @@ TEST(GroundState, CopyPwParamsPreservesCorrelationCoefficients)
     {
         const PW method({std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6, 1,
                         ATV::cpu::xc::XCType::PBE, {}, rounded_pw92);
-        EXPECT_EQ(internal::copy_pw_params(method).rounded_pw92, rounded_pw92);
+        EXPECT_EQ(internal::copy_pw_params(method).rounded_pw92(), rounded_pw92);
     }
 }
 
@@ -53,8 +53,7 @@ TEST(GroundState, SolveGroundStateFreezesPotentialOfFinalDensity)
     for (const bool spin : {false, true})
     {
         PW method = hydrogen(1);
-        method.spin_polarized = spin;
-        method.multiplicity = spin ? 3 : 1;
+        method.set_spin(spin, spin ? 3 : 1);
         const auto ground = internal::solve_ground_state(molecule(), method);
         const auto& ws = *ground.workspace;
         const auto& modes = ground.setup->gv0;

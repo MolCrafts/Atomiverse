@@ -58,6 +58,31 @@ Observation observe(const Model& model, std::size_t n)
     }
     return out;
 }
+// Half of one ordered image pair at separation d.
+void add_ordered_pair(Observation& out, const std::vector<Site>& input, std::size_t a, std::size_t b,
+                      const std::array<double, 3>& d)
+{
+    double r2 = 0;
+    for (double v : d)
+        r2 += v * v;
+    const double r = std::sqrt(r2);
+    const double g = 1 / std::sqrt(2 * (input[a].sigma * input[a].sigma + input[b].sigma * input[b].sigma));
+    const double q = input[a].charge * input[b].charge;
+    const double energy = q * std::erfc(g * r) / r;
+    const double c =
+        q * (std::erfc(g * r) / (r * r * r) + 2 * g / std::sqrt(std::acos(-1.0)) * std::exp(-g * g * r2) / r2);
+    out.energy += .5 * energy;
+    if (a != b)
+    {
+        for (int k = 0; k < 3; ++k)
+        {
+            out.force[a][k] += .5 * c * d[k];
+            out.force[b][k] -= .5 * c * d[k];
+        }
+    }
+    for (int k = 0; k < 6; ++k)
+        out.virial[k] += .5 * c * d[aa[k]] * d[bb[k]];
+}
 // Independent ordered sum: all A/B and +/- images, with an explicit 1/2.
 // It neither builds the production model nor calls its scalar radial law.
 Observation ordered(const std::vector<Site>& input, const std::array<double, 3>& lengths, int images, int strain = -1,
@@ -78,8 +103,7 @@ Observation ordered(const std::vector<Site>& input, const std::array<double, 3>&
                         if (a == b && x == 0 && y == 0 && z == 0)
                             continue;
                         const int image[3] = {x, y, z};
-                        double d[3];
-                        double r2 = 0;
+                        std::array<double, 3> d{};
                         for (int k = 0; k < 3; ++k)
                             d[k] = input[a].position[k] - input[b].position[k] - image[k] * lengths[k];
                         // F=I+epsilon acts on both the positions and the
@@ -91,26 +115,7 @@ Observation ordered(const std::vector<Site>& input, const std::array<double, 3>&
                             if (aa[strain] != bb[strain])
                                 d[bb[strain]] += h * old[aa[strain]];
                         }
-                        for (double v : d)
-                            r2 += v * v;
-                        const double r = std::sqrt(r2);
-                        const double g =
-                            1 / std::sqrt(2 * (input[a].sigma * input[a].sigma + input[b].sigma * input[b].sigma));
-                        const double q = input[a].charge * input[b].charge;
-                        const double energy = q * std::erfc(g * r) / r;
-                        const double c = q * (std::erfc(g * r) / (r * r * r) +
-                                              2 * g / std::sqrt(std::acos(-1.0)) * std::exp(-g * g * r2) / r2);
-                        out.energy += .5 * energy;
-                        if (a != b)
-                        {
-                            for (int k = 0; k < 3; ++k)
-                            {
-                                out.force[a][k] += .5 * c * d[k];
-                                out.force[b][k] -= .5 * c * d[k];
-                            }
-                        }
-                        for (int k = 0; k < 6; ++k)
-                            out.virial[k] += .5 * c * d[aa[k]] * d[bb[k]];
+                        add_ordered_pair(out, input, a, b, d);
                     }
                 }
             }

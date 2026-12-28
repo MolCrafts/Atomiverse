@@ -154,9 +154,9 @@ void short_range_attenuation(double a, double& attenuation, double& a_derivative
 void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu, double& ex_s, double& vrho_s,
                                    double& vsigma_ss)
 {
-    double ex;
-    double vrho;
-    double vsigma;
+    double ex = 0;
+    double vrho = 0;
+    double vsigma = 0;
     b88_exchange_spin(rho_s, sigma_ss, ex, vrho, vsigma);
     attenuate_b88_spin(rho_s, mu, ex, vrho, vsigma, ex_s, vrho_s, vsigma_ss);
 }
@@ -179,9 +179,9 @@ void attenuate_b88_spin(double rho_s, double mu, double ex, double vrho, double 
         return;
     }
     const double a = mu * std::sqrt(-ex / (18.0 * units::pi)) / rho_s;
-    double attenuation;
-    double a_derivative;
-    double g;
+    double attenuation = 0;
+    double a_derivative = 0;
+    double g = 0;
     short_range_attenuation(a, attenuation, a_derivative, g);
     ex_s = ex * attenuation;
     // ln(a) = ln(-ex)/2 - ln(rho); all derivatives are analytic.

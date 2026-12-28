@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/planewave/periodic_wannier.h"
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -21,20 +22,24 @@ TEST(PeriodicWannier, DiamondBondMidpointsLieHalfwayToNeighbors)
     EXPECT_THROW(diamond_bond_midpoints(0), std::invalid_argument);
 }
 
-TEST(PeriodicWannier, ComputeRejectsSmearingAndBadParameters)
+TEST(PeriodicWannier, ComputeRejectsSmearing)
 {
     PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 15.0, 1};
-    const ATV::cpu::Frame frame(2);
-    const auto rejects = [&](auto change) {
-        PeriodicWannier wannier;
-        change(wannier);
-        EXPECT_THROW(wannier.compute(method, frame), std::invalid_argument);
-    };
-    rejects([](auto& w) { w.k_mesh = 0; });
-    rejects([](auto& w) { w.max_iter = -1; });
-    rejects([](auto& w) { w.tol = 0; });
-    rejects([](auto& w) { w.step = 0; });
-    rejects([](auto& w) { w.proj_alpha_ang = 0; });
-    method.smearing = ATV::electronic::Smearing::gaussian;
-    rejects([](auto&) {});
+    method.set_smearing(ATV::electronic::Smearing::gaussian);
+    EXPECT_THROW((void)PeriodicWannier{}.compute(method, ATV::cpu::Frame(2)), std::invalid_argument);
+}
+
+TEST(PeriodicWannier, SettersRejectValuesOutsideTheirRange)
+{
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    PeriodicWannier wannier;
+    EXPECT_THROW(wannier.set_k_mesh(0), std::invalid_argument);
+    EXPECT_THROW(wannier.set_max_iter(-1), std::invalid_argument);
+    EXPECT_NO_THROW(wannier.set_max_iter(0));
+    for (const double bad : {0.0, -1.0, nan})
+    {
+        EXPECT_THROW(wannier.set_convergence(bad), std::invalid_argument);
+        EXPECT_THROW(wannier.set_step(bad), std::invalid_argument);
+        EXPECT_THROW(wannier.set_projection(ATV::cpu::electronic::GaussianProjection{bad, {}}), std::invalid_argument);
+    }
 }

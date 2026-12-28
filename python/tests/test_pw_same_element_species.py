@@ -46,10 +46,10 @@ def solve(case, reverse=False, collapse=False):
     pw = PW(
         potentials=[UpfPseudopotential(str(DATA / p)) for p in paths], ecut_ry=26, k_mesh=1, xc="PBE", rounded_pw92=True
     )
-    pw.fft_grid = [36] * 3
-    pw.tol = 1e-12
-    pw.mix_beta = 0.5
-    pw.max_iter = 200
+    pw.set_grid([36] * 3)
+    pw.set_convergence(1e-12)
+    pw.set_mixing(0.5)
+    pw.set_max_iter(200)
     forces = np.asarray(pw.calc_forces(frame)) * BOHR / 27.211386245988
     assert pw.last_result.converged
     return {

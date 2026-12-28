@@ -4,14 +4,12 @@ Density-functional perturbation theory (DFPT) computes the phonon dynamical
 matrix analytically from self-consistent first-order density response
 (Sternheimer equations) instead of \(6N\) finite-displacement SCF solves. It
 runs on top of the plane-wave method `cpu::pw::PW`
-(`PW{std::make_shared<UpfPseudopotential>(path), ecut_Ry, mesh, cpu::scf::XCType}` plus public
-members `tol`, `max_iter`, `mix_beta`, `spin_polarized`, `multiplicity`,
-`smearing`, `degauss` [Ry], `extra_bands`). The calculator is
-`cpu::pw::DfptPhonon` — public members `response_tol`, `response_max_iter`,
-`cg_tol`, `cg_max_iter`, `mix_beta`, `q_frac` (default Γ) — and
+(`PW{std::make_shared<UpfPseudopotential>(path), ecut_Ry, mesh, cpu::scf::XCType}` and its
+`set_*` functions for the SCF, the spin and the smearing). The calculator is
+`cpu::pw::DfptPhonon` — `set_q` (default Γ), `set_convergence`,
+`set_max_iter`, `set_cg`, `set_mixing` — and
 `dfpt.compute(method, frame)` returns a `cpu::pw::DfptPhononResult` with
-wavenumbers [cm⁻¹] and force constants [eV/Å²]. No `*Config` bag, no
-factories; the input Frame is not mutated.
+wavenumbers [cm⁻¹] and force constants [eV/Å²]; the input Frame is not mutated.
 
 The sections pin diamond Si on the CPU backend across every axis the
 calculator supports: wavevector (Γ, commensurate X via a supercell,
@@ -46,12 +44,12 @@ frame.box = molpy.Box(molpy.core.Cell.matrix([[0.0, 2.715, 2.715], [2.715, 0.0, 
 
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
 pw = PW(potentials=[si], ecut_ry=10.0, k_mesh=2, xc="LSDA")
-pw.smearing = "none"
-pw.fft_grid = [20, 20, 20]
-pw.tol = 1e-10
-pw.max_iter = 200
+pw.set_smearing("none")
+pw.set_grid([20, 20, 20])
+pw.set_convergence(1e-10)
+pw.set_max_iter(200)
 phonon = DfptPhonon()
-phonon.mix_beta = 0.7
+phonon.set_mixing(0.7)
 result = phonon.compute(pw, frame)
 if not (result.scf_converged and result.response_converged):
     raise RuntimeError("Unconverged phonons")
@@ -61,23 +59,21 @@ print(result.force_constants[0, 3])  # Si 0 x, Si 1 x
 
 Use pure LDA or GGA and norm-conserving potentials without a nonlinear
 core correction. Python
-keeps the wavevector at Γ. Set `response_tol` and `response_max_iter` for
-density convergence, and `cg_tol` and `cg_max_iter` for the inner linear solves.
+keeps the wavevector at Γ. Use `set_convergence` and `set_max_iter` for
+density convergence, and `set_cg` for the inner linear solves, whose tolerance
+is 1/100 of the density tolerance unless given.
 The input Frame stays unchanged.
 
 For a metallic filling, continue the example with restricted first-order
-Methfessel–Paxton (MP1) or set `pw.smearing = "gaussian"` for Gaussian broadening.
+Methfessel–Paxton (MP1) or call `pw.set_smearing("gaussian")` for Gaussian broadening.
 The width below deliberately broadens Si occupations to exercise the signed
 tails. For a material calculation converge the electronic mesh, width and
 extra bands together until adding empty bands leaves the spectrum unchanged.
 
 ```python
-pw.smearing = "methfessel_paxton"
-pw.mp_order = 1
-pw.degauss = 0.15  # Ry
-pw.extra_bands = 16
-phonon.response_tol = 1e-8
-phonon.cg_tol = 1e-10
+pw.set_smearing("methfessel_paxton", width_ry=0.15)  # Ry
+pw.set_extra_bands(16)
+phonon.set_convergence(1e-8)
 metal = phonon.compute(pw, frame)
 if not (metal.scf_converged and metal.response_converged):
     raise RuntimeError("Unconverged metallic response")
@@ -91,7 +87,7 @@ inner CG solve to succeed for `response_converged` to be true.
 
 For fixed occupations, check the log for `CG not converged` warnings even
 when both flags are true. The flag covers the outer density iteration. If you see one, increase
-`phonon.cg_max_iter` and rerun at the same `cg_tol`. Use the frequencies
+`max_iter` in `phonon.set_cg` and rerun at the same CG tolerance. Use the frequencies
 and force constants only once both flags are true and the warnings are gone.
 
 Each result array is an independent NumPy copy. The sorted frequencies
@@ -136,7 +132,7 @@ acoustic \(|\omega|\) and force-constant row sums are validation observables.
 Reference: Baroni, de Gironcoli, Dal Corso, Giannozzi, *Rev. Mod. Phys.*
 **73**, 515 (2001).
 
-**Wavevector path** (selected inside `DfptPhonon::compute` from `q_frac`):
+**Wavevector path** (selected inside `DfptPhonon::compute` from `set_q`):
 
 | `q_frac` | Engine path |
 | -------- | ----------- |
@@ -163,7 +159,7 @@ The direct path solves finite-\(q\) Sternheimer on the primitive cell with
 Bloch phases in the Ewald second derivatives (+ ASR) and returns a complex
 Hermitian \(C(\mathbf{q})\); the response density uses the single-\(q\)
 convention (the conjugate sector lives at \(-\mathbf{q}\); no extra TR factor
-of 2). With `spin_polarized` it runs `dfpt_q_spin_impl`.
+of 2). With `PW::set_spin(true)` it runs `dfpt_q_spin_impl`.
 
 **XC kernel.** Pure LDA keeps a local \(f_{\mathrm{xc}}\) table. Pure GGA
 (`XCType::PBE` and siblings with `hybrid_exchange_fraction == 0`) applies
@@ -174,7 +170,7 @@ induced density direction (`add_xc_kernel_gamma`,
 `src/cpu/planewave/internal/dfpt.cpp`). Hybrids are rejected (no
 exact-exchange response).
 
-**Collinear spin.** With `spin_polarized = true` the ground state is dual-spin
+**Collinear spin.** With `PW::set_spin(true)` the ground state is dual-spin
 KS (\(n_{\mathrm{spin}}=2\)), each Sternheimer response is spin-resolved
 (\(f=1\) per spin-orbital at fixed occupation), and the induced spin densities
 are screened jointly,
@@ -195,8 +191,8 @@ collinear framework (two spin channels, spin XC kernel, spin density mixing)
 is fully exercised on a non-magnetic insulator, and at \(M=0\) the spin result
 must reproduce its restricted twin.
 
-**Metallic occupations.** With `smearing` set (Fermi–Dirac / Gaussian /
-Methfessel–Paxton, width `degauss` [Ry]) the ground state minimizes the
+**Metallic occupations.** With `PW::set_smearing` (Fermi–Dirac / Gaussian /
+Methfessel–Paxton, width [Ry]) the ground state minimizes the
 Mermin free energy \(F = E_{\mathrm{KS}} - TS\) (same machinery as
 [pw-smearing-al](pw-smearing.md#pw-smearing-al)). In the restricted Γ
 response, the projector removes all computed bands. Within that space
@@ -258,9 +254,9 @@ separate `PW` run stays eV on `kEnergy`).
 | Cutoff | **10 Ry** (minimal-twin budget) |
 | k-mesh | Monkhorst–Pack, unshifted: **2×2×2** at Γ; **1×1×1** on the supercell (X) and on the primitive cell (incommensurate) |
 | SCF | density L2 tol \(10^{-8}\), `max_iter = 200` (incommensurate spin sections: tol \(10^{-6}\), mix 0.4) |
-| Response (Γ) | `response_tol = 10^{-5}`, `mix_beta = 0.7`, CG tol \(10^{-9}\) |
-| Response (X) | `response_tol = 10^{-4}`, `mix_beta = 0.25`, CG tol \(10^{-8}\), max_iter 120 |
-| Response (\(q=(0.3,0,0)\)) | `response_tol = 10^{-4}`, `mix_beta = 0.2`, CG tol \(10^{-8}\), max_iter 120 |
+| Response (Γ) | tol \(10^{-5}\), `mix_beta = 0.7`, CG tol \(10^{-9}\) |
+| Response (X) | tol \(10^{-4}\), `mix_beta = 0.25`, CG tol \(10^{-8}\), max_iter 120 |
+| Response (\(q=(0.3,0,0)\)) | tol \(10^{-4}\), `mix_beta = 0.2`, CG tol \(10^{-8}\), max_iter 120 |
 | Smearing (where used) | Fermi–Dirac, `degauss = 0.02` Ry, `extra_bands = 0` |
 
 Shared frame and calculator (each section lists only what it changes):
@@ -285,19 +281,19 @@ PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0,                      // [Ry]
           2,                         // 2×2×2 MP (1 for X / incommensurate)
           cpu::scf::XCType::LSDA};   // or XCType::PBE
-method.tol = 1e-8;
-method.max_iter = 200;
+method.set_convergence(1e-8);
+method.set_max_iter(200);
 
-DfptPhonon dfpt;                     // q_frac default {0,0,0} = Γ
-dfpt.response_tol = 1e-5;
-dfpt.cg_tol = 1e-9;
-dfpt.mix_beta = 0.7;
+DfptPhonon dfpt;                     // default q = Γ
+dfpt.set_convergence(1e-5);
+dfpt.set_cg(200, 1e-9);
+dfpt.set_mixing(0.7);
 const DfptPhononResult r = dfpt.compute(method, frame);
 // r.frequencies [cm⁻¹], length 3N; r.force_constants / _imag [eV/Å²];
 // r.scf_converged, r.response_converged, r.max_asymmetry
 ```
 
-Headers: public `dfpt_phonon.h`, `pw.h` (smear/spin members); private
+Headers: public `dfpt_phonon.h`, `pw.h`; private
 assembly `cpu/planewave/internal/dfpt.h`, `src/cpu/planewave/internal/dfpt.cpp`
 (Γ Sternheimer assembly + Ewald), `src/cpu/planewave/dfpt_phonon.cpp`
 (Γ / commensurate / incommensurate dispatch), `smearing.*`;
@@ -457,15 +453,14 @@ Measured pins (Release, OMP=8):
 
 ## dfpt-spin-si — Γ phonons, collinear spin, LSDA {#dfpt-spin-si}
 
-Γ-point DFPT with `method.spin_polarized = true` and the collinear LSDA
+Γ-point DFPT with `method.set_spin(true)` and the collinear LSDA
 \(f_{\mathrm{xc}}^{\sigma\sigma'}\) kernel, on the same NC-UPF / 10 Ry /
 2×2×2 twin as the restricted gate, so the spin kernel is checked against a
 same-Hamiltonian energy second difference without changing the physical
 system. Optical frequencies land in the same LDA window as restricted LSDA.
 
 ```cpp
-method.spin_polarized = true;   // collinear DFPT path
-method.multiplicity = 1;        // M = 0
+method.set_spin(true, 1);   // collinear DFPT path, M = 0
 ```
 
 ### Accuracy
@@ -510,8 +505,7 @@ regression checks against both parents' pins
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 2, cpu::scf::XCType::PBE};   // pure GGA kernel
-method.spin_polarized = true;              // joint spin × GGA response
-method.multiplicity   = 1;
+method.set_spin(true);              // joint spin × GGA response
 ```
 
 ### Accuracy
@@ -554,9 +548,8 @@ Gapped Si keeps near-integer FD occupations, so results track the
 fixed-occupation [dfpt-phonon-si](#dfpt-phonon-si).
 
 ```cpp
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02;   // Ry
-method.extra_bands = 0;  // gapped twin; open metals use > 0
+method.set_smearing(Smearing::fermi_dirac, 0.02);   // Ry
+method.set_extra_bands(0);  // gapped twin; open metals use > 0
 // r.frequencies [cm⁻¹] length 6; r.force_constants [eV/Å²] 6×6
 ```
 
@@ -605,11 +598,9 @@ fixed-occupation [dfpt-spin-si](#dfpt-spin-si); the free-energy FD Hessian
 matches its energy-FD pin (**17.3390 eV/Å²**).
 
 ```cpp
-method.spin_polarized = true;
-method.multiplicity = 1;
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02;   // Ry
-method.extra_bands = 0;  // valence Sternheimer manifold (gapped twin)
+method.set_spin(true, 1);
+method.set_smearing(Smearing::fermi_dirac, 0.02);   // Ry
+method.set_extra_bands(0);  // valence Sternheimer manifold (gapped twin)
 ```
 
 ### Accuracy
@@ -653,11 +644,9 @@ match the fixed-occupation spin × GGA parent to four decimals.
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 2, cpu::scf::XCType::PBE};
-method.spin_polarized = true;
-method.multiplicity = 1;
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02;
-method.extra_bands = 0;
+method.set_spin(true, 1);
+method.set_smearing(Smearing::fermi_dirac, 0.02);
+method.set_extra_bands(0);
 ```
 
 ### Accuracy
@@ -699,15 +688,15 @@ terms. Restricted LSDA, fixed occupations, 1×1×1 k-mesh.
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 1, cpu::scf::XCType::LSDA};
-method.tol = 1e-8;
-method.max_iter = 200;
+method.set_convergence(1e-8);
+method.set_max_iter(200);
 
 DfptPhonon dfpt;
-dfpt.q_frac = {0.3, 0.0, 0.0};   // incommensurate along Γ–X
-dfpt.response_tol = 1e-4;
-dfpt.response_max_iter = 120;
-dfpt.cg_tol = 1e-8;
-dfpt.mix_beta = 0.2;
+dfpt.set_q({0.3, 0.0, 0.0});   // incommensurate along Γ–X
+dfpt.set_convergence(1e-4);
+dfpt.set_max_iter(120);
+dfpt.set_cg(200, 1e-8);
+dfpt.set_mixing(0.2);
 ```
 
 ### Accuracy
@@ -753,18 +742,17 @@ acceptance is identity with that restricted spectrum plus the same windows.
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 1, cpu::scf::XCType::LSDA};
-method.spin_polarized = true;
-method.multiplicity = 1;   // M = 0 closed-shell collinear
-method.tol = 1e-6;
-method.mix_beta = 0.4;
-method.max_iter = 200;
+method.set_spin(true, 1);   // M = 0 closed-shell collinear
+method.set_convergence(1e-6);
+method.set_mixing(0.4);
+method.set_max_iter(200);
 
 DfptPhonon dfpt;
-dfpt.q_frac = {0.3, 0.0, 0.0};   // incommensurate → direct Sternheimer
-dfpt.response_tol = 1e-4;
-dfpt.response_max_iter = 120;
-dfpt.cg_tol = 1e-8;
-dfpt.mix_beta = 0.2;
+dfpt.set_q({0.3, 0.0, 0.0});   // incommensurate → direct Sternheimer
+dfpt.set_convergence(1e-4);
+dfpt.set_max_iter(120);
+dfpt.set_cg(200, 1e-8);
+dfpt.set_mixing(0.2);
 ```
 
 ### Accuracy
@@ -799,11 +787,11 @@ PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 1, cpu::scf::XCType::LSDA};  // Γ on 2×1×1 SC ≡ fold of primitive X
 
 DfptPhonon dfpt;
-dfpt.q_frac = {0.5, 0.0, 0.0};       // X of the primitive cell
-dfpt.response_tol = 1e-4;
-dfpt.response_max_iter = 120;
-dfpt.cg_tol = 1e-8;
-dfpt.mix_beta = 0.25;
+dfpt.set_q({0.5, 0.0, 0.0});       // X of the primitive cell
+dfpt.set_convergence(1e-4);
+dfpt.set_max_iter(120);
+dfpt.set_cg(200, 1e-8);
+dfpt.set_mixing(0.25);
 ```
 
 ### Accuracy
@@ -847,7 +835,7 @@ eigenvector phases identify the folded X branch.
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 1, cpu::scf::XCType::PBE};  // pure GGA kernel
-// dfpt: X response settings (q_frac = {0.5, 0, 0}, 1e-4 / 0.25 / 1e-8 / 120)
+// dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
 ```
 
 ### Accuracy
@@ -889,10 +877,9 @@ API but not gated here).
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 1, cpu::scf::XCType::LSDA};  // on the 2×1×1 supercell path
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02;             // Ry
-method.extra_bands = 0;            // gapped twin; open metals use > 0
-// dfpt: X response settings (q_frac = {0.5, 0, 0}, 1e-4 / 0.25 / 1e-8 / 120)
+method.set_smearing(Smearing::fermi_dirac, 0.02);             // Ry
+method.set_extra_bands(0);            // gapped twin; open metals use > 0
+// dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
 ```
 
 ### Accuracy
@@ -943,14 +930,12 @@ spin + smear path is covered by
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 1, cpu::scf::XCType::LSDA};
-method.spin_polarized = true;
-method.multiplicity = 1;
-method.smearing = Smearing::fermi_dirac;
-method.degauss = 0.02; // Ry
-method.extra_bands = 0;
-method.tol = 1e-6;
-method.mix_beta = 0.4;
-// dfpt: incommensurate response settings (q_frac = {0.3, 0, 0}, 1e-4 / 0.2 / 1e-8 / 120)
+method.set_spin(true, 1);
+method.set_smearing(Smearing::fermi_dirac, 0.02); // Ry
+method.set_extra_bands(0);
+method.set_convergence(1e-6);
+method.set_mixing(0.4);
+// dfpt: incommensurate response settings (set_q({0.3, 0, 0}), 1e-4 / 0.2 / 1e-8 / 120)
 ```
 
 ### Accuracy
@@ -993,9 +978,8 @@ joint kernel must reproduce the restricted finite-q GGA parent.
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 1, cpu::scf::XCType::PBE};  // pure GGA kernel
-method.spin_polarized = true;              // joint spin × GGA response
-method.multiplicity   = 1;
-// dfpt: X response settings (q_frac = {0.5, 0, 0}, 1e-4 / 0.25 / 1e-8 / 120)
+method.set_spin(true);              // joint spin × GGA response
+// dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
 ```
 
 ### Accuracy
@@ -1039,12 +1023,10 @@ kernel must reproduce the fixed-occupation finite-q spin × GGA parent.
 ```cpp
 PW method{{std::make_shared<UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
           10.0, 1, cpu::scf::XCType::PBE};
-method.spin_polarized = true;
-method.multiplicity   = 1;
-method.smearing = Smearing::fermi_dirac;
-method.degauss  = 0.02;
-method.extra_bands = 0;
-// dfpt: X response settings (q_frac = {0.5, 0, 0}, 1e-4 / 0.25 / 1e-8 / 120)
+method.set_spin(true);
+method.set_smearing(Smearing::fermi_dirac, 0.02);
+method.set_extra_bands(0);
+// dfpt: X response settings (set_q({0.5, 0, 0}), 1e-4 / 0.25 / 1e-8 / 120)
 ```
 
 ### Accuracy

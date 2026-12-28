@@ -96,8 +96,8 @@ std::unique_ptr<Method> built(const Settings& o, const cpu::Frame& frame)
     auto m = std::make_unique<Method>(
         std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>>{potential}, o.ecut_ry, o.k_mesh,
         cpu::xc::XCType::LSDA);
-    m->tol = o.tol;
-    m->max_iter = o.max_iter;
+    m->set_convergence(o.tol);
+    m->set_max_iter(o.max_iter);
     m->build(frame);
     return m;
 }

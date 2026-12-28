@@ -19,6 +19,16 @@
 namespace ATV::cpu::electronic
 {
 
+/// @brief Trial orbitals exp(−α|r−τ|²) that give a localization its first gauge.
+struct GaussianProjection
+{
+    /// @brief Exponent α [Å⁻²], > 0.
+    double alpha_ang = 1.0;
+    /// @brief Centers τ [Å], one per Wannier function of a spin channel. Empty
+    ///        selects the bond midpoints of a two-atom diamond cell.
+    std::vector<std::array<double, 3>> centers;
+};
+
 /// @brief One pair ±b of the finite-difference star of a k-mesh.
 struct StarVector
 {

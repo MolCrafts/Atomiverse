@@ -130,8 +130,8 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap)
     // The images alone give W_xx = 2E, a third of the trace 6E of r^-6.
     // V=r^3, dE/dV=2E/V. The full response mesh carries 1/8
     // of the weight of the reduced volume mesh.
-    EXPECT_NEAR(images.term.forces_ha_bohr[0][0], -6 * e / 8, std::abs(e) * 1e-12);
-    EXPECT_NEAR(images.term.virial_ha[0], 2 * e - 6 * e / 8, std::abs(e) * 1e-12);
+    EXPECT_NEAR(images.term().forces_ha_bohr[0][0], -6 * e / 8, std::abs(e) * 1e-12);
+    EXPECT_NEAR(images.term().virial_ha[0], 2 * e - 6 * e / 8, std::abs(e) * 1e-12);
     density.assign(8, 0);
     EXPECT_THROW(ts.evaluate(density, result), std::domain_error);
 }
@@ -186,11 +186,11 @@ Crystal crystal(int copies, int grid, double strain = 0)
     const int n = grid * copies;
     setup.gv0.nx = setup.gv0.ny = setup.gv0.nz = n;
     setup.ions.vol_bohr = frame.box.volume() * bohr * bohr * bohr;
-    std::vector<AccReal> density(n * n * n);
+    std::vector<AccReal> density(static_cast<std::size_t>(n) * n * n);
     for (int g = 0; g < static_cast<int>(density.size()); ++g)
     {
-        const double x = double(g % n) / grid;
-        const double y = double(g / n % n) / grid;
+        const double x = static_cast<double>(g % n) / grid;
+        const double y = static_cast<double>(g / n % n) / grid;
         density[g] =
             0.01 / (1 + strain) *
             (1.5 + std::cos(2 * std::numbers::pi * (x - 0.2)) + 0.3 * std::sin(2 * std::numbers::pi * (y + x)));
@@ -198,7 +198,7 @@ Crystal crystal(int copies, int grid, double strain = 0)
     TsDispersion ts(frame, setup, 1e-9);
     cpu::pw::PWResult result;
     ts.evaluate(density, result);
-    return {result.ts_energy_ha, ts.term.virial_ha, ts.term.forces_ha_bohr};
+    return {result.ts_energy_ha, ts.term().virial_ha, ts.term().forces_ha_bohr};
 }
 } // namespace
 

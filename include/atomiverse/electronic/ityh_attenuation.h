@@ -33,7 +33,8 @@ __host__ __device__
                                 -1. / 5273830608076800,
                                 1. / 300357209869516800};
     const double q = 1 / (a * a);
-    double p = coeff[10], dp = 0;
+    double p = coeff[10];
+    double dp = 0;
 #ifdef __CUDACC__
 #pragma unroll
 #endif

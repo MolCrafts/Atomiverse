@@ -20,7 +20,8 @@ class SecondGenCp : public cpu::GPW
     /// @param method Pure GPW evaluator (moved in).
     /// @param aspc_k ASPC extrapolation order K (Kolafa).
     /// @param corrector_max_iter Partial SCF budget per warm step.
-    SecondGenCp(gpw::GPWEvaluator method, int aspc_k = 3, int corrector_max_iter = 5) : method_(std::move(method))
+    explicit SecondGenCp(gpw::GPWEvaluator method, int aspc_k = 3, int corrector_max_iter = 5)
+        : method_(std::move(method))
     {
         if (aspc_k < 0)
             throw std::invalid_argument("SecondGenCp: aspc_k must be >= 0");

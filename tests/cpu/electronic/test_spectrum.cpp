@@ -47,10 +47,10 @@ TEST(BandEdges, GapNeedsOccupiedAndEmptyStates)
     BandEdges occupied;
     occupied.scan({{0}}, 1); // allowed: the caller may not need a gap
     EXPECT_EQ(occupied.conduction.k, -1);
-    EXPECT_THROW(occupied.gap(), std::invalid_argument);
+    EXPECT_THROW((void)occupied.gap(), std::invalid_argument);
     BandEdges empty;
     empty.scan({{0}}, 0);
-    EXPECT_THROW(empty.gap(), std::invalid_argument);
+    EXPECT_THROW((void)empty.gap(), std::invalid_argument);
 }
 
 TEST(BandEdges, ScanRejectsBadSpectrum)

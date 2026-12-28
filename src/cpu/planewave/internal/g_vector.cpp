@@ -42,6 +42,7 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
     // sphere-edge G-vectors — harmless-looking for small |k| but fatal
     // for Berry-phase strings sampled at fractional labels near 1.
     const Mat3& A = cell_bohr.cell(); // columns a_i [Bohr]
+    constexpr int half_limit = limit / 2;
     int lo[3];
     int hi[3];
     for (int i = 0; i < 3; ++i)
@@ -50,7 +51,7 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
         const AccReal two_pi = static_cast<AccReal>(2) * units::pi;
         const AccReal fi = (A(0, i) * k[0] + A(1, i) * k[1] + A(2, i) * k[2]) / two_pi;
         const AccReal hw = gmax * an / two_pi;
-        if (!(std::abs(fi) + hw < limit / 2 - 4))
+        if (!(std::abs(fi) + hw < half_limit - 4))
             throw std::invalid_argument("PW reciprocal index exceeds integer range");
         lo[i] = static_cast<int>(std::floor(-fi - hw)) - 1;
         hi[i] = static_cast<int>(std::ceil(-fi + hw)) + 1;

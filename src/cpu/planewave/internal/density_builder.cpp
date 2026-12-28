@@ -126,7 +126,7 @@ void DensityBuilder::accumulate(const PWWorkspace& ws, AccReal weight, int bands
         AccReal f = occ ? occ[b] : degen;
         if (f == 0)
             continue;
-        const auto* v = ws.wfc.data() + b * ws.n_g;
+        const auto* v = ws.wfc.data() + static_cast<std::ptrdiff_t>(b) * ws.n_g;
         // Reflected conjugate columns share a pointwise phase. Thus
         // |sqrt(f) u + i sqrt(g) v|² = f |u|² + g |v|² even away from Γ.
         // Signed occupations and complex orbitals use individual transforms.

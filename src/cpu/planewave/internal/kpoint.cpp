@@ -13,9 +13,9 @@ KPointGrid generate_mp_mesh(int nk1, int nk2, int nk3, AccReal shift1, AccReal s
     kg.kpoints.reserve(nk);
     kg.weights.resize(nk, static_cast<AccReal>(1) / static_cast<AccReal>(nk));
 
-    AccReal dn1 = AccReal(1) / AccReal(nk1);
-    AccReal dn2 = AccReal(1) / AccReal(nk2);
-    AccReal dn3 = AccReal(1) / AccReal(nk3);
+    AccReal dn1 = static_cast<AccReal>(1) / static_cast<AccReal>(nk1);
+    AccReal dn2 = static_cast<AccReal>(1) / static_cast<AccReal>(nk2);
+    AccReal dn3 = static_cast<AccReal>(1) / static_cast<AccReal>(nk3);
     for (int i = 0; i < nk1; ++i)
     {
         for (int j = 0; j < nk2; ++j)

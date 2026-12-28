@@ -62,7 +62,10 @@ void interpolate_density(const PrunedFFT3D& fft, const GVectorList& modes, int c
                          SpectralFields& scratch, AccReal* values, AccReal* const gradients[3])
 {
     const int count = gga ? 4 : 1;
-    const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz(), nc = fft.nc();
+    const int nx = fft.nx();
+    const int ny = fft.ny();
+    const int nz = fft.nz();
+    const int nc = fft.nc();
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (gga && fft.nr() >= 32768)
 #endif
@@ -532,9 +535,46 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, Quadrature quadrature)
 
 void XCBuilder::configure_spin(const PW& method)
 {
-    signed_spin_ = (method.smearing == electronic::Smearing::methfessel_paxton && method.mp_order == 1) ||
-                   (rounded_pw92_ && method.smearing == electronic::Smearing::gaussian);
+    signed_spin_ = (method.smearing() == electronic::Smearing::methfessel_paxton && method.mp_order() == 1) ||
+                   (rounded_pw92_ && method.smearing() == electronic::Smearing::gaussian);
 }
+
+namespace
+{
+/// Check the channel densities and size the potentials on the G-sphere.
+void prepare_spin_channels(PWWorkspace& ws)
+{
+    const auto ng = static_cast<std::size_t>(ws.n_g);
+    for (const auto& channel : ws.rho_spin_G)
+    {
+        if (channel.size() != ng)
+            throw std::invalid_argument("PW XC: spin density does not match G-sphere");
+    }
+    if (ws.V_xc_G.size() != ng)
+        ws.V_xc_G.resize({ng});
+    ws.V_xc_spin_G.resize(2);
+    for (int s = 0; s < 2; ++s)
+    {
+        if (ws.V_xc_spin_G[s].size() != ng)
+            ws.V_xc_spin_G[s].resize({ng});
+    }
+}
+
+/// ∫ Σσ nσ vσ [Ha].
+/// Double counting uses the physical spectral density and the same
+/// projected derivative as the Hamiltonian, including negative ringing.
+/// Parseval is the exact weighted adjoint of the fine-grid interpolation.
+AccReal spin_double_counting(const PWWorkspace& ws)
+{
+    AccReal e_xc_int = 0;
+    for (int spin = 0; spin < 2; ++spin)
+    {
+        for (int ig = 0; ig < ws.n_g; ++ig)
+            e_xc_int += ws.omega * (std::conj(ws.rho_spin_G[spin][ig]) * ws.V_xc_spin_G[spin][ig]).real();
+    }
+    return e_xc_int;
+}
+} // namespace
 
 void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEndpoint endpoint)
 {
@@ -557,33 +597,15 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
     const bool use_mp1_lsda = signed_spin_ && xc == cpu::xc::XCType::LSDA;
     const bool use_mp1_gga = signed_spin_ && endpoint == electronic::PbeEndpoint::Native && cpu::xc::is_pbe_family(xc);
     const auto params = use_mp1_gga ? cpu::xc::pbe_parameters(xc) : electronic::PbeParameters{};
-    for (const auto& channel : ws.rho_spin_G)
-    {
-        if (channel.size() != static_cast<std::size_t>(ng))
-            throw std::invalid_argument("PW XC: spin density does not match G-sphere");
-    }
+    prepare_spin_channels(ws);
     auto& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
     const int nr = fft.nr();
     const auto& gv = *ws.gvec;
-    if (ws.V_xc_G.size() != static_cast<std::size_t>(ng))
-        ws.V_xc_G.resize({static_cast<std::size_t>(ng)});
 
     auto* rho_up = rho_up_r_.data();
     auto* rho_dn = rho_dn_r_.data();
     auto* vxc_up = vxc_up_r_.data();
     auto* vxc_dn = vxc_dn_r_.data();
-
-    if (ws.V_xc_spin_G.size() != 2)
-    {
-        ws.V_xc_spin_G.resize(2);
-        ws.V_xc_spin_G[0].resize({static_cast<std::size_t>(ng)});
-        ws.V_xc_spin_G[1].resize({static_cast<std::size_t>(ng)});
-    }
-    for (int s = 0; s < 2; ++s)
-    {
-        if (ws.V_xc_spin_G[s].size() != static_cast<std::size_t>(ng))
-            ws.V_xc_spin_G[s].resize({static_cast<std::size_t>(ng)});
-    }
 
     AccReal dV = ws.omega / static_cast<AccReal>(nr);
     auto* fx_up = flux_x_.data();
@@ -648,16 +670,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
         ws.V_xc_spin_r[spin].resize({static_cast<std::size_t>(ws.nr)});
         project_to_base(ws, ws.V_xc_spin_G[spin], {ws.V_xc_spin_r[spin].data(), static_cast<std::size_t>(ws.nr)});
     }
-    // Double counting uses the physical spectral density and the same
-    // projected derivative as the Hamiltonian, including negative ringing.
-    // Parseval is the exact weighted adjoint of the fine-grid interpolation.
-    AccReal e_xc_int = 0;
-    for (int spin = 0; spin < 2; ++spin)
-    {
-        for (int ig = 0; ig < ng; ++ig)
-            e_xc_int += ws.omega * (std::conj(ws.rho_spin_G[spin][ig]) * ws.V_xc_spin_G[spin][ig]).real();
-    }
-    ws.e_xc_int_spin = e_xc_int;
+    ws.e_xc_int_spin = spin_double_counting(ws);
     // Restricted-compatible total Vxc (not used by spin Davidson).
     for (int ig = 0; ig < ng; ++ig)
         ws.V_xc_G[ig] = static_cast<AccReal>(0.5) * (ws.V_xc_spin_G[0][ig] + ws.V_xc_spin_G[1][ig]);

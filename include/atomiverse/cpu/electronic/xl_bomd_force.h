@@ -24,7 +24,7 @@ class XlBomdForce : public cpu::GPW
   public:
     /// @param method Pure GPW evaluator (moved in).
     /// @param k Dissipation order K ∈ [3, 9] (Niklasson Table I).
-    XlBomdForce(gpw::GPWEvaluator method, int k = 5) : method_(std::move(method))
+    explicit XlBomdForce(gpw::GPWEvaluator method, int k = 5) : method_(std::move(method))
     {
         method_.xl_bomd = true;
         method_.xl_bomd_k = k;

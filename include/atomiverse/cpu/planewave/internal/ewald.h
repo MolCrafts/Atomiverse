@@ -12,6 +12,33 @@
 namespace ATV::cpu::pw::internal
 {
 
+/// Integer combination h v0 + k v1 + l v2 of the columns of a direct or
+/// reciprocal cell.
+inline Vec3 lattice_vector(const Mat3& vectors, int h, int k, int l)
+{
+    Vec3 out;
+    for (int d = 0; d < 3; ++d)
+    {
+        out[d] = static_cast<AccReal>(h) * vectors(d, 0) + static_cast<AccReal>(k) * vectors(d, 1) +
+                 static_cast<AccReal>(l) * vectors(d, 2);
+    }
+    return out;
+}
+
+/// Visit every (h, k, l) with |h|, |k|, |l| ≤ extent, l fastest.
+template <class Visitor>
+void for_each_image(int extent, Visitor visit)
+{
+    for (int h = -extent; h <= extent; ++h)
+    {
+        for (int k = -extent; k <= extent; ++k)
+        {
+            for (int l = -extent; l <= extent; ++l)
+                visit(h, k, l);
+        }
+    }
+}
+
 /// @brief Ewald ion–ion energy and forces for classical point charges.
 ///
 /// A uniform compensating background neutralizes a nonzero total charge.
@@ -28,6 +55,10 @@ class EwaldSummation
     std::array<AccReal, 6> virial_ha_{};
     std::vector<Vec3> positions_bohr_;
     std::vector<Vec3> forces_bohr_; ///< F = −∂E/∂R [Hartree/Bohr]
+
+    void choose_domains_(AccReal q_abs, const cpu::Box& cell_bohr);
+    void sum_real_space_(std::span<const AccReal> charges, const cpu::Box& cell_bohr);
+    void sum_reciprocal_space_(std::span<const AccReal> charges, const cpu::Box& cell_bohr);
 
   public:
     /// @param pos_ang Positions [Å].

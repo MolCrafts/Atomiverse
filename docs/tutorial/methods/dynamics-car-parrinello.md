@@ -144,9 +144,7 @@ channel):
 
 ```cpp
 cpu::electronic::Cpmd cp(2000.0);  // throws if mu <= 0
-cp.thermostat = true;              // optional NH: K0 [Ha], tau_e [fs]
-cp.ekin_target_ha = 1e-5;
-cp.tau_e_fs = 50.0;
+cp.set_thermostat(1e-5, 50.0);     // optional NH: K0 [Ha], tau_e [fs]
 cp.seed(C_occ);             // after cold SCF; NH state reset
 cp.align_to_overlap(S);     // after nuclei move
 cp.advance(H, S, dt_fs);    // NH½ → VV+RATTLE → NH½

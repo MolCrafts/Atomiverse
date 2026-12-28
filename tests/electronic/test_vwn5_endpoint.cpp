@@ -22,8 +22,8 @@ namespace
 // Correlation energy per volume (ra + rb) ε_c of the LSDA spin blend.
 double correlation_energy(double ra, double rb)
 {
-    double alpha;
-    double beta;
+    double alpha = 0;
+    double beta = 0;
     return (ra + rb) * VwnSpin::correlation<true>(ra, rb, alpha, beta);
 }
 // Polarization blend at ζ, built as `correlation` builds it.
@@ -69,8 +69,8 @@ TEST(VwnSpin, CorrelationPotentialsMatchFiniteDifference)
 {
     for (const auto [ra, rb] : {std::pair{0.03, 0.01}, std::pair{0.2, 0.19}, std::pair{1e-3, 4e-3}})
     {
-        double alpha;
-        double beta;
+        double alpha = 0;
+        double beta = 0;
         VwnSpin::correlation<true>(ra, rb, alpha, beta);
         const double h = 1e-6 * (ra + rb);
         EXPECT_NEAR(alpha, (correlation_energy(ra + h, rb) - correlation_energy(ra - h, rb)) / (2 * h), 1e-8);
@@ -102,13 +102,13 @@ TEST(VwnSpin, MinoritySlopeMatchesFiniteDifferenceOfMinorityPotential)
 {
     for (double ra : {1e-4, 0.02, 0.9})
     {
-        double alpha;
-        double beta;
-        double slope;
+        double alpha = 0;
+        double beta = 0;
+        double slope = 0;
         VwnSpin::correlation<true>(ra, 0.0, alpha, beta, &slope);
         const auto minority = [](double density) {
-            double a;
-            double b;
+            double a = 0;
+            double b = 0;
             VwnSpin::correlation<true>(density, 0.0, a, b);
             return b;
         };

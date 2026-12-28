@@ -154,24 +154,83 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s
             p.ions.ew_total,
             kinetic + nonlocal + hartree + local + w.E_xc + p.ions.ew_total};
 }
+/// Every energy term's virial against its two central strain differences.
+template <class Primal>
+void expect_affine_derivatives(const FrozenFunctionalVirial& result, Primal energies)
+{
+    const FrozenOperatorVirial* terms[] = {&result.kinetic, &result.nonlocal, &result.hartree, &result.local,
+                                           &result.xc,      &result.ionic,    &result.total};
+    for (int entry = 0; entry < 9; ++entry)
+    {
+        Energies coarse{};
+        constexpr double steps[] = {3e-5, 1e-5};
+        for (int level = 0; level < 2; ++level)
+        {
+            const double step = steps[level];
+            Energies samples[2];
+            for (int sign = 0; sign < 2; ++sign)
+            {
+                auto F = identity();
+                F(entry / 3, entry % 3) += sign == 0 ? step : -step;
+                samples[sign] = energies(F);
+            }
+            for (std::size_t term = 0; term < coarse.size(); ++term)
+            {
+                SCOPED_TRACE(::testing::Message() << entry << ":" << term);
+                const double derivative = (samples[1][term] - samples[0][term]) / (2 * step);
+                const double want = terms[term]->virial_ha[entry];
+                const double tolerance = 1e-8 + 1e-7 * std::abs(want);
+                EXPECT_NEAR(derivative, want, tolerance);
+                if (level == 0)
+                {
+                    coarse[term] = derivative;
+                }
+                else
+                {
+                    EXPECT_NEAR(derivative, coarse[term], tolerance);
+                }
+            }
+        }
+    }
+}
+/// Band states whose shape or spin content the assembly must refuse.
+std::vector<FinalBandState> invalid_states(const FinalBandState& bands, bool empty_beta)
+{
+    std::vector<FinalBandState> out(1, bands);
+    out.back().local_blocks[0].epsilon_ha.pop_back();
+    if (bands.orbital_spin_density_G.empty())
+        return out;
+    out.push_back(bands);
+    out.back().orbital_spin_density_G.pop_back();
+    out.push_back(bands);
+    out.back().local_blocks[1].spin = 0;
+    if (!empty_beta)
+        return out;
+    // A missing beta block and a finite tail in an exactly empty channel are
+    // both rejected, never treated as the zero-density tangent.
+    EXPECT_EQ(bands.local_blocks.back().coefficients.shape(0), 0u);
+    out.push_back(bands);
+    out.back().local_blocks.pop_back();
+    out.push_back(bands);
+    out.back().orbital_spin_density_G[1].back() = 1e-40;
+    return out;
+}
 void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functional = cpu::xc::XCType::PBEsol)
 {
     auto f = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
     cpu::pw::PW m{{potential}, kCutoffRy, 1, functional};
-    m.tol = 1e-10;
-    m.spin_polarized = spin;
+    m.set_convergence(1e-10);
     // empty: all eight valence electrons in alpha, a canonical empty beta.
-    m.multiplicity = empty ? 9 : 1;
+    m.set_spin(spin, empty ? 9 : 1);
     const bool blyp = functional == cpu::xc::XCType::BLYP;
-    m.smearing = (spin && !empty) || blyp ? electronic::Smearing::fermi_dirac : electronic::Smearing::none;
-    m.degauss = .08;
+    m.set_smearing((spin && !empty) || blyp ? electronic::Smearing::fermi_dirac : electronic::Smearing::none, .08);
     if (mp)
-        m.smearing = electronic::Smearing::methfessel_paxton;
-    m.extra_bands = 2;
+        m.set_smearing(electronic::Smearing::methfessel_paxton, .08);
+    m.set_extra_bands(2);
     PWSetup p;
     PWWorkspace ws;
-    setup_pw_problem(f, m.potentials, kCutoffRy, 1, p, ws);
+    setup_pw_problem(f, m.potentials(), kCutoffRy, 1, p, ws);
     if (spin)
     {
         ws.nspin = 2;
@@ -209,10 +268,10 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     EwaldSummation ew(positions, std::vector<AccReal>(positions.size(), 4), f.box);
     XCBuilder scratch;
     const auto result = assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(),
-                                                          bands, m.xc, ew, scratch);
+                                                          bands, m.xc(), ew, scratch);
     require(result.max_antisymmetric_ha < 1e-9, "unprojected W9");
     require(std::abs(result.nonlocal.energy_ha) > 1e-3, "nontrivial Si nonlocal");
-    close(primal(f, p, bands, spin, 1, scratch, m.xc).back(), result.total.energy_ha, 1e-11,
+    close(primal(f, p, bands, spin, 1, scratch, m.xc()).back(), result.total.energy_ha, 1e-11,
           "internal functional energy primal");
     auto metadata = bands;
     if (!empty) // a fixed declaration admits no entropy
@@ -223,122 +282,21 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     metadata.reference_result.e_entropy = -3;
     metadata.reference_result.iterations = 1984;
     const auto invariant = assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights,
-                                                             ws.density(), metadata, m.xc, ew, scratch);
+                                                             ws.density(), metadata, m.xc(), ew, scratch);
     require(invariant.total.energy_ha == result.total.energy_ha && invariant.total.virial_ha == result.total.virial_ha,
             "functional independent of entropy/mu/reference bookkeeping");
-    int rejects = 0;
-    auto bad = bands;
-    bad.local_blocks[0].epsilon_ha.pop_back();
-    try
-    {
-        assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc, ew,
-                                          scratch);
-    }
-    catch (const std::invalid_argument&)
-    {
-        ++rejects;
-    }
-    if (spin)
-    {
-        bad = bands;
-        bad.orbital_spin_density_G.pop_back();
-        try
-        {
-            assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc,
-                                              ew, scratch);
-        }
-        catch (const std::invalid_argument&)
-        {
-            ++rejects;
-        }
-        bad = bands;
-        bad.local_blocks[1].spin = 0;
-        try
-        {
-            assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), bad, m.xc,
-                                              ew, scratch);
-        }
-        catch (const std::invalid_argument&)
-        {
-            ++rejects;
-        }
-    }
-    require(rejects == (spin ? 3 : 1), "shape/spin admission rejects");
-    if (empty)
-    {
-        // A missing beta block and a finite tail in an exactly empty channel
-        // are both rejected, never treated as the zero-density tangent.
-        ASSERT_EQ(bands.local_blocks.back().coefficients.shape(0), 0u);
-        for (bool missing : {true, false})
-        {
-            bad = bands;
-            if (missing)
-            {
-                bad.local_blocks.pop_back();
-            }
-            else
-            {
-                bad.orbital_spin_density_G[1].back() = 1e-40;
-            }
-            EXPECT_THROW(assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(),
-                                                           bad, m.xc, ew, scratch),
-                         std::invalid_argument);
-        }
-    }
-    const FrozenOperatorVirial* terms[] = {&result.kinetic, &result.nonlocal, &result.hartree, &result.local,
-                                           &result.xc,      &result.ionic,    &result.total};
-    double maxerr = 0;
-    int energies = 0;
-    for (int entry = 0; entry < 9; ++entry)
-    {
-        Energies coarse{};
-        constexpr double steps[] = {3e-5, 1e-5};
-        for (int level = 0; level < 2; ++level)
-        {
-            const double step = steps[level];
-            Energies samples[2];
-            for (int sign = 0; sign < 2; ++sign)
-            {
-                auto F = identity();
-                F(entry / 3, entry % 3) += sign == 0 ? step : -step;
-                samples[sign] = primal(deform(f, F), p, bands, spin, 1 / F.det(), scratch, m.xc);
-                ++energies;
-            }
-            for (std::size_t term = 0; term < coarse.size(); ++term)
-            {
-                SCOPED_TRACE(::testing::Message() << entry << ":" << term);
-                const double derivative = (samples[1][term] - samples[0][term]) / (2 * step);
-                const double want = terms[term]->virial_ha[entry];
-                const double tolerance = 1e-8 + 1e-7 * std::abs(want);
-                EXPECT_NEAR(derivative, want, tolerance);
-                if (level == 0)
-                {
-                    coarse[term] = derivative;
-                }
-                else
-                {
-                    EXPECT_NEAR(derivative, coarse[term], tolerance);
-                }
-                maxerr = std::max(maxerr, std::abs(derivative - want));
-            }
-        }
-    }
+    const auto assemble = [&](const FinalBandState& state) {
+        return assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(), state,
+                                                 m.xc(), ew, scratch);
+    };
+    for (const auto& bad : invalid_states(bands, empty))
+        EXPECT_THROW(assemble(bad), std::invalid_argument);
+    expect_affine_derivatives(
+        result, [&](const Mat3& F) { return primal(deform(f, F), p, bands, spin, 1 / F.det(), scratch, m.xc()); });
     require(before == snapshot(ws) && fft == ws.fft.get() && binding == ws.gvec,
             "reference arrays/cache/bindings unchanged on success/rejection/FD");
     require(reference.energy == 17 && reference.energy_ha == 8.5 && !reference.converged && reference.iterations == 7,
             "reference result untouched");
-    std::printf("PASS ASSEMBLY_PRIMITIVE %s rho_mismatch=%.17g "
-                "E_internal_Ha=%.17g max_dW_Ha=%.17g metadata_invariance=1 "
-                "rejects=%d primal_energy_calls=%d SCF_calls=0 band_sweeps=1 "
-                "spin_band_solves=%d\n",
-                blyp                                  ? (spin ? "UKS_FD_BLYP" : "RKS_FD_BLYP")
-                : functional == cpu::xc::XCType::PZ81 ? "RKS_fixed_PZ81"
-                : empty                               ? "EmptyBeta_PBEsol"
-                : mp                                  ? "UKS_MP1_PBEsol"
-                : spin                                ? "UKS_FD_PBEsol"
-                                                      : "RKS_fixed_PBEsol",
-                bands.density_mismatch_l2, result.total.energy_ha, maxerr, rejects, energies + 1,
-                bands.local_band_solves);
 }
 } // namespace
 TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesEmptyBetaAffineTangent)

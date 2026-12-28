@@ -61,15 +61,22 @@ class TsDispersion : private TsGeometry
     };
     std::vector<Moment> moments_;
     std::vector<double> radius_, adjoint_;
+    DispersionTerm term_;
     FftBuffer<fftw_complex> spectrum_;
     FftBuffer<AccReal> density_, potential_;
     void sum_images(const PWResult& result);
+    /// Unit-C6 moments of every pair over one saturated image shell.
+    void fill_moments_(int shell, Moment* moments) const;
+    /// Add the energy, forces, virial and volume derivatives of one pair and shell.
+    void sum_pair_shell_(int shell, const Pair& pair, const ATV::pw::internal::d2::D2Pair& scaled,
+                         const PWResult& result, double& energy);
 
   public:
     TsDispersion(const Frame& frame, const PWSetup& setup, double tolerance);
     // Update the local Hamiltonian and return E_TS - integral(n U) [Ha].
     double step(const PWSetup& setup, PWWorkspace& ws, PWResult& result);
     void evaluate(std::span<const AccReal> density, PWResult& result);
-    DispersionTerm term;
+    // Energy, forces and virial of the last step or evaluation.
+    [[nodiscard]] const DispersionTerm& term() const { return term_; }
 };
 } // namespace ATV::cpu::pw::internal

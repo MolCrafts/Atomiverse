@@ -480,6 +480,33 @@ struct Oracle
     double energy = 0, min_cross = 0, max_clipped_flux = 0;
     int clipped_points = 0;
 };
+struct SpinPoint
+{
+    std::array<double, 2> rho{};
+    std::array<std::array<double, 3>, 2> grad{};
+};
+// Spin densities and gradients at fractional position r.
+SpinPoint fourier_sum(const PWWorkspace& ws, const Vec3& r, bool gga)
+{
+    SpinPoint out;
+    const auto& gv = *ws.gvec;
+    for (int s = 0; s < 2; ++s)
+    {
+        for (int g = 0; g < ws.n_g; ++g)
+        {
+            const auto c = ws.nspin == 2 ? ws.rho_spin_G[s][g] : .5 * ws.rho_G[g];
+            const double phase = 2 * pi * (gv.h[g] * r[0] + gv.k[g] * r[1] + gv.l[g] * r[2]);
+            const auto value = c * std::exp(Complex(0, phase));
+            out.rho[s] += value.real();
+            if (gga)
+            {
+                for (int d = 0; d < 3; ++d)
+                    out.grad[s][d] += (Complex(0, gv.g[g][d]) * value).real();
+            }
+        }
+    }
+    return out;
+}
 // Independent direct Fourier quadrature at the exact existing padded shape.
 // Only the existing point energy/derivatives are called; no builder FFT map.
 Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc)
@@ -496,26 +523,8 @@ Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc)
         {
             for (int x = 0; x < nx; ++x)
             {
-                double rho[2]{};
-                double grad[2][3]{};
-                for (int s = 0; s < 2; ++s)
-                {
-                    for (int g = 0; g < ws.n_g; ++g)
-                    {
-                        const auto c = ws.nspin == 2 ? ws.rho_spin_G[s][g] : .5 * ws.rho_G[g];
-                        const double phase =
-                            2 * pi *
-                            (static_cast<double>(gv.h[g]) * x / nx + static_cast<double>(gv.k[g]) * y / ny +
-                             static_cast<double>(gv.l[g]) * z / nz);
-                        const auto value = c * std::exp(Complex(0, phase));
-                        rho[s] += value.real();
-                        if (gga)
-                        {
-                            for (int d = 0; d < 3; ++d)
-                                grad[s][d] += (Complex(0, gv.g[g][d]) * value).real();
-                        }
-                    }
-                }
+                const auto [rho, grad] = fourier_sum(
+                    ws, {static_cast<double>(x) / nx, static_cast<double>(y) / ny, static_cast<double>(z) / nz}, gga);
                 double sigma[3]{};
                 for (int d = 0; d < 3; ++d)
                 {
@@ -914,9 +923,8 @@ TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1)
     constexpr auto type = cpu::xc::XCType::LSDA;
     auto h = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1");
     cpu::pw::PW method{{h}, 6, 2, type};
-    method.spin_polarized = true;
-    method.smearing = electronic::Smearing::methfessel_paxton;
-    method.mp_order = 1;
+    method.set_spin(true);
+    method.set_smearing(electronic::Smearing::methfessel_paxton);
     builder.configure_spin(method);
     for (int spin : {0, 1})
     {
@@ -945,7 +953,7 @@ TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1)
         EXPECT_EQ(ws.E_xc, 0);
         EXPECT_EQ(ws.e_xc_int_spin, 0);
     }
-    method.mp_order = 2;
+    method.set_smearing(electronic::Smearing::methfessel_paxton, 0.02, 2);
     builder.configure_spin(method);
     builder.step_spin(ws, type);
     EXPECT_NE(ws.E_xc, 0);
@@ -969,8 +977,8 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence)
         if (!cpu::xc::is_pbe_family(type))
             continue;
         cpu::pw::PW method{{h}, 6, 2, type};
-        method.spin_polarized = true;
-        method.smearing = electronic::Smearing::methfessel_paxton;
+        method.set_spin(true);
+        method.set_smearing(electronic::Smearing::methfessel_paxton);
         builder.configure_spin(method);
         builder.step_spin(ws, type);
         // Uniform field, QE 7.6 point.cpp local row.
@@ -984,11 +992,11 @@ TEST(XCBuilder, StepSpinContractsSignedMp1GgaWithOriginalValence)
             builder.step_spin(ws, type, electronic::PbeEndpoint::LowDensity);
             EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
         }
-        method.mp_order = 2;
+        method.set_smearing(electronic::Smearing::methfessel_paxton, 0.02, 2);
         builder.configure_spin(method);
         builder.step_spin(ws, type);
         EXPECT_EQ(ws.V_xc_spin_G[1][0].real(), 0);
-        method.smearing = electronic::Smearing::gaussian;
+        method.set_smearing(electronic::Smearing::gaussian);
         XCBuilder qe(true);
         qe.prepare(ws);
         qe.configure_spin(method);

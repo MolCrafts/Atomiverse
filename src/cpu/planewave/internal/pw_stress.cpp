@@ -177,9 +177,9 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
 {
     PWSetup prob;
     PWWorkspace ws;
-    setup_pw_problem_fixed_basis(frame, reference, method.ecut_ry, method.k_mesh, prob, ws);
-    ws.mix_beta = static_cast<AccReal>(method.mix_beta);
-    ws.pulay_depth = method.pulay_depth;
+    setup_pw_problem_fixed_basis(frame, reference, method.ecut_ry(), method.k_mesh(), prob, ws);
+    ws.mix_beta = static_cast<AccReal>(method.mix_beta());
+    ws.pulay_depth = method.pulay_depth();
 
     load_rho_spin_scaled(ws, rho_a0, rho_b0, omega0_bohr / ws.omega);
     xc.prepare(ws);
@@ -187,12 +187,12 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
     davidson.prepare(ws);
 
     poisson.step(ws);
-    xc.step_spin(ws, method.xc);
+    xc.step_spin(ws, method.xc());
 
     const auto layout = mpi_layout();
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const int n_occ[2] = {n_alpha, n_beta};
-    const bool use_smear = method.smearing != ATV::electronic::Smearing::none;
+    const bool use_smear = method.smearing() != ATV::electronic::Smearing::none;
     AccReal e_band = 0;
     AccReal entropy_sum = 0;
     // Spectra are indexed by spin, k point, then band. Each rank owns
@@ -222,7 +222,7 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
                 if (static_cast<int>(ws.eigenvalues.size()) < n_bands)
                     throw std::runtime_error("pw_stress: incomplete spin-smearing spectrum");
                 for (int b = 0; b < n_bands; ++b)
-                    spectrum[static_cast<std::size_t>((s * n_kpts + ik) * n_bands + b)] = ws.eigenvalues[b];
+                    spectrum[static_cast<std::size_t>(s * n_kpts + ik) * n_bands + b] = ws.eigenvalues[b];
             }
             else
             {
@@ -245,17 +245,9 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
 
     if (use_smear)
     {
-        ATV::electronic::Smearing kind = ATV::electronic::Smearing::fermi_dirac;
-        if (method.smearing == ATV::electronic::Smearing::gaussian)
-        {
-            kind = ATV::electronic::Smearing::gaussian;
-        }
-        else if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-        {
-            kind = ATV::electronic::Smearing::methfessel_paxton;
-        }
+        const auto kind = method.smearing();
         const AccReal width =
-            static_cast<AccReal>(method.degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
+            static_cast<AccReal>(method.degauss()) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
         std::vector<AccReal> weights(spectrum.size());
         for (int s = 0; s < 2; ++s)
         {
@@ -263,15 +255,15 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
             {
                 for (int b = 0; b < n_bands; ++b)
                 {
-                    weights[static_cast<std::size_t>((s * n_kpts + ik) * n_bands + b)] =
+                    weights[static_cast<std::size_t>(s * n_kpts + ik) * n_bands + b] =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                 }
             }
         }
         const AccReal mu = find_fermi_level(spectrum, weights, static_cast<AccReal>(prob.ions.n_elec), width, kind,
-                                            method.mp_order, static_cast<AccReal>(1));
-        const auto fill = fill_pw_spectrum(spectrum, weights, mu, width, kind, method.mp_order, static_cast<AccReal>(1),
-                                           prob.ions.n_elec);
+                                            method.mp_order(), static_cast<AccReal>(1));
+        const auto fill = fill_pw_spectrum(spectrum, weights, mu, width, kind, method.mp_order(),
+                                           static_cast<AccReal>(1), prob.ions.n_elec);
         // All ranks now have the same full spectrum and free-energy sum.
         // A second allreduce here would multiply it by the rank count.
         for (std::size_t i = 0; i < spectrum.size(); ++i)
@@ -286,8 +278,8 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
     terms.total = terms.e_one + terms.e_h + ws.E_xc + prob.ions.ew_total;
     if (use_smear)
     {
-        terms.total -= static_cast<AccReal>(method.degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree) *
-                       entropy_sum;
+        terms.total -= static_cast<AccReal>(method.degauss()) *
+                       static_cast<AccReal>(rounded_units::rydberg_to_hartree) * entropy_sum;
     }
     return static_cast<double>(terms.total) / rounded_units::rydberg_to_hartree;
 }
@@ -304,9 +296,9 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
 {
     PWSetup prob;
     PWWorkspace ws;
-    setup_pw_problem_fixed_basis(frame, reference, method.ecut_ry, method.k_mesh, prob, ws);
-    ws.mix_beta = static_cast<AccReal>(method.mix_beta);
-    ws.pulay_depth = method.pulay_depth;
+    setup_pw_problem_fixed_basis(frame, reference, method.ecut_ry(), method.k_mesh(), prob, ws);
+    ws.mix_beta = static_cast<AccReal>(method.mix_beta());
+    ws.pulay_depth = method.pulay_depth();
 
     xc.prepare(ws);
     veff.prepare(ws);
@@ -318,12 +310,12 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
     load_rho_scaled(ws, rho0, scale);
 
     poisson.step(ws);
-    xc.step(ws, method.xc);
+    xc.step(ws, method.xc());
     veff.step(ws);
 
     const auto layout = mpi_layout();
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
+    const bool use_smear = (method.smearing() != ATV::electronic::Smearing::none);
     AccReal e_band = 0;
     auto entropy_sum = static_cast<AccReal>(0);
     const auto saved_point = ws.point();
@@ -331,17 +323,9 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
 
     if (use_smear)
     {
-        ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
-        if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
-        {
-            smear_kind = ATV::electronic::Smearing::methfessel_paxton;
-        }
-        else if (method.smearing == ATV::electronic::Smearing::gaussian)
-        {
-            smear_kind = ATV::electronic::Smearing::gaussian;
-        }
-        const AccReal degauss_ha = static_cast<AccReal>(method.degauss) * static_cast<AccReal>(0.5);
-        const int mp_order = method.mp_order;
+        const auto smear_kind = method.smearing();
+        const AccReal degauss_ha = static_cast<AccReal>(method.degauss()) * static_cast<AccReal>(0.5);
+        const int mp_order = method.mp_order();
 
         std::vector<std::vector<AccReal>> evals_k(static_cast<std::size_t>(n_kpts));
         for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
@@ -381,8 +365,8 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
 
         std::vector<AccReal> all_evals;
         std::vector<AccReal> all_weights;
-        all_evals.reserve(static_cast<std::size_t>(n_kpts * n_bands));
-        all_weights.reserve(static_cast<std::size_t>(n_kpts * n_bands));
+        all_evals.reserve(static_cast<std::size_t>(n_kpts) * n_bands);
+        all_weights.reserve(static_cast<std::size_t>(n_kpts) * n_bands);
         for (int ik = 0; ik < n_kpts; ++ik)
         {
             const AccReal w = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
@@ -439,7 +423,7 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
     AccReal e_ha = terms.total;
     if (use_smear)
     {
-        const AccReal degauss_ha = static_cast<AccReal>(method.degauss) * static_cast<AccReal>(0.5);
+        const AccReal degauss_ha = static_cast<AccReal>(method.degauss()) * static_cast<AccReal>(0.5);
         e_ha += -degauss_ha * entropy_sum;
     }
     return static_cast<double>(e_ha) / rounded_units::rydberg_to_hartree;
@@ -463,8 +447,8 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame, const PW& metho
 
     // Cold starts can select different magnetic solutions at ±h. Only
     // transfer the central guess. Rebuild H and converge each density anew.
-    const bool follow_spin = method.spin_polarized && cpu::xc::is_pbe_family(method.xc) &&
-                             method.smearing == electronic::Smearing::methfessel_paxton && method.mp_order == 1;
+    const bool follow_spin = method.spin_polarized() && cpu::xc::is_pbe_family(method.xc()) &&
+                             method.smearing() == electronic::Smearing::methfessel_paxton && method.mp_order() == 1;
     PW center = copy_pw_params(method);
     if (follow_spin && !center.calc_energy(frame).converged)
         throw std::runtime_error("pw_stress_fd: central spin SCF did not converge");
@@ -523,27 +507,25 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& 
     if (frame.box.volume() <= 0)
         throw std::invalid_argument("pw_stress: non-positive cell volume");
 
-    const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
-    if (use_smear && !(method.degauss > 0.0))
-        throw std::invalid_argument("pw_stress: degauss must be > 0 [Ry] when smearing is enabled");
+    const bool use_smear = (method.smearing() != ATV::electronic::Smearing::none);
     const int n_elec = reference.ions.n_elec;
 
     int n_alpha = 0;
     int n_beta = 0;
     int n_bands = std::max(n_elec / 2, 1);
-    if (method.spin_polarized)
+    if (method.spin_polarized())
     {
-        const auto occupied = collinear_occupations(n_elec, method.multiplicity, "pw_stress");
+        const auto occupied = collinear_occupations(n_elec, method.multiplicity(), "pw_stress");
         n_alpha = occupied[0];
         n_beta = occupied[1];
         n_bands = std::max({n_alpha, n_beta, 1});
         if (use_smear)
-            n_bands = std::max(n_bands, std::max((n_elec + 1) / 2, 1) + std::max(method.extra_bands, 0));
+            n_bands = std::max(n_bands, std::max((n_elec + 1) / 2, 1) + method.extra_bands());
     }
     else if (use_smear)
     {
         const int n_occ_ceil = std::max((n_elec + 1) / 2, 1);
-        n_bands = n_occ_ceil + std::max(method.extra_bands, 0);
+        n_bands = n_occ_ceil + method.extra_bands();
     }
     else
     {
@@ -551,10 +533,10 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& 
     }
 
     PoissonSolver poisson;
-    XCBuilder xc(method.rounded_pw92);
+    XCBuilder xc(method.rounded_pw92());
     xc.configure_spin(method);
     VeffBuilder veff;
-    DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
+    DavidsonSolver davidson{n_bands, band_residual_target(method.tol()), 40};
     if (!result.converged)
     {
         ATV_WARN("[pw] pw_stress_analytic: SCF not converged after {} iters; "
@@ -565,7 +547,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& 
     const AccReal omega0 = reference.ions.vol_bohr;
     FrozenDensity rho_a0;
     FrozenDensity rho_b0;
-    if (method.spin_polarized)
+    if (method.spin_polarized())
     {
         rho_a0 = {density.spin[0].data(), density.spin[0].size()};
         rho_b0 = {density.spin[1].data(), density.spin[1].size()};
@@ -602,7 +584,7 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& 
 
         double ep_ry = 0.0;
         double em_ry = 0.0;
-        if (method.spin_polarized)
+        if (method.spin_polarized())
         {
             ep_ry = nscf_energy_spin_ry(fp, method, reference, rho_a0, rho_b0, omega0, poisson, xc, veff, davidson,
                                         n_bands, n_alpha, n_beta);

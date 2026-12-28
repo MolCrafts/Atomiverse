@@ -233,9 +233,10 @@ NVE conservation on the symmetry-stable single-H system.
 ```cpp
 frame.box = cpu::Box::cubic(6.0);
 cpu::pw::PW pw{std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1"), 5.0, 1};  // PP, Ecut [Ry], k_mesh
-pw.tol = 1e-4;  pw.max_iter = 12;  pw.mix_beta = 0.5;
-pw.spin_polarized = true;  // lone H: N↑ = 1, N↓ = 0
-pw.multiplicity = 2;
+pw.set_convergence(1e-4);
+pw.set_max_iter(12);
+pw.set_mixing(0.5);
+pw.set_spin(true, 2);  // lone H: N↑ = 1, N↓ = 0
 
 cpu::md::MD sim;
 sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});

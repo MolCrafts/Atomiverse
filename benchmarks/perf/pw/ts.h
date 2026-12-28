@@ -18,10 +18,10 @@ void measure_ts(Session& s, const char* name)
     frame.span(kAtom_y)[0] += 0.02;
     auto si = std::make_shared<cpu::pw::UpfPseudopotential>(source_path("tests/data/pw/Si_nlcc.upf"));
     Method method({si}, 12, 1, cpu::xc::XCType::PBE, ATV::pw::TS{});
-    method.smearing = electronic::Smearing::fermi_dirac;
-    method.fft_grid = {48 * n, 48 * n, 48 * n};
-    method.max_iter = 150;
-    method.mix_beta = 0.25;
+    method.set_smearing(electronic::Smearing::fermi_dirac);
+    method.set_grid({48 * n, 48 * n, 48 * n});
+    method.set_max_iter(150);
+    method.set_mixing(0.25);
     method.build(frame);
     s.warmup([&] { method.calc_energy(frame); });
     s.measure(1, "call", [&] { method.calc_energy(frame); });
@@ -30,7 +30,7 @@ void measure_ts(Session& s, const char* name)
     if (!(last.ts_energy_ha < 0))
         throw std::runtime_error("missing TS energy");
     s.metric("atoms", frame.nlocal(), "count");
-    s.metric("bands", 2 * frame.nlocal() + method.extra_bands, "count");
+    s.metric("bands", 2 * frame.nlocal() + method.extra_bands(), "count");
     s.metric("fft_edge", 48 * n, "points");
     s.metric("scf_iterations", last.iterations, "count");
     s.metric("ts_energy_ha", last.ts_energy_ha, "Ha");

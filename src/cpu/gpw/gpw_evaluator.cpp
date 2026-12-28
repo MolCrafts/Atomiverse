@@ -317,15 +317,13 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
         else
         {
             cpmd_.emplace(cpmd_mu);
-            cpmd_->thermostat = cpmd_thermostat;
-            cpmd_->ekin_target_ha = cpmd_ekin_target_ha;
-            cpmd_->tau_e_fs = cpmd_tau_e;
+            if (cpmd_thermostat)
+                cpmd_->set_thermostat(cpmd_ekin_target_ha, cpmd_tau_e);
             if (method_.n_alpha + method_.n_beta > 0 && method_.n_beta > 0)
             {
                 cpmd_beta_.emplace(cpmd_mu);
-                cpmd_beta_->thermostat = cpmd_thermostat;
-                cpmd_beta_->ekin_target_ha = cpmd_ekin_target_ha;
-                cpmd_beta_->tau_e_fs = cpmd_tau_e;
+                if (cpmd_thermostat)
+                    cpmd_beta_->set_thermostat(cpmd_ekin_target_ha, cpmd_tau_e);
             }
             else
             {
@@ -1821,9 +1819,8 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                 // Electronic Nose-Hoover per (k, sigma) channel — each
                 // regulates its own T_e toward the full K0 (the Γ-UKS
                 // convention; published totals stay k-weighted).
-                ch.thermostat = cpmd_thermostat;
-                ch.ekin_target_ha = cpmd_ekin_target_ha;
-                ch.tau_e_fs = cpmd_tau_e;
+                if (cpmd_thermostat)
+                    ch.set_thermostat(cpmd_ekin_target_ha, cpmd_tau_e);
                 ch.seed(C_occ);
                 out.push_back(std::move(ch));
             }

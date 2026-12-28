@@ -55,7 +55,7 @@ inline NcPotentialData potential(AccReal scale, bool unequal_prefix = false, int
         d.kb[5].radial_points = 888;
     }
     const int count = d.n_proj();
-    d.d_ij.assign(count * count, 0);
+    d.d_ij.assign(static_cast<std::size_t>(count) * count, 0);
     for (int ell = 0; ell <= highest; ++ell)
     {
         const int p = 2 * ell;
@@ -85,7 +85,7 @@ inline GVectorList modes(bool nonzero_k)
 }
 inline std::vector<C> wave(const GVectorList& g)
 {
-    std::vector<C> c(3 * g.count());
+    std::vector<C> c(3 * static_cast<std::size_t>(g.count()));
     for (int b = 0; b < 3; ++b)
     {
         AccReal norm = 0;
@@ -125,6 +125,24 @@ inline void prepare(PWSetup& problem, PWWorkspace& ws, const NcPotentialData& d,
     problem.mesh.atom_wfc_k.resize(1);
     ws.bind(problem.mesh.point(0));
 }
+using ChannelOverlaps = std::vector<std::array<C, 7>>; // [projector][m]
+inline ChannelOverlaps full_d_product(const NcPotentialData& d, const ChannelOverlaps& overlap)
+{
+    const int np = d.n_proj();
+    ChannelOverlaps weighted(np);
+    for (int j = 0; j < np; ++j)
+    {
+        for (int k = 0; k < np; ++k)
+        {
+            if (d.kb[j].l == d.kb[k].l)
+            {
+                for (int m = 0; m < 2 * d.kb[j].l + 1; ++m)
+                    weighted[j][m] += d.d_ij[j * np + k] * overlap[k][m];
+            }
+        }
+    }
+    return weighted;
+}
 // Independent original full-D contraction: no eigenvalue rotation, packed
 // device columns or projector amplitude admission used by the actual H path.
 inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p, std::span<const C> c)
@@ -140,7 +158,7 @@ inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p, std::
     }
     // Production interpolates R_l on the dq grid (radial_table.h); use the
     // same tabulated values so this contraction checks only the D algebra.
-    std::vector<ProjectorCartesianJet> jets(np * ng);
+    std::vector<ProjectorCartesianJet> jets(static_cast<std::size_t>(np) * ng);
     for (int j = 0; j < np; ++j)
     {
         RadialTable radial([&d, j](AccReal q) { return nc_projector_radial_jet(d, j, q); });
@@ -170,8 +188,7 @@ inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p, std::
         }
         for (int b = 0; b < 3; ++b)
         {
-            std::vector<std::array<C, 7>> overlap(np);
-            std::vector<std::array<C, 7>> weighted(np);
+            ChannelOverlaps overlap(np);
             for (int j = 0; j < np; ++j)
             {
                 for (int m = 0; m < 2 * d.kb[j].l + 1; ++m)
@@ -180,17 +197,7 @@ inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p, std::
                         overlap[j][m] += std::conj(beta[j][m][i]) * c[b * ng + i];
                 }
             }
-            for (int j = 0; j < np; ++j)
-            {
-                for (int k = 0; k < np; ++k)
-                {
-                    if (d.kb[j].l == d.kb[k].l)
-                    {
-                        for (int m = 0; m < 2 * d.kb[j].l + 1; ++m)
-                            weighted[j][m] += d.d_ij[j * np + k] * overlap[k][m];
-                    }
-                }
-            }
+            const auto weighted = full_d_product(d, overlap);
             for (int j = 0; j < np; ++j)
             {
                 for (int m = 0; m < 2 * d.kb[j].l + 1; ++m)

@@ -79,8 +79,8 @@ void check_provider_lifetime()
         const Method method({provider}, 12.0, 1);
         provider.reset();
         ASSERT_FALSE(observer.expired());
-        ASSERT_EQ(method.potentials.size(), 1u);
-        EXPECT_EQ(method.potentials.front(), observer.lock());
+        ASSERT_EQ(method.potentials().size(), 1u);
+        EXPECT_EQ(method.potentials().front(), observer.lock());
     }
     EXPECT_TRUE(observer.expired());
 }

@@ -60,8 +60,8 @@ inline XcPointOutput signed_spin_gga(const XcPointInput& input, electronic::PbeP
     const auto correlation = [=](double z) {
         const double up = std::cbrt(1 + z);
         const double down = std::cbrt(1 - z);
-        double blend;
-        double derivative;
+        double blend = 0;
+        double derivative = 0;
         spin_interpolation(1 + z, 1 - z, up, down, blend, derivative);
         const double z3 = z * z * z;
         const double z4 = z3 * z;
@@ -102,9 +102,9 @@ inline XcPointOutput signed_spin_gga(const XcPointInput& input, electronic::PbeP
         if (rho <= small || std::sqrt(sigma[s]) <= small)
             continue;
         const double c = std::cbrt(rho);
-        double e;
-        double v;
-        double g;
+        double e = 0;
+        double v = 0;
+        double g = 0;
         gga_exchange_spin(rho, c, sigma[s], e, v, g, params);
         const double slater = -kSlaterExchange * kCubeRootTwo * c;
         out.energy += e - rho * slater;

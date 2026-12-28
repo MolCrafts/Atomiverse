@@ -1262,6 +1262,7 @@ if(ATV_BUILD_PW)
             src/cpu/electronic/wannier_localization.cpp
             src/cpu/planewave/internal/restricted_bands.cpp
             src/cpu/planewave/pw.cpp
+            src/cpu/planewave/pw_parameters.cpp
             src/cpu/planewave/bands_dos.cpp
             src/cpu/planewave/dfpt_phonon.cpp
             src/cpu/planewave/berry_polarization.cpp

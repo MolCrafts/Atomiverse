@@ -567,7 +567,7 @@ void DeviceDensity::reset(cpu::pw::internal::PWGridView grid, std::span<const st
         throw std::invalid_argument("PW device density: the new problem has another shape");
     mix_beta_ = mix_beta;
     omega_ = static_cast<double>(grid.volume);
-    ts = nullptr;
+    ts_ = nullptr;
     const size_t ng = static_cast<size_t>(ng0_);
     const size_t ring = static_cast<size_t>(depth_) * ng * (spin_ ? 2 : 1);
     // Cold host upload sources also outlive failure-path stream draining in
@@ -859,15 +859,15 @@ void DeviceDensity::update_ts()
     const int nx = fft_.nx(), ny = fft_.ny(), nz = fft_.nz();
     scatter_g_to_halfcomplex(d_rho_G_, d_h_, d_k_, d_l_, ng0_, d_half_, nx, ny, nz, stream_);
     fft_.c2r(d_half_, d_rho_r_in_);
-    fft_.r2c(ts->evaluate(d_rho_r_in_), d_half_);
-    gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, ts->potential_g(), nx, ny, nz, 1. / nr_, stream_);
+    fft_.r2c(ts_->evaluate(d_rho_r_in_), d_half_);
+    gather_halfcomplex_to_g(d_half_, d_h_, d_k_, d_l_, ng0_, ts_->potential_g(), nx, ny, nz, 1. / nr_, stream_);
 }
 
 void DeviceDensity::assemble_veff()
 {
     veff_assemble_g(d_V_loc_G_, d_V_H_G_, d_V_xc_G_, d_V_eff_G_, ng0_, stream_);
-    if (ts)
-        add_ts<<<(ng0_ + 255) / 256, 256, 0, stream_>>>(d_V_eff_G_, ts->potential_g(), ng0_);
+    if (ts_)
+        add_ts<<<(ng0_ + 255) / 256, 256, 0, stream_>>>(d_V_eff_G_, ts_->potential_g(), ng0_);
     scatter_g_to_halfcomplex(d_V_eff_G_, d_h_, d_k_, d_l_, ng0_, d_half_, fft_.nx(), fft_.ny(), fft_.nz(), stream_);
     // Unnormalized c2r: V_eff(r) = Σ_G V_eff(G) e^{iGr}, matching VeffBuilder.
     fft_.c2r(d_half_, d_V_eff_r_);

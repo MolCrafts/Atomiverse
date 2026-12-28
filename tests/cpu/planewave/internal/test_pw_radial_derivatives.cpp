@@ -158,7 +158,7 @@ TEST(PwRadialDerivatives, NcProjectorCartesianJetMatchesAnalyticValueAndAllDeriv
     {
         for (const Vec3& q : {Vec3{0, 0, 0}, Vec3{1e-12, -2e-12, 3e-12}, Vec3{.3, -.2, .4}, Vec3{1.1, .4, -.7}})
         {
-            const auto got = nc_projector_cartesian_jet(data, 2 * l, q);
+            const auto got = nc_projector_cartesian_jet(data, 2 * static_cast<std::size_t>(l), q);
             const auto expected = exact_projector(l, .7, q);
             for (int m = 0; m < 2 * l + 1; ++m)
                 EXPECT_NEAR(got.value[m], expected[m], 2e-12);

@@ -1,14 +1,15 @@
 # Plane-wave collinear spin-polarized Kohn–Sham
 
 Collinear spin-polarized plane-wave Kohn–Sham (nspin=2) on the concrete method
-`cpu::pw::PW` (and `cuda::pw::PW`): set `spin_polarized = true` and
-`multiplicity` on the method (no `*Config` bag, no factory), then
+`cpu::pw::PW` (and `cuda::pw::PW`): call `set_spin(true, multiplicity)`
+on the method, then
 `build(frame)` → `calc_energy(frame)`; `PWResult` reports `energy` [Ry], `energy_ha`
 [Ha] (`energy = 2 × energy_ha`), `magnetization`
 \(M = N_\uparrow - N_\downarrow\), `converged` and `iterations`. The k-mesh is
 the third constructor argument and the XC functional the fourth
 (`PW{pp, ecut_ry, k_mesh, xc}`); with `XCType::PBE` the spin path is true
-collinear spin-GGA. Restricted default (`spin_polarized = false`) is unchanged.
+collinear spin-GGA. The default is restricted. Without a multiplicity,
+`set_spin(true)` takes the lowest one the electron count allows.
 Internals (density / XC / workspace spin buffers, `XCBuilder::step_spin`) stay
 under `cpu/planewave/internal/`. The hydrogen example uses MP1 smearing. The archived O₂ cases use fixed
 occupations and compare PBE with LSDA.
@@ -53,16 +54,13 @@ frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
 
 pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
-pw.spin_polarized = True
-pw.multiplicity = 2
-pw.smearing = "methfessel_paxton"
-pw.mp_order = 1
-pw.degauss = 0.04  # Ry
-pw.extra_bands = 3
-pw.fft_grid = (72, 72, 72)
-pw.tol = 1e-9
-pw.mix_beta = 0.35
-pw.max_iter = 250
+pw.set_spin(True, multiplicity=2)
+pw.set_smearing("methfessel_paxton", width_ry=0.04)  # Ry
+pw.set_extra_bands(3)
+pw.set_grid((72, 72, 72))
+pw.set_convergence(1e-9)
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
 result = pw.calc_energy(frame)
 assert result.converged
 print(result.energy_ha, result.magnetization, result.n_dn)
@@ -188,12 +186,10 @@ frame.box = cpu::Box::cubic(8.0);
 
 PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/O_ONCV_PBE-1.2.upf")},
       12.0, 1 /* Γ */, cpu::scf::XCType::PBE};   // true collinear spin-GGA
-pw.tol = 5e-4;                           // density L2
-pw.max_iter = 60;
-pw.mix_beta = 0.3;
-pw.pulay_depth = 5;
-pw.spin_polarized = true;
-pw.multiplicity = 3;                     // triplet → M = 2
+pw.set_convergence(5e-4);                           // density L2
+pw.set_max_iter(60);
+pw.set_mixing(0.3, 5);
+pw.set_spin(true, 3);                     // triplet → M = 2
 
 pw.build(frame);
 const PWResult& r = pw.calc_energy(frame);
@@ -322,7 +318,7 @@ v_{\rho_\sigma}
 This is **not** PBE called with forced \(\sigma=0\) per spin channel.
 
 ```cpp
-PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, 1, cpu::scf::XCType::PBE};    // members as in Common setup
+PW pbe{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, 1, cpu::scf::XCType::PBE};    // settings as in Common setup
 PW lsda{{std::make_shared<UpfPseudopotential>(upf)}, 12.0, 1, cpu::scf::XCType::LSDA};  // GGA activation twin
 const double de = std::fabs(r_pbe.energy_ha - r_lsda.energy_ha);    // gate: > 1e-4 Ha
 ```
@@ -361,8 +357,8 @@ not for a ratio). `perf_exempt` (see [Oracle](#oracle)).
 ### Summary
 
 Collinear UKS on a multi-k Monkhorst–Pack mesh: `PW` with
-`spin_polarized = true`, `multiplicity = 3` and the `k_mesh` constructor
-argument **≥ 2** (no public members beyond the Γ path). The target is the O₂
+`set_spin(true, 3)` and the `k_mesh` constructor
+argument **≥ 2** (no other setting beyond the Γ path). The target is the O₂
 triplet in a small cubic cell, not bulk Fe: an Fe metal needs spin and metallic
 smearing together, which is the
 [pw-uks-fe-smearing](pw-smearing.md#pw-uks-fe-smearing) section. The values
@@ -381,12 +377,10 @@ below are offline pins on the CPU path; no section gates them.
 ```cpp
 frame.box = cpu::Box::cubic(5.5);
 PW pw{{std::make_shared<UpfPseudopotential>("tests/data/pw/O_ONCV_PBE-1.2.upf")}, 5.0, 2};  // multi-k UKS
-pw.tol = 2e-3;
-pw.max_iter = 20;
-pw.mix_beta = 0.5;
-pw.pulay_depth = 3;
-pw.spin_polarized = true;
-pw.multiplicity = 3;
+pw.set_convergence(2e-3);
+pw.set_max_iter(20);
+pw.set_mixing(0.5, 3);
+pw.set_spin(true, 3);
 ```
 
 ### Validation

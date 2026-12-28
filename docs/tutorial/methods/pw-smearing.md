@@ -2,10 +2,10 @@
 
 Plane-wave DFT for **metals** needs **fractional band occupations** and a Fermi
 level \(\mu\) that conserves the valence electron count. Atomiverse exposes this
-on the concrete method `cpu::pw::PW` (and `cuda::pw::PW`) as public members —
-`smearing` (`Smearing::fermi_dirac` / `gaussian` / `methfessel_paxton`, order
-`mp_order`), width `degauss` [Ry] and `extra_bands` — with no `*Config` bag and
-no factory; `build(frame)` → `calc_energy(frame)` returns a `PWResult` whose `energy`
+on the concrete method `cpu::pw::PW` (and `cuda::pw::PW`) through
+`set_smearing(kind, width_ry, order)` (`Smearing::fermi_dirac` / `gaussian` /
+`methfessel_paxton`, width [Ry], Methfessel–Paxton order) and
+`set_extra_bands`; `build(frame)` → `calc_energy(frame)` returns a `PWResult` whose `energy`
 [Ry] is the **free energy** \(F = E_{\mathrm{KS}} - TS\), plus `energy_ha`,
 `e_fermi` (\(\mu\), Ry), `n_elec_occ`, `e_entropy` (\(-TS\), Ry) and, for
 collinear spin, `magnetization`. Occupations live in
@@ -91,16 +91,13 @@ frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
 
 pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="LSDA")
-pw.spin_polarized = True
-pw.multiplicity = 2
-pw.smearing = "methfessel_paxton"
-pw.mp_order = 1
-pw.degauss = 0.04
-pw.extra_bands = 3
-pw.fft_grid = (72, 72, 72)
-pw.tol = 1e-9
-pw.mix_beta = 0.35
-pw.max_iter = 250
+pw.set_spin(True, multiplicity=2)
+pw.set_smearing("methfessel_paxton", width_ry=0.04)
+pw.set_extra_bands(3)
+pw.set_grid((72, 72, 72))
+pw.set_convergence(1e-9)
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
 result = pw.calc_energy(frame)
 assert result.converged
 print(result.energy_ha, result.n_dn)
@@ -137,7 +134,7 @@ inputs document SMEAR settings / algorithm only.
 ### Summary
 
 Collinear spin-polarized plane-wave Kohn–Sham with metallic Fermi–Dirac smearing
-— the joint path `spin_polarized && smearing != none` that combines restricted
+— the joint path of `set_spin(true)` and `set_smearing` that combines restricted
 metal occupations ([pw-smearing-al](#pw-smearing-al)) and fixed-occupation UKS
 ([pw-spin-polarized-o2](pw-collinear-spin.md#pw-spin-polarized-o2) /
 [pw-uks-kmesh-fe](pw-collinear-spin.md#pw-uks-kmesh-fe)). One shared chemical
@@ -205,15 +202,12 @@ PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Fe_ONCV_PBE-1.
       12.0,                        // algorithm pin (not production ecut)
       2,                           // 2×2×2 MP
       cpu::scf::XCType::PBE};
-pw.tol = 2e-3;                     // density L2
-pw.max_iter = 30;
-pw.mix_beta = 0.3;
-pw.pulay_depth = 5;
-pw.spin_polarized = true;
-pw.multiplicity = 5;               // seed M≈4; free under smear
-pw.smearing = Smearing::fermi_dirac;
-pw.degauss = 0.02;                 // Ry (second solve: 0.005)
-pw.extra_bands = 4;                // per spin
+pw.set_convergence(2e-3);                     // density L2
+pw.set_max_iter(30);
+pw.set_mixing(0.3, 5);
+pw.set_spin(true, 5);               // seed M≈4; free under smear
+pw.set_smearing(Smearing::fermi_dirac, 0.02);                 // Ry (second solve: 0.005)
+pw.set_extra_bands(4);                // per spin
 
 pw.build(f);
 const PWResult& r = pw.calc_energy(f);
@@ -330,13 +324,11 @@ cell(2, 0) = h; cell(2, 1) = h; cell(2, 2) = 0;
 f.box.set_cell(cell);
 
 PW pw{{std::make_shared<UpfPseudopotential>(ATV_REG_DATA_DIR "/pw/Al_pz_nc.upf")}, 20.0, 2};  // NC, LDA/PZ, Z_val = 3
-pw.tol = 1e-5;
-pw.max_iter = 60;
-pw.mix_beta = 0.4;
-pw.pulay_depth = 5;
-pw.smearing = Smearing::fermi_dirac;
-pw.degauss = 0.02;   // Ry
-pw.extra_bands = 4;  // → 6 bands for N_e = 3
+pw.set_convergence(1e-5);
+pw.set_max_iter(60);
+pw.set_mixing(0.4, 5);
+pw.set_smearing(Smearing::fermi_dirac, 0.02);   // Ry
+pw.set_extra_bands(4);  // → 6 bands for N_e = 3
 
 pw.build(f);
 const PWResult& r = pw.calc_energy(f);

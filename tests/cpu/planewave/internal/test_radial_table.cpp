@@ -41,8 +41,11 @@ TEST(RadialTable, OperatorErrorScalesAsStepToTheFourth)
     constexpr AccReal a = 3;
     RadialTable table([](AccReal q) { return std::cos(a * q); });
     const AccReal bound = std::pow(kRadialTableStep * a, 4) / 24 + static_cast<AccReal>(1e-15);
-    for (AccReal q = 0; q < 5; q += .0031)
+    for (int i = 0; i < 1613; ++i)
+    {
+        const AccReal q = i * static_cast<AccReal>(.0031);
         EXPECT_LE(std::abs(table(q) - std::cos(a * q)), bound) << q;
+    }
 }
 
 TEST(RadialTable, OperatorEvaluatesOnlyNodesNearRequests)

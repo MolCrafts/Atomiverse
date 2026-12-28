@@ -35,7 +35,7 @@ Layout layout()
 #endif
     return out;
 }
-void synchronize_error(std::exception_ptr error)
+void synchronize_error(const std::exception_ptr& error)
 {
     int failed = error ? 1 : 0;
 #ifdef ATV_HAS_MPI
@@ -52,7 +52,7 @@ void synchronize_error(std::exception_ptr error)
 }
 // One existing admission MAX also checks typed declaration agreement,
 // including a Gamma rank with no local blocks; no extra collective is added.
-void synchronize_admission(std::exception_ptr error, const std::optional<FixedSpinOccupations>& fixed)
+void synchronize_admission(const std::exception_ptr& error, const std::optional<FixedSpinOccupations>& fixed)
 {
     const long long kind = fixed ? 1 : 0;
     const long long na = fixed ? fixed->n_alpha : -1;
@@ -76,6 +76,113 @@ void require(bool good, const char* message)
         throw std::invalid_argument(message);
 }
 bool finite(std::complex<AccReal> v) { return std::isfinite(v.real()) && std::isfinite(v.imag()); }
+void validate_fixed_spin(const FixedSpinOccupations& fixed, const PWIons& ions, PWDensityView density,
+                         const FinalBandState& bands)
+{
+    require(density.channels == 2 && fixed.n_alpha > 0 && fixed.n_beta >= 0 &&
+                static_cast<long long>(fixed.n_alpha) + fixed.n_beta == ions.n_elec,
+            "PW frozen functional: invalid fixed spin declaration");
+    require(std::abs(bands.auxiliary_electron_count - ions.n_elec) < 1e-8 &&
+                std::abs(bands.auxiliary_magnetization - (fixed.n_alpha - fixed.n_beta)) < 1e-8 &&
+                bands.auxiliary_entropy == 0,
+            "PW frozen functional: fixed declaration/aux mismatch");
+}
+void validate_spin_channels(PWDensityView density, const FinalBandState& bands, std::size_t ng)
+{
+    for (int channel = 0; channel < 2; ++channel)
+    {
+        require(bands.orbital_spin_density_G[channel].size() == ng &&
+                    bands.reference_spin_density_G[channel].size() == ng && density.spin[channel].size() == ng,
+                "general functional: spin density sizes");
+        require(std::equal(bands.reference_spin_density_G[channel].begin(),
+                           bands.reference_spin_density_G[channel].end(), density.spin[channel].begin()),
+                "general functional: reference spin identity");
+    }
+}
+/// The spin densities integrate to the electron counts of their channels.
+void validate_spin_counts(const GVectorList& density_modes, PWDensityView density, const FinalBandState& bands,
+                          AccReal volume)
+{
+    const auto ng = density_modes.g.size();
+    const auto* fixed = bands.fixed_spin_occupations ? &*bands.fixed_spin_occupations : nullptr;
+    std::size_t g0 = ng;
+    for (std::size_t g = 0; g < ng; ++g)
+    {
+        if (density_modes.h[g] == 0 && density_modes.k[g] == 0 && density_modes.l[g] == 0)
+            g0 = g;
+    }
+    require(g0 < ng, "PW frozen functional: spin density G0 missing");
+    for (int channel = 0; channel < 2; ++channel)
+    {
+        const auto count = (bands.auxiliary_electron_count + (channel ? -1 : 1) * bands.auxiliary_magnetization) / 2;
+        require(std::abs(bands.orbital_spin_density_G[channel][g0] * volume - count) < 1e-8,
+                "PW frozen functional: spin orbital density count");
+    }
+    if (fixed && fixed->n_beta == 0)
+    {
+        for (std::size_t g = 0; g < ng; ++g)
+        {
+            require(density.spin[1][g] == std::complex<AccReal>{} &&
+                        bands.reference_spin_density_G[1][g] == std::complex<AccReal>{} &&
+                        bands.orbital_spin_density_G[1][g] == std::complex<AccReal>{},
+                    "PW frozen functional: nonzero payload in fixed empty "
+                    "beta density");
+        }
+    }
+}
+void validate_fixed_occupations(const FinalBandBlock& b, const FixedSpinOccupations& fixed)
+{
+    const auto nb = b.occupations.size();
+    const int occupied = b.spin ? fixed.n_beta : fixed.n_alpha;
+    require(nb >= static_cast<std::size_t>(occupied), "PW frozen functional: fixed occupied rows missing");
+    if (occupied == 0)
+    {
+        require(nb == 0, "PW frozen functional: fixed beta must use "
+                         "canonical zero rows");
+    }
+    for (std::size_t band = 0; band < nb; ++band)
+    {
+        require(b.occupations[band] ==
+                    (band < static_cast<std::size_t>(occupied) ? static_cast<AccReal>(1) : static_cast<AccReal>(0)),
+                "PW frozen functional: noncanonical fixed occupations");
+    }
+}
+void validate_blocks(std::span<const GVectorList> modes, std::span<const AccReal> weights, const FinalBandState& bands,
+                     int ns, const Layout& mpi)
+{
+    const auto* fixed = bands.fixed_spin_occupations ? &*bands.fixed_spin_occupations : nullptr;
+    const int nk = static_cast<int>(modes.size());
+    const int owned = mpi.rank < nk ? (nk - 1 - mpi.rank) / mpi.size + 1 : 0;
+    require(bands.local_blocks.size() == static_cast<std::size_t>(owned) * ns,
+            "PW frozen functional: incompatible distributed block ownership");
+    std::vector<bool> seen(static_cast<std::size_t>(ns) * nk, false);
+    for (const auto& b : bands.local_blocks)
+    {
+        const auto nb = b.occupations.size();
+        require(b.ik >= 0 && b.ik < nk && b.ik % mpi.size == mpi.rank, "PW frozen functional: invalid local k owner");
+        const auto nw = modes[b.ik].g.size();
+        require(b.spin >= 0 && b.spin < ns && b.k_weight == weights[b.ik] && b.epsilon_ha.size() == nb &&
+                    b.coefficients.dimension() == 2 && b.coefficients.shape(0) == nb && b.coefficients.shape(1) == nw,
+                "PW frozen functional: invalid distributed band block shape");
+        if (nb == 0)
+        {
+            require((fixed != nullptr) && fixed->n_beta == 0 && b.spin == 1,
+                    "PW frozen functional: undeclared empty/missing band block");
+        }
+        if (fixed)
+            validate_fixed_occupations(b, *fixed);
+        require(!seen[b.spin * nk + b.ik], "PW frozen functional: duplicate spin block");
+        seen[b.spin * nk + b.ik] = true;
+        for (const auto f : b.occupations)
+        {
+            require(std::isfinite(f), "PW frozen functional: finite signed occupation required");
+        }
+        for (const auto c : b.coefficients)
+            require(finite(c), "PW frozen functional: nonfinite coefficient");
+        for (const auto e : b.epsilon_ha)
+            require(std::isfinite(e), "PW frozen functional: nonfinite eigenvalue");
+    }
+}
 void validate(const PWIons& ions, const GVectorList& density_modes, std::span<const GVectorList> modes,
               std::span<const AccReal> weights, PWDensityView density, const FinalBandState& bands,
               cpu::xc::XCType functional, const EwaldSummation& ionic, const Layout& mpi)
@@ -99,15 +206,7 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
     const bool spin = density.channels == 2;
     const auto* fixed = bands.fixed_spin_occupations ? &*bands.fixed_spin_occupations : nullptr;
     if (fixed)
-    {
-        require(spin && fixed->n_alpha > 0 && fixed->n_beta >= 0 &&
-                    static_cast<long long>(fixed->n_alpha) + fixed->n_beta == ions.n_elec,
-                "PW frozen functional: invalid fixed spin declaration");
-        require(std::abs(bands.auxiliary_electron_count - ions.n_elec) < 1e-8 &&
-                    std::abs(bands.auxiliary_magnetization - (fixed->n_alpha - fixed->n_beta)) < 1e-8 &&
-                    bands.auxiliary_entropy == 0,
-                "PW frozen functional: fixed declaration/aux mismatch");
-    }
+        validate_fixed_spin(*fixed, ions, density, bands);
 
     require(density.channels == 1 || spin, "general functional: spin shape");
     require(ions.n_elec >= 0 && std::isfinite(bands.auxiliary_entropy) &&
@@ -118,17 +217,7 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
                 bands.reference_spin_density_G.size() == (spin ? 2u : 0u) && density.spin.size() == (spin ? 2u : 0u),
             "general functional: spin channels");
     if (spin)
-    {
-        for (int channel = 0; channel < 2; ++channel)
-        {
-            require(bands.orbital_spin_density_G[channel].size() == ng &&
-                        bands.reference_spin_density_G[channel].size() == ng && density.spin[channel].size() == ng,
-                    "general functional: spin density sizes");
-            require(std::equal(bands.reference_spin_density_G[channel].begin(),
-                               bands.reference_spin_density_G[channel].end(), density.spin[channel].begin()),
-                    "general functional: reference spin identity");
-        }
-    }
+        validate_spin_channels(density, bands, ng);
     require(ng > 0 && density_modes.h.size() == ng && density_modes.k.size() == ng && density_modes.l.size() == ng &&
                 density.total.size() == ng && bands.reference_density_G.size() == ng &&
                 bands.orbital_density_G.size() == ng,
@@ -150,79 +239,8 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
             "PW frozen functional: ionic contribution does not match the "
             "reference");
     if (spin)
-    {
-        std::size_t g0 = ng;
-        for (std::size_t g = 0; g < ng; ++g)
-        {
-            if (density_modes.h[g] == 0 && density_modes.k[g] == 0 && density_modes.l[g] == 0)
-                g0 = g;
-        }
-        require(g0 < ng, "PW frozen functional: spin density G0 missing");
-        for (int channel = 0; channel < 2; ++channel)
-        {
-            const auto count =
-                (bands.auxiliary_electron_count + (channel ? -1 : 1) * bands.auxiliary_magnetization) / 2;
-            require(std::abs(bands.orbital_spin_density_G[channel][g0] * ions.vol_bohr - count) < 1e-8,
-                    "PW frozen functional: spin orbital density count");
-        }
-        if (fixed && fixed->n_beta == 0)
-        {
-            for (std::size_t g = 0; g < ng; ++g)
-            {
-                require(density.spin[1][g] == std::complex<AccReal>{} &&
-                            bands.reference_spin_density_G[1][g] == std::complex<AccReal>{} &&
-                            bands.orbital_spin_density_G[1][g] == std::complex<AccReal>{},
-                        "PW frozen functional: nonzero payload in fixed empty "
-                        "beta density");
-            }
-        }
-    }
-    const int nk = static_cast<int>(modes.size());
-    const int ns = spin ? 2 : 1;
-    const int owned = mpi.rank < nk ? (nk - 1 - mpi.rank) / mpi.size + 1 : 0;
-    require(bands.local_blocks.size() == static_cast<std::size_t>(owned * ns),
-            "PW frozen functional: incompatible distributed block ownership");
-    std::vector<bool> seen(ns * nk, false);
-    for (const auto& b : bands.local_blocks)
-    {
-        const auto nb = b.occupations.size();
-        require(b.ik >= 0 && b.ik < nk && b.ik % mpi.size == mpi.rank, "PW frozen functional: invalid local k owner");
-        const auto nw = modes[b.ik].g.size();
-        require(b.spin >= 0 && b.spin < ns && b.k_weight == weights[b.ik] && b.epsilon_ha.size() == nb &&
-                    b.coefficients.dimension() == 2 && b.coefficients.shape(0) == nb && b.coefficients.shape(1) == nw,
-                "PW frozen functional: invalid distributed band block shape");
-        if (nb == 0)
-        {
-            require((fixed != nullptr) && fixed->n_beta == 0 && b.spin == 1,
-                    "PW frozen functional: undeclared empty/missing band block");
-        }
-        if (fixed)
-        {
-            const int occupied = b.spin ? fixed->n_beta : fixed->n_alpha;
-            require(nb >= static_cast<std::size_t>(occupied), "PW frozen functional: fixed occupied rows missing");
-            if (occupied == 0)
-            {
-                require(nb == 0, "PW frozen functional: fixed beta must use "
-                                 "canonical zero rows");
-            }
-            for (std::size_t band = 0; band < nb; ++band)
-            {
-                require(b.occupations[band] == (band < static_cast<std::size_t>(occupied) ? static_cast<AccReal>(1)
-                                                                                          : static_cast<AccReal>(0)),
-                        "PW frozen functional: noncanonical fixed occupations");
-            }
-        }
-        require(!seen[b.spin * nk + b.ik], "PW frozen functional: duplicate spin block");
-        seen[b.spin * nk + b.ik] = true;
-        for (const auto f : b.occupations)
-        {
-            require(std::isfinite(f), "PW frozen functional: finite signed occupation required");
-        }
-        for (const auto c : b.coefficients)
-            require(finite(c), "PW frozen functional: nonfinite coefficient");
-        for (const auto e : b.epsilon_ha)
-            require(std::isfinite(e), "PW frozen functional: nonfinite eigenvalue");
-    }
+        validate_spin_counts(density_modes, density, bands, ions.vol_bohr);
+    validate_blocks(modes, weights, bands, spin ? 2 : 1, mpi);
 }
 void sum_band_terms(FrozenOperatorVirial& t, FrozenOperatorVirial& nl, AccReal& electrons, const Layout& mpi)
 {

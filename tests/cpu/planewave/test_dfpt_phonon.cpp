@@ -2,6 +2,7 @@
 /// @brief Unit tests of `cpu::pw::DfptPhonon` (cpu/planewave/dfpt_phonon.h):
 ///        admission of the response model before any SCF or supercell work.
 #include <array>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -41,14 +42,10 @@ TEST(DfptPhonon, ComputeRejectsMethfesselPaxtonBeforeScfOrSupercellWork)
         {
             SCOPED_TRACE(::testing::Message() << "spin=" << spin << " q path=" << path);
             PW method{{std::make_shared<GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1")}, 6., 1};
-            method.spin_polarized = spin;
-            method.multiplicity = spin ? 2 : 1;
-            method.smearing = ATV::electronic::Smearing::methfessel_paxton;
-            method.degauss = .04;
-            if (!spin && path == 0)
-                method.mp_order = 2;
+            method.set_spin(spin, spin ? 2 : 1);
+            method.set_smearing(ATV::electronic::Smearing::methfessel_paxton, .04, !spin && path == 0 ? 2 : 1);
             DfptPhonon phonon;
-            phonon.q_frac = q[path];
+            phonon.set_q(q[path]);
 
             // An empty Frame has no SCF model. The specific admission message
             // proves rejection precedes frame validation and every q-path's
@@ -68,4 +65,29 @@ TEST(DfptPhonon, ComputeRejectsMethfesselPaxtonBeforeScfOrSupercellWork)
             }
         }
     }
+}
+
+TEST(DfptPhonon, SettersRejectValuesOutsideTheirRange)
+{
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    DfptPhonon phonon;
+    EXPECT_THROW(phonon.set_q({0, nan, 0}), std::invalid_argument);
+    EXPECT_THROW(phonon.set_convergence(0), std::invalid_argument);
+    EXPECT_THROW(phonon.set_convergence(nan), std::invalid_argument);
+    EXPECT_THROW(phonon.set_max_iter(0), std::invalid_argument);
+    EXPECT_THROW(phonon.set_cg(0), std::invalid_argument);
+    EXPECT_THROW(phonon.set_cg(10, 0.0), std::invalid_argument);
+    for (const double fraction : {0.0, 1.01, nan})
+        EXPECT_THROW(phonon.set_mixing(fraction), std::invalid_argument);
+}
+
+TEST(DfptPhonon, SetCgToleranceFollowsTheResponseUnlessGiven)
+{
+    DfptPhonon phonon;
+    EXPECT_EQ(phonon.cg_tol(), 1e-10);
+    phonon.set_convergence(1e-5);
+    EXPECT_DOUBLE_EQ(phonon.cg_tol(), 1e-7);
+    phonon.set_cg(50, 1e-9);
+    EXPECT_EQ(phonon.cg_tol(), 1e-9);
+    EXPECT_EQ(phonon.cg_max_iter(), 50);
 }

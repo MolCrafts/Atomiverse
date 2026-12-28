@@ -4211,10 +4211,10 @@ frame["atoms"] = atoms
 
 model = D2(scale=0.82, cutoff_bohr=17.3, elements={14: (120, 3.1), 6: (32, 2.6)})
 pw = PW(potentials=[GthPseudopotential(z, "GTH-PBE-q4") for z in (14, 6)], ecut_ry=16, k_mesh=1, dispersion=model)
-pw.fft_grid = (16, 16, 16)
-pw.mix_beta = 0.3
-pw.tol = 1e-9
-pw.max_iter = 200
+pw.set_grid((16, 16, 16))
+pw.set_mixing(0.3)
+pw.set_convergence(1e-9)
+pw.set_max_iter(200)
 forces = pw.calc_forces(frame)
 assert pw.last_result.converged
 print(pw.last_result.energy_ha, forces, pw.calc_stress(frame))
@@ -4252,7 +4252,7 @@ print(frame.meta["energy"])  # [eV] — the SCF that produced those forces
 stress = pw.calc_stress(frame)  # Voigt xx, yy, zz, xy, xz, yz [eV/Å³]
 ```
 
-With an explicit `pw.fft_grid` and restricted fixed occupations, PW tightens
+With an explicit `pw.set_grid` and restricted fixed occupations, PW tightens
 the density stopping threshold to `min(tol, max(2e-14, 1e-4 * tol))`.
 Small force components can still change after the total energy stabilizes,
 so these calculations may need more SCF iterations.
@@ -4284,11 +4284,12 @@ result conventions do not change the shared Frame units.
 pw = atv.pw.PW(
     potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=30.0, k_mesh=4, xc="LSDA"
 )  # name, not an enum; unknown names raise ValueError
-pw.spin_polarized = True  # collinear; needed for an odd electron count
-pw.multiplicity = 2  # fixed occupations: N↑ − N↓ = M − 1 exactly
-pw.smearing = "gaussian"  # or "none" (default), "fermi_dirac",
-pw.degauss = 0.01  #    "methfessel_paxton"; width [Ry]
-pw.extra_bands = 8  # empty states above E_F for the μ search
+# Collinear; needed for an odd electron count. With fixed occupations
+# N↑ − N↓ = M − 1 exactly; the default M is the lowest one possible.
+pw.set_spin(True, multiplicity=1)
+# Or "none" (default), "fermi_dirac", "methfessel_paxton"; width [Ry].
+pw.set_smearing("gaussian", width_ry=0.01)
+pw.set_extra_bands(8)  # empty states above E_F for the μ search
 ```
 
 The plane-wave `xc` names are `"LSDA"`,
@@ -4298,12 +4299,8 @@ unknown name raises `ValueError` listing them.
 
 The default restricted path doubly occupies every band, so it needs an even
 valence-electron count and refuses an odd one with `ValueError` (a single H
-atom in a box is the standard case: set `spin_polarized = True` and
-`multiplicity = 2`). Metallic smearing accepts an odd count instead, by
-letting the occupations be fractional. The two are not yet combinable on the
-derivative paths: `spin_polarized` together with a `smearing` gives a valid
-`run`, but `forces` and `stress` raise `ValueError` — that analytic path is
-not implemented.
+atom in a box is the standard case: call `set_spin(True)`). Metallic smearing accepts an odd count instead, by
+letting the occupations be fractional.
 
 A pinned example: Si₂ in the fcc primitive cell at *a* = 5.43 Å with one atom
 displaced +0.08 Å along *x*, `GTH-PBE-q4`, `ecut_ry = 8`, Γ-only
@@ -4320,8 +4317,8 @@ from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.pw import PW, GthPseudopotential
 
 pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=8.0, k_mesh=1)
-pw.tol = 1e-4
-pw.max_iter = 12  # one step is one whole SCF — budget it
+pw.set_convergence(1e-4)
+pw.set_max_iter(12)  # one step is one whole SCF — budget it
 
 sim = MD(units="metal")  # Å, eV, ps, g/mol, K
 sim.set_integrator(VelocityVerlet(0.0005))  # dt [ps] (0.5 fs)

@@ -116,9 +116,12 @@ frame["atoms"] = atoms
 
 si = UpfPseudopotential("tests/data/pw/Si_nlcc.upf")
 pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE", ecutrho_ry=72)
-pw.fft_grid = [48] * 3
-pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-9, 250
-pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 3
+pw.set_grid([48] * 3)
+pw.set_mixing(0.25)
+pw.set_convergence(1e-9)
+pw.set_max_iter(250)
+pw.set_smearing("fermi_dirac", width_ry=0.02)
+pw.set_extra_bands(3)
 forces = pw.calc_forces(frame)
 if not pw.last_result.converged:
     raise RuntimeError("Si SCF did not converge")
@@ -129,15 +132,15 @@ print(forces, stress)
 
 Here the 12 Ry orbital basis stays fixed while the density cutoff rises
 from the default 48 Ry to 72 Ry. To check density convergence, vary
-`ecutrho_ry` and compare the forces and stress. An explicit `fft_grid`
-must fit the new density sphere on every axis. Omit the grid assignment
+`ecutrho_ry` and compare the forces and stress. An explicit `set_grid`
+must fit the new density sphere on every axis. Omit that call
 to let PW size the mesh and pad the XC quadrature automatically.
 
 The first line gives the free energy and its −TS contribution in Hartree.
 Keep the same method and geometry for both derivatives to reuse the SCF
 state. Forces are in eV/Å. Compression-positive stress is in eV/Å³ in
 `xx, yy, zz, xy, xz, yz` order. For fixed collinear occupations, replace
-the smearing assignment with `pw.spin_polarized, pw.multiplicity = True, 3`.
+the smearing call with `pw.set_spin(True, multiplicity=3)`.
 This gives five spin-up and three spin-down electrons.
 
 ## Basis cutoff
@@ -208,7 +211,7 @@ between the diagonal-kinetic (reciprocal) and local-potential (real) spaces.
 **5. Density + mixing.** Build $\rho_{\mathrm{out}}$ from the occupied
 states. Feeding it straight back diverges, so **Pulay mixing** (DIIS in density
 space) extrapolates from the history of input/output densities; `PW`
-exposes `mix_beta` and `pulay_depth`.
+takes the mixed fraction and the length of the history in `set_mixing`.
 
 **6. Convergence.** Measured by the RMS change in density; a short warmup
 suppresses false convergence from the initial guess.
@@ -237,16 +240,13 @@ atoms.insert("atomic_number", np.array([1], dtype=np.uint32))
 frame["atoms"] = atoms
 
 pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6.0, k_mesh=1, xc="PBE")
-pw.spin_polarized = True
-pw.multiplicity = 2
-pw.smearing = "methfessel_paxton"
-pw.mp_order = 1
-pw.degauss = 0.04  # Ry
-pw.extra_bands = 3
-pw.fft_grid = [72, 72, 72]
-pw.mix_beta = 0.35
-pw.max_iter = 250
-pw.tol = 1e-9
+pw.set_spin(True, multiplicity=2)
+pw.set_smearing("methfessel_paxton", width_ry=0.04)  # Ry
+pw.set_extra_bands(3)
+pw.set_grid([72, 72, 72])
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
+pw.set_convergence(1e-9)
 forces = pw.calc_forces(frame)  # eV/Å
 result = pw.last_result
 print(result.converged, result.energy_ha, result.magnetization, forces)
@@ -327,18 +327,17 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(6.0)
 
 pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, k_mesh=1, xc="PZ81")
-pw.spin_polarized = True
-pw.multiplicity = 2
-pw.mix_beta = 0.5
-pw.max_iter = 60
+pw.set_spin(True, multiplicity=2)
+pw.set_mixing(0.5)
+pw.set_max_iter(60)
 pw.build(frame)
 result = pw.calc_energy(frame)
 assert result.converged
 print(result.energy_ha, result.magnetization)
 ```
 
-For a metal, set `pw.smearing = "fermi_dirac"`, `pw.degauss = 0.02` (Ry)
-and add empty bands with `pw.extra_bands` before building. Both spin channels
+For a metal, call `pw.set_smearing("fermi_dirac", width_ry=0.02)`
+and add empty bands with `pw.set_extra_bands`. Both spin channels
 share a chemical potential. The reported energy includes the entropy term.
 On CUDA the whole SCF runs on the device for fixed and Fermi–Dirac filling.
 See the [DFT roadmap](../roadmap/dft.md) for backend coverage.
@@ -354,10 +353,9 @@ D2 force on the atom.
 from atomiverse.pw import D2, GthPseudopotential, PW
 
 pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=5.0, k_mesh=1, xc="PBE", dispersion=D2())
-pw.spin_polarized = True
-pw.multiplicity = 2
-pw.mix_beta = 0.5
-pw.max_iter = 60
+pw.set_spin(True, multiplicity=2)
+pw.set_mixing(0.5)
+pw.set_max_iter(60)
 forces = pw.calc_forces(frame)
 assert pw.last_result.converged
 print(pw.last_result.energy_ha, forces, pw.calc_stress(frame))
@@ -383,7 +381,7 @@ breakdown stays on `last_result()`). Run it through the one-pass
 cpu::pw::PW pw{{std::make_shared<cpu::pw::UpfPseudopotential>("tests/data/pw/Si_lda_nc.upf")},
                30.0,  // wavefunction cutoff [Ry]
                4};    // 4x4x4 Monkhorst-Pack mesh
-pw.tol      = 1e-6;   // SCF tolerance on the density change
+pw.set_convergence(1e-6);  // SCF tolerance on the density change
 
 cpu::single_point(frame, pw);           // frame.meta.get(kEnergy) (eV)
 
@@ -493,9 +491,12 @@ pw = PW(
     xc="PBE",
     dispersion=TS(shell_tolerance_ha=1e-8),
 )
-pw.fft_grid = [48] * 3
-pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 4
-pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-10, 250
+pw.set_grid([48] * 3)
+pw.set_smearing("fermi_dirac", width_ry=0.02)
+pw.set_extra_bands(4)
+pw.set_mixing(0.25)
+pw.set_convergence(1e-10)
+pw.set_max_iter(250)
 forces = pw.calc_forces(frame)
 print(pw.last_result.energy_ha, pw.last_result.ts_energy_ha, forces)
 ```
@@ -526,7 +527,7 @@ rebuilt inside each `calc_energy()`, so the same solver handles a moving geometr
 optimization). Under MPI the solver distributes k-points round-robin across
 `MPI_COMM_WORLD` and Allreduces the density and band-energy accumulations.
 
-A GPU path exists as the same method shape: `cuda::pw::PW` has the same constructor and public members as `cpu::pw::PW` plus `build(reference)` / `calc_energy(frame)` /
+A GPU path exists as the same method shape: `cuda::pw::PW` has the same constructor and `set_*` functions as `cpu::pw::PW` plus `build(reference)` / `calc_energy(frame)` /
 `last_result()`, and returns the same `PWResult`. Both halves of the SCF
 iteration are device-resident: the Davidson hot path (cuFFT for $H\psi$,
 cuBLAS for the subspace algebra) and the whole density side — $\rho(G) \to
@@ -578,12 +579,11 @@ atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box(molpy.core.Cell.matrix([[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
 pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
-pw.spin_polarized = True
-pw.multiplicity = 3
-pw.fft_grid = (72, 72, 72)
-pw.tol = 1e-9
-pw.mix_beta = 0.35
-pw.max_iter = 250
+pw.set_spin(True, multiplicity=3)
+pw.set_grid((72, 72, 72))
+pw.set_convergence(1e-9)
+pw.set_mixing(0.35)
+pw.set_max_iter(250)
 forces = np.asarray(pw.calc_forces(frame)) * 0.529177210903 / 27.211386245988
 result = pw.last_result
 assert result.converged and result.magnetization == 2

@@ -265,8 +265,9 @@ TEST(DensityBuilder, ExtractPreservesSignedFourierModesAcrossBandGrids)
     full.nr = full.fft->nr();
     full.nc = full.fft->nc();
     const std::span<const GVectorList> spheres{&modes, 1};
-    ASSERT_EQ(&prepare_band_workspace(full, compact, spheres), &compact);
-    ASSERT_EQ(&prepare_band_workspace(compact, unused, spheres), &compact);
+    PWWorkspace& smallest = prepare_band_workspace(full, compact, spheres);
+    ASSERT_EQ(&smallest, &compact);
+    ASSERT_EQ(&prepare_band_workspace(smallest, unused, spheres), &compact);
     EXPECT_EQ(compact.nspin, full.nspin);
     EXPECT_LT(compact.nr, full.nr);
     for (auto* ws : {&full, &compact})
