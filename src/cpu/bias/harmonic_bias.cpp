@@ -120,15 +120,14 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
             const auto x = f.span(kAtom_x), y = f.span(kAtom_y),
                        z = f.span(kAtom_z);
             const int first = rows.front();
-            const double x0 = x[first], y0 = y[first], z0 = z[first];
             md::Voigt6 virial;
             for (int i : rows) {
                 const auto* g = grad_.data() + 3 * i;
                 const double fx = factor * g[0], fy = factor * g[1],
                              fz = factor * g[2];
                 if (stress)
-                    virial.add_pair(x[i] - x0, y[i] - y0, z[i] - z0, fx, fy,
-                                    fz);
+                    virial.add_pair(x[i] - x[first], y[i] - y[first],
+                                    z[i] - z[first], fx, fy, fz);
                 if (force) {
                     out.fx[i] += fx;
                     out.fy[i] += fy;
