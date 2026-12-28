@@ -1,4 +1,4 @@
-"""Alternate public Evaluate and LAMMPS run 0 on the same periodic water box."""
+"""Alternate public MD (long) or Evaluate (cut) and LAMMPS run 0 on the same periodic water box."""
 
 import argparse
 import ctypes
@@ -120,7 +120,11 @@ thermo_modify norm no
     else:
         pair = av.PairLJCutTip4pCut(*geometry)
         pair.set_special_bonds(0, 0, 0)
-    sim = av.Evaluate(device="cpu", units="lj")
+    sim = (
+        av.MD(dt=0.001, device="cpu", units="lj")
+        if long_range
+        else av.Evaluate(device="cpu", units="lj")
+    )
     sim.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), SKIN))
     sim.set_evaluator(pair)
     if long_range:
@@ -145,17 +149,14 @@ thermo_modify norm no
     for sample in range(2 if first else 6):
         frame = water_frame(xyz)
         start = perf_counter()
-        sim.run(frame)
+        if long_range:
+            sim.run(frame, 0)
+        else:
+            sim.run(frame)
         cpu.append(perf_counter() - start)
         start = perf_counter()
         lmp.command("run 0 post no")
         oracle.append(perf_counter() - start)
-        if (
-            sample == 1
-            and long_range
-            and max(cpu[-1], oracle[-1]) > 3 * min(cpu[-1], oracle[-1])
-        ):
-            break
         np.testing.assert_allclose(
             frame.meta["energy"], lmp.get_thermo("pe"), atol=0, rtol=1e-8
         )
@@ -173,6 +174,12 @@ thermo_modify norm no
                 / lmp.extract_global("nktv2p")
             )
             np.testing.assert_allclose(frame.meta["stress"], virial, atol=0, rtol=1e-8)
+        if (
+            sample == 1
+            and long_range
+            and max(cpu[-1], oracle[-1]) > 3 * min(cpu[-1], oracle[-1])
+        ):
+            break
     print(
         json.dumps(
             dict(

@@ -2131,6 +2131,20 @@ void bind_md(nb::module_& m) {
         nb::arg("component"), nb::keep_alive<1, 2>());
     md.def(
         "set_evaluator",
+        [](MdHandle& self, cpu::PairLJCutTip4pLong& pair) {
+            self.set_local_evaluator(pair, "lj/cut/tip4p/long", true);
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+#ifdef ATV_HAS_KSPACE
+    md.def(
+        "set_evaluator",
+        [](MdHandle& self, cpu::KSpacePPPM& mesh) {
+            self.set_local_evaluator(mesh, "pppm/tip4p", true);
+        },
+        nb::arg("component"), nb::keep_alive<1, 2>());
+#endif
+    md.def(
+        "set_evaluator",
         [](MdHandle& self, cpu::electrodes::ChargingWork& work) {
             self.set_local_evaluator(work, "ChargingWork", true);
             self.charging_work = true;

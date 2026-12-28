@@ -29,3 +29,16 @@ def test_build_rejects_different_site_geometry():
     driver.set_evaluator(longrange.KSpacePPPMTip4p(other, [16] * 3))
     with pytest.raises(RuntimeError, match="charge site mismatch"):
         driver.build()
+
+
+def test_md_run_requires_charges_for_borrowed_terms():
+    import molpy
+
+    driver = av.MD(dt=0.001, device="cpu", units="lj")
+    pair = av.PairLJCutTip4pLong(1, 2, 0.15, 0.9572, 1.8, 1, 3, 5, 6, 0.4)
+    driver.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), 0.1))
+    driver.set_evaluator(pair)
+    driver.set_evaluator(longrange.KSpacePPPMTip4p(pair, [16] * 3))
+    del pair
+    with pytest.raises(RuntimeError, match="requires charges"):
+        driver.run(molpy.Frame(), 0)

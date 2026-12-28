@@ -778,6 +778,12 @@ sim.run(frame)
 print(frame.meta["energy"], pair.lj_energy, pair.coul_energy)
 ```
 
+For local MD, replace the `av.Evaluate` line with
+`sim = av.MD(dt=1.0, device="cpu", units="real")` and call
+`sim.run(frame, 0)` for the initial forces. Keep both registrations and
+the same neighbor list. For positive step counts, supply the bonded
+forces or constraints needed to maintain the water geometry.
+
 Use a fully periodic box, including tilted cells. Supply the splitting
 `g` in inverse run lengths and the mesh in grid points. The LJ shift
 defaults to true. Each weight tuple defaults to three ones and controls
