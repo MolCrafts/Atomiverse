@@ -26,7 +26,6 @@ import importlib
 import subprocess
 import sys
 
-import numpy as np
 import pytest
 import molpy
 
@@ -106,13 +105,6 @@ def _needs_name(name: str, module: str) -> pytest.MarkDecorator:
 
 
 class TestDeepModulesImportable:
-    @pytest.mark.parametrize(
-        "module_name",
-        [pytest.param(m, marks=needs(*_MODULE_FLAGS[m])) for m in _DEEP_MODULES],
-    )
-    def test_deep_module_imports(self, module_name: str) -> None:
-        """Each deep canonical module imports on its own."""
-        importlib.import_module(module_name)
 
     @pytest.mark.parametrize(
         "module_name",
@@ -172,38 +164,6 @@ class TestTopLevelIdentity:
 
 
 class TestDeviceParameter:
-    @needs("ATV_BUILD_MD")
-    def test_md_default_device_constructible(self) -> None:
-        """MD(dt=...) with no device argument defaults to cpu."""
-        from atomiverse.md import MD
-
-        assert MD(dt=0.001) is not None
-
-    @needs("ATV_BUILD_MD")
-    def test_md_explicit_cpu_constructible(self) -> None:
-        """MD(dt=..., device="cpu") is accepted."""
-        from atomiverse.md import MD
-
-        assert MD(dt=0.001, device="cpu") is not None
-
-    @needs("ATV_BUILD_MD")
-    def test_md_cpu_device_runs_lj_smoke(self, argon_frame: "molpy.Frame") -> None:
-        """MD(device="cpu") runs the conftest LJ smoke to a finite energy."""
-        from atomiverse.md import MD, InitVelocity
-        from atomiverse.neighbor import NeighborList
-        from atomiverse.potentials.pair import LJCut
-
-        from atomiverse.md.integrator import VelocityVerlet
-
-        cutoff = 8.5
-        sim = MD(device="cpu")
-        sim.set_integrator(VelocityVerlet(0.001))
-        sim.set_observer(InitVelocity(10.0, 42))
-        sim.set_neighbor(NeighborList(cutoff))
-        sim.set_evaluator(LJCut(0.0104, 3.4, cutoff))
-        sim.run(argon_frame, 5)
-        energy = float(argon_frame.meta["energy"])
-        assert np.isfinite(energy)
 
     @needs("ATV_BUILD_MD")
     def test_md_cuda_device_raises_value_error(self) -> None:

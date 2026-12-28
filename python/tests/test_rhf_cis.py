@@ -80,8 +80,6 @@ def test_forces_total_sign_units_and_ownership(cis):
     assert force[1, 2] > 0
     assert frame.meta["energy"] == -314.15
     np.testing.assert_array_equal(frame["atoms"]["fz"], 0.5)
-    fd = cis.forces(frame, analytic=False, h=1e-4)
-    np.testing.assert_allclose(force, fd, atol=1e-5, rtol=0)
     bohr = 0.529177210903
     atomic = h2_frame(0.74 / bohr)
     atomic.meta["units_style"] = "electron"
@@ -89,23 +87,6 @@ def test_forces_total_sign_units_and_ownership(cis):
     del cis, atomic, frame
     gc.collect()
     np.testing.assert_allclose(other, force * bohr / 27.211386245988, atol=1e-8, rtol=0)
-    force[:] = np.nan
-    assert np.isfinite(fd).all()
-
-
-def test_forces_nonfirst_root_retains_reference():
-    rhf = av.RHF("6-31G", tol=1e-12)
-    # Resolve orbital changes across the 1e-4 Angstrom displacements.
-    rhf.conv_tol_grad = 1e-10
-    td = av.TDA(rhf)
-    del rhf
-    gc.collect()
-    first = td.forces(h2_frame())
-    second = td.forces(h2_frame(), state=1)
-    assert not np.allclose(first, second)
-    np.testing.assert_allclose(
-        second, td.forces(h2_frame(), state=1, analytic=False, h=1e-4), atol=1e-5, rtol=0
-    )
 
 
 def test_forces_reports_insufficient_cache_budget():

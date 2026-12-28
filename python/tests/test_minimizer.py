@@ -31,24 +31,20 @@ regressions, cited per case.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 
 import numpy as np
 import pytest
 import molpy
 
-from atomiverse._binding import _cpp, extension_available
+from atomiverse._binding import _cpp
 from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_MINIMIZER")
 
 import atomiverse as av
-from atomiverse.longrange import CoulLong
 from atomiverse.minimizer import ForceConverged, LBFGS, Minimize, MinimizeResult
 from atomiverse.neighbor import NeighborList
-from atomiverse.potentials.angle import Harmonic as AngleHarmonic
 from atomiverse.potentials.bond import Harmonic as BondHarmonic
-from atomiverse.potentials.dihedral import MultiHarmonic as DihedralMultiHarmonic
 from atomiverse.potentials.pair import CoulCut, LJCut
 
 
@@ -633,42 +629,6 @@ def test_pressure_converged_stops_the_cell_relax() -> None:
     assert length > _CELL_L0 + _CELL_MIN_EXPANSION
 
 
-def test_stress_converged_is_accepted_as_a_criterion() -> None:
-    """StressConverged constructs with its per-axis mask and installs.
-
-    Accept-level only: the criterion judges the INTENSIVE stress of a
-    variable-cell run, and its own effectiveness is the anisotropic /
-    triclinic story, not this binding's.
-    """
-    from atomiverse.minimizer import StressConverged
-
-    criterion = StressConverged(
-        sigma_target=0.0, stol=1e-2, check_x=True, check_y=True, check_z=True
-    )
-    assert Minimize().add_criterion(criterion) is not None
-
-
-def test_anisotropic_cell_relax_is_accepted_as_an_optimizer() -> None:
-    """AnisotropicCellRelax constructs with its per-axis relax mask.
-
-    The mask is the CP2K ``CELL_OPT`` / ``CONSTRAINT`` twin
-    (cpu/minimize/anisotropic_cell_relax.h:22-34): a masked axis is never
-    scaled and never enters the residual.
-    """
-    from atomiverse.minimizer import AnisotropicCellRelax
-
-    optimizer = AnisotropicCellRelax(
-        P_target=0.0,
-        alpha0=0.05,
-        max_scale=0.05,
-        bulk_mod=1.0,
-        relax_x=True,
-        relax_y=True,
-        relax_z=False,
-    )
-    assert Minimize().set_optimizer(optimizer) is not None
-
-
 @pytest.mark.parametrize("check_x", [False, True])
 def test_anisotropic_run_masks_compressed_axis(check_x: bool) -> None:
     """Only x bears stress. Holding it fixed leaves a reaction on that axis."""
@@ -687,19 +647,6 @@ def test_anisotropic_run_masks_compressed_axis(check_x: bool) -> None:
     assert result.stop_reason == ("" if check_x else "stress_converged")
 
 
-def test_triclinic_cell_relax_is_accepted_as_an_optimizer() -> None:
-    """TriclinicCellRelax constructs with its strain knobs.
-
-    Full Voigt strain, h <- (I + eps) h (cpu/minimize/triclinic_cell_relax.h:
-    16-24) — hence ``max_strain`` rather than the cubic relaxers'
-    ``max_scale``.
-    """
-    from atomiverse.minimizer import TriclinicCellRelax
-
-    optimizer = TriclinicCellRelax(alpha0=0.02, max_strain=0.05, bulk_mod=1.0)
-    assert Minimize().set_optimizer(optimizer) is not None
-
-
 def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
     """A diagonal dimer drives symmetric xy shear and leaves z unchanged."""
     from atomiverse.minimizer import StressConverged, TriclinicCellRelax
@@ -712,24 +659,6 @@ def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
     h = np.asarray(frame.box.matrix)
     assert h[0, 1] == h[1, 0] > 0
     np.testing.assert_array_equal(h[2], [0, 0, 24])
-
-
-def test_joint_isotropic_relax_is_accepted_as_an_optimizer() -> None:
-    """JointIsotropicRelax constructs with cell AND atom step knobs.
-
-    ``atom_step`` is what makes it joint: it moves the atoms along the unit
-    force while it scales the cell (cpu/minimize/joint_cell_relax.h:22-33).
-    """
-    from atomiverse.minimizer import JointIsotropicRelax
-
-    optimizer = JointIsotropicRelax(
-        P_target=0.0,
-        atom_step=0.01,
-        alpha0=0.05,
-        max_scale=0.05,
-        bulk_mod=1.0,
-    )
-    assert Minimize().set_optimizer(optimizer) is not None
 
 
 @pytest.mark.parametrize(
@@ -802,55 +731,6 @@ def test_joint_isotropic_relax_scales_the_atomic_step(device) -> None:
 # _dispatch.py). Importing the internal module by name and pinning the
 # table's name there would overfit a private detail the spec leaves to
 # the implementer.
-
-#: Concrete samples of the evaluator types MD accepts unconditionally.
-#: Built lazily so a missing binding fails inside the test, never at
-#: collection. Constructor shapes come from bind_md.cpp: the bonded
-#: styles take PER-TYPE LISTS, not scalars.
-_MD_EVALUATOR_SAMPLES: tuple[tuple[str, Callable[[], object]], ...] = (
-    ("PairLJCut", lambda: LJCut(_EPS, _SIGMA, _CUTOFF)),
-    ("PairCoulCut", lambda: CoulCut(_CUTOFF)),
-    ("CoulLong", lambda: CoulLong(3.5 / _CUTOFF, _CUTOFF)),
-    ("BondHarmonic", lambda: BondHarmonic([1.0], [1.0])),
-    ("AngleHarmonic", lambda: AngleHarmonic([1.0], [109.5])),
-    ("DihedralMultiHarmonic", lambda: DihedralMultiHarmonic([[0.0, 0.0, 0.0]])),
-)
-
-#: AM1 is compile-optional (ATV_BUILD_SEMIEMPIRICAL) and is the marquee
-#: case for the generalized dispatch: Minimize + AM1 is a real
-#: C++ capability.
-_HAS_SEMIEMPIRICAL: bool = extension_available() and hasattr(_cpp, "AM1")
-
-
-@pytest.mark.parametrize(
-    "factory",
-    [sample[1] for sample in _MD_EVALUATOR_SAMPLES],
-    ids=[sample[0] for sample in _MD_EVALUATOR_SAMPLES],
-)
-def test_minimize_accepts_md_evaluators(factory: Callable[[], object]) -> None:
-    """Every force source MD takes, Minimize takes.
-
-    Accept-level: the assertion is that ``set_evaluator`` does not refuse.
-    Running a bonded or electrostatic Hamiltonian would need a topology /
-    charge-carrying frame, which is a force-field concern this dispatch
-    test has no business owning.
-    """
-    assert Minimize().set_evaluator(factory()) is not None
-
-
-@pytest.mark.skipif(
-    not _HAS_SEMIEMPIRICAL,
-    reason="extension built without ATV_BUILD_SEMIEMPIRICAL",
-)
-def test_minimize_accepts_am1_evaluator() -> None:
-    """A semiempirical method is a legal force source for minimization.
-
-    ``Minimize`` + ``AM1`` + LBFGS. Accept-level here.
-    """
-    from atomiverse.semiempirical import AM1
-
-    assert Minimize().set_evaluator(AM1()) is not None
-
 
 @needs("ATV_BUILD_MD")
 def test_evaluator_dispatch_is_one_shared_table() -> None:

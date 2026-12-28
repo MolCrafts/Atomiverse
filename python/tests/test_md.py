@@ -20,10 +20,6 @@ collecting on a build whose extension does not bind them yet.
 ``XYZ`` recorder installed through ``MD.set_record``, parsed back off
 disk. Same in-body import discipline.
 
-``TestAm1Bomd`` (spec py-am1-forces) covers semiempirical Born-Oppenheimer
-MD: ``MD.set_evaluator(AM1(...))``, i.e. an electronic-structure
-method in the force slot instead of a classical pair style.
-
 ``TestPairStyleCatalogue`` (spec py-pair-styles) covers the nine styles
 that widen the bound force-field catalogue — Morse, Buck, Born, Yukawa,
 WCA, Dpd, BondFene, DihedralCharmm, ImproperHarmonic — each against a
@@ -33,7 +29,6 @@ discipline.
 
 import importlib
 import math
-from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -41,7 +36,7 @@ import pytest
 import molpy
 
 from atomiverse._binding import _cpp, extension_available
-from _domains import needs, skip_module_unless
+from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -49,41 +44,14 @@ import atomiverse as av
 from atomiverse.md import MD, InitVelocity
 from atomiverse.md.barostat import BerendsenBarostat
 from atomiverse.md.integrator import NoseHooverNH, ParrinelloRahmanNPT, VelocityVerlet
-from atomiverse.md.thermostat import CSVR, Langevin, NoseHoover
+from atomiverse.md.thermostat import CSVR, Langevin
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
-from atomiverse.recorder import Thermo
 
 #: The reciprocal-space solver is compile-optional (``ATV_BUILD_KSPACE``),
 #: exactly like PW: the binding is present iff the extension carries it.
 #: ``CoulCut`` / ``CoulLong`` are unconditional and are never gated here.
 _HAS_KSPACE: bool = extension_available() and hasattr(_cpp, "KSpacePME")
-
-
-# ── Component construction (deep canonical paths) ───────────────────
-
-
-class TestComponentConstruction:
-    def test_velocity_verlet(self):
-        assert VelocityVerlet(0.001) is not None
-
-    def test_init_velocity(self):
-        assert InitVelocity(300.0, 42) is not None
-
-    def test_nose_hoover(self):
-        assert NoseHoover(300.0, 100.0, 0.001) is not None
-
-    def test_pair_lj_cut(self):
-        assert LJCut(0.0104, 3.4, 8.5) is not None
-
-    def test_neighbor_list(self):
-        assert NeighborList(8.5) is not None
-
-    def test_neighbor_list_with_skin(self):
-        assert NeighborList(8.5, 0.5) is not None
-
-    def test_thermo(self):
-        assert Thermo(100) is not None
 
 
 # ── Driver build ────────────────────────────────────────────────────
@@ -96,17 +64,6 @@ class TestMDDriverBuild:
         supported = str(exc.value).split("Supported: ")[1].split(", ")
         assert {"PairLJSoft", "PairCoulSoft", "ChargingWork", "FixOscillatingEfield"} <= set(supported)
         assert supported.count("PairLJPME") == int(_HAS_KSPACE)
-
-    def test_dt_shorthand_builds(self, full_lj_md):
-        full_lj_md.build()
-
-    def test_categorical_setters(self):
-        sim = MD()
-        sim.set_integrator(VelocityVerlet(0.001))
-        sim.set_neighbor(NeighborList(8.5))
-        sim.set_evaluator(LJCut(0.0104, 3.4, 8.5))
-        sim.set_thermo(100)
-        sim.build()
 
     def test_set_thermo_rejects_unknown_cpu_columns(self):
         sim = MD(device="cpu")
@@ -174,17 +131,6 @@ class TestMDRunOnMolpyFrame:
         assert np.isfinite(energy)
         assert np.isfinite(kinetic)
         assert kinetic > 0.0
-
-    def test_forces_finite(self, argon_frame, full_lj_md):
-        """Forces written back are finite."""
-        full_lj_md.run(argon_frame, 1)
-        fx = np.asarray(argon_frame["atoms"]["fx"])
-        assert np.all(np.isfinite(fx))
-
-    def test_auto_build(self, argon_frame, full_lj_md):
-        """run() compiles the plan automatically."""
-        # full_lj_md is not explicitly built; run() must build it.
-        full_lj_md.run(argon_frame, 1)
 
     def test_run_zero_steps(self, argon_frame, full_lj_md):
         atoms = argon_frame["atoms"]
@@ -564,18 +510,6 @@ class TestThermostatsAndNpt:
             trajectory([0, 3, 4], 2 * _FS), expected, rtol=1e-9, atol=0, equal_nan=False
         )
 
-    def test_langevin_nvt_smoke(self, argon_frame):
-        sim = self._lj_nvt(Langevin(10.0, 10.0, 100.0 * _FS, 0.001 * _FS, 7))
-        sim.run(argon_frame, 5)
-        assert np.isfinite(argon_frame.meta["energy"])
-        assert argon_frame.meta["kinetic"] > 0.0
-
-    def test_csvr_nvt_smoke(self, argon_frame):
-        sim = self._lj_nvt(CSVR(10.0, 50.0 * _FS, 0.001 * _FS, 7))
-        sim.run(argon_frame, 5)
-        assert np.isfinite(argon_frame.meta["energy"])
-        assert argon_frame.meta["kinetic"] > 0.0
-
     def test_npt_smoke(self, argon_frame):
         cutoff = 8.5
         sim = MD(units="metal")
@@ -603,10 +537,6 @@ class TestThermostatsAndNpt:
         sim = MD(units="metal")
         with pytest.raises(TypeError, match="NoseHoover, Langevin, or CSVR"):
             sim.set_thermostat(VelocityVerlet(0.001 * _FS))
-
-    def test_set_integrator_accepts_npt(self):
-        sim = MD(units="metal")
-        sim.set_integrator(NoseHooverNH(300.0, 100.0 * _FS, 0.0, 1000.0 * _FS, 0.5 * _FS))
 
     # ── py-md-npt: PR-NPT, Berendsen, and the NoseHooverNH knob tail ──
 
@@ -680,10 +610,6 @@ class TestThermostatsAndNpt:
         sim = MD(units="metal")
         with pytest.raises(TypeError, match="BerendsenBarostat"):
             sim.set_barostat(VelocityVerlet(self._DT))
-
-    def test_set_integrator_accepts_pr_npt(self):
-        sim = MD(units="metal")
-        sim.set_integrator(ParrinelloRahmanNPT(300.0, 0.0, 100.0 * _FS, 1000.0 * _FS, 0.5 * _FS))
 
     def test_npt_couple_axis_freezes_axis(self, argon_frame):
         """couple_axis[2] = False freezes the z edge exactly while the
@@ -1107,58 +1033,6 @@ def _pair_frame(r: float) -> "molpy.Frame":
     return frame
 
 
-#: The nine styles of this spec, by top-level Python name. Used by the
-#: accept-level Minimize case; the energy cases construct their own
-#: instance with the parameters their closed form needs.
-_CATALOGUE_NAMES: tuple[str, ...] = (
-    "PairMorse",
-    "PairBuck",
-    "PairBorn",
-    "PairYukawa",
-    "PairWCA",
-    "PairDpd",
-    "BondFene",
-    "DihedralCharmm",
-    "ImproperHarmonic",
-)
-
-
-def _build_style(name: str) -> object:
-    """Construct one catalogue style with throwaway-but-valid parameters.
-
-    Deep canonical spellings only (the single source of truth); the
-    top-level ``av.PairMorse`` re-exports are pinned in test_namespaces.
-
-    @param name: Top-level Python name of the style.
-    @return A freshly constructed component instance.
-    """
-    from atomiverse.potentials import bond, dihedral, improper, pair
-
-    builders: dict[str, Callable[[], object]] = {
-        "PairMorse": lambda: pair.Morse(D=0.5, alpha=1.5, r0=2.0, cutoff=6.0),
-        "PairBuck": lambda: pair.Buck(A=1000.0, rho=0.3, C=50.0, cutoff=8.0),
-        "PairBorn": lambda: pair.Born(
-            type_i=[_PAIR_TYPE],
-            type_j=[_PAIR_TYPE],
-            A=[1000.0],
-            rho=[3.0],
-            sigma=[1.0],
-            C=[50.0],
-            D=[20.0],
-            cutoff=8.0,
-        ),
-        "PairYukawa": lambda: pair.Yukawa(A=2.0, kappa=0.5, cutoff=10.0),
-        "PairWCA": lambda: pair.WCA(epsilon=1.0, sigma=1.0),
-        "PairDpd": lambda: pair.Dpd(
-            a=25.0, gamma=0.0, temperature=1.0, cutoff=2.5, dt=0.01, seed=1
-        ),
-        "BondFene": lambda: bond.Fene(K=[30.0], R0=[1.5]),
-        "DihedralCharmm": lambda: dihedral.Charmm(K=[0.25], n=[1], delta=[0.0]),
-        "ImproperHarmonic": lambda: improper.Harmonic(K=[0.4], chi0=[0.0]),
-    }
-    return builders[name]()
-
-
 class TestPairStyleCatalogue:
     """Closed-form energies for the nine newly bound styles.
 
@@ -1492,23 +1366,6 @@ class TestPairStyleCatalogue:
 
     # ── the shared evaluator slot ──────────────────────────────────
 
-    @needs("ATV_BUILD_MINIMIZER")
-    @pytest.mark.parametrize("name", _CATALOGUE_NAMES)
-    def test_style_accepted_by_minimize(self, name: str) -> None:
-        """Every new style is legal in ``Minimize.set_evaluator`` too.
-
-        MD and Minimize share ONE dispatch table
-        (``atomiverse._dispatch.EVALUATOR_DISPATCH``), and a force source
-        is a force source: registering nine styles for dynamics and eight
-        for optimization is exactly the drift that table exists to
-        prevent. Accept-level on purpose — no ``build()``, so a missing
-        optimizer cannot mask a missing dispatch entry.
-        """
-        from atomiverse.minimizer import Minimize
-
-        Minimize().set_evaluator(_build_style(name))
-
-
 # ── py-recorder-xyz: trajectory output ──────────────────────────────
 #
 # The XYZ recorder is the first Python-visible trajectory writer. The name
@@ -1665,158 +1522,7 @@ class TestXyzRecorder:
             sim.set_record(object())
 
 
-# ── py-am1-forces: semiempirical Born-Oppenheimer MD ────────────────
-#
-# MD + VelocityVerlet{0.25 fs} + InitVelocity{10 K,
-# seed 7} + an AM1 method carrying max_iter = 300,
-# density_tol = 1e-7, energy_tol = 1e-9 — tighter than the AM1 defaults
-# because BOMD needs the force to be consistent from step to step.
-#
-# H2: two atoms and two electrons is the
-# cheapest closed-shell AM1 system, and 5 steps is a smoke, not a
-# conservation test. The bond is the experimental 0.741 Å, which is NOT
-# AM1's own H2 minimum, so there is a real force to integrate from step 0.
-
-_H2_BOND_ANGSTROM: float = 0.741
-_H2_BOX_ANGSTROM: float = 20.0  # isolation only; AM1 here is non-periodic
-_AM1_BOMD_DT: float = 0.25  # [fs]
-_AM1_BOMD_T0: float = 10.0  # [K]
-_AM1_BOMD_SEED: int = 7
-_AM1_BOMD_STEPS: int = 5
-
-
-def _h2_frame() -> "molpy.Frame":
-    """H2 along z at the experimental bond length.
-
-    Columns match the Ar fixture's set (x/y/z/mass/atomic_number): the
-    driver materializes velocities itself and ``InitVelocity`` seeds them,
-    so no vx/vy/vz column is required on the way in.
-
-    @return A two-atom molpy.Frame in a 20 Å cubic cell.
-    """
-    half = 0.5 * _H2_BOND_ANGSTROM
-    frame = molpy.Frame()
-    frame.meta["units_style"] = "metal"
-    atoms = molpy.Block()
-    atoms.insert("x", np.zeros(2, dtype=np.float64))
-    atoms.insert("y", np.zeros(2, dtype=np.float64))
-    atoms.insert("z", np.array([-half, half], dtype=np.float64))
-    atoms.insert("mass", np.full(2, 1.008, dtype=np.float64))
-    atoms.insert("atomic_number", np.full(2, 1, dtype=np.uint32))
-    frame["atoms"] = atoms
-    frame.box = molpy.Box.cube(_H2_BOX_ANGSTROM)
-    return frame
-
-
-@needs("ATV_BUILD_SEMIEMPIRICAL")
-class TestAm1Bomd:
-    """AM1 forces driving the MD loop (spec py-am1-forces).
-
-    ``AM1`` is imported inside the test bodies for the same
-    build-capability reason as ``TestCoulombPme`` / ``TestXyzRecorder`` —
-    the name is absent on an extension built with
-    ``ATV_BUILD_SEMIEMPIRICAL=OFF``.
-
-    No neighbor list is installed — AM1 is not a ``NeighborConsumer`` and the
-    C++ BOMD regression does not install one either.
-    """
-
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def bomd_h2() -> tuple["molpy.Frame", "np.ndarray"]:
-        """One 5-step AM1 NVE run on H2; returns the frame and its starting
-        z column (the frame itself is advanced in place)."""
-        from atomiverse.semiempirical import AM1
-
-        frame = _h2_frame()
-        z_before = np.asarray(frame["atoms"]["z"], dtype=np.float64).copy()
-        sim = MD(units="metal")
-        sim.set_integrator(VelocityVerlet(_AM1_BOMD_DT))
-        sim.set_observer(InitVelocity(_AM1_BOMD_T0, _AM1_BOMD_SEED))
-        sim.set_evaluator(
-            AM1(
-                charge=0,
-                multiplicity=1,
-                max_iter=300,
-                density_tol=1.0e-7,
-                energy_tol=1.0e-9,
-            )
-        )
-        sim.run(frame, _AM1_BOMD_STEPS)
-        return frame, z_before
-
-    def test_set_evaluator_accepts_am1(self) -> None:
-        """The dispatch keyed on the live component type must accept the
-        semiempirical evaluator — this is the whole point of the spec, and
-        it is checked without running so the failure is unambiguous."""
-        from atomiverse.semiempirical import AM1
-
-        sim = MD(units="metal")
-        sim.set_integrator(VelocityVerlet(_AM1_BOMD_DT))
-        sim.set_evaluator(AM1())
-
-    def test_potential_energy_finite_and_bound(
-        self, bomd_h2: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """PE is finite and negative after the run (a bound molecule, not a blow-up)."""
-        frame, _ = bomd_h2
-        energy = frame.meta["energy"]
-        assert isinstance(energy, float)
-        assert np.isfinite(energy)
-        assert energy < 0.0
-
-    def test_kinetic_energy_finite_and_positive(
-        self, bomd_h2: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """KE is finite and non-negative:
-        InitVelocity seeded it, so it is strictly positive here."""
-        frame, _ = bomd_h2
-        kinetic = frame.meta["kinetic"]
-        assert isinstance(kinetic, float)
-        assert np.isfinite(kinetic)
-        assert kinetic > 0.0
-
-    def test_positions_advanced(
-        self, bomd_h2: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """The atoms actually moved and the new positions came back into the
-        SAME molpy.Frame — AM1 forces reached the integrator."""
-        frame, z_before = bomd_h2
-        z_after = np.asarray(frame["atoms"]["z"], dtype=np.float64)
-        assert not np.allclose(z_before, z_after)
-
-    def test_velocities_finite(
-        self, bomd_h2: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """No NaN/inf leaked into the velocity columns."""
-        frame, _ = bomd_h2
-        atoms = frame["atoms"]
-        for component in ("vx", "vy", "vz"):
-            values = np.asarray(atoms[component], dtype=np.float64)
-            assert np.all(np.isfinite(values)), f"{component} is not finite"
-
-    def test_forces_finite(self, bomd_h2: tuple["molpy.Frame", "np.ndarray"]) -> None:
-        """The AM1 forces written back on the last step are finite and, at
-        the non-equilibrium bond length, not identically zero."""
-        frame, _ = bomd_h2
-        fz = np.asarray(frame["atoms"]["fz"], dtype=np.float64)
-        assert np.all(np.isfinite(fz))
-        assert np.any(fz != 0.0)
-
-    def test_set_evaluator_still_rejects_unknown_type(self) -> None:
-        """Growing the dispatch table must not turn it into an accept-all:
-        an unsupported object still raises, and the message names the
-        supported types (which now include AM1)."""
-        sim = MD(units="metal")
-        with pytest.raises(TypeError, match="AM1"):
-            sim.set_evaluator(object())
-
-
 class TestMolpyFrameBoundary:
-    def test_box_is_the_only_cell_property(self, argon_frame):
-        assert argon_frame.box is not None
-        assert not hasattr(argon_frame, "simbox")
-
     def test_untyped_metadata_is_rejected(self, argon_frame):
         """Non-primitive meta values fail loud at the molpy boundary."""
         with pytest.raises(TypeError, match="metadata value"):

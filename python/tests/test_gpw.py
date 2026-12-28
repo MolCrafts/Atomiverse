@@ -613,9 +613,16 @@ def test_direct_rpa_rejects_smearing(h):
         method.direct_rpa()
 
 
-def test_build_isolated_multigrid(h):
-    method = GpwDft([h], 80, "PBE", nonperiodic=True, ngrids=2, rel_cutoff=60)
-    method.build(hydrogen())
+def test_isolated_multigrid(h):
+    """The coarse grid level holds only what it resolves: same energy [eV]."""
+    energy = {}
+    for grids in (1, 2):
+        method = GpwDft([h], 80, "PBE", nonperiodic=True, ngrids=grids, rel_cutoff=60)
+        frame = hydrogen()
+        method.build(frame)
+        method.run(frame)
+        energy[grids] = frame.meta["energy"]
+    assert energy[2] == pytest.approx(energy[1], abs=1e-5)
 
 
 def test_build_mt_wrap_requires_isolation(h):

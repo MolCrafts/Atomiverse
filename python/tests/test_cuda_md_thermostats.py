@@ -5,20 +5,13 @@ The CUDA handle takes the CPU parameter objects unchanged —
 ``set_integrator(NoseHooverNH(...))`` — so these tests drive both devices
 through one Python surface:
 
-* relaxation: a hot Lennard-Jones argon box cools toward the Nose-Hoover
-  setpoint; a compressed LJ box expands under ``NoseHooverNH`` toward
-  ``P_target = 0``; with LJ + real-space Coulomb + a reciprocal solver
-  (PPPM, PME) the cell contracts until the long-range virial cancels the
-  LJ virial;
 * parity: one step from the same state on CPU and CUDA agrees to the
   stated tolerance (double-precision CUDA build, ``ATV_CUDA_PREC_MODE``
   default; 64-bit fixed-point forces resolve 2.4e-13 eV/Å);
 * refusals: combinations the CUDA backend cannot run (or that make no
   sense on either device) raise with a how-to.
 
-Pressure is recomputed here from the columns — the pair virial in numpy,
-the kinetic part from ``m v v`` — so the relaxation checks do not trust the
-engine's own stress plumbing; one test compares the two.
+The ensembles themselves are rows of ``regressions/test_ensemble.py``.
 """
 
 from __future__ import annotations
@@ -126,35 +119,6 @@ def _temperature(frame: "molpy.Frame") -> float:
     return float(np.sum(m * v2) * _MVV2E / ((3 * m.size - 3) * _KB))
 
 
-def _lj_virial(frame: "molpy.Frame") -> float:
-    """Pair virial Σ r·F [eV] of the truncated LJ (orthorhombic min image)."""
-    pos = np.stack([_columns(frame, k) for k in ("x", "y", "z")], axis=1)
-    lengths = np.asarray(frame.box.lengths, dtype=np.float64)
-    d = pos[:, None, :] - pos[None, :, :]
-    d -= lengths * np.round(d / lengths)
-    r2 = np.sum(d * d, axis=-1)
-    iu = np.triu_indices(pos.shape[0], 1)
-    r2 = r2[iu]
-    r2 = r2[r2 < _CUTOFF * _CUTOFF]
-    sr6 = (_SIG * _SIG / r2) ** 3
-    return float(np.sum(24.0 * _EPS * (2.0 * sr6 * sr6 - sr6)))
-
-
-def _lj_pressure(frame: "molpy.Frame") -> float:
-    """Instantaneous LJ pressure [eV/Å³], LAMMPS sign (positive compressive)."""
-    m = _columns(frame, "mass")
-    mv2 = np.sum(m * sum(_columns(frame, k) ** 2 for k in ("vx", "vy", "vz")))
-    return float((mv2 * _MVV2E + _lj_virial(frame)) / (3.0 * frame.box.volume()))
-
-
-def _meta_pressure(frame: "molpy.Frame") -> float:
-    """Pressure [eV/Å³] from the engine's virial meta plus column kinetics."""
-    w = np.asarray(frame.meta["stress"], dtype=np.float64)
-    m = _columns(frame, "mass")
-    mv2 = np.sum(m * sum(_columns(frame, k) ** 2 for k in ("vx", "vy", "vz")))
-    return float((w[0] + w[1] + w[2] + mv2 * _MVV2E) / (3.0 * frame.box.volume()))
-
-
 def _lj_md(device: str) -> MD:
     sim = MD(device=device, units="metal")
     sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
@@ -183,41 +147,8 @@ def _velocities(frame: "molpy.Frame") -> np.ndarray:
     return v[_by_tag(frame)]
 
 
-def _chunked(sim: MD, frame: "molpy.Frame", chunks: int, steps: int, probe):
-    """Run ``chunks × steps`` on one CUDA driver; ``probe(frame)`` after each."""
-    values = []
-    for _ in range(chunks):
-        sim.run(frame, steps)
-        values.append(probe(frame))
-    return values
-
-
-# ── relaxation toward the setpoints (CUDA) ──────────────────────────
-
-
 @needs_cuda
 class TestCudaNoseHooverNvt:
-    def test_hot_box_cools_toward_the_setpoint(self) -> None:
-        """200 K → 50 K setpoint, τ_T = 50 fs, 1 ps: the second-half mean
-        temperature sits within half the initial offset of the target.
-        A run without the thermostat (same state, same steps) stays hot,
-        so the cooling is the thermostat's doing."""
-        target, t0 = 50.0, 200.0
-        frame = _ar_frame(3.8, t0)
-        sim = _lj_md("cuda")
-        sim.set_integrator(VelocityVerlet(0.002))
-        sim.set_thermostat(NoseHoover(target, 0.05, 0.002))
-        temps = _chunked(sim, frame, 20, 25, _temperature)
-        late = float(np.mean(temps[10:]))
-        assert all(math.isfinite(t) for t in temps)
-        assert abs(late - target) < 0.5 * abs(t0 - target), temps
-
-        nve = _ar_frame(3.8, t0)
-        plain = _lj_md("cuda")
-        plain.set_integrator(VelocityVerlet(0.002))
-        plain_temps = _chunked(plain, nve, 20, 25, _temperature)
-        assert float(np.mean(plain_temps[10:])) > late + 0.25 * (t0 - target)
-
     def test_langevin_and_nose_hoover_both_accepted(self) -> None:
         """The thermostat slot is plural on both devices."""
         sim = _lj_md("cuda")
@@ -386,63 +317,6 @@ def test_velocities_are_drawn_once_per_trajectory(device: str) -> None:
 
 @needs_cuda
 class TestCudaNoseHooverNh:
-    def test_compressed_lj_box_expands_toward_zero_pressure(self) -> None:
-        """Spacing 3.5 Å (r < 2^(1/6)σ) is strongly compressive: under
-        P_target = 0 the cell grows and the pressure falls by more than
-        half within 1 ps. The engine's virial meta agrees with the numpy
-        LJ virial at the final state."""
-        frame = _ar_frame(3.5, 50.0)
-        v0, p0 = frame.box.volume(), _lj_pressure(frame)
-        assert p0 > 1e-4, p0  # precondition: compressive start
-        sim = _lj_md("cuda")
-        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
-        pressures = _chunked(sim, frame, 20, 25, _lj_pressure)
-        assert all(math.isfinite(p) for p in pressures)
-        assert frame.box.volume() > 1.01 * v0
-        assert float(np.mean(pressures[-5:])) < 0.5 * p0, (p0, pressures)
-        np.testing.assert_allclose(
-            np.sum(np.asarray(frame.meta["stress"])[:3]),
-            _lj_virial(frame),
-            rtol=1e-6,
-            atol=1e-8,
-        )
-
-    @needs_kspace
-    @pytest.mark.parametrize("solver", ["pppm", "pme"])
-    def test_charged_box_balances_lj_against_the_kspace_virial(
-        self, solver: str
-    ) -> None:
-        """LJ + CoulLong + reciprocal solver on a rock-salt ±0.5 e lattice.
-        The Madelung attraction outweighs the LJ repulsion at 3.5 Å, so the
-        cell contracts (> 5 %) until the electrostatic virial — real space
-        plus the reciprocal part — cancels the LJ virial: over the second
-        half the total pressure averages to < 10 % of the LJ partial
-        pressure alone, i.e. the barostat drives the full long-range
-        pressure to P_target = 0."""
-        from atomiverse.longrange import CoulLong, KSpacePME, KSpacePPPM
-
-        alpha = 3.5 / _CUTOFF
-        frame = _ar_frame(3.5, 50.0, charge=0.5)
-        v0 = frame.box.volume()
-        sim = _lj_md("cuda")
-        sim.set_evaluator(CoulLong(alpha, _CUTOFF))
-        if solver == "pppm":
-            sim.set_evaluator(KSpacePPPM(alpha, 1.0, 5))
-        else:
-            sim.set_evaluator(KSpacePME(alpha, 1.0, 6))
-        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
-        trace = _chunked(
-            sim, frame, 20, 25, lambda f: (_meta_pressure(f), _lj_pressure(f))
-        )
-        total = np.array([p for p, _ in trace])
-        lj_only = np.array([p for _, p in trace])
-        assert np.all(np.isfinite(total))
-        assert frame.box.volume() < 0.95 * v0
-        assert float(np.mean(lj_only[10:])) > 1e-3  # LJ alone: compressive
-        assert abs(float(np.mean(total[10:]))) < 0.1 * float(
-            np.mean(lj_only[10:])
-        ), trace
-
     def test_t_stop_ramp_heats_over_the_first_run(self) -> None:
         """T_stop ramps the setpoint across the first run's span (as on
         CPU); T_stop == T_target holds it. Near-rigid cell (τ_P = 1e5 fs)."""
@@ -469,23 +343,6 @@ class TestCudaNoseHooverNh:
         lengths = np.asarray(frame.box.lengths, dtype=np.float64)
         assert lengths[2] == lz
         assert lengths[0] != lx
-
-
-@needs_cuda
-class TestCudaBerendsen:
-    def test_berendsen_beside_nose_hoover_expands_a_compressed_box(self) -> None:
-        """The split NPT recipe: VelocityVerlet + NoseHoover + Berendsen,
-        with a liquid-argon bulk modulus (1e4 bar; the 1 bar default
-        saturates the dilation clamp at every step)."""
-        frame = _ar_frame(3.5, 50.0)
-        v0, p0 = frame.box.volume(), _lj_pressure(frame)
-        sim = _lj_md("cuda")
-        sim.set_integrator(VelocityVerlet(0.002))
-        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
-        sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002, bulk_modulus=1.0e4))
-        pressures = _chunked(sim, frame, 10, 25, _lj_pressure)
-        assert frame.box.volume() > v0
-        assert pressures[-1] < p0
 
 
 # ── CPU ↔ CUDA one-step parity ──────────────────────────────────────
@@ -648,29 +505,6 @@ class TestCudaCsvr:
         )
         assert not np.allclose(momenta["csvr_v"], momenta["nve_v"])
 
-    def test_group_temperature_relaxes_to_its_own_setpoint(self) -> None:
-        """Two species thermostatted at 30 K and 90 K (COM bias) relax to
-        their own setpoints: the second-half mean of each group's peculiar
-        temperature (3 N_g − 3 DOF) is within 15 % of its target."""
-        frame = _two_species(_ar_frame(3.8, 60.0))
-        sim = _lj_md("cuda")
-        sim.set_integrator(VelocityVerlet(0.002))
-        sim.set_thermostat(CSVR(30.0, 0.05, 0.002, 21, types=[1], bias="com"))
-        sim.set_thermostat(CSVR(90.0, 0.05, 0.002, 22, types=[2], bias="com"))
-
-        def group_t(f, t):
-            sel = np.asarray(f["atoms"]["type_id"]) == t
-            m = _columns(f, "mass")[sel]
-            v = np.stack([_columns(f, k)[sel] for k in ("vx", "vy", "vz")], axis=1)
-            v = v - (m[:, None] * v).sum(axis=0) / m.sum()
-            return float(np.sum(m[:, None] * v * v) * _MVV2E / ((3 * m.size - 3) * _KB))
-
-        temps = _chunked(sim, frame, 40, 25, lambda f: (group_t(f, 1), group_t(f, 2)))
-        late = np.asarray(temps[20:])
-        assert abs(late[:, 0].mean() - 30.0) < 0.15 * 30.0
-        assert abs(late[:, 1].mean() - 90.0) < 0.15 * 90.0
-
-
 @needs_cuda
 class TestCpuCudaParity:
     @pytest.mark.parametrize("steps", [1, 5])
@@ -775,15 +609,22 @@ class TestNptRefusesASecondThermostatOrBarostat:
 class TestNphTakesAnOutsideThermostat:
     """LAMMPS `fix nph` + `fix temp/csvr`: tau_T = 0 barostats only."""
 
-    def test_thermostat_after_nph(self, device: str) -> None:
-        sim = _lj_md(device)
-        sim.set_integrator(NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002))
-        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
-
-    def test_nph_after_thermostat(self, device: str) -> None:
-        sim = _lj_md(device)
-        sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
-        sim.set_integrator(NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002))
+    def test_order_of_setting_does_not_matter(self, device: str) -> None:
+        frames = []
+        for thermostat_first in (False, True):
+            sim = _lj_md(device)
+            integrator = NoseHooverNH(0.0, 0.0, 0.0, 0.5, 0.002)
+            thermostat = NoseHoover(50.0, 0.1, 0.002)
+            if thermostat_first:
+                sim.set_thermostat(thermostat)
+                sim.set_integrator(integrator)
+            else:
+                sim.set_integrator(integrator)
+                sim.set_thermostat(thermostat)
+            frames.append(_ar_frame(3.5, 120.0))
+            sim.run(frames[-1], 5)
+        assert frames[0].box.volume() > _ar_frame(3.5, 120.0).box.volume()
+        _assert_same_state(*frames, box=True)
 
     def test_barostat_after_nph(self, device: str) -> None:
         sim = _lj_md(device)
@@ -846,6 +687,15 @@ class TestCudaRefusals:
 class TestNvtTakesAnOutsideBarostat:
     """LAMMPS `fix nvt` (NoseHooverNH, tau_P = 0) thermostats only."""
 
+    def test_barostat_beside_nvt_expands_a_compressed_box(self, device: str) -> None:
+        sim = _lj_md(device)
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
+        sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002, bulk_modulus=1.0e4))
+        frame = _ar_frame(3.5, 50.0)
+        volume = frame.box.volume()
+        sim.run(frame, 5)
+        assert frame.box.volume() > volume
+
     def test_thermostat_after_nvt(self, device: str) -> None:
         sim = _lj_md(device)
         sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
@@ -857,8 +707,3 @@ class TestNvtTakesAnOutsideBarostat:
         sim.set_thermostat(NoseHoover(50.0, 0.1, 0.002))
         with pytest.raises(ValueError, match="thermostats"):
             sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
-
-    def test_barostat_beside_nvt(self, device: str) -> None:
-        sim = _lj_md(device)
-        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.0, 0.002))
-        sim.set_barostat(BerendsenBarostat(0.0, 0.5, 0.002))

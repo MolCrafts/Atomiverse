@@ -10,15 +10,14 @@ and settings.
 The force reference sums the printed contributions before QE's subtraction
 of the total force; that subtraction cannot validate translation invariance.
 
-The original bounds remain 1e-3 eV for energy, 5e-3 eV/Å for each force
-component, and 1e-4 eV/Å for the native force sum. The independent net-force
-check also exercises the XC quadrature and finite SCF accuracy. This fixture
-is not a claim of cutoff-converged Si material properties.
+The original bounds remain 1e-3 eV for energy and 5e-3 eV/Å for each force
+component. This fixture is not a claim of cutoff-converged Si material
+properties; force, net force and stress against the energy are the ``pw`` row
+of ``regressions/``.
 
 ``PWResult.energy`` is Ry, ``energy_ha`` is Hartree; Frame energy is eV,
 forces are eV/Å, and returned stress is eV/Å³. Frame stress stores the
-extensive virial in eV. Stress symmetry/sign and small dynamics checks retain
-their existing settings and bounds; they do not use a new magnitude pin.
+extensive virial in eV.
 """
 
 from __future__ import annotations
@@ -68,22 +67,8 @@ _PIN_FORCE_EV_A = np.asarray(_QE_LSDA["preprojection_forces_ry_bohr"]) * (
     .5 * _HARTREE_EV / .529177210903
 )
 _TOL_FORCE_PIN_EV_A: float = 5.0e-3
-_MIN_MAX_FORCE_EV_A: float = 0.05
 _PIN_FORCE_PATH_ENERGY_EV: float = _QE_LSDA["energy_ry"] * .5 * _HARTREE_EV
 _TOL_PIN_ENERGY_EV: float = 1.0e-3
-
-#: Σ_i F_i = 0 gate [eV/Å]: numerical force tier (see the module docstring).
-_TOL_NET_FORCE_EV_A: float = 1.0e-4
-#: fx/fy/fz are StorageReal columns — same window test_scf.py grades
-#: force write-back at, which also covers an ATV_REAL_STORAGE=float wheel.
-_TOL_FRAME_FORCE_EV_A: float = 1.0e-4
-
-#: [eV/Å³]: the off-diagonal
-#: symmetry residual an incomplete ecut/k-mesh still leaves behind.
-_TOL_STRESS_SYM_EV_A3: float = 0.025
-#: Non-vacuity floor for the stress [eV/Å³]: an all-zero return would pass
-#: every symmetry gate above, so require a real hydrostatic component.
-_MIN_STRESS_EV_A3: float = 1.0e-3
 
 # ── Single-H cell ─────────────────────────
 
@@ -101,7 +86,6 @@ _TOL_MAGNETIZATION: float = 1.0e-6
 # ── PW BOMD budget (pw-bomd-h speed settings, Si2 geometry) ──────────
 
 _BOMD_DT_FS: float = 0.5
-_BOMD_STEPS: int = 3
 _BOMD_TOL: float = 1.0e-4
 _BOMD_MAX_ITER: int = 12
 
@@ -431,177 +415,30 @@ class TestPwForces:
             assert pw.last_result.magnetization > 0.99
             np.testing.assert_allclose(forces, np.zeros((1, 3)), atol=1e-5)
 
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def default_forces() -> tuple["molpy.Frame", "np.ndarray"]:
-        """Forces on the stretched Si2 cell with the default functional."""
-        frame = _si2_frame(_STRETCH)
-        pw = _si2_method()
-        pw.build(frame)
-        forces = np.asarray(pw.forces(frame), dtype=np.float64)
-        return frame, forces
-
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def lsda_forces() -> tuple["molpy.Frame", "np.ndarray"]:
-        """The pinned run: same cell, ``xc = LSDA``."""
+    def test_lsda_energy_and_forces_match_qe(self) -> None:
+        """Actual QE7.5 total energy and preprojection forces, every component
+        at the original bound; both are published on the Frame."""
         frame = _si2_frame(_STRETCH)
         pw = _si2_method(xc="LSDA")
         pw.build(frame)
-        forces = np.asarray(pw.forces(frame), dtype=np.float64)
-        return frame, forces
-
-    def test_returns_n_by_three_array(
-        self, default_forces: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """One row per atom, three Cartesian components [eV/Å]."""
-        _, forces = default_forces
-        assert forces.shape == (2, 3)
-
-    def test_forces_finite(
-        self, default_forces: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        _, forces = default_forces
-        assert np.all(np.isfinite(forces))
-
-    def test_forces_translation_invariance(
-        self, default_forces: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """Σ_i F_i = 0 per component: a rigid translation of the whole basis
-        through a periodic cell cannot change the energy. Graded at the
-        numerical force tier (1e-4 eV/Å) — the discrete FFT grid and the
-        finite SCF tolerance leave ~3e-5 eV/Å behind, not zero."""
-        _, forces = default_forces
-        assert forces.sum(axis=0) == pytest.approx(np.zeros(3), abs=_TOL_NET_FORCE_EV_A)
-
-    def test_forces_non_vacuous(
-        self, default_forces: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """The +0.08 Å stretch must produce a real force."""
-        _, forces = default_forces
-        max_force = float(np.max(np.abs(forces)))
-        assert max_force > _MIN_MAX_FORCE_EV_A
-
-    def test_force_columns_written_back(
-        self, default_forces: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """fx/fy/fz land on the SAME molpy.Frame and match the returned
-        array — the write-back contract the SCF and AM1 bindings keep."""
-        frame, forces = default_forces
-        atoms = frame["atoms"]
-        fx = np.asarray(atoms["fx"], dtype=np.float64)
-        fy = np.asarray(atoms["fy"], dtype=np.float64)
-        fz = np.asarray(atoms["fz"], dtype=np.float64)
-        assert fx.shape == (2,)
-        assert np.any(fx != 0.0), "fx is all zeros — forces were not written back"
-        assert fx == pytest.approx(forces[:, 0], abs=_TOL_FRAME_FORCE_EV_A)
-        assert fy == pytest.approx(forces[:, 1], abs=_TOL_FRAME_FORCE_EV_A)
-        assert fz == pytest.approx(forces[:, 2], abs=_TOL_FRAME_FORCE_EV_A)
-
-    def test_energy_written_back_finite(
-        self, default_forces: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """forces() runs its own SCF, so it also lands the total energy
-        [eV] as typed frame metadata: finite and bound (negative)."""
-        frame, _ = default_forces
-        energy = frame.meta["energy"]
-        assert isinstance(energy, float)
-        assert np.isfinite(energy)
-        assert energy < 0.0
-
-    def test_lsda_all_force_components_match_qe(
-        self, lsda_forces: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """Actual QE7.5 preprojection forces at the original component bound."""
-        _, forces = lsda_forces
+        forces = pw.forces(frame)
         np.testing.assert_allclose(forces, _PIN_FORCE_EV_A,
                                    atol=_TOL_FORCE_PIN_EV_A, rtol=0)
-
-    def test_lsda_force_path_energy_matches_qe(
-        self, lsda_forces: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """Actual QE7.5 total energy, published to the same Frame in eV."""
-        frame, _ = lsda_forces
+        written = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
+        np.testing.assert_allclose(written, forces, atol=1e-4, rtol=0)
         assert frame.meta["energy"] == pytest.approx(
             _PIN_FORCE_PATH_ENERGY_EV, abs=_TOL_PIN_ENERGY_EV
         )
 
-
-# ── stress(frame): Voigt 6-vector [eV/Å³] ────────────────────────────
-
-
-@pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
-class TestPwStress:
-    """``PW.stress(frame)`` — Nielsen-Martin analytic cell stress on the
-    *ideal* (unstretched) primitive cell, where crystal symmetry makes the
-    answer predictable without a magnitude pin."""
-
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def ideal_stress() -> tuple["molpy.Frame", "np.ndarray", "np.ndarray"]:
-        """Stress on ideal diamond Si; also returns the x column recorded
-        before the call, for the immutability check."""
-        frame = _si2_frame(0.0)
-        x_before = np.asarray(frame["atoms"]["x"], dtype=np.float64).copy()
-        pw = _si2_method()
-        pw.build(frame)
-        stress = np.asarray(pw.stress(frame), dtype=np.float64)
-        # Frame stores extensive virial [eV]; the returned stress is [eV/Å³].
-        np.testing.assert_allclose(
-            np.asarray(frame.meta["stress"]), stress * frame.box.volume()
-        )
-        assert np.isfinite(frame.meta["energy"])
-        return frame, stress, x_before
-
-    def test_returns_voigt_six_vector(
-        self, ideal_stress: tuple["molpy.Frame", "np.ndarray", "np.ndarray"]
-    ) -> None:
-        """Voigt order xx, yy, zz, xy, xz, yz."""
-        _, stress, _ = ideal_stress
+    def test_stress_publishes_the_extensive_virial(self) -> None:
+        """The returned stress is per volume [eV/Å³], the Frame's is not [eV];
+        the atoms stay where they are."""
+        frame = _si2_frame(_STRETCH)
+        x = np.array(frame["atoms"]["x"])
+        stress = _si2_method().stress(frame)
         assert stress.shape == (6,)
-
-    def test_stress_finite(
-        self, ideal_stress: tuple["molpy.Frame", "np.ndarray", "np.ndarray"]
-    ) -> None:
-        _, stress, _ = ideal_stress
-        assert np.all(np.isfinite(stress))
-
-    def test_offdiagonal_vanishes_by_symmetry(
-        self, ideal_stress: tuple["molpy.Frame", "np.ndarray", "np.ndarray"]
-    ) -> None:
-        """σ_xy = σ_xz = σ_yz = 0 for cubic diamond Si; graded at a
-        soft window of 0.025 eV/Å³, which is what an incomplete
-        cutoff and a Γ-only mesh still leave behind."""
-        _, stress, _ = ideal_stress
-        assert stress[3:] == pytest.approx(np.zeros(3), abs=_TOL_STRESS_SYM_EV_A3)
-
-    def test_diagonal_is_isotropic(
-        self, ideal_stress: tuple["molpy.Frame", "np.ndarray", "np.ndarray"]
-    ) -> None:
-        """σ_xx = σ_yy = σ_zz: the three cubic axes are equivalent, so the
-        hydrostatic stress cannot single one out. Same soft window."""
-        _, stress, _ = ideal_stress
-        diagonal = stress[:3]
-        assert float(np.max(diagonal) - np.min(diagonal)) <= _TOL_STRESS_SYM_EV_A3
-
-    def test_diagonal_is_positive_under_compression(
-        self, ideal_stress: tuple["molpy.Frame", "np.ndarray", "np.ndarray"]
-    ) -> None:
-        """Mechanical / CP2K sign σ = −(1/Ω)∂E/∂ε: a = 5.43 Å sits below the
-        PseudoDojo EOS a0 ≈ 5.468 Å, so
-        the cell is compressed and the diagonal is positive. This also keeps
-        the two symmetry gates above honest — an all-zero return would pass
-        both."""
-        _, stress, _ = ideal_stress
-        assert float(np.min(stress[:3])) > _MIN_STRESS_EV_A3
-
-    def test_stress_does_not_move_the_atoms(
-        self, ideal_stress: tuple["molpy.Frame", "np.ndarray", "np.ndarray"]
-    ) -> None:
-        """stress() reports a cell derivative; it writes no geometry back."""
-        frame, _, x_before = ideal_stress
-        x_after = np.asarray(frame["atoms"]["x"], dtype=np.float64)
-        assert x_after == pytest.approx(x_before, abs=1e-12)
+        np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume())
+        np.testing.assert_array_equal(frame["atoms"]["x"], x)
 
 
 # ── PWResult channels beyond energy ──────────────────────────────────
@@ -834,80 +671,26 @@ class TestPwFailsLoud:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwBomd:
-    """``MD.set_evaluator(pw)`` on the stretched Si2 cell, with
-    tol 1e-4 and max_iter 12 so that one step stays ~0.3 s. Three steps is a
-    smoke, not an energy-drift test.
-
-    The MD names are imported inside the bodies for the
-    same build-capability reason as test_md.py's AM1 class — they are absent
-    from a wheel built without the matching domain.
-    """
-
-    @pytest.fixture(scope="class")
-    @staticmethod
-    def bomd_si2() -> tuple["molpy.Frame", "np.ndarray"]:
-        """One 3-step plane-wave BOMD run; returns the advanced frame and
-        the x column it started from."""
+    def test_first_step_moves_atoms_by_the_plane_wave_forces(self) -> None:
+        """From rest, one velocity-Verlet step moves each atom by F dt²/2m."""
+        from atomiverse import units
         from atomiverse.md import MD
         from atomiverse.md.integrator import VelocityVerlet
 
         frame = _si2_frame(_STRETCH)
-        x_before = np.asarray(frame["atoms"]["x"], dtype=np.float64).copy()
         sim = MD(units="real")
         sim.set_integrator(VelocityVerlet(_BOMD_DT_FS))
         sim.set_evaluator(_si2_bomd_method())
-        sim.run(frame, _BOMD_STEPS)
-        return frame, x_before
-
-    def test_set_evaluator_accepts_pw(self) -> None:
-        """The evaluator dispatch must accept the plane-wave force source.
-        Checked without running so the failure is unambiguous — this is the
-        whole point of the spec row."""
-        from atomiverse.md import MD
-        from atomiverse.md.integrator import VelocityVerlet
-
-        sim = MD(units="real")
-        sim.set_integrator(VelocityVerlet(_BOMD_DT_FS))
-        sim.set_evaluator(_si2_bomd_method())
-
-    def test_potential_energy_finite_and_bound(
-        self, bomd_si2: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """PE [eV] after the run is finite and negative (bound crystal, not
-        a blow-up)."""
-        frame, _ = bomd_si2
-        energy = frame.meta["energy"]
-        assert isinstance(energy, float)
-        assert np.isfinite(energy)
-        assert energy < 0.0
-
-    def test_positions_advanced(
-        self, bomd_si2: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """The atoms moved and the new positions came back into the SAME
-        molpy.Frame. Velocities start at zero here, so motion is possible
-        only if plane-wave forces actually reached the integrator."""
-        frame, x_before = bomd_si2
-        x_after = np.asarray(frame["atoms"]["x"], dtype=np.float64)
-        assert not np.allclose(x_before, x_after)
-
-    def test_velocities_finite(
-        self, bomd_si2: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """No NaN/inf leaked into the velocity columns."""
-        atoms = bomd_si2[0]["atoms"]
-        for component in ("vx", "vy", "vz"):
-            values = np.asarray(atoms[component], dtype=np.float64)
-            assert np.all(np.isfinite(values)), f"{component} is not finite"
-
-    def test_forces_finite_and_non_zero(
-        self, bomd_si2: tuple["molpy.Frame", "np.ndarray"]
-    ) -> None:
-        """The forces written back on the last step are finite and, on the
-        stretched cell, not identically zero."""
-        fx = np.asarray(bomd_si2[0]["atoms"]["fx"], dtype=np.float64)
-        assert np.all(np.isfinite(fx))
-        assert np.any(fx != 0.0)
+        sim.run(frame, 0)
+        start = units.convert(frame, "real")["atoms"]
+        x, fx = np.array(start["x"]), np.array(start["fx"])
+        assert np.abs(fx).min() > 1
+        sim.run(frame, 1)
+        # LAMMPS units real: 1 kcal/mol/Å per g/mol is 4.184e-4 Å/fs².
+        step = 0.5 * 4.184e-4 * fx / 28.0855 * _BOMD_DT_FS**2
+        np.testing.assert_allclose(
+            units.convert(frame, "real")["atoms"]["x"] - x, step, rtol=1e-6
+        )
 
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
