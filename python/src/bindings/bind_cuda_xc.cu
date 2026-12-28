@@ -1,6 +1,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/xc/xc_pbe.cuh"
+#include "bind_modules.h"
 #include "xc_names.h"
 #include <limits>
 #include <memory>

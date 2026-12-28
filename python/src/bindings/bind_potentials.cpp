@@ -24,6 +24,7 @@
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/task/task_spec.h"
+#include "bind_modules.h"
 #include "damped_coulomb_setters.h"
 #include "obc_bindings.h"
 #include "potential_headers.h"
@@ -77,7 +78,7 @@ SoftRun::~SoftRun()
 
 } // namespace ATV::python
 
-static void bind_potentials(nb::module_& m)
+void bind_potentials(nb::module_& m)
 {
     nb::class_<cpu::PairZBL>(m, "PairZBL",
                              "Screened nuclear repulsion from atoms.atomic_number (1–118). Switch "
