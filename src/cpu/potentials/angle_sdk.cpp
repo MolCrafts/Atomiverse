@@ -153,7 +153,8 @@ void AngleSDK::launch(const LaunchContext& ctx) {
             invalid = "supply atoms.type_id for endpoint repulsion";
         else {
             types = f.span(kAtom_type).data();
-            for (int i = 0; i < f.n_total(); ++i)
+            const int n_total = f.n_total();
+            for (int i = 0; i < n_total; ++i)
                 if (static_cast<std::size_t>(types[i]) >= width_) {
                     invalid = "supply coefficients for every atoms.type_id";
                     break;
