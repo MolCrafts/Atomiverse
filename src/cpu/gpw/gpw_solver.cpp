@@ -5834,7 +5834,7 @@ gpw_forces_fd(const Frame& frame, const GpwDft& method, double h) {
 
 void GpwDft::build(const Frame& reference) {
     // A previous SCF cannot qualify a newly built reference for correlation.
-    result_.converged = false;
+    internal::GpwDftAccess::invalidate_reference(*this);
     if (units::needs_conversion(reference, "electronic")) {
         const auto native = units::convert(reference, "electronic");
         build(native);
@@ -5880,7 +5880,7 @@ GpwResult& GpwDft::run(const Frame& frame) {
             "GpwDft::run called before build(frame) — validate the "
             "configuration first (no silent auto-build)");
     // A failed solve must not leave old orbitals usable with the new cell.
-    result_.converged = false;
+    internal::GpwDftAccess::invalidate_reference(*this);
     cell_ = internal::cell_from_box(frame.box);
     return run_atoms_(internal::GpwDftAccess::atoms_from_frame(*this, frame));
 }
@@ -6103,6 +6103,10 @@ std::array<double, 3> cell_from_box(const Box& box) {
     return {box.length(0) * units::kAngstromInBohr,
             box.length(1) * units::kAngstromInBohr,
             box.length(2) * units::kAngstromInBohr};
+}
+
+void GpwDftAccess::invalidate_reference(GpwDft& m) {
+    m.result_.converged = false;
 }
 
 void GpwDftAccess::set_cell(GpwDft& m, const std::array<double, 3>& cell_bohr) {

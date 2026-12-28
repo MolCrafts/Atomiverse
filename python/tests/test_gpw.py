@@ -457,6 +457,15 @@ def test_direct_rpa_rejects_failed_cell_change(h):
     method = GpwDft([h], 80, "PBE")
     method.build(frame)
     assert method.run(frame).converged
+    frame.box = molpy.Box.cube(8.0)
+    frame["atoms"]["atomic_number"][0] = 8
+    with pytest.raises(ValueError, match="Atomic numbers changed"):
+        method.run(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    frame["atoms"]["atomic_number"][0] = 1
+    assert method.run(frame).converged
+    assert method.direct_rpa().e_corr < 0
     frame.box = molpy.Box.cube(7.0)
     for axis in "xyz":
         frame["atoms"][axis][1] = frame["atoms"][axis][0]

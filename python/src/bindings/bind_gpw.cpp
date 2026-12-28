@@ -262,6 +262,7 @@ void bind_gpw(nb::module_& m) {
         .def(
             "run",
             [](PeriodicGpw& self, nb::object frame) {
+                internal::GpwDftAccess::invalidate_reference(self.solver);
                 auto ref = borrow_molpy_frame(frame);
                 auto work = self.import_frame(*ref);
                 {
@@ -284,7 +285,8 @@ void bind_gpw(nb::module_& m) {
                 return self.solver.direct_rpa();
             },
             "After a converged canonical run(frame) with fixed occupations, "
-            "return a GpwRpaResult snapshot. "
+            "return a GpwRpaResult snapshot. A failed run, including frame "
+            "validation, requires a new converged run. "
             "e_total adds correlation to the SCF energy without replacing "
             "exchange.")
         .def(

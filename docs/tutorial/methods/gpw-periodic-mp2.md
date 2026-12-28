@@ -24,8 +24,9 @@ post-SCF call on the converged orbitals — `mp2()` → `Mp2Result`
 
 Use a converged canonical reference with virtual orbitals and fixed
 occupations (`degauss_ry=0`). Direct RPA rejects smeared references because
-it partitions the orbitals into occupied and empty states. If a new SCF
-solve fails, run it again to convergence before requesting correlation.
+it partitions the orbitals into occupied and empty states. If `run(frame)` fails,
+even during frame validation, correct the input and run to convergence again
+before requesting correlation. Call `build(frame)` first if the species changed.
 
 This example
 matches the restricted Γ hydrogen [CP2K record](../../../regressions/gpw/periodic-rpa/REFERENCE.md).
