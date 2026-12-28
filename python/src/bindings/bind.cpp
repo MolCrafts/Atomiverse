@@ -480,6 +480,20 @@ NB_MODULE(_atomiverse, m) {
                 // exclusion shells for every unrecognized component,
                 // including torsions that evaluate 1-4 interactions.
                 const auto components = self.driver.plan().components();
+#ifdef ATV_HAS_NEIGHBOR
+                // A single pass cannot amortize sorting and restoring molpy
+                // rows. OBC exposes its spatial order through radius_tags.
+                const bool spatial = std::any_of(
+                    components.begin(), components.end(),
+                    [](const ATV::cpu::Component* c) {
+                        return dynamic_cast<const ATV::cpu::GbObc1*>(c)
+                               || dynamic_cast<const ATV::cpu::GbObc2*>(c);
+                    });
+                for (auto* c : components)
+                    if (auto* list =
+                            dynamic_cast<ATV::cpu::md::NeighborList<>*>(c))
+                        list->set_atom_sort(1, 0.0, spatial);
+#endif
                 if (!components.empty()
                     && std::all_of(
                         components.begin(), components.end(),

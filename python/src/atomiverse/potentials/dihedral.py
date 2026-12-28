@@ -24,7 +24,12 @@ TorsionTerm = _cpp.TorsionTerm
 #: per dihedral type_id. Use an empty sequence for an unused type.
 Fourier = _cpp.DihedralFourier
 
-__all__ = ["Charmm", "Fourier", "MultiHarmonic", "TorsionTerm"]
+#: Periodic linear or cubic energy and torque samples per type (rad, energy, energy/rad).
+#: For an empty torque row, linear mode uses centered differences on the uniform grid.
+#: Spline mode uses the negative derivative of the periodic energy spline.
+Table = _cpp.DihedralTable
+
+__all__ = ["Charmm", "Fourier", "MultiHarmonic", "Table", "TorsionTerm"]
 
 if hasattr(_cpp, "DihedralClass2"):
     Class2 = _cpp.DihedralClass2

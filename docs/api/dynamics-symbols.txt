@@ -11,6 +11,7 @@
 ::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ChargeSites
+::: ATV::cpu::DihedralTable
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver

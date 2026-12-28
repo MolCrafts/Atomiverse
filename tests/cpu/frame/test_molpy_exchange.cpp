@@ -168,6 +168,26 @@ TEST(MolpyExchange, MaterializeOmitsOnlySpecialShellsForBondedForces) {
     EXPECT_EQ(f.span(kAtom_bond_type)(0, 0), 5);
 }
 
+TEST(MolpyExchange, FromMolpyPreservesDihedralOrderWithinEachOwner) {
+    using namespace ATV;
+    auto fr = tagged_chain();
+    column(*fr, "dihedrals", "atomi", {3, 1, 0});
+    column(*fr, "dihedrals", "atomj", {1, 0, 1});
+    column(*fr, "dihedrals", "atomk", {0, 2, 3});
+    column(*fr, "dihedrals", "atoml", {2, 3, 2});
+    column(*fr, "dihedrals", "type_id", {9, 7, 5});
+    const auto f = cpu::from_molpy(*fr);
+    ASSERT_TRUE(f.has_bonded());
+    ASSERT_EQ(f.span(kAtom_num_dihedral)[0], 1);
+    ASSERT_EQ(f.span(kAtom_num_dihedral)[1], 2);
+    EXPECT_EQ(f.span(kAtom_dihedral_type)(0, 0), 7);
+    EXPECT_EQ(f.span(kAtom_dihedral_type)(1, 0), 9);
+    EXPECT_EQ(f.span(kAtom_dihedral_type)(1, 1), 5);
+    const std::array<TagInt, 6> partners{17, 80, 91, 80, 17, 91};
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(f.span(kAtom_dihedral_atom)(1, i), partners[i]);
+}
+
 TEST(MolpyExchange, FromMolpyResolvesSparseTags) {
     using namespace ATV;
     auto fr = tagged_chain();

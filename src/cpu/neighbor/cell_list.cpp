@@ -6,7 +6,7 @@
 /// follow src/OPENMP/npair_bin_omp.cpp and src/OPENMP/npair_omp.h;
 /// flat stencil offsets, triclinic full stencils and tag ownership follow src/nstencil_bin.cpp and
 /// src/npair_bin.cpp; full-to-half assembly follows src/npair_halffull.cpp
-/// (a0e2bd6efb3d67a29c0c4e4de3b19556ffdb9d5b).
+/// (e8c4c278a8).
 /// Copyright (2003) Sandia Corporation. Under the terms of Contract
 /// DE-AC04-94AL85000 with Sandia Corporation, the U.S. Government retains
 /// certain rights in this software. Distributed under the GNU General
@@ -291,6 +291,19 @@ void CellList::build_stencil() {
             }
         }
     }
+    // Consecutive z bins occupy one span in binned_atoms_. Keep individual
+    // offsets for clipped rows and list_team. The half stencil starts with
+    // the home bin, which must retain its own ownership test.
+    for (auto* offsets : {&half_stencil_, &full_stencil_}) {
+        auto& bins = *offsets;
+        const std::size_t first = offsets == &half_stencil_ ? 1 : 0;
+        for (std::size_t i = bins.size(); i > first + 1; --i) {
+            auto& a = bins[i - 2];
+            const auto& b = bins[i - 1];
+            if (a.di == b.di && a.dj == b.dj && a.dk + 1 == b.dk)
+                a.run += b.run;
+        }
+    }
 }
 
 void CellList::bin_atoms(const cpu::Frame& frame, int n_active) {
@@ -488,7 +501,10 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
             && cy0 >= stencil_reach_[1] && cy0 < ncy_ - stencil_reach_[1]
             && cz0 >= stencil_reach_[2] && cz0 < ncz_ - stencil_reach_[2];
 
-        for (auto s : stencil) {
+        for (std::size_t k = 0; k < stencil.size();) {
+            const auto& s = stencil[k];
+            const int run = interior ? s.run : 1;
+            k += run;
             int cj = ci + s.flat;
             if (!interior) {
                 const int cx = cx0 + s.di, cy = cy0 + s.dj, cz = cz0 + s.dk;
@@ -499,7 +515,8 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active,
             }
 
             const int start = cell_offset_ptr[cj];
-            const int end = start + cell_count_ptr[cj];
+            const int last = cj + run - 1;
+            const int end = cell_offset_ptr[last] + cell_count_ptr[last];
 
             // Half-stencil: only the home cell (cj==ci) needs the j>i
             // reject; forward cells contribute every j exactly once.
@@ -726,7 +743,10 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
                 && cy0 >= stencil_reach_[1] && cy0 < ncy_ - stencil_reach_[1]
                 && cz0 >= stencil_reach_[2] && cz0 < ncz_ - stencil_reach_[2];
 
-            for (auto s : full_stencil_) {
+            for (std::size_t k = 0; k < full_stencil_.size();) {
+                const auto& s = full_stencil_[k];
+                const int run = interior ? s.run : 1;
+                k += run;
                 int cj = ci + s.flat;
                 if (!interior) {
                     const int cx = cx0 + s.di, cy = cy0 + s.dj, cz = cz0 + s.dk;
@@ -737,7 +757,8 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active,
                 }
 
                 const int start = cell_offset_[cj];
-                const int end = start + cell_count_[cj];
+                const int last = cj + run - 1;
+                const int end = cell_offset_[last] + cell_count_[last];
 
                 for (int idx = start; idx < end; ++idx) {
                     int j = binned_atoms_[idx];
