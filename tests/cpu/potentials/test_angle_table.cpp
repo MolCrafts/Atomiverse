@@ -87,7 +87,7 @@ TEST_F(AngleTable, LaunchCoversBothEndsOfTwoPointSpline) {
 }
 
 TEST_F(AngleTable, LaunchPreservesExactZeroAtInteriorKnot) {
-    for (int points : {13, 51, 83, 101}) {
+    for (int points : {5, 9, 13, 51, 83, 101}) {
         SCOPED_TRACE(points);
         for (const auto* mode : {"linear", "spline"}) {
             SCOPED_TRACE(mode);

@@ -36,6 +36,8 @@ def evaluate(case, driver_type, control=None):
     x = [[0, 32, 95, 132, 180], [0, 72, 117, 180]]
     energy = [[2.1, 1.7, 0.1, 0.7, 2.3], [1, 2, 1.2, 0.5]]
     force = [[0.014, 0.02, -0.003, -0.019, -0.025], [-0.01, 0.03, 0.009, -0.013]]
+    if control == "interior":
+        force[0][2] += 0.001
     if control == "invert":
         force = [[-q for q in row] for row in force]
     if control == "secants":
@@ -81,7 +83,7 @@ if __name__ == "__main__":
                 actual, expected, rtol=1e-8, atol=0, equal_nan=False, err_msg=case["id"]
             )
             if case["id"] == "table-linear-knot":
-                for control in ("invert", "secants"):
+                for control in ("interior", "invert", "secants"):
                     wrong = evaluate(case, driver, control)
                     if np.allclose(wrong, expected, rtol=1e-8, atol=0):
                         raise AssertionError(f"{control} escaped detection")

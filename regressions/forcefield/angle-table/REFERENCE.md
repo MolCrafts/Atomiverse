@@ -24,7 +24,8 @@ Both Evaluate and zero-step MD must match the unnormalized potential energy
 and angle energy (eV), each force in tag order (eV/Å) and the extensive
 virial (eV, xx yy zz xy xz yz, from pressure × volume / nktv2p).
 The FP64 tolerance is 1e-8 relative with zero absolute allowance.
-Reversing the force column and replacing cubic resampling with piecewise
+Changing only the force at 95 degrees, reversing the force column and
+replacing cubic resampling with piecewise
 linear samples must each fail the same comparison.
 
 ## Algorithm
@@ -46,9 +47,11 @@ cubic spline in fractional position b gives
 `y₀ + b ((y₁ − y₀ − 2L − R) + b (3L + b (R − L)))`.
 
 Storing both polynomials per interval takes O(M) space and gives constant
-time lookup. If the angle equals the nearest grid coordinate k h in radians,
+time lookup. If the angle equals the nearest grid coordinate (k / (M − 1)) π in radians,
 use interval k at b = 0. This avoids rounding from multiplication by 1/h
-without snapping nearby angles to a knot. At 180 degrees a constant final entry returns the supplied
+without snapping nearby angles to a knot. Forming the fraction first
+keeps the midpoint exactly at π/2 on odd grids. At 180 degrees a
+constant final entry returns the supplied
 energy and signed force exactly after unit conversion. This avoids cancellation
 when the last polynomial would otherwise be evaluated at b = 1.
 For minimum-image legs u and v, clamp their normalized dot product c to
