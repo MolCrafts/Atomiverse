@@ -108,11 +108,15 @@ void AngleTable::launch(const LaunchContext& ctx) {
                 const double theta = std::acos(cosine);
                 // Measure from the nearest knot in radians. Scaling theta
                 // directly can round a nearby angle onto the knot.
-                const double nearest = std::floor(theta * inv_step + 0.5);
-                const double knot = knots_[static_cast<std::size_t>(nearest)];
-                const double offset = (theta - knot) * inv_step;
-                const auto i = static_cast<std::size_t>(nearest) - (offset < 0);
-                const double b = offset < 0 ? 1 + offset : offset;
+                // acos is nonnegative, so truncation rounds the shifted
+                // coordinate down. Select the interval while scaling the
+                // residual, without a data-dependent branch at its midpoint.
+                const int nearest = static_cast<int>(theta * inv_step + 0.5);
+                const double delta = theta - knots_[nearest];
+                const int left = delta < 0;
+                const int i = nearest - left;
+                const double offset = delta * inv_step;
+                const double b = offset + left;
                 auto value = [&](const auto& c) {
                     if constexpr (Spline)
                         return c[0] + b * (c[1] + b * (c[2] + b * c[3]));
