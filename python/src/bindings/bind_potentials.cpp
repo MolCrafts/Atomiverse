@@ -63,7 +63,7 @@ void validate_coulomb_weights(double s12, double s13, double s14)
 namespace ATV::python
 {
 
-SoftRun::SoftRun(SoftTerms& terms) : terms(terms)
+SoftRun::SoftRun(SoftTerms& mounted) : terms(mounted)
 {
     if (terms.running)
         throw std::runtime_error("soft pair is already running");

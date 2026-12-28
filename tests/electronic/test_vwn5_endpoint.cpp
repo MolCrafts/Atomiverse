@@ -67,7 +67,7 @@ TEST(VwnChannel, CurvatureMatchesFiniteDifferenceOfRadial)
 
 TEST(VwnSpin, CorrelationPotentialsMatchFiniteDifference)
 {
-    for (const auto [ra, rb] : {std::pair{0.03, 0.01}, std::pair{0.2, 0.19}, std::pair{1e-3, 4e-3}})
+    for (const auto& [ra, rb] : {std::pair{0.03, 0.01}, std::pair{0.2, 0.19}, std::pair{1e-3, 4e-3}})
     {
         double alpha = 0;
         double beta = 0;

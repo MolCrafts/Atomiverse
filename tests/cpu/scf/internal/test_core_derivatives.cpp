@@ -8,6 +8,7 @@
 #include <limits>
 #include <numeric>
 #include <omp.h>
+#include <string_view>
 using core_derivatives_fixture::Engine;
 using core_derivatives_fixture::Record;
 namespace
@@ -21,7 +22,7 @@ const std::vector<Record>& pins()
     static const auto rows = core_derivatives_fixture::load();
     return rows;
 }
-const Record& pin(const std::string& name)
+const Record& pin(std::string_view name)
 {
     for (const auto& r : pins())
     {

@@ -50,11 +50,19 @@ void* allocate(std::size_t size, std::size_t alignment = alignof(std::max_align_
     return result;
 }
 
+// GCC inlines operator new and then sees free() on its result, without seeing that new is replaced by posix_memalign.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
 void release(void* block) noexcept
 {
     // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): this is operator delete itself
     std::free(block);
 }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 struct Measurement
 {

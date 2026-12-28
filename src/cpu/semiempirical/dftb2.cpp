@@ -1348,12 +1348,15 @@ struct DFTB2::Workspace
                 p.r2r4[a] = ref.r2r4[a];
                 for (int b : {1, 6, 7, 8})
                 {
-                    auto& pairs = p.c6ab[a][b];
-                    pairs.clear();
+                    auto& references = p.c6ab[a][b];
+                    references.clear();
                     for (int i = 0; i < ref.reference_count[a]; ++i)
                     {
                         for (int j = 0; j < ref.reference_count[b]; ++j)
-                            pairs.push_back({ref.c6[a][b][7 * i + j], ref.reference_cn[a][i], ref.reference_cn[b][j]});
+                        {
+                            references.push_back(
+                                {ref.c6[a][b][7 * i + j], ref.reference_cn[a][i], ref.reference_cn[b][j]});
+                        }
                     }
                 }
             }
@@ -1713,7 +1716,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     std::vector<double> dq_out(n, 0.0);
     eigen->factor(S);
     const auto& C = H;
-    double residual = 0;
+    double scc_residual = 0;
     int iterations = 0;
     mixer.reset(n, mix_beta);
 
@@ -1734,7 +1737,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
         },
         [&] {
             ps_diagonal(P, S, n_ao, ps_diag);
-            residual = 0;
+            scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
             {
                 double qa = 0;
@@ -1743,15 +1746,15 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
                 for (int i = 0; i < na; ++i)
                     qa += ps_diag[static_cast<std::size_t>(ia) + i];
                 dq_out[static_cast<std::size_t>(a)] = qa - el[static_cast<std::size_t>(a)]->n_val;
-                residual =
-                    std::max(residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
+                scc_residual = std::max(
+                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
             }
-            scc.set_residual(residual);
+            scc.set_residual(scc_residual);
         },
         [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
     iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, tol, max_iter);
+    scc_residual = outcome.residual;
+    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
 
     const double e_scc = gam.energy(dq);
     const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
@@ -1767,7 +1770,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
-    out.residual = residual;
+    out.residual = scc_residual;
     out.iterations = iterations;
     out.dq = std::move(dq);
     out.spin.assign(static_cast<std::size_t>(n_at), 0.0);
@@ -1805,7 +1808,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     if (dq_guess)
         std::copy(dq_guess, dq_guess + n, dq.begin());
     std::vector<double> dq_out(n, 0.0);
-    double residual = 0;
+    double scc_residual = 0;
     int iterations = 0;
     mixer.reset(n, mix_beta);
 
@@ -1813,23 +1816,23 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     std::vector<CplxMatrix> Pk(nk);
     std::vector<CplxMatrix> Ck(nk);
     std::vector<std::vector<double>> eps_k(nk);
-    std::vector<double> dV;
+    std::vector<double> atom_shift;
     std::vector<double> q_ao;
 
     auto& scc = *this;
     const SccOutcome outcome = scc.solve(
         host, max_iter, tol,
         [&] {
-            dV.assign(n, 0.0);
+            atom_shift.assign(n, 0.0);
             for (int a = 0; a < n_at; ++a)
-                dV[static_cast<std::size_t>(a)] = gam.potential(dq, a);
+                atom_shift[static_cast<std::size_t>(a)] = gam.potential(dq, a);
         },
         [&] {
             q_ao.assign(static_cast<std::size_t>(n_ao), 0.0);
             for (std::size_t ik = 0; ik < nk; ++ik)
             {
                 CplxMatrix Hk;
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], dV, Hk);
+                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], atom_shift, Hk);
                 auto sol = diagonalize_fock_k(Hk, Lk[ik]);
                 eps_k[ik] = std::move(sol.first);
                 Ck[ik] = std::move(sol.second);
@@ -1846,7 +1849,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
             }
         },
         [&] {
-            residual = 0;
+            scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
             {
                 double qa = 0;
@@ -1855,15 +1858,15 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
                 for (int i = 0; i < na; ++i)
                     qa += q_ao[static_cast<std::size_t>(ia) + i];
                 dq_out[static_cast<std::size_t>(a)] = qa - el[static_cast<std::size_t>(a)]->n_val;
-                residual =
-                    std::max(residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
+                scc_residual = std::max(
+                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
             }
-            scc.set_residual(residual);
+            scc.set_residual(scc_residual);
         },
         [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
     iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, tol, max_iter);
+    scc_residual = outcome.residual;
+    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
 
     // As at Γ, dq is the Mulliken output of the accepted P. Use those
     // same eigenpairs for the band sum and Pulay density. Another solve
@@ -1896,7 +1899,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     out.e_band = e_band_neps;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
-    out.residual = residual;
+    out.residual = scc_residual;
     out.iterations = iterations;
     out.dq = std::move(dq);
     out.spin.assign(static_cast<std::size_t>(n_at), 0.0);
@@ -1947,7 +1950,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             mspin[shells ? shells->offset[a + 1] - 1 : a] = m_tot / static_cast<double>(n_at);
     }
 
-    double residual = 0;
+    double scc_residual = 0;
     int iterations = 0;
     // dq and m are coupled by the same density: mix them as one vector.
     mixer.reset(n + ns, mix_beta);
@@ -1986,7 +1989,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             ps_diagonal(Pa, S, n_ao, ps_diag);
             ps_diagonal(Pb, S, n_ao, ps_diag_beta);
             std::ranges::fill(mspin_out, 0.0);
-            residual = 0;
+            scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
             {
                 double qa = 0;
@@ -2003,12 +2006,12 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
                 dq_out[static_cast<std::size_t>(a)] = (qa + qb) - el[static_cast<std::size_t>(a)]->n_val;
                 if (!shells)
                     mspin_out[a] = qa - qb;
-                residual =
-                    std::max(residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
+                scc_residual = std::max(
+                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
             }
             for (std::size_t i = 0; i < ns; ++i)
-                residual = std::max(residual, std::abs(mspin_out[i] - mspin[i]));
-            set_residual(residual);
+                scc_residual = std::max(scc_residual, std::abs(mspin_out[i] - mspin[i]));
+            set_residual(scc_residual);
         },
         [&] {
             dq = dq_out;
@@ -2024,8 +2027,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             std::copy_n(mixed.begin() + n_at, ns, mspin.begin());
         });
     iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, tol, max_iter);
+    scc_residual = outcome.residual;
+    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
 
     const double e_scc = gam.energy(dq);
     double e_spin = 0;
@@ -2054,7 +2057,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
-    out.residual = residual;
+    out.residual = scc_residual;
     out.iterations = iterations;
     out.dq = std::move(dq);
     if (!shells)
@@ -2106,7 +2109,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
             mspin[static_cast<std::size_t>(a)] = m_tot / static_cast<double>(n_at);
     }
 
-    double residual = 0;
+    double scc_residual = 0;
     int iterations = 0;
     mixer.reset(2 * n, mix_beta);
     std::vector<CplxMatrix> Pak(nk);
@@ -2126,24 +2129,24 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
             qb_ao.assign(static_cast<std::size_t>(n_ao), 0.0);
             for (std::size_t ik = 0; ik < nk; ++ik)
             {
-                CplxMatrix Ha;
-                CplxMatrix Hb;
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, Ha);
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, Hb);
-                auto sol_a = diagonalize_fock_k(Ha, Lk[ik]);
-                auto sol_b = diagonalize_fock_k(Hb, Lk[ik]);
+                CplxMatrix H_alpha;
+                CplxMatrix H_beta;
+                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, H_alpha);
+                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, H_beta);
+                auto sol_a = diagonalize_fock_k(H_alpha, Lk[ik]);
+                auto sol_b = diagonalize_fock_k(H_beta, Lk[ik]);
                 const CplxMatrix& Ca = sol_a.second;
                 const CplxMatrix& Cb = sol_b.second;
 
-                CplxMatrix Pa = xt::zeros<Cplx>({n_ao, n_ao});
-                CplxMatrix Pb = xt::zeros<Cplx>({n_ao, n_ao});
-                add_occupied_density(Ca, n_alpha, Pa);
-                add_occupied_density(Cb, n_beta, Pb);
-                Pak[ik] = Pa;
-                Pbk[ik] = Pb;
+                CplxMatrix P_alpha = xt::zeros<Cplx>({n_ao, n_ao});
+                CplxMatrix P_beta = xt::zeros<Cplx>({n_ao, n_ao});
+                add_occupied_density(Ca, n_alpha, P_alpha);
+                add_occupied_density(Cb, n_beta, P_beta);
+                Pak[ik] = P_alpha;
+                Pbk[ik] = P_beta;
 
-                const CplxMatrix PSa = linalg::c_mul(Pa, Sk[ik]);
-                const CplxMatrix PSb = linalg::c_mul(Pb, Sk[ik]);
+                const CplxMatrix PSa = linalg::c_mul(P_alpha, Sk[ik]);
+                const CplxMatrix PSb = linalg::c_mul(P_beta, Sk[ik]);
                 const double w = kpts[ik].weight;
                 for (int mu = 0; mu < n_ao; ++mu)
                 {
@@ -2153,7 +2156,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
             }
         },
         [&] {
-            residual = 0;
+            scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
             {
                 double qa = 0;
@@ -2167,12 +2170,12 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
                 }
                 dq_out[static_cast<std::size_t>(a)] = (qa + qb) - el[static_cast<std::size_t>(a)]->n_val;
                 mspin_out[static_cast<std::size_t>(a)] = qa - qb;
-                residual =
-                    std::max(residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
-                residual = std::max(
-                    residual, std::abs(mspin_out[static_cast<std::size_t>(a)] - mspin[static_cast<std::size_t>(a)]));
+                scc_residual = std::max(
+                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
+                scc_residual = std::max(scc_residual, std::abs(mspin_out[static_cast<std::size_t>(a)] -
+                                                               mspin[static_cast<std::size_t>(a)]));
             }
-            scc.set_residual(residual);
+            scc.set_residual(scc_residual);
         },
         [&] {
             dq = dq_out;
@@ -2191,8 +2194,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
             }
         });
     iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, tol, max_iter);
+    scc_residual = outcome.residual;
+    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
 
     // Final densities + energy-weighted W(k) at converged (dq, m). Σ_i n_i ε_i
     // (k-weighted, both spin channels) — the band energy, NOT the Tr(ρH⁰) that
@@ -2250,7 +2253,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     out.e_band = e_band_neps;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
-    out.residual = residual;
+    out.residual = scc_residual;
     out.iterations = iterations;
     out.dq = std::move(dq);
     out.spin = std::move(mspin);
@@ -2457,7 +2460,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>&
     eigen->factor(S);
     const auto& C = H;
     double e_scc = 0;
-    double residual = 0;
+    double scc_residual = 0;
     int iterations = 0;
     mixer.reset(n, mix_beta);
 
@@ -2489,7 +2492,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>&
         },
         [&] {
             ps_diagonal(P, S, n_ao, ps_diag);
-            residual = 0;
+            scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
             {
                 double qa = 0;
@@ -2498,15 +2501,15 @@ Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>&
                 for (int i = 0; i < na; ++i)
                     qa += ps_diag[static_cast<std::size_t>(ia) + i];
                 dq_out[static_cast<std::size_t>(a)] = qa - el[static_cast<std::size_t>(a)]->n_val;
-                residual =
-                    std::max(residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
+                scc_residual = std::max(
+                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
             }
-            scc.set_residual(residual);
+            scc.set_residual(scc_residual);
         },
         [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
     iterations = outcome.iterations;
-    residual = outcome.residual;
-    require_scc_converged(outcome.converged, residual, tol, max_iter);
+    scc_residual = outcome.residual;
+    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
 
     e_scc = 0;
     std::ranges::fill(dV, 0.);
@@ -2552,7 +2555,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(const std::vector<const Dftb3obElement*>&
     out.e_band_ha = e_band;
     out.e_scc_ha = e_scc;
     out.e_rep_ha = e_repulsive;
-    out.residual = residual;
+    out.residual = scc_residual;
     out.iterations = iterations;
     out.dq = std::move(dq);
     out.C = &C;

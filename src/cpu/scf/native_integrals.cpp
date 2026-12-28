@@ -854,7 +854,7 @@ double nuclear_prim(const int a_ang[3], const int b_ang[3], double gamma, const 
     // Ltot = (l+2)+(l+1) = 2*l+3 (9 for an f shell).
     constexpr int kRDim = 2 * kMaxLOrbital + 4;
 
-    if (Ltot >= kRDim || Lx >= kRDim || Ly >= kRDim || Lz >= kRDim)
+    if (Ltot < 0 || Ltot >= kRDim || Lx >= kRDim || Ly >= kRDim || Lz >= kRDim)
     {
         throw std::runtime_error("nuclear_prim: angular momentum Ltot=" + std::to_string(Ltot) +
                                  " exceeds the Hermite buffer (kRDim=" + std::to_string(kRDim) + ")");

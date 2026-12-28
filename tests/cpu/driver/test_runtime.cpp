@@ -1635,7 +1635,9 @@ TEST(Runtime, StepWrapsCommAroundLinearForceSlot)
         }
         EXPECT_TRUE(hook_before_reverse);
         if (kind == PhaseKind::Evaluate)
+        {
             EXPECT_TRUE(log.front() == "forward" || log.front() == "exchange");
+        }
     }
 }
 

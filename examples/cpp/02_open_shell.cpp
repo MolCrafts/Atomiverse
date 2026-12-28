@@ -26,7 +26,7 @@ try
 {
     cpu::Frame frame = examples::hydrogen_atom();
 
-    cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha_in=*/1, /*n_beta=*/0};
+    cpu::scf::UHF uhf{cpu::scf::BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/0};
     uhf.set_convergence(1e-8);
     uhf.calc_energy(frame);
 

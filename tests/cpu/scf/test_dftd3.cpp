@@ -122,7 +122,7 @@ TEST(D3BJ, FrameOverwriteAndConstPurity)
     EXPECT_NEAR(f.meta.get(kEnergy), c.energy * units::kHartreeInEv, 1e-12);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
-        for (std::size_t i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < f.nlocal(); ++i)
             EXPECT_EQ(f.span(k)[i], 17);
     }
     for (int trial = 0; trial < 2; ++trial)
@@ -154,7 +154,7 @@ TEST(D3BJ, LaunchAccumulatesOnceAndHonorsForceRequest)
     EXPECT_NEAR(f.meta.get(kEnergy), 3 + c.energy * units::kHartreeInEv, 1e-12);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
-        for (std::size_t i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < f.nlocal(); ++i)
             EXPECT_EQ(f.span(k)[i], 4);
     }
     d3.launch({runtime, f, 0, 0, true, false});
@@ -197,7 +197,7 @@ TEST(D3BJ, LaunchUsesElectronUnitsForCoordinatesEnergyAndForces)
     auto f = frame_for(c);
     for (auto k : {kAtom_x, kAtom_y, kAtom_z})
     {
-        for (std::size_t i = 0; i < f.nlocal(); ++i)
+        for (int i = 0; i < f.nlocal(); ++i)
             f.span(k)[i] *= units::kAngstromInBohr;
     }
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
@@ -209,7 +209,7 @@ TEST(D3BJ, LaunchUsesElectronUnitsForCoordinatesEnergyAndForces)
     d3.build({runtime, f});
     d3.launch({runtime, f, 0, 0, true, false});
     EXPECT_NEAR(f.meta.get(kEnergy), c.energy, 1e-12);
-    for (std::size_t i = 0; i < f.nlocal(); ++i)
+    for (int i = 0; i < f.nlocal(); ++i)
     {
         int d = 0;
         for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})

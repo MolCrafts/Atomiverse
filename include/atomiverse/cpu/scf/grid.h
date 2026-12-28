@@ -74,16 +74,17 @@ struct MolecularGrid
     ///
     /// Level-aware grid builder: selects the radial scheme and the
     /// per-radial-shell angular Lebedev order from `level` (see
-    /// ::GridLevel). For `GridLevel::SG0` uses the supplied `n_radial` /
-    /// `n_angular`. For `SG1` / `Fine` the `n_radial` / `n_angular`
+    /// ::GridLevel). For `GridLevel::SG0` uses the supplied `radial_points` /
+    /// `angular_points`. For `SG1` / `Fine` these
     /// arguments are ignored in favour of the level's own constants.
     ///
     /// @param atoms Array of atom descriptors (Z, position in Bohr).
     /// @param natm  Number of atoms.
     /// @param level Named grid quality level.
-    /// @param n_radial Radial point count (only used for `GridLevel::SG0`).
-    /// @param n_angular Angular point count (only used for `GridLevel::SG0`).
-    MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int n_radial = 50, int n_angular = 110);
+    /// @param radial_points Radial point count (only used for `GridLevel::SG0`).
+    /// @param angular_points Angular point count (only used for `GridLevel::SG0`).
+    MolecularGrid(const native::Atom* atoms, int natm, GridLevel level, int radial_points = 50,
+                  int angular_points = 110);
 };
 
 /// @brief Lebedev angular order to use at a single radial shell.

@@ -45,7 +45,9 @@ TEST(ChargeChargeAutocorr, LaunchStridesAndCentersOnlyRetainedSamples)
         obs.launch({ctx, f, 0, i});
         EXPECT_EQ(obs.n_samples(), std::min(i / 2 + 1, 3));
         if (i == 0)
+        {
             EXPECT_EQ(obs.C_lag(1), 0);
+        }
     }
     // Retained 2,4,6.
     EXPECT_NEAR(obs.C0(), 8. / 3, 1e-12);

@@ -233,7 +233,7 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h, const
             double direct = 0;
             for (int r = 0; r < n; ++r)
             {
-                std::array<double, 14> projected{}; // ci_dimension active-space cap
+                std::array<double, 14> active_row{}; // ci_dimension active-space cap
                 double exch = 0;
                 const double* row = block + static_cast<std::ptrdiff_t>(r) * n;
                 for (int s = 0; s < n; ++s)
@@ -244,7 +244,7 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h, const
                     direct += x * density(r, s);
                     exch += x * density(nu, s);
                     for (int v = 0; v < a; ++v)
-                        projected[v] += x * C(s, core + v);
+                        active_row[v] += x * C(s, core + v);
                 }
                 potential(mu, r) -= exch;
                 for (int u = 0; u < a; ++u)
@@ -253,8 +253,8 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h, const
                     const double cn = C(nu, core + u);
                     for (int v = 0; v < a; ++v)
                     {
-                        j(mu, nu, u, v) += cr * projected[v];
-                        k(mu, r, u, v) += cn * projected[v];
+                        j(mu, nu, u, v) += cr * active_row[v];
+                        k(mu, r, u, v) += cn * active_row[v];
                     }
                 }
             }
@@ -455,13 +455,13 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
     }
     for (int u = 0; u < ncas; ++u)
     {
-        for (int a = 0; a < nvirt; ++a)
-            pairs.emplace_back(ncore + u, ncore + ncas + a);
+        for (int v = 0; v < nvirt; ++v)
+            pairs.emplace_back(ncore + u, ncore + ncas + v);
     }
     for (int i = 0; i < ncore; ++i)
     {
-        for (int a = 0; a < nvirt; ++a)
-            pairs.emplace_back(i, ncore + ncas + a);
+        for (int v = 0; v < nvirt; ++v)
+            pairs.emplace_back(i, ncore + ncas + v);
     }
 
     const auto n = static_cast<std::size_t>(n_mo);

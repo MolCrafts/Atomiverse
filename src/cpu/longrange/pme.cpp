@@ -193,8 +193,9 @@ void KSpacePME::compute(const LaunchContext& ctx)
     const auto& ic = f.box.inv_cell();
     const double vol = f.box.volume();
 
-    // Zero charge grid (complex). memset is faster than per-element fill.
-    std::memset(grid_.data(), 0, static_cast<std::size_t>(ntot) * sizeof(grid_[0]));
+    // Zero charge grid (complex). memset is faster than per-element fill,
+    // and all-zero bytes are the complex zero.
+    std::memset(static_cast<void*>(grid_.data()), 0, static_cast<std::size_t>(ntot) * sizeof(grid_[0]));
 
     // ── Spread owned charges onto the grid ─────────────────────────────
     longrange::pme_fill_atom_splines(x, y, z, n_local, ic, K_, order_, base_.data(), theta_.data(), dtheta_.data());

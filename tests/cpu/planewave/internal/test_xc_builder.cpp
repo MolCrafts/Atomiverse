@@ -516,7 +516,6 @@ Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc)
     const int ny = xc_quadrature_dimension(ws.fft_ny, gga, *ws.gvec);
     const int nz = xc_quadrature_dimension(ws.fft_nz, gga, *ws.gvec);
     Oracle out;
-    const auto& gv = *ws.gvec;
     for (int z = 0; z < nz; ++z)
     {
         for (int y = 0; y < ny; ++y)
@@ -610,7 +609,9 @@ void expect_virial_matches_affine_derivatives(cpu::xc::XCType xc, int spin, bool
     if (cpu::xc::is_gga(xc) && spin == 2)
     {
         if (!empty_beta)
+        {
             EXPECT_LT(baseline.min_cross, -1e-5);
+        }
         for (int k = 3; k < 6; ++k)
             EXPECT_GT(std::abs(virial[k]), 1e-6);
     }
@@ -618,7 +619,9 @@ void expect_virial_matches_affine_derivatives(cpu::xc::XCType xc, int spin, bool
     {
         EXPECT_GT(baseline.clipped_points, 0);
         if (cpu::xc::is_gga(xc))
+        {
             EXPECT_GT(baseline.max_clipped_flux, 1e-8);
+        }
     }
     const FrozenDensity reference(ws);
     double largest = 0;

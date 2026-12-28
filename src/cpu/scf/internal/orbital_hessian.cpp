@@ -140,14 +140,14 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det, const xt::xtensor<d
     for (int i = 0; i < no_; ++i)
     {
         eps_occ_(i) = eps(occ[static_cast<std::size_t>(i)]);
-        for (int mu = 0; mu < n; ++mu)
-            Co(mu, i) = C(mu, occ[static_cast<std::size_t>(i)]);
+        for (int ao = 0; ao < n; ++ao)
+            Co(ao, i) = C(ao, occ[static_cast<std::size_t>(i)]);
     }
     for (int a = 0; a < nv_; ++a)
     {
         eps_virt_(a) = eps(virt[static_cast<std::size_t>(a)]);
-        for (int mu = 0; mu < n; ++mu)
-            Cv(mu, a) = C(mu, virt[static_cast<std::size_t>(a)]);
+        for (int ao = 0; ao < n; ++ao)
+            Cv(ao, a) = C(ao, virt[static_cast<std::size_t>(a)]);
     }
 
     if (beta != 0)

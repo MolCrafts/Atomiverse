@@ -606,7 +606,9 @@ TEST(Minimize, RunRestoresOriginWithoutCommitWhenTrialsFailOrAreRejected)
             // can be accepted; no trial geometry is.
             EXPECT_LE(method.commits, 1);
             if (method.commits == 1)
+            {
                 EXPECT_DOUBLE_EQ(method.accepted_energy, frame.meta.get(kEnergy));
+            }
         }
         EXPECT_GT(method.trials, 0);
         for (int i = 0; i < frame.nlocal(); ++i)

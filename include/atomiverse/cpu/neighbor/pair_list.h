@@ -105,12 +105,13 @@ struct PairList
     }
 
     /// @brief OpenMP-parallel pair iteration.
-    /// @tparam F Callable with signature void(int i, int j[, int entry]).
+    /// @tparam F Callable with signature void(int i, int j[, int entry]). It must not throw.
     template <typename F>
     void for_each_pair_omp(F&& func) const
     {
 #pragma omp parallel for schedule(static)
         for (int ii = 0; ii < inum; ++ii)
+        // NOLINTNEXTLINE(openmp-exception-escape): the callable must not throw
         {
             int i = ilist[ii];
             int jnum_i = numneigh[i];

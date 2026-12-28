@@ -67,7 +67,7 @@ TEST(ImproperClass2, LaunchCollinearActiveLegsNameTuple)
     x[2] = Vec3{-1, 0, 0};
     auto frame = molecule(x, true);
     cpu::Context runtime;
-    for (const ImproperClass2Coeff c :
+    for (const ImproperClass2Coeff& c :
          {ImproperClass2Coeff{67, 2, 0, 0, 0, 0, 0, 0, 0}, ImproperClass2Coeff{67, 0, 0, 1, 2, 3, 1, 2, 3}})
     {
         cpu::ImproperClass2 term({c});

@@ -44,7 +44,7 @@ Layout layout()
 #endif
     return value;
 }
-void reduce_sum(AccReal* values, int n, const Layout& mpi)
+void reduce_sum([[maybe_unused]] AccReal* values, [[maybe_unused]] int n, [[maybe_unused]] const Layout& mpi)
 {
 #ifdef ATV_HAS_MPI
     if (mpi.size > 1)

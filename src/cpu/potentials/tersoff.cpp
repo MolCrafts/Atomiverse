@@ -334,10 +334,10 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
                     const double scale = -attr * fc * slope;
                     if (scale != 0)
                     {
-                        auto apply = [&](const Leg& b, const Gradient& grad) {
-                            const double cross = scale * grad.angular;
-                            fj = fj + a.u * (scale * grad.radial_j) + b.u * (cross * a.inv);
-                            scatter(b, b.u * (scale * grad.radial_k) + a.u * (cross * b.inv));
+                        auto apply = [&](const Leg& leg, const Gradient& gradient) {
+                            const double cross = scale * gradient.angular;
+                            fj = fj + a.u * (scale * gradient.radial_j) + leg.u * (cross * a.inv);
+                            scatter(leg, leg.u * (scale * gradient.radial_k) + a.u * (cross * leg.inv));
                         };
                         for (int k = 0; k < size; ++k)
                             apply(first[k], cache[k]);

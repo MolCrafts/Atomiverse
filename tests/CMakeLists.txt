@@ -271,6 +271,12 @@ include(unit_tests.cmake)
 
 get_property(_atv_unit_sources GLOBAL PROPERTY ATV_UNIT_SOURCES)
 add_executable(atv_tests ${_atv_unit_sources})
+# GCC takes the shape copy inside a one-dimensional xtensor assignment for an overrun.
+set_property(
+    SOURCE cpu/scf/internal/test_tdhf_pack.cpp
+    APPEND
+    PROPERTY COMPILE_OPTIONS "$<$<CXX_COMPILER_ID:GNU>:-Wno-array-bounds;-Wno-stringop-overflow>"
+)
 target_link_libraries(atv_tests PRIVATE atomiverse GTest::gtest_main)
 target_include_directories(atv_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(atv_tests PROPERTIES CXX_STANDARD 20)

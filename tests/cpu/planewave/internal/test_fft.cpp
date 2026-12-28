@@ -188,7 +188,7 @@ TEST(PrunedFFT3D, R2cMatchesFullTransformInsideMirroredWindow)
 {
     // ny = 5 with a three-row mirrored window overlaps itself: the plan
     // falls back to every row and must still match.
-    for (const auto [ny, ay] : {std::pair{8, 3}, std::pair{5, 3}})
+    for (const auto& [ny, ay] : {std::pair{8, 3}, std::pair{5, 3}})
     {
         SCOPED_TRACE(ny);
         constexpr int nx = 10;

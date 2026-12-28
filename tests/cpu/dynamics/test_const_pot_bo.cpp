@@ -45,10 +45,18 @@ void* operator new(std::size_t bytes, const std::nothrow_t& /*unused*/) noexcept
     // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): this is the allocator itself
     return std::malloc(bytes ? bytes : 1);
 }
+// GCC inlines operator new and then sees free() on its result, without seeing that new is replaced by malloc.
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmismatched-new-delete"
+#endif
 // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): this is the allocator itself
 void operator delete(void* ptr) noexcept { std::free(ptr); }
 // NOLINTNEXTLINE(cppcoreguidelines-no-malloc,cppcoreguidelines-owning-memory): this is the allocator itself
 void operator delete(void* ptr, std::size_t /*unused*/) noexcept { std::free(ptr); }
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 using namespace ATV;
 using md::ElectrodeNeutrality;

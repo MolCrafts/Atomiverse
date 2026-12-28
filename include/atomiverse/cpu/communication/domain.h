@@ -28,7 +28,7 @@
 namespace ATV
 {
 
-struct Mat3;
+class Mat3;
 
 namespace cpu
 {

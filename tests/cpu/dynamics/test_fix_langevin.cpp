@@ -71,7 +71,9 @@ TEST(FixLangevin, LaunchDrawsSetupNoiseFromPreviousCompletedStep)
         const auto expected = force(completed - 1, false);
         EXPECT_EQ(force(completed, true, true), expected);
         if (completed)
+        {
             EXPECT_EQ(force(completed - 1, false, true), expected);
+        }
     }
     EXPECT_EQ(force(7, true), force(6, false));
 }

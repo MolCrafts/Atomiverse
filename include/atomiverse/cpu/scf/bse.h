@@ -14,8 +14,8 @@
 /// Singlet channel (closed-shell spatial MOs):
 /// \f{align*}{
 ///   A_{ia,jb} &= (\varepsilon_a^{\mathrm{QP}}-\varepsilon_i^{\mathrm{QP}})
-///               \delta_{ij}\delta_{ab} + 2(ia|jb) - W_{ij,ab} \\
-///   B_{ia,jb} &= 2(ia|jb) - W_{ib,aj}
+///               \delta_{ij}\delta_{ab} + 2(ia|jb) - W_{ij,ab}
+///   \\ B_{ia,jb} &= 2(ia|jb) - W_{ib,aj}
 /// \f}
 /// with static RPA \(W = v + v\,\Pi\,v\),
 /// \(\Pi = 4\,(D^{-1}-4v_{\mathrm{ph}})^{-1}\),

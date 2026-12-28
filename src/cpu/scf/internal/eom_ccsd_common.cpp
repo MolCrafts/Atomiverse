@@ -56,14 +56,10 @@ xt::xtensor<double, 4> make_tau(const xt::xtensor<double, 4>& t2, const xt::xten
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the tensor indices of the working equations
-EomImds::EomImds(const CCSDSolution& sol)
+EomImds::EomImds(const CCSDSolution& sol) : Woovv(sol.oovv), t2(sol.t2), t1(sol.t1), no(sol.no), nv(sol.nv)
 {
-    const int no = sol.no;
-    const int nv = sol.nv;
     const auto No = static_cast<std::size_t>(no);
     const auto Nv = static_cast<std::size_t>(nv);
-    const T1& t1 = sol.t1;
-    const T2& t2 = sol.t2;
     const T2& oooo = sol.oooo;
     const T2& ooov = sol.ooov;
     const T2& oovv = sol.oovv;
@@ -143,7 +139,7 @@ EomImds::EomImds(const CCSDSolution& sol)
     }
 
     // EOM F = cc_F with extra ½ t1 contractions
-    T1 Fvv = ccFvv;
+    Fvv = ccFvv;
     for (int a = 0; a < nv; ++a)
     {
         for (int e = 0; e < nv; ++e)
@@ -154,7 +150,7 @@ EomImds::EomImds(const CCSDSolution& sol)
             Fvv(a, e) = s;
         }
     }
-    T1 Foo = ccFoo;
+    Foo = ccFoo;
     for (int m = 0; m < no; ++m)
     {
         for (int i = 0; i < no; ++i)
@@ -165,7 +161,7 @@ EomImds::EomImds(const CCSDSolution& sol)
             Foo(m, i) = s;
         }
     }
-    T1 Fov = ccFov;
+    Fov = ccFov;
 
     // cc_Woooo
     T2 ccWoooo = oooo;
@@ -194,7 +190,7 @@ EomImds::EomImds(const CCSDSolution& sol)
         }
     }
     // Woooo = cc_Woooo + 0.25 tau oovv
-    T2 Woooo = ccWoooo;
+    Woooo = ccWoooo;
     for (int m = 0; m < no; ++m)
     {
         for (int n = 0; n < no; ++n)
@@ -245,7 +241,7 @@ EomImds::EomImds(const CCSDSolution& sol)
         }
     }
     // Wvvvv = cc_Wvvvv + 0.25 tau oovv
-    T2 Wvvvv = ccWvvvv;
+    Wvvvv = ccWvvvv;
     for (int a = 0; a < nv; ++a)
     {
         for (int b = 0; b < nv; ++b)
@@ -298,7 +294,7 @@ EomImds::EomImds(const CCSDSolution& sol)
         }
     }
     // Wovvo = cc_Wovvo - 0.5 t2 oovv
-    T2 Wovvo = ccWovvo;
+    Wovvo = ccWovvo;
     for (int m = 0; m < no; ++m)
     {
         for (int b = 0; b < nv; ++b)
@@ -320,7 +316,7 @@ EomImds::EomImds(const CCSDSolution& sol)
     }
 
     // Wooov = ooov + t1·oovv
-    T2 Wooov = ooov;
+    Wooov = ooov;
     for (int m = 0; m < no; ++m)
     {
         for (int n = 0; n < no; ++n)
@@ -340,7 +336,7 @@ EomImds::EomImds(const CCSDSolution& sol)
 
     // Wvovv: Wamef = -t1·oovv - ovvv.T(1,0,2,3)
     // Wamef[a,m,e,f] = -Σ_n t1(n,a) oovv(n,m,e,f) - ovvv(m,a,e,f)
-    T2 Wvovv = xt::zeros<double>({Nv, No, Nv, Nv});
+    Wvovv = xt::zeros<double>({Nv, No, Nv, Nv});
     for (int a = 0; a < nv; ++a)
     {
         for (int m = 0; m < no; ++m)
@@ -359,7 +355,7 @@ EomImds::EomImds(const CCSDSolution& sol)
     }
 
     // Wovoo (Wmbij) — full formula from gintermediates.Wovoo
-    T2 Wovoo = xt::zeros<double>({No, Nv, No, No});
+    Wovoo = xt::zeros<double>({No, Nv, No, No});
     for (int m = 0; m < no; ++m)
     {
         for (int b = 0; b < nv; ++b)
@@ -422,7 +418,7 @@ EomImds::EomImds(const CCSDSolution& sol)
     }
 
     // Wvvvo (Wabei)
-    T2 Wvvvo = xt::zeros<double>({Nv, Nv, Nv, No});
+    Wvvvo = xt::zeros<double>({Nv, Nv, Nv, No});
     for (int a = 0; a < nv; ++a)
     {
         for (int b = 0; b < nv; ++b)
@@ -485,22 +481,6 @@ EomImds::EomImds(const CCSDSolution& sol)
             }
         }
     }
-
-    this->Foo = std::move(Foo);
-    this->Fvv = std::move(Fvv);
-    this->Fov = std::move(Fov);
-    this->Wovvo = std::move(Wovvo);
-    this->Woovv = oovv;
-    this->Woooo = std::move(Woooo);
-    this->Wooov = std::move(Wooov);
-    this->Wovoo = std::move(Wovoo);
-    this->Wvovv = std::move(Wvovv);
-    this->Wvvvv = std::move(Wvvvv);
-    this->Wvvvo = std::move(Wvvvo);
-    this->t1 = t1;
-    this->t2 = t2;
-    this->no = no;
-    this->nv = nv;
 }
 
 std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const char* label)

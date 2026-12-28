@@ -159,7 +159,9 @@ void expect_entropy(const Case& c, const FinalBandState& state, double smallest_
     }
     const bool signed_filling = c.smearing == electronic::Smearing::methfessel_paxton;
     if (signed_filling)
-        EXPECT_LT(smallest_occupation, -1e-8); // Detect forbidden positive-only filling.
+    {
+        EXPECT_LT(smallest_occupation, -1e-8);
+    } // Detect forbidden positive-only filling.
     if (signed_filling && c.style != 2)
     {
         EXPECT_LT(state.auxiliary_entropy, 0); // Signed generalized entropy.
@@ -186,7 +188,9 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     const std::array<int, 3> padded{32, 36, 40};
     setup_pw_problem(frame, method.potentials(), 12, c.mesh, problem, ws, c.padded ? padded : std::array<int, 3>{});
     if (c.padded)
+    {
         ASSERT_NE(compact_band_grid(problem.gv0, problem.mesh.gv_k, padded), padded);
+    }
     ASSERT_EQ(problem.ions.n_elec, 8);
     ASSERT_EQ(problem.ions.species.front()->n_proj(), 3);
     if (c.style)
@@ -259,7 +263,9 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     EXPECT_EQ(state.local_band_solves, nk * (c.style && !empty_fixed ? 2 : 1));
     EXPECT_EQ(state.fixed_spin_occupations.has_value(), c.style && c.smearing == electronic::Smearing::none);
     if (c.style)
+    {
         EXPECT_EQ(state.minority.empty(), empty_fixed);
+    }
     std::array<double, 2> electrons{};
     double min_f = 0;
     for (const auto& block : state.local_blocks)

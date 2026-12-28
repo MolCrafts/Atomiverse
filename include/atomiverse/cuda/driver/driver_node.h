@@ -13,7 +13,7 @@ namespace ATV
 namespace cuda
 {
 
-class Context;
+struct Context;
 class Frame;
 
 /// @brief Erased base for a nestable CUDA loop node.
@@ -40,7 +40,7 @@ class DriverNode
 
     /// @brief Finalize deferred results after the parent checks device faults.
     /// @param ctx Parent context at the retrieval boundary.
-    virtual void retrieve_nested(Context& ctx) {}
+    virtual void retrieve_nested(Context& /*ctx*/) {}
 
     /// @brief Release this loop's attachment to the parent execution.
     /// Method-owned reusable workspace may survive this detach.

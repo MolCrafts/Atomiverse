@@ -400,7 +400,9 @@ TEST(XcFunctional, EvaluateXcPz81UsesOriginalFitsAndFiniteSpinLimits)
             EXPECT_EQ(up.vrho_alpha, down.vrho_beta);
             EXPECT_EQ(up.vrho_beta, down.vrho_alpha);
             if (b < 1e-19 * n)
+            {
                 EXPECT_NEAR(up.vrho_beta, edge.vrho_beta, 1e-6);
+            }
             if (r != 1)
             {
                 const double h = n * 1e-5;

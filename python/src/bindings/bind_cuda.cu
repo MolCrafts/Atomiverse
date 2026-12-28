@@ -207,7 +207,6 @@ struct CudaEvaluateHandle
 {
 #ifdef ATV_HAS_MD
     double energy_a = 0;
-    using EndpointWork = cuda::internal::HarmonicEndpointWork;
     std::vector<cpu::task::BondHarmonicParams> springs;
     python::SoftTerms soft_terms;
 #endif
@@ -890,7 +889,7 @@ void bind_cuda(nb::module_& m)
 #ifndef ATV_GPU_HIP
     ATV::python::bind_charging_work<cuda::electrodes::ChargingWork>(m, "_CudaChargingWork", "cuda");
 #endif
-    ATV::python::bind_endpoint_energies(m, eval, "_HarmonicEndpointWork");
+    ATV::python::bind_endpoint_energies<cuda::internal::HarmonicEndpointWork>(m, eval, "_HarmonicEndpointWork");
 #endif
     ATV::python::bind_units(
         eval, [](CudaEvaluateHandle& h) -> cuda::Evaluate& { return h.driver; },

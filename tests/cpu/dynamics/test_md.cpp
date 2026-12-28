@@ -560,7 +560,9 @@ TEST(MD, BuildMountsZeroStressOnceBeforeForce)
             for (const auto& op : slot.ops)
             {
                 if (op.component->name() == "zero_stress")
+                {
                     EXPECT_EQ(slot.phase, ATV::slot_of(ATV::md::Phase::pre_force));
+                }
             }
         }
     }
@@ -963,8 +965,8 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         const auto u = units::from_style(row.style);
         const double kinetic = row.kinetic / row.mass_v2 * u.kinetic_energy(1.0);
         EXPECT_NEAR(f.meta.get(kKinetic), kinetic, 1e-12 * kinetic);
-        const double kT = 2 * f.meta.get(kKinetic) / (3 * f.nlocal() - 3);
-        EXPECT_NEAR(kT * row.mass_v2 / u.kinetic_energy(1.0), row.temperature * row.boltzmann,
+        const double thermal_energy = 2 * f.meta.get(kKinetic) / (3 * f.nlocal() - 3);
+        EXPECT_NEAR(thermal_energy * row.mass_v2 / u.kinetic_energy(1.0), row.temperature * row.boltzmann,
                     1e-10 * row.temperature * row.boltzmann);
 
         const double scale = std::abs(*std::ranges::max_element(row.pressure, by_size));

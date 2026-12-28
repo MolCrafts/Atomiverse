@@ -97,7 +97,7 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
         auto* dst = w.data();
         for (int row = 0; row < pairs; ++row)
         {
-            auto [a, k, l] = space.unpack(c + row);
+            auto [virt, k, l] = space.unpack(c + row);
             for (int col = 0; col < pairs; ++col)
             {
                 auto [d, i, j] = space.unpack(c + col);

@@ -26,7 +26,7 @@ ATV_PERF_CASE(s, {"scf.d4-cpu",
     };
     s.warmup(evaluate);
     s.measure(1, "call", evaluate);
-    if (!std::isfinite(energy) || forces.size() != frame.nlocal())
+    if (!std::isfinite(energy) || forces.size() != static_cast<std::size_t>(frame.nlocal()))
         throw std::runtime_error("Invalid D4 result");
     for (const auto& f : forces)
     {

@@ -171,12 +171,16 @@ TEST(FixFreeze, DefaultBindingsProjectAfterThermostats)
         for (auto b : langevin)
         {
             if (b.phase == it->phase)
+            {
                 EXPECT_LT(b.order, it->order);
+            }
         }
         for (auto b : nh)
         {
             if (b.phase == it->phase)
+            {
                 EXPECT_LT(b.order, it->order);
+            }
         }
     }
 }

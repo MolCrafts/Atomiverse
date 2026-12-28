@@ -6,8 +6,10 @@ namespace ATV::cpu::minimizer::internal
 {
 struct HoppingPolicy final : OutcomePolicy
 {
-    HoppingPolicy(double k, double d, double b1, double b2, double b3, double a1, double a2, double et, double xt)
-        : initial_k(k), initial_d(d), beta1(b1), beta2(b2), beta3(b3), alpha1(a1), alpha2(a2), etol(et), xtol(xt)
+    HoppingPolicy(double first_k, double first_d, double b1, double b2, double b3, double a1, double a2, double et,
+                  double xt)
+        : initial_k(first_k), initial_d(first_d), beta1(b1), beta2(b2), beta3(b3), alpha1(a1), alpha2(a2), etol(et),
+          xtol(xt)
     {
     }
     [[nodiscard]] const char* name() const override { return "minima_hopping"; }

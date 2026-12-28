@@ -42,7 +42,7 @@ const std::vector<basis_data::AtomEcp>& EcpPotential::family_table(std::string_v
     throw std::runtime_error("EcpPotential: unknown ECP family '" + std::string(name) + "'. Supported: def2-ECP");
 }
 
-EcpPotential::EcpPotential(molrs::Element element, std::string_view name) : element(element), name(name)
+EcpPotential::EcpPotential(molrs::Element owner, std::string_view family) : element(owner), name(family)
 {
     const auto& table = family_table(name);
     const int z = static_cast<int>(element);

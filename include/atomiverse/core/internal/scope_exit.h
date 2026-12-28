@@ -21,6 +21,7 @@ class ScopeExit
   public:
     /// @param undo Callable without arguments. It must not throw.
     explicit ScopeExit(Undo undo) : undo_(std::move(undo)) {}
+    // NOLINTNEXTLINE(bugprone-exception-escape): after a failed undo the state is unknown and the program has to end
     ~ScopeExit() { undo_(); }
     ScopeExit(const ScopeExit&) = delete;
     ScopeExit& operator=(const ScopeExit&) = delete;

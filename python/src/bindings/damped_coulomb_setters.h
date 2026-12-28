@@ -33,10 +33,10 @@ struct DampedParams
 template <bool Direct, class Handle>
 void bind_damped_pairs(nanobind::class_<Handle>& cls)
 {
-    auto bind = [&]<class Pair>(const char* setter, const char* name) {
+    auto bind = [&]<class Pair>(const char* method, [[maybe_unused]] const char* name) {
         cls.def(
-            Direct ? "set_evaluator" : setter,
-            [name](Handle& self, const DampedParams<Pair>& p) {
+            Direct ? "set_evaluator" : method,
+            [=](Handle& self, const DampedParams<Pair>& p) {
                 Pair pair(p.alpha, p.cutoff);
                 p.configure(pair);
                 if constexpr (Direct)

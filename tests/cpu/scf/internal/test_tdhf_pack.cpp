@@ -510,27 +510,27 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
         TDHFPack reference{cluster, ch};
         TDHFPack solver{cluster, ch};
         solver.set_dense_threshold(0);
-        const auto exact = reference.tda(8);
-        const auto restarted = solver.tda(8);
+        const auto dense_roots = reference.tda(8);
+        const auto davidson_roots = solver.tda(8);
         const RealMatrix A = cluster.dense_A(ch, 1.);
         for (int s = 0; s < 8; ++s)
         {
-            EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-9);
+            EXPECT_NEAR(davidson_roots.omega(s), dense_roots.omega(s), 1e-9);
             double squared = 0.;
             for (int i = 0; i < cluster.n_ov(); ++i)
             {
-                double r = -restarted.omega(s) * restarted.X(s, i);
+                double r = -davidson_roots.omega(s) * davidson_roots.X(s, i);
                 for (int j = 0; j < cluster.n_ov(); ++j)
-                    r += A(i, j) * restarted.X(s, j);
+                    r += A(i, j) * davidson_roots.X(s, j);
                 squared += r * r;
-                EXPECT_EQ(restarted.Y(s, i), 0.);
+                EXPECT_EQ(davidson_roots.Y(s, i), 0.);
             }
             EXPECT_LT(std::sqrt(squared), 1e-9);
             for (int t = 0; t <= s; ++t)
             {
                 double dot = 0.;
                 for (int i = 0; i < cluster.n_ov(); ++i)
-                    dot += restarted.X(s, i) * restarted.X(t, i);
+                    dot += davidson_roots.X(s, i) * davidson_roots.X(t, i);
                 EXPECT_NEAR(dot, s == t ? 1. : 0., 1e-12);
             }
         }

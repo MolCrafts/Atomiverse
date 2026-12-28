@@ -17,7 +17,9 @@ namespace ATV::python
 template <class Driver>
 struct HessianHandle
 {
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): the setters shared by all handles reach it
     Driver driver;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): the setters shared by all handles reach it
     bool requires_charge = false;
 
     template <class... Args>
@@ -25,10 +27,11 @@ struct HessianHandle
         : driver(temperature, pressure, multiplicity, symmetry, std::forward<Args>(paths)...)
     {
     }
+    ~HessianHandle() = default;
     HessianHandle(const HessianHandle&) = delete;
     HessianHandle& operator=(const HessianHandle&) = delete;
 
-    cpu::vib::HessianResult run(nb::object frame_obj)
+    cpu::vib::HessianResult run(const nb::object& frame_obj)
     {
         auto fref = borrow_molpy_frame(frame_obj);
         if (requires_charge && !has_molpy_column(*fref, "atoms", "charge"))
@@ -49,8 +52,8 @@ struct HessianHandle
     /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
     /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
     /// @return Modes and signed frequencies with zero thermochemistry fields.
-    cpu::vib::HessianResult run_from_cartesian(nb::object frame_obj,
-                                               nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu> input)
+    cpu::vib::HessianResult run_from_cartesian(
+        const nb::object& frame_obj, const nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>& input)
     {
         auto fref = borrow_molpy_frame(frame_obj);
         auto frame = cpu::from_molpy_for_run(*fref, driver.units().name());

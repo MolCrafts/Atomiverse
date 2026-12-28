@@ -527,7 +527,9 @@ TEST(Box, MinImagePreservesCartesianComponentsWhenTranslationIsZero)
         EXPECT_EQ(y, ry);
         EXPECT_EQ(z, rz);
         if (r[0] == 5)
+        {
             EXPECT_EQ(x, 5);
+        }
     }
 }
 

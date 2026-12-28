@@ -38,14 +38,14 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass, double therma
             std::size_t i = 0;
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             {
-                for (int a = 0; a < n; ++a)
-                    q_[i++] = root * initial.span(key)[a];
+                for (int atom = 0; atom < n; ++atom)
+                    q_[i++] = root * initial.span(key)[atom];
             }
             i = 0;
             for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
             {
-                for (int a = 0; a < n; ++a)
-                    v_[i++] = root * initial.span(key)[a];
+                for (int atom = 0; atom < n; ++atom)
+                    v_[i++] = root * initial.span(key)[atom];
             }
             for (i = 0; i < width_; ++i)
             {
