@@ -1151,7 +1151,7 @@ import atomiverse as av
 
 # `frame` is a molpy.Frame with x/y/z + atomic_number columns.
 am1 = av.AM1(charge=0)
-av.single_point(frame, am1)                    # overwrite energy + charges; preserve forces
+av.single_point(frame, am1)                    # energy and charges, no forces
 q = np.asarray(frame["atoms"]["charge"])       # Mulliken charges [e]
 res = am1.last_result()                        # Hartree / kcal-mol detail
 print(res.heat_of_formation_kcal_mol, res.iterations)

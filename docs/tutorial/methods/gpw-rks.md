@@ -146,7 +146,7 @@ const cpu::gpw::Kind H{
     cpu::gpw::GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-GTH"),
     cpu::gpw::GthPotential(molrs::Element::H, "GTH-PBE-q1")};
 
-cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 400.0, cpu::xc::XCType::PBE};
 dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
 dft.nonperiodic = true;
 ```
@@ -218,18 +218,18 @@ CP2K prints stress in **bar**: \(1\,\mathrm{Ha/Bohr}^3 = 2.94210107994716\times 
 
 ### Pure-GGA functionals
 
-`XcKind::{PADE, PBE, PBEsol, BLYP, RevPBE, RPBE}`. All GGAs route through the
+`XCType::{PADE, PBE, PBEsol, BLYP, RevPBE, RPBE}`. All GGAs route through the
 shared pointwise engine also used by all-electron RKS,
 `evaluate_xc(XCType::…, ρ, σ, …)` (`xc_functional.h`, `is_gga`), and on the
 GPW grid through `xc_grid_gga(…, XCType::…)` (`src/cpu/gpw/internal/xc_grid_gga.cpp`,
 `xc_grid_gga.h`): closed-shell assembly builds spectral \(\nabla\rho\) and the
-divergence of the \(v_\sigma\) flux exactly as for `XcKind::PBE`; the `XcKind`
+divergence of the \(v_\sigma\) flux exactly as for `XCType::PBE`; the `XCType`
 selects the kernel. Unit gates under `tests/` pin each GGA's LDA limit
 (\(\sigma = 0\) ≡ PBE) and a finite-\(\sigma\) difference.
 
 The BLYP / PBEsol / revPBE / RPBE sections carry no standing regression and
 were recorded as a **dual-gate**: the same geometry / basis / PP / cutoff /
-MT with `XcKind::PBE` must shift the energy by more than \(10^{-4}\) Ha (hard
+MT with `XCType::PBE` must shift the energy by more than \(10^{-4}\) Ha (hard
 functional-activation criterion), the SCF must converge with finite energy,
 and a soft \(1\times 10^{-3}\) Ha absolute band freezes the first recorded
 Atomiverse energy. No CP2K binary / module was on the recording host (`cp2k`,
@@ -238,7 +238,7 @@ absolute CP2K digits exist for them; a CP2K twin input is staged for an
 offline re-pin, which then replaces the soft band (cite the CP2K version) and
 tightens the tolerance toward ~1 mHa like `gpw-water-pbe-mt`. Each is
 energy-only on Γ-RKS: the analytic force/stress assembly accepts the
-`XcKind` through the shared GGA grid, but forces are not their observable
+`XCType` through the shared GGA grid, but forces are not their observable
 ([gpw-forces-water](#gpw-forces-water) is the force section).
 
 ## Oracle
@@ -570,7 +570,7 @@ then apply the stress convention above with \(E_L\).
 
 ```cpp
 auto make_cfg = [&] {
-    cpu::gpw::GpwDft m{{si}, 100.0, cpu::gpw::XcKind::PBE};
+    cpu::gpw::GpwDft m{{si}, 100.0, cpu::xc::XCType::PBE};
     m.n_occ = 8;  m.max_iter = 60;  m.tol = 1e-8;  m.eps_default = 1e-7;
     m.local_pp_on_grid = true;
     m.k_mesh[0] = 1;  m.k_mesh[1] = 1;  m.k_mesh[2] = 2;
@@ -669,7 +669,7 @@ Nonlocal vdW (`vdw_df` / `vdw_df2` / `rvv10`) on the k path is rejected at
 `build()`.
 
 ```cpp
-cpu::gpw::GpwDft m{{si}, 150.0, cpu::gpw::XcKind::PBE};   // CP2K CUTOFF
+cpu::gpw::GpwDft m{{si}, 150.0, cpu::xc::XCType::PBE};   // CP2K CUTOFF
 m.ngrids = 4;           // NGRIDS
 m.rel_cutoff = 60.0;    // REL_CUTOFF [Ry]
 m.n_occ = 8;  m.max_iter = 60;  m.tol = 1e-8;  m.eps_default = 1e-7;
@@ -741,7 +741,7 @@ basis-on-grid stays **replicated**; the real-space grid and FFT are not
 distributed. Requires `-DATV_USE_MPI=ON`.
 
 ```cpp
-cpu::gpw::GpwDft m{{si}, 80.0, cpu::gpw::XcKind::PBE};   // light twin for ≤ 60 s
+cpu::gpw::GpwDft m{{si}, 80.0, cpu::xc::XCType::PBE};   // light twin for ≤ 60 s
 m.n_occ = 8;  m.max_iter = 40;  m.tol = 1e-7;  m.eps_default = 1e-6;
 m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
 m.k_time_reversal = true;
@@ -771,7 +771,7 @@ number.
 ## gpw-blyp-water — Γ-RKS BLYP — H₂O (MT) {#gpw-blyp-water}
 
 
-Water setup above with `XcKind::BLYP`, run directly as
+Water setup above with `XCType::BLYP`, run directly as
 `dft.build(frame); dft.run(frame)` (`GpwResult::e_total` [Ha]). BLYP (Becke,
 *Phys. Rev. A* **38**, 3098 (1988) + Lee–Yang–Parr, *Phys. Rev. B* **37**, 785
 (1988)) is the pure GGA
@@ -824,7 +824,7 @@ multigrid at `build()` (periodic single-grid `local_pp_on_grid` only).
 ```cpp
 cpu::gpw::GpwDft m{{cpu::gpw::Kind{molrs::Element::H,
     cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
-    cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, cpu::gpw::XcKind::PADE};
+    cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, cpu::xc::XCType::PADE};
 m.n_occ = 1;  m.tol = 1e-8;  m.max_iter = 60;  m.eps_default = 1e-8;
 m.nonperiodic = false;  m.local_pp_on_grid = true;
 m.k_mesh[0] = 1;  m.k_mesh[1] = 1;  m.k_mesh[2] = 2;
@@ -906,7 +906,7 @@ A. T. Paxton, *Phys. Rev. B* **40**, 3616 (1989).
 const double a = 4.225;   // BCC Na conventional cubic [Å]; Na at (0,0,0), (½,½,½)
 cpu::gpw::GpwDft m{{cpu::gpw::Kind{molrs::Element::Na,
     cpu::gpw::GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH"),
-    cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}}, 150.0, cpu::gpw::XcKind::PADE};
+    cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}}, 150.0, cpu::xc::XCType::PADE};
 m.n_occ = 9;  m.max_iter = 80;  m.tol = 1e-6;  m.eps_default = 1e-7;
 m.diis_depth = 6;  m.mix = 0.4;
 m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;  m.k_time_reversal = true;
@@ -997,7 +997,7 @@ force.
 PBEsol (Perdew et al., *Phys. Rev. Lett.* **100**, 136406 (2008)) is PBE with
 solid-state parameters; PW92 LDA correlation is unchanged and PBEsol ≡ PBE at
 \(\sigma = |\nabla\rho|^2 = 0\). libxc / CP2K `GGA_{X,C}_PBE_SOL` /
-`XC_FUNCTIONAL PBEsol`; `XcKind::PBEsol` → `XCType::PBEsol`.
+`XC_FUNCTIONAL PBEsol`; `XCType::PBEsol`.
 
 | Piece | PBE | PBEsol |
 | ----- | --: | -----: |
@@ -1028,7 +1028,7 @@ for (int i = 0; i < 2; ++i) {
     frame.span(kAtom_x)[i] = frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = i * a / 4.0;
 }
 frame.box = cpu::Box::cubic(a);
-cpu::gpw::GpwDft m{{si}, 200.0, cpu::gpw::XcKind::PBEsol};  // XcKind::PBE for the twin
+cpu::gpw::GpwDft m{{si}, 200.0, cpu::xc::XCType::PBEsol};  // cpu::xc::XCType::PBE for the twin
 m.n_occ = 4;  m.max_iter = 60;  m.tol = 1e-6;  m.mix = 0.4;
 m.nonperiodic = true;
 m.build(frame);
@@ -1057,11 +1057,11 @@ revPBE (Zhang & Yang, *Phys. Rev. Lett.* **80**, 890 (1998)) revises PBE
 exchange to \(\kappa = 1.245\), keeping \(\mu = 0.21951\), \(\beta = 0.066725\)
 and PW92 correlation; the larger \(\kappa\) softens the exchange enhancement at
 finite \(\sigma\), and revPBE ≡ PBE at \(\sigma = 0\). libxc / CP2K
-`GGA_X_PBE_R` + `GGA_C_PBE` / `XC_FUNCTIONAL revPBE`; `XcKind::RevPBE` →
+`GGA_X_PBE_R` + `GGA_C_PBE` / `XC_FUNCTIONAL revPBE`; `XCType::RevPBE` →
 `xc_grid_revpbe` → `xc_grid_gga(…, XCType::RevPBE)` (pointwise
 \(\kappa=1.245\) in `src/cpu/scf/xc_functional.cpp`). System, settings and code
 are the [gpw-pbesol-si](#gpw-pbesol-si) Si₂ fragment with
-`XcKind::RevPBE`. Not RPBE — see [gpw-rpbe-water](#gpw-rpbe-water).
+`XCType::RevPBE`. Not RPBE — see [gpw-rpbe-water](#gpw-rpbe-water).
 
 ### Validation (dual-gate)
 
@@ -1089,9 +1089,9 @@ F_x^{\mathrm{RPBE}}(s) = 1 + \kappa\bigl(1 - e^{-\mu s^2/\kappa}\bigr),
 
 with pure PBE correlation (libxc `GGA_X_RPBE` + `GGA_C_PBE`; CP2K
 `XC_FUNCTIONAL RPBE`; `xc_grid_rpbe` → `xc_grid_gga(…, XCType::RPBE)`). It is
-**not** revPBE (κ-revision of the rational PBE form, `XcKind::RevPBE`,
+**not** revPBE (κ-revision of the rational PBE form, `XCType::RevPBE`,
 [gpw-revpbe-si](#gpw-revpbe-si)); do not cross-cite energies. Water setup
-above with `XcKind::RPBE`, through `GPWEvaluator` + `cpu::single_point`; the
+above with `XCType::RPBE`, through `GPWEvaluator` + `cpu::single_point`; the
 geometry, basis, PP, cutoff and MT match [gpw-water-pbe-mt](#gpw-water-pbe-mt)
 and [gpw-blyp-water](#gpw-blyp-water), so only the functional changes.
 

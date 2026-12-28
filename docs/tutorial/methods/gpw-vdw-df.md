@@ -10,7 +10,7 @@ is added to the KS effective potential at every SCF step, the final
 forces carry \(V_{\mathrm{nl}}\) in their veff term.
 
 The method is the concrete `cpu::gpw::GpwDft` with one of the bool members
-`vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XcKind::OptB88VdW` as the `xc`
+`vdw_df`, `vdw_df2` or `rvv10` (optB88-vdW: `XCType::OptB88VdW` as the `xc`
 constructor argument plus `vdw_df = true`). `run(frame)` reports
 \(E_c^{\mathrm{nl}}\) on `GpwResult::e_disp` [Hartree] and folds it into
 `e_total`; `forces(frame)` runs the SCF plus analytic forces. Driver work binds
@@ -127,7 +127,7 @@ Every section uses the periodic H-bonded water dimer of
 
 ```cpp
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å; kinds = {O, H}
-GpwDft gpw{kinds, 200.0, XcKind::PBE};
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
 gpw.n_occ = 8;
 gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
@@ -264,7 +264,7 @@ machinery is shared by DRSLL, LMKLL and rVV10; only the rVV10 twin is gated
 here.
 
 ```cpp
-GpwDft gpw{kinds, 200.0, XcKind::PBE};   // shared water-dimer settings
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // shared water-dimer settings
 gpw.n_occ = 8;
 gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
@@ -336,7 +336,7 @@ re-collocates the SC density through the same per-level products + spectral
 prolongation.
 
 ```cpp
-cpu::gpw::GpwDft gpw{kinds, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
 gpw.ngrids = 4;        // CP2K NGRIDS (its default is 4)
 gpw.rel_cutoff = 40.0; // CP2K REL_CUTOFF [Ry]
 gpw.n_occ = 8;
@@ -399,13 +399,13 @@ offline CP2K, and closed-shell multi-k UKS ≡ RKS identity. Fair wall
 
 | Piece | Form |
 | ----- | ---- |
-| Exchange | optB88 (`XcKind::OptB88VdW` → `xc_grid_optb88_vdw_spin`) |
+| Exchange | optB88 (`XCType::OptB88VdW` → `xc_grid_optb88_vdw_spin`) |
 | Local correlation | PW92 LDA only |
 | Nonlocal | DRSLL SC \(V_{\mathrm{nl}}\) on \(\rho_\alpha+\rho_\beta\) (`build_uks_k_energy`) |
 | Final \(E_c^{\mathrm{nl}}\) | `fold_dispersion_k_uks` → `e_disp` [Ha] |
 
 ```cpp
-ATV::cpu::gpw::GpwDft gpw{{O, H}, 300.0, ATV::cpu::gpw::XcKind::OptB88VdW};
+ATV::cpu::gpw::GpwDft gpw{{O, H}, 300.0, ATV::cpu::xc::XCType::OptB88VdW};
 // ngrids, rel_cutoff ...
 gpw.n_alpha = 8;
 gpw.n_beta = 8;
@@ -427,7 +427,7 @@ REL_CUTOFF 40, `GGA_X_OPTB88_VDW` + `PW92` + `NON_LOCAL TYPE DRSLL`.
 
 
 optB88-vdW (Klimeš–Bowler–Michaelides) on the shared water dimer: semi-local
-`XcKind::OptB88VdW` (optimized B88 exchange + PW92 LDA correlation, no GGA-C)
+`XCType::OptB88VdW` (optimized B88 exchange + PW92 LDA correlation, no GGA-C)
 plus `vdw_df` (DRSLL). Exchange parameters (libxc `GGA_X_OPTB88_VDW`, id 139):
 
 | Parameter | Value | Unit |
@@ -440,7 +440,7 @@ plus `vdw_df` (DRSLL). Exchange parameters (libxc `GGA_X_OPTB88_VDW`, id 139):
 (`xc_grid_gga.h`).
 
 ```cpp
-GpwDft gpw{{O, H}, 200.0, XcKind::OptB88VdW};
+GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::OptB88VdW};
 gpw.n_occ = 8;
 gpw.max_iter = 40;  gpw.tol = 1e-7;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
@@ -496,7 +496,7 @@ replacement for PBE \(E_c^{\mathrm{loc}}\). The recorded value froze
 libvdwxc DF2 kernel pin (`vdw_df_lmkll`, `kVdwDf2Zab`).
 
 ```cpp
-GpwDft gpw{kinds, 200.0, XcKind::PBE};   // shared water-dimer settings
+GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};   // shared water-dimer settings
 gpw.vdw_df2 = true;
 ```
 

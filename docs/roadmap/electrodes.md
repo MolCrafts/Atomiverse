@@ -47,7 +47,7 @@ General E-fields: [MD § Nonequilibrium](molecular-dynamics.md#4-nonequilibrium)
 | ---------- | :-: | :--: | ----- |
 | PIM self-consistent dipoles | ✓ | ✓ | `PimInducedDipole` via C++ Evaluate and MD (single GPU), including Thole and Tang–Toennies damping. See [`md/polarizable/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/polarizable/REFERENCE.md). |
 | XL dipoles | ✓ | ○ | |
-| Dipole ⊕ electrode joint SCF | ✓ | ○ | Minimum images or neutral 3D conducting Ewald including forces, virial and work. |
+| Dipole ⊕ electrode joint SCF | ✓ | ○ | Minimum images or neutral 3D conducting Ewald including forces, virial and work. [evidence](../../python/tests/test_dipole_electrode_joint.py) |
 | AIM / DAIM | ○ | ○ | Blocked |
 
 ## 4. Observers

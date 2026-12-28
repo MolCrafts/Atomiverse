@@ -79,7 +79,7 @@ requires an MD integrator publishing the timestep").
 
 ```cpp
 constexpr double dt = 0.1; // fs — nuclear and electronic share one step
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
 dft.nonperiodic = true;
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
@@ -428,7 +428,7 @@ molecule must be **cell-centered**. The geometry is shared with
 [xl-bomd-uks](dynamics-xl-bomd.md#xl-bomd-uks), which own absolute E/F parity.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O}, 200.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
 dft.max_iter = 80;  dft.tol = 1e-5;  dft.mix = 0.4;
 dft.nonperiodic = true;
 dft.n_alpha = 7; // multiplicity 3, 12 valence e⁻
@@ -453,7 +453,7 @@ or the electronic RATTLE.
 | Coordinates (Å) | O (6, 6, 5.39625), O (6, 6, 6.60375) — cell-centered |
 | Cell | `cpu::Box::cubic(12.0)` (12 × 12 × 12 Å), `PERIODIC NONE` |
 | Basis / PP | DZVP-MOLOPT-GTH / GTH-PBE-q6 (ATV); twin lists GTH-PADE-q6 |
-| XC | PADE LSD (`XcKind::PADE` / CP2K `&XC_FUNCTIONAL PADE` + `LSD`) |
+| XC | PADE LSD (`XCType::PADE` / CP2K `&XC_FUNCTIONAL PADE` + `LSD`) |
 | Cutoff | **200 Ry** (envelope run; absolute E/F pin uses 400 Ry elsewhere) |
 | Masses | O 15.999 amu |
 | Initial velocity | antisymmetric stretch \(v_z = -0.0008, +0.0008\) Å/fs (no COM translation) |
@@ -557,7 +557,7 @@ baseline + 4 production), except spin: collinear UKS, \(n_\alpha = n_\beta = 1\)
 (LSD).
 
 ```cpp
-cpu::gpw::GpwDft dft{{H}, 100.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
 dft.max_iter = 80;  dft.tol = 1e-5;  dft.mix = 0.3;
 dft.nonperiodic = false;
 dft.n_alpha = 1;  dft.n_beta = 1;                  // collinear UKS

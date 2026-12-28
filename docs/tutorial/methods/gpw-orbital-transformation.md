@@ -210,7 +210,7 @@ frame.box = cpu::Box::cubic(a);
 GpwDft m{{cpu::gpw::Kind{molrs::Element::Na,
                          cpu::gpw::GaussianBasis(molrs::Element::Na, "DZVP-MOLOPT-SR-GTH"),
                          cpu::gpw::GthPotential(molrs::Element::Na, "GTH-PBE-q9")}},
-         150.0, cpu::gpw::XcKind::PADE};
+         150.0, cpu::xc::XCType::PADE};
 m.max_iter = 200; m.tol = 1e-6; m.eps_default = 1e-7; m.diis_depth = 6; m.mix = 0.4;
 m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
 m.k_time_reversal = true;
@@ -285,7 +285,7 @@ const double y[3]  = {5.0000, 5.0000, 5.0000};
 const double zc[3] = {5.0000, 5.5043, 5.5043};
 // ... fill kAtom_atomic_number / kAtom_x/y/z; frame.box = cpu::Box::cubic(10.0);
 
-cpu::gpw::GpwDft dft{{O, H}, 250.0, cpu::gpw::XcKind::PBE};  // DZVP-MOLOPT-GTH, GTH-PBE-q6/q1
+cpu::gpw::GpwDft dft{{O, H}, 250.0, cpu::xc::XCType::PBE};  // DZVP-MOLOPT-GTH, GTH-PBE-q6/q1
 dft.max_iter = 200;
 dft.tol = 1e-7;
 dft.mix = 0.3;
@@ -351,7 +351,7 @@ all-electron \(9/7\)). The 400 Ry DIIS class is
 ```cpp
 // O₂, R = 1.2075 Å, centered in a cubic L = 12.0 Å cell (MT requires centering);
 // kAtom_mass 15.999
-cpu::gpw::GpwDft dft{{O}, 250.0, cpu::gpw::XcKind::PADE};  // DZVP-MOLOPT-GTH / GTH-PBE-q6
+cpu::gpw::GpwDft dft{{O}, 250.0, cpu::xc::XCType::PADE};  // DZVP-MOLOPT-GTH / GTH-PBE-q6
 dft.max_iter = 200;
 dft.tol = 1e-7;
 dft.mix = 0.4;
@@ -425,7 +425,7 @@ always uses `&OT` for this NiO pin). Fair wall ratio
 // NiO molecule, R = 1.668 Å along z, centered in a 10 Å cubic cell (MT);
 // kAtom_mass 58.693 / 15.999
 constexpr double L = 10.0;
-cpu::gpw::GpwDft dft{{Ni, O}, 250.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{Ni, O}, 250.0, cpu::xc::XCType::PADE};
 dft.max_iter = 300;
 dft.tol = 1e-5;
 dft.mix = 0.35;               // DIIS path only; ignored when use_ot
@@ -508,7 +508,7 @@ multi-k PLUS_U twin of the same fixed point (OT+k would abort).
 
 ```cpp
 // H2 toy (Common systems)
-GpwDft m{{H}, 100.0, XcKind::PADE};
+GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
 m.n_occ = 1;
 m.max_iter = 200; m.tol = 1e-7; m.mix = 0.35;
 m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;
@@ -560,7 +560,7 @@ FERMI_DIRAC + PLUS_U (`&DIAGONALIZATION` + `&SMEAR METHOD FERMI_DIRAC` +
 
 ```cpp
 // H2 toy (Common systems)
-GpwDft m{{H}, 100.0, cpu::gpw::XcKind::PADE};
+GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
 m.n_occ = 1;                 // closed-shell RKS, Ne = 2
 m.max_iter = 220; m.tol = 1e-7; m.mix = 0.35;
 m.k_points.push_back({0.25, 0.0, 0.0});
@@ -602,7 +602,7 @@ The CP2K OT+KPOINTS input ships but cannot run on 2026.1; fair wall
 
 ```cpp
 // H2 toy (Common systems); explicit single k = (1/4, 0, 0) — CP2K GENERAL twin
-GpwDft ot{{H}, 100.0, cpu::gpw::XcKind::PADE};
+GpwDft ot{{H}, 100.0, cpu::xc::XCType::PADE};
 ot.n_occ = 1;
 ot.max_iter = 200; ot.tol = 1e-8; ot.eps_default = 1e-7;
 ot.use_ot = true;
@@ -612,7 +612,7 @@ ot.build(frame);
 const auto& ro = ot.run(frame);       // ro.e_total [Ha]; ro.n_kpts; ro.k_frac
 
 // Monkhorst–Pack 2×1×1 with time reversal (A3)
-GpwDft mp{{H}, 100.0, cpu::gpw::XcKind::PADE};
+GpwDft mp{{H}, 100.0, cpu::xc::XCType::PADE};
 mp.n_occ = 1; mp.max_iter = 200; mp.tol = 1e-8; mp.use_ot = true;
 mp.k_mesh[0] = 2; mp.k_mesh[1] = 1; mp.k_mesh[2] = 1;
 mp.k_time_reversal = true;
@@ -691,7 +691,7 @@ DIRECT_P_MIXING ALPHA 0.35 + PLUS_U (fixed-point documentation only).
 
 ```cpp
 // H2 toy (Common systems); A3-class product: MP 2×1×1, time reversal, OT + U
-GpwDft m{{H}, 100.0, XcKind::PADE};
+GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
 m.n_alpha = 2; m.n_beta = 0;
 m.max_iter = 200; m.tol = 1e-7; m.mix = 0.35;
 m.k_mesh[0] = 2; m.k_mesh[1] = 1; m.k_mesh[2] = 1;
@@ -739,7 +739,7 @@ CP2K twin: multi-k UKS DIIS + FERMI_DIRAC + PLUS_U (`DIAGONALIZATION` +
 
 ```cpp
 // H2 toy (Common systems)
-GpwDft m{{H}, 100.0, cpu::gpw::XcKind::PADE};
+GpwDft m{{H}, 100.0, cpu::xc::XCType::PADE};
 m.n_occ = 0;
 m.n_alpha = 1;   // equal-spin seed under FD
 m.n_beta = 1;
@@ -784,7 +784,7 @@ absolute. The CP2K input documents a DIAG multi-k UKS twin only.
 
 ```cpp
 // H2 toy (Common systems); multi-k collinear UKS OT at κ = (1/4, 0, 0)
-cpu::gpw::GpwDft ot{{H}, 100.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft ot{{H}, 100.0, cpu::xc::XCType::PADE};
 ot.n_alpha = 2;   // high-spin H₂: Nα=2, Nβ=0
 ot.n_beta = 0;
 ot.n_occ = 0;     // UKS path when n_alpha+n_beta > 0

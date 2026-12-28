@@ -141,7 +141,7 @@ const cpu::gpw::Kind O{
     cpu::gpw::GthPotential(molrs::Element::O, "GTH-PBE-q6")};
 const cpu::gpw::Kind H{ /* DZVP-MOLOPT-SR-GTH, GTH-PBE-q1 */ };
 
-cpu::gpw::GpwDft dft({O, H}, 300.0, cpu::gpw::XcKind::PBE);
+cpu::gpw::GpwDft dft({O, H}, 300.0, cpu::xc::XCType::PBE);
 dft.max_iter = 200; dft.tol = 1e-7; dft.mix = 0.3; dft.nonperiodic = false;
 
 cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/false);

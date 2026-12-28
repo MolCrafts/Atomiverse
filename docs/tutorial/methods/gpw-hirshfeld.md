@@ -160,7 +160,7 @@ frame.box = cpu::Box::cubic(L);
 
 GpwDft gpw{{Kind{molrs::Element::O,
                  GaussianBasis(molrs::Element::O, "DZVP-MOLOPT-GTH"),
-                 GthPotential(molrs::Element::O, "GTH-PBE-q6")}}, 200.0, XcKind::PBE};
+                 GthPotential(molrs::Element::O, "GTH-PBE-q6")}}, 200.0, cpu::xc::XCType::PBE};
 gpw.n_alpha = 7;  gpw.n_beta = 5;
 gpw.max_iter = 150;  gpw.tol = 1e-6;  gpw.mix = 0.35;  gpw.diis_depth = 10;
 gpw.nonperiodic = true;
@@ -214,7 +214,7 @@ cell (`n_kpts = 4`).
 | SCF | max_iter 16, tol \(1\times10^{-6}\), mix 0.4 |
 
 ```cpp
-GpwDft gpw{{O, H}, 200.0, XcKind::PBE};   // Kind O / H as in the table
+GpwDft gpw{{O, H}, 200.0, cpu::xc::XCType::PBE};   // Kind O / H as in the table
 gpw.n_occ = 8;
 gpw.max_iter = 16;  gpw.tol = 1e-6;  gpw.mix = 0.4;
 gpw.nonperiodic = false;
@@ -258,7 +258,7 @@ DZVP-MOLOPT-SR-GTH + GTH-PBE-q6, PBE, CUTOFF 120 Ry, `n_alpha = 7`,
 `n_beta = 5`, SCF max_iter 80, tol 1e-6, mix 0.45, diis_depth 10.
 
 ```cpp
-GpwDft gpw{{O}, 120.0, XcKind::PBE};   // DZVP-MOLOPT-SR-GTH + GTH-PBE-q6
+GpwDft gpw{{O}, 120.0, cpu::xc::XCType::PBE};   // DZVP-MOLOPT-SR-GTH + GTH-PBE-q6
 gpw.n_alpha = 7;  gpw.n_beta = 5;
 gpw.max_iter = 80;  gpw.tol = 1e-6;  gpw.mix = 0.45;  gpw.diis_depth = 10;
 gpw.mbd = true;

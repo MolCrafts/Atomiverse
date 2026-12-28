@@ -44,5 +44,5 @@ triclinic cell updates require an evaluator with triclinic support.
 | Fixed-image simplified string | ✓ | ✓ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states) |
 | IRC | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/saddle-search) |
 | Eigenvector-following TS | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/ef-ts) |
-| MECP / conical intersection | ◐ | ○ | Smooth two-surface MECP. Conical intersections remain open. |
+| MECP / conical intersection | ◐ | ○ | Smooth two-surface MECP. Conical intersections remain open. [evidence](../../tests/cpu/path/test_mecp.cpp) |
 | Basin / minima hopping | ✓ | ○ | Single-rank fixed-cell Metropolis [basin hopping](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/minimizer/basin-hopping) and isolated-system minima hopping with adaptive NVE escapes in C++ and Python. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/minimizer/minima-hopping) |

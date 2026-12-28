@@ -19,7 +19,7 @@ Record of the comparison with the reference program: [`regressions/gpw/berry-pha
 ## Common setup
 
 - **System:** diamond Si, 4-atom body-centred tetragonal orthorhombic cell,
-  \(a = 5.43\) Å, DZVP-MOLOPT-GTH / GTH-PBE-q4, `XcKind::PADE`, 80 Ry density
+  \(a = 5.43\) Å, DZVP-MOLOPT-GTH / GTH-PBE-q4, `XCType::PADE`, 80 Ry density
   cutoff, SCF tol \(10^{-7}\) Ha; strings `k_perp = 1`, `k_string = 4`.
 - **Pins:** (1) centrosymmetric crystal ⇒ every ideal-Si \(p_i\) on the
   half-quantum lattice; (2) elemental crystal ⇒ Born effective charge
@@ -45,7 +45,7 @@ phases); electronic polarization
 
 ```cpp
 // frame: Si positions [Å], Z = 14 in kAtom_atomic_number, orthorhombic box [Å]
-GpwDft m{{Si}, /*cutoff_ry=*/80.0, XcKind::PADE};
+GpwDft m{{Si}, /*cutoff_ry=*/80.0, cpu::xc::XCType::PADE};
 m.n_alpha = 8; m.n_beta = 8; m.n_occ = 0;
 m.build(frame);
 BerryPolarization berry;   // k_perp, k_string, directions

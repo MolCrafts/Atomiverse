@@ -272,7 +272,7 @@ and the force-pass SCF also warm-starts from the just-converged MOs.
 ```cpp
 // frame: 3 atoms at the H₂O geometry above, H stretch vx = ±0.0015 Å/fs
 frame.box = cpu::Box::cubic(10.0);
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 60;
 dft.tol = 1e-5;
 dft.mix = 0.3;
@@ -440,7 +440,7 @@ constexpr double L = 12.0;     // Å, O₂ centred at z = L/2 ∓ R/2
 frame.span(kAtom_vz)[0] = -0.0008;   // antisymmetric stretch [Å/fs]
 frame.span(kAtom_vz)[1] = 0.0008;
 frame.box = cpu::Box::cubic(L);
-cpu::gpw::GpwDft dft{{O}, 200.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
 dft.max_iter = 80;
 dft.tol = 1e-5;
 dft.mix = 0.4;
@@ -505,7 +505,7 @@ constexpr double L_bohr = 12.0;      // R = 1.0 Bohr along x, cell-centred
 frame.span(kAtom_vx)[0] = -0.0010;   // Å/fs antisymmetric stretch
 frame.span(kAtom_vx)[1] =  0.0010;
 frame.box = cpu::Box::cubic(L_bohr * bohr2ang);
-cpu::gpw::GpwDft dft{{H}, 100.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
 dft.max_iter = 60;
 dft.tol = 1e-5;
 dft.mix = 0.3;
@@ -567,7 +567,7 @@ cost one \(H\) build + one diagonalization vs iterative DIIS; that saving is
 not claimed as a measured fair-bench ratio.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::gpw::XcKind::PBE};
+cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
 dft.max_iter = 60;
 dft.tol = 1e-5;
 dft.mix = 0.3;
@@ -662,7 +662,7 @@ smearing on the fixed-density k eval throws (fractional occupations need a
 diagonalization inside the eval).
 
 ```cpp
-cpu::gpw::GpwDft dft{{H}, 300.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{H}, 300.0, cpu::xc::XCType::PADE};
 dft.max_iter = 60;
 dft.tol = 1e-7;
 dft.mix = 0.3;
@@ -749,7 +749,7 @@ pathological in this tree (locks in only at ~196 iterations at every
 iterations and pins the same dual-spin linearized-XL physics.
 
 ```cpp
-cpu::gpw::GpwDft dft{{O}, 200.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
 dft.max_iter = 80;
 dft.tol = 1e-5;
 dft.mix = 0.4;
@@ -808,7 +808,7 @@ both spin channels are non-empty (dual \(P_k^\alpha / P_k^\beta\) XL engages)
 while the molecule stays bound.
 
 ```cpp
-cpu::gpw::GpwDft dft{{H}, 100.0, cpu::gpw::XcKind::PADE};
+cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
 dft.max_iter = 60;
 dft.tol = 1e-5;
 dft.mix = 0.3;
