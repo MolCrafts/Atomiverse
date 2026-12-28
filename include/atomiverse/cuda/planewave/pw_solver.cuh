@@ -73,6 +73,19 @@ using PWResult = ::ATV::cpu::pw::PWResult;
 /// `last_result()` is valid after each `run()`. Every geometry-dependent
 /// structure (host problem, device buffers, cuFFT plans) is rebuilt inside
 /// each `run()`, so the object is safe to reuse across AIMD / optimize steps.
+///
+/// Where the SCF runs (CUDA 12.4 or later, built-in plan and criterion):
+/// fixed and Fermi–Dirac occupations, restricted or collinear, on any k mesh,
+/// run as one device graph that the host reads once at the end. Gaussian and
+/// Methfessel–Paxton smearing, an added component or criterion, an older
+/// runtime and HIP are stepped by the host: it waits for the eigenvalues of
+/// every k-point and for the energy of every iteration, and the Fermi level,
+/// the energy sum and the convergence test are computed on the CPU. Problem
+/// assembly is always host work.
+///
+/// A standalone `run()` reports an unfinished SCF in `last_result().converged`.
+/// `forces()`, `stress()` and every evaluation inside a parent driver throw
+/// `std::runtime_error` instead and publish nothing.
 struct PwLoopState;
 
 class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
@@ -189,6 +202,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @return The complete SCF result that produced the forces, including
     ///         convergence, iterations, occupations and k-point counts.
     /// @throws std::invalid_argument for unsupported members, as in `run`.
+    /// @throws std::runtime_error if the SCF does not converge.
     /// @throws std::invalid_argument if the NLCC force path does not support the
     ///         requested filling or k mesh. The previous result is preserved.
     PWResult& forces(cpu::Frame& frame);
@@ -210,6 +224,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @return Intensive stress [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
     ///         `last_result()` describes the reference SCF of this stress call.
     /// @throws std::invalid_argument for unsupported members, as in `run`.
+    /// @throws std::runtime_error if the SCF does not converge.
     std::array<double, 6> stress(cpu::Frame& frame);
 
     /// @brief Most recent SCF result.
@@ -230,6 +245,7 @@ class PW : public cuda::Driver<ATV::pw::Phase>, public cuda::DriverNode {
     /// @brief Mount stages on the parent's existing Backend and device Frame.
     void build_on(cuda::Context& ctx, cuda::Frame& frame) override;
     /// @brief Evaluate on the parent's execution, accumulating requested outputs.
+    /// @throws std::runtime_error if the SCF does not converge in `budget`.
     int run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
                           int budget) override;
     /// @brief Detach stages without destroying the parent execution owner.

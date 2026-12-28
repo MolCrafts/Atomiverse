@@ -231,10 +231,12 @@ struct DerivativePacket {
 };
 // Device acceptance of the whole candidate: certificate, final bands (Gamma),
 // filling and SCF status, and for spin the charge packet and XC domain. The
-// stress lanes are formed only for an approved candidate.
-__global__ void qualify_candidate(DerivativePacket* packet, bool spin,
-                                  bool fixed, FixedSpinOccupations expected,
-                                  int electrons, bool final_bands,
+// stress lanes are formed only for an approved candidate. `resident` marks an
+// SCF whose convergence the host has not read yet.
+__global__ void qualify_candidate(DerivativePacket* packet, bool resident,
+                                  bool spin, bool fixed,
+                                  FixedSpinOccupations expected, int electrons,
+                                  bool final_bands,
                                   const FrozenOperatorVirial* terms,
                                   double hartree_ev, double volume) {
     const auto& cert = packet->certificate;
@@ -244,7 +246,8 @@ __global__ void qualify_candidate(DerivativePacket* packet, bool spin,
     valid &=
         (!final_bands
          || (packet->bands[0].complete && (!spin || packet->bands[1].complete)))
-        && !packet->filling.failure && !packet->scf.failure;
+        && !packet->filling.failure && !packet->scf.failure
+        && (!resident || packet->scf.converged);
     if (spin) {
         const auto& charge = packet->charge;
         valid &=
@@ -829,17 +832,22 @@ struct FrozenFunctionalWorkspace::Impl {
     // fresh device-certified sweep per channel, device Fermi-Dirac filling
     // with one chemical potential and the device band density; nothing is
     // read back before finish()'s single packet fence. General meshes use
-    // the SCF Ritz cache and the host's global occupations.
+    // the SCF Ritz cache and its global occupations, which a resident SCF left
+    // on the device.
     void final_orbital_density(DeviceDensity& den, DeviceBandSolver& solver,
                                const std::optional<SpinDensityDeviceView>& view,
                                std::span<const AccReal> occupations) {
         value.auxiliary_electron_count = n_elec;
         if (weights.size() > 1) {
-            require(occupations.size() == weights.size() * bands,
+            const std::size_t count = weights.size() * bands;
+            require(resident ? solver.device_occupations() != nullptr
+                             : occupations.size() == count,
                     "invalid k occupations");
-            ATV_CUDA_CHECK(cudaMemcpyAsync(df, occupations.data(),
-                                           occupations.size_bytes(),
-                                           cudaMemcpyHostToDevice, stream));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(
+                df, resident ? solver.device_occupations() : occupations.data(),
+                count * sizeof(double),
+                resident ? cudaMemcpyDeviceToDevice : cudaMemcpyHostToDevice,
+                stream));
             base->r2c(den.density_accumulator(), half);
             gather_halfcomplex_to_g(half, dh, dk, dl, ng0, rho_orb, base->nx(),
                                     base->ny(), base->nz(), 1. / base->nr(),
@@ -871,7 +879,10 @@ struct FrozenFunctionalWorkspace::Impl {
                  {}},
                 d_spectrum + std::size_t(channel) * bands,
                 device_packet->bands + channel, band_tolerance,
-                resident && !polarized ? solver.cached_ritz(0, 0) : nullptr,
+                resident && !polarized
+                        && filling == electronic::Smearing::fermi_dirac
+                    ? solver.cached_ritz(0, 0)
+                    : nullptr,
                 !polarized && filling == electronic::Smearing::none);
         }
         if (filling == electronic::Smearing::fermi_dirac)
@@ -1082,7 +1093,7 @@ struct FrozenFunctionalWorkspace::Impl {
         // only fence of the analytic branch.
         const bool final_bands = weights.size() == 1;
         qualify_candidate<<<1, 1, 0, stream>>>(
-            device_packet, polarized, fixed_spin.has_value(),
+            device_packet, resident, polarized, fixed_spin.has_value(),
             fixed_spin.value_or(FixedSpinOccupations{}), n_elec, final_bands,
             need_stress ? terms : nullptr, units::kHartreeInEv, volume);
         ATV_CUDA_CHECK(cudaGetLastError());
@@ -1102,7 +1113,9 @@ struct FrozenFunctionalWorkspace::Impl {
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         const auto& host_certificate = host_packet->certificate;
         const auto& host_domain = host_packet->domain;
-        require(!host_packet->scf.failure, "Gamma FD SCF failed");
+        require(!host_packet->scf.failure, "resident SCF failed");
+        if (resident && !host_packet->scf.converged)
+            return FrozenFinishResult::unconverged;
         require(host_certificate.finite && host_certificate.reference_unchanged
                     && std::isfinite(host_certificate.density_mismatch_squared),
                 "accepted density/reference certificate failed");

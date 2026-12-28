@@ -296,6 +296,25 @@ TEST(PW, ForcesAdmitsPbeSpinPbeAndSpinSmearingUpToEmptyFrameGate) {
     }
 }
 
+// One iteration cannot converge. The energy reports it, a derivative refuses.
+TEST(PW, ForcesAndStressRejectUnconvergedScf) {
+    auto frame = make_h2_cubic(6.0);
+    frame.meta.get(kEnergy) = 123;
+    for (const int k_mesh : {1, 2})
+        for (const bool smear : {false, true}) {
+            auto method = make_supported(cpu::xc::XCType::LSDA, 5.0, k_mesh);
+            method.max_iter = 1;
+            if (smear)
+                method.smearing = electronic::Smearing::fermi_dirac;
+            EXPECT_THROW(method.forces(frame), std::runtime_error);
+            EXPECT_THROW(method.stress(frame), std::runtime_error);
+            EXPECT_FALSE(method.last_result().converged);
+            EXPECT_EQ(method.last_result().iterations, 1);
+            EXPECT_EQ(frame.meta.get(kEnergy), 123);
+            EXPECT_NO_THROW(method.run(std::as_const(frame)));
+        }
+}
+
 TEST(PW, ForcesAndStressRejectsEmptyFrameLikeCpu) {
     cpu::Frame frame(0);
     frame.box = cpu::Box::cubic(6.0);

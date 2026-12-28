@@ -115,6 +115,89 @@ TEST(DeviceBandSolver, FillFermiSpansBlocksAndClearsEntropyForEmptyBeta) {
     }
 }
 
+// Two k-points with f = 1.6 and 0.8 at mu = 0: the weighted charge is one.
+TEST(DeviceBandSolver, FillFermiWeighsKpoints) {
+    Resources r;
+    auto* levels = r.allocate<double>(2);
+    auto* occupations = r.allocate<double>(2);
+    auto* weights = r.allocate<double>(2);
+    auto* state = r.allocate<dev::FermiState>(1);
+    const double level[] = {-std::log(4.), std::log(1.5)};
+    const double weight[] = {.25, .75};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(levels, level, sizeof(level),
+                                   cudaMemcpyHostToDevice, r.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(weights, weight, sizeof(weight),
+                                   cudaMemcpyHostToDevice, r.stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(*state), r.stream));
+    dev::DeviceBandSolver::fill_fermi(levels, occupations, state, 1, 1, 1, 1.,
+                                      r.stream, -1, weights, 2);
+    dev::FermiState result{};
+    double values[2];
+    ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                   cudaMemcpyDeviceToHost, r.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(values, occupations, sizeof(values),
+                                   cudaMemcpyDeviceToHost, r.stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(r.stream));
+    EXPECT_EQ(result.failure, 0);
+    EXPECT_NEAR(result.mu, 0., 1e-13);
+    EXPECT_NEAR(result.charge, 1., 1e-13);
+    EXPECT_NEAR(values[0], 1.6, 1e-13);
+    EXPECT_NEAR(values[1], .8, 1e-13);
+    EXPECT_NEAR(result.band, .4 * level[0] + .6 * level[1], 1e-13);
+    // S = -2 Σ w [x ln x + (1-x) ln(1-x)] with x = f/2, energy = -width S.
+    EXPECT_NEAR(result.entropy_energy,
+                .5 * (.8 * std::log(.8) + .2 * std::log(.2))
+                    + 1.5 * (.4 * std::log(.4) + .6 * std::log(.6)),
+                1e-13);
+}
+
+TEST(DeviceBandSolver, FillFermiFixesOccupationsAtEveryKpoint) {
+    Resources r;
+    constexpr int bands = 2, points = 2;
+    auto* levels = r.allocate<double>(2 * bands * points);
+    auto* occupations = r.allocate<double>(2 * bands * points);
+    auto* weights = r.allocate<double>(points);
+    auto* state = r.allocate<dev::FermiState>(1);
+    const double level[] = {-4, 1, -3, 2, -2, 3, -1, 4};
+    const double weight[] = {.25, .75};
+    ATV_CUDA_CHECK(cudaMemcpyAsync(levels, level, sizeof(level),
+                                   cudaMemcpyHostToDevice, r.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(weights, weight, sizeof(weight),
+                                   cudaMemcpyHostToDevice, r.stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(state, 0, sizeof(*state), r.stream));
+    const auto fill = [&](int channels, int electrons, int alpha,
+                          double* values) {
+        dev::DeviceBandSolver::fill_fermi(levels, occupations, state, bands,
+                                          channels, electrons, 0., r.stream,
+                                          alpha, weights, points);
+        dev::FermiState result{};
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&result, state, sizeof(result),
+                                       cudaMemcpyDeviceToHost, r.stream));
+        ATV_CUDA_CHECK(cudaMemcpyAsync(
+            values, occupations, channels * bands * points * sizeof(double),
+            cudaMemcpyDeviceToHost, r.stream));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(r.stream));
+        EXPECT_EQ(result.failure, 0);
+        EXPECT_NEAR(result.charge, electrons, 1e-13);
+        EXPECT_EQ(result.entropy_energy, 0);
+        return result;
+    };
+    double closed[4];
+    EXPECT_NEAR(fill(1, 2, 1, closed).band, 2 * (.25 * -4 + .75 * -3), 1e-13);
+    const double doubly[] = {2, 0, 2, 0};
+    for (int i = 0; i < 4; ++i)
+        EXPECT_EQ(closed[i], doubly[i]);
+    double open[8];
+    const auto doublet = fill(2, 3, 2, open);
+    EXPECT_NEAR(doublet.magnetization, 1., 1e-13);
+    EXPECT_NEAR(doublet.beta, 1., 1e-13);
+    EXPECT_NEAR(doublet.band,
+                .25 * (-4 + 1) + .75 * (-3 + 2) + .25 * -2 + .75 * -1, 1e-13);
+    const double singly[] = {1, 1, 1, 1, 1, 0, 1, 0};
+    for (int i = 0; i < 8; ++i)
+        EXPECT_EQ(open[i], singly[i]);
+}
+
 TEST(DeviceBandSolver, FillFermiRejectsImpossiblePopulations) {
     for (int alpha : {-2, 0, 3})
         EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr,
@@ -123,6 +206,14 @@ TEST(DeviceBandSolver, FillFermiRejectsImpossiblePopulations) {
                      std::invalid_argument);
     EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2,
                                                    1, 2, 0., nullptr),
+                 std::invalid_argument);
+    // An odd closed shell, and k-points without weights.
+    EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2,
+                                                   1, 3, 0., nullptr, 1),
+                 std::invalid_argument);
+    EXPECT_THROW(dev::DeviceBandSolver::fill_fermi(nullptr, nullptr, nullptr, 2,
+                                                   1, 2, 1., nullptr, -1,
+                                                   nullptr, 2),
                  std::invalid_argument);
 }
 

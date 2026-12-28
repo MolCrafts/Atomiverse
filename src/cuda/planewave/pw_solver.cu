@@ -17,9 +17,9 @@
 /// once per run, so `bind_kpoint` allocates nothing, copies nothing across
 /// PCIe and synchronizes nothing.
 ///
-/// The Davidson subspace eigenproblem runs on device too (Jacobi sweeps),
-/// so the n_sub² Hamiltonian and the Ritz rotation no longer round
-/// trip.
+/// The Davidson subspace eigenproblem runs on device too (Jacobi sweeps).
+/// Fixed and Fermi-Dirac runs capture the whole loop in one conditional graph
+/// (`DeviceBandSolver::enqueue_scf`); the header lists what the host steps.
 
 #include "atomiverse/cuda/planewave/pw_solver.cuh"
 
@@ -431,8 +431,7 @@ PW::evaluate_(const cpu::Frame& frame, const cpu::pw::internal::PWSetup& prob,
     else if (force_target)
         term_device->publish(*force_target, true, false, false);
     // The host result needs the energy. The SCF's own host reads on this
-    // stream already passed the staged copy, so this wait does not stall
-    // (nested CUDA PW is host-stepped: known debt, not extended here).
+    // stream already passed the staged copy, so this wait does not stall.
     const auto term = term_device->wait();
     cpu::pw::internal::add_dispersion_energy(term[0], result_);
     cpu::pw::internal::add_dispersion_derivatives(
@@ -468,22 +467,44 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
 
     const bool use_smear = smearing != ATV::electronic::Smearing::none;
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
-    // Gamma FD or fixed spin on the plain PW plan runs as one resident device
-    // graph: Davidson, filling, density, mixing and the convergence test all
-    // stay on the stream; the host reads one FermiState at the end.
+    // Fixed and Fermi-Dirac occupations on the plain PW plan run as one
+    // resident device graph: Davidson, filling, density, mixing and the
+    // convergence test all stay on the stream; the host reads one FermiState at
+    // the end. Gaussian and Methfessel-Paxton filling, added components or
+    // criteria and a runtime without conditional graphs are host-stepped below.
     const int limit = budget < 0 ? max_iter : budget;
+    // A parent step and a derivative both need the self-consistent state: the
+    // energy of an unfinished SCF is not variational and its forces are wrong
+    // at first order. A standalone energy reports `converged` instead.
+    const auto require_converged = [&] {
+        if (result_.converged
+            || !(this->borrowed_backend_ || forces_out || stress_out
+                 || force_target))
+            return;
+        char state[96];
+        std::snprintf(state, sizeof state,
+                      "%d iterations (density residual %.2e, tol %.2e)",
+                      result_.iterations, this->metrics_.residual, tol);
+        throw std::runtime_error(
+            std::string("cuda::pw::PW: SCF did not converge in ") + state
+            + (this->borrowed_backend_ ? ". A nested evaluation"
+                                       : ". A derivative")
+            + " requires a converged SCF: raise max_iter, lower mix_beta, "
+              "increase pulay_depth or use smearing for a metal.");
+    };
 #if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
     constexpr bool resident = false;
 #else
-    const bool resident = (smearing == electronic::Smearing::fermi_dirac
-                           || (spin_polarized && !use_smear))
-                          && n_kpts == 1
-                          && prob.mesh.gv_k[0].kvec.norm_squared() == 0
-                          && limit > 0 && this->criteria_.size() == 1
-                          && this->criteria_[0] == &loop_->criterion
-                          && this->plan_.components().size() == 5;
+    const bool resident =
+        (smearing == electronic::Smearing::fermi_dirac || !use_smear)
+        && limit > 0 && this->criteria_.size() == 1
+        && this->criteria_[0] == &loop_->criterion
+        && this->plan_.components().size() == 5;
 #endif
-    if (xc == cpu::xc::XCType::PZ81 && !resident)
+    const bool gamma =
+        n_kpts == 1 && prob.mesh.gv_k[0].kvec.norm_squared() == 0;
+    if (xc == cpu::xc::XCType::PZ81
+        && !(resident && gamma && (use_smear || spin_polarized)))
         throw std::invalid_argument("cuda::pw::PW: PZ81 requires the resident "
                                     "Gamma FD or fixed spin SCF plan");
 
@@ -582,7 +603,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         use_smear && !spin_polarized ? n_kpts : 0);
     std::unique_ptr<internal::TsDispersion> ts;
     if (const auto* model = std::get_if<ATV::pw::TS>(&dispersion)) {
-        if (!resident || spin_polarized || !frozen_slice)
+        if (!resident || !gamma || !use_smear || spin_polarized
+            || !frozen_slice)
             throw std::invalid_argument(
                 "CUDA PW TS requires resident restricted Gamma Fermi-Dirac");
         ts = std::make_unique<internal::TsDispersion>(
@@ -617,7 +639,8 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
         this->status_.reset();
         this->metrics_ = ConvergenceMetrics{};
         solver.enqueue_scf(den, spin_polarized ? 2 : 1, n_elec, degauss_ha,
-                           vol_bohr, prob.ions.ew_total, tol, limit,
+                           vol_bohr, prob.ions.ew_total, density_target, limit,
+                           prob.mesh.kg.weights,
                            frozen ? frozen->scf_destination() : nullptr,
                            use_smear ? -1 : n_alpha);
         if (ts)
@@ -915,12 +938,17 @@ PW::evaluate_electronic_(const cpu::Frame& frame,
     if (!resident && result_.iterations > 0 && (!spin_polarized || !use_smear))
         result_.n_dn = spin_polarized ? n_beta : result_.n_elec_occ / 2;
 
+    // The convergence of a resident SCF with derivatives is known only after
+    // the single readback in finish(); the device gates publication on it.
+    if (!(resident && frozen))
+        require_converged();
     if (frozen) {
         const auto status = frozen->finish(
             den, solver, result_, forces_out, stress_out,
             this->borrowed_backend_ ? &device : nullptr, bands.occupations());
         if (resident)
             publish_scf(frozen->scf_result());
+        require_converged();
         if (status == internal::FrozenFinishResult::complete) {
             if (stress_kept)
                 *stress_kept = true;

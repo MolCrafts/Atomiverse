@@ -175,20 +175,62 @@ class DeviceBandSolver {
     /// @brief `solve` at the constructor's residual threshold, without
     ///        warm-start guesses.
     void solve(xt::xarray<AccReal>& eigenvalues, int max_iter);
+    /// @brief Fill a device spectrum and reduce charge, spin, band energy and
+    ///        entropy into `state`, without a host read.
+    /// @param spectrum Eigenvalues [Ha], ordered spin, k-point, band.
+    /// @param occupations Output band occupations in the same order, in
+    ///        [0, 2/channels] and without the k-point weight.
+    /// @param state Device packet; an invalid filling sets `failure`.
+    /// @param bands Bands per k-point and spin.
+    /// @param channels 1 restricted, 2 collinear.
+    /// @param electrons Valence electrons in the cell.
+    /// @param width Fermi–Dirac width [Ha], unused for fixed occupations.
+    /// @param stream CUDA stream of every launch.
+    /// @param fixed_alpha Occupied bands of the first channel for fixed
+    ///        occupations (electrons/2 for closed shells); −1 fills by
+    ///        Fermi–Dirac.
+    /// @param weights Device k-point weights summing to 1; null at one point.
+    /// @param kpoints k-point count.
     static void fill_fermi(const double* spectrum, double* occupations,
                            FermiState* state, int bands, int channels,
                            int electrons, double width, cudaStream_t stream,
-                           int fixed_alpha = -1);
+                           int fixed_alpha = -1,
+                           const double* weights = nullptr, int kpoints = 1);
+    /// @brief Launch a whole SCF run as one device graph (CUDA 12.4).
+    ///
+    /// The outer loop body builds the potentials, runs one conditional
+    /// Davidson loop per spin and k-point, fills all bands together,
+    /// accumulates and mixes the density and tests convergence. The host reads
+    /// nothing until `retrieve_fermi()` or the owner of `destination` does.
+    /// A solver runs one graph.
+    /// @param density Density owner on the same stream.
+    /// @param channels 1 restricted, 2 collinear.
+    /// @param electrons Valence electrons in the cell.
+    /// @param width Fermi–Dirac width [Ha].
+    /// @param volume Cell volume [Bohr³].
+    /// @param ewald Ion–ion energy [Ha].
+    /// @param tolerance Unmixed density residual norm to reach.
+    /// @param budget Maximum SCF iterations.
+    /// @param weights k-point weights, one per built k-point.
+    /// @param destination Device packet to fill, or null for the solver's own.
+    /// @param fixed_alpha As in `fill_fermi`.
     void enqueue_scf(DeviceDensity& density, int channels, int electrons,
                      double width, double volume, double ewald,
-                     double tolerance, int budget, FermiState* destination,
+                     double tolerance, int budget,
+                     std::span<const AccReal> weights, FermiState* destination,
                      int fixed_alpha);
     FermiState retrieve_fermi();
+    /// @brief Occupations of the last graph sweep on the device, ordered spin,
+    ///        k-point, band; null before `enqueue_scf`.
+    const double* device_occupations() const { return d_occupations_; }
 
-    /// Last spin FD occupations, valid after standalone or frozen retrieval.
+    /// Last spin FD occupations (spin, k-point, band), valid after standalone
+    /// or frozen retrieval.
     std::span<const double> spin_occupations() const {
-        return h_spin_occ_ ? std::span<const double>(h_spin_occ_, 2 * n_bands_)
-                           : std::span<const double>{};
+        return h_spin_occ_
+                   ? std::span<const double>(
+                         h_spin_occ_, std::size_t(2) * n_kpts_ * n_bands_)
+                   : std::span<const double>{};
     }
 
     /// @brief rho_accum += weight·occ·|ψ_b(r)|²/Ω over the first `n_occ`
@@ -331,8 +373,11 @@ class DeviceBandSolver {
                              FinalBandStatus* status, double tolerance,
                              const cufftDoubleComplex* trial = nullptr,
                              bool restricted_fixed = false);
+    /// @brief rho_accum += weight·Σ_b f_b|ψ_b|²/Ω from a device band panel of
+    ///        the bound k-point and device occupations.
     void accumulate_device_density(const cufftDoubleComplex* panel,
-                                   const double* occupations, double volume);
+                                   const double* occupations, double volume,
+                                   double weight = 1);
 
   private:
     void initialize_panel(int rounds, double tolerance,
@@ -459,7 +504,8 @@ class DeviceBandSolver {
     // Keep both handles until release, after derivative publication.
     cudaGraph_t run_ = nullptr;
     cudaGraphExec_t scf_graph_ = nullptr;
-    double* d_levels_ = nullptr;
+    double* d_levels_ = nullptr;      ///< Levels, occupations, k-point weights.
+    double* d_occupations_ = nullptr; ///< View into d_levels_.
     FermiState* d_fermi_ = nullptr;
     double* h_spin_occ_ = nullptr;
     FermiState* h_fermi_ = nullptr;
