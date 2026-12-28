@@ -16,7 +16,7 @@ CP mode is a **wrapper type**, not a flag on the method. On the GPW side
 `cpu::electronic::CarParrinello{cpu::gpw::GPWEvaluator{GpwDft{…},
 /*compute_forces=*/true}, mu_au}` (`cpu/electronic/car_parrinello.h`), with an
 optional third argument `cpu::electronic::ElectronicThermostat{ekin_target_ha,
-tau_e_fs}`; the `cpmd` / `cpmd_mu` mode bits are private on `GPWEvaluator`. On
+tau_e_fs}`. On
 the Gaussian SCF side `cpu::electronic::CarParrinelloMethod<Method>{method,
 mu_au}` for `cpu::scf::{RHF, RKS, UHF, UKS}` (`cpu/electronic/aimd_method.h`),
 with optional `ScfElectronicThermostat{ekin_target_ha, tau_e_fs}`. Either
@@ -80,8 +80,10 @@ requires an MD integrator publishing the timestep").
 ```cpp
 constexpr double dt = 0.1; // fs — nuclear and electronic share one step
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = true;
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 // mu [a.u. electron mass] is a constructor argument of the CP wrapper.
 cpu::electronic::CarParrinello eval{std::move(gpw), /*mu_au=*/2000.0};
@@ -175,7 +177,7 @@ twin. Absolute single-point E/F parity is owned by the static GPW pages.
 
 ### Common exclusions
 
-- GPW CP refuses an OT seed (`use_ot`) and simultaneous XL-BOMD or
+- GPW CP refuses an OT seed and simultaneous XL-BOMD or
   second-generation CP at `build()`; the AO wrapper refuses `xl_bomd`
   symmetrically.
 - Nuclear thermostat / joint ion–electron NVT-CP; nuclear RATTLE (`FixRattle`).
@@ -418,8 +420,8 @@ After one cold UKS SCF seed, production steps evaluate dual-spin KS
 energy/forces at the current densities (`iters==0`). Spin densities
 \(\rho_\alpha,\rho_\beta\); Hartree from the total density; spin-resolved
 **PADE LSD** XC (Goedecker, Teter, Hutter, *Phys. Rev. B* **54**, 1703
-(1996)); dual KS matrices \(H_\alpha,H_\beta\). Occupations are explicit
-members `n_alpha` / `n_beta` (not a multiplicity bag): O GTH-q6 → 6 valence e⁻
+(1996)); dual KS matrices \(H_\alpha,H_\beta\). Occupations are set
+with `set_spin(n_alpha, n_beta)`: O GTH-q6 → 6 valence e⁻
 per O → 12 valence e⁻; multiplicity 3 ⇒ \(N_\alpha=7\), \(N_\beta=5\).
 Martyna–Tuckerman isolated electrostatics (Martyna & Tuckerman, *J. Chem.
 Phys.* **110**, 2810 (1999); `nonperiodic=true` / CP2K `PSOLVER MT`); the
@@ -429,10 +431,11 @@ molecule must be **cell-centered**. The geometry is shared with
 
 ```cpp
 cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
-dft.max_iter = 80;  dft.tol = 1e-5;  dft.mix = 0.4;
-dft.nonperiodic = true;
-dft.n_alpha = 7; // multiplicity 3, 12 valence e⁻
-dft.n_beta = 5;
+dft.set_max_iter(80);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.4);
+dft.set_nonperiodic(true);
+dft.set_spin(7, 5);  // multiplicity 3, 12 valence e⁻
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::CarParrinello eval{std::move(gpw), /*mu_au=*/2000.0};
 // … MD + VelocityVerlet{0.1} + set_evaluator_ref(eval) as above
@@ -558,10 +561,11 @@ baseline + 4 production), except spin: collinear UKS, \(n_\alpha = n_\beta = 1\)
 
 ```cpp
 cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
-dft.max_iter = 80;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.n_alpha = 1;  dft.n_beta = 1;                  // collinear UKS
-dft.k_mesh[2] = 2;  dft.k_time_reversal = false;   // 1×1×2, n_k = 2
+dft.set_max_iter(80);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_spin(1, 1);  // collinear UKS
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // 1×1×2, n_k = 2
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::CarParrinello cp{std::move(gpw), /*mu_au=*/400.0};
 cpu::md::MD md;

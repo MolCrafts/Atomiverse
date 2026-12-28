@@ -4149,8 +4149,8 @@ Increasing it can raise FFT memory and runtime without adding orbital modes.
 ### Periodic GPW with Grimme D2
 
 For a neutral closed-shell Γ calculation, pass a `pw.D2` to
-`gpw.GpwDft` or use `gpw.CudaGpwDft` in a CUDA build. Omitting
-`dispersion` leaves the electronic calculation uncorrected. This standalone
+`set_dispersion` of `gpw.GpwDft`, or of `gpw.CudaGpwDft` in a CUDA build.
+`None`, the default, leaves the electronic calculation uncorrected. This standalone
 method requires an orthorhombic cell. Rebuild when the species change.
 The scaled pair coefficient and radius sum must fit in double precision.
 GPW raises an error before publishing a D2 energy, force or virial that
@@ -4174,7 +4174,9 @@ for axis, values in zip("xyz", ([2.8, 3.5], [2.7, 3.0], [2.3, 2.6])):
 frame["atoms"] = atoms
 h = gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
 model = D2(scale=0.75, cutoff_bohr=16, elements={1: (5, 1.9)})
-method = gpw.GpwDft([h], 80, "PBEsol", dispersion=model, tol=1e-10)
+method = gpw.GpwDft([h], 80, "PBEsol")
+method.set_dispersion(model)
+method.set_convergence(1e-10)
 method.build(frame)
 result = method.calc_energy(frame)
 if result.converged:
@@ -4186,8 +4188,8 @@ if result.converged:
 The element override is (C6 in Ry Bohr⁶, radius in Bohr). Double both
 CP2K's C6 in Ha Bohr⁶ and its D2 `R_CUTOFF` in Bohr for this API.
 Forces and stress each run a fresh SCF. Stress returns xx, yy, zz, xy,
-xz, yz with zero shear. Pass `stress_axes=(True, False, False)` at
-construction to compute only xx and return zeros for the other entries.
+xz, yz with zero shear. Call `set_stress_axes((True, False, False))`
+to compute only xx and return zeros for the other entries.
 
 ### Periodic Grimme D2
 

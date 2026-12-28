@@ -11,17 +11,17 @@ Monkhorst–Pack mesh, closed-shell (RKS) or unrestricted (UKS).
 
 The public API is the concrete `cpu::gpw::GpwDft` (`cpu/gpw/gpw.h`):
 construct it with one `Kind` per element, the density cutoff [Ry] and the XC
-functional; set members; `build(frame)` and `calc_energy(frame)`; then make one
+functional; call the setters; `build(frame)` and `calc_energy(frame)`; then make one
 post-SCF call on the converged orbitals — `mp2()` → `Mp2Result`
 (`cpu/gpw/mp2.h`), `direct_rpa()` → `RpaResult` (`cpu/gpw/rpa.h`) or
 `g0w0()` → `G0W0Result` (`cpu/gpw/g0w0.h`). The spin branch follows the SCF
-(`n_occ` → RKS, `n_alpha`/`n_beta` → UKS) and the k branch follows `k_mesh`.
+(`set_spin` selects UKS) and the k branch follows `set_k_points`.
 
 
 ## Direct RPA from Python
 
 Use a converged canonical reference with virtual orbitals and fixed
-occupations (`degauss_ry=0`). Direct RPA rejects smeared references because
+occupations (no smearing). Direct RPA rejects smeared references because
 it partitions the orbitals into occupied and empty states. If `calc_energy(frame)` fails,
 even during frame validation, correct the input and run to convergence again
 before requesting correlation. Call `build(frame)` first if the species changed.
@@ -45,7 +45,9 @@ atoms.insert("mass", np.full(len(xyz), 1.008))
 for axis, values in zip("xyz", xyz.T):
     atoms.insert(axis, values * bohr)
 frame["atoms"] = atoms
-method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE", tol=1e-11, residual_tol=1e-11, eps_default=1e-10)
+method = GpwDft([Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")], 320, "PBE")
+method.set_convergence(1e-11, residual=1e-11)
+method.set_eps_default(1e-10)
 method.build(frame)
 if not method.calc_energy(frame).converged:
     raise RuntimeError("PBE did not converge")
@@ -132,22 +134,20 @@ const GpwResult& scf = m.calc_energy(frame);   // SCF [Ha] on the result, eV on 
 const Mp2Result& r = m.mp2();          // or m.direct_rpa() / m.g0w0()
 ```
 
-Members shared by the three post-SCF calls:
+Arguments of the three post-SCF calls:
 
-| Member | Meaning |
-| ------ | ------- |
-| `n_occ` / `n_alpha`, `n_beta` | RKS doubly occupied count / UKS occupations (`n_alpha + n_beta > 0` selects UKS; `n_occ` is then ignored) |
-| `k_mesh[3]`, `k_time_reversal` | Monkhorst–Pack mesh; `k_time_reversal = false` keeps all points at equal weight (CP2K `FULL_GRID .TRUE.` / `SYMMETRY .FALSE.`) |
-| `mp2_ri` | `true` (default): product RI-GPW \((ia|jb)\); `false`: Poisson-per-pair path (Γ only). Isolated (`nonperiodic`) cells always use the Poisson path |
-| `mp2_n_virt` | virtual-space cap (per spin for UKS); 0 = all kept virtuals |
-| `mp2_os_scale`, `mp2_ss_scale` | Grimme scales applied to `Mp2Result::e_corr` (default 1.0) |
+| Argument | Meaning |
+| -------- | ------- |
+| `max_virt` | virtual-space cap (per spin for UKS); not given, all kept virtuals |
+| `ri` | `true` (default): product RI-GPW \((ia|jb)\); `false`: Poisson-per-pair path (Γ only). Isolated (`nonperiodic`) cells always use the Poisson path |
+| `os_scale`, `ss_scale` | `mp2()` only: Grimme scales applied to `Mp2Result::e_corr` (default 1.0) |
 
 Each call runs at the geometry the last `calc_energy()` converged on and returns an
 owned result valid until the next call of the same method. Guards (throw, no
 silent fallback): `std::logic_error` before `build()` or a converged `calc_energy()`,
-or when UKS β orbitals are missing; `std::invalid_argument` for `use_ot` (OT
+or when UKS β orbitals are missing; `std::invalid_argument` for OT (it
 stores no canonical virtuals), a multi-k reference without stored `C_k` /
-`C_k_beta`, multi-k with `mp2_ri = false`, an empty virtual space after the
+`C_k_beta`, multi-k with `ri = false`, an empty virtual space after the
 cap, or a vanishing (minimum) HOMO–LUMO gap \(< 10^{-6}\) Ha;
 `std::runtime_error` from `direct_rpa()` / `g0w0()` when the dRPA reduction is
 ill-conditioned. Build with `-DATV_BUILD_GPW=ON` (with HF + PW, FFTW3; CPU environment `buildenv-gcc/2026.03-mpich`). Correlation energies are reported in **Hartree** on the
@@ -203,22 +203,17 @@ branches; `max_iter = 200` keeps the budget independent of the branch.
 | Positions (frac) | \((0,0,0)\), \((\tfrac12,\tfrac12,\tfrac12)\), \((\tfrac12,0,\tfrac14)\), \((0,\tfrac12,\tfrac34)\) |
 | Basis / PP | DZVP-MOLOPT-GTH / GTH-PBE-q4 → 16 valence e⁻ → \(n_{\mathrm{occ}}=8\) (UKS \(n_\alpha=n_\beta=8\)) |
 | XC / cutoff | PBE, **80 Ry**, `eps_default` \(10^{-7}\) |
-| k | MP **2×1×1**, `k_time_reversal = false` → \(N_k = 2\), \(w_k = 1/2\) |
+| k | MP **2×1×1**, `time_reversal = false` → \(N_k = 2\), \(w_k = 1/2\) |
 | SCF | DIIS depth 6, tol \(10^{-7}\), mix 0.3, `max_iter` 60, **no** level shift |
-| Correlation | `mp2_ri = true` (required on multi-k), `mp2_n_virt = 2` (per spin for UKS) for the ≤ 60 s budget; CP2K twin `ADDED_MOS 2` |
+| Correlation | `ri = true` (required on multi-k), `max_virt = 2` (per spin for UKS) for the ≤ 60 s budget; CP2K twin `ADDED_MOS 2` |
 
 ```cpp
-mk.n_occ = 8;               // or mk.n_alpha = mk.n_beta = 8 for UKS
-mk.max_iter = 60;
-mk.tol = 1e-7;
-mk.mix = 0.3;
-mk.level_shift = 0.0;       // k-path rejects nonzero
-mk.eps_default = 1e-7;
-mk.diis_depth = 6;
-mk.k_mesh[0] = 2; mk.k_mesh[1] = 1; mk.k_mesh[2] = 1;
-mk.k_time_reversal = false; // equal weights
-mk.mp2_ri = true;           // required on multi-k
-mk.mp2_n_virt = 2;          // e2e virtual cap
+mk.set_max_iter(60);
+mk.set_convergence(1e-7);
+mk.set_mixing(0.3);
+mk.set_eps_default(1e-7);
+mk.set_k_points(ATV::electronic::MonkhorstPack{{2, 1, 1}, /*gamma_centered=*/false, /*time_reversal=*/false});  // equal weights
+// post-SCF calls: mk.mp2(/*max_virt=*/2); multi-k needs ri = true, the default
 ```
 
 Sampled points follow the CP2K `SCHEME MONKHORST-PACK` convention
@@ -252,7 +247,7 @@ memory \(\mathcal O(n_{\mathrm{ov}} N_g)\)). This is the Del Ben–Hutter–
 VandeVondele layout (CP2K `&WF_CORRELATION` `METHOD MP2_GPW` + `&WFC_GPW`) with
 the plane-wave identity in place of a Gaussian cFIT / `RI_AUX` fit: accuracy is
 limited by the density-grid cutoff. Multi-k pair densities use a linear real
-Poisson solve on Re/Im. The Γ Poisson path (`mp2_ri = false`) solves
+Poisson solve on Re/Im. The Γ Poisson path (`ri = false`) solves
 \(\hat\nabla^2 V_{ia} = -4\pi\rho_{ia}\) once per pair with the same kernel and
 agrees with RI-GPW to \(10^{-10}\) Ha.
 
@@ -366,7 +361,7 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
 - **Plane-wave RI identity**, not Gaussian cFIT / `RI_AUX` tables.
 - **No OT reference** — canonical virtuals need diagonalization.
 - **Capability decks**, not materials numbers: sc-Si₂ at 30 Ry and bct Si₄ at
-  80 Ry with `mp2_n_virt = 2`; production work needs diamond Si₈, higher
+  80 Ry with `max_virt = 2`; production work needs diamond Si₈, higher
   cutoffs, denser meshes and the full virtual space.
 - GW: spectral one-shot only — no analytic-continuation or
   frequency-integrated GW, no evGW / qsGW / scGW, no BSE.
@@ -403,7 +398,7 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
 
 Closed-shell MP2 on the converged Γ-point GPW PBE SCF of the sc-Si₂ deck, with
 \((ia|jb)\) from the product RI-GPW path. The section also runs the Poisson
-path (`mp2_ri = false`, [periodic-mp2-si](#periodic-mp2-si)) on the same
+path (`ri = false`, [periodic-mp2-si](#periodic-mp2-si)) on the same
 orbitals: same Coulomb operator, product intermediate layout, identical to
 \(10^{-10}\) Ha. Absolute correlation energy is pinned to CP2K 2026.1
 `MP2_GPW`.
@@ -420,23 +415,19 @@ E^{(2)} = -\sum_{ijab}
   = E_{\mathrm{OS}} + E_{\mathrm{SS}}.
 \]
 
-Settings: Γ deck, `max_iter = 200`, all kept virtuals (`mp2_n_virt = 0`),
+Settings: Γ deck, `max_iter = 200`, all kept virtuals (no `max_virt`),
 OS/SS scales 1.0.
 
 ```cpp
-m.n_occ = 4;
-m.max_iter = 200;             // degenerate-guess branch budget (see Systems)
-m.tol = 1e-6;
-m.mix = 0.3;
-m.level_shift = 0.3;          // convergence aid; eps unshifted in MP2
-m.mp2_ri = true;              // product default
+m.set_max_iter(200);  // degenerate-guess branch budget (see Systems)
+m.set_convergence(1e-6);
+m.set_mixing(0.3);
+m.set_level_shift(0.3);  // convergence aid; eps unshifted in MP2
 m.build(frame);
 const GpwResult& scf = m.calc_energy(frame);
 
-m.mp2_n_virt = 0;             // all kept virtuals
-const Mp2Result r_ri = m.mp2();   // r_ri.ri == true
-m.mp2_ri = false;
-const Mp2Result r_can = m.mp2();  // Poisson path, same orbitals; r_can.ri == false
+const Mp2Result r_ri = m.mp2();   // all kept virtuals; r_ri.ri == true
+const Mp2Result r_can = m.mp2(/*max_virt=*/{}, /*ri=*/false);  // Poisson path, same orbitals; r_can.ri == false
 // r_ri.e_corr (< 0) [Ha]; e_corr_os + e_corr_ss == e_corr; e_total == e_scf + e_corr
 ```
 
@@ -487,9 +478,7 @@ E_{\mathrm{corr}}^{\mathrm{SCS}} = c_{\mathrm{OS}}\,E_{\mathrm{OS}} + c_{\mathrm
 \]
 
 ```cpp
-m.mp2_os_scale = 1.2;
-m.mp2_ss_scale = 1.0 / 3.0;
-const Mp2Result& r = m.mp2();
+const Mp2Result& r = m.mp2(/*max_virt=*/{}, /*ri=*/true, /*os_scale=*/1.2, /*ss_scale=*/1.0 / 3.0);
 // r.e_corr_os / r.e_corr_ss stay unscaled; r.e_corr = 1.2 * OS + (1/3) * SS
 ```
 
@@ -514,7 +503,7 @@ threads) → \(r = 0.424\). Full record in the case `REFERENCE.md`.
 ## periodic-mp2-si — Γ-point GPW MP2, Poisson path — sc-Si₂ (PBE reference) {#periodic-mp2-si}
 
 
-The canonical (non-RI) Γ MP2 path, selected with `mp2_ri = false` (CP2K
+The canonical (non-RI) Γ MP2 path, selected with `ri = false` (CP2K
 `METHOD DIRECT_CANONICAL` class): collocate \(\rho_{ia}\) on the density grid,
 solve the periodic FFT Poisson equation once per pair, and contract with
 \(\rho_{jb}\) by grid quadrature,
@@ -533,13 +522,10 @@ tiny cell; cost \(n_{\mathrm{occ}} n_{\mathrm{virt}}\) Poisson solves +
 RI-GPW at 1e-10 Ha.
 
 ```cpp
-m.n_occ = 4;
-m.level_shift = 0.3;
-m.mp2_ri = false;              // Poisson per pair
+m.set_level_shift(0.3);
 m.build(frame);
 m.calc_energy(frame);
-m.mp2_n_virt = 0;
-const Mp2Result& r = m.mp2();
+const Mp2Result& r = m.mp2(/*max_virt=*/{}, /*ri=*/false);  // Poisson per pair
 ```
 
 Recorded values (Γ deck, `max_iter` 80): SCF converged; \(E_{\mathrm{corr}} <
@@ -563,11 +549,10 @@ E^{(2)} = \frac{1}{N_k}\sum_{k_i k_j k_a}\sum_{ijab}
 \]
 
 with \(k_b\) fixed by crystal-momentum conservation from \((k_i,k_j,k_a)\).
-Multi-k requires `mp2_ri = true` (no multi-k Poisson path). A vanishing
+Multi-k requires `ri = true` (no multi-k Poisson path). A vanishing
 minimum HOMO–LUMO gap on the mesh throws.
 
 ```cpp
-mk.n_occ = 8;                 // multi-k deck members (Common setup)
 mk.build(frame4);
 mk.calc_energy(frame4);               // stores C_k / eps_k / k_frac / weights
 const Mp2Result& r = mk.mp2();   // r.ri && r.n_kpts == 2
@@ -612,17 +597,14 @@ E_{\mathrm{corr}} = c_{\mathrm{OS}}\,E_{\mathrm{OS}} + c_{\mathrm{SS}}\,(E_{\mat
 \]
 
 `e_corr_os` / `e_corr_ss` are unscaled; `n_occ` / `n_virt` are spin-orbital
-totals \(n_\alpha+n_\beta\) and \(n_{v\alpha}+n_{v\beta}\); `mp2_n_virt`
+totals \(n_\alpha+n_\beta\) and \(n_{v\alpha}+n_{v\beta}\); `max_virt`
 caps each spin. Three tensors are built (αα, ββ, αβ).
 
 ```cpp
-m.n_alpha = 4;                 // UKS, equal-spin closed shell
-m.n_beta  = 4;
-m.level_shift = 0.3;
-m.mp2_ri = true;
+m.set_spin(4, 4);  // UKS, equal-spin closed shell
+m.set_level_shift(0.3);
 m.build(frame);
 m.calc_energy(frame);
-m.mp2_n_virt = 0;              // all kept virtuals per spin
 const Mp2Result& r = m.mp2();  // r.n_occ == 8; r.ri == true; r.n_kpts == 0
 ```
 
@@ -660,12 +642,11 @@ E_{\mathrm{OS}} = \sum_{ijab}\frac{\lvert v_{i_\alpha a_\alpha j_\beta b_\beta}\
 \]
 
 (no exchange in OS). With \(C^\alpha \equiv C^\beta\) the channels recover
-multi-k RMP2. Kernel `mp2_uhf_energy_kpoints`; `mp2_n_virt = 2` per spin →
+multi-k RMP2. Kernel `mp2_uhf_energy_kpoints`; `max_virt = 2` per spin →
 reported `n_virt = 4`.
 
 ```cpp
-mk.n_alpha = 8;
-mk.n_beta  = 8;               // other members: multi-k deck
+mk.set_spin(8, 8);  // other members: multi-k deck
 mk.build(frame4);
 mk.calc_energy(frame4);               // C_k + C_k_beta
 const Mp2Result& r = mk.mp2();   // r.n_kpts == 2; r.ri
@@ -696,12 +677,9 @@ Full spectrum \(n_{\mathrm{states}} = n_{\mathrm{occ}}\cdot n_{\mathrm{virt}}
 = 4 × 22 = 88\).
 
 ```cpp
-m.n_occ = 4;
-m.level_shift = 0.3;
-m.mp2_ri = true;               // product RI-GPW (ia|jb)
+m.set_level_shift(0.3);
 m.build(frame);
 m.calc_energy(frame);
-m.mp2_n_virt = 0;
 const RpaResult& r = m.direct_rpa();   // r.e_corr, r.e_total, r.tr_A, r.omega_ha, r.ri
 ```
 
@@ -713,7 +691,7 @@ const RpaResult& r = m.direct_rpa();   // r.e_corr, r.e_total, r.tr_A, r.omega_h
 | Tr \(A\) | 70.122806 Ha | — | diagnostic |
 | \(n_{\mathrm{occ}}/n_{\mathrm{virt}}\) | 4 / 22 (\(n_{\mathrm{ov}}=88\)) | exact | |
 | \(\Omega_{\min}/\Omega_{\max}\) | 0.029896 / 3.347032 Ha | all \(\Omega_s>0\) | |
-| \(\lvert E_c^{\mathrm{RI}}-E_c^{\mathrm{Poisson}}\rvert\) | ≤ \(10^{-10}\) Ha | hard | `mp2_ri` on/off |
+| \(\lvert E_c^{\mathrm{RI}}-E_c^{\mathrm{Poisson}}\rvert\) | ≤ \(10^{-10}\) Ha | hard | `ri` on/off |
 
 CP2K twin deck: same geometry / basis / PP / cutoff / level shift with
 `&RI_RPA` (minimax, 8 quadrature points, Gaussian `RI_AUX`) and EXX
@@ -769,7 +747,6 @@ n_\Omega = N_q\,N_k\,n_{\mathrm{occ}}\,n_{\mathrm{virt}} = N_k^2\,n_{\mathrm{ov}
 64 on this deck; `tr_A` is \(\sum_q w_q\,\mathrm{Tr}\,A_q\).
 
 ```cpp
-mk.n_occ = 8;                 // multi-k deck members
 mk.build(frame4);
 mk.calc_energy(frame4);
 const RpaResult& r = mk.direct_rpa();   // r.e_corr, r.omega_ha, r.tr_A, r.n_kpts, r.ri
@@ -787,7 +764,7 @@ const RpaResult& r = mk.direct_rpa();   // r.e_corr, r.omega_ha, r.tr_A, r.n_kpt
 | Wall (SCF + RPA, OMP=4) | ~3 s | ≤ 60 s | `perf_exempt` |
 
 CP2K twin deck: `MONKHORST-PACK 2 1 1`, `FULL_GRID`, `SYMMETRY .FALSE.`,
-`ADDED_MOS 2` ↔ `mp2_n_virt=2`, `&RI_RPA` (diagnostic only).
+`ADDED_MOS 2` ↔ `max_virt = 2`, `&RI_RPA` (diagnostic only).
 
 ## periodic-urpa-si — Γ-point unrestricted direct RPA (URPA@UKS) — sc-Si₂ {#periodic-urpa-si}
 
@@ -803,13 +780,10 @@ not a high-spin open-shell pin. \(\mathrm{Tr}\,A\) is ≈ 2 × the RKS value whe
 α=β; `omega_ha` has length \(n_{\mathrm{ov}}^\alpha+n_{\mathrm{ov}}^\beta\).
 
 ```cpp
-m.n_alpha = 4;
-m.n_beta = 4;                  // UKS closed-shell occupations
-m.level_shift = 0.3;
-m.mp2_ri = true;
+m.set_spin(4, 4);  // UKS closed-shell occupations
+m.set_level_shift(0.3);
 m.build(frame);
 m.calc_energy(frame);
-m.mp2_n_virt = 0;              // per spin
 const RpaResult& r = m.direct_rpa();   // r.omega_ha composite α⊕β; r.ri == true
 ```
 
@@ -820,7 +794,7 @@ const RpaResult& r = m.direct_rpa();   // r.omega_ha composite α⊕β; r.ri == 
 | \(E_{\mathrm{SCF}}\) (UKS-PBE) | **−7.5955445033 Ha** | soft | matches RKS to ~\(4\times 10^{-9}\) |
 | \(\mathrm{Tr}\,A\) (composite) | 136.534225 | soft | ≈ 2 × RKS Tr A |
 | \(n_{\mathrm{occ}}\) / \(n_{\mathrm{virt}}\) / \(n_\Omega\) | 8 / 44 / 176 | hard | spin-orbital composite |
-| RI vs Poisson \(E_c\) | \(|\Delta| \le 10^{-8}\) Ha | hard | `mp2_ri` on/off |
+| RI vs Poisson \(E_c\) | \(|\Delta| \le 10^{-8}\) Ha | hard | `ri` on/off |
 | SCF converged; all \(\Omega_s > 0\); \(E_c < 0\); \(E_{\mathrm{tot}} = E_{\mathrm{SCF}} + E_c\) | — | hard | |
 
 CP2K twin deck: UKS `MULTIPLICITY 1` + `&RI_RPA` MINIMAX (diagnostic only).
@@ -842,8 +816,7 @@ result matches multi-k RKS dRPA ([periodic-rpa-finite-q](#periodic-rpa-finite-q)
 bit for bit.
 
 ```cpp
-mk.n_alpha = 8;
-mk.n_beta  = 8;               // multi-k deck members; mp2_n_virt = 2 per spin
+mk.set_spin(8, 8);  // multi-k deck members; at most 2 virtuals per spin
 mk.build(frame4);
 mk.calc_energy(frame4);
 const RpaResult& r = mk.direct_rpa();   // multi-k URPA
@@ -873,12 +846,9 @@ on the RI-GPW \((ia|jb)\) of [periodic-rpa-si](#periodic-rpa-si), spectral
 for every MO; primary observable the HOMO–LUMO QP gap.
 
 ```cpp
-m.n_occ = 4;
-m.level_shift = 0.3;
-m.mp2_ri = true;
+m.set_level_shift(0.3);
 m.build(frame);
 m.calc_energy(frame);
-m.mp2_n_virt = 0;              // all kept virtuals in dRPA
 const G0W0Result& gw = m.g0w0();   // gw.gap_ev [eV], gw.qp_energy_ha [Ha], gw.converged, gw.ri
 ```
 
@@ -943,7 +913,6 @@ contracts intermediate states at \(k-q\) with weight \(1/N_k\) (private kernel
 it recovers the real Γ spectral path (unit-tested).
 
 ```cpp
-mk.n_occ = 8;                 // multi-k deck members; mp2_ri required
 mk.build(frame4);
 mk.calc_energy(frame4);
 const G0W0Result& gw = mk.g0w0();   // gw.gap_ev, gw.mf_gap_ev, gw.ip_ev, gw.ea_ev; gw.n_kpts == 2
@@ -979,13 +948,10 @@ gate against [periodic-gw-si](#periodic-gw-si). The β spectrum is used in the
 screening but not exported as a second block.
 
 ```cpp
-m.n_alpha = 4;
-m.n_beta = 4;                  // UKS closed-shell occupations
-m.level_shift = 0.3;
-m.mp2_ri = true;
+m.set_spin(4, 4);  // UKS closed-shell occupations
+m.set_level_shift(0.3);
 m.build(frame);
 m.calc_energy(frame);
-m.mp2_n_virt = 0;              // per spin
 const G0W0Result& gw = m.g0w0();   // gw.n_occ == n_α; gw.n_virt == n_vα + n_vβ
 ```
 
@@ -1009,12 +975,11 @@ GW step; diagnostic only). Wall ~14 s (SCF ≈ 13 + UGW ≈ 1; 8 OMP);
 UGW on the multi-k UKS PBE reference (\(n_\alpha = n_\beta = 8\)) with
 finite-\(q\) inter-\(k\) \(W\) on `C_k` / `C_k_beta` (the dielectric of
 [periodic-gw-finite-q](#periodic-gw-finite-q), spin-conserving). Report: α
-min-direct QP gap over the mesh. `mp2_n_virt = 2` per spin → reported
+min-direct QP gap over the mesh. `max_virt = 2` per spin → reported
 `n_virt = 4`.
 
 ```cpp
-mk.n_alpha = 8;
-mk.n_beta = 8;                // multi-k deck members
+mk.set_spin(8, 8);  // multi-k deck members
 mk.build(frame4);
 mk.calc_energy(frame4);
 const G0W0Result& gw = mk.g0w0();   // gw.n_kpts == 2; gw.gap_ev = min_k direct α QP gap
@@ -1048,16 +1013,13 @@ blocks; `XC_FUNCTIONAL RPBE` is not a valid enumeration (as in
 
 ```cpp
 GpwDft m{{si}, 30.0, cpu::xc::XCType::RPBE};   // Hammer RPBE + PBE c (not revPBE)
-m.n_alpha = 4;
-m.n_beta = 4;
-m.max_iter = 80;
-m.tol = 1e-6;
-m.mix = 0.3;
-m.level_shift = 0.3;
-m.mp2_ri = true;
+m.set_spin(4, 4);
+m.set_max_iter(80);
+m.set_convergence(1e-6);
+m.set_mixing(0.3);
+m.set_level_shift(0.3);
 m.build(frame);
 m.calc_energy(frame);
-m.mp2_n_virt = 0;
 const G0W0Result& gw = m.g0w0();      // dual-gate twin: same deck with n_occ = 4
 ```
 

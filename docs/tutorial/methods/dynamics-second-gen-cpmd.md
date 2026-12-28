@@ -135,8 +135,7 @@ within the ≤ 60 s e2e budget.
 ### Exclusions and guards
 
 - One AIMD wrapper per evaluator: `build()` throws if SGCP is combined with a
-  `CarParrinello` or `XlBomdForce` wrapper (`cpmd` / `xl_bomd` mutual
-  exclusion).
+  `CarParrinello` or `XlBomdForce` wrapper.
 - `compute_forces = true` is required (the wrapper sets it).
 - Propagating modes cannot score reversible MC trials.
 - Not covered: electronic / nuclear thermostat, NVT/NPT, cell dynamics,
@@ -190,7 +189,7 @@ Closed-shell RKS Γ-point GPW with the diagonalization/DIIS corrector.
 | Cell | cubic \(L = 10\) Å; `nonperiodic = true` (Martyna–Tuckerman) |
 | XC / basis / PP | PBE / DZVP-MOLOPT-GTH / GTH-PBE-q6 (O), GTH-PBE-q1 (H) |
 | CUTOFF | 200 Ry |
-| SCF envelope | `tol = 1e-5`, `max_iter = 60` (seed), `mix = 0.3` |
+| SCF envelope | `tol = 1e-5`, `max_iter = 60` (seed), mixing 0.3 |
 | ASPC \(K\) / corrector | **1** (needs \(K+2=3\) seed densities) / `corrector_max_iter = 5` |
 | \(\Delta t\) | 0.5 fs |
 | Initial velocity | COM-preserving H stretch \(v_x(\mathrm{H1})=+0.0015\), \(v_x(\mathrm{H2})=-0.0015\) Å/fs |
@@ -205,8 +204,10 @@ Closed-shell RKS Γ-point GPW with the diagonalization/DIIS corrector.
 ```cpp
 frame.box = cpu::Box::cubic(10.0);
 cpu::gpw::GpwDft dft{{O, H}, 200.0, cpu::xc::XCType::PBE};
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = true;
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_nonperiodic(true);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::SecondGenCp eval{std::move(gpw), /*aspc_k=*/1,
                                   /*corrector_max_iter=*/5};
@@ -223,7 +224,7 @@ cpu::electronic::SecondGenCp eval{std::move(gpw), /*aspc_k=*/1,
 | Soft O–H ceiling | both \(r_{\mathrm{OH}} < 1.8\) Å | **1.8 Å** | no dissociation |
 | Coordinates | finite over trajectory | — | non-explosion |
 
-Unit surface: `build()` rejects `cpmd` / `xl_bomd` combinations, forces-off,
+Unit surface: `build()` rejects combinations with the other wrappers, forces-off,
 and bad \(K\) or budget; accepts default members. Offline CP2K sketch:
 `second_gen_cpmd_water_nve.inp` (Quickstep GPW, `EXTRAPOLATION ASPC`, limited
 `MAX_SCF`, PBE / MOLOPT / GTH / MT).
@@ -252,9 +253,11 @@ frame.span(kAtom_vz)[0] = -0.0008; // Å/fs antisymmetric stretch
 frame.span(kAtom_vz)[1] =  0.0008;
 frame.box = cpu::Box::cubic(12.0);
 cpu::gpw::GpwDft dft{{O}, 200.0, cpu::xc::XCType::PADE};
-dft.max_iter = 80;  dft.tol = 1e-5;  dft.mix = 0.4;
-dft.nonperiodic = true;
-dft.n_alpha = 7;  dft.n_beta = 5;
+dft.set_max_iter(80);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.4);
+dft.set_nonperiodic(true);
+dft.set_spin(7, 5);
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::SecondGenCp eval{std::move(gpw), /*aspc_k=*/1,
                                   /*corrector_max_iter=*/5};
@@ -284,12 +287,12 @@ for the same molecule: `gpw-uks-o2-gamma`, `gpw-uks-forces`.
 ## second-gen-cpmd-ot — SGCP with OT corrector, H₂O NVE {#second-gen-cpmd-ot}
 
 The closed-shell Γ-point path where the corrector is **Orbital Transformation**
-(`use_ot = true`) rather than diagonalization/DIIS: ASPC predicts \(P\), the OT
+(OT on) rather than diagonalization/DIIS: ASPC predicts \(P\), the OT
 manifold is warm-started from that density (natural-orbital seed, the Γ
 `guess_P` OT warm start), OT runs for at most `corrector_max_iter` steps, and
 analytic nuclear forces are taken at the post-corrector state. Not classical
 CPMD (no \(\mu\,\ddot C\), no \(T_e\), no electronic RATTLE); not DIIS SGCP
-(`second-gen-cpmd-water`, `use_ot=false`).
+(`second-gen-cpmd-water`, OT off).
 
 ### OT corrector (closed-shell)
 
@@ -312,9 +315,9 @@ Forces use the OT-exported orbitals / \(H_{\mathrm{KS}}\), not a `max_iter=0`
 fixed-density re-eval (OT forbids that route — the solver exports
 \(H_{\mathrm{KS}}\) / \(S\) when needed). Seed steps run full-budget OT SCF.
 Paths: `ot.h` (OT parameterization, internal); `gpw_evaluator.h` (public
-`use_ot` on the method; private SGCP mode bits); ASPC predict/correct and OT
+`set_orbital_transformation` on the method); ASPC predict/correct and OT
 force path in `src/cpu/gpw/gpw_evaluator.cpp`. Unit: RKS OT accepted; mutual
-exclusion with the CP / XL wrappers; `CarParrinello` + `use_ot` is refused.
+exclusion with the CP / XL wrappers; `CarParrinello` with OT is refused.
 
 ### Setup
 
@@ -324,7 +327,7 @@ exclusion with the CP / XL wrappers; `CarParrinello` + `use_ot` is refused.
 | Geometry [Å] | O (5, 5, 5); H (5.7586, 5, 5.5043); H (4.2414, 5, 5.5043) |
 | Cell | 10 Å cubic, `PERIODIC NONE`, Martyna–Tuckerman |
 | Basis / PP / XC | DZVP-MOLOPT-GTH; GTH-PBE-q6 (O), GTH-PBE-q1 (H); PBE |
-| Cutoff / SCF | **200 Ry** / `tol = 1e-5`, `max_iter = 60`, `mix = 0.3`, `use_ot = true` |
+| Cutoff / SCF | **200 Ry** / `tol = 1e-5`, `max_iter = 60`, mixing 0.3, OT on |
 | dt / ASPC \(K\) | **0.5 fs** / **1** |
 | Corrector | OT, `corrector_max_iter = 5` |
 | Seed / production | 3 full-OT steps (\(K+2\)) / 1 baseline + 2 drift steps |
@@ -382,16 +385,15 @@ energy parity vs full BO.
 | Spin | \(n_\alpha=7\), \(n_\beta=5\) (GTH-q6, 12 valence e⁻) |
 | Basis / PP / XC | DZVP-MOLOPT-GTH; GTH-PBE-q6; PADE (LSD) |
 | Cutoff (pin) | **200 Ry** |
-| SCF seed | `max_iter=80`, `tol=1e-5`, `mix = 0.4`, **OT** |
+| SCF seed | `max_iter=80`, `tol=1e-5`, mixing 0.4, **OT** |
 | SGCP | ASPC \(K=1\); `corrector_max_iter=5` once warm |
 | \(\Delta t\) / initial velocity | 0.5 fs / antisymmetric stretch \(v_z = \pm 0.0008\) Å/fs |
 | Steps | 2 seed (warm ASPC) + 1 baseline production + 2 drift steps |
 | CP2K twin sketch | `EXTRAPOLATION ASPC`, `EXTRAPOLATION_ORDER 1`, `&OT` + limited `MAX_SCF`, `UKS` / `MULTIPLICITY 3` |
 
 ```cpp
-dft.n_alpha = 7; // multiplicity 3, 12 valence e⁻
-dft.n_beta = 5;
-dft.use_ot = true;                     // OT partial-SCF corrector
+dft.set_spin(7, 5);  // multiplicity 3, 12 valence e⁻
+dft.set_orbital_transformation(true);  // OT partial-SCF corrector
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::SecondGenCp eval{std::move(gpw), /*aspc_k=*/1,
                                   /*corrector_max_iter=*/5};
@@ -420,7 +422,7 @@ vs this section. Static multi-k / smearing OT compositions are on
 
 ## second-gen-cpmd-kpoints — Multi-k SGCP, H₂ NVE (ASPC on \(P_k\)) {#second-gen-cpmd-kpoints}
 
-Multi-k closed-shell RKS GPW over a `GpwDft` with a non-Γ `k_mesh`: per sampled
+Multi-k closed-shell RKS GPW over a `GpwDft` with a non-Γ k mesh: per sampled
 \(k\), one `cpu::electronic::ASPCPredictorCplx` extrapolates the complex Bloch
 density; a partial diagonalization SCF refines it; analytic multi-k forces are
 taken at the post-corrector density (multi-k force math:
@@ -469,17 +471,18 @@ cpu::electronic::ASPCPredictorCplx aspc(/*order K=*/1);
 | Spin / XC | closed-shell RKS, \(n_{\mathrm{occ}}=1\); PADE (LDA) |
 | Basis / PP | DZV-GTH-PADE / GTH-PADE-q1 |
 | CUTOFF | 100 Ry (envelope run) |
-| k-mesh | `k_mesh = {1,1,2}`, `k_time_reversal=false` → \(n_k=2\) |
+| k-mesh | an unfolded 1×1×2 mesh → \(n_k=2\) |
 | ASPC \(K\) / corrector | 1 / `corrector_max_iter = 5` after ASPC warm |
-| Cold SCF | `tol = 1e-5`, `max_iter = 60`, `mix = 0.3`, DIIS diagonalization |
+| Cold SCF | `tol = 1e-5`, `max_iter = 60`, mixing 0.3, DIIS diagonalization |
 | \(\Delta t\) / \(v_0\) | 0.5 fs / antisymmetric stretch \(v_x = -0.0010, +0.0010\) Å/fs (\(\pm 0.001\)) |
 | Steps | 2 seed + 1 baseline warm ASPC + 2 production |
 
 ```cpp
 cpu::gpw::GpwDft dft{{H}, 100.0, cpu::xc::XCType::PADE};
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.k_mesh[2] = 2;  dft.k_time_reversal = false;   // n_k = 2
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // n_k = 2
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::SecondGenCp eval{std::move(gpw), 1, /*corrector_budget=*/5};
 ```
@@ -522,11 +525,11 @@ post-corrector density.
 
 ```cpp
 cpu::gpw::GpwDft dft{{H_kind}, 100.0, cpu::xc::XCType::PADE};
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.k_mesh[2] = 2;             // 1×1×2 Monkhorst–Pack
-dft.k_time_reversal = false;   // two sampled k
-dft.use_ot = true;             // OT partial-SCF corrector
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});  // 1×1×2 Monkhorst–Pack
+dft.set_orbital_transformation(true);  // OT partial-SCF corrector
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::SecondGenCp eval{std::move(gpw), /*aspc_k=*/1,
                                   /*corrector_max_iter=*/5};
@@ -563,10 +566,12 @@ start (`second-gen-cpmd-uks-ot`) and of the multi-k RKS `guess_P_k` warm start
 
 ```cpp
 cpu::gpw::GpwDft dft{{H_kind}, 100.0, cpu::xc::XCType::PADE};
-dft.max_iter = 60;  dft.tol = 1e-5;  dft.mix = 0.3;
-dft.n_alpha = 1;  dft.n_beta = 1;   // collinear UKS path
-dft.k_mesh[2] = 2;  dft.k_time_reversal = false;
-dft.use_ot = true;                  // dual-spin per-k OT corrector
+dft.set_max_iter(60);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.3);
+dft.set_spin(1, 1);  // collinear UKS path
+dft.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}, /*gamma_centered=*/false, /*time_reversal=*/false});
+dft.set_orbital_transformation(true);  // dual-spin per-k OT corrector
 cpu::gpw::GPWEvaluator gpw(std::move(dft), /*compute_forces=*/true);
 cpu::electronic::SecondGenCp eval{std::move(gpw), /*aspc_k=*/1,
                                   /*corrector_max_iter=*/5};

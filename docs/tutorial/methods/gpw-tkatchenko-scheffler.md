@@ -6,12 +6,11 @@ correction is geometry-only: it never enters the Kohn–Sham potential, is
 reported on `GpwResult::e_disp` [Hartree] and folded into `e_total`, and its
 analytic ionic forces and cell stress are added to the electronic terms.
 
-The switch is the bool member `ts` on `cpu::gpw::GpwDft` (no `*Config` bag).
+`GpwDft::set_dispersion(gpw::TS{})` selects it.
 The method runs directly (`gpw.build(frame)`, then `gpw.calc_energy(frame)` for the
 energy or `gpw.calc_forces(frame)` for SCF + analytic forces on `kAtom_f*` [eV/Å])
 or mounted through `cpu::gpw::GPWEvaluator` on an `Evaluate` / `MD` /
-`Minimize` force slot. `ts` is mutually exclusive with `d3`, `d3bj`, `d4`,
-`mbd`, `xdm` and nonlocal vdW: any two set throws at run.
+`Minimize` force slot.
 
 The sections cover the CPU backend only: periodic dispersion energy
 (`gpw-ts-ice`), analytic ionic forces (`gpw-ts-forces`), and Γ analytic cell
@@ -72,8 +71,8 @@ The prime excludes the singular \(R=0\) self term. Free-atom \(\alpha_0\),
 \(\alpha\leftarrow\alpha_{\mathrm{free}}v\),
 \(C_6\leftarrow C_{6,\mathrm{free}}v^2\),
 \(R\leftarrow R_{\mathrm{free}}v^{1/3}\). Empty ratios ⇒ free-atom limit
-(all \(v=1\)), which every section pins. Hirshfeld density volumes
-(`GpwDft::hirshfeld`) are a separate product path
+(all \(v=1\)), which every section pins. Hirshfeld density volumes (`TS::hirshfeld`,
+`MBD::hirshfeld`) are a separate product path
 ([gpw-mbd-hirshfeld](gpw-mbd.md#gpw-mbd-hirshfeld)).
 
 **Lattice sum.** libMBD's Ewald path on the same cell differs from the pure
@@ -103,9 +102,10 @@ Mounted on a driver (same member):
 ```cpp
 // kinds = {O, H} Kind{Element, GaussianBasis, GthPotential}
 ATV::cpu::gpw::GpwDft dft{kinds, 300.0, ATV::cpu::xc::XCType::PBE};
-dft.max_iter = 200;  dft.tol = 1e-7;  dft.mix = 0.3;
-dft.nonperiodic = false;
-dft.ts = true;
+dft.set_max_iter(200);
+dft.set_convergence(1e-7);
+dft.set_mixing(0.3);
+dft.set_dispersion(ATV::gpw::TS{});
 ATV::cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 // bind on an Evaluate / MD / Minimize force slot
 // eval.last_result().e_disp  [Hartree]
@@ -114,7 +114,7 @@ ATV::cpu::gpw::GPWEvaluator eval(std::move(dft), /*compute_forces=*/true);
 
 | Path | Role |
 | ---- | ---- |
-| `gpw.h` | `GpwDft`, `GpwResult::e_disp`, `ts` |
+| `gpw.h` | `GpwDft`, `GpwResult::e_disp`, `set_dispersion` |
 | `gpw_evaluator.h` | `GPWEvaluator` (binds the `GpwDft`; `compute_forces`) |
 | `ts_dispersion.h` | `ts_pbe`, `TsResult` (private kernel) |
 | `ts_tables.h` | Free-atom libMBD `ts_vdw_params` |
@@ -212,12 +212,10 @@ pure-RS pin; `e_disp` is folded into `e_total`.
 frame.box = ATV::cpu::Box::cubic(12.0);  // Å
 
 GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};  // e_disp is geometry-only; SCF only needs to run
-gpw.n_occ = 8;         // 16 valence e⁻ → 8 doubly occupied
-gpw.max_iter = 8;
-gpw.tol = 1e-6;
-gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.ts = true;         // exclusive vs gpw.d3 / d3bj / d4
+gpw.set_max_iter(8);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::TS{});  // replaces any other model
 
 gpw.build(frame);
 const auto& res = gpw.calc_energy(frame);
@@ -245,7 +243,7 @@ difference and
 
 Gates both the **dispersion energy** and the **analytic ionic forces**
 \(F_A = -\partial E_{\mathrm{disp}}/\partial R_A\) [Ha/Bohr].
-`GpwDft::calc_forces(frame)` with `ts = true` **adds** these geometry-only forces
+`GpwDft::calc_forces(frame)` with `TS` **adds** these geometry-only forces
 to the electronic Hellmann–Feynman / Pulay / grid-core terms.
 
 The force oracle is a **dual-gate**: product analytic
@@ -268,13 +266,10 @@ const auto ts_per = ts_pbe(Z, pos, cell, /*periodic=*/true, 50.0 * kA2B);
 // |ts_per.energy + 6.099630773386013e-4| ≤ 1e-8 Ha
 
 GpwDft gpw{kinds, 200.0, cpu::xc::XCType::PBE};
-gpw.n_occ = 8;
-gpw.max_iter = 80;
-gpw.tol = 1e-6;
-gpw.mix = 0.4;
-gpw.nonperiodic = false;
-gpw.local_pp_on_grid = true;
-gpw.ts = true;         // exclusive vs d3 / d3bj / d4 / mbd / xdm / …
+gpw.set_max_iter(80);
+gpw.set_convergence(1e-6);
+gpw.set_mixing(0.4);
+gpw.set_dispersion(ATV::gpw::TS{});
 
 gpw.build(frame);
 const auto& res = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
@@ -313,7 +308,7 @@ geometry-only TS contribution without double-counting or omission.
 
 
 **Monkhorst–Pack multi-k GPW** ionic forces with additive free-atom TS
-(`GpwDft::ts` + `k_mesh`, `GpwDft::calc_forces(frame)` or
+(`gpw::TS` + a k mesh, `GpwDft::calc_forces(frame)` or
 `GPWEvaluator(std::move(dft), /*compute_forces=*/true)`; roadmap
 `docs/roadmap/dft.md` §8 Dispersion + §10 Periodic KS). Γ folds TS into
 `assemble_gpw_forces` ([gpw-ts-forces](#gpw-ts-forces)); multi-k stress is the
@@ -324,7 +319,7 @@ geometry-only
 F_{\mathrm{TS}} = -\nabla E_{\mathrm{disp}}^{\mathrm{TS}}
 \]
 
-is added in `assemble_gpw_forces_kpoints` when `ts` is set:
+is added in `assemble_gpw_forces_kpoints` with `TS`:
 
 \[
 \mathbf{F}_A^{\mathrm{tot}}
@@ -344,8 +339,8 @@ CP2K TS twin).
 
 ```cpp
 cpu::gpw::GpwDft gpw{kinds, 300.0, cpu::xc::XCType::PADE};   // one Kind per element
-gpw.k_mesh[0] = 1; gpw.k_mesh[1] = 1; gpw.k_mesh[2] = 2;
-gpw.ts = true;
+gpw.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});
+gpw.set_dispersion(ATV::gpw::TS{});
 gpw.build(frame);                     // positions [Å], Z in kAtom_atomic_number, box [Å]
 const auto& scf = gpw.calc_forces(frame);  // SCF + analytic forces → kAtom_f* [eV/Å]
 // scf.e_disp [Ha] is geometry-only TS

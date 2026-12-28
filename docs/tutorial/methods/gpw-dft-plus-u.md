@@ -2,16 +2,14 @@
 
 Dudarev DFT+U (CP2K `PLUS_U` / Mulliken occupation) on collinear unrestricted
 GPW corrects self-interaction on partially filled correlated shells by adding an
-effective Hubbard \(U_{\mathrm{eff}}=U-J\) energy and potential. It is a member
-of the concrete method: `cpu::gpw::GpwDft::plus_u` is a
-`std::vector<PlusU>` with `PlusU{element, l, u_minus_j_ev}` (\(U-J\) in **eV**,
-converted to Hartree inside), next to the integer spin fillings `n_alpha` /
-`n_beta` and, for Bloch sampling, `k_mesh` / `k_points` + `k_point_weights` /
-`k_time_reversal`. No `*Config` bag, no factories. The method runs directly
+effective Hubbard \(U_{\mathrm{eff}}=U-J\) energy and potential. It is set
+on the concrete method: `cpu::gpw::GpwDft::set_plus_u` takes one
+`PlusU{element, l, u_minus_j_ev}` per shell (\(U-J\) in **eV**,
+converted to Hartree inside), next to the integer spin fillings of `set_spin`
+and, for Bloch sampling, `set_k_points`. The method runs directly
 (`build(frame)` → `calc_energy(frame)` / `calc_forces(frame)` / `calc_stress(frame)`, with the
 multi-SCF finite-difference oracle `gpw_stress_fd`), or is bound into an outer `cpu::Evaluate` / `cpu::single_point` through
-`cpu::gpw::GPWEvaluator` (`compute_forces`, `compute_stress`,
-`stress_use_fd`). Total energy on the Frame is **eV** (`kEnergy`); Hartree
+`cpu::gpw::GPWEvaluator` (`compute_forces`, `set_compute_stress`). Total energy on the Frame is **eV** (`kEnergy`); Hartree
 totals, the DFT+U contribution `GpwResult::e_dftu`, \(\langle S^2\rangle\) and
 Mulliken spins are on the result objects.
 
@@ -32,13 +30,13 @@ Hartree / XC on a uniform real-space grid set by the plane-wave cutoff [Ry];
 GTH pseudopotentials.
 
 **UKS / PADE LSD.** Separate \(P^\alpha\), \(P^\beta\) (per \(\mathbf k\) on the
-multi-k path); spin-resolved Padé LDA; integer members `n_alpha` / `n_beta`
-(not a multiplicity bag). The multi-k path uses fixed integer fillings (no
+multi-k path); spin-resolved Padé LDA; integer fillings `n_alpha` / `n_beta`
+(`set_spin`). The multi-k path uses fixed integer fillings (no
 UKS + smearing with DFT+U). Monkhorst–Pack meshes follow the CP2K convention
 \(\kappa_d=(2r-N_d-1)/(2N_d)\) (even \(N\) is Γ-avoiding); optional
 time-reversal folding of \(\pm\mathbf k\) (collinear, no SOC) doubles the
-weights of retained partners; explicit `k_points` + `k_point_weights`
-(Σ weights = 1) override `k_mesh` when non-empty.
+weights of retained partners; a `KPointList` gives
+explicit points and relative weights instead.
 
 **Dudarev occupation, energy, potential.** Per element and angular momentum
 \(L\), the occupation on the AO subspace of atom \(A\) with \(\ell=L\) is the
@@ -157,7 +155,7 @@ CP2K (diag+Broyden or no-U restart) within 200–300 steps; twin inputs
 H₂ (M = 3, \(N_\alpha=2\), \(N_\beta=0\)), compressed 1.0 Bohr bond along *x*
 (H1 \((5.5, 6.0, 6.0)\), H2 \((6.5, 6.0, 6.0)\) Bohr), cubic **12 Bohr**
 periodic cell, DZV-GTH-PADE / GTH-PADE-q1, PADE LSD, H \(L=0\), **100 Ry**,
-`local_pp_on_grid`, MONKHORST-PACK **1×1×2** with `k_time_reversal`
+local GTH on the grid, MONKHORST-PACK **1×1×2** with time reversal
 (→ `nk=1`), SCF mix 0.35, `max_iter=120`.
 
 ## Oracle
@@ -179,7 +177,7 @@ and Γ-limit identities (complex \(k=\Gamma\) ≡ real Γ).
   [gpw-uks-o2-gamma](gpw-uks.md#gpw-uks-o2-gamma)), so no GGA +U.
 - Liechtenstein full \(U,J\) tensor, orbital-dependent U ramping, GAPW / PAW
   projectors: out of scope. No OT + multi-k + DFT+U; multigrid / nonperiodic
-  k-paths throw (`k_mesh` requires periodic single-grid `local_pp_on_grid`).
+  k-paths throw.
 - Stress: orthorhombic diagonals only (no shear / triclinic).
 - No MPI scaling claim; CPU only (no CUDA GPW).
 
@@ -210,10 +208,12 @@ and Γ-limit identities (complex \(k=\Gamma\) ≡ real Γ).
 ```cpp
 // frame: NiO, R = 1.668 Å along z, centred in a cubic L = 10.0 Å cell
 cpu::gpw::GpwDft dft{{Ni, O}, 250.0, cpu::xc::XCType::PADE};
-dft.max_iter = 300; dft.tol = 1e-5; dft.mix = 0.35;
-dft.nonperiodic = true;
-dft.n_alpha = 13;  dft.n_beta = 11;      // multiplicity 3, 24 valence e⁻
-dft.plus_u.push_back({molrs::Element::Ni, /*l=*/2, /*u_minus_j_ev=*/6.0});
+dft.set_max_iter(300);
+dft.set_convergence(1e-5);
+dft.set_mixing(0.35);
+dft.set_nonperiodic(true);
+dft.set_spin(13, 11);  // multiplicity 3, 24 valence e⁻
+dft.set_plus_u({{molrs::Element::Ni, /*l=*/2, /*u_minus_j_ev=*/6.0}});
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 
 cpu::single_point(frame, eval);          // frame: Ni/O masses 58.693 / 15.999
@@ -267,9 +267,8 @@ Performance: **`perf_exempt`**.
 // same dft as gpw-dftu-nio (Ni/O SZV, 250 Ry, n_alpha 13 / n_beta 11, plus_u)
 cpu::gpw::GPWEvaluator eval(std::move(dft));
 eval.compute_forces = false;
-eval.compute_stress = true;
-eval.stress_use_fd = false;              // product analytic fixed-P
-eval.method().stress_strain_h = 2e-3;
+eval.set_compute_stress(true);  // product analytic fixed-P
+eval.method().set_stress_strain(2e-3);
 
 cpu::Evaluate driver;
 driver.on(evaluate::Phase::evaluate).add_ref(eval);
@@ -288,7 +287,7 @@ const auto sfd = cpu::gpw::gpw_stress_fd(
 ### Validation
 
 Settings: NiO molecule (**Common systems**), stress step \(h=2\times 10^{-3}\),
-`compute_stress=true`, `stress_use_fd=false`.
+`set_compute_stress(true)`.
 
 | Quantity | Pin / expect | Tol (reg) | Notes |
 | -------- | -----------: | --------- | ----- |
@@ -351,12 +350,12 @@ the multi-k H₂ toy (6.4×10⁻⁶ Ha/Bohr); the external anchor is a CP2K 2026
 GpwDft m{{Kind{molrs::Element::H,
                GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
                GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 100.0, cpu::xc::XCType::PADE};
-m.n_alpha = 2;  m.n_beta = 0;      // high-spin UKS
-m.tol = 1e-8;   m.mix = 0.35;  m.max_iter = 120;
-m.local_pp_on_grid = true;
-m.k_mesh[0] = 1; m.k_mesh[1] = 1; m.k_mesh[2] = 2;   // MP 1×1×2, TR-folded
-m.k_time_reversal = true;
-m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/2.0});
+m.set_spin(2, 0);  // high-spin UKS
+m.set_convergence(1e-8);
+m.set_mixing(0.35);
+m.set_max_iter(120);
+m.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});  // MP 1×1×2, TR-folded
+m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/2.0}});
 
 m.build(frame);
 m.calc_forces(frame);                                   // kAtom_fx/fy/fz [eV/Å]
@@ -445,17 +444,17 @@ provenance only (unphysical Mulliken / SCF abort on this toy). Ratio
 ```cpp
 // H2 toy (Common systems): DZV-GTH-PADE / GTH-PADE-q1, 100 Ry
 GpwDft m{h_kinds(), 100.0, cpu::xc::XCType::PADE};
-m.n_alpha = 2; m.n_beta = 0;
-m.max_iter = 120; m.tol = 1e-7; m.mix = 0.35;
-m.local_pp_on_grid = true;
-m.k_mesh[0] = 1; m.k_mesh[1] = 1; m.k_mesh[2] = 2;   // MP 1×1×2 (TR → nk=1)
-m.k_time_reversal = true;
-m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
+m.set_spin(2, 0);
+m.set_max_iter(120);
+m.set_convergence(1e-7);
+m.set_mixing(0.35);
+m.set_k_points(ATV::electronic::MonkhorstPack{{1, 1, 2}});  // MP 1×1×2 (TR → nk=1)
+m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 
 m.build(frame);
 const GpwResult& er = m.calc_energy(frame);   // er.e_total, er.e_dftu [Ha], er.C_occ_k / C_occ_k_beta
 
-m.stress_strain_h = 2e-3;
+m.set_stress_strain(2e-3);
 const auto san = m.calc_stress(frame);                  // product analytic [eV/Å³]
 const auto sfd = gpw_stress_fd(frame, m, 2e-3);    // multi-SCF oracle [eV/Å³]
 ```
@@ -520,9 +519,8 @@ larger basis) after absolute energy parity is established.
 ## gpw-dftu-kpoints — Multi-k DFT+U SCF energy, H₂ toy {#gpw-dftu-kpoints}
 
 
-Dudarev DFT+U on multi-k collinear UKS GPW (`GpwDft` members `k_mesh` /
-`k_points` + `k_point_weights`, `k_time_reversal`, `n_alpha`/`n_beta`,
-`plus_u`; method API `build(frame)` + `calc_energy(frame)`), between Γ-only PLUS_U
+Dudarev DFT+U on multi-k collinear UKS GPW (`set_k_points`, `set_spin`,
+`set_plus_u`; method API `build(frame)` + `calc_energy(frame)`), between Γ-only PLUS_U
 ([gpw-dftu-nio](#gpw-dftu-nio)) and multi-k UKS without U
 ([gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks)). The k-summed occupations and
 the same \(V^\sigma\) on **every** \(H_k^\sigma\) are in **Common method**
@@ -538,11 +536,12 @@ GpwDft m{{cpu::gpw::Kind{
     molrs::Element::H,
     cpu::gpw::GaussianBasis(molrs::Element::H, "DZV-GTH-PADE"),
     cpu::gpw::GthPotential(molrs::Element::H, "GTH-PADE-q1")}}, 120.0, cpu::xc::XCType::PADE};
-m.n_alpha = 2; m.n_beta = 0;
-m.max_iter = 120; m.tol = 1e-7; m.mix = 0.35;
-m.k_mesh[0] = m.k_mesh[1] = m.k_mesh[2] = 2;  // MP 2×2×2
-m.k_time_reversal = true;                      // → n_kpts == 4
-m.plus_u.push_back(PlusU{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0});
+m.set_spin(2, 0);
+m.set_max_iter(120);
+m.set_convergence(1e-7);
+m.set_mixing(0.35);
+m.set_k_points(ATV::electronic::MonkhorstPack{{2, 2, 2}});  // MP 2×2×2
+m.set_plus_u({{molrs::Element::H, /*l=*/0, /*u_minus_j_ev=*/4.0}});
 m.build(frame);
 const GpwResult r = m.calc_energy(frame);   // r.e_total, r.e_dftu [Ha], r.n_kpts; frame kEnergy [eV]
 ```

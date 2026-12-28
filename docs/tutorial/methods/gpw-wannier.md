@@ -6,8 +6,8 @@ the spread functional \(\Omega\) minimized by conjugate gradients after a
 projection start, and centers from the Berry-phase (diagonal-phase) formula.
 The minimization is shared with the
 [plane-wave method](pw-wannier.md#method) and described there.
-`cpu::gpw::PeriodicWannier` (public members `k_mesh`, `max_iter`, `tol`,
-`step`, `use_projection`, `proj_alpha_ang`) takes a built `cpu::gpw::GpwDft`
+`cpu::gpw::PeriodicWannier` (`set_k_mesh`, `set_max_iter`, `set_convergence`,
+`set_step`, `set_projection`) takes a built `cpu::gpw::GpwDft`
 and the Frame and returns `centers[i]` [Å] and `spreads[i]` [Å²].
 
 The case runs bulk diamond Si in two sections: `periodic-wannier-gpw`
@@ -42,8 +42,8 @@ spreads of 1.552 Å²). SCF
 energy ≈ −15.77 Ha. Wall ≤ 60 s, no external process.
 
 Unit tests cover the bond-midpoint generator, the neighbor weights, the
-spread and its gradient, and the rejected inputs (`k_mesh < 1`, `tol <= 0`,
-metallic smearing). Give `trial_centers` for any other crystal: a projected
+spread and its gradient, and the rejected inputs (`k_mesh < 2`, `tol <= 0`,
+metallic smearing). Give `GaussianProjection::centers` for any other crystal: a projected
 run without known centers raises an error.
 
 Ratio: **perf_exempt** — CP2K's `&LOCALIZE` prints centers, and the geometric
