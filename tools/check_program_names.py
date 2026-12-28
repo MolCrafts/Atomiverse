@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """No program names and no notices in src/, include/ and python/src/.
 
-The source names the method, equation or paper. Origin, copyright lines and
-licences of third-party material are in THIRD_PARTY_NOTICES.md. Code that reads
-or writes another program's files may name that format: see FORMAT_*.
+The source names the method, equation or paper. Code that reads or writes
+another program's files may name that format: see FORMAT_*.
 
 Usage: tools/check_program_names.py [FILE ...]   (default: every tracked file)
 """
@@ -110,8 +109,7 @@ def main() -> int:
     found = [line for path in paths if path.startswith(ROOTS) for line in check(path)]
     if found:
         print("\n".join(found))
-        print("Name the method, equation or paper instead; record origin and notices in "
-              "THIRD_PARTY_NOTICES.md.")
+        print("Name the method, equation or paper instead.")
     return bool(found)
 
 

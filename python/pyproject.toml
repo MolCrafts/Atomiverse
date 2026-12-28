@@ -13,9 +13,6 @@ name = "atomiverse"
 dynamic = ["version"]
 description = "Molecular simulation compute backend (CPU + optional CUDA)"
 readme = "README.md"
-license = "GPL-2.0-only"
-# Both are links to the files at the repository root.
-license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 # molcrafts-molpy (the Frame currency) requires >=3.12.
 requires-python = ">=3.12"
 # The local molpy wheel and CXX bridge must come from the same tree.
@@ -88,9 +85,7 @@ editable.mode = "redirect"
 editable.rebuild = false
 editable.verbose = true
 
-# sdist: store the files behind links that leave python/ (LICENSE and
-# THIRD_PARTY_NOTICES.md), and exclude generated and build artefacts
-sdist.resolve-symlinks = "external"
+# sdist: exclude generated and build artefacts
 sdist.exclude = [
     "build/**",
     "docs/html/**",

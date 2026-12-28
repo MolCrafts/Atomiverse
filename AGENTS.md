@@ -51,9 +51,7 @@ in a comment, message, identifier or file name, and no copyright line or licence
 notice. One exception: code that reads or writes another program's files keeps the name
 of that format (`cpu/io/lammps_data.h`, `load_lammps_data`), and texts elsewhere may say
 "a LAMMPS data file". `tools/check_program_names.py` (a commit hook) lists the allowed
-names; a new format reader is added there. If code or data does come from elsewhere, record its origin and the full
-notice in `THIRD_PARTY_NOTICES.md` in the same change, and check that the licence
-allows use in a GPL-2.0-only project. Atomiverse is GPL-2.0-only.
+names; a new format reader is added there.
 
 ## Design preferences
 
@@ -207,8 +205,7 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 - **No end-to-end of any kind** in `tests/`: no full SCF/MD/vib/MC solve,
   convergence loop, timing or external-engine comparison.
 - **No reading outside the repository** at build or test time. In-tree
-  parameter data (`basis_data/`) is part of the source; its origin is in
-  `THIRD_PARTY_NOTICES.md`.
+  parameter data (`basis_data/`) is part of the source.
 - **No style / surface / architecture gates**: no grep scrubs, no scripts via
   `add_test`, no test reading the source tree. No opt-in switch: if it is
   registered, it runs.

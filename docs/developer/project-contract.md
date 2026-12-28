@@ -18,7 +18,6 @@ are archived evidence, not runnable checks.
 
 ## Implementations and third-party material
 
-- Atomiverse is **GPL-2.0-only** (`LICENSE`).
 - Design every implementation for this project from the published method. No rule
   asks for the algorithm, the code structure or the output format of another
   program.
@@ -34,10 +33,6 @@ are archived evidence, not runnable checks.
   `load_lammps_coeffs`, the type `LammpsCoeffs`, and the words "LAMMPS data file" in a
   comment or message elsewhere. Notices stay out of these files too. A new
   reader or writer is added to `FORMAT_FILES` and `FORMAT_NAMES` in the check.
-- Origin and licence of every file that contains third-party code or data are in
-  `THIRD_PARTY_NOTICES.md`. New third-party material is recorded there in the same
-  change, with its full notice, and only if its licence allows use in a
-  GPL-2.0-only project.
 
 ## Where things live
 
@@ -127,7 +122,7 @@ that needs its own link line); the suite runs in seconds. Forbidden there:
 - **End-to-end of any kind** — no full SCF/MD/vib/MC solve, convergence loop,
   timing, or external-engine comparison.
 - **Reading outside the repo** at build or test time. In-tree parameter data
-  (`basis_data/`, a future `data/`) is part of the source; its origin is in `THIRD_PARTY_NOTICES.md`.
+  (`basis_data/`, a future `data/`) is part of the source.
 - **Style / surface / architecture gates** — no grep scrubs, no scripts via
   `add_test`, no test reading the source tree for files or tokens.
 

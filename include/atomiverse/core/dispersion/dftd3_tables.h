@@ -6,8 +6,7 @@
 /// (core/dispersion/dftd3_parameters.h).
 ///
 /// PROVENANCE: Grimme, Antony, Ehrlich, Krieg, JCP 132, 154104 (2010); covalent
-/// radii Pyykko & Atsumi, Chem. Eur. J. 15, 188 (2009). The origin of the
-/// element tables is in THIRD_PARTY_NOTICES.md.
+/// radii Pyykko & Atsumi, Chem. Eur. J. 15, 188 (2009).
 #pragma once
 
 namespace ATV {
