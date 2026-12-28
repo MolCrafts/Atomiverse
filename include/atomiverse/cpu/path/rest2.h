@@ -1,6 +1,7 @@
 #pragma once
 #include "atomiverse/cpu/frame/frame.h"
 #include <array>
+#include <memory>
 
 namespace ATV::cpu::path {
 /// @brief Binary membership, 1 for solute and 0 for solvent.
@@ -48,6 +49,8 @@ class Rest2 {
 
   private:
     double beta_, epsilon_, sigma_, cutoff_, coulomb_, spring_, length_;
+    struct Neighborhood;
+    mutable std::shared_ptr<const Neighborhood> neighborhood_;
     struct State;
     struct Pairs;
 };

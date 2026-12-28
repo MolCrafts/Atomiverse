@@ -24,6 +24,15 @@ class Rest2 : public ::testing::Test {
     }
 };
 } // namespace
+TEST_F(Rest2, EvaluateRechecksMotionAndChargeInsideSkin) {
+    EXPECT_DOUBLE_EQ(h.evaluate(f, 1), 0.5);
+    f.span(kAtom_x)[1] = 2.0625;
+    f.span(kAtom_charge)[1] = -2;
+    EXPECT_DOUBLE_EQ(h.evaluate(f, 0.25), -1 / 2.0625);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], -1 / (2.0625 * 2.0625));
+    f.span(kAtom_x)[1] = 19;
+    EXPECT_DOUBLE_EQ(h.evaluate(f, 1), -2);
+}
 TEST_F(Rest2, ConstructorRejectsInvalidParameters) {
     EXPECT_THROW(cpu::path::Rest2(0, 0, 1, 5, 1, 2, 1), std::invalid_argument);
     EXPECT_THROW(cpu::path::Rest2(300, 0, 1, NAN, 1, 2, 1),
