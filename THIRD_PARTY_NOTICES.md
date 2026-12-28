@@ -95,7 +95,7 @@ How to read a section:
 | `include/atomiverse/cpu/dynamics/nvt_sllod.h` | cites | `fix_nvt_sllod.cpp` | not stated | not stated | 55 |
 | `include/atomiverse/cpu/dynamics/velocity_verlet.h` | mirrors | `lammps/src/fix_nve.cpp`, `fix_nve.cpp` | not stated | not stated | 56 |
 | `include/atomiverse/cpu/frame/box.h` | derived from | not stated | not stated | not stated | 57 |
-| `include/atomiverse/cpu/io/forcefield_coeffs.h` (was `include/atomiverse/cpu/io/lammps_coeffs.h`) | cites | not stated | not stated | not stated | 58 |
+| `include/atomiverse/cpu/io/lammps_coeffs.h` | cites | not stated | not stated | not stated | 58 |
 | `include/atomiverse/cpu/longrange/grid_remap.h` | ported from, ported | `src/KSPACE/remap.cpp` | e8c4c278a8 | GPL-2.0-only | 59, 60 |
 | `include/atomiverse/cpu/longrange/pencil_fft.h` | ported from | `src/KSPACE/fft3d.cpp` | e8c4c278a8 | GPL-2.0-only | 61 |
 | `include/atomiverse/cpu/longrange/pppm.h` | after, port | not stated | not stated | not stated | 62, 63, 64, 65 |
@@ -901,7 +901,7 @@ Derived from the eight corners, as in LAMMPS Domain::bbox.
 @return Cartesian lower and upper bounds [Angstrom].
 ~~~~
 
-**[58]** `include/atomiverse/cpu/io/forcefield_coeffs.h` (was `include/atomiverse/cpu/io/lammps_coeffs.h`)
+**[58]** `include/atomiverse/cpu/io/lammps_coeffs.h`
 
 ~~~~text
 Reads the style/coefficient command subset that a data-file companion
@@ -6543,7 +6543,7 @@ continuous for the Verlet displacement check.
           consumed by `fix nve` via `update->dt`.
 ~~~~
 
-**[561]** `include/atomiverse/cpu/io/forcefield_coeffs.h` (was `include/atomiverse/cpu/io/lammps_coeffs.h`)
+**[561]** `include/atomiverse/cpu/io/lammps_coeffs.h`
 
 ~~~~text
 @param path file to parse (any LAMMPS `units` style; angles in degree)
@@ -6555,7 +6555,7 @@ continuous for the Verlet displacement check.
         other than arithmetic)
 ~~~~
 
-**[562]** `include/atomiverse/cpu/io/molecular_data.h` (was `include/atomiverse/cpu/io/lammps_data.h`)
+**[562]** `include/atomiverse/cpu/io/lammps_data.h`
 
 ~~~~text
 @param path Filesystem path to the LAMMPS data file.

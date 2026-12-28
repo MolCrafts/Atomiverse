@@ -1295,8 +1295,8 @@ void bind_potentials(nb::module_& m) {
             "Construct with force constants K [energy/length^2] and "
             "equilibrium distances r0 [length]. Entry t is used for bonds "
             "whose `bonds` block `type_id` equals t (the raw id, no offset): "
-            "1-based ids (data files, molpy readers) leave entry 0 unused "
-            "but it must be present. CPU and CUDA alike.");
+            "1-based ids (LAMMPS data files, molpy readers) leave entry 0 "
+            "unused but it must be present. CPU and CUDA alike.");
 
     nb::class_<cpu::task::AngleHarmonicParams>(
         m, "AngleHarmonic", "Harmonic angle potential V = K(theta - theta0)^2.")

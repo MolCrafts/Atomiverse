@@ -4,7 +4,7 @@
 ///        and toluene vs an offline LAMMPS single point.
 ///
 /// Public headers only. Reads the data file and coefficient include through
-/// `load_molecular_data` / `load_forcefield_coeffs`, so the loaders' Impropers
+/// `load_lammps_data` / `load_lammps_coeffs`, so the loaders' Impropers
 /// section, Type Labels sections and fourier/cvff rows are exercised too.
 ///
 /// oracle: lammps (30 Sep 2026 develop, a0e2bd6) — see REFERENCE.md.
@@ -19,8 +19,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/io/forcefield_coeffs.h"
-#include "atomiverse/cpu/io/molecular_data.h"
+#include "atomiverse/cpu/io/lammps_coeffs.h"
+#include "atomiverse/cpu/io/lammps_data.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "harness/registry.h"
@@ -39,9 +39,8 @@ int run() {
     const double tol_E = 1e-10; // kcal/mol
     const double tol_F = 1e-10; // kcal/mol/Å
 
-    cpu::Frame f = cpu::load_molecular_data(dir + "/system.data", "real");
-    const cpu::ForceFieldCoeffs ff =
-        cpu::load_forcefield_coeffs(dir + "/torsion.ff");
+    cpu::Frame f = cpu::load_lammps_data(dir + "/system.data", "real");
+    const cpu::LammpsCoeffs ff = cpu::load_lammps_coeffs(dir + "/torsion.ff");
     if (!ff.has_fourier || !ff.has_improper_cvff) {
         std::printf("FAIL: torsion.ff lost its fourier/cvff styles\n");
         return 1;

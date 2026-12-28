@@ -54,9 +54,9 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/io/forcefield_coeffs.h"
-#include "atomiverse/cpu/io/molecular_data.h"
-#include "atomiverse/cpu/io/real_to_metal.h"
+#include "atomiverse/cpu/io/lammps_coeffs.h"
+#include "atomiverse/cpu/io/lammps_data.h"
+#include "atomiverse/cpu/io/lammps_real.h"
 #include "atomiverse/cpu/longrange/pppm.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
@@ -213,9 +213,9 @@ int main(int argc, char** argv) {
 
     const Args args = parse(argc, argv);
 
-    // Load on rank 0 then... actually load_molecular_data is serial full-system;
+    // Load on rank 0 then... actually load_lammps_data is serial full-system;
     // DomainDecomposition will scatter on build. All ranks load (simple).
-    cpu::Frame frame = cpu::load_molecular_data(args.data, "real");
+    cpu::Frame frame = cpu::load_lammps_data(args.data, "real");
     const int n_atoms = frame.nlocal();
     if (rank == 0) {
         std::printf(
@@ -250,7 +250,7 @@ int main(int argc, char** argv) {
     bool tail = false; // pair_modify tail yes → tail on, energy shift off
 
     if (!args.ff.empty()) {
-        const cpu::ForceFieldCoeffs ff = cpu::load_forcefield_coeffs(args.ff);
+        const cpu::LammpsCoeffs ff = cpu::load_lammps_coeffs(args.ff);
         // An ff without pair_style (benchmarks/compare/gaff-liquid writes none: the deck
         // owns the cutoff) means lj/cut/coul/long at --cutoff.
         if (!ff.pair_style.empty() && ff.pair_style != "lj/cut/coul/long")

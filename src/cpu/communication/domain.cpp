@@ -301,7 +301,7 @@ void DomainDecomposition::partition_atoms(ATV::cpu::Frame& frame) {
     frame.set_nlocal(n_local);
 
     // Release the global-N backing store. Each rank loaded the whole file
-    // (load_molecular_data is called per-rank) but owns only `n_local`; the
+    // (load_lammps_data is called per-rank) but owns only `n_local`; the
     // arrays were left at global-N capacity "as slack for ghosts", which made
     // per-rank memory scale with the TOTAL system size (measured: 237 GB at 256
     // ranks). Shrink to owned + a generous ghost/migration headroom.

@@ -16,7 +16,7 @@ namespace ATV::cpu {
 class Tersoff : public Potential, public NeighborConsumer {
   public:
     /// @brief Read one record per ordered triple of selected elements.
-    /// @param text Contents of a `.tersoff` parameter file (eV, angstrom).
+    /// @param text LAMMPS tersoff file contents (eV, angstrom).
     /// @param mapping Atomic number to unique file label.
     /// @param shift Amount added to each radial distance (angstrom).
     Tersoff(const std::string& text, const std::map<int, std::string>& mapping,

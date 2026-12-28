@@ -449,7 +449,7 @@ def _driver_frame(work: Any, atom_types: dict[str, int]) -> Any:
     out["atoms"] = block
     out.box = work.box
     for key in work.meta.keys():
-        # Data-file metadata includes coefficient text and mass/label
+        # LAMMPS data file metadata includes coefficient text and mass/label
         # documents. The source Frame retains them for the force-field reader.
         if not key.startswith("lammps_"):
             out.meta[key] = work.meta[key]
@@ -666,7 +666,7 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
         params = row.params
         key = params.get("lammps_type_id")
         if key is None or not 0 <= key <= np.iinfo(np.int32).max or int(key) != key:
-            raise ForceFieldError(f"{block_name}: {row.name} needs a valid numeric type ID")
+            raise ForceFieldError(f"{block_name}: {row.name} needs a valid lammps_type_id")
         if key in ids:
             raise ForceFieldError(f"{block_name}: duplicate coefficient ID {key:g}")
         ids.add(int(key))

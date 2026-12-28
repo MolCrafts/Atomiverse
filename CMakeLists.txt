@@ -276,8 +276,8 @@ set(ATOMIVERSE_SRCS
     # DFTB2 SCC extrapolates its Mulliken charges with it in SE-only
     # builds where ATV_BUILD_HF is OFF, so it cannot live behind HF.
     src/cpu/electronic/aspc_predictor.cpp
-    src/cpu/io/molecular_data.cpp
-    src/cpu/io/forcefield_coeffs.cpp
+    src/cpu/io/lammps_data.cpp
+    src/cpu/io/lammps_coeffs.cpp
     # molpy-backed IO / ANALYSIS / exchange — gated below (ATV_BUILD_*)
     src/cpu/record/thermo.cpp
     src/cpu/record/profile_report.cpp

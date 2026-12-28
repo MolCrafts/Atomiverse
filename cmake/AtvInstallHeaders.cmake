@@ -86,7 +86,7 @@ function(atv_install_headers target)
             "^cuda/observe/rdf\\.cuh$")
     endif()
     if(NOT ATV_BUILD_IO)
-        # The data-file and coefficient readers are in the always-on source set.
+        # LAMMPS data/coefficient readers are in the always-on source set.
         list(APPEND excluded "^cpu/io/(frame_writer|extxyz)\\.h$"
             "^cpu/record/(xyz|xyz_recorder|mrec|mrec_recorder)\\.h$"
             "^cuda/record/mrec_recorder\\.cuh$"

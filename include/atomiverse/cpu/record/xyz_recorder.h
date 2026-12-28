@@ -58,8 +58,7 @@ namespace cpu {
 /// Each atom's element symbol comes from its species `kAtom_atomic_number`
 /// (Z = 18 is written as `Ar`, Z = 0 as the wildcard). The force-field type
 /// is never written as an element: a frame without a species column (a
-/// coarse-grained model, a data file without elements) is refused with the
-/// how-to.
+/// coarse-grained model, a LAMMPS data file) is refused with the how-to.
 ///
 /// MPI-aware: the gate is evaluated on the identical step on every
 /// rank, so all ranks enter the collective owner gather

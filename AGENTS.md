@@ -48,8 +48,10 @@ output format of another program. Other programs are numerical references only, 
 `tests/`, `regressions/`, `benchmarks/` and `tools/`. `src/`, `include/` and
 `python/src/` name the method, equation or paper, never a program: no program name
 in a comment, message, identifier or file name, and no copyright line or licence
-notice. `tools/check_program_names.py` (a commit hook) holds the short list of
-exceptions. If code or data does come from elsewhere, record its origin and the full
+notice. One exception: code that reads or writes another program's files keeps the name
+of that format (`cpu/io/lammps_data.h`, `load_lammps_data`), and texts elsewhere may say
+"a LAMMPS data file". `tools/check_program_names.py` (a commit hook) lists the allowed
+names; a new format reader is added there. If code or data does come from elsewhere, record its origin and the full
 notice in `THIRD_PARTY_NOTICES.md` in the same change, and check that the licence
 allows use in a GPL-2.0-only project. Atomiverse is GPL-2.0-only.
 

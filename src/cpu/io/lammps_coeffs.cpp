@@ -1,7 +1,7 @@
-/// @file cpu/io/forcefield_coeffs.cpp
-/// @brief Coefficient-file parser (values in the file's own units).
+/// @file cpu/io/lammps_coeffs.cpp
+/// @brief LAMMPS coefficient-file parser (values in the file's own units).
 
-#include "atomiverse/cpu/io/forcefield_coeffs.h"
+#include "atomiverse/cpu/io/lammps_coeffs.h"
 #include "atomiverse/core/units.h"
 
 #include <algorithm>
@@ -17,7 +17,7 @@ namespace cpu {
 namespace {
 
 [[noreturn]] void die(const std::string& path, const std::string& msg) {
-    throw std::runtime_error("load_forcefield_coeffs(" + path + "): " + msg);
+    throw std::runtime_error("load_lammps_coeffs(" + path + "): " + msg);
 }
 
 /// The file gives angles in degrees (`angle_coeff`, `dihedral_coeff` phases)
@@ -70,12 +70,12 @@ void ensure_size(std::vector<T>& v, int t, const T& fill) {
 
 } // namespace
 
-ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
+LammpsCoeffs load_lammps_coeffs(const std::string& path) {
     std::ifstream in(path);
     if (!in)
         die(path, "cannot open file");
 
-    ForceFieldCoeffs out;
+    LammpsCoeffs out;
     // dihedral_style bookkeeping: which style each dihedral_coeff line uses.
     // For `hybrid`, each row names its style; otherwise the declared one.
     // "charmm" | "multi/harmonic" | "fourier" | "" (hybrid)
@@ -113,7 +113,7 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
                                         : out.pair_cut_lj;
             } else {
                 throw std::invalid_argument(
-                    "load_forcefield_coeffs(" + path + "): " + where
+                    "load_lammps_coeffs(" + path + "): " + where
                     + ": unsupported pair_style '" + toks[1]
                     + "' — supported: lj/cut, lj/cut/coul/cut, "
                       "lj/cut/coul/long");
@@ -136,7 +136,7 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
         } else if (cmd == "bond_style") {
             need(2);
             if (toks[1] != "harmonic")
-                throw std::invalid_argument("load_forcefield_coeffs(" + path
+                throw std::invalid_argument("load_lammps_coeffs(" + path
                                             + "): " + where
                                             + ": unsupported bond_style '"
                                             + toks[1] + "' — only harmonic");
@@ -150,7 +150,7 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
         } else if (cmd == "angle_style") {
             need(2);
             if (toks[1] != "harmonic")
-                throw std::invalid_argument("load_forcefield_coeffs(" + path
+                throw std::invalid_argument("load_lammps_coeffs(" + path
                                             + "): " + where
                                             + ": unsupported angle_style '"
                                             + toks[1] + "' — only harmonic");
@@ -168,7 +168,7 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
                 for (std::size_t i = 2; i < toks.size(); ++i) {
                     if (!supported_dihedral(toks[i]))
                         throw std::invalid_argument(
-                            "load_forcefield_coeffs(" + path + "): " + where
+                            "load_lammps_coeffs(" + path + "): " + where
                             + ": unsupported hybrid dihedral member '" + toks[i]
                             + "' — only charmm, multi/harmonic, fourier");
                 }
@@ -176,7 +176,7 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
                 dihedral_default = toks[1];
             } else {
                 throw std::invalid_argument(
-                    "load_forcefield_coeffs(" + path + "): " + where
+                    "load_lammps_coeffs(" + path + "): " + where
                     + ": unsupported dihedral_style '" + toks[1]
                     + "' — only charmm, multi/harmonic, fourier, or hybrid");
             }
@@ -235,7 +235,7 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
                 const double w = to_num(path, toks[arg0 + 3], where);
                 if (w != 0.0)
                     throw std::invalid_argument(
-                        "load_forcefield_coeffs(" + path + "): " + where
+                        "load_lammps_coeffs(" + path + "): " + where
                         + ": charmm 1-4 weight must be 0 (scaling lives on "
                           "special_bonds / the pair style)");
                 if (n < 1 || n != static_cast<int>(n))
@@ -258,14 +258,14 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
                 out.has_multi = true;
             } else {
                 throw std::invalid_argument(
-                    "load_forcefield_coeffs(" + path + "): " + where
+                    "load_lammps_coeffs(" + path + "): " + where
                     + ": dihedral_coeff style '" + style
                     + "' — only charmm, multi/harmonic, fourier");
             }
         } else if (cmd == "improper_style") {
             need(2);
             if (toks[1] != "cvff")
-                throw std::invalid_argument("load_forcefield_coeffs(" + path
+                throw std::invalid_argument("load_lammps_coeffs(" + path
                                             + "): " + where
                                             + ": unsupported improper_style '"
                                             + toks[1] + "' — only cvff");
@@ -348,7 +348,7 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
                 } else if (key == "mix") {
                     if (val != "arithmetic")
                         throw std::invalid_argument(
-                            "load_forcefield_coeffs(" + path + "): " + where
+                            "load_lammps_coeffs(" + path + "): " + where
                             + ": pair_modify mix " + val
                             + " — the LJ pair styles mix arithmetic "
                               "(Lorentz-Berthelot) only; give every i j "
@@ -370,9 +370,8 @@ ForceFieldCoeffs load_forcefield_coeffs(const std::string& path) {
 } // namespace ATV
 
 namespace ATV::units {
-cpu::ForceFieldCoeffs convert(cpu::ForceFieldCoeffs out,
-                              const PhysicalUnits& source,
-                              const PhysicalUnits& target) {
+cpu::LammpsCoeffs convert(cpu::LammpsCoeffs out, const PhysicalUnits& source,
+                          const PhysicalUnits& target) {
     const Conversion energy(source.energy(), target.energy());
     const Conversion length(source.length(), target.length());
     const Conversion stiffness(
@@ -403,9 +402,9 @@ cpu::ForceFieldCoeffs convert(cpu::ForceFieldCoeffs out,
 }
 } // namespace ATV::units
 namespace ATV::cpu {
-ForceFieldCoeffs load_forcefield_coeffs(const std::string& path,
-                                        const units::PhysicalUnits& source,
-                                        const units::PhysicalUnits& target) {
-    return units::convert(load_forcefield_coeffs(path), source, target);
+LammpsCoeffs load_lammps_coeffs(const std::string& path,
+                                const units::PhysicalUnits& source,
+                                const units::PhysicalUnits& target) {
+    return units::convert(load_lammps_coeffs(path), source, target);
 }
 } // namespace ATV::cpu

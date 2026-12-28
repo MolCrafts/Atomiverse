@@ -1,12 +1,12 @@
-/// @file cpu/io/forcefield_coeffs.h
-/// @brief Parser for force-field coefficient command files (`.ff`).
+/// @file cpu/io/lammps_coeffs.h
+/// @brief Parser for LAMMPS coefficient include files (`.ff`).
 ///
 /// Reads the style/coefficient command subset that a data-file companion
 /// carries (`bond_coeff` / `angle_coeff` / `dihedral_coeff` / `pair_coeff`
 /// plus their `*_style` declarations and `special_bonds`). Values stay in the
-/// file's own unit style (a coefficient file does not state it: run the system
-/// with `Driver::set_units` of that style); only angles are taken from degrees
-/// to radians.
+/// file's own LAMMPS `units` style (a coefficient file does not state it:
+/// run the system with `Driver::set_units` of that style); only angles are
+/// taken from degrees to radians.
 ///
 /// **Data only** — the result is plain typed tables shaped for direct
 /// construction of `BondHarmonic` / `AngleHarmonic` / `DihedralCharmm` /
@@ -24,21 +24,21 @@
 namespace ATV {
 namespace cpu {
 
-/// @brief Parsed coefficient tables, in the file's unit style.
+/// @brief Parsed LAMMPS coefficient tables, in the file's units style.
 ///
-/// Vectors are indexed by 0-based type (1-based ids shifted down) and sized to
-/// the largest type id seen. `dihedral_style hybrid` over charmm,
+/// Vectors are indexed by 0-based type (LAMMPS 1-based ids shifted down) and
+/// sized to the largest type id seen. `dihedral_style hybrid` over charmm,
 /// multi/harmonic and fourier is split into aligned tables covering **all**
 /// dihedral types: a type owned by another style gets exact-zero
 /// coefficients (K = 0 / Cn = {0} / no terms), which contributes zero energy
 /// and force, so every component can be registered over the full topology.
-struct ForceFieldCoeffs {
+struct LammpsCoeffs {
     std::string pair_style;      ///< e.g. "lj/cut/coul/long", "lj/cut"
     double pair_cut_lj = 0.0;    ///< global LJ cutoff [Å] (0 = not given)
     double pair_cut_coul = 0.0;  ///< Coulomb cutoff [Å] (0 = same as LJ)
     std::vector<LJTypeCoeff> lj; ///< pair_coeff rows (ε [energy], σ [length])
 
-    std::vector<double> bond_K;  ///< K [energy/length²]
+    std::vector<double> bond_K;  ///< LAMMPS K [energy/length²]
     std::vector<double> bond_r0; ///< [length]
 
     std::vector<double> angle_K;      ///< [energy/rad²]
@@ -67,15 +67,15 @@ struct ForceFieldCoeffs {
     double kspace_accuracy = 0.0; ///< kspace_style pppm/pme accuracy (0=none)
     std::string kspace_style;     ///< e.g. "pppm" ("" = no kspace command)
 
-    bool tail_correction = false; ///< analytic tail correction requested
-    bool has_shift = false;       ///< an energy-shift keyword was given
-    bool energy_shift = false;    ///< energy shift requested
+    bool tail_correction = false; ///< pair_modify tail yes
+    bool has_shift = false;       ///< a pair_modify shift keyword was given
+    bool energy_shift = false;    ///< pair_modify shift yes
 
     /// Commands seen but not interpreted (first token of each line).
     std::vector<std::string> skipped;
 };
 
-/// @brief Parse a coefficient command file.
+/// @brief Parse a LAMMPS coefficient/include file.
 ///
 /// Recognised commands: `pair_style` (lj/cut, lj/cut/coul/long),
 /// `pair_coeff i j ε σ [cut]`, `bond_style harmonic` + `bond_coeff`,
@@ -88,25 +88,25 @@ struct ForceFieldCoeffs {
 /// Unrecognised commands are collected into `skipped`, never silently
 /// dropped mid-coefficient: malformed rows of a recognised command throw.
 ///
-/// @param path file to parse (any `units` style; angles in degree)
+/// @param path file to parse (any LAMMPS `units` style; angles in degree)
 /// @return typed tables in the file's units, angles in rad
 /// @throws std::runtime_error on unreadable file or malformed rows
 /// @throws std::invalid_argument on unsupported styles (e.g. a hybrid
 ///         member other than charmm / multi/harmonic / fourier, charmm
 ///         weight ≠ 0, an improper style other than cvff, a mixing rule
 ///         other than arithmetic)
-ForceFieldCoeffs load_forcefield_coeffs(const std::string& path);
+LammpsCoeffs load_lammps_coeffs(const std::string& path);
 /// Declare the file's source units and prepare all coefficients for a run.
-ForceFieldCoeffs load_forcefield_coeffs(const std::string& path,
-                                        const units::PhysicalUnits& source,
-                                        const units::PhysicalUnits& target);
+LammpsCoeffs load_lammps_coeffs(const std::string& path,
+                                const units::PhysicalUnits& source,
+                                const units::PhysicalUnits& target);
 
 } // namespace cpu
 } // namespace ATV
 
 namespace ATV::units {
 /// Transform typed coefficient data without changing the source object.
-cpu::ForceFieldCoeffs convert(cpu::ForceFieldCoeffs coefficients,
-                              const PhysicalUnits& source,
-                              const PhysicalUnits& target);
+cpu::LammpsCoeffs convert(cpu::LammpsCoeffs coefficients,
+                          const PhysicalUnits& source,
+                          const PhysicalUnits& target);
 } // namespace ATV::units

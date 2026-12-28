@@ -29,6 +29,11 @@ are archived evidence, not runnable checks.
   `tools/check_program_names.py` checks this at commit and lists the exceptions:
   include paths and symbols of linked libraries, and names that are part of a
   method (GFN2-xTB, DFTB).
+- Code that reads or writes another program's files keeps the name of that format:
+  the files `cpu/io/lammps_*`, the calls `load_lammps_data` and
+  `load_lammps_coeffs`, the type `LammpsCoeffs`, and the words "LAMMPS data file" in a
+  comment or message elsewhere. Notices stay out of these files too. A new
+  reader or writer is added to `FORMAT_FILES` and `FORMAT_NAMES` in the check.
 - Origin and licence of every file that contains third-party code or data are in
   `THIRD_PARTY_NOTICES.md`. New third-party material is recorded there in the same
   change, with its full notice, and only if its licence allows use in a

@@ -1,12 +1,12 @@
-/// @file tests/cpu/io/test_real_to_metal.cpp
+/// @file tests/cpu/io/test_lammps_real.cpp
 /// @brief Unit tests of the LAMMPS `real`-unit conversions of
-///        cpu/io/real_to_metal.h.
+///        cpu/io/lammps_real.h.
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <stdexcept>
 
-#include "atomiverse/cpu/io/real_to_metal.h"
+#include "atomiverse/cpu/io/lammps_real.h"
 
 using namespace ATV::cpu;
 

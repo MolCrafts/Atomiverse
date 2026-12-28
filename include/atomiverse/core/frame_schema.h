@@ -109,8 +109,8 @@ struct FieldSpec {
 //   type          -- force-field type index (`kAtom_type`). Keys every
 //                    per-type parameter table (typed LJ, Born, DPD, TIP4P,
 //                    per-type polarizability, electrode / fix type selectors).
-//                    molpy `atoms.type_id`; the type column of a data file's
-//                    `Atoms`.
+//                    molpy `atoms.type_id`; the type column of `Atoms` in a
+//                    LAMMPS data file.
 //   atomic_number -- chemical species Z (`kAtom_atomic_number`, 0..118, 0 =
 //                    wildcard / no element, e.g. a coarse-grained bead). Keys
 //                    every element lookup (basis sets, pseudopotentials,
@@ -230,10 +230,10 @@ constexpr const char* atom_field_how_to(std::string_view key) noexcept {
     if (key == "type")
         return "the per-atom force-field type index (kAtom_type) is required "
                "here; provide it as molpy atoms.type_id (u64, the same "
-               "convention as bonds/angles type_id), the type column of a "
-               "data file's Atoms section, or write frame.span(kAtom_type) on "
-               "a C++ Frame. atomic_number is the chemical species and is not "
-               "a type";
+               "convention as bonds/angles type_id), the Atoms type column of "
+               "a "
+               "LAMMPS data file, or write frame.span(kAtom_type) on a C++ "
+               "Frame. atomic_number is the chemical species and is not a type";
     if (key == "atomic_number")
         return "the per-atom chemical species Z (kAtom_atomic_number, "
                "0..118) is required here; provide it as molpy "

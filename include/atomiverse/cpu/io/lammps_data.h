@@ -1,5 +1,5 @@
-/// @file cpu/io/molecular_data.h
-/// @brief Loader for sectioned molecular data files (`Atoms`, `Bonds`, …).
+/// @file cpu/io/lammps_data.h
+/// @brief LAMMPS data-file loader for atom_style full and molecular.
 ///
 /// Self-contained C++ reader (does not go through molpy auto-detection).
 /// Emits a fully populated `cpu::Frame`: positions, masses, force-field types
@@ -18,11 +18,11 @@
 ///
 /// `* Type Labels` and `* Coeffs` sections are skipped on purpose: numeric
 /// type ids in the rows are authoritative, and parameters come from the
-/// force-field components (e.g. `load_forcefield_coeffs`), never from the data
+/// force-field components (e.g. `load_lammps_coeffs`), never from the data
 /// file. Any other unknown section, a triclinic tilt, or a section with more
 /// or fewer rows than the header declares throws.
 ///
-/// Indices in the returned Frame are 0-indexed (the files are 1-indexed).
+/// Indices in the returned Frame are 0-indexed (LAMMPS files are 1-indexed).
 #pragma once
 
 #include <string>
@@ -33,18 +33,18 @@ namespace cpu {
 
 class Frame;
 
-/// @brief Read a molecular data file with full or molecular `Atoms` rows.
+/// @brief Read a LAMMPS data file (`atom_style full` or `molecular`).
 ///
-/// @param path Filesystem path to the data file.
+/// @param path Filesystem path to the LAMMPS data file.
 /// @return A populated `cpu::Frame` with topology and (for full) charges.
 /// @throws std::runtime_error if the file cannot be opened, the header is
 ///         inconsistent, a section is unsupported, or a row is malformed.
-Frame load_molecular_data(const std::string& path);
+Frame load_lammps_data(const std::string& path);
 
 /// Explicit source-unit declaration for files without unit metadata. A
 /// conflicting declaration in the file is rejected; numbers are unchanged.
-Frame load_molecular_data(const std::string& path,
-                          std::string_view source_profile);
+Frame load_lammps_data(const std::string& path,
+                       std::string_view source_profile);
 
 } // namespace cpu
 } // namespace ATV
