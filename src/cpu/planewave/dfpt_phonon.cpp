@@ -17,8 +17,8 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/planewave/internal/dfpt.h"
-#include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
@@ -56,48 +56,53 @@ std::optional<int> commensurate_factor(double x, int nmax = 6)
     return std::nullopt;
 }
 
-/// @brief Mass-weight Hermitian C [Ha/Bohr²], diagonalize, fill frequencies.
-void diagonalize_complex_C(const std::vector<std::complex<AccReal>>& C, int n, int dim, const int* types,
-                           DfptPhononResult& result)
+/// @brief Frequencies [cm⁻¹], imaginary ones negative, of the mass-weighted Hermitian force constants.
+/// @param force_constant `(i, j)` element [Hartree/Bohr²].
+xt::xtensor<double, 1> frequencies(int n, const int* types, const auto& force_constant)
 {
-    const double to_ev_ang2 = 1.0 / vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
-
     std::vector<double> inv_sqrt_m(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i)
         inv_sqrt_m[static_cast<std::size_t>(i)] = 1.0 / std::sqrt(vib::mass_amu(types[i]));
 
+    const int dim = 3 * n;
+    linalg::CplxMatrix dynamical({static_cast<std::size_t>(dim), static_cast<std::size_t>(dim)});
     for (int i = 0; i < dim; ++i)
     {
         for (int j = 0; j < dim; ++j)
         {
-            const auto& cij = C[static_cast<std::size_t>(i) * dim + j];
-            result.force_constants(i, j) = cij.real() * to_ev_ang2;
-            result.force_constants_imag(i, j) = cij.imag() * to_ev_ang2;
+            dynamical(i, j) =
+                std::complex<double>(force_constant(i, j)) *
+                (inv_sqrt_m[static_cast<std::size_t>(i / 3)] * inv_sqrt_m[static_cast<std::size_t>(j / 3)]);
         }
     }
-
-    std::vector<std::complex<AccReal>> dmat(static_cast<std::size_t>(dim) * dim);
-    for (int i = 0; i < dim; ++i)
-    {
-        for (int j = 0; j < dim; ++j)
-        {
-            const auto scale = static_cast<AccReal>(inv_sqrt_m[static_cast<std::size_t>(i / 3)] *
-                                                    inv_sqrt_m[static_cast<std::size_t>(j / 3)]);
-            dmat[static_cast<std::size_t>(i) * dim + j] = C[static_cast<std::size_t>(i) * dim + j] * scale;
-        }
-    }
-
-    std::vector<AccReal> eig(static_cast<std::size_t>(dim));
-    std::vector<std::complex<AccReal>> vecs(static_cast<std::size_t>(dim) * dim);
-    internal::jacobi_eigh_hermitian(dim, dmat.data(), eig.data(), vecs.data(), 50);
+    std::vector<double> squared;
+    linalg::CplxMatrix modes;
+    linalg::eigh_hermitian(dynamical, squared, modes);
 
     const double au2cm = vib::nist::au2wavenumber();
-    result.frequencies = xt::zeros<double>({static_cast<std::size_t>(dim)});
+    xt::xtensor<double, 1> result = xt::zeros<double>({static_cast<std::size_t>(dim)});
     for (int k = 0; k < dim; ++k)
+        result(k) = std::copysign(std::sqrt(std::abs(squared[static_cast<std::size_t>(k)])),
+                                  squared[static_cast<std::size_t>(k)]) *
+                    au2cm;
+    return result;
+}
+
+/// @brief Fill force constants and frequencies from Hermitian C [Ha/Bohr²].
+void set_result(const std::vector<std::complex<AccReal>>& C, int n, const int* types, DfptPhononResult& result)
+{
+    const double to_ev_ang2 = 1.0 / vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
+    const int dim = 3 * n;
+    const auto at = [&](int i, int j) { return C[static_cast<std::size_t>(i) * dim + j]; };
+    for (int i = 0; i < dim; ++i)
     {
-        const auto lambda = static_cast<double>(eig[static_cast<std::size_t>(k)]);
-        result.frequencies(k) = (lambda < 0.0) ? -std::sqrt(-lambda) * au2cm : std::sqrt(lambda) * au2cm;
+        for (int j = 0; j < dim; ++j)
+        {
+            result.force_constants(i, j) = at(i, j).real() * to_ev_ang2;
+            result.force_constants_imag(i, j) = at(i, j).imag() * to_ev_ang2;
+        }
     }
+    result.frequencies = frequencies(n, types, at);
 }
 
 } // namespace
@@ -198,34 +203,9 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
             }
         }
 
-        const int* types = frame.span(kAtom_atomic_number);
-        std::vector<double> inv_sqrt_m(static_cast<std::size_t>(n));
-        for (int i = 0; i < n; ++i)
-            inv_sqrt_m[static_cast<std::size_t>(i)] = 1.0 / std::sqrt(vib::mass_amu(types[i]));
-
-        std::vector<AccReal> dmat(static_cast<std::size_t>(dim) * dim);
-        for (int i = 0; i < dim; ++i)
-        {
-            for (int j = 0; j < dim; ++j)
-            {
-                dmat[static_cast<std::size_t>(i) * dim + j] =
-                    out.force_constants[static_cast<std::size_t>(i) * dim + j] *
-                    static_cast<AccReal>(inv_sqrt_m[static_cast<std::size_t>(i / 3)]) *
-                    static_cast<AccReal>(inv_sqrt_m[static_cast<std::size_t>(j / 3)]);
-            }
-        }
-
-        std::vector<AccReal> eig(static_cast<std::size_t>(dim));
-        std::vector<AccReal> vecs(static_cast<std::size_t>(dim) * dim);
-        internal::jacobi_eigh(dim, dmat.data(), eig.data(), vecs.data(), 50);
-
-        const double au2cm = vib::nist::au2wavenumber();
-        result.frequencies = xt::zeros<double>({static_cast<std::size_t>(dim)});
-        for (int k = 0; k < dim; ++k)
-        {
-            const auto lambda = static_cast<double>(eig[static_cast<std::size_t>(k)]);
-            result.frequencies(k) = (lambda < 0.0) ? -std::sqrt(-lambda) * au2cm : std::sqrt(lambda) * au2cm;
-        }
+        result.frequencies = frequencies(n, frame.span(kAtom_atomic_number), [&](int i, int j) {
+            return static_cast<double>(out.force_constants[static_cast<std::size_t>(i) * dim + j]);
+        });
         return result;
     }
 
@@ -297,7 +277,7 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     result.max_asymmetry = static_cast<double>(out.max_asymmetry) * to_ev_ang2;
 
     const int* types = frame.span(kAtom_atomic_number);
-    diagonalize_complex_C(out.force_constants, n, dim, types, result);
+    set_result(out.force_constants, n, types, result);
     return result;
 }
 
