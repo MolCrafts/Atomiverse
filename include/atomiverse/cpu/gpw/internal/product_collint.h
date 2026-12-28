@@ -8,7 +8,7 @@
 /// Geometry batching (same p, ra, rb, pc): many cartesian products from one
 /// shell pair share pol; collocate sums their weighted cxyz then contracts
 /// once; integrate builds a monom table once and contracts each product's
-/// alphas. SIMD on the z-fast axis — no AVX2 intrinsics.
+/// alphas. Portable SIMD on the z-fast axis.
 ///
 /// Callers own product-list / P-scatter in multigrid.cpp.
 #pragma once
