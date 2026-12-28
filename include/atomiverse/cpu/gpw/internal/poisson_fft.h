@@ -8,8 +8,7 @@
 /// the Hartree step of the GPW chain (spec D2), sitting on top of the
 /// `collocate.h` density grid.
 ///
-/// Periodic only. The isolated/Martyna-Tuckerman solver needed for the
-/// non-periodic H₂O tutorial is a later task (spec D4).
+/// Periodic only; `mt_poisson.h` solves the isolated problem.
 #pragma once
 
 #include <vector>
