@@ -34,16 +34,20 @@ TEST(NVELimit, ConstructorRejectsInvalidTimeOrDistance) {
     }
 }
 
-TEST(NVELimit, BuildRejectsNegativeOrNonfiniteMass) {
+TEST(NVELimit, BuildRejectsMassThatIsNotPositive) {
     using namespace ATV;
     cpu::Context ctx;
     cpu::Frame f(1);
     cpu::md::NVELimit limit(kDt, kXmax);
-    for (double bad : {-1., std::numeric_limits<double>::infinity(),
+    for (double bad : {0., -1., std::numeric_limits<double>::infinity(),
                        std::numeric_limits<double>::quiet_NaN()}) {
         f.span(kAtom_mass)[0] = bad;
         EXPECT_THROW(limit.build({ctx, f}), std::invalid_argument);
     }
+    // The one zero that VirtualSites declares.
+    f.span(kAtom_mass)[0] = 0;
+    ctx.md.n_massless_sites = 1;
+    EXPECT_NO_THROW(limit.build({ctx, f}));
 }
 
 TEST(NVELimit, LaunchCapsVectorAfterBothKicksAndDriftsOnlyOnce) {

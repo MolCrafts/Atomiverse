@@ -15,6 +15,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/profile_scope.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/dynamics/internal/masses.h"
 
 namespace ATV {
 namespace cpu {
@@ -78,6 +79,7 @@ void GearPC::invalidate_inputs(InputChange changes, const BuildContext&) {
 }
 
 void GearPC::build(const cpu::BuildContext& ctx) {
+    internal::require_masses(ctx.frame, 0, "GearPC");
     if (multi_rank_dd(ctx.runtime))
         throw std::runtime_error(
             "GearPC: spatial decomposition is not supported (the Nordsieck "
@@ -180,7 +182,7 @@ void GearPC::project_(const cpu::LaunchContext& ctx) {
 void GearPC::start_(const cpu::LaunchContext& ctx) {
     const Frame& f = ctx.frame;
     n_ = owned_count(ctx);
-    const auto tags = f.span(kAtom_tag);
+    const auto tags = std::as_const(f).span(kAtom_tag);
     row_tag_.assign(tags.data(), tags.data() + n_);
     hist_store_.assign(static_cast<std::size_t>(kVars * kHistory) * n_, 0.0);
     state_.assign(static_cast<std::size_t>(kVars) * n_, 0.0);
@@ -230,7 +232,7 @@ void GearPC::follow_rows_(const cpu::LaunchContext& ctx) {
         throw std::runtime_error("GearPC: the number of atoms changed from "
                                  + std::to_string(n_) + " to "
                                  + std::to_string(n) + " during the run");
-    const auto tags = ctx.frame.span(kAtom_tag);
+    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     bool same = true;
     for (int i = 0; i < n_ && same; ++i)
         same = tags[i] == row_tag_[i];
