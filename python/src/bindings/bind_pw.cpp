@@ -532,6 +532,14 @@ void bind_pw(nb::module_& m) {
                 "Cartesian centers [Å].")
         .def_ro("spreads", &PeriodicWannierResult::spreads,
                 "Orbital spreads [Å²].")
+        .def_ro("invariant_spread", &PeriodicWannierResult::invariant_spread,
+                "Gauge-invariant spread in Å².")
+        .def_ro("spin", &PeriodicWannierResult::spin,
+                "Spin labels, empty for restricted calculations.")
+        .def_ro("n_wann_up", &PeriodicWannierResult::n_wann_up,
+                "Alpha count, zero for restricted calculations.")
+        .def_ro("n_wann_dn", &PeriodicWannierResult::n_wann_dn,
+                "Beta count, zero for restricted calculations.")
         .def_ro("total_spread", &PeriodicWannierResult::total_spread,
                 "Best total spread [Å²].")
         .def_ro("total_spread_initial",
@@ -550,7 +558,12 @@ void bind_pw(nb::module_& m) {
     nb::class_<PeriodicWannier>(
         m, "PeriodicWannier",
         "Localize the occupied bands of a restricted insulator.")
-        .def(nb::init<>())
+        .def(nb::init<int, int, double, double, double, bool,
+                      std::vector<std::array<double, 3>>>(),
+             nb::kw_only(), nb::arg("k_mesh") = 2, nb::arg("max_iter") = 200,
+             nb::arg("tol") = 1e-8, nb::arg("step") = 0.5,
+             nb::arg("proj_alpha_ang") = 1.0, nb::arg("use_projection") = true,
+             nb::arg("trial_centers") = std::vector<std::array<double, 3>>{})
         .def_rw("k_mesh", &PeriodicWannier::k_mesh,
                 "Localization mesh per axis (2), independent of SCF.")
         .def_rw("max_iter", &PeriodicWannier::max_iter,

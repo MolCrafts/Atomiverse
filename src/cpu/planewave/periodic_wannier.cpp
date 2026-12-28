@@ -7,6 +7,7 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/vec3.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include "atomiverse/cpu/planewave/internal/davidson.h"
 #include "atomiverse/cpu/planewave/internal/density_builder.h"
@@ -22,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -31,6 +33,16 @@ namespace ATV {
 namespace cpu {
 namespace pw {
 
+namespace internal {
+double link_deficit(const std::vector<std::complex<double>>& link, int bands) {
+    if (bands <= 0 || link.size() != static_cast<std::size_t>(bands) * bands)
+        throw std::invalid_argument("Wannier link must be square");
+    double norm = 0;
+    for (auto z : link)
+        norm += std::norm(z);
+    return bands - norm;
+}
+} // namespace internal
 namespace {
 
 using Cdouble = std::complex<double>;
@@ -60,7 +72,7 @@ void overlap_matrix(const internal::GVectorList& bra,
                                  ket.l[static_cast<std::size_t>(jg)]),
                         jg);
 
-    M.assign(static_cast<std::size_t>(n_occ * n_occ), Cdouble{0.0, 0.0});
+    std::vector<Cdouble> aligned(static_cast<std::size_t>(ng_bra) * n_occ);
     for (int ig = 0; ig < ng_bra; ++ig) {
         const auto it = ket_idx.find(
             pack_hkl(bra.h[static_cast<std::size_t>(ig)] + shift_h,
@@ -69,18 +81,22 @@ void overlap_matrix(const internal::GVectorList& bra,
         if (it == ket_idx.end())
             continue;
         const int jg = it->second;
-        for (int m = 0; m < n_occ; ++m) {
-            const auto bm =
-                std::conj(cb[static_cast<std::size_t>(m * ng_bra + ig)]);
-            for (int n = 0; n < n_occ; ++n)
-                M[static_cast<std::size_t>(m * n_occ + n)] +=
-                    static_cast<Cdouble>(
-                        bm * ck[static_cast<std::size_t>(n * ng_ket + jg)]);
-        }
+        for (int n = 0; n < n_occ; ++n)
+            aligned[n * ng_bra + ig] = ck[n * ng_ket + jg];
     }
+    // Column-major bra† ket, transposed into the row-major link.
+    M.resize(static_cast<std::size_t>(n_occ) * n_occ);
+    const double one[] = {1, 0}, zero[] = {0, 0};
+    const std::vector<Cdouble> bra64(cb.begin(), cb.end());
+    zgemm_("C", "N", &n_occ, &n_occ, &ng_bra, one,
+           reinterpret_cast<const double*>(bra64.data()), &ng_bra,
+           reinterpret_cast<const double*>(aligned.data()), &ng_bra, zero,
+           reinterpret_cast<double*>(M.data()), &n_occ);
+    for (int i = 0; i < n_occ; ++i)
+        for (int j = 0; j < i; ++j)
+            std::swap(M[i * n_occ + j], M[j * n_occ + i]);
 }
 
-/// Neighbor of MP index along lattice direction `dir` by ±1 step.
 struct Neighbor {
     int ik_nb;                    ///< neighbor k-index
     int dir;                      ///< 0,1,2 lattice direction
@@ -373,16 +389,14 @@ void right_mul(std::vector<Cdouble>& U, const std::vector<Cdouble>& expG,
     U.swap(out);
 }
 
-/// MV gradient G(k) (antihermitian) — Mostofi CPC / Wannier90 form on R̃.
-///
-/// With R̃_mn = M_mn exp(-i arg M_nn):
-///   G += 4 w_b [ (R̃ − R̃†)/(2i)  +  i (R̃ + R̃†)/2  ⊙ q  ]  then antihermitize.
-/// The factor of i on the second term yields an antihermitian matrix so that
-/// U ← U exp(−α G) stays unitary for small α.
+/// Negative MV descent generator for U exp(−α G). The phase derivative
+/// includes the derivative of the squared center (MV 1997, Eqs. 46–52).
 void mv_gradient(const std::vector<std::vector<std::vector<Cdouble>>>& M_kb,
                  const std::vector<std::vector<Neighbor>>& nb, int n_wann,
                  std::vector<std::vector<Cdouble>>& G_k) {
     const int nk = static_cast<int>(M_kb.size());
+    PeriodicWannierResult state;
+    fill_centers_spreads(M_kb, nb, n_wann, state);
     G_k.assign(static_cast<std::size_t>(nk),
                std::vector<Cdouble>(static_cast<std::size_t>(n_wann * n_wann),
                                     Cdouble{0, 0}));
@@ -393,33 +407,17 @@ void mv_gradient(const std::vector<std::vector<std::vector<Cdouble>>>& M_kb,
         for (std::size_t ib = 0; ib < neigh.size(); ++ib) {
             const double wb = neigh[ib].wb;
             const auto& M = M_kb[static_cast<std::size_t>(ik)][ib];
-            std::vector<double> q(static_cast<std::size_t>(n_wann));
-            for (int n = 0; n < n_wann; ++n)
-                q[static_cast<std::size_t>(n)] =
-                    safe_arg(M[static_cast<std::size_t>(n * n_wann + n)]);
-
-            for (int m = 0; m < n_wann; ++m) {
-                for (int n = 0; n < n_wann; ++n) {
-                    const Cdouble Rmn =
-                        M[static_cast<std::size_t>(m * n_wann + n)]
-                        * std::exp(-I * q[static_cast<std::size_t>(n)]);
-                    // Off-diagonal localization force: antihermitian part of R
-                    // plus phase (diagonal-spread) force.
-                    // T_mn = 4 wb * [ Im(R_mn) * i?  standard:
-                    //   A = (R - R†)/(2i) Hermitian
-                    //   S = (R + R†)/2 Hermitian
-                    //   dΩ ~ 4 wb (A + S q_n) which is Hermitian; convert via i*
-                    //   so G is antihermitian: G = i * Hermitian.
-                    const Cdouble Rnm_c = std::conj(
-                        M[static_cast<std::size_t>(n * n_wann + m)]
-                        * std::exp(-I * q[static_cast<std::size_t>(m)]));
-                    const Cdouble A = (Rmn - Rnm_c) / (2.0 * I);
-                    const Cdouble S = 0.5 * (Rmn + Rnm_c);
-                    const Cdouble H =
-                        A + S * q[static_cast<std::size_t>(n)]; // Hermitian-ish
-                    G[static_cast<std::size_t>(m * n_wann + n)] +=
-                        4.0 * wb * (I * H);
-                }
+            for (int n = 0; n < n_wann; ++n) {
+                const auto diag = M[n * n_wann + n];
+                if (std::norm(diag) < 1e-24)
+                    throw std::runtime_error("Undefined Wannier link phase");
+                double q = std::arg(diag);
+                for (int d = 0; d < 3; ++d)
+                    q += neigh[ib].b_cart[d] * state.centers[n][d];
+                const auto factor =
+                    -4.0 * wb * (std::conj(diag) + I * q / diag);
+                for (int m = 0; m < n_wann; ++m)
+                    G[m * n_wann + n] += M[m * n_wann + n] * factor;
             }
         }
         // Exact antihermitization (kill residual Herm parts / noise).
@@ -474,120 +472,30 @@ void gaussian_proj_coeffs(const internal::GVectorList& gv, double vol_bohr,
     }
 }
 
-/// Thin SVD for n x n complex A → U = Z W† via one-sided Jacobi (n small).
-void projection_U(const std::vector<Cdouble>& A /* n x n, rows=bands */, int n,
-                  std::vector<Cdouble>& U) {
-    // SVD A = Z Σ W† via eigen-decomposition of A†A (Hermitian n x n).
-    // A†A_ij = sum_k conj(A_ki)*A_kj
-    std::vector<Cdouble> H(static_cast<std::size_t>(n * n), Cdouble{0, 0});
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            Cdouble s{0, 0};
-            for (int k = 0; k < n; ++k)
-                s += std::conj(A[static_cast<std::size_t>(k * n + i)])
-                     * A[static_cast<std::size_t>(k * n + j)];
-            H[static_cast<std::size_t>(i * n + j)] = s;
-        }
+extern "C" void zgesvd_(const char*, const char*, const int*, const int*,
+                        Cdouble*, const int*, double*, Cdouble*, const int*,
+                        Cdouble*, const int*, Cdouble*, const int*, double*,
+                        int*);
 
-    // Jacobi Hermitian eigensolve (in-place on H, vectors in V).
-    std::vector<Cdouble> V(static_cast<std::size_t>(n * n), Cdouble{0, 0});
-    for (int i = 0; i < n; ++i)
-        V[static_cast<std::size_t>(i * n + i)] = Cdouble{1, 0};
-    std::vector<double> eval(static_cast<std::size_t>(n), 0.0);
-
-    for (int sweep = 0; sweep < 40; ++sweep) {
-        double off = 0.0;
-        for (int p = 0; p < n; ++p) {
-            for (int q = p + 1; q < n; ++q) {
-                const Cdouble apq = H[static_cast<std::size_t>(p * n + q)];
-                off += std::abs(apq);
-                if (std::abs(apq) < 1e-14)
-                    continue;
-                const double app =
-                    H[static_cast<std::size_t>(p * n + p)].real();
-                const double aqq =
-                    H[static_cast<std::size_t>(q * n + q)].real();
-                const double thr = 0.5 * (aqq - app);
-                // Complex Jacobi: rotate by the phase of apq so it is real.
-                const double phi = std::arg(apq);
-                const double apq_r = std::abs(apq);
-                const double t =
-                    (thr == 0.0)
-                        ? 1.0
-                        : ((thr > 0 ? 1.0 : -1.0)
-                           / (std::abs(thr) / apq_r
-                              + std::sqrt(1.0
-                                          + (thr / apq_r) * (thr / apq_r))));
-                const double c = 1.0 / std::sqrt(1.0 + t * t);
-                const double s = t * c;
-                // Rotate H and V with complex 2x2.
-                // For Hermitian Jacobi with complex off-diag: use
-                //   [c, s*e^{-iφ}; -s*e^{iφ}, c]
-                const Cdouble sp = s * std::exp(-I * phi);
-                const Cdouble sm = s * std::exp(+I * phi);
-                for (int j = 0; j < n; ++j) {
-                    const Cdouble hip = H[static_cast<std::size_t>(j * n + p)];
-                    const Cdouble hiq = H[static_cast<std::size_t>(j * n + q)];
-                    H[static_cast<std::size_t>(j * n + p)] = c * hip + sm * hiq;
-                    H[static_cast<std::size_t>(j * n + q)] =
-                        -sp * hip + c * hiq;
-                }
-                for (int j = 0; j < n; ++j) {
-                    const Cdouble hpj = H[static_cast<std::size_t>(p * n + j)];
-                    const Cdouble hqj = H[static_cast<std::size_t>(q * n + j)];
-                    H[static_cast<std::size_t>(p * n + j)] = c * hpj + sp * hqj;
-                    H[static_cast<std::size_t>(q * n + j)] =
-                        -sm * hpj + c * hqj;
-                }
-                for (int j = 0; j < n; ++j) {
-                    const Cdouble vjp = V[static_cast<std::size_t>(j * n + p)];
-                    const Cdouble vjq = V[static_cast<std::size_t>(j * n + q)];
-                    V[static_cast<std::size_t>(j * n + p)] = c * vjp + sm * vjq;
-                    V[static_cast<std::size_t>(j * n + q)] =
-                        -sp * vjp + c * vjq;
-                }
-            }
-        }
-        if (off < 1e-14)
-            break;
-    }
-    for (int i = 0; i < n; ++i)
-        eval[static_cast<std::size_t>(i)] =
-            H[static_cast<std::size_t>(i * n + i)].real();
-
-    // W = V (eigenvectors of A†A). Σ_i = sqrt(eval_i).
-    // Z = A W Σ^{-1}; U_proj = Z W† = A W Σ^{-1} W†.
-    // For well-conditioned projection, U = A (A†A)^{-1/2}.
-    std::vector<Cdouble> WSinv(static_cast<std::size_t>(n * n), Cdouble{0, 0});
-    for (int j = 0; j < n; ++j) {
-        const double s =
-            (eval[static_cast<std::size_t>(j)] > 1e-20)
-                ? 1.0 / std::sqrt(eval[static_cast<std::size_t>(j)])
-                : 0.0;
-        for (int i = 0; i < n; ++i)
-            WSinv[static_cast<std::size_t>(i * n + j)] =
-                V[static_cast<std::size_t>(i * n + j)] * s;
-    }
-    // T = W * Σ^{-1} * W†  (= (A†A)^{-1/2})
-    std::vector<Cdouble> T(static_cast<std::size_t>(n * n), Cdouble{0, 0});
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            Cdouble s{0, 0};
-            for (int k = 0; k < n; ++k)
-                s += WSinv[static_cast<std::size_t>(i * n + k)]
-                     * std::conj(V[static_cast<std::size_t>(j * n + k)]);
-            T[static_cast<std::size_t>(i * n + j)] = s;
-        }
-    // U = A @ T
-    U.assign(static_cast<std::size_t>(n * n), Cdouble{0, 0});
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            Cdouble s{0, 0};
-            for (int k = 0; k < n; ++k)
-                s += A[static_cast<std::size_t>(i * n + k)]
-                     * T[static_cast<std::size_t>(k * n + j)];
-            U[static_cast<std::size_t>(i * n + j)] = s;
-        }
+// LAPACK sees A transposed. Its polar factor is the transpose of ours.
+void projection_U(std::vector<Cdouble>& A, int n, std::vector<Cdouble>& U) {
+    const int lwork = 4 * n;
+    std::vector<Cdouble> left(A.size()), right(A.size()), work(lwork);
+    std::vector<double> sigma(n), rwork(5 * n);
+    int info = 0;
+    zgesvd_("A", "A", &n, &n, A.data(), &n, sigma.data(), left.data(), &n,
+            right.data(), &n, work.data(), &lwork, rwork.data(), &info);
+    if (info)
+        throw std::runtime_error("Wannier projection SVD failed");
+    if (!(sigma.back()
+          > n * std::numeric_limits<double>::epsilon() * sigma.front()))
+        throw std::invalid_argument(
+            "PeriodicWannier: rank-deficient trial_centers projection");
+    const double one[] = {1, 0}, zero[] = {0, 0};
+    zgemm_("N", "N", &n, &n, &n, one,
+           reinterpret_cast<const double*>(left.data()), &n,
+           reinterpret_cast<const double*>(right.data()), &n, zero,
+           reinterpret_cast<double*>(U.data()), &n);
 }
 
 /// Infer cubic a from fcc primitive cell (lattice-vector length * √2).
@@ -603,6 +511,7 @@ double cubic_a_from_cell(const Mat3& cell) {
 struct ChannelLoc {
     std::vector<std::array<double, 3>> centers;
     std::vector<double> spreads;
+    double invariant_spread = 0;
     double total_spread = 0.0;
     double total_spread_initial = 0.0;
     int iterations = 0;
@@ -638,6 +547,8 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
                            gv_k[static_cast<std::size_t>(e.ik_nb)],
                            coef[static_cast<std::size_t>(e.ik_nb)], n_wann, sh,
                            sk, sl, M0[static_cast<std::size_t>(ik)][ib]);
+            out.invariant_spread +=
+                e.wb * internal::link_deficit(M0[ik][ib], n_wann) / nk;
         }
     }
 
@@ -691,21 +602,7 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
     };
 
     std::vector<std::vector<std::vector<Cdouble>>> M_kb;
-    {
-        std::vector<std::vector<Cdouble>> Uid(static_cast<std::size_t>(nk));
-        for (int ik = 0; ik < nk; ++ik) {
-            Uid[static_cast<std::size_t>(ik)].assign(
-                static_cast<std::size_t>(n_wann * n_wann), Cdouble{0, 0});
-            for (int i = 0; i < n_wann; ++i)
-                Uid[static_cast<std::size_t>(ik)]
-                   [static_cast<std::size_t>(i * n_wann + i)] = Cdouble{1, 0};
-        }
-        auto U_save = U;
-        U = Uid;
-        rebuild_M(M_kb);
-        out.total_spread_initial = total_spread_from_M(M_kb, nb, n_wann);
-        U = std::move(U_save);
-    }
+    out.total_spread_initial = total_spread_from_M(M0, nb, n_wann);
     rebuild_M(M_kb);
 
     bool conv = (max_iter == 0);
@@ -722,7 +619,7 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
         const double gmax = max_abs_G(G_k);
         ATV_DEBUG_CAT("pw", "mlwf iter={} |G|_max={:.3e} Omega={:.6f}", it,
                       gmax, omega_prev);
-        if (it > 0 && (!(gmax > 0.0) || gmax < tol || !std::isfinite(gmax))) {
+        if (gmax < tol || !std::isfinite(gmax)) {
             conv = std::isfinite(gmax) && gmax < tol;
             break;
         }
@@ -730,7 +627,7 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
         double alpha = step;
         bool accepted = false;
         auto U_try = U;
-        for (int attempt = 0; attempt < 6; ++attempt) {
+        for (int attempt = 0; attempt < 20; ++attempt) {
             U_try = U;
             for (int ik = 0; ik < nk; ++ik) {
                 std::vector<Cdouble> expG;
@@ -742,7 +639,9 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
             U = U_try;
             rebuild_M(M_kb);
             const double omega_new = total_spread_from_M(M_kb, nb, n_wann);
-            if (std::isfinite(omega_new) && omega_new <= omega_prev + 1e-6) {
+            if (std::isfinite(omega_new)
+                && omega_new
+                       <= omega_prev + 1e-14 * std::max(1.0, omega_prev)) {
                 accepted = true;
                 omega_prev = omega_new;
                 if (omega_new < omega_best) {
@@ -757,7 +656,7 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
             alpha *= 0.5;
         }
         if (!accepted) {
-            conv = true;
+            conv = false;
             break;
         }
     }
@@ -779,7 +678,9 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
 /// Resolve projection trial centers for a manifold of size n_wann.
 std::vector<std::array<double, 3>>
 resolve_trials(const std::vector<std::array<double, 3>>& trial_centers,
-               int n_wann, const cpu::Frame& frame) {
+               int n_wann, const cpu::Frame& frame, bool project) {
+    if (!project && trial_centers.empty())
+        return {};
     std::vector<std::array<double, 3>> trials = trial_centers;
     if (trials.empty()) {
         if (n_wann == 4 && frame.nlocal() == 2) {
@@ -787,8 +688,8 @@ resolve_trials(const std::vector<std::array<double, 3>>& trial_centers,
             const auto mids = diamond_bond_midpoints(a);
             trials.assign(mids.begin(), mids.end());
         } else {
-            trials.assign(static_cast<std::size_t>(n_wann),
-                          std::array<double, 3>{0, 0, 0});
+            throw std::invalid_argument(
+                "PeriodicWannier requires explicit trial_centers");
         }
     }
     if (static_cast<int>(trials.size()) != n_wann)
@@ -1041,7 +942,8 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
             }
             ws.bind(saved_point);
 
-            const auto trials = resolve_trials(trial_centers, n_occ[s], frame);
+            const auto trials =
+                resolve_trials(trial_centers, n_occ[s], frame, use_projection);
             const ChannelLoc ch = localize_channel(
                 coef, mesh.gv_k, n_occ[s], N, recip,
                 static_cast<double>(prob.ions.vol_bohr), trials, use_projection,
@@ -1052,6 +954,7 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
                 out.spreads.push_back(ch.spreads[i]);
                 out.spin.push_back(s);
             }
+            out.invariant_spread += ch.invariant_spread;
             out.total_spread += ch.total_spread;
             out.total_spread_initial += ch.total_spread_initial;
             out.iterations = std::max(out.iterations, ch.iterations);
@@ -1077,6 +980,9 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
         internal::add_dispersion_energy(
             internal::periodic_d3(frame, *d3).energy_ha, scf);
     const int n_wann = prob.n_bands;
+    if (2 * n_wann != prob.ions.n_elec)
+        throw std::invalid_argument(
+            "PeriodicWannier requires fully occupied bands");
     if (n_wann < 1)
         throw std::invalid_argument(
             "PeriodicWannier::compute: empty occupied manifold");
@@ -1088,7 +994,8 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
     out.n_wann_up = 0;
     out.n_wann_dn = 0;
 
-    const auto trials = resolve_trials(trial_centers, n_wann, frame);
+    const auto trials =
+        resolve_trials(trial_centers, n_wann, frame, use_projection);
 
     auto kg = internal::generate_mp_mesh(N, N, N);
     std::vector<Vec3> kvec;
@@ -1124,6 +1031,7 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
                          use_projection, proj_alpha_ang, max_iter, tol, step);
     out.centers = std::move(ch.centers);
     out.spreads = std::move(ch.spreads);
+    out.invariant_spread = ch.invariant_spread;
     out.total_spread = ch.total_spread;
     out.total_spread_initial = ch.total_spread_initial;
     out.iterations = ch.iterations;
