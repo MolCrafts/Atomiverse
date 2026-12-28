@@ -929,7 +929,12 @@ if(ATV_BUILD_HF)
             src/cpu/scf/stages/mix_stage.cpp
             src/cpu/scf/stages/density_stage.cpp
             src/cpu/scf/internal/mean_field_energy.cpp
+            src/cpu/scf/mean_field_dynamics.cpp
+            src/cpu/scf/mean_field_guess.cpp
+            src/cpu/scf/mean_field_integrals.cpp
             src/cpu/scf/mean_field_method.cpp
+            src/cpu/scf/mean_field_results.cpp
+            src/cpu/scf/mean_field_settings.cpp
             src/cpu/scf/post_hf.cpp
             src/cpu/scf/nuclear_hessian.cpp
             src/cpu/scf/response.cpp

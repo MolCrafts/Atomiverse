@@ -411,7 +411,7 @@ saturates. Warm-step mean over steps 9–20 at Δt = 0.25 fs, `tol` = 1e-6 Ha:
   within 1e-6 Å. The case `REFERENCE.md` holds the full measured landscape (dt
   scan, tol scan, guess-error table) and the reason for each margin.
 - Mode storage, ladder, advance hook and exclusivity gates:
-  `mean_field_method.h`, `src/cpu/scf/mean_field_method.cpp`.
+  `mean_field_method.h`, `src/cpu/scf/mean_field_dynamics.cpp`.
 
 ### Limitations
 
