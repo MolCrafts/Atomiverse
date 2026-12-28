@@ -582,10 +582,10 @@ if(ATV_BUILD_PATH)
         src/cpu/path/hremd.cpp
         src/cpu/path/pimd.cpp
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rpmd.cpp>
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_contraction.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_modes.cpp>
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
-        src/cpu/path/internal/rpmd_contraction.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
         src/cpu/path/eigenvector_following.cpp

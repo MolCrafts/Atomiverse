@@ -64,7 +64,6 @@ void RpmdContraction::project() {
                     const auto src = physical_q_[b][d] + start;
                     const double weight =
                         m_ == 1 ? 1. / p_ : projection_[size_t(a) * p_ + b];
-#pragma omp simd
                     for (int i = 0; i < count; ++i)
                         dst[i] += weight * src[i];
                 }
@@ -94,14 +93,12 @@ void RpmdContraction::expand(bool add_fast) {
                     for (int a = 0; a < m_; ++a) {
                         const auto src = contracted_f_[a][d] + start;
                         const double weight = expansion_[size_t(b) * m_ + a];
-#pragma omp simd
                         for (int i = 0; i < count; ++i)
                             dst[i] += weight * src[i];
                     }
                 }
                 auto combined = physical_f_[b][d] + start;
                 if (add_fast) {
-#pragma omp simd
                     for (int i = 0; i < count; ++i)
                         combined[i] += dst[i];
                 } else
