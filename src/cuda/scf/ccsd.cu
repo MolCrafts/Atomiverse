@@ -1,5 +1,6 @@
 /// @file cuda/scf/ccsd.cu
 /// @brief Spatial RCCSD.
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -561,13 +562,7 @@ cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame)
     {
         storage_.reset();
         result_.converged = false;
-        try
-        {
-            mf_.release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::CCSD", [&] { mf_.release_backend_(); });
         throw;
     }
     return result_;

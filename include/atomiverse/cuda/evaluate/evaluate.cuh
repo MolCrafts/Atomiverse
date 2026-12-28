@@ -32,6 +32,7 @@
 #include <exception>
 #include <optional>
 
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/component/zero.cuh"
@@ -105,17 +106,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
             // configuration so the same evaluator can be retried.
             const auto failure = std::current_exception();
             if (this->backend_)
-            {
-                try
-                {
-                    this->backend_->shutdown();
-                }
-                catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-                {
-                    // Backend attempts all releases before reporting cleanup
-                    // errors. Keep the original evaluation failure as the cause.
-                }
-            }
+                ATV::detail::cleanup("cuda::Evaluate", [&] { this->backend_->shutdown(); });
             this->built_plugins_.clear();
             std::rethrow_exception(failure);
         }

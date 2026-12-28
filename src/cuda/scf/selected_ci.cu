@@ -1,4 +1,5 @@
 // Selected-CI space enlargement and iterative solution.
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -774,13 +775,7 @@ cpu::scf::SelectedCIResult SelectedCI::calc_energy(cpu::Frame& frame)
     {
         orbitals_.clear();
         rhf_.energy_available_ = false;
-        try
-        {
-            rhf_.release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::SelectedCI", [&] { rhf_.release_backend_(); });
         throw;
     }
     result_.publish(frame, rhf_.energy());

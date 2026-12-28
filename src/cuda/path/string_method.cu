@@ -1,4 +1,5 @@
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/path/internal/compensated_sum.h"
 #include "atomiverse/cpu/path/internal/string_band.h"
 #include "atomiverse/cuda/component/zero.cuh"
@@ -472,13 +473,7 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
     }
     catch (...)
     {
-        try
-        {
-            backend_->shutdown();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::path::StringMethod", [&] { backend_->shutdown(); });
         built_plugins_.clear();
         throw;
     }

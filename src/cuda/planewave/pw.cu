@@ -24,6 +24,7 @@
 #include "atomiverse/cuda/planewave/pw.cuh"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
@@ -249,13 +250,7 @@ PW::PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotent
 }
 PW::~PW()
 {
-    try
-    {
-        release_backend_();
-    }
-    catch (...) // NOLINT(bugprone-empty-catch): release_backend_ frees everything before it throws
-    {
-    }
+    ATV::detail::cleanup("cuda::pw::PW", [&] { release_backend_(); });
 }
 // NOLINTNEXTLINE(bugprone-exception-escape): moving a method while its loop dispatches has to end the program
 PW::PW(PW&& other) noexcept
@@ -1016,13 +1011,7 @@ PWResult& PW::evaluate_(const cpu::Frame& geometry, std::vector<std::array<doubl
     {
         if (loop_)
             loop_->clear();
-        try
-        {
-            release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::pw::PW", [&] { release_backend_(); });
         throw;
     }
     return result_;

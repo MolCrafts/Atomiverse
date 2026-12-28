@@ -2,6 +2,7 @@
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 
 #include "atomiverse/core/driver_template_impl.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/thrust/device_vector.h"
@@ -307,15 +308,7 @@ BigInt MC::run(cpu::Frame& frame, BigInt budget)
     {
         built_plugins_.clear();
         if (backend_)
-        {
-            try
-            {
-                backend_->shutdown();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-            }
-        }
+            ATV::detail::cleanup("cuda::MC", [&] { backend_->shutdown(); });
         throw;
     }
 }

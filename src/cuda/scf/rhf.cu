@@ -28,6 +28,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/rhf_reflection.h"
 #include "atomiverse/core/units.h"
@@ -725,13 +726,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
     catch (...)
     {
         energy_available_ = false;
-        try
-        {
-            release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::RHF", [&] { release_backend_(); });
         throw;
     }
     return result;
@@ -759,13 +754,7 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after, Populations* population
     catch (...)
     {
         energy_available_ = false;
-        try
-        {
-            release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::RHF", [&] { release_backend_(); });
         throw;
     }
 }
@@ -795,13 +784,7 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, intern
     catch (...)
     {
         energy_available_ = false;
-        try
-        {
-            release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::RHF", [&] { release_backend_(); });
         throw;
     }
 }

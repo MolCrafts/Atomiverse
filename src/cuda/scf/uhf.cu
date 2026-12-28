@@ -24,6 +24,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/transfer.h"
@@ -664,21 +665,11 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* g
         // Preserve the original failure even if resource teardown also fails.
         if (this->backend_)
         {
-            try
-            {
+            ATV::detail::cleanup("cuda::scf::UHF", [&] {
                 this->backend_->sync();
                 this->backend_->destroy_components();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-            }
-            try
-            {
-                this->backend_->shutdown();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-            }
+            });
+            ATV::detail::cleanup("cuda::scf::UHF", [&] { this->backend_->shutdown(); });
             this->backend_.reset();
             this->built_plugins_.clear();
         }

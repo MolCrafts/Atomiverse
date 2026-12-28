@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "atomiverse/core/driver_template_impl.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/respa.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/transfer.h"
@@ -1392,8 +1393,15 @@ void Backend::shutdown()
         }
         catch (...)
         {
-            if (!failure)
+            // Only the first failure can be rethrown.
+            if (failure)
+            {
+                ATV::detail::log_dropped_exception("cuda::Backend");
+            }
+            else
+            {
                 failure = std::current_exception();
+            }
         }
     };
     if (!lifecycle_.empty())

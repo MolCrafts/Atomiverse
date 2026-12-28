@@ -1,5 +1,6 @@
 /// @file cuda/minimize/minimize.cu
 /// @brief Submit predicated minimizer moves and retrieve the first terminal state.
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 #include "atomiverse/cuda/minimize/cg.cuh"
 #include "atomiverse/cuda/minimize/fire.cuh"
@@ -418,15 +419,7 @@ BigInt Minimize::run(cpu::Frame& frame, BigInt max_iter)
     {
         // The backend ledger owns partial builds and reverse destruction.
         if (this->backend_)
-        {
-            try
-            {
-                this->backend_->shutdown();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-            }
-        }
+            ATV::detail::cleanup("cuda::minimizer::Minimize", [&] { this->backend_->shutdown(); });
         this->built_plugins_.clear();
         throw;
     }

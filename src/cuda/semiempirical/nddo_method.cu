@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/nddo_method.cu
 /// @brief The SCF loop shared by the CUDA AM1, RM1, MNDO and PM3 drivers.
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/error.cuh"
@@ -92,13 +93,7 @@ NddoMethod::NddoMethod(NddoMethod&& o) noexcept
 }
 NddoMethod::~NddoMethod()
 {
-    try
-    {
-        release_backend_();
-    }
-    catch (...) // NOLINT(bugprone-empty-catch): release_backend_ frees everything before it throws
-    {
-    }
+    ATV::detail::cleanup("cuda::semiempirical::NddoMethod", [&] { release_backend_(); });
 }
 void NddoMethod::start_()
 {
@@ -193,13 +188,7 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
         }
         catch (...)
         {
-            try
-            {
-                release_backend_();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-            }
+            ATV::detail::cleanup("cuda::semiempirical::NddoMethod", [&] { release_backend_(); });
             throw;
         }
     }

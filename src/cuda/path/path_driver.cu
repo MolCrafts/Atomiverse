@@ -6,6 +6,7 @@
 
 #include <limits>
 
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -319,16 +320,7 @@ int PathDriver::run(cpu::Frame& frame, const cpu::ReplicaExpansion& expansion, i
     catch (...)
     {
         if (backend_ && backend_->context().stream)
-        {
-            try
-            {
-                backend_->shutdown();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-                // Preserve the original capture, execution or retrieval error.
-            }
-        }
+            ATV::detail::cleanup("cuda::PathDriver", [&] { backend_->shutdown(); });
         built_plugins_.clear();
         throw;
     }

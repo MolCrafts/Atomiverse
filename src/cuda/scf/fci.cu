@@ -1,5 +1,6 @@
 /// @file cuda/scf/fci.cu
 /// @brief Full-space Slater–Condon matrix and device-resident RHF full CI.
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -303,13 +304,7 @@ cpu::scf::FCIResult FCI<RHF>::calc_energy(cpu::Frame& frame)
     {
         auto failure = std::current_exception();
         mf_.energy_available_ = false;
-        try
-        {
-            mf_.release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::FCI", [&] { mf_.release_backend_(); });
         std::rethrow_exception(failure);
     }
 }

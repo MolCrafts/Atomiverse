@@ -259,6 +259,26 @@ struct Session
     Session& operator=(const Session&) = delete;
 };
 
+// ── Release probe ───────────────────────────────────────────────────────────
+
+class FailingRelease : public cuda::Component
+{
+  public:
+    explicit FailingRelease(std::string label) : label_(std::move(label)) {}
+    [[nodiscard]] std::string name() const override { return label_; }
+    void launch(const cuda::LaunchContext& /*ctx*/) override {}
+    void destroy(const cuda::DestroyContext& /*ctx*/) override
+    {
+        ++destroys_;
+        throw std::runtime_error("release of " + label_);
+    }
+    [[nodiscard]] int destroys() const { return destroys_; }
+
+  private:
+    std::string label_;
+    int destroys_ = 0;
+};
+
 // ── Input-refresh probe ─────────────────────────────────────────────────────
 
 class InputProbe : public cuda::Component
@@ -888,6 +908,41 @@ TEST(Backend, PrepareRunRetriesAfterFailureWithoutLeakingIntent)
 }
 
 // ── refresh_inputs ──────────────────────────────────────────────────────────
+
+// Every release is attempted; the first failure is thrown and the others are
+// logged, not lost.
+TEST(Backend, ShutdownThrowsTheFirstFailureAndLogsTheOthers)
+{
+    cpu::Frame frame(1);
+    frame.span(kAtom_mass)[0] = 1;
+    FailingRelease a("probe_a");
+    FailingRelease b("probe_b");
+    Plan<cuda::Component> plan;
+    plan.kind = PhaseKind::MD;
+    plan.slots.push_back({slot_of(md::Phase::force), {{&a}, {&b}}});
+    cuda::Backend backend;
+    backend.init();
+    backend.load(plan);
+    backend.materialize(frame);
+    backend.build_components();
+    std::string thrown;
+    testing::internal::CaptureStdout();
+    try
+    {
+        backend.shutdown();
+    }
+    catch (const std::runtime_error& e)
+    {
+        thrown = e.what();
+    }
+    const std::string log = testing::internal::GetCapturedStdout();
+    EXPECT_EQ(a.destroys() + b.destroys(), 2);
+    ASSERT_TRUE(thrown == "release of probe_a" || thrown == "release of probe_b") << thrown;
+    const std::string other = thrown.back() == 'a' ? "release of probe_b" : "release of probe_a";
+    EXPECT_NE(log.find(other), std::string::npos) << log;
+    EXPECT_EQ(log.find(thrown), std::string::npos) << log;
+    EXPECT_EQ(backend.context().stream, nullptr);
+}
 
 TEST(Backend, RefreshInputsReusesStorageAndInvalidatesNumericEdits)
 {

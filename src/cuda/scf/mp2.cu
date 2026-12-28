@@ -18,6 +18,7 @@
 #include <string>
 #include <utility>
 
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -522,13 +523,7 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write, const cpu::scf::S
         const auto failure = std::current_exception();
         mf_->energy_available_ = false;
         device_.reset();
-        try
-        {
-            mf_->release_backend_();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::scf::MP2", [&] { mf_->release_backend_(); });
         std::rethrow_exception(failure);
     }
     return result_;

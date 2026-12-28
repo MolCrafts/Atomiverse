@@ -259,6 +259,7 @@ endif()
 set(ATOMIVERSE_SRCS
     # Cross-cutting core (logging registry, metrics)
     src/core/capture_ledger.cpp
+    src/core/cleanup.cpp
     # Grimme D3 reference tables shared by GPW, molecular D3(BJ), DFTB/xTB
     # and plane-wave D3.
     src/core/dispersion/dftd3_parameters.cpp

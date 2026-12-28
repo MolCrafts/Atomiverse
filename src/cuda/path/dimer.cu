@@ -1,3 +1,4 @@
+#include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/path/internal/dimer.h"
 #include "atomiverse/cuda/component/zero.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -638,13 +639,7 @@ BigInt Dimer::run(cpu::Frame& frame, BigInt max_iter)
     }
     catch (...)
     {
-        try
-        {
-            backend_->shutdown();
-        }
-        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-        {
-        }
+        ATV::detail::cleanup("cuda::path::Dimer", [&] { backend_->shutdown(); });
         built_plugins_.clear();
         throw;
     }
