@@ -122,7 +122,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
             nb::arg("comp"), nb::keep_alive<1, 2>())
         // DFTB2 leads with its Driver<scc::Phase> base, so its Component
         // base sits at a nonzero offset too: convert in C++, never through
-        // a Python inheritance cast (nanobind applies no base offset).
+        // a Python inheritance cast (which applies no base offset).
         .def(
             "set_evaluator",
             [](Handle& self, ATV::cpu::semiempirical::DFTB2& method) {
@@ -162,12 +162,12 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
                 ATV::cpu::task::internal::make_pair_lj_cut_coul_long(p));
         },
         nb::arg("comp"),
-        "Append the fused typed LJ + Ewald real-space evaluator (LAMMPS "
-        "lj/cut/coul/long). The real-space half of an Ewald split: build() "
-        "requires exactly one reciprocal-space partner (KSpacePME) at the "
-        "SAME alpha [1/A]. Needs a NeighborList whose cutoff is >= the "
-        "largest LJ / r^-4 / Coulomb cutoff, and a per-atom 'charge' column "
-        "[e] on the frame handed to run().");
+        "Append the fused typed LJ + Ewald real-space evaluator. The "
+        "real-space half of an Ewald split: build() requires exactly one "
+        "reciprocal-space partner (KSpacePME) at the SAME alpha [1/A]. Needs "
+        "a NeighborList whose cutoff is >= the largest LJ / r^-4 / Coulomb "
+        "cutoff, and a per-atom 'charge' column [e] on the frame handed to "
+        "run().");
 
     if constexpr (!Direct)
         ATV::python::bind_damped_pairs<false>(cls);
@@ -235,7 +235,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_kspace_pme"),
         [](Handle& self, const ATV::cpu::task::KSpacePmeParams& p) {
-            // Move-only (it owns FFTW plans): the prvalue goes straight into
+            // Move-only (it owns FFT plans): the prvalue goes straight into
             // the sink parameter, no named local to move from.
             self.set_categorical(
                 "set_evaluator", p,
@@ -293,9 +293,8 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
                                  ATV::cpu::AngleCosine{p.K});
         },
         nb::arg("comp"),
-        "Append the cosine angle evaluator V = K(1 + cos theta) (LAMMPS "
-        "`angle_style cosine`). Reads the frame's angle topology; K [eV] is "
-        "indexed by angle type.");
+        "Append the cosine angle evaluator V = K(1 + cos theta). Reads the "
+        "frame's angle topology; K [eV] is indexed by angle type.");
 
 #ifdef ATV_HAS_MD
     cls.def(
@@ -305,11 +304,11 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
                                  ATV::cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
         },
         nb::arg("comp"),
-        "Append a constant uniform electric field (LAMMPS `fix efield`): "
-        "F_i += q_i E with E in V/A, so F is eV/A for charges in e. Adds "
-        "U = -sum_i q_i E . r_i^u (unwrapped through the image flags) to the "
-        "energy and nothing to the virial. Reads the per-atom 'charge' "
-        "column; run() refuses a frame without one.");
+        "Append a constant uniform electric field: F_i += q_i E with E in "
+        "V/A, so F is eV/A for charges in e. Adds U = -sum_i q_i E . r_i^u "
+        "(unwrapped through the image flags) to the energy and nothing to "
+        "the virial. Reads the per-atom 'charge' column; run() refuses a "
+        "frame without one.");
 #endif
 
     cls.def(
@@ -347,10 +346,9 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         },
         nb::arg("comp"),
         "Append the Buckingham pair evaluator, U = A exp(-r/rho) - C/r^6, "
-        "shifted to zero at the cutoff (LAMMPS `pair_style buck` with "
-        "`pair_modify shift yes`). Single-type: one (A, rho, C) applies to "
-        "every pair. Mind the r -> 0 limit — the Born-Mayer wall is finite "
-        "while the -C/r^6 term is not, so Buckingham has a spurious "
+        "shifted to zero at the cutoff. Single-type: one (A, rho, C) applies "
+        "to every pair. Mind the r -> 0 limit — the Born-Mayer wall is "
+        "finite while the -C/r^6 term is not, so Buckingham has a spurious "
         "attractive collapse at very short range that Born's +D/r^8 term "
         "cures.");
 
@@ -361,14 +359,14 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
                                  ATV::cpu::task::internal::make_pair_born(p));
         },
         nb::arg("comp"),
-        "Append the Born-Mayer-Huggins pair evaluator, "
-        "U = A exp((sigma - r)/rho) - C/r^6 + D/r^8, shifted at the cutoff "
-        "(LAMMPS `pair_style born`) — the Fumi-Tosi short-range half of a "
-        "molten-salt model; add the Coulomb term as a separate evaluator.\n\n"
+        "Append the Born-Mayer-Huggins pair evaluator, U = A exp((sigma - "
+        "r)/rho) - C/r^6 + D/r^8, shifted at the cutoff — the Fumi-Tosi "
+        "short-range half of a molten-salt model; add the Coulomb term as a "
+        "separate evaluator.\n\n"
         "The table is keyed by FORCE-FIELD TYPE: the frame's per-atom type "
         "column is filled from the molpy `atoms.type_id` column (u64), not "
-        "from `atomic_number` (the species), and the keys are used as-is. "
-        "A frame without `type_id` is refused with a how-to.\n\n"
+        "from `atomic_number` (the species), and the keys are used as-is. A "
+        "frame without `type_id` is refused with a how-to.\n\n"
         "Every interacting type pair must be listed, and the table is "
         "symmetric in (i, j). An unlisted pair does NOT interact: Fumi-Tosi "
         "parameters are not Lorentz-Berthelot, so there is no mixing rule to "
@@ -376,8 +374,7 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         "zero.\n\n"
         "The seven sequences are one table seen column-wise and are "
         "transposed into coefficient rows HERE, so a length mismatch raises "
-        "ValueError from this call rather than from the PairBorn "
-        "constructor.");
+        "ValueError from this call rather than from the PairBorn constructor.");
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_pair_yukawa"),
@@ -461,10 +458,10 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
                                  ATV::cpu::ImproperHarmonic{p.K, p.chi0});
         },
         nb::arg("comp"),
-        "Append the harmonic improper-torsion evaluator, V = K(chi - chi0)^2 "
-        "(LAMMPS `improper_style harmonic`), where chi is the angle between "
-        "the two planes of the 4-tuple. Reads the frame's IMPROPER topology — "
-        "a separate block from `dihedrals`, holding the out-of-plane tuples "
-        "that keep a group planar (an sp2 centre, an aromatic ring); "
-        "parameters are indexed by improper type.");
+        "Append the harmonic improper-torsion evaluator, V = K(chi - "
+        "chi0)^2, where chi is the angle between the two planes of the "
+        "4-tuple. Reads the frame's IMPROPER topology — a separate block "
+        "from `dihedrals`, holding the out-of-plane tuples that keep a group "
+        "planar (an sp2 centre, an aromatic ring); parameters are indexed by "
+        "improper type.");
 }

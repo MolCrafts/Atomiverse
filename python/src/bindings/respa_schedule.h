@@ -15,7 +15,7 @@
 
 namespace ATV::python {
 
-/// @param loop `n1 ... n(N-1)` of `run_style respa N`.
+/// @param loop The `N - 1` loop factors `n1 ... n(N-1)` of N levels.
 /// @param levels Term name (bond, angle, dihedral, improper, pair, kspace)
 ///        to its level counted from 1 (innermost).
 /// @return The checked schedule.

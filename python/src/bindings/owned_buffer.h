@@ -7,7 +7,7 @@
 /// the next `run()` (`HessianResult`), a temporary (`GradientResult::forces`),
 /// or a live working frame that keeps evolving (`cpu::mc` columns). So every
 /// array crossing the boundary is a *copy* whose buffer numpy owns: allocate,
-/// copy element by element, attach an `nb::capsule` — nanobind's owner object,
+/// copy element by element, attach an `nb::capsule` — the owner object,
 /// a raw pointer plus the function that frees it, which numpy keeps alive as
 /// the array's base — and release the temporary owner to it. The buffer's
 /// lifetime then follows the array and nothing in the engine has to outlive

@@ -9,7 +9,7 @@
 // Only Python marshaling is shared: every operation invokes the concrete
 // method's public Frame boundary. No solver, parameters or runtime are copied.
 // DriverNode is a nonzero-offset base of these multiply inherited methods.
-// Nanobind cannot adjust that cast; mount them through concrete typed setters.
+// The binding cannot adjust that cast; mount them through concrete typed setters.
 template <class Method>
 void bind_nddo_method(nb::module_& m, const char* name, const char* device,
                       bool local_forces_in_launcher = false) {

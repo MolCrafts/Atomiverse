@@ -1,5 +1,5 @@
 /// @file python/src/bindings/units_binding.h
-/// @brief `set_units` / `units_style` on every bound driver (LAMMPS `units`).
+/// @brief `set_units` / `units_style` on every bound driver.
 #pragma once
 
 #include <nanobind/nanobind.h>
@@ -17,7 +17,7 @@ namespace ATV::python {
 
 /// @brief `style`, or — when None — `atomiverse.units_style()`, the style a
 ///        driver built without `units=` adopts (the Python `units` command).
-/// @throws nanobind::value_error on an unknown LAMMPS style name.
+/// @throws nanobind::value_error on an unknown style name.
 inline std::string resolve_units(const std::optional<std::string>& style) {
     std::string name = style
                            ? *style
@@ -32,8 +32,8 @@ inline std::string resolve_units(const std::optional<std::string>& style) {
     return name;
 }
 
-/// @brief Bind LAMMPS `units <style>` on a driver class.
-/// @param cls The nanobind class of the handle.
+/// @brief Bind the unit-style methods on a driver class.
+/// @param cls The bound class of the handle.
 /// @param driver_of `Handle& -> Driver&` (the driver that owns the style).
 /// @param guard `const Handle&, const char* setter` refusing after a run.
 template <class Class, class DriverOf, class Guard>
@@ -50,7 +50,7 @@ void bind_units(Class& cls, DriverOf driver_of, Guard guard) {
                }
            },
            nanobind::arg("style"),
-           "LAMMPS `units <style>` of this run: lj, real, metal, si, cgs, "
+           "Set the unit style of this run: lj, real, metal, si, cgs, "
            "electron, micro or nano (default lj). Every parameter, the "
            "timestep, temperatures and pressures use that style. Annotated "
            "Frames are converted on import and results restored to their "
@@ -60,7 +60,7 @@ void bind_units(Class& cls, DriverOf driver_of, Guard guard) {
             [driver_of](Handle& self) {
                 return std::string(driver_of(self).units().name());
             },
-            "LAMMPS `units` style of this run.");
+            "Unit style of this run.");
 }
 
 } // namespace ATV::python

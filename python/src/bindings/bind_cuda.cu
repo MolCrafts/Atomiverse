@@ -519,10 +519,9 @@ void bind_cuda_neighbor(nb::class_<Handle>& cls) {
 #endif
 #ifdef ATV_HAS_MD
 /// @brief `DihedralMultiHarmonicParams::Cn` (one sequence per type, k-th
-///        entry multiplying cos^k φ) as the CUDA kernel's five-coefficient
-///        rows (LAMMPS `dihedral_style multi/harmonic`: C1..C5 ↔ cos^0..4).
-///        Shorter rows are zero-padded; a cos^5 or higher term has no CUDA
-///        kernel and is refused.
+///        entry multiplying cos^k φ) as the CUDA kernel's five-coefficient rows
+///        (C1..C5 ↔ cos^0..4). Shorter rows are zero-padded; a cos^5 or higher
+///        term has no CUDA kernel and is refused.
 /// @throws std::invalid_argument for a row longer than five.
 std::vector<std::array<double, 5>>
 cuda_multi_harmonic_rows(const cpu::task::DihedralMultiHarmonicParams& p) {
@@ -532,8 +531,7 @@ cuda_multi_harmonic_rows(const cpu::task::DihedralMultiHarmonicParams& p) {
             throw std::invalid_argument(
                 "CUDA DihedralMultiHarmonic: dihedral type " + std::to_string(t)
                 + " has " + std::to_string(p.Cn[t].size())
-                + " coefficients; the CUDA kernel takes cos^0..cos^4 (five, "
-                  "LAMMPS multi/harmonic)");
+                + " coefficients; the CUDA kernel takes cos^0..cos^4 (five)");
         rows[t].fill(0.0);
         for (std::size_t k = 0; k < p.Cn[t].size(); ++k)
             rows[t][k] = p.Cn[t][k];
@@ -1155,11 +1153,11 @@ void bind_cuda(nb::module_& m) {
                     ATV::python::respa_schedule(std::move(loop), levels));
             },
             nb::arg("loop"), nb::arg("levels") = std::map<std::string, int>{},
-            "LAMMPS `run_style respa` on one GPU; same arguments and rules "
-            "as the CPU MD.set_respa. "
-            "Langevin acts at the outermost post_force with the outer "
-            "timestep. Use set_run_span for a ramp across runs. The first "
-            "run() rejects unsupported fixes such as standalone NoseHoover.")
+            "Multiple-timestep rRESPA on one GPU; same arguments and rules as "
+            "the CPU MD.set_respa. Langevin acts at the outermost post_force "
+            "with the outer timestep. Use set_run_span for a ramp across "
+            "runs. The first run() rejects unsupported fixes such as "
+            "standalone NoseHoover.")
         .def(
             "set_capture_buffer_bytes",
             [](CudaMdHandle& self, std::uint64_t bytes) {
@@ -1217,9 +1215,9 @@ void bind_cuda(nb::module_& m) {
                 }
             },
             nb::arg("integrator"),
-            "NoseHooverNH (LAMMPS FixNH: `fix npt`, or `fix nph` with tau_T "
-            "= 0): integrator, optional thermostat and barostat in one "
-            "Trotter step; replaces VelocityVerlet.")
+            "NoseHooverNH (NPT, or NPH with tau_T = 0): integrator, optional "
+            "thermostat and barostat in one Trotter step; replaces "
+            "VelocityVerlet.")
         .def(
             "set_integrator",
             [](CudaMdHandle& self, cuda::md::GearPC& integrator) {
@@ -1348,8 +1346,8 @@ void bind_cuda(nb::module_& m) {
             [](CudaMdHandle& self, const cpu::task::BondHarmonicParams& p) {
                 self.require_configurable();
                 // Same table convention as cpu::BondHarmonic: K[t], r0[t]
-                // indexed by the raw bond type_id (entry 0 unused for
-                // 1-based LAMMPS/molpy types).
+                // indexed by the raw bond type_id (entry 0 unused for 1-based
+                // types).
                 self.driver.set_bond(cuda::BondHarmonic{p.K, p.r0});
             },
             nb::arg("evaluator"))
@@ -1463,9 +1461,8 @@ void bind_cuda(nb::module_& m) {
                 self.driver.set_thermo(every, std::move(keywords));
             },
             nb::arg("every"), nb::arg("keywords") = std::vector<std::string>{},
-            "LAMMPS-style set_thermo(N) print cadence: steps 0, N, 2N, ... "
-            "and the last step of each run, the step column counting "
-            "completed steps.")
+            "Print cadence: steps 0, N, 2N, ... and the last step of each "
+            "run, the step column counting completed steps.")
 #ifdef ATV_HAS_IO
         .def(
             "set_record",

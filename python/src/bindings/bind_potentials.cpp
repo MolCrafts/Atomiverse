@@ -209,8 +209,8 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<LJTypeCoeff>(
         m, "LJTypeCoeff",
-        "One Lennard-Jones type-pair row (LAMMPS `pair_coeff i j eps sigma "
-        "[cut_lj]`), keyed by the frame's per-atom type value.")
+        "One Lennard-Jones type-pair row, keyed by the frame's per-atom type "
+        "value.")
         .def(
             "__init__",
             [](LJTypeCoeff* c, int type_i, int type_j, double epsilon,
@@ -363,11 +363,10 @@ void bind_potentials(nb::module_& m) {
             nb::arg("energy_shift") = true,
             "Construct with epsilon [energy], sigma [length], and cutoff "
             "[length].\n\n"
-            "s12, s13, s14 are the 1-2 / 1-3 / 1-4 pair weights (LAMMPS "
-            "special_bonds). 0 drops that shell, a weight in (0, 1] scales "
-            "that pair's energy and force. The default is (1, 1, 1). "
-            "energy_shift subtracts V(cutoff) per pair (LAMMPS pair_modify "
-            "shift); default on.")
+            "s12, s13, s14 are the 1-2 / 1-3 / 1-4 pair weights. 0 drops that "
+            "shell, a weight in (0, 1] scales that pair's energy and force. "
+            "The default is (1, 1, 1). energy_shift subtracts V(cutoff) per "
+            "pair; default on.")
         .def(
             "__init__",
             [](cpu::task::PairLJCutParams* p, std::vector<LJTypeCoeff> coeffs,
@@ -383,10 +382,9 @@ void bind_potentials(nb::module_& m) {
             "Per-type form: a list of LJTypeCoeff rows (types are the frame's "
             "force-field type, molpy atoms.type_id) and the global cutoff "
             "[length]. Unlisted pairs mix Lorentz-Berthelot (geometric "
-            "epsilon, "
-            "arithmetic sigma and cutoff, LAMMPS init_one); a type with no "
-            "diagonal row has no LJ site. With energy_shift (default on) "
-            "every pair is shifted at its own cutoff.")
+            "epsilon, arithmetic sigma and cutoff); a type with no diagonal "
+            "row has no LJ site. With energy_shift (default on) every pair is "
+            "shifted at its own cutoff.")
         .def(
             "set_r4_attraction",
             [](nb::object self, std::vector<R4TypeCoeff> rows) {
@@ -421,9 +419,8 @@ void bind_potentials(nb::module_& m) {
                 return self;
             },
             nb::arg("on"),
-            "LAMMPS `pair_modify tail yes`: add the analytic LJ tail energy "
-            "etail/V and pressure beyond each pair's cutoff (default off); "
-            "returns self.");
+            "Add the analytic LJ tail energy etail/V and pressure beyond "
+            "each pair's cutoff (default off); returns self.");
 
     nb::class_<cpu::PairLJExpand, cpu::Component>(
         m, "PairLJExpand",
@@ -514,8 +511,8 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::task::PairLJCutCoulLongParams>(
         m, "PairLJCutCoulLong",
-        "Fused typed Lennard-Jones + Ewald real-space Coulomb (LAMMPS "
-        "`pair_style lj/cut/coul/long`), on CPU and CUDA MD.\n\n"
+        "Fused typed Lennard-Jones + Ewald real-space Coulomb, on CPU and CUDA "
+        "MD.\n\n"
         "The real-space half of an Ewald split: the run must also install "
         "KSpacePME at the SAME alpha. Defaults match the C++ class: Amber "
         "special bonds (LJ 0/0/0.5, Coulomb 0/0/5/6) and LJ shifted at each "
@@ -529,9 +526,8 @@ void bind_potentials(nb::module_& m) {
             },
             nb::arg("coeffs"), nb::arg("alpha"), nb::arg("cutoff"),
             "Construct from LJTypeCoeff rows, the Ewald alpha [1/length] and "
-            "the "
-            "Coulomb (and global LJ) cutoff [length]. Unlisted pairs mix "
-            "Lorentz-Berthelot with arithmetic cutoffs (LAMMPS init_one).")
+            "the Coulomb (and global LJ) cutoff [length]. Unlisted pairs mix "
+            "Lorentz-Berthelot with arithmetic cutoffs.")
         .def(
             "set_special_bonds",
             [](nb::object self, double lj12, double lj13, double lj14,
@@ -547,7 +543,7 @@ void bind_potentials(nb::module_& m) {
             },
             nb::arg("lj12"), nb::arg("lj13"), nb::arg("lj14"), nb::arg("c12"),
             nb::arg("c13"), nb::arg("c14"),
-            "LAMMPS `special_bonds lj a b c coul d e f`; returns self.")
+            "Set the 1-2 / 1-3 / 1-4 LJ and Coulomb weights; returns self.")
         .def(
             "set_special_bonds_amber",
             [](nb::object self) {
@@ -558,7 +554,7 @@ void bind_potentials(nb::module_& m) {
                 p.c14 = 5.0 / 6.0;
                 return self;
             },
-            "LAMMPS `special_bonds amber` (the default); returns self.")
+            "Set the Amber 1-4 weights (the default); returns self.")
         .def(
             "set_force_switch",
             [](nb::object self, double inner) {
@@ -568,8 +564,8 @@ void bind_potentials(nb::module_& m) {
                 return self;
             },
             nb::arg("inner"),
-            "GROMACS force switch of the LJ term from inner [length] to each "
-            "pair's LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
+            "Force switch of the LJ term from inner [length] to each pair's "
+            "LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
             "Incompatible with set_tail_correction. Returns self.")
         .def(
             "set_energy_shift",
@@ -579,7 +575,8 @@ void bind_potentials(nb::module_& m) {
                 return self;
             },
             nb::arg("on"),
-            "LAMMPS `pair_modify shift` (default on); returns self.")
+            "Shift the LJ energy to zero at the cutoff (default on); returns "
+            "self.")
         .def(
             "set_r4_attraction",
             [](nb::object self, std::vector<R4TypeCoeff> rows) {
@@ -607,9 +604,8 @@ void bind_potentials(nb::module_& m) {
                 return self;
             },
             nb::arg("on"),
-            "LAMMPS `pair_modify tail yes`: add the analytic LJ tail energy "
-            "etail/V and pressure beyond each pair's own LJ cutoff (default "
-            "off); returns self.");
+            "Add the analytic LJ tail energy etail/V and pressure beyond "
+            "each pair's own LJ cutoff (default off); returns self.");
 
     auto soft_properties = [](auto& cls) {
         using Params = typename std::decay_t<decltype(cls)>::Type;
@@ -668,16 +664,16 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::PairBuckParams>(
         m, "PairBuck",
         "Buckingham pair potential U = A exp(-r/rho) - C/r^6, shifted at the "
-        "cutoff (LAMMPS `pair_style buck` with `pair_modify shift yes`).\n\n"
+        "cutoff .\n\n"
         "The two terms are the two physical effects of a closed-shell pair. "
         "The Born-Mayer exponential is Pauli repulsion — the energy cost of "
         "forcing two filled electron clouds to overlap, falling off over the "
         "softness length rho. The -C/r^6 term is London dispersion, the "
         "attraction between the instantaneous dipoles two polarizable atoms "
         "induce in each other.\n\n"
-        "Single-type: one (A, rho, C) applies to every pair. Mind the short-"
-        "range limit — the Born-Mayer wall is finite while -C/r^6 is not, so "
-        "Buckingham has a spurious attractive collapse as r -> 0 that "
+        "Single-type: one (A, rho, C) applies to every pair. Mind the "
+        "short-range limit — the Born-Mayer wall is finite while -C/r^6 is "
+        "not, so Buckingham has a spurious attractive collapse as r -> 0 that "
         "PairBorn's +D/r^8 term cures.")
         .def(
             "__init__",
@@ -693,14 +689,14 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::PairBornParams>(
         m, "PairBorn",
         "Born-Mayer-Huggins pair table U = A exp((sigma - r)/rho) - C/r^6 + "
-        "D/r^8 (LAMMPS `pair_style born`), shifted at the cutoff unless "
-        "energy_shift=False — the Fumi-Tosi short-range half of a "
-        "molten-salt model. Add the Coulomb term as a separate evaluator. "
-        "Tosi-Fumi tables write the r^-8 term as -D/r^8, so pass -D.\n\n"
+        "D/r^8, shifted at the cutoff unless energy_shift=False — the "
+        "Fumi-Tosi short-range half of a molten-salt model. Add the Coulomb "
+        "term as a separate evaluator. Tosi-Fumi tables write the r^-8 term as "
+        "-D/r^8, so pass -D.\n\n"
         "The table is per TYPE PAIR and the keys are FORCE-FIELD TYPES: the "
-        "frame's per-atom type column is filled from the molpy "
-        "`atoms.type_id` column (u64), not from `atomic_number` (the "
-        "species), and the keys are used as-is.\n\n"
+        "frame's per-atom type column is filled from the molpy `atoms.type_id` "
+        "column (u64), not from `atomic_number` (the species), and the keys "
+        "are used as-is.\n\n"
         "Every interacting pair must be listed, and the table is symmetric in "
         "(i, j). An unlisted pair does NOT interact: Fumi-Tosi parameters are "
         "not Lorentz-Berthelot, so there is no mixing rule to fall back on.")
@@ -723,9 +719,8 @@ void bind_potentials(nb::module_& m) {
             nb::arg("energy_shift") = true,
             "Construct from PARALLEL sequences, one entry per table row: "
             "type_i / type_j (force-field types, atoms.type_id), A [energy], "
-            "rho [length], sigma [length], "
-            "C [energy*length^6], D [energy*length^8], plus the one shared "
-            "cutoff [length].\n\n"
+            "rho [length], sigma [length], C [energy*length^6], D "
+            "[energy*length^8], plus the one shared cutoff [length].\n\n"
             "All seven sequences are one table seen column-wise and must have "
             "the same length. A single-type model is one row, e.g. "
             "type_i=[18], type_j=[18], A=[1000.0], ...\n\n"
@@ -734,8 +729,8 @@ void bind_potentials(nb::module_& m) {
             "is installed, so a length mismatch raises ValueError from "
             "MD.set_evaluator(...), not from here — the same arrangement as "
             "XYZ and MD.set_record(...).\n\n"
-            "energy_shift: LAMMPS `pair_modify shift` — subtract U(r_c) per "
-            "pair (default True; forces are unaffected).")
+            "energy_shift: subtract U(r_c) per pair (default True; forces are "
+            "unaffected).")
         .def(
             "set_tail_correction",
             [](nb::object self, bool on) {
@@ -743,9 +738,9 @@ void bind_potentials(nb::module_& m) {
                 return self;
             },
             nb::arg("on"),
-            "LAMMPS `pair_modify tail yes`: add the analytic homogeneous-fluid "
-            "tail energy and pressure beyond the cutoff for every type pair "
-            "(default off); returns self.");
+            "Add the analytic homogeneous-fluid tail energy and pressure "
+            "beyond the cutoff for every type pair (default off); returns "
+            "self.");
 
     nb::class_<cpu::task::PairYukawaParams>(
         m, "PairYukawa",
@@ -946,8 +941,8 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::ImproperHarmonicParams>(
         m, "ImproperHarmonic",
         "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "
-        "[-pi, pi] and unwrapped displacement. LAMMPS "
-        "`improper_style harmonic` uses the unsigned angle.\n\n"
+        "[-pi, pi] and unwrapped displacement. Conventions with an unsigned "
+        "angle differ for chi0 != 0.\n\n"
         "Reads the frame's IMPROPER topology — a separate block from "
         "`dihedrals`, holding the out-of-plane tuples that keep a group "
         "planar (an sp2 centre, an aromatic ring).")
@@ -975,21 +970,20 @@ void bind_potentials(nb::module_& m) {
                  "charges and a neighbor list. Includes isolated self energy.");
     };
     damped.template operator()<cpu::PairCoulDSF>(
-        "PairCoulDSF", "Damped shifted force Coulomb (LAMMPS coul/dsf), "
-                       "including self energy.");
+        "PairCoulDSF", "Damped shifted force Coulomb, including self energy.");
     damped.template operator()<cpu::PairCoulWolf>(
-        "PairCoulWolf", "Wolf Coulomb (LAMMPS coul/wolf), with independent "
-                        "shifts and self energy.");
+        "PairCoulWolf", "Wolf Coulomb, with independent shifts and self "
+                        "energy.");
 
     nb::class_<cpu::task::PairCoulCutParams>(
         m, "PairCoulCut",
-        "Truncated Coulomb pair style (LAMMPS `pair_style coul/cut`).\n\n"
-        "The bare q_i q_j / r sum over the neighbor list, hard-cut at "
-        "cutoff. It is self-contained: unlike CoulLong it takes no "
-        "reciprocal-space partner, so it is the whole electrostatic model of "
-        "the run that installs it. Charges come from the per-atom 'charge' "
-        "column [e] of the molpy.Frame; a frame without that column is "
-        "rejected by run() instead of being read as neutral.")
+        "Truncated Coulomb pair style.\n\n"
+        "The bare q_i q_j / r sum over the neighbor list, hard-cut at cutoff. "
+        "It is self-contained: unlike CoulLong it takes no reciprocal-space "
+        "partner, so it is the whole electrostatic model of the run that "
+        "installs it. Charges come from the per-atom 'charge' column [e] of "
+        "the molpy.Frame; a frame without that column is rejected by run() "
+        "instead of being read as neutral.")
         .def(
             "__init__",
             [](cpu::task::PairCoulCutParams* p, double cutoff, double s12,
@@ -1003,17 +997,16 @@ void bind_potentials(nb::module_& m) {
             },
             nb::arg("cutoff"), nb::arg("s12") = 1.0, nb::arg("s13") = 1.0,
             nb::arg("s14") = 1.0, nb::arg("coulomb") = nb::none(),
-            "Construct with the real-space cutoff [length]. The neighbor list "
-            "must be built with a cutoff >= this value. s12, s13, s14 are the "
-            "1-2 / 1-3 / 1-4 Coulomb weights (LAMMPS special_bonds coul). "
-            "coulomb is the constant k in k q_i q_j / r, in the run's units; "
-            "None (default) uses the run's qqrd2e, as LAMMPS coul/cut does "
-            "(real: 332.06371, metal: 14.399645, lj: 1).");
+            "Construct with the real-space cutoff [length]. The neighbor "
+            "list must be built with a cutoff >= this value. s12, s13, s14 "
+            "are the 1-2 / 1-3 / 1-4 Coulomb weights. coulomb is the "
+            "constant k in k q_i q_j / r, in the run's units; None (default) "
+            "uses the run's Coulomb constant (real: 332.06371, metal: "
+            "14.399645, lj: 1).");
 
     nb::class_<cpu::task::ImproperCvffParams>(
         m, "ImproperCvff",
-        "Amber/GAFF improper torsion V = K(1 + d cos(n phi)), d = +/-1 "
-        "(LAMMPS improper_style cvff).")
+        "Amber/GAFF improper torsion V = K(1 + d cos(n phi)), d = +/-1.")
         .def(
             "__init__",
             [](cpu::task::ImproperCvffParams* p, std::vector<double> K,
@@ -1028,8 +1021,7 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::task::CoulLongParams>(
         m, "CoulLong",
-        "Real-space half of an Ewald/PME split (LAMMPS `pair_style "
-        "coul/long`).\n\n"
+        "Real-space half of an Ewald/PME split.\n\n"
         "Sums erfc(alpha r) q_i q_j / r over the neighbor list; the "
         "complementary smooth part is summed in reciprocal space by the "
         "matched KSpacePME evaluator of the same run. alpha is therefore not "
@@ -1045,17 +1037,15 @@ void bind_potentials(nb::module_& m) {
             nb::arg("alpha"), nb::arg("cutoff"), nb::arg("s12") = 1.0,
             nb::arg("s13") = 1.0, nb::arg("s14") = 1.0,
             "s12, s13 and s14 weight the full Coulomb interaction for pairs "
-            "one, two and three bonds apart inside the cutoff. "
-            "Construct with the Ewald splitting parameter alpha [1/length] — "
-            "which must equal the KSpacePME alpha — and the real-space "
-            "cutoff [length]. The neighbor list must be built with a cutoff >= "
-            "this value.\n\n"
-            "alpha sets where the split between the two halves falls: "
-            "larger alpha screens the real-space term harder and moves work "
-            "out of the neighbor-list sum into the reciprocal one. The "
-            "LAMMPS rule of thumb is alpha ~ 3.5 / cutoff, at which the "
-            "screened pair term has fallen to erfc(3.5) ~ 7e-7 of the bare "
-            "one at the cutoff.");
+            "one, two and three bonds apart inside the cutoff. Construct with "
+            "the Ewald splitting parameter alpha [1/length] — which must equal "
+            "the KSpacePME alpha — and the real-space cutoff [length]. The "
+            "neighbor list must be built with a cutoff >= this value.\n\n"
+            "alpha sets where the split between the two halves falls: larger "
+            "alpha screens the real-space term harder and moves work out of "
+            "the neighbor-list sum into the reciprocal one. The rule of "
+            "thumb is alpha ~ 3.5 / cutoff, at which the screened pair term "
+            "has fallen to erfc(3.5) ~ 7e-7 of the bare one at the cutoff.");
 
 #ifdef ATV_HAS_KSPACE
     using longrange::LJMix;
@@ -1094,13 +1084,12 @@ void bind_potentials(nb::module_& m) {
         "(1995)).\n\n"
         "Rather than a direct O(N^2) double sum, each charge is spread onto "
         "nearby points of a mesh with B-spline weights, the mesh is "
-        "Fourier-transformed (FFT), multiplied point-by-point by an "
-        "influence function fixed by the cell, alpha and order, and "
-        "transformed back — O(N log N). It is not a Hamiltonian on its own: "
-        "install it together with CoulLong at the SAME alpha, or build() "
-        "raises.\n\n"
-        "This type exists only in an extension built with "
-        "ATV_BUILD_KSPACE=ON (the solver needs FFTW3).")
+        "Fourier-transformed (FFT), multiplied point-by-point by an influence "
+        "function fixed by the cell, alpha and order, and transformed back — "
+        "O(N log N). It is not a Hamiltonian on its own: install it together "
+        "with CoulLong at the SAME alpha, or build() raises.\n\n"
+        "This type exists only in an extension built with ATV_BUILD_KSPACE=ON "
+        "(the solver needs an FFT library).")
         .def(
             "__init__",
             [](cpu::task::KSpacePmeParams* p, double alpha, double grid_spacing,
@@ -1122,19 +1111,17 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::task::KSpacePppmParams>(
         m, "KSpacePPPM",
-        "Reciprocal-space half of an Ewald split evaluated as "
-        "Hockney-Eastwood PPPM with ik differentiation, the LAMMPS "
-        "`pppm` default (`differentiation_flag = 0`).\n\n"
-        "Charge is spread with cardinal B-splines on the LAMMPS centred "
-        "stencil (for odd orders the nearest grid point is the centre; smooth "
-        "PME's one-sided stencil sits half a cell away). The mesh "
-        "is multiplied by the ik Green's function G(k) (alias sum, not the "
-        "Essmann Euler modulus), the energy is coulomb/(2V) * |rho|^2 * G, "
-        "and the force is q times the Cartesian field i*k*V gathered with "
-        "the spreading weights. Install it with CoulLong at the SAME alpha. "
-        "It is not carried by the MPI task wire.\n\n"
-        "This type exists only in an extension built with "
-        "ATV_BUILD_KSPACE=ON.")
+        "Reciprocal-space half of an Ewald split evaluated as Hockney-Eastwood "
+        "PPPM with ik differentiation.\n\n"
+        "Charge is spread with cardinal B-splines on a centred stencil (for "
+        "odd orders the nearest grid point is the centre; smooth PME's "
+        "one-sided stencil sits half a cell away). The mesh is multiplied by "
+        "the ik Green's function G(k) (alias sum, not the Essmann Euler "
+        "modulus), the energy is coulomb/(2V) * |rho|^2 * G, and the force is "
+        "q times the Cartesian field i*k*V gathered with the spreading "
+        "weights. Install it with CoulLong at the SAME alpha. It is not "
+        "carried by the MPI task wire.\n\n"
+        "This type exists only in an extension built with ATV_BUILD_KSPACE=ON.")
         .def(
             "__init__",
             [](cpu::task::KSpacePppmParams* p, double alpha,
@@ -1154,12 +1141,10 @@ void bind_potentials(nb::module_& m) {
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
-            "Rounded "
-            "to sizes whose factors are 2, 3 and 5.\n"
+            "Rounded to sizes whose factors are 2, 3 and 5.\n"
             "  order         B-spline order [count, 3..12; default 6].\n"
-            "  mesh          explicit (K0, K1, K2) grid points (LAMMPS "
-            "kspace_modify mesh); overrides grid_spacing. Raised to 2-3-5 "
-            "sizes and to at least order + 1.")
+            "  mesh          explicit (K0, K1, K2) grid points; overrides "
+            "grid_spacing. Raised to 2-3-5 sizes and to at least order + 1.")
         .def_static(
             "from_accuracy",
             [](nb::object frame_obj, double accuracy, double cutoff, int order,
@@ -1188,10 +1173,9 @@ void bind_potentials(nb::module_& m) {
                 if (mesh)
                     for (int d = 0; d < 3; ++d)
                         req.mesh[d] = (*mesh)[d];
-                // The run's LAMMPS row: two_charge and qqrd2e of PPPM::init.
+                // The charge and Coulomb constants of the run's unit style.
                 // No `units=`: the style new drivers adopt
-                // (atomiverse.units_style(), LAMMPS `units`), never a fixed
-                // one.
+                // (atomiverse.units_style()), never a fixed one.
                 req.unit_system =
                     units::from_style(ATV::python::resolve_units(units_style));
                 const auto r = longrange::pppm_from_accuracy(req);
@@ -1201,20 +1185,16 @@ void bind_potentials(nb::module_& m) {
             nb::arg("frame"), nb::arg("accuracy"), nb::arg("cutoff"),
             nb::arg("order") = 6, nb::arg("alpha") = nb::none(),
             nb::arg("mesh") = nb::none(), nb::arg("units") = nb::none(),
-            "LAMMPS `kspace_style pppm <accuracy>` for this frame: alpha "
-            "and mesh from the relative RMS force accuracy, the real-space "
-            "Coulomb cutoff, the cell and the charges (PPPM::init: "
-            "set_grid_global + adjust_gewald). two_charge and qqrd2e come "
-            "from `units`, the LAMMPS style of the run that will use the "
-            "result (pass the driver's units_style; None takes "
-            "atomiverse.units_style(), the style a driver built without "
-            "units= adopts). "
-            "The mesh counts stay fixed after this call. A later cell change "
-            "rebuilds the Green's function only (PPPM::setup), and does not "
-            "call set_grid_global. `alpha` / `mesh` fix one of them "
-            "(kspace_modify gewald / mesh). Install CoulLong(p.alpha, "
-            "cutoff) with the result; the same parameters run on CPU and "
-            "CUDA.")
+            "Choose alpha and mesh for this frame from the relative RMS force "
+            "accuracy, the real-space Coulomb cutoff, the cell and the "
+            "charges. The charge and Coulomb constants come from `units`, the "
+            "unit style of the run that will use the result (pass the "
+            "driver's units_style; None takes atomiverse.units_style(), the "
+            "style a driver built without units= adopts). The mesh counts "
+            "stay fixed after this call. A later cell change rebuilds the "
+            "Green's function only and does not choose the mesh again. "
+            "`alpha` / `mesh` fix one of them. Install CoulLong(p.alpha, "
+            "cutoff) with the result; the same parameters run on CPU and CUDA.")
         .def_ro("alpha", &cpu::task::KSpacePppmParams::alpha,
                 "Ewald alpha [1/length].")
         .def_ro("grid_spacing", &cpu::task::KSpacePppmParams::grid_spacing,
@@ -1254,13 +1234,12 @@ void bind_potentials(nb::module_& m) {
     nb::class_<cpu::task::KSpaceEwaldParams>(
         m, "KSpaceEwald",
         "Reciprocal-space half of an Ewald split evaluated as the direct "
-        "k-space sum (LAMMPS `kspace_style ewald`), conducting (tinfoil) "
-        "boundary: E = coulomb (2 pi / V) sum_{k != 0} exp(-k^2 / 4 alpha^2) "
-        "/ k^2 |S(k)|^2 plus the self and net-charge terms. O(N k) and "
-        "FFT-free, so it exists in every build; it also supplies the "
-        "curvature the configurational temperature needs (KSpacePME and "
-        "KSpacePPPM do not). Install it with CoulLong at the SAME alpha. "
-        "It is not carried by the MPI task wire.")
+        "k-space sum, conducting (tinfoil) boundary: E = coulomb (2 pi / V) "
+        "sum_{k != 0} exp(-k^2 / 4 alpha^2) / k^2 |S(k)|^2 plus the self and "
+        "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
+        "it also supplies the curvature the configurational temperature needs "
+        "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
+        "SAME alpha. It is not carried by the MPI task wire.")
         .def(
             "__init__",
             [](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy) {
@@ -1278,8 +1257,8 @@ void bind_potentials(nb::module_& m) {
             "1e-5).")
         .def_static("recommend_alpha", &cpu::KSpaceEwald::recommend_alpha,
                     nb::arg("cutoff"), nb::arg("accuracy") = 1e-5,
-                    "LAMMPS heuristic alpha = (1.35 - 0.15 ln accuracy) / "
-                    "cutoff [1/length].")
+                    "Heuristic alpha = (1.35 - 0.15 ln accuracy) / cutoff "
+                    "[1/length].")
         .def_ro("alpha", &cpu::task::KSpaceEwaldParams::alpha,
                 "Ewald alpha [1/length].")
         .def_ro("accuracy", &cpu::task::KSpaceEwaldParams::accuracy,
@@ -1294,7 +1273,7 @@ void bind_potentials(nb::module_& m) {
             },
             nb::arg("cutoff"), nb::arg("skin") = double(-1),
             "Construct with cutoff and optional skin distance, in the run's "
-            "length unit. Without a skin the run's LAMMPS units default "
+            "length unit. Without a skin the default of the run's unit style "
             "applies (lj 0.3, real/metal/electron 2.0, si 0.001, "
             "cgs/micro/nano 0.1).");
 
@@ -1316,7 +1295,7 @@ void bind_potentials(nb::module_& m) {
             "Construct with force constants K [energy/length^2] and "
             "equilibrium distances r0 [length]. Entry t is used for bonds "
             "whose `bonds` block `type_id` equals t (the raw id, no offset): "
-            "1-based ids (LAMMPS data, molpy readers) leave entry 0 unused "
+            "1-based ids (data files, molpy readers) leave entry 0 unused "
             "but it must be present. CPU and CUDA alike.");
 
     nb::class_<cpu::task::AngleHarmonicParams>(
@@ -1338,8 +1317,8 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",
-        "LAMMPS cosine/squared, K (cos(theta) - cos(theta0))^2. "
-        "Supply K in run energy units and theta0 in radians per angle type.")
+        "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "
+        "theta0 in radians per angle type.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"),
              nb::arg("theta0"));
     nb::class_<cpu::AngleCharmm, cpu::Component>(
@@ -1362,8 +1341,7 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::task::AngleCosineParams>(
         m, "AngleCosine",
-        "Cosine angle potential V = K(1 + cos theta) (LAMMPS `angle_style "
-        "cosine`).\n\n"
+        "Cosine angle potential V = K(1 + cos theta).\n\n"
         "Minimal at theta = pi: the bending stiffness of a semiflexible "
         "Kremer-Grest chain. There is no equilibrium-angle parameter.")
         .def(
@@ -1377,10 +1355,9 @@ void bind_potentials(nb::module_& m) {
 
     nb::class_<cpu::task::DihedralMultiHarmonicParams>(
         m, "DihedralMultiHarmonic",
-        "Multi-harmonic (Ryckaert-Bellemans) dihedral potential "
-        "V = sum_n C_n cos^n(phi), where phi is the torsion angle about the "
-        "central bond of the 4-tuple (LAMMPS `dihedral_style "
-        "multi/harmonic`).")
+        "Multi-harmonic (Ryckaert-Bellemans) dihedral potential V = sum_n C_n "
+        "cos^n(phi), where phi is the torsion angle about the central bond of "
+        "the 4-tuple.")
         .def(
             "__init__",
             [](cpu::task::DihedralMultiHarmonicParams* p,
@@ -1388,12 +1365,11 @@ void bind_potentials(nb::module_& m) {
                 new (p) cpu::task::DihedralMultiHarmonicParams{std::move(Cn)};
             },
             nb::arg("Cn"),
-            "Construct with the coefficients Cn [energy] — one inner sequence "
-            "per dihedral type, its k-th entry multiplying cos^k(phi). Row t "
-            "is used for dihedrals whose `dihedrals` block `type_id` equals t "
-            "(the raw id, no offset): 1-based ids leave row 0 unused but it "
-            "must be present. Supply a row for every referenced raw ID. "
-            "Empty and all-zero rows contribute zero. The CUDA kernel "
-            "takes at most five entries "
-            "(cos^0..cos^4, LAMMPS multi/harmonic).");
+            "Construct with the coefficients Cn [energy] — one inner "
+            "sequence per dihedral type, its k-th entry multiplying "
+            "cos^k(phi). Row t is used for dihedrals whose `dihedrals` block "
+            "`type_id` equals t (the raw id, no offset): 1-based ids leave "
+            "row 0 unused but it must be present. Supply a row for every "
+            "referenced raw ID. Empty and all-zero rows contribute zero. The "
+            "CUDA kernel takes at most five entries (cos^0..cos^4).");
 }

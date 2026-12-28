@@ -113,7 +113,7 @@ struct McHandle {
         : McHandle(std::make_unique<cpu::mc::MC>(temperature, seed), units) {}
 
     // A live chain owns a frame the driver points at and components that were
-    // built against it; neither copies nor moves meaningfully, and nanobind
+    // built against it; neither copies nor moves meaningfully, and the binding
     // probes both traits. Deleting them keeps the probes honest.
     McHandle(const McHandle&) = delete;
     McHandle& operator=(const McHandle&) = delete;

@@ -154,10 +154,9 @@ void require_local_profile() {
 /// Bound MD driver + TaskSpec mirror of its registrations.
 struct MdHandle {
     // Ramping components the handle owns so `run()` can hand them their run
-    // span (LAMMPS `update->beginstep`/`endstep`), exactly as the launcher
-    // path gets it from the task materializer. Declared BEFORE `driver`:
-    // members are destroyed in reverse declaration order, so a borrowed
-    // component outlives the driver that references it.
+    // span, exactly as the launcher path gets it from the task materializer.
+    // Declared BEFORE `driver`: members are destroyed in reverse declaration
+    // order, so a borrowed component outlives the driver that references it.
     std::optional<cpu::md::NoseHooverNH> npt_owned;
     std::vector<std::unique_ptr<cpu::md::FixLangevin>> langevin_owned;
 #ifdef ATV_HAS_IO
@@ -204,7 +203,7 @@ struct MdHandle {
                   "configuration.");
     }
 
-    // Borrow a live component/node; nanobind keeps its Python owner alive.
+    // Borrow a live component/node; keep_alive keeps its Python owner alive.
     template <typename Evaluator>
     void set_local_evaluator(Evaluator& evaluator, const char* name,
                              bool coulomb = false) {
@@ -229,7 +228,7 @@ struct MdHandle {
         driver.set_evaluator(std::move(comp));
     }
 
-    /// @brief LAMMPS `run_style respa`; single rank, so not mirrored into
+    /// @brief Multiple-timestep rRESPA; single rank, so not mirrored into
     ///        the MPI task payload.
     void set_respa_(std::vector<int> loop,
                     const std::map<std::string, int>& levels) {
@@ -442,7 +441,7 @@ struct MdHandle {
 #ifdef ATV_HAS_KSPACE
         else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams>
                            || std::is_same_v<P, cpu::task::KSpacePppmParams>)
-            // Move-only (it owns FFTW plans), so the component arrives here
+            // Move-only (it owns FFT plans), so the component arrives here
             // already moved from the setter's prvalue.
             driver.set_evaluator(std::move(comp));
 #endif
@@ -455,7 +454,7 @@ struct MdHandle {
 #ifdef ATV_HAS_PW
         else if constexpr (std::is_same_v<P, cpu::task::PWParams>)
             // Plane-wave DFT is the other force source that makes the loop
-            // Born-Oppenheimer; move-only (it owns FFTW plans), so the
+            // Born-Oppenheimer; move-only (it owns FFT plans), so the
             // component arrives here already moved from the setter.
             driver.set_evaluator(std::move(comp));
 #endif
@@ -634,15 +633,14 @@ struct MdHandle {
     /// @brief One `run()` without the launcher.
     ///
     /// Consecutive calls on the molpy.Frame the previous one returned,
-    /// unedited, extend ONE trajectory (`cpu::md::MD::run` continuation,
-    /// LAMMPS `run N pre no`): the integrator history and thermostat
-    /// variables, the step count and the recorders' step axis carry over,
-    /// as on CUDA. An edit to that frame (positions, velocities, charges,
-    /// cell, population) reaches the engine frame as an input change, and
-    /// the components that depend on it restart (`invalidate_inputs`).
-    /// Another molpy.Frame is an independent simulation. A ramp span is
-    /// `set_run_span`'s, else that of the run that starts a trajectory; a
-    /// later chunk continues it (the CUDA handle's rule).
+    /// unedited, extend ONE trajectory (`cpu::md::MD::run` continuation): the
+    /// integrator history and thermostat variables, the step count and the
+    /// recorders' step axis carry over, as on CUDA. An edit to that frame
+    /// (positions, velocities, charges, cell, population) reaches the engine
+    /// frame as an input change, and the components that depend on it restart
+    /// (`invalidate_inputs`). Another molpy.Frame is an independent simulation.
+    /// A ramp span is `set_run_span`'s, else that of the run that starts a
+    /// trajectory; a later chunk continues it (the CUDA handle's rule).
     void run_local_(nb::object frame_obj, std::int64_t n_steps) {
         auto frame = borrow_molpy_frame(frame_obj);
         if (charging_work)
@@ -826,7 +824,7 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("angle_type"), nb::arg("distance_13"));
 
-    nb::enum_<md::Phase>(m, "Phase", "MD phase sequence (LAMMPS-style).")
+    nb::enum_<md::Phase>(m, "Phase", "MD phase sequence.")
         .value("initial_integrate", md::Phase::initial_integrate)
         .value("pre_force", md::Phase::pre_force)
         .value("force", md::Phase::force)
@@ -857,15 +855,13 @@ void bind_md(nb::module_& m) {
 
     nb::class_<ATV::md::NvtSllodSpec>(
         m, "NvtSllod",
-        "NVT SLLOD integrator (LAMMPS `fix nvt/sllod` + `fix deform` ERATE, "
-        "`remap v`).\n\n"
+        "NVT SLLOD integrator at a constant engineering strain rate.\n\n"
         "Replaces VelocityVerlet and thermostats peculiar velocities itself. "
-        "Do not add NoseHoover or Langevin beside it. `direction` is the "
-        "Voigt index 0..5: x, y, z, yz, xz, xy. `rate` is the engineering "
-        "strain rate [1/time]. The strain clock is internal and restarts when "
-        "the driver is built again. `tchain` is the Nose-Hoover chain "
-        "length (LAMMPS `tchain`; `fix nvt/sllod` defaults it to 1). A tilt "
-        "beyond half its box length flips the cell (LAMMPS `flip yes`).\n\n"
+        "Do not add NoseHoover or Langevin beside it. `direction` is the Voigt "
+        "index 0..5: x, y, z, yz, xz, xy. `rate` is the engineering strain "
+        "rate [1/time]. The strain clock is internal and restarts when the "
+        "driver is built again. `tchain` is the Nose-Hoover chain length "
+        "(default 1). A tilt beyond half its box length flips the cell.\n\n"
         "This record is not part of the MPI task payload. `MD.run` under the "
         "launcher rejects it.")
         .def(
@@ -877,8 +873,8 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("temperature"), nb::arg("tau"), nb::arg("dt"),
             nb::arg("rate"), nb::arg("direction"), nb::arg("tchain") = 1,
-            "temperature [temperature], tau [time] (LAMMPS Tdamp), dt [time], "
-            "engineering rate [1/time], direction 0..5, chain length tchain.");
+            "temperature [temperature], tau [time], dt [time], engineering "
+            "rate [1/time], direction 0..5, chain length tchain.");
 
     ATV::python::bind_charging_work<cpu::electrodes::ChargingWork>(
         m, "ChargingWork", "cpu");
@@ -914,16 +910,13 @@ void bind_md(nb::module_& m) {
 
     nb::class_<cpu::task::FixEfieldParams>(
         m, "FixEfield",
-        "Constant uniform electric field (LAMMPS `fix efield Ex Ey Ez`, "
-        "run units).\n\n"
+        "Constant uniform electric field (run units).\n\n"
         "A force source for MD.set_evaluator on CPU and CUDA: F_i += q_i E, "
         "with E in the run's electric-field unit (V/A for units real and "
-        "metal). "
-        "The energy U = -sum_i q_i E . r_i^u uses unwrapped coordinates "
-        "r^u = r + H n through the frame's image flags (LAMMPS fsum[0]); it "
-        "drifts by the work the field does on migrating ions and is not a "
-        "bounded potential under PBC. No virial is added (LAMMPS "
-        "`fix_modify virial` is off by default). Needs a per-atom 'charge' "
+        "metal). The energy U = -sum_i q_i E . r_i^u uses unwrapped "
+        "coordinates r^u = r + H n through the frame's image flags; it drifts "
+        "by the work the field does on migrating ions and is not a bounded "
+        "potential under PBC. No virial is added. Needs a per-atom 'charge' "
         "column [charge].")
         .def(
             "__init__",
@@ -1454,8 +1447,8 @@ void bind_md(nb::module_& m) {
             nb::arg("temperature"), nb::arg("seed"),
             "Construct with target temperature [temperature] and RNG seed.");
 
-    nb::class_<cpu::task::NoseHooverParams>(
-        m, "NoseHoover", "Nose-Hoover thermostat (LAMMPS `fix nvt`).")
+    nb::class_<cpu::task::NoseHooverParams>(m, "NoseHoover",
+                                            "Nose-Hoover thermostat.")
         .def(
             "__init__",
             [](cpu::task::NoseHooverParams* p, double T_target, double tau_T,
@@ -1464,13 +1457,13 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("T_target"), nb::arg("tau_T"), nb::arg("dt"),
             "Construct with target temperature [temperature], coupling time "
-            "tau_T [time] (LAMMPS `Tdamp`), and timestep [time].");
+            "tau_T [time], and timestep [time].");
 
     nb::class_<cpu::task::FixLangevinParams>(
         m, "Langevin",
-        "Langevin thermostat (LAMMPS `fix langevin`). Setup uses the current "
-        "temperature target. Each Verlet or outer rRESPA step uses the target "
-        "at its end. Set MD.set_run_span before splitting a ramp across runs.")
+        "Langevin thermostat. Setup uses the current temperature target. Each "
+        "Verlet or outer rRESPA step uses the target at its end. Set "
+        "MD.set_run_span before splitting a ramp across runs.")
         .def(
             "__init__",
             [](cpu::task::FixLangevinParams* p, double T_start, double T_stop,
@@ -1481,14 +1474,13 @@ void bind_md(nb::module_& m) {
             nb::arg("T_start"), nb::arg("T_stop"), nb::arg("damp"),
             nb::arg("dt"), nb::arg("seed"),
             "Construct with ramp temperatures T_start/T_stop [temperature], "
-            "damping time damp [time] (LAMMPS `damp`), timestep dt [time], "
-            "and RNG seed. On CPU and CUDA, the random force uses the "
-            "integrator's published timestep (full VelocityVerlet step or "
-            "outer rRESPA step). dt applies only if no timestep is published.");
+            "damping time damp [time], timestep dt [time], and RNG seed. On "
+            "CPU and CUDA, the random force uses the integrator's published "
+            "timestep (full VelocityVerlet step or outer rRESPA step). dt "
+            "applies only if no timestep is published.");
 
     nb::class_<cpu::task::FixCsvrParams>(
-        m, "CSVR",
-        "Bussi canonical-sampling velocity-rescale thermostat (CP2K CSVR).")
+        m, "CSVR", "Bussi canonical-sampling velocity-rescale thermostat.")
         .def(
             "__init__",
             [](cpu::task::FixCsvrParams* p, double T_start, double tau,
@@ -1513,12 +1505,11 @@ void bind_md(nb::module_& m) {
             nb::arg("T_start"), nb::arg("tau"), nb::arg("dt"), nb::arg("seed"),
             nb::arg("types") = std::vector<int>{}, nb::arg("bias") = "none",
             "Construct with target temperature [temperature], coupling time "
-            "tau [time] (CP2K `TIMECON`, LAMMPS `Tdamp`), timestep dt [time] "
-            "and RNG seed. `types` restricts the thermostat to atoms whose "
-            "force-field type (molpy atoms.type_id) is listed (empty: every "
-            "atom); bias='com' measures and rescales velocities relative to "
-            "the group's centre-of-mass velocity (LAMMPS `fix_modify temp` "
-            "with `compute temp/com`). Several CSVR thermostats may be set on "
+            "tau [time], timestep dt [time] and RNG seed. `types` restricts "
+            "the thermostat to atoms whose force-field type (molpy "
+            "atoms.type_id) is listed (empty: every atom); bias='com' "
+            "measures and rescales velocities relative to the group's "
+            "centre-of-mass velocity. Several CSVR thermostats may be set on "
             "one driver, each with its own group and seed.")
         .def_ro("types", &cpu::task::FixCsvrParams::types)
         .def_prop_ro("bias", [](const cpu::task::FixCsvrParams& p) {
@@ -1527,23 +1518,22 @@ void bind_md(nb::module_& m) {
 
     nb::class_<cpu::task::NoseHooverNhParams>(
         m, "NoseHooverNH",
-        "LAMMPS FixNH with a barostat: `fix npt` (tau_T > 0) or `fix nph` "
-        "(tau_T = 0, no atom thermostat).\n\n"
-        "With tau_T = 0 the barostat and its chain run as in LAMMPS `fix "
-        "nph`; their masses use the reference temperature T_target when "
-        "positive (LAMMPS `ptemp`), otherwise the temperature at the first "
-        "run, and T_stop must stay unset.\n\n"
+        "Nose-Hoover chains with a barostat: NPT (tau_T > 0) or NPH (tau_T = "
+        "0, no atom thermostat).\n\n"
+        "With tau_T = 0 the barostat and its chain still run; their masses use "
+        "the reference temperature T_target when positive, otherwise the "
+        "temperature at the first run, and T_stop must stay unset.\n\n"
         "NPT is the constant particle-number / pressure / temperature "
         "ensemble: the cell volume is a dynamical variable driven towards "
-        "P_target while a Nose-Hoover chain (a chain of thermostat "
-        "variables, each thermostatting the previous one) holds the "
-        "temperature at T_target. One Trotter-split step therefore does the "
-        "work of integrator + thermostat + barostat, so this REPLACES the "
-        "time integrator: install it via set_integrator, never alongside "
+        "P_target while a Nose-Hoover chain (a chain of thermostat variables, "
+        "each thermostatting the previous one) holds the temperature at "
+        "T_target. One Trotter-split step therefore does the work of "
+        "integrator + thermostat + barostat, so this REPLACES the time "
+        "integrator: install it via set_integrator, never alongside "
         "VelocityVerlet, NoseHoover or BerendsenBarostat.\n\n"
-        "The lockstep-xy and constant-surface-tension knobs of the C++ "
-        "class (`set_couple_xy`, `set_surface_tension`) are not bound; they "
-        "stay at their defaults here.")
+        "The lockstep-xy and constant-surface-tension knobs of the C++ class "
+        "(`set_couple_xy`, `set_surface_tension`) are not bound; they stay at "
+        "their defaults here.")
         .def(
             "__init__",
             [](cpu::task::NoseHooverNhParams* p, double T_target, double tau_T,
@@ -1560,37 +1550,30 @@ void bind_md(nb::module_& m) {
             nb::arg("couple_axis") = std::array<bool, 3>{true, true, true},
             nb::arg("T_stop") = double(-1),
             "Construct with target temperature T_target [temperature], "
-            "thermostat "
-            "coupling time tau_T [time] (LAMMPS `Tdamp`; 0 for `fix nph`), "
-            "target pressure "
-            "P_target [pressure] (LAMMPS sign, positive compressive; in the "
-            "run's "
+            "thermostat coupling time tau_T [time] (0 for NPH), target "
+            "pressure P_target [pressure] (positive compressive; in the run's "
             "pressure unit: metal bar, real atm), barostat coupling time tau_P "
-            "[time] (LAMMPS "
-            "`Pdamp`; 0 for `fix nvt`, P_target is then unused), and timestep "
-            "dt [time]. A coupling time is the "
-            "timescale on which that setpoint is enforced; both are usually "
-            "tens (tau_T) to hundreds (tau_P) of timesteps.\n\n"
-            "Optional LAMMPS `fix npt` knobs, all defaulted to the C++ "
-            "values:\n"
+            "[time] (0 for NVT, P_target is then unused), and timestep dt "
+            "[time]. A coupling time is the timescale on which that setpoint "
+            "is enforced; both are usually tens (tau_T) to hundreds (tau_P) of "
+            "timesteps.\n\n"
+            "Optional knobs, all defaulted to the C++ values:\n"
             "  drag        extra empirical damping of the Nose-Hoover chain "
             "momenta; dimensionless, 0 disables.\n"
             "  mtchain     atom thermostat chain length (default 3).\n"
             "  mpchain     barostat thermostat chain length (default 3).\n"
-            "  couple_axis per-axis barostat enable {x, y, z}; a False axis "
-            "is frozen (its cell edge never rescales, so that direction "
-            "stays NVT).\n"
+            "  couple_axis per-axis barostat enable {x, y, z}; a False axis is "
+            "frozen (its cell edge never rescales, so that direction stays "
+            "NVT).\n"
             "  T_stop      end temperature [temperature] of a linear setpoint "
-            "ramp "
-            "across the run span, as in LAMMPS. Any value >= 0 is taken as "
-            "the ramp end (equal to T_target means a constant setpoint); "
-            "< 0 folds to T_target. The run span is MD.set_run_span's "
-            "window, else the first run()'s [0, n_steps]; continued run() "
-            "calls continue it.")
+            "ramp across the run span. Any value >= 0 is taken as the ramp "
+            "end (equal to T_target means a constant setpoint); < 0 folds to "
+            "T_target. The run span is MD.set_run_span's window, else the "
+            "first run()'s [0, n_steps]; continued run() calls continue it.")
         .def_ro("tau_T", &cpu::task::NoseHooverNhParams::tau_T,
-                "Atom-thermostat damping [time]; 0 is LAMMPS `fix nph`.")
+                "Atom-thermostat damping [time]; 0 is NPH.")
         .def_ro("tau_P", &cpu::task::NoseHooverNhParams::tau_P,
-                "Barostat damping [time]; 0 is LAMMPS `fix nvt`.");
+                "Barostat damping [time]; 0 is NVT.");
 
     nb::class_<cpu::task::ParrinelloRahmanNptParams>(
         m, "ParrinelloRahmanNPT",
@@ -1618,10 +1601,9 @@ void bind_md(nb::module_& m) {
             nb::arg("T_target"), nb::arg("P_target"), nb::arg("tau_T"),
             nb::arg("tau_P"), nb::arg("dt"),
             "Construct with target temperature T_target [temperature], target "
-            "hydrostatic pressure P_target [pressure] (LAMMPS sign, positive "
-            "compressive; metal bar, real atm), thermostat coupling "
-            "time tau_T [time] (LAMMPS `Tdamp`), barostat coupling time "
-            "tau_P [time] (LAMMPS `Pdamp`), and timestep dt [time].\n\n"
+            "hydrostatic pressure P_target [pressure] (positive compressive; "
+            "metal bar, real atm), thermostat coupling time tau_T [time], "
+            "barostat coupling time tau_P [time], and timestep dt [time].\n\n"
             "Mind the order: it is (T_target, P_target, tau_T, tau_P, dt) — "
             "both setpoints first, then both coupling times — whereas "
             "NoseHooverNH pairs each setpoint with its own coupling time "
@@ -1630,18 +1612,17 @@ void bind_md(nb::module_& m) {
 
     nb::class_<cpu::task::BerendsenBarostatParams>(
         m, "BerendsenBarostat",
-        "Berendsen isotropic barostat (LAMMPS `fix press/berendsen iso`).\n\n"
-        "After the final kick, pressure uses the kinetic tensor and virial "
-        "at the old volume. The volume ratio is limited to [0.5, 2]. "
-        "Remapping leaves velocities and forces unchanged. It scales "
-        "the box edges and every atom position about the origin "
-        "by one common factor, nudging the pressure towards P_target. "
-        "Being a plain relaxation it is robust and cheap, but it does NOT "
-        "sample a rigorous NPT distribution — use it to equilibrate a box, "
-        "and NoseHooverNH (or ParrinelloRahmanNPT) to produce production "
-        "NPT statistics.\n\n"
-        "Install it using set_barostat "
-        "with VelocityVerlet and an optional thermostat.")
+        "Berendsen isotropic barostat.\n\n"
+        "After the final kick, pressure uses the kinetic tensor and virial at "
+        "the old volume. The volume ratio is limited to [0.5, 2]. Remapping "
+        "leaves velocities and forces unchanged. It scales the box edges and "
+        "every atom position about the origin by one common factor, nudging "
+        "the pressure towards P_target. Being a plain relaxation it is robust "
+        "and cheap, but it does NOT sample a rigorous NPT distribution — use "
+        "it to equilibrate a box, and NoseHooverNH (or ParrinelloRahmanNPT) to "
+        "produce production NPT statistics.\n\n"
+        "Install it using set_barostat with VelocityVerlet and an optional "
+        "thermostat.")
         .def(
             "__init__",
             [](cpu::task::BerendsenBarostatParams* p, double P_target,
@@ -1651,25 +1632,23 @@ void bind_md(nb::module_& m) {
             },
             nb::arg("P_target"), nb::arg("tau_P"), nb::arg("dt"),
             nb::arg("bulk_modulus") = double(10),
-            "Construct with target pressure P_target [pressure] (LAMMPS sign, "
-            "positive compressive; metal bar, real atm), barostat "
-            "coupling time tau_P [time] (LAMMPS `Pdamp`), and timestep dt "
-            "[time].\n\n"
-            "bulk_modulus is the tunable modulus beta [pressure] (LAMMPS "
-            "`modulus`). It divides the per-step rescale, so a larger value "
-            "means a gentler box change and slower pressure relaxation. The "
-            "default 10.0 is LAMMPS's, in the run's pressure unit.");
+            "Construct with target pressure P_target [pressure] (positive "
+            "compressive; metal bar, real atm), barostat coupling time tau_P "
+            "[time], and timestep dt [time].\n\n"
+            "bulk_modulus is the tunable modulus beta [pressure]. It divides "
+            "the per-step rescale, so a larger value means a gentler box "
+            "change and slower pressure relaxation. The default is 10.0 in "
+            "the run's pressure unit.");
 
     nb::class_<cpu::task::ThermoParams>(
         m, "Thermo",
         "Thermodynamic output at end_of_step.\n\n"
-        "LAMMPS `thermo` step convention: the `step` column is the number of "
-        "completed MD steps and the line is the state after that many steps. "
-        "Each run() first prints the header and the initial state (step 0), "
-        "then the state after every `freq`-th step and after the last step: "
-        "run(frame, 1000) at freq=100 prints steps 0, 100, ..., 1000. "
-        "freq=0 prints the first and last step of each run only (LAMMPS "
-        "`thermo 0`).")
+        "The `step` column is the number of completed MD steps and the line "
+        "is the state after that many steps. Each run() first prints the "
+        "header and the initial state (step 0), then the state after every "
+        "`freq`-th step and after the last step: run(frame, 1000) at freq=100 "
+        "prints steps 0, 100, ..., 1000. freq=0 prints the first and last "
+        "step of each run only.")
         .def(
             "__init__",
             [](cpu::task::ThermoParams* p, int freq) {
@@ -1685,22 +1664,21 @@ void bind_md(nb::module_& m) {
         m, "XYZ",
         "XYZ trajectory output at end_of_step.\n\n"
         "Writes one frame — element symbol plus x y z [length] per atom, under "
-        "a "
-        "comment line carrying the cell and the typed frame metadata — every "
+        "a comment line carrying the cell and the typed frame metadata — every "
         "`freq` steps. The symbol is derived from the frame's per-atom "
         "`atomic_number` column (Z), so Z=18 is written as Ar.\n\n"
         "The first write of a given recorder truncates the file and every "
-        "later write of that same recorder appends, so handing a NEW "
-        "XYZ(path, freq) to a second run starts the trajectory over instead "
-        "of extending it.\n\n"
-        "LAMMPS `dump` step convention: a frame's step is the number of "
-        "completed MD steps and the frame is the state after exactly that "
-        "many steps. A run() writes the initial state (step 0) and then the "
-        "state after every `freq`-th step, up to and including the last: a "
-        "10-step run at freq=5 writes 3 frames (steps 0, 5 and 10). "
-        "Each run() call advances a freshly materialized working frame, so "
-        "chunked run() calls are not one continued trajectory — do not rely "
-        "on the step index carrying over between them.")
+        "later write of that same recorder appends, so handing a NEW XYZ(path, "
+        "freq) to a second run starts the trajectory over instead of extending "
+        "it.\n\n"
+        "A frame's step is the number of completed MD steps and the frame is "
+        "the state after exactly that many steps. A run() writes the initial "
+        "state (step 0) and then the state after every `freq`-th step, up to "
+        "and including the last: a 10-step run at freq=5 writes 3 frames "
+        "(steps 0, 5 and 10). Each run() call advances a freshly materialized "
+        "working frame, so chunked run() calls are not one continued "
+        "trajectory — do not rely on the step index carrying over between "
+        "them.")
         .def(
             "__init__",
             [](cpu::task::XyzRecorderParams* p, std::string filename,
@@ -1727,30 +1705,27 @@ void bind_md(nb::module_& m) {
         "molrec (`*.mrec`) trajectory output at end_of_step, on the CPU and "
         "the CUDA MD driver alike, and under the MPI launcher.\n\n"
         "Every `every` steps one frame is appended to the store, every value "
-        "in the run's LAMMPS units and never converted (real: A, A/fs, "
-        "kcal/mol/A, kcal/mol; metal: A, A/ps, eV/A, eV): positions "
-        "[length], velocities [velocity], forces [force], charges [charge], "
-        "images "
-        "(int32 "
-        "ix/iy/iz, so unwrapped = x + ix*a + iy*b + iz*c), tags, mass "
-        "[mass], the identity columns the frame carries (force-field type as "
-        "`type_id`, species as `atomic_number`; an absent one stays absent), "
-        "the cell, the energies/virial in the frame metadata, the step and "
-        "— with an integrator — time = step*dt [time]. The step is the number "
-        "of completed MD steps and the frame is the state after exactly that "
-        "many steps (LAMMPS `dump`): a run() of n steps at every=k records "
-        "steps 0, k, 2k, ..., up to and including n. Rows are in ascending "
-        "tag order. Read it back with `molpy.io.mrec.MrecReader(path)`; the "
-        "store's `status` section records `state` (with the `error` when "
-        "the run failed), `frames_written` and, on CUDA, the `buffer` "
-        "accounting of the driver's capture buffer (`budget_bytes`, "
-        "`frame_bytes`, `peak_bytes`, `blocked_episodes`, "
-        "`blocked_seconds`).\n\n"
-        "The first frame replaces any store at the path. Continued run() "
-        "calls on the same frame extend the same trajectory on both "
-        "devices, the step axis continuing and the boundary step written "
-        "once. Under the MPI launcher every rank "
-        "gathers its atoms to rank 0, which alone writes.\n\n"
+        "in the run's units and never converted (real: A, A/fs, kcal/mol/A, "
+        "kcal/mol; metal: A, A/ps, eV/A, eV): positions [length], velocities "
+        "[velocity], forces [force], charges [charge], images (int32 ix/iy/iz, "
+        "so unwrapped = x + ix*a + iy*b + iz*c), tags, mass [mass], the "
+        "identity columns the frame carries (force-field type as `type_id`, "
+        "species as `atomic_number`; an absent one stays absent), the cell, "
+        "the energies/virial in the frame metadata, the step and — with an "
+        "integrator — time = step*dt [time]. The step is the number of "
+        "completed MD steps and the frame is the state after exactly that many "
+        "steps: a run() of n steps at every=k records steps 0, k, 2k, ..., up "
+        "to and including n. Rows are in ascending tag order. Read it back "
+        "with `molpy.io.mrec.MrecReader(path)`; the store's `status` section "
+        "records `state` (with the `error` when the run failed), "
+        "`frames_written` and, on CUDA, the `buffer` accounting of the "
+        "driver's capture buffer (`budget_bytes`, `frame_bytes`, `peak_bytes`, "
+        "`blocked_episodes`, `blocked_seconds`).\n\n"
+        "The first frame replaces any store at the path. Continued run() calls "
+        "on the same frame extend the same trajectory on both devices, the "
+        "step axis continuing and the boundary step written once. Under the "
+        "MPI launcher every rank gathers its atoms to rank 0, which alone "
+        "writes.\n\n"
         "CUDA recording is asynchronous but lossless: frames travel through "
         "the driver's one shared capture buffer (MD(capture_buffer_bytes=…)) "
         "and when it is full the run waits until the consumers free space — "
@@ -1972,12 +1947,11 @@ void bind_md(nb::module_& m) {
                 self.set_respa_(std::move(loop), levels);
             },
             nb::arg("loop"), nb::arg("levels") = std::map<std::string, int>{},
-            "LAMMPS `run_style respa N n1 ... n(N-1) [term level ...]`: "
-            "``loop`` is ``[n1, ..., n(N-1)]``; ``levels`` maps bond, angle, "
-            "dihedral, improper, pair or kspace to a level counted from 1 "
-            "(innermost). Unset terms follow LAMMPS: bond innermost, angle "
-            "with bond, dihedral with angle, improper with dihedral, pair "
-            "outermost, kspace with pair. Single rank. "
+            "Multiple-timestep rRESPA: ``loop`` is ``[n1, ..., n(N-1)]``; "
+            "``levels`` maps bond, angle, dihedral, improper, pair or kspace "
+            "to a level counted from 1 (innermost). Unset terms default to: "
+            "bond innermost, angle with bond, dihedral with angle, improper "
+            "with dihedral, pair outermost, kspace with pair. Single rank. "
             "Langevin acts at the outermost post_force with the outer "
             "timestep. Use set_run_span for a ramp across runs. The first "
             "run() rejects unsupported fixes such as standalone NoseHoover.")
@@ -1987,7 +1961,7 @@ void bind_md(nb::module_& m) {
                 self.set_categorical("set_integrator", p,
                                      cpu::md::VelocityVerlet{p.dt});
             },
-            nb::arg("comp"), "LAMMPS-style set_integrator (VelocityVerlet).")
+            nb::arg("comp"), "Set the integrator (VelocityVerlet).")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::NoseHooverNhParams& p) {
@@ -1998,10 +1972,9 @@ void bind_md(nb::module_& m) {
                                           p.mpchain, p.couple_axis, p.T_stop});
             },
             nb::arg("comp"),
-            "LAMMPS-style set_integrator. NoseHooverNH (LAMMPS `fix npt`) "
-            "is integrator + thermostat + barostat in one Trotter step, so "
-            "it takes the integrator slot and no separate thermostat or "
-            "barostat is added with it.")
+            "Set the integrator. NoseHooverNH is integrator + thermostat + "
+            "barostat in one Trotter step, so it takes the integrator slot "
+            "and no separate thermostat or barostat is added with it.")
         .def(
             "set_integrator",
             [](MdHandle& self, const cpu::task::ParrinelloRahmanNptParams& p) {
@@ -2011,9 +1984,9 @@ void bind_md(nb::module_& m) {
                                                  p.tau_T, p.tau_P, p.dt});
             },
             nb::arg("comp"),
-            "LAMMPS-style set_integrator. ParrinelloRahmanNPT is the "
-            "full-cell (shearable) variant of the same MTK NPT scheme and "
-            "likewise takes the integrator slot.")
+            "Set the integrator. ParrinelloRahmanNPT is the full-cell "
+            "(shearable) variant of the same MTK NPT scheme and likewise "
+            "takes the integrator slot.")
         .def(
             "set_integrator",
             [](MdHandle& self, const ATV::md::NvtSllodSpec& p) {
@@ -2033,12 +2006,11 @@ void bind_md(nb::module_& m) {
                                                        p.dt, p.bulk_modulus});
             },
             nb::arg("comp"),
-            "LAMMPS-style set_barostat (BerendsenBarostat — `fix "
-            "press/berendsen`). Rides alongside the integrator and a "
-            "thermostat rather than replacing them, so a full NPT run is "
-            "set_integrator(VelocityVerlet) + set_thermostat(...) + "
-            "set_barostat(BerendsenBarostat(...)). The slot is plural: "
-            "each call appends another barostat.")
+            "Set the barostat (BerendsenBarostat). Rides alongside the "
+            "integrator and a thermostat rather than replacing them, so a "
+            "full NPT run is set_integrator(VelocityVerlet) + "
+            "set_thermostat(...) + set_barostat(BerendsenBarostat(...)). The "
+            "slot is plural: each call appends another barostat.")
         .def(
             "set_thermostat",
             [](MdHandle& self, const cpu::task::NoseHooverParams& p) {
@@ -2046,7 +2018,7 @@ void bind_md(nb::module_& m) {
                     "set_thermostat", p,
                     cpu::md::NoseHoover{p.T_start, p.tau_T, p.dt});
             },
-            nb::arg("comp"), "LAMMPS-style set_thermostat (NoseHoover).")
+            nb::arg("comp"), "Set the thermostat (NoseHoover).")
         .def(
             "set_thermostat",
             [](MdHandle& self, const cpu::task::FixLangevinParams& p) {
@@ -2055,7 +2027,7 @@ void bind_md(nb::module_& m) {
                                                           p.damp, p.dt,
                                                           p.seed});
             },
-            nb::arg("comp"), "LAMMPS-style set_thermostat (Langevin).")
+            nb::arg("comp"), "Set the thermostat (Langevin).")
         .def(
             "set_thermostat",
             [](MdHandle& self, const cpu::task::FixCsvrParams& p) {
@@ -2064,7 +2036,7 @@ void bind_md(nb::module_& m) {
                     cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed, p.types,
                                      cpu::task::csvr_bias(p.bias)});
             },
-            nb::arg("comp"), "LAMMPS-style set_thermostat (CSVR).")
+            nb::arg("comp"), "Set the thermostat (CSVR).")
         .def("set_integrator",
              &MdHandle::set_local_integrator_<cpu::md::Brownian>,
              nb::arg("comp"), nb::keep_alive<1, 2>(),
@@ -2136,7 +2108,7 @@ void bind_md(nb::module_& m) {
                     "set_observer", p,
                     cpu::md::InitVelocity{p.temperature, p.seed});
             },
-            nb::arg("comp"), "LAMMPS-style set_observer (e.g. InitVelocity).");
+            nb::arg("comp"), "Add an observer (e.g. InitVelocity).");
 
     md.def(
         "set_observer",
@@ -2283,10 +2255,10 @@ void bind_md(nb::module_& m) {
               self.set_categorical("set_neighbor", p,
                                    cpu::md::NeighborList<>{p.cutoff, p.skin});
           },
-          nb::arg("comp"), "LAMMPS-style set_neighbor.")
+          nb::arg("comp"), "Set the neighbor list.")
         .def("set_thermo", &MdHandle::set_thermo, nb::arg("every"),
              nb::arg("keywords") = std::vector<std::string>{},
-             "LAMMPS-style set_thermo(N) print cadence.")
+             "Print the thermo line every N steps.")
         .def(
             "set_record",
             [](MdHandle& self, const cpu::task::ThermoParams& p) {
@@ -2303,9 +2275,9 @@ void bind_md(nb::module_& m) {
                                      cpu::XyzRecorder{p.filename, p.freq});
             },
             nb::arg("comp"),
-            "Register the XYZ trajectory recorder (LAMMPS `dump`). Binds at "
-            "end_of_step and writes one frame every freq steps; raises "
-            "ValueError on an empty path or freq < 1.")
+            "Register the XYZ trajectory recorder. Binds at end_of_step and "
+            "writes one frame every freq steps; raises ValueError on an empty "
+            "path or freq < 1.")
 #endif
 #ifdef ATV_HAS_IO
         .def(
@@ -2347,25 +2319,24 @@ void bind_md(nb::module_& m) {
              "Run MD on a molpy.Frame for n_steps. GIL released during "
              "compute; under the MPI launcher this dispatches ONE task to "
              "every rank and writes the gathered result back.\n\n"
-             "A run() on the molpy.Frame the previous one returned, "
-             "unedited, continues that trajectory (LAMMPS `run N pre no`): "
-             "integrator history, thermostat variables, the step count and "
-             "the recorders' step axis carry over, as on CUDA. An edit to "
-             "that frame restarts what depends on the edited input (e.g. the "
-             "Gear history after a velocity edit). Another molpy.Frame starts "
-             "an independent simulation. A temperature ramp spans "
-             "set_run_span's window, else the first run's [0, n_steps]; "
-             "later chunks continue it. Without the launcher only: under it "
-             "each call is one task.\n\n"
+             "A run() on the molpy.Frame the previous one returned, unedited, "
+             "continues that trajectory: integrator history, thermostat "
+             "variables, the step count and the recorders' step axis carry "
+             "over, as on CUDA. An edit to that frame restarts what depends on "
+             "the edited input (e.g. the Gear history after a velocity edit). "
+             "Another molpy.Frame starts an independent simulation. A "
+             "temperature ramp spans set_run_span's window, else the first "
+             "run's [0, n_steps]; later chunks continue it. Without the "
+             "launcher only: under it each call is one task.\n\n"
              "A completed run() freezes the configuration: the plan is "
-             "compiled once, so every setter and on(phase) raises "
-             "RuntimeError from here on. Running again is still allowed and "
-             "re-runs that same plan.\n\n"
-             "Raises RuntimeError before any compute if a charge reader "
-             "is registered and the frame's 'atoms' block carries no "
-             "'charge' column [e] — a forgotten column is indistinguishable "
-             "from deliberate zeros once the frame reaches C++, so it is "
-             "caught here. Insert an explicit zero column to mean zero.")
+             "compiled once, so every setter and on(phase) raises RuntimeError "
+             "from here on. Running again is still allowed and re-runs that "
+             "same plan.\n\n"
+             "Raises RuntimeError before any compute if a charge reader is "
+             "registered and the frame's 'atoms' block carries no 'charge' "
+             "column [e] — a forgotten column is indistinguishable from "
+             "deliberate zeros once the frame reaches C++, so it is caught "
+             "here. Insert an explicit zero column to mean zero.")
         .def(
             "enable_profiling",
             [](MdHandle& self, const std::string& level) {

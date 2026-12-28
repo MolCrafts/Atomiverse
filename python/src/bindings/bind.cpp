@@ -1,5 +1,5 @@
 /// @file python/bind.cpp
-/// @brief Top-level nanobind module definition for _atomiverse.
+/// @brief Top-level extension module definition for _atomiverse.
 ///
 /// Atomiverse binds the driver / component API only — never a Frame data
 /// type. Simulation state crosses the boundary as a `molpy.Frame` (from

@@ -77,9 +77,9 @@ using namespace ATV;
 
 namespace {
 
-/// @brief Whole contiguous storage of an xtensor as a read-only span.
+/// @brief Whole contiguous storage of a tensor as a read-only span.
 /// @tparam Rank Tensor rank (1 for `frequencies`, 2 for `hessian`).
-/// @param tensor Row-major xtensor owned by the result object.
+/// @param tensor Row-major tensor owned by the result object.
 /// @return A span over its elements; empty when the tensor is empty.
 template <std::size_t Rank>
 std::span<const double> tensor_span(const xt::xtensor<double, Rank>& tensor) {
@@ -165,36 +165,35 @@ void bind_vib(nb::module_& m) {
 
     nb::class_<HessianResult>(
         m, "HessianResult",
-        "Output of a harmonic vibrational analysis: the Cartesian Hessian "
-        "(the matrix of second derivatives of the energy with respect to the "
-        "atomic coordinates), the normal modes, and the rigid-rotor / "
+        "Output of a harmonic vibrational analysis: the Cartesian Hessian (the "
+        "matrix of second derivatives of the energy with respect to the atomic "
+        "coordinates), the normal modes, and the rigid-rotor / "
         "harmonic-oscillator (RRHO) thermochemistry — the finite-temperature "
         "energies and entropies that follow from treating the molecule as a "
         "rigid body translating and rotating freely while its normal modes "
         "oscillate independently.\n\n"
-        "TRANSLATIONS AND ROTATIONS ARE PROJECTED OUT, PySCF-style, before "
-        "the mass-weighted Hessian is diagonalized. `frequencies` therefore "
-        "has exactly 3N-6 entries — 3N-5 for a linear molecule, and NONE at "
-        "all (an empty array) for a lone atom, which has no vibration to "
-        "report. A diatomic reports ONE frequency. It never contains five or "
-        "six near-zero entries for you to filter out.\n\n"
+        "TRANSLATIONS AND ROTATIONS ARE PROJECTED OUT before the mass-weighted "
+        "Hessian is diagonalized. `frequencies` therefore has exactly 3N-6 "
+        "entries — 3N-5 for a linear molecule, and NONE at all (an empty "
+        "array) for a lone atom, which has no vibration to report. A diatomic "
+        "reports ONE frequency. It never contains five or six near-zero "
+        "entries for you to filter out.\n\n"
         "An IMAGINARY mode — a direction in which the energy curves DOWN, so "
-        "the geometry is a saddle point rather than a minimum — is reported "
-        "as a NEGATIVE wavenumber (the universal `imaginary_freq=False` "
-        "chemistry convention), and `n_imaginary` counts them.\n\n"
+        "the geometry is a saddle point rather than a minimum — is reported as "
+        "a NEGATIVE wavenumber (the universal `imaginary_freq=False` chemistry "
+        "convention), and `n_imaginary` counts them.\n\n"
         "Units: frequencies [cm^-1]; Hessian [eV/A^2]; energies [Hartree]; "
         "entropies [Hartree/K]. The energies are Hartree because the "
-        "thermochemistry is a faithful port of PySCF's `thermo()`, which "
-        "reports in atomic units; 1 Hartree = 27.211386 eV.\n\n"
+        "thermochemistry reports in atomic units; 1 Hartree = 27.211386 eV.\n\n"
         "THE ELECTRONIC ENERGY E0 IS CARRIED AS ZERO. Nothing here adds the "
-        "potential energy of the equilibrium geometry, so `u_tot`, `h_tot` "
-        "and `g_tot` are the THERMAL parts of U, H and G — add your own E0 "
-        "(in Hartree) to get an absolute energy. One visible consequence: "
-        "`g_tot` and `g_thermal` carry the same number.\n\n"
+        "potential energy of the equilibrium geometry, so `u_tot`, `h_tot` and "
+        "`g_tot` are the THERMAL parts of U, H and G — add your own E0 (in "
+        "Hartree) to get an absolute energy. One visible consequence: `g_tot` "
+        "and `g_thermal` carry the same number.\n\n"
         "Every array property returns a FRESH numpy array that owns its "
         "buffer, so it is unaffected by a later run() on the same driver.")
         // `nb::rv_policy::move` on every array property: the default for a
-        // property getter is `reference_internal`, which nanobind refuses for
+        // property getter is `reference_internal`, which the binding refuses for
         // an ndarray that already carries its own capsule owner — and these
         // deliberately do, since they are copies that outlive the driver.
         .def_prop_ro(

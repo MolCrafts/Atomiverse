@@ -8,7 +8,7 @@
 /// copy is overwritten by the next `run()`. Both functions are therefore thin
 /// shape wrappers over the shared `to_owned_array()` primitive
 /// (`owned_buffer.h`), which allocates, copies and attaches an `nb::capsule`
-/// deleter — a capsule is nanobind's owner object, a raw pointer plus the
+/// deleter — a capsule is the owner object, a raw pointer plus the
 /// function that frees it, which numpy keeps alive as the array's base. The
 /// buffer's lifetime therefore follows the numpy array and nothing in the
 /// engine has to stay alive.

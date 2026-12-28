@@ -81,7 +81,7 @@ using cpu::task::MinimizeCriterionParams;
 using cpu::task::TaskResult;
 
 /// A pressure default resolved per run (`units::kStyleDefault`): a bare
-/// number would be a different pressure in every LAMMPS style.
+/// number would be a different pressure in every unit style.
 double style_default(std::optional<double> v) {
     return v.value_or(units::kStyleDefault);
 }
@@ -168,7 +168,7 @@ struct MinimizeHandle {
 #endif
     }
 
-    // Borrow a live component/node; nanobind keeps its Python owner alive.
+    // Borrow a live component/node; keep_alive keeps its Python owner alive.
     template <typename Evaluator>
     void set_local_evaluator(Evaluator& evaluator, const char* name) {
         require_configurable_("set_evaluator");
@@ -258,7 +258,7 @@ struct MinimizeHandle {
 #ifdef ATV_HAS_KSPACE
         else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams>
                            || std::is_same_v<P, cpu::task::KSpacePppmParams>)
-            // Move-only (it owns FFTW plans), so the component arrives here
+            // Move-only (it owns FFT plans), so the component arrives here
             // already moved from the setter's prvalue.
             driver.set_evaluator(std::move(component));
 #endif
@@ -658,13 +658,13 @@ void bind_minimizer(nb::module_& m) {
         "Fast Inertial Relaxation Engine, FIRE 1.0 (Bitzek et al., Phys. Rev. "
         "Lett. 97, 170201 (2006)).\n\n"
         "Damped dynamics rather than a line-search method: it integrates a "
-        "fictitious unit-mass trajectory, mixes the velocity towards the "
-        "force direction by alpha, grows the pseudo-timestep while the power "
-        "F.v stays positive, and zeroes the velocity outright when it turns "
+        "fictitious unit-mass trajectory, mixes the velocity towards the force "
+        "direction by alpha, grows the pseudo-timestep while the power F.v "
+        "stays positive, and zeroes the velocity outright when it turns "
         "negative. Cheap per step and robust far from the minimum.\n\n"
-        "The defaults are ASE's, which assume O(1) eV/A forces. A soft "
-        "system — an Ar Lennard-Jones cluster has a residual of ~1e-2 eV/A — "
-        "wants a larger pseudo-time scale, e.g. dt0 = 1.0, dt_max = 20.0 "
+        "The defaults assume O(1) eV/A forces. A soft system — an Ar "
+        "Lennard-Jones cluster has a residual of ~1e-2 eV/A — wants a larger "
+        "pseudo-time scale, e.g. dt0 = 1.0, dt_max = 20.0 "
         "(regressions/minimizer/geometry).")
         .def(
             "__init__",
@@ -679,13 +679,13 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("alpha0") = 0.1, nb::arg("f_alpha") = 0.99,
             nb::arg("max_step") = 0.2,
             "Construct with the FIRE 1.0 knobs, all defaulted to the C++ "
-            "(ASE-aligned) values. Note alpha0 here is a mixing FRACTION, not "
-            "the step size LBFGS and CG call alpha0:\n"
+            "values. Note alpha0 here is a mixing FRACTION, not the step size "
+            "LBFGS and CG call alpha0:\n"
             "  dt0       initial pseudo-timestep (dt²: length/force).\n"
             "  dt_max    ceiling on the pseudo-timestep (dt²: length/force).\n"
             "  n_min     accelerating steps before dt grows [count].\n"
-            "  f_inc     dt growth factor while accelerating "
-            "(dimensionless, > 1).\n"
+            "  f_inc     dt growth factor while accelerating (dimensionless, > "
+            "1).\n"
             "  f_dec     dt shrink factor when F.v turns non-positive "
             "(dimensionless, < 1).\n"
             "  alpha0    initial velocity-mixing parameter alpha_start "
@@ -748,13 +748,12 @@ void bind_minimizer(nb::module_& m) {
         "Orthorhombic variable-cell relaxation optimizer.\n\n"
         "The three box edges scale independently from their own diagonal "
         "stress components W_dd / V, so the cell changes shape as well as "
-        "volume. The tilt factors stay put — shear is TriclinicCellRelax. "
-        "The initial virial and stress source follow "
-        "IsotropicCellRelax.\n\n"
-        "The per-axis mask is the CP2K `CELL_OPT` / `CONSTRAINT` twin: a "
-        "False axis is never scaled and never enters the residual. Mask the "
-        "same axes on a StressConverged criterion, or a constrained "
-        "direction's reaction stress blocks convergence forever.")
+        "volume. The tilt factors stay put — shear is TriclinicCellRelax. The "
+        "initial virial and stress source follow IsotropicCellRelax.\n\n"
+        "The per-axis mask constrains the cell: a False axis is never scaled "
+        "and never enters the residual. Mask the same axes on a "
+        "StressConverged criterion, or a constrained direction's reaction "
+        "stress blocks convergence forever.")
         .def(
             "__init__",
             [](cpu::task::AnisotropicCellRelaxParams* p, double P_target,
@@ -850,8 +849,7 @@ void bind_minimizer(nb::module_& m) {
             nb::arg("ftol") = 0.05, nb::arg("rms_ftol") = 0.03,
             nb::arg("max_dtol") = 0.002, nb::arg("rms_dtol") = 0.001,
             nb::arg("etol") = 1e-5,
-            "Construct with the five tolerances, defaulted to the C++ "
-            "(LAMMPS/ASE-shaped) values:\n"
+            "Construct with the five tolerances, defaulted to the C++ values:\n"
             "  ftol      largest per-atom force magnitude [force].\n"
             "  rms_ftol  root-mean-square force over all atoms [force].\n"
             "  max_dtol  largest per-atom displacement of the last step "
@@ -893,17 +891,15 @@ void bind_minimizer(nb::module_& m) {
         m, "StressConverged",
         "Per-axis diagonal-stress stop policy for a variable-cell run.\n\n"
         "Same input as PressureConverged — the extensive Voigt virial W "
-        "[energy] "
-        "on the frame's 'stress' entry — divided by the same cell volume V, "
-        "but judged per axis: it compares the intensive stress "
+        "[energy] on the frame's 'stress' entry — divided by the same cell "
+        "volume V, but judged per axis: it compares the intensive stress "
         "sigma_dd = W_dd / V [pressure] of every UNMASKED axis d against "
-        "sigma_target and converges once the largest of those deviations "
-        "falls below stol.\n\n"
+        "sigma_target and converges once the largest of those deviations falls "
+        "below stol.\n\n"
         "Pair the mask with AnisotropicCellRelax's relax_x / relax_y / "
         "relax_z: mask the same axes on both and a constrained direction's "
-        "reaction stress — the stress a frozen axis pushes back with, which "
-        "no cell step is driving to the target — cannot block convergence "
-        "(the CP2K `CELL_OPT` `CONSTRAINT` twin).\n\n"
+        "reaction stress — the stress a frozen axis pushes back with, which no "
+        "cell step is driving to the target — cannot block convergence.\n\n"
         "Masking every axis, or a non-positive stol, makes add_criterion "
         "raise ValueError (the C++ criterion is constructed there, so its "
         "invariants fire at the call site) — a criterion that judges nothing "
@@ -989,7 +985,7 @@ void bind_minimizer(nb::module_& m) {
                     "set_optimizer", p,
                     cpu::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
             },
-            nb::arg("comp"), "LAMMPS-style set_optimizer (LBFGS).")
+            nb::arg("comp"), "Set the optimizer (LBFGS).")
         .def(
             "set_optimizer",
             [](MinimizeHandle& self, const PythonCG& p) {
@@ -1003,7 +999,7 @@ void bind_minimizer(nb::module_& m) {
                 cg.line_search(cpu::minimizer::LineSearchMode::Fixed);
                 self.set_categorical("set_optimizer", p, std::move(cg));
             },
-            nb::arg("comp"), "LAMMPS-style set_optimizer (CG).")
+            nb::arg("comp"), "Set the optimizer (CG).")
         .def(
             "set_optimizer",
             [](MinimizeHandle& self, const cpu::task::FIREParams& p) {
@@ -1012,7 +1008,7 @@ void bind_minimizer(nb::module_& m) {
                 self.set_categorical("set_optimizer", p,
                                      cpu::task::internal::tuned_fire(p));
             },
-            nb::arg("comp"), "LAMMPS-style set_optimizer (FIRE).")
+            nb::arg("comp"), "Set the optimizer (FIRE).")
         .def(
             "set_optimizer",
             [](MinimizeHandle& self,
@@ -1022,9 +1018,9 @@ void bind_minimizer(nb::module_& m) {
                     cpu::task::internal::tuned_isotropic_cell_relax(p));
             },
             nb::arg("comp"),
-            "LAMMPS-style set_optimizer (IsotropicCellRelax). Add "
-            "PressureConverged rather than ForceConverged: a variable-cell "
-            "run terminates on pressure.")
+            "Set the optimizer (IsotropicCellRelax). Add PressureConverged "
+            "rather than ForceConverged: a variable-cell run terminates on "
+            "pressure.")
         .def(
             "set_optimizer",
             [](MinimizeHandle& self,
@@ -1033,8 +1029,7 @@ void bind_minimizer(nb::module_& m) {
                     "set_optimizer", p,
                     cpu::task::internal::tuned_anisotropic_cell_relax(p));
             },
-            nb::arg("comp"),
-            "LAMMPS-style set_optimizer (AnisotropicCellRelax).")
+            nb::arg("comp"), "Set the optimizer (AnisotropicCellRelax).")
         .def(
             "set_optimizer",
             [](MinimizeHandle& self,
@@ -1043,7 +1038,7 @@ void bind_minimizer(nb::module_& m) {
                     "set_optimizer", p,
                     cpu::task::internal::tuned_triclinic_cell_relax(p));
             },
-            nb::arg("comp"), "LAMMPS-style set_optimizer (TriclinicCellRelax).")
+            nb::arg("comp"), "Set the optimizer (TriclinicCellRelax).")
         .def(
             "set_optimizer",
             [](MinimizeHandle& self,
@@ -1052,8 +1047,7 @@ void bind_minimizer(nb::module_& m) {
                     "set_optimizer", p,
                     cpu::task::internal::tuned_joint_isotropic_relax(p));
             },
-            nb::arg("comp"),
-            "LAMMPS-style set_optimizer (JointIsotropicRelax).");
+            nb::arg("comp"), "Set the optimizer (JointIsotropicRelax).");
 
     // The set_evaluator slot is plural: every call appends another
     // energy/force source and they are summed. The typed spellings are what
@@ -1079,7 +1073,7 @@ void bind_minimizer(nb::module_& m) {
                 self.set_categorical("set_neighbor", p,
                                      cpu::md::NeighborList<>{p.cutoff, p.skin});
             },
-            nb::arg("comp"), "LAMMPS-style set_neighbor.")
+            nb::arg("comp"), "Set the neighbor list.")
         .def(
             "add_criterion",
             [](MinimizeHandle& self, const ForceConvergedParams& c) {

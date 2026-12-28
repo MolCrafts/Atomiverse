@@ -23,7 +23,7 @@
 ///
 /// Units are the solver's on `PWResult` (Rydberg, the plane-wave convention:
 /// 1 Ry = ½ Hartree, and 1 Ry = 13.605693 eV exactly as this engine spells it
-/// — `cpu::pw::qe_units::rydberg_to_ev`, the Quantum ESPRESSO-rounded value)
+/// — `cpu::pw::qe_units::rydberg_to_ev`, a rounded value)
 /// and the engine's everywhere else (eV, Å) — forces in eV/Å, stress in
 /// eV/Å³, `frame.meta['energy']` in eV.
 ///
@@ -224,7 +224,8 @@ ForceArray pw_forces(Method& solver, nb::object frame_obj) {
 /// @brief Return cell stress, reusing the final state at unchanged inputs.
 ///
 /// Stress is the derivative of the energy with respect to a *strain* of the
-/// cell. Writes extensive virial and energy back while preserving geometry. Mechanical (CP2K) sign convention,
+/// cell. Writes extensive virial and energy back while preserving geometry.
+/// Mechanical sign convention,
 /// \(\sigma = -(1/\Omega)\,\partial E/\partial\varepsilon\) — positive under
 /// compression.
 ///
@@ -323,10 +324,10 @@ void bind_method(nb::module_& m, const char* name) {
                     "Density cutoff in Ry (default and minimum 4 * ecut_ry).")
             .def_ro(
                 "qe_pw92", &PW::qe_pw92,
-                "Use QE 7.6 PW92 rounding in PBE-family correlation (default "
-                "False). Spin-polarized MP1 with PBE, PBEsol, RevPBE or RPBE "
-                "always uses QE rounding. With Gaussian spin smearing, True "
-                "also selects the QE signed spin endpoint.");
+                "Use the published PW92 rounding in PBE-family correlation "
+                "(default False). Spin-polarized MP1 with PBE, PBEsol, "
+                "RevPBE or RPBE always uses it. With Gaussian spin smearing, "
+                "True also selects the signed spin endpoint.");
     } else {
         method.def(
             "__init__",
@@ -342,16 +343,15 @@ void bind_method(nb::module_& m, const char* name) {
             nb::arg("dispersion") = nb::none(), init_doc);
     }
     std::string stress_doc =
-        "Reuse a matching SCF or solve again. Return the compression-"
-        "positive cell stress "
-        "as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
-        "Mechanical (CP2K) sign, sigma = -(1/V) dE/d(strain), so a "
-        "compressed cell gives a positive diagonal. Reports on the cell "
-        "without moving atoms: energy [eV] and the extensive virial "
-        "[eV] overwrite frame metadata; last_result holds that SCF.\n\n"
-        "Consecutive forces and stress calls with unchanged inputs "
-        "share one SCF. PBE-family Fermi-Dirac stress supports both "
-        "restricted and spin-polarized calculations.\n\n";
+        "Reuse a matching SCF or solve again. Return the compression-positive "
+        "cell stress as a Voigt 6-vector (xx, yy, zz, xy, xz, yz) [eV/A^3]. "
+        "Mechanical sign, sigma = -(1/V) dE/d(strain), so a compressed cell "
+        "gives a positive diagonal. Reports on the cell without moving atoms: "
+        "energy [eV] and the extensive virial [eV] overwrite frame metadata; "
+        "last_result holds that SCF.\n\n"
+        "Consecutive forces and stress calls with unchanged inputs share one "
+        "SCF. PBE-family Fermi-Dirac stress supports both restricted and "
+        "spin-polarized calculations.\n\n";
     if constexpr (cpu)
         stress_doc +=
             "BLYP uses analytic stress only with Fermi-Dirac smearing "
@@ -386,10 +386,10 @@ void bind_method(nb::module_& m, const char* name) {
             "Exchange-correlation functional name fixed at construction "
             "(read-only).")
         .def_rw("fft_grid", &PW::fft_grid,
-                "Explicit density/XC FFT grid (nx, ny, nz) in points, like "
-                "QE nr1/nr2/nr3; each even and at least the automatic grid. "
-                "XC is then integrated on this grid. Default (0, 0, 0) "
-                "selects automatic sizing with padded XC quadrature.")
+                "Explicit density/XC FFT grid (nx, ny, nz) in points; each "
+                "even and at least the automatic grid. XC is then integrated "
+                "on this grid. Default (0, 0, 0) selects automatic sizing "
+                "with padded XC quadrature.")
         .def_rw("tol", &PW::tol,
                 "SCF convergence threshold on the L2 norm of the "
                 "density change between two iterations (dimensionless), "
@@ -401,10 +401,10 @@ void bind_method(nb::module_& m, const char* name) {
                 "Check result.converged after run or forces. Stress raises "
                 "RuntimeError for an unconverged reference SCF.")
         .def_rw("mix_beta", &PW::mix_beta,
-                "Linear density-mixing fraction (Quantum ESPRESSO "
-                "`mixing_beta`, dimensionless), default 0.7. Feeding the raw "
-                "output density back would oscillate; a fraction of it is "
-                "blended in instead, smaller being slower but steadier.")
+                "Linear density-mixing fraction (dimensionless), default 0.7. "
+                "Feeding the raw output density back would oscillate; a "
+                "fraction of it is blended in instead, smaller being slower "
+                "but steadier.")
         .def_rw("pulay_depth", &PW::pulay_depth,
                 "Number of previous densities the Pulay/DIIS mixer keeps "
                 "(dimensionless count), default 5. Pulay mixing extrapolates "
@@ -435,9 +435,8 @@ void bind_method(nb::module_& m, const char* name) {
             "lets a metal converge on a finite k-mesh. An unknown name "
             "raises ValueError listing the four.")
         .def_rw("degauss", &PW::degauss,
-                "ATV::electronic::Smearing width [Ry] (Quantum ESPRESSO "
-                "`degauss`), default "
-                "0.02. Must be > 0 whenever smearing is not 'none'.")
+                "ATV::electronic::Smearing width [Ry], default 0.02. Must be "
+                "> 0 whenever smearing is not 'none'.")
         .def_rw(
             "mp_order", &PW::mp_order,
             "Methfessel-Paxton expansion order N (default 1), read only "
@@ -525,7 +524,7 @@ void bind_method(nb::module_& m, const char* name) {
 ///        Everything below is compiled only with `ATV_BUILD_PW=ON`, so on any
 ///        other build the module carries no `PW` attribute — which is what
 ///        `atomiverse.pw` probes for before populating its `__all__`.
-/// @param m The nanobind module under construction.
+/// @param m The extension module under construction.
 void bind_pw(nb::module_& m) {
 
 #ifdef ATV_HAS_PW

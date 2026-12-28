@@ -543,7 +543,7 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls) {
                     "grid must be SG0, SG1 or MatchPySCF");
         },
         "Atom-centered XC quadrature for subsequent run()/forces() calls: "
-        "SG0, SG1 or MatchPySCF (PySCF level 3, NWChem pruning and "
+        "SG0, SG1 or MatchPySCF (level-3 grid with angular pruning and the "
         "Treutler radial/partition policy). Native defaults are preserved.");
 }
 
@@ -604,7 +604,7 @@ void mount_rhf_multipoles(ATV::cpu::Evaluate& driver,
 ///        `ATV_BUILD_HF=ON`, so on any other build the module carries no
 ///        `RHF` attribute — which is exactly what `atomiverse.scf` probes
 ///        for before populating its `__all__`.
-/// @param m The nanobind module under construction.
+/// @param m The extension module under construction.
 void bind_scf(nb::module_& m) {
 
 #ifdef ATV_HAS_HF
@@ -1948,7 +1948,7 @@ void bind_scf(nb::module_& m) {
                     throw std::invalid_argument("spin must be alpha or beta");
                 };
                 // C++ SCF matrices are column-major; the shared numpy helper
-                // expects row-major storage. Let xtensor perform that layout copy.
+                // expects row-major storage. Let the tensor library perform that layout copy.
                 xt::xtensor<double, 2, xt::layout_type::row_major> block;
                 {
                     nb::gil_scoped_release release;

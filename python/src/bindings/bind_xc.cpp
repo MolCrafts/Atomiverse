@@ -22,9 +22,8 @@ void bind_xc(nb::module_& m) {
         },
         "xc"_a, "rho_a"_a, "rho_b"_a, "sigma_aa"_a = 0., "sigma_ab"_a = 0.,
         "sigma_bb"_a = 0., "endpoint"_a = PbeEndpoint::Native,
-        "Evaluate a spin point in atomic units. Return energy per volume, two "
-        "local potentials and aa, ab, bb Gram derivatives. PW92 returns "
-        "LDA_C_PW correlation alone. PW86PBE uses the QE exchange gradient "
-        "mask. Libxc722Analytic "
-        "requires PBE.");
+        "Evaluate a spin point in atomic units. Return energy per volume, "
+        "two local potentials and aa, ab, bb Gram derivatives. PW92 returns "
+        "the PW92 LDA correlation alone. PW86PBE masks small exchange "
+        "gradients. Libxc722Analytic requires PBE.");
 }

@@ -293,9 +293,9 @@ void bind_semiempirical(nb::module_& m) {
         .def_ro("heat_of_formation_kcal_mol",
                 &AM1Result::heat_of_formation_kcal_mol,
                 "Heat of formation [kcal/mol]: the energy released or "
-                "consumed in forming this molecule from its elements in "
-                "their standard states — the quantity AM1 was parameterized "
-                "against, built here from the total energy by the MOPAC "
+                "consumed in forming this molecule from its elements in their "
+                "standard states — the quantity AM1 was parameterized "
+                "against, built here from the total energy by the standard "
                 "recipe (subtract the tabulated isolated-atom energies, add "
                 "the experimental atomic heats of formation).")
         .def_ro("total_energy_ev", &AM1Result::total_energy_ev,
@@ -352,7 +352,8 @@ void bind_semiempirical(nb::module_& m) {
             // NOTE the borrowed method's last_result() is NOT populated on
             // this path — the solve ran inside the per-rank materializers.
             if (method.sqm)
-                throw std::runtime_error("AM1 SQM requires a local run");
+                throw std::runtime_error("AM1 with STO-6G overlaps requires "
+                                         "a local run");
             cpu::task::AM1Params p{};
             p.charge = method.charge;
             p.multiplicity = method.multiplicity;
@@ -468,14 +469,13 @@ void bind_semiempirical(nb::module_& m) {
     // ── SCC-DFTB2 ─────────────────────────────────────────────────────
     nb::enum_<DftbBoundary>(
         m, "DftbBoundary",
-        "Cluster or lattice Hamiltonian — the same fork DFTB+ makes through "
-        "its geometry block (a `C` geometry is an isolated molecule, an `S` "
-        "geometry is a supercell). These are DIFFERENT Hamiltonians, not an "
-        "approximation of one another: under `lattice` the second-order term "
-        "carries the Ewald-summed 1/R interaction of every periodic image, "
-        "which does not vanish for a neutral cell because the charge "
-        "distribution still has a dipole. A large empty box is therefore NOT "
-        "a way to get an isolated molecule.")
+        "Cluster or lattice Hamiltonian — an isolated molecule or a "
+        "supercell. These are DIFFERENT Hamiltonians, not an approximation of "
+        "one another: under `lattice` the second-order term carries the "
+        "Ewald-summed 1/R interaction of every periodic image, which does not "
+        "vanish for a neutral cell because the charge distribution still has "
+        "a dipole. A large empty box is therefore NOT a way to get an "
+        "isolated molecule.")
         .value("cluster", DftbBoundary::cluster,
                "Isolated molecule: no lattice images anywhere.")
         .value("lattice", DftbBoundary::lattice,
@@ -503,9 +503,8 @@ void bind_semiempirical(nb::module_& m) {
     nb::class_<DftbSpinConstant>(
         m, "DftbSpinConstant",
         "One element's shell-resolved collinear spin constants W^A_ll' "
-        "[Hartree], matching DFTB+ SpinConstants input order "
-        "(w_ss, w_sp, w_ps, w_pp). Assign a table of these onto "
-        "DFTB2.spin_w_ha; the published PBE set is "
+        "[Hartree], in the order (w_ss, w_sp, w_ps, w_pp). Assign a table of "
+        "these onto DFTB2.spin_w_ha; the published PBE set is "
         "kDftbSpinConstantsPbeHa.")
         .def(nb::init<>())
         .def_rw("z", &DftbSpinConstant::z, "Atomic number Z (dimensionless).")
@@ -585,7 +584,7 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy [eV].");
 
     // No Python base: DFTB2's cpu::Component base is not its first base
-    // (Driver<scc::Phase> is), and nanobind's base cast applies no pointer
+    // (Driver<scc::Phase> is), and the binding's base cast applies no pointer
     // offset. Drivers take it through concrete DFTB2& setters instead.
     nb::class_<DFTB2>(
         m, "DFTB2",
@@ -593,13 +592,13 @@ void bind_semiempirical(nb::module_& m) {
         "for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998). A "
         "tight-binding valence Hamiltonian built from tabulated two-centre "
         "integrals, with the atomic charges relaxed self-consistently. Costs "
-        "roughly a thousandth of a Gaussian-basis DFT solve and reproduces "
-        "DFTB+ on the same parameter set.\n\n"
-        "SK set, charge, multiplicity and temperature are fixed. The "
-        "other settings are plain writable members, not a config object. "
-        "Drives single_point(frame, method) for one solve and forces(frame) "
-        "for the gradient; the same object is a force source for MD and "
-        "geometry optimisation.")
+        "roughly a thousandth of a Gaussian-basis DFT solve and agrees with "
+        "reference energies on the same parameter set.\n\n"
+        "SK set, charge, multiplicity and temperature are fixed. The other "
+        "settings are plain writable members, not a config object. Drives "
+        "single_point(frame, method) for one solve and forces(frame) for the "
+        "gradient; the same object is a force source for MD and geometry "
+        "optimisation.")
         .def(
             nb::init<DftbSkSet, int, int, double, bool>(), nb::arg("sk_set"),
             nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
@@ -636,13 +635,12 @@ void bind_semiempirical(nb::module_& m) {
                 "(typically kDftbSpinConstantsPbeHa).")
         .def_rw(
             "spin_w_ha", &DFTB2::spin_w_ha,
-            "Per-element collinear spin constants W^A_ll' [Hartree], as "
-            "in DFTB+ SpinConstants — NOT eV. Empty = unset. Required "
-            "for multiplicity != 1 or triplet td_casida. Assign "
-            "kDftbSpinConstantsPbeHa (mio / 3ob are PBE-parameterized). "
-            "By default launch() collapses each element's matrix to the HOAO "
-            "diagonal (H W_ss, C/N/O W_pp) and converts Ha→eV, which is "
-            "DFTB+ ShellResolvedSpin = No.")
+            "Per-element collinear spin constants W^A_ll' [Hartree] — NOT eV. "
+            "Empty = unset. Required for multiplicity != 1 or triplet "
+            "td_casida. Assign kDftbSpinConstantsPbeHa (mio / 3ob are "
+            "PBE-parameterized). By default launch() collapses each element's "
+            "matrix to the HOAO diagonal (H W_ss, C/N/O W_pp) and converts "
+            "Ha→eV.")
         .def_rw(
             "shell_resolved_spin", &DFTB2::shell_resolved_spin,
             "Use full symmetric spin_w_ha matrices for open-shell mio "
@@ -650,12 +648,11 @@ void bind_semiempirical(nb::module_& m) {
             "this flag at 0 K. Positive electronic temperatures, triplet TD "
             "and periodic spin require False.")
         .def_rw("scc_tol", &DFTB2::scc_tol,
-                "Tolerance on the largest absolute SCC input-output change [e] "
-                "in atomic charge or active spin (atomic for HOAO, per shell "
-                "for resolved spin). DFTB+'s "
-                "default SCCTolerance is 1e-5; this defaults tighter, at "
-                "1e-8. Exhausting max_scc raises RuntimeError rather than "
-                "returning an unconverged result.")
+                "Tolerance on the largest absolute SCC input-output change "
+                "[e] in atomic charge or active spin (atomic for HOAO, per "
+                "shell for resolved spin). The default is 1e-8. Exhausting "
+                "max_scc raises RuntimeError rather than returning an "
+                "unconverged result.")
         .def_rw("max_scc", &DFTB2::max_scc, "Cap on SCC iterations.")
         .def_rw("mix_beta", &DFTB2::mix_beta,
                 "Anderson/Pulay charge-mixing relaxation in (0, 1]. The 0.3 "
@@ -761,15 +758,12 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_energy", &DFTB2::last_energy,
              "Mermin free energy of the most recent solve [eV].")
         .def("last_e_band", &DFTB2::last_e_band,
-             "Band-structure energy sum(n_i eps_i) [eV] — the DFTB+ "
-             "'Band energy' line.")
+             "Band-structure energy sum(n_i eps_i) [eV].")
         .def("last_e_scc", &DFTB2::last_e_scc,
-             "Second-order charge-fluctuation energy [eV] — the DFTB+ "
-             "'Energy SCC' line.")
-        .def(
-            "last_e_rep", &DFTB2::last_e_rep,
-            "Pair repulsive energy [eV]. Without +U, DFTB+'s 'Total Electronic "
-            "energy' is d.internal_energy - d.last_e_rep() - d.last_e_disp().")
+             "Second-order charge-fluctuation energy [eV].")
+        .def("last_e_rep", &DFTB2::last_e_rep,
+             "Pair repulsive energy [eV]. Without +U, the electronic energy is "
+             "d.internal_energy - d.last_e_rep() - d.last_e_disp().")
         .def("last_e_disp", &DFTB2::last_e_disp,
              "D3(BJ) energy including optional ATM [eV]; 0 when d3 is off.")
         .def("last_scc_iterations", &DFTB2::last_scc_iterations,
@@ -785,8 +779,7 @@ void bind_semiempirical(nb::module_& m) {
         .def("last_mulliken_dq", &DFTB2::last_mulliken_dq,
              "Per-atom Mulliken charge fluctuation dq [e] after the last "
              "solve. NOTE the sign convention: this is population minus "
-             "reference, so it is the NEGATIVE of the 'atomic gross charge' "
-             "DFTB+ prints.")
+             "reference, so it is the NEGATIVE of the atomic gross charge.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
 
