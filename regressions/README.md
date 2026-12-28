@@ -1,35 +1,47 @@
-# Archived scientific regression cases
+# Regressions
 
-The regression runner, registry, CMake registration and `ATV_BUILD_REGRESSIONS`
-option have been removed. This directory is retained as scientific source and
-reference material; it is not built or registered with CTest.
+End-to-end checks against the laws of physics. They run complete calculations
+through the public Python interface and compare them with a principle, never with
+the output of another program. Reference numbers belong to the unit tests in
+`tests/` and `python/tests/`.
 
-The case sources retain their former registration calls and include paths as
-archival context. They are not standalone executables. Commands recorded in
-case references and historical diagnostics describe the removed runner and
-cannot be used with the current checkout.
+```sh
+python3 tools/check.py regressions   # builds what is needed
+python -m pytest regressions         # with atomiverse installed
+```
 
-Each method directory preserves its section sources, inputs and `REFERENCE.md`
-with external results, units and tolerances. Retaining this evidence does not
-establish that the current implementation passes those checks. Active unit tests
-remain under `tests/`; performance benchmarks remain under `benchmarks/`.
+One principle, one file:
 
-## The oracle
+| File | Principle |
+|---|---|
+| `test_conservation.py` | a trajectory without a thermostat keeps energy and momentum; half the step gives a quarter of the energy error |
+| `test_force.py` | the force is the negative gradient of the energy |
+| `test_stress.py` | the virial is the negative derivative of the energy by the strain |
+| `test_symmetry.py` | translation, rotation and the exchange of equal atoms change nothing; net force and torque are zero |
+| `test_size_consistency.py` | twice the matter has twice the energy |
+| `test_variational.py` | more freedom in the wave function never raises the energy |
+| `test_ensemble.py` | a sampler gives the exact mean and variance of its ensemble |
+| `test_vibration.py` | the Hessian is symmetric, is the derivative of the forces and leaves rigid motions free |
 
-The oracle is where the expected number comes from. Test: *if our
-implementation were wrong, would this number change?* If it would, it is not
-an oracle.
+## Adding a method
 
-| Kind | Example | `REFERENCE.md` must record |
-|---|---|---|
-| `external` | PySCF, CP2K, LAMMPS, DFTB+, tblite, MOPAC, OpenMM printed it | program + version/sha, input file (in `tools/<code>_oracle/`), the output line |
-| `literature` | Madelung constant, published reference energy | citation (DOI/book, section/table), value, units |
-| `analytic` | closed form, exact identity (virial = energy for a degree −1 potential), conservation law | the formula and its derivation source |
-| `cpu-twin` | a CUDA cell of a capability whose CPU cell is pinned by one of the above | the CPU case that carries the external pin |
+Add one row; write no new file and no new check.
 
-Never an oracle: Atomiverse's own earlier output ("golden", "first green",
-"frozen"), an Atomiverse-vs-Atomiverse finite difference as the only gate, a
-numpy re-implementation of the algorithm, or a "twin" with a different
-Hamiltonian (GTH-GPW numbers for NC-UPF plane waves). These may appear as
-*extra* consistency checks next to a real oracle, never instead of one. Full
-provenance rules: [oracle-pin-provenance.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/oracle-pin-provenance.md).
+- **Energy, force, stress, symmetry, size:** a `Method` row in `catalog.py` names the
+  system, the call and the principles that the method claims. All files that state
+  these principles pick it up. Systems are in `systems.py`; use one that is there.
+- **Dynamics, samplers, energy ladders, Hessians:** a row in the list `ROWS` of the file.
+  Conservation has one row for each *kind* of dynamics, not one for each method:
+  `test_force.py` already shows that the forces of a method fit its energy.
+
+A new file needs a principle that is not in the table.
+
+## Rules
+
+- A tolerance follows from the numerical method: step size, SCF threshold, grid,
+  statistical error. Never widen it until a method passes.
+- A row fits in a few seconds on one core. Take the smallest system that shows the effect.
+- The start is away from every minimum and symmetry, where a wrong force would be zero too.
+
+The directories beside these files are the archive of the removed C++ runner. They are
+neither built nor run. Each one goes away once its reference values are in the unit tests.

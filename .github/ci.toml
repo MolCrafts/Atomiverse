@@ -11,12 +11,12 @@ rust = true
 run = "python3 tools/check.py versions"
 
 [check.test]
-paths = ["include/*", "src/*", "tests/*", "examples/*", "app/*", "cmake/*", "CMakeLists.txt", "python/*", "rust-toolchain.toml"]
+paths = ["include/*", "src/*", "tests/*", "examples/*", "app/*", "cmake/*", "CMakeLists.txt", "python/*", "regressions/*", "rust-toolchain.toml"]
 os = ["linux", "macos"]
 setup = "tools/ci-setup.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 120
-run = "python3 tools/check.py cpp python"
+run = "python3 tools/check.py cpp python regressions"
 
 [check.package]
 stage = "master"

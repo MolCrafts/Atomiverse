@@ -209,6 +209,12 @@ def check_python() -> None:
     run(PYTHON, "-m", "pytest", "python/tests", "-q")
 
 
+def check_regressions() -> None:
+    """The laws of physics, end to end (regressions/README.md)."""
+    native()
+    run(PYTHON, "-m", "pytest", "regressions", "-q")
+
+
 def check_docs() -> None:
     molpy_wheel()
     run(PYTHON, "-m", "zensical", "build", "--clean", "--strict")

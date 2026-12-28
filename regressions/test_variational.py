@@ -1,0 +1,57 @@
+"""More freedom in the wave function never raises the energy."""
+
+import atomiverse as av
+import numpy as np
+import pytest
+from catalog import needs
+from systems import System, silicon_cell, water
+
+HARTREE = 27.211386245988
+
+
+def _run(method, system):
+    frame = system.frame()
+    method.run(frame)
+    return frame.meta["energy"]
+
+
+def _basis():
+    """Each basis contains the one before it."""
+    for name in ("6-31G", "6-31G*"):
+        yield name, _run(av.RHF(name, tol=1e-11), water())
+
+
+def _configurations():
+    """One determinant, an active space, its best orbitals, all determinants."""
+    rhf = av.RHF("STO-3G", tol=1e-12)
+    yield "RHF", _run(rhf, water())
+    yield "CASCI(4,4)", av.CASCI(rhf).run(water().frame(), 4, 4).e_casci * HARTREE
+    yield "CASSCF(4,4)", av.CASSCF(rhf, 4, 4).run(water().frame()).e_casscf * HARTREE
+    yield "FCI", av.FCI(rhf).run(water().frame()).e_fci * HARTREE
+
+
+def _spin():
+    """Triplet oxygen with equal, then with separate orbitals for the two spins."""
+    oxygen = System(np.array([8, 8]), np.array([[0, 0, 0], [0, 0, 1.2]]))
+    yield "ROHF", _run(av.ROHF("6-31G*", 9, 7, tol=1e-11), oxygen)
+    yield "UHF", _run(av.UHF("6-31G*", 9, 7, tol=1e-11), oxygen)
+
+
+def _cutoff():
+    """Plane waves up to a rising kinetic energy."""
+    for cutoff in (8, 12, 16):
+        method = av.pw.PW(potentials=[av.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=cutoff, k_mesh=2, xc="PBE")
+        method.tol = 1e-9
+        method.build(silicon_cell().frame())
+        yield f"{cutoff} Ry", _run(method, silicon_cell())
+
+
+ROWS = [("basis", _basis, "ATV_BUILD_HF"), ("configurations", _configurations, "ATV_BUILD_HF"), ("spin", _spin, "ATV_BUILD_HF"), ("cutoff", _cutoff, "ATV_BUILD_PW")]
+
+
+@pytest.mark.parametrize("ladder", [pytest.param(f, id=name, marks=needs(flag)) for name, f, flag in ROWS])
+def test_energy_falls_with_every_step_of_the_ladder(ladder):
+    steps = list(ladder())
+    print(steps)
+    for (small, high), (large, low) in zip(steps, steps[1:]):
+        assert low < high - 1e-4, f"{large} is not below {small}"

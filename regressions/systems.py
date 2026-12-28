@@ -1,0 +1,178 @@
+"""The systems that the methods run on, and what a principle does to them."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field, replace
+
+import molpy
+import numpy as np
+
+MASS = {1: 1.008, 6: 12.011, 8: 15.999, 11: 22.990, 14: 28.085, 17: 35.453, 18: 39.948}
+
+
+@dataclass(frozen=True)
+class System:
+    """Atoms in a cell. Lattice vectors are the columns of ``cell`` [Å]."""
+
+    numbers: np.ndarray
+    xyz: np.ndarray
+    cell: np.ndarray | None = None  # None: an isolated molecule
+    units: str = "electronic"
+    types: np.ndarray | None = None  # force-field types; all zero by default
+    columns: dict = field(default_factory=dict)  # further atom columns
+    topology: dict = field(default_factory=dict)  # block name -> atom index table
+
+    def frame(self) -> molpy.Frame:
+        frame = molpy.Frame()
+        frame.meta["units_style"] = self.units
+        n = len(self.numbers)
+        atoms = molpy.Block()
+        atoms.insert("atomic_number", np.asarray(self.numbers, dtype=np.uint32))
+        atoms.insert("mass", np.array([MASS[z] for z in self.numbers]))
+        atoms.insert("tag", np.arange(1, n + 1, dtype=np.int32))
+        atoms.insert("type_id", np.zeros(n, dtype=np.uint64) if self.types is None else np.asarray(self.types, dtype=np.uint64))
+        for k, column in zip("xyz", self.xyz.T):
+            atoms.insert(k, column.copy())
+            atoms.insert("v" + k, np.zeros(n))
+        for name, column in self.columns.items():
+            atoms.insert(name, np.array(column))
+        frame["atoms"] = atoms
+        for name, table in self.topology.items():
+            block = molpy.Block()
+            for key, column in zip("ijkl", np.transpose(table)):
+                block.insert("atom" + key, column.astype(np.uint64))
+            block.insert("type_id", np.ones(len(table), dtype=np.uint64))
+            frame[name] = block
+        cell = self.cell
+        if cell is None:
+            cell = np.eye(3) * (2 * np.ptp(self.xyz, axis=0).max() + 30)
+        frame.box = molpy.Box(molpy.core.Cell.matrix(np.asarray(cell).tolist()))
+        return frame
+
+    def moved(self, shift) -> System:
+        return replace(self, xyz=self.xyz + shift)
+
+    def rotated(self, rotation) -> System:
+        return replace(self, xyz=self.xyz @ np.transpose(rotation))
+
+    def strained(self, strain) -> System:
+        """Apply (1 + strain), then turn the cell back to upper triangular form."""
+        turn, cell = np.linalg.qr((np.eye(3) + strain) @ self.cell)
+        sign = np.diag(np.sign(np.diag(cell)))
+        turn, cell = turn @ sign, sign @ cell
+        return replace(self, cell=cell, xyz=self.xyz @ (np.eye(3) + strain).T @ turn)
+
+    def swapped(self, i: int, j: int) -> System:
+        """Exchange two atoms in the order of the arrays, not in space."""
+        order = np.arange(len(self.numbers))
+        order[[i, j]] = j, i
+        name = np.argsort(order)
+        return replace(
+            self,
+            numbers=self.numbers[order],
+            xyz=self.xyz[order],
+            types=None if self.types is None else np.asarray(self.types)[order],
+            columns={key: np.asarray(value)[order] for key, value in self.columns.items()},
+            topology={key: name[np.asarray(table)] for key, table in self.topology.items()},
+        )
+
+    def doubled(self, shift) -> System:
+        """Two copies, the second one moved by ``shift``."""
+        n = len(self.numbers)
+        return replace(
+            self,
+            numbers=np.tile(self.numbers, 2),
+            xyz=np.vstack([self.xyz, self.xyz + shift]),
+            types=None if self.types is None else np.tile(self.types, 2),
+            columns={key: np.tile(value, 2) for key, value in self.columns.items()},
+            topology={key: np.vstack([table, np.asarray(table) + n]) for key, table in self.topology.items()},
+        )
+
+
+def _jiggled(xyz, size, seed=1):
+    """Off the lattice sites, where symmetry would hide a wrong force."""
+    return xyz + np.random.default_rng(seed).uniform(-size, size, np.shape(xyz))
+
+
+def _lattice(cells: int, basis) -> np.ndarray:
+    corners = np.indices((cells,) * 3).reshape(3, -1).T
+    return (corners[:, None, :] + np.asarray(basis)).reshape(-1, 3)
+
+
+_FCC = np.array([[0, 0, 0], [0, 0.5, 0.5], [0.5, 0, 0.5], [0.5, 0.5, 0]])
+
+
+def argon(side: int = 6) -> System:
+    """Liquid argon density, 0.02071 atoms/Å³ (Rahman, Phys. Rev. 136, A405 (1964))."""
+    spacing = 0.02071 ** (-1 / 3)
+    xyz = _lattice(side, [[0.5, 0.5, 0.5]]) * spacing
+    return System(np.full(len(xyz), 18), _jiggled(xyz, 0.2), np.eye(3) * side * spacing, "metal")
+
+
+def argon_crystal() -> System:
+    xyz = _lattice(4, _FCC) * 5.3
+    return System(np.full(len(xyz), 18), xyz, np.eye(3) * 4 * 5.3, "metal")
+
+
+def silicon() -> System:
+    xyz = _lattice(2, np.vstack([_FCC, _FCC + 0.25])) * 5.431
+    return System(np.full(len(xyz), 14), _jiggled(xyz, 0.1), np.eye(3) * 2 * 5.431, "metal")
+
+
+def salt() -> System:
+    xyz = _lattice(2, np.vstack([_FCC, _FCC + [0.5, 0, 0]])) * 5.64
+    numbers = np.tile([11] * 4 + [17] * 4, 8)
+    return System(numbers, _jiggled(xyz, 0.1), np.eye(3) * 2 * 5.64, "metal", columns={"charge": np.where(numbers == 11, 1.0, -1.0)})
+
+
+def chain() -> System:
+    """Five beads with every bonded term away from its minimum."""
+    xyz = np.array([[0, 0, 0], [1.5, 0.2, 0], [2.1, 1.6, 0.1], [3.6, 1.7, 0.6], [4.0, 3.0, 1.3]])
+    topology = {
+        "bonds": np.array([[0, 1], [1, 2], [2, 3], [3, 4]]),
+        "angles": np.array([[0, 1, 2], [1, 2, 3], [2, 3, 4]]),
+        "dihedrals": np.array([[0, 1, 2, 3], [1, 2, 3, 4]]),
+    }
+    return System(np.full(5, 6), xyz, units="metal", topology=topology)
+
+
+def water() -> System:
+    """One molecule without symmetry, away from the minimum."""
+    return System(np.array([8, 1, 1]), np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]]))
+
+
+def water_box() -> System:
+    return replace(water().doubled([2.6, 1.4, 1.9]), cell=np.diag([6.0, 6.3, 6.6]))
+
+
+def hydrogen(distance: float = 0.78) -> System:
+    return System(np.array([1, 1]), np.array([[0.0, 0.0, 0.0], [0.11, 0.07, distance]]))
+
+
+def hydrogen_cell() -> System:
+    return replace(hydrogen().moved([1.8, 1.7, 1.3]), cell=np.diag([4.2, 4.0, 4.4]))
+
+
+def silicon_cell() -> System:
+    half = 5.431 / 2
+    cell = half * (np.ones((3, 3)) - np.eye(3))
+    return System(np.array([14, 14]), np.array([[0, 0, 0], [half / 2 + 0.08, half / 2, half / 2 - 0.05]]), cell)
+
+
+def rigid_waters(side: int = 4) -> System:
+    """Water at the density of the liquid, each with the TIP3P geometry."""
+    angle = np.deg2rad(104.52) / 2
+    molecule = 0.9572 * np.array([[0, 0, 0], [np.sin(angle), np.cos(angle), 0], [-np.sin(angle), np.cos(angle), 0]])
+    rng = np.random.default_rng(13)
+    sites = _lattice(side, [[0.5, 0.5, 0.5]]) * 3.1
+    turns = [np.linalg.qr(rng.normal(size=(3, 3)))[0] for _ in sites]
+    first = 3 * np.arange(len(sites))[:, None, None]
+    numbers = np.tile([8, 1, 1], len(sites))
+    return System(
+        numbers,
+        np.vstack([site + molecule @ turn for site, turn in zip(sites, turns)]),
+        np.eye(3) * side * 3.1,
+        "metal",
+        types=numbers,
+        topology={"bonds": (first + [[0, 1], [0, 2]]).reshape(-1, 2), "angles": (first + [[1, 0, 2]]).reshape(-1, 3)},
+    )

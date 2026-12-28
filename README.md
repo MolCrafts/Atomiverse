@@ -99,7 +99,7 @@ Atomiverse.
 ## Documentation and validation
 
 - [Build Atomiverse](docs/user-guide/getting-started.md) · [Python guide](docs/user-guide/python.md) · [API reference](docs/api/index.md)
-- [Regression cases](regressions) check physical results against reference values. [Benchmarks](benchmarks) report accuracy and timing for specific systems and hardware.
+- [Regressions](regressions) check complete calculations against physical principles such as energy conservation. [Benchmarks](benchmarks) report accuracy and timing for specific systems and hardware.
 - [Developer manual](docs/developer/index.md) · [Source](src) · [Tests](tests)
 
 ## Methods

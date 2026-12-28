@@ -59,7 +59,7 @@ way it is, not to assume domain knowledge.
 | `cpu`, `src/cpu` | CPU backend — frame, drivers, dynamics, montecarlo, minimize, scf, planewave, gpw, semiempirical, observe |
 | `cuda`, `src/cuda` | CUDA backend — staged components, transfers, async observer bridges |
 | `tests` | **unit tests only** — one function or method each, at millisecond scale |
-| `regressions` | end-to-end cases, one directory per delivered feature, each checked against a cited external or analytic value |
+| `regressions` | end-to-end checks against physical principles, one file for each principle |
 | `benchmarks` | standing performance harnesses; never registered with ctest |
 | `examples` | the numbered tutorial programs |
 | `docs` | this site |

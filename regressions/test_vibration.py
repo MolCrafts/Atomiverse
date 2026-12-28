@@ -1,0 +1,68 @@
+"""The Hessian is the derivative of the forces and knows the motions that cost nothing."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import atomiverse as av
+import numpy as np
+import pytest
+from catalog import FORCE, method, needs
+from systems import System, argon_crystal, water
+
+
+def _rhf(system):
+    return av.RHFHessian(av.RHF("6-31G*", tol=1e-12)).run(system.frame())
+
+
+def _am1(system):
+    driver = av.Hessian()
+    driver.set_evaluator(av.AM1())
+    return driver.run(system.frame()).hessian
+
+
+def _phonon(system):
+    driver = av.Phonon()
+    driver.set_evaluator(av.PairLJCut(0.0104, 3.4, 8.5))
+    driver.set_neighbor(av.NeighborList(8.5, 0.3))
+    return driver.run(system.frame()).hessian
+
+
+@dataclass(frozen=True)
+class Curvature:
+    name: str
+    system: Callable[[], System]
+    hessian: Callable[[System], np.ndarray]
+    forces: str  # the row of the catalogue with the same energy
+    needs: str
+    error: float  # [eV/Å²]
+
+
+ROWS = [
+    Curvature("rhf-analytic", water, _rhf, "rhf", "ATV_BUILD_HF", 1e-4),
+    Curvature("am1-displacements", water, _am1, "am1", "ATV_BUILD_VIB", 1e-3),
+    Curvature("lj-phonon", argon_crystal, _phonon, "lj", "ATV_BUILD_VIB", 1e-5),
+]
+
+
+@pytest.mark.parametrize("row", [pytest.param(r, id=r.name, marks=needs(r.needs)) for r in ROWS])
+def test_hessian_is_the_force_derivative_and_leaves_rigid_motions_free(row):
+    system, solve = row.system(), method(row.forces)
+    n = len(system.numbers)
+    hessian = np.reshape(row.hessian(system), (3 * n, 3 * n))
+    np.testing.assert_allclose(hessian, hessian.T, rtol=0, atol=row.error)
+
+    direction = np.random.default_rng(19).normal(size=(n, 3))
+    direction /= np.linalg.norm(direction)
+    step = 1e-3 * direction
+    slope = (solve(system.moved(step), FORCE).forces - solve(system.moved(-step), FORCE).forces) / 2e-3
+    np.testing.assert_allclose(hessian @ direction.ravel(), -slope.ravel(), rtol=0, atol=row.error)
+
+    # A shift of the whole system changes no force: the acoustic sum rule.
+    shifts = np.tile(np.eye(3), (n, 1))
+    np.testing.assert_allclose(hessian @ shifts, 0, atol=row.error * np.sqrt(n))
+    if system.cell is None:
+        # A turn takes the forces with it, at rest or not.
+        forces = solve(system, FORCE).forces
+        for axis in np.eye(3):
+            turned = hessian @ np.cross(axis, system.xyz).ravel()
+            np.testing.assert_allclose(turned, -np.cross(axis, forces).ravel(), rtol=0, atol=2 * row.error)

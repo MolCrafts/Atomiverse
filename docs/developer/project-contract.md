@@ -40,7 +40,7 @@ are archived evidence, not runnable checks.
 | --- | --- |
 | `include/atomiverse/` + `src/` | Mirrored header/impl trees |
 | `tests/` | Unit tests only |
-| `regressions/` | Archived scientific cases and oracle records; no runner |
+| `regressions/` | End-to-end checks against physical principles, one file each; a method is a row in `catalog.py` |
 | `benchmarks/` | Scientific benchmark framework (`python -m benchmarks`), native perf harnesses (`perf/`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` | The manual. `docs/roadmap/` is the **only** place that states what is implemented on which backend |
@@ -128,11 +128,13 @@ that needs its own link line); the suite runs in seconds. Forbidden there:
 
 No opt-in switch: if it is registered, it runs.
 
-### 1a. Archived end-to-end evidence
+### 1a. End-to-end checks
 
-`regressions/` preserves scientific case sources and external oracle records.
-Its runner and CMake registration have been removed; these cases are not
-current executable acceptance gates. See `regressions/README.md`.
+`regressions/` runs complete calculations through the public Python interface and
+checks them against a physical principle: energy conservation, force = −dE/dR,
+stress, symmetry, size consistency, the variational principle, exact ensembles,
+vibrations. One principle has one file, and a method is one row in a list. Numbers
+of other programs are constants in the unit tests. See `regressions/README.md`.
 
 ### 2. Frame is the only public token
 

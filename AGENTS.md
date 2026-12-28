@@ -25,7 +25,7 @@ carries its stable core; the contract holds the full mechanism detail.
 |---|---|
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `core/` (the CUDA-free contract both backends share), `cpu/`, `cuda/` |
 | `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
-| `regressions/` | archived scientific case sources and oracle records (`REFERENCE.md`); no runner, not built, not registered with CTest |
+| `regressions/` | end-to-end checks against physical principles, one file each (`pytest regressions`); a new method is one row in `catalog.py`. The directories beside them are an archive that is not run |
 | `benchmarks/` | scientific benchmark framework (`python -m benchmarks`), native timing (`perf/`: `atv_perf` cases via `ATV_PERF_CASE`, driven by `python -m benchmarks perf\|profile`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
@@ -211,8 +211,11 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
   registered, it runs.
 - **Python** tests live in `python/tests/` (pytest); benchmark-framework
   units in `tests/benchmarks/`.
-- **`regressions/` is archived evidence**, not a current acceptance gate. An
-  oracle is a number another code printed (program + version/sha + input +
+- **`regressions/` checks principles, end to end**: energy conservation, force =
+  −dE/dR, stress, symmetry, size consistency, the variational principle, ensembles,
+  vibrations. One principle, one file; a method is a row, never a new file. No
+  number of another program goes there: reference values are constants in the unit tests.
+- An oracle is a number another code printed (program + version/sha + input +
   output line), a literature value with citation, an analytic result, or a
   `cpu-twin` of a pinned CPU case. Never an oracle: Atomiverse's own earlier
   output, an Atomiverse-only finite difference as the sole check, a numpy
@@ -226,7 +229,7 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 ## Build and gates
 
 `uvx pre-commit install` once per clone. A commit, a merge included, checks its own files; a push
-runs the checks of `.github/ci.toml` that it affects (`tools/check.py cpp python`,
+runs the checks of `.github/ci.toml` that it affects (`tools/check.py cpp python regressions`,
 incremental, in `build/check`). Nothing else runs before `dev`. `master` runs every
 check on every platform. Do not run the same tests by hand before a push. CUDA and
 MPI run on the GPU node through `tools/gpu_job.sh`. Format C++
