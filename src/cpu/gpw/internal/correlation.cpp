@@ -375,14 +375,18 @@ Mp2Energies pair_energies(const CorrelationOrbitals<T>& orbitals, const OrbitalC
         for (int ki = 0; ki < nk; ++ki)
         {
             for (int ka = 0; ka < nk; ++ka)
+            {
                 potentials.push_back(pair_potentials(orbitals, conjugated(ki, ka),
                                                      difference(orbitals.k_frac[ki], orbitals.k_frac[ka])));
+            }
         }
     }
     const auto integrals = [&](int ki, int ka, int kj, int kb) {
         if (assembly == PairAssembly::stored)
+        {
             return repulsion(orbitals, potentials[static_cast<std::size_t>(ki) * nk + ka], pairs(two, kj, kb),
                              hermitian);
+        }
         return direct_repulsion(orbitals, conjugated(ki, ka), difference(orbitals.k_frac[ki], orbitals.k_frac[ka]),
                                 pairs(two, kj, kb), hermitian);
     };

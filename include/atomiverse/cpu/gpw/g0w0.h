@@ -41,7 +41,7 @@ struct G0W0Result
     /// @brief Quasiparticle orbital energies \(\varepsilon_p^{\mathrm{QP}}\)
     ///        [Hartree], same order as the KS MO spectrum (not re-sorted).
     ///        Multi-k: spectrum at the \(k\) realising the min direct QP gap.
-    ///        UKS: **α-channel** spectrum (primary report; dual-gates RKS
+    ///        UKS: **α-channel** spectrum (primary report; that of RKS
     ///        when \(n_\alpha=n_\beta\) and \(C^\alpha\approx C^\beta\)).
     std::vector<double> qp_energy_ha;
 

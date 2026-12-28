@@ -33,6 +33,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -100,9 +101,9 @@ struct GpwResult
     /// @brief \(\sum_{k,b} w_k f_{kb}\) electron count after occupation fill.
     double n_elec_occ = 0.0;
     /// @brief Hirshfeld volume ratios \(V/V_{\mathrm{free}}\) when
-    ///        `GpwDft::hirshfeld` was set (empty for free-atom TS/MBD).
+    ///        the dispersion uses them (empty for free-atom TS/MBD).
     std::vector<double> volume_ratios;
-    double e_dftu = 0.0; ///< Dudarev DFT+U energy [Hartree] (0 when plus_u empty).
+    double e_dftu = 0.0; ///< Dudarev DFT+U energy [Hartree] (0 without DFT+U).
     /// @brief Net blocks for active shells in atom then input order.
     std::vector<PlusUOccupation> plus_u_occupations;
     /// @name k-point sampling payload (populated by multi-k RKS or multi-k UKS;
@@ -142,7 +143,7 @@ struct GpwResult
     ///        (empty for RKS / Γ). Paired with `eps_k_beta`.
     std::vector<std::vector<std::complex<double>>> C_occ_k_beta;
     /// @brief Per-k band occupations after a metallic-smear SCF (empty when
-    ///        `smearing == none`). RKS: \(f_b\in[0,2]\) band form, length =
+    ///        there is no smearing). RKS: \(f_b\in[0,2]\) band form, length =
     ///        `eps_k[ik].size()`. Multi-k UKS α: \(f_b\in[0,1]\) spinor form;
     ///        β lives in `f_k_beta`. Free-energy forces/stress rebuild
     ///        \(P_k=\sum_b f_b\,c_b c_b^\dagger\),
@@ -337,7 +338,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
 
     /// @brief Display name in plan dumps and binding diagnostics.
     /// @return `"gpw"`.
-    std::string name() const { return "gpw"; }
+    std::string_view name() const { return "gpw"; }
     /// @brief Energy source for an outer loop's validation.
     /// @return true.
     bool provides_energy() const override { return true; }
@@ -427,11 +428,11 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// tensors via `mo_eri_ovov{,_ri}`; cross-spin via
     /// `mo_eri_ovov_ab{,_ri}`; Furche \(E_c\) from
     /// `internal::direct_rpa_uhf`. When \(C^\alpha\approx C^\beta\) and
-    /// \(n_\alpha=n_\beta\), \(E_c\) dual-gates closed-shell dRPA.
+    /// \(n_\alpha=n_\beta\), \(E_c\) is that of the closed shell.
     ///
     /// **Multi-k UKS (URPA):** finite-\(q\) inter-\(k\) spin-conserving
     /// dRPA on \(C_k\) / \(C_k^\beta\) (`internal::direct_rpa_uhf_energy_kpoints`).
-    /// Requires `ri` and a periodic cell. Dual-gates multi-k RKS dRPA
+    /// Requires `ri` and a periodic cell. The energy is that of RKS dRPA
     /// when \(C^\alpha\approx C^\beta\). `RpaResult::n_occ` / `n_virt` are
     /// spin-orbital totals (\(n_\alpha+n_\beta\), …); `omega_ha` length is
     /// the composite OV space \(n_{\mathrm{ov}}^\alpha+n_{\mathrm{ov}}^\beta\).
@@ -466,7 +467,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// \(\Sigma_c^\sigma\), per-spin MT \(\Sigma_x\), spin-resolved
     /// \(v_{\mathrm{xc}}^\sigma\). Multi-k uses finite-\(q\) inter-\(k\)
     /// \(W\) on `C_k` / `C_k_beta` (requires `ri`). Primary
-    /// report is the **α-channel** spectrum / min-direct gap (dual-gates
+    /// report is the **α-channel** spectrum / min-direct gap (that of
     /// RKS G0W0 when \(n_\alpha=n_\beta\) and orbitals match).
     ///
     /// QP levels cover every MO of the reported spectrum.
@@ -624,12 +625,12 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     std::unique_ptr<GpwConverged> converged_stage_;
 };
 
-/// @brief Multi-SCF strain-FD cell stress σ [eV/Å³] (oracle / twin of
+/// @brief Multi-SCF strain-FD cell stress σ [eV/Å³] (reference for
 ///        `GpwDft::calc_stress`).
 ///
 /// Fully re-converges the SCF at each strained cell (±h per diagonal axis).
 /// Same sign convention and orthorhombic scope as `GpwDft::calc_stress`. Use only
-/// for dual-gate tests and finite-difference twins — not the product hot path.
+/// as an independent reference in tests; it is slow.
 ///
 /// @param frame Geometry (positions [Å], Z, orthorhombic box [Å]); unchanged.
 /// @param method Configured method (parameters + kinds; need not be built).

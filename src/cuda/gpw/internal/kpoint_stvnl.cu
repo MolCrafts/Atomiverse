@@ -5,7 +5,7 @@
 /// form + McMurchie–Davidson Hermite L≤2). One CUDA thread per upper-tri AO
 /// pair; live lattice images screened by reach; Bloch phase accumulate into
 /// every k. Vnl: zero-fill on device when no nonlocal channels; otherwise host
-/// `add_nonlocal_kb_k` + H2D (H dual-gate has zero channels).
+/// `add_nonlocal_kb_k` and a copy to the device.
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/gpw/internal/kpoint_stvnl.cuh"
 

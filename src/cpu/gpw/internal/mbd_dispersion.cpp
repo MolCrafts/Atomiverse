@@ -1,5 +1,5 @@
 /// @file cpu/gpw/internal/mbd_dispersion.cpp
-/// @brief MBD@rsSCS free-atom / periodic energy + ionic forces (libMBD pure-Python).
+/// @brief MBD@rsSCS free-atom / periodic energy + ionic forces.
 
 #include "atomiverse/cpu/gpw/internal/mbd_dispersion.h"
 
@@ -39,7 +39,7 @@ constexpr double kLegW[kNLeg] = {0.030753241996117203, 0.0703660474881084, 0.107
                                  0.1984314853271116,   0.1861610000155622, 0.16626920581699398, 0.13957067792615444,
                                  0.10715922046717141,  0.0703660474881084, 0.030753241996117203};
 
-// libMBD freq_grid(n=15, L=0.6): prepend u=0 with weight 0, reverse-mapped
+// Imaginary frequencies (n = 15, L = 0.6): prepend u=0 with weight 0, reverse-mapped
 // Gauss–Legendre half-line.
 constexpr int kNFreq = 16; // 1 + n
 
@@ -69,7 +69,7 @@ double damping_fermi(double r, double s_vdw, double a)
     return 1.0 / (1.0 + std::exp(x));
 }
 
-/// @brief Bare dipole tensor (libMBD T_bare).
+/// @brief Bare dipole tensor.
 void T_bare(double Rx, double Ry, double Rz, double T[3][3])
 {
     const double r2 = Rx * Rx + Ry * Ry + Rz * Rz;
@@ -95,7 +95,7 @@ void T_bare(double Rx, double Ry, double Rz, double T[3][3])
     }
 }
 
-/// @brief Gaussian-damped Coulomb dipole tensor (libMBD T_erf_coulomb).
+/// @brief Gaussian-damped Coulomb dipole tensor.
 void T_erf_coulomb(double Rx, double Ry, double Rz, double sigma, double T[3][3])
 {
     double bare[3][3];
@@ -127,7 +127,7 @@ void T_erf_coulomb(double Rx, double Ry, double Rz, double sigma, double T[3][3]
     }
 }
 
-/// @brief erfc-screened Coulomb dipole tensor (libMBD T_erfc).
+/// @brief erfc-screened Coulomb dipole tensor.
 void T_erfc(double Rx, double Ry, double Rz, double alpha, double T[3][3])
 {
     const double r2 = Rx * Rx + Ry * Ry + Rz * Rz;
@@ -157,7 +157,7 @@ void T_erfc(double Rx, double Ry, double Rz, double alpha, double T[3][3])
     }
 }
 
-/// @brief libMBD supercell_circum for orthorhombic cell (vectors on diagonal).
+/// @brief Images per axis that cover a sphere around any atom.
 void supercell_circum(const double cell[3], double radius, int range[3])
 {
     for (int d = 0; d < 3; ++d)
@@ -442,7 +442,7 @@ double sum_sqrt_eigvals_hermitian(std::vector<Cplx>& A_colmaj, int n3)
     return sum;
 }
 
-/// @brief libMBD get_kpts: shifted mesh (shift=0.5), fold into (−0.5,0.5].
+/// @brief Mesh shifted by half a step, folded into (−0.5,0.5].
 std::vector<std::array<double, 3>> get_kpts(const double cell[3], const int k_mesh[3])
 {
     const double b1 = 2.0 * M_PI / cell[0];
@@ -672,8 +672,7 @@ MbdResult mbd_rsscs_pbe(const std::vector<int>& Z, const std::vector<std::array<
     if (n == 0)
         return res;
 
-    // Product ionic forces: central FD of the geometry-only energy that matches
-    // libMBD. Step 1e-4 Bohr is a stable compromise for the 3N×3N eigensolve
+    // Central differences of the energy. Step 1e-4 Bohr is a stable compromise for the 3N×3N eigensolve
     // (unit tests re-check vs an independent h=1e-5 FD).
     constexpr double kH = 1.0e-4;
     auto pos = pos_bohr;

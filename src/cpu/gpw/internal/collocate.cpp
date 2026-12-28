@@ -982,14 +982,12 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
     // Reproducible reduction: fixed partition of active points into chunks,
     // one nb² accumulator each, folded in ascending chunk order.
     // Triangle accumulate (upper + diagonal) then symmetrize: halves the
-    // φφᵀ work vs the full double loop. Deterministic at any thread count;
-    // not bit-identical to the pre-triangle full-loop form.
+    // φφᵀ work vs the full double loop. Deterministic at any thread count.
     const long capacity = device::block_reduce_chunks(nn * sizeof(double));
     const device::ChunkedRange range(na, capacity);
     // Large matrices exhaust the partial-sum budget with few grid chunks.
     // Give workers disjoint upper-triangle rows within each chunk. Sorted
     // panel indices allow skipping unowned columns before the GEMM.
-    constexpr int block = 48;
     const device::ChunkedRange bands(
         std::max(1, nbasis), cbg.tiles.empty()
                                  ? 1

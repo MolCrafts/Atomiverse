@@ -122,8 +122,10 @@ CorrelationOrbitals<Cplx> bloch_orbitals(const GpwDft& method, const OrbitalRequ
     const auto add = [&](int n_occ, const std::vector<linalg::CplxMatrix>& C_k,
                          const std::vector<std::vector<double>>& eps_k) {
         if (C_k.size() != kpoints.size() || eps_k.size() != kpoints.size())
+        {
             throw std::invalid_argument(std::string(request.caller) +
                                         ": the reference has no orbitals at the k points");
+        }
         std::vector<const linalg::CplxMatrix*> C;
         std::vector<const std::vector<double>*> eps;
         for (std::size_t k = 0; k < kpoints.size(); ++k)
@@ -257,9 +259,13 @@ const Mp2Result& GpwDft::mp2(std::optional<int> max_virt, bool ri, double os_sca
                        .n_kpts = result_.n_kpts};
     };
     if (result_.n_kpts > 0)
+    {
         evaluate(bloch_orbitals(*this, request));
+    }
     else
+    {
         evaluate(gamma_orbitals(*this, request));
+    }
     return mp2_result_;
 }
 
@@ -286,9 +292,13 @@ const RpaResult& GpwDft::direct_rpa(std::optional<int> max_virt, bool ri)
                        .omega_ha = std::move(e.excitations)};
     };
     if (result_.n_kpts > 0)
+    {
         evaluate(bloch_orbitals(*this, request));
+    }
     else
+    {
         evaluate(gamma_orbitals(*this, request));
+    }
     return rpa_result_;
 }
 
@@ -302,9 +312,13 @@ const G0W0Result& GpwDft::g0w0(std::optional<int> max_virt, bool ri)
         g0w0_result_ = report_levels(orbitals, quasiparticles(orbitals, xc_potential(orbitals, xc())));
     };
     if (result_.n_kpts > 0)
+    {
         evaluate(bloch_orbitals(*this, request));
+    }
     else
+    {
         evaluate(gamma_orbitals(*this, request));
+    }
     g0w0_result_.ri = ri && !nonperiodic();
     g0w0_result_.n_kpts = result_.n_kpts;
     return g0w0_result_;

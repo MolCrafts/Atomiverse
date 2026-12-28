@@ -26,8 +26,7 @@ namespace ATV::cpu::gpw
 /// Spin-component channels `e_corr_os` / `e_corr_ss` are the **unscaled**
 /// opposite-spin and same-spin pieces of the doubles sum (same convention as
 /// molecular `cpu::scf::MP2Result`). The reported `e_corr` applies the optional
-/// Grimme scales from the method members `mp2_os_scale` / `mp2_ss_scale`
-/// (defaults 1.0 recover plain MP2).
+/// Grimme scales given to `GpwDft::mp2` (1.0, the default, is plain MP2).
 struct Mp2Result
 {
     double e_corr = 0.0; ///< Scaled MP2 correlation energy [Hartree] (< 0).

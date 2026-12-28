@@ -870,7 +870,7 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     // order: both the grouping and the order of summands at a grid point are
     // then a function of `nt` alone, so the result is bitwise identical at any
     // thread count. `schedule(dynamic, 1)` stays legal because which thread
-    // runs a chunk no longer enters the arithmetic.
+    // runs a chunk does not enter the arithmetic.
     const device::ChunkedRange range(nt, scatter_chunks(npts * sizeof(double)));
     const long nc = range.chunks();
     // Concurrent solvers own separate pools. Capture the calling thread's

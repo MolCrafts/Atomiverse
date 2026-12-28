@@ -114,8 +114,7 @@ TEST(XcGrid, XcGridPadeEnergyIsThreadIndependent)
 }
 
 // Spin-resolved E_xc (UKS / PADE LSD): same ChunkedRange reduction as the
-// closed-shell path; this gate closes the dual-density gap that reg_cpmd-uks
-// hit under threading (~3e-5) before 0f78ff6d. XcOnGridSpin exposes only e_xc
+// closed-shell path. XcOnGridSpin exposes only e_xc
 // (no separate e_x / e_c), so the energy compare is on that single double.
 TEST(XcGrid, XcGridPadeLsdEnergyIsThreadIndependent)
 {

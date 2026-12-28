@@ -113,9 +113,8 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
 #ifdef _OPENMP
 #pragma omp for schedule(dynamic, 1)
 #endif
-        // NOLINTNEXTLINE(openmp-exception-escape): the free volumes above reject every element without a table
         for (int plane = 0; plane < planes; ++plane)
-        {
+        { // NOLINT(openmp-exception-escape): the free volumes above reject every element without a table
             const double* density = rho.data() + static_cast<std::size_t>(plane) * ny * nz;
             std::ranges::fill(sum, 0.0);
             for (std::size_t a = 0; a < n; ++a)

@@ -438,8 +438,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridWithIonAndLocalPotentialPade)
     const double max_dv = max_abs_diff(dev.veff, cpu.veff);
     // Pointwise V_es of a sharp n_ion (α=3) on 20³ is cuFFT vs FFTW
     // residual, not a missing n_ion/v_loc term (energies + ∫shape·V
-    // stay at 1e-10 / 1e-9). GH200 1331962: max|ΔV_eff|=1.95e-7 vs
-    // 1e-9·peak. Product dual-gates (H2/H2O/Si) already green.
+    // stay at 1e-10 / 1e-9). Measured max|ΔV_eff| = 1.95e-7.
     const double tol_v = 1e-6 * std::max(1.0, peak_v) + 1e-12;
     EXPECT_LE(max_dv, tol_v) << "max|ΔV_eff|=" << max_dv;
 

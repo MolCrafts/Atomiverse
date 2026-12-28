@@ -125,7 +125,7 @@ constexpr double kBuildScreen = 1.0e-14;
 /// DIIS subspace reset when energy rises by more than this [Ha]. Device KS
 /// residual (cuFFT / tree reductions) can make pure Pulay non-stationary on
 /// multi-center systems (water class); clearing history restarts the warm-up
-/// path. H₂-class dual-gates stay within stated tols.
+/// path.
 constexpr double kDiisAscentResetHa = 1.0e-3;
 /// Matches CPU product mass-margin drop (multigrid.cpp); drop monoms below
 /// `eps * kProductMassMargin` when packing live density weights.

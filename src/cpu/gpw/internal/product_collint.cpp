@@ -1208,8 +1208,9 @@ void fill_axis_indices(int center, int n, bool periodic, int cmax, int* map, int
 {
     for (int k = -cmax; k <= cmax; ++k)
         map[k + cmax] = periodic ? modulo(center + k, n) : center + k;
-    sec[2 * cmax] = 0;
-    for (int kg = 2 * cmax - 1; kg >= 0; --kg)
+    const int last = 2 * cmax;
+    sec[last] = 0;
+    for (int kg = last - 1; kg >= 0; --kg)
         sec[kg] = map[kg] == map[kg + 1] - 1 ? sec[kg + 1] + 1 : 0;
 }
 

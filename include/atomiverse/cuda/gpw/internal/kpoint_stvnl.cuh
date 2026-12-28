@@ -44,8 +44,7 @@ class KpointStvnlDevice
     ///
     /// All scientific ST work is device-side (no host pair×image loop).
     /// Nonlocal KB: device-zero when every atom has empty `nonlocal`; otherwise
-    /// host `add_nonlocal_kb_k` once then H2D (Si-class residual depth — dual-
-    /// gate H₂ has zero channels).
+    /// host `add_nonlocal_kb_k` once then a copy to the device.
     ///
     /// @param stream  Non-default SCF stream (caller-owned; may be null).
     /// @param basis   Contracted AO basis (geometry-fixed for the run).

@@ -16,7 +16,6 @@ namespace
 {
 
 using ATV::cpu::gpw::make_uniform_grid;
-using ATV::cpu::gpw::UniformGrid;
 using namespace ATV::cpu::gpw::internal;
 using Cplx = std::complex<double>;
 

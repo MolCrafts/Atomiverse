@@ -2,7 +2,7 @@
 /// @brief Unit tests of the free functions of
 ///        cuda/gpw/internal/product_collocate.cuh: `collocate_products`
 ///        against the continuous product shape and the CPU collint oracle
-///        `cpu::gpw::internal::collint_collocate_product` (s–s and low-L
+///        `cpu::gpw::internal::collint_collocate_group` (s–s and low-L
 ///        products, a product on the cell edge, zero weight, empty list), and
 ///        `collocate_integrate_rho` against a host sum.
 ///
@@ -19,7 +19,7 @@
 
 using ATV::cpu::gpw::GridProduct;
 using ATV::cpu::gpw::UniformGrid;
-using ATV::cpu::gpw::internal::collint_collocate_product;
+using ATV::cpu::gpw::internal::collint_collocate_group;
 using ATV::cuda::gpw::internal::collocate_integrate_rho;
 using ATV::cuda::gpw::internal::collocate_product;
 using ATV::cuda::gpw::internal::collocate_products;
@@ -139,7 +139,7 @@ std::vector<double> cpu_collint(const UniformGrid& grid, const std::vector<Devic
     {
         GridProduct gp = to_grid_product(q);
         const double mag = std::abs(q.weight);
-        collint_collocate_product(grid, gp, q.weight, mag, eps, rho.data());
+        collint_collocate_group(grid, &gp, &q.weight, 1, mag, eps, rho.data());
     }
     return rho;
 }
