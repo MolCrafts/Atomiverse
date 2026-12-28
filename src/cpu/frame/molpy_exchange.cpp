@@ -401,10 +401,12 @@ Frame internal::materialize(const molrs::FrameRef& src, EmptyHost empty_host,
     // with the how-to (`atom_field_how_to`) instead of reading a silent 0.
     // molpy converts element symbols only on request
     // (Element::fill_atomic_numbers); `element` alone is never read as Z.
-    if (!copy_identity(src, columns, "atomic_number", 118,
-                       frame.span(kAtom_atomic_number), n))
+    if ((!reuse || has_column(columns, "atomic_number"))
+        && !copy_identity(src, columns, "atomic_number", 118,
+                          frame.span(kAtom_atomic_number), n))
         frame.block("atoms").erase(kAtom_atomic_number.key);
-    if (!copy_identity(
+    if ((!reuse || has_column(columns, "type_id"))
+        && !copy_identity(
             src, columns, "type_id",
             static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
             frame.span(kAtom_type), n))
