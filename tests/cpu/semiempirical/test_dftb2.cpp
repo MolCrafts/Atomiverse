@@ -515,6 +515,38 @@ TEST(DFTB2, StressMultiKReturnsTensorShear)
     }
 }
 
+TEST(DFTB2, StressOpenShellMultiKMatchesStrainDerivative)
+{
+    // Each atom overlaps with its own images. The spin potential acts on
+    // those bonds too.
+    const std::array<double, 3> cell{3.2, 3.0, 3.4};
+    const auto strained = [&](double xx, double yy) {
+        auto f = make_o2(1.21 * (1 + xx));
+        f.box = cpu::Box::orthorhombic(cell[0] * (1 + xx), cell[1] * (1 + yy), cell[2]);
+        return f;
+    };
+    const auto method = [] {
+        DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 3};
+        d.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+        d.set_k_points({.mesh = {2, 1, 1}});
+        d.set_convergence(1e-11);
+        d.set_max_iter(500);
+        return d;
+    };
+    const auto energy = [&](double xx, double yy) {
+        auto f = strained(xx, yy);
+        DFTB2 d = method();
+        d.calc_energy(f);
+        return d.last_energy();
+    };
+    auto f = strained(0, 0);
+    const auto stress = method().calc_stress(f);
+    constexpr double h = 1e-4;
+    const double volume = cell[0] * cell[1] * cell[2];
+    EXPECT_NEAR(stress[0], (energy(-h, 0) - energy(h, 0)) / (2 * h * volume), 1e-6);
+    EXPECT_NEAR(stress[1], (energy(0, -h) - energy(0, h)) / (2 * h * volume), 1e-6);
+}
+
 TEST(DFTB2, ConstructorMovesParameters)
 {
     DFTB2 original{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 3};

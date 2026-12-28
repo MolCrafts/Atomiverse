@@ -116,13 +116,16 @@ class GammaLattice
     }
 
     /// @brief SCC potential \f$V_A=\sum_B\gamma_{AB}\Delta q_B\f$ [eV].
-    /// @param dq  Mulliken fluctuations [e], length `size()`.
-    /// @param out Destination [eV], length `size()`; overwritten.
-    void potential(const double* dq, double* out) const;
+    /// @param dq Mulliken fluctuations [e], length `size()`.
+    /// @param a Atom A.
+    /// @return \f$V_A\f$ [eV].
+    [[nodiscard]] double potential(const std::vector<double>& dq, int a) const;
 
     /// @brief \f$E^{(2)}=\tfrac12\sum_{AB}\gamma_{AB}\Delta q_A\Delta q_B\f$
     ///        [eV].
-    double energy(const double* dq) const;
+    /// @param dq Mulliken fluctuations [e], length `size()`.
+    /// @return Energy [eV].
+    [[nodiscard]] double energy(const std::vector<double>& dq) const;
 
     /// @brief Accumulate the \f$\gamma\f$ share of the nuclear gradient and
     ///        the cell derivative at **fixed** \f$\Delta q\f$.
@@ -160,6 +163,11 @@ class GammaLattice
     [[nodiscard]] double short_cutoff() const noexcept { return short_cutoff_; }
 
   private:
+    void add_reciprocal_(double recip_pref);
+    void add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
+    void add_reciprocal_gradient_(double coulomb, const double* dq, double* fx, double* fy, double* fz,
+                                  double* dE_de) const;
+
     std::vector<double> cs, sn, csw, snw;
     int n_ = 0;
     bool periodic_ = false;

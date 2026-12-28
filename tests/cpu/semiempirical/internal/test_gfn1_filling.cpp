@@ -28,36 +28,36 @@ TEST(Gfn1Filling, FillConservesCountAcrossDegenerateAndSplitSpectra)
     // An explicit positive width bypasses the GFN1 kelvin cutoff.
     Gfn1Filling tiny(2, 1, Gfn1Filling::HartreeWidth{1e-8});
     tiny.fill({0., 0.});
-    EXPECT_EQ(tiny.occ[0], 1.);
-    EXPECT_EQ(tiny.occ[1], 1.);
+    EXPECT_EQ(tiny.occupations()[0], 1.);
+    EXPECT_EQ(tiny.occupations()[1], 1.);
     EXPECT_NEAR(tiny.ts_eh(), 4e-8 * std::log(2.), 1e-20);
     // Four electrons share three degenerate p orbitals just above 0.1 K.
     Gfn1Filling oxygen(4, 3, 0.1001);
     oxygen.fill({-2., -1.5, -1.5, -1.5});
-    EXPECT_EQ(oxygen.occ[0], 2.);
+    EXPECT_EQ(oxygen.occupations()[0], 2.);
     for (int i = 1; i < 4; ++i)
-        EXPECT_NEAR(oxygen.occ[i], 4. / 3., 1e-13);
-    EXPECT_NEAR(std::accumulate(oxygen.occ.begin(), oxygen.occ.end(), 0.), 6., 1e-13);
+        EXPECT_NEAR(oxygen.occupations()[i], 4. / 3., 1e-13);
+    EXPECT_NEAR(std::accumulate(oxygen.occupations().begin(), oxygen.occupations().end(), 0.), 6., 1e-13);
 
     Gfn1Filling f(2, 1, 10000);
     f.fill({0., 0.});
-    EXPECT_NEAR(f.occ[0], 1, 1e-13);
-    EXPECT_NEAR(f.occ[1], 1, 1e-13);
-    EXPECT_NEAR(f.entropy, 4 * std::log(2.), 1e-13);
+    EXPECT_NEAR(f.occupations()[0], 1, 1e-13);
+    EXPECT_NEAR(f.occupations()[1], 1, 1e-13);
+    EXPECT_NEAR(f.entropy(), 4 * std::log(2.), 1e-13);
     EXPECT_GT(f.ts_eh(), 0);
     f.fill({-0.01, 0.04});
-    EXPECT_GT(f.occ[0], 1);
-    EXPECT_LT(f.occ[0], 2);
-    EXPECT_NEAR(f.occ[0] + f.occ[1], 2, 1e-13);
+    EXPECT_GT(f.occupations()[0], 1);
+    EXPECT_LT(f.occupations()[0], 2);
+    EXPECT_NEAR(f.occupations()[0] + f.occupations()[1], 2, 1e-13);
     // The absolute count is too large to resolve 1e-13 by subtraction.
     Gfn1Filling large(864, 320, 300);
     auto levels = ATV::cpu::linalg::RealVector::from_shape({864});
     levels.fill(-1.);
     large.fill(levels);
-    EXPECT_NEAR(std::accumulate(large.occ.begin(), large.occ.end(), 0.L), 640., 1e-13);
+    EXPECT_NEAR(std::accumulate(large.occupations().begin(), large.occupations().end(), 0.L), 640., 1e-13);
     Gfn1Filling uneven(4, 1, 10000);
     uneven.fill({-0.12, -0.08, 0.01, 0.05});
-    EXPECT_NEAR(std::accumulate(uneven.occ.begin(), uneven.occ.end(), 0.), 2, 1e-13);
+    EXPECT_NEAR(std::accumulate(uneven.occupations().begin(), uneven.occupations().end(), 0.), 2, 1e-13);
 }
 
 TEST(Gfn1Filling, FillKeepsIntegerLimitsEntropyFree)
@@ -66,8 +66,8 @@ TEST(Gfn1Filling, FillKeepsIntegerLimitsEntropyFree)
     {
         Gfn1Filling f(2, pairs, pairs == 1 ? 0.1 : 20000);
         f.fill({0., 0.});
-        EXPECT_EQ(f.occ[0], pairs > 0 ? 2 : 0);
-        EXPECT_EQ(f.occ[1], pairs == 2 ? 2 : 0);
+        EXPECT_EQ(f.occupations()[0], pairs > 0 ? 2 : 0);
+        EXPECT_EQ(f.occupations()[1], pairs == 2 ? 2 : 0);
         EXPECT_EQ(f.ts_eh(), 0);
     }
 }
@@ -106,7 +106,7 @@ TEST(Gfn1Filling, DensityWeightsSinglesInBothContractions)
     Gfn1Filling f(3, 1, 0.1, 1);
     f.fill({-1., 0.5, 1.});
     EXPECT_EQ(f.active_columns(), 2);
-    EXPECT_EQ(f.entropy, 0.);
+    EXPECT_EQ(f.entropy(), 0.);
     ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8, 0.}, {0.8, -0.6, 0.}, {0., 0., 1.}};
     ATV::cpu::linalg::RealMatrix P;
     ATV::cpu::linalg::RealMatrix W;
@@ -125,13 +125,13 @@ TEST(Gfn1Filling, FillConservesSeparateSpinsAcrossRepeatedSpectra)
     {
         Gfn1Filling f(2, beta, 300, 1);
         f.fill({-1., 1.});
-        EXPECT_EQ(f.entropy, 0.);
+        EXPECT_EQ(f.entropy(), 0.);
         for (int i = 0; i < 2; ++i)
         {
             f.fill({0., 0.});
-            EXPECT_EQ(f.occ[0], beta + 0.5);
-            EXPECT_EQ(f.occ[1], beta + 0.5);
-            EXPECT_NEAR(f.entropy, 2 * std::log(2.), 1e-14);
+            EXPECT_EQ(f.occupations()[0], beta + 0.5);
+            EXPECT_EQ(f.occupations()[1], beta + 0.5);
+            EXPECT_NEAR(f.entropy(), 2 * std::log(2.), 1e-14);
         }
     }
 }

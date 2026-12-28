@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <vector>
 
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/box.h"
@@ -26,7 +27,7 @@ namespace
 struct RotatedPair
 {
     Mat3 rotation;
-    double dq[2] = {0.3, -0.3};
+    std::vector<double> dq = {0.3, -0.3};
     GammaLattice a, b;
 
     static GammaLattice make(const Mat3& h, const Vec3& p0, const Vec3& p1)
@@ -35,7 +36,7 @@ struct RotatedPair
         const double y[] = {p0[1], p1[1]};
         const double z[] = {p0[2], p1[2]};
         const double u[] = {20, 25};
-        return GammaLattice(2, u, x, y, z, cpu::Box(h), true, 5, 1e-7);
+        return {2, u, x, y, z, cpu::Box(h), true, 5, 1e-7};
     }
     static Mat3 cell()
     {
@@ -102,8 +103,8 @@ TEST(GammaLattice, AddGradientRotatesWithCell)
     double gx[2]{};
     double gy[2]{};
     double gz[2]{};
-    p.a.add_gradient(p.dq, fx, fy, fz, nullptr);
-    p.b.add_gradient(p.dq, gx, gy, gz, nullptr);
+    p.a.add_gradient(p.dq.data(), fx, fy, fz, nullptr);
+    p.b.add_gradient(p.dq.data(), gx, gy, gz, nullptr);
     for (int i = 0; i < 2; ++i)
     {
         const auto expected = p.rotation * Vec3{fx[i], fy[i], fz[i]};

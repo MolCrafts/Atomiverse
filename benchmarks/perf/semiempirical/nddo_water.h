@@ -58,6 +58,7 @@ inline ATV::cpu::Frame water_cluster(int waters)
     constexpr double masses[3] = {15.999, 1.008, 1.008};
     for (int w = 0; w < waters; ++w)
     {
+        const int layer = w / 16;
         for (int a = 0; a < 3; ++a)
         {
             const int i = 3 * w + a;
@@ -66,7 +67,7 @@ inline ATV::cpu::Frame water_cluster(int waters)
             frame.span(kAtom_mass)[i] = masses[a];
             frame.span(kAtom_x)[i] = xyz[a][0] + 4 * (w % 4);
             frame.span(kAtom_y)[i] = xyz[a][1] + 4 * ((w / 4) % 4);
-            frame.span(kAtom_z)[i] = xyz[a][2] + 4 * (w / 16);
+            frame.span(kAtom_z)[i] = xyz[a][2] + 4 * layer;
         }
     }
     return frame;
@@ -80,9 +81,10 @@ inline void moving_geometry(ATV::cpu::Frame& frame, int step)
     using namespace ATV;
     for (int w = 0; w < frame.nlocal() / 3; ++w)
     {
+        const int layer = w / 16;
         frame.span(kAtom_x)[3 * w + 1] = .96 + 4 * (w % 4) + .002 * std::sin(.2 * step);
         frame.span(kAtom_y)[3 * w + 2] = .93 + 4 * ((w / 4) % 4) + .002 * std::sin(.17 * step);
-        frame.span(kAtom_z)[3 * w + 2] = .1 + 4 * (w / 16) + .001 * std::sin(.11 * step);
+        frame.span(kAtom_z)[3 * w + 2] = .1 + 4 * layer + .001 * std::sin(.11 * step);
     }
 }
 

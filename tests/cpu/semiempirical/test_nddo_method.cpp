@@ -94,6 +94,7 @@ TEST(NddoMethod, MoveConstructorRejectsMountedMethodWithoutReleasingLifecycle)
         EXPECT_EQ(probe.builds, 1);
         EXPECT_EQ(probe.destroys, 0);
         EXPECT_THROW({ Method moved(std::move(method)); }, std::logic_error);
+        // NOLINTNEXTLINE(bugprone-use-after-move,clang-analyzer-cplusplus.Move): the refused move left the method as it was
         EXPECT_NE(method.execution_plan(), nullptr);
         EXPECT_EQ(probe.destroys, 0);
         method.destroy_on(runtime);

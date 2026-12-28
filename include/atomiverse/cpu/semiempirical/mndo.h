@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <string_view>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -28,7 +29,7 @@ class MNDO : public NddoMethod, public cpu::QmEvaluator
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
     explicit MNDO(int charge = 0, int multiplicity = 1);
     ~MNDO() override;
-    MNDO(MNDO&& /*other*/);
+    MNDO(MNDO&& other) noexcept(false);
     MNDO& operator=(MNDO&&) = delete;
     MNDO(const MNDO&) = delete;
     MNDO& operator=(const MNDO&) = delete;
@@ -60,7 +61,7 @@ class MNDO : public NddoMethod, public cpu::QmEvaluator
     /// @return `"mndo"`.
     /// @brief Display name in plan dumps and binding diagnostics.
     /// @return `"mndo"`.
-    std::string name() const { return "mndo"; }
+    [[nodiscard]] std::string_view name() const { return "mndo"; }
     std::string qm_evaluator_name() const override { return "mndo"; }
     void prepare(const cpu::BuildContext& qm_ctx) override;
     void evaluate(const cpu::LaunchContext& qm_ctx) override;

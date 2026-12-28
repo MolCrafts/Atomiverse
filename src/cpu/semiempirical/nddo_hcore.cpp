@@ -224,6 +224,7 @@ void add_electron_nuclear_block(std::vector<double>& hcore, const NDDOAtom& atom
 }
 
 template <class Scalar>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the branches are the pair terms of the four methods
 Scalar core_core_repulsion_ev(const ATV::semiempirical::AM1Parameter& pi, const ATV::semiempirical::AM1Parameter& pj,
                               Scalar r_angstrom)
 {

@@ -46,8 +46,14 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     /// @throws std::invalid_argument for another multiplicity.
     explicit IPEA(int charge = 0, int multiplicity = 1);
     ~IPEA() override;
-    IPEA(const IPEA& /*m*/);
-    IPEA(IPEA&&) noexcept;
+    /// @brief Copy the method with its retained workspace.
+    /// @param other Source method.
+    IPEA(const IPEA& other);
+    /// @brief Transfer the method and its retained workspace.
+    /// @param other Source method.
+    IPEA(IPEA&& other) noexcept;
+    IPEA& operator=(const IPEA&) = delete;
+    IPEA& operator=(IPEA&&) = delete;
 
     /// @brief Net molecular charge, which is subtracted from the valence
     ///        electron count.
@@ -87,10 +93,10 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
     /// @brief Last vertical IP in the units of last_energy() (NaN if
     ///        `compute_vip()` is false).
-    [[nodiscard]] double last_vip() const { return vip_ * energy_scale_; }
+    [[nodiscard]] double last_vip() const { return in_frame_units_(vip_); }
     /// @brief Last vertical EA in the units of last_energy() (NaN if
     ///        `compute_vea()` is false).
-    [[nodiscard]] double last_vea() const { return vea_ * energy_scale_; }
+    [[nodiscard]] double last_vea() const { return in_frame_units_(vea_); }
 
   private:
     struct Workspace;

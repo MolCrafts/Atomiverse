@@ -135,8 +135,8 @@ void NDDOSolver::build(const cpu::Frame& reference)
     result_.heat_of_formation_kcal_mol = 0.0;
     result_.mulliken_charges.assign(static_cast<std::size_t>(n_atoms_), 0.0);
     result_.forces_ev_a.clear();
-    result_.forces_ev_a.reserve(static_cast<std::size_t>(3 * n_atoms_));
-    force_scratch_.resize(static_cast<std::size_t>(3 * n_atoms_));
+    result_.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms_));
+    force_scratch_.resize(3 * static_cast<std::size_t>(n_atoms_));
     scf_fock_.resize(state_.initial_packed_density.size());
     density_.reserve(state_.initial_packed_density.size());
     spin_density_.reserve(state_.initial_spin_density.size());
@@ -377,7 +377,7 @@ void NDDOSolver::extrapolate_fock_()
     const int m = std::min(count, kDiisVectors);
     if (m < 2)
         return;
-    std::array<double, kDiisVectors * kDiisVectors> gram{};
+    decltype(diis_gram_) gram{};
     for (int a = 0; a < m; ++a)
     {
         for (int b = 0; b < m; ++b)
@@ -487,6 +487,62 @@ void NDDOSolver::reset_history() noexcept
     pending_density_valid_ = false;
 }
 
+/// The gradient is first order in the remaining occupied-virtual residual.
+/// Relax the orbitals for its contraction only: the accepted projector, its
+/// residual and all published SCF data stay as they are.
+const std::vector<double>& NDDOSolver::relaxed_projector_(std::vector<double>& trial)
+{
+    const std::size_t packed_size = scf_density_.size();
+    const int n = system_.n_orbitals;
+    const NDDODensityInput input{n, n, system_.n_beta, 2., system_.n_beta};
+    std::vector<double> spin;
+    std::vector<double> fock;
+    // In the s/p model the attraction to B is -Z_B (ij|ss_B).
+    // Contract it with the Coulomb density before summing distant pairs.
+    // Restore the on-site J[Z] once since build_cached uses P-Z there too.
+    auto core = scf_hcore_;
+    std::vector<double> nuclear(packed_size);
+    std::vector<double> zero(packed_size);
+    for (const auto& a : system_.atoms)
+    {
+        nuclear[packed_index(a.first_ao, a.first_ao)] = a.core_charge;
+        for (int i = a.first_ao; i <= a.last_ao; ++i)
+        {
+            for (int j = a.first_ao; j <= i; ++j)
+                core[packed_index(i, j)] = i != j ? 0. : (i == a.first_ao ? a.params->uss : a.params->upp);
+        }
+    }
+    core = fock_builder_.add_one_center(system_, core, nuclear, zero);
+    auto charge = scf_density_;
+    spin = scf_spin_;
+    double previous = 1.e-5;
+    for (int step = 0; step < 24; ++step)
+    {
+        for (const auto& a : system_.atoms)
+            charge[packed_index(a.first_ao, a.first_ao)] -= a.core_charge;
+        fock = fock_builder_.has_two_center_cache(system_)
+                   ? fock_builder_.build_cached(system_, core, charge, spin)
+                   : fock_builder_.build(system_, scf_x_, scf_y_, scf_z_, core, charge, spin);
+        if (!diagonalizer_.pseudo_diagonalize_packed(fock, system_.n_beta, kPseudoDiagMinGapEv, scf_coeff_))
+            break;
+        density_builder_.build_packed(scf_coeff_, input, spin);
+        const double delta = max_abs_delta(step ? trial : scf_density_, spin);
+        if (delta > previous)
+            break;
+        trial.swap(spin);
+        if (delta <= 1.e-14)
+        {
+            return trial;
+        }
+        previous = delta;
+        spin.resize(packed_size);
+        for (std::size_t k = 0; k < packed_size; ++k)
+            spin[k] = 0.5 * trial[k];
+        charge = trial;
+    }
+    return scf_density_;
+}
+
 ATV::semiempirical::NDDOResult& NDDOSolver::compute_forces(cpu::Frame& frame)
 try
 {
@@ -503,62 +559,8 @@ try
     {
         throw std::runtime_error("NDDOSolver::compute_forces atom count mismatch");
     }
-    // The gradient is first order in the remaining occupied-virtual
-    // residual. Relax the orbitals for its contraction only. Preserve the
-    // first accepted projector, its residual and all published SCF data.
-    const auto* projector = &scf_density_;
     std::vector<double> trial;
-    if (!unrestricted_)
-    {
-        const int n = system_.n_orbitals;
-        const NDDODensityInput input{n, n, system_.n_beta, 2., system_.n_beta};
-        std::vector<double> spin;
-        std::vector<double> fock;
-        // In the s/p model the attraction to B is -Z_B (ij|ss_B).
-        // Contract it with the Coulomb density before summing distant pairs.
-        // Restore the on-site J[Z] once since build_cached uses P-Z there too.
-        auto core = scf_hcore_;
-        std::vector<double> nuclear(packed_size);
-        std::vector<double> zero(packed_size);
-        for (const auto& a : system_.atoms)
-        {
-            nuclear[packed_index(a.first_ao, a.first_ao)] = a.core_charge;
-            for (int i = a.first_ao; i <= a.last_ao; ++i)
-            {
-                for (int j = a.first_ao; j <= i; ++j)
-                    core[packed_index(i, j)] = i != j ? 0. : (i == a.first_ao ? a.params->uss : a.params->upp);
-            }
-        }
-        core = fock_builder_.add_one_center(system_, core, nuclear, zero);
-        auto charge = scf_density_;
-        spin = scf_spin_;
-        double previous = 1.e-5;
-        for (int step = 0; step < 24; ++step)
-        {
-            for (const auto& a : system_.atoms)
-                charge[packed_index(a.first_ao, a.first_ao)] -= a.core_charge;
-            fock = fock_builder_.has_two_center_cache(system_)
-                       ? fock_builder_.build_cached(system_, core, charge, spin)
-                       : fock_builder_.build(system_, scf_x_, scf_y_, scf_z_, core, charge, spin);
-            if (!diagonalizer_.pseudo_diagonalize_packed(fock, system_.n_beta, kPseudoDiagMinGapEv, scf_coeff_))
-                break;
-            density_builder_.build_packed(scf_coeff_, input, spin);
-            const double delta = max_abs_delta(step ? trial : scf_density_, spin);
-            if (delta > previous)
-                break;
-            trial.swap(spin);
-            if (delta <= 1.e-14)
-            {
-                projector = &trial;
-                break;
-            }
-            previous = delta;
-            spin.resize(packed_size);
-            for (std::size_t k = 0; k < packed_size; ++k)
-                spin[k] = 0.5 * trial[k];
-            charge = trial;
-        }
-    }
+    const std::vector<double>& projector = unrestricted_ ? scf_density_ : relaxed_projector_(trial);
     // Contract all three analytic Cartesian derivatives together.
     const std::array<const StorageReal*, 3> coordinates{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
     const int n_threads = force_thread_count_();
@@ -571,7 +573,7 @@ try
         tid = omp_get_thread_num();
 #endif
         auto& scratch = force_threads_[static_cast<std::size_t>(tid)];
-        scratch.forces.assign(static_cast<std::size_t>(3 * n_atoms_), 0.0);
+        scratch.forces.assign(3 * static_cast<std::size_t>(n_atoms_), 0.0);
         scratch.pair.method = system_.method;
         scratch.pair.atoms.resize(2);
 #pragma omp for schedule(static, 1)
@@ -580,7 +582,7 @@ try
             try
             {
                 for (int j = 0; j < i; ++j)
-                    accumulate_pair_force_(i, j, coordinates, *projector, scratch.pair, scratch.forces);
+                    accumulate_pair_force_(i, j, coordinates, projector, scratch.pair, scratch.forces);
             }
             catch (...)
             {
@@ -593,7 +595,7 @@ try
     if (failure)
         std::rethrow_exception(failure);
     auto& forces = force_scratch_;
-    forces.assign(static_cast<std::size_t>(3 * n_atoms_), 0.0);
+    forces.assign(3 * static_cast<std::size_t>(n_atoms_), 0.0);
     for (int t = 0; t < n_threads; ++t)
     {
         const auto& local = force_threads_[static_cast<std::size_t>(t)].forces;
@@ -634,6 +636,7 @@ int NDDOSolver::force_thread_count_() const noexcept
     return 1;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass contracts every term of the pair
 void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const StorageReal*, 3>& coordinates,
                                         const std::vector<double>& projector, NDDOSystem& pair,
                                         std::vector<double>& forces) const

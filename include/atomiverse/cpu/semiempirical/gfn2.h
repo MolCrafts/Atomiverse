@@ -64,6 +64,7 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
 
   private:
     struct SolveOut;
+    struct Evaluation;
     SolveOut solve(const LaunchContext& ctx);
 
     linalg::RealMatrix inverse_cholesky_, orbitals_, reference_fock_;

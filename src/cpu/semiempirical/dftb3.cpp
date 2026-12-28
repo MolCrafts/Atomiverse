@@ -38,7 +38,6 @@ namespace
 
 using basis_data::DftbElementRow;
 using basis_data::kDftbElements;
-using basis_data::kDftbNElements;
 
 const DftbElementRow& element_row(int z)
 {
@@ -216,25 +215,110 @@ struct SccSolution
     [[nodiscard]] double energy() const { return e_h0 + e2 + e3 + e_rep; }
 };
 
-/// The one DFTB3 self-consistency loop.
-///
-/// Charges are Anderson-mixed (`internal::ChargeMixer`): undamped Picard is a
-/// period-2 limit cycle for polar systems and never meets `tol`. Not
-/// converging is an error, never a silently returned iterate.
-SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x, const StorageReal* y,
-                      const StorageReal* z, const std::vector<const DftbElementRow*>& el,
-                      const std::vector<double>& hubbard_du_ev, const std::vector<int>& ao0, int n_at, int n_ao,
-                      int n_occ, double tol, int max_iter, double mix_beta, Runtime* host = nullptr)
+/// Lattice-summed γ_AB and Γ_AB of one geometry [eV/e², eV/e³].
+class ChargeKernel
 {
-    const auto n = static_cast<std::size_t>(n_at);
-    const auto images = lattice_images_for(f.box, el);
+  public:
+    ChargeKernel(const std::vector<const DftbElementRow*>& el, const std::vector<double>& hubbard_du_ev,
+                 const StorageReal* x, const StorageReal* y, const StorageReal* z, const std::vector<LatVec>& images)
+        : n_(el.size()), gamma_(n_ * n_), directed_(n_ * n_)
+    {
+        const int n_at = static_cast<int>(n_);
+        for (int a = 0; a < n_at; ++a)
+        {
+            for (int b = 0; b < n_at; ++b)
+            {
+                gamma_[index(a, b)] = gamma_pair_lat(a, b, el, x, y, z, images);
+                directed_[index(a, b)] = gamma_charge_pair_lat(a, b, el, hubbard_du_ev, x, y, z, images);
+            }
+        }
+    }
 
-    linalg::RealMatrix H0 = xt::zeros<double>({n_ao, n_ao});
-    linalg::RealMatrix S = xt::zeros<double>({n_ao, n_ao});
-    // Min-image distances for Dftb3Scc (molecular kernel API); lattice-summed
-    // γ is applied via gamma_pair_lat below for the potential/energy.
-    std::vector<double> dist(n * n, 0.0);
+    /// V²_A = Σ_B γ_AB Δq_B; V³ as in Dftb3Scc::third_order_potential.
+    [[nodiscard]] std::vector<double> potential(const std::vector<double>& q) const
+    {
+        std::vector<double> v(n_, 0.0);
+        for (std::size_t a = 0; a < n_; ++a)
+        {
+            double s2 = 0;
+            for (std::size_t b = 0; b < n_; ++b)
+                s2 += gamma_[index(a, b)] * q[b];
+            const double dqa = q[a];
+            double s3 = 0;
+            for (std::size_t b = 0; b < n_; ++b)
+            {
+                const double dqb = q[b];
+                s3 += (2.0 / 3.0) * dqa * directed_[index(a, b)] * dqb;
+                s3 += (1.0 / 3.0) * dqb * dqb * directed_[index(b, a)];
+            }
+            v[a] = s2 + s3;
+        }
+        return v;
+    }
 
+    /// Add E⁽²⁾ and E⁽³⁾ [eV].
+    void add_energies(const std::vector<double>& dq, double& e2, double& e3) const
+    {
+        for (std::size_t a = 0; a < n_; ++a)
+        {
+            for (std::size_t b = 0; b < n_; ++b)
+            {
+                const double dqa = dq[a];
+                const double dqb = dq[b];
+                e2 += 0.5 * gamma_[index(a, b)] * dqa * dqb;
+                e3 += (1.0 / 3.0) * directed_[index(a, b)] * dqa * dqa * dqb;
+            }
+        }
+    }
+
+  private:
+    [[nodiscard]] std::size_t index(std::size_t a, std::size_t b) const { return a * n_ + b; }
+
+    std::size_t n_;
+    std::vector<double> gamma_;
+    std::vector<double> directed_;
+};
+
+/// Lattice-summed repulsive energy [eV]. Every bond is met from both of its
+/// ends, hence the factor ½.
+double repulsive_energy(int n_at, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
+                        const std::vector<LatVec>& images)
+{
+    double energy = 0;
+    for (int a = 0; a < n_at; ++a)
+    {
+        const auto xa = static_cast<double>(x[a]);
+        const auto ya = static_cast<double>(y[a]);
+        const auto za = static_cast<double>(z[a]);
+        for (int b = 0; b < n_at; ++b)
+        {
+            const auto xb = static_cast<double>(x[b]);
+            const auto yb = static_cast<double>(y[b]);
+            const auto zb = static_cast<double>(z[b]);
+            for (const auto& T : images)
+            {
+                const double dx = xb + T.tx - xa;
+                const double dy = yb + T.ty - ya;
+                const double dz = zb + T.tz - za;
+                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+                if (r < 1e-12)
+                    continue;
+                energy += 0.5 * pair_repulsive_eV(type[a], type[b], r);
+            }
+        }
+    }
+    return energy;
+}
+
+/// H0 [eV] and S summed over the images, and the distance [Å] of every pair to
+/// its closest image.
+void fill_lattice_matrices(const StorageReal* x, const StorageReal* y, const StorageReal* z,
+                           const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
+                           const std::vector<LatVec>& images, linalg::RealMatrix& H0, linalg::RealMatrix& S,
+                           std::vector<double>& dist)
+{
+    const std::size_t n = el.size();
+    const int n_at = static_cast<int>(n);
     for (int a = 0; a < n_at; ++a)
     {
         const auto& ea = *el[static_cast<std::size_t>(a)];
@@ -284,24 +368,36 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
                 dist[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] = rmin;
         }
     }
+}
+
+/// The one DFTB3 self-consistency loop.
+///
+/// Charges are Anderson-mixed (`internal::ChargeMixer`): undamped Picard is a
+/// period-2 limit cycle for polar systems and never meets `tol`. Not
+/// converging is an error, never a silently returned iterate.
+SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x, const StorageReal* y,
+                      const StorageReal* z, const std::vector<const DftbElementRow*>& el,
+                      const std::vector<double>& hubbard_du_ev, const std::vector<int>& ao0, int n_at, int n_ao,
+                      int n_occ, double tol, int max_iter, double mix_beta, Runtime* host = nullptr)
+{
+    const auto n = static_cast<std::size_t>(n_at);
+    const auto images = lattice_images_for(f.box, el);
+
+    linalg::RealMatrix H0 = xt::zeros<double>({n_ao, n_ao});
+    linalg::RealMatrix S = xt::zeros<double>({n_ao, n_ao});
+    // Min-image distances for Dftb3Scc (molecular kernel API); lattice-summed
+    // γ is applied via gamma_pair_lat below for the potential/energy.
+    std::vector<double> dist(n * n, 0.0);
+    fill_lattice_matrices(x, y, z, el, ao0, images, H0, S, dist);
 
     std::vector<double> hubbard_u(n);
     std::vector<double> hubbard_du(n);
-    // Precompute lattice-summed γ and Γ for the SCC kernel.
-    std::vector<double> G(n * n);
-    std::vector<double> Gd(n * n);
-    for (int a = 0; a < n_at; ++a)
+    for (std::size_t a = 0; a < n; ++a)
     {
-        hubbard_u[static_cast<std::size_t>(a)] = el[static_cast<std::size_t>(a)]->hubbard_u;
-        hubbard_du[static_cast<std::size_t>(a)] = hubbard_du_ev[static_cast<std::size_t>(a)];
-        for (int b = 0; b < n_at; ++b)
-        {
-            G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] =
-                gamma_pair_lat(a, b, el, x, y, z, images);
-            Gd[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] =
-                gamma_charge_pair_lat(a, b, el, hubbard_du_ev, x, y, z, images);
-        }
+        hubbard_u[a] = el[a]->hubbard_u;
+        hubbard_du[a] = hubbard_du_ev[a];
     }
+    const ChargeKernel charge_kernel(el, hubbard_du_ev, x, y, z, images);
     // Dftb3Scc kept for pair_energy_distance_derivative API on min-image r
     // (forces walk images explicitly and recompute one-body γ kernels).
     const internal::Dftb3Scc scc(hubbard_u, hubbard_du, dist);
@@ -316,33 +412,12 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
     constexpr int kSccMixDepth = 6;
     internal::ChargeMixer mixer(mix_beta, kSccMixDepth);
 
-    auto potential_lat = [&](const std::vector<double>& q) {
-        // V²_A = Σ_B γ_AB Δq_B; V³ as in Dftb3Scc::third_order_potential.
-        std::vector<double> v(n, 0.0);
-        for (int a = 0; a < n_at; ++a)
-        {
-            double s2 = 0;
-            for (int b = 0; b < n_at; ++b)
-                s2 += G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * q[static_cast<std::size_t>(b)];
-            const double dqa = q[static_cast<std::size_t>(a)];
-            double s3 = 0;
-            for (int b = 0; b < n_at; ++b)
-            {
-                const double dqb = q[static_cast<std::size_t>(b)];
-                s3 += (2.0 / 3.0) * dqa * Gd[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * dqb;
-                s3 += (1.0 / 3.0) * dqb * dqb * Gd[static_cast<std::size_t>(b) * n + static_cast<std::size_t>(a)];
-            }
-            v[static_cast<std::size_t>(a)] = s2 + s3;
-        }
-        return v;
-    };
-
     linalg::RealMatrix H;
     SccDriver scc_drv;
     const SccOutcome outcome = scc_drv.solve(
         host, max_iter, tol,
         [&] {
-            const std::vector<double> dV = potential_lat(dq);
+            const std::vector<double> dV = charge_kernel.potential(dq);
             H = H0;
             for (int a = 0; a < n_at; ++a)
             {
@@ -408,40 +483,8 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
         for (int nu = 0; nu < n_ao; ++nu)
             out.e_h0 += P(mu, nu) * H0(mu, nu);
     }
-    // E² / E³ with lattice-summed γ / Γ.
-    for (int a = 0; a < n_at; ++a)
-    {
-        for (int b = 0; b < n_at; ++b)
-        {
-            const double dqa = dq[static_cast<std::size_t>(a)];
-            const double dqb = dq[static_cast<std::size_t>(b)];
-            out.e2 += 0.5 * G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * dqa * dqb;
-            out.e3 += (1.0 / 3.0) * Gd[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * dqa * dqa * dqb;
-        }
-    }
-    // Lattice-summed repulsive (unordered images, factor ½ for double count).
-    for (int a = 0; a < n_at; ++a)
-    {
-        const auto xa = static_cast<double>(x[a]);
-        const auto ya = static_cast<double>(y[a]);
-        const auto za = static_cast<double>(z[a]);
-        for (int b = 0; b < n_at; ++b)
-        {
-            const auto xb = static_cast<double>(x[b]);
-            const auto yb = static_cast<double>(y[b]);
-            const auto zb = static_cast<double>(z[b]);
-            for (const auto& T : images)
-            {
-                const double dx = xb + T.tx - xa;
-                const double dy = yb + T.ty - ya;
-                const double dz = zb + T.tz - za;
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                if (r < 1e-12)
-                    continue;
-                out.e_rep += 0.5 * pair_repulsive_eV(type[a], type[b], r);
-            }
-        }
-    }
+    charge_kernel.add_energies(dq, out.e2, out.e3);
+    out.e_rep = repulsive_energy(n_at, type, x, y, z, images);
     out.dq = std::move(dq);
     out.C = std::move(C);
     out.eps = std::move(eps);
@@ -470,40 +513,8 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
                      const SccSolution& sol, AccReal* fx, AccReal* fy, AccReal* fz)
 {
     const auto images = lattice_images_for(box, el);
-    const auto n = static_cast<std::size_t>(n_at);
-
-    // Lattice-summed V for the Pulay shift (same kernel as the SCC solve).
-    std::vector<double> G(n * n);
-    std::vector<double> Gd(n * n);
-    for (int a = 0; a < n_at; ++a)
-    {
-        for (int b = 0; b < n_at; ++b)
-        {
-            G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] =
-                gamma_pair_lat(a, b, el, x, y, z, images);
-            Gd[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] =
-                gamma_charge_pair_lat(a, b, el, hubbard_du_ev, x, y, z, images);
-        }
-    }
-    std::vector<double> dV(n, 0.0);
-    for (int a = 0; a < n_at; ++a)
-    {
-        double s2 = 0;
-        for (int b = 0; b < n_at; ++b)
-        {
-            s2 +=
-                G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * sol.dq[static_cast<std::size_t>(b)];
-        }
-        const double dqa = sol.dq[static_cast<std::size_t>(a)];
-        double s3 = 0;
-        for (int b = 0; b < n_at; ++b)
-        {
-            const double dqb = sol.dq[static_cast<std::size_t>(b)];
-            s3 += (2.0 / 3.0) * dqa * Gd[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * dqb;
-            s3 += (1.0 / 3.0) * dqb * dqb * Gd[static_cast<std::size_t>(b) * n + static_cast<std::size_t>(a)];
-        }
-        dV[static_cast<std::size_t>(a)] = s2 + s3;
-    }
+    // V of the Pulay shift, from the kernel of the SCC solve.
+    const std::vector<double> dV = ChargeKernel(el, hubbard_du_ev, x, y, z, images).potential(sol.dq);
 
     linalg::RealMatrix P = xt::zeros<double>({n_ao, n_ao});
     linalg::RealMatrix W = xt::zeros<double>({n_ao, n_ao});
@@ -721,12 +732,13 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
     // point: Tr(ρH) = Tr(ρH⁰) + Σ_A V_A q_A carries the GROSS Mulliken
     // population, so subtracting a double-counting built from Δq alone
     // leaves a spurious Σ_A V_A q⁰_A that is linear in Δq.
-    energy_ = sol.energy();
-    publish_energy(energy_);
-    charges_.resize(static_cast<std::size_t>(n_at));
+    set_energy_ev_(sol.energy());
+    publish_energy(energy_ev_());
+    auto& charges = mutable_charges_();
+    charges.resize(static_cast<std::size_t>(n_at));
     auto charge = f.span(kAtom_charge);
     for (int a = 0; a < n_at; ++a)
-        charge[a] = charges_[a] = -sol.dq[a];
+        charge[a] = charges[a] = -sol.dq[a];
     accept_results_(f);
     if (want_forces && !accumulate)
     {

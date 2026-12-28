@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/driver/runtime.h"
@@ -79,11 +80,7 @@ SccOutcome SccDriver::solve(cpu::Runtime* host, int max_iter, double tol, Step s
         this->owned_components_.clear();
         this->plan_ = {};
     };
-    struct OnExit
-    {
-        decltype(release) fn;
-        ~OnExit() { fn(); }
-    } on_exit{release};
+    const ATV::detail::ScopeExit on_exit(release);
 
     if (host)
     {

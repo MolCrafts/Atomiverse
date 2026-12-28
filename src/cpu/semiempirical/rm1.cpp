@@ -14,7 +14,10 @@ RM1::RM1(int charge, int multiplicity) : NddoMethod(ATV::semiempirical::SemiEmpi
 
 RM1::~RM1() = default;
 
-RM1::RM1(RM1&& other) : NddoMethod(std::move(other)), engine_(std::move(other.engine_)) {}
+// NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a method that is solving refuses the move
+RM1::RM1(RM1&& other) noexcept(false) : NddoMethod(static_cast<NddoMethod&&>(other)), engine_(std::move(other.engine_))
+{
+}
 
 void RM1::sync_engine_()
 {

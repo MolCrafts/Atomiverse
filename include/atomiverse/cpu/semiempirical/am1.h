@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <string_view>
 #include <utility>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
@@ -37,7 +38,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     /// overlaps.
     explicit AM1(int charge = 0, int multiplicity = 1, bool sto6g = false);
     ~AM1() override;
-    AM1(AM1&& /*other*/);
+    AM1(AM1&& other) noexcept(false);
     AM1& operator=(AM1&&) = delete;
     /// @brief Copy parameters only (does not copy SCF engine state).
     AM1(const AM1& other);
@@ -97,7 +98,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     // ── QmEvaluator: the QM half of a QM/MM coupling ─────────────────────
     /// @brief Display name in plan dumps and binding diagnostics.
     /// @return `"am1"`.
-    std::string name() const { return "am1"; }
+    [[nodiscard]] std::string_view name() const { return "am1"; }
     std::string qm_evaluator_name() const override { return "am1"; }
     void prepare(const cpu::BuildContext& qm_ctx) override;
     void evaluate(const cpu::LaunchContext& qm_ctx) override;

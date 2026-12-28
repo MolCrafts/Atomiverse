@@ -72,7 +72,7 @@ double ao_overlap(const AO& u, const double Ru[3], const AO& v, const double Rv[
             const double c = u.cont[i] * v.cont[j];
             if (derivative)
             {
-                double sp;
+                double sp = 0;
                 double dsp[3];
                 primitive_overlap_grad(a, Ru, u.L, b, Rv, v.L, sp, dsp);
                 s += c * sp;
@@ -129,10 +129,10 @@ void coordination_numbers(const std::vector<const Gfn0Element*>& el, const std::
                 for (int k = 0; k < 3; ++k)
                 {
                     const double d = derf * rij[k] * invr;
-                    dcndr[static_cast<std::size_t>(i * n + i)][static_cast<std::size_t>(k)] += d;
-                    dcndr[static_cast<std::size_t>(j * n + j)][static_cast<std::size_t>(k)] -= d;
-                    dcndr[static_cast<std::size_t>(i * n + j)][static_cast<std::size_t>(k)] += d;
-                    dcndr[static_cast<std::size_t>(j * n + i)][static_cast<std::size_t>(k)] -= d;
+                    dcndr[static_cast<std::size_t>(i) * n + i][static_cast<std::size_t>(k)] += d;
+                    dcndr[static_cast<std::size_t>(j) * n + j][static_cast<std::size_t>(k)] -= d;
+                    dcndr[static_cast<std::size_t>(i) * n + j][static_cast<std::size_t>(k)] += d;
+                    dcndr[static_cast<std::size_t>(j) * n + i][static_cast<std::size_t>(k)] -= d;
                 }
             }
         }
@@ -146,7 +146,7 @@ void coordination_numbers(const std::vector<const Gfn0Element*>& el, const std::
             const double dcut = std::exp(cnmax) / (std::exp(cnmax) + std::exp(cni));
             for (int m = 0; m < n_at; ++m)
             {
-                auto& g = dcndr[static_cast<std::size_t>(m * n_at + i)];
+                auto& g = dcndr[static_cast<std::size_t>(m) * n_at + i];
                 g[0] *= dcut;
                 g[1] *= dcut;
                 g[2] *= dcut;
@@ -243,8 +243,8 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
             const double qj = q(j);
             for (int k = 0; k < 3; ++k)
             {
-                djdr[static_cast<std::size_t>(i * n_at + j)][static_cast<std::size_t>(k)] -= dG[k] * qi;
-                djdr[static_cast<std::size_t>(j * n_at + i)][static_cast<std::size_t>(k)] += dG[k] * qj;
+                djdr[static_cast<std::size_t>(i) * n_at + j][static_cast<std::size_t>(k)] -= dG[k] * qi;
+                djdr[static_cast<std::size_t>(j) * n_at + i][static_cast<std::size_t>(k)] += dG[k] * qj;
                 djdtr[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)] += dG[k] * qi;
                 djdtr[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] -= dG[k] * qj;
             }
@@ -255,7 +255,7 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
         const double dx = dxdcn[static_cast<std::size_t>(iat)];
         for (int moved = 0; moved < n_at; ++moved)
         {
-            const auto index = static_cast<std::size_t>(moved * n_at + iat);
+            const auto index = static_cast<std::size_t>(moved) * n_at + iat;
             for (std::size_t k = 0; k < 3; ++k)
                 djdr[index][k] -= dx * dcndr[index][k];
         }
@@ -264,7 +264,7 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
     {
         for (int col = 0; col < n_at; ++col)
         {
-            const auto& dr = djdr[static_cast<std::size_t>(moved * n_at + col)];
+            const auto& dr = djdr[static_cast<std::size_t>(moved) * n_at + col];
             for (std::size_t k = 0; k < 3; ++k)
                 g[static_cast<std::size_t>(moved)][k] += dr[k] * q(col);
         }
@@ -273,7 +273,7 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
     {
         for (int k = 0; k < 3; ++k)
         {
-            djdr[static_cast<std::size_t>(iat * n_at + iat)][static_cast<std::size_t>(k)] +=
+            djdr[static_cast<std::size_t>(iat) * n_at + iat][static_cast<std::size_t>(k)] +=
                 djdtr[static_cast<std::size_t>(iat)][static_cast<std::size_t>(k)];
         }
     }
@@ -371,8 +371,8 @@ double srb_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
                 // dE/d rab0 = dtmp; rab0 = ff*(r0i(CN_i)+r0j(CN_j))
                 for (int moved = 0; moved < n_at; ++moved)
                 {
-                    const auto& dci = dcndr[static_cast<std::size_t>(moved * n_at + i)];
-                    const auto& dcj = dcndr[static_cast<std::size_t>(moved * n_at + j)];
+                    const auto& dci = dcndr[static_cast<std::size_t>(moved) * n_at + i];
+                    const auto& dcj = dcndr[static_cast<std::size_t>(moved) * n_at + j];
                     for (int k = 0; k < 3; ++k)
                     {
                         const double drab0 = ff * (ei.srb_cnfak * dci[static_cast<std::size_t>(k)] +
@@ -578,7 +578,7 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
             g[static_cast<std::size_t>(moved)][static_cast<std::size_t>(k)] += direct[3 * moved + k];
         for (int a = 0; a < n_at; ++a)
         {
-            const auto index = static_cast<std::size_t>(moved * n_at + a);
+            const auto index = static_cast<std::size_t>(moved) * n_at + a;
             const auto& dr = work.residual_derivative[index];
             for (std::size_t k = 0; k < 3; ++k)
                 g[static_cast<std::size_t>(moved)][k] += dcndr[index][k] * dHdcn[a] - dr[k] * dHdq[a];
@@ -704,13 +704,13 @@ void GFN0::launch(const LaunchContext& ctx)
     const bool do_f = ctx.forces_requested;
     std::vector<Grad3> grad;
     const double e_ha =
-        energy_gfn0(charges_, x, y, z, type, n_at, charge_, do_f, grad,
+        energy_gfn0(mutable_charges_(), x, y, z, type, n_at, charge_, do_f, grad,
                     {eeq_lu_, eeq_pivots_, residual_derivative_, extent_, gradient_, cn_gradient_, lambda_});
-    std::ranges::copy(charges_, f.span(kAtom_charge).data());
-    energy_ = e_ha * units::kHartreeInEv;
+    std::ranges::copy(last_charges(), f.span(kAtom_charge).data());
+    set_energy_ev_(e_ha * units::kHartreeInEv);
     accept_results_(f);
-    f.meta.get(kEnergy) += energy_;
-    f.meta.get(kEnergyElectronic) += energy_;
+    f.meta.get(kEnergy) += energy_ev_();
+    f.meta.get(kEnergyElectronic) += energy_ev_();
 
     if (do_f)
     {

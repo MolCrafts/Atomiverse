@@ -14,7 +14,10 @@ PM3::PM3(int charge, int multiplicity) : NddoMethod(ATV::semiempirical::SemiEmpi
 
 PM3::~PM3() = default;
 
-PM3::PM3(PM3&& other) : NddoMethod(std::move(other)), engine_(std::move(other.engine_)) {}
+// NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a method that is solving refuses the move
+PM3::PM3(PM3&& other) noexcept(false) : NddoMethod(static_cast<NddoMethod&&>(other)), engine_(std::move(other.engine_))
+{
+}
 
 void PM3::sync_engine_()
 {

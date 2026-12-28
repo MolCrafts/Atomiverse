@@ -34,11 +34,11 @@ class Semiempirical : public Component
     /// @brief Overwrite energy and charges; keep the forces of the Frame.
     /// @param frame Geometry in, results out, in Frame units. A failed
     ///        evaluation leaves it unchanged.
-    void calc_energy(Frame& frame);
+    virtual void calc_energy(Frame& frame);
     /// @brief Overwrite energy, charges and forces.
     /// @param frame Geometry in, results out, in Frame units. A failed
     ///        evaluation leaves it unchanged.
-    void calc_forces(Frame& frame);
+    virtual void calc_forces(Frame& frame);
 
     /// @brief Last energy, equal to the value added to the Frame.
     /// @return Energy in the units of the last Frame [eV without units]; NaN
@@ -56,15 +56,29 @@ class Semiempirical : public Component
     /// @param frame Frame that receives the results.
     void accept_results_(const Frame& frame);
 
+    /// @brief Energy of the running or last evaluation.
+    /// @return Energy [eV].
+    [[nodiscard]] double energy_ev_() const { return energy_; }
+    /// @brief Set the energy of the running evaluation.
+    /// @param value Energy [eV].
+    void set_energy_ev_(double value) { energy_ = value; }
+    /// @brief One energy term of the last evaluation in Frame units.
+    /// @param value Energy [eV].
+    /// @return NaN while there is no result.
+    [[nodiscard]] double in_frame_units_(double value) const { return value * energy_scale_; }
+    /// @brief Gross atomic charges [e] of the running evaluation, to fill.
+    /// @return The storage behind `last_charges`.
+    [[nodiscard]] std::vector<double>& mutable_charges_() { return charges_; }
+
+  private:
+    void evaluate_alone_(Frame& frame, bool forces);
+
     /// Last energy [eV].
     double energy_ = 0;
     /// Run energy units per eV; NaN while there is no result.
     double energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     /// Last gross atomic charges [e].
     std::vector<double> charges_;
-
-  private:
-    void evaluate_alone_(Frame& frame, bool forces);
 };
 
 } // namespace ATV::cpu

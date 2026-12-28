@@ -276,8 +276,8 @@ inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at, std
             {
                 // Polarisation s: orthogonalise against valence s.
                 const double ss = contracted_s_overlap(al, co, ng, val_s_a, val_s_c, val_s_n);
-                alp.resize(static_cast<std::size_t>(ng + val_s_n));
-                cont.resize(static_cast<std::size_t>(ng + val_s_n));
+                alp.resize(static_cast<std::size_t>(ng) + val_s_n);
+                cont.resize(static_cast<std::size_t>(ng) + val_s_n);
                 for (int i = 0; i < ng; ++i)
                 {
                     alp[static_cast<std::size_t>(i)] = al[i];
@@ -285,8 +285,8 @@ inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at, std
                 }
                 for (int i = 0; i < val_s_n; ++i)
                 {
-                    alp[static_cast<std::size_t>(ng + i)] = val_s_a[i];
-                    cont[static_cast<std::size_t>(ng + i)] = -ss * val_s_c[i];
+                    alp[static_cast<std::size_t>(ng) + i] = val_s_a[i];
+                    cont[static_cast<std::size_t>(ng) + i] = -ss * val_s_c[i];
                 }
                 const double nrm =
                     contracted_s_overlap(alp.data(), cont.data(), ng + val_s_n, alp.data(), cont.data(), ng + val_s_n);

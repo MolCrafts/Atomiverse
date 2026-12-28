@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <string_view>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -26,7 +27,7 @@ class RM1 : public NddoMethod, public cpu::QmEvaluator
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
     explicit RM1(int charge = 0, int multiplicity = 1);
     ~RM1() override;
-    RM1(RM1&& /*other*/);
+    RM1(RM1&& other) noexcept(false);
     RM1& operator=(RM1&&) = delete;
     RM1(const RM1&) = delete;
     RM1& operator=(const RM1&) = delete;
@@ -60,7 +61,7 @@ class RM1 : public NddoMethod, public cpu::QmEvaluator
     /// @return `"rm1"`.
     /// @brief Display name in plan dumps and binding diagnostics.
     /// @return `"rm1"`.
-    std::string name() const { return "rm1"; }
+    [[nodiscard]] std::string_view name() const { return "rm1"; }
     std::string qm_evaluator_name() const override { return "rm1"; }
     void prepare(const cpu::BuildContext& qm_ctx) override;
     void evaluate(const cpu::LaunchContext& qm_ctx) override;

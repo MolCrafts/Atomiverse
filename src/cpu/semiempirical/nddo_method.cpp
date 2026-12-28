@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 #include "atomiverse/cpu/semiempirical/stages/nddo_stages.h"
@@ -93,11 +94,12 @@ NddoMethod::NddoMethod(const NddoControls& controls)
     cpu::Driver<ATV::nddo::Phase>::build();
 }
 
-NddoMethod::NddoMethod(NddoMethod&& other)
-    : cpu::Driver<ATV::nddo::Phase>([&]() -> NddoMethod&& {
+// NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a method that is solving refuses the move
+NddoMethod::NddoMethod(NddoMethod&& other) noexcept(false)
+    : cpu::Driver<ATV::nddo::Phase>([&]() -> cpu::Driver<ATV::nddo::Phase>&& {
           if (other.workspace_ && other.workspace_->active_solver)
               throw std::logic_error("cannot move an active NDDO solve");
-          return std::move(other);
+          return static_cast<cpu::Driver<ATV::nddo::Phase>&&>(other);
       }()),
       NddoControls(other), iterations_(other.iterations_), energy_(other.energy_),
       heat_of_formation_(other.heat_of_formation_), energy_scale_(other.energy_scale_),
@@ -149,21 +151,13 @@ void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx, bool accumul
     auto& frame = ctx.frame;
     // NDDO has no lattice sums.
     const cpu::internal::OpenPositions open(frame);
-    struct Restore
-    {
-        NddoMethod& self;
-        cpu::Runtime* host;
-        bool nested;
-        bool accept_history;
-        int budget;
-        ~Restore()
-        {
-            self.host_runtime_ = host;
-            self.nested_active_ = nested;
-            self.accept_history_ = accept_history;
-            self.workspace_->budget = budget;
-        }
-    } restore{*this, host_runtime_, nested_active_, accept_history_, workspace_->budget};
+    const ATV::detail::ScopeExit restore([this, runtime = host_runtime_, nested = nested_active_,
+                                            accept_history = accept_history_, old_budget = workspace_->budget] {
+        host_runtime_ = runtime;
+        nested_active_ = nested;
+        accept_history_ = accept_history;
+        workspace_->budget = old_budget;
+    });
     workspace_->budget = budget;
     host_runtime_ = host;
     nested_active_ = host != nullptr;
@@ -184,13 +178,19 @@ NddoMethod::~NddoMethod()
 {
     // The plan contains references into workspace_: release every lifecycle
     // while those objects are still alive, as in the persistent DFTB2 driver.
-    if (attached_runtime_)
+    try
     {
-        destroy_on(*attached_runtime_);
+        if (attached_runtime_)
+        {
+            NddoMethod::destroy_on(*attached_runtime_);
+        }
+        else
+        {
+            NddoMethod::shutdown();
+        }
     }
-    else
+    catch (...) // NOLINT(bugprone-empty-catch): the Runtime released every component before it threw
     {
-        this->shutdown();
     }
 }
 
@@ -219,15 +219,10 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     solver.result().converged = false;
     work.metrics = &this->metrics_;
     work.active_solver = &solver;
-    struct ReleaseSolver
-    {
-        Workspace& work;
-        ~ReleaseSolver()
-        {
-            work.metrics = nullptr;
-            work.active_solver = nullptr;
-        }
-    } release_solver{work};
+    const ATV::detail::ScopeExit release_solver([&work] {
+        work.metrics = nullptr;
+        work.active_solver = nullptr;
+    });
     iterations_ = 0;
     work.density_residual = std::numeric_limits<double>::infinity();
     work.energy_residual = std::numeric_limits<double>::infinity();
@@ -296,13 +291,11 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     {
         this->mutable_outer_status().reset();
         solver.result().converged = false;
-        // Preserve the original failure if teardown also reports a failure.
-        // Runtime destroys its complete component ledger before throwing.
         try
         {
             release();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         throw;
@@ -354,7 +347,7 @@ void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_req
         AccReal* __restrict fz = frame.span(kAtom_fz);
         for (int i = 0; i < n; ++i)
         {
-            const auto base = static_cast<std::size_t>(3 * i);
+            const auto base = 3 * static_cast<std::size_t>(i);
             const auto fxi = static_cast<AccReal>(fr.forces_ev_a[base + 0]);
             const auto fyi = static_cast<AccReal>(fr.forces_ev_a[base + 1]);
             const auto fzi = static_cast<AccReal>(fr.forces_ev_a[base + 2]);

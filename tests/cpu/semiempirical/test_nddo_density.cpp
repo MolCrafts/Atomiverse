@@ -24,7 +24,7 @@ TEST(NDDODensityBuilder, BuildPackedReusesStorageAcrossSizesAndOccupations)
     const std::vector<double> rotated{0.6, -0.8, 0.8, 0.6};
     const NDDODensityInput small{2, 2, 1, 2.0, 1, 0.0, 1};
     std::vector<double> identity(16, 0.0);
-    for (int i = 0; i < 4; ++i)
+    for (std::size_t i = 0; i < 4; ++i)
         identity[5 * i] = 1.0;
     for (const int mode : {1, 2, 1})
     {

@@ -101,7 +101,7 @@ class Gfn1Predictor
         // Undo the global sort for the weights. P is block diagonal even
         // when adjacent levels in energy belong to different blocks.
         for (int j = 0; j < n; ++j)
-            energies[order_[j]] = std::sqrt(filling.occ[j]);
+            energies[order_[j]] = std::sqrt(filling.occupations()[j]);
         p.fill(0.);
         for (std::size_t b = 1; b < cuts_.size(); ++b)
         {

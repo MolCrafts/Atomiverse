@@ -13,7 +13,7 @@ namespace
 {
 
 /// A method that refuses changes once `compiled`.
-struct Method : ATV::semiempirical::SccControls
+struct Method final : ATV::semiempirical::SccControls
 {
     Method() : SccControls("Method", 50, 0.4) {}
     bool compiled = false;

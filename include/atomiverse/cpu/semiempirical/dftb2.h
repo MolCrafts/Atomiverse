@@ -322,22 +322,26 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Last total energy before the entropy subtraction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Mermin free energy including repulsion and dispersion.
-    double last_internal_energy() const { return internal_energy_ * energy_scale_; }
+    double last_internal_energy() const { return in_frame_units_(internal_energy_); }
     /// @brief Release the SCC plan before its private stage storage.
     ~DFTB2() override;
     /// @brief Transfer an unmounted method and its persistent SCC stages.
     /// @param other Method to move; a mounted method cannot be moved.
-    DFTB2(DFTB2&& other);
+    DFTB2(DFTB2&& other) noexcept(false);
+    DFTB2(const DFTB2&) = delete;
+    DFTB2& operator=(const DFTB2&) = delete;
+    DFTB2& operator=(DFTB2&&) = delete;
 
     /// @brief Evaluate energy and charges, preserving existing forces.
     /// @param frame Geometry and overwritten energy/charge outputs.
-    void calc_energy(Frame& frame);
+    void calc_energy(Frame& frame) override;
     /// @brief Evaluate method results without changing the input Frame.
     /// @param frame Read-only geometry [Å] and species.
+    // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method): the base has no entry for a read-only Frame
     void calc_energy(const Frame& frame);
     /// @brief Evaluate and overwrite energy, charges and forces.
     /// @param frame Geometry and physical output fields.
-    void calc_forces(Frame& frame);
+    void calc_forces(Frame& frame) override;
     /// @brief Evaluate energy, charges and cell stress.
     /// @param frame Geometry; kStress receives the extensive virial [eV].
     /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
@@ -436,7 +440,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Last D3(BJ) dispersion energy (0 without a correction).
     ///
     /// This and the other `last_e_*` terms use the units of last_energy().
-    double last_e_disp() const { return e_disp_ * energy_scale_; }
+    double last_e_disp() const { return in_frame_units_(e_disp_); }
 
     /// @brief Last band-structure energy \(\sum_i n_i \varepsilon_i\).
     ///
@@ -445,20 +449,20 @@ class DFTB2 : public cpu::Semiempirical,
     /// is in \(H\), so this carries \(\sum_A V_A q_A\) on the gross Mulliken
     /// population. Exposed so a difference to a reference can be bisected term
     /// by term rather than only on the total.
-    double last_e_band() const { return e_band_ * energy_scale_; }
+    double last_e_band() const { return in_frame_units_(e_band_); }
 
     /// @brief Last second-order SCC energy \(\tfrac12\sum_{AB}\gamma_{AB}
     ///        \Delta q_A\Delta q_B\).
-    double last_e_scc() const { return e_scc_ * energy_scale_; }
+    double last_e_scc() const { return in_frame_units_(e_scc_); }
 
     /// @brief Last pair repulsive energy.
     ///
     /// Without +U, the total electronic energy is
     /// `last_internal_energy() - last_e_rep() - last_e_disp()`.
-    double last_e_rep() const { return e_rep_ * energy_scale_; }
+    double last_e_rep() const { return in_frame_units_(e_rep_); }
 
     /// @brief Last DFTB+U Dudarev correction (0 when all `u_eff` are 0).
-    double last_e_u() const { return e_u_ * energy_scale_; }
+    double last_e_u() const { return in_frame_units_(e_u_); }
 
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
     /// charges and active spins (atomic for HOAO, per shell for resolved spin).

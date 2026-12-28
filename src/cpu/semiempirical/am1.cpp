@@ -18,7 +18,11 @@ AM1::AM1(int charge, int multiplicity, bool sto6g)
 
 AM1::~AM1() = default;
 
-AM1::AM1(AM1&& other) : NddoMethod(std::move(other)), sto6g_(other.sto6g_), engine_(std::move(other.engine_)) {}
+// NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a method that is solving refuses the move
+AM1::AM1(AM1&& other) noexcept(false)
+    : NddoMethod(static_cast<NddoMethod&&>(other)), sto6g_(other.sto6g_), engine_(std::move(other.engine_))
+{
+}
 
 AM1::AM1(const AM1& other)
     : NddoMethod(static_cast<const ATV::semiempirical::NddoControls&>(other)), sto6g_(other.sto6g_)

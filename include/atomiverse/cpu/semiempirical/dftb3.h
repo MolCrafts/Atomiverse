@@ -112,11 +112,11 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
     /// @brief Replace the energy and gross charges, preserving forces.
     /// @param frame Atomic numbers and positions in Frame units.
     /// @return Results on frame in its unit style.
-    void calc_energy(Frame& frame);
+    void calc_energy(Frame& frame) override;
     /// @brief Replace energy, gross charges and nuclear forces.
     /// @param frame Atomic numbers and positions in Frame units.
     /// @return Results on frame in its unit style.
-    void calc_forces(Frame& frame);
+    void calc_forces(Frame& frame) override;
 
     /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
     /// @param ctx Driver frame and parent runtime.
@@ -138,10 +138,10 @@ class DFTB3 : public cpu::Semiempirical, public ATV::semiempirical::SccControls
 
     /// @brief Last second-order SCC double-counting term \(E^{(2)}\) in the
     ///        units of last_energy().
-    [[nodiscard]] double last_e2() const { return e2_ * energy_scale_; }
+    [[nodiscard]] double last_e2() const { return in_frame_units_(e2_); }
 
     /// @brief Last third-order term \(E^{(3)}\) in the units of last_energy().
-    [[nodiscard]] double last_e3() const { return e3_ * energy_scale_; }
+    [[nodiscard]] double last_e3() const { return in_frame_units_(e3_); }
 
     /// @brief SCC residual max|Δq_out − Δq_in| at exit [e]; below `tol()`
     ///        whenever `launch` returned (it throws otherwise).

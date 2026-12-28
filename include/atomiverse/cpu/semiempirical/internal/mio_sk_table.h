@@ -218,9 +218,9 @@ class MioSkTable
 
     static double poly_interp(const double* xp, const double* yp, int nn, double xx)
     {
-        std::vector<double> X(static_cast<std::size_t>(nn + 1));
-        std::vector<double> C(static_cast<std::size_t>(nn + 1));
-        std::vector<double> D(static_cast<std::size_t>(nn + 1));
+        std::vector<double> X(static_cast<std::size_t>(nn) + 1);
+        std::vector<double> C(static_cast<std::size_t>(nn) + 1);
+        std::vector<double> D(static_cast<std::size_t>(nn) + 1);
         for (int i = 1; i <= nn; ++i)
         {
             X[static_cast<std::size_t>(i)] = xp[i - 1];
@@ -236,15 +236,15 @@ class MioSkTable
         {
             for (int ii = 1; ii <= nn - mm; ++ii)
             {
-                double rTmp = X[static_cast<std::size_t>(ii)] - X[static_cast<std::size_t>(ii + mm)];
-                rTmp = (C[static_cast<std::size_t>(ii + 1)] - D[static_cast<std::size_t>(ii)]) / rTmp;
+                double rTmp = X[static_cast<std::size_t>(ii)] - X[static_cast<std::size_t>(ii) + mm];
+                rTmp = (C[static_cast<std::size_t>(ii) + 1] - D[static_cast<std::size_t>(ii)]) / rTmp;
                 C[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii)] - xx) * rTmp;
-                D[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii + mm)] - xx) * rTmp;
+                D[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii) + mm] - xx) * rTmp;
             }
             double dyy = 0.0;
             if (2 * iCl < nn - mm)
             {
-                dyy = C[static_cast<std::size_t>(iCl + 1)];
+                dyy = C[static_cast<std::size_t>(iCl) + 1];
             }
             else
             {

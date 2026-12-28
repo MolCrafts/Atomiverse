@@ -140,6 +140,8 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
     double commutator_(const std::vector<double>& fock, const std::vector<double>& density, double* error);
     /// Pulay DIIS on F(P): fills `scf_fock_diis_` and the commutator norm.
     void extrapolate_fock_();
+    /// Density for the gradient; `trial` stores it when it is not the SCF one.
+    const std::vector<double>& relaxed_projector_(std::vector<double>& trial);
     /// One (i, j) pair's fixed-density gradient added into `forces`.
     void accumulate_pair_force_(int i, int j, const std::array<const StorageReal*, 3>& coordinates,
                                 const std::vector<double>& projector, NDDOSystem& pair,
@@ -177,7 +179,7 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
     /// Pulay history: packed F(P), strict-lower commutators and their Gram.
     static constexpr int kDiisVectors = 6;
     std::array<std::vector<double>, kDiisVectors> diis_fock_, diis_error_, beta_history_;
-    std::array<double, kDiisVectors * kDiisVectors> diis_gram_{};
+    std::array<double, std::size_t{kDiisVectors} * kDiisVectors> diis_gram_{};
     int diis_count_ = 0, diis_next_ = 0;
     std::vector<double> diis_f_, diis_p_, diis_fp_; ///< Dense n x n scratch.
     double scf_commutator_ = 0.0;

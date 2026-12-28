@@ -81,7 +81,7 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     /// @brief Total energy before the electronic entropy correction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Helmholtz free energy U − TS.
-    [[nodiscard]] double last_internal_energy() const { return internal_energy_ * energy_scale_; }
+    [[nodiscard]] double last_internal_energy() const { return in_frame_units_(internal_energy_); }
     /// @brief Last SCC residual max|Δq_shell| [e].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last solve.

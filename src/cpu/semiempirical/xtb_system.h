@@ -277,28 +277,11 @@ double repulsive_energy(const ShellSystem<Element>& sys, const PairTerms& terms)
     return energy;
 }
 
-/// @brief dE/dR [Hartree/Bohr] at a converged density: H0, overlap, Coulomb,
-///        coordination number and repulsion. Dispersion is separate.
+/// @brief dE/dCN [Hartree] of every atom, through the shell levels.
 /// @param P Density matrix.
-/// @param W Energy-weighted density matrix [Hartree].
-/// @param V Shell potentials [Hartree].
-/// @param q Shell populations minus reference.
-/// @param g Output, one vector per atom.
 template <class Element, class Scale>
-void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix& P, const linalg::RealMatrix& W,
-                      const std::vector<double>& V, const std::vector<double>& q, const int* type,
-                      const PairTerms& terms, Scale hscale, std::vector<std::array<double, 3>>& g)
+std::vector<double> coordination_slopes(const ShellSystem<Element>& sys, const linalg::RealMatrix& P, Scale hscale)
 {
-    std::ranges::fill(g, std::array<double, 3>{});
-    // Pull atoms a and b along their unit vector.
-    auto pull = [&g](int a, int b, const double d[3], double r, double slope) {
-        for (int k = 0; k < 3; ++k)
-        {
-            const double t = slope * (d[k] / r);
-            g[a][k] += t;
-            g[b][k] -= t;
-        }
-    };
     double d[3];
     std::vector<double> dEdcn(sys.el.size());
     for (int i = 0; i < sys.n_sh; ++i)
@@ -323,6 +306,33 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
         }
         dEdcn[si.atom] -= dEdh * si.kcn;
     }
+    return dEdcn;
+}
+
+/// @brief dE/dR [Hartree/Bohr] at a converged density: H0, overlap, Coulomb,
+///        coordination number and repulsion. Dispersion is separate.
+/// @param P Density matrix.
+/// @param W Energy-weighted density matrix [Hartree].
+/// @param V Shell potentials [Hartree].
+/// @param q Shell populations minus reference.
+/// @param g Output, one vector per atom.
+template <class Element, class Scale>
+void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix& P, const linalg::RealMatrix& W,
+                      const std::vector<double>& V, const std::vector<double>& q, const int* type,
+                      const PairTerms& terms, Scale hscale, std::vector<std::array<double, 3>>& g)
+{
+    std::ranges::fill(g, std::array<double, 3>{});
+    // Pull atoms a and b along their unit vector.
+    auto pull = [&g](int a, int b, const double d[3], double r, double slope) {
+        for (int k = 0; k < 3; ++k)
+        {
+            const double t = slope * (d[k] / r);
+            g[a][k] += t;
+            g[b][k] -= t;
+        }
+    };
+    double d[3];
+    const std::vector<double> dEdcn = coordination_slopes(sys, P, hscale);
 
     // Unique atom pairs: Tr(P dH0 − W dS) needs the factor 2 for μν+νμ.
     for (int i = 0; i < sys.n_sh; ++i)

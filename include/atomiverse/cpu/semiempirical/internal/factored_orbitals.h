@@ -57,7 +57,7 @@ class FactoredOrbitals
                    std::all_of(&lower_(first, j), &lower_(first, j) + rows, [](double x) { return x == 0.; }))
                 ++j;
             previous_[first / block] = first - j;
-            entries += rows * (first - j + rows);
+            entries += static_cast<std::size_t>(rows) * (first - j + rows);
         }
         // Two panel solves should cost less than symmetric reduction.
         dense_ = entries >= lower_.size() / 4;
@@ -130,7 +130,7 @@ class FactoredOrbitals
             double* e = work_.data();
             double* tau = e + n_;
             double* z = tau + n_;
-            double* scratch = z + n_ * n_;
+            double* scratch = z + static_cast<std::ptrdiff_t>(n_) * n_;
             const int available = lw - 2 * n_ - n_ * n_;
             dsytrd_("L", &n_, h.data(), &n_, energies.data(), e, tau, scratch, &available, &info);
             if (!info)

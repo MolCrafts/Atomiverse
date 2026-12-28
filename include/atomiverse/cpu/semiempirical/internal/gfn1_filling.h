@@ -38,41 +38,41 @@ class Gfn1Filling
         if (unpaired && width_ > 0)
             alpha_.resize(orbitals);
         eps_.resize(orbitals);
-        occ.assign(orbitals, 0.);
-        std::fill_n(occ.begin(), pairs, 2.);
-        std::fill_n(occ.begin() + pairs, unpaired, 1.);
-        scaled_.resize({occ.size(), occ.size()});
+        occ_.assign(orbitals, 0.);
+        std::fill_n(occ_.begin(), pairs, 2.);
+        std::fill_n(occ_.begin() + pairs, unpaired, 1.);
+        scaled_.resize({occ_.size(), occ_.size()});
     }
 
     // Sorted orbital energies [Eh]. Entropy includes both spins in units of kB.
     void fill(const linalg::RealVector& spectrum, double to_ha = 1.)
     {
-        if (spectrum.size() != occ.size())
+        if (spectrum.size() != occ_.size())
             throw std::invalid_argument("GFN1: spectrum size mismatch");
-        for (std::size_t i = 0; i < occ.size(); ++i)
+        for (std::size_t i = 0; i < occ_.size(); ++i)
         {
             if (!std::isfinite(spectrum[i]) || (i && spectrum[i] < spectrum[i - 1]))
                 throw std::invalid_argument("GFN1: expected a finite sorted spectrum");
             eps_[i] = spectrum[i] * to_ha;
         }
-        entropy = 0;
+        entropy_ = 0;
         if (width_ == 0)
             return;
         if (!unpaired_)
         {
-            entropy = channel(pairs_, 2, occ);
+            entropy_ = channel(pairs_, 2, occ_);
             return;
         }
-        entropy = channel(pairs_ + unpaired_, 1, alpha_);
-        entropy += channel(pairs_, 1, occ);
-        for (std::size_t i = 0; i < occ.size(); ++i)
-            occ[i] += alpha_[i];
+        entropy_ = channel(pairs_ + unpaired_, 1, alpha_);
+        entropy_ += channel(pairs_, 1, occ_);
+        for (std::size_t i = 0; i < occ_.size(); ++i)
+            occ_[i] += alpha_[i];
     }
 
     [[nodiscard]] int active_columns() const
     {
-        int active = static_cast<int>(occ.size());
-        while (active && occ[active - 1] == 0)
+        int active = static_cast<int>(occ_.size());
+        while (active && occ_[active - 1] == 0)
             --active;
         return active;
     }
@@ -80,11 +80,11 @@ class Gfn1Filling
     // P is a Gram matrix. W can be indefinite and needs signed scaling.
     void density(const linalg::RealMatrix& C, linalg::RealMatrix& result, bool energy_weighted, int half_band = -1)
     {
-        const int n = static_cast<int>(occ.size());
+        const int n = static_cast<int>(occ_.size());
         const int active = active_columns();
         for (int j = 0; j < active; ++j)
         {
-            const double w = energy_weighted ? occ[j] * eps_[j] : std::sqrt(occ[j]);
+            const double w = energy_weighted ? occ_[j] * eps_[j] : std::sqrt(occ_[j]);
             for (int i = 0; i < n; ++i)
                 scaled_(i, j) = w * C(i, j);
         }
@@ -122,9 +122,11 @@ class Gfn1Filling
         linalg::internal::gemm('N', 'T', n, n, active, 1., scaled_.data(), n, C.data(), n, 0., result.data(), n);
     }
 
-    [[nodiscard]] double ts_eh() const { return width_ * entropy; }
-    std::vector<double> occ;
-    double entropy = 0;
+    [[nodiscard]] double ts_eh() const { return width_ * entropy_; }
+    /// @return Electrons per orbital, both spins together.
+    [[nodiscard]] const std::vector<double>& occupations() const { return occ_; }
+    /// @return Electronic entropy of the last `fill` [k_B].
+    [[nodiscard]] double entropy() const { return entropy_; }
 
   private:
     double channel(int count, int degeneracy, std::vector<double>& out) const
@@ -143,7 +145,7 @@ class Gfn1Filling
             long double residual = 0;
             double slope = 0;
             double spin_entropy = 0;
-            for (std::size_t i = 0; i < occ.size(); ++i)
+            for (std::size_t i = 0; i < occ_.size(); ++i)
             {
                 const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
                 const double tail = std::abs(x) > 50 ? 0 : electronic::smear_f_spinless(std::abs(x), fd);
@@ -160,6 +162,8 @@ class Gfn1Filling
         throw std::runtime_error("GFN1: Fermi electron count did not converge");
     }
 
+    std::vector<double> occ_;
+    double entropy_ = 0;
     int pairs_, unpaired_;
     std::vector<double> alpha_;
     double width_;

@@ -105,7 +105,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     NddoMethod& operator=(const NddoMethod&) = delete;
     /// @brief Move an idle method and its stable stage workspace.
     /// @param other Method that is not attached to a Runtime or solving.
-    NddoMethod(NddoMethod&& other);
+    NddoMethod(NddoMethod&& other) noexcept(false);
     NddoMethod& operator=(NddoMethod&&) = delete;
 
   protected:
@@ -147,10 +147,8 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
 
     void validate_components() const override {}
 
-    /// Iterations executed by the most recent solve.
-    int iterations_ = 0;
-
   private:
+    int iterations_ = 0;
     /// Last total energy and heat of formation [eV].
     double energy_ = 0, heat_of_formation_ = 0;
     /// Run energy units per eV; NaN while there is no result.

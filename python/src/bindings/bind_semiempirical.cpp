@@ -104,14 +104,14 @@ void run_am1(cpu::semiempirical::AM1& method, nb::object frame_obj)
         return;
     }
 #endif
-    method_energy(method, frame_obj);
+    method_energy(method, std::move(frame_obj));
 }
 
 /// @brief Convergence, iteration cap and mixing of an SCC method.
 template <class Class>
 void bind_scc_controls(Class& cls)
 {
-    using Method = typename Class::Type;
+    using Method = Class::Type;
     cls.def("set_convergence", &Method::set_convergence, nb::arg("tol"),
             "Set the largest accepted change of a charge in one iteration [e].")
         .def("set_max_iter", &Method::set_max_iter, nb::arg("max_iter"),
@@ -156,7 +156,7 @@ void bind_bcc(nb::module_& m, const char* name)
         .def(nb::init<AM1, std::string_view>(), nb::arg("method") = AM1{}, nb::arg("correction") = "bcc")
         .def(
             "assign",
-            [](AM1BCCCharges& self, nb::object molecule, const std::string& source_units, nb::object reference) {
+            [](AM1BCCCharges& self, const nb::object& molecule, const std::string& source_units, nb::object reference) {
                 auto atomistic = nb::module_::import_("molpy").attr("Atomistic");
                 if (!nb::isinstance(molecule, atomistic))
                 {
@@ -534,7 +534,7 @@ void bind_semiempirical(nb::module_& m)
             "calc_stress",
             [](DFTB2& self, nb::object frame_obj) {
                 require_no_launcher();
-                auto fref = borrow_molpy_frame(frame_obj);
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
                 auto work = cpu::from_molpy(*fref);
                 std::array<double, 6> stress{};
                 {
@@ -554,7 +554,7 @@ void bind_semiempirical(nb::module_& m)
             [](const DFTB2& self, nb::object frame_obj, int n_states, TdDftbChannel channel, int n_occ_window,
                int n_virt_window, double coupling_scale) {
                 require_no_launcher();
-                auto fref = borrow_molpy_frame(frame_obj);
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
                 auto work = cpu::from_molpy(*fref);
                 nb::gil_scoped_release release;
                 return self.td_casida(work, n_states, channel, n_occ_window, n_virt_window, coupling_scale);

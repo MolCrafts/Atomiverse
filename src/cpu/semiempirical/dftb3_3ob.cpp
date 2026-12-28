@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <optional>
 
 namespace ATV::cpu::semiempirical
@@ -17,16 +18,17 @@ namespace ATV::cpu::semiempirical
 
 struct DFTB3::Molecular
 {
-    int n, m, occ;
+    int n, m;
     std::vector<int> species, offset;
     std::vector<const basis_data::Dftb3obElement*> el;
     std::vector<double> u, du, x, y, bz, dist, q, next, diag, v, ao_shift;
     linalg::RealMatrix h0, s, h, p;
     internal::Dftb3Scc kernel;
-    std::optional<internal::Dftb3Lattice> lattice;
+    std::unique_ptr<internal::Dftb3Lattice> lattice;
     internal::ChargeMixer mixer;
-    std::optional<linalg::GeneralizedEigenSolver> eigen;
-    std::optional<internal::ForceScratch3ob> force;
+    int occ;
+    std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
+    std::unique_ptr<internal::ForceScratch3ob> force;
     std::array<std::vector<AccReal>, 3> forces;
     double to_angstrom = 1, from_ev = 1, from_force = 1, from_charge = 1;
     double residual = 0, tolerance = 0;
@@ -91,14 +93,13 @@ struct DFTB3::Molecular
     Molecular(Frame& f, Runtime* parent, double beta, DftbBoundary boundary)
         : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n), y(n), bz(n),
           dist(boundary == DftbBoundary::cluster ? static_cast<size_t>(n) * n : 0), q(n), next(n), v(n), kernel(n),
-          mixer(beta, 6), host(parent)
+          mixer(beta, 6), occ(bind_atoms(f)), host(parent)
     {
-        occ = bind_atoms(f);
         if (boundary == DftbBoundary::lattice)
-            lattice.emplace(n);
+            lattice = std::make_unique<internal::Dftb3Lattice>(n);
         m = offset.back();
-        eigen.emplace(m);
-        force.emplace(m, occ);
+        eigen = std::make_unique<linalg::GeneralizedEigenSolver>(m);
+        force = std::make_unique<internal::ForceScratch3ob>(m, occ);
         for (auto& axis : forces)
             axis.resize(n);
         // Convert just the 3ob inputs and outputs. A converted Frame
@@ -137,6 +138,9 @@ struct DFTB3::Molecular
         if (standalone)
             driver.destroy_on(*standalone);
     }
+    // The stages hold the address of this object.
+    Molecular(const Molecular&) = delete;
+    Molecular& operator=(const Molecular&) = delete;
 
     double prepare_geometry(Frame& f, const DFTB3& method)
     {
@@ -201,7 +205,7 @@ struct DFTB3::Molecular
                 std::ranges::fill(axis, 0.);
             internal::analytic_forces_3ob(*force, n, m, occ, el, offset, species, x, y, bz, q, eigen->eigenvectors(),
                                           eigen->eigenvalues(), forces[0].data(), forces[1].data(), forces[2].data(),
-                                          true, nullptr, 0, &kernel, v, p, lattice ? &*lattice : nullptr);
+                                          true, nullptr, 0, &kernel, v, p, lattice.get());
             int axis = 0;
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             {
@@ -251,10 +255,10 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
         throw std::runtime_error("DFTB3: SCC did not converge; raise max_iter or lower the mixing fraction");
     e2_ = w.kernel.second_order_energy(w.q) * units::kHartreeInEv;
     e3_ = w.kernel.third_order_energy(w.q) * units::kHartreeInEv;
-    energy_ = (internal::trace_product(w.p, w.h0) + rep) * units::kHartreeInEv + e2_ + e3_;
-    charges_.resize(w.q.size());
-    std::ranges::transform(w.q, charges_.begin(), std::negate{});
+    set_energy_ev_((internal::trace_product(w.p, w.h0) + rep) * units::kHartreeInEv + e2_ + e3_);
+    mutable_charges_().resize(w.q.size());
+    std::ranges::transform(w.q, mutable_charges_().begin(), std::negate{});
     w.publish(f, want_forces, accumulate);
-    return energy_ * w.from_ev;
+    return energy_ev_() * w.from_ev;
 }
 } // namespace ATV::cpu::semiempirical

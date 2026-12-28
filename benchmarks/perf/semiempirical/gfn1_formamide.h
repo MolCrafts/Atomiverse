@@ -20,7 +20,8 @@ void gfn1_formamide(Session& s)
         f.span(kAtom_atomic_number)[i] = z[i % 6];
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_mass)[i] = 1;
-        f.span(kAtom_x)[i] = xyz[i % 6][0] + 12. * (i / 6);
+        const int copy = i / 6;
+        f.span(kAtom_x)[i] = xyz[i % 6][0] + 12. * copy;
         f.span(kAtom_y)[i] = xyz[i % 6][1];
         f.span(kAtom_z)[i] = xyz[i % 6][2];
     }

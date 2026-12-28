@@ -9,9 +9,9 @@ TEST(Dftb0Density, ResidualRetainsCancellationBelowOneUlp)
     const double eps[]{1};
     const double h[]{1, 0, 0, 1e-18, 0, 0, -1, 0, 0};
     const double s[9]{};
-    double sc;
-    double low;
-    double r;
+    double sc = 0;
+    double low = 0;
+    double r = 0;
     Dftb0Density{3, 1, c, eps}.residual(0, h, s, &sc, &low, &r);
     EXPECT_DOUBLE_EQ(r, 1e-18);
 }

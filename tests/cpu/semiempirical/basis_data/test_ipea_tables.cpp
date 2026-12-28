@@ -14,8 +14,8 @@ TEST(IpeaTables, ElementsCoverHcnoWithExtraDiffuseShell)
 {
     EXPECT_EQ(kIpeaNElements, 4u);
     int mask = 0;
-    for (std::size_t i = 0; i < kIpeaNElements; ++i)
-        mask |= (1 << kIpeaElements[i].z);
+    for (const auto& row : kIpeaElements)
+        mask |= (1 << row.z);
     EXPECT_TRUE(mask & (1 << 1));
     EXPECT_TRUE(mask & (1 << 6));
     EXPECT_TRUE(mask & (1 << 7));

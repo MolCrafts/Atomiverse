@@ -103,7 +103,7 @@ struct OverlapSetState
         a[1] = c / x;
         for (int i = 1; i <= k; ++i)
         {
-            a[static_cast<std::size_t>(i + 1)] = (a[static_cast<std::size_t>(i)] * static_cast<Scalar>(i) + c) / x;
+            a[static_cast<std::size_t>(i) + 1] = (a[static_cast<std::size_t>(i)] * static_cast<Scalar>(i) + c) / x;
         }
     }
 
@@ -148,7 +148,7 @@ struct OverlapSetState
             {
                 for (int i = io; i <= k; ++i)
                 {
-                    b[static_cast<std::size_t>(i + 1)] = parity_two(i + 1) / static_cast<Scalar>(i + 1);
+                    b[static_cast<std::size_t>(i) + 1] = parity_two(i + 1) / static_cast<Scalar>(i + 1);
                 }
                 return;
             }
@@ -164,7 +164,7 @@ struct OverlapSetState
                     const Scalar xf = (m == 0) ? 1.0 : kFact[m];
                     y += pow(-x, m) * parity_two(m + i + 1) / (xf * static_cast<Scalar>(m + i + 1));
                 }
-                b[static_cast<std::size_t>(i + 1)] = y;
+                b[static_cast<std::size_t>(i) + 1] = y;
             }
             return;
         }
@@ -174,7 +174,7 @@ struct OverlapSetState
         b[1] = (expx - expmx) / x;
         for (int i = 1; i <= k; ++i)
         {
-            b[static_cast<std::size_t>(i + 1)] = (static_cast<Scalar>(i) * b[static_cast<std::size_t>(i)] +
+            b[static_cast<std::size_t>(i) + 1] = (static_cast<Scalar>(i) * b[static_cast<std::size_t>(i)] +
                                                   static_cast<Scalar>(parity_sign(i)) * expx - expmx) /
                                                  x;
         }
@@ -466,7 +466,7 @@ void coe(Scalar x2, Scalar y2, Scalar z2, int norbi, int norbj, std::array<Scala
 template <class Scalar>
 Scalar coeff(const std::array<Scalar, 76>& c, int shell, int ml_slot, int component)
 {
-    return c[static_cast<std::size_t>(shell + 3 * (ml_slot - 1) + 15 * (component - 1))];
+    return c[shell + 3 * static_cast<std::size_t>(ml_slot - 1) + 15 * static_cast<std::size_t>(component - 1)];
 }
 
 template <class Scalar>
@@ -650,6 +650,7 @@ struct LocalMatrix
     Scalar& at(int i, int j) { return values[i * 9 + j]; }
 };
 template <class Scalar>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one closed formula per pair of shells
 LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
                                   const ATV::semiempirical::AM1Parameter& pj, const std::array<Scalar, 3>& x_j_minus_i)
 {
@@ -832,9 +833,9 @@ LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
 
 } // namespace
 NDDOLocalMatrix9 diatomic_overlap(const ATV::semiempirical::AM1Parameter& pi,
-                                  const ATV::semiempirical::AM1Parameter& pj, const std::array<double, 3>& delta)
+                                  const ATV::semiempirical::AM1Parameter& pj, const std::array<double, 3>& x_j_minus_i)
 {
-    return {overlap_block(pi, pj, delta).values};
+    return {overlap_block(pi, pj, x_j_minus_i).values};
 }
 
 NDDOLocalMatrix9 one_electron_two_center(const ATV::semiempirical::AM1Parameter& pi,

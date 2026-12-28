@@ -37,7 +37,6 @@ namespace
 
 using basis_data::DftbElementRow;
 using basis_data::kDftbElements;
-using basis_data::kDftbNElements;
 
 const DftbElementRow& element_row(int z)
 {
@@ -156,7 +155,7 @@ void DFTB0::Workspace::assemble(const Frame& f)
 #pragma omp parallel for schedule(static, 1) num_threads(workers) if (workers > 1)
 #endif
     for (int a = 0; a < n_at; ++a)
-    {
+    { // NOLINT(openmp-exception-escape): element_row accepted every species, so each SK table exists
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
         H0(ia, ia) = ea.e_s;
@@ -172,9 +171,9 @@ void DFTB0::Workspace::assemble(const Frame& f)
         for (int b = a + 1; b < n_at; ++b)
         {
             const auto& eb = *el[static_cast<std::size_t>(b)];
-            double dx;
-            double dy;
-            double dz;
+            double dx = 0;
+            double dy = 0;
+            double dz = 0;
             const double r = dist_vec(a, b, dx, dy, dz);
             const double rcut = internal::MioSkTable{ea.z, eb.z}.cutoff();
             if (r > rcut)
@@ -197,9 +196,9 @@ void DFTB0::Workspace::assemble(const Frame& f)
     {
         for (int b = a + 1; b < n_at; ++b)
         {
-            double dx;
-            double dy;
-            double dz;
+            double dx = 0;
+            double dy = 0;
+            double dz = 0;
             const double r = dist_vec(a, b, dx, dy, dz);
             e_repulsive += internal::MioSkTable{type[a], type[b]}.repulsive(r);
         }
@@ -240,7 +239,9 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces)
     {
         ATV::semiempirical::internal::Dftb0Density density{n_ao, n_occ, c, eigen->eigenvalues().data()};
         const auto size = density.n * density.occ;
-        double *sc = scratch.data(), *low = sc + size, *r = low + size;
+        double* sc = scratch.data();
+        double* low = sc + size;
+        double* r = low + size;
         // Each pass has n² * occ inner iterations. Give a worker enough
         // compensated products to amortize team startup. Static ranges keep
         // output writes contiguous and leave each dot product in order.
@@ -332,7 +333,7 @@ void DFTB0::Workspace::analytic_forces(const Frame& f)
 #pragma omp parallel for schedule(static, 1) num_threads(workers) if (workers > 1)
 #endif
     for (int a = 0; a < n_at; ++a)
-    {
+    { // NOLINT(openmp-exception-escape): element_row accepted every species, so each SK table exists
 #ifdef _OPENMP
         auto& [dH0, dS] = derivatives[omp_get_thread_num()];
 #else
@@ -436,8 +437,8 @@ void DFTB0::evaluate(const Frame& frame, bool want_forces)
     clear_results_();
     prepare(frame);
     workspace_->solve(frame, want_forces);
-    energy_ = workspace_->energy;
-    charges_ = workspace_->charges;
+    set_energy_ev_(workspace_->energy);
+    mutable_charges_() = workspace_->charges;
     accept_results_(frame);
 }
 
@@ -449,7 +450,7 @@ void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const
     auto fz = frame.span(kAtom_fz);
     for (int a = 0; a < workspace_->n_at; ++a)
     {
-        q[a] = charges_[static_cast<std::size_t>(a)];
+        q[a] = last_charges()[static_cast<std::size_t>(a)];
         if (want_forces)
         {
             fx[a] = (accumulate ? fx[a] : 0.0) + workspace_->fx[a];
@@ -457,8 +458,8 @@ void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const
             fz[a] = (accumulate ? fz[a] : 0.0) + workspace_->fz[a];
         }
     }
-    frame.meta.get(kEnergy) = (accumulate ? frame.meta.get(kEnergy) : 0.0) + energy_;
-    frame.meta.get(kEnergyElectronic) = (accumulate ? frame.meta.get(kEnergyElectronic) : 0.0) + energy_;
+    frame.meta.get(kEnergy) = (accumulate ? frame.meta.get(kEnergy) : 0.0) + energy_ev_();
+    frame.meta.get(kEnergyElectronic) = (accumulate ? frame.meta.get(kEnergyElectronic) : 0.0) + energy_ev_();
 }
 
 void DFTB0::calc_energy(const Frame& frame) { evaluate(frame, false); }
