@@ -267,7 +267,7 @@ skin_gate_k(const int* __restrict__ orig_index, int num_slots,
             pos_t* __restrict__ cl_x, pos_t* __restrict__ cl_y,
             pos_t* __restrict__ cl_z, ClusterImage* __restrict__ images,
             T image_cut, double skin, Box box_arg, const Box* reference_box,
-            Control* control, SkinGateHandle handle,
+            Control* control, SkinGateHandle handle, RebuildCadence cadence,
             const int* enabled ATV_REBUILD_GATE_PARAM) {
     if constexpr (Gate) {
         if (enabled && !*enabled) {
@@ -331,11 +331,14 @@ skin_gate_k(const int* __restrict__ orig_index, int num_slots,
         // atomicInc wraps to zero on the last ticket, re-arming the next step.
         if (atomicInc(&control->done, gridDim.x - 1) != gridDim.x - 1)
             return;
-        const bool rebuild =
-            (atomicExch(&control->motion, 0) | atomicExch(&control->force, 0))
-            != 0;
+        const int ago = ++control->ago;
+        const bool due = ago >= cadence.delay && ago % cadence.every == 0;
+        const bool motion = atomicExch(&control->motion, 0) != 0;
+        const bool forced = atomicExch(&control->force, 0) != 0;
+        const bool rebuild = forced || (due && (motion || !cadence.check));
         control->rebuilt = rebuild;
         if (rebuild) {
+            control->ago = 0;
             ++control->rebuilds;
             control->generation = atomicAdd(&g_mask_generation, 1ULL) + 1ULL;
         }
@@ -356,7 +359,7 @@ void launch_hip_skin_gate(const ClusterSlots& slots, const pos_t* x,
         slots.orig_index, slots.num_slots, x, y, z, slots.ref_x, slots.ref_y,
         slots.ref_z, slots.cl_x, slots.cl_y, slots.cl_z, slots.images,
         force_t(slots.image_cut), skin, box, reference_box, control, {},
-        slots.enabled, nullptr);
+        slots.cadence, slots.enabled, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -372,7 +375,7 @@ void launch_skin_gate(const ClusterSlots& slots, const pos_t* pos_x,
         slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, slots.ref_x,
         slots.ref_y, slots.ref_z, slots.cl_x, slots.cl_y, slots.cl_z,
         slots.images, T(slots.image_cut), skin, box, reference_box, control,
-        handle, slots.enabled ATV_REBUILD_GATE_ARG);
+        handle, slots.cadence, slots.enabled ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -387,7 +390,7 @@ void launch_refresh_clusters(const ClusterSlots& slots, const pos_t* pos_x,
     skin_gate_k<T, false><<<grid, 256, 0, stream>>>(
         slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, nullptr,
         nullptr, nullptr, slots.cl_x, slots.cl_y, slots.cl_z, slots.images,
-        T(slots.image_cut), 0.0, box, nullptr, nullptr, {},
+        T(slots.image_cut), 0.0, box, nullptr, nullptr, {}, {},
         nullptr ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }

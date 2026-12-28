@@ -570,6 +570,58 @@ TEST(NeighborList, LaunchRebuildsWhenCellChangeConsumesSkin) {
     EXPECT_EQ(rebuilds_after_strain(6.6, 0.0), 2);
 }
 
+// ── MD cadence: the constructor shared with `cpu::md::NeighborList` ────────
+
+/// Steps (0-based) on which a frozen lattice rebuilds in an MD plan.
+std::vector<int> rebuild_steps(cuda::NeighborList nl, ATV::PhaseKind kind) {
+    auto frame = make_frozen_lattice(4, 1.5);
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    PlanBuilder<cuda::Component> builder;
+    builder.add({0, 0, &nl});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    plan.kind = kind;
+    backend.load(plan);
+    nl.build({backend.context(), backend.frame()});
+    std::vector<int> steps;
+    int seen = 0;
+    for (int step = 0; step < 8; ++step) {
+        backend.step(step);
+        backend.sync();
+        if (nl.rebuild_count() != seen)
+            steps.push_back(step);
+        seen = nl.rebuild_count();
+    }
+    nl.destroy({backend.context(), backend.frame()});
+    backend.shutdown();
+    return steps;
+}
+
+TEST(NeighborList, ConstructorRejectsInvalidCadence) {
+    EXPECT_THROW((cuda::NeighborList{3.0, 0.9, 0}), std::invalid_argument);
+    EXPECT_THROW((cuda::NeighborList{3.0, 0.9, 1, -1}), std::invalid_argument);
+}
+
+TEST(NeighborList, SetClusterPairCapacityRejectsNegativeCount) {
+    cuda::NeighborList nl{3.0};
+    EXPECT_THROW(nl.set_cluster_pair_capacity(-1), std::invalid_argument);
+}
+
+TEST(NeighborList, LaunchAppliesEveryAndDelayInMdOnly) {
+    using Steps = std::vector<int>;
+    using List = cuda::NeighborList;
+    const auto md = ATV::PhaseKind::MD;
+    // `check = false` rebuilds on each eligible step without any motion.
+    EXPECT_EQ(rebuild_steps(List{3.0, 0.9, 3, 0, false}, md), (Steps{0, 3, 6}));
+    // The first multiple of 2 not below 3 is 4.
+    EXPECT_EQ(rebuild_steps(List{3.0, 0.9, 2, 3, false}, md), (Steps{0, 4}));
+    EXPECT_EQ(rebuild_steps(List{3.0, 0.9, 1, 0, true}, md), (Steps{0}));
+    EXPECT_EQ(
+        rebuild_steps(List{3.0, 0.9, 3, 0, false}, ATV::PhaseKind::Minimizer),
+        (Steps{0}));
+}
+
 // ── Reserve overflow is a device fault, not a host check ───────────────────
 
 TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve) {
@@ -579,7 +631,8 @@ TEST(NeighborList, LaunchRaisesCapacityFaultAndEmptiesListOnOutgrownReserve) {
     backend.init();
     backend.materialize(frame);
 
-    cuda::NeighborList nl{3.0, 0.9, 1};
+    cuda::NeighborList nl{3.0, 0.9};
+    nl.set_cluster_pair_capacity(1);
     PlanBuilder<cuda::Component> builder;
     builder.add({0, 0, &nl});
     auto plan = builder.build(ATV::slot_count<md::Phase>());

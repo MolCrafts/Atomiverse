@@ -149,15 +149,30 @@ class NeighborList : public Component, public NeighborProvider {
     /// @param cutoff Interaction cutoff [Angstrom].
     /// @param skin Verlet skin width [length]. Negative = the default of the
     ///        run's unit style (`units::UnitSystem::skin`), resolved at build.
-    /// @param cluster_pair_capacity Reserved directed cluster-pair entries;
-    ///        zero measures the initial list and adds density-based headroom.
-    ///        A rebuild that outgrows it raises `ForceFault::kCapacity`.
-    explicit NeighborList(double cutoff, double skin = -1.0,
-                          int cluster_pair_capacity = 0);
+    /// @param every An MD run may rebuild on every N-th step after the last
+    ///        rebuild (default 1). Other loops check on every launch.
+    /// @param delay An MD run does not rebuild for this many steps after a
+    ///        rebuild (default 0).
+    /// @param check Rebuild only when an atom moved more than half the skin
+    ///        (default). `false` rebuilds on every `every`/`delay`-eligible
+    ///        step.
+    /// @throws std::invalid_argument for a nonpositive cutoff or `every`, a
+    ///         negative `delay`, or a value that is not finite.
+    explicit NeighborList(double cutoff, double skin = -1.0, int every = 1,
+                          int delay = 0, bool check = true);
 
     ~NeighborList() override;
     NeighborList(NeighborList&&) noexcept;
     NeighborList& operator=(NeighborList&&) noexcept;
+
+    /// @brief Reserve the directed cluster-pair entries before the run.
+    /// @param entries Reserved entries. Zero (default) measures the initial
+    ///        list and adds density-based headroom. A rebuild that outgrows
+    ///        the reserve raises `ForceFault::kCapacity`.
+    /// @return This list.
+    /// @throws std::invalid_argument for a negative count.
+    NeighborList& set_cluster_pair_capacity(int entries) &;
+    NeighborList&& set_cluster_pair_capacity(int entries) &&;
 
     /// @brief Component name.
     /// @return "neighbor_list".
@@ -175,7 +190,7 @@ class NeighborList : public Component, public NeighborProvider {
     ///
     /// Cluster capacity uses the larger of twice the exact initial count
     /// and max(128, 8*rho*sphere(search)/32) entries per cluster, bounded by
-    /// the full nc*nc list. An explicit constructor reserve overrides this
+    /// the full nc*nc list. `set_cluster_pair_capacity` overrides this
     /// measurement.
     ///
     /// @param ctx Build context with Runtime and DeviceFrame.
@@ -189,7 +204,8 @@ class NeighborList : public Component, public NeighborProvider {
     /// rebuild body: Hilbert sort, scatter+AABB, 32-cluster group bounds,
     /// exact count, prefix scan, capacity verdict, CSR fill, geometric masks
     /// and optional exclusion baking, then snapshot reference positions. The
-    /// first launch forces a rebuild. An outgrown reserve empties the CSR and
+    /// first launch forces a rebuild; in an MD run the device step count since
+    /// the last rebuild applies `every` and `delay`. An outgrown reserve empties the CSR and
     /// raises `ForceFault::kCapacity`, freezing the run at that step. The
     /// graph is captured on the first launch after any input change.
     ///
@@ -267,6 +283,8 @@ class NeighborList : public Component, public NeighborProvider {
     double cutoff_;                 ///< Interaction cutoff [Angstrom].
     double skin_;                   ///< Verlet skin width [length].
     bool skin_explicit_;            ///< Constructed with a skin >= 0.
+    int every_, delay_;             ///< MD rebuild cadence [steps].
+    bool check_;                    ///< Displacement-gated rebuild.
     int cluster_pair_capacity_ = 0; ///< Explicit CSR capacity; zero = estimate.
     bool rebuild_on_request_ = false; ///< Skip the skin auto-gate (multi-GPU).
     PairList pairs_;     ///< Owned device pair list (allocated in build()).

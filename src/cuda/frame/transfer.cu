@@ -607,8 +607,8 @@ void throw_if_force_fault(const Frame& d) {
             "CUDA neighbor fault: the cluster pair reserve is too small; a "
             "rebuild needed "
             + std::to_string(fault.required)
-            + " entries; construct NeighborList(cutoff, skin, "
-            + std::to_string(fault.required) + ") or a larger reserve"
+            + " entries; call NeighborList::set_cluster_pair_capacity("
+            + std::to_string(fault.required) + ") or reserve more"
             + (fault.step >= 0 ? " (integration refused at step "
                                      + std::to_string(fault.step) + ")"
                                : std::string())

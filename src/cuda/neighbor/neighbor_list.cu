@@ -64,6 +64,7 @@ struct GraphKey {
     std::uint64_t hooks = 0;
     unsigned long long* rebuilds = nullptr; ///< profile counter (or null)
     const int* enabled = nullptr;
+    RebuildCadence cadence;
     bool operator==(const GraphKey&) const = default;
 };
 
@@ -168,7 +169,7 @@ void NeighborList::build(const BuildContext& ctx) {
 
     // The full directed CSR has at most nc*nc entries. The default reserve
     // combines a density estimate with the measured initial hierarchy count
-    // below; an explicit constructor reserve keeps its exact override meaning.
+    // below; an explicit reserve keeps its exact override meaning.
     const double kPi = 3.141592653589793;
     long long cluster_cap_ll = static_cast<long long>(nc) * 128;
     if (box_vol > 0.0 && n > 0) {
@@ -351,9 +352,11 @@ const int* live_rows(const Frame& frame) {
 
 // The slot-ordered live state the gate reads and publishes.
 ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff,
-                           const int* enabled = nullptr) {
+                           const int* enabled = nullptr,
+                           RebuildCadence cadence = {}) {
     ClusterSlots slots;
     slots.enabled = enabled;
+    slots.cadence = cadence;
     slots.orig_index = b.original_index.data();
     slots.num_slots = nc * kClusterSize;
     slots.ref_x = b.ref_x.data();
@@ -514,6 +517,11 @@ void NeighborList::launch(const LaunchContext& ctx) {
                            s.periodic,
                            s.cut_skin_sq,
                            cutoff_};
+    // Only MD drifts by less than the skin per step. Every other loop moves
+    // atoms freely and checks on each launch.
+    const RebuildCadence cadence = ctx.runtime.md.md_cadence
+                                       ? RebuildCadence{every_, delay_, check_}
+                                       : RebuildCadence{};
     // Device-decided rebuilds are counted on the device (profiling only).
     unsigned long long* rebuilds =
         ctx.runtime.profile
@@ -524,7 +532,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
         ATV_CUDA_CHECK(
             cudaMemsetAsync(&s.control.data()->force, 1, sizeof(int), stream));
     launch_hip_skin_gate(
-        cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled),
+        cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled, cadence),
         frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
         ctx.runtime.host_box, s.reference_box.data(), s.control.data(), stream);
     const int* rebuild_gate = &s.control.data()->rebuilt;
@@ -545,7 +553,8 @@ void NeighborList::launch(const LaunchContext& ctx) {
             stream, s.capture_stream, cudaGraphCondTypeIf,
             [&](cudaGraphConditionalHandle handle) {
                 launch_skin_gate<force_t>(
-                    cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled),
+                    cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled,
+                                  cadence),
                     frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
                     ctx.runtime.host_box, s.reference_box.data(),
                     s.control.data(), handle, stream);
@@ -574,7 +583,8 @@ void NeighborList::launch(const LaunchContext& ctx) {
                        ctx.runtime.md.s_excl,
                        hooks_.version,
                        rebuilds,
-                       ctx.runtime.opt.enabled};
+                       ctx.runtime.opt.enabled,
+                       cadence};
     if (!s.step_graph.ready() || !(s.key == key)) {
         s.release_graph();
         const auto cs = s.capture_stream;
@@ -596,7 +606,7 @@ void NeighborList::launch(const LaunchContext& ctx) {
                 try {
                     launch_skin_gate<force_t>(
                         cluster_slots(s.buf, nc, cutoff_,
-                                      ctx.runtime.opt.enabled),
+                                      ctx.runtime.opt.enabled, cadence),
                         frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_,
                         ctx.runtime.host_box, s.reference_box.data(),
                         s.control.data(), handle, cs);
@@ -717,15 +727,28 @@ void NeighborList::destroy(const DestroyContext& ctx) {
 // Constructor / move / introspection
 // ============================================================================
 
-NeighborList::NeighborList(double cutoff, double skin,
-                           int cluster_pair_capacity)
-    : cutoff_(cutoff), skin_(skin), skin_explicit_(skin >= 0.0),
-      cluster_pair_capacity_(cluster_pair_capacity) {
-    if (!std::isfinite(cutoff_) || cutoff_ <= 0 || !std::isfinite(skin_)
-        || cluster_pair_capacity_ < 0)
+NeighborList::NeighborList(double cutoff, double skin, int every, int delay,
+                           bool check)
+    : cutoff_(cutoff), skin_(skin), skin_explicit_(skin >= 0.0), every_(every),
+      delay_(delay), check_(check) {
+    if (!std::isfinite(cutoff_) || cutoff_ <= 0 || !std::isfinite(skin_))
         throw std::invalid_argument(
-            "NeighborList: positive finite cutoff, finite nonnegative skin and "
-            "nonnegative cluster pair capacity required");
+            "NeighborList: give a positive finite cutoff and a finite skin");
+    if (every_ < 1 || delay_ < 0)
+        throw std::invalid_argument(
+            "NeighborList: `every` must be at least 1 and `delay` at least 0");
+}
+
+NeighborList& NeighborList::set_cluster_pair_capacity(int entries) & {
+    if (entries < 0)
+        throw std::invalid_argument(
+            "NeighborList: the cluster pair capacity must not be negative");
+    cluster_pair_capacity_ = entries;
+    return *this;
+}
+
+NeighborList&& NeighborList::set_cluster_pair_capacity(int entries) && {
+    return std::move(set_cluster_pair_capacity(entries));
 }
 
 NeighborList::~NeighborList() = default;

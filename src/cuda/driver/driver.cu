@@ -308,6 +308,7 @@ void Backend::load(const Plan<Component>& plan) {
         forces_ready_ = false;
     force_bindings_ = std::move(bindings);
     plan_ = &plan;
+    context_.md.md_cadence = plan.kind == PhaseKind::MD;
     plan_sites_.clear();
     sites_for_(plan);
     const std::string node = plan.node_name();

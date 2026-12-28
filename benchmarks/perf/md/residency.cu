@@ -384,7 +384,8 @@ ATV_PERF_CASE(s, {"md.residency",
     // beyond that headroom. 10 per atom covers the liquid at any size; the
     // count per atom is intensive (density and cutoff only).
     const int reserve = sys == System::water ? 10 * frame.nlocal() : 0;
-    cuda::NeighborList neighbor{cutoff_of(sys), -1.0, reserve};
+    cuda::NeighborList neighbor{cutoff_of(sys)};
+    neighbor.set_cluster_pair_capacity(reserve);
     cuda::md::MD sim;
     sim.set_units("metal");
     sim.set_neighbor_ref(neighbor);
