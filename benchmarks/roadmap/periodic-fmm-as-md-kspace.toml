@@ -1,7 +1,0 @@
-chapter = "force-fields.md"
-label = "Periodic FMM as MD KSpace"
-scope = "Neutral fixed orthorhombic cells on one rank using Evaluate and MD, including bonded Coulomb scaling."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Single-rank LAMMPS Ewald pins and public driver replay in regressions/longrange/periodic-fmm. No live catalogue row."

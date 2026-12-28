@@ -1,7 +1,7 @@
 /// @file cpu/scf/minao_data.h
 /// @brief MINAO basis data trimmed from ANO.
 ///
-/// tools/gen_minao_data.py emits the occupied ANO-RCC columns in minao_data.cpp.
+/// The occupied ANO-RCC columns are in minao_data.cpp.
 #pragma once
 
 namespace ATV {

@@ -38,9 +38,11 @@ int main(int argc, char** argv) {
             std::fprintf(stderr,
                          "atv_tests_cuda: built for hosts with %d GPU(s) "
                          "(ATV_TEST_GPUS), found %d (cudaGetDeviceCount: %s). "
-                         "Run it on such a host: tools/devbox/atv_devbox.py "
+                         "Run it on such a host: "
+                         "benchmarks/framework/devbox/atv_devbox.py "
                          "run NAME -- cmake --workflow --preset cuda-unit, or "
-                         "tools/gpu_job.sh; reconfigure with "
+                         ".agents/skills/atomiverse-cluster/gpu_job.sh; "
+                         "reconfigure with "
                          "-DATV_TEST_GPUS=<count> for another host; check "
                          "CUDA_VISIBLE_DEVICES and the driver (nvidia-smi).\n",
                          ATV_TEST_GPUS, devices,

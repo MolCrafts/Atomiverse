@@ -35,13 +35,8 @@ Usage: [User Guide — methods](../user-guide/methods.md).
 
 ## Status
 
-The [HF chapter](hartree-fock.md#current-benchmark-evidence) now generates its
-status block from the [scientific benchmark framework](../developer/scientific-benchmarks.md).
-Its current numerical records, missing coverage and independent qualification
-gates determine the marks; archived pins are not imported as current passes.
-Other chapters retain their chapter-specific historical evidence until their
-own benchmark migration. This is not an old-runner or old-format compatibility
-path.
+Each chapter records the evidence behind its marks. Links to evidence point to the
+commit that held the comparison with another program.
 
 | Symbol | Meaning |
 | ------ | ------- |
@@ -50,12 +45,12 @@ path.
 | ✓ | Public API + end-to-end pin (external oracle or analytic) |
 | ⚡ | ✓ plus a standing performance harness vs a production twin |
 
-**✓** requires a cited literature / oracle number in a ≤ 60 s out-of-library
-consumer. Unit tests alone are not enough.
+**✓** requires a unit test against a cited number of the literature or of another
+program, and a row in `regressions/catalog.py` where the method has energies or forces.
 
 **⚡** is scarce. Today it is only the Lennard–Jones 12-6 pair style
 (CPU xsimd + CUDA cluster/tile, vs LAMMPS/Kokkos in
-`benchmarks/compare/lj-lammps/` with the `benchmarks/perf/md/` harnesses). Correct-but-unbenchmarked code stays ✓.
+[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps), timed with the `benchmarks/perf/md/` cases). Correct-but-unbenchmarked code stays ✓.
 
 **◐** never jumps to ✓ until the chapter’s Gaps row is closed.
 

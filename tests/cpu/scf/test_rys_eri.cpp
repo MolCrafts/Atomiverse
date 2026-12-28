@@ -820,7 +820,7 @@ TEST(RysEri, RysEriBlockMatchesPyscfThreeCenterGShell) {
     expect_pin(a12[0], 2.0932406152946608, "(s1 s2|s_aux)");
 }
 
-// PySCF 2.15.1, pin_rhf_high_l.py, Cartesian xxxx and zzzz.
+// PySCF 2.15.1, Cartesian xxxx and zzzz.
 TEST(RysEri, RysEriBlockFourCenterGQuartet) {
     const double c0[3] = {};
     PrimBlock g(4, 0.9, c0);
@@ -1062,8 +1062,7 @@ TEST(RysEri, RysEriErfBlockDerivMatchesBareDerivAtZeroAndLargeOmega) {
 TEST(RysEri, RysEriErfBlockDerivMatchesFiniteDifference) {
     // Independent finite differences of the value kernel exercise both
     // canonicalization swaps, angular raising/lowering, all nuclear centers
-    // and contracted primitives. Molecular CAM-B3LYP oracle checks live in
-    // regressions/scf/rks and benchmarks/scf rather than this integral unit test.
+    // and contracted primitives.
     const double alpha[2] = {0.4, 1.2}, coeff[2] = {0.7, 0.3};
     const double xyz[4][3] = {
         {0.1, -0.2, 0.3}, {0.8, 0.1, -0.4}, {-0.2, 0.6, 0.5}, {0.3, -0.5, 0.9}};

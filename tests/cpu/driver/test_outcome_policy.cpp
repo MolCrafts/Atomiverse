@@ -6,7 +6,7 @@
 /// `LoopState`, exactly as the sibling policies are exercised in
 /// tests/cpu/montecarlo/test_ensemble_policies.cpp. No driver run — a full
 /// `cpu::mc::MC::run()` is an end-to-end path and belongs to
-/// `regressions/mc/`, not to this ms-scale suite.
+/// `regressions/`, not to this ms-scale suite.
 ///
 /// The contract under test is the **verb** contract. `Metropolis` implements
 /// one ensemble (canonical, fixed N and V), so `exp(-βΔE)` is the whole

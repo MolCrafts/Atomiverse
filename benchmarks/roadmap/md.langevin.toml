@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Translational Langevin dynamics"
-scope = "Public MD.run with velocity Verlet, constant and ramped targets, additive drag, independent kick statistics, continued trajectories and free diffusion."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public CPU and CUDA Verlet replay against LAMMPS 20250722 and the Einstein relation in regressions/md/langevin."

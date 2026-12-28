@@ -1363,8 +1363,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame,
     if constexpr (std::is_same_v<D, RHF>) {
         // Forces are first order in orbital error even when the energy is
         // stationary. Cartesian g shells retain the trace components, and
-        // small forces can still drift at a 1e-10 DIIS residual (see the
-        // ZnH2 replay in regressions/scf/rhf/REFERENCE.md).
+        // small forces can still drift at a 1e-10 DIIS residual (seen for ZnH2).
         if (opts.forces && !ints.spherical()
             && std::any_of(ints.shells.begin(), ints.shells.end(),
                            [](const auto& shell) { return shell.l == 4; }))

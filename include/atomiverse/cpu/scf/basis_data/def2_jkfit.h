@@ -1,7 +1,7 @@
 /// @file cpu/scf/basis_data/def2_jkfit.h
 /// @brief def2-universal-jkfit basis-set table (auto-generated; do not edit).
 ///
-/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction coefficients
+/// Exponents and contraction coefficients
 /// are the unnormalized published values.
 ///
 /// No normalization, shell merging or truncation occurs here.
@@ -20,8 +20,6 @@
 ///
 /// Supported elements: H, B, C, N, O, F, Na, Mg, Al, Si, P, S, Cl, Ar, Br, I.
 ///
-/// Regenerate:
-///   python tools/gen_basis_data.py def2-universal-jkfit def2_jkfit H B C N O F Na Mg Al Si P S Cl Ar Br I
 #pragma once
 
 #include <vector>

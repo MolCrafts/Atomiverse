@@ -1,9 +1,6 @@
 /// @file tests/cpu/multiscale/test_qmmm_polarizable.cpp
 /// @brief Unit tests of `cpu::solve_induced_dipoles`, the induced-dipole SCC
 ///        solver of cpu/multiscale/qmmm_polarizable.h.
-///
-/// Full QmmmPolarizable RHF launch energy pin: regressions/multiscale/qmmm
-/// (e2e-in-tests wave-2).
 #include <cmath>
 #include <gtest/gtest.h>
 #include <stdexcept>

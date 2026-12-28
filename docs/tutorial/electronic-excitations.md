@@ -327,7 +327,7 @@ require up to six Cartesian tensors. Increasing the stride saves snapshot
 space only. If the estimate exceeds the budget, `run` throws
 `std::length_error`.
 
-For the [water-chain replay](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/scf/rt-td),
+For the [water-chain replay](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rt-td),
 allow 22000 MB on a host with enough free memory. With a populated CPU
 `frame` and the CPU headers `atomiverse/cpu/scf/rhf.h` and
 `atomiverse/cpu/scf/rt_td.h`, use

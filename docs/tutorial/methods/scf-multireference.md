@@ -1,7 +1,5 @@
 # Configuration interaction and multireference methods
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Configuration-interaction and active-space methods built on a closed-shell RHF
 reference: Head–Gordon CIS(D) excitation energies, complete active-space CI
 (CASCI), complete active-space SCF (CASSCF) and strongly contracted NEVPT2 on
@@ -128,7 +126,7 @@ The optimizer follows a stationary state from the canonical RHF orbitals.
 When a small rotation reveals negative curvature, a signed orbital update
 can raise the energy to reach that state. Convergence alone does not
 guarantee a global minimum. For an example with two waters, see the
-[CAS(4,4) reference](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/multireference/REFERENCE.md#water-dimer-cas44).
+[CAS(4,4) reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference/REFERENCE.md#water-dimer-cas44).
 
 Choose a positive `ncas` and an even, nonnegative `nelecas` that fits
 both the molecule and the active space. The core and active orbitals must
@@ -221,7 +219,7 @@ double e_ha = energy.e_casscf;                         // Hartree
 bool ok = cas.converged();                             // Criterion verdict
 ```
 
-Case: `ctest -R '^scf/multireference$'` — sources and oracle record in [`regressions/scf/multireference/`](../../../regressions/scf/multireference/). One section of the case per `##` heading below: `atv_regressions --case scf/multireference --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/multireference/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/multireference).
 
 ## Common setup
 
@@ -511,7 +509,7 @@ occupation pattern. Rotating degenerate core or virtual orbitals can therefore
 change the correction even when the CASSCF energy is unchanged. Within each
 block, Atomiverse resolves levels spanning at most \(10^{-10}\) Ha in atomic
 orbital (AO) order. For comparisons use the same AO ordering and convention
-in both programs. The PySCF participant in `benchmarks/scf/hf.py` applies
+in both programs. The PySCF participant in [`benchmarks/scf/hf.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/scf/hf.py) applies
 this convention after canonicalization. A default PySCF calculation can pick
 different axes for a linear molecule.
 

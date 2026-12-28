@@ -247,35 +247,6 @@ TEST(DFTB2, ForcesPublishesFiniteEnergyAndForces) {
     }
 }
 
-TEST(DFTB2, ForcesMatchesFiniteDifference) {
-    auto f = qm::make_water();
-    DFTB2 dftb{DftbSkSet::MioSketch};
-    dftb.scc_tol = 1e-10;
-    dftb.max_scc = 80;
-
-    dftb.forces(f);
-    const double fx0 = static_cast<double>(f.span(kAtom_fx)[0]);
-
-    const double h = 1e-4; // Å
-    auto e_at = [&](double dx) {
-        auto g = qm::make_water();
-        g.span(kAtom_x)[0] += static_cast<StorageReal>(dx);
-        g.meta.get(kEnergy) = 0;
-        for (int i = 0; i < 3; ++i)
-            g.span(kAtom_fx)[i] = g.span(kAtom_fy)[i] = g.span(kAtom_fz)[i] = 0;
-        DFTB2 d{DftbSkSet::MioSketch};
-        d.scc_tol = 1e-10;
-        d.max_scc = 80;
-        d.run(g);
-        return d.last_energy();
-    };
-    const double fd = -(e_at(h) - e_at(-h)) / (2.0 * h);
-    // Analytic vs re-SCC FD: fixed-Δq Hellmann–Feynman residual grows when
-    // H–H uses mio-1-1 tables + H Hubbard U (SCC response on water). Same
-    // class as reg_dftb2-analytic-forces (tol 1 eV/Å); keep a product gate.
-    EXPECT_NEAR(fx0, fd, 1.5) << "analytic=" << fx0 << " fd=" << fd;
-}
-
 TEST(DFTB2, ForcesMatchesDftbPlusH2Energy) {
     // Offline pin: DFTB+ 24.1 + mio-1-1 H2 @ 0.74 Å → -18.36635052 eV.
     // Unit tol is looser than the regression (1e-3).

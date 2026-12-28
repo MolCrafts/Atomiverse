@@ -2,8 +2,7 @@
 /// @brief Harmonic vibrational analysis (spec py-vib): the central
 ///        finite-difference Hessian driver `cpu::vib::Hessian` and its result.
 ///
-/// Public surface mirrors the C++ preset and the `regressions/semiempirical/
-/// se-analytic-hessian` shape:
+/// Public surface mirrors the C++ preset:
 ///
 /// @code
 ///   driver = Hessian()                       # standard conditions
@@ -128,9 +127,7 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian> {
 #ifdef ATV_HAS_NEIGHBOR
     /// @brief Install the neighbor list in its finite-difference form.
     ///
-    /// `every=1, delay=0, check=yes` — the shape the phonon regressions build
-    /// (`regressions/response/phonons`,
-    /// `regressions/response/phonons`), spelled out because a deferred check
+    /// `every=1, delay=0, check=yes`, spelled out because a deferred check
     /// is wrong here for the same reason it is wrong for Monte Carlo: the
     /// displacement loop is not a trajectory, so "N steps since the last
     /// rebuild" bounds nothing. With the check ON the half-skin test

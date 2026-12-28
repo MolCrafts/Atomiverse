@@ -1,8 +1,7 @@
 /// @file benchmarks/perf/md/gaff.cu
 /// @brief md.gaff-pme: GAFF (LJ + PME Coulomb with Amber 1-4 scaling,
 ///        harmonic bonds and angles, multi/harmonic dihedrals) velocity-
-///        Verlet NVE steps on CUDA; the Atomiverse side of
-///        benchmarks/compare/gaff-peo-openmm.
+///        Verlet NVE steps on CUDA.
 ///
 /// --param input=PATH reads the prepared system written by that compare's
 /// compare.py (prepare()): eV / Å / e / amu, times in fs; the default is
@@ -13,15 +12,13 @@
 /// (default 100). --param drift_every=K (default 0: off) adds an untimed
 /// NVE run of --param drift_steps (default --steps) steps from the input
 /// state, sampling "step potential kinetic" [eV] every K steps into the
-/// drift artifact. --param twin=0 skips the CPU twin (benchmarks/compare/
-/// gaff-peo-openmm does: OpenMM is its oracle, and its per-engine deadline
-/// should not pay a CPU PME evaluation of the replicated system).
+/// drift artifact. --param twin=0 skips the CPU twin.
 ///
 /// Artifacts: forces (initial energy line, then fx fy fz per atom, eV/Å,
 /// from cuda::Evaluate), final (positions after the samples), drift.
 /// Checks: the initial energy and forces against cpu::Evaluate with the
 /// same terms; for the default input and variant "all" also against the
-/// OpenMM pin of regressions/forcefield/gaff; NVE energy conservation over
+/// OpenMM values in gaff_fragment.reference.txt; NVE energy conservation over
 /// the samples.
 #include <algorithm>
 #include <array>
@@ -283,8 +280,8 @@ ATV_PERF_CASE(s,
                      });
     }
     if (default_input && term == "all") {
-        std::ifstream pin(source_path(
-            "regressions/forcefield/gaff/cuda-gaff-fragment.reference.txt"));
+        std::ifstream pin(
+            source_path("benchmarks/perf/md/gaff_fragment.reference.txt"));
         pin.exceptions(std::ios::failbit | std::ios::badbit);
         double e_pin;
         pin >> e_pin;
@@ -295,8 +292,7 @@ ATV_PERF_CASE(s,
         // same model; float forces carry 1e-7 relative rounding.
         const double tol = std::is_same_v<cuda::force_t, float> ? 5e-4 : 5e-5;
         constexpr const char* src =
-            "OpenMM CUDA double, the fragment's GAFF model "
-            "(regressions/forcefield/gaff/REFERENCE.md)";
+            "OpenMM CUDA double, the fragment's GAFF model";
         s.check_oracle("openmm_energy", gpu0.meta.get(kEnergy), e_pin, tol, 0.0,
                        "eV", src);
         check_forces(f_gpu, f_pin, tol, [&](double got, double want, double a) {

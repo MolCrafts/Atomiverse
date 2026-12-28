@@ -17,8 +17,7 @@
 /// Löwdin populations are not invariant under per-AO rescaling, and
 /// Cartesian d/f normalization conventions differ across engines in exactly
 /// such diagonal factors — normalizing first makes the numbers
-/// convention-independent (and matches the oracle protocol in
-/// `tools/pin_charges_oracle.py`). The AO → atom map is derived per call by
+/// convention-independent. The AO → atom map is derived per call by
 /// matching
 /// shell centers against the Frame's atom positions (Bohr, 1e-8), following
 /// the `mulliken_charge` precedent — nothing is cached on Frame and no

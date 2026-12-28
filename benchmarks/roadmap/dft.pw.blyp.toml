@@ -1,8 +1,0 @@
-chapter = "dft.md"
-label = "PW BLYP with Fermi–Dirac occupations"
-scope = "Gamma Si2 RKS and magnetic skew H3 UKS with fixed GTH-PBE assets against QE 7.6."
-rows = ["pw.si2-rks.blyp", "pw.h3-uks.blyp"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public PW free energy, forces and analytic stress on the explicit QE grids."

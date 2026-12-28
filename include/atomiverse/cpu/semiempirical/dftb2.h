@@ -36,7 +36,7 @@ enum class DftbSkSet {
     Unset = -1,
     /// DFTB.org **mio-1-1** H/C/N/O: onsite energies, Hubbard U, the full
     /// two-centre SK grids and the spline repulsive, all transcribed from the
-    /// released `.skf` by `tools/gen_dftb_mio_tables.py`
+    /// released `.skf`
     /// (`basis_data/dftb_mio_sk_tables.h`).
     ///
     /// The name is historical: this path carried exponential sketches before
@@ -72,8 +72,7 @@ enum class DftbBoundary {
 /// spin population m = Nα−Nβ.
 ///
 /// - `sk_set = MioSketch`: full mio-1-1 H/C/N/O SK + repulsive
-///   (`basis_data/dftb_mio_sk_tables.h`; pins under
-///   `regressions/semiempirical/`).
+///   (`basis_data/dftb_mio_sk_tables.h`).
 ///   **Γ-point PBC** (`boundary = lattice`): lattice-summed H⁰/S and
 ///   repulsive within the SK cutoffs, and an **Ewald-summed** γ — the 1/R
 ///   half of the SCC kernel is only conditionally convergent, so truncating it
@@ -501,9 +500,7 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// **Energies + oscillator strengths** (length form, singlet). No
     /// excited-state gradients. The triplet kernel needs `spin_w_ha` (HOAO
-    /// collapse of the published PBE table); empty `spin_w_ha` throws. For
-    /// checks of the excitation energies see
-    /// `regressions/semiempirical/td-dftb/`.
+    /// collapse of the published PBE table); empty `spin_w_ha` throws.
     ///
     /// @param frame          Geometry in Frame units (Å if unspecified) and
     ///                       atomic number Z in the atomic_number column.

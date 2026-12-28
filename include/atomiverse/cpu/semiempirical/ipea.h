@@ -33,9 +33,6 @@ namespace semiempirical {
 /// Td-degenerate t2) minus `kIpeaShiftEv`. Units on the public surface: energy
 /// [eV], positions [Å], forces [eV/Å], Hessian [eV/Å²], IP/EA [eV].
 ///
-/// Oracle records for energies, forces, Hessian and ΔSCC IP/EA are in
-/// `regressions/semiempirical/ipea-xtb/`.
-///
 /// @code
 ///   cpu::semiempirical::IPEA ipea;
 ///   ipea.with_forces = true;

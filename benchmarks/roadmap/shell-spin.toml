@@ -1,7 +1,0 @@
-chapter = "semiempirical.md"
-label = "Shell-resolved collinear spin"
-scope = "Open-shell molecular mio DFTB2 with full PBE spin matrices, atomic spins and analytic forces."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "DFTB+ 26.1 O2 and NO pins in regressions/semiempirical/dftb2/shell-spin.json and public comparison in benchmarks/compare/dftb2-shell-spin-dftbplus."

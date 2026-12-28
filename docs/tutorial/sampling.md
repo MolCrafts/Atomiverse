@@ -363,14 +363,8 @@ keeps tag 42 fixed and rotates the entire fragment reached through tag 18.
 The mover follows bonds across periodic boundaries. Keep each bond shorter
 than half the box length so its image stays unambiguous. Supply topology
 as row indices in the Frame and use stable atom tags for the path.
-The runnable example in `regressions/mc/polymer-pivot-proof/replay.py`
+The runnable example in [`mc/polymer-pivot-proof/replay.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/polymer-pivot-proof/replay.py)
 shows how to check wrapped coordinates, image counters and rejected moves.
-Run it from the repository root with the matching Python packages installed.
-
-```sh
-case_dir=regressions/mc/polymer-pivot-proof
-OMP_NUM_THREADS=1 python3 "$case_dir/replay.py" "$case_dir/pin.jsonl"
-```
 
 Both CBMC movers grow the segment one bead at a time. Each candidate uses
 full-frame energy with a provisional completion of the ungrown tail. The

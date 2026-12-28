@@ -21,11 +21,11 @@ are archived evidence, not runnable checks.
 - Design every implementation for this project from the published method. No rule
   asks for the algorithm, the code structure or the output format of another
   program.
-- Other programs are numerical references only, in `tests/`, `regressions/`,
-  `benchmarks/` and `tools/`.
+- Other programs are numerical references only, in `tests/` and
+  `benchmarks/`.
 - `src/`, `include/` and `python/src/` name the method, equation or paper, never a
   program, and hold no copyright line or licence notice.
-  `tools/check_program_names.py` checks this at commit and lists the exceptions:
+  `.github/check_program_names.py` checks this at commit and lists the exceptions:
   include paths and symbols of linked libraries, and names that are part of a
   method (GFN2-xTB, DFTB).
 - Code that reads or writes another program's files keeps the name of that format:
@@ -41,17 +41,18 @@ are archived evidence, not runnable checks.
 | `include/atomiverse/` + `src/` | Mirrored header/impl trees |
 | `tests/` | Unit tests only |
 | `regressions/` | End-to-end checks against physical principles, one file each; a method is a row in `catalog.py` |
-| `benchmarks/` | Scientific benchmark framework (`python -m benchmarks`), native perf harnesses (`perf/`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
+| `benchmarks/` | Timing and profiles of Atomiverse itself (`python -m benchmarks perf\|profile`, native cases in `perf/`); no other program runs here; never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` | The manual. `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | Installable apps, nanobind wheel |
-| `tools/` | Data generators, oracle pin scripts, debug harnesses, `cpu_job.sh` / `gpu_job.sh` batch templates |
+| `.github/` | What a commit, a push and `master` check |
+| `.agents/skills/` | Task guides, with the `cpu_job.sh` / `gpu_job.sh` batch templates of the cluster |
 
 ## Build & test
 
 Install the git hooks once per clone with `uvx pre-commit install`. A commit checks
 its own files; a push runs the checks of `.github/ci.toml` that it affects, through
-`tools/check.py`; `master` runs all of them on every platform.
+`.github/check.py`; `master` runs all of them on every platform.
 Beyond that, build and test with the recipes below against a local MolPy
 checkout; CUDA and MPI run on the GH200 node.
 
@@ -78,10 +79,10 @@ bash -lc '
   inspect compute jobs through the public `molq` CLI, using its installed help
   and the authorized resource budget. Reuse a running job's reference and
   observer; never duplicate an uncertain submission or bypass its scheduler
-  interface. `tools/gpu_job.sh` supplies the environment recipe (knobs
+  interface. `gpu_job.sh` (`.agents/skills/atomiverse-cluster/`) supplies the environment recipe (knobs
   `ATV_CMAKE_FLAGS`, `ATV_TARGETS`, `ATV_CTEST_RE`). The script is
   `#!/bin/bash -l`, loads `GPU/buildenv-gcccuda/2026.03-cu13.0`, and keeps the
-  default aarch64 Rust. `tools/gpu_job.sh` / `tools/cpu_job.sh` are
+  default aarch64 Rust. `gpu_job.sh` / `cpu_job.sh` are
   parameterised templates, not one script per slug. Never pipe `module load`.
 - **Interactive builds** consume molpy from the local MolCrafts/molpy checkout via
   `ATV_MOLPY_PATH` (default `../molpy`). Use its `molcxx/` bridge and `molpy/`

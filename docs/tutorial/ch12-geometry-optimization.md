@@ -395,10 +395,7 @@ If the criterion asks to continue, a nonzero descent direction goes through
 the usual line search. On CPU an exhausted strong Wolfe search after retry stops with
 `converged=False` and `stop_reason="lbfgs_line_search_failed"`.
 
-For a runnable Python example with a bonded pair at its exact minimum, run
-`python3 -B regressions/minimizer/lbfgs-stationary-roundoff/replay.py`
-from the checkout with Atomiverse and molpy installed. Pass `--device cuda`
-with a double-precision CUDA build to compare both devices. The example
+A bonded pair at its exact minimum is an example. It
 pairs `LBFGS(memory=5, alpha0=1.0, max_ls=40)` with `NeighborList`,
 `PairLJCut`, `BondHarmonic` and `ForceConverged`. It also changes the
 spring constant to check that a real residual moves the atoms.

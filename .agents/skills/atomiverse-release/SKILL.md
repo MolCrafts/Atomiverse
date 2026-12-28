@@ -15,7 +15,7 @@ from the matching tag. AGENTS.md `## Workflow` owns the procedure,
    `python/src/atomiverse/__init__.py`, the single version source, and keep
    `project(Atomiverse VERSION ...)` in `CMakeLists.txt` consistent.
 2. **Verify fully.** Build and test with the `cpu-unit-all` preset and the
-   GPU job (`tools/gpu_job.sh`); `python -m build python --outdir dist && twine check --strict dist/*` builds
+   GPU job (`.agents/skills/atomiverse-cluster/gpu_job.sh`); `python -m build python --outdir dist && twine check --strict dist/*` builds
    and checks the wheel and sdist.
 3. **Merge into `master`.** Merge `dev` into `master`; never commit to
    `master` directly.

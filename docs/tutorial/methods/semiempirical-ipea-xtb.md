@@ -1,7 +1,5 @@
 # IPEA-xTB
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 IPEA-xTB (Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879 (2017)) is a
 special-purpose **GFN1 reparametrization for vertical ionization potentials
 and electron affinities**, built for a QCEIMS mass-spectrometry context. The
@@ -278,7 +276,7 @@ Re-pin offline only (record TOTAL ENERGY [Eh], and per section
 
 Public energy pin: **−127.09014645 eV**.
 
-The [archived polar comparisons](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/ipea-xtb/REFERENCE.md)
+The [archived polar comparisons](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/ipea-xtb/REFERENCE.md)
 cover water, ammonia and formaldehyde with xtb 6.8.0. The oxygen shell
 polynomial uses the xtb atomic radius of 0.64 Å. Coordination uses 0.63 Å.
 The methane measurements in the historical sections below predate the
@@ -311,7 +309,7 @@ GFN1 [`gfn1-xtb-forces`](semiempirical-gfn1-xtb.md#gfn1-xtb-forces); GFN2
 - C. Bannwarth, E. Caldeweyher, S. Ehlert, A. Hansen, P. Pracht, J. Seibert,
   S. Spicher, S. Grimme, *WIREs Comput. Mol. Sci.* **11**, e01493 (2021)
   (xtb)
-- Offline twins under `tools/tb_oracle/inputs/xtb/`; roadmap
+- Offline twins under [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb); roadmap
   `docs/roadmap/semiempirical.md` §3.
 
 ## ipea-xtb-small — Td CH₄ energy {#ipea-xtb-small}

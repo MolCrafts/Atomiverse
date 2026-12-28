@@ -51,7 +51,7 @@ TEST_F(SelectedSpace, EnlargeRemapsRetainedIntersectionAndDeduplicates) {
     EXPECT_EQ(space.coefficients[6], std::sqrt(0.99));
 }
 TEST_F(SelectedSpace, ApplyGivesH2ReferenceResidual) {
-    // PySCF 2.15.1, regressions/scf/selected-ci/pyscf.jsonl, first record.
+    // PySCF 2.15.1, first record.
     // At the HF determinant only the opposite-spin double contributes to r.
     xt::xtensor<double, 2> core = {{-1.2533097866459775, 0.},
                                    {0., -0.4750688487721778}};

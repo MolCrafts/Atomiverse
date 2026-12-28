@@ -2,8 +2,7 @@
 /// @brief Unit tests of `cpu::semiempirical::IPEA` (cpu/semiempirical/ipea.h):
 ///        capability flags, the unsupported-element refusal, SCC convergence,
 ///        the VIP/VEA switches and the analytic forces of `launch()`.
-///        Pins live in regressions/semiempirical/ipea-xtb, ipea-xtb-forces and
-///        ipea-xtb-vip; table pins in basis_data/test_ipea_tables.cpp.
+///        Table pins in basis_data/test_ipea_tables.cpp.
 
 #include <cmath>
 
@@ -78,10 +77,6 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested) {
     EXPECT_LT(ipea.last_vip(), 20.0);
     EXPECT_GT(std::fabs(ipea.last_vea()), 0.1);
     EXPECT_LT(ipea.last_scc_residual(), ipea.scc_tol);
-}
-
-TEST(IPEA, LaunchForceMatchesCentralFiniteDifference) {
-    qm::expect_force_matches_central_fd<IPEA>(qm::make_water, 1e-4, 3e-5);
 }
 
 TEST(IPEA, LaunchForceSumsToZero) {

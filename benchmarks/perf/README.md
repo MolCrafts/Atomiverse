@@ -1,7 +1,7 @@
 # Native performance harnesses
 
 Native timing is one executable, `atv_perf`, holding every case below, plus
-four executables that stay separate by design (the last section). None of
+two executables that stay separate by design (the last section). None of
 them is registered with CTest, and none passes or fails on timing: a
 performance claim is a `python -m benchmarks perf compare` (or `perf ab`)
 verdict between results recorded on one named GPU model.
@@ -59,12 +59,12 @@ The *Gate* column lists the CMake options a case needs besides
 | --- | --- | --- | --- | --- |
 | `md.sw-cpu` | `md/sw_cpu.cpp` | MOLPY, POTENTIALS, NEIGHBOR, EVALUATE | `periodic` | One warm Si evaluation at 0.055 atoms/Å³ with a 0.3 Å skin, `--size`³ atoms (37). Checks net force. |
 | `md.radial-cpu`, `md.radial-cuda` | `md/radial.h` | MD, POTENTIALS, NEIGHBOR, EVALUATE (+ CUDA for GPU) | `wca yukawa buck morse fene-wca dsf wolf lj-soft coul-soft` | `--steps` (100) NVE steps on a distorted periodic lattice, density 0.8, `--size`³ atoms (32, even side), dt 1e−5 in LJ units. Soft-core coupling 0.5. Checks energy drift per atom. |
-| `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv` for [`compare/lj-lammps`](../compare/lj-lammps). |
-| `md.nacl-ewald` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps` for [`compare/nacl-ewald-lammps`](../compare/nacl-ewald-lammps). |
+| `md.lj-cpu` | `md/lj_cpu.cpp` | MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj eam sw-lj` (`eam`, `sw-lj` need MOLPY) | `--steps` (100) CPU MD steps; `--size` is the lattice side (6). LJ fcc (reduced units in metal), EAM Cu Sutton–Chen, SW+LJ Si. `--param tilt=XY,XZ,YZ` (triclinic), `nested=1` (inside an outer Driver). Runs under MPI. Checks (one rank): NVE energy change, final energy and forces against a fresh `cpu::Evaluate`, initial forces against a direct image sum (lj). Artifacts `data`, `eam`, `sw`, `initial.rank<r>.csv`, `final.rank<r>.csv`. |
+| `md.nacl-ewald` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
 | `md.lj-cluster` | `md/lj_cuda.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj-nve` | `--steps` (100) single-GPU LJ NVE steps on the cluster/tile engine, reduced units, ρ = 0.8, `--size`³ atoms (22). Checks: initial energy against `cpu::Evaluate`, NVE energy change. CUDA arm of `compare/lj-lammps`. |
 | `md.multi-gpu-force` | `md/multi_gpu.cu` | as above | `lj-bonded` | `--steps` (100) iterations of forward halo + combined LJ/bonded forces (`MultiGpu`) on a bonded 4³ grid; `--param gpus=N` (2; fewer visible GPUs is a usage error). Check: gathered forces against `cpu::Evaluate`. |
 | `md.multi-gpu-nve` | `md/multi_gpu_md.cu` | as above | `drifting-chains` | `--steps` (200) two-GPU `run_nve_pe` steps of a bonded LJ lattice (`--size`³, 32) drifting across the subdomain split, so every reneighbor migrates atoms; `--param reneigh=K` (10). The sample's step loop is the `multi_gpu/run` NVTX range, the window of the iron-law-10 nsys check. Check: atoms conserved. Needs 2 visible GPUs. |
-| `md.gaff-pme` | `md/gaff.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, KSPACE, EVALUATE | `all nonbonded bond angle dihedral` (force terms) | `--steps` (100) GAFF + PME NVE steps on a prepared input: `--param input=PATH` (`md/gaff_fragment.input`, the two-chain fragment), `drift_every=K` / `drift_steps=N` (an untimed NVE energy series), `twin=0` (skip the CPU twin). Checks: initial energy and forces against `cpu::Evaluate`, the OpenMM pin of `regressions/forcefield/gaff` (default input, `all`), NVE energy change. Artifacts `forces`, `final`, `drift` for [`compare/gaff-peo-openmm`](../compare/gaff-peo-openmm). |
+| `md.gaff-pme` | `md/gaff.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, KSPACE, EVALUATE | `all nonbonded bond angle dihedral` (force terms) | `--steps` (100) GAFF + PME NVE steps on a prepared input: `--param input=PATH` (`md/gaff_fragment.input`, the two-chain fragment), `drift_every=K` / `drift_steps=N` (an untimed NVE energy series), `twin=0` (skip the CPU twin). Checks: initial energy and forces against `cpu::Evaluate`, the OpenMM values in `md/gaff_fragment.reference.txt` (default input, `all`), NVE energy change. Artifacts `forces`, `final`, `drift`. |
 | `md.residency` | `md/residency.cu` | CUDA, MD, KSPACE, EVALUATE, MINIMIZER | `lj-nve` … `ethane-rattle` (11) | `--steps` (400) steady CUDA MD steps of a `--size`³ (16) melting liquid; checks: initial energy against `cpu::Evaluate`, NVE drift for `lj-nve`; artifact `final_state` (hex floats) |
 | `minimize.lbfgs` | `md/residency.cu` | as above | `lbfgs`, `lbfgs-ls` | CUDA L-BFGS: a 200+`--steps` iteration run minus a 200 iteration run. Checks: the committed energy against `cpu::Evaluate` at the final positions, energy decrease, largest force below half its start. |
 
@@ -108,19 +108,7 @@ for the 32-hydrogen cation (511 roots, Cartesian STO-3G).
 Each sample starts from a fresh Frame and method with a 200-cycle limit.
 The last sample supplies the iteration count and spectrum checks. Both
 variants check the UHF energy and first excitation. H32⁺ also checks the
-highest excitation and total oscillator strength. See the [PySCF input and
-stopping conditions](../../regressions/scf/tddft/REFERENCE.md#h32-full-spectrum-benchmark)
-before comparing times.
-
-`scf/profile_hf_cpu.py --binary "$BUILD/bin/atv_perf" --out DIR [--threads N] [--repeats N] [--validate]`
-runs `scf.hf-cpu` beside live PySCF. It writes per-case logs, each case's
-perf-result JSON and `DIR/results.json`, which include the exact-J/K build,
-J/K and SCF-loop phase times. The default runs a 16-water STO-3G chain and 4-
-and 8-water def2-SVP chains with 4000 MB and 0 MB budgets for both engines. It
-verifies the actual cached and streamed paths. The def2-SVP chains also run
-with analytic forces under `--validate`. PySCF checkpoint writes are disabled
-for this in-memory comparison. It needs NumPy, PySCF and threadpoolctl. `DIR`
-must not exist yet; keep it under `build/` or outside the tree.
+highest excitation and total oscillator strength.
 
 ### pw
 
@@ -163,14 +151,12 @@ python -m benchmarks profile nsys --build-dir "$BUILD" --case md.residency --aud
 
 ## Separate executables
 
-These four are not timing cases, so they stay outside `atv_perf`:
+These two are not `atv_perf` cases, so they stay outside `atv_perf`:
 
 | Binary | Source | Gate | Why separate | Run |
 | --- | --- | --- | --- | --- |
 | `bench_nddo_allocations` | `semiempirical/nddo_forces/count_allocations.cpp` | SEMIEMPIRICAL | It replaces the global `operator new` to count C++ allocations and requested bytes of the NDDO derivative primitives and public CPU force calls; linked into `atv_perf` it would count every case. | `bench_nddo_allocations OUTPUT.json [AM1\|RM1\|MNDO\|PM3]` |
-| `run_atv_gaff` | `md/run_atv_gaff.cpp` | MD, POTENTIALS, NEIGHBOR, KSPACE, `ATV_USE_MPI` | An MPI GAFF MD engine (`lj/cut/coul/long` + PPPM, Nosé–Hoover NVT/NPT, optional SHAKE) driven as one engine of a cross-engine run by [`compare/gaff-liquid`](../compare/gaff-liquid) and [`compare/gaff-peo-lammps`](../compare/gaff-peo-lammps), which time and check it themselves. | `mpirun -np N run_atv_gaff --data D [--ff F] [--steps N --warmup N] [--npt] [--shake] [--mesh K]`, or `--single-point --alpha A --mesh K --forces-out FILE`; the flag list is in the source header. |
-| `fd_check` | `md/fd_check.cpp` | as above | A correctness probe, not a timing: the analytic force against a central finite difference for the fused `lj/cut/coul/long` + PPPM path, two opposite charges in a cubic box. | `mpirun -np 1 fd_check` |
-| `atv_periodic_dft` | `periodic/periodic_dft.cpp` | PW | The public C++ participant of the PW/QE and GPW/CP2K accuracy campaigns (`benchmarks/pw`, `benchmarks/gpw` drive it): it reads a campaign input and writes energies, not timings. | see [`../pw`](../pw) and [`../gpw`](../gpw) |
+| `run_atv_gaff` | `md/run_atv_gaff.cpp` | MD, POTENTIALS, NEIGHBOR, KSPACE, `ATV_USE_MPI` | An MPI GAFF MD engine (`lj/cut/coul/long` + PPPM, Nosé–Hoover NVT/NPT, optional SHAKE); it reports its own times. | `mpirun -np N run_atv_gaff --data D [--ff F] [--steps N --warmup N] [--npt] [--shake] [--mesh K]`, or `--single-point --alpha A --mesh K --forces-out FILE`; the flag list is in the source header. |
 
 ### Real-time RHF impulse
 

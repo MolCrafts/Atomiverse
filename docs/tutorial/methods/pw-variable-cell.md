@@ -1,7 +1,5 @@
 # Plane-wave variable-cell relaxation
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Isotropic cell relaxation (CELL_OPT) on top of the periodic plane-wave KS-DFT
 engine. After each force-phase SCF the directly mounted `cpu::pw::PW` writes the
 Nielsen–Martin analytic stress to `kStress` (the plan consumes stress, so one
@@ -11,7 +9,7 @@ terminates on the residual hydrostatic stress. The section covers the CPU
 backend: relaxed lattice constant, residual stress and Frame energy of diamond
 Si.
 
-Case: `ctest -R '^pw/variable-cell$'` — sources and oracle record in [`regressions/pw/variable-cell/`](../../../regressions/pw/variable-cell/). One section of the case per `##` heading below: `atv_regressions --case pw/variable-cell --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/variable-cell/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/variable-cell).
 
 Roadmap: [optimization.md](../../roadmap/optimization.md) § cell relax;
 [dft.md](../../roadmap/dft.md) § PW CELL_OPT.

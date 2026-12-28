@@ -1,7 +1,5 @@
 # GPW unrestricted Kohn–Sham (UKS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Collinear spin-polarized (unrestricted) Kohn–Sham in the
 Gaussian-and-plane-waves (GPW, Quickstep-family) method. Two spin densities
 \(\rho_\alpha\), \(\rho_\beta\) are built from separate density matrices.
@@ -49,13 +47,13 @@ OMP_NUM_THREADS=8 python -m benchmarks.periodic.gpw_uks_levels --cuda
 
 The case also has three sections whose oracle
 record lives only in
-[`REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/uks/REFERENCE.md):
+[`REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/uks/REFERENCE.md):
 `gpw-uks-metallic-stress` (BCC Na UKS + Fermi–Dirac free-energy analytic
 stress against multi-SCF FD), `cuda-gpw-uks-o2-gate` and
 `cuda-gpw-uks-o2-forces` (Γ O₂ UKS energy, forces and stress on
 `cuda::gpw::GpwDft` against a same-settings CPU twin).
 
-Case: `ctest -R '^gpw/uks$'` — sources and oracle record in [`regressions/gpw/uks/`](../../../regressions/gpw/uks/). One section of the case per `##` heading below: `atv_regressions --case gpw/uks --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/uks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/uks).
 
 Build with `-DATV_BUILD_HF=ON -DATV_BUILD_PW=ON -DATV_BUILD_GPW=ON
 -DATV_BUILD_REGRESSIONS=ON` (FFTW3), using the login-shell recipe in the
@@ -276,8 +274,7 @@ Sources: `gpw_solver.h` (`GpwDft`, `GpwResult`, `Smearing`, `stress`,
 ## Oracle
 
 CP2K **2026.1** Quickstep (`cp2k.psmp`, git:5e54ba2), offline only. CP2K
-never runs from ctest. The inputs are under `tools/cp2k_oracle/inputs/<case>/`
-and the module stack is on Arrhenius (GCC 14.3 / MPICH 4.3.2):
+never runs from ctest. The module stack is on Arrhenius (GCC 14.3 / MPICH 4.3.2):
 
 ```bash
 module load buildtool-easybuild/5.2.1-hpca3ef7d197 GCC/14.3.0 MPICH/4.3.2 CP2K/2026.1
@@ -356,7 +353,7 @@ driver.run(frame);
 
 ### Validation
 
-The input is `tools/cp2k_oracle/inputs/gpw-uks-forces/o2_uks_forces.inp`
+The input is [`tools/cp2k_oracle/inputs/gpw-uks-forces/o2_uks_forces.inp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/inputs/gpw-uks-forces/o2_uks_forces.inp)
 (`RUN_TYPE ENERGY_FORCE`, `LSD`, `MULTIPLICITY 3`, `EPS_SCF 1e-7`).
 
 | Quantity | CP2K pin | Tol | Notes |
@@ -704,7 +701,6 @@ Input `o2_uks_pbe.inp`. CP2K uses `EPS_SCF 1e-6` (ATV `tol=1e-7`).
 
 ## gpw-kpoint-uks-forces — Multi-k UKS analytic forces, high-spin H₂ / PADE {#gpw-kpoint-uks-forces}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -771,7 +767,6 @@ F_{\mathrm{fd}}\rvert \approx 6\times 10^{-6}\) Ha/Bohr.
 
 ## gpw-kpoint-uks-stress — Multi-k UKS analytic cell stress, high-spin H₂ / PADE {#gpw-kpoint-uks-stress}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -850,7 +845,6 @@ twin exists, record the single-rank analytic-only wall against it (target
 
 ## gpw-kpoint-uks-stress-gga — Multi-k UKS analytic cell stress, H₂ / RevPBE·RPBE·BLYP {#gpw-kpoint-uks-stress-gga}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -920,7 +914,6 @@ Release), diagnostic only.
 
 ## gpw-kpoints-uks — Multi-k UKS energy, H₂ identity suite + O₂ CP2K twin {#gpw-kpoints-uks}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -1019,7 +1012,6 @@ replace the exemption with a measured \(r \le 10\).
 
 ## gpw-uks-blyp — Γ-point UKS, O₂ / BLYP {#gpw-uks-blyp}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -1089,7 +1081,6 @@ dominates the ratio.
 
 ## gpw-uks-revpbe — Γ-point UKS, O₂ / revPBE {#gpw-uks-revpbe}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -1156,7 +1147,6 @@ The extra UKS-PBE activation run is not folded into \(r\).
 
 ## gpw-uks-rpbe — Γ-point UKS, O₂ / RPBE {#gpw-uks-rpbe}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -1221,7 +1211,6 @@ Measured (OMP=4 Release): \(E_{\mathrm{RPBE}}\) **−31.973422072918 Ha**,
 
 ## gpw-uks-smearing — Multi-k UKS with Fermi–Dirac smearing, BCC Na {#gpw-uks-smearing}
 
-*No section of the case runs this variant.*
 
 ### Method
 
@@ -1309,7 +1298,7 @@ const cpu::gpw::GpwResult& r = m.run(frame);  // frame.meta[kEnergy] = F [eV]
 // r.e_total [Ha] F; r.e_fermi [Ha]; r.n_elec_occ ≈ 18; r.e_entropy [Ha] (−TS)
 ```
 
-The section [`gpw-uks-metallic-stress`](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/gpw/uks/REFERENCE.md)
+The section [`gpw-uks-metallic-stress`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/uks/REFERENCE.md)
 runs the same BCC Na settings with a 9/9 seed and gates the same free-energy
 value.
 

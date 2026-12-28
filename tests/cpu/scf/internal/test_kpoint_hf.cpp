@@ -4,7 +4,7 @@
 ///        `fft_mesh_orthorhombic`, `monkhorst_kpts` and `KpointFft` (no SCF loop).
 ///
 /// Ewald and the FFT mesh are the PySCF 2.14.0 numbers for the H₂
-/// cell used by regressions/scf/periodic-hf (4 Bohr cube).
+/// cell in a 4 Bohr cube.
 
 #include <algorithm>
 #include <array>

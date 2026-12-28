@@ -4,8 +4,7 @@
 ///        host twin on synthetic ρ(G).
 ///
 /// UNIT SCOPE: no SCF. The public `cuda::pw::PW::forces` admission guards are
-/// tested in tests/cuda/planewave/test_pw_solver.cu; the full Si-dimer
-/// CUDA↔CPU dual-gate lives in regressions/pw/rks — never under ctest.
+/// tested in tests/cuda/planewave/test_pw_solver.cu.
 
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/planewave/internal/pw_forces.cuh"

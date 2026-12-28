@@ -5,8 +5,7 @@
 ///        (context forwarding, failure without scatter).
 ///
 /// The lifecycle tests use a probe engine and need no electronic solve; the
-/// validation tests build an RHF engine (ATV_HAS_HF). Multi-iter private-frame
-/// launch energy pins: regressions/multiscale/* (e2e-in-tests wave-2).
+/// validation tests build an RHF engine (ATV_HAS_HF).
 
 #include <stdexcept>
 #include <string>

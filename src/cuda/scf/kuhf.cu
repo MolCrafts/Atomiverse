@@ -1,6 +1,5 @@
 /// @file cuda/scf/kuhf.cu
-/// @brief KUHF with FFT density fitting. See
-///        regressions/scf/periodic-hf/REFERENCE.md.
+/// @brief KUHF with FFT density fitting.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
 #include "atomiverse/cpu/units/frame.h"

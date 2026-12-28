@@ -43,8 +43,7 @@ namespace semiempirical {
 /// non-symmetric \f$\Gamma\f$ radial derivatives), and the pair repulsive
 /// gradient. Because \f$H=\partial E/\partial P\f$ exactly, the density is
 /// stationary and no coupled-perturbed charge response is needed; gated
-/// against re-SCC finite differences by
-/// `regressions/semiempirical/dftb3/`. This is **not** a
+/// against re-SCC finite differences. This is **not** a
 /// finite-difference path: one SCC solve per force evaluation, not \f$6N+1\f$.
 ///
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select

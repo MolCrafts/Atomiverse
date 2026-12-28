@@ -434,8 +434,8 @@ assert the molpy FFI round-trip and the observer plumbing:
   [`tests/cuda/observe/test_rdf_molpy.cu`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cuda/observe/test_rdf_molpy.cu)
 
 Energy conservation and ensemble-level observable averages are physical
-regression and benchmark cases (`regressions/md`,
-[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/compare/lj-lammps)), not unit tests. The molpy analysis kernels
+regression and benchmark cases ([`md`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md),
+[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps)), not unit tests. The molpy analysis kernels
 (`compute::Msd`/`Vacf`/`Rdf`/`LinearFit`) are validated by molpy's
 own Rust test suite, which is the source of truth for the analysis mathematics.
 

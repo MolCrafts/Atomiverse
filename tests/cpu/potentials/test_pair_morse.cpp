@@ -1,8 +1,7 @@
 /// @file tests/cpu/potentials/test_pair_morse.cpp
 /// @brief Unit checks for `cpu::PairMorse` energy/force at fixed geometry.
 ///
-/// Multi-step NVE is a regression property (see `regressions/md/nve` for
-/// the integrator conservation story). This file only launches one force
+/// Multi-step NVE is a regression property (`regressions/test_conservation.py`). This file only launches one force
 /// evaluation — analytic Morse well \(V=D(1-e^{-\alpha(r-r_0)})^2\) — plus
 /// the virial (`pair_virial_helpers.h`), the force/stress requests and the
 /// bit-reproducibility of the threaded launch

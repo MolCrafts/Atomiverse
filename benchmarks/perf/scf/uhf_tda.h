@@ -69,9 +69,7 @@ void measure(Session& s, Solve solve) {
     s.metric("scf_iterations", iterations, "iterations");
     s.metric("scf_tol", tol, "Ha");
     s.metric("roots", result.energy_ev.size(), "states");
-    const auto source =
-        chain ? "PySCF 2.15.1 regressions/scf/tddft/uhf-tda-h32.json"
-              : "PySCF 2.15.1 regressions/scf/tddft/uhf-tda-water.json";
+    const auto source = chain ? "PySCF 2.15.1, H32" : "PySCF 2.15.1, water";
     s.check_oracle("uhf", energy,
                    chain ? -17.329263351082034 : -74.65589871362087, 1e-6, 0.,
                    "Ha", source);

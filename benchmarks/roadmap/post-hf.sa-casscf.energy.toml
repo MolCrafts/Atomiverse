@@ -1,9 +1,0 @@
-chapter = "post-hf.md"
-label = "State-averaged CASSCF energies"
-scope = "Two lowest Ms=0 roots of CAS(2,2) in Cartesian STO-3G with common optimized orbitals."
-rows = ["sa-casscf.sto3g.energy"]
-cpu_rows = ["sa-casscf.sto3g.energy"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "CPU Python compares the two root totals and weighted energy against PySCF direct_spin1 at 1e-8 Ha."

@@ -317,13 +317,6 @@ them for symmetry with the AM1 evaluator and simply calls ``run``.
 Capability gate: the methods exist only on an extension built with the
 ``hf`` module (``ATV_BUILD_HF=ON``). On one built without it, importing this
 module raises ``MissingDomainError`` (an ``ImportError``) naming the flag.
-
-Pinned numbers behind this surface: ``python/tests/test_scf.py`` grades
-RHF/STO-3G water against the -74.961754 Ha value of
-``regressions/scf/rhf/REFERENCE.md`` (1e-3 Ha window), UHF/6-31G*
-N2+ against ``regressions/scf/uhf``, B3LYP/def2-SVP water against
-``regressions/scf/rks``, and the oxygen force against
-``regressions/scf/rhf``.
 """
 
 from __future__ import annotations

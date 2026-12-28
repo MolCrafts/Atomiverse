@@ -1,7 +1,5 @@
 # Restricted open-shell Hartree–Fock (ROHF)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Restricted open-shell Hartree–Fock describes a high-spin open-shell state
 with one set of spatial MOs split into closed, open and virtual spaces
 (\(n_\alpha \ge n_\beta\)). The spin Focks \(F_\alpha,F_\beta\) from the
@@ -19,7 +17,7 @@ energy) and `o2_rohf_grad` (its analytic nuclear gradient), whose oracle
 records live in the case `REFERENCE.md`; the page below documents the Hessian
 section. All sections run on CPU.
 
-Case: `ctest -R '^scf/rohf$'` — sources and oracle record in [`regressions/scf/rohf/`](../../../regressions/scf/rohf/). One section of the case per `##` heading below: `atv_regressions --case scf/rohf --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/rohf/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rohf).
 
 ## Common setup and oracle
 
@@ -38,23 +36,23 @@ At equal alpha scores the earlier effective orbital wins.
 
 For triplet oxygen beside four waters, eight DIIS vectors can leave the
 residual above the requested threshold after 200 iterations. Use twelve
-for this example, run from the repository root with the HF package installed.
+for this example.
 
 ```python
-import json
-from pathlib import Path
-
 import molpy
 import numpy as np
 from atomiverse.scf import ROHF
 
-deck = json.loads(Path("benchmarks/systems/hf.json").read_text())["o2_water4"]
+# Triplet O₂ beside four waters, in Å.
+water = np.array([[0, 0, 0.1173], [0, 0.7572, -0.4692], [0, -0.7572, -0.4692]])
+xyz = np.vstack([[[-4, 0, 0], [-4, 0, 1.2075]],
+                 *(water + [4 * i, 0, 0] for i in range(4))])
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 atoms = molpy.Block()
-for key, values in zip("xyz", np.array(deck["positions_angstrom"], dtype=float).T):
+for key, values in zip("xyz", xyz.T):
     atoms.insert(key, values.copy())
-z = np.array(deck["atomic_numbers"], dtype=np.uint32)
+z = np.array([8, 8] + [8, 1, 1] * 4, dtype=np.uint32)
 atoms.insert("atomic_number", z)
 atoms.insert("mass", np.where(z == 8, 15.999, 1.008))
 frame["atoms"] = atoms

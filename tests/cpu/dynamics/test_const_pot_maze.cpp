@@ -2,8 +2,7 @@
 /// @brief Unit tests of `cpu::md::ConstPotMaZe` (cpu/dynamics/const_pot_maze.h):
 ///        the parameter checks of `build()`, what a `launch()` solves on the
 ///        mass-zero constrained path and on its CG+ASPC twin, and the
-///        continuity-history guard of `initialize_forces()`. No e2e MD —
-///        that lives in regressions/md/polarizable.
+///        continuity-history guard of `initialize_forces()`. No MD run.
 
 #include <gtest/gtest.h>
 

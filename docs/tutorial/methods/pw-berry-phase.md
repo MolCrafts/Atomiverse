@@ -63,7 +63,7 @@ the same restricted Si total. The quantum is 2 e for restricted calculations
 with all-even ionic valences and 1 e otherwise.
 
 See the [roadmap](../../roadmap/dft.md) and the
-[QE 7.6 reference records](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/berry-phase/REFERENCE.md).
+[QE 7.6 reference records](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/berry-phase/REFERENCE.md).
 
 ## References
 

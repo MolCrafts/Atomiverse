@@ -1,7 +1,5 @@
 # Equation-of-motion coupled cluster (EOM-CC)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Equation-of-motion coupled cluster computes excited, ionized, electron-attached
 and spin-flipped states as right eigenstates of the similarity-transformed
 Hamiltonian \(\bar{H} = e^{-T} H e^{T}\) of a converged ground-state coupled
@@ -16,7 +14,7 @@ amplitudes, refuses a non-converged reference (no silent fallback), then
 solves the EOM eigenproblem. CVS-IP restricts the space to configurations
 with a core hole.
 
-See the [archived cases](../../../regressions/scf/eom-cc/) for input geometries,
+See the [archived cases](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/eom-cc) for input geometries,
 oracle records and the Python replay of both charged channels.
 
 ## Common setup

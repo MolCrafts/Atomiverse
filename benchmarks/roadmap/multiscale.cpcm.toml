@@ -1,9 +1,0 @@
-chapter = "multiscale.md"
-label = "C-PCM electrostatic solvation energy"
-scope = "Closed-shell RHF with Cartesian 6-31G* on water and water chains, dielectric 78.4 and 302 points per atomic sphere."
-rows = ["rhf.631gs.cpcm"]
-cpu_rows = ["rhf.631gs.cpcm"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public scf.CPCM against PySCF solvent.PCM. The spherical water pin is archived in regressions/scf/solvation."

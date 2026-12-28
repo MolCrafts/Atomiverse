@@ -1,7 +1,5 @@
 # Plane-wave periodic maximally localized Wannier functions
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Maximally localized Wannier functions (MLWF) on the CPU plane-wave method: a
 `cpu::pw::PW` Kohn–Sham SCF, non-self-consistent occupied Bloch states on a
 Monkhorst–Pack mesh, neighbor overlap matrices

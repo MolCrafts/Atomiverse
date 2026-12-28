@@ -5,10 +5,6 @@
 ///        oxygen (6→5 d sandwich) — where translational invariance forces a
 ///        zero gradient for any density, and the generalized-spin input
 ///        check. No SCF solve.
-///
-/// The ECP energy path is validated by regressions/scf/relativistic; the
-/// gradient's binding physics bar (I2 vs pinned PySCF) lives in
-/// regressions/scf/ecp_i2_grad.
 
 #include <gtest/gtest.h>
 

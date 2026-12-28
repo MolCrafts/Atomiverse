@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Ring-polymer contraction"
-scope = "One nonperiodic harmonic slow group with optional full-ring harmonic bonds."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public Rpmd replay against Fourier harmonics and OpenMM Reference in regressions/path/rpmd/CONTRACTION.md."

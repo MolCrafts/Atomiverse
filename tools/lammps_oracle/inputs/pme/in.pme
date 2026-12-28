@@ -1,9 +1,0 @@
-# pin_pme.py supplies the charged cell, overlay, alpha and mode bound.
-special_bonds lj/coul 1 1 1
-pair_modify table 0
-kspace_style ewald 1e-12
-kspace_modify gewald ${alpha} kmax/ewald ${m} ${m} ${m}
-compute p all pressure NULL virial
-thermo_style custom step vol evdwl ecoul elong pe c_p[1] c_p[2] c_p[3] c_p[4] c_p[5] c_p[6]
-thermo_modify norm no format float %.17g
-run 0

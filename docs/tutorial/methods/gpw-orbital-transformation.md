@@ -1,7 +1,5 @@
 # GPW orbital transformation (OT)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Orbital Transformation (OT) is a diagonalization-free SCF minimizer for GPW
 Kohn–Sham DFT: occupied MO coefficients are optimized on the Stiefel-type
 manifold \(C^\dagger S C = I\) instead of a dense generalized eigensolve +
@@ -40,7 +38,7 @@ login environment.
 | [ot-dftu-smearing](#ot-dftu-smearing) | RKS | multi-k | ✓ | FD | — |
 | [ot-uks-dftu-smearing](#ot-uks-dftu-smearing) | UKS | multi-k | ✓ | FD | — |
 
-Case: `ctest -R '^gpw/orbital-transformation$'` — sources and oracle record in [`regressions/gpw/orbital-transformation/`](../../../regressions/gpw/orbital-transformation/). One section of the case per `##` heading below: `atv_regressions --case gpw/orbital-transformation --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/orbital-transformation/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/orbital-transformation).
 
 ## Common method
 
@@ -225,7 +223,7 @@ m.use_ot = true;
 ## Oracle
 
 Offline **CP2K 2026.1** (`cp2k.psmp`), never live from ctest; inputs under
-`tools/cp2k_oracle/inputs/`. The Γ sections have matched CP2K OT twins (`&OT`
+[`tools/cp2k_oracle/inputs`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/inputs). The Γ sections have matched CP2K OT twins (`&OT`
 `MINIMIZER DIIS`, `PRECONDITIONER FULL_SINGLE_INVERSE`, `OUTER_SCF`). CP2K
 2026.1 hard-aborts OT with k-points (`OT not possible with kpoint
 calculations`, `qs_scf_initialization.F`) and its OT keeps fixed integer
@@ -499,7 +497,6 @@ parity, or sparse OT.
 
 ## ot-dftu-kpoints — Multi-k RKS OT + DFT+U, H₂ toy {#ot-dftu-kpoints}
 
-*No section of the case runs this variant.*
 
 Complex multi-k OT with Dudarev DFT+U — integer occupations, OUTER_SCF +
 fixed-H OT per \(k\) (**Common method**). Neither Γ-only OT+U
@@ -552,7 +549,6 @@ ATV wall for A1–A3 (Release) ≈ **15–25** s.
 
 ## ot-dftu-smearing — Multi-k RKS OT + DFT+U + Fermi–Dirac, H₂ toy {#ot-dftu-smearing}
 
-*No section of the case runs this variant.*
 
 Closed-shell multi-k OT + Dudarev DFT+U + Fermi–Dirac occupations (Mermin free
 energy): free-energy PR+ Armijo OT on the full AO spectrum with fractional
@@ -597,7 +593,6 @@ Walls: OT-only **~0.169** s (Release, OMP=4); full check A0–A7 **≈ 0.4** s.
 
 ## ot-kpoints — Multi-k RKS OT, compact H₂ {#ot-kpoints}
 
-*No section of the case runs this variant.*
 
 Closed-shell multi-k OT on complex Bloch \(C_k\) (\(C_k^\dagger S_k C_k = I\)
 per \(k\), Hermitian \(H_k,S_k\), k-summed density, joint CG + Armijo). Multi-k OT
@@ -641,7 +636,6 @@ single-path fair twin.
 
 ## ot-smearing — Multi-k RKS OT + Fermi–Dirac, BCC Na {#ot-smearing}
 
-*No section of the case runs this variant.*
 
 OT with metallic occupations on multi-k closed-shell RKS: the manifold grows
 to \(n_{\mathrm{occ}} + \max(\texttt{extra\_bands},1)\), occupations are FD/MP
@@ -686,7 +680,6 @@ members and unit tests; the recorded gate is Fermi–Dirac.
 
 ## ot-uks-dftu — Multi-k UKS OT + DFT+U, high-spin H₂ {#ot-uks-dftu}
 
-*No section of the case runs this variant.*
 
 Multi-k collinear UKS OT with Dudarev DFT+U (integer occupations): OT applied
 per \((k,\sigma)\) with OUTER_SCF + fixed-H OT (`ot_minimize_fixed_k`); without
@@ -732,7 +725,6 @@ ATV wall (A1–A3, OMP=8, Release) **≈ 0.48 s**.
 
 ## ot-uks-dftu-smearing — Multi-k UKS OT + DFT+U + Fermi–Dirac, H₂ toy {#ot-uks-dftu-smearing}
 
-*No section of the case runs this variant.*
 
 The full stack on multi-k collinear UKS: OT, Dudarev DFT+U and Fermi–Dirac
 occupations. The U + smear path uses free-energy PR+ Armijo OT on the full AO
@@ -782,7 +774,6 @@ OT-only wall ≈ **0.325** s (OMP=4, Release), indicative only.
 
 ## ot-uks-kpoints — Multi-k UKS OT, high-spin H₂ {#ot-uks-kpoints}
 
-*No section of the case runs this variant.*
 
 Multi-k collinear UKS OT on the complex Bloch path with dual spin manifolds
 (occupation 1 per spin; joint PR+ CG over spin × k with Armijo on the rebuilt
@@ -827,7 +818,6 @@ stress are [gpw-kpoint-uks-forces](gpw-uks.md#gpw-kpoint-uks-forces) /
 
 ## ot-uks-smearing — Multi-k UKS OT + Fermi–Dirac, BCC Na {#ot-uks-smearing}
 
-*No section of the case runs this variant.*
 
 Collinear UKS OT with Fermi–Dirac occupations on a multi-k mesh: fractional
 spin-orbital \(f_{\sigma kb}\in[0,1]\), one \(\mu\), Mermin free energy, OT

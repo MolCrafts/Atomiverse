@@ -25,9 +25,8 @@ ATV_PERF_CASE(s, {"scf.ip-adc2-cpu",
     };
     s.warmup(run);
     s.measure(1, "call", run);
-    s.check_oracle(
-        "ip", result.energy_ev.at(0),
-        cvs ? 542.5514639411591 : 8.277183500342145, 1e-4, 0., "eV",
-        "PySCF 2.15.1 water STO-3G, regressions/scf/adc/REFERENCE.md");
+    s.check_oracle("ip", result.energy_ev.at(0),
+                   cvs ? 542.5514639411591 : 8.277183500342145, 1e-4, 0., "eV",
+                   "PySCF 2.15.1 water STO-3G");
 }
 } // namespace

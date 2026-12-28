@@ -10,7 +10,7 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
 
     analytic = xc.PbeEndpoint.LowDensity
 
-    # PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/pw92/pins.jsonl
+    # PySCF 2.15.1 / LibXC 7.2.2
     @pytest.mark.parametrize(
         "a, b, energy, va, vb",
         [
@@ -42,7 +42,7 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
             (energy, va, vb, 0, 0, 0), abs=1e-12
         )
 
-    # LibXC 7.2.2 GGA_C_PBE, regressions/scf/pw86pbe/dilute.jsonl
+    # LibXC 7.2.2 GGA_C_PBE
     @pytest.mark.parametrize(
         "point, mixed",
         [
@@ -59,7 +59,7 @@ if extension_available() and hasattr(_cpp, "evaluate_xc"):
         assert xc.evaluate_xc("PW86PBE", *point)[4] == expected
 
     def test_evaluate_xc_pw86pbe_exchange():
-        # PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/pw86pbe/REFERENCE.md
+        # PySCF 2.15.1 / LibXC 7.2.2
         point = (0.2, 0.3, 0.0625, 0.03125, 0.015625)
         energy = xc.evaluate_xc("PW86PBE", *point)[0]
         assert energy == pytest.approx(-0.327927993160438, abs=1e-12, rel=0)

@@ -1,5 +1,0 @@
-{
-  "sites": 24, "length_A": 1.53, "angle_deg": 112,
-  "bond_K_eV_A2": 0.5, "angle_K_eV_rad2": 0.5, "torsion_K_eV": 1,
-  "distortion_A": 0.04, "tolerance_eV_A": 1e-7, "limit": 1000
-}

@@ -2,8 +2,7 @@
 /// @brief Unit tests of cuda/gpw/internal/gpw_forces.cuh: the free kernels
 ///        `accumulate_ionic_hf_forces_device` / `accumulate_local_pp_hf_forces_device`
 ///        against host twins on synthetic grids, and
-///        `GpwForceWorkspace::evaluate` on tiny resident fixtures. Full H₂
-///        dual-gate lives in regressions/gpw/rks — never under ctest as e2e SCF.
+///        `GpwForceWorkspace::evaluate` on tiny resident fixtures. No SCF.
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gpw_solver.h"

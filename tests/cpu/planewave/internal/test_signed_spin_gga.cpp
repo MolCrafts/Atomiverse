@@ -2,7 +2,7 @@
 #include <gtest/gtest.h>
 
 namespace ATV::cpu::pw::internal {
-// QE 7.6 XClib values from regressions/pw/empty-spin/point.cpp.
+// QE 7.6 XClib values.
 TEST(QeSpinGga, QeSpinGgaSeparatesExteriorAndRegularizedEndpoint) {
     for (int s : {0, 1}) {
         XcPointInput input;

@@ -1,7 +1,5 @@
 # GPW Tkatchenko–Scheffler dispersion
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Tkatchenko–Scheffler (TS) pairwise London dispersion added to Γ-point GPW DFT
 on top of PBE, in the free-atom limit (\(V/V_{\mathrm{free}}=1\)). The
 correction is geometry-only: it never enters the Kohn–Sham potential, is
@@ -26,7 +24,7 @@ no section. Build in the CPU environment (`module load
 buildenv-gcc/2026.03-mpich`, see `docs/developer/project-contract.md`) with `-DATV_BUILD_GPW=ON
 -DATV_BUILD_REGRESSIONS=ON`.
 
-Case: `ctest -R '^gpw/tkatchenko-scheffler$'` — sources and oracle record in [`regressions/gpw/tkatchenko-scheffler/`](../../../regressions/gpw/tkatchenko-scheffler/). One section of the case per `##` heading below: `atv_regressions --case gpw/tkatchenko-scheffler --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/tkatchenko-scheffler/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/tkatchenko-scheffler).
 
 ## Method
 
@@ -313,7 +311,6 @@ geometry-only TS contribution without double-counting or omission.
 
 ## gpw-ts-kpoint-forces — multi-k free-atom TS ionic forces {#gpw-ts-kpoint-forces}
 
-*No section of the case runs this variant.*
 
 **Monkhorst–Pack multi-k GPW** ionic forces with additive free-atom TS
 (`GpwDft::ts` + `k_mesh`, `GpwDft::forces(frame)` or

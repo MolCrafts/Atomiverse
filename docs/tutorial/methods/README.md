@@ -1,7 +1,5 @@
 # Method handbook pages
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 **Purpose: method reference, not textbook reading order.**
 These technical reports own method-specific APIs, validation, performance and
 limitations. The [tutorial chapters](../index.md) own the theory-first teaching
@@ -11,30 +9,21 @@ implemented on which backend is the [roadmap](../../roadmap/index.md).
 
 ## One page per method
 
-A page mirrors one regression case, `regressions/<domain>/<method>/`:
-
-- **File:** `methods/<domain>-<method>.md` (`gpw-d3.md` for `gpw/d3`).
-- **Intro:** what the method is, the public API that runs it, the case line
-  `ctest -R '^<domain>/<method>$'` and a link to the case directory, whose
-  `REFERENCE.md` is the oracle record.
-- **Shared block:** what every section has in common — oracle program and
+- **File:** `methods/<domain>-<method>.md` (`gpw-d3.md`).
+- **Intro:** what the method is and the public API that runs it.
+- **Shared block:** what every section has in common — reference program and
   version, settings, limitations, literature — stated once.
-- **One `##` section per section of the case**, headed
+- **One `##` section per variant**, headed
   `## <section> — <system / quantity> {#<section>}`. The anchor is the section
-  name, so other documents link as `<domain>-<method>.md#<section>`. A section
-  runs as `atv_regressions --case <domain>/<method> --section <section>`.
-- A variant documented on a page but not run by the case carries
-  `*No section of the case runs this variant.*` under its heading. A case
-  section with no page section is named in the page intro.
+  name, so other documents link as `<domain>-<method>.md#<section>`.
 
 Template: [`_TEMPLATE.md`](_TEMPLATE.md).
 
 ## Oracles (do not invent)
 
 Every number on a page is one an external program printed, a literature value
-or an analytic identity, with its provenance in the case `REFERENCE.md`
-([oracle-pin-provenance.md](https://github.com/MolCrafts/Atomiverse/blob/78e444926ce90bfb51985d702f1ecd644ab5c866/.claude/notes/oracle-pin-provenance.md)). Oracles never run in ctest. By
-domain:
+or an analytic identity, with the program and its version. The values are constants
+in the unit tests; no test runs another program. By domain:
 
 - molecular Hartree–Fock, post-HF and response — **PySCF**
   (`docs/tutorial/appendix-pyscf-oracle.md`)

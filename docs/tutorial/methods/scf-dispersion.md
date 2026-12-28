@@ -1,7 +1,5 @@
 # Molecular dispersion corrections (D3 zero, D3BJ, D4, TS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Grimme-type dispersion corrections add a geometry-only London dispersion
 energy to a molecular SCF; the correction is independent of the electronic
 density and basis. `cpu::scf::D3BJ` is a single-pass Potential with constructor
@@ -69,7 +67,7 @@ evaluation.run(frame); // Frame receives combined energy and forces.
 ```
 
 The default independent CN/pair cutoffs are 40/60 Bohr. See the CPU D3(BJ) qualification record
-(`tools/pyscf_oracle/wb97m_d3bj_cpu.md` in the repository) for source provenance, offline dual-oracle pins and scoped validation.
+([`tools/pyscf_oracle/wb97m_d3bj_cpu.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/pyscf_oracle/wb97m_d3bj_cpu.md) in the repository) for source provenance, offline dual-oracle pins and scoped validation.
 
 ## Archived molecular dispersion cases
 
@@ -82,7 +80,7 @@ the case `REFERENCE.md`. The current standalone equivalent is
 Periodic D3 / D4 live under GPW
 ([gpw-d3.md](gpw-d3.md), [gpw-d4.md](gpw-d4.md)).
 
-Case: `ctest -R '^scf/dispersion$'` — sources and oracle record in [`regressions/scf/dispersion/`](../../../regressions/scf/dispersion/). One section of the case per `##` heading below: `atv_regressions --case scf/dispersion --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/dispersion/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/dispersion).
 
 ## Common setup and oracle
 
@@ -221,7 +219,7 @@ Gate: \(r = T_{\mathrm{ATV}}/T_{\mathrm{PySCF}} \le 10\). Accuracy gate (single
 eval): PASS at \(1\times 10^{-6}\) Ha vs the offline pin.
 
 The historical timing covers water energy only. The molecular replay
-in `regressions/scf/dispersion/d4-molecular.py` checks energies and every
+in [`scf/dispersion/d4-molecular.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/dispersion/d4-molecular.py) checks energies and every
 force component against dftd4 4.3.1 for water, a mixed-halogen cluster
 and ammonium, including the change when ATM is switched on.
 

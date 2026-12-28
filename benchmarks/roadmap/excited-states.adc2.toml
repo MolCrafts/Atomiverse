@@ -1,7 +1,0 @@
-chapter = "excited-states.md"
-label = "Closed-shell ADC(2)"
-scope = "One and three neutral singlet excitations of formaldehyde in Cartesian STO-3G."
-rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "Archived PySCF 2.15.1 pins and a Python replay live in regressions/scf/adc. The scientific campaign has no live ADC adapter."

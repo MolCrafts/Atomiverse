@@ -1,7 +1,5 @@
 # GPW nonlocal vdW correlation (vdW-DF, vdW-DF2, rVV10, optB88-vdW)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Density-based nonlocal correlation evaluated with the Román–Pérez–Soler (RPS)
 FFT method on the GPW uniform grid: vdW-DF (DRSLL / DF1), vdW-DF2
 (LMKLL / DF2) and revised VV10 (rVV10), each additive on a semi-local host
@@ -27,7 +25,7 @@ running section. The case also carries `gpw-vdw-stress`, `gpw-vdw-uks`,
 `gpw-vdw-kpoints` and `gpw-vdw-kpoint-forces`, whose oracle record lives in the
 case `REFERENCE.md`.
 
-Case: `ctest -R '^gpw/vdw-df$'` — sources and oracle record in [`regressions/gpw/vdw-df/`](../../../regressions/gpw/vdw-df/). One section of the case per `##` heading below: `atv_regressions --case gpw/vdw-df --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/vdw-df/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/vdw-df).
 
 ## Common setup
 
@@ -391,7 +389,6 @@ both ATV solves against CP2K's single NGRIDS 4 run (≤ 10×).
 
 ## gpw-optb88-uks-kpoints — multi-k UKS optB88-vdW {#gpw-optb88-uks-kpoints}
 
-*No section of the case runs this variant.*
 
 Collinear UKS GPW on a Monkhorst–Pack mesh with optB88-vdW: optimized B88
 exchange (`GGA_X_OPTB88_VDW`) + PW92 local correlation + self-consistent DRSLL
@@ -428,7 +425,6 @@ REL_CUTOFF 40, `GGA_X_OPTB88_VDW` + `PW92` + `NON_LOCAL TYPE DRSLL`.
 
 ## gpw-optb88-vdw — Γ optB88-vdW (optB88 exchange + DRSLL) {#gpw-optb88-vdw}
 
-*No section of the case runs this variant.*
 
 optB88-vdW (Klimeš–Bowler–Michaelides) on the shared water dimer: semi-local
 `XcKind::OptB88VdW` (optimized B88 exchange + PW92 LDA correlation, no GGA-C)
@@ -492,7 +488,6 @@ LIBXC).
 
 ## gpw-vdw-df2-ice — PBE + vdW-DF2 (LMKLL) energy {#gpw-vdw-df2-ice}
 
-*No section of the case runs this variant.*
 
 PBE host + `vdw_df2` (LMKLL / libvdwxc DF2, \(Z_{ab}=-1.887\)) on the shared
 water dimer, CUTOFF 200 Ry; LMKLL is additive nonlocal correlation, not a

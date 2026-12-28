@@ -4,8 +4,7 @@ The Si2 fixture keeps a=5.43 Å, a primitive FCC cell, a +.08 Å displacement,
 GTH-PBE-q4, Gamma, 8/32 Ry, eight electrons and four fixed-occupation bands.
 LSDA means Slater exchange plus VWN5 correlation. Energy and all six force
 components are compared with an actual QE7.5 execution recorded in
-``tests/data/pw/si2_fcc_qe75_reference.json`` (captured by
-``tools/qe_oracle/inputs/pw-python-si2-fcc/capture.py``). The reference uses
+``tests/data/pw/si2_fcc_qe75_reference.json``. The reference uses
 QE's native GTH reader and records input, stdout, executable/source hashes
 and settings.
 The force reference sums the printed contributions before QE's subtraction
@@ -40,7 +39,7 @@ if _HAS_PW:
     from atomiverse.pw import PeriodicWannier, PeriodicWannierResult
 
 
-# ── Fixture geometry / settings (regressions/pw/rks) ──────
+# ── Fixture geometry / settings ──────
 
 #: Si lattice constant [Å] — reg_cuda-pw-forces.cu:32.
 _A: float = 5.43
@@ -79,14 +78,14 @@ _TOL_NET_FORCE_EV_A: float = 1.0e-4
 #: force write-back at, which also covers an ATV_REAL_STORAGE=float wheel.
 _TOL_FRAME_FORCE_EV_A: float = 1.0e-4
 
-#: kSymTol of reg_pw-analytic-stress-si.cpp:28 [eV/Å³]: the off-diagonal
+#: [eV/Å³]: the off-diagonal
 #: symmetry residual an incomplete ecut/k-mesh still leaves behind.
 _TOL_STRESS_SYM_EV_A3: float = 0.025
 #: Non-vacuity floor for the stress [eV/Å³]: an all-zero return would pass
 #: every symmetry gate above, so require a real hydrostatic component.
 _MIN_STRESS_EV_A3: float = 1.0e-3
 
-# ── Single-H cell (regressions/dynamics/bomd) ─────────────────────────
+# ── Single-H cell ─────────────────────────
 
 _H_BOX_A: float = 6.0
 _GTH_H: str = "GTH-PBE-q1"
@@ -167,8 +166,7 @@ def _si2_method(xc: str = "PBE") -> "PW":
 
 
 def _si2_bomd_method() -> "PW":
-    """The same method at the BOMD speed settings of reg_pw-bomd-h.cpp:44-45
-    (tol 1e-4, max_iter 12) — a step must stay ~0.3 s."""
+    """The same method at the BOMD speed settings (tol 1e-4, max_iter 12) — a step must stay ~0.3 s."""
     pw = _si2_method()
     pw.tol = _BOMD_TOL
     pw.max_iter = _BOMD_MAX_ITER
@@ -176,7 +174,7 @@ def _si2_bomd_method() -> "PW":
 
 
 def _h_atom_frame() -> "molpy.Frame":
-    """One H atom at the origin of a 6 Å cube (reg_pw-bomd-h.cpp:28-38)."""
+    """One H atom at the origin of a 6 Å cube."""
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -287,8 +285,7 @@ class TestPwKnobDefaults:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwKnobRoundTrip:
-    """Assignment → read-back for each new member (pass-through only; the
-    physics of these switches is pinned by regressions/pw/)."""
+    """Assignment → read-back for each new member (pass-through only)."""
 
     @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE", "PW86PBE"))
     def test_xc_name_roundtrip(self, name: str) -> None:
@@ -447,7 +444,7 @@ class TestPwForces:
     @pytest.fixture(scope="class")
     @staticmethod
     def lsda_forces() -> tuple["molpy.Frame", "np.ndarray"]:
-        """The pinned run: same cell, ``xc = LSDA`` (REFERENCE.md settings)."""
+        """The pinned run: same cell, ``xc = LSDA``."""
         frame = _si2_frame(_STRETCH)
         pw = _si2_method(xc="LSDA")
         pw.build(frame)
@@ -480,9 +477,7 @@ class TestPwForces:
     def test_forces_non_vacuous(
         self, default_forces: tuple["molpy.Frame", "np.ndarray"]
     ) -> None:
-        """The +0.08 Å stretch must produce a real force — the same
-        non-vacuity floor the CUDA parity regression uses
-        (REFERENCE.md:42)."""
+        """The +0.08 Å stretch must produce a real force."""
         _, forces = default_forces
         max_force = float(np.max(np.abs(forces)))
         assert max_force > _MIN_MAX_FORCE_EV_A
@@ -574,9 +569,8 @@ class TestPwStress:
     def test_offdiagonal_vanishes_by_symmetry(
         self, ideal_stress: tuple["molpy.Frame", "np.ndarray", "np.ndarray"]
     ) -> None:
-        """σ_xy = σ_xz = σ_yz = 0 for cubic diamond Si; graded at the
-        regression's soft window kSymTol = 0.025 eV/Å³
-        (reg_pw-analytic-stress-si.cpp:28), which is what an incomplete
+        """σ_xy = σ_xz = σ_yz = 0 for cubic diamond Si; graded at a
+        soft window of 0.025 eV/Å³, which is what an incomplete
         cutoff and a Γ-only mesh still leave behind."""
         _, stress, _ = ideal_stress
         assert stress[3:] == pytest.approx(np.zeros(3), abs=_TOL_STRESS_SYM_EV_A3)
@@ -594,7 +588,7 @@ class TestPwStress:
         self, ideal_stress: tuple["molpy.Frame", "np.ndarray", "np.ndarray"]
     ) -> None:
         """Mechanical / CP2K sign σ = −(1/Ω)∂E/∂ε: a = 5.43 Å sits below the
-        PseudoDojo EOS a0 ≈ 5.468 Å (pw-analytic-stress-si/REFERENCE.md), so
+        PseudoDojo EOS a0 ≈ 5.468 Å, so
         the cell is compressed and the diagonal is positive. This also keeps
         the two symmetry gates above honest — an all-zero return would pass
         both."""
@@ -719,12 +713,12 @@ class TestPwSpinPolarized:
         force = np.array([-0.01494621, -0.01012782, -0.008171825])  # [Ha/bohr]
         np.testing.assert_allclose(forces, [force, -force], atol=1e-4, rtol=0)
 
-    @pytest.mark.parametrize("model,width,energy_ha", [  # Quantum ESPRESSO 7.6
-        ("LSDA", .04, -0.431838525), ("PBE", .04, -0.46200181),
-        ("PBE", .002, -0.44892785), ("PBEsol", .002, -0.440175395),
+    @pytest.mark.parametrize("model,width,energy_ha,minority_ref", [  # Quantum ESPRESSO 7.6
+        ("LSDA", .04, -0.431838525, -0.0014124776), ("PBE", .04, -0.46200181, -4.9909e-05),
+        ("PBE", .002, -0.44892785, 0.0), ("PBEsol", .002, -0.440175395, 0.0),
     ])
     def test_mp1_signed_minority_free_energy(
-        self, model: str, width: float, energy_ha: float
+        self, model: str, width: float, energy_ha: float, minority_ref: float
     ) -> None:
         frame = _h_atom_frame()
         for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
@@ -761,7 +755,7 @@ class TestPwSpinPolarized:
             pw.forces(frame)
             assert pw.last_result.final_eigenvalues_ha == final.final_eigenvalues_ha
         assert beta < 0
-        assert beta == pytest.approx(pin["populations"][1], abs=5e-5)
+        assert beta == pytest.approx(minority_ref, abs=5e-5)
 
     @pytest.fixture(scope="class")
     @staticmethod
@@ -840,11 +834,9 @@ class TestPwFailsLoud:
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestPwBomd:
-    """``MD.set_evaluator(pw)`` — the C++ twin is
-    regressions/dynamics/bomd (reg_pw-bomd-h.cpp:39-60), whose speed settings
-    (tol 1e-4, max_iter 12) are reused here on the stretched Si2 cell so one
-    step stays ~0.3 s. Three steps is a smoke, not an energy-drift test:
-    the drift pin belongs to that regression.
+    """``MD.set_evaluator(pw)`` on the stretched Si2 cell, with
+    tol 1e-4 and max_iter 12 so that one step stays ~0.3 s. Three steps is a
+    smoke, not an energy-drift test.
 
     The MD names are imported inside the bodies for the
     same build-capability reason as test_md.py's AM1 class — they are absent
@@ -882,7 +874,7 @@ class TestPwBomd:
         self, bomd_si2: tuple["molpy.Frame", "np.ndarray"]
     ) -> None:
         """PE [eV] after the run is finite and negative (bound crystal, not
-        a blow-up) — same gate as reg_pw-bomd-h.cpp:66-72."""
+        a blow-up)."""
         frame, _ = bomd_si2
         energy = frame.meta["energy"]
         assert isinstance(energy, float)

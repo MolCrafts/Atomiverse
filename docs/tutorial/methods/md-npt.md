@@ -1,7 +1,5 @@
 # Constant-pressure MD (NPT)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Isothermal–isobaric molecular dynamics: a Martyna–Tobias–Klein (MTK) Trotter
 barostat coupled to a Nosé–Hoover chain thermostat, run as an **Integrator**
 Component on the `cpu::md::MD` preset (never a separate Driver category). The
@@ -11,7 +9,7 @@ sections; this page documents the constant surface-tension variant,
 with LAMMPS-style `couple xy` and a lateral pressure offset set by the target
 surface tension.
 
-Case: `ctest -R '^md/npt$'` — sources and oracle record in [`regressions/md/npt/`](../../../regressions/md/npt/). One section of the case per `##` heading below: `atv_regressions --case md/npt --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/npt/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/npt).
 
 ## Choose the thermostat chains in Python
 
@@ -53,7 +51,7 @@ print(frame.box.lengths, frame.meta["conserved"])
 Keep the same driver and unedited frame between calls to continue the
 chain history. Step zero evaluates the initial forces. Read the extended
 energy after integration begins. The four-atom comparison in
-`benchmarks/compare/lammps-units/mtk.py` exercises both chain lengths
+[`benchmarks/compare/lammps-units/mtk.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lammps-units/mtk.py) exercises both chain lengths
 against LAMMPS, including the first two steps and a continuous 20-step run.
 
 ## Common setup
@@ -136,8 +134,7 @@ Components).
 ### Implementation
 
 ```cpp
-// frame: 108-atom LJ FCC at a=5.1 Å, cubic L0=15.3 Å — see
-// regressions/md/npt/surface-tension-coupling.cpp
+// frame: 108-atom LJ FCC at a=5.1 Å, cubic L0=15.3 Å
 cpu::md::MD sim;
 sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.0104, /*sigma=*/3.4, /*rc=*/8.5});
 sim.set_neighbor(cpu::md::NeighborList<>{8.5, 0.5});
@@ -188,7 +185,7 @@ Headers: `surface_tension_npt.h` (public `SurfaceTensionNPT`),
 units, `fix npt temp 100 100 0.05 x Plat Plat 0.5 y Plat Plat 0.5 z 0 0 0.5
 couple xy tchain 3 pchain 3 mtk yes` with fixed
 \(\mathrm{Plat}=-209.434\) bar. Offline pin only; LAMMPS never runs inside
-ctest. Twin input: `tools/metalwalls_oracle/inputs/lammps/in.surface_tension_coupling`.
+ctest. Twin input: [`tools/metalwalls_oracle/inputs/lammps/in.surface_tension_coupling`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/metalwalls_oracle/inputs/lammps/in.surface_tension_coupling).
 
 **Why LAMMPS (not MetalWalls):** the algorithm exists as LAMMPS
 `fix npt … couple xy` (surface-tension community path); LAMMPS is the first

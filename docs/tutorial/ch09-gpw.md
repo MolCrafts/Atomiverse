@@ -395,7 +395,7 @@ GPW needs FFTW3. Configure CMake with `-DATV_BUILD_HF=ON`,
 ## Reference comparison
 
 The isolated water calculation uses a 1 mHa energy tolerance against
-the CP2K value in `regressions/gpw/rks/REFERENCE.md`. For a closer look,
+the CP2K value in [`gpw/rks/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/rks/REFERENCE.md). For a closer look,
 compare the energy terms in `GpwResult`, including `e_kinetic`,
 `e_nonlocal` and `e_xc`. The SCF energy threshold controls the change
 between iterations within a solve. It does not bound the difference
@@ -404,11 +404,11 @@ between two programs.
 ## Matched GPW validation
 
 The isolated water example uses a CP2K reference of −17.21233714 Ha.
-For periodic systems, `benchmarks/periodic/bench_gpw.py` compares total
+For periodic systems, [`benchmarks/periodic/bench_gpw.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/periodic/bench_gpw.py) compares total
 energy, every Cartesian force and the three diagonal stresses with CP2K
 Quickstep. The H₂, H₃ and Si₄ decks cover Γ and k-point sampling.
 The inputs, units and tolerances are recorded in
-`regressions/gpw/pbe-family/REFERENCE.md`. Mixing algorithms can take
+[`gpw/pbe-family/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/pbe-family/REFERENCE.md). Mixing algorithms can take
 different numbers of iterations to reach the same physical state.
 
 ## Frozen bands and Gaussian DOS

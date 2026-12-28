@@ -103,7 +103,7 @@ The archived case also includes the section
 `thermo-integration-capacitance` (`REQUIRES KSPACE MD`, see `case.cmake`), which
 has no section on this page.
 
-Case: `ctest -R '^md/electrode-observables$'` — sources and oracle record in [`regressions/md/electrode-observables/`](../../../regressions/md/electrode-observables/). One section of the case per `##` heading below: `atv_regressions --case md/electrode-observables --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/electrode-observables/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/electrode-observables).
 
 ## Common setup
 

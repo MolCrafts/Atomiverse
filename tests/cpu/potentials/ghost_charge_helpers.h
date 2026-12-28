@@ -13,8 +13,6 @@
 /// ghosts); at 8 ranks `coul/cut` read whatever those ghost rows happened to
 /// hold and pumped 44% onto the total energy, with `sum_i F_i` still exactly
 /// zero because the bogus `q_i q_j` is symmetric.
-/// `regressions/md/domain-decomposition` caught it; this is the unit-level
-/// guard.
 #pragma once
 
 #include <gtest/gtest.h>

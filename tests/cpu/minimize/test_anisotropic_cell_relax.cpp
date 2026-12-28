@@ -1,8 +1,7 @@
 /// @file tests/cpu/minimize/test_anisotropic_cell_relax.cpp
 /// @brief Unit tests of `cpu::minimizer::AnisotropicCellRelax`
 ///        (cpu/minimize/anisotropic_cell_relax.h): axis mask, stress
-///        convention, step clamp, guards and published metrics. GPW-driven
-///        e2e lives in regressions/gpw/variable-cell/.
+///        convention, step clamp, guards and published metrics.
 #include <gtest/gtest.h>
 
 #include <cmath>

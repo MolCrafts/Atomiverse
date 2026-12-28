@@ -1,7 +1,7 @@
 #pragma once
 #include <vector>
 namespace atv_test {
-// Independent x and vx pins from regressions/path/pimd/analytic.jsonl.
+// Independent x and vx pins of the closed-form propagator.
 struct Impulse {
     double mass, thermal, spring, trap, time;
     std::vector<double> x, vx;

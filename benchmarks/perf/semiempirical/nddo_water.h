@@ -219,9 +219,7 @@ void check_force_invariants(Session& s, const Result& r,
 }
 
 /// Executed OpenMOPAC 23.2.5 pins of the distorted water monomer (no OLDCON;
-/// AUX/DISP output). Source: regressions/semiempirical/am1/
-/// am1-water-mopac-energy.h (AM1, RM1) and nddo_mopac_fixtures.h (MNDO,
-/// PM3); inputs and hashes in tools/tb_oracle/inputs/mopac/live-23.2.5/.
+/// AUX/DISP output).
 struct Pin {
     double energy_ev;
     double charges[3];
@@ -269,9 +267,8 @@ inline const Pin& pin(std::string_view method) {
 /// the pins' own tolerances (1e-6 eV, 1e-7 e, 1e-5 eV/Å).
 inline void check_pin(Session& s, const Result& r, std::string_view method) {
     const auto& p = pin(method);
-    const std::string source = "OpenMOPAC 23.2.5 " + std::string(method)
-                               + " distorted water, tools/tb_oracle/inputs/"
-                                 "mopac/live-23.2.5";
+    const std::string source =
+        "OpenMOPAC 23.2.5 " + std::string(method) + " distorted water";
     s.check_oracle("mopac_energy", r.total_energy_ev, p.energy_ev, 1e-6, 0.0,
                    "eV", source);
     check_vector(s, "mopac_max_charge", true, r.mulliken_charges, p.charges,

@@ -1,5 +1,4 @@
-/// @brief Periodic Tkatchenko–Scheffler dispersion for PBE. See
-/// regressions/pw/ts-dispersion for the sparse chain rule and units.
+/// @brief Periodic Tkatchenko–Scheffler dispersion for PBE.
 #include "atomiverse/cpu/planewave/internal/ts_dispersion.h"
 #include "atomiverse/cpu/planewave/rounded_units.h"
 #include <algorithm>

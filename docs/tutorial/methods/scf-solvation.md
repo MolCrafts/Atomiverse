@@ -1,7 +1,5 @@
 # Polarizable continuum solvation (PCM)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 A polarizable continuum model embeds the molecule in a cavity inside a
 dielectric; apparent surface charges \(q_k\) on the cavity tesserae respond
 to the solute potential \(V_k\) and add the electrostatic free energy
@@ -18,7 +16,7 @@ All sections run on CPU: `h2o_rhf_631gs_cpcm` (C-PCM energy; oracle record
 in the case `REFERENCE.md`), `ief-pcm-h2o` (IEF-PCM energy) and
 `pcm-grad-h2o` (C-PCM forces).
 
-Case: `ctest -R '^scf/solvation$'` — sources and oracle record in [`regressions/scf/solvation/`](../../../regressions/scf/solvation/). One section of the case per `##` heading below: `atv_regressions --case scf/solvation --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/solvation/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/solvation).
 
 ## Common setup
 

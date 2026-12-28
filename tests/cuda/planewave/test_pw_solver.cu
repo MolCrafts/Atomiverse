@@ -6,7 +6,7 @@
 ///
 /// Every rejection here fires before the first CUDA call: the class must
 /// reject a member it cannot honour instead of silently computing a different
-/// Hamiltonian. Complete-SCF CUDA cases live in regressions/pw.
+/// Hamiltonian.
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw_solver.h"

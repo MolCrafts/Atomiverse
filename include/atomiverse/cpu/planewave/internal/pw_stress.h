@@ -20,10 +20,9 @@ struct PWDensityView;
 ///
 /// Admitted settings are those with a regression: first order, for LSDA and the
 /// four pure PBE variants, restricted or collinear, at actual Gamma and on
-/// general k meshes (regressions/pw/mp1-stress). An empty minority seed is
-/// qualified only for LSDA (regressions/pw/empty-spin). Signed occupations and
-/// the signed LSDA minority density (`electronic/vwn5_endpoint.h`,
-/// regressions/pw/mp-density-boundary) are kept unchanged.
+/// general k meshes. An empty minority seed is
+/// qualified only for LSDA. Signed occupations and
+/// the signed LSDA minority density (`electronic/vwn5_endpoint.h`) are kept unchanged.
 /// @param functional Exchange-correlation functional.
 /// @param order Methfessel–Paxton order.
 /// @param empty_seed Whether the nominal minority electron count is zero.

@@ -26,7 +26,7 @@ dev      = ["pytest", "pytest-cov", "numpy"]
 # required for the pure wheel; the build runs without isolation, so all three
 # live in this env.
 native   = ["nanobind>=2.4", "scikit-build-core>=1.0", "maturin>=1.0,<2.0"]
-benchmark = ["pyscf>=2.11,<3", "threadpoolctl>=3.5", "pydantic>=2.11"]
+benchmark = ["pydantic>=2.11"]
 # Docs: only the theme (+ zensical). MolVis and MolPlot fences both live in
 # molcrafts-zensical-theme; browser bundles load from the npm CDN in
 # zensical.toml. Do NOT add molcrafts-molplot here.

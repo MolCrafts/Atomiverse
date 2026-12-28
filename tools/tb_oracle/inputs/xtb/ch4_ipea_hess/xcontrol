@@ -1,6 +1,0 @@
-$hess
- step=0.001889726124565
- sccacc=0.01
-$write
- hessian.out=true
-$end

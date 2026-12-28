@@ -1,7 +1,5 @@
 # Unrestricted Hartree–Fock (UHF)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Unrestricted Hartree–Fock lets the α and β spin orbitals relax independently,
 so open-shell, ionized and non-Aufbau (excited) determinants are described by
 one spin-unrestricted Slater determinant. The public entry point is the
@@ -16,7 +14,7 @@ CUDA), `uhf-hessian-o2` (O₂ analytic nuclear Hessian) and `n2_ionization`
 (N₂ RHF/6-31G* Koopmans vs ΔSCF ionization energies); their oracle records
 live in the case `REFERENCE.md`. The page below documents the ΔSCF section.
 
-Case: `ctest -R '^scf/uhf$'` — sources and oracle record in [`regressions/scf/uhf/`](../../../regressions/scf/uhf/). One section of the case per `##` heading below: `atv_regressions --case scf/uhf --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/uhf/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uhf).
 
 ## Common setup and oracle
 

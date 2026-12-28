@@ -537,7 +537,7 @@ must lie in [0, 1]. For bonded shells a zero weight removes the bare Coulomb
 term and can leave a screened remainder. On repeated calls with a bonded
 Frame, keep bond endpoints aligned with the current rows using atom tags
 if the neighbor list reordered the atoms. See the
-[edited charge replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/replay.py).
+[edited charge replay](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/damped-coulomb/replay.py).
 Use `coulomb=None` for the run constant or pass a finite positive value in
 energy × length / charge² including any dielectric divisor.
 
@@ -2322,14 +2322,8 @@ print(npt.acceptance_ratio("box"))                  # volume moves alone
 
 Repeated calls to `npt.run(frame, n)` advance the same chain and accumulate
 acceptance counts. Read `frame.box.volume()` after each call to sample the
-accepted cell. To reproduce the finite-N volume check from the repository
-root, run the following example. It sets `units="lj"` explicitly, discards
-20,000 equilibration trials and checks the dilute vapor mean, width and final
-energy over 400,000 production trials.
-
-```bash
-python3 -B regressions/mc/metropolis/npt_volume.py
-```
+accepted cell. Discard the first
+trials as equilibration before you average.
 
 ```python
 # μVT (GCMC): displacements + insertion/deletion of one species.
@@ -4090,8 +4084,7 @@ before starting a ring with zero trap stiffness. This uses a single species,
 minimum-image forces and a Verlet skin of 0.3 times sigma. The default
 energy shift subtracts the potential at the cutoff. Tail corrections, type
 tables and special bond weights are unsupported. Traps and harmonic bonds
-require nonperiodic Frames. See `benchmarks/compare/rpmd/compare.py` for
-a complete periodic example.
+require nonperiodic Frames.
 
 ## Plane-wave DFT (`pw` module)
 

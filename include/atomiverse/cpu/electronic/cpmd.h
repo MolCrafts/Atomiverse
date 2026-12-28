@@ -62,10 +62,8 @@
 /// and drag energy out of the nuclei (Blöchl & Parrinello,
 /// Phys. Rev. B 45, 9413 (1992); textbook treatment in Marx & Hutter,
 /// *Ab initio Molecular Dynamics*, CUP 2009). Both classes implement the same
-/// half-steps and honour `thermostat`: real-Γ `Cpmd` is regression-pinned by
-/// `regressions/dynamics/car-parrinello`, and the multi-k GPW
-/// consumer thermostats one `CpmdCplx` per (k, σ) channel
-/// (`regressions/dynamics/car-parrinello`), k-weighting the
+/// half-steps and honour `thermostat`: real-Γ `Cpmd` directly, and the multi-k GPW
+/// consumer thermostats one `CpmdCplx` per (k, σ) channel, k-weighting the
 /// published \(T_e\) and \(E_{\mathrm{therm}}\) totals.
 ///
 /// Method-agnostic electronic-DOF propagation on `cpu/linalg` matrices: the
@@ -262,8 +260,7 @@ class Cpmd {
 /// The thermostat members are honoured exactly as in `Cpmd` (same Nosé–Hoover
 /// half-steps); with real-valued inputs the complex propagator reproduces
 /// `Cpmd` exactly (Γ-limit solver identity, unit-pinned). The GPW consumer
-/// engages one thermostatted instance per (k, σ) channel
-/// (`regressions/dynamics/car-parrinello`).
+/// engages one thermostatted instance per (k, σ) channel.
 class CpmdCplx {
   public:
     /// @brief Construct with the fictitious electronic mass.

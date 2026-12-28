@@ -59,7 +59,7 @@ void set_wall_total_Q(cpu::Frame& f, double QL, double QR) {
 
 TEST(CapacitanceChargeFluctuation,
      LaunchAccumulatesMomentsAndPublishesCapacitances) {
-    // Pin series (REFERENCE.md / literature formula):
+    // Pin series (literature formula):
     // Q_L samples: {0.4, 0.6, 0.4, 0.6} e at T=300 K, ΔΨ=1 V
     // ⟨Q⟩=0.5, Var=0.01, C_diff=0.01/(kB·300), C_int=0.5
     constexpr double T = 300.0;

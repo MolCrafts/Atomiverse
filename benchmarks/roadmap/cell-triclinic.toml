@@ -1,7 +1,0 @@
-chapter = "optimization.md"
-label = "Variable-cell (triclinic)"
-scope = "Zero-target symmetric strain with affine atomic remapping and a per-component cap."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public Python Minimize replay against OpenMM and analytic derivatives in regressions/minimizer/triclinic-cell-relax. Paired timing in benchmarks/compare/triclinic-relax."

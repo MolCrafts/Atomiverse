@@ -9,17 +9,18 @@ repos:
     hooks:
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
-        # Raw oracle evidence stays exactly as the external code wrote it.
-        exclude: &raw-evidence '^(tools/.+_oracle/(inputs|outputs)/|regressions/)'
+        # Input files of other programs stay as they are.
+        exclude: &data '^(tests/data/|benchmarks/perf/md/gaff_fragment)'
       - id: end-of-file-fixer
-        exclude: *raw-evidence
+        exclude: *data
       - id: check-yaml
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=1024]
+        exclude: ^tests/data/reference/
       - id: mixed-line-ending
         args: [--fix=lf]
-        exclude: *raw-evidence
+        exclude: *data
 
   - repo: https://github.com/pre-commit/mirrors-clang-format
     rev: dd18dad857d6133e90bbe478f4f2f22ec0030269
@@ -34,13 +35,12 @@ repos:
       # Syntax errors, undefined names, unused imports and variables.
       - id: ruff-check
         args: [--isolated, --select, "E9,F"]
-        exclude: *raw-evidence
 
   - repo: local
     hooks:
       - id: program-names
         name: no program names or notices in the source
-        entry: tools/check_program_names.py
+        entry: .github/check_program_names.py
         language: script
         files: ^(src|include|python/src)/
       - id: roadmap

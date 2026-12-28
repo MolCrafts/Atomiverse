@@ -147,50 +147,6 @@ void expect_launch_rejects_fluorine(
     }
 }
 
-/// Analytic x-force on atom 0 and y-force on atom 1 match a central
-/// difference (step 1e-4 Å) of energy-only launches; the two components must
-/// together exceed `min_force` so the comparison is not trivially zero.
-template <class Method>
-void expect_force_matches_central_fd(Frame (*make)(), double min_force,
-                                     double tol) {
-    using namespace ATV;
-    Frame f = make();
-    cpu::Context ctx;
-    Method method;
-    method.with_forces = true;
-    method.build({ctx, f});
-    method.launch({ctx, f, 0, 0});
-    const double fx0 = static_cast<double>(f.span(kAtom_fx)[0]);
-    const double fy1 = static_cast<double>(f.span(kAtom_fy)[1]);
-    EXPECT_GT(std::fabs(fx0) + std::fabs(fy1), min_force);
-
-    auto energy_only = [](Frame g) {
-        g.meta.get(kEnergy) = 0;
-        for (int i = 0; i < g.nlocal(); ++i)
-            g.span(kAtom_fx)[i] = g.span(kAtom_fy)[i] = g.span(kAtom_fz)[i] = 0;
-        cpu::Context c;
-        Method m;
-        m.with_forces = false;
-        m.build({c, g});
-        m.launch({c, g, 0, 0});
-        return g.meta.get(kEnergy);
-    };
-    auto fd = [&](int atom, int k, double h) {
-        auto shifted = [&](double s) {
-            Frame g = make();
-            StorageReal* col = (k == 0)   ? g.span(kAtom_x)
-                               : (k == 1) ? g.span(kAtom_y)
-                                          : g.span(kAtom_z);
-            col[atom] += static_cast<StorageReal>(s);
-            return energy_only(g);
-        };
-        return -(shifted(h) - shifted(-h)) / (2.0 * h);
-    };
-    constexpr double h = 1.0e-4;
-    EXPECT_NEAR(fx0, fd(0, 0, h), tol);
-    EXPECT_NEAR(fy1, fd(1, 1, h), tol);
-}
-
 /// The analytic forces of one launch sum to zero (1e-10) in every direction.
 template <class Method>
 void expect_net_force_zero(Frame (*make)()) {

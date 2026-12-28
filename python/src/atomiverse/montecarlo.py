@@ -145,9 +145,7 @@ rules only through the *activity* z (a letter clash: the ``z`` argument of
 of a free particle of mass m at temperature T in the run unit system; it is what
 carries the "per unit volume" in z. For an ideal gas z *is* the number
 density, so ``mu = k_B T ln(z Lambda**3)`` converts a target density into
-the argument to pass. This is the convention of Frenkel & Smit eq. (5.6.9)
-and of ``regressions/mc/metropolis/REFERENCE.md``, which pins <N>(z) against
-the Mayer activity expansion using exactly this relation.
+the argument to pass. This is the convention of Frenkel & Smit eq. (5.6.9).
 
 Because ``GCMC(T, mu, m, seed)`` builds ``Lambda`` from its ``m``, the
 ``InsertDeleteMove(type, atomic_number, m)`` that actually stamps atoms into
@@ -233,10 +231,6 @@ receives a freshly enumerated rate vector on each step. CUDA requires a
 fixed ``StateTransitions`` table. It builds cumulative rates per state in
 ``set_event`` and selects each channel by prefix search. Use ``run_history``
 on CUDA to collect every transition for a single trajectory.
-
-The quantitative ensemble physics is pinned in ``regressions/mc/`` —
-``npt_lj`` for <V> and its exact NPT width, ``gcmc_lj`` for <N>(z) against
-the Mayer activity expansion.
 """
 
 from __future__ import annotations

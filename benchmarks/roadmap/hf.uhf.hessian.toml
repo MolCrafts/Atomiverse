@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "UHF analytic Hessian"
-scope = "Independent live CPHF Hessian rows not migrated."
-rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "Independent live CPHF Hessian rows not migrated."

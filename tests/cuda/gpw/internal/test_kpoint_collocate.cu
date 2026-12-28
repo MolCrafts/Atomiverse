@@ -4,8 +4,7 @@
 ///        `collocate_density_k`.
 ///
 /// Fragment-level only (not full SCF): build χ^k on a small H₂ grid, fixed
-/// P_k, compare device ρ to host oracle pointwise. Energy dual-gate lives
-/// in regressions/gpw/cuda-gpw-kpoint-device-collocate.
+/// P_k, compare device ρ to host oracle pointwise.
 #include "atomiverse/cpu/gpw/gaussian_basis.h"
 #include "atomiverse/cpu/gpw/gpw_solver.h"
 #include "atomiverse/cpu/gpw/gth_potential.h"

@@ -1,7 +1,5 @@
 # Thomas–Fermi electrode metallicity
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 **Thomas–Fermi (TF) electrode metallicity** gives constant-potential electrodes
 a finite screening length \(l_{\mathrm{TF}}\): it hardens the diagonal of the
 Gaussian electrode elastance so the metal is imperfect, lowering the induced
@@ -25,7 +23,7 @@ capacitance with a global site density, and
 [`voronoi-volume-tf`](#voronoi-volume-tf) pins the Voronoi tessellation and the
 per-site-volume form.
 
-Case: `ctest -R '^md/thomas-fermi$'` — sources and oracle record in [`regressions/md/thomas-fermi/`](../../../regressions/md/thomas-fermi/). One section of the case per `##` heading below: `atv_regressions --case md/thomas-fermi --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/thomas-fermi/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/thomas-fermi).
 
 ## Physics
 
@@ -245,9 +243,6 @@ continuum; the gate is the MetalWalls pin).
 module load buildenv-gcc/2026.03-mpich
 export LD_LIBRARY_PATH="$LIBRARY_PATH:$LD_LIBRARY_PATH"
 cd /tmp/tf && mpirun -n 1 /path/to/metalwalls/mw      # -> total_charges.out
-
-# truncation diagnosis (needs numpy + scipy)
-python3 tools/metalwalls_oracle/inputs/metalwalls/thomas-fermi-electrode/tf_lattice_convergence.py
 ```
 
 ### Performance

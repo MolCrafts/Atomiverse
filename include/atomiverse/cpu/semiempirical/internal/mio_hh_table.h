@@ -8,9 +8,6 @@
 /// Bohr grid, the 5th-order taper past the last point, and the cubic /
 /// 5th-order repulsive spline. Methods differ in what they do with H⁰/S (SCC or
 /// not) — never in how the parameters are read.
-///
-/// Checked by `regressions/semiempirical/dftb2/` (SCC) and
-/// `regressions/semiempirical/dftb0/` (non-SCC).
 #pragma once
 
 #include <algorithm>

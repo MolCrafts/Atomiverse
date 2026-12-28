@@ -24,13 +24,13 @@ rules, `docs/developer/project-contract.md` the full recipe.
 
 3. **Point at molpy.** Keep `ATV_MOLPY_PATH` (default `../molpy`) on one
    checkout for both `molcxx/` and the `molpy/` wheel.
-4. **Send full builds to a batch job.** Use `tools/cpu_job.sh`, configured
+4. **Send full builds to a batch job.** Use `.agents/skills/atomiverse-cluster/cpu_job.sh`, configured
    by `ATV_CMAKE_FLAGS`, `ATV_TARGETS` and `ATV_CTEST_RE` (knobs in its
    header); never write a new script per task.
 5. **Run CUDA work on a GPU host.** Either the GH200 batch path,
-   `tools/gpu_job.sh` with the same knobs (it loads
+   `.agents/skills/atomiverse-cluster/gpu_job.sh` with the same knobs (it loads
    `GPU/buildenv-gcccuda/2026.03-cu13.0`), or a long-lived devbox through
-   `tools/devbox/atv_devbox.py`: `sync NAME`, then
+   `benchmarks/framework/devbox/atv_devbox.py`: `sync NAME`, then
    `run NAME [--gpu-lock] -- cmake --workflow --preset cuda-unit`
    (`--gpu-lock` serializes GPU use on a shared box; `pull NAME REMOTE_REL
    LOCAL` copies results back). For timing and Nsight work, prefer

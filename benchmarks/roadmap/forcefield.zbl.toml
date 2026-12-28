@@ -1,7 +1,0 @@
-chapter = "force-fields.md"
-label = "ZBL screened nuclear repulsion"
-scope = "Local MD and Evaluate using atoms.atomic_number and a smooth two-radius switch."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "LAMMPS 20250722 energy, forces and virials in regressions/forcefield/zbl. Public replay and periodic mixture comparison in benchmarks/compare/zbl."

@@ -1,7 +1,5 @@
 # Car–Parrinello molecular dynamics
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Car–Parrinello molecular dynamics (CPMD; Car & Parrinello, *PRL* **55**, 2471
 (1985); Marx & Hutter, *Ab Initio Molecular Dynamics*, CUP 2009, §2.4–2.5)
 treats the occupied orbitals as classical fictitious degrees of freedom with
@@ -31,7 +29,7 @@ closed-shell Γ GPW (H₂O), Γ-UKS GPW (O₂ triplet), multi-k RKS and UKS GPW
 `cpmd-thermostat-kpoints` section (multi-k RKS CP with the electronic
 thermostat per k channel; oracle record in the case `REFERENCE.md`).
 
-Case: `ctest -R '^dynamics/car-parrinello$'` — sources and oracle record in [`regressions/dynamics/car-parrinello/`](../../../regressions/dynamics/car-parrinello/). One section of the case per `##` heading below: `atv_regressions --case dynamics/car-parrinello --section <name>`.
+Record of the comparison with the reference program: [`regressions/dynamics/car-parrinello/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/car-parrinello).
 
 ## Theory and common API
 
@@ -712,7 +710,6 @@ no unit test in the tree.
 
 ## cpmd-uks-thermostat-kpoints — Multi-k UKS CPMD with electronic Nosé–Hoover, H₂ {#cpmd-uks-thermostat-kpoints}
 
-*No section of the case runs this variant.*
 
 The [cpmd-uks-kpoints](#cpmd-uks-kpoints) (dual-spin Bloch CP) ×
 `cpmd-thermostat-kpoints` (multi-k electronic NH) combination: one

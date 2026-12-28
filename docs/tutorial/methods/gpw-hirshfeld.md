@@ -1,7 +1,5 @@
 # GPW Hirshfeld-scaled MBD@rsSCS
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Hirshfeld volume ratios \(v_A = V_A/V_A^{\mathrm{free}}\), partitioned from the
 converged GPW valence density, rescale the free-atom polarizabilities, \(C_6\)
 coefficients and van der Waals radii of the Tkatchenko–Scheffler family before
@@ -24,7 +22,7 @@ force and stress sections `gpw-hirshfeld-forces`,
 `gpw-hirshfeld-kpoint-forces` and `gpw-hirshfeld-kpoint-stress`, whose oracle
 record lives in the case `REFERENCE.md`.
 
-Case: `ctest -R '^gpw/hirshfeld$'` — sources and oracle record in [`regressions/gpw/hirshfeld/`](../../../regressions/gpw/hirshfeld/). One section of the case per `##` heading below: `atv_regressions --case gpw/hirshfeld --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/hirshfeld/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/hirshfeld).
 
 ## Common setup
 

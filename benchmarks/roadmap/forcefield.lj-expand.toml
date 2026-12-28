@@ -1,7 +1,0 @@
-chapter = "force-fields.md"
-label = "Expanded Lennard-Jones (lj/expand)"
-scope = "Single-type signed displacement, physical cutoff and optional energy shift in local Evaluate and MD."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "LAMMPS 20250722 dimers in regressions/forcefield/lj-expand and liquid in benchmarks/compare/lj-expand."

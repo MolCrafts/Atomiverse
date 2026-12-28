@@ -1,7 +1,5 @@
 # Molecular SCF properties
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Properties of a converged molecular mean-field determinant are computed by
 companion types that bind a concrete method rather than by members of it:
 `cpu::scf::WannierCenters::compute(rhf.result_handle(), frame)` localizes the
@@ -14,7 +12,7 @@ All sections run on CPU. Besides the two documented below, the case carries
 (H₂O RHF/6-31G* Löwdin population and MK/CHELPG ESP charges), whose oracle
 records live in the case `REFERENCE.md`.
 
-Case: `ctest -R '^scf/properties$'` — sources and oracle record in [`regressions/scf/properties/`](../../../regressions/scf/properties/). One section of the case per `##` heading below: `atv_regressions --case scf/properties --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/properties/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/properties).
 
 ## Common setup
 

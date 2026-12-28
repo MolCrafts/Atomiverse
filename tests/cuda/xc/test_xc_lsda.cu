@@ -88,7 +88,7 @@ struct EnergyCase {
 } // namespace
 
 TEST(XcLsda, XcLsdaGridMatchesLibxcAtVacuumBoundary) {
-    // PySCF 2.15.1 / libxc 7.2.2, regressions/scf/rks/water_lsda.json.
+    // PySCF 2.15.1 / libxc 7.2.2.
     const double rho[] = {1e-16, 1e-15, 1e-14};
     const double potential[] = {0, -8.805361364697336e-06,
                                 -4.008572357053007e-05};

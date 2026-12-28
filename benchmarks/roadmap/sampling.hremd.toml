@@ -1,7 +1,0 @@
-chapter = "sampling.md"
-label = "Hamiltonian replica exchange"
-scope = "Harmonic distance ladders at fixed temperature with slot-zero coordinates and receiving potential energy."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public Python replay against canonical quadrature in regressions/path/replica-exchange."

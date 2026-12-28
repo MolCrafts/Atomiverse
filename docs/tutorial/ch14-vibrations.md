@@ -352,7 +352,7 @@ int main() {
 
 ### Replaying the oxygen spring example
 
-For a fixed-geometry check, use the [standalone Hessian client](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#finite-differences-and-projected-modes-harmonic-bonds)
+For a fixed-geometry check, use the [standalone Hessian client](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/vibrations/REFERENCE.md#finite-differences-and-projected-modes-harmonic-bonds)
 built as `fd_gpu`. It calls `ATV::cuda::vib::Hessian(350, 2.5, 3, 2)` for
 triplet oxygen at 350 K and 2.5 bar. The two sites are 1.25 Å apart.
 The zero-rest-length spring has curvature 4 eV/Å².
@@ -540,7 +540,7 @@ contribution even with no internal modes.
 | CH₄ IPEA FD Hessian of analytic \(G\) vs xtb 6.7.1 IPEA `--hess` | `ipea-xtb-analytic-hessian` | ω pin; see REFERENCE |
 | Ar₂ stretch vs the closed-form LJ well curvature, and the ZPE closed form | [`python/tests/test_vib.py`](https://github.com/MolCrafts/Atomiverse/blob/master/python/tests/test_vib.py) | 1e-3 relative; 1e-9 Hartree |
 | Force-accumulator zeroing across the 6N displacement passes (unit) | [`tests/cpu/vibration/test_hessian_zeroing.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/vibration/test_hessian_zeroing.cpp) | exact |
-| [RRHO corrections on quadratic springs](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/response/vibrations/REFERENCE.md#rrho-corrections-on-quadratic-springs) vs PySCF 2.15.1 | `check_rrho.py` | 1e-9 relative, exact zeros |
+| [RRHO corrections on quadratic springs](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/vibrations/REFERENCE.md#rrho-corrections-on-quadratic-springs) vs PySCF 2.15.1 | `check_rrho.py` | 1e-9 relative, exact zeros |
 
 ## Questions for reflection
 

@@ -176,7 +176,7 @@ and order 4. Use a positive order. The GPU tolerance has a floor of 64 times the
 integration precision’s machine epsilon. A failed projection raises a
 constraint error when the driver retrieves the result. For a complete
 force-free example with input, see
-[`client.cpp`](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/dynamics/lincs)
+[`client.cpp`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/lincs)
 and the replay instructions in its `REFERENCE.md`.
 
 ## SETTLE for rigid water

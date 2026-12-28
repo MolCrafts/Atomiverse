@@ -1,7 +1,0 @@
-chapter = "electrodes.md"
-label = "Prescribed electrode charges in Python"
-scope = "Local Python MD with ConstPotBO, fixed group totals, site charges, floating potentials, voltage and solve residual."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Gaussian closed forms and moving-ion replay in regressions/md/constant-charge. No live benchmark row."

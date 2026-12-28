@@ -3,8 +3,7 @@
 ///        (cpu/scf/internal/density_fitting.h): the spherical auxiliary
 ///        metric against externally pinned PySCF values, metric whitening
 ///        algebra, and the fitted J/K math on H2/STO-3G — all single
-///        calls, NO converged SCF (the H2O/def2-TZVP end-to-end double
-///        gate lives in regressions/scf/rhf/).
+///        calls, NO converged SCF.
 ///
 /// Oracle: PySCF 2.14.0. Every pinned number below records the generating
 /// command in the adjacent comment.

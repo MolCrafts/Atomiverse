@@ -11,7 +11,7 @@
 ///   b = gto.basis.load("aug-cc-pvdz", "O")     # per element
 ///
 /// General contractions (multi-column blocks, e.g. the cc-pVDZ s block) are
-/// split into one ContractedShell per column by tools/gen_basis_data.py;
+/// split into one ContractedShell per column;
 /// the l sequences / shell counts below are pinned AFTER that split (the
 /// spanned AO space is identical).
 

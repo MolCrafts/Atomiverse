@@ -1,7 +1,5 @@
 # Extended-Lagrangian BOMD (XL-BOMD)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Extended-Lagrangian Born–Oppenheimer MD propagates an auxiliary AO density
 matrix alongside the nuclei and uses it, instead of the last converged density,
 as the electronic starting point at every MD step. The auxiliary density is a
@@ -29,7 +27,7 @@ documented without a running section. The case also carries a
 shadow-density stress on periodic H₂, CP2K-anchored), whose oracle record is in
 the case `REFERENCE.md`. CPU only.
 
-Case: `ctest -R '^dynamics/xl-bomd$'` — sources and oracle record in [`regressions/dynamics/xl-bomd/`](../../../regressions/dynamics/xl-bomd/). One section of the case per `##` heading below: `atv_regressions --case dynamics/xl-bomd --section <name>`.
+Record of the comparison with the reference program: [`regressions/dynamics/xl-bomd/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/xl-bomd).
 
 ## Theory
 
@@ -610,7 +608,6 @@ as a low-budget stand-in for one-shot KS, same H₂O / PBE / DZVP-MOLOPT-GTH /
 
 ## xl-bomd-linearized-kpoints — Zero-SCF linearized XL-BOMD on the k path, periodic H₂ NVE {#xl-bomd-linearized-kpoints}
 
-*No section of the case runs this variant.*
 
 ### Summary
 
@@ -713,7 +710,6 @@ Fair wall (same host, OMP=8, single rank):
 
 ## xl-bomd-linearized-uks — Zero-SCF linearized XL-BOMD on Γ-UKS, O₂ triplet NVE {#xl-bomd-linearized-uks}
 
-*No section of the case runs this variant.*
 
 ### Summary
 
@@ -791,7 +787,6 @@ host, 8 threads; ≤60 s budget).
 
 ## xl-bomd-uks-kpoints — SCF-converged multi-k UKS XL-BOMD, periodic H₂ NVE {#xl-bomd-uks-kpoints}
 
-*No section of the case runs this variant.*
 
 ### Summary
 

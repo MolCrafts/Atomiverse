@@ -1,7 +1,0 @@
-chapter = "dft.md"
-label = "PW restricted MP1 Gamma phonons"
-scope = "Si2 and fcc Al2 free energies, Gamma force constants and optical modes with Gaussian controls against QE 7.6."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Archived pw.x and ph.x comparison in regressions/response/dfpt/mp_gamma.py. Spin and finite-q MP remain open."

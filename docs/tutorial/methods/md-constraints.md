@@ -1,7 +1,5 @@
 # Rigid water and virtual sites
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Rigid-water models need massless charge sites (the TIP4P M site, the TIP5P lone
 pairs) whose positions follow the parent atoms and whose forces are projected
 back onto those parents (Feenstra partition) so that total force and torque on
@@ -22,7 +20,7 @@ sections; this page documents the two TIP4P / TIP5P sections, which pin the same
 two-water TIP4P single point (energy and parent forces) through the two routes.
 CPU only.
 
-Case: `ctest -R '^md/constraints$'` — sources and oracle record in [`regressions/md/constraints/`](../../../regressions/md/constraints/). One section of the case per `##` heading below: `atv_regressions --case md/constraints --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/constraints/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constraints).
 
 ## Common setup
 
@@ -172,7 +170,7 @@ O/H.
 const double alpha = cpu::md::VirtualSites::tip4p_alpha(qdist, r_oh, theta);
 
 // Frame: 8 atoms O H H M × 2; tags 1..8; bonds O–H, O–M + angle H–O–H;
-// special list — see regressions/md/constraints/virtual-site-multi-topology.cpp
+// special list
 cpu::md::VirtualSites vs;
 vs.add_weighted3(/*M=*/4, /*O=*/1, /*H1=*/2, /*H2=*/3, alpha);
 vs.add_weighted3(/*M=*/8, /*O=*/5, /*H1=*/6, /*H2=*/7, alpha);
@@ -329,8 +327,7 @@ are \(t{+}1\), \(t{+}2\)).
 
 ```cpp
 // Classic TIP4P; types 0=O, 1=H. 6-atom dimer Frame with type/mass/charge/tag,
-// O–H bonds + H–O–H angles and special list —
-// see regressions/md/constraints/four-site-tip4p-foothold.cpp
+// O–H bonds + H–O–H angles and special list
 cpu::PairLJCutTip4pCut tip4p(/*type_O=*/0, /*type_H=*/1, qdist, r_oh, theta,
                              eps, sigma, cut, cut);
 tip4p.set_special_bonds(0.0, 0.0, 0.0);

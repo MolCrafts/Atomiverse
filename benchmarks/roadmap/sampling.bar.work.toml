@@ -1,9 +1,0 @@
-chapter = "sampling.md"
-label = "Bidirectional endpoint work records"
-scope = "Fixed-topology dimer and 25,000 two-type harmonic dimers at 300 K. Endpoint energies and signed reduced work in both directions."
-rows = ["sampling.bar.harmonic", "sampling.bar.bulk"]
-cpu_rows = ["sampling.bar.harmonic", "sampling.bar.bulk"]
-cuda_rows = ["sampling.bar.harmonic", "sampling.bar.bulk"]
-cpu = "implemented"
-cuda = "implemented"
-reason = "The benchmark checks endpoint measurements. BAR estimation belongs to external analysis."

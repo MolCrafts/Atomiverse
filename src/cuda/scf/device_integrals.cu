@@ -1143,7 +1143,7 @@ __global__ void __launch_bounds__(256, 2)
             shell_alpha[j * n_prim + k % n_prim], shell_centers + 3 * j);
     };
     // Reserve 1/16 of each exponent to absorb a possible p factor.
-    // See regressions/scf/mp2/REFERENCE.md for the AM-GM bound.
+    // The bound is the AM-GM inequality.
     const auto shell_bound = [&](int shell) {
         for (int d = 0; d < 3; ++d)
             if (!(fabs(shell_centers[3 * shell + d]) <= 1e10))

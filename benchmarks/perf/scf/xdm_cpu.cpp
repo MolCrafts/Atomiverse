@@ -1,4 +1,3 @@
-#include "../../../tools/postg_oracle/atom_input.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
@@ -6,21 +5,41 @@
 #endif
 #include "water_chain.h"
 #include <chrono>
+#include <fstream>
 
 namespace {
 using namespace atv_perf;
 using namespace ATV::cpu::scf;
+/// Two free atoms, H then O: Z, volume, polarizability and the number of rows,
+/// then the density spline as four coefficients a row.
+std::vector<XDM::Reference> read_atoms(const std::string& path) {
+    std::ifstream input(path);
+    input.exceptions(std::ios::badbit | std::ios::failbit);
+    std::vector<XDM::Reference> refs(2);
+    for (auto& ref : refs) {
+        int count;
+        input >> ref.z >> ref.volume >> ref.alpha >> count;
+        if (count != (ref.z == 1 ? 201 : 401))
+            throw std::invalid_argument(
+                "unexpected size of the density spline");
+        ref.spline.resize(count);
+        for (auto& row : ref.spline)
+            for (double& v : row)
+                input >> v;
+    }
+    return refs;
+}
 template <class Model>
 void measure_xdm(Session& s) {
     const auto file = s.param("atoms", "");
     if (file.empty())
-        throw UsageError("supply --param atoms=PATH from "
-                         "tools/postg_oracle/export_atoms.f90");
+        throw UsageError("supply --param atoms=PATH, the free-atom densities "
+                         "(format: read_atoms in xdm_cpu.cpp)");
     const int waters = s.size(4);
     if (waters < 1 || waters > 65535 / 7)
         throw UsageError("--size must be positive with at most 65535 AOs");
     auto frame = water_chain::make(waters);
-    Model model(BasisSet::STO3G, 0.754, 1.102, postg_oracle::read_atoms(file));
+    Model model(BasisSet::STO3G, 0.754, 1.102, read_atoms(file));
     const auto start = std::chrono::steady_clock::now();
     // Five occupied Löwdin orbitals per monomer avoid an O(K^4) ERI store.
     const ShellList shells(AtomList(frame), BasisSet::STO3G);

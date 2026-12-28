@@ -6,7 +6,7 @@ the output of another program. Reference numbers belong to the unit tests in
 `tests/` and `python/tests/`.
 
 ```sh
-python3 tools/check.py regressions   # builds what is needed
+python3 .github/check.py regressions   # builds what is needed
 python -m pytest regressions         # with atomiverse installed
 ```
 
@@ -42,6 +42,3 @@ A new file needs a principle that is not in the table.
   statistical error. Never widen it until a method passes.
 - A row fits in a few seconds on one core. Take the smallest system that shows the effect.
 - The start is away from every minimum and symmetry, where a wrong force would be zero too.
-
-The directories beside these files are the archive of the removed C++ runner. They are
-neither built nor run. Each one goes away once its reference values are in the unit tests.

@@ -2,7 +2,6 @@
 /// @brief Static DFTB 3ob-3-1 SK tables for organic H/C/N/O (SCC-DFTB2 path).
 ///
 /// **GENERATED** — do not edit by hand.
-/// Regenerate: python3 tools/gen_dftb_3ob_tables.py --out include/atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h
 ///
 /// Transcribed offline from DFTB.org 3ob-3-1 `.skf` files (CC-BY-SA 4.0;
 /// Gaus, Goez, Elstner, J. Chem. Theory Comput. 2013, 9, 338–354;

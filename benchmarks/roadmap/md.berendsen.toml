@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Berendsen barostat"
-scope = "Constant isotropic pressure with VelocityVerlet and shifted Lennard-Jones interactions in orthorhombic cells."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public CPU histories against LAMMPS in regressions/md/berendsen. The liquid timing client in benchmarks/compare/berendsen runs separately from scientific rows."

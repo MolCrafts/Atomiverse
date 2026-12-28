@@ -112,8 +112,7 @@ def test_run_returns_control_result_and_mutates_same_frame(argon_frame: object) 
 
 # ── Ar LJ parameters, shared by every case below ────────────────────
 #
-# Identical to regressions/minimizer/geometry, fire_lj_dimer and
-# cell_lj_pressure: eps = 0.0104 eV, sigma = 3.4 A, r_c = 2.5 sigma.
+# eps = 0.0104 eV, sigma = 3.4 A, r_c = 2.5 sigma.
 
 _EPS: float = 0.0104  # [eV]
 _SIGMA: float = 3.4  # [A]
@@ -123,14 +122,13 @@ _MASS_AR: float = 39.948  # [amu]
 _Z_AR: int = 18
 
 #: HARD-CODED GOLDEN — analytic minimum of the 12-6 Lennard-Jones pair
-#: potential, r* = 2^(1/6) sigma. Not measured here; see
-#: regressions/minimizer/geometry/REFERENCE.md ("Analytic LJ minimum").
+#: potential, r* = 2^(1/6) sigma. Not measured here.
 _R_STAR: float = 2.0 ** (1.0 / 6.0) * _SIGMA  # 3.816371 A
 
-#: Isolation cell for the dimer cases: 40 A, as in both dimer regressions.
+#: Isolation cell for the dimer cases: 40 A.
 _DIMER_BOX: float = 40.0  # [A]
 
-#: Geometry tolerance on r*, from reg_lj_dimer.cpp / reg_fire_lj_dimer.cpp
+#: Geometry tolerance on r*
 #: (`std::fabs(r - r_star) < 0.01`).
 _R_TOL: float = 0.01  # [A]
 
@@ -202,8 +200,7 @@ def _lj_dimer_minimize(optimizer: object, criterion: object) -> Minimize:
 def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     """Polak-Ribiere+ CG drives a stretched Ar dimer onto r* = 2^(1/6) sigma.
 
-    Recipe and gates are regressions/minimizer/geometry (the LBFGS twin):
-    start at 1.2 r*, |r - r*| < 0.01 A, and the run must stop because the
+    Start at 1.2 r*, |r - r*| < 0.01 A, and the run must stop because the
     criterion said so — ``force_converged`` — not because the iteration
     budget ran out. CG's convergence tolerances are NOT its constructor's
     business (cpu/minimize/cg.h:53-56): they live on ForceConverged, which
@@ -234,7 +231,7 @@ def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
 )
 def test_lbfgs_keeps_stationary_dimer_at_roundoff(device) -> None:
-    """Exact minimum from regressions/minimizer/lbfgs-stationary-roundoff."""
+    """A dimer at its exact minimum stays there."""
     frame = _dimer_frame(1.0, 20.0)
     frame.meta["units_style"] = "metal"
     frame["atoms"].insert("type_id", np.ones(2, dtype=np.uint32))
@@ -472,8 +469,7 @@ def test_cg_fixed_steps_and_fresh_history(device, alpha, initial, expected) -> N
 def test_fire_minimizes_dimer_to_rmin() -> None:
     """FIRE reaches the same analytic minimum from further out.
 
-    ``dt0`` / ``dt_max`` are the LJ retune the C++ regression mandates
-    (reg_fire_lj_dimer.cpp:30-58 and its REFERENCE.md): ASE's FIRE-1.0
+    ``dt0`` / ``dt_max`` are the LJ retune the C++ regression mandates: ASE's FIRE-1.0
     defaults assume O(1) eV/A forces, while the Ar dimer residual is
     ~1e-2 eV/A, so the pseudo-time scale is grown to keep the steps
     useful. Start at 1.5 r*, budget 2000 iterations, tolerance 1e-3 eV/A —
@@ -500,8 +496,7 @@ def test_fire_minimizes_dimer_to_rmin() -> None:
 
 # ── ac-002: variable-cell relaxation ────────────────────────────────
 #
-# Recipe verbatim from regressions/minimizer/cell-relax
-# (reg_cell_lj_pressure.cpp + REFERENCE.md): two Ar atoms 3.0 A apart in a
+# Two Ar atoms 3.0 A apart in a
 # 6.0 A cubic cell — compressed well inside the LJ minimum, so the virial
 # pressure is positive (compressive) and a P_target = 0 relaxer must
 # expand the cell.
@@ -513,8 +508,7 @@ _CELL_MAX_SCALE: float = 0.08  # cap on |s-1| per step
 _CELL_BULK_MOD: float = 0.5  # [eV/A^3] soft modulus
 _CELL_PTOL: float = 5e-4  # [eV/A^3] PressureConverged tolerance
 
-#: Pass gates of regressions/minimizer/cell-relax/REFERENCE.md
-#: ("Pass"): L1 > L0 + 0.05 A and |P1| < 5e-2 eV/A^3 — a skeleton
+#: Pass gates: L1 > L0 + 0.05 A and |P1| < 5e-2 eV/A^3 — a skeleton
 #: expansion test, deliberately NOT an EOS equilibrium (spec
 #: py-minimize-full, DECIDED 2026-08-15).
 _CELL_MIN_EXPANSION: float = 0.05  # [A]
@@ -522,7 +516,7 @@ _CELL_MAX_ABS_P: float = 5e-2  # [eV/A^3]
 
 
 def _compressed_cell_frame() -> "molpy.Frame":
-    """The cell_lj_pressure starting state: 2 Ar atoms in a 6 A cube.
+    """The starting state: 2 Ar atoms in a 6 A cube.
 
     @return A two-atom molpy.Frame under compressive virial pressure.
     """
@@ -534,7 +528,7 @@ def _pressure(frame: "molpy.Frame") -> float:
 
     ``kStress`` is the EXTENSIVE Voigt virial [eV] for every classical
     producer (core/frame_schema.h), which is why this divides by the cell
-    volume — the same formula reg_cell_lj_pressure.cpp:18-22 and
+    volume — the formula
     ``cpu::PressureConverged`` use.
 
     @param frame: Frame carrying the ``stress`` meta entry and a box.
@@ -563,8 +557,7 @@ def _cell_relax_minimize(optimizer: object, criterion: object) -> Minimize:
 def test_cell_relax_expands_compressed_cell() -> None:
     """IsotropicCellRelax expands the compressed cell and drops |P|.
 
-    Both gates are the regression's own
-    (regressions/minimizer/cell-relax/REFERENCE.md "Pass"), read off
+    Both gates are read off
     the molpy.Frame the Python facade hands back: the relaxed cell is
     written into ``frame.box`` and the virial into ``frame.meta["stress"]``
     by the same ``to_molpy`` boundary MD's NPT cases rely on.
@@ -825,7 +818,7 @@ _MD_EVALUATOR_SAMPLES: tuple[tuple[str, Callable[[], object]], ...] = (
 
 #: AM1 is compile-optional (ATV_BUILD_SEMIEMPIRICAL) and is the marquee
 #: case for the generalized dispatch: Minimize + AM1 is a real
-#: C++ capability (regressions/semiempirical/am1_water_minimize).
+#: C++ capability.
 _HAS_SEMIEMPIRICAL: bool = extension_available() and hasattr(_cpp, "AM1")
 
 
@@ -852,7 +845,6 @@ def test_minimize_accepts_md_evaluators(factory: Callable[[], object]) -> None:
 def test_minimize_accepts_am1_evaluator() -> None:
     """A semiempirical method is a legal force source for minimization.
 
-    The C++ twin is regressions/semiempirical/am1_water_minimize:
     ``Minimize`` + ``AM1`` + LBFGS. Accept-level here.
     """
     from atomiverse.semiempirical import AM1

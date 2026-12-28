@@ -116,7 +116,7 @@ atoms.insert("y", np.array([1.25, 2.45]))
 atoms.insert("z", np.array([1.1, 2.1]))
 frame["atoms"] = atoms
 
-si = UpfPseudopotential("regressions/pw/nlcc/Si.upf")
+si = UpfPseudopotential("tests/data/pw/Si_nlcc.upf")
 pw = PW(potentials=[si], ecut_ry=12, k_mesh=1, xc="PBE", ecutrho_ry=72)
 pw.fft_grid = [48] * 3
 pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-9, 250
@@ -425,8 +425,8 @@ Its valence determines the ionic charge and contribution to the electron
 count. Keep the slots with their rows when sorting atoms. If you reorder
 providers, remap the slots too. The force-field `type_id` has no effect.
 
-Run this example from the repository root with the two silicon UPFs in
-the projector case:
+Run this example from the repository root. It uses two silicon UPFs, with
+and without f projectors:
 
 ```python
 from pathlib import Path
@@ -434,9 +434,9 @@ import molpy
 import numpy as np
 from atomiverse.pw import PW, UpfPseudopotential
 
-root = Path("regressions/pw/nc-f-projectors")
+root = Path("tests/data/pw")
 providers = [UpfPseudopotential(str(root / name))
-             for name in ("Si-f.upf", "Si-no-f.upf")]
+             for name in ("Si_f.upf", "Si_no_f.upf")]
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 a = 5.43
@@ -487,29 +487,38 @@ In Python, pass `dispersion=TS(shell_tolerance_ha=1e-8)` to
 `atomiverse.pw.PW` or `atomiverse.pw.CudaPW`. The same three fields are
 read-only on the result of `run(frame)` and on `solver.last_result`.
 Without TS the correction is zero and both site lists are empty.
-From the source root, run the asymmetric silicon example with
+From the source root, run three silicon atoms without symmetry with
 
-```bash
-python regressions/pw/ts-dispersion/replay.py PW tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in
+```python
+import molpy
+import numpy as np
+from atomiverse.pw import PW, TS, UpfPseudopotential
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(
+    [[5.7, 0.3, 0.2], [0, 5.5, 0.1], [0, 0, 5.3]]
+))
+xyz = np.array([[1.4, 1.25, 1.1], [3.2, 2.45, 2.1], [2.19, 3.93, 3.72]])
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.full(3, 14, dtype=np.uint32))
+atoms.insert("mass", np.full(3, 28.0855))
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+frame["atoms"] = atoms
+
+pw = PW(potentials=[UpfPseudopotential("tests/data/pw/Si_nlcc.upf")],
+        ecut_ry=12, k_mesh=1, xc="PBE", dispersion=TS(shell_tolerance_ha=1e-8))
+pw.fft_grid = [48] * 3
+pw.smearing, pw.degauss, pw.extra_bands = "fermi_dirac", 0.02, 4
+pw.mix_beta, pw.tol, pw.max_iter = 0.25, 1e-10, 250
+forces = pw.forces(frame)
+print(pw.last_result.energy_ha, pw.last_result.ts_energy_ha, forces)
 ```
 
-Replace `PW` with `CudaPW` for the device solve.
-
-For a runnable silicon example in C++, link this C++20 program against Atomiverse
-with PW enabled and run it from the source root with the repository root
-on the compiler include path. The example reads the same asymmetric Si₃
-deck used for the [QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation).
-
-```cpp
-#include "regressions/pw/ts-dispersion/case.h"
-
-int main() {
-    char program[] = "silicon";
-    char deck[] = "tools/qe_oracle/inputs/pw-ts-dispersion/ref-ts.in";
-    char* args[] = {program, deck};
-    return replay<ATV::cpu::pw::PW>(2, args);
-}
-```
+Replace `PW` with `CudaPW` for the device solve. The
+[QE comparison](../roadmap/dft.md#3-dispersion-and-nonlocal-correlation) uses the
+same three atoms.
 
 ## Implementation outline
 
@@ -604,7 +613,7 @@ this triplet. Use `starting_magnetization(1)=1.0` in QE 7.6 to match
 that initial polarization. The result agrees within 1e-5 Ha and 1e-4 Ha/Bohr.
 With that input omitted, QE reports convergence but prints a large SCF
 force correction and misses both limits. The two archived inputs in
-`regressions/pw/empty-spin/pins/` are `pbe-mesh-polarized` and `pbe-mesh`.
+[`pw/empty-spin/pins`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin/pins) are `pbe-mesh-polarized` and `pbe-mesh`.
 The comparison covers unstrained energy and forces only.
 
 The following numerical material is retained from the source snapshot.

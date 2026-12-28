@@ -1,4 +1,0 @@
-&BANDS
- prefix='si', outdir='./tmp', filband='path{spin}', spin_component={spin},
- lsym=.false., no_overlap=.true.
-/

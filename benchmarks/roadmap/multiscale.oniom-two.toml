@@ -1,7 +1,0 @@
-chapter = "multiscale.md"
-label = "Two-layer subtractive ONIOM"
-scope = "Single-rank Evaluate with vacuum RHF and shifted Lennard-Jones with optional truncated Coulomb."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "PySCF and OpenMM term observations with closed-form composition in regressions/multiscale/oniom."

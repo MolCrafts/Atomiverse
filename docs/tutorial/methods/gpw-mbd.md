@@ -1,7 +1,5 @@
 # GPW many-body dispersion (MBD@rsSCS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Many-body dispersion with range-separated self-consistent screening
 (MBD@rsSCS) is an additive London correction on top of GPW PBE. Free-atom
 polarizabilities, \(C_6\) coefficients and van der Waals radii are screened
@@ -26,7 +24,7 @@ mutually exclusive with `d3` / `d3bj` / `d4` / `ts` / `xdm` / `vdw_df` /
 periodic energies, the Hirshfeld-scaled energy, Γ and multi-k ionic forces,
 and Γ and multi-k cell stress.
 
-Case: `ctest -R '^gpw/mbd$'` — sources and oracle record in [`regressions/gpw/mbd/`](../../../regressions/gpw/mbd/). One section of the case per `##` heading below: `atv_regressions --case gpw/mbd --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/mbd/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/mbd).
 
 ## Common setup
 

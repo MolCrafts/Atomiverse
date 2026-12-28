@@ -1,7 +1,5 @@
 # Plane-wave restricted Kohn–Sham DFT
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Spin-unpolarized periodic plane-wave Kohn–Sham DFT with norm-conserving
 pseudopotentials and Monkhorst–Pack k-point sampling. The concrete method is
 `cpu::pw::PW{std::make_shared<UpfPseudopotential>(path), ecut_ry, k_mesh, xc}` with members
@@ -27,7 +25,7 @@ max\(|F_\mathrm{cuda}-F_\mathrm{cpu}|<5\times10^{-3}\) eV/Å) and
 max\(|\sigma_\mathrm{cuda}-\sigma_\mathrm{cpu}|<5\times10^{-2}\) eV/Å³ plus
 cubic symmetry).
 
-Case: `ctest -R '^pw/rks$'` — sources and oracle record in [`regressions/pw/rks/`](../../../regressions/pw/rks/). One section of the case per `##` heading below: `atv_regressions --case pw/rks --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/rks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/rks).
 
 Roadmap: [dft.md](../../roadmap/dft.md) § Periodic DFT / plane-wave; § Periodic
 response — analytic stress. Requires `ATV_BUILD_PW=ON` (CPU build environment

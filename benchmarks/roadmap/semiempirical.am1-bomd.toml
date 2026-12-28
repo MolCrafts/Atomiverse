@@ -1,7 +1,0 @@
-chapter = "semiempirical.md"
-label = "AM1 water Born–Oppenheimer dynamics"
-scope = "Public Python MD, neutral closed-shell water, two 10 fs trajectories with matched OpenMOPAC 23.2.5 single points."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Archived Python replay and both external comparisons in regressions/semiempirical/am1/REFERENCE.md. SQM uses a different overlap convention. No live benchmark row."

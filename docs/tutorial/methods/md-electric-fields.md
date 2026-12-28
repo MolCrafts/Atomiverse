@@ -1,7 +1,5 @@
 # External electric and displacement fields
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Uniform electric fields on classical point charges, and the finite-field
 routes of electrochemical MD built on them. Every variant is a `Bias`
 Component on `cpu::md::MD` (default `md::Phase::post_force`, order +100,
@@ -28,7 +26,7 @@ See the [MD roadmap](../../roadmap/molecular-dynamics.md) for backend coverage. 
 `displacement-dfield-md` (the vacuum `FixDfield` foothold, \(\mathbf{E}\equiv
 \mathbf{D}\); `REQUIRES KSPACE MD`), which has no section on this page.
 
-Case: `ctest -R '^md/electric-fields$'` — sources and oracle record in [`regressions/md/electric-fields/`](../../../regressions/md/electric-fields/). One section of the case per `##` heading below: `atv_regressions --case md/electric-fields --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/electric-fields/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/electric-fields).
 
 ## Common setup
 
@@ -366,7 +364,7 @@ The vectors are snapshots of the last completed step in the run units.
 Keep the same frame for continuation so the signed int32 columns `ix`, `iy`
 and `iz` follow periodic crossings. Each missing image column starts at zero.
 For a wrapped initial configuration supply the image counts needed to
-recover the original positions. See the [two-charge crossing example](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/md/classical-polarization/REFERENCE.md).
+recover the original positions. See the [two-charge crossing example](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/classical-polarization/REFERENCE.md).
 
 ## finite-field-single-electrode — Finite field with a single electrode (Dufils) {#finite-field-single-electrode}
 
@@ -788,14 +786,6 @@ clear its retrieved sample without registering it again.
 | B: \(E_z + 4\pi k_e P_z\) [V/Å] | every probe | **0** (self-consistency at \(D_z=0\)) | abs ≤ **1e-13** | field tracks motion |
 | C: \(z_+, z_-\) [Å] | after 532 steps | **6.0, 4.0** (unmoved) | exact | feedback off, \(D=0\) → zero force |
 | C: \(E_z\) [V/Å] | after 532 steps | **0** (= \(D_z\)) | exact | foothold twin |
-
-Regenerate the closed-form pins and replay them from the repository root.
-Append `cuda` to the second command for the FP64 device comparison.
-
-```sh
-python3 regressions/md/electric-fields/pin_dfield.py > regressions/md/electric-fields/dfield.jsonl
-python3 regressions/md/electric-fields/check_dfield.py
-```
 
 ### Limitations
 

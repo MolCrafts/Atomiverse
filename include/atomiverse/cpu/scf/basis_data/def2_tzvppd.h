@@ -1,7 +1,7 @@
 /// @file cpu/scf/basis_data/def2_tzvppd.h
 /// @brief def2-tzvppd basis-set table (auto-generated; do not edit).
 ///
-/// Emitted by `tools/gen_basis_data.py`. Exponents and contraction coefficients
+/// Exponents and contraction coefficients
 /// are the unnormalized published values.
 ///
 /// Rappoport and Furche, JCP 133, 134105 (2010). All shells have one
@@ -11,8 +11,6 @@
 ///
 /// Supported elements: H, He, Li, Be, B, C, N, O, F, Ne, Na, Mg, Al, Si, P, S, Cl, Ar, K, Ca, Sc, Ti, V, Cr, Mn, Fe, Co, Ni, Cu, Zn, Ga, Ge, As, Se, Br, Kr, Rb, Sr, Y, Zr, Nb, Mo, Tc, Ru, Rh, Pd, Ag, Cd, In, Sn, Sb, Te, I, Xe, Cs, Ba, La, Hf, Ta, W, Re, Os, Ir, Pt, Au, Hg, Tl, Pb, Bi, Po, At, Rn.
 ///
-/// Regenerate:
-///   python tools/gen_basis_data.py def2-tzvppd def2_tzvppd H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po At Rn
 #pragma once
 
 #include <vector>

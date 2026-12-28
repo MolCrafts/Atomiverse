@@ -1,9 +1,0 @@
-chapter = "post-hf.md"
-label = "Closed-shell CASSCF energy"
-scope = "RHF with two active electrons in two spatial orbitals for H2 and water in Cartesian STO-3G."
-rows = ["casscf.sto3g.energy"]
-cpu_rows = ["casscf.sto3g.energy"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "CPU Python compares optimized total, RHF and correlation energies with live PySCF at 1e-8 Ha."

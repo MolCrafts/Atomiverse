@@ -30,10 +30,6 @@ namespace semiempirical {
 /// only. Frame energy and forces use the run units. The method reports
 /// energies in eV and entropy in units of the Boltzmann constant.
 ///
-/// Regressions: `regressions/semiempirical/gfn1-xtb/` (energy),
-/// `regressions/semiempirical/gfn1-xtb/` (forces),
-/// `regressions/semiempirical/gfn2-xtb/` (FD Hessian).
-///
 /// @code
 ///   cpu::Evaluate eval;
 ///   cpu::semiempirical::GFN1 gfn1;

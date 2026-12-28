@@ -69,8 +69,7 @@ inline void check_pins(Session& s, const Result& r, int waters) {
         if (p.waters != waters)
             continue;
         const std::string src = std::string(pyscf_pins::kVersion)
-                                + " RHF/MP2 STO-3G water chain, SCF 1e-12 "
-                                  "(scf/pin_pyscf.py)";
+                                + " RHF/MP2 STO-3G water chain, SCF 1e-12";
         s.check_oracle("pyscf_e_tot", r.e_tot, p.e_tot, kEnergyTolHa, 0.0, "Ha",
                        src);
         s.check_oracle("pyscf_e_corr", r.e_corr, p.e_corr, kEnergyTolHa, 0.0,

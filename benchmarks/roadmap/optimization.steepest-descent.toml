@@ -1,7 +1,0 @@
-chapter = "optimization.md"
-label = "Mass-weighted steepest descent"
-scope = "Public C++ and Python Minimize with optional per-atom displacement bounds and single-rank fixed atoms."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Analytic trajectories and OpenMM pins in regressions/minimizer/sd and regressions/minimizer/fixed-atom. CPU and CUDA comparisons in benchmarks/compare/sd-openmm."

@@ -131,7 +131,7 @@ constexpr int kNSteps = 5;
 // (`KSpacePME`) halves or the driver refuses to build, so both the TaskSpec
 // entries and the hand-built twin read it from here. 3.5/r_c is the LAMMPS
 // rule of thumb: erfc(3.5) ≈ 7e-7, i.e. the screened real-space pair term
-// is negligible by the cutoff (regressions/md/npt/REFERENCE.md).
+// is negligible by the cutoff.
 constexpr double kAlpha = 3.5 / kCutoff; // [1/Å]
 constexpr double kPmeSpacing = 1.0;      // [Å] target PME grid spacing
 constexpr int kPmeOrder = 6;             // B-spline interpolation order
@@ -456,8 +456,7 @@ TEST(TaskMaterializer, PlanMatchesHandBuiltMdForParrinelloRahmanNpt) {
     sim.set_integrator(
         cpu::md::ParrinelloRahmanNPT{kTinit, 0.0, 100.0, 1000.0, kDt});
     sim.build();
-    // Test materialization without running a trajectory; triclinic PR-NPT
-    // dynamics are checked by regressions/md/pr_npt_lj.
+    // Test materialization without running a trajectory.
     EXPECT_EQ(plan_signature(mat.plan()), plan_signature(sim.plan()));
 }
 
@@ -1315,8 +1314,7 @@ cpu::Frame make_h2_bomd_frame() {
 // `AM1Params` payload that drives a SinglePoint task is legal in an
 // MDTask, where it rides the categorical (`std::nullopt`) evaluator slot —
 // `set_evaluator`, which binds at md::Phase::force order 0, the same slot
-// `on(force).add(evaluator)` fills in
-// regressions/semiempirical/am1_water_bomd. Three steps: each one is a full
+// `on(force).add(evaluator)` fills. Three steps: each one is a full
 // AM1 SCF solve, and the fidelity claim needs no more than one force
 // re-evaluation to catch a materializer arm that drops the gradient flag or
 // swaps a tolerance.
@@ -1435,8 +1433,7 @@ cpu::Frame make_si2_bomd_frame() {
 // PW as an MD force source (py-pw-forces): the `PWParams` payload
 // rides the categorical (`std::nullopt`) evaluator slot — `set_evaluator`,
 // which binds at md::Phase::force order 0, the same slot
-// `on(force).add(PW{…})` fills in
-// regressions/pw/pw-bomd-h. Two steps, each one a full plane-wave SCF plus
+// `on(force).add(PW{…})` fills. Two steps, each one a full plane-wave SCF plus
 // analytic forces.
 //
 // The SCF settings are deliberately CHEAP, not converged: 2 Ry is an order
@@ -1694,7 +1691,7 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMinimizeForCg) {
 }
 
 TEST(TaskMaterializer, RunMatchesHandBuiltMinimizeForFire) {
-    // The LJ-tuned FIRE 1.0 knobs of regressions/minimizer/geometry:
+    // The LJ-tuned FIRE 1.0 knobs:
     // ASE's dt0 = 0.1 assumes O(1) forces, and an LJ residual is ≪ 1 eV/Å,
     // so the pseudo-timestep and its ceiling are raised. Both are live
     // within five iterations (dt grows after n_min accelerating steps), and
@@ -1764,9 +1761,7 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMinimizeForFire) {
     expect_frames_bitwise_equal(materialized_frame, direct_frame);
 }
 
-/// @brief Two LJ atoms 3.0 Å apart in a 6 Å cubic cell — the fixture of
-///        regressions/minimizer/cell-relax, scaled to a unit-test
-///        iteration budget.
+/// @brief Two LJ atoms 3.0 Å apart in a 6 Å cubic cell.
 ///
 /// Compressed on both counts: the pair sits inside r_min AND the cell is
 /// small enough that the virial pressure is far from zero, so an isotropic
@@ -1833,8 +1828,7 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMinimizeForIsotropicCellRelax) {
         .add(cpu::PairLJCut{kEps, kSigma, kCellRc}, 0);
     // Two of the four knobs are constructor arguments and two are public
     // members, so the twin spells the ctor first and then assigns the rest
-    // in declaration order — the shape the materializer arm has to use, and
-    // the one regressions/minimizer/cell-relax uses.
+    // in declaration order — the shape the materializer arm has to use.
     cpu::minimizer::IsotropicCellRelax cell(kCellPTarget, kCellAlpha0);
     cell.max_scale = kCellMaxScale;
     cell.bulk_mod = kCellBulkMod;

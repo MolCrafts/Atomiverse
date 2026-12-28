@@ -56,7 +56,7 @@ from the installed package) depends on this being the only copy.
 
 1. On `dev`, bump `__version__`, keep the CMake project version consistent,
    and build and test it with the `cpu-unit-all` preset and the GPU job
-   (`tools/gpu_job.sh`) before landing it.
+   (`.agents/skills/atomiverse-cluster/gpu_job.sh`) before landing it.
 2. Merge `dev` into `master` (never commit to `master` directly).
 3. Tag `master` and push the tag:
    ```bash

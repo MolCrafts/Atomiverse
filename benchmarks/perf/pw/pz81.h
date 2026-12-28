@@ -90,7 +90,6 @@ void pz81_derivatives(Session& s) {
                       "NC valence charge per replicated cell");
     if (copies == 1)
         s.check_oracle("energy", energy, spin ? -1.428805885 : -3.93508309,
-                       1e-5, 0, "Ha",
-                       "QE 7.6 regressions/pw/pz81/REFERENCE.md");
+                       1e-5, 0, "Ha", "QE 7.6");
 }
 } // namespace atv_perf

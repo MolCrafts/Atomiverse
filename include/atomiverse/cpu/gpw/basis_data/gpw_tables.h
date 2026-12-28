@@ -1,7 +1,7 @@
 /// @file cpu/gpw/basis_data/gpw_tables.h
 /// @brief GTH pseudopotential + MOLOPT/PADE Gaussian-basis static data tables.
 ///
-/// GENERATED ONCE by tools/gen_gpw_tables.cpp from the published parameter
+/// GENERATED ONCE from the published parameter
 /// sets and committed as plain C++ data — nothing is parsed at build or run
 /// time. Provenance: GTH-PBE — Krack, TCA 114, 145 (2005); GTH-PADE —
 /// Goedecker-Teter-Hutter, PRB 54, 1703 (1996) / Hartwigsen et al., PRB 58,
@@ -460,8 +460,7 @@ inline constexpr GaussianBasisSetRow kBas_O_SZV_GTH_PADE_sets[] = {
 inline constexpr GaussianBasisRow kBas_O_SZV_GTH_PADE = {
     8, "O", "SZV-GTH-PADE", kBas_O_SZV_GTH_PADE_sets, 1};
 
-// C GTH-PBE-q4 — Krack, TCA 114, 145 (2005) (same record as
-// regressions/pw/d2-dispersion/ C_GTH_PBE_q4.gth).
+// C GTH-PBE-q4 — Krack, TCA 114, 145 (2005).
 //   2 2 (s p valence) → zion 4
 //   rloc=0.33847124, nexp_ppl=2, C1=-8.80367398, C2=1.33921085
 //   s: r=0.30257575 nproj=1 h00=9.62248665 p: none

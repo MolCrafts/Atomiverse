@@ -1,4 +1,4 @@
-"""Public Minimize.run checkpoints from regressions/minimizer/fire-quadratic."""
+"""Public Minimize.run checkpoints on harmonic bonds, in closed form."""
 
 import molpy
 import numpy as np

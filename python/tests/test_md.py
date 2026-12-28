@@ -522,9 +522,8 @@ class TestThermostatsAndNpt:
 
 
     #: Barostat cases need a real timestep: the 0.001 fs of the NVE smokes
-    #: advances 5 as of physical time, which no cell can respond to. The Ar
-    #: step of regressions/md/npt/pr_npt_lj.cpp is 1.0 fs; 4.0 fs
-    #: is still ~1/450 of the Ar LJ oscillation period (~1.8 ps) and buys
+    #: advances 5 as of physical time, which no cell can respond to. 4.0 fs
+    #: is ~1/450 of the Ar LJ oscillation period (~1.8 ps) and buys
     #: the same physical time in a quarter of the steps, which is what
     #: keeps these cases inside the suite's seconds-scale budget.
     _DT = 4.0 * _FS
@@ -616,7 +615,7 @@ class TestThermostatsAndNpt:
 
         The fixture lattice sits at r = sigma, compressed relative to the
         LJ minimum at 2^(1/6) sigma, so a P_target = 0 barostat has to
-        expand it — the setup of regressions/md/pr_npt_lj.
+        expand it.
         """
         volume_before = argon_frame.box.volume()
         sim = self._lj_no_integrator()
@@ -793,8 +792,7 @@ class TestThermostatsAndNpt:
 
 # ── py-coulomb-pme: charged systems ─────────────────────────────────
 #
-# Geometry and Ewald settings mirror regressions/md/npt exactly
-# (reg_npt_pme_nacl.cpp `nacl()` / `electrostatic_energy()`): 4³ = 64 ions
+# Geometry and Ewald settings: 4³ = 64 ions
 # on a rock-salt lattice with alternating (-1)^(i+j+k) site charges, so the
 # cell is neutral; nearest-neighbour spacing d = a₀/2 at the experimental
 # a₀ = 5.6402 Å; real-space cutoff 5.0 Å, deliberately below L/2 = 5.64 Å
@@ -812,8 +810,7 @@ _PME_ORDER: int = 6
 #: cases reuse the α = 3.5/r_c rule on the Ar fixture's smaller cell.
 _ARGON_ALPHA: float = 3.5 / 3.0
 
-#: HARD-CODED GOLDEN — Madelung constant of the rock-salt lattice, from
-#: regressions/md/npt/REFERENCE.md §1 (Ziman, *Principles of the
+#: HARD-CODED GOLDEN — Madelung constant of the rock-salt lattice (Ziman, *Principles of the
 #: Theory of Solids*, 2nd ed., Cambridge 1972, §2.3). Not measured here.
 _MADELUNG: float = 1.747564594633182
 
@@ -896,8 +893,7 @@ class TestCoulombPme:
         """CoulLong + KSpacePME reproduce the Madelung lattice energy.
 
         E = −½ N M k_e / d with the hard-coded constants above; tolerance
-        5e-4 relative is the PME discretization budget pinned by
-        regressions/md/npt/REFERENCE.md §1 (measured there: 3.8e-8).
+        5e-4 relative is the PME discretization budget.
         """
         from atomiverse.longrange import CoulLong, KSpacePME
 
@@ -1671,14 +1667,12 @@ class TestXyzRecorder:
 
 # ── py-am1-forces: semiempirical Born-Oppenheimer MD ────────────────
 #
-# The C++ twin is regressions/semiempirical/am1_water_bomd
-# (reg_am1_water_bomd.cpp): MD + VelocityVerlet{0.25 fs} + InitVelocity{10 K,
+# MD + VelocityVerlet{0.25 fs} + InitVelocity{10 K,
 # seed 7} + an AM1 method carrying max_iter = 300,
 # density_tol = 1e-7, energy_tol = 1e-9 — tighter than the AM1 defaults
-# because BOMD needs the force to be consistent from step to step. Those
-# five numbers are reused verbatim here; only the molecule differs.
+# because BOMD needs the force to be consistent from step to step.
 #
-# H2 instead of the C++ case's water: two atoms and two electrons is the
+# H2: two atoms and two electrons is the
 # cheapest closed-shell AM1 system, and 5 steps is a smoke, not a
 # conservation test. The bond is the experimental 0.741 Å, which is NOT
 # AM1's own H2 minimum, so there is a real force to integrate from step 0.
@@ -1764,8 +1758,7 @@ class TestAm1Bomd:
     def test_potential_energy_finite_and_bound(
         self, bomd_h2: tuple["molpy.Frame", "np.ndarray"]
     ) -> None:
-        """PE is finite and negative after the run — the same gate as
-        reg_am1_water_bomd.cpp:80-87 (a bound molecule, not a blow-up)."""
+        """PE is finite and negative after the run (a bound molecule, not a blow-up)."""
         frame, _ = bomd_h2
         energy = frame.meta["energy"]
         assert isinstance(energy, float)
@@ -1775,7 +1768,7 @@ class TestAm1Bomd:
     def test_kinetic_energy_finite_and_positive(
         self, bomd_h2: tuple["molpy.Frame", "np.ndarray"]
     ) -> None:
-        """KE is finite and non-negative (reg_am1_water_bomd.cpp:88-91):
+        """KE is finite and non-negative:
         InitVelocity seeded it, so it is strictly positive here."""
         frame, _ = bomd_h2
         kinetic = frame.meta["kinetic"]

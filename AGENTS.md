@@ -25,19 +25,19 @@ carries its stable core; the contract holds the full mechanism detail.
 |---|---|
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `core/` (the CUDA-free contract both backends share), `cpu/`, `cuda/` |
 | `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
-| `regressions/` | end-to-end checks against physical principles, one file each (`pytest regressions`); a new method is one row in `catalog.py`. The directories beside them are an archive that is not run |
-| `benchmarks/` | scientific benchmark framework (`python -m benchmarks`), native timing (`perf/`: `atv_perf` cases via `ATV_PERF_CASE`, driven by `python -m benchmarks perf\|profile`), cross-code comparisons (`compare/`); never registered with ctest; no results in git |
+| `regressions/` | end-to-end checks against physical principles, one file each (`pytest regressions`); a new method is one row in `catalog.py` |
+| `benchmarks/` | timing of Atomiverse itself (`perf/`: `atv_perf` cases via `ATV_PERF_CASE`, driven by `python -m benchmarks perf\|profile`; GPU devboxes: `--cluster`, `framework/devbox/atv_devbox.py`); no other program runs here; never registered with ctest; no results in git |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | the `atomiverse` CLI and the nanobind wheel (`python/tests/` for Python tests) |
-| `tools/` | data generators, oracle pin scripts (`tools/*_oracle/`), debug harnesses, `cpu_job.sh` / `gpu_job.sh` batch templates, GPU devboxes (`devbox/atv_devbox.py`: sync / run --gpu-lock / pull; `--cluster` of `benchmarks perf\|profile`) |
+| `.github/`, `.agents/skills/` | what a commit, a push and `master` check; task guides with the cluster job templates |
 | `cmake/AtvProductModules.cmake` | the `ATV_BUILD_<DOMAIN>` flags and module DAG |
 
 **molpy** (MolCrafts/molpy) supplies the Frame, I/O and analysis. The engine
 *measures*; molpy *analyzes and stores*. Interactive builds use the local
 checkout in `ATV_MOLPY_PATH` (default `../molpy`): the `molcxx/` bridge and
 the `molpy/` wheel must come from that same checkout. CI checks molpy out
-at `MOLPY_COMMIT` from `.github/ci.toml`; `tools/check.py` uses that commit to
+at `MOLPY_COMMIT` from `.github/ci.toml`; `.github/check.py` uses that commit to
 reproduce CI. molpy never imports Atomiverse. Capsule names come from the linked
 bridge (`molrs::frameref_capsule_name()`), are engine-private, and are never
 inferred from package names; capsule validation remains required.
@@ -45,12 +45,12 @@ inferred from package names; capsule validation remains required.
 **Implementations and other programs.** Design every implementation for this project from
 the published method; no rule asks for the algorithm, the code structure or the
 output format of another program. Other programs are numerical references only, in
-`tests/`, `regressions/`, `benchmarks/` and `tools/`. `src/`, `include/` and
+`tests/` and `benchmarks/`. `src/`, `include/` and
 `python/src/` name the method, equation or paper, never a program: no program name
 in a comment, message, identifier or file name, and no copyright line or licence
 notice. One exception: code that reads or writes another program's files keeps the name
 of that format (`cpu/io/lammps_data.h`, `load_lammps_data`), and texts elsewhere may say
-"a LAMMPS data file". `tools/check_program_names.py` (a commit hook) lists the allowed
+"a LAMMPS data file". `.github/check_program_names.py` (a commit hook) lists the allowed
 names; a new format reader is added there.
 
 ## Design preferences
@@ -219,8 +219,10 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
   output line), a literature value with citation, an analytic result, or a
   `cpu-twin` of a pinned CPU case. Never an oracle: Atomiverse's own earlier
   output, an Atomiverse-only finite difference as the sole check, a numpy
-  re-implementation, or a twin with a different Hamiltonian. `tools/*_oracle/`
-  only parses oracle output, never reimplements the algorithm.
+  re-implementation, or a twin with a different Hamiltonian. No script
+  of this repository installs or runs another program: write the number into the
+  test, with the program, its version and the input; a large table goes to
+  `tests/data/reference/*.npy` (`tests/support/reference.h`).
 - After class-layout changes, rebuild every consuming translation unit;
   mixed-layout binaries are not numerical evidence.
 - Never set `OMP_PROC_BIND` / `OMP_PLACES` when timing a BLAS-bound path
@@ -229,10 +231,10 @@ nodes. Pass `ctest --preset cpu-unit -j N` to change it for one run.
 ## Build and gates
 
 `uvx pre-commit install` once per clone. A commit, a merge included, checks its own files; a push
-runs the checks of `.github/ci.toml` that it affects (`tools/check.py cpp python regressions`,
+runs the checks of `.github/ci.toml` that it affects (`.github/check.py cpp python regressions`,
 incremental, in `build/check`). Nothing else runs before `dev`. `master` runs every
 check on every platform. Do not run the same tests by hand before a push. CUDA and
-MPI run on the GPU node through `tools/gpu_job.sh`. Format C++
+MPI run on the GPU node through `.agents/skills/atomiverse-cluster/gpu_job.sh`. Format C++
 with `clang-format -i` (`.clang-format` pins the style). Never bypass the hooks with `--no-verify`.
 A change to CUDA numerics also runs the GPU job with
 `-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
@@ -258,19 +260,15 @@ defined: `module load buildenv-gcc/2026.03-mpich`, export
 cause of `libopenblas.so.0` / `GLIBCXX` errors). Never pipe `module load`.
 CUDA builds and runs only on the aarch64 GH200 node: submit and inspect jobs
 through the public `molq` CLI within the authorized budget, reuse a running
-job, never duplicate an uncertain submission. `tools/gpu_job.sh` /
-`tools/cpu_job.sh` are parameterised templates (`ATV_CMAKE_FLAGS`,
+job, never duplicate an uncertain submission. `gpu_job.sh` /
+`cpu_job.sh` in `.agents/skills/atomiverse-cluster/` are parameterised templates (`ATV_CMAKE_FLAGS`,
 `ATV_TARGETS`, `ATV_CTEST_RE`), not one script per task.
-
-The HF scientific campaign runs through `tools/check.py benchmark-hf`
-(see `benchmarks/README.md`).
 
 ### Lists that many branches extend
 
 Two branches must never edit the same line. Add one line at its sorted place to the
 list file (`.gitattributes` names them all; a top-level Python name goes into
-`_exports.py` and `python/tests/_public_names.py`), or one new file
-`benchmarks/roadmap/<id>.toml`. Never repeat a list, and never write its count.
+`_exports.py` and `python/tests/_public_names.py`). Never repeat a list, and never write its count.
 
 ## Architecture
 
@@ -352,7 +350,7 @@ uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live p
     `molci roadmap add "<name>" --chapter <file> --section <words>` writes an empty
     dot. It stops when a similar row exists: use that row.
   - Code, tests and docs of a capability are finished? In the same commit,
-    `molci roadmap mark <id> cpu=done cuda=partial --evidence <regression folder>`.
+    `molci roadmap mark <id> cpu=done cuda=partial --evidence <test file>`.
   - `molci roadmap find <words>` prints ids and states.
     `molci roadmap verify` runs in the commit hook.
   - The map (`docs/assets/roadmap/` and the README part) is rendered on `dev` with

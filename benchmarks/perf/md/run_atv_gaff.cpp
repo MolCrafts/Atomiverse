@@ -9,7 +9,7 @@
 ///   neighbor 2.0 bin; neigh_modify delay 0 every 1 check yes
 ///   fix nvt temp 400.0 400.0 100.0; timestep 1.0
 ///
-/// General GAFF (benchmarks/compare/gaff-liquid): `--ff` may also carry `dihedral_style
+/// General GAFF: `--ff` may also carry `dihedral_style
 /// fourier` and `improper_style cvff`; `--shake` holds every bond with a
 /// hydrogen (mass < 1.1 amu) rigid like `fix shake ... m 1.008`; `--mesh K`
 /// pins a cubic K³ PPPM mesh like `kspace_modify mesh K K K`; `--settle`
@@ -251,8 +251,7 @@ int main(int argc, char** argv) {
 
     if (!args.ff.empty()) {
         const cpu::LammpsCoeffs ff = cpu::load_lammps_coeffs(args.ff);
-        // An ff without pair_style (benchmarks/compare/gaff-liquid writes none: the deck
-        // owns the cutoff) means lj/cut/coul/long at --cutoff.
+        // An ff without pair_style means lj/cut/coul/long at --cutoff.
         if (!ff.pair_style.empty() && ff.pair_style != "lj/cut/coul/long")
             throw std::runtime_error("run_atv_gaff: --ff pair_style must be "
                                      "lj/cut/coul/long, got '"
@@ -491,7 +490,7 @@ int main(int argc, char** argv) {
                         frame.meta.get(kEnergyBond),
                         frame.meta.get(kEnergyAngle),
                         frame.meta.get(kEnergyDihedral));
-            // Machine-readable line for benchmarks/compare/gaff-liquid/compare_sp.py.
+            // Machine-readable line in kcal/mol.
             std::printf("[atv] SP_KCAL total=%.14e nonbonded=%.14e "
                         "bond=%.14e angle=%.14e dihedral=%.14e "
                         "improper=%.14e\n",

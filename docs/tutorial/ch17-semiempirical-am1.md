@@ -91,7 +91,7 @@ round-off. Independent CPU/CUDA full-vector checks use executed OpenMOPAC 23.2.5
 outputs for distorted H₂O, tilted CO and NH₃, for both AM1 and RM1. The
 oracle numerical-gradient error is qualified separately from Atomiverse.
 These fixtures cover CHNO molecules; broader elements require their own
-external evidence. The [fixture record](https://github.com/MolCrafts/Atomiverse/blob/dev/tools/tb_oracle/inputs/mopac/live-23.2.5/README.md)
+external evidence. The [fixture record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/mopac/live-23.2.5/README.md)
 contains the exact inputs, outputs and oracle gradient qualification. The
 vibrational Hessian remains a finite difference of forces.
 
@@ -324,7 +324,7 @@ The first call prepares the forces. The columns give time in fs and total
 energy in eV. Halve the step and take ten steps per interval to check the
 drift over the same 10 fs. For an independent check, compare the
 potential changes and forces at each sample with OpenMOPAC 23.2.5 single
-points. The [water replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/am1/REFERENCE.md)
+points. The [water replay](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/am1/REFERENCE.md)
 uses this convention because native AM1 evaluates analytic Slater overlaps.
 AmberTools SQM uses an STO-6G expansion and gives different water forces
 even at the starting geometry. To propagate with the SQM Hamiltonian,

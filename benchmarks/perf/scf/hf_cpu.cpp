@@ -189,7 +189,7 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
             continue;
         const std::string source = std::string(pyscf_pins::kVersion)
                                    + ", same geometry/basis, SCF converged "
-                                     "to 1e-12 Ha (scf/pin_pyscf.py)";
+                                     "to 1e-12 Ha";
         // 16 STO-3G waters: SCF stopping at 1e-10 leaves ~1e-7 Ha.
         s.check_oracle("energy", outcomes.back().energy, pin.energy_ha,
                        waters >= 16 ? 1e-6 : 1e-8, 0.0, "Ha", source);

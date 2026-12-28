@@ -1,7 +1,0 @@
-chapter = "excited-states.md"
-label = "CVS TDDFT"
-scope = "One or two lowest occupied spatial orbitals to all virtuals on RKS water and formaldehyde with PBE and B3LYP in both spin channels."
-rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "PySCF 2.15.1 projection replay in regressions/scf/tddft/cvs-rew/replay.py. No live selected TDDFT adapter."

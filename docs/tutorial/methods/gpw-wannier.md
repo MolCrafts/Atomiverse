@@ -1,7 +1,5 @@
 # GPW maximally localized Wannier functions
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Marzari–Vanderbilt maximally localized Wannier functions (MLWFs) from a
 multi-k GPW calculation: overlap matrices between neighbouring \(k\) points,
 the spread functional \(\Omega\) minimized by steepest descent after a
@@ -16,7 +14,7 @@ The case runs bulk diamond Si in two sections: `periodic-wannier-gpw`
 `REFERENCE.md`). The gate is the literature geometry: valence MLWFs of a
 covalent crystal sit on the bond midpoints (Marzari & Vanderbilt 1997).
 
-Case: `ctest -R '^gpw/wannier$'` — sources and oracle record in [`regressions/gpw/wannier/`](../../../regressions/gpw/wannier/). One section of the case per `##` heading below: `atv_regressions --case gpw/wannier --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/wannier/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/wannier).
 
 ## periodic-wannier-gpw — Multi-k Marzari–Vanderbilt MLWFs, bulk Si {#periodic-wannier-gpw}
 

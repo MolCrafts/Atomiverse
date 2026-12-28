@@ -104,9 +104,9 @@ TEST(PppmAccuracy, PppmFromAccuracyMatchesLammpsInitMeshAndAlpha) {
 }
 
 TEST(PppmAccuracy, PppmFromAccuracyMatchesCgElectrolyteFinalEstimate) {
-    // regressions/forcefield/cg-electrolyte: 360 beads, 144 of them at
+    // A coarse-grained electrolyte: 360 beads, 144 of them at
     // ±q0, 9 Å cube, kspace_modify gewald 1.1 mesh 32 32 32 order p;
-    // lammps_output.txt (GH200 oracle) prints the final estimate per order
+    // LAMMPS prints the final estimate per order
     // and per real-space cutoff (coul/long 3.5, and 0.05 for the k-space
     // term).
     constexpr double q0 = 0.073389141347849185;

@@ -82,7 +82,7 @@ TEST(CartToSph, MatrixMatchesPinnedPyscfCoefficients) {
         for (int j = 0; j < 5; ++j)
             EXPECT_NEAR(d(i, j), kD[i][j], 1e-12)
                 << "d(" << i << "," << j << ")";
-    // PySCF 2.15.1, pin_rhf_high_l.py, normalized="sp".
+    // PySCF 2.15.1, normalized="sp".
     constexpr double kG[15][9] = {
         {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, -0.47308734787878, 0.0,
          0.6258357354491761},

@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Cartesian finite-difference Hessian"
-scope = "Metal units, 0.001 Å displacements. Harmonic bonds and angles, unshifted LJ, mixed exclusions and periodic Ewald."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public CPU and CUDA drivers checked against OpenMM Reference samples and analytic curvature in regressions/response/vibrations. Live benchmark rows pending."

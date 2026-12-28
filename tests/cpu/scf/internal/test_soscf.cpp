@@ -7,7 +7,6 @@
 ///        dimension-mismatch and constructor budget throws.
 ///
 /// No production-path SCF loop. Stepper tests drive single Fock builds only.
-/// Hard-case convergence lives in regressions/scf/soscf_hard_case.
 
 #include <algorithm>
 #include <cmath>

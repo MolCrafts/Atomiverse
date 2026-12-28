@@ -13,7 +13,7 @@
 /// Parameters as published in that paper's table (n, m dimensionless;
 /// eps [eV]; c dimensionless; a [Angstrom], the fcc lattice constant).
 ///
-/// Unlike the GPW tables there is no generator under tools/: these are five
+/// Unlike the GPW tables there is no generator: these are five
 /// numbers per element read off a printed table, so a generator would be a
 /// program with no second caller (docs/developer/project-contract.md: do not extract single-use code).
 #pragma once

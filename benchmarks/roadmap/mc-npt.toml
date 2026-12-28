@@ -1,7 +1,0 @@
-chapter = "sampling.md"
-label = "Isothermal-isobaric volume sampling"
-scope = "Single-rank public Python NptMC with shifted PairLJCut, translations and isotropic moves uniform in volume."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Analytic finite-N mean with second-virial correction, ideal width, volume Jacobian and final Evaluate check in regressions/mc/metropolis/npt_volume.py. No live benchmark row."

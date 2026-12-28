@@ -1,7 +1,5 @@
 # GPW Berry-phase polarization
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 King–Smith–Vanderbilt (KSV) formal polarization of a periodic insulator on the
 CPU GPW method: string meshes of k-points along each reciprocal lattice vector,
 occupied link determinants between neighbouring k-points, and the electronic
@@ -16,7 +14,7 @@ The case runs bulk diamond Si in two sections: `periodic-berry-gpw`
 literature pins; the CP2K twin supplies the fair wall. Only the UKS variant has
 a section on this page; the RKS record lives in the case `REFERENCE.md`.
 
-Case: `ctest -R '^gpw/berry-phase$'` — sources and oracle record in [`regressions/gpw/berry-phase/`](../../../regressions/gpw/berry-phase/). One section of the case per `##` heading below: `atv_regressions --case gpw/berry-phase --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/berry-phase/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/berry-phase).
 
 ## Common setup
 

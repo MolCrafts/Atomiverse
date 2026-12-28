@@ -201,7 +201,7 @@ void accumulate_atm_c9(const std::vector<int>& Z,
     // pairs in both orientations instead counts every CASE 3 triple class twice
     // (6 anchored representatives x fac0 = 1/3): on the periodic 6 A
     // water-dimer twin that inflated the ATM energy from +7.85e-7 to +6.25e-6
-    // Ha (see regressions/gpw/d3).
+    // Ha.
     for (int iatom = 0; iatom < n; ++iatom) {
         const int za = Z[iatom];
         for (int jatom = iatom; jatom < n; ++jatom) {

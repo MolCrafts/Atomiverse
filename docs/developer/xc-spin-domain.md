@@ -103,7 +103,7 @@ The published levels above used the unshifted 80 Ry H2 case from
 `51f6c53ad` with raw grid densities. The GPW density preparation added
 in `70d568fd9` changes the empty-channel operator even at fixed geometry
 and occupations. The recovered input and the comparison with the earlier
-grid evaluator are in `regressions/scf/xc_spin_domain/REFERENCE.md`.
+grid evaluator are in [`scf/xc_spin_domain`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/xc_spin_domain/REFERENCE.md).
 
 ## Projected plane-wave and prepared GPW inputs
 
@@ -126,7 +126,7 @@ GPW PBE instead clips both spins at zero, sets both to zero for a clipped
 sum at or below $10^{-10}$ and otherwise raises each to at least
 $10^4\epsilon_{\rm double}$ in bohr$^{-3}$. It keeps the original gradients
 and both prepared local potentials, including an empty channel. The
-archived `regressions/scf/xc_spin_domain/` case distinguishes this convention
+same record distinguishes this convention
 from the projected map and records the LibXC 7.2.2 endpoint comparison.
 
 ## Requirements for a future discrete extension

@@ -1,7 +1,5 @@
 # Plane-wave collinear spin-polarized Kohn–Sham
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Collinear spin-polarized plane-wave Kohn–Sham (nspin=2) on the concrete method
 `cpu::pw::PW` (and `cuda::pw::PW`): set `spin_polarized = true` and
 `multiplicity` on the method (no `*Config` bag, no factory), then
@@ -24,7 +22,7 @@ forces, stretched bond, max\(|F_\mathrm{cuda}-F_\mathrm{cpu}|<5\times10^{-3}\)
 eV/Å) and `cuda-pw-spin-stress` (LSDA Nielsen–Martin cell stress). Their oracle
 records live in the case `REFERENCE.md`.
 
-The [O₂ archive](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/pw/collinear-spin)
+The [O₂ archive](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/collinear-spin)
 contains the original case sources and reference records.
 
 Roadmap: [dft.md](../../roadmap/dft.md) §10 PW collinear spin / true collinear
@@ -92,7 +90,7 @@ when comparing metastable states.
 
 ### Hydrogen checks against Quantum ESPRESSO
 
-The [QE 7.6 records](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/empty-spin/REFERENCE.md)
+The [QE 7.6 records](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin/REFERENCE.md)
 cover atomic H for all four functionals at Γ (0.04 Ry) and on a 2 × 2 × 2
 mesh (0.025 and 0.04 Ry). The checker compares free energy, each force
 component, all six stress components, magnetization and individual
@@ -362,7 +360,6 @@ not for a ratio). `perf_exempt` (see [Oracle](#oracle)).
 
 ## pw-uks-kmesh-fe — Multi-k collinear UKS, O₂ (Monkhorst–Pack) {#pw-uks-kmesh-fe}
 
-*No section of the case runs this variant.*
 
 ### Summary
 

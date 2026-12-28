@@ -1,7 +1,0 @@
-chapter = "semiempirical.md"
-label = "Multi-k periodic DFTB2"
-scope = "Restricted insulating mio-1-1 water with Ewald charges, folded and full 3x1x1 meshes and displaced diamond on a folded 2x2x2 mesh, forces and intensive stress."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "DFTB+ 26.1 pins in regressions/semiempirical/dftb2/dftb2-k-pin.json and dftb2-carbon-energy.json with replicated-cell comparison in benchmarks/compare/dftb2-k."

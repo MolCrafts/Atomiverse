@@ -5,8 +5,7 @@
 ///        redistributed M-site force (`pair_virial_helpers.h`) and the ghost
 ///        contract.
 ///
-/// Pin: tools/metalwalls_oracle/inputs/lammps/four-site-tip4p-foothold/
-/// (units lj on the metal data file, pair_style lj/cut/tip4p/cut,
+/// Pin: LAMMPS (units lj on the metal data file, pair_style lj/cut/tip4p/cut,
 /// pair_modify shift yes). Classical MD multiplies the lj row
 /// (qqrd2e = 1), so the pin is the lj twin of the units metal run.
 /// No live LAMMPS in ctest.
@@ -44,10 +43,7 @@ constexpr double kQO = -1.04;
 constexpr double kQH = 0.52;
 
 // Offline pin — LAMMPS 30 Mar 2026 develop, units lj, shift yes,
-// thermo_modify norm no. See
-// tools/metalwalls_oracle/inputs/lammps/four-site-tip4p-foothold/log.lj
-// (the units metal run is log.metal; evdwl is identical, ecoul is
-// log.metal's divided by qqr2e = 14.399645).
+// thermo_modify norm no.
 constexpr double kPinE = 0.089967579970548813839;
 constexpr double kPinFx[6] = {
     -0.34395137810991172067,   -0.073568282871541268442,

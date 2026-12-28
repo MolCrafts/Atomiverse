@@ -696,7 +696,7 @@ TEST(XcFunctional, EvaluateXcCamB3lypDerivativesMatchFiniteDifference) {
 // ═════════════════════════════════════════════════════════════════════════
 
 TEST(BuiltinXc, EvaluateBatchRestrictedLsdaMatchesLibxcAtVacuumBoundary) {
-    // PySCF 2.15.1 / libxc 7.2.2, regressions/scf/rks/water_lsda.json.
+    // PySCF 2.15.1 / libxc 7.2.2.
     using namespace ATV::electronic;
     std::array<double, 5> half{5e-17, 5e-16, 5e-15, 0.005, 0.25};
     const double energy[] = {0, -6.612341540046649e-21, -3.009057492787764e-19,
@@ -732,7 +732,7 @@ TEST(XcFunctional, EvaluateXcPw92IgnoresGradients) {
 
 TEST(BuiltinXc, EvaluateBatchPw92MatchesLibxcAcrossSpinAndDensityLimits) {
     using namespace ATV::electronic;
-    // PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/pw92/pins.jsonl.
+    // PySCF 2.15.1 / LibXC 7.2.2.
     struct Pin {
         XcSpin spin;
         double a, b, e, va, vb;
@@ -788,7 +788,7 @@ TEST(BuiltinXc, EvaluateBatchPw92MatchesLibxcAcrossSpinAndDensityLimits) {
 
 TEST(BuiltinXc, EvaluateBatchOptB88MatchesOriginalPwLibxc) {
     using namespace ATV::electronic;
-    // PySCF 2.15.1 / LibXC 7.2.2, regressions/scf/optb88-molecular.
+    // PySCF 2.15.1 / LibXC 7.2.2.
     struct Pin {
         double a, b, ga, gb, e, va, vb, saa, sab, sbb;
     };

@@ -26,8 +26,7 @@ namespace semiempirical {
 /// `MioSketchPair`). Supported Z: 1, 6, 7, 8; any other element throws.
 ///
 /// For a homonuclear diatomic the Mulliken fluctuations vanish by symmetry, so
-/// DFTB2 reduces to DFTB0 and both give the same energy — see
-/// `regressions/semiempirical/dftb0/`. Units on the public surface:
+/// DFTB2 reduces to DFTB0 and both give the same energy. Units on the public surface:
 /// energy [eV], positions [Å], forces [eV/Å].
 ///
 /// @code

@@ -1,7 +1,5 @@
 # GPW DFT-D4 dispersion
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Grimme / Caldeweyher DFT-D4 London correction on the Γ-point GPW path, on top
 of PBE: two-body Becke–Johnson (rational) damping with EEQ2019 charges and
 periodic lattice sums, plus the optional Axilrod–Teller–Muto (ATM) three-body
@@ -31,7 +29,7 @@ forces ([gpw-d4-atm-forces](#gpw-d4-atm-forces)) and stress
 Build in the CPU environment (`module load buildenv-gcc/2026.03-mpich`, see
 `docs/developer/project-contract.md`) with `-DATV_BUILD_GPW=ON -DATV_BUILD_REGRESSIONS=ON`.
 
-Case: `ctest -R '^gpw/d4$'` — sources and oracle record in [`regressions/gpw/d4/`](../../../regressions/gpw/d4/). One section of the case per `##` heading below: `atv_regressions --case gpw/d4 --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/d4/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/d4).
 
 ## Method
 
@@ -636,7 +634,6 @@ perf_exempt (no fair QS `STRESS_TENSOR` wall on the pin host). Measured walls
 
 ## gpw-d4-kpoint-forces — multi-k two-body D4 ionic forces {#gpw-d4-kpoint-forces}
 
-*No section of the case runs this variant.*
 
 **Monkhorst–Pack multi-k GPW** ionic forces with additive two-body D4 BJ
 (ATM off, \(s_9 = 0\)): `GpwDft` with `k_mesh = {1,1,2}`, `d4 = true`,

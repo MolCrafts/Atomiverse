@@ -1,7 +1,0 @@
-chapter = "excited-states.md"
-label = "Closed-shell CVS-IP-ADC(2)"
-scope = "Water and formaldehyde in Cartesian STO-3G, one core orbital or both formaldehyde core orbitals."
-rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "Public CPU and CUDA checks include the complete 114-root PySCF 2.15.1 spectrum in regressions/scf/adc. The scientific campaign has no live ADC adapter."

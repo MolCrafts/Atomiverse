@@ -12,7 +12,7 @@ struct Grid {
     std::vector<double> data;
     explicit Grid(int count) : n(count) {
         using Input = std::array<double, 5>;
-        // pin_cam_xc.py records 7, 8, 9, including rounded Cartesian dot products.
+        // PySCF points, including rounded Cartesian dot products.
         constexpr Input probes[] = {
             {0.4, 0, 0.052500000000000012, 0, 0},
             {0, 0.4, 0, 0, 0.052500000000000012},
@@ -35,8 +35,7 @@ struct Grid {
         }
     }
     void check(Session& s, double beta, double alpha, double bb) const {
-        constexpr auto source =
-            "PySCF 2.15.1 / LibXC 7.2.2 pin_cam_xc.py records 7-9";
+        constexpr auto source = "PySCF 2.15.1 / LibXC 7.2.2";
         s.check_oracle("vacant_spin", beta, -0.2554460080950475, 1e-12, 1e-12,
                        "Ha", source);
         s.check_oracle("swapped_spin", alpha, -0.25544600809504747, 1e-12,

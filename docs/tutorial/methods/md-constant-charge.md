@@ -67,7 +67,7 @@ provides no forces for the electrolyte.
 
 ## Historical parallel-plate evidence
 
-The archived C++ case in `regressions/md/constant-charge/` uses the same
+The archived C++ case in [`md/constant-charge`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-charge) uses the same
 pre-force solve. Commands for the retired regression runner are historical.
 
 ### Oracle

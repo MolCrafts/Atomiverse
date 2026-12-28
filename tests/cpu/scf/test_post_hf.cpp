@@ -5,7 +5,6 @@
 /// Driver shape and argument handling only: what the constructors store and
 /// reject, the capability flags a parent driver reads, the plan each
 /// constructor builds, and the refusals that are raised before any solve.
-/// The correlation solves themselves stay in regressions/scf/.
 
 #include <array>
 #include <cmath>

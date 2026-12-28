@@ -1026,7 +1026,7 @@ IPADC2Result ADC<Method>::solve_ip(int n_states, int n_core) const {
 
     const internal::IntegralView pack = mf.integral_view_();
     // Reuse the bare RHF cache only if the omitted integrals cannot move
-    // either MP2 or an eigenvalue by more than 1e-8 Ha (see REFERENCE.md).
+    // either MP2 or an eigenvalue by more than 1e-8 Ha.
     using Block = xt::xtensor<double, 4>;
     const auto [ovvo, ovoo] = [&]() -> std::pair<Block, Block> {
         const auto* cache = mf.post_hf_coulomb_cache_();

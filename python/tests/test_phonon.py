@@ -1,4 +1,4 @@
-"""Public crystal spectra pinned by regressions/response/phonons/analytic_chain.py."""
+"""Public crystal spectra against the closed form of a diatomic chain."""
 
 import molpy
 import numpy as np

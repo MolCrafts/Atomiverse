@@ -77,7 +77,7 @@ For a larger workload, select `o2_water16` in the example. It places O₂
 
 The live comparison includes PySCF moving-grid response and checks
 energy within 1e-8 Ha and each force within 1e-6 Ha/Bohr. The
-[archived case](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/roks/REFERENCE.md)
+[archived case](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/roks/REFERENCE.md)
 uses PySCF's default gradient convention as described below.
 
 ## Common setup and oracle
@@ -191,12 +191,6 @@ energy (\(h=10^{-4}\) Bohr, atom 0 \(z\)) differ by **1.004e-5** Ha/Bohr on
 this system (LDA grid response). Atomiverse analytic matches that FD value to
 \(\sim 7\times 10^{-9}\) Ha/Bohr and sits \(\sim 1.005\times 10^{-5}\) from
 the PySCF analytic pin. A wrong \(W\) still fails by \(\ge 10^{-1}\).
-
-To regenerate the default-response pin, run
-
-```bash
-python tools/pyscf_oracle/pin_scf.py roks --geom o2 --basis sto-3g --cart --charge 0 --spin 2 --xc LDA,VWN --conv-tol 1e-12 --grad
-```
 
 ### Limitations
 

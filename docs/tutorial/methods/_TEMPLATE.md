@@ -1,22 +1,15 @@
 # <Method name>
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 What the method computes and where it sits relative to its neighbours
 (RHF/RKS/MP2/…, NVE/NPT/…). Two to four sentences, no pedagogy — the tutorial
 chapters own the teaching narrative.
 
 Public API: the concrete type and the members a reader calls, constructor
-arguments only (no `*Config` bags), exactly as the case sections use them.
+arguments only (no `*Config` bags), exactly as a reader would write them.
 
 ```cpp
 // minimal call sequence shared by the sections
 ```
-
-Case: `ctest -R '^<domain>/<method>$'` — sources and oracle record in
-[`regressions/<domain>/<method>/`](../../../regressions/<domain>/<method>/).
-One section of the case per `##` heading below:
-`atv_regressions --case <domain>/<method> --section <name>`.
 
 ## Common setup
 
@@ -27,10 +20,8 @@ nothing.
 
 ## <section> — <system / quantity> {#<section>}
 
-One `##` per section of the case; the heading anchor is the section name, so
-other pages link as `<domain>-<method>.md#<section>`. A variant documented
-here but not run by the case carries the line
-`*No section of the case runs this variant.*` directly under its heading.
+One `##` per variant; the heading anchor is its name, so other pages link as
+`<domain>-<method>.md#<section>`.
 
 ### Method
 

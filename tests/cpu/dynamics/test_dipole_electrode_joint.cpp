@@ -176,7 +176,7 @@ TEST(DipoleElectrodeJoint, LaunchProjectsPeriodicChargeAndDipoles) {
     joint.add_electrode(1, 0).add_electrode(2, 1);
     joint.build({ctx, f});
     joint.launch({ctx, f, 0, 0});
-    // Conducting periodic E5 scalar pin in regressions/md/joint-ewald.
+    // Conducting periodic E5 scalar pin.
     EXPECT_NEAR(joint.total_charge(1), .06717861781082564, 1e-12);
     EXPECT_NEAR(joint.last_mu()[8], .0664529252837237, 1e-12);
     EXPECT_NEAR(f.span(kAtom_fz)[2], 1.022993677574729, 1e-12);

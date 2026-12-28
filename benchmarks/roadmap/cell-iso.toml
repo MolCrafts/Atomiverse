@@ -1,7 +1,0 @@
-chapter = "optimization.md"
-label = "Isotropic cell relaxation"
-scope = "Affine pressure updates with periodic harmonic bonds and unshifted LJ, including both cutoff crossings."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "Public CPU and CUDA C++ Minimize replay against OpenMM Reference and analytic strain derivatives in regressions/minimizer/cell-relax. Native timing uses minimize.cell-cpu and minimize.cell-cuda. No live campaign row."

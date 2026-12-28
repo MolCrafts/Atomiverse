@@ -1,7 +1,5 @@
 # GPW variable-cell relaxation (CELL_OPT)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Constrained variable-cell relaxation of a closed-shell Γ-point GPW system
 toward a target pressure. The electronic structure is a `cpu::gpw::GpwDft`
 bound through `cpu::gpw::GPWEvaluator` with cell stress on
@@ -18,7 +16,7 @@ multi-SCF strain-FD stress; record in the case `REFERENCE.md`) and
 gated on offline CP2K 2026.1 `CELL_OPT` pins hard-coded in the binaries —
 never live CP2K from ctest.
 
-Case: `ctest -R '^gpw/variable-cell$'` — sources and oracle record in [`regressions/gpw/variable-cell/`](../../../regressions/gpw/variable-cell/). One section of the case per `##` heading below: `atv_regressions --case gpw/variable-cell --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/variable-cell/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/variable-cell).
 
 ## References
 

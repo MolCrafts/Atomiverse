@@ -3,7 +3,7 @@
 For a truncated real-space lattice at Γ, use `cpu::scf::RHF{basis}` with
 `periodic = true`. For a Monkhorst–Pack mesh, use `KRHF` or `KUHF`.
 See the [HF roadmap](../../roadmap/hartree-fock.md) for backend coverage.
-The standalone example `regressions/scf/periodic-hf/kuhf.cpp` exercises
+The standalone example [`scf/periodic-hf/kuhf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/periodic-hf/kuhf.cpp) exercises
 both overloads of `run` on the geometries in the accompanying `REFERENCE.md`.
 
 ## periodic-kpoint-hf — Periodic k-point Hartree–Fock {#periodic-kpoint-hf}
@@ -94,7 +94,7 @@ energy against `tol` and the largest occupation change against 1e-10.
 The free energy per cell equals `energy() - sigma_ha * entropy()`, with
 entropy in units of kB. Both Frame fields retain the internal energy in eV.
 
-The complete example in `regressions/scf/periodic-hf/krhf-fermi.cpp`
+The complete example in [`scf/periodic-hf/krhf-fermi.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/periodic-hf/krhf-fermi.cpp)
 checks both Frame overloads against PySCF, including an H₄ chain spanning
 three quarters of the cell. Use a standalone run for CUDA smearing.
 Nested CUDA calculations require zero width.

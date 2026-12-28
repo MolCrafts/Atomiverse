@@ -1,7 +1,5 @@
 # Unrestricted Kohn–Sham DFT (UKS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Unrestricted Kohn–Sham DFT uses separate \(\alpha\)/\(\beta\) spatial MOs and
 densities (\(n_\alpha \neq n_\beta\) for open shells) with an
 exchange–correlation functional integrated on a molecular quadrature grid.
@@ -16,7 +14,7 @@ For linear-response excitations see [scf-tddft.md](scf-tddft.md). The case needs
 `-DATV_BUILD_HF=ON -DATV_BUILD_REGRESSIONS=ON` (CPU build environment
 `buildenv-gcc/2026.03-mpich`, see the repository build notes).
 
-Case: `ctest -R '^scf/uks$'` — sources and oracle record in [`regressions/scf/uks/`](../../../regressions/scf/uks/). One section of the case per `##` heading below: `atv_regressions --case scf/uks --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/uks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks).
 
 ## Vertical excitation with frozen IMOM
 

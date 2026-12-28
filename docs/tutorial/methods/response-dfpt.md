@@ -1,7 +1,5 @@
 # Plane-wave DFPT phonons
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Density-functional perturbation theory (DFPT) computes the phonon dynamical
 matrix analytically from self-consistent first-order density response
 (Sternheimer equations) instead of \(6N\) finite-displacement SCF solves. It
@@ -22,7 +20,7 @@ incommensurate \(\mathbf{q}=(0.3,0,0)\) via direct Sternheimer), XC kernel
 (fixed, Fermi–Dirac smearing). Finite-displacement crystal phonons and IFC
 dispersions are on [response-phonons.md](response-phonons.md#fd-phonon-supercell).
 
-Case: `ctest -R '^response/dfpt$'` — sources and oracle record in [`regressions/response/dfpt/`](../../../regressions/response/dfpt/). One section of the case per `##` heading below: `atv_regressions --case response/dfpt --section <name>`.
+Record of the comparison with the reference program: [`regressions/response/dfpt/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/dfpt).
 Every section requires the PW module (`ATV_BUILD_PW=ON`, `ATV_BUILD_REGRESSIONS=ON`;
 standard CPU configure in module environment `buildenv-gcc/2026.03-mpich`).
 

@@ -1,5 +1,5 @@
 /// Standalone aminoalkoxy doublets. Three methylene groups reproduce the
-/// OpenMOPAC aminoalkoxy geometry in tools/tb_oracle/inputs/mopac/uhf-23.2.5.
+/// OpenMOPAC aminoalkoxy geometry (version 23.2.5).
 #pragma once
 #include "atomiverse/cpu/semiempirical/am1_solver.h"
 #include "nddo_water.h"

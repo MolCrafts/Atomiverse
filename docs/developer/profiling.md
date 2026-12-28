@@ -428,7 +428,7 @@ throughput, achieved occupancy, registers and shared memory per kernel.
 ### Remote GPU devboxes
 
 `--cluster NAME` on `perf list|run|ab` and `profile nsys|ncu` runs the same
-command on a devbox through `tools/devbox/atv_devbox.py`: `sync NAME`, then
+command on a devbox through `benchmarks/framework/devbox/atv_devbox.py`: `sync NAME`, then
 `run NAME --gpu-lock -- <the command>` in the synced tree, then
 `pull NAME <out> <out>`. `--out` and `--build-dir` are therefore paths
 relative to the repository, and the build directory must exist on the

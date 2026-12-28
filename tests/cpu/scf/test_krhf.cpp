@@ -2,7 +2,7 @@
 /// @brief Unit tests of `cpu::scf::KRHF` (cpu/scf/krhf.h): what the constructor
 ///        stores, the capability flags a parent driver reads, the plan the
 ///        constructor builds, and the refusal of `forces()`. Driver shape
-///        only: the SCF solve stays in regressions/scf/periodic-hf.
+///        only, no SCF solve.
 
 #ifdef ATV_HAS_HF
 

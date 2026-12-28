@@ -13,7 +13,6 @@
 ///
 /// @see cpu::scf::ShellList for the constructor that consumes these
 ///      tables.
-/// @see tools/gen_basis_data.py for the generator that emits them.
 #pragma once
 
 #include <vector>

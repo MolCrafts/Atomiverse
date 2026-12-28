@@ -1,7 +1,0 @@
-chapter = "electrodes.md"
-label = "Constant-D polarization feedback"
-scope = "Single-rank fixed charges, z feedback with transverse fields and electric enthalpy at fixed orthorhombic volume."
-rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "The Zhang–Sprik crossing and continuation pins in md/electric-fields await benchmark migration."

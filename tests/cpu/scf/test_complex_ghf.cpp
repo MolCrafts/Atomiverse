@@ -2,7 +2,7 @@
 /// @brief Unit tests of `cpu::scf::ComplexGHF` (cpu/scf/complex_ghf.h): what
 ///        the constructor stores, the capability flags a parent driver
 ///        reads, the plan the constructor builds, and the refusal of
-///        `forces()`. No SCF solve: that stays in regressions/scf/ghf.
+///        `forces()`. No SCF solve.
 ///
 /// The spinor integral kernels (`sigma_dot`, `int1e_spnucsp`,
 /// `x2c1e_get_hcore`) are tested in internal/test_complex_ghf.cpp.

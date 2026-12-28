@@ -48,7 +48,7 @@ Iteration counts are the `scf_iterations` metric.
 - **Cold restart** (`cpu-warm`): the last warm call against a fresh method,
   same tolerances.
 - **Oracle** (`--size 1`): the OpenMOPAC 23.2.5 energy and charges of the
-  water monomer, the pins of `regressions/semiempirical`.
+  water monomer.
 - **Invariant**: the Mulliken charges sum to zero (≤ 1e-8 e).
 - A solve that does not converge, gives a non-finite result or publishes E
   and q on the Frame that differ from the returned result is an error.

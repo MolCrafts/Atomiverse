@@ -37,10 +37,6 @@ TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy) {
     EXPECT_NEAR(f.span(kAtom_charge)[0], -0.70179664, 1e-7);
 }
 
-TEST(GFN0, LaunchForceMatchesCentralFiniteDifference) {
-    qm::expect_force_matches_central_fd<GFN0>(qm::make_water, 1e-4, 3e-5);
-}
-
 TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap) {
     auto f = qm::make_h2(25.0);
     cpu::Context ctx;

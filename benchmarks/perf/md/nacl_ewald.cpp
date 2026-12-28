@@ -3,8 +3,7 @@
 ///        512-ion molten NaCl (Petravic & Delhommelle, J. Chem. Phys. 118,
 ///        7477 (2003)) under PairBorn (Tosi–Fumi) + CoulLong + KSpaceEwald,
 ///        integrated by GearPC with the Gauss isokinetic or the
-///        configurational thermostat; the Atomiverse side of
-///        benchmarks/compare/nacl-ewald-lammps.
+///        configurational thermostat.
 ///
 /// Variant STATE-SETTING[-config]:
 ///  - STATE `liquid` (1500 K, L = 25.4904 Å, 1 fs) or `fluid` (3200 K,

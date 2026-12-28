@@ -1,4 +1,4 @@
-/// Strong contraction in determinant space. See regressions/scf/multireference.
+/// Strong contraction in determinant space.
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"

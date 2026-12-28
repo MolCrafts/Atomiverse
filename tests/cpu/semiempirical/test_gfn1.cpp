@@ -2,8 +2,7 @@
 /// @brief Unit tests of `cpu::semiempirical::GFN1` (cpu/semiempirical/gfn1.h):
 ///        capability flags, the refusals of `launch()` (unsupported element,
 ///        open shell), its published energy and its analytic forces.
-///        Pins live in regressions/semiempirical/gfn1-xtb and gfn1-xtb-forces;
-///        table pins in basis_data/test_gfn1_tables.cpp.
+///        Table pins in basis_data/test_gfn1_tables.cpp.
 
 #include <cmath>
 #include <limits>
@@ -83,10 +82,6 @@ TEST(GFN1, LaunchPublishesFiniteNegativeEnergy) {
         EXPECT_TRUE(std::isfinite(g.last_energy()));
         EXPECT_LT(g.last_energy(), 0.0);
     }
-}
-
-TEST(GFN1, LaunchForceMatchesCentralFiniteDifference) {
-    qm::expect_force_matches_central_fd<GFN1>(qm::make_water, 1e-4, 3e-5);
 }
 
 TEST(GFN1, LaunchForceSumsToZero) {

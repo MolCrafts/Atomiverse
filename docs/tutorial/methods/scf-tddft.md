@@ -1,7 +1,5 @@
 # Linear-response TDDFT and spin-flip response
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Linear-response time-dependent DFT computes vertical excitation energies from
 the Casida response of a converged Kohn–Sham (or Hartree–Fock) reference. ATV
 exposes each response flavour as a class template wrapping the converged
@@ -24,7 +22,7 @@ closed-shell H₂/STO-3G (B3LYP TDA and RPA, PBE RPA) and triplet O₂/STO-3G
 `h2_full_grid_alda` and `uks-tda-o2-lsda`, whose pins live in the case
 `REFERENCE.md`.
 
-Case: `ctest -R '^scf/tddft$'` — sources and oracle record in [`regressions/scf/tddft/`](../../../regressions/scf/tddft/). One section of the case per `##` heading below: `atv_regressions --case scf/tddft --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/tddft/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft).
 
 ## Common setup
 

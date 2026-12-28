@@ -1,7 +1,0 @@
-chapter = "force-fields.md"
-label = "Fixed Morse wall (wall/morse)"
-scope = "Single-rank fixed planar faces in Evaluate and MD with signed reactions."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "LAMMPS 20250722 pins in regressions/forcefield/wall-morse and confined slabs in benchmarks/compare/wall-morse."

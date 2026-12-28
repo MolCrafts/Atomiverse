@@ -2,7 +2,7 @@
 /// @brief Unit tests of `cpu::scf::DHF` (cpu/scf/dhf.h): what the
 ///        constructor stores, the capability flags a parent driver reads,
 ///        the plan the constructor builds, and the refusal of `forces()`.
-///        No SCF solve: that stays in regressions/scf/ghf.
+///        No SCF solve.
 
 #include <array>
 #include <stdexcept>

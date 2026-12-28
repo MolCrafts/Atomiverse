@@ -1,7 +1,5 @@
 # GFN1-xTB
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 GFN1-xTB (Grimme, Bannwarth, Shushkov, *J. Chem. Theory Comput.* **13**, 1989
 (2017)) is first-generation extended tight binding on a Stewart STO-\(n\)G
 valence basis: EHT \(H^0\) from overlap, shell-resolved Klopman–Ohno SCC,
@@ -229,7 +227,7 @@ IPEA energy / \(G\) / FD Hessian / VIP/VEA are [`ipea-xtb-small`](semiempirical-
   1989 (2017), DOI [10.1021/acs.jctc.7b00118](https://doi.org/10.1021/acs.jctc.7b00118)
 - C. Bannwarth, E. Caldeweyher, S. Ehlert, A. Hansen, P. Pracht, J. Seibert,
   S. Spicher, S. Grimme, *WIREs Comput. Mol. Sci.* **11**, e01493 (2021) (xtb)
-- Offline twins under `tools/tb_oracle/inputs/xtb/`; roadmap
+- Offline twins under [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb); roadmap
   `docs/roadmap/semiempirical.md` §3.
 
 ## gfn1-xtb-organic — CH₄ organic energy {#gfn1-xtb-organic}

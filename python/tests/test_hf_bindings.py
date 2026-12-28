@@ -272,7 +272,7 @@ def test_cpu_mp3_publishes_correlated_total_and_retains_rhf_energy():
     result = scf.MP3(rhf).run(frame)
     assert isinstance(result, scf.MP3Result)
     assert result.frozen == 0 and rhf.converged()
-    # H2/STO-3G pins from regressions/scf/mp2/mp3-h2-sto3g.cpp.
+    # H2/STO-3G, MP3 on the RHF orbitals and integrals of PySCF 2.14.
     assert result.e_corr_mp2 == pytest.approx(-0.013138073590, abs=1e-6)
     assert result.e_corr_mp3 == pytest.approx(-0.004836072637, abs=1e-6)
     assert result.e_corr == pytest.approx(result.e_corr_mp2 + result.e_corr_mp3, abs=1e-12)
@@ -322,7 +322,7 @@ def test_cpu_correlation_keeps_reference_alive_and_checks_frozen_occupation(name
     ],
 )
 def test_mp2_spin_scaling(scales, expected_corr):
-    # PySCF 2.15.1, regressions/scf/mp2/spin-scaling.jsonl
+    # PySCF 2.15.1
     frame = water_frame()
     rhf = scf.RHF("STO-3G", tol=1e-12)
     rhf.set_threads(1)
@@ -479,7 +479,7 @@ def shifted_water(basis, shift, cycles):
     return method
 
 
-# PySCF 2.15.1, regressions/scf/rhf/rhf_level_shift_pyscf.jsonl
+# PySCF 2.15.1
 @pytest.mark.parametrize("basis, reference", [
     ("STO-3G", -74.96302313846289),
     ("6-31G", -75.98397447272188),
@@ -546,7 +546,7 @@ def test_cpu_cc2_run_publishes_correlated_energy(geometry, hf, corr, total, diis
     assert isinstance(result, av.CC2Result)
     assert rhf.converged() and method.converged() and result.converged
     assert rhf.iterations() > 0 and result.iterations > 0
-    # PySCF RCCSD(cc2=True), regressions/scf/coupled-cluster/REFERENCE.md.
+    # PySCF RCCSD(cc2=True).
     assert (rhf.energy(), result.e_corr, result.e_tot) == pytest.approx((hf, corr, total), abs=1e-6)
     assert result.e_tot == pytest.approx(rhf.energy() + result.e_corr, abs=1e-12)
     assert frame.meta["energy"] == pytest.approx(result.e_tot * 27.211386245988, abs=1e-8)
@@ -653,7 +653,7 @@ def test_rhf_damping_preserves_capped_h2_forces(damping):
 
 
 def test_rhf_damping_changes_early_density_but_preserves_water_energy():
-    # PySCF 2.15.1, regressions/scf/rhf/damping/REFERENCE.md
+    # PySCF 2.15.1
     histories = []
     for damping, reference in ((0.0, -74.9630231384629), (0.4, -74.96302313846287)):
         energies = []
@@ -799,7 +799,7 @@ def test_cuda_fci_failure_does_not_publish_reference():
     assert frame.meta["energy"] == -314.15
 
 
-# PySCF 2.15.1, regressions/scf/green-function/REFERENCE.md.
+# PySCF 2.15.1.
 @pytest.mark.parametrize("geometry,corr,total,trace,roots", [
     (h2_frame, -0.02063307374892477, -1.1373923811453504, 1.6121182757761747,
      [1.5708521282783123]),
@@ -900,7 +900,7 @@ def test_cpu_g0w0_keeps_reference_and_returns_read_only_spectrum():
 
 
 def test_cpu_g0w0_water_keeps_all_reference_orbitals_in_order():
-    # PySCF GWExact 2.15.1, regressions/scf/green-function/REFERENCE.md.
+    # PySCF GWExact 2.15.1.
     frame = water_frame()
     rhf = scf.RHF("STO-3G", tol=1e-12)
     rhf.run(frame)

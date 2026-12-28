@@ -8,8 +8,7 @@
 /// (`h(p,q)` / `g(p,q,..)` ordering, excitation level by
 /// `popcount(a_i & ~a_j)`); `CiSolution` / `dense_ci_solve` / `make_rdm12` are
 /// the `casscf.cpp` superset. On real-symmetric MO integrals the two forks are
-/// numerically equal — the equivalence gate
-/// (regressions/scf/multireference) pins that.
+/// numerically equal.
 
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 

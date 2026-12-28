@@ -39,7 +39,7 @@ contributions and replaces charges.
 
 ## Oracle
 
-The [reference record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/dftb0/REFERENCE.md)
+The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb0/REFERENCE.md)
 includes DFTB+ 24.1 transcripts and 26.1 pins for two H₂ distances, water
 and CO. The 26.1 comparison also covers 16 urea molecules in an 80 Å box.
 The GEN coordinates use a slightly different Bohr conversion. Follow the
@@ -163,7 +163,7 @@ eval.run(frame);
 | `dftb0.h` | Public `DFTB0` (`run`, `forces`, `last_energy`, `last_charges`) |
 | `dftb_mio_sk_tables.h` | Static mio-1-1 SK for H/C/N/O |
 | `src/cpu/semiempirical/dftb0.cpp` | Non-SCC solve + analytic \(F\) |
-| `regressions/semiempirical/dftb0/dftb0-analytic-forces.cpp` | This section |
+| [`semiempirical/dftb0/dftb0-analytic-forces.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb0/dftb0-analytic-forces.cpp) | This section |
 
 ### Validation (DFTB+)
 

@@ -1,7 +1,5 @@
 # Plane-wave band structure and density of states
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Non-self-consistent band structures and Gaussian-broadened densities of states
 on top of a plane-wave Kohn–Sham SCF. Two post-processors take a configured
 `cpu::pw::PW` and a Frame: `cpu::pw::Bands::compute(method, frame)`
@@ -24,7 +22,7 @@ valence electron count, just as `PW.run` does. For an open-shell system,
 set `method.spin_polarized = True` and choose the appropriate multiplicity.
 For metallic occupations, set `method.smearing` and a positive `method.degauss`.
 
-Case: `ctest -R '^pw/bands-dos$'` — sources and oracle record in [`regressions/pw/bands-dos/`](../../../regressions/pw/bands-dos/). One section of the case per `##` heading below: `atv_regressions --case pw/bands-dos --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/bands-dos/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/bands-dos).
 
 | | Fixed occupations | Fermi–Dirac smearing |
 | --- | --- | --- |

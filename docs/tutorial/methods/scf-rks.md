@@ -1,7 +1,5 @@
 # Restricted Kohn–Sham DFT (RKS)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Restricted Kohn–Sham DFT describes a closed-shell system (\(n_\alpha =
 n_\beta\), one set of spatial MOs) with an exchange–correlation functional
 integrated on a molecular quadrature grid; hybrids add a fraction of exact
@@ -26,7 +24,7 @@ Fock build) and `cam-b3lyp-h2-sto3g` (H₂ CAM-B3LYP range-separated hybrid),
 whose oracle records live in the case `REFERENCE.md`. Background:
 [Ch. 5](../ch05-kohn-sham-dft.md), [Ch. 6](../ch06-hybrid-dft.md).
 
-Case: `ctest -R '^scf/rks$'` — sources and oracle record in [`regressions/scf/rks/`](../../../regressions/scf/rks/). One section of the case per `##` heading below: `atv_regressions --case scf/rks --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/rks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks).
 
 ## Semilocal optB88 for asymmetric water
 

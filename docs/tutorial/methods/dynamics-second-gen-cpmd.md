@@ -1,7 +1,5 @@
 # Second-generation Car–Parrinello MD
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Second-generation Car–Parrinello MD (SGCP; Kühne, Krack, Mohamed & Parrinello,
 *Phys. Rev. Lett.* **98**, 066401 (2007), doi:10.1103/PhysRevLett.98.066401)
 keeps the nuclei on ordinary NVE velocity Verlet while the electrons use a
@@ -25,7 +23,7 @@ SCF, or Orbital Transformation (OT) with `GpwDft::use_ot = true`. The sections
 cover closed-shell Γ RKS (H₂O) and Γ-UKS (O₂ triplet) with both correctors, and
 multi-k RKS (periodic H₂) with both correctors; all CPU, GPW only.
 
-Case: `ctest -R '^dynamics/second-gen-cpmd$'` — sources and oracle record in [`regressions/dynamics/second-gen-cpmd/`](../../../regressions/dynamics/second-gen-cpmd/). One section of the case per `##` heading below: `atv_regressions --case dynamics/second-gen-cpmd --section <name>`.
+Record of the comparison with the reference program: [`regressions/dynamics/second-gen-cpmd/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/second-gen-cpmd).
 
 ## Theory and common setup
 
@@ -552,7 +550,6 @@ Scope: closed-shell multi-k RKS; multi-k UKS + OT is
 
 ## second-gen-cpmd-ot-uks-kpoints — Multi-k UKS SGCP with OT corrector, H₂ NVE {#second-gen-cpmd-ot-uks-kpoints}
 
-*No section of the case runs this variant.*
 
 Multi-k collinear UKS with OT as the partial-SCF corrector. Per sampled \(k\)
 and spin \(\sigma\), `ASPCPredictorCplx` extrapolates the complex Bloch spin

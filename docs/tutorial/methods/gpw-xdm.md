@@ -1,7 +1,5 @@
 # GPW free-atom XDM dispersion
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Exchange-hole dipole moment (XDM) pairwise dispersion is an additive London
 correction on top of Γ-point GPW PBE. Atomiverse implements the **free-atom**
 form: the multipole moments \(M_1,M_2,M_3\) and static polarizabilities
@@ -24,7 +22,7 @@ analytic ionic forces of the kernel (`gpw-xdm-forces`). The case additionally
 carries `gpw-xdm-stress`, `gpw-xdm-kpoint-forces` and `gpw-xdm-kpoint-stress`,
 whose oracle record lives in the case `REFERENCE.md`.
 
-Case: `ctest -R '^gpw/xdm$'` — sources and oracle record in [`regressions/gpw/xdm/`](../../../regressions/gpw/xdm/). One section of the case per `##` heading below: `atv_regressions --case gpw/xdm --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/xdm/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/xdm).
 
 ## Common setup
 

@@ -1,7 +1,0 @@
-chapter = "multiscale.md"
-label = "Classical OBC-I and ACE implicit solvent"
-scope = "Single-rank zero-salt CPU and CUDA Python Evaluate with shuffled molpy rows. Tagged Born radii, polar and surface energies, forces and six virial components against OpenMM Reference in regressions/multiscale/gb_obc1."
-rows = []
-cpu = "implemented"
-cuda = "implemented"
-reason = "The archived Python comparison and benchmarks/compare/gb-obc2 with --model obc1 run separately from live campaign rows."

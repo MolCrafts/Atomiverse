@@ -8,27 +8,23 @@ total energy [eV] into ``frame.meta["energy"]``, ``forces(frame)`` returns an
 (Hartree / flag / count). Parameters are **constructor arguments** — basis and
 functional are strings, there is no Config bag and no factory.
 
-No new oracles: every number below is the value an existing C++ regression
-already pins, cited per test. All goldens are hard-coded — nothing here runs
+All goldens are hard-coded — nothing here runs
 PySCF, reads a file, or touches the network.
 
 ===================================  =========================================
 Pinned quantity                      Source (hard-coded golden)
 ===================================  =========================================
-E_RHF/STO-3G(H₂O) = −74.961754 Ha    regressions/scf/rhf/REFERENCE.md
-                                     (LibreTexts §28.2; window 1e-3 Ha)
-E_UHF/6-31G*(N₂⁺) =                  regressions/scf/uhf/REFERENCE.md
-  −108.365971102534 Ha               (PySCF 2.14.0, conv_tol 1e-12)
-E_B3LYP/def2-SVP(H₂O) =              regressions/scf/rks/
-  −76.35814183099154 Ha              REFERENCE.md (PySCF 2.14.0; window 1e-6 Ha)
-∂E/∂z(O) = −6.142775911808e-02       regressions/scf/rhf/
-  Ha/Bohr                            REFERENCE.md:34 (PySCF 2.14.0 analytic)
+E_RHF/STO-3G(H₂O) = −74.961754 Ha    LibreTexts §28.2; window 1e-3 Ha
+E_UHF/6-31G*(N₂⁺) =                  PySCF 2.14.0, conv_tol 1e-12
+  −108.365971102534 Ha
+E_B3LYP/def2-SVP(H₂O) =              PySCF 2.14.0; window 1e-6 Ha
+  −76.35814183099154 Ha
+∂E/∂z(O) = −6.142775911808e-02       PySCF 2.14.0 analytic
+  Ha/Bohr
 ===================================  =========================================
 
 Sign convention (verified, not assumed): Atomiverse publishes **forces**
-F = −∂E/∂R in eV/Å — see
-``regressions/scf/rhf/h2o_rhf_sto3g_grad.cpp:69-73``, which
-negates the reported force to recover the PySCF gradient. The pinned oxygen
+F = −∂E/∂R in eV/Å. The pinned oxygen
 gradient of −6.142775911808e-02 Ha/Bohr is therefore a **positive** z force of
 +3.158742374 eV/Å.
 
@@ -81,22 +77,19 @@ _HARTREE_PER_BOHR_IN_EV_PER_ANGSTROM: float = _HARTREE_IN_EV * _ANGSTROM_IN_BOHR
 
 # ── Hard-coded goldens + their stated windows ───────────────────────
 
-# regressions/scf/rhf/REFERENCE.md (LibreTexts §28.2, PySCF-checked).
+# LibreTexts §28.2, PySCF-checked.
 _E_RHF_H2O_STO3G_HA: float = -74.961754
-_TOL_RHF_H2O_HA: float = 1.0e-3  # the regression's own milli-Hartree window
+_TOL_RHF_H2O_HA: float = 1.0e-3  # milli-Hartree window
 
-# regressions/scf/uhf/REFERENCE.md (PySCF 2.14.0, conv_tol 1e-12).
+# PySCF 2.14.0, conv_tol 1e-12.
 _E_UHF_N2_CATION_HA: float = -108.365971102534
-# The C++ case grades the DERIVED ionization energies at ±1e-3 eV, i.e.
-# 1e-3 / 27.211386245988 = 3.7e-5 Ha on the underlying total energies. 1e-4 Ha
-# is a deliberately looser band on the raw total energy of the cation alone.
 _TOL_UHF_N2_HA: float = 1.0e-4
 
-# regressions/scf/rks/REFERENCE.md (PySCF 2.14.0, ac-006).
+# PySCF 2.14.0.
 _E_RKS_B3LYP_H2O_DEF2SVP_HA: float = -76.35814183099154
-_TOL_RKS_B3LYP_HA: float = 1.0e-6  # the regression's own window
+_TOL_RKS_B3LYP_HA: float = 1.0e-6
 
-# regressions/scf/rhf/REFERENCE.md:34 — PySCF analytic dE/dz on
+# PySCF analytic dE/dz on
 # oxygen [Ha/Bohr]; F = −∂E/∂R, so the force is positive along +z.
 _GRAD_O_Z_HA_PER_BOHR: float = -6.142775911808e-02
 _FORCE_O_Z_EV_PER_ANGSTROM: float = (
@@ -107,9 +100,7 @@ _TOL_FORCE_EV_PER_ANGSTROM: float = 1.0e-4  # numerical-force tolerance
 
 # ── Geometries ──────────────────────────────────────────────────────
 
-# regressions/scf/rhf/h2o_rhf_sto3g.cpp:22-26 — derived from the
-# citation geometry with the same formulas (R = 0.95 Å, ∠HOH = 104.5°), NOT
-# from the rounded table in that case's REFERENCE.md.
+# R = 0.95 Å, ∠HOH = 104.5°.
 _R_OH_ANGSTROM: float = 0.95
 _HALF_HOH_RAD: float = 0.5 * 104.5 * math.pi / 180.0
 _H_X: float = _R_OH_ANGSTROM * math.sin(_HALF_HOH_RAD)  # 0.7511550950566511
@@ -154,7 +145,7 @@ def _h2o_libretexts_frame() -> "molpy.Frame":
 
 
 def _h2o_pyscf_frame() -> "molpy.Frame":
-    """Water at the PySCF oracle preset geometry (`pin_scf.py --geom water`)."""
+    """Water at the geometry of the PySCF values."""
     return _make_frame(
         [8, 1, 1],
         [15.999, 1.008, 1.008],
@@ -225,8 +216,8 @@ class TestRHF:
         self, rhf_h2o: tuple["molpy.Frame", "RHF"]
     ) -> None:
         """``run()`` writes the total energy [eV] to ``frame.meta["energy"]``;
-        converted to Hartree it reproduces the −74.961754 Ha pin of
-        regressions/scf/rhf/REFERENCE.md within its 1e-3 Ha window."""
+        converted to Hartree it reproduces the −74.961754 Ha pin
+        within its 1e-3 Ha window."""
         frame, _ = rhf_h2o
         energy_ev = frame.meta["energy"]
         assert isinstance(energy_ev, float)
@@ -296,7 +287,7 @@ class TestMulliken:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestLowdin:
-    # PySCF 2.15.1 ordinary Löwdin pins in regressions/scf/properties/REFERENCE.md.
+    # PySCF 2.15.1 ordinary Löwdin pins.
     @pytest.mark.parametrize(
         "basis, charge, spin",
         [
@@ -566,9 +557,8 @@ class TestUHF:
         assert uhf_n2_cation.converged() is True
 
     def test_energy_matches_pyscf_pin(self, uhf_n2_cation: "UHF") -> None:
-        """E_UHF(N₂⁺) reproduces the −108.365971102534 Ha PySCF 2.14.0 pin of
-        regressions/scf/uhf/REFERENCE.md within 1e-4 Ha (that case
-        grades the derived IPs at ±1e-3 eV ≈ 3.7e-5 Ha)."""
+        """E_UHF(N₂⁺) reproduces the −108.365971102534 Ha PySCF 2.14.0 pin
+        within 1e-4 Ha."""
         assert uhf_n2_cation.energy() == pytest.approx(
             _E_UHF_N2_CATION_HA, abs=_TOL_UHF_N2_HA
         )
@@ -599,7 +589,7 @@ class TestUHF:
     ],
 )
 def test_pbe0_forces_match_pyscf(cls, frame_factory, spin, energy, forces):
-    """PySCF 2.15.1 STO-3G pins from regressions/scf/pbe0, with symmetry zeros."""
+    """PySCF 2.15.1 STO-3G pins, with symmetry zeros."""
     method = cls(basis="STO-3G", xc="PBE0", tol=1e-12, max_iter=200, **spin)
     method.grid = "Fine"
     method.conv_tol_grad = 1e-8
@@ -624,7 +614,7 @@ class TestRKS:
         result = method.b2plyp(frame)
         assert method.converged()
         assert result.frozen == 0 and not result.ri
-        # PySCF 2.15.1, regressions/scf/rks/REFERENCE.md
+        # PySCF 2.15.1
         full = result.e_corr_os + result.e_corr_ss
         assert method.energy() == pytest.approx(-75.198832360592, abs=1e-6, rel=0)
         assert result.e_corr_os == pytest.approx(-0.042201144205, abs=1e-6, rel=0)
@@ -678,8 +668,7 @@ class TestRKS:
 
     def test_energy_matches_pyscf_pin(self, rks_b3lyp_h2o: "RKS") -> None:
         """E_B3LYP/def2-SVP(H₂O) reproduces the −76.35814183099154 Ha PySCF
-        2.14.0 pin of regressions/scf/rks/REFERENCE.md within
-        that case's own 1e-6 Ha window."""
+        2.14.0 pin within 1e-6 Ha."""
         assert rks_b3lyp_h2o.energy() == pytest.approx(
             _E_RKS_B3LYP_H2O_DEF2SVP_HA, abs=_TOL_RKS_B3LYP_HA
         )
@@ -706,7 +695,7 @@ class TestUKS:
     @pytest.fixture(scope="class")
     @staticmethod
     def uks_o2_triplet() -> tuple["molpy.Frame", "UKS"]:
-        """Triplet O₂ / LSDA / STO-3G. See regressions/scf/tddft for the spectrum."""
+        """Triplet O₂ / LSDA / STO-3G."""
         frame = _o2_frame()
         # N_e = 16, M = 3 ⇒ α/β = 9/7.
         method = UKS(basis="STO-3G", n_alpha=9, n_beta=7, xc="LSDA", charge=0)
@@ -849,9 +838,7 @@ class TestScfForces:
     def rhf_forces_h2o() -> tuple["molpy.Frame", np.ndarray]:
         """RHF/STO-3G analytic forces at the pinned-gradient geometry.
 
-        tol/max_iter mirror regressions/scf/rhf
-        (``RHF{STO3G, 0, 1e-12, 200}``) so the comparison is against the pin
-        at the settings the pin was taken at.
+        tol and max_iter are the settings the pin was taken at.
         """
         frame = _h2o_pyscf_frame()
         method = RHF(basis="STO-3G", tol=1e-12, max_iter=200)
@@ -889,8 +876,7 @@ class TestScfForces:
         self, rhf_forces_h2o: tuple["molpy.Frame", np.ndarray]
     ) -> None:
         """F_z(O) = −∂E/∂z(O) at the PySCF pin: −(−6.142775911808e-02 Ha/Bohr)
-        = +3.158742374 eV/Å (regressions/scf/rhf/REFERENCE.md:34;
-        sign convention read off reg_h2o_rhf_sto3g_grad.cpp:69-73)."""
+        = +3.158742374 eV/Å."""
         _, forces = rhf_forces_h2o
         assert forces[0, 2] == pytest.approx(
             _FORCE_O_Z_EV_PER_ANGSTROM, abs=_TOL_FORCE_EV_PER_ANGSTROM
@@ -1013,7 +999,7 @@ def test_delta_scf_optional_lowdin_and_result_lifetime():
     assert frame.meta["energy"] == energy
     plain = method.with_lowdin(False).delta_scf(frame, 4, 5)
     assert plain.lowdin_charge is None and plain.lowdin_spin is None
-    # PySCF 2.15.1, regressions/scf/uhf/delta-scf/lowdin.jsonl
+    # PySCF 2.15.1
     for result, q, spin in [(first, .09148848491, -.81747774062),
                             (second, .01226983667, -.57438544207)]:
         assert result.lowdin_charge.shape == result.lowdin_spin.shape == (3,)
@@ -1044,7 +1030,7 @@ class TestEcp:
         ],
     )
     def test_run_valence_energy(self, numbers, masses, distance, count, total):
-        """PySCF 2.15.1 pins in regressions/scf/relativistic/REFERENCE.md."""
+        """PySCF 2.15.1 pins."""
         frame = _make_frame(numbers, masses, [(0, 0, 0), (0, 0, distance)])
         method = RHF("def2-SVP", tol=1e-12, max_iter=200)
         method.ecp = "def2-ECP"

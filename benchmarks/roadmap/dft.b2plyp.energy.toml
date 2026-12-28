@@ -1,8 +1,0 @@
-chapter = "dft.md"
-label = "B2PLYP"
-scope = "Closed-shell STO-3G hybrid KS, full MP2, scaled PT2 and total energies against PySCF."
-rows = ["rks.b2plyp.sto3g.double_hybrid"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "The restricted double-hybrid correction requires MP2 on converged KS orbitals."

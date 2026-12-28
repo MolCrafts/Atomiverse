@@ -58,9 +58,8 @@ ATV_PERF_CASE(s, {"pw.si2-bands-dos-cpu",
     };
     s.warmup(sample);
     s.measure(1, "call", sample);
-    s.check_oracle(
-        "gap_ry", gap, path ? 0.042614539101619386 : 0.04261454107120377,
-        2 * 3.414472555499798e-7, 0, "Ry",
-        "QE 7.6 spin-fd/1d-12, regressions/pw/bands-dos/qe-pins.json");
+    s.check_oracle("gap_ry", gap,
+                   path ? 0.042614539101619386 : 0.04261454107120377,
+                   2 * 3.414472555499798e-7, 0, "Ry", "QE 7.6 spin-fd/1d-12");
 }
 } // namespace

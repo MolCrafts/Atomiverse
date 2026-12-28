@@ -1,5 +1,4 @@
-// Selected-CI space enlargement and iterative solution. See
-// regressions/scf/selected-ci.
+// Selected-CI space enlargement and iterative solution.
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 #include "atomiverse/cpu/scf/internal/selected_ci.h"
 #include "atomiverse/cpu/units/frame.h"

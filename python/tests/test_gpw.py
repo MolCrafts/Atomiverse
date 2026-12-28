@@ -361,7 +361,7 @@ def test_run_d2_rejects_frame_overflow(h, method_type):
     "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
 )
 def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
-    """CP2K 2026.2, regressions/gpw/d2 on and off, in atomic units."""
+    """CP2K 2026.2 on and off, in atomic units."""
     from atomiverse.pw import D2
 
     frame = hydrogen()

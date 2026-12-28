@@ -1,7 +1,5 @@
 # Born–Oppenheimer molecular dynamics
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Born–Oppenheimer MD (BOMD) integrates the nuclei with a fixed-step symplectic
 velocity Verlet and re-solves the electronic problem self-consistently on every
 ionic step. There is no fictitious electronic dynamics (Car–Parrinello) and no
@@ -23,7 +21,7 @@ only I/O currency. The case also carries two sections without a page here:
 CUDA) and `bomd-d3bj-ar2-nve` (Ar₂ RHF + DFT-D3(BJ) NVE); their oracle records
 are in the case `REFERENCE.md`.
 
-Case: `ctest -R '^dynamics/bomd$'` — sources and oracle record in [`regressions/dynamics/bomd/`](../../../regressions/dynamics/bomd/). One section of the case per `##` heading below: `atv_regressions --case dynamics/bomd --section <name>`.
+Record of the comparison with the reference program: [`regressions/dynamics/bomd/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/dynamics/bomd).
 
 ## Common setup
 
@@ -276,7 +274,6 @@ Speed: `perf_exempt` (no offline CP2K/QE binary for a fair wall twin).
 
 ## gpw-bomd-kpoints — Multi-k GPW BOMD, periodic H₂ NVE (DZV-GTH-PADE) {#gpw-bomd-kpoints}
 
-*No section of the case runs this variant.*
 
 ### Method
 

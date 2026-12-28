@@ -45,9 +45,6 @@ way it is, not to assume domain knowledge.
   Python package.
 - **[Releasing the Python package](release.md)** — what goes to PyPI, how
   users build the native extension with pip, and how a tag is published.
-- **[Scientific benchmark framework](scientific-benchmarks.md)** — proposed
-  method-level accuracy/performance suite, hardware-annotated reports,
-  molcrafts-ci integration and evidence-derived roadmap status.
 
 - **[Project contract](project-contract.md)** — architecture, build recipes and conventions.
 
@@ -60,7 +57,7 @@ way it is, not to assume domain knowledge.
 | `cuda`, `src/cuda` | CUDA backend — staged components, transfers, async observer bridges |
 | `tests` | **unit tests only** — one function or method each, at millisecond scale |
 | `regressions` | end-to-end checks against physical principles, one file for each principle |
-| `benchmarks` | standing performance harnesses; never registered with ctest |
+| `benchmarks` | timing of Atomiverse itself; never registered with ctest |
 | `examples` | the numbered tutorial programs |
 | `docs` | this site |
 

@@ -47,8 +47,7 @@ Choose one optimizer. For a fixed cell use one of the following.
     the run's force unit (they were tuned for eV/Å; in ``units real`` the
     same physical force is 23× larger in kcal/mol/Å, and ``max_step`` caps
     the move); on a soft system (an argon Lennard-Jones dimer sits at ~10⁻²
-    eV/Å) grow the pseudo-time scale — ``FIRE(dt0=1.0, dt_max=20.0)``, the
-    retune ``regressions/minimizer/geometry`` uses.
+    eV/Å) grow the pseudo-time scale — for example ``FIRE(dt0=1.0, dt_max=20.0)``.
 
 Note ``alpha0`` means a step size in length²/energy (Å²/eV in metal,
 Å²·mol/kcal in real) for ``LBFGS`` and ``CG``, but a dimensionless

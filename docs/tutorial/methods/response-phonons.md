@@ -82,9 +82,7 @@ share the force constant equally. A finite supercell cannot distinguish
 more distant copies, so check convergence by increasing the repeats.
 
 The archived Si cases and the analytic chain derivation are in
-`regressions/response/phonons/REFERENCE.md`. Run
-`python regressions/response/phonons/analytic_chain.py` to print the
-independent chain spectra.
+[`response/phonons/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/phonons/REFERENCE.md).
 
 ## Common setup
 
@@ -179,7 +177,7 @@ When `cp2k.psmp` is available offline: run a fixed `VIBRATIONAL_ANALYSIS` /
 phonon band input on diamond Si, record \(\omega\) [cm⁻¹] and wall time in
 `REFERENCE.md` with the CP2K version, and time a comparable twin for
 \(r = T_\mathrm{ATV}/T_\mathrm{CP2K}\), requiring \(r \le 10\). Skeleton inputs
-may live under `tools/cp2k_oracle/inputs/`.
+may live under [`tools/cp2k_oracle/inputs`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/inputs).
 
 **Performance.** Both sections are `perf_exempt` = **true**: no CP2K
 module/binary on the build host for a fair wall twin;

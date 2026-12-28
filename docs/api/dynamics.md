@@ -55,7 +55,7 @@ Special weights subtract a fraction of the bare Coulomb interaction, so
 a zero weight can leave a screened contribution. Build the Frame special
 list before using nonunit weights.
 
-The [complete C++ example](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/forcefield/damped-coulomb/replay.cpp)
+The [complete C++ example](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/damped-coulomb/replay.cpp)
 uses this setup with a charged Frame named `f`:
 
 ```cpp

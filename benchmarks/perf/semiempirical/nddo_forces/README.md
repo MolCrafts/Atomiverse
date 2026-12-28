@@ -112,8 +112,7 @@ labelled points, not peak allocations, and not attributable to an owner.
   difference within `1e-7 e`, maximum force component within `1e-5 eV/Å`.
   The resident twin is computed at the final geometry of the loop.
 - **Oracle** (every case at `--size 1`, fixed geometry): OpenMOPAC 23.2.5
-  energy, charges and forces of the water monomer, the pins of
-  `regressions/semiempirical`.
+  energy, charges and forces of the water monomer.
 
 - **CPU cases**: `cpu-cold` checks the net force (≤ 1e-6 eV/Å, translation
   invariance) and the largest force component against a central finite

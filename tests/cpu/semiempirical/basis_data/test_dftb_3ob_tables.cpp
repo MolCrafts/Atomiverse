@@ -9,7 +9,7 @@
 using namespace ATV::cpu::semiempirical;
 
 TEST(Dftb3obTables, SkHhStoresFullPrecisionSkfLiteral) {
-    // 17-significant-digit SKF literal from tools/gen_dftb_3ob_tables.py
+    // 17-significant-digit literal of the published SKF file
     // (dftb_3ob_tables.h kDftb3obSk_HH[0].h_ss).
     EXPECT_EQ(basis_data::kDftb3obSk_HH[0].h_ss, -5.8561907684890002e-01);
 }

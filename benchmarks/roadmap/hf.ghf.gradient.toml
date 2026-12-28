@@ -1,9 +1,0 @@
-chapter = "hartree-fock.md"
-label = "GHF analytic gradient"
-scope = "Real spin-free GHF analytic forces and energy on stretched H2 and noncollinear H3 in STO-3G."
-rows = ["ghf.sto3g.noncollinear.forces", "ghf.sto3g.collapse.forces"]
-cpu_rows = ["ghf.sto3g.noncollinear.forces", "ghf.sto3g.collapse.forces"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "PySCF 2.15.1 supplies native analytic GHF gradients. H3 also requires a noncollinear spin density."

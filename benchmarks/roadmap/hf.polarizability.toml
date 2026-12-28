@@ -1,9 +1,0 @@
-chapter = "hartree-fock.md"
-label = "RHF static polarizability"
-scope = "Static RHF tensor and two oblique dipole derivatives against live PySCF fields in Cartesian and spherical bases."
-rows = ["rhf.polarizability.water", "rhf.polarizability.rotated", "rhf.polarizability.axial", "rhf.polarizability.cart_d", "rhf.polarizability.pure_d", "rhf.polarizability.pure_f", "rhf.polarizability.chains"]
-cpu_rows = ["rhf.polarizability.water", "rhf.polarizability.rotated", "rhf.polarizability.axial", "rhf.polarizability.cart_d", "rhf.polarizability.pure_d", "rhf.polarizability.pure_f", "rhf.polarizability.chains"]
-cuda_rows = ["rhf.polarizability.water", "rhf.polarizability.rotated", "rhf.polarizability.axial", "rhf.polarizability.cart_d", "rhf.polarizability.pure_d", "rhf.polarizability.pure_f", "rhf.polarizability.chains"]
-cpu = "implemented"
-cuda = "implemented"
-reason = "Static singlet CPHF on dense RHF references. Six finite-field pins and two water-chain performance workloads."

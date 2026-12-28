@@ -54,9 +54,8 @@ Public field edits remain effective on the next launch. CUDA kernel argument
 blocks carry prepared numeric coefficients. Numerical loops do not parse names,
 query a registry, allocate quantities or check dimensions.
 
-`python3 tools/check_unit_codegen.py --compiler /path/to/g++` compares optimized
-assembly with handwritten arithmetic for dynamic scaling, identity conversion
-and compile-time dimension conversion. Identity conversion disappears; the other
+The optimized assembly was compared with handwritten arithmetic for dynamic
+scaling, identity conversion and compile-time dimension conversion. Identity conversion disappears; the other
 two cases have the same instructions as their handwritten equivalents.
 Actual transformation of arrays still requires reading, scaling and writing
 those arrays. CUDA's fixed-point force representation retains its finite

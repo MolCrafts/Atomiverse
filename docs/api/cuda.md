@@ -15,7 +15,7 @@ up to 512 spin-conserving singles in total and returns roots above 0.001 Ha.
 The reference requires STO-3G with s and p shells only. You can reuse it
 for successive requests such as `td.run(1)` and `td.run(3)` when at least
 three roots pass the threshold. Each call replaces `td.amplitudes()`. The
-[UHF replay](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/tddft/uhf-tda.cpp)
+[UHF replay](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/tddft/uhf-tda.cpp)
 shows how to retrieve both spin blocks with `td.amplitudes()`.
 
 ## Harmonic restraints

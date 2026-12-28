@@ -106,7 +106,7 @@ void check(const Record& r) {
         EXPECT_NEAR(raw, 0., 1e-10);
     }
 }
-// PySCF 2.15.1, pin_rhf_high_l.py, shells 4 and 10. The bra
+// PySCF 2.15.1, shells 4 and 10. The bra
 // center derivatives have the opposite sign from ipkin and ipnuc.
 TEST_F(GaussianCoreDerivatives, InspectContractedGPair) {
     const double alpha[] = {.9, .4},

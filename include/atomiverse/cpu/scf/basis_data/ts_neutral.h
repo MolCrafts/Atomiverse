@@ -1,6 +1,6 @@
 #pragma once
 // Free-atom reference data of neutral atoms (CCSDT(FULL)/ANO-RCC densities).
-// Each row is rho and d rho/dr in atomic units. See molecular-ts/REFERENCE.md.
+// Each row is rho and d rho/dr in atomic units.
 #include <cmath>
 #include <span>
 #include <stdexcept>

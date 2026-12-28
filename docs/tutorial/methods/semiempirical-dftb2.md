@@ -1,7 +1,7 @@
 # SCC-DFTB2
 
 The archived cases and external records are in
-[`regressions/semiempirical/dftb2/`](../../../regressions/semiempirical/dftb2/).
+[`regressions/semiempirical/dftb2/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2).
 Run the water trajectory comparison from the repository root with
 `python -m regressions.semiempirical.dftb2.bomd` after installing the
 MD and semiempirical modules. It reads the stored DFTB+ output.
@@ -143,7 +143,7 @@ that exceeds the iteration cap raises an exception.
 **SK sets.** `DftbSkSet::MioSketch` is DFTB.org **mio-1-1** H/C/N/O — onsite
 energies, Hubbard \(U\), the full two-centre SK grids and the spline
 repulsive for every ordered pair, transcribed from the released `.skf` by
-`tools/gen_dftb_mio_tables.py` into `basis_data/dftb_mio_sk_tables.h` (H–H also
+[`tools/gen_dftb_mio_tables.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/gen_dftb_mio_tables.py) into `basis_data/dftb_mio_sk_tables.h` (H–H also
 in `basis_data/dftb_mio_hh_sk.h`); despite the name, no pair is a sketch.
 `DftbSkSet::ThreeOb` is DFTB.org **3ob-3-1** organic CHNO
 (`basis_data/dftb_3ob_tables.h`). There is no runtime `.skf` parser; tables
@@ -190,9 +190,7 @@ CUDA OFF) in the CPU environment `buildenv-gcc/2026.03-mpich`.
 
 Family oracle for every DFTB row is **DFTB+** (24.1 unless stated) — never
 OpenMOPAC, never xtb, and GFN-xTB is not a DFTB3 successor. Pins are offline
-transcripts; ctest never launches DFTB+. Offline inputs live under
-`tools/tb_oracle/inputs/dftbplus/<case>/` (re-run:
-`tools/tb_oracle/run_dftbplus_pin.sh`). Where no DFTB+ number exists for a
+transcripts; ctest never launches DFTB+. Where no DFTB+ number exists for a
 geometry, the gate is a formula-level identity (analytic vs re-SCC FD of the
 same ATV energy) and the oracle line says `literature`.
 
@@ -321,7 +319,7 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ) → repulsive �
 Comput.* **9**, 338 (2013); DOI
 [10.1021/ct300849w](https://doi.org/10.1021/ct300849w)). The in-tree header
 is a CC-BY-SA 4.0 transcription of the DFTB.org `.skf`
-(`tools/gen_dftb_3ob_tables.py`, `Dftb3obSkPoint` stored as `double` at 17
+([`tools/gen_dftb_3ob_tables.py`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/gen_dftb_3ob_tables.py), `Dftb3obSkPoint` stored as `double` at 17
 significant digits).
 
 **ThreeOb Hamiltonian and overlap.** Each element pair has its own SK
@@ -698,18 +696,24 @@ DFTB+ 24.1 comparison (archived `dftb.out.txt`, not gated): total energy
 Use a lattice boundary and the mio tables. The restricted solver fills
 the same number of bands at every point, so choose an insulator with a
 common gap. This example uses eight water molecules in a 7 Å cube.
-Run it from the repository root with Atomiverse and molpy installed.
 
 ```python
-from pathlib import Path
 import atomiverse as av
 import molpy
 import numpy as np
 
-geo = Path("tools/tb_oracle/inputs/dftbplus/dftb2-ewald-gamma/geo.gen")
-data = np.loadtxt(geo, skiprows=2, max_rows=24)
-atoms = dict(zip("xyz", data[:, 2:].T.copy()))
-atoms["atomic_number"] = np.where(data[:, 1] == 1, 8, 1).astype(np.uint32)
+xyz = np.array([  # O, H, H of one molecule a line, in Å
+    -0.07328, -0.000708, 0.110177, 0.180961, -0.634755, -0.56432, 0.682443, 0.037806, 0.700939,
+    -0.05143, -0.298269, 3.242605, 0.614178, -0.4893, 2.577719, 0.053564, -0.99477, 3.89488,
+    -0.240768, 3.621005, -0.083841, 0.109444, 2.758813, -0.319588, -1.141482, 3.445652, 0.198231,
+    -0.162678, 3.601382, 3.535073, -0.524768, 3.91907, 2.704672, -0.732742, 2.869314, 3.781454,
+    3.376286, -0.126788, 0.128257, 4.053371, 0.362301, -0.344975, 3.716981, -0.205139, 1.022342,
+    3.335858, -0.046264, 3.518694, 2.614148, 0.398649, 3.969011, 3.257113, 0.233439, 2.603727,
+    3.53441, 3.652803, -0.118345, 2.748935, 3.182555, 0.170614, 3.740677, 3.272393, -0.975283,
+    3.437252, 3.34803, 3.687764, 3.825691, 2.479489, 3.815637, 2.502001, 3.176051, 3.556126,
+]).reshape(-1, 3)
+atoms = dict(zip("xyz", xyz.T.copy()))
+atoms["atomic_number"] = np.array([8, 1, 1] * 8, dtype=np.uint32)
 frame = molpy.Frame({"atoms": atoms})
 frame.box = molpy.Box.cube(7.0)
 frame.meta["units_style"] = "electronic"
@@ -783,14 +787,11 @@ with the Γ-path shell enumeration (`monkhorst_pack_mesh`,
 closed-shell densities. Default `k_mesh = {1,1,1}` keeps the real Γ solver.
 For this example Γ carries weight 1/3 and the folded pair at ±1/3
 carries 2/3. The DFTB+ 26.1 reference uses all three points explicitly.
-Run `python regressions/semiempirical/dftb2/dftb2_k.py` to check both
-meshes, every force and stress component and the real-space Ewald cutoff.
 The multi-k method also accepts collinear spin with spin constants.
 ThreeOb and DFTB2+U require the Γ mesh.
 
 ## dftb2-periodic-forces — Γ-PBC SCC-DFTB2 analytic forces — off-eq 1-D C chain {#dftb2-periodic-forces}
 
-*No section of the case runs this variant.*
 
 Roadmap: Γ-point periodic DFTB2 ✓ with analytic F/σ on MioSketch.
 
@@ -840,7 +841,6 @@ has vanishing force by symmetry and is not used. The same geometry with
 
 ## dftb2-periodic-gamma — Γ-point periodic SCC-DFTB2 — 1-D carbon chain {#dftb2-periodic-gamma}
 
-*No section of the case runs this variant.*
 
 Γ-point periodic DFTB2 energy is pinned against DFTB+ by the
 `dftb2-ewald-gamma` section.

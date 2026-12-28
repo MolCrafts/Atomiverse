@@ -1,7 +1,5 @@
 # GFN0-xTB
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 GFN0-xTB (Pracht, Caldeweyher, Ehlert, Grimme, ChemRxiv 2019) is the
 non-self-consistent member of the GFN-xTB family: one electronegativity
 equilibration (EEQ) solve and one extended-Hückel diagonalization of a CN- and
@@ -64,7 +62,7 @@ case's `REFERENCE.md`. See also [Ch. 17 Semiempirical AM1](../ch17-semiempirical
 (SE product surface; GFN-xTB is a sibling family) and
 [Ch. 14 Vibrations](../ch14-vibrations.md) (`cpu::vib::Hessian` FD driver).
 
-Case: `ctest -R '^semiempirical/gfn0-xtb$'` — sources and oracle record in [`regressions/semiempirical/gfn0-xtb/`](../../../regressions/semiempirical/gfn0-xtb/). One section of the case per `##` heading below: `atv_regressions --case semiempirical/gfn0-xtb --section <name>`.
+Record of the comparison with the reference program: [`regressions/semiempirical/gfn0-xtb/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn0-xtb).
 
 ## Method
 
@@ -185,7 +183,7 @@ IPEA energy / \(G\) / FD Hessian / VIP/VEA are [`ipea-xtb-small`](semiempirical-
 - P. Pracht, E. Caldeweyher, S. Ehlert, S. Grimme, ChemRxiv (2019),
   DOI 10.26434/chemrxiv.8326202.v1
 - C. Bannwarth et al., *WIREs Comput. Mol. Sci.* **11**, e01493 (2021) (xtb)
-- Offline twins under `tools/tb_oracle/inputs/xtb/`; roadmap
+- Offline twins under [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb); roadmap
   `docs/roadmap/semiempirical.md`.
 
 ## gfn0-xtb-forces — analytic nuclear forces, off-eq H₂O {#gfn0-xtb-forces}

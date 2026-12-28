@@ -1,7 +1,0 @@
-chapter = "multiscale.md"
-label = "QM/MM geometry opt"
-scope = "Local fixed-cell mechanical embedding with RHF, link forces, fixed atoms and L-BFGS."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "PySCF and OpenMM gradients at accepted geometries in regressions/multiscale/qmmm_opt."

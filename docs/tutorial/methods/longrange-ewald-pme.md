@@ -1,7 +1,5 @@
 # Ewald and PME electrostatics
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Point-charge Coulomb in periodic cells by the Ewald split: a short-range erfc
 real-space pair style (`cpu::CoulLong`) plus a reciprocal-space solver
 (`cpu::KSpaceEwald` over `longrange::EwaldSum`), bound as the matched
@@ -53,10 +51,7 @@ are extensive virials in xx, yy, zz, xy, xz, yz order. A net charge Q adds
 a uniform background energy −πQ²/(2α²V) in these units and the same value
 to each diagonal virial. Include that term when comparing with the raw
 LAMMPS Ewald virial for a charged box.
-To check both charged and neutral cells against the archived LAMMPS values,
-run `python regressions/longrange/ewald/replay.py` from the source root.
-The output pairs the raw virial with the background-adjusted tensor.
-Append `--cuda` to compare both devices in double precision. To run the
+To run the
 example on one GPU, use `Evaluate(device="cuda", units="lj")`. Keep the
 atom set and charges fixed. When the cell changes, the wave vectors and
 weights follow it, but the integer modes stay fixed until the next build.
@@ -67,7 +62,7 @@ The page documents the CPU slab section. The case also registers the CUDA
 sections `cuda-ewald-nacl`, `cuda-pme-nacl` and `cuda-pme-half-spectrum` (see
 `case.cmake`).
 
-Case: `ctest -R '^longrange/ewald-pme$'` — sources and oracle record in [`regressions/longrange/ewald-pme/`](../../../regressions/longrange/ewald-pme/). One section of the case per `##` heading below: `atv_regressions --case longrange/ewald-pme --section <name>`.
+Record of the comparison with the reference program: [`regressions/longrange/ewald-pme/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/longrange/ewald-pme).
 
 ## Common setup
 

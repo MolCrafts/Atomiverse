@@ -401,7 +401,7 @@ TEST(PairLJCutCoulLong, SetForceSwitchKeepsForceBelowInnerAndEnergyIntegral) {
 }
 
 TEST(PairLJCutCoulLong, SetForceSwitchUsesResolvedCutoffs) {
-    // Hermite integrals in regressions/forcefield/lj-force-switch/analytic.txt.
+    // Closed-form Hermite integrals.
     // The x force in the off-axis record for tag 1 is one third of F.
     const std::vector<LJTypeCoeff> rows{{0, 0, 1, 1, 3}, {1, 1, 1, 2, 5}};
     auto run = [&](int type, double r) {

@@ -6,8 +6,7 @@
 ///
 /// None of the checks needs an external reference: the Madelung constant of
 /// rock salt, α-independence of the total energy (the defining property of
-/// the method) and F = −∇E. The full slab energy against an offline LAMMPS
-/// pin lives in regressions/md/slab-2d-ewald-foothold.
+/// the method) and F = −∇E.
 
 #include <gtest/gtest.h>
 

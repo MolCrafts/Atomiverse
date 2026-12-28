@@ -3,9 +3,6 @@
 ///        (cpu/multiscale/qmmm_electrostatic.h): build with its engine slot
 ///        (esmm-qmmm-03). Engine / mask validation is QmSubsystem's
 ///        (internal/test_qm_subsystem.cpp).
-///
-/// Multi-iter RHF/RKS launch energy/force pins: regressions/multiscale/*
-/// (e2e-in-tests wave-2).
 
 #ifdef ATV_HAS_HF
 

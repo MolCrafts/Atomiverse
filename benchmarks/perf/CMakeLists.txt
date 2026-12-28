@@ -2,38 +2,19 @@
 # -DATV_BUILD_BENCHMARKS=ON; binaries land in <build>/bin. Never registered
 # with CTest. Every timed case is registered with ATV_PERF_CASE
 # (harness/perf.h) and linked into the one atv_perf executable (see the end
-# of this file). Four executables stay outside it by design (README.md,
-# "Separate executables"): the PW/GPW accuracy participant atv_periodic_dft,
-# the MPI GAFF harnesses run_atv_gaff and fd_check, and the allocation
+# of this file). Two executables stay outside it by design (README.md,
+# "Separate executables"): the MPI GAFF engine run_atv_gaff and the allocation
 # counter bench_nddo_allocations (it replaces operator new process-wide).
 
 set(_atv_bench_bin ${CMAKE_BINARY_DIR}/bin)
 
-# Public C++ participant for the PW/QE and GPW/CP2K accuracy campaigns
-# (benchmarks/pw, benchmarks/gpw drive it); not a performance case.
-if(ATV_BUILD_PW)
-    if(ATV_BUILD_CUDA)
-        set_source_files_properties(periodic/periodic_dft.cpp PROPERTIES LANGUAGE CUDA)
-    endif()
-    add_executable(atv_periodic_dft periodic/periodic_dft.cpp)
-    target_link_libraries(atv_periodic_dft PRIVATE atomiverse)
-    set_target_properties(atv_periodic_dft PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
-    if(ATV_BUILD_CUDA)
-        set_target_properties(atv_periodic_dft PROPERTIES CUDA_SEPARABLE_COMPILATION ON)
-    endif()
-endif()
-
-# MPI GAFF (PPPM) timing and finite-difference force check; driven by
-# compare/gaff-liquid and compare/gaff-peo-lammps. Multi-rank by nature.
+# MPI GAFF (PPPM) timing. Multi-rank by nature.
 if(ATV_BUILD_MD AND ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR
    AND ATV_USE_MPI AND ATV_BUILD_KSPACE)
-    foreach(_mpi_harness run_atv_gaff fd_check)
-        add_executable(${_mpi_harness} md/${_mpi_harness}.cpp)
-        target_link_libraries(${_mpi_harness} PRIVATE atomiverse MPI::MPI_CXX)
-        set_target_properties(${_mpi_harness} PROPERTIES
-            RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
-    endforeach()
+    add_executable(run_atv_gaff md/run_atv_gaff.cpp)
+    target_link_libraries(run_atv_gaff PRIVATE atomiverse MPI::MPI_CXX)
+    set_target_properties(run_atv_gaff PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
 endif()
 
 # C++ new counts of NDDO derivative primitives and public CPU force calls.

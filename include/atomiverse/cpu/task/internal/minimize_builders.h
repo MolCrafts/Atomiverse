@@ -41,8 +41,7 @@ cpu::minimizer::FIRE tuned_fire(const FIREParams& p);
 /// `P_target` and `alpha0` are the constructor's; `max_scale` and `bulk_mod`
 /// are members. The constructor validates the two members against their
 /// DEFAULTS, so an out-of-range payload is caught on the assignment's own
-/// terms at `launch()` rather than here — the same split the hand-built
-/// `regressions/minimizer/cell-relax` recipe has.
+/// terms at `launch()` rather than here — the same split a hand-built driver has.
 ///
 /// @param p Typed isotropic relax params (pressure [eV/Å³], gains).
 /// @return Optimizer ready for any registration path.

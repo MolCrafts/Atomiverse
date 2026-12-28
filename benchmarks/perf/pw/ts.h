@@ -15,7 +15,7 @@ void measure_ts(Session& s, const char* name) {
     frame.span(kAtom_x)[0] += 0.04;
     frame.span(kAtom_y)[0] += 0.02;
     auto si = std::make_shared<cpu::pw::UpfPseudopotential>(
-        source_path("regressions/pw/nlcc/Si.upf"));
+        source_path("tests/data/pw/Si_nlcc.upf"));
     Method method({si}, 12, 1, cpu::xc::XCType::PBE, ATV::pw::TS{});
     method.smearing = electronic::Smearing::fermi_dirac;
     method.fft_grid = {48 * n, 48 * n, 48 * n};

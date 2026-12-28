@@ -34,7 +34,7 @@ def test_polarizability_owns_tensor_preserves_forces_and_writes_energy(rhf):
         np.testing.assert_array_equal(frame["atoms"][key], np.arange(3) + i)
     other = method.polarizability(_h2o_libretexts_frame())
     assert not np.shares_memory(alpha, other)
-    # PySCF 2.14.0, regressions/scf/properties/REFERENCE.md, atomic units
+    # PySCF 2.14.0, atomic units
     np.testing.assert_allclose(
         alpha, np.diag([0.04190863, 5.20973255, 2.12715820]), atol=1e-5, rtol=0
     )

@@ -255,7 +255,6 @@ void LBFGS::launch(const cpu::LaunchContext& ctx) {
 
         // For p = -g, bound both the largest force and the predicted
         // unit-step drop so a large energy offset cannot hide a real force.
-        // See regressions/minimizer/lbfgs-stationary-roundoff.
         constexpr double eps = std::numeric_limits<double>::epsilon();
         if (at_start && steepest_ && ls_dir_max_ <= 128 * eps
             && std::isfinite(ls_phi0_)

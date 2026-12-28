@@ -476,7 +476,7 @@ omits the beta orbital density only when every beta occupation is zero.
 Otherwise it retains the signed weights in both the density and the kinetic
 tensor.
 
-All ten QE 7.6 LSDA pins in `regressions/pw/empty-spin/` pass the energy,
+All ten QE 7.6 LSDA pins pass the energy,
 force and stress limits and both strain checks. At Gamma and on the full
 2×2×2 mesh, fixed triplet H₂ and Gaussian H have zero beta occupations,
 while FD H has a positive beta population. All four MP1 H cases have

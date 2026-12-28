@@ -1,7 +1,0 @@
-chapter = "force-fields.md"
-label = "Fourier angle"
-scope = "Local Evaluate and MD with per-type constant and first and second cosine terms."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "LAMMPS 20250722 pins in regressions/forcefield/angle-fourier and bulk comparison in benchmarks/compare/angle-charmm."

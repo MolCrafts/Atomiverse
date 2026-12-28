@@ -1,7 +1,5 @@
 # Free-energy methods
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Free-energy and steered-sampling workflows composed from ordinary Components on
 the classical drivers. The page documents the constant-force pull: a fixed
 external force on a selected atom type, shipped as `cpu::md::FixAddForce`, a
@@ -17,7 +15,7 @@ The case also registers the section `fep_soft_dimer` (`REQUIRES PATH`, see
 Build: the section requires the `MD` module (CPU login shell with
 `buildenv-gcc/2026.03-mpich`, as in the top-level build instructions).
 
-Case: `ctest -R '^sampling/free-energy$'` — sources and oracle record in [`regressions/sampling/free-energy/`](../../../regressions/sampling/free-energy/). One section of the case per `##` heading below: `atv_regressions --case sampling/free-energy --section <name>`.
+Record of the comparison with the reference program: [`regressions/sampling/free-energy/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/free-energy).
 
 ## constant-force-pull-ion — Constant-force ion pull (LAMMPS `fix addforce`) {#constant-force-pull-ion}
 

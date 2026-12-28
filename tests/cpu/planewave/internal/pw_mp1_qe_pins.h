@@ -1,4 +1,4 @@
-// Actual QE 7.6 routine output; tools/qe_oracle/inputs/pw-smearing/capture_qe.py.
+// Actual QE 7.6 routine output.
 #pragma once
 namespace qe_mp1 {
 struct Point {

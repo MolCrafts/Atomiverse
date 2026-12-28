@@ -1,9 +1,0 @@
-chapter = "post-hf.md"
-label = "Closed-shell CASSCF gradient"
-scope = "RHF with two active electrons in two spatial orbitals for H2 and water in Cartesian STO-3G."
-rows = ["casscf.sto3g.gradient"]
-cpu_rows = ["casscf.sto3g.gradient"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Standalone forces and total energy against PySCF within 1e-6 Ha/Bohr and 1e-8 Ha."

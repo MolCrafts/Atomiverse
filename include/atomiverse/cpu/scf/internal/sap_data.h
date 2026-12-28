@@ -2,11 +2,7 @@
 /// @brief Static SAP (superposition of atomic potentials) atomic-potential
 ///        table: Lehtola's exchange-only LDA effective atomic radial
 ///        potentials in the Gaussian-fitted error-function expansion form, Z =
-///        1..118 (data set "sap_grasp_large"). GENERATED FILE -- edit
-///        tools/gen_sap_data.py, not this header. Regenerate with:
-///
-///          python3 tools/gen_sap_data.py sap_grasp_large.dat \
-///                     > include/atomiverse/cpu/scf/internal/sap_data.h
+///        1..118 (data set "sap_grasp_large"). Do not edit.
 ///
 /// Each element's expansion lists unit-normalized Gaussian charge
 /// distributions (exponent alpha_k [Bohr^-2], coefficient c_k [e], with

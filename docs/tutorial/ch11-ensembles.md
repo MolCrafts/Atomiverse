@@ -497,7 +497,7 @@ MTK NPT), `pr_npt_lj`
 The LAMMPS units comparison includes NPH trajectories in real, metal and LJ units.
 The ensemble-means-vs-LAMMPS comparison is the designated external validation
 case; the LJ comparison lives in
-[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/blob/master/benchmarks/compare/lj-lammps).
+[`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps).
 
 ## Further reading
 

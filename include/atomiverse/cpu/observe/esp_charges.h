@@ -16,9 +16,7 @@
 /// reference calculation contracts the density with `native::nuclear_block`
 /// for a unit point charge at each grid point.
 ///
-/// GRID CONVENTIONS (deterministic; Atomiverse's own, replicated verbatim
-/// by the external pinning script `tools/pin_charges_oracle.py` — grids are
-/// defined in Å in both implementations):
+/// GRID CONVENTIONS (deterministic; Atomiverse's own, defined in Å):
 ///
 /// - **MK** (Besler, Merz, Kollman, J. Comput. Chem. 11, 431 (1990),
 ///   DOI 10.1002/jcc.540110404): per atom A and shell scale s in

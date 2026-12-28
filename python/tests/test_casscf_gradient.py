@@ -14,7 +14,7 @@ def test_forces_full_active_space_and_frame_units(style, factor):
     frame.meta["units_style"] = style
     method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), 2, 2)
     forces = method.forces(frame)
-    # PySCF 2.15.1, regressions/scf/multireference/casscf-gradient.jsonl
+    # PySCF 2.15.1
     gradient = np.zeros((2, 3))
     gradient[:, 2] = [-0.004554286543358543, 0.004554286543358543]
     np.testing.assert_allclose(

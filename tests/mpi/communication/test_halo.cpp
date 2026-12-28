@@ -125,8 +125,7 @@ double brute_force_energy(const cpu::Frame& frame, double cutoff) {
 /// `DomainDecomposition::choose_dims` (`src/cpu/communication/domain.cpp:74`),
 /// read when the runtime builds its topology, so the variable must be set
 /// before the domain is allocated and cleared afterwards (an early `ASSERT_*`
-/// return must not leak it into the next TEST). In-tree precedent:
-/// `regressions/md/constant-potential/const-pot-charge-halo-mpi.cpp:200`.
+/// return must not leak it into the next TEST).
 class ForcedDims {
   public:
     explicit ForcedDims(const char* grid) {

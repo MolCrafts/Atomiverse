@@ -109,14 +109,9 @@ requested mode whose module is disabled rejects explicitly.
 `770a0b2d12928a67048e2f3da8d10d057e52179e-dirty`) reads the same published
 coefficients through its native `.gth` reader. Its own analytic local and
 nonlocal Fourier operators are used; there is no Atomiverse-generated UPF or
-reimplemented external solver. The QE input, the parameter block and the
-capture script are in
-[`tools/qe_oracle/inputs/nc-extension-si2/`](../../../tools/qe_oracle/inputs/nc-extension-si2/README.md).
-The [QE 7.6 Si₂ deck](../../../regressions/pw/pbe-family/qe-inputs/si2-rks-pbe/input.in)
-reproduces the printed energy and forces and adds the stress tensor.
-From the repository root, run
-`python3 tools/qe_oracle/pin_pbe_family.py pins si2-rks-pbe --inputs regressions/pw/pbe-family/qe-inputs` to extract
-all three observables from the archived output.
+reimplemented external solver. QE 7.6 on the same Si₂
+reproduces the printed energy and forces and adds the stress tensor. The values are
+constants in `pins.h`.
 
 The standalone `si2` check calls `stress(frame)` after `forces(frame)`.
 It compares compression-positive stress in xx, yy, zz, xy, xz, yz order

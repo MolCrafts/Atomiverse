@@ -1,1 +1,1 @@
-"""Domain-neutral benchmark execution and reporting."""
+"""Runs, compares and profiles the native timing cases."""

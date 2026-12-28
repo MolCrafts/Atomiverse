@@ -1,7 +1,0 @@
-chapter = "optimization.md"
-label = "Eigenvector-following TS"
-scope = "Fixed-cell Cartesian index-one saddle search with mode tracking, atom and axis anchors and physical force callbacks."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "OpenMM Reference forces and closed-form stationary points and spectra in regressions/path/ef-ts."

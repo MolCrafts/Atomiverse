@@ -15,9 +15,7 @@ translation/rotation projector, QR-orthogonalizes it, and diagonalizes only
 the complement, so ``frequencies`` has exactly 3N−6 entries (3N−5 for a
 linear molecule; empty for a lone atom, which ``hessian_diagonalizer.cpp:
 190-197`` short-circuits before the projector). A diatomic therefore reports
-exactly one frequency — the same invariant the C++ regression asserts
-(``regressions/semiempirical/am1/
-reg_se-analytic-hessian.cpp:92-97``).
+exactly one frequency.
 
 The physics gate
 ----------------
@@ -56,12 +54,10 @@ frequency vs. the closed form      1e-3 relative. The central-difference
                                    precision positions perturb the ±h
                                    displacement by ~5e-4 relative).
 two analytic derivations agree     1e-12 relative (measured 1.3e-16)
-max |H - H^T|                      1e-8 eV/Å^2, the gate
-                                   reg_se-analytic-hessian.cpp:85 uses
+max |H - H^T|                      1e-8 eV/Å^2
 ZPE vs 0.5 h c nu~                 1e-9 Hartree (the two constant sets
                                    differ by 7e-14 Hartree here)
-semiempirical smoke frequency      > 100 cm^-1, the soft floor of
-                                   reg_se-analytic-hessian.cpp:104
+semiempirical smoke frequency      > 100 cm^-1, a soft floor
 =================================  =========================================
 
 Units: frequencies [cm^-1]; Hessian [eV/Å^2]; energies [Hartree];
@@ -197,7 +193,7 @@ _NU_ANALYTIC_CM1: float = 26.456347759377
 _TOL_FREQ_REL: float = 1.0e-3
 #: The two analytic unit paths agree to 1.3e-16; graded 4 decades looser.
 _TOL_DERIVATION_REL: float = 1.0e-12
-#: Hessian asymmetry gate — reg_se-analytic-hessian.cpp:85.
+#: Hessian asymmetry gate.
 _TOL_HESSIAN_ASYM_EV_A2: float = 1.0e-8
 #: ZPE closed-form window [Hartree] (constant-set drift is 7e-14 here).
 _TOL_ZPE_HARTREE: float = 1.0e-9
@@ -357,7 +353,7 @@ class TestHessianMatrix:
         self, ar_dimer_result: "HessianResult"
     ) -> None:
         """The Cartesian Hessian is a finite, symmetric [3N,3N] array in
-        eV/Å^2 — the same gate reg_se-analytic-hessian.cpp:71-87 applies."""
+        eV/Å^2."""
         hessian = np.asarray(ar_dimer_result.hessian)
         assert hessian.shape == (6, 6)
         assert np.all(np.isfinite(hessian))
@@ -473,10 +469,8 @@ class TestSemiempiricalForceSource:
         not _HAS_AM1, reason="extension built without ATV_BUILD_SEMIEMPIRICAL"
     )
     def test_am1_force_source_smoke(self) -> None:
-        """AM1 in the force slot gives H2 one real stretch — the same
-        structural gate reg_se-analytic-hessian.cpp:92-108 applies to its
-        DFTB2 twin (soft floor 100 cm^-1; the absolute wavenumber is not
-        pinned here, the SE oracle loop owns that)."""
+        """AM1 in the force slot gives H2 one real stretch (soft floor 100 cm^-1; the absolute wavenumber is not
+        pinned here)."""
         frame = molpy.Frame()
         frame.meta["units_style"] = "electronic"
         atoms = molpy.Block()

@@ -15,7 +15,7 @@ on it (`cpu/scf/post_hf.h`, mirroring `pyscf.mp.MP2(mf)`):
   `run(frame)` → `MP3Result` / `MP4Result`.
 
 See the [post-HF roadmap](../../roadmap/post-hf.md) for backend coverage.
-The [MP2 archive](https://github.com/MolCrafts/Atomiverse/tree/dev/regressions/scf/mp2/)
+The [MP2 archive](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2)
 also contains
 `mp2-grad-h2o-sto3g` (H₂O RMP2/STO-3G analytic gradient) and
 `posthf-eri-block-mp2` (H₂O RMP2/STO-3G through the block-assembled dense
@@ -244,12 +244,12 @@ when it has at least two occupied and two virtual orbitals.
 
 For competing UHF solutions, pass both alpha and beta AO density matrices
 in a `cpu::scf::SCFInitialGuess` to `mp2.run(frame, &guess)`. See
-[the O₂ and OH examples](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/mp2/ump2-open-shell.cpp).
+[the O₂ and OH examples](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/ump2-open-shell.cpp).
 
 ## Common setup and oracle
 
 - The historical examples below use PySCF **2.14.0**. The separate
-  [UMP2 spin-channel record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/mp2/REFERENCE.md#open-shell-ump2-spin-channels)
+  [UMP2 spin-channel record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/REFERENCE.md#open-shell-ump2-spin-channels)
   uses PySCF **2.15.1** and includes a second set of pins with
   `conv_tol_grad=1e-11`. Both use Cartesian AOs and `conv_tol=1e-12`.
   PySCF has no `mp.MP3` / `mp.MP4`. The corresponding pins
@@ -432,7 +432,7 @@ bin/atv_perf run --case scf.ump2-cpu --variant warm --size 13 --threads 2 --warm
 
 Size counts water molecules in a singly charged chain. The initial
 density preparation is outside the samples. See the
-[PySCF comparison protocol](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/mp2/REFERENCE.md#water-chain-timing)
+[PySCF comparison protocol](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2/REFERENCE.md#water-chain-timing)
 for the alternating two-program measurement.
 
 ### Results
@@ -529,13 +529,6 @@ Analytic gradient \(\partial E/\partial R\) [Ha/Bohr] (collinear diatomic on
 Why \(1\times 10^{-5}\) Ha/Bohr: it covers packing / AO-slice assembly noise
 without masking a missing Z-vector or 2-RDM term (those errors are typically
 \(\ge 10^{-3}\) Ha/Bohr).
-
-To reproduce the gradient, run this from the repository root in a Python environment with PySCF 2.15.1 installed.
-
-```bash
-python tools/pyscf_oracle/pin_scf.py ump2 --geom o2 --basis sto-3g \
-    --spin 2 --conv-tol 1e-12 --grad
-```
 
 ### Performance
 

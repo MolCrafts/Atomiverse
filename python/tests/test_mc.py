@@ -7,13 +7,8 @@ MD (``set_evaluator`` / ``set_neighbor`` / ``set_mover`` / ``run``).
 
 What is (and is not) checked here
 --------------------------------
-Behavioural invariants only. The quantitative ensemble physics lives in
-``regressions/mc/`` and stays there:
-
-* ``regressions/mc/metropolis`` — ⟨V⟩ = (N+1)k_BT/P + N·B₂ and the exact NPT
-  width σ_V = √(N+1)·k_BT/P.
-* ``regressions/mc/metropolis`` — ⟨N⟩(z) against the Mayer activity expansion
-  ρ = z − 2B₂z² at two activities.
+Behavioural invariants only. The laws of the
+ensembles are checked in ``regressions/test_ensemble.py``.
 
 This file asserts only what a *binding* can break: the handle constructs,
 the chain advances (acceptance strictly inside (0,1) — a frozen chain and a
@@ -34,16 +29,11 @@ Pinned quantity               Source
 ============================  ===============================================
 z ≡ e^{βμ}/Λ³, so             Frenkel & Smit, *Understanding Molecular
 μ = k_BT·ln(z·Λ³)             Simulation* (2nd ed. 2002) §5.6.1 eq. (5.6.9);
-                              transcribed in ``regressions/mc/metropolis/
-                              REFERENCE.md`` and used at
-                              ``reg_gcmc_lj.cpp:84``
 Λ = h/√(2π m k T mvv2e)      lj row, ``lambda_thermal``: h = k = mvv2e = 1
 ρ(z) = z − 2·B₂(T)·z² + O(z³) Hill, *An Introduction to Statistical
-                              Thermodynamics* (Dover 1986) §15-3 eq. (15-24);
-                              ``regressions/mc/metropolis/REFERENCE.md``
+                              Thermodynamics* (Dover 1986) §15-3 eq. (15-24)
 B₂(T*=1.5, LJ cut+shifted at  quadrature of McQuarrie, *Statistical
-2.5σ) = −1.7801 σ³            Mechanics* (2000) eq. (12-30) — the same
-                              integral ``reg_gcmc_lj.cpp:45-72`` evaluates
+2.5σ) = −1.7801 σ³            Mechanics* (2000) eq. (12-30)
 ============================  ===============================================
 
 The μVT band asserted here is deliberately **loose** — [0.2×, 5×] of the
@@ -51,8 +41,7 @@ ideal-gas ⟨N⟩ = z·V = 10.80 atoms. Three effects justify the width and none
 is worth tightening in a pytest: the second-order Mayer term lifts the
 prediction to 12.72 atoms (+18%), the first *neglected* term is worth a
 further ≈0.6 atoms, and an 8k-trial chain on ~11 atoms is far too short for
-a percent-level mean. Tightening it is ``regressions/mc/metropolis``'s job,
-which runs 450k trials in a 12σ box at two activities.
+a percent-level mean.
 
 Units: temperature [K]; pressure [eV/Å³] (LAMMPS sign, positive =
 compressive); μ [eV]; mass [amu]; lengths [Å]; volumes [Å³]; energies [eV].
@@ -95,15 +84,14 @@ _KB_EV_PER_K: float = 1.0
 _H_PLANCK_EV_FS: float = 1.0
 _MASS_V2_TO_ENERGY: float = 1.0
 
-# ── Argon-flavoured LJ, the same parameters regressions/mc/ samples ──
+# ── Argon-flavoured LJ ──
 
 _EPS_EV: float = 120.0 * _KB_EV_PER_K  # ε/k_B = 120 K → 0.01034 eV
 _SIGMA_A: float = 3.4  # [Å]
 _MASS_AMU: float = 39.948  # argon [amu]
 _Z_ARGON: int = 18  # atomic number stamped on μVT insertions
 
-#: Supercritical vapour, T* = T k_B/ε = 1.5 — the state point every
-#: regressions/mc/ case uses; no phase boundary anywhere near it.
+#: Supercritical vapour, T* = T k_B/ε = 1.5 — no phase boundary anywhere near it.
 _T_MC_K: float = 1.5 * 120.0  # 180 K
 
 # ── NVT case: the conftest Ar lattice at sigma spacing ──────────────
@@ -187,7 +175,7 @@ _GCMC_EQUILIBRATE: int = 3000
 _GCMC_BLOCKS: int = 50
 _GCMC_TRIALS_PER_BLOCK: int = 100
 _GCMC_SEED: int = 97
-#: The regression's own frozen-chain gate (reg_gcmc_lj.cpp:147).
+#: A chain below this acceptance is frozen.
 _MIN_ACCEPTANCE: float = 0.01
 
 
@@ -197,8 +185,7 @@ _MIN_ACCEPTANCE: float = 0.01
 def _cubic_lattice_frame(n_atoms: int, box_len: float) -> "molpy.Frame":
     """Simple-cubic Ar ``molpy.Frame``: *n_atoms* rows in a cubic cell.
 
-    A lattice start (never a random one) is deliberate and is the same
-    choice ``reg_gcmc_lj.cpp:92`` documents: random placement can overlap
+    A lattice start (never a random one) is deliberate: random placement can overlap
     two atoms, and an infinite initial energy freezes the Markov chain with
     a NaN ΔE forever.
 
@@ -725,7 +712,7 @@ class TestGcmc:
     def test_insert_and_delete_are_both_accepted(
         self, gcmc_frame: "molpy.Frame"
     ) -> None:
-        """The regression's own frozen-chain gate (reg_gcmc_lj.cpp:147):
+        """The chain is not frozen:
         both μVT verbs must actually get through, or ⟨N⟩ below is just the
         starting configuration."""
         sim = _gcmc_handle()
@@ -740,9 +727,7 @@ class TestGcmc:
     ) -> None:
         """⟨N⟩ sits within [0.2×, 5×] of the ideal-gas z·V = 10.80.
 
-        LOOSE on purpose — see the module docstring. The quantitative test
-        (⟨N⟩ against ρ = z − 2B₂z² at two activities, 5σ statistical + the
-        first neglected Mayer term) is regressions/mc/gcmc_lj.
+        LOOSE on purpose — see the module docstring.
         """
         sim = _gcmc_handle()
         sim.run(gcmc_frame, _GCMC_EQUILIBRATE)
@@ -942,8 +927,7 @@ def test_pivot_moves_second_tag_fragment_or_restores_it(stiffness, accepted):
     assert mc.current_energy() == frame.meta["energy"] == 0.0
 
 
-# draws.cpp in regressions/mc/metropolis/local_closure replays the path,
-# driver and Metropolis draws. Seeds 2 and 72 exceed 55/71 and 7/9.
+# Seeds 2 and 72 exceed 55/71 and 7/9.
 @pytest.mark.parametrize(
     "parallel, s, seed, limit, accepted",
     [

@@ -1,9 +1,0 @@
-chapter = "post-hf.md"
-label = "Strongly contracted NEVPT2 energy"
-scope = "Closed-shell RHF and state-specific CAS(2,2) on H2 and water in Cartesian STO-3G, and H2 in spherical def2-TZVPPD."
-rows = ["nevpt2.sto3g.energy", "nevpt2.def2tzvppd.energy"]
-cpu_rows = ["nevpt2.sto3g.energy", "nevpt2.def2tzvppd.energy"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Compare total and PT2 correction relative to CASSCF independently with PySCF."

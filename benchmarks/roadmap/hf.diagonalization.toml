@@ -1,7 +1,0 @@
-chapter = "hartree-fock.md"
-label = "SCF diagonalization"
-scope = "Molecular SCF rows do not replace eigen residual, orthogonality and shared-capacity boundary tests."
-rows = []
-cpu = "pending_migration"
-cuda = "pending_migration"
-reason = "Molecular SCF rows do not replace eigen residual, orthogonality and shared-capacity boundary tests."

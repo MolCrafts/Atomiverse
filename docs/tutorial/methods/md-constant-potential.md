@@ -1,7 +1,5 @@
 # Constant-potential electrodes
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 **Constant-potential** (Born–Oppenheimer) electrode electrostatics: metal atom
 groups are held at fixed applied potentials \(\Psi\), and every step the
 electrode site charges \(Q\) are solved from a Gaussian elastance matrix so each
@@ -59,7 +57,7 @@ also runs the sections `const-pot-tip4p-edl`, `nanoporous-carbon-const-pot`,
 `electrode-atom-forces` and `global-electroneutrality-bo`, whose oracle records
 live only in the case `REFERENCE.md`.
 
-Case: `ctest -R '^md/constant-potential$'` — sources and oracle record in [`regressions/md/constant-potential/`](../../../regressions/md/constant-potential/). One section of the case per `##` heading below: `atv_regressions --case md/constant-potential --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/constant-potential/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-potential).
 
 ## Physics
 
@@ -236,7 +234,7 @@ int main() {
 
 See the [electrode roadmap](../../roadmap/electrodes.md) for backend
 coverage. The public replay in
-`regressions/md/constant-potential/const-pot-bo-constrained.cpp` shows both
+[`md/constant-potential/const-pot-bo-constrained.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/constant-potential/const-pot-bo-constrained.cpp) shows both
 namespace choices and checks the resulting charges and energy.
 
 ## References

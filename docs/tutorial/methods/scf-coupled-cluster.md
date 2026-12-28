@@ -1,7 +1,5 @@
 # Coupled cluster (CCSD, CCSD(T), CC2)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Coupled-cluster theory writes the correlated wavefunction as an exponential
 of excitation operators on a single closed-shell RHF determinant
 \(\lvert\Phi_0\rangle\):
@@ -125,7 +123,7 @@ int main() {
 Set the second constructor argument to `false` for Jacobi. The frozen
 orbital count must be zero. The result reports energies in Hartree and
 the mutable Frame receives the total in run units. H₂ gives about
-−1.13728383449 Ha. See `regressions/scf/coupled-cluster/ccsd-cuda.cpp`
+−1.13728383449 Ha. See [`scf/coupled-cluster/ccsd-cuda.cpp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/coupled-cluster/ccsd-cuda.cpp)
 for the PySCF 2.15.1 checks on H₂ and water and the analytic helium limit. See the
 [roadmap](../../roadmap/post-hf.md) for requirements. The sections below
 describe archived cases.
@@ -471,13 +469,6 @@ CCSD oracle `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`; (T) `mycc.ccsd_t()`.
 | Consistency | \(E_{\mathrm{corr}} = E_{\mathrm{CCSD}} + E_{(T)}\) | \(10^{-12}\) Ha | Section check |
 | Consistency | \(E_{\mathrm{tot}} = E_{\mathrm{RHF}} + E_{\mathrm{corr}}\) | \(10^{-12}\) Ha | Section check |
 
-Oracle repro (offline only):
-
-```bash
-python tools/pyscf_oracle/pin_scf.py ccsd-t \
-    --geom water --basis sto-3g --conv-tol 1e-12
-```
-
 ### Performance
 
 The `triples` benchmark compares fresh RHF through the corrected total with
@@ -669,10 +660,3 @@ so the singles residual is exercised. CC2 \(E_{\mathrm{corr}}\) is
 | Not MP2 | \(\lvert E_{\mathrm{corr,CC2}} - E_{\mathrm{corr,MP2}}\rvert = 1.231\times 10^{-4}\) Ha | \(> 10^{-6}\) Ha | Gate |
 | `kEnergy` | \(E_{\mathrm{tot}}\times\) Ha→eV | \(10^{-8}\) eV | `run(Frame&)` overwrite |
 | `run(const Frame&)` | no `kEnergy` write | — | Gate |
-
-Oracle repro (offline only):
-
-```bash
-python tools/pyscf_oracle/pin_scf.py cc2 \
-    --geom water --basis sto-3g --conv-tol 1e-12
-```

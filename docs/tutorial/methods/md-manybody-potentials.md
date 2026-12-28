@@ -1,7 +1,5 @@
 # Many-body classical potentials (EAM, Stillinger–Weber, Tersoff)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Classical force styles whose energy does not decompose into independent pairs:
 the analytic embedded-atom method (Sutton–Chen, a long-range Finnis–Sinclair
 form), Stillinger–Weber and the Tersoff bond-order potential. Derivations and
@@ -21,10 +19,7 @@ eval.build();
 eval.run(frame);                       // writes kEnergy [eV]
 ```
 
-Case: `ctest -R '^md/manybody-potentials$'` — sources and oracle record in
-[`regressions/md/manybody-potentials/`](../../../regressions/md/manybody-potentials/).
-One section of the case per `##` heading below:
-`atv_regressions --case md/manybody-potentials --section <name>`. The oracle of
+Record of the comparison with the reference program: [`regressions/md/manybody-potentials/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/manybody-potentials). The oracle of
 both sections is `literature`: the fit targets of the published
 parameterizations. Forces are gated against finite differences of the same
 energies by the unit tests, not by the case.

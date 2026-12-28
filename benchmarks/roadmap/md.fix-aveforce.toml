@@ -1,7 +1,0 @@
-chapter = "molecular-dynamics.md"
-label = "Group force averaging (LAMMPS fix aveforce)"
-scope = "Single-rank Verlet with constant offsets on all owned atoms or a current type."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Public MD replay of LAMMPS 20250722 in regressions/md/aveforce."

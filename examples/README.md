@@ -1,9 +1,8 @@
 # Examples
 
 Each example shows one concept of the public API and runs as a normal user
-program. Examples demonstrate usage only: speed and accuracy comparisons
-against other engines live in [`benchmarks/`](../benchmarks/README.md), and
-pinned scientific checks live in `regressions/`.
+program. Examples demonstrate usage only: timing lives in
+[`benchmarks/`](../benchmarks/README.md), and checks against physical principles live in [`regressions/`](../regressions/README.md).
 
 | Directory | Audience | How it runs |
 |-----------|----------|-------------|

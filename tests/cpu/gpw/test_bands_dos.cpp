@@ -2,8 +2,7 @@
 /// @brief Unit tests of cpu/gpw/bands_dos.h: the free DOS / gap math
 ///        (`gap_from_spectrum`, `gaussian_dos`, `integrate_dos_to`), the
 ///        band-path builder of `Bands` and the parameter guards of
-///        `Bands::compute` / `Dos::compute`. No full SCF (that lives in
-///        regressions/gpw/bands-dos).
+///        `Bands::compute` / `Dos::compute`. No full SCF.
 
 #include <array>
 #include <cmath>

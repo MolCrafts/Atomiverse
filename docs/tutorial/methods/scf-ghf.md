@@ -69,7 +69,7 @@ unsymmetrized exchange blocks). A UHF gradient at a collinear saddle is a
 different surface and is not the oracle.
 
 PySCF 2.15.1 evaluates the gradient with `GHF.nuc_grad_method().kernel()`.
-The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/scf/ghf/REFERENCE.md) keeps the
+The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/ghf/REFERENCE.md) keeps the
 older PySCF 2.14.0 integral comparison separately.
 
 ### Practice

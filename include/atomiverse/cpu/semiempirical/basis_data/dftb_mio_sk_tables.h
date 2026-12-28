@@ -1,7 +1,7 @@
 /// @file cpu/semiempirical/basis_data/dftb_mio_sk_tables.h
 /// @brief Static mio-1-1 Slater–Koster + repulsive tables (H/C/N/O).
 ///
-/// **GENERATED** by `tools/gen_dftb_mio_tables.py` from DFTB.org /
+/// **GENERATED** from DFTB.org /
 /// dftbparams mio-1-1 `*.skf` (Elstner et al., Phys. Rev. B 58, 7260
 /// (1998)). Do not edit by hand — re-run the generator.
 ///

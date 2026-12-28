@@ -1,8 +1,7 @@
 /// @file tests/cpu/gpw/test_berry_polarization.cpp
 /// @brief Unit tests of cpu/gpw/berry_polarization.h: the string geometry
 ///        and the compute guards of `BerryPolarization`, and the free
-///        functions `phase_from_link_dets` and `wrap_centered`. No SCF (that
-///        lives in regressions/gpw/berry-phase and periodic-berry-gpw-uks).
+///        functions `phase_from_link_dets` and `wrap_centered`. No SCF.
 
 #include <array>
 #include <cmath>

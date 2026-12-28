@@ -45,7 +45,7 @@ cpu::Frame two_sheet_plate(double Q = 1.0) {
 } // namespace
 
 TEST(PotentialProfile, LaunchSolvesParallelPlateFieldAndPotentialDrop) {
-    // Offline pin (REFERENCE.md): σ = 0.01 e/Å², E = 4π ke σ
+    // Closed form: σ = 0.01 e/Å², E = 4π ke σ
     constexpr double ke = units::UnitSystem::lj().coulomb_constant();
     constexpr double four_pi_ke = 4.0 * units::pi * ke;
     constexpr double A = 100.0;

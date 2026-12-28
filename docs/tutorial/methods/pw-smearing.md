@@ -1,7 +1,5 @@
 # Plane-wave metallic smearing
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Plane-wave DFT for **metals** needs **fractional band occupations** and a Fermi
 level \(\mu\) that conserves the valence electron count. Atomiverse exposes this
 on the concrete method `cpu::pw::PW` (and `cuda::pw::PW`) as public members —
@@ -22,7 +20,7 @@ CPU↔CUDA dual gate on restricted Fermi–Dirac smear: `cuda-pw-metallic-smear`
 `cuda-pw-smear-stress` (compressed FCC Al Nielsen–Martin stress). Their oracle
 records live in the case `REFERENCE.md`.
 
-Case: `ctest -R '^pw/smearing$'` — sources and oracle record in [`regressions/pw/smearing/`](../../../regressions/pw/smearing/). One section of the case per `##` heading below: `atv_regressions --case pw/smearing --section <name>`.
+Record of the comparison with the reference program: [`regressions/pw/smearing/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/smearing).
 
 Roadmap: [dft.md](../../roadmap/dft.md) — Smearing for metals; spin + metallic
 smearing (CPU PW). Requires `ATV_BUILD_PW=ON` (CPU build environment
@@ -301,7 +299,6 @@ compared.
 
 ## pw-smearing-al — Restricted Fermi–Dirac smearing, FCC Al {#pw-smearing-al}
 
-*No section of the case runs this variant.*
 
 ### Summary
 

@@ -34,9 +34,8 @@ void with_cpu_method(std::string_view method, F&& f) {
 void check_pin_energy(Session& s, const nddo_water::Result& r,
                       std::string_view method) {
     const auto& p = nddo_water::pin(method);
-    const std::string source = "OpenMOPAC 23.2.5 " + std::string(method)
-                               + " distorted water, tools/tb_oracle/inputs/"
-                                 "mopac/live-23.2.5";
+    const std::string source =
+        "OpenMOPAC 23.2.5 " + std::string(method) + " distorted water";
     s.check_oracle("mopac_energy", r.total_energy_ev, p.energy_ev, 1e-6, 0.0,
                    "eV", source);
     nddo_water::check_vector(s, "mopac_max_charge", true, r.mulliken_charges,

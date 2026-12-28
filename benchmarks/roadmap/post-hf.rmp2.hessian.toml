@@ -1,9 +1,0 @@
-chapter = "post-hf.md"
-label = "Canonical molecular RMP2 Hessian"
-scope = "Central differences of Cartesian all-electron MP2 gradients in STO-3G and 6-31G."
-rows = ["rmp2.sto3g.hessian", "rmp2.631g.hessian", "rmp2.sto3g.chain.hessian"]
-cpu_rows = ["rmp2.sto3g.hessian", "rmp2.631g.hessian", "rmp2.sto3g.chain.hessian"]
-cuda_rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Compare the atom-major energy Hessian to live PySCF gradients within 1e-5 Ha/Bohr² per element."

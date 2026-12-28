@@ -13,7 +13,7 @@
 /// before the samples; a sample is one run(frame) of the built method:
 /// geometry-dependent setup plus the full SCF. Checks: convergence is
 /// required; the energy per atom against the PseudoDojo ABINIT converged
-/// E_min band (regressions/pw/rks/REFERENCE.md), and for CUDA the energy
+/// E_min band, and for CUDA the energy
 /// against cpu::pw::PW with the same settings.
 #pragma once
 
@@ -32,7 +32,7 @@ using namespace ATV;
 
 constexpr double kA = 5.43; // Å, conventional diamond-Si cube
 /// PseudoDojo Si.djrepo deltafactor E_min of this pseudopotential, Ry per
-/// 2-atom cell (regressions/pw/rks/REFERENCE.md).
+/// 2-atom cell.
 constexpr double kEminRyPerAtom = -16.916316 / 2;
 /// Incomplete-basis headroom per atom: the 2-atom regression twin
 /// (ecut 15 Ry, 2x2x2 k) sits 0.63 Ry/atom above E_min; the band keeps the
@@ -130,7 +130,7 @@ cpu::pw::PWResult run_case(Session& s, const Settings& o,
                    "PseudoDojo ONCV-LDA Si deltafactor E_min (ABINIT, "
                    "converged basis and k) as the lower edge; incomplete "
                    "ecut/k raises the energy by less than 0.75 Ry/atom at "
-                   "tutorial settings (regressions/pw/rks/REFERENCE.md)");
+                   "tutorial settings");
     return last;
 }
 

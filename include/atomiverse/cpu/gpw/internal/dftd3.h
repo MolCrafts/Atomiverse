@@ -42,8 +42,7 @@ namespace gpw {
 /// 2 × 20 Å: published settings often give the *half* cutoff. Both damping
 /// variants must use the same value or the energy, force and stress paths
 /// differentiate different functionals. On a periodic water dimer 40 Bohr
-/// instead would change the energy by 3.9e-7 Ha (see
-/// regressions/gpw/d3/REFERENCE.md).
+/// instead would change the energy by 3.9e-7 Ha.
 inline constexpr double kD3SumCutoffBohr = 2.0 * 20.0 / 0.52917720859;
 
 /// @brief Result of a DFT-D3 evaluation.

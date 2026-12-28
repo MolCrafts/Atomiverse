@@ -1,7 +1,0 @@
-chapter = "excited-states.md"
-label = "EOM-IP / EA-CCSD"
-scope = "Restricted spatial ionization and signed attachment roots."
-rows = []
-cpu = "pending_migration"
-cuda = "not_implemented"
-reason = "PySCF pins and the public Python replay live in regressions/scf/eom-cc/charged. The campaign lacks a charged EOM adapter."

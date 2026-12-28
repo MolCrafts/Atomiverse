@@ -69,11 +69,9 @@ three-body dispersion with each edge limited to 25 Bohr. Contributions
 decrease smoothly to zero over the last 0.05 Bohr of each range.
 This affects both the total energy and the forces on long chains.
 
-Run `python regressions/semiempirical/gfn2-xtb/public.py` from the source
-root with the matching Python extension. It checks Gly24 and Gly53 aldehyde
-energies with and without forces, Mulliken charges and all signed force
-components against xtb 6.8.0, including the two water components affected
-by the 6.7.1 orientation error. The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
+Gly24 and Gly53 aldehyde energies, Mulliken charges and all signed force
+components were compared with xtb 6.8.0, including the two water components affected
+by the 6.7.1 orientation error. The [oracle record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
 
 ## Method
@@ -372,7 +370,7 @@ IPEA energy / \(G\) / FD Hessian / VIP/VEA are [`ipea-xtb-small`](semiempirical-
 - tblite `coulomb/multipole.f90` `get_potential`; `scf/potential.f90`
   `add_vmp_to_h1`; `get_hamiltonian_gradient`; `get_multipole_gradient_0d`;
   `damped_multipole` molecular 0d
-- Offline twins under `tools/tb_oracle/inputs/xtb/` (`h2o_gfn2/`,
+- Offline twins under [`tools/tb_oracle/inputs/xtb`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb) (`h2o_gfn2/`,
   `h2o_gfn2_offeq_grad/`, `h2o_gfn2_hess/`); roadmap
   [`docs/roadmap/semiempirical.md`](../../roadmap/semiempirical.md) §3.
 

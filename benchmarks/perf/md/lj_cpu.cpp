@@ -1,6 +1,5 @@
 /// @file benchmarks/perf/md/lj_cpu.cpp
-/// @brief md.lj-cpu: CPU MD steps of an LJ, EAM or SW+LJ crystal, the
-///        Atomiverse side of benchmarks/compare/lj-lammps.
+/// @brief md.lj-cpu: CPU MD steps of an LJ, EAM or SW+LJ crystal.
 ///
 /// Variants (models): `lj` distorted simple cubic lattice at 0.8 Å⁻³,
 /// ε = 1 eV, σ = 1 Å, m = 1 amu, cutoff 2.5 Å (shifted), dt = 0.005 reduced;

@@ -1,4 +1,4 @@
-# When each check of tools/check.py runs: MolCrafts/molcrafts-ci/docs/ci.md.
+# When each check of .github/check.py runs: MolCrafts/molcrafts-ci/docs/ci.md.
 [env]
 # The molpy that the checks and CI build against. Commit, not branch.
 MOLPY_COMMIT = "2624b775c52f513ddbc4c0ca1a7eba9f7f0a0e93"
@@ -8,27 +8,38 @@ python = "3.12"
 rust = true
 
 [check.versions]
-run = "python3 tools/check.py versions"
+run = "python3 .github/check.py versions"
 
 [check.test]
 paths = ["include/*", "src/*", "tests/*", "examples/*", "app/*", "cmake/*", "CMakeLists.txt", "python/*", "regressions/*", "rust-toolchain.toml"]
 os = ["linux", "macos"]
-setup = "tools/ci-setup.sh"
+setup = '''
+if [ "$(uname)" = Darwin ]; then
+    export HOMEBREW_NO_AUTO_UPDATE=1
+    brew install --quiet libomp openblas fftw ninja ccache doxygen
+else
+    sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends \
+        libopenblas-pthread-dev libfftw3-dev zlib1g-dev ninja-build ccache doxygen
+fi &&
+echo "CCACHE_DIR=$GITHUB_WORKSPACE/build/ccache" >> "$GITHUB_ENV" &&
+echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV" &&
+echo "ATV_CHECK_CACHE=$GITHUB_WORKSPACE/build/check-cache" >> "$GITHUB_ENV"
+'''
 cache = ["build/ccache", "build/check-cache"]
 timeout = 120
-run = "python3 tools/check.py cpp python regressions"
+run = "python3 .github/check.py cpp python regressions"
 
 [check.package]
 stage = "master"
 os = ["linux", "windows"]
 timeout = 60
-run = "python3 tools/check.py package"
+run = "python3 .github/check.py package"
 
 [check.docs]
 stage = "master"
 setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends doxygen"
 timeout = 60
-run = "python3 tools/check.py docs"
+run = "python3 .github/check.py docs"
 
 [check.lint]
 stage = "master"

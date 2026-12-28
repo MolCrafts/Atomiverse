@@ -1,7 +1,0 @@
-chapter = "optimization.md"
-label = "Minimum-energy crossing point"
-scope = "MECP for a regular equality of two smooth surfaces with optional fixed atoms."
-rows = []
-cpu = "implemented"
-cuda = "not_implemented"
-reason = "Exact constrained quadratic and curved-gap minima in regressions/path/mecp."

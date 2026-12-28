@@ -1,7 +1,5 @@
 # Periodic correlated methods on GPW (MP2, RPA, GW)
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Post-SCF correlation and quasiparticle methods on a converged periodic GPW
 Kohn–Sham reference: second-order Møller–Plesset perturbation theory (MP2,
 SCS-MP2, UMP2), direct random-phase-approximation correlation energies (dRPA,
@@ -28,8 +26,7 @@ it partitions the orbitals into occupied and empty states. If `run(frame)` fails
 even during frame validation, correct the input and run to convergence again
 before requesting correlation. Call `build(frame)` first if the species changed.
 
-This example uses the restricted Γ-point hydrogen case documented in the
-CP2K reference record at `regressions/gpw/periodic-rpa/REFERENCE.md`.
+This example is a restricted Γ-point hydrogen calculation.
 Coordinates and box lengths enter molpy in Å.
 
 ```python
@@ -57,8 +54,7 @@ rpa = method.direct_rpa()
 print(rpa.e_scf, rpa.e_corr, rpa.e_total, rpa.omega_ha)
 ```
 
-For water, run `python3 regressions/gpw/periodic-rpa/water.py` from the
-repository root. It checks four occupied and 19 virtual orbitals against
+Water with four occupied and 19 virtual orbitals agrees with
 CP2K RI-RPA within 1e-6 Ha at 600 Ry. Keep the SCF grid fixed when
 refining the correlation grid to avoid changing the reference orbitals.
 
@@ -74,15 +70,13 @@ the Γ path, and `ri` identifies the product RI calculation.
 
 ## Archived silicon cases
 
-**Only the MP2 sections are run by the case:**
 [periodic-ri-mp2-si](#periodic-ri-mp2-si) (Γ RI-GPW MP2) and
-[periodic-scs-mp2-si](#periodic-scs-mp2-si) (Γ SCS-MP2), both pinned to an
-offline CP2K 2026.1 `MP2_GPW` twin. The other sections — canonical Γ MP2,
-multi-k MP2, UMP2, dRPA/URPA and G0W0/UGW — document variants of the same
-machinery on the same two decks with values recorded offline; each carries the
-"*No section of the case runs this variant.*" marker.
+[periodic-scs-mp2-si](#periodic-scs-mp2-si) (Γ SCS-MP2), are compared with
+CP2K 2026.1 `MP2_GPW`. The other sections — canonical Γ MP2, multi-k MP2, UMP2,
+dRPA/URPA and G0W0/UGW — document variants of the same machinery on the same two
+inputs.
 
-Case: `ctest -R '^gpw/periodic-mp2$'` — sources and oracle record in [`regressions/gpw/periodic-mp2/`](../../../regressions/gpw/periodic-mp2/). One section of the case per `##` heading below: `atv_regressions --case gpw/periodic-mp2 --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/periodic-mp2/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/periodic-mp2).
 
 ## Common setup
 
@@ -332,10 +326,10 @@ carries `e_corr`, unscaled `e_corr_os` / `e_corr_ss`, `e_scf`, `e_total`,
 ### Oracle and gates
 
 - **CP2K 2026.1, offline only** (`cp2k.psmp`, host arrhenius1 EPYC, 1 MPI
-  rank × OMP=4; rules in `tools/cp2k_oracle/README.md`). CP2K is never
+  rank × OMP=4; rules in [`tools/cp2k_oracle/README.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/README.md)). CP2K is never
   launched from CMake or ctest. Twin inputs in tree:
-  `tools/cp2k_oracle/inputs/periodic-ri-mp2-si.inp`,
-  `tools/cp2k_oracle/inputs/periodic-scs-mp2-si.inp`. Operator environment for
+  [`tools/cp2k_oracle/inputs/periodic-ri-mp2-si.inp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/inputs/periodic-ri-mp2-si.inp),
+  [`tools/cp2k_oracle/inputs/periodic-scs-mp2-si.inp`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/cp2k_oracle/inputs/periodic-scs-mp2-si.inp). Operator environment for
   re-pins:
 
   ```bash
@@ -520,7 +514,6 @@ threads) → \(r = 0.424\). Full record in the case `REFERENCE.md`.
 
 ## periodic-mp2-si — Γ-point GPW MP2, Poisson path — sc-Si₂ (PBE reference) {#periodic-mp2-si}
 
-*No section of the case runs this variant.*
 
 The canonical (non-RI) Γ MP2 path, selected with `mp2_ri = false` (CP2K
 `METHOD DIRECT_CANONICAL` class): collocate \(\rho_{ia}\) on the density grid,
@@ -559,7 +552,6 @@ recording host).
 
 ## periodic-mp2-kpoints — Multi-k RI-GPW MP2 — bct Si₄, MP 2×1×1 {#periodic-mp2-kpoints}
 
-*No section of the case runs this variant.*
 
 Momentum-conserving closed-shell MP2 on complex Bloch MOs of the multi-k PBE
 SCF (CP2K `MP2_GPW` + `&KPOINTS`). Equal-weight sum over the sampled mesh:
@@ -596,7 +588,6 @@ digits are pending an offline re-pin.
 
 ## periodic-ump2-si — Γ-point GPW UMP2 — sc-Si₂ (UKS PBE reference) {#periodic-ump2-si}
 
-*No section of the case runs this variant.*
 
 Unrestricted MP2 on a Γ UKS PBE reference with equal-spin occupations
 \(n_\alpha = n_\beta = 4\) — the sc-Si₂ deck re-hosted as UKS so the UMP2
@@ -651,7 +642,6 @@ same kernel without a recorded value.
 
 ## periodic-ump2-kpoints — Multi-k GPW UMP2 — bct Si₄, MP 2×1×1 {#periodic-ump2-kpoints}
 
-*No section of the case runs this variant.*
 
 Momentum-conserving UMP2 on complex Bloch MOs of the multi-k UKS PBE SCF
 (\(n_\alpha = n_\beta = 8\), multiplicity 1; CP2K twin `MP2_GPW` +
@@ -695,7 +685,6 @@ Unit tier: multi-k UMP2 with α=β recovers multi-k RMP2 OS/SS.
 
 ## periodic-rpa-si — Γ-point GPW direct RPA — sc-Si₂ (dRPA@PBE) {#periodic-rpa-si}
 
-*No section of the case runs this variant.*
 
 dRPA correlation energy on the closed-shell Γ PBE reference of the sc-Si₂
 deck: the shared Coulomb-only Casida kernel on the \((ia|jb)\) tensor of
@@ -733,7 +722,6 @@ total-energy assembly — diagnostic only.
 
 ## periodic-rpa-kpoints — Multi-k k-diagonal direct RPA — bct Si₄, MP 2×1×1 {#periodic-rpa-kpoints}
 
-*No section of the case runs this variant.*
 
 k-diagonal dRPA: each sampled \(k\) builds its own Casida block from
 **same-\(k\)** (vertical, \(q=0\)) pairs
@@ -767,7 +755,6 @@ The k-diagonal sum misses inter-\(k\) dielectric coupling; compare
 
 ## periodic-rpa-finite-q — Finite-\(q\) inter-\(k\) RI-GPW dRPA — bct Si₄, MP 2×1×1 {#periodic-rpa-finite-q}
 
-*No section of the case runs this variant.*
 
 The multi-k dRPA path of `GpwDft::direct_rpa`: for every transfer \(q\) on the
 same closed MP mesh as \(k\), the Coulomb-only Casida spectrum of transitions
@@ -805,7 +792,6 @@ CP2K twin deck: `MONKHORST-PACK 2 1 1`, `FULL_GRID`, `SYMMETRY .FALSE.`,
 
 ## periodic-urpa-si — Γ-point unrestricted direct RPA (URPA@UKS) — sc-Si₂ {#periodic-urpa-si}
 
-*No section of the case runs this variant.*
 
 Spin-conserving dRPA on a Γ UKS PBE reference with closed-shell occupations
 \(n_\alpha = n_\beta = 4\) (multiplicity 1). Same-spin OV tensors
@@ -844,7 +830,6 @@ Wall (8 OpenMP, EPYC): SCF ≈ 14 s + RI-URPA ≈ 0.7 s + Poisson cross-check �
 
 ## periodic-urpa-kpoints — Multi-k unrestricted direct RPA (URPA@UKS) — bct Si₄ {#periodic-urpa-kpoints}
 
-*No section of the case runs this variant.*
 
 Finite-\(q\) inter-\(k\) spin-conserving dRPA on the multi-k UKS reference
 (\(n_\alpha = n_\beta = 8\)): for each transfer \(q\), transitions
@@ -882,7 +867,6 @@ a recorded value.
 
 ## periodic-gw-si — Γ-point spectral G0W0 — sc-Si₂ (PBE reference) {#periodic-gw-si}
 
-*No section of the case runs this variant.*
 
 Closed-shell spectral \(G_0W_0\)@PBE at Γ on the sc-Si₂ deck: dRPA screening
 on the RI-GPW \((ia|jb)\) of [periodic-rpa-si](#periodic-rpa-si), spectral
@@ -918,7 +902,6 @@ periodic §10 in [dft.md](../../roadmap/dft.md)).
 
 ## periodic-gw-kpoints — Multi-k k-diagonal spectral G0W0 — bct Si₄, MP 2×1×1 {#periodic-gw-kpoints}
 
-*No section of the case runs this variant.*
 
 Spectral \(G_0W_0\)@PBE on the multi-k deck with **k-diagonal** screening:
 dRPA poles at each \(k\) from same-\(k\) pairs
@@ -950,7 +933,6 @@ deck: PBE, 80 Ry, `MONKHORST-PACK 2 1 1`, `FULL_GRID .TRUE.` /
 
 ## periodic-gw-finite-q — Finite-\(q\) inter-\(k\) spectral G0W0 — bct Si₄, MP 2×1×1 {#periodic-gw-finite-q}
 
-*No section of the case runs this variant.*
 
 The multi-k path of `GpwDft::g0w0`. For each transfer \(q\) on the same closed
 MP mesh as \(k\), the Coulomb-only Casida spectrum of transitions
@@ -987,7 +969,6 @@ multi-k GPW RKS PBE, `MONKHORST-PACK 2 1 1`, `FULL_GRID` / no symmetry,
 
 ## periodic-ugw-si — Γ-point UGW@UKS — sc-Si₂ (spectral G0W0, PBE) {#periodic-ugw-si}
 
-*No section of the case runs this variant.*
 
 Unrestricted spectral \(G_0W_0\) on a Γ UKS PBE reference with closed-shell
 occupations \(n_\alpha = n_\beta = 4\): spin-conserving dRPA over α→α ⊕ β→β
@@ -1025,7 +1006,6 @@ GW step; diagnostic only). Wall ~14 s (SCF ≈ 13 + UGW ≈ 1; 8 OMP);
 
 ## periodic-ugw-kpoints — Multi-k unrestricted spectral G0W0 (UGW) — bct Si₄ {#periodic-ugw-kpoints}
 
-*No section of the case runs this variant.*
 
 UGW on the multi-k UKS PBE reference (\(n_\alpha = n_\beta = 8\)) with
 finite-\(q\) inter-\(k\) \(W\) on `C_k` / `C_k_beta` (the dielectric of
@@ -1055,7 +1035,6 @@ spectral QP.
 
 ## ugw-uks-rpbe — Γ-point UGW@UKS-RPBE — sc-Si₂ {#ugw-uks-rpbe}
 
-*No section of the case runs this variant.*
 
 Γ UGW on the sc-Si₂ deck with the **RPBE** spin GGA in both the UKS SCF and
 the UGW \(v_{\mathrm{xc}}^\sigma\) diagonals (shared grid kernel

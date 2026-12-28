@@ -121,7 +121,7 @@ void expect_response_pin(int index) {
     }
 }
 TEST(OverlapDerivatives, ComputeContractedGPair) {
-    // PySCF 2.15.1, pin_rhf_high_l.py, shells 4 and 10.
+    // PySCF 2.15.1, shells 4 and 10.
     const double alpha[] = {.9, .4},
                  coeff[] = {.7470751769771943, .03442592325631634};
     std::vector<native::Shell> shells;

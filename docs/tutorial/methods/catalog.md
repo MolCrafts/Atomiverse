@@ -1,10 +1,8 @@
 # Method catalog
 
-One page per method; one `##` section per section of the method's regression
-case (`regressions/<domain>/<method>/`). Each page states what the method is, the
+One page per method; one `##` section per variant. Each page states what the method is, the
 public API that runs it, the external code its numbers were pinned against, and the
-fair wall against that code where a twin exists. Sections that document a variant
-no section of the case runs say so under their heading. These are reference pages,
+fair wall against that code where a twin exists. These are reference pages,
 not a reading order — the [tutorial index](../index.md) gives the reading order;
 what is implemented on which backend is the [roadmap](../../roadmap/index.md).
 
@@ -147,18 +145,18 @@ Ewald / PME / slab corrections.
 
 These cases pin their method in the regression oracle record only:
 
-- scf: [`scf/rhf`](../../../regressions/scf/rhf/), [`scf/embedding`](../../../regressions/scf/embedding/), [`scf/relativistic`](../../../regressions/scf/relativistic/)
-- gpw: [`gpw/bands-dos`](../../../regressions/gpw/bands-dos/)
-- response: [`response/vibrations`](../../../regressions/response/vibrations/)
-- semiempirical: [`semiempirical/am1`](../../../regressions/semiempirical/am1/), [`semiempirical/rm1`](../../../regressions/semiempirical/rm1/), [`semiempirical/am1-bcc`](../../../regressions/semiempirical/am1-bcc/)
-- md: [`md/nve`](../../../regressions/md/nve/), [`md/langevin`](../../../regressions/md/langevin/), [`md/domain-decomposition`](../../../regressions/md/domain-decomposition/)
-- forcefield: [`forcefield/gaff`](../../../regressions/forcefield/gaff/)
-- longrange: [`longrange/pppm`](../../../regressions/longrange/pppm/), [`longrange/fmm`](../../../regressions/longrange/fmm/)
-- sampling: [`sampling/umbrella`](../../../regressions/sampling/umbrella/), [`sampling/metadynamics`](../../../regressions/sampling/metadynamics/)
-- path: [`path/chain-of-states`](../../../regressions/path/chain-of-states/), [`path/saddle-search`](../../../regressions/path/saddle-search/), [`path/pimd`](../../../regressions/path/pimd/), [`path/replica-exchange`](../../../regressions/path/replica-exchange/)
-- mc: [`mc/metropolis`](../../../regressions/mc/metropolis/)
-- multiscale: [`multiscale/qmmm`](../../../regressions/multiscale/qmmm/), [`multiscale/oniom`](../../../regressions/multiscale/oniom/)
-- minimizer: [`minimizer/geometry`](../../../regressions/minimizer/geometry/), [`minimizer/cell-relax`](../../../regressions/minimizer/cell-relax/)
+- scf: [`scf/rhf`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rhf), [`scf/embedding`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/embedding), [`scf/relativistic`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/relativistic)
+- gpw: [`gpw/bands-dos`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/bands-dos)
+- response: [`response/vibrations`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/vibrations)
+- semiempirical: [`semiempirical/am1`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/am1), [`semiempirical/rm1`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/rm1), [`semiempirical/am1-bcc`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/am1-bcc)
+- md: [`md/nve`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/nve), [`md/langevin`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/langevin), [`md/domain-decomposition`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/domain-decomposition)
+- forcefield: [`forcefield/gaff`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/gaff)
+- longrange: [`longrange/pppm`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/longrange/pppm), [`longrange/fmm`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/longrange/fmm)
+- sampling: [`sampling/umbrella`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/umbrella), [`sampling/metadynamics`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/sampling/metadynamics)
+- path: [`path/chain-of-states`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/chain-of-states), [`path/saddle-search`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/saddle-search), [`path/pimd`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/pimd), [`path/replica-exchange`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/path/replica-exchange)
+- mc: [`mc/metropolis`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/mc/metropolis)
+- multiscale: [`multiscale/qmmm`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm), [`multiscale/oniom`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom)
+- minimizer: [`minimizer/geometry`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/minimizer/geometry), [`minimizer/cell-relax`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/minimizer/cell-relax)
 
 ## Two-layer mechanical ONIOM
 

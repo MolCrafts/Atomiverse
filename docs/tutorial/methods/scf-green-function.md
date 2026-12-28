@@ -1,7 +1,5 @@
 # Green's-function and RPA methods
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Many-body Green's-function methods on a closed-shell RHF reference:
 quasiparticle (QP) energies from one-shot spectral \(G_0W_0\) and from one-shot
 second-order Green's function theory (G0F2), neutral excitations from the
@@ -17,7 +15,7 @@ Frame (`RHF::run(frame)`), mirroring its PySCF counterpart:
 The H₂/STO-3G examples cover the \(G_0W_0\) and GF2 QP
 gap / IP / EA, the BSE singlet S1 and the dRPA correlation energy.
 
-Case: `ctest -R '^scf/green-function$'` — sources and oracle record in [`regressions/scf/green-function/`](../../../regressions/scf/green-function/). One section of the case per `##` heading below: `atv_regressions --case scf/green-function --section <name>`.
+Record of the comparison with the reference program: [`regressions/scf/green-function/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/green-function).
 
 ## Common setup
 
@@ -320,16 +318,8 @@ for the same observable on H₂.
 ### Pins
 
 PySCF 2.15.1 supplies the singlet spectrum and an independent frequency
-integral using exact Coulomb factors for H₂ and water. To reproduce the
-reference values in `regressions/scf/green-function/REFERENCE.md`
-offline, run these commands from the repository root.
-
-```bash
-python -B tools/pyscf_oracle/pin_scf.py direct-rpa --geom h2 --basis sto-3g --cart --conv-tol 1e-12
-python -B tools/pyscf_oracle/pin_scf.py direct-rpa --geom water --basis sto-3g --cart --conv-tol 1e-12
-```
-
-The table gives the H₂ values.
+integral using exact Coulomb factors for H₂ and water. The record is
+[`scf/green-function/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/green-function/REFERENCE.md). The table gives the H₂ values.
 
 | Quantity | Pin | Tol | Notes |
 | -------- | --: | --- | ----- |

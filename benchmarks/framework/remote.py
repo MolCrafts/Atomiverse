@@ -1,4 +1,4 @@
-"""Run a benchmark command on a GPU devbox through tools/devbox/atv_devbox.py.
+"""Run a benchmark command on a GPU devbox through devbox/atv_devbox.py.
 
 `--cluster NAME` on `perf list|run|ab` and `profile nsys|ncu` reuses the devbox
 tool instead of duplicating it: (1) `sync` mirrors this checkout and its source manifest, (2) `run
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[2]
-DEVBOX = ROOT / "tools" / "devbox" / "atv_devbox.py"
+DEVBOX = Path(__file__).with_name("devbox") / "atv_devbox.py"
 REMOTE_PYTHON = os.environ.get("ATV_REMOTE_PYTHON", "/opt/atv-venv/bin/python")
 # The source identity `atv_devbox.py sync` places beside the synced tree, as
 # seen from its working directory: a synced linked worktree has no git, so

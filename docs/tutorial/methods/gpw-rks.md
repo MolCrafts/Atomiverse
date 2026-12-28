@@ -1,7 +1,5 @@
 # GPW closed-shell Kohn–Sham DFT
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Gaussian-and-plane-waves (GPW, CP2K Quickstep class) closed-shell Kohn–Sham
 DFT. The density matrix lives in contracted Gaussians (MOLOPT tables), the
 Hartree / XC / local short-range GTH pseudopotential terms are evaluated on a
@@ -26,7 +24,7 @@ also carries the CPU sections `gpw-kpoints-si`, `gpw-metallic-forces` and
 `cuda::gpw::GpwDft` against the same-settings CPU path); their oracle records
 are in `REFERENCE.md`.
 
-Case: `ctest -R '^gpw/rks$'` — sources and oracle record in [`regressions/gpw/rks/`](../../../regressions/gpw/rks/). One section of the case per `##` heading below: `atv_regressions --case gpw/rks --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/rks/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/rks).
 
 ## Common setup
 
@@ -772,7 +770,6 @@ number.
 
 ## gpw-blyp-water — Γ-RKS BLYP — H₂O (MT) {#gpw-blyp-water}
 
-*No section of the case runs this variant.*
 
 Water setup above with `XcKind::BLYP`, run directly as
 `dft.build(frame); dft.run(frame)` (`GpwResult::e_total` [Ha]). BLYP (Becke,
@@ -801,7 +798,6 @@ Release). UKS + GGA is [gpw-uks-pbe](gpw-uks.md#gpw-uks-pbe).
 
 ## gpw-kpoint-forces — analytic forces at k-points — H₂ / PADE (MP 1×1×2) {#gpw-kpoint-forces}
 
-*No section of the case runs this variant.*
 
 Periodic multi-k RKS with **analytic ionic forces** on a compressed H₂ bond:
 `GpwDft` with `k_mesh`, then `forces(frame)` (SCF + one gradient pass,
@@ -864,7 +860,6 @@ Release). k-UKS energy is [gpw-kpoints-uks](gpw-uks.md#gpw-kpoints-uks);
 
 ## gpw-metallic-smearing — Fermi–Dirac smearing — BCC Na / multi-k {#gpw-metallic-smearing}
 
-*No section of the case runs this variant.*
 
 Fractional band occupations with a chemical potential \(\mu\) shared over all
 k. `GpwDft` members `smearing` (`Smearing::fermi_dirac` /
@@ -998,7 +993,6 @@ force.
 
 ## gpw-pbesol-si — Γ-RKS PBEsol — Si₂ (MT) {#gpw-pbesol-si}
 
-*No section of the case runs this variant.*
 
 PBEsol (Perdew et al., *Phys. Rev. Lett.* **100**, 136406 (2008)) is PBE with
 solid-state parameters; PW92 LDA correlation is unchanged and PBEsol ≡ PBE at
@@ -1058,7 +1052,6 @@ digits pinned. `perf_exempt`; \(T_{\mathrm{ATV}}\) ≈ 0.7 s for both SCFs
 
 ## gpw-revpbe-si — Γ-RKS revPBE — Si₂ (MT) {#gpw-revpbe-si}
 
-*No section of the case runs this variant.*
 
 revPBE (Zhang & Yang, *Phys. Rev. Lett.* **80**, 890 (1998)) revises PBE
 exchange to \(\kappa = 1.245\), keeping \(\mu = 0.21951\), \(\beta = 0.066725\)
@@ -1084,7 +1077,6 @@ are the [gpw-pbesol-si](#gpw-pbesol-si) Si₂ fragment with
 
 ## gpw-rpbe-water — Γ-RKS RPBE — H₂O (MT) {#gpw-rpbe-water}
 
-*No section of the case runs this variant.*
 
 RPBE (Hammer, Hansen, Nørskov, *Phys. Rev. B* **59**, 7413 (1999)) keeps PBE's
 \(\kappa = 0.804\) and \(\mu \approx 0.21951\) but uses an exponential

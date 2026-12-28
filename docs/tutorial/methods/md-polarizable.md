@@ -1,7 +1,5 @@
 # Polarizable and fluctuating-charge models
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Classical polarization and charge-response models for electrolytes, molten
 salts and electrode cells. Each is a Component on `cpu::md::MD` (or
 `cpu::Evaluate` for a single point) — never a new Driver category and never a
@@ -23,7 +21,7 @@ See the [electrode roadmap](../../roadmap/electrodes.md#3-polarizable-coupling) 
 `maze-molten-salt-al` (molten NaCl between Al walls with MaZe charges,
 `REQUIRES KSPACE MD`), which has no section on this page.
 
-Case: `ctest -R '^md/polarizable$'` — sources and oracle record in [`regressions/md/polarizable/`](../../../regressions/md/polarizable/). One section of the case per `##` heading below: `atv_regressions --case md/polarizable --section <name>`.
+Record of the comparison with the reference program: [`regressions/md/polarizable/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/polarizable).
 
 ## Common setup
 

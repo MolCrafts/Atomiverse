@@ -1,7 +1,5 @@
 # Classical short-range pair styles and walls
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Short-range pair potentials and continuum walls for molten salts, ionic
 crystals and electrode walls, each a Component on `cpu::Evaluate` or
 `cpu::md::MD` (never a Driver category), parameterized by constructor
@@ -23,7 +21,7 @@ For backend coverage see the [force-field roadmap](../../roadmap/force-fields.md
 The archived pair case also registers the sections `coul_soft_dimer` and
 `lj_soft_dimer` (see `case.cmake`), which have no section on this page.
 
-Case: `ctest -R '^forcefield/pair-styles$'` — sources and oracle record in [`regressions/forcefield/pair-styles/`](../../../regressions/forcefield/pair-styles/). One section of the case per `##` heading below: `atv_regressions --case forcefield/pair-styles --section <name>`.
+Record of the comparison with the reference program: [`regressions/forcefield/pair-styles/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/pair-styles).
 
 ## Common setup
 

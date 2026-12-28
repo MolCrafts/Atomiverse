@@ -6,8 +6,7 @@
 /// UNIT SCOPE: no SCF loop, no Davidson, no convergence loop. Every test
 /// drives ONE device method (or a fixed 5-call mixing sequence with synthetic
 /// input) and compares it to the actual CPU stage object on the same
-/// `PWWorkspace`. The end-to-end CPU/CUDA PW parity solve lives in
-/// regressions/pw/rks, never under ctest.
+/// `PWWorkspace`.
 ///
 /// TOLERANCES ARE NOT ZERO BY DESIGN. cuFFT and FFTW use different butterfly
 /// orders, the device reductions are fixed-geometry trees while the CPU sums

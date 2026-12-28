@@ -1,7 +1,6 @@
 /// @file benchmarks/perf/md/lj_cuda.cu
 /// @brief md.lj-cluster: single-GPU LJ NVE steps on the OpenMM-style
-///        cluster/tile engine, the Atomiverse side of
-///        benchmarks/compare/lj-lammps/run_compare_cuda.py.
+///        cluster/tile engine.
 ///
 /// Reduced-unit LJ (ε = σ = m = 1, cutoff 2.5, skin 0.3, dt 0.005) on a
 /// simple cubic lattice at ρ = 0.8 with small deterministic velocities;

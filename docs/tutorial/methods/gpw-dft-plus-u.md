@@ -1,7 +1,5 @@
 # GPW Dudarev DFT+U
 
-> The regression runner has been removed. Regression commands below are historical; case sources and oracle records are retained as archived evidence, not current executable checks.
-
 Dudarev DFT+U (CP2K `PLUS_U` / Mulliken occupation) on collinear unrestricted
 GPW corrects self-interaction on partially filled correlated shells by adding an
 effective Hubbard \(U_{\mathrm{eff}}=U-J\) energy and potential. It is a member
@@ -26,7 +24,7 @@ alone ([gpw-dftu-kpoints](#gpw-dftu-kpoints)) has no section of its own. All
 paths are CPU only, PADE LSD. Build with `-DATV_BUILD_GPW=ON` (GPW needs
 FFTW3) in the `buildenv-gcc/2026.03-mpich` login environment.
 
-Case: `ctest -R '^gpw/dft-plus-u$'` — sources and oracle record in [`regressions/gpw/dft-plus-u/`](../../../regressions/gpw/dft-plus-u/). One section of the case per `##` heading below: `atv_regressions --case gpw/dft-plus-u --section <name>`.
+Record of the comparison with the reference program: [`regressions/gpw/dft-plus-u/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/dft-plus-u).
 
 ## Common method
 
@@ -165,8 +163,7 @@ periodic cell, DZV-GTH-PADE / GTH-PADE-q1, PADE LSD, H \(L=0\), **100 Ry**,
 
 ## Oracle
 
-Offline **CP2K 2026.1** Quickstep (`cp2k.psmp`, OMP=8), never live from ctest;
-inputs under `tools/cp2k_oracle/inputs/<section>/`. CP2K runs multigrid + OT
+Offline **CP2K 2026.1** Quickstep (`cp2k.psmp`, OMP=8), never live from ctest. CP2K runs multigrid + OT
 while ATV runs a single density grid + DIIS mixing, so absolute energies agree
 to the **5×10⁻² Ha** class, not bit-for-bit. Where CP2K cannot give a fair
 absolute number (the H₂ toys: unphysical Mulliken charges; multi-k NiO: SCF
@@ -525,7 +522,6 @@ larger basis) after absolute energy parity is established.
 
 ## gpw-dftu-kpoints — Multi-k DFT+U SCF energy, H₂ toy {#gpw-dftu-kpoints}
 
-*No section of the case runs this variant.*
 
 Dudarev DFT+U on multi-k collinear UKS GPW (`GpwDft` members `k_mesh` /
 `k_points` + `k_point_weights`, `k_time_reversal`, `n_alpha`/`n_beta`,
