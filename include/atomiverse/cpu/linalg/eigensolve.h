@@ -40,6 +40,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
+#include "atomiverse/cpu/linalg/internal/cdiis_product.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
 extern "C" {
@@ -110,7 +111,10 @@ inline RealMatrix power_from_eigenpairs(const auto& lambda, const auto& U,
         for (int j = 0; j < n; ++j)
             scaled(j, i) *= value;
     }
-    return xt::linalg::dot(scaled, xt::transpose(U));
+    RealMatrix result = RealMatrix::from_shape(scaled.shape());
+    cdiis_product('N', 'T', n, n, n, scaled.data(), n, U.data(), n,
+                  result.data(), n);
+    return result;
 }
 } // namespace internal
 
@@ -231,11 +235,23 @@ inline RealMatrix build_orthogonalization_matrix(const RealMatrix& S) {
 ///         the original atomic-orbital basis, n × m, dimensionless).
 inline std::pair<RealVector, RealMatrix> diagonalize_fock(const RealMatrix& F,
                                                           const RealMatrix& X) {
-    RealMatrix F_prime =
-        xt::linalg::dot(xt::transpose(X), xt::linalg::dot(F, X));
+    if (F.shape(0) != F.shape(1) || F.shape(0) != X.shape(0))
+        throw std::invalid_argument(
+            "diagonalize_fock: incompatible F and X dimensions");
+    const int n = static_cast<int>(X.shape(0));
+    const int rank = static_cast<int>(X.shape(1));
+    // Reuse the F X buffer for the back-transformed eigenvectors. The
+    // canonical basis can have fewer columns than the AO basis.
+    RealMatrix C = RealMatrix::from_shape(X.shape());
+    RealMatrix F_prime = RealMatrix::from_shape({X.shape(1), X.shape(1)});
+    internal::cdiis_product('N', 'N', n, rank, n, F.data(), n, X.data(), n,
+                            C.data(), n);
+    internal::cdiis_product('T', 'N', rank, rank, n, X.data(), n, C.data(), n,
+                            F_prime.data(), rank);
     auto [eig, C_prime] = xt::linalg::eigh(F_prime);
-    RealMatrix C = xt::linalg::dot(X, C_prime);
-    return {eig, C};
+    internal::cdiis_product('N', 'N', n, rank, rank, X.data(), n,
+                            C_prime.data(), rank, C.data(), n);
+    return {std::move(eig), std::move(C)};
 }
 
 /// @brief Natural orbitals of an AO density matrix: \(P S c = n c\).
