@@ -13,11 +13,7 @@
 #include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/component/zero.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Kinetic energy and kinetic stress at the end_of_step phase.
@@ -30,9 +26,9 @@ namespace md
 class KineticEnergy : public cpu::Observer
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
-    std::string name() const override { return "kinetic_energy"; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    [[nodiscard]] std::string name() const override { return "kinetic_energy"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -100)};
     }
@@ -50,7 +46,7 @@ class KineticEnergy : public cpu::Observer
 class ZeroMomentum : public cpu::Component
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @param freq Remove momentum every `freq` steps (default 1).
     explicit ZeroMomentum(int freq = 1) : freq_(freq)
     {
@@ -58,9 +54,9 @@ class ZeroMomentum : public cpu::Component
             throw std::invalid_argument("Momentum removal interval must be positive");
     }
 
-    std::string name() const override { return "zero_linear_momentum"; }
+    [[nodiscard]] std::string name() const override { return "zero_linear_momentum"; }
     /// @brief Write-set: subtracts the drift from every velocity.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         // +25 = after KineticEnergy (@-100) / Reduce (@-50) /
         // NoseHooverNH (@-40) so we only touch post-integration
@@ -91,16 +87,16 @@ class InitVelocity : public cpu::Component
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @param temperature Target temperature [K].
     /// @param seed Random number generator seed.
     /// @param dist Velocity-draw distribution (default `gaussian`).
     InitVelocity(double temperature, unsigned seed, ATV::md::VelocityDist dist = ATV::md::VelocityDist::gaussian);
 
-    std::string name() const override { return "init_velocity"; }
+    [[nodiscard]] std::string name() const override { return "init_velocity"; }
     /// @brief Write-set: seeds the Maxwell distribution into v (at build).
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -999)};
     }
@@ -108,7 +104,7 @@ class InitVelocity : public cpu::Component
     void launch(const cpu::LaunchContext& ctx) override {}
 
     /// @brief Velocity-draw distribution.
-    ATV::md::VelocityDist dist() const { return dist_; }
+    [[nodiscard]] ATV::md::VelocityDist dist() const { return dist_; }
 
   private:
     double temperature_;
@@ -116,6 +112,4 @@ class InitVelocity : public cpu::Component
     ATV::md::VelocityDist dist_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

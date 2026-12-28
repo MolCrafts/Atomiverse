@@ -14,11 +14,7 @@
 #include "atomiverse/cpu/driver/outcome_policy.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 /// @brief Grand-canonical Metropolis acceptance (Frenkel & Smit §5.6,
@@ -47,7 +43,7 @@ class GcmcMetropolis : public OutcomePolicy
     GcmcMetropolis(AccReal temperature, AccReal mu, double mass, std::mt19937_64& rng)
         : temperature_(temperature), mu_(mu), mass_(mass), rng_(rng)
     {
-        if (!std::isfinite(temperature) || temperature <= AccReal(0))
+        if (!std::isfinite(temperature) || temperature <= static_cast<AccReal>(0))
             throw std::invalid_argument("GcmcMetropolis: temperature must be finite and positive");
         if (!std::isfinite(mu))
             throw std::invalid_argument("GcmcMetropolis: chemical potential must be finite");
@@ -56,7 +52,7 @@ class GcmcMetropolis : public OutcomePolicy
     }
 
     /// @brief Stable identifier, for diagnostics.
-    const char* name() const override { return "gcmc_metropolis"; }
+    [[nodiscard]] const char* name() const override { return "gcmc_metropolis"; }
 
     /// @brief Seed the reference energy from the initial configuration.
     void on_start(const cpu::LoopState& s) override
@@ -92,7 +88,7 @@ class GcmcMetropolis : public OutcomePolicy
         }
 
         // Acceptance probability written as exp(-arg): arg = βΔE − ln(prefactor).
-        double arg;
+        double arg = 0.0;
         switch (txn->verb)
         {
         case Transaction::Verb::None:
@@ -130,10 +126,10 @@ class GcmcMetropolis : public OutcomePolicy
     }
 
     /// @brief Energy in run units of the current (last-accepted) configuration.
-    AccReal current_energy() const { return e_cur_; }
+    [[nodiscard]] AccReal current_energy() const { return e_cur_; }
 
     /// @brief Λ³ in run volume units at the ensemble temperature (for tests/diagnostics).
-    double lambda_cubed() const { return lambda3_; }
+    [[nodiscard]] double lambda_cubed() const { return lambda3_; }
 
   private:
     /// @brief Accept with probability `min(1, exp(-arg))`.
@@ -154,6 +150,4 @@ class GcmcMetropolis : public OutcomePolicy
     AccReal e_cur_ = 0;    ///< Energy of the last accepted state in run energy units.
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

@@ -25,7 +25,7 @@
 /// product of the per-shell factors — recorded post-scale, so the tests
 /// compare raw engine output. Pins are checked to 1e-10 relative.
 
-#if defined(ATV_HAS_HF)
+#ifdef ATV_HAS_HF
 
 #include <gtest/gtest.h>
 
@@ -212,7 +212,7 @@ struct PrimShell
 /// vectors in the test closure.
 ShellBlock make_shell_block(const PrimShell& s)
 {
-    ShellBlock b;
+    ShellBlock b{};
     b.n_prim = s.n_prim;
     b.alpha = s.alpha;
     b.coeff = s.coeff;
@@ -257,7 +257,7 @@ std::vector<double> deriv_block(const PrimShell& A, const PrimShell& B, const Pr
 /// element's basis table.
 PrimShell make_shell(int l, const double center[3])
 {
-    PrimShell s;
+    PrimShell s{};
     s.l = l;
     s.cart = 0;
     s.n_prim = 3;
@@ -384,7 +384,7 @@ void expect_pin(double got, double want, const char* what)
 struct PrimBlock
 {
     double alpha_store, coeff_store;
-    native::ShellBlock blk;
+    native::ShellBlock blk{};
     PrimBlock(int l, double alpha, const double center[3])
     {
         alpha_store = alpha;
@@ -411,7 +411,7 @@ struct Dummy
     double zero = 0.0, one = 1.0;
     native::ShellBlock at(const double c[3])
     {
-        native::ShellBlock b;
+        native::ShellBlock b{};
         b.n_prim = 1;
         b.alpha = &zero;
         b.coeff = &one;
@@ -1066,7 +1066,7 @@ TEST(RysEri, RysEriErfBlockDerivMatchesFiniteDifference)
     const double xyz[4][3] = {{0.1, -0.2, 0.3}, {0.8, 0.1, -0.4}, {-0.2, 0.6, 0.5}, {0.3, -0.5, 0.9}};
     for (const auto angular : {std::array{0, 1, 1, 2}, std::array{2, 1, 0, 1}, std::array{1, 0, 3, 1}})
     {
-        std::array<native::ShellBlock, 4> shells;
+        std::array<native::ShellBlock, 4> shells{};
         int n = 1;
         for (int i = 0; i < 4; ++i)
         {

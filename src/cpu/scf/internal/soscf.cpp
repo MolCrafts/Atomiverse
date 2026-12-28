@@ -32,13 +32,7 @@
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -615,7 +609,4 @@ void SOSCFStepper::step()
     }
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

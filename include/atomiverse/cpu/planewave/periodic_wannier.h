@@ -38,11 +38,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 /// @brief Result of a periodic multi-k MLWF calculation.
@@ -122,7 +118,7 @@ class PeriodicWannier
     /// @throws std::invalid_argument on metallic method, non-positive
     ///         mesh / step / tol, empty occupied manifold, or incompatible
     ///         spin multiplicity.
-    PeriodicWannierResult compute(const PW& method, const cpu::Frame& frame) const;
+    [[nodiscard]] PeriodicWannierResult compute(const PW& method, const cpu::Frame& frame) const;
 };
 
 /// @brief Four tetrahedral Si–Si bond midpoints of the diamond 2-atom cell
@@ -135,6 +131,4 @@ class PeriodicWannier
 /// @throws std::invalid_argument when `a_ang <= 0`.
 std::array<std::array<double, 3>, 4> diamond_bond_midpoints(double a_ang);
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

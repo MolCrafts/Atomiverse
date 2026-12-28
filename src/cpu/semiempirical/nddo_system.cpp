@@ -14,11 +14,7 @@
 #include "atomiverse/semiempirical/nddo_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 int am1_orbital_count(int z) noexcept
@@ -178,6 +174,4 @@ std::vector<double> initial_diagonal_density_guess(const NDDOSystem& system)
     return diag;
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

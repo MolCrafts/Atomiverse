@@ -9,9 +9,7 @@
 
 #include "atomiverse/core/profile.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Context;
@@ -40,7 +38,7 @@ class DeviceRuntime
     Profile& profile() { return profile_; }
     /// @brief The run's profile.
     /// @return The profile.
-    const Profile& profile() const { return profile_; }
+    [[nodiscard]] const Profile& profile() const { return profile_; }
 
     /// @brief Select what the profile records and clear its samples (sites
     ///        stay); sticks across runs and re-init.
@@ -55,5 +53,4 @@ class DeviceRuntime
 };
 
 } // namespace device
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

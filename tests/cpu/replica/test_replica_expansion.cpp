@@ -56,7 +56,7 @@ TEST(LinearInterpolation, ExpandPlacesImagesAlongTheChord)
         EXPECT_EQ(reps[k].frame.span(kAtom_tag)[1], 7);
         EXPECT_EQ(reps[k].frame.span(kAtom_fx)[0], 9);
         reps[k].frame.span(kAtom_fx)[0] = k;
-        const double t = double(k) / 4.0;
+        const double t = static_cast<double>(k) / 4.0;
         EXPECT_NEAR(reps[k].frame.span(ATV::kAtom_x)[1], 1.0 + t * 4.0, 1e-12);
         EXPECT_NEAR(reps[k].frame.span(ATV::kAtom_x)[0], 0.0, 1e-12) << "the fixed atom moved";
         // The replica's parameter IS its position along the path.

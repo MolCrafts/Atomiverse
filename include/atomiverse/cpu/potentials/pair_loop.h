@@ -89,11 +89,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief One pair's contribution: force on i is `fpair·(r_i − r_j)`.
@@ -191,9 +187,9 @@ struct RadialKernel
     double rc_sq;
     Term term;
 
-    double cutoff_sq() const { return rc_sq; }
-    int row(int) const { return 0; }
-    PairTerm operator()(int, const PairSite& p, const PairChunk&) const { return term(p.r2); }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] int row(int /*unused*/) const { return 0; }
+    PairTerm operator()(int /*unused*/, const PairSite& p, const PairChunk& /*unused*/) const { return term(p.r2); }
 };
 
 class PairLoop
@@ -268,7 +264,7 @@ class PairLoop
     {
         if (i == j)
             return true;
-        bool hard;
+        bool hard = false;
         if constexpr (requires { kernel.singular_at_zero(i, j); })
             hard = kernel.singular_at_zero(i, j);
         else if constexpr (requires { kernel.singular_at_zero(j); })
@@ -291,7 +287,7 @@ class PairLoop
     static constexpr bool has_prepare_rows_ = requires(const K& k, const row_t_<K>& r, const double* p, const int* j,
                                                        PairChunk& c) { k.prepare(r, p, j, 0, c); };
     template <class K>
-    static constexpr bool has_skip_ = requires(const K& k, const row_t_<K>& r) { bool(k.skip(r)); };
+    static constexpr bool has_skip_ = requires(const K& k, const row_t_<K>& r) { k.skip(r); };
     template <class K>
     static constexpr bool has_walk_ =
         requires(const K& k, const PairRows& L, ForceRows f, PairAcc& a) { k.walk(L, 0, 0, f, a, true, true); };
@@ -362,7 +358,7 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kern
         alignas(64) int surv[kPairChunk];
         alignas(64) double r2s[kPairChunk + 16];
         alignas(64) int js[kPairChunk];
-        PairChunk chunk;
+        PairChunk chunk; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
 
         int rank = 0, size = 1;
 #ifdef _OPENMP
@@ -377,7 +373,7 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kern
         // stay private locals the force stores cannot alias.
         const bool own = n_chunks == size;
         const auto pickup = [&next_chunk] {
-            int c;
+            int c = 0;
 #pragma omp atomic capture
             c = next_chunk++;
             return c;
@@ -560,7 +556,7 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx, const Kernel& kernel_i
 #pragma omp parallel num_threads(team) if (team > 1) reduction(|| : singular)
     {
         const Kernel kernel = kernel_in; // private copy, as in run()
-        PairChunk chunk;
+        PairChunk chunk;                 // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
         double r2one[16];
         std::fill(r2one, r2one + 16, 1.0);
 #pragma omp for schedule(dynamic, 1)
@@ -630,6 +626,4 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx, const Kernel& kernel_i
     return {forces.energy(), forces.virial(), forces.extra()};
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

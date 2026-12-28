@@ -7,11 +7,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 struct NDDOTwoCenterIntegralBlock
@@ -24,7 +20,7 @@ struct NDDOTwoCenterIntegralBlock
     // smaller block leaves the inactive tail unspecified.
     std::array<double, 100> values{};
 
-    double at(int pair_i, int pair_j) const;
+    [[nodiscard]] double at(int pair_i, int pair_j) const;
 };
 
 /// @brief Two-center block of s/p atoms: local integrals, rotation and packing.
@@ -38,6 +34,4 @@ struct NDDOTwoCenterIntegralBlock
 void build_two_center_integral_block(const NDDOSystem& system, const StorageReal* sp_x, const StorageReal* sp_y,
                                      const StorageReal* sp_z, int atom_i, int atom_j, NDDOTwoCenterIntegralBlock& out);
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

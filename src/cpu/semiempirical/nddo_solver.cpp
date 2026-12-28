@@ -29,11 +29,7 @@
 #include "atomiverse/semiempirical/nddo_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 namespace
@@ -634,7 +630,7 @@ void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const Sto
                                         std::vector<double>& forces) const
 {
     std::array<double, 36> pair_density{}, pair_spin{}, pair_beta{};
-    std::array<std::array<StorageReal, 2>, 3> positions;
+    std::array<std::array<StorageReal, 2>, 3> positions{};
     const auto& ai = system_.atoms[i];
     const auto& aj = system_.atoms[j];
     pair.atoms[0] = aj;
@@ -743,6 +739,4 @@ void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
                                               coordinates[0], coordinates[1], coordinates[2]);
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

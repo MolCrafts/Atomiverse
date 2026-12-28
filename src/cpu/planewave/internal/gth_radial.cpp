@@ -4,13 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 namespace
@@ -23,9 +17,9 @@ namespace
 /// @param i 1-based projector index within the channel.
 AccReal gth_proj_r(AccReal r, int l, int i, AccReal rl)
 {
-    const AccReal nu = static_cast<AccReal>(l) + AccReal(4 * i - 1) / AccReal(2);
+    const AccReal nu = static_cast<AccReal>(l) + static_cast<AccReal>(4 * i - 1) / static_cast<AccReal>(2);
     const AccReal norm = std::sqrt(AccReal(2)) / (std::pow(rl, nu) * std::sqrt(std::tgamma(nu)));
-    return norm * std::pow(r, l + 2 * (i - 1)) * std::exp(-r * r / (AccReal(2) * rl * rl));
+    return norm * std::pow(r, l + 2 * (i - 1)) * std::exp(-r * r / (static_cast<AccReal>(2) * rl * rl));
 }
 
 } // namespace
@@ -34,7 +28,7 @@ void gth_local_r(const gpw::GthPotential& p, std::span<const AccReal> radius, st
                  std::span<AccReal> derivative)
 {
     const AccReal a = p.rloc, z = p.zion;
-    const AccReal root = std::sqrt(AccReal(2) / AccReal(M_PI));
+    const AccReal root = std::sqrt(static_cast<AccReal>(2) / AccReal(M_PI));
     for (std::size_t i = 0; i < radius.size(); ++i)
     {
         const AccReal r = radius[i], x = r / a, x2 = x * x;
@@ -46,10 +40,10 @@ void gth_local_r(const gpw::GthPotential& p, std::span<const AccReal> radius, st
             poly = poly * x2 + p.cloc[j];
         }
         AccReal vc, dvc;
-        if (x < AccReal(1e-4))
+        if (x < static_cast<AccReal>(1e-4))
         {
             vc = -z * root / a * (1 - x2 / 6 + x2 * x2 / 40 - x2 * x2 * x2 / 336);
-            dvc = z * root / (a * a) * x * (AccReal(1) / 3 - x2 / 10 + x2 * x2 / 56);
+            dvc = z * root / (a * a) * x * (static_cast<AccReal>(1) / 3 - x2 / 10 + x2 * x2 / 56);
         }
         else
         {
@@ -64,7 +58,7 @@ void gth_local_r(const gpw::GthPotential& p, std::span<const AccReal> radius, st
 
 NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
 {
-    if (!std::isfinite(r_max) || !(r_max > AccReal(1e-5)) || n_r < 3)
+    if (!std::isfinite(r_max) || !(r_max > static_cast<AccReal>(1e-5)) || n_r < 3)
         throw std::invalid_argument("sample_gth: r_max must be finite and > 1e-5 Bohr, and n_r >= 3");
     if (!std::isfinite(pot.rloc) || !(pot.rloc > 0))
         throw std::invalid_argument("sample_gth: GTH rloc must be > 0 for " + pot.name);
@@ -94,7 +88,7 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
 
     // Log mesh, the UPF convention. r_min is small enough that the r -> 0
     // limits above are never the integrand's dominant contribution.
-    const AccReal r_min = AccReal(1e-5);
+    const AccReal r_min = static_cast<AccReal>(1e-5);
     const AccReal dx = std::log(r_max / r_min) / static_cast<AccReal>(n_r - 1);
     upf.r.resize(static_cast<std::size_t>(n_r));
     upf.rab.resize(static_cast<std::size_t>(n_r));
@@ -139,7 +133,7 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
     const int n_proj = upf.n_proj();
     if (n_proj > 0)
     {
-        upf.d_ij.assign(static_cast<std::size_t>(n_proj) * n_proj, AccReal(0));
+        upf.d_ij.assign(static_cast<std::size_t>(n_proj) * n_proj, static_cast<AccReal>(0));
         int off = 0;
         for (const auto& ch : pot.channels)
         {
@@ -163,25 +157,26 @@ AccReal gth_vloc_gspace(const gpw::GthPotential& pot, AccReal g, AccReal omega)
     const AccReal z = static_cast<AccReal>(pot.zion);
     const AccReal gr = g * rl;
     const AccReal gr2 = gr * gr;
-    const AccReal env = std::exp(AccReal(-0.5) * gr2);
+    const AccReal env = std::exp(static_cast<AccReal>(-0.5) * gr2);
 
     // Gaussian-polynomial part, Goedecker et al. (1996) Eq. 5.
-    auto c = [&](std::size_t i) { return i < pot.cloc.size() ? static_cast<AccReal>(pot.cloc[i]) : AccReal(0); };
-    const AccReal poly = c(0) + c(1) * (AccReal(3) - gr2) + c(2) * (AccReal(15) - AccReal(10) * gr2 + gr2 * gr2) +
-                         c(3) * (AccReal(105) - AccReal(105) * gr2 + AccReal(21) * gr2 * gr2 - gr2 * gr2 * gr2);
-    const AccReal sqrt_8pi3 = std::sqrt(AccReal(8) * AccReal(M_PI) * AccReal(M_PI) * AccReal(M_PI));
+    auto c = [&](std::size_t i) {
+        return i < pot.cloc.size() ? static_cast<AccReal>(pot.cloc[i]) : static_cast<AccReal>(0);
+    };
+    const AccReal poly = c(0) + c(1) * (static_cast<AccReal>(3) - gr2) +
+                         c(2) * (static_cast<AccReal>(15) - static_cast<AccReal>(10) * gr2 + gr2 * gr2) +
+                         c(3) * (static_cast<AccReal>(105) - static_cast<AccReal>(105) * gr2 +
+                                 static_cast<AccReal>(21) * gr2 * gr2 - gr2 * gr2 * gr2);
+    const AccReal sqrt_8pi3 = std::sqrt(static_cast<AccReal>(8) * AccReal(M_PI) * AccReal(M_PI) * AccReal(M_PI));
     const AccReal gauss = sqrt_8pi3 * rl * rl * rl / omega * env * poly;
 
-    if (g * g < AccReal(1e-16))
+    if (g * g < static_cast<AccReal>(1e-16))
     {
         // G = 0: the divergent -4 pi Z/(Omega G^2) piece is cancelled against
         // the Ewald / Hartree conventions, leaving the finite remainder.
-        return AccReal(2) * AccReal(M_PI) * z * rl * rl / omega + gauss;
+        return static_cast<AccReal>(2) * AccReal(M_PI) * z * rl * rl / omega + gauss;
     }
-    return -AccReal(4) * AccReal(M_PI) * z / (omega * g * g) * env + gauss;
+    return -static_cast<AccReal>(4) * AccReal(M_PI) * z / (omega * g * g) * env + gauss;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

@@ -29,14 +29,14 @@ namespace
 cpu::Frame make_h2(double bond_length)
 {
     cpu::Frame frame(2);
-    frame.span(ATV::kAtom_x)[0] = double(0);
-    frame.span(ATV::kAtom_y)[0] = double(0);
-    frame.span(ATV::kAtom_z)[0] = double(0);
+    frame.span(ATV::kAtom_x)[0] = static_cast<double>(0);
+    frame.span(ATV::kAtom_y)[0] = static_cast<double>(0);
+    frame.span(ATV::kAtom_z)[0] = static_cast<double>(0);
     frame.span(ATV::kAtom_x)[1] = bond_length;
-    frame.span(ATV::kAtom_y)[1] = double(0);
-    frame.span(ATV::kAtom_z)[1] = double(0);
-    frame.span(ATV::kAtom_mass)[0] = double(1.008);
-    frame.span(ATV::kAtom_mass)[1] = double(1.008);
+    frame.span(ATV::kAtom_y)[1] = static_cast<double>(0);
+    frame.span(ATV::kAtom_z)[1] = static_cast<double>(0);
+    frame.span(ATV::kAtom_mass)[0] = 1.008;
+    frame.span(ATV::kAtom_mass)[1] = 1.008;
     frame.span(ATV::kAtom_atomic_number)[0] = 1;
     frame.span(ATV::kAtom_atomic_number)[1] = 1;
     frame.box = ATV::cpu::Box::cubic(100.0);
@@ -48,18 +48,18 @@ cpu::Frame make_h2o()
 {
     cpu::Frame f(3);
     // Standard geometry: O at origin, H at ~0.96 A, angle 104.5 deg
-    f.span(ATV::kAtom_x)[0] = double(0.0);
-    f.span(ATV::kAtom_y)[0] = double(0.0);
-    f.span(ATV::kAtom_z)[0] = double(0.0);
-    f.span(ATV::kAtom_x)[1] = double(0.757);
-    f.span(ATV::kAtom_y)[1] = double(0.587);
-    f.span(ATV::kAtom_z)[1] = double(0.0);
-    f.span(ATV::kAtom_x)[2] = double(-0.757);
-    f.span(ATV::kAtom_y)[2] = double(0.587);
-    f.span(ATV::kAtom_z)[2] = double(0.0);
-    f.span(ATV::kAtom_mass)[0] = double(15.999);
-    f.span(ATV::kAtom_mass)[1] = double(1.008);
-    f.span(ATV::kAtom_mass)[2] = double(1.008);
+    f.span(ATV::kAtom_x)[0] = 0.0;
+    f.span(ATV::kAtom_y)[0] = 0.0;
+    f.span(ATV::kAtom_z)[0] = 0.0;
+    f.span(ATV::kAtom_x)[1] = 0.757;
+    f.span(ATV::kAtom_y)[1] = 0.587;
+    f.span(ATV::kAtom_z)[1] = 0.0;
+    f.span(ATV::kAtom_x)[2] = (-0.757);
+    f.span(ATV::kAtom_y)[2] = 0.587;
+    f.span(ATV::kAtom_z)[2] = 0.0;
+    f.span(ATV::kAtom_mass)[0] = 15.999;
+    f.span(ATV::kAtom_mass)[1] = 1.008;
+    f.span(ATV::kAtom_mass)[2] = 1.008;
     f.span(ATV::kAtom_atomic_number)[0] = 8;
     f.span(ATV::kAtom_atomic_number)[1] = 1;
     f.span(ATV::kAtom_atomic_number)[2] = 1;
@@ -72,23 +72,23 @@ cpu::Frame make_ch4()
 {
     cpu::Frame f(5);
     // Tetrahedral geometry, C at origin, H at ~1.089 A
-    f.span(ATV::kAtom_x)[0] = double(0.0);
-    f.span(ATV::kAtom_y)[0] = double(0.0);
-    f.span(ATV::kAtom_z)[0] = double(0.0);
-    f.span(ATV::kAtom_x)[1] = double(0.6276);
-    f.span(ATV::kAtom_y)[1] = double(0.6276);
-    f.span(ATV::kAtom_z)[1] = double(0.6276);
-    f.span(ATV::kAtom_x)[2] = double(-0.6276);
-    f.span(ATV::kAtom_y)[2] = double(-0.6276);
-    f.span(ATV::kAtom_z)[2] = double(0.6276);
-    f.span(ATV::kAtom_x)[3] = double(-0.6276);
-    f.span(ATV::kAtom_y)[3] = double(0.6276);
-    f.span(ATV::kAtom_z)[3] = double(-0.6276);
-    f.span(ATV::kAtom_x)[4] = double(0.6276);
-    f.span(ATV::kAtom_y)[4] = double(-0.6276);
-    f.span(ATV::kAtom_z)[4] = double(-0.6276);
+    f.span(ATV::kAtom_x)[0] = 0.0;
+    f.span(ATV::kAtom_y)[0] = 0.0;
+    f.span(ATV::kAtom_z)[0] = 0.0;
+    f.span(ATV::kAtom_x)[1] = 0.6276;
+    f.span(ATV::kAtom_y)[1] = 0.6276;
+    f.span(ATV::kAtom_z)[1] = 0.6276;
+    f.span(ATV::kAtom_x)[2] = (-0.6276);
+    f.span(ATV::kAtom_y)[2] = (-0.6276);
+    f.span(ATV::kAtom_z)[2] = 0.6276;
+    f.span(ATV::kAtom_x)[3] = (-0.6276);
+    f.span(ATV::kAtom_y)[3] = 0.6276;
+    f.span(ATV::kAtom_z)[3] = (-0.6276);
+    f.span(ATV::kAtom_x)[4] = 0.6276;
+    f.span(ATV::kAtom_y)[4] = (-0.6276);
+    f.span(ATV::kAtom_z)[4] = (-0.6276);
     for (int i = 0; i < 5; ++i)
-        f.span(ATV::kAtom_mass)[i] = (i == 0) ? double(12.011) : double(1.008);
+        f.span(ATV::kAtom_mass)[i] = (i == 0) ? 12.011 : 1.008;
     f.span(ATV::kAtom_atomic_number)[0] = 6;
     f.span(ATV::kAtom_atomic_number)[1] = 1;
     f.span(ATV::kAtom_atomic_number)[2] = 1;
@@ -191,7 +191,7 @@ TEST(IntegralWorkspace, ConstructorNormalizesOverlapDiagonal)
     double bond_lengths[] = {0.5, 0.74, 1.0, 1.5, 2.0};
     for (double bl : bond_lengths)
     {
-        auto frame = make_h2(double(bl));
+        auto frame = make_h2(bl);
         auto pack = cpu::scf::internal::IntegralWorkspace{frame, cpu::scf::BasisSet::STO3G};
         EXPECT_NEAR(static_cast<double>(pack.S(0, 0)), 1.0, 0.01) << "S(0,0) != 1.0 at bond_length=" << bl;
     }
@@ -243,7 +243,7 @@ TEST(IntegralWorkspace, ConstructorComputesNuclearRepulsion)
     double bond_lengths[] = {0.5, 0.74, 1.0, 1.5, 2.0};
     for (double bl : bond_lengths)
     {
-        auto frame = make_h2(double(bl));
+        auto frame = make_h2(bl);
         auto p = cpu::scf::internal::IntegralWorkspace{frame, cpu::scf::BasisSet::STO3G};
         double R_bohr = bl * units::kAngstromInBohr;
         double expected_vnuc = 1.0 / R_bohr; // Z=1 for both H atoms

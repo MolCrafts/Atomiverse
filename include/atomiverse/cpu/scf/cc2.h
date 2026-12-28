@@ -9,11 +9,7 @@
 /// `calc_energy(Frame&)` writes eV to `kEnergy`.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Closed-shell CC2 energy on a converged RHF reference.
@@ -29,6 +25,4 @@ struct CC2Result
     bool converged = false;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

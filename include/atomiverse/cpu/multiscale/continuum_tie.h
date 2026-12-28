@@ -70,9 +70,9 @@ class ContinuumTie : public Bias
     /// @throws std::invalid_argument if it is not.
     explicit ContinuumTie(double stiffness);
 
-    std::string name() const override { return "continuum_tie"; }
-    std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "continuum_tie"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
 
     /// @throws std::invalid_argument for a tie that names no atom or no node,
     ///         or whose weights do not add up to one.
@@ -80,7 +80,7 @@ class ContinuumTie : public Bias
     void launch(const LaunchContext& ctx) override;
 
     /// @return U of the last force evaluation, over all ranks [energy].
-    double last_energy() const { return energy_; }
+    [[nodiscard]] double last_energy() const { return energy_; }
 
   private:
     double stiffness_, energy_ = 0;

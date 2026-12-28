@@ -8,13 +8,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
-{
-namespace mpi
+namespace ATV::cpu::md::mpi
 {
 
 const cpu::Frame* gather_for_root_io(const cpu::Frame& frame, const cpu::Context& runtime, cpu::Frame& gathered)
@@ -33,7 +27,4 @@ const cpu::Frame* gather_for_root_io(const cpu::Frame& frame, const cpu::Context
     return &gathered;
 }
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md::mpi

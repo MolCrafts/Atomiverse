@@ -26,9 +26,7 @@
 #include "atomiverse/cpu/electronic/xl_bomd.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Extended-Lagrangian bulk PIM dipole Potential (iEL/SCF).
@@ -41,7 +39,7 @@ namespace cpu
 class PimXlDipole : public Potential
 {
   public:
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param cutoff Real-space multipole cutoff [Å] (must be > 0).
     /// @param alpha_by_type Isotropic polarizability [Å³] per atom type index
     ///        (`kAtom_type`); types outside the vector → α = 0.
@@ -54,7 +52,7 @@ class PimXlDipole : public Potential
     PimXlDipole(double cutoff, std::vector<double> alpha_by_type, double thole_a = 0.39, int xl_order = 5,
                 double pol_tol = 1e-10, int pol_max_iter = 100);
 
-    std::string name() const override { return "pim_xl_dipole"; }
+    [[nodiscard]] std::string name() const override { return "pim_xl_dipole"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
@@ -64,27 +62,27 @@ class PimXlDipole : public Potential
     /// @return The composed `PimInducedDipole`.
     PimInducedDipole& solver() { return pim_; }
     /// @copydoc solver()
-    const PimInducedDipole& solver() const { return pim_; }
+    [[nodiscard]] const PimInducedDipole& solver() const { return pim_; }
 
     /// @brief Niklasson auxiliary-dipole propagator (read-only view).
     /// @return The composed `electronic::XlBomd`.
-    const electronic::XlBomd& propagator() const { return xl_; }
+    [[nodiscard]] const electronic::XlBomd& propagator() const { return xl_; }
 
     /// @brief Polarization energy of the last launch [eV].
-    double last_pol_energy() const { return pim_.last_pol_energy(); }
+    [[nodiscard]] double last_pol_energy() const { return pim_.last_pol_energy(); }
     /// @brief SCC iterations used on the last launch.
-    int last_pol_iters() const { return pim_.last_pol_iters(); }
+    [[nodiscard]] int last_pol_iters() const { return pim_.last_pol_iters(); }
     /// @brief Whether the SCC converged on the last launch.
-    bool last_pol_converged() const { return pim_.last_pol_converged(); }
+    [[nodiscard]] bool last_pol_converged() const { return pim_.last_pol_converged(); }
     /// @brief Converged induced dipoles of the last launch (packed xyz, e·Å).
-    const std::vector<double>& last_mu() const { return pim_.last_mu(); }
+    [[nodiscard]] const std::vector<double>& last_mu() const { return pim_.last_mu(); }
     /// @brief Whether the last launch was warm-started from the auxiliary
     ///        dipoles (false on the first launch and after `reset`).
-    bool last_warm() const { return last_warm_; }
+    [[nodiscard]] bool last_warm() const { return last_warm_; }
     /// @brief Max |μ_aux − μ_scc| of the last warm launch [e·Å] — how far the
     ///        auxiliary dynamics sits from the Born–Oppenheimer dipole
     ///        surface (0 when the last launch was cold).
-    double last_aux_error() const { return aux_err_; }
+    [[nodiscard]] double last_aux_error() const { return aux_err_; }
 
     /// @brief Drop the auxiliary-dipole history (geometry discontinuity /
     ///        restart): the next launch cold-starts and re-seeds. Atom-count
@@ -99,5 +97,4 @@ class PimXlDipole : public Potential
     long n_prev_ = -1;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

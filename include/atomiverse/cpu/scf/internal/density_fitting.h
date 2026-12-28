@@ -45,13 +45,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 class DensityFitting
@@ -75,15 +69,15 @@ class DensityFitting
 
     /// @brief Cartesian engine AO dimension of the orbital index.
     /// @return n_ao (dimensionless count).
-    int n_ao() const { return n_ao_; }
+    [[nodiscard]] int n_ao() const { return n_ao_; }
 
     /// @brief Spherical auxiliary dimension (Σ 2l+1 over aux shells).
     /// @return n_aux (dimensionless count).
-    int n_aux() const { return n_aux_; }
+    [[nodiscard]] int n_aux() const { return n_aux_; }
 
     /// @brief The 2-center Coulomb metric V_PQ = (P|Q) in the spherical
     ///        auxiliary basis [Hartree].
-    const RealMatrix& metric() const { return V_; }
+    [[nodiscard]] const RealMatrix& metric() const { return V_; }
 
     /// @brief The W-contracted 3-center tensor B^P_μν, stored
     ///        (n_ao² × n_aux) with the (μ·n_ao + ν) pair index on the
@@ -91,13 +85,13 @@ class DensityFitting
     ///        auxiliary column is one contiguous n_ao² slice (the M_P
     ///        matrix). Σ_P B_{μν,P} B_{λσ,P} is the fitted (μν|λσ).
     ///        Borrowed by RI-MP2 after SCF convergence.
-    const RealMatrix& b_tensor() const { return B_; }
+    [[nodiscard]] const RealMatrix& b_tensor() const { return B_; }
 
     /// @brief The whitening factor W = L⁻¹ of V = L·Lᵀ: lower-triangular,
     ///        W·V·Wᵀ = I and V⁻¹ = Wᵀ·W [Hartree^-1/2]. This is the
     ///        Cholesky realization of "V^{-1/2}" in the RI-K B route —
     ///        any factor with W·V·Wᵀ = I yields the identical fit.
-    const RealMatrix& v_inv_sqrt() const { return W_; }
+    [[nodiscard]] const RealMatrix& v_inv_sqrt() const { return W_; }
 
     /// @brief Fitted Coulomb matrix J[P] via the γ_P route:
     ///        γ = V⁻¹·((μν|Q)·P), J_μν = Σ_P (μν|P) γ_P — evaluated as
@@ -106,7 +100,7 @@ class DensityFitting
     ///        space [n_ao × n_ao, dimensionless] (RHF: includes the
     ///        factor 2).
     /// @return Fitted Coulomb matrix [n_ao × n_ao, Hartree].
-    RealMatrix j_fitted(const RealMatrix& P_total) const;
+    [[nodiscard]] RealMatrix j_fitted(const RealMatrix& P_total) const;
 
     /// @brief Fitted exchange matrix via the B half-transform:
     ///        B^P_μi = Σ_ν B^P_μν C_νi, K_μν = Σ_{P,i} B^P_μi B^P_νi.
@@ -116,7 +110,7 @@ class DensityFitting
     ///         total RHF density factorization (C√occ scaling included)
     ///         this matches `ExactJK`'s normalization
     ///         (F = Hcore + J − 0.5·K for RHF).
-    RealMatrix k_fitted(const RealMatrix& C_occ) const;
+    [[nodiscard]] RealMatrix k_fitted(const RealMatrix& C_occ) const;
 
     /// @brief Fitted exchange for a density without factor form: P is
     ///        eigen-decomposed P = Σ_i λ_i v_i v_iᵀ and K accumulates
@@ -127,12 +121,12 @@ class DensityFitting
     /// @param P Symmetric density matrix in the Cartesian engine AO
     ///        space [n_ao × n_ao, dimensionless].
     /// @return Fitted exchange K[P] [n_ao × n_ao, Hartree].
-    RealMatrix k_fitted_from_density(const RealMatrix& P) const;
+    [[nodiscard]] RealMatrix k_fitted_from_density(const RealMatrix& P) const;
 
   private:
     /// K[C₊] − K[C₋] in one pass over B: columns [0, n_pos) of C enter with
     /// +1, the rest with −1 (level-3 BLAS per auxiliary block).
-    RealMatrix k_signed_(const RealMatrix& C, int n_pos) const;
+    [[nodiscard]] RealMatrix k_signed_(const RealMatrix& C, int n_pos) const;
 
     // Half-open ν support of each μ tile across all auxiliary slices.
     struct Support
@@ -151,7 +145,4 @@ class DensityFitting
                    ///< slices.
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

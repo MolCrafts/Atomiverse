@@ -34,7 +34,7 @@ void sphere_problem(PWWorkspace& ws, GVectorList& modes, int k_lo, int k_hi)
                 modes.h.push_back(h);
                 modes.k.push_back(k);
                 modes.l.push_back(l);
-                modes.g.push_back({double(h), double(k), double(l)});
+                modes.g.emplace_back(static_cast<double>(h), static_cast<double>(k), static_cast<double>(l));
                 modes.ekin.push_back(0.1 * (h * h + k * k + l * l));
             }
     ws.n_g = modes.count();
@@ -44,7 +44,7 @@ void sphere_problem(PWWorkspace& ws, GVectorList& modes, int k_lo, int k_hi)
     ws.fft_nz = nz;
     ws.nr = nx * ny * nz;
     ws.fft = std::make_unique<FFTPlan3D>(nx, ny, nz);
-    ws.V_eff_r = xt::zeros<AccReal>({std::size_t(ws.nr)});
+    ws.V_eff_r = xt::zeros<AccReal>({static_cast<std::size_t>(ws.nr)});
     for (int z = 0; z < nz; ++z)
         for (int y = 0; y < ny; ++y)
             for (int x = 0; x < nx; ++x)

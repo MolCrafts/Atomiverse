@@ -60,7 +60,7 @@ struct WallLJ
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        Point evaluate(double d) const
+        [[nodiscard]] Point evaluate(double d) const
     {
         const double t = 1 / d, t2 = t * t, t6 = t2 * t2 * t2;
         const double tq = P == 9 ? t2 * t : t6;

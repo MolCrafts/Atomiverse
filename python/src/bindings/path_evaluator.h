@@ -23,7 +23,7 @@ class PythonEvaluator final : public cpu::Potential
   public:
     /// The handle owns the function and @p input, the Frame of the present run.
     PythonEvaluator(const nb::callable& function, const nb::object& input) : function_(&function), input_(&input) {}
-    std::string name() const override { return "python_evaluator"; }
+    [[nodiscard]] std::string name() const override { return "python_evaluator"; }
 
     void launch(const cpu::LaunchContext& ctx) override
     {

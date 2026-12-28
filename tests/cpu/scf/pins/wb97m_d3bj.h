@@ -17,7 +17,7 @@ struct Case
     std::string name;
     std::vector<int> z;
     std::vector<std::array<double, 3>> position;
-    double energy;
+    double energy{};
     std::vector<std::array<double, 3>> gradient;
     void read(atv_test::Reference& in) { in(name, z, position, energy, gradient); }
 };

@@ -3,7 +3,7 @@
 ///
 /// Check iterative orders 6 through 9 against the Boys moment identity.
 
-#if defined(ATV_HAS_HF)
+#ifdef ATV_HAS_HF
 
 #include <gtest/gtest.h>
 

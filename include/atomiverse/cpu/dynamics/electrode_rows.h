@@ -26,11 +26,7 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Tag-ordered electrode sites and their current rows.
@@ -100,6 +96,4 @@ class ElectrodeRows
     BondedTupleCache cache_; ///< row-identity staleness only
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

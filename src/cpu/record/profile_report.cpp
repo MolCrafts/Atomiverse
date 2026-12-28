@@ -19,9 +19,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -303,5 +301,4 @@ void emit_memory_table(const MemReport& rep, std::string_view stage)
     pr.emit();
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

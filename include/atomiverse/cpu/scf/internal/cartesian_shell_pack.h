@@ -17,13 +17,7 @@
 #include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Highest orbital angular momentum of the CUDA RHF Hermite tiles.
@@ -218,7 +212,4 @@ inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm)
     return {CudaRhfRouteKind::CartesianLgt1, nullptr};
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -14,13 +14,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h" // diagonalize_fock_generalized
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 class EigenSolver
@@ -35,7 +29,7 @@ class EigenSolver
 
     /// @brief Solve F C = S C ε.
     /// @return (eigenvalues [n], eigenvectors [n×n]).
-    std::pair<RealVector, RealMatrix> step(const RealMatrix& F, const RealMatrix& S) const
+    [[nodiscard]] std::pair<RealVector, RealMatrix> step(const RealMatrix& F, const RealMatrix& S) const
     {
         return linalg::diagonalize_fock_generalized(F, S);
     }
@@ -47,13 +41,10 @@ class EigenSolver
     /// @param F Fock matrix [Hartree], n × n.
     /// @param X Orthogonalization transform (dimensionless), n × m.
     /// @return (eigenvalues [m], AO MO coefficients [n×m]).
-    std::pair<RealVector, RealMatrix> step_orthogonal(const RealMatrix& F, const RealMatrix& X) const
+    [[nodiscard]] std::pair<RealVector, RealMatrix> step_orthogonal(const RealMatrix& F, const RealMatrix& X) const
     {
         return linalg::diagonalize_fock(F, X);
     }
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

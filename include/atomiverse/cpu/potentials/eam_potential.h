@@ -8,9 +8,7 @@
 
 #include "atomiverse/molpy.hpp"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Analytic embedded-atom-method potential for one element.
@@ -46,23 +44,23 @@ class EAMPotential
 
     /// @brief Pair term phi(r) [eV].
     /// @param r Separation [Angstrom].
-    double phi(double r) const { return eps_ * integer_power(a_ / r, n_); }
+    [[nodiscard]] double phi(double r) const { return eps_ * integer_power(a_ / r, n_); }
 
     /// @brief d(phi)/dr [eV/Angstrom].
     /// @param r Separation [Angstrom].
-    double dphi(double r) const { return -n_ * eps_ * integer_power(a_ / r, n_) / r; }
+    [[nodiscard]] double dphi(double r) const { return -n_ * eps_ * integer_power(a_ / r, n_) / r; }
 
     /// @brief Density contribution f(r) of one neighbour [dimensionless].
     /// @param r Separation [Angstrom].
-    double f(double r) const { return integer_power(a_ / r, m_); }
+    [[nodiscard]] double f(double r) const { return integer_power(a_ / r, m_); }
 
     /// @brief d(f)/dr [1/Angstrom].
     /// @param r Separation [Angstrom].
-    double df(double r) const { return -m_ * integer_power(a_ / r, m_) / r; }
+    [[nodiscard]] double df(double r) const { return -m_ * integer_power(a_ / r, m_) / r; }
 
     /// @brief Embedding energy F(rho) [eV].
     /// @param rho Local density [dimensionless].
-    double F(double rho) const { return -eps_ * c_ * std::sqrt(rho); }
+    [[nodiscard]] double F(double rho) const { return -eps_ * c_ * std::sqrt(rho); }
 
     /// @brief dF/d(rho) [eV].
     ///
@@ -72,7 +70,7 @@ class EAMPotential
     /// evaluate this. Guarded here so a stray isolated atom cannot inject a NaN
     /// into the whole force array.
     /// @param rho Local density [dimensionless].
-    double dF(double rho) const
+    [[nodiscard]] double dF(double rho) const
     {
         if (rho <= 0.0)
             return 0.0;
@@ -80,15 +78,15 @@ class EAMPotential
     }
 
     /// @brief Energy scale eps [eV].
-    double eps() const { return eps_; }
+    [[nodiscard]] double eps() const { return eps_; }
     /// @brief Length scale a — the fcc lattice constant [Angstrom].
-    double a() const { return a_; }
+    [[nodiscard]] double a() const { return a_; }
     /// @brief Embedding coefficient c [dimensionless].
-    double c() const { return c_; }
+    [[nodiscard]] double c() const { return c_; }
     /// @brief Repulsive-pair exponent n.
-    int n() const { return n_; }
+    [[nodiscard]] int n() const { return n_; }
     /// @brief Density exponent m.
-    int m() const { return m_; }
+    [[nodiscard]] int m() const { return m_; }
 
   private:
     // All published Sutton-Chen exponents are nonnegative integers. Avoid
@@ -113,5 +111,4 @@ class EAMPotential
     double a_ = 0.0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

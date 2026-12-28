@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 TriclinicCellRelax::TriclinicCellRelax(double alpha, double bulk) : alpha0(alpha), bulk_mod(bulk)
@@ -115,6 +111,4 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

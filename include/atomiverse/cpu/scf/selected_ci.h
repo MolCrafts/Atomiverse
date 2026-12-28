@@ -17,22 +17,22 @@ class RHF;
 /// @brief One variational ground state in an adaptive spin-string product.
 struct SelectedCIResult
 {
-    double e_tot;                ///< Total energy including nuclear repulsion and dispersion [Ha].
-    double e_corr;               ///< Total minus RHF energy [Ha].
-    double residual;             ///< Final Euclidean residual norm [Ha].
-    int macrocycles;             ///< Adaptive solves before the final solve.
-    int matvecs;                 ///< Hamiltonian applications across all solves.
-    std::size_t workspace_bytes; ///< Reserved CI scratch and state [bytes].
-    bool converged;              ///< Final Davidson convergence.
+    double e_tot{};                ///< Total energy including nuclear repulsion and dispersion [Ha].
+    double e_corr{};               ///< Total minus RHF energy [Ha].
+    double residual{};             ///< Final Euclidean residual norm [Ha].
+    int macrocycles{};             ///< Adaptive solves before the final solve.
+    int matvecs{};                 ///< Hamiltonian applications across all solves.
+    std::size_t workspace_bytes{}; ///< Reserved CI scratch and state [bytes].
+    bool converged{};              ///< Final Davidson convergence.
     /// @brief Sorted alpha occupations, bit zero denotes the lowest MO.
     /// @return Alpha masks (dimensionless).
-    std::span<const std::uint64_t> alpha() const { return alpha_; }
+    [[nodiscard]] std::span<const std::uint64_t> alpha() const { return alpha_; }
     /// @brief Sorted beta occupations in the same orbital order.
     /// @return Beta masks (dimensionless).
-    std::span<const std::uint64_t> beta() const { return beta_; }
+    [[nodiscard]] std::span<const std::uint64_t> beta() const { return beta_; }
     /// @brief Normalized real amplitudes with contiguous beta indices.
     /// @return Coefficients (dimensionless).
-    std::span<const double> coefficients() const { return coefficients_; }
+    [[nodiscard]] std::span<const double> coefficients() const { return coefficients_; }
 
   private:
     friend class SelectedCI;

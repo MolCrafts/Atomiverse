@@ -212,7 +212,7 @@ std::array<int, 3> max_hops_over_coords(const DomainDecomposition& dd, const cpu
             DomainDecomposition scan = dd;
             scan.coords[d] = c;
             const cpu::comm::Halo::HopNeed hops = cpu::comm::Halo::derive_hops(scan, box, shell);
-            axis_max = std::max(axis_max, std::max(hops.minus[d], hops.plus[d]));
+            axis_max = std::max({axis_max, hops.minus[d], hops.plus[d]});
         }
         rounds[static_cast<std::size_t>(d)] = axis_max;
     }

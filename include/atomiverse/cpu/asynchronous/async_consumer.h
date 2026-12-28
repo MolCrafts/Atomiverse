@@ -40,9 +40,7 @@
 #include "atomiverse/cpu/asynchronous/frame_snapshot.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class CaptureBuffer;
@@ -53,19 +51,19 @@ class AsyncConsumer : public cpu::Component, public CaptureSink
   public:
     /// @brief Captured-state consumers (writers) report under Output.
     /// @return `ProfileCategory::output`.
-    ProfileCategory profile_category() const override { return ProfileCategory::output; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::output; }
     /// @brief No default binding (see file comment).
-    std::vector<DefaultBinding> default_bindings() const override { return {}; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override { return {}; }
 
     /// @brief Fires after completed steps N, 2N, … (`frequency() = N`).
-    int frequency_phase() const override
+    [[nodiscard]] int frequency_phase() const override
     {
         const int every = frequency();
         return every > 0 ? every - 1 : 0;
     }
 
     /// @brief The per-atom columns `on_snapshot` reads.
-    virtual CaptureColumns capture_columns() const = 0;
+    [[nodiscard]] virtual CaptureColumns capture_columns() const = 0;
 
     /// @brief Subscribe to the driver's capture buffer.
     void build(const BuildContext& ctx) override;
@@ -88,10 +86,10 @@ class AsyncConsumer : public cpu::Component, public CaptureSink
     /// @brief CaptureSink: view the slot and call `on_snapshot`.
     void consume_capture(const CaptureTicket& ticket) final;
     /// @brief CaptureSink: `cpu::<name()>`.
-    std::string capture_name() const override { return "cpu::" + name(); }
+    [[nodiscard]] std::string capture_name() const override { return "cpu::" + name(); }
 
     /// @brief The buffer this consumer is subscribed to (null before build).
-    CaptureBuffer* capture_buffer() const noexcept { return buffer_; }
+    [[nodiscard]] CaptureBuffer* capture_buffer() const noexcept { return buffer_; }
 
   private:
     void capture_(const LaunchContext& ctx, BigInt step, CaptureKind kind);
@@ -100,5 +98,4 @@ class AsyncConsumer : public cpu::Component, public CaptureSink
     BigInt last_step_ = -1; ///< last step delivered.
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -45,7 +45,7 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges)
     const int n = compact ? static_cast<int>(std::ceil((edge * side + 6) / step)) : 40;
     const double length = n * step, origin = -length / 2;
     cpu::DensityGrid grid{n, n, n, origin, origin, origin, length, length, length, {}};
-    grid.rho.resize(std::size_t(n) * n * n);
+    grid.rho.resize(static_cast<std::size_t>(n) * n * n);
     // Identical water orientations let us factor the lattice sum into
     // three 1D sums per site instead of visiting every atom per sample.
     const double norm = std::pow(1 / std::numbers::pi, 1.5);

@@ -28,11 +28,7 @@
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 namespace
 {
@@ -348,7 +344,7 @@ struct GFN1::Workspace
         {
             const auto& out = thermal.out;
             nuclear_gradient(sys, out.P, out.W, out.V, out.q, type, kPairTerms, hscale_pair, grad_ha_bohr);
-            internal::Gfn1Symmetry symmetry;
+            internal::Gfn1Symmetry symmetry{};
             for (int k = 0; k < 3; ++k)
             {
                 auto [lo, hi] = std::minmax_element(sys.xyz.begin(), sys.xyz.end(),
@@ -491,6 +487,4 @@ void GFN1::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

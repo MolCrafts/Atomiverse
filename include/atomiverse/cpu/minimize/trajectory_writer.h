@@ -25,11 +25,7 @@
 #include "atomiverse/cpu/component/recorder.h"
 #include "atomiverse/cpu/record/xyz.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Append the current geometry to an XYZ file each step.
@@ -64,12 +60,12 @@ class TrajectoryWriter : public cpu::Recorder
     ///                 contract into the two.
     explicit TrajectoryWriter(std::string filename, int stride = 1);
 
-    std::string name() const override { return "trajectory_writer"; }
+    [[nodiscard]] std::string name() const override { return "trajectory_writer"; }
     /* role via Recorder base */
 
     /// @brief Default binding: at the end of each optimizer iteration.
     /// @return One binding on `minimizer::Phase::end_of_step` (order 0).
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::end_of_step, 0)};
     }
@@ -85,7 +81,7 @@ class TrajectoryWriter : public cpu::Recorder
 
     /// @brief Number of frames written so far [count]. Rank 0 only; other
     ///        ranks skip the write and stay at 0.
-    int n_frames_written() const { return n_written_; }
+    [[nodiscard]] int n_frames_written() const { return n_written_; }
 
   private:
     std::string filename_;
@@ -100,6 +96,4 @@ class TrajectoryWriter : public cpu::Recorder
     void write_(const cpu::LaunchContext& ctx, BigInt step);
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

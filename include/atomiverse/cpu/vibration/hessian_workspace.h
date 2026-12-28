@@ -14,11 +14,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Finite-difference step size in Angstrom.
@@ -160,6 +156,4 @@ struct HessianWorkspace
     }
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

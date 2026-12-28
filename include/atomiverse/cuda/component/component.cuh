@@ -87,8 +87,8 @@ struct LaunchContext
 {
     cuda::Context& runtime; ///< CUDA execution context (streams).
     cuda::Frame& frame;     ///< Device-resident system state + host metadata.
-    int stage;              ///< Current Plan slot index (erased — compare via `at()`).
-    BigInt step;            ///< Current simulation step index (0-based).
+    int stage{};            ///< Current Plan slot index (erased — compare via `at()`).
+    BigInt step{};          ///< Current simulation step index (0-based).
     bool initializing_forces = runtime.exec.initializing_forces;
     /// Set only by the minimizer's `final_output` pass: `step` is then the
     /// completed-iteration count itself.
@@ -106,7 +106,7 @@ struct LaunchContext
     /// @param phase The phase to test against.
     /// @return True when the current stage is that phase.
     template <typename PhaseEnum>
-    bool at(PhaseEnum phase) const
+    [[nodiscard]] bool at(PhaseEnum phase) const
     {
         return stage == ATV::slot_of(phase);
     }
@@ -147,7 +147,7 @@ class Component
     /// @brief Human-readable component name (the component part of its
     ///        profile key).
     /// @return Component identifier string.
-    virtual std::string name() const = 0;
+    [[nodiscard]] virtual std::string name() const = 0;
 
     /// @brief Reporting section of this component's profile site.
     ///
@@ -158,13 +158,13 @@ class Component
     /// modify, NeighborList → neigh, electronic methods → electronic);
     /// bonded styles override to bond, reciprocal-space solvers to kspace.
     /// @return The category (default `ProfileCategory::other`).
-    virtual ProfileCategory profile_category() const { return ProfileCategory::other; }
+    [[nodiscard]] virtual ProfileCategory profile_category() const { return ProfileCategory::other; }
 
     /// @brief RoleFlag set (mirrors cpu::Component). @see facade/component_role.h
-    virtual Role role() const { return 0; }
+    [[nodiscard]] virtual Role role() const { return 0; }
 
     /// The backend publishes cell caches after these bindings complete.
-    virtual bool changes_box(int stage) const { return false; }
+    [[nodiscard]] virtual bool changes_box(int stage) const { return false; }
 
     /// @brief True when this component may make an orthorhombic cell
     ///        triclinic during the run (it writes tilt factors).
@@ -176,10 +176,10 @@ class Component
     /// neighbor and mask kernels run the general path (which still takes the
     /// orthorhombic branch at runtime while the published cell is
     /// orthorhombic). Default false.
-    virtual bool tilts_box() const { return false; }
+    [[nodiscard]] virtual bool tilts_box() const { return false; }
 
-    virtual bool requires_system_stress() const { return false; }
-    virtual bool provides_system_stress() const { return false; }
+    [[nodiscard]] virtual bool requires_system_stress() const { return false; }
+    [[nodiscard]] virtual bool provides_system_stress() const { return false; }
 
     /// @brief Refuse a host Frame this component cannot run on. The backend
     ///        asks every component before it uploads anything, because
@@ -192,16 +192,16 @@ class Component
 
     /// @brief True when this plugin contributes a system energy term.
     /// @return Dimensionless predicate. Default false; energy kinds override.
-    virtual bool provides_energy() const { return false; }
+    [[nodiscard]] virtual bool provides_energy() const { return false; }
     /// @brief Does this component publish per-atom charges?
     /// @return True for a charge updater.
-    virtual bool updates_owned_charges() const { return false; }
+    [[nodiscard]] virtual bool updates_owned_charges() const { return false; }
     /// @brief True when this plugin contributes a force / gradient term.
     /// @return Dimensionless predicate. Default false; force kinds override.
-    virtual bool provides_force() const { return false; }
+    [[nodiscard]] virtual bool provides_force() const { return false; }
     /// @brief True when this plugin assembles Hessian rows.
     /// @return Dimensionless predicate. Default false.
-    virtual bool provides_hessian() const { return false; }
+    [[nodiscard]] virtual bool provides_hessian() const { return false; }
 
     /// @brief What this component consumes from the force field, and how often.
     ///
@@ -212,7 +212,7 @@ class Component
     /// anything demands it) so the retrieved Frame carries it. Default: a
     /// component that
     /// `requires_system_stress()` wants the virial every step.
-    virtual EvaluationDemand demand() const
+    [[nodiscard]] virtual EvaluationDemand demand() const
     {
         EvaluationDemand d;
         if (requires_system_stress())
@@ -231,19 +231,19 @@ class Component
     /// `cuda::md::MD::install_infra_` probes it for the missing-NL gate —
     /// no `dynamic_cast`, no `name()` matching. Default: not a consumer.
     /// @return The consumer view of this component, or `nullptr`.
-    virtual const NeighborConsumer* as_neighbor_consumer() const { return nullptr; }
+    [[nodiscard]] virtual const NeighborConsumer* as_neighbor_consumer() const { return nullptr; }
 
     /// @brief Typed accessor for the supply side of the opt-in neighbor
     ///        protocol. `cuda::NeighborList` returns `this`. Default:
     ///        not a provider.
     /// @return The provider view of this component, or `nullptr`.
-    virtual const NeighborProvider* as_neighbor_provider() const { return nullptr; }
+    [[nodiscard]] virtual const NeighborProvider* as_neighbor_provider() const { return nullptr; }
     /// @brief Typed accessor for split long-range electrostatics.
     ///        `cuda::CoulLong` / `cuda::KSpace` return `this`. Default: none.
-    virtual const LongRangeParticipant* as_long_range_participant() const { return nullptr; }
+    [[nodiscard]] virtual const LongRangeParticipant* as_long_range_participant() const { return nullptr; }
     /// @brief Supply side of the timestep protocol (the integrators).
     ///        `cuda::md::MD::install_defaults()` probes it. Default: none.
-    virtual const TimestepProvider* as_timestep_provider() const { return nullptr; }
+    [[nodiscard]] virtual const TimestepProvider* as_timestep_provider() const { return nullptr; }
     /// @brief Demand side of the timestep protocol (`cuda::MrecRecorder`).
     ///        Default: not a consumer.
     virtual TimestepConsumer* as_timestep_consumer() { return nullptr; }
@@ -254,14 +254,14 @@ class Component
     /// @brief Constraint protocol: components that remove degrees of
     ///        freedom (`cuda::md::FixSettle`, `cuda::md::FixRattle`). The
     ///        backend sums their counts into `Ndof`. Default: none.
-    virtual const ConstraintProvider* as_constraint() const { return nullptr; }
+    [[nodiscard]] virtual const ConstraintProvider* as_constraint() const { return nullptr; }
     /// @brief This component supplies the second derivatives of its energy.
     /// @see component/curvature_protocol.cuh
     virtual CurvatureSource* as_curvature_source() { return nullptr; }
     /// @brief This component is an applied drive, not part of the
     ///        interaction potential.
     /// @see component/curvature_protocol.cuh
-    virtual const ExternalDrive* as_external_drive() const { return nullptr; }
+    [[nodiscard]] virtual const ExternalDrive* as_external_drive() const { return nullptr; }
     /// @brief This component must be handed every curvature source and
     ///        drive of the run before it builds.
     /// @see component/curvature_protocol.cuh
@@ -269,11 +269,11 @@ class Component
 
     /// @brief Scheduling trait (blocking or deferrable).
     /// @return Scheduling::blocking (default) or Scheduling::deferrable.
-    virtual Scheduling scheduling() const { return Scheduling::blocking; }
+    [[nodiscard]] virtual Scheduling scheduling() const { return Scheduling::blocking; }
 
     /// @brief Execution frequency: 0 = every step, N = every Nth step.
     /// @return Step frequency. 0 means execute on every step.
-    virtual int frequency() const { return 0; }
+    [[nodiscard]] virtual int frequency() const { return 0; }
 
     /// @brief Cadence phase: with `frequency() = N > 0` the backend launches
     ///        this component when `step % N == frequency_phase()`, `step`
@@ -285,7 +285,7 @@ class Component
     /// returns `N - 1`, so it fires after steps N, 2N, …. A phase outside
     /// `[0, N)` matches no step: the component then runs only where the driver
     /// forces it (`samples_final_step`, `setup_output`).
-    virtual int frequency_phase() const { return 0; }
+    [[nodiscard]] virtual int frequency_phase() const { return 0; }
 
     /// @brief launch() may be captured once into a step graph and replayed.
     ///
@@ -295,30 +295,30 @@ class Component
     /// host state that changes per step; the step is on
     /// `runtime.device_step`). The backend captures runs of such components
     /// into one graph per step signature. Default false: launched directly.
-    virtual bool graph_capturable() const { return false; }
+    [[nodiscard]] virtual bool graph_capturable() const { return false; }
 
     /// @brief The force-field term this component computes, which places it
     ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
     ///        none for anything else.
     /// @return Force kind, or an empty optional for a component without a force term.
-    virtual std::optional<ATV::md::RespaTerm> respa_term() const { return std::nullopt; }
+    [[nodiscard]] virtual std::optional<ATV::md::RespaTerm> respa_term() const { return std::nullopt; }
     /// @brief Whether this component runs correctly under rRESPA. It then reads
     ///        `ctx.runtime.md. respa_level`; the rule is
     ///        `ATV::md::respa_op_levels`.
     /// @return True when the component implements the required level hooks.
-    virtual bool supports_respa() const { return false; }
+    [[nodiscard]] virtual bool supports_respa() const { return false; }
 
     /// @brief Changes whenever state baked into a captured launch changes
     ///        (active count, attached hooks). Part of the step-graph key.
-    virtual std::uint64_t graph_epoch() const { return 0; }
+    [[nodiscard]] virtual std::uint64_t graph_epoch() const { return 0; }
 
     /// @brief Also run on the last step of every run, off cadence (thermo
     ///        prints on the final step). Default false.
-    virtual bool samples_final_step() const { return false; }
+    [[nodiscard]] virtual bool samples_final_step() const { return false; }
 
     /// @brief Default stage bindings. Empty = must bind explicitly via on().add().
     /// @return Vector of DefaultBinding (phase index + order pairs).
-    virtual std::vector<DefaultBinding> default_bindings() const { return {}; }
+    [[nodiscard]] virtual std::vector<DefaultBinding> default_bindings() const { return {}; }
 
     /// @brief One-time resource preparation.
     ///
@@ -331,12 +331,12 @@ class Component
 
     /// Whether a boundary input edit can preserve this component's lifecycle.
     /// Unknown components reject structural changes before any device mutation.
-    virtual bool supports_input_changes(InputChange changes) const
+    [[nodiscard]] virtual bool supports_input_changes(InputChange changes) const
     {
         return !has_input_change(changes, InputChange::Identity);
     }
     /// Refresh input-derived caches without replaying one-time initialization.
-    virtual void invalidate_inputs(InputChange, const BuildContext&) {}
+    virtual void invalidate_inputs(InputChange /*unused*/, const BuildContext& /*unused*/) {}
 
     /// @brief Per-step GPU work submission.
     ///
@@ -416,7 +416,7 @@ class Component
     ///        so both backends expose the same core reporting set; the
     ///        driver-side memory summary consumption lands with
     ///        arch-refactor-04. Default 0 for stateless components.
-    virtual std::size_t memory_bytes() const { return 0; }
+    [[nodiscard]] virtual std::size_t memory_bytes() const { return 0; }
 };
 
 } // namespace cuda

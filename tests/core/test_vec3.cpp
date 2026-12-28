@@ -67,7 +67,7 @@ TEST(Vec3, OperatorMinusSubtractsComponentwise)
 TEST(Vec3, OperatorTimesScalarScalesComponents)
 {
     Vec3 v{1, 2, 3};
-    auto r = v * AccReal(2);
+    auto r = v * static_cast<AccReal>(2);
     EXPECT_EQ(r[0], AccReal(2));
     EXPECT_EQ(r[1], AccReal(4));
     EXPECT_EQ(r[2], AccReal(6));
@@ -76,7 +76,7 @@ TEST(Vec3, OperatorTimesScalarScalesComponents)
 TEST(Vec3, OperatorDivideScalarDividesComponents)
 {
     Vec3 v{6, 8, 10};
-    auto r = v / AccReal(2);
+    auto r = v / static_cast<AccReal>(2);
     EXPECT_EQ(r[0], AccReal(3));
     EXPECT_EQ(r[1], AccReal(4));
     EXPECT_EQ(r[2], AccReal(5));

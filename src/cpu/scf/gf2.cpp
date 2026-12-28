@@ -25,11 +25,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace
 {
@@ -270,8 +266,8 @@ std::pair<double, double> binsearch_chempot(const RealVector& w, const RealMatri
         if (i > 0 && sum0 <= static_cast<double>(nelec) && static_cast<double>(nelec) <= sum1)
             break;
     }
-    int homo;
-    double error;
+    int homo = 0;
+    double error = 0.0;
     if (std::abs(sum0 - static_cast<double>(nelec)) < std::abs(sum1 - static_cast<double>(nelec)))
     {
         homo = i_cut - 1;
@@ -478,6 +474,4 @@ GF2Result GF2<Method>::run() const
 
 template class GF2<RHF>;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

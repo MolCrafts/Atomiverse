@@ -22,13 +22,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 using internal::n_m_for_l;
@@ -41,19 +35,19 @@ using Complex = std::complex<AccReal>;
 /// Squared relative defect ‖v − Cv‖²/‖v‖² below which a column is real in
 /// the Bloch sense: 1e-13 relative, a few ulps above double rounding of the
 /// projector tables.
-constexpr AccReal kRealBlochDefect2 = AccReal(1e-26);
+constexpr AccReal kRealBlochDefect2 = static_cast<AccReal>(1e-26);
 /// Absolute tolerance on |G+k| kinetic energy (Ha) and Cartesian components
 /// (1/Bohr) when pairing G with −G−2k: double rounding of the reciprocal
 /// lattice, far below any distinct mode spacing.
-constexpr AccReal kReflectionTolerance = AccReal(1e-13);
+constexpr AccReal kReflectionTolerance = static_cast<AccReal>(1e-13);
 /// A warm first Davidson sweep with a squared residual above this (0.01 Ha
 /// residual norm) means the predicted subspace is poor; restart from the
 /// full seed pool.
-constexpr AccReal kPoorWarmStart2 = AccReal(1e-4);
+constexpr AccReal kPoorWarmStart2 = static_cast<AccReal>(1e-4);
 /// Squared norm below which a projected correction is numerically zero
 /// (1e-12 in norm, a few ulps of a unit band); same value as the CUDA
 /// solver's acceptance test.
-constexpr AccReal kNullCorrection2 = AccReal(1e-24);
+constexpr AccReal kNullCorrection2 = static_cast<AccReal>(1e-24);
 
 bool real_bloch(const Complex* v, std::span<const int> partner)
 {
@@ -536,7 +530,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         const bool needs_restart = idavid < max_david - 1 && capacity < ng && n_sub + unconverged > capacity;
         if (needs_restart && adaptive_restart_)
         {
-            const AccReal fraction = AccReal(idavid) / (max_david - 1);
+            const AccReal fraction = static_cast<AccReal>(idavid) / (max_david - 1);
             if (worst >= initial_worst * std::pow(tolerance2 / initial_worst, fraction))
                 capacity = ng;
         }
@@ -633,7 +627,4 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         step(ws, seeds, false, panel);
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

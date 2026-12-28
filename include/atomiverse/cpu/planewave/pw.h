@@ -44,17 +44,13 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/smearing.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 class PW;
 namespace internal
 {
-std::array<double, 6> pw_stress_fd_impl(const Frame&, const PW&, double);
+std::array<double, 6> pw_stress_fd_impl(const Frame& /*frame*/, const PW& /*method*/, double /*h*/);
 struct StressProbe;
 struct FinalBandState;
 struct PWSetup;
@@ -62,7 +58,7 @@ struct PWWorkspace;
 struct FinalStateCache;
 struct DispersionTerm;
 struct GroundState;
-GroundState solve_ground_state(const Frame&, const PW&);
+GroundState solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);
 class PoissonSolver;
 class XCBuilder;
 class VeffBuilder;
@@ -326,8 +322,9 @@ class PW : public cpu::Driver<ATV::pw::Phase>
   private:
     friend class internal::Derivatives;
     friend struct internal::StressProbe;
-    friend internal::GroundState internal::solve_ground_state(const Frame&, const PW&);
-    friend std::array<double, 6> internal::pw_stress_fd_impl(const Frame&, const PW&, double);
+    friend internal::GroundState internal::solve_ground_state(const Frame& /*frame*/, const PW& /*method*/);
+    friend std::array<double, 6> internal::pw_stress_fd_impl(const Frame& /*frame*/, const PW& /*method*/,
+                                                             double /*h*/);
     PWResult& run_native_(const Frame& frame, const PW* spin_reference);
     void evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* forces, std::array<double, 6>* stress,
                    internal::FinalBandState* analytic_state = nullptr);
@@ -426,6 +423,4 @@ std::vector<std::array<double, 3>> pw_forces_fd(const cpu::Frame& frame, const P
 /// @throws std::runtime_error if a strained SCF fails to converge.
 std::array<double, 6> pw_stress_fd(const cpu::Frame& frame, const PW& method, double h = 2e-3);
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

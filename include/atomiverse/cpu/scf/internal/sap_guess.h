@@ -37,13 +37,7 @@
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief SAP guess Fock matrix in the working AO basis.
@@ -81,7 +75,4 @@ class SapGuess
     RealMatrix F;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -93,7 +93,10 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap)
             for (int y = -3; y <= 3; ++y)
                 for (int z = -3; z <= 3; ++z)
                 {
-                    const double r = (setup.ions.positions[a] + cell * Vec3{double(x), double(y), double(z)}).norm();
+                    const double r =
+                        (setup.ions.positions[a] +
+                         cell * Vec3{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)})
+                            .norm();
                     if (r <= cutoff)
                     {
                         moment[a] += r * r * r;
@@ -161,10 +164,11 @@ Crystal crystal(int copies, int grid, double strain = 0)
             for (int z = 0; z < copies; ++z)
                 for (const auto& site : basis)
                 {
-                    setup.ions.positions.push_back(h * (site + Vec3{double(x), double(y), double(z)}));
+                    setup.ions.positions.push_back(
+                        h * (site + Vec3{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)}));
                     setup.ions.atom_species.push_back(0);
                 }
-    cpu::Frame frame(int(setup.ions.positions.size()));
+    cpu::Frame frame(static_cast<int>(setup.ions.positions.size()));
     frame.box.set_cell(h * (copies / bohr));
     const int n = grid * copies;
     setup.gv0.nx = setup.gv0.ny = setup.gv0.nz = n;

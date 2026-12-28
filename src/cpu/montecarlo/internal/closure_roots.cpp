@@ -11,7 +11,7 @@ namespace
 struct Circle
 {
     Vec3 center, e, f;
-    double radius;
+    double radius{};
 };
 
 using Triple = std::array<double, 3>;
@@ -28,8 +28,8 @@ struct Isolation
 struct Search
 {
     std::array<Circle, 3> circles;
-    Triple target, curvature, roundoff;
-    std::array<Isolation, 16> isolated;
+    Triple target{}, curvature{}, roundoff{};
+    std::array<Isolation, 16> isolated{};
     ClosureRoots roots;
     int budget = 100000;
 

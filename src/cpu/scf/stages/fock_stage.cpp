@@ -11,11 +11,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/scf/internal/density_builder.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 FockStage::FockStage(bool restricted, bool is_hf, xc::XCType xc_type, GridLevel grid_level, int n_radial, int n_angular,
@@ -152,6 +148,4 @@ void FockStage::build_physical_fock_()
     physical_beta_ = F_beta_;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

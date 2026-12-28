@@ -54,20 +54,20 @@ class CoreCorrection
 
     /// @brief Whether any species carries a core density.
     /// @return false when the object holds the NLCC terms.
-    bool empty() const noexcept { return density_.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return density_.empty(); }
 
     /// @brief Core charge ρ_c(G) [Bohr⁻³] on the density sphere.
     /// @return Empty without NLCC.
-    std::span<const std::complex<AccReal>> density() const noexcept { return density_; }
+    [[nodiscard]] std::span<const std::complex<AccReal>> density() const noexcept { return density_; }
 
     /// @brief Σ_a e^{−iG·R_a} f′_s(|G|)/|G| [Bohr⁻¹] on the density sphere.
     /// @return Empty without NLCC.
-    std::span<const std::complex<AccReal>> slope_over_g() const noexcept { return slope_over_g_; }
+    [[nodiscard]] std::span<const std::complex<AccReal>> slope_over_g() const noexcept { return slope_over_g_; }
 
     /// @brief Form factors f_s(|G|) [Bohr⁻³] indexed by species, then mode.
     /// @return One row per species (zeros for a species without a core);
     ///         empty without NLCC.
-    const std::vector<std::vector<AccReal>>& form_factors() const noexcept { return form_factor_; }
+    [[nodiscard]] const std::vector<std::vector<AccReal>>& form_factors() const noexcept { return form_factor_; }
 
     /// @brief Add the core strain term Ω Σ_G Re[V*(G) slope(G)] G_i G_j to
     ///        an extensive virial [Ha].

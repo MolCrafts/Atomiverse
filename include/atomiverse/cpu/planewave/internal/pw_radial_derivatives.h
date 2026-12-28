@@ -112,7 +112,7 @@ struct ProjectorRadialJet
     /// @param angular Projector angular momentum l, 0..3.
     /// @param momentum q = G + k [1/Bohr] whose norm gave this jet.
     /// @return f_l(q) Y_lm(q̂) and its q gradient for every m.
-    ProjectorCartesianJet cartesian(int angular, const Vec3& momentum) const;
+    [[nodiscard]] ProjectorCartesianJet cartesian(int angular, const Vec3& momentum) const;
 };
 ProjectorRadialJet nc_projector_radial_jet(const NcPotentialData& data, std::size_t projector, AccReal q);
 /// @brief Reduced radial value R_l(q)=f_l(q)/q^l of one projector: the value
@@ -129,7 +129,7 @@ AccReal nc_projector_reduced_value(const NcPotentialData& data, std::size_t proj
 ///        4π/√Ω or (−i)^l is included.
 struct ProjectorCartesianJet
 {
-    int components;                                                         ///< 2l + 1.
+    int components{};                                                       ///< 2l + 1.
     std::array<AccReal, kMaxProjectorComponents> value{};                   ///< Per m.
     std::array<std::array<AccReal, 3>, kMaxProjectorComponents> gradient{}; ///< ∂/∂q_k per m.
 };

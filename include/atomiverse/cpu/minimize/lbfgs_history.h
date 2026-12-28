@@ -28,11 +28,7 @@
 #include <functional>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Curvature history + two-loop recursion over a plain vector of length `dim`.
@@ -91,12 +87,12 @@ class LbfgsHistory
     void save(const double* x, const double* g, int dim);
 
     /// @brief The last saved point — the base point a line search steps out from.
-    const std::vector<double>& x_prev() const { return x_prev_; }
-    const std::vector<double>& g_prev() const { return g_prev_; }
-    bool has_prev() const { return has_prev_; }
+    [[nodiscard]] const std::vector<double>& x_prev() const { return x_prev_; }
+    [[nodiscard]] const std::vector<double>& g_prev() const { return g_prev_; }
+    [[nodiscard]] bool has_prev() const { return has_prev_; }
 
     /// @brief How many curvature pairs are currently stored (`<= memory`).
-    int stored() const { return n_stored_; }
+    [[nodiscard]] int stored() const { return n_stored_; }
 
   private:
     int memory_;
@@ -125,6 +121,4 @@ class LbfgsHistory
     std::vector<double> alpha_ws_;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

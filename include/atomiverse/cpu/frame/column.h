@@ -16,9 +16,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 inline constexpr std::size_t kResolveBudgetPerLaunch = static_cast<std::size_t>(kAtomFieldCount) * 2;
@@ -49,7 +47,7 @@ class ResolutionState
         active_.store(true, std::memory_order_relaxed);
     }
 
-    ResolutionWindow snapshot() const noexcept
+    [[nodiscard]] ResolutionWindow snapshot() const noexcept
     {
         return ResolutionWindow{count_.load(std::memory_order_relaxed), budget_.load(std::memory_order_relaxed),
                                 active_.load(std::memory_order_relaxed)};
@@ -104,15 +102,15 @@ class Span
             throw stale_handle_error("resolved Frame span is stale after a structural mutation");
     }
 
-    bool stale() const noexcept { return generation_ != nullptr && *generation_ != captured_; }
+    [[nodiscard]] bool stale() const noexcept { return generation_ != nullptr && *generation_ != captured_; }
 
-    T* data() const
+    [[nodiscard]] T* data() const
     {
         validate();
         return ptr_;
     }
 
-    int cols() const noexcept { return cols_; }
+    [[nodiscard]] int cols() const noexcept { return cols_; }
     explicit operator bool() const noexcept { return ptr_ != nullptr; }
     operator T*() const { return data(); }
 
@@ -171,13 +169,13 @@ struct ColumnRef
                                      "after a structural mutation");
     }
 
-    const std::byte* bytes() const
+    [[nodiscard]] const std::byte* bytes() const
     {
         validate();
         return static_cast<const std::byte*>(read_data);
     }
 
-    std::byte* mutable_bytes() const
+    [[nodiscard]] std::byte* mutable_bytes() const
     {
         validate();
         if (!writable)
@@ -185,7 +183,7 @@ struct ColumnRef
         return static_cast<std::byte*>(write_data);
     }
 
-    std::size_t row_bytes() const noexcept { return static_cast<std::size_t>(cols) * element_size; }
+    [[nodiscard]] std::size_t row_bytes() const noexcept { return static_cast<std::size_t>(cols) * element_size; }
 };
 
 template <typename T, ColDType DType>
@@ -246,5 +244,4 @@ class Column
     mutable bool unset_ = false; ///< mutable only for atomic_ref
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

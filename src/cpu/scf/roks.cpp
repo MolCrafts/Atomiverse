@@ -10,11 +10,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 ROKS::ROKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
@@ -32,7 +28,7 @@ ROKS::ROKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
     diis_start_iter = 1;
     tol = 1e-8;
 }
-void ROKS::resolve_occupation(int)
+void ROKS::resolve_occupation(int /*n_electrons*/)
 {
     if (n_alpha < n_beta)
         throw std::invalid_argument("ROKS::calc_energy: n_alpha (" + std::to_string(n_alpha) + ") < n_beta (" +
@@ -44,6 +40,4 @@ void ROKS::resolve_occupation(int)
     n_beta_ = n_beta;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

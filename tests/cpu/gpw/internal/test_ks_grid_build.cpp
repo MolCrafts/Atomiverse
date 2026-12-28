@@ -87,10 +87,10 @@ TEST(KsGridBuild, KsGridBuildUksLocalEnergyHasFixedReductionOrder)
     long double expected = 0;
     for (std::size_t g = 0; g < n; ++g)
     {
-        ra[g] = 0.012 + 0.002 * std::sin(double(g));
-        rb[g] = 0.008 + 0.001 * std::cos(double(g));
+        ra[g] = 0.012 + 0.002 * std::sin(static_cast<double>(g));
+        rb[g] = 0.008 + 0.001 * std::cos(static_cast<double>(g));
         ion[g] = ra[g] + rb[g];
-        vloc[g] = (g % 3 == 0 ? -1.0 : 0.5) * (1 + 0.1 * std::sin(2 * double(g)));
+        vloc[g] = (g % 3 == 0 ? -1.0 : 0.5) * (1 + 0.1 * std::sin(2 * static_cast<double>(g)));
         expected += (static_cast<long double>(ra[g]) + rb[g]) * vloc[g];
     }
     expected *= grid.weight();

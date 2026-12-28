@@ -12,11 +12,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Raw numerical (central-difference) molecular Hessian.
@@ -144,6 +140,4 @@ struct HessianResult
     double g_thermal = 0.0;
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

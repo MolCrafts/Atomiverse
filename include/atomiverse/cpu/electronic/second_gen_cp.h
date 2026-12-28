@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/component/gpw.h"
 #include "atomiverse/cpu/gpw/gpw_evaluator.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 /// @brief Second-generation Car–Parrinello (Kühne) on a pure `GPWEvaluator`.
@@ -50,6 +46,4 @@ class SecondGenCp : public cpu::GPW
     gpw::GPWEvaluator method_;
 };
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

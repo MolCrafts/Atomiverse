@@ -11,11 +11,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 /// @brief Changeset for one Monte Carlo trial move, recorded as a **Frame
@@ -81,7 +77,7 @@ class Transaction
     std::optional<double> exchange_mass; ///< Mass of the exchanged species.
     bool connectivity_changed = false;   ///< Trial changed the bond graph.
 
-    double require_log_proposal_ratio() const;
+    [[nodiscard]] double require_log_proposal_ratio() const;
 
     /// @brief Construct an empty changeset (the driver owns it; a Mover
     ///        fills it each `propose` phase).
@@ -116,13 +112,13 @@ class Transaction
     void rollback(cpu::Frame& f);
 
     /// @brief Number of touched (snapshotted) rows in the patch.
-    std::size_t size() const noexcept { return touched_.size(); }
+    [[nodiscard]] std::size_t size() const noexcept { return touched_.size(); }
 
     /// @brief Main-frame row that patch row `k` restores into.
-    LocalInt touched(std::size_t k) const { return touched_[k]; }
+    [[nodiscard]] LocalInt touched(std::size_t k) const { return touched_[k]; }
 
     /// @brief The patch itself: touched atoms' original rows (+ box).
-    const cpu::Frame& patch() const noexcept { return patch_; }
+    [[nodiscard]] const cpu::Frame& patch() const noexcept { return patch_; }
 
     /// @brief Reset to an empty changeset, retaining backing storage so a
     ///        Mover reuses it across moves without per-move reallocation.
@@ -149,6 +145,4 @@ class Transaction
     std::uint64_t cloned_generation_ = 0;
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

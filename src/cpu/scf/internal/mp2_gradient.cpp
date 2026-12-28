@@ -26,13 +26,7 @@
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -119,7 +113,7 @@ GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralV
     const int n_mo = static_cast<int>(C.shape()[1]);
     const int nocc = det.n_electrons(Spin::alpha);
     const int nvir = n_mo - nocc;
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     if (nvir <= 0)
         throw std::invalid_argument("mp2_analytic_forces: no virtual orbitals (n_virt=0)");
     if (n != pack.n_basis)
@@ -435,7 +429,7 @@ GradientResult ump2_analytic_forces(const Frame& frame, const internal::Integral
     const int noccb = det.n_electrons(Spin::beta);
     const int nvira = nmoa - nocca;
     const int nvirb = nmob - noccb;
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     if (nvira <= 0 || nvirb <= 0)
         throw std::invalid_argument("ump2_analytic_forces: each spin needs n_virt > 0");
     if (n != pack.n_basis || static_cast<int>(Cb.shape()[0]) != n)
@@ -991,7 +985,4 @@ GradientResult ump2_analytic_forces(const Frame& frame, const internal::Integral
     return GradientResult{FromHartreeBohr{}, de, e_scf_ha + e_corr_ha};
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

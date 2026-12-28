@@ -48,9 +48,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Everything a criterion is allowed to look at.
@@ -73,7 +71,7 @@ class Criterion : public Component
     /// blocks success. Returning Converged without declaring this capability is
     /// a contract error. The declaration must stay fixed while registered.
     /// @return True for a convergence requirement, false for a stop-only guard.
-    virtual bool contributes_to_convergence() const { return false; }
+    [[nodiscard]] virtual bool contributes_to_convergence() const { return false; }
 
     /// @brief Judge the iteration just completed.
     ///
@@ -86,5 +84,4 @@ class Criterion : public Component
     virtual ATV::Verdict verdict(const cpu::LoopState& state) = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

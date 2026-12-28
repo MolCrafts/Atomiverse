@@ -13,9 +13,7 @@
 
 #include "atomiverse/core/dispersion/dftd3_tables.h"
 
-namespace ATV
-{
-namespace dispersion
+namespace ATV::dispersion
 {
 
 namespace
@@ -98,5 +96,4 @@ bool D3Params::supports_element(int z)
     return false;
 }
 
-} // namespace dispersion
-} // namespace ATV
+} // namespace ATV::dispersion

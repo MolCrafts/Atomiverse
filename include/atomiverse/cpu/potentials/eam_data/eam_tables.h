@@ -18,11 +18,7 @@
 /// program with no second caller (docs/developer/project-contract.md: do not extract single-use code).
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace eam_data
+namespace ATV::cpu::eam_data
 {
 
 /// @brief One analytic-EAM (Sutton-Chen) entry.
@@ -61,6 +57,4 @@ inline constexpr SuttonChenRow kSuttonChen[] = {
 
 inline constexpr unsigned long kSuttonChenCount = sizeof(kSuttonChen) / sizeof(kSuttonChen[0]);
 
-} // namespace eam_data
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::eam_data

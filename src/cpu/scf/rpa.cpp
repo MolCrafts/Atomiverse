@@ -20,11 +20,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 template <typename Method>
@@ -142,6 +138,4 @@ DirectRPAResult DirectRPA<Method>::run() const
 
 template class DirectRPA<RHF>;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -11,9 +11,7 @@
 
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief kcal/mol → eV.
@@ -27,5 +25,4 @@ inline double kcal_per_mol_to_ev(double e_kcal) { return e_kcal * kKcalPerMolInE
 /// @brief Convert degrees to radians.
 inline double degree_to_rad(double deg) { return deg * ATV::units::kDegreeInRad; }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

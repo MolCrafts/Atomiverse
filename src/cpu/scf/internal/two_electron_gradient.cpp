@@ -19,11 +19,7 @@
 #include <vector>
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const internal::IntegralView& integrals,
@@ -49,9 +45,7 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
         {
             const auto& c2s = integrals.c2s;
             const auto ct = xt::transpose(c2s);
-            auto to_cart = [&](xt::xtensor<double, 2> M) {
-                return xt::linalg::dot(c2s, xt::linalg::dot(std::move(M), ct));
-            };
+            auto to_cart = [&](xt::xtensor<double, 2> M) { return xt::linalg::dot(c2s, xt::linalg::dot(M, ct)); };
             Paa = to_cart(std::move(Paa));
             Pab = to_cart(std::move(Pab));
             Pba = to_cart(std::move(Pba));
@@ -498,6 +492,4 @@ void accumulate_two_electron_gradient(xt::xtensor<double, 2>& grad, const intern
     ATV_DEBUG("[gradient] two_e contraction total_ms={:.1f}", elapsed_ms(t_total));
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -34,11 +34,7 @@
 #include <memory>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace compute
+namespace ATV::cpu::compute
 {
 
 /// @brief A time-correlation curve — wraps molpy `compute::TimeCorrelation`
@@ -57,12 +53,12 @@ class TimeCorrelation
 
     /// @brief Lag of each point, `i · dt` in the unit of the `dt` passed to
     /// `push`. @return `max_lag + 1` lag times.
-    std::vector<double> lag_times() const;
+    [[nodiscard]] std::vector<double> lag_times() const;
 
     /// @brief The item-averaged curve, indexed by lag (molpy channel 0, the
     /// only channel of the mean reduction these wrappers use).
     /// @return `max_lag + 1` values.
-    std::vector<double> values() const;
+    [[nodiscard]] std::vector<double> values() const;
 
   private:
     friend class CorrelatorAccumulator;
@@ -104,13 +100,13 @@ class CorrelatorAccumulator
     void push(const std::vector<double>& frame, double dt, const std::array<double, 9>& cell);
 
     /// @brief Number of accepted frames.
-    int n_frames() const;
+    [[nodiscard]] int n_frames() const;
 
     /// @brief The correlation over the frames so far (state is kept).
     /// @return the curve over lags `0..=max_lag`.
     /// @throws std::runtime_error with fewer than `max_lag + 1` frames (a lag
     /// with no origin is refused, never clamped).
-    TimeCorrelation finish() const;
+    [[nodiscard]] TimeCorrelation finish() const;
 
   private:
     friend class MSD;
@@ -142,7 +138,7 @@ class MSD
 
     /// @brief A fresh streaming accumulator with this configuration.
     /// @return an empty accumulator taking blocked `x|y|z` position frames.
-    CorrelatorAccumulator accumulator() const;
+    [[nodiscard]] CorrelatorAccumulator accumulator() const;
 
   private:
     int max_lag_;
@@ -163,7 +159,7 @@ class VACF
 
     /// @brief A fresh streaming accumulator with this configuration.
     /// @return an empty accumulator taking one velocity frame per `push`.
-    CorrelatorAccumulator accumulator() const;
+    [[nodiscard]] CorrelatorAccumulator accumulator() const;
 
   private:
     int max_lag_;
@@ -195,7 +191,7 @@ class LinearFit
     /// @param correlation the curve to fit.
     /// @return slope, intercept, r² and the lag window used.
     /// @throws std::runtime_error on a molpy fit error.
-    LinearFitResult compute(const TimeCorrelation& correlation) const;
+    [[nodiscard]] LinearFitResult compute(const TimeCorrelation& correlation) const;
 
   private:
     double start_;
@@ -230,7 +226,7 @@ class RDF
 
     /// @brief A fresh streaming accumulator with this configuration.
     /// @return an empty accumulator (O(n_bins) state).
-    RDFAccumulator accumulator() const;
+    [[nodiscard]] RDFAccumulator accumulator() const;
 
   private:
     int n_bins_;
@@ -257,12 +253,12 @@ class RDFAccumulator
     void push(const std::vector<double>& positions, const std::array<double, 9>& cell);
 
     /// @brief Number of accepted frames.
-    int n_frames() const;
+    [[nodiscard]] int n_frames() const;
 
     /// @brief Normalized g(r) over the frames so far (state is kept).
     /// @return the curve with its bins.
     /// @throws std::runtime_error before any accepted frame.
-    RDFResult finish() const;
+    [[nodiscard]] RDFResult finish() const;
 
   private:
     friend class RDF;
@@ -271,6 +267,4 @@ class RDFAccumulator
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace compute
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::compute

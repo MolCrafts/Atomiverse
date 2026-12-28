@@ -44,11 +44,14 @@ struct SyntheticSystem
         storage = {alpha, norm};
         shells = std::make_shared<std::vector<Shell>>();
         for (const auto& c : centers)
-            shells->push_back(Shell{1, &storage[0], &storage[1], {c[0], c[1], c[2]}, 0, 0});
+            shells->push_back(Shell{1, storage.data(), &storage[1], {c[0], c[1], c[2]}, 0, 0});
         ready = std::make_shared<bool>(true);
     }
 
-    MeanFieldOutputs handle() const { return {det, shells, ready, std::make_shared<const xt::xtensor<double, 2>>()}; }
+    [[nodiscard]] MeanFieldOutputs handle() const
+    {
+        return {det, shells, ready, std::make_shared<const xt::xtensor<double, 2>>()};
+    }
 };
 
 cpu::Frame frame_at(const std::vector<std::array<double, 3>>& pos_ang, const std::vector<int>& z)
@@ -87,9 +90,9 @@ struct PromotedOccupation
 TEST(Lowdin, LowdinChargeIsZMinusP00ForSingleSOrbital)
 {
     SyntheticSystem sys{{{0.0, 0.0, 0.0}}};
-    cpu::linalg::RealMatrix C = xt::ones<double>({std::size_t(1), std::size_t(1)});
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-    cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+    cpu::linalg::RealMatrix C = xt::ones<double>({static_cast<std::size_t>(1), static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
 
     auto frame = frame_at({{0.0, 0.0, 0.0}}, {2}); // He
@@ -112,11 +115,11 @@ TEST(Lowdin, LowdinChargeSplitsSymmetricDensityEvenlyAndConservesCharge)
     // only exact when c is S-normalized, so build it from the analytic S12.
     const double s12 = std::exp(-0.5 * d_bohr * d_bohr);
     const double n = 1.0 / std::sqrt(2.0 * (1.0 + s12));
-    cpu::linalg::RealMatrix C = xt::zeros<double>({std::size_t(2), std::size_t(1)});
+    cpu::linalg::RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(2), static_cast<std::size_t>(1)});
     C(0, 0) = n;
     C(1, 0) = n;
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-    cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1); // 2 e⁻ total
 
     const double d_ang = d_bohr * units::kBohrInAngstrom;
@@ -157,12 +160,12 @@ TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted)
     SyntheticSystem sys{{{0.0, 0.0, 0.0}, {0.0, 0.0, d_bohr}}};
     const double s12 = std::exp(-0.5 * d_bohr * d_bohr);
     const double n = 1.0 / std::sqrt(2.0 * (1.0 + s12));
-    cpu::linalg::RealMatrix C = xt::zeros<double>({std::size_t(2), std::size_t(1)});
+    cpu::linalg::RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(2), static_cast<std::size_t>(1)});
     C(0, 0) = n;
     C(1, 0) = n;
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-    cpu::linalg::RealVector f_a = xt::ones<double>({std::size_t(1)});
-    cpu::linalg::RealVector f_b = xt::zeros<double>({std::size_t(1)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector f_a = xt::ones<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector f_b = xt::zeros<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, f_a, 1, C, eps, f_b,
                                                   0); // H2⁺-like: 1 α, 0 β
 
@@ -174,7 +177,7 @@ TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted)
     EXPECT_NEAR(sigma[1], 0.5, 1e-10);
 
     // Restricted form: P^α = P^β ⇒ exact zeros.
-    cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+    cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
     const auto zero = cpu::lowdin_spin(sys.handle(), frame);
     EXPECT_NEAR(zero[0], 0.0, 1e-14);
@@ -186,9 +189,9 @@ TEST(Lowdin, LowdinSpinSplitsUnpairedElectronAndVanishesWhenRestricted)
 TEST(Lowdin, LowdinChargeRejectsUnmatchedShellAndNotReadyOutputs)
 {
     SyntheticSystem sys{{{0.0, 0.0, 5.0}}}; // center matches no atom below
-    cpu::linalg::RealMatrix C = xt::ones<double>({std::size_t(1), std::size_t(1)});
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-    cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+    cpu::linalg::RealMatrix C = xt::ones<double>({static_cast<std::size_t>(1), static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+    cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
     sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
 
     auto frame = frame_at({{0.0, 0.0, 0.0}}, {2});

@@ -50,11 +50,11 @@ struct DispersionGeometry
     ///         non-positive pair cutoff; std::length_error when the image
     ///         count overflows.
     DispersionGeometry(const Frame& frame, double pair_cutoff_bohr, double coordination_cutoff_bohr);
-    std::vector<Vec3> positions;            ///< Wrapped positions [Bohr].
-    std::vector<Vec3> shifts;               ///< Pair-grid translations [Bohr].
-    std::array<int, 3> pair_extent;         ///< Pair-grid extents.
-    std::array<int, 3> coordination_extent; ///< Coordination-grid extents.
-    int capacity = 1;                       ///< Coordination-grid size (product of extents).
+    std::vector<Vec3> positions;              ///< Wrapped positions [Bohr].
+    std::vector<Vec3> shifts;                 ///< Pair-grid translations [Bohr].
+    std::array<int, 3> pair_extent{};         ///< Pair-grid extents.
+    std::array<int, 3> coordination_extent{}; ///< Coordination-grid extents.
+    int capacity = 1;                         ///< Coordination-grid size (product of extents).
 };
 
 /// @brief The distinct atomic numbers of a frame and each atom's index into

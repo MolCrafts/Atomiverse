@@ -26,8 +26,8 @@ class EvaluationHistory
 class EvaluationTransaction
 {
   public:
-    bool active() const noexcept { return active_; }
-    bool empty() const noexcept { return participants_.empty(); }
+    [[nodiscard]] bool active() const noexcept { return active_; }
+    [[nodiscard]] bool empty() const noexcept { return participants_.empty(); }
     void reserve(std::size_t count) { participants_.reserve(count); }
 
     /// Register before preparing a candidate. May allocate/throw; duplicates

@@ -15,11 +15,7 @@
 
 #include "atomiverse/cpu/linalg/orbital_tangent.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 namespace
@@ -666,6 +662,4 @@ void CpmdCplx::reset()
     ready_ = false;
 }
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

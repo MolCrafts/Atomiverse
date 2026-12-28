@@ -39,9 +39,9 @@ constexpr double kB[3] = {1.0, 0.5, 0.3};
 struct H2Setup
 {
     std::vector<double> norm_coeff;
-    double centers[2][3];
-    native::Shell shells[2];
-    native::Atom atoms[2];
+    double centers[2][3]{};
+    native::Shell shells[2]{};
+    native::Atom atoms[2]{};
 
     explicit H2Setup(double bond_angstrom = 0.74)
     {

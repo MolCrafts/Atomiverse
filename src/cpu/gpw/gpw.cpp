@@ -76,11 +76,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 using internal::GpwAtom;
@@ -1427,7 +1423,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
             res.eps_k.push_back(std::move(eps));
             C_store[static_cast<std::size_t>(ik)] = C;
             // Full Bloch C_k for multi-k mp2() and free-energy force/stress.
-            res.C_k.push_back(linalg::CplxMatrix(C));
+            res.C_k.emplace_back(C);
         }
         // Metallic smear: shared μ over the final spectrum; P_k and f_k must
         // match the free-energy fixed point (not integer n_occ truncation).
@@ -1698,7 +1694,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
             return density_from_fixed(C, cfg.n_occ);
         };
         // Subspace-canonicalize C† H C → (ε, U), C ← C U; fill metallic f.
-        auto refresh_occupations = [&]() {
+        auto refresh_occupations = [&] {
             std::vector<std::vector<double>> evals_k(static_cast<std::size_t>(nk));
             for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
             {
@@ -2033,7 +2029,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
 
     const bool conv = stage_drive(
         [&](double& e_total, double& err_norm, const double& prev_energy) {
-            KsBuildStage::Op ks = [&, err_k]() {
+            KsBuildStage::Op ks = [&, err_k] {
                 e_total = build_k_energy(P_k);
                 res.e_total = e_total;
                 // k-resolved commutator residual (local k).
@@ -2068,11 +2064,11 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
                                      std::isnan(prev_energy) ? 0.0 : std::abs(e_total - prev_energy), err_norm, nk);
                 }
             };
-            MixStage::Op mix_op = [&, err_k]() {
+            MixStage::Op mix_op = [&, err_k] {
                 if (use_diis)
                     H_k = diis.step(H_k, *err_k);
             };
-            DiagonalizeStage::Op diag_op = [&, evals_k, C_k_local]() {
+            DiagonalizeStage::Op diag_op = [&, evals_k, C_k_local] {
                 internal::for_each_k(layout.rank, nk, layout.nprocs, [&](int ik) {
                     auto [eps, C] =
                         internal::diagonalize_k(H_k[static_cast<std::size_t>(ik)], orth[static_cast<std::size_t>(ik)]);
@@ -2081,7 +2077,7 @@ static GpwResult run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, cons
                 });
                 gather_spectrum(*evals_k);
             };
-            DensityStage::Op dens_op = [&, evals_k, C_k_local]() {
+            DensityStage::Op dens_op = [&, evals_k, C_k_local] {
                 auto mix_density = [&](int ik, CplxMatrix P_new) {
                     if (use_diis)
                     {
@@ -2290,9 +2286,9 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
                 all_weights.push_back(static_cast<AccReal>(wk));
             }
         }
-        mu_ha = static_cast<double>(
-            ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(n_elec),
-                                              static_cast<AccReal>(degauss_ha), smear_kind, mp_order, AccReal(1)));
+        mu_ha = static_cast<double>(ATV::electronic::find_fermi_level(
+            all_evals, all_weights, static_cast<AccReal>(n_elec), static_cast<AccReal>(degauss_ha), smear_kind,
+            mp_order, static_cast<AccReal>(1)));
         n_occ_sum = 0.0;
         entropy_sum = 0.0;
         std::vector<std::vector<double>> occ_a(static_cast<std::size_t>(nk));
@@ -2306,7 +2302,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
                 std::vector<AccReal> w_one(ev.size(), static_cast<AccReal>(wk));
                 auto fill = ATV::electronic::fill_occupations(ev_a, w_one, static_cast<AccReal>(mu_ha),
                                                               static_cast<AccReal>(degauss_ha), smear_kind, mp_order,
-                                                              AccReal(1));
+                                                              static_cast<AccReal>(1));
                 n_occ_sum += static_cast<double>(fill.n_occ);
                 entropy_sum += static_cast<double>(fill.entropy);
                 for (std::size_t b = 0; b < ev.size(); ++b)
@@ -2376,7 +2372,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
     linalg::RealMatrix Va_dftu, Vb_dftu;
     bool have_V_dftu = false;
 
-    auto rebuild_all_H = [&]() {
+    auto rebuild_all_H = [&] {
         const auto& va = ws.veff_a;
         const auto& vb = ws.veff_b;
         // Multigrid: one V_t stack per spin (k-independent), phase-summed.
@@ -2452,8 +2448,8 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
             Ca_store[static_cast<std::size_t>(ik)] = Ca;
             Cb_store[static_cast<std::size_t>(ik)] = Cb;
             // Full Bloch C_k / C_k_beta for multi-k UMP2 and free-energy forces.
-            res.C_k.push_back(linalg::CplxMatrix(Ca));
-            res.C_k_beta.push_back(linalg::CplxMatrix(Cb));
+            res.C_k.emplace_back(Ca);
+            res.C_k_beta.emplace_back(Cb);
         }
         std::vector<std::vector<double>> occ_a_store, occ_b_store;
         if (use_smear)
@@ -2812,7 +2808,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
         };
 
         // Subspace-canonicalize C† H C → (ε, U), C ← C U; fill metallic f.
-        auto refresh_occupations_uks = [&]() {
+        auto refresh_occupations_uks = [&] {
             if (!use_smear)
                 return;
             std::vector<std::vector<double>> evals_a(static_cast<std::size_t>(nk));
@@ -3370,7 +3366,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
 
     const bool conv = stage_drive(
         [&](double& e_total, double& err_norm, const double& prev_energy) {
-            KsBuildStage::Op ks = [&, err_a_k, err_b_k]() {
+            KsBuildStage::Op ks = [&, err_a_k, err_b_k] {
                 // Same assembly as the historical inline DIIS body.
                 e_total = build_uks_k_energy(Pa_k, Pb_k);
                 res.e_total = e_total;
@@ -3407,14 +3403,14 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
                                  n_a, n_b);
                 }
             };
-            MixStage::Op mix_op = [&, err_a_k, err_b_k]() {
+            MixStage::Op mix_op = [&, err_a_k, err_b_k] {
                 if (use_diis)
                 {
                     Ha_k = diis_a.step(Ha_k, *err_a_k);
                     Hb_k = diis_b.step(Hb_k, *err_b_k);
                 }
             };
-            DiagonalizeStage::Op diag_op = [&, evals_a, evals_b, Ca_local, Cb_local]() {
+            DiagonalizeStage::Op diag_op = [&, evals_a, evals_b, Ca_local, Cb_local] {
                 for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
                 {
                     auto [epsa, Ca] =
@@ -3455,7 +3451,7 @@ static GpwResult run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry, 
                 }
 #endif
             };
-            DensityStage::Op dens_op = [&, evals_a, evals_b, Ca_local, Cb_local]() {
+            DensityStage::Op dens_op = [&, evals_a, evals_b, Ca_local, Cb_local] {
                 auto mix_density = [&](int ik, CplxMatrix Pa_new, CplxMatrix Pb_new) {
                     if (use_diis)
                     {
@@ -4991,9 +4987,9 @@ static void validate_gpw_dispersion(const GpwDft& cfg)
         if (cfg.nonperiodic)
             throw std::invalid_argument("GPW D2 requires periodic boundaries");
     }
-    const int n_disp_flags = int(cfg.d2.has_value()) + (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0) +
-                             (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0) + (cfg.vdw_df ? 1 : 0) +
-                             (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
+    const int n_disp_flags = static_cast<int>(cfg.d2.has_value()) + (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) +
+                             (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0) +
+                             (cfg.vdw_df ? 1 : 0) + (cfg.vdw_df2 ? 1 : 0) + (cfg.rvv10 ? 1 : 0);
     if (n_disp_flags > 1)
         throw std::runtime_error("GPW: d2, d3, d3bj, d4, ts, xdm, mbd, vdw_df, "
                                  "vdw_df2, and rvv10 are "
@@ -5929,7 +5925,7 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res)
         this->metrics_.residual = loop_err_norm_;
         if (std::getenv("ATV_GPW_TRACE"))
             std::fprintf(stderr, "[gpw it %2d] E=%.8f  dE gate / err=%.2e  skip=%d\n", iter, loop_e_total_,
-                         loop_err_norm_, (int)loop_skip_update_);
+                         loop_err_norm_, static_cast<int>(loop_skip_update_));
         const ATV::Verdict verdict =
             host ? this->poll_criteria_(iter, host->frame(), *host_guard.ctx) : poll_criteria_(iter);
         if (verdict != ATV::Verdict::Continue)
@@ -6033,7 +6029,7 @@ bool GpwDft::drive_gamma_rks_diis_(
     const bool conv = drive_path_diis_(
         [&, build_H = std::move(build_H), diis, level_shift, use_diis, mix, n_occ,
          nb](double& e_total, double& err_norm, const double& prev_energy) {
-            KsBuildStage::Op ks = [&, build_H, diis]() {
+            KsBuildStage::Op ks = [&, build_H, diis] {
                 build_H(loop_P_, loop_H_, e_total);
                 // Symmetric F, P and S give Xᵀ(FPS − SPF)X = Aᵀ − A
                 // for A = XᵀSPFX. Reuse the mixer's BLAS workspace.
@@ -6042,13 +6038,13 @@ bool GpwDft::drive_gamma_rks_diis_(
                 for (const double v : loop_err_)
                     err_norm = std::max(err_norm, std::abs(v));
             };
-            MixStage::Op mix_op = [&, diis, use_diis]() {
+            MixStage::Op mix_op = [&, diis, use_diis] {
                 if (use_diis)
                     loop_H_ext_ = diis->step(loop_H_, loop_err_);
                 else
                     loop_H_ext_ = loop_H_;
             };
-            DiagonalizeStage::Op diag_op = [this, diis, level_shift, n_occ, nb]() {
+            DiagonalizeStage::Op diag_op = [this, diis, level_shift, n_occ, nb] {
                 if (level_shift > 0.0)
                 {
                     loop_C_ =
@@ -6062,7 +6058,7 @@ bool GpwDft::drive_gamma_rks_diis_(
                 linalg::internal::cdiis_product('N', 'N', nb, rank, rank, loop_X_.data(), nb, coeff.data(), rank,
                                                 loop_C_.data(), nb);
             };
-            DensityStage::Op dens_op = [&, use_diis, mix, n_occ, nb]() {
+            DensityStage::Op dens_op = [&, use_diis, mix, n_occ, nb] {
                 linalg::RealMatrix P_new = linalg::build_density_matrix(loop_C_, n_occ, nb, 2.0);
                 if (use_diis)
                     loop_P_ = std::move(P_new);
@@ -6097,7 +6093,7 @@ bool GpwDft::drive_gamma_uks_diis_(
     const bool conv = drive_path_diis_(
         [&, build_uks_H = std::move(build_uks_H), Ha_raw, Hb_raw, diis, use_diis, mix, n_alpha, n_beta, nb, tol,
          diis_err_tol, do_dftu, level_shift](double& e_total, double& err_norm, const double& prev_energy) {
-            KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, diis, tol, diis_err_tol]() {
+            KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, diis, tol, diis_err_tol] {
                 auto [Ha, Hb, e] = build_uks_H(Pa, Pb);
                 *Ha_raw = std::move(Ha);
                 *Hb_raw = std::move(Hb);
@@ -6113,7 +6109,7 @@ bool GpwDft::drive_gamma_uks_diis_(
                     std::fprintf(stderr, "[gpw UKS] E=%.8f  dE=%.2e err=%.2e\n", e_total,
                                  std::isnan(prev_energy) ? 0.0 : std::abs(e_total - prev_energy), err_norm);
             };
-            MixStage::Op mix_op = [&, diis, use_diis, Ha_raw, Hb_raw]() {
+            MixStage::Op mix_op = [&, diis, use_diis, Ha_raw, Hb_raw] {
                 if (use_diis)
                 {
                     // Both spin equations form one coupled fixed point.
@@ -6125,7 +6121,7 @@ bool GpwDft::drive_gamma_uks_diis_(
                     loop_H_ext_ = *Hb_raw;
                 }
             };
-            DiagonalizeStage::Op diag_op = [&, n_alpha, n_beta, level_shift]() {
+            DiagonalizeStage::Op diag_op = [&, n_alpha, n_beta, level_shift] {
                 auto [eiga, Ca] = diagonalize_fock_shifted(loop_H_, loop_X_, loop_S_, Ca_prev, n_alpha, level_shift);
                 auto [eigb, Cb] = diagonalize_fock_shifted(loop_H_ext_, loop_X_, loop_S_, Cb_prev, n_beta, level_shift);
                 (void)eiga;
@@ -6133,7 +6129,7 @@ bool GpwDft::drive_gamma_uks_diis_(
                 Ca_prev = std::move(Ca);
                 Cb_prev = std::move(Cb);
             };
-            DensityStage::Op dens_op = [&, use_diis, mix, n_alpha, n_beta, nb, do_dftu]() {
+            DensityStage::Op dens_op = [&, use_diis, mix, n_alpha, n_beta, nb, do_dftu] {
                 RealMatrix Pa_new = linalg::build_density_matrix(Ca_prev, n_alpha, nb, 1.0);
                 RealMatrix Pb_new = linalg::build_density_matrix(Cb_prev, n_beta, nb, 1.0);
                 if (use_diis)
@@ -6169,6 +6165,4 @@ bool GpwDft::drive_gamma_uks_diis_(
     return conv;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

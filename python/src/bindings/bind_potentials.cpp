@@ -537,7 +537,7 @@ void bind_potentials(nb::module_& m)
             "each pair's own LJ cutoff (default off); returns self.");
 
     auto soft_properties = [](auto& cls) {
-        using Params = typename std::decay_t<decltype(cls)>::Type;
+        using Params = std::decay_t<decltype(cls)>::Type;
         cls.def("_unmounted_copy", [](Params p) {
             p.mounted.reset();
             return p;
@@ -714,7 +714,7 @@ void bind_potentials(nb::module_& m)
             [](cpu::task::PairDpdParams* p, double a, double gamma, double temperature, double cutoff, double dt,
                std::uint64_t seed) { new (p) cpu::task::PairDpdParams{a, gamma, temperature, cutoff, dt, seed}; },
             nb::arg("a"), nb::arg("gamma"), nb::arg("temperature"), nb::arg("cutoff"), nb::arg("dt"),
-            nb::arg("seed") = std::uint64_t(1),
+            nb::arg("seed") = static_cast<std::uint64_t>(1),
             "Use run units for a [force], gamma [energy*time/length^2], "
             "temperature [temperature], cutoff [length] and dt [time]. "
             "The random seed is dimensionless.");
@@ -958,7 +958,7 @@ void bind_potentials(nb::module_& m)
             [](cpu::task::KSpacePmeParams* p, double alpha, double grid_spacing, int order) {
                 new (p) cpu::task::KSpacePmeParams{alpha, grid_spacing, order};
             },
-            nb::arg("alpha"), nb::arg("grid_spacing") = double(1), nb::arg("order") = 6,
+            nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
             "Construct with the Ewald splitting parameter alpha [1/length], "
             "which "
             "must equal the CoulLong alpha.\n\n"
@@ -993,7 +993,8 @@ void bind_potentials(nb::module_& m)
                 new (p)
                     cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0})};
             },
-            nb::arg("alpha"), nb::arg("grid_spacing") = double(1), nb::arg("order") = 6, nb::arg("mesh") = nb::none(),
+            nb::arg("alpha"), nb::arg("grid_spacing") = static_cast<double>(1), nb::arg("order") = 6,
+            nb::arg("mesh") = nb::none(),
             "Construct with alpha [1/length], which must equal the CoulLong "
             "alpha.\n\n"
             "  grid_spacing  target mesh spacing [length] (default 1.0). "
@@ -1020,7 +1021,7 @@ void bind_potentials(nb::module_& m)
                 req.natoms = work.nlocal();
                 const StorageReal* q = work.span(kAtom_charge);
                 for (int i = 0; i < work.nlocal(); ++i)
-                    req.qsqsum += double(q[i]) * double(q[i]);
+                    req.qsqsum += static_cast<double>(q[i]) * static_cast<double>(q[i]);
                 if (alpha)
                     req.alpha = *alpha;
                 if (mesh)
@@ -1110,7 +1111,7 @@ void bind_potentials(nb::module_& m)
             [](cpu::task::NeighborListParams* p, double cutoff, double skin) {
                 new (p) cpu::task::NeighborListParams{cutoff, skin};
             },
-            nb::arg("cutoff"), nb::arg("skin") = double(-1),
+            nb::arg("cutoff"), nb::arg("skin") = static_cast<double>(-1),
             "Construct with cutoff and optional skin distance, in the run's "
             "length unit. Without a skin the default of the run's unit style "
             "applies (lj 0.3, real/metal/electron 2.0, si 0.001, "

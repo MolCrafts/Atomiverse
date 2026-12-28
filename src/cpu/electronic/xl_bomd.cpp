@@ -7,11 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 namespace
@@ -162,6 +158,4 @@ void XlBomdCplx::reset()
     ready_ = false;
 }
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

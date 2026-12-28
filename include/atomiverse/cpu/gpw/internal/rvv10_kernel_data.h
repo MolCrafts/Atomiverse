@@ -2,13 +2,7 @@
 /// @brief Accessors for rVV10 RPS kernel tables.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace rvv10_data
+namespace ATV::cpu::gpw::rvv10_data
 {
 
 constexpr int kNAlpha = 20;
@@ -22,7 +16,4 @@ const double* qmesh();
 /// @brief Kernel φ_αβ(k_i) float32 layout [k][α][β], length kNKpoints*kNAlpha*kNAlpha.
 const float* kernel_kaa();
 
-} // namespace rvv10_data
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::rvv10_data

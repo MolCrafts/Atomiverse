@@ -42,7 +42,7 @@ struct TorsionTable
     ///         or a multiplicity outside [0, 6].
     TorsionTable(const std::vector<std::vector<TorsionTerm>>& terms, const char* style);
 
-    int n_types() const { return static_cast<int>(active.size()); }
+    [[nodiscard]] int n_types() const { return static_cast<int>(active.size()); }
 
     std::vector<int> offset;
     std::vector<double> K;

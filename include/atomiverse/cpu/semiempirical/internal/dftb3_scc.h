@@ -5,13 +5,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 /// @brief Second- and third-order SCC energy and atomic potential for DFTB3.
@@ -68,20 +62,20 @@ class Dftb3Scc
                  const std::vector<double>& distance_bohr, const std::vector<int>& species);
 
     /// @brief Number of atoms.
-    int size() const { return n_; }
+    [[nodiscard]] int size() const { return n_; }
 
     /// @brief Charge-charge kernel \f$\gamma_{AB}\f$ [eV]; on-site \f$U_A\f$.
     /// @param a Atom index A (0-based).
     /// @param b Atom index B (0-based).
     /// @return \f$\gamma_{AB}\f$ [eV].
-    double gamma(int a, int b) const;
+    [[nodiscard]] double gamma(int a, int b) const;
 
     /// @brief \f$\Gamma_{AB}=\partial\gamma_{AB}/\partial q_A\f$ [eV/e];
     ///        on-site \f$U^{\mathrm{d}}_A\f$. Not symmetric in (A,B).
     /// @param a Atom index A (0-based) — the differentiated charge.
     /// @param b Atom index B (0-based).
     /// @return \f$\Gamma_{AB}\f$ [eV/e].
-    double gamma_charge_derivative(int a, int b) const;
+    [[nodiscard]] double gamma_charge_derivative(int a, int b) const;
 
     /// @brief \f$\partial\gamma_{AB}/\partial R_{AB}\f$ [eV/Å].
     ///
@@ -90,7 +84,7 @@ class Dftb3Scc
     /// @param a Atom index A (0-based).
     /// @param b Atom index B (0-based).
     /// @return \f$\partial\gamma_{AB}/\partial R\f$ [eV/Å].
-    double gamma_distance_derivative(int a, int b) const;
+    [[nodiscard]] double gamma_distance_derivative(int a, int b) const;
 
     /// @brief \f$\partial^2\gamma_{AB}/\partial q_A\,\partial R_{AB} =
     ///        \partial\Gamma_{AB}/\partial R_{AB}\f$ [eV/(e·Å)].
@@ -100,7 +94,7 @@ class Dftb3Scc
     /// @param a Atom index A (0-based) — the differentiated charge.
     /// @param b Atom index B (0-based).
     /// @return \f$\partial\Gamma_{AB}/\partial R\f$ [eV/(e·Å)].
-    double gamma_charge_distance_derivative(int a, int b) const;
+    [[nodiscard]] double gamma_charge_distance_derivative(int a, int b) const;
 
     /// @brief Radial derivative of the A–B pair contribution to
     ///        \f$E^{(2)}+E^{(3)}\f$ at **fixed** Δq [eV/Å].
@@ -121,35 +115,35 @@ class Dftb3Scc
     /// @param b Atom index B (0-based).
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return \f$\partial(E^{(2)}+E^{(3)})_{AB}/\partial R\f$ [eV/Å].
-    double pair_energy_distance_derivative(int a, int b, const std::vector<double>& dq) const;
+    [[nodiscard]] double pair_energy_distance_derivative(int a, int b, const std::vector<double>& dq) const;
 
     /// @brief Second-order SCC energy \f$E^{(2)}\f$ [eV].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return \f$E^{(2)}\f$ [eV].
-    double second_order_energy(const std::vector<double>& dq) const;
+    [[nodiscard]] double second_order_energy(const std::vector<double>& dq) const;
 
     /// @brief Third-order SCC energy \f$E^{(3)}\f$ [eV].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return \f$E^{(3)}\f$ [eV].
-    double third_order_energy(const std::vector<double>& dq) const;
+    [[nodiscard]] double third_order_energy(const std::vector<double>& dq) const;
 
     /// @brief Second-order atomic potential
     ///        \f$V^{(2)}_A=\partial E^{(2)}/\partial\Delta q_A\f$ [eV/e].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return Per-atom \f$V^{(2)}\f$ [eV/e], size n.
-    std::vector<double> second_order_potential(const std::vector<double>& dq) const;
+    [[nodiscard]] std::vector<double> second_order_potential(const std::vector<double>& dq) const;
 
     /// @brief Third-order atomic potential
     ///        \f$V^{(3)}_A=\partial E^{(3)}/\partial\Delta q_A\f$ [eV/e].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return Per-atom \f$V^{(3)}\f$ [eV/e], size n.
-    std::vector<double> third_order_potential(const std::vector<double>& dq) const;
+    [[nodiscard]] std::vector<double> third_order_potential(const std::vector<double>& dq) const;
 
     /// @brief Full SCC atomic potential
     ///        \f$\partial(E^{(2)}+E^{(3)})/\partial\Delta q_A\f$ [eV/e].
     /// @param dq Mulliken charge fluctuations Δq [e], size n.
     /// @return Per-atom \f$V^{(2)}+V^{(3)}\f$ [eV/e], size n.
-    std::vector<double> potential(const std::vector<double>& dq) const;
+    [[nodiscard]] std::vector<double> potential(const std::vector<double>& dq) const;
 
     /// Write the molecular potential into preallocated SCC storage.
     void molecular_potential(const std::vector<double>& q, std::vector<double>& v) const;
@@ -171,7 +165,4 @@ class Dftb3Scc
     int n_ = 0;
 };
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

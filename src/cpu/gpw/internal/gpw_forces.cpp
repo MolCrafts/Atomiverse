@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/gpw/internal/gpw_forces.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -51,13 +52,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 namespace
@@ -823,7 +818,7 @@ void add_frac_PW(const CplxMatrix& C, const std::vector<double>& eps, const std:
 {
     const int nb = static_cast<int>(C.shape(0));
     const int m = static_cast<int>(C.shape(1));
-    const int nfill = std::min(m, std::min(static_cast<int>(eps.size()), static_cast<int>(f.size())));
+    const int nfill = std::min({m, static_cast<int>(eps.size()), static_cast<int>(f.size())});
     for (int o = 0; o < nfill; ++o)
     {
         const double fo = f[static_cast<std::size_t>(o)];
@@ -1561,7 +1556,4 @@ std::vector<std::array<double, 3>> gpw_forces_at_density(const GpwGeometry& geom
     return assemble_gpw_forces(geometry, cfg, P_a, W, &P_b, matching_density ? workspace : nullptr);
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

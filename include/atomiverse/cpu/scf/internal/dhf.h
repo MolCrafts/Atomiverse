@@ -14,13 +14,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief One Dirac–Hartree–Fock SCF state.
@@ -75,7 +69,4 @@ struct DhfCycle
     bool have_previous = false;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -56,7 +56,7 @@ class Gfn1Predictor
         }
     }
 
-    bool active() const { return remaining_ > 0; }
+    [[nodiscard]] bool active() const { return remaining_ > 0; }
 
     void advance(double residual)
     {

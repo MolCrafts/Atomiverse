@@ -19,13 +19,7 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 class ExactJK;
@@ -71,9 +65,9 @@ struct IntegralView
     // the basis (including the working AO transform) and ordering fixed.
     const ExactJK* central_jk = nullptr;
 
-    int n_occ() const { return n_electrons / 2; }
-    bool spherical() const { return c2s.size() > 0; }
-    int n_ao_cart() const { return spherical() ? n_basis_cart : n_basis; }
+    [[nodiscard]] int n_occ() const { return n_electrons / 2; }
+    [[nodiscard]] bool spherical() const { return c2s.size() > 0; }
+    [[nodiscard]] int n_ao_cart() const { return spherical() ? n_basis_cart : n_basis; }
 
     /// @brief Atom descriptors for XC grids, with elemental Z restored on ECP centers.
     /// @return Atoms in the integral workspace's order, with positions in Bohr.
@@ -88,7 +82,4 @@ struct IntegralView
     [[nodiscard]] xt::xtensor<double, 4> eri_working() const;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

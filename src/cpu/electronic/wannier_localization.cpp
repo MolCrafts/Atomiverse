@@ -62,7 +62,8 @@ std::array<Member, 4> obtuse_superbase(const Mat3& cell)
     std::array<Member, 4> e{};
     for (int d = 0; d < 3; ++d)
     {
-        e[d + 1].cart = {double(cell(0, d)), double(cell(1, d)), double(cell(2, d))};
+        e[d + 1].cart = {static_cast<double>(cell(0, d)), static_cast<double>(cell(1, d)),
+                         static_cast<double>(cell(2, d))};
         e[d + 1].index[d] = 1;
         for (int c = 0; c < 3; ++c)
             e[0].cart[c] -= e[d + 1].cart[c];
@@ -96,9 +97,10 @@ std::array<Member, 4> obtuse_superbase(const Mat3& cell)
 
 std::vector<StarVector> selling_star(const Mat3& cell, int mesh)
 {
-    const Vec a[3] = {{double(cell(0, 0)), double(cell(1, 0)), double(cell(2, 0))},
-                      {double(cell(0, 1)), double(cell(1, 1)), double(cell(2, 1))},
-                      {double(cell(0, 2)), double(cell(1, 2)), double(cell(2, 2))}};
+    const Vec a[3] = {
+        {static_cast<double>(cell(0, 0)), static_cast<double>(cell(1, 0)), static_cast<double>(cell(2, 0))},
+        {static_cast<double>(cell(0, 1)), static_cast<double>(cell(1, 1)), static_cast<double>(cell(2, 1))},
+        {static_cast<double>(cell(0, 2)), static_cast<double>(cell(1, 2)), static_cast<double>(cell(2, 2))}};
     const double volume = dot(a[0], cross(a[1], a[2]));
     const double size = std::sqrt(dot(a[0], a[0]) * dot(a[1], a[1]) * dot(a[2], a[2]));
     if (!(std::abs(volume) > 1e-10 * size))
@@ -169,7 +171,7 @@ struct Rotation
         // −αD = iα(iD) with iD Hermitian.
         linalg::eigh_hermitian(CplxMatrix(Cplx(0, 1) * direction), angles, vectors);
     }
-    CplxMatrix apply(const CplxMatrix& gauge, double alpha) const
+    [[nodiscard]] CplxMatrix apply(const CplxMatrix& gauge, double alpha) const
     {
         CplxMatrix phased = xt::conj(xt::transpose(vectors));
         for (std::size_t i = 0; i < angles.size(); ++i)
@@ -193,7 +195,7 @@ void check_links(const WannierMesh& mesh, std::span<const CplxMatrix> overlaps)
 WannierMesh::WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh, const Mat3& cell)
     : n_kpts(static_cast<int>(k_frac.size()))
 {
-    if (mesh < 1 || k_frac.size() != std::size_t(mesh) * mesh * mesh)
+    if (mesh < 1 || k_frac.size() != static_cast<std::size_t>(mesh) * mesh * mesh)
         throw std::invalid_argument("WannierMesh: need mesh³ k-points");
     star = selling_star(cell, mesh);
 
@@ -333,7 +335,7 @@ linalg::CplxMatrix unitary_from_projection(const linalg::CplxMatrix& projection)
 WannierLocalization localize_wannier(const WannierMesh& mesh, std::span<const linalg::CplxMatrix> overlaps,
                                      std::vector<linalg::CplxMatrix> gauge, int max_iter, double tol, double step)
 {
-    if (gauge.size() != std::size_t(mesh.n_kpts))
+    if (gauge.size() != static_cast<std::size_t>(mesh.n_kpts))
         throw std::invalid_argument("Wannier: one gauge matrix per k-point");
     WannierLocalization out;
     out.invariant = wannier_invariant_spread(mesh, overlaps);

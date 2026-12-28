@@ -16,11 +16,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 Barostat::Barostat(double P_target, double tau_P, double dt, double bulk_modulus)
@@ -102,6 +98,4 @@ void Barostat::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

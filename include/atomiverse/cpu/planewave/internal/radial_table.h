@@ -18,7 +18,7 @@ namespace ATV::cpu::pw::internal
 ///
 /// Spacing of the table, shared by the β, atomic-wavefunction, ρ_atom and
 /// local-potential tables.
-inline constexpr AccReal kRadialTableStep = AccReal(0.01);
+inline constexpr AccReal kRadialTableStep = static_cast<AccReal>(0.01);
 
 /// @brief A radial transform tabulated on q = i·dq and interpolated with the
 ///        four-point forward Lagrange formula.
@@ -56,7 +56,7 @@ class RadialTable
     Value operator()(AccReal q)
     {
         const AccReal x = q / kRadialTableStep;
-        if (!(q >= 0) || !(x < AccReal(1e8)))
+        if (!(q >= 0) || !(x < static_cast<AccReal>(1e8)))
             throw std::invalid_argument("radial table: invalid momentum");
         const auto i = static_cast<std::size_t>(x);
         const AccReal p = x - AccReal(i), u = 1 - p, v = 2 - p, w = 3 - p;
@@ -75,7 +75,7 @@ class RadialTable
     Value slope(AccReal q)
     {
         const AccReal x = q / kRadialTableStep;
-        if (!(q >= 0) || !(x < AccReal(1e8)))
+        if (!(q >= 0) || !(x < static_cast<AccReal>(1e8)))
             throw std::invalid_argument("radial table: invalid momentum");
         const auto i = static_cast<std::size_t>(x);
         const AccReal p = x - AccReal(i), u = 1 - p, v = 2 - p, w = 3 - p;
@@ -87,7 +87,7 @@ class RadialTable
 
     /// @brief Number of nodes evaluated so far (quadrature count).
     /// @return Count of tabulated nodes.
-    std::size_t evaluated() const
+    [[nodiscard]] std::size_t evaluated() const
     {
         std::size_t count = 0;
         for (const auto& node : nodes_)
@@ -102,7 +102,7 @@ class RadialTable
             nodes_.resize(last + 1);
         for (std::size_t i = last - 3; i <= last; ++i)
             if (!nodes_[i])
-                nodes_[i] = transform_(AccReal(i) * kRadialTableStep);
+                nodes_[i] = transform_(static_cast<AccReal>(i) * kRadialTableStep);
     }
 
     Transform transform_;

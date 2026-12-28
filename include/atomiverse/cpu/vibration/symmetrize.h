@@ -22,11 +22,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Structural component that symmetrizes the assembled Hessian.
@@ -39,13 +35,13 @@ class Symmetrize : public cpu::Component
     /// @param ws Non-owning pointer to the shared Hessian workspace.
     explicit Symmetrize(HessianWorkspace* ws) : ws_(ws) {}
 
-    std::string name() const override { return "vib_symmetrize"; }
+    [[nodiscard]] std::string name() const override { return "vib_symmetrize"; }
     /* role default default role 0 */
 
     /// @brief Default binding: `vib::Phase::diagonalize` @ -1 (before any
     ///        future diagonalizer at that phase).
     /// @return Single binding placing this at the diagonalize phase.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::vib::Phase::diagonalize, -1)};
     }
@@ -77,6 +73,4 @@ class Symmetrize : public cpu::Component
     HessianWorkspace* ws_; ///< Non-owning; driver-owned.
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

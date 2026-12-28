@@ -25,23 +25,24 @@ RegularizedBesselJet regularized_bessel_jet(int l, AccReal x)
     // successive-term ratio is <=1/[2(k+1)(2l+2k+3)] and decreases.
     // Accumulate value and k'_l(x)/x directly, without subtracting two
     // almost equal values or dividing a vanishing f_l by q^l.
-    if (x <= AccReal(1))
+    if (x <= static_cast<AccReal>(1))
     {
         // b_l(0) = 1/(2l+1)!!.
-        constexpr AccReal leading_by_l[] = {1, AccReal(1.0 / 3), AccReal(1.0 / 15), AccReal(1.0 / 105)};
+        constexpr AccReal leading_by_l[] = {1, static_cast<AccReal>(1.0 / 3), static_cast<AccReal>(1.0 / 15),
+                                            static_cast<AccReal>(1.0 / 105)};
         const AccReal leading = leading_by_l[l];
         AccReal value = leading;
-        AccReal derivative_term = -leading / AccReal(2 * l + 3);
+        AccReal derivative_term = -leading / static_cast<AccReal>(2 * l + 3);
         AccReal derivative = derivative_term;
         AccReal term = leading;
         const AccReal x2 = x * x;
         for (int k = 1; k <= 32; ++k)
         {
-            term *= -x2 / (AccReal(2 * k) * AccReal(2 * l + 2 * k + 1));
+            term *= -x2 / (static_cast<AccReal>(2 * k) * static_cast<AccReal>(2 * l + 2 * k + 1));
             value += term;
             if (k > 1)
             {
-                derivative_term *= -x2 / (AccReal(2 * (k - 1)) * AccReal(2 * l + 2 * k + 1));
+                derivative_term *= -x2 / (static_cast<AccReal>(2 * (k - 1)) * static_cast<AccReal>(2 * l + 2 * k + 1));
                 derivative += derivative_term;
             }
             // Bound both tails using their next ratios; at x<=1 and k>=2
@@ -102,7 +103,8 @@ LocalFourierJet local_from_short_range(LocalFourierJet sr, AccReal z, AccReal g,
     const AccReal g2 = g * g;
     const AccReal screen = z * std::exp(-g2 / 4);
     return {pref * (sr.value - screen / g2),
-            !slope ? AccReal(0) : pref * (sr.slope + screen * (AccReal(.5) / g + 2 / (g2 * g)))};
+            !slope ? static_cast<AccReal>(0)
+                   : pref * (sr.slope + screen * (static_cast<AccReal>(.5) / g + 2 / (g2 * g)))};
 }
 
 template <bool NeedDerivative>
@@ -111,7 +113,7 @@ LocalFourierJet local_fourier_transform(const NcPotentialData& data, AccReal g, 
     require_nonnegative_finite(g);
     require_volume(omega);
     require_local(data);
-    if (g * g < AccReal(1e-16)) // same branch as current operator
+    if (g * g < static_cast<AccReal>(1e-16)) // same branch as current operator
         return local_zero(data, omega);
     return local_from_short_range(nc_vloc_short_range_jet(data, g, NeedDerivative), static_cast<AccReal>(data.z_val), g,
                                   omega, NeedDerivative);
@@ -161,7 +163,7 @@ LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g, 
         if (slope)
             derivative[ir] = -r * a * x * regularized_bessel_jet(1, x).value;
     }
-    return {data.integrate_radial(value), slope ? data.integrate_radial(derivative) : AccReal(0)};
+    return {data.integrate_radial(value), slope ? data.integrate_radial(derivative) : static_cast<AccReal>(0)};
 }
 
 LocalFourierTable::LocalFourierTable(const NcPotentialData& data, AccReal omega, bool slopes)
@@ -173,7 +175,7 @@ LocalFourierTable::LocalFourierTable(const NcPotentialData& data, AccReal omega,
 LocalFourierJet LocalFourierTable::operator()(AccReal g)
 {
     require_nonnegative_finite(g);
-    if (g * g < AccReal(1e-16))
+    if (g * g < static_cast<AccReal>(1e-16))
         return zero_;
     return local_from_short_range(short_range_(g), static_cast<AccReal>(data_->z_val), g, omega_, slopes_);
 }

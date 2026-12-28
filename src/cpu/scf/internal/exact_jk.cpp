@@ -21,7 +21,7 @@
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
-#if defined(__linux__)
+#ifdef __linux__
 #include <unistd.h>
 #elif defined(__APPLE__)
 #include <mach/mach.h>
@@ -37,7 +37,7 @@ using exact_jk_detail::pair_index;
 
 double resident_mb()
 {
-#if defined(__linux__)
+#ifdef __linux__
     std::ifstream status("/proc/self/statm");
     std::size_t total = 0, resident = 0;
     if (status >> total >> resident)
@@ -465,7 +465,7 @@ std::optional<double> ExactJK::coulomb_cache_frobenius_bound() const
     // Count ordered Cartesian pairs. A missing pair has Q <= threshold.
     // For retained pairs only products below threshold were discarded.
     const double threshold = pairs_.threshold;
-    double missing = double(pairs_.n_basis) * pairs_.n_basis;
+    double missing = static_cast<double>(pairs_.n_basis) * pairs_.n_basis;
     double retained_norm2 = 0;
     std::vector<std::pair<double, double>> weights;
     weights.reserve(pairs_.pairs.size());

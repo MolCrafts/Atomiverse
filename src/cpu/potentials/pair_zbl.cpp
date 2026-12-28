@@ -6,7 +6,7 @@
 
 // Keep the products and sums separate (no contraction) in the cutoff
 // cancellation.
-#if defined(__clang__)
+#ifdef __clang__
 #pragma clang fp contract(off)
 #elif defined(__GNUC__)
 #pragma GCC optimize("fp-contract=off")
@@ -170,10 +170,10 @@ void PairZBL::launch(const LaunchContext& ctx)
         const int* z;
         const Interval* intervals;
         double inner, rc2, index_scale, conversion;
-        double cutoff_sq() const { return rc2; }
-        const Entry* row(int i) const { return table + stride * z[i]; }
-        bool singular_at_zero(int, int) const { return true; }
-        md::PairTerm operator()(const Entry* row, const md::PairSite& p, const md::PairChunk&) const
+        [[nodiscard]] double cutoff_sq() const { return rc2; }
+        [[nodiscard]] const Entry* row(int i) const { return table + stride * z[i]; }
+        [[nodiscard]] bool singular_at_zero(int /*unused*/, int /*unused*/) const { return true; }
+        md::PairTerm operator()(const Entry* row, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {
             const auto& e = row[z[p.j]];
             if (e.offset >= 0 && p.r2 < rc2)

@@ -22,9 +22,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 static constexpr double kEwaldF = 1.1283791670955126;
@@ -96,13 +94,13 @@ struct CoulLongKernel
         double qi;
     };
 
-    double cutoff_sq() const { return rc_sq; }
-    Row row(int i) const { return {i, static_cast<double>(q[i])}; }
-    bool skip(const Row& ri) const { return ri.qi == 0.0; }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] Row row(int i) const { return {i, static_cast<double>(q[i])}; }
+    [[nodiscard]] bool skip(const Row& ri) const { return ri.qi == 0.0; }
 
     /// erfc(αr)/r and its force factor for every survivor, one SIMD batch at a
     /// time (`ewald_erfc.h`); the walk pads `r2` past `n`.
-    void prepare(const Row&, const double* r2, int n, md::PairChunk& c) const
+    void prepare(const Row& /*unused*/, const double* r2, int n, md::PairChunk& c) const
     {
         md::ewald_pair_factors(r2, n, alpha, c.a, c.b);
     }
@@ -182,13 +180,13 @@ struct CoulLongCurvature
         double qi;
     };
 
-    double cutoff_sq() const { return rc_sq; }
-    Row row(int i) const { return {i, static_cast<double>(q[i])}; }
-    bool skip(const Row& ri) const { return ri.qi == 0.0; }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] Row row(int i) const { return {i, static_cast<double>(q[i])}; }
+    [[nodiscard]] bool skip(const Row& ri) const { return ri.qi == 0.0; }
 
     /// erfc(αr) into chunk.a and e^{−α²r²} into chunk.b for every survivor, one
     /// SIMD batch at a time (`ewald_erfc.h`).
-    void prepare(const Row&, const int*, int n, md::CurvatureChunk& c) const
+    void prepare(const Row& /*unused*/, const int* /*unused*/, int n, md::CurvatureChunk& c) const
     {
         using B = xsimd::batch<double>;
         constexpr int W = static_cast<int>(B::size);
@@ -243,12 +241,11 @@ void CoulLong::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows
     curvature_.run(ctx, rows, /*use_list=*/true, "CoulLong", kernel);
 }
 
-void CoulLong::destroy(const DestroyContext&)
+void CoulLong::destroy(const DestroyContext& /*ctx*/)
 {
     special_.clear();
     any_special_ = false;
     special_version_ = 0;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

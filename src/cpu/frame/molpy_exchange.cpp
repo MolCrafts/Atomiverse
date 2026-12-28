@@ -30,9 +30,7 @@
 #include "atomiverse/core/mat3.h"
 #include "rust/cxx.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -267,7 +265,7 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
         if (direct && views.integer.contains(axes[d]))
             continue;
         for (int i = 0; i < n; ++i)
-            image[3 * std::size_t(i) + d] = data[i];
+            image[3 * static_cast<std::size_t>(i) + d] = data[i];
     }
 
     // An evaluator may still sum into these columns, so they stay allocated;
@@ -345,13 +343,13 @@ try
     {
         storage->reusable =
             views.integer.contains("tag") && !has_column(columns, "group_mask") && !has_column(columns, "pw_species");
-        for (auto key : {"bonds", "angles", "dihedrals", "impropers"})
+        for (const auto* key : {"bonds", "angles", "dihedrals", "impropers"})
             if (molrs::frame_has_block(src, key))
                 storage->reusable = false;
-        for (auto key : {"vx", "vy", "vz", "mass", "charge"})
+        for (const auto* key : {"vx", "vy", "vz", "mass", "charge"})
             if (has_column(columns, key) && !views.real.contains(key))
                 storage->reusable = false;
-        for (auto key : {"ix", "iy", "iz"})
+        for (const auto* key : {"ix", "iy", "iz"})
             if (has_column(columns, key) && !views.integer.contains(key))
                 storage->reusable = false;
     }
@@ -605,5 +603,4 @@ Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_pro
                                  internal::FixedAtoms::reject, internal::SpecialList::build, false, {}, {}, reflecting);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

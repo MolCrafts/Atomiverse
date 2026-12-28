@@ -26,11 +26,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace device
+namespace ATV::cpu::device
 {
 
 /// @brief Threads the calling thread's next parallel region opens by default.
@@ -60,6 +56,4 @@ inline int team_for(std::int64_t work, std::int64_t per_thread) noexcept
     return team_for(work, per_thread, max_team());
 }
 
-} // namespace device
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::device

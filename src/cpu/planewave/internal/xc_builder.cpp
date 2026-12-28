@@ -21,13 +21,7 @@
 #include <complex>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 namespace
@@ -99,7 +93,7 @@ void project_potential(const PrunedFFT3D& fft, const GVectorList& modes, int cou
         fft.r2c(field ? fluxes[field - 1] : values, scratch[field].data());
 
     const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz();
-    const AccReal inverse = AccReal(1) / fft.nr();
+    const AccReal inverse = static_cast<AccReal>(1) / fft.nr();
     for (int mode = 0; mode < count_modes; ++mode)
     {
         bool conjugate = false;
@@ -145,8 +139,8 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga, const XcPointInput& i
         }
     const auto point = cpu::xc::evaluate_xc(xc, ra, rb, aa, ab, bb, rounded_pw92, endpoint);
     result.energy = static_cast<AccReal>(point.energy_density);
-    result.potential[0] = input.rho[0] > 0 ? static_cast<AccReal>(point.vrho_alpha) : AccReal(0);
-    result.potential[1] = input.rho[1] > 0 ? static_cast<AccReal>(point.vrho_beta) : AccReal(0);
+    result.potential[0] = input.rho[0] > 0 ? static_cast<AccReal>(point.vrho_alpha) : static_cast<AccReal>(0);
+    result.potential[1] = input.rho[1] > 0 ? static_cast<AccReal>(point.vrho_beta) : static_cast<AccReal>(0);
     if (gga)
         for (int d = 0; d < 3; ++d)
         {
@@ -201,7 +195,7 @@ void add_point_virial(const XcPointInput& input, const XcPointOutput& point, Acc
     }
     for (int lane = 0; lane < 6; ++lane)
     {
-        AccReal value = lane < 3 ? isotropic : AccReal(0);
+        AccReal value = lane < 3 ? isotropic : static_cast<AccReal>(0);
         for (int spin = 0; spin < 2; ++spin)
             value += input.gradient[spin][aa[lane]] * point.flux[spin][bb[lane]];
         virial[lane] += dV * value;
@@ -304,7 +298,7 @@ struct QuadratureGrid
         return *ws.gvec;
     }
 
-    bool matches(const std::unique_ptr<PrunedFFT3D>& plan) const
+    [[nodiscard]] bool matches(const std::unique_ptr<PrunedFFT3D>& plan) const
     {
         return plan && plan->nx() == nx && plan->ny() == ny && plan->nz() == nz;
     }
@@ -312,7 +306,7 @@ struct QuadratureGrid
     // validate_density_modes guarantees 2|h| < fft_nx and 2|k| < fft_ny, so
     // the half-complex x columns [0, (fft_nx+1)/2) and the y rows within
     // (fft_ny+1)/2 of zero (both signs) hold every density mode.
-    std::unique_ptr<PrunedFFT3D> plan(const PWWorkspace& ws) const
+    [[nodiscard]] std::unique_ptr<PrunedFFT3D> plan(const PWWorkspace& ws) const
     {
         return std::make_unique<PrunedFFT3D>(PrunedFFT3D::Layout::half_complex, nx, ny, nz, (ws.fft_nx + 1) / 2,
                                              (ws.fft_ny + 1) / 2, true);
@@ -441,7 +435,7 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, Quadrature quadrature)
         throw std::invalid_argument("PW XC: density does not match G-sphere");
     auto& fft = gga && quadrature == Quadrature::full ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
     const int nr = fft.nr();
-    auto& gv = *ws.gvec;
+    const auto& gv = *ws.gvec;
     if (ws.V_xc_G.size() != static_cast<std::size_t>(ng))
         ws.V_xc_G.resize({static_cast<std::size_t>(ng)});
 
@@ -546,7 +540,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
             throw std::invalid_argument("PW XC: spin density does not match G-sphere");
     auto& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
     const int nr = fft.nr();
-    auto& gv = *ws.gvec;
+    const auto& gv = *ws.gvec;
     if (ws.V_xc_G.size() != static_cast<std::size_t>(ng))
         ws.V_xc_G.resize({static_cast<std::size_t>(ng)});
 
@@ -630,7 +624,7 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
     ws.e_xc_int_spin = e_xc_int;
     // Restricted-compatible total Vxc (not used by spin Davidson).
     for (int ig = 0; ig < ng; ++ig)
-        ws.V_xc_G[ig] = AccReal(0.5) * (ws.V_xc_spin_G[0][ig] + ws.V_xc_spin_G[1][ig]);
+        ws.V_xc_G[ig] = static_cast<AccReal>(0.5) * (ws.V_xc_spin_G[0][ig] + ws.V_xc_spin_G[1][ig]);
     virial_ha_ = virial;
 }
 
@@ -724,7 +718,7 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<co
             fft, gv, ng, [&](int g) { return variation[g]; }, gga, field_half_, density_delta[channel],
             gradient_delta[channel]);
     }
-    const AccReal inverse = AccReal(1) / (2 * epsilon);
+    const AccReal inverse = static_cast<AccReal>(1) / (2 * epsilon);
     for (int i = 0; i < nr; ++i)
     {
         XcPointInput plus, minus;
@@ -764,7 +758,4 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<co
     }
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

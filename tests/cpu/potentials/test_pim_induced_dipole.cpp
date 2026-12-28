@@ -104,7 +104,7 @@ TEST(PimInducedDipole, LaunchMatchesUndampedTwoSiteClosedForm)
     double e_ref, mu0, mu1;
     undamped_two_site(r, q0, q1, a0, a1, e_ref, mu0, mu1);
 
-    auto out = run_pim(r, /*thole=*/0.0, /*tt=*/0.0, {0.0, a0, a1});
+    auto out = run_pim(r, /*thole_a=*/0.0, /*tt=*/0.0, {0.0, a0, a1});
     EXPECT_NEAR(out.e_pol, e_ref, 1e-10);
     EXPECT_NEAR(out.mu[0], mu0, 1e-10);
     EXPECT_NEAR(out.mu[1], 0.0, 1e-12);
@@ -140,7 +140,7 @@ TEST(PimInducedDipole, LaunchWithTholeDampingSoftensEnergy)
 
 TEST(PimInducedDipole, LaunchWithTangToenniesDampingStaysFinite)
 {
-    auto out = run_pim(3.0, /*thole=*/0.0, /*tt_b=*/1.5, {0.0, 1.0, 1.5});
+    auto out = run_pim(3.0, /*thole_a=*/0.0, /*tt_b=*/1.5, {0.0, 1.0, 1.5});
     EXPECT_TRUE(std::isfinite(out.e_pol));
     EXPECT_LT(out.e_pol, 0.0);
     EXPECT_GT(out.iters, 0);
@@ -246,7 +246,7 @@ TEST(PimInducedDipole, LaunchVirialTraceMatchesFiniteDifferenceScaling)
         for (int c = 0; c < 6; ++c)
             f.meta.get(kStress)[c] = 0;
         cpu::Context ctx;
-        cpu::PimInducedDipole pim(3.9, alpha, /*thole=*/0.0, 1e-13, 500);
+        cpu::PimInducedDipole pim(3.9, alpha, /*thole_a=*/0.0, 1e-13, 500);
         pim.build({ctx, f});
         pim.launch({ctx, f, 0, 0});
         if (w6)
@@ -329,7 +329,7 @@ TEST(PimInducedDipole, BuildRejectsInvalidParameterChanges)
     for (double* value : {&pim.cutoff, &pim.thole_a, &pim.pol_tol, &pim.tt_b, &pim.alpha_by_type[1]})
     {
         const double saved = *value;
-        for (double invalid : {-1.0, double(NAN), double(INFINITY)})
+        for (double invalid : {-1.0, static_cast<double>(NAN), static_cast<double>(INFINITY)})
         {
             *value = invalid;
             EXPECT_THROW(pim.build({ctx, f}), std::invalid_argument);

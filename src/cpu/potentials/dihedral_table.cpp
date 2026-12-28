@@ -238,7 +238,7 @@ void DihedralTable::accumulate(const LaunchContext& ctx)
         for (int j = 0; j < rv.n_local(); ++j)
         {
             if (count[j] < 0 || count[j] > f.meta.get(kDihedralPerAtom) ||
-                std::size_t(count[j]) > (cache_.flat.capacity() - cache_.flat.size()) / 5)
+                static_cast<std::size_t>(count[j]) > (cache_.flat.capacity() - cache_.flat.size()) / 5)
             {
                 issue = "invalid tuple count or topology exceeds setup capacity";
                 continue;
@@ -246,7 +246,7 @@ void DihedralTable::accumulate(const LaunchContext& ctx)
             for (int m = 0; m < count[j]; ++m)
             {
                 const int t = type(j, m);
-                if (t < 0 || std::size_t(t) >= (Spline ? cubic_.size() : grid_.size()) / points_)
+                if (t < 0 || static_cast<std::size_t>(t) >= (Spline ? cubic_.size() : grid_.size()) / points_)
                 {
                     issue = "supply a table for every zero-based dihedral type";
                     continue;
@@ -374,5 +374,5 @@ void DihedralTable::accumulate(const LaunchContext& ctx)
         vir.flush_to(f.meta.get(kStress));
 }
 
-void DihedralTable::destroy(const DestroyContext&) { cache_.clear(); }
+void DihedralTable::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu

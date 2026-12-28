@@ -128,7 +128,7 @@ using CaseFn = void (*)(Session&);
 struct Entry
 {
     CaseInfo info;
-    CaseFn fn;
+    CaseFn fn{};
 };
 
 /// @brief Every case linked into this executable, in registration order.
@@ -166,22 +166,25 @@ class Session
     /// @brief Steps (or calls) per sample: --steps, else @p dflt.
     BigInt steps(BigInt dflt);
     /// @brief Samples per measurement (--repeats).
-    int repeats() const { return options_.repeats; }
+    [[nodiscard]] int repeats() const { return options_.repeats; }
     /// @brief --threads (0 when not pinned).
-    int threads() const { return options_.threads; }
+    [[nodiscard]] int threads() const { return options_.threads; }
     /// @brief The variant this session runs.
-    std::string_view variant() const { return variant_; }
+    [[nodiscard]] std::string_view variant() const { return variant_; }
     /// @brief Whether --profile asked for a capture window.
-    bool profiling() const { return options_.profile; }
+    [[nodiscard]] bool profiling() const { return options_.profile; }
     /// @brief The --timing level instrument() applies (off under --profile).
-    ATV::ProfileLevel timing() const { return options_.profile ? ATV::ProfileLevel::off : options_.timing; }
+    [[nodiscard]] ATV::ProfileLevel timing() const
+    {
+        return options_.profile ? ATV::ProfileLevel::off : options_.timing;
+    }
     /// @brief Case option --param KEY=VALUE, else @p dflt; the value used is
     ///        recorded in params.options either way.
     std::string param(std::string_view key, std::string_view dflt);
     /// @brief A numeric case option (a malformed value is a UsageError).
     double param_number(std::string_view key, double dflt);
     /// @brief --param keys the case never asked for (an error for the run).
-    std::vector<std::string> unused_params() const;
+    [[nodiscard]] std::vector<std::string> unused_params() const;
 
     /// @brief Run @p f --warmup times, untimed.
     template <class F>
@@ -248,11 +251,11 @@ class Session
 
     // ── harness side ─────────────────────────────────────────────────────
     /// @brief The perf-result JSON of this session.
-    std::string json(std::string_view status, std::string_view reason) const;
+    [[nodiscard]] std::string json(std::string_view status, std::string_view reason) const;
     /// @brief True when every check passed.
-    bool checks_pass() const;
-    const std::vector<Sample>& samples() const { return samples_; }
-    const std::vector<Check>& checks() const { return checks_; }
+    [[nodiscard]] bool checks_pass() const;
+    [[nodiscard]] const std::vector<Sample>& samples() const { return samples_; }
+    [[nodiscard]] const std::vector<Check>& checks() const { return checks_; }
 
   private:
     void measure_impl(double units, std::string_view unit, const std::function<void()>& f,
@@ -285,8 +288,8 @@ std::string source_path(std::string_view relative);
 /// @brief Glob match with '*' and '?'.
 bool glob_match(std::string_view pattern, std::string_view text);
 /// @brief Names of the enums, as written to JSON.
-const char* to_string(Backend);
-const char* to_string(Scope);
+const char* to_string(Backend /*b*/);
+const char* to_string(Scope /*s*/);
 
 /// @brief A JSON string literal (quoted, escaped).
 std::string json_string(std::string_view s);

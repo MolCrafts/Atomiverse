@@ -16,13 +16,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace native
+namespace ATV::cpu::scf::native
 {
 
 namespace
@@ -70,7 +64,7 @@ void rys_roots(int nroots, double x, double* u, double* w)
         return;
     }
 
-    int err;
+    int err = 0;
     switch (nroots)
     {
     case 1:
@@ -101,7 +95,7 @@ namespace
 {
 
 // ── Closed-form Rys roots/weights for nroots=1..5 ─────────────────────
-static int rys_root1(double X, double* roots, double* weights)
+int rys_root1(double X, double* roots, double* weights)
 {
     double Y, F1;
 
@@ -218,7 +212,7 @@ static int rys_root1(double X, double* roots, double* weights)
     return 0;
 }
 
-static int rys_root2(double X, double* roots, double* weights)
+int rys_root2(double X, double* roots, double* weights)
 {
 
     double R12, R22, W22;
@@ -524,7 +518,7 @@ static int rys_root2(double X, double* roots, double* weights)
     return 0;
 }
 
-static int rys_root3(double X, double* roots, double* weights)
+int rys_root3(double X, double* roots, double* weights)
 {
 
     double R13, R23, W23, R33, W33;
@@ -1016,7 +1010,7 @@ static int rys_root3(double X, double* roots, double* weights)
     return 0;
 }
 
-static int rys_root4(double X, double* roots, double* weights)
+int rys_root4(double X, double* roots, double* weights)
 {
     double R14, R24, W24, R34, W34, R44, W44;
     double RT1, RT2, RT3, RT4, WW1, WW2, WW3, WW4;
@@ -1879,7 +1873,7 @@ static int rys_root4(double X, double* roots, double* weights)
     return 0;
 }
 
-static int rys_root5(double X, double* roots, double* weights)
+int rys_root5(double X, double* roots, double* weights)
 {
     double R15, R25, W25, R35, W35, R45, W45, R55, W55;
     double RT1, RT2, RT3, RT4, RT5, WW1, WW2, WW3, WW4, WW5;
@@ -3180,7 +3174,4 @@ static int rys_root5(double X, double* roots, double* weights)
 
 } // anonymous namespace
 
-} // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::native

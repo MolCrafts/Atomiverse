@@ -94,9 +94,7 @@
 #include "atomiverse/cpu/driver/outcome_policy.h"
 #include "atomiverse/cpu/record/thermo.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Phase traits for each workflow's phase enum.
@@ -399,7 +397,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     virtual void install_defaults() {}
     /// @brief Subclass hook — publish the run's integration schedule (MD: the
     /// rRESPA levels) on the Context before any component builds.
-    virtual void publish_schedule_(cpu::Context&) {}
+    virtual void publish_schedule_(cpu::Context& /*unused*/) {}
 
     /// @brief Subclass hook — validate the component set and throw on
     /// missing roles / capabilities. Called *before* the Plan is built,
@@ -477,7 +475,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 return;
 
             const cpu::LongRangeContract contract = participant->long_range_contract();
-            if (!std::isfinite(contract.alpha) || contract.alpha <= AccReal(0))
+            if (!std::isfinite(contract.alpha) || contract.alpha <= static_cast<AccReal>(0))
             {
                 throw std::runtime_error("Driver::build(): long-range component '" + c.name() +
                                          "' reports invalid alpha " +
@@ -529,8 +527,8 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             throw std::runtime_error("Driver::build(): long-range charge site mismatch");
         const AccReal a = real->contract.alpha;
         const AccReal b = reciprocal->contract.alpha;
-        const AccReal scale = std::max(AccReal(1), std::max(std::abs(a), std::abs(b)));
-        const AccReal tolerance = AccReal(64) * std::numeric_limits<AccReal>::epsilon() * scale;
+        const AccReal scale = std::max({AccReal(1), std::abs(a), std::abs(b)});
+        const AccReal tolerance = static_cast<AccReal>(64) * std::numeric_limits<AccReal>::epsilon() * scale;
         if (std::abs(a - b) > tolerance)
         {
             throw std::runtime_error("Driver::build(): long-range alpha mismatch between '" + real->component->name() +
@@ -1268,7 +1266,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     }
 
     /// @brief Let a preset clear its categorical slot after unmounting.
-    virtual void clear_singular_on_unfix_(std::string_view) {}
+    virtual void clear_singular_on_unfix_(std::string_view /*unused*/) {}
 
     // ─── Singular-setter helpers (used by the categorical setters above) ──
     //
@@ -1280,7 +1278,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     void release_mounted_(cpu::Component* c)
     {
         auto* runtime = attached_runtime_ ? attached_runtime_ : this->backend_.get();
-        if (live_ && runtime && built_plugins_.count(c))
+        if (live_ && runtime && built_plugins_.contains(c))
         {
             Plan<cpu::Component> one;
             one.slots.resize(1);
@@ -1656,7 +1654,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         struct PublishedDt
         {
             std::string owner;
-            double dt_fs;
+            double dt_fs{};
         };
         std::vector<PublishedDt> published;
         std::unordered_set<const cpu::TimestepProvider*> seen_providers;
@@ -1697,7 +1695,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         // anybody reads them.
         struct PendingConsumer
         {
-            cpu::TimestepConsumer* consumer;
+            cpu::TimestepConsumer* consumer{};
             std::string owner;
         };
         std::vector<PendingConsumer> consumers;
@@ -1778,7 +1776,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         PlanBuilder<cpu::Component> builder;
         for (auto& pb : this->pending_)
         {
-            typename PlanBuilder<cpu::Component>::Entry e;
+            PlanBuilder<cpu::Component>::Entry e;
             e.phase = pb.phase;
             e.order = pb.order;
             e.component = pb.component;
@@ -1845,7 +1843,6 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         return flags[1] ? Verdict::Continue : Verdict::Converged;
     }
 
-  protected:
     /// This loop's own status and metrics. **Not on the Context** — see LoopServices.
     IterationStatus status_{};
     ConvergenceMetrics metrics_{};
@@ -1878,5 +1875,4 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     std::vector<std::string> thermo_keywords_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -10,11 +10,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief KS Hamiltonian build stage for the GPW Driver loop.
@@ -34,11 +30,11 @@ class KsBuildStage : public cpu::Component
 
     /// @brief Component name.
     /// @return `"gpw_ks_build_stage"`.
-    std::string name() const override { return "gpw_ks_build_stage"; }
+    [[nodiscard]] std::string name() const override { return "gpw_ks_build_stage"; }
 
     /// @brief Default binding: `gpw::Phase::ks_build` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::gpw::Phase::ks_build, 0)};
     }
@@ -56,6 +52,4 @@ class KsBuildStage : public cpu::Component
     Op op_;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

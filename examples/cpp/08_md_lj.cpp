@@ -35,8 +35,8 @@ namespace
 cpu::Frame make_argon(int n_side, double density_per_A3)
 {
     const int n = n_side * n_side * n_side;
-    const double box_len = std::cbrt(double(n) / density_per_A3);
-    const double spacing = box_len / double(n_side);
+    const double box_len = std::cbrt(static_cast<double>(n) / density_per_A3);
+    const double spacing = box_len / static_cast<double>(n_side);
 
     cpu::Frame frame(n);
     int idx = 0;
@@ -44,9 +44,9 @@ cpu::Frame make_argon(int n_side, double density_per_A3)
         for (int iy = 0; iy < n_side; ++iy)
             for (int iz = 0; iz < n_side; ++iz)
             {
-                frame.span(ATV::kAtom_x)[idx] = (double(ix) + 0.5) * spacing;
-                frame.span(ATV::kAtom_y)[idx] = (double(iy) + 0.5) * spacing;
-                frame.span(ATV::kAtom_z)[idx] = (double(iz) + 0.5) * spacing;
+                frame.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + 0.5) * spacing;
+                frame.span(ATV::kAtom_y)[idx] = (static_cast<double>(iy) + 0.5) * spacing;
+                frame.span(ATV::kAtom_z)[idx] = (static_cast<double>(iz) + 0.5) * spacing;
                 frame.span(ATV::kAtom_mass)[idx] = 39.948; // argon [amu]
                 frame.span(ATV::kAtom_type)[idx] = 0;
                 ++idx;
@@ -57,9 +57,9 @@ cpu::Frame make_argon(int n_side, double density_per_A3)
     double mvx = 0, mvy = 0, mvz = 0;
     for (int i = 0; i < n; ++i)
     {
-        frame.span(ATV::kAtom_vx)[i] = 2.0 * (double(std::rand()) / RAND_MAX - 0.5);
-        frame.span(ATV::kAtom_vy)[i] = 2.0 * (double(std::rand()) / RAND_MAX - 0.5);
-        frame.span(ATV::kAtom_vz)[i] = 2.0 * (double(std::rand()) / RAND_MAX - 0.5);
+        frame.span(ATV::kAtom_vx)[i] = 2.0 * (static_cast<double>(std::rand()) / RAND_MAX - 0.5);
+        frame.span(ATV::kAtom_vy)[i] = 2.0 * (static_cast<double>(std::rand()) / RAND_MAX - 0.5);
+        frame.span(ATV::kAtom_vz)[i] = 2.0 * (static_cast<double>(std::rand()) / RAND_MAX - 0.5);
         mvx += frame.span(ATV::kAtom_vx)[i];
         mvy += frame.span(ATV::kAtom_vy)[i];
         mvz += frame.span(ATV::kAtom_vz)[i];

@@ -33,13 +33,7 @@
 #include "atomiverse/cpu/scf/internal/transition_space.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Spin-adapted excitation channel of the closed-shell orbital
@@ -98,17 +92,17 @@ class OrbitalHessian
 
     /// @brief Number of occupied spatial orbitals (f_i = 1 columns).
     /// @return n_occ (dimensionless count).
-    int n_occ() const { return no_; }
+    [[nodiscard]] int n_occ() const { return no_; }
     /// Occupied energies [Hartree] in rotation-index order.
-    const RealVector& occupied_energies() const { return eps_occ_; }
+    [[nodiscard]] const RealVector& occupied_energies() const { return eps_occ_; }
     /// Virtual energies [Hartree] in rotation-index order.
-    const RealVector& virtual_energies() const { return eps_virt_; }
+    [[nodiscard]] const RealVector& virtual_energies() const { return eps_virt_; }
     /// @brief Number of virtual spatial orbitals (f_a = 0 columns).
     /// @return n_virt (dimensionless count).
-    int n_virt() const { return nv_; }
+    [[nodiscard]] int n_virt() const { return nv_; }
     /// @brief Dimension of the occ-virt rotation space.
     /// @return n_occ · n_virt (dimensionless count).
-    int n_ov() const { return no_ * nv_; }
+    [[nodiscard]] int n_ov() const { return no_ * nv_; }
 
     /// @brief Matrix-free TDA products without the XC kernel.
     /// @param V Trial columns with dimensionless amplitudes at a·n_occ + i.
@@ -130,7 +124,7 @@ class OrbitalHessian
     ///        hybrid's \(\alpha_{\mathrm{hf}}\) for KS response).
     /// @return (A + B)·v [Hartree].
     /// @throws std::invalid_argument when v.size() != n_ov().
-    RealVector sigma_plus(const RealVector& v, Channel ch, double alpha_hf = 1.0) const;
+    [[nodiscard]] RealVector sigma_plus(const RealVector& v, Channel ch, double alpha_hf = 1.0) const;
 
     /// @brief Matrix-free product σ = (A − B)_ch · v. For real closed-shell
     ///        orbitals (A − B) is channel-independent; `ch` is kept so the
@@ -140,21 +134,23 @@ class OrbitalHessian
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
     /// @return (A − B)·v [Hartree].
     /// @throws std::invalid_argument when v.size() != n_ov().
-    RealVector sigma_minus(const RealVector& v, Channel ch, double alpha_hf = 1.0) const;
+    [[nodiscard]] RealVector sigma_minus(const RealVector& v, Channel ch, double alpha_hf = 1.0) const;
 
     /// @brief Explicit dense (A + B)_ch — small systems and validation.
     /// @param ch Excitation channel.
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
     /// @param pairs Ordered rotation subset. Empty uses all rotations.
     /// @return Symmetric matrix on the retained rotations [Hartree].
-    RealMatrix dense_plus(Channel ch, double alpha_hf = 1.0, std::span<const Transition> pairs = {}) const;
+    [[nodiscard]] RealMatrix dense_plus(Channel ch, double alpha_hf = 1.0,
+                                        std::span<const Transition> pairs = {}) const;
 
     /// @brief Explicit dense (A − B)_ch — small systems and validation.
     /// @param ch Excitation channel.
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
     /// @param pairs Ordered rotation subset. Empty uses all rotations.
     /// @return Symmetric matrix on the retained rotations [Hartree].
-    RealMatrix dense_minus(Channel ch, double alpha_hf = 1.0, std::span<const Transition> pairs = {}) const;
+    [[nodiscard]] RealMatrix dense_minus(Channel ch, double alpha_hf = 1.0,
+                                         std::span<const Transition> pairs = {}) const;
 
     /// @brief Explicit dense Casida **A** matrix with global-hybrid exact-
     ///        exchange fraction `alpha_hf` (dimensionless in [0, 1]).
@@ -170,7 +166,7 @@ class OrbitalHessian
     /// @param ch        Excitation channel.
     /// @param alpha_hf  Exact-exchange admixture in [0, 1].
     /// @return Symmetric n_ov × n_ov matrix [Hartree].
-    RealMatrix dense_A(Channel ch, double alpha_hf) const;
+    [[nodiscard]] RealMatrix dense_A(Channel ch, double alpha_hf) const;
 
     /// @brief Explicit dense Casida **B** matrix with global-hybrid exact-
     ///        exchange fraction `alpha_hf` (dimensionless in [0, 1]).
@@ -186,7 +182,7 @@ class OrbitalHessian
     /// @param alpha_hf  Exact-exchange admixture in [0, 1].
     /// @return Symmetric n_ov × n_ov matrix [Hartree] (no orbital-energy
     ///         diagonal — that lives only on A).
-    RealMatrix dense_B(Channel ch, double alpha_hf) const;
+    [[nodiscard]] RealMatrix dense_B(Channel ch, double alpha_hf) const;
 
     /// @brief Diagonal of (A + B)_ch — the standard Davidson preconditioner
     ///        for the matrix-free lowest-root solve (also reusable by the
@@ -194,9 +190,9 @@ class OrbitalHessian
     /// @param ch Excitation channel.
     /// @param alpha_hf Exact-exchange fraction in [0, 1].
     /// @return Length-n_ov diagonal [Hartree].
-    RealVector diagonal_plus(Channel ch, double alpha_hf = 1.0) const;
+    [[nodiscard]] RealVector diagonal_plus(Channel ch, double alpha_hf = 1.0) const;
     /// @brief Davidson preconditioner including TDA attenuated exchange [Ha].
-    RealVector tda_diagonal(Channel ch, double alpha_hf) const;
+    [[nodiscard]] RealVector tda_diagonal(Channel ch, double alpha_hf) const;
 
     /// @brief Dense direct-RPA / Casida Hermitian reduction on this reference:
     ///        \(A=\)`dense_A(ch,alpha_hf)`, \(B=\)`dense_B(ch,alpha_hf)`,
@@ -215,7 +211,7 @@ class OrbitalHessian
     /// @return Excitation energies, \(E_c\), \(\mathrm{Tr}\,A\), and \(X,Y\).
     /// @throws std::runtime_error when \(A-B\) is not positive definite or an
     ///         \(\omega^2\) root is negative / numerically zero (no fallback).
-    DirectRpaResult direct_rpa(Channel ch, double alpha_hf) const;
+    [[nodiscard]] DirectRpaResult direct_rpa(Channel ch, double alpha_hf) const;
 
   private:
     /// @brief Full four-index MO transform of a dense chemist-order tensor:
@@ -233,7 +229,4 @@ class OrbitalHessian
     xt::xtensor<double, 4> oovv_;        ///< (ij|ab), layout [i,j,a,b] [Hartree].
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -165,7 +165,7 @@ TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)
     double pair[2], atm[2];
     for (int q : {0, 1})
     {
-        D4 method{.charge = double(q)};
+        D4 method{.charge = static_cast<double>(q)};
         for (int s9 : {0, 1})
         {
             method.s9 = s9;

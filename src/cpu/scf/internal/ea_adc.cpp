@@ -16,15 +16,15 @@ using linalg::internal::gemm;
 
 EaAdc::EaAdc(const Tensor& g, const Tensor& t, const xt::xtensor<double, 1>& eps)
     : o_(t.shape(0)), v_(t.shape(2)), n_(o_ * v_ * v_), singles_(xt::zeros<double>({v_, v_})),
-      coupling_(Matrix::from_shape({n_, v_})), occupied_(Matrix::from_shape({o_, v_ + n_})),
+      coupling_(xt::empty<double>({n_, v_})), occupied_(xt::empty<double>({o_, v_ + n_})),
       virtual_(xt::eye<double>(v_)), diagonal_(v_ + n_)
 {
     const int o = o_, v = v_;
     // The intermediates and the transition moments share the spin-adapted
     // doubles A_ijac = 2 t_ijac - t_jiac. Contract one i at a time to keep the
     // scratch proportional to o v^2.
-    Matrix aij = Matrix::from_shape({v, o * v}), tij = Matrix::from_shape({v, o * v}),
-           eri = Matrix::from_shape({v, o * v});
+    Matrix aij = xt::empty<double>({v, o * v}), tij = xt::empty<double>({v, o * v}),
+           eri = xt::empty<double>({v, o * v});
     Matrix delta = xt::zeros<double>({v, v});
     for (int i = 0; i < o; ++i)
     {
@@ -91,13 +91,13 @@ void EaAdc::apply(const double* x, double* y, int count) const
     gemm('T', 'N', n_, count, v_, 1, coupling_.data(), v_, x, d, 0, y + v_, d);
     for (int k = 0; k < count; ++k)
         for (int i = v_; i < d; ++i)
-            y[k * std::size_t(d) + i] += diagonal_[i] * x[k * std::size_t(d) + i];
+            y[k * static_cast<std::size_t>(d) + i] += diagonal_[i] * x[k * static_cast<std::size_t>(d) + i];
 }
 
 std::vector<double> EaAdc::strengths(const Matrix& vectors) const
 {
     const int count = vectors.shape(0), d = v_ + n_;
-    Matrix x = Matrix::from_shape({count, o_ + v_});
+    Matrix x = xt::empty<double>({count, o_ + v_});
     gemm('T', 'N', o_, count, d, 1, occupied_.data(), d, vectors.data(), d, 0, x.data(), o_ + v_);
     gemm('T', 'N', v_, count, v_, 1, virtual_.data(), v_, vectors.data(), d, 0, x.data() + o_, o_ + v_);
     std::vector<double> result(count);
@@ -114,7 +114,7 @@ EAADC2Result EaAdc::solve(int count) const
         throw std::invalid_argument("EA-ADC root count outside the attachment space");
     EAADC2Result out;
     out.energy_ev.resize(count);
-    Matrix roots = Matrix::from_shape({count, d});
+    Matrix roots = xt::empty<double>({count, d});
     const int limit = std::min<long long>(d, std::max(48LL, 8LL * count));
     if (limit == d)
     {
@@ -137,8 +137,8 @@ EAADC2Result EaAdc::solve(int count) const
     int m = 2 * count, cached = 0;
     std::partial_sort(order.begin(), order.begin() + m, order.end(),
                       [&](int i, int j) { return diagonal_[i] < diagonal_[j]; });
-    Matrix basis = xt::zeros<double>({limit, d}), image = Matrix::from_shape({limit, d}),
-           residual = Matrix::from_shape({count, d});
+    Matrix basis = xt::zeros<double>({limit, d}), image = xt::empty<double>({limit, d}),
+           residual = xt::empty<double>({count, d});
     for (int i = 0; i < m; ++i)
         basis(i, order[i]) = 1;
     std::vector<double> overlap(limit);
@@ -166,7 +166,7 @@ EAADC2Result EaAdc::solve(int count) const
     {
         apply(&basis(cached, 0), &image(cached, 0), m - cached);
         cached = m;
-        Matrix projected = Matrix::from_shape({m, m});
+        Matrix projected = xt::empty<double>({m, m});
         gemm('T', 'N', m, m, d, 1, basis.data(), d, image.data(), d, 0, projected.data(), m);
         auto [e, u] = xt::linalg::eigh(projected);
         Matrix coeff = xt::transpose(xt::view(u, xt::all(), xt::range(0, count)));
@@ -229,7 +229,7 @@ EAADC2Result EaAdc::solve(int count) const
             const int size = v_ + low.size();
             Matrix h = xt::zeros<double>({size, size});
             xt::view(h, xt::range(0, v_), xt::range(0, v_)) = singles_;
-            Matrix scaled = Matrix::from_shape({n_, v_});
+            Matrix scaled = xt::empty<double>({n_, v_});
             int next = v_;
             for (int i = v_; i < d; ++i)
             {

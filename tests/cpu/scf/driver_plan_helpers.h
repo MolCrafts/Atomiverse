@@ -17,9 +17,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/criterion.h"
 
-namespace atv_test
-{
-namespace scf
+namespace atv_test::scf
 {
 
 /// @brief The plan of @p driver is an SCF-kind, full-frame plan that holds
@@ -50,5 +48,4 @@ void expect_plan_has_one_stage_per_phase(DriverT& driver, const std::array<Phase
     EXPECT_TRUE(crit->contributes_to_convergence());
 }
 
-} // namespace scf
-} // namespace atv_test
+} // namespace atv_test::scf

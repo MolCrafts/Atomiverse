@@ -7,13 +7,7 @@
 
 #include "atomiverse/cpu/gpw/gpw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 /// @brief Validate the mathematical strain probe before any SCF or Frame work.
@@ -63,7 +57,4 @@ std::array<double, 6> gpw_stress_fd_impl(const std::vector<GpwAtom>& atoms, cons
                                          const std::array<bool, 3>& axes = {true, true, true},
                                          const linalg::RealMatrix* guess_C = nullptr);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

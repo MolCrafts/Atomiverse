@@ -11,9 +11,7 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Buckingham pair potential (single-type, shifted at cutoff).
@@ -35,13 +33,13 @@ class PairBuck : public Pair
     /// @param cutoff Pair cutoff [Å] (must be > 0).
     PairBuck(double A, double rho, double C, double cutoff);
 
-    std::string name() const override { return "buck"; }
+    [[nodiscard]] std::string name() const override { return "buck"; }
 
     /// @brief Use a covering half list when available or all owned pairs.
-    const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walk's cached row partition.
-    void build(const BuildContext&) override { loop_.reset(); }
+    void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -51,5 +49,4 @@ class PairBuck : public Pair
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

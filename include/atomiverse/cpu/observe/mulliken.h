@@ -13,17 +13,13 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
+namespace ATV::cpu
 {
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+
+namespace scf::internal
 {
 struct IntegralView;
-} // namespace internal
-} // namespace scf
+} // namespace scf::internal
 
 /// @brief Mulliken net charges q_A = Z_A - Tr_A(P S).
 /// @param ints Non-owning view of method integral fields (S, atoms, shells).
@@ -39,5 +35,4 @@ std::vector<double> mulliken_charge(const cpu::scf::internal::IntegralView& ints
 std::vector<double> mulliken_spin(const cpu::scf::internal::IntegralView& ints, const xt::xtensor<double, 2>& P_alpha,
                                   const xt::xtensor<double, 2>& P_beta);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

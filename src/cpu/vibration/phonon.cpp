@@ -6,11 +6,7 @@
 
 #include <limits>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 PhononResult Phonon::run(cpu::Frame& unit)
@@ -62,6 +58,4 @@ PhononResult Phonon::run(cpu::Frame& unit)
     return last_result_;
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

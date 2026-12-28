@@ -12,9 +12,9 @@ using namespace ATV::cpu::pw::internal;
 
 TEST(GVector, EnumerateGVectorsBoundsKineticEnergyByCutoff)
 {
-    AccReal a = AccReal(5.43) * cpu::pw::rounded_units::angstrom_to_bohr; // 10.26 Bohr
+    AccReal a = static_cast<AccReal>(5.43) * cpu::pw::rounded_units::angstrom_to_bohr; // 10.26 Bohr
     auto box = cpu::Box::cubic(a);
-    AccReal ecut = AccReal(15); // 30 Ry = 15 Hartree
+    AccReal ecut = static_cast<AccReal>(15); // 30 Ry = 15 Hartree
     auto gv = enumerate_g_vectors(box, ecut, Vec3::zeros());
     EXPECT_GE(gv.count(), 1000); // ~3000 for cubic 10.26Bohr cell at 15Ht
     // All G vectors satisfy |G|^2/2 <= ecut
@@ -24,15 +24,15 @@ TEST(GVector, EnumerateGVectorsBoundsKineticEnergyByCutoff)
 
 TEST(GVector, EnumerateGVectorsKeepsOnlyOriginAtZeroCutoff)
 {
-    auto box = cpu::Box::cubic(AccReal(10));
-    auto gv = enumerate_g_vectors(box, AccReal(0), Vec3::zeros());
+    auto box = cpu::Box::cubic(static_cast<AccReal>(10));
+    auto gv = enumerate_g_vectors(box, static_cast<AccReal>(0), Vec3::zeros());
     EXPECT_EQ(gv.count(), 1); // only G=0
 }
 
 TEST(GVector, EnumerateGVectorsSortsByNorm)
 {
-    auto box = cpu::Box::cubic(AccReal(10));
-    auto gv = enumerate_g_vectors(box, AccReal(2), Vec3::zeros());
+    auto box = cpu::Box::cubic(static_cast<AccReal>(10));
+    auto gv = enumerate_g_vectors(box, static_cast<AccReal>(2), Vec3::zeros());
     for (int i = 1; i < gv.count(); ++i)
         EXPECT_LE(gv.g[i - 1].norm_squared(), gv.g[i].norm_squared() + AccReal(1e-12));
 }
@@ -47,13 +47,13 @@ TEST(GVector, EnumerateGVectorsFillsCompleteCutoffSphereOfNonSymmetricCell)
     const AccReal cutoff = 2.0;
     const auto gv = enumerate_g_vectors(box, cutoff, k);
     // Independent integer cube oracle: this cell/cutoff fits within +/- 12.
-    const Mat3 b = h.inverse().transpose() * AccReal(2 * units::pi);
+    const Mat3 b = h.inverse().transpose() * static_cast<AccReal>(2 * units::pi);
     int expected = 0;
     for (int i = -12; i <= 12; ++i)
         for (int j = -12; j <= 12; ++j)
             for (int l = -12; l <= 12; ++l)
             {
-                const Vec3 g = b * Vec3{AccReal(i), AccReal(j), AccReal(l)};
+                const Vec3 g = b * Vec3{static_cast<AccReal>(i), static_cast<AccReal>(j), static_cast<AccReal>(l)};
                 const Vec3 q = g + k;
                 if (0.5 * q.norm_squared() > cutoff + 1e-12)
                     continue;

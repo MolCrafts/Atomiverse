@@ -20,7 +20,7 @@ using namespace ATV::cpu::scf;
 struct Fixture
 {
     std::string name;
-    int natm, ncart, nsph, nbas, charge, spin;
+    int natm{}, ncart{}, nsph{}, nbas{}, charge{}, spin{};
     std::vector<int> z;
     std::vector<double> xyz, w, wcart, cart, sph, pulay_cart, pulay_sph;
     void read(atv_test::Reference& in)
@@ -55,7 +55,7 @@ struct Basis
             int(blocks_from_shells(shells.shells).size()) != f.nbas)
             throw std::runtime_error("overlap basis dimensions");
     }
-    std::vector<double> transform() const { return {c2s.begin(), c2s.end()}; }
+    [[nodiscard]] std::vector<double> transform() const { return {c2s.begin(), c2s.end()}; }
     void geometry(const std::vector<double>& xyz)
     {
         if (xyz.size() != 3 * atoms.atoms.size())
@@ -76,9 +76,9 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bo
 {
     auto blocks = blocks_from_shells(basis.shells.shells);
     int nb = blocks.size(), nc = basis.shells.shells.size(), ns = basis.c2s.shape()[1], n = spherical ? ns : nc;
-    if (w.size() != std::size_t(n) * n)
+    if (w.size() != static_cast<std::size_t>(n) * n)
         throw std::runtime_error("reference W dimensions");
-    RealMatrix wm = RealMatrix::from_shape({std::size_t(n), std::size_t(n)});
+    RealMatrix wm = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     std::copy(w.begin(), w.end(), wm.begin());
     RealMatrix wc;
     if (spherical)
@@ -94,7 +94,7 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bo
     for (int a = 0; a < nb; ++a)
         for (int b = 0; b <= a; ++b)
         {
-            pairs.push_back({a, b});
+            pairs.emplace_back(a, b);
             co.push_back(co.back() + 6 * blocks[a].n_cart * blocks[b].n_cart);
             so.push_back(so.back() + 6 * (2 * blocks[a].l + 1) * (2 * blocks[b].l + 1));
         }

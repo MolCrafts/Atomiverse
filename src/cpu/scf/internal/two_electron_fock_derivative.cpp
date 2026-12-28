@@ -12,11 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const internal::IntegralView& integrals,
@@ -249,6 +245,4 @@ void accumulate_two_electron_fock_derivative_uhf(xt::xtensor<double, 4>& dFa, xt
     ATV_DEBUG("[hessian] two_e fock-derivative UHF done ms={:.1f}", elapsed_ms(t_total));
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -48,10 +48,10 @@ cpu::Frame copper(double a0, int n_cell, double jitter)
             for (int iz = 0; iz < n_cell; ++iz)
                 for (int k = 0; k < 4; ++k)
                 {
-                    const double j = jitter * std::sin(double(13 * idx + 3));
-                    f.span(ATV::kAtom_x)[idx] = (double(ix) + b[k][0]) * a0 + j;
-                    f.span(ATV::kAtom_y)[idx] = (double(iy) + b[k][1]) * a0 - 0.7 * j;
-                    f.span(ATV::kAtom_z)[idx] = (double(iz) + b[k][2]) * a0 + 0.3 * j;
+                    const double j = jitter * std::sin(static_cast<double>(13 * idx + 3));
+                    f.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + b[k][0]) * a0 + j;
+                    f.span(ATV::kAtom_y)[idx] = (static_cast<double>(iy) + b[k][1]) * a0 - 0.7 * j;
+                    f.span(ATV::kAtom_z)[idx] = (static_cast<double>(iz) + b[k][2]) * a0 + 0.3 * j;
                     f.span(ATV::kAtom_mass)[idx] = 63.546;
                     f.span(ATV::kAtom_type)[idx] = 29;
                     ++idx;

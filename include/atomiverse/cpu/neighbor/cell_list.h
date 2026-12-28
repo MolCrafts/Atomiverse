@@ -15,11 +15,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace mpi
@@ -215,10 +211,10 @@ class CellList
     /// together with each cell's (cx,cy,cz) decomposition + PBC wrap.
     struct StencilOffset
     {
-        int di;
-        int dj;
-        int dk;
-        int flat;    // flat bin + stencil offset, for interior Cartesian rows
+        int di{};
+        int dj{};
+        int dk{};
+        int flat{};  // flat bin + stencil offset, for interior Cartesian rows
         int run = 1; // consecutive bins with the same pair ownership rule
     };
     std::vector<StencilOffset> half_stencil_;
@@ -251,6 +247,4 @@ class CellList
     void build_stencil();
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

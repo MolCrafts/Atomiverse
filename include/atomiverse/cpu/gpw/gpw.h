@@ -60,11 +60,7 @@
 #include "atomiverse/electronic/smearing.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace internal
@@ -161,7 +157,7 @@ struct GpwResult
     /// @brief Count doubly occupied Bloch orbitals from fixed RKS coefficients.
     /// @return Column counts in mesh order, empty for Γ-only, UKS or smearing.
     /// @throws std::logic_error if the orbital dimensions disagree.
-    std::vector<std::size_t> fixed_rks_columns() const;
+    [[nodiscard]] std::vector<std::size_t> fixed_rks_columns() const;
 
     double e_total = 0.0;    ///< total energy [Hartree] (free energy \(F\) when smearing).
     double e_kinetic = 0.0;  ///< Tr(P T)  (RKS: closed P; UKS: Tr((Pα+Pβ)T)).
@@ -908,6 +904,4 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>
 std::array<double, 6> gpw_stress_fd(const Frame& frame, const GpwDft& method, double h = 2e-3,
                                     const std::array<bool, 3>& axes = {true, true, true});
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

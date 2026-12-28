@@ -80,7 +80,7 @@ void add_shell(std::vector<cpu::scf::native::Shell>& shells, std::vector<std::ve
     for (int cart = 0; cart < cpu::scf::n_cart_of(l); ++cart)
     {
         store.push_back({alpha, norm});
-        cpu::scf::native::Shell s;
+        cpu::scf::native::Shell s{};
         s.n_prim = 1;
         s.alpha = store.back().data();
         s.coeff = store.back().data() + 1;
@@ -113,7 +113,7 @@ struct IodineProbe
         add_shell(shells, store, 3, 1.1, ch);
     }
 
-    xt::xtensor<double, 2> u_matrix() const
+    [[nodiscard]] xt::xtensor<double, 2> u_matrix() const
     {
         const auto& table = cpu::scf::basis_data::ecp_def2();
         EcpIntegrals ints{shells, {EcpCenter{{0.0, 0.0, 0.0}, &table[53]}}};
@@ -270,7 +270,7 @@ void check_ecp_pins(const ecp_reference::Case& pin, std::initializer_list<int> p
             {
                 if (e.part != part)
                     continue;
-                double value;
+                double value = 0.0;
                 if (e.d == -1)
                     value = spherical ? sph(e.i, e.j) : matrix(e.i, e.j);
                 else if (e.d < 3)

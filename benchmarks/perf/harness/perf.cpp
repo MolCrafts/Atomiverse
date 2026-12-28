@@ -125,7 +125,7 @@ std::string host_json(int threads)
     std::string cpu;
     std::ifstream info("/proc/cpuinfo");
     for (std::string line; std::getline(info, line);)
-        if (line.rfind("model name", 0) == 0 && line.find(':') != std::string::npos)
+        if (line.starts_with("model name") && line.find(':') != std::string::npos)
         {
             cpu = line.substr(line.find(':') + 2);
             break;

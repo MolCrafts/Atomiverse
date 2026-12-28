@@ -29,13 +29,7 @@
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -53,7 +47,7 @@ struct DummyS
     double one = 1.0;
     native::ShellBlock block(const double center[3]) const
     {
-        native::ShellBlock b;
+        native::ShellBlock b{};
         b.n_prim = 1;
         b.alpha = &zero;
         b.coeff = &one;
@@ -121,7 +115,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             const int ns = 2 * b.l + 1;
             int ang[kMaxNCart][3];
             fill_cart_comps(b.l, ang);
-            RealMatrix S_blk = xt::zeros<double>({std::size_t(nc), std::size_t(nc)});
+            RealMatrix S_blk = xt::zeros<double>({static_cast<std::size_t>(nc), static_cast<std::size_t>(nc)});
             for (int i = 0; i < nc; ++i)
                 for (int k = 0; k <= i; ++k)
                 {
@@ -129,7 +123,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                     S_blk(i, k) = v;
                     S_blk(k, i) = v;
                 }
-            RealMatrix C = xt::zeros<double>({std::size_t(nc), std::size_t(ns)});
+            RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(nc), static_cast<std::size_t>(ns)});
             for (int j = 0; j < ns; ++j)
             {
                 std::vector<double> v(static_cast<std::size_t>(nc));
@@ -153,7 +147,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     const auto t_v = LogClock::now();
 
     // ── 2-center Coulomb metric V_PQ = (P|Q), spherical aux basis ─────
-    V_ = xt::zeros<double>({std::size_t(n_aux_), std::size_t(n_aux_)});
+    V_ = xt::zeros<double>({static_cast<std::size_t>(n_aux_), static_cast<std::size_t>(n_aux_)});
     for (std::size_t ip = 0; ip < aux_blocks.size(); ++ip)
     {
         const auto& P = aux_blocks[ip];
@@ -164,8 +158,9 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             const auto Qd = dummy.block(Q.center);
             std::vector<double> buf(static_cast<std::size_t>(P.n_cart * Q.n_cart), 0.0);
             native::rys_eri_block(P, Pd, Q, Qd, buf.data());
-            auto blk = xt::adapt(buf.data(), static_cast<std::size_t>(P.n_cart * Q.n_cart), xt::no_ownership(),
-                                 std::vector<std::size_t>{std::size_t(P.n_cart), std::size_t(Q.n_cart)});
+            auto blk = xt::adapt(
+                buf.data(), static_cast<std::size_t>(P.n_cart * Q.n_cart), xt::no_ownership(),
+                std::vector<std::size_t>{static_cast<std::size_t>(P.n_cart), static_cast<std::size_t>(Q.n_cart)});
             // (P.n_cart × Q.n_cart) → spherical sandwich on both sides.
             const RealMatrix sph =
                 xt::linalg::dot(xt::transpose(aux_c2s[ip]), RealMatrix(xt::linalg::dot(blk, aux_c2s[iq])));
@@ -292,7 +287,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                 indices.emplace_back(mn, bi == bj ? mn : nu * n_ao_ + mu);
             }
     }
-    RealMatrix M3 = xt::zeros<double>({indices.size(), std::size_t(n_aux_)});
+    RealMatrix M3 = xt::zeros<double>({indices.size(), static_cast<std::size_t>(n_aux_)});
 
 #pragma omp parallel for schedule(dynamic)
     for (std::ptrdiff_t ipair = 0; ipair < static_cast<std::ptrdiff_t>(pairs.size()); ++ipair)
@@ -365,11 +360,11 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
         support_.clear();
 
     // Restore contiguous symmetric slices for exchange and RI-MP2.
-    B_ = RealMatrix::from_shape({n2, std::size_t(n_aux_)});
+    B_ = RealMatrix::from_shape({n2, static_cast<std::size_t>(n_aux_)});
 #pragma omp parallel for schedule(static)
     for (int q = 0; q < n_aux_; ++q)
     {
-        double* slice = B_.data() + std::size_t(q) * n2;
+        double* slice = B_.data() + static_cast<std::size_t>(q) * n2;
         std::fill_n(slice, n2, 0.0);
         for (std::size_t r = 0; r < indices.size(); ++r)
         {
@@ -389,7 +384,7 @@ RealMatrix DensityFitting::j_fitted(const RealMatrix& P_total) const
     // and reuse the input buffer for J = B (Bᵀ p).
     RealMatrix pairs = xt::transpose(P_total);
     const int rows = n_ao_ * n_ao_;
-    RealVector gamma = RealVector::from_shape({std::size_t(n_aux_)});
+    RealVector gamma = RealVector::from_shape({static_cast<std::size_t>(n_aux_)});
     const int inc = 1;
     const double one = 1.0, zero = 0.0;
     dgemv_("T", &rows, &n_aux_, &one, B_.data(), &rows, pairs.data(), &inc, &zero, gamma.data(), &inc);
@@ -420,7 +415,7 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const
     //   gives K ±= Z Zᵀ = Σ_P T^P (T^P)ᵀ over the positive / negative
     //   column ranges i < n_pos / i ≥ n_pos.
     // Keep the half-transform near cache size for immediate reuse by SYRK.
-    constexpr std::size_t kBufferDoubles = std::size_t(1) << 18;
+    constexpr std::size_t kBufferDoubles = static_cast<std::size_t>(1) << 18;
     const std::size_t nb_block = std::min(naux, std::max<std::size_t>(1, kBufferDoubles / (n * ncol)));
     const int in = static_cast<int>(n), ic = static_cast<int>(ncol);
     const int n_neg = ic - n_pos;
@@ -458,7 +453,7 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const
                         if (first >= last)
                         {
                             for (int i = 0; i < ic; ++i)
-                                std::fill_n(S + i * std::size_t(rows) + row, width, 0.0);
+                                std::fill_n(S + i * static_cast<std::size_t>(rows) + row, width, 0.0);
                             continue;
                         }
                         linalg::internal::gemm('T', 'N', width, ic, last - first, 1.0, B + row * n + first, in,
@@ -512,7 +507,4 @@ RealMatrix DensityFitting::k_fitted_from_density(const RealMatrix& P) const
     return k_signed_(C, n_pos);
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

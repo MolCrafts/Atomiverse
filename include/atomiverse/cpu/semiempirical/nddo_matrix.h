@@ -8,11 +8,7 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief Matrix utilities for packed lower-triangle storage.
@@ -24,7 +20,7 @@ class NDDOMatrixBuilder
     /// @param n Positive matrix dimension.
     /// @param dense Already-sized n by n matrix, overwritten without allocation.
     void packed_to_dense(const std::vector<double>& packed, int n, cpu::linalg::RealMatrix& dense) const;
-    std::vector<double> dense_to_packed(const cpu::linalg::RealMatrix& dense) const;
+    [[nodiscard]] std::vector<double> dense_to_packed(const cpu::linalg::RealMatrix& dense) const;
 };
 
 /// @brief Diagonalizes a packed symmetric NDDO Fock matrix.
@@ -72,6 +68,4 @@ class NDDODiagonalizer
     std::vector<xt::blas_index_t> iwork_;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

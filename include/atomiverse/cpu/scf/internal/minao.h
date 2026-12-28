@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Check for an all-electron pack with data for each real atom.
@@ -35,6 +31,4 @@ bool minao_supported(const internal::IntegralView& integrals, int* missing_z = n
 /// @return Density matrix P in the target AO basis (column-major).
 RealMatrix build_minao_density(const internal::IntegralView& integrals);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -24,11 +24,7 @@
 #include <utility>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 namespace
@@ -175,7 +171,7 @@ BerryPolarizationResult BerryPolarization::compute(const PW& method, const cpu::
             continue;
         std::vector<Vec3> kvec;
         for (const auto& f : string_kpoints(dir))
-            kvec.push_back({static_cast<AccReal>(f[0]), static_cast<AccReal>(f[1]), static_cast<AccReal>(f[2])});
+            kvec.emplace_back(static_cast<AccReal>(f[0]), static_cast<AccReal>(f[1]), static_cast<AccReal>(f[2]));
         const auto mesh = internal::make_pw_k_mesh(ions, frame.box, method.ecut_ry, kvec);
 
         double phase_sum = 0.0;
@@ -195,6 +191,4 @@ BerryPolarizationResult BerryPolarization::compute(const PW& method, const cpu::
     return out;
 }
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

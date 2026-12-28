@@ -11,11 +11,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief SCC-DFTB3 energy (+ optional analytic nuclear forces) for H/C/N/O.
@@ -117,7 +113,7 @@ class DFTB3 : public cpu::Semiempirical
     }
 
     /// @brief Component name token `"dftb3"` (dimensionless).
-    std::string name() const override { return "dftb3"; }
+    [[nodiscard]] std::string name() const override { return "dftb3"; }
 
     /// @brief Replace the energy and gross charges, preserving forces.
     /// @param frame Atomic numbers and positions in Frame units.
@@ -149,23 +145,23 @@ class DFTB3 : public cpu::Semiempirical
 
     /// @brief Last second-order SCC double-counting term \(E^{(2)}\) in the
     ///        units of last_energy().
-    double last_e2() const { return e2_ * energy_scale_; }
+    [[nodiscard]] double last_e2() const { return e2_ * energy_scale_; }
 
     /// @brief Last third-order term \(E^{(3)}\) in the units of last_energy().
-    double last_e3() const { return e3_ * energy_scale_; }
+    [[nodiscard]] double last_e3() const { return e3_ * energy_scale_; }
 
     /// @brief SCC residual max|Δq_out − Δq_in| at exit [e]; below `scc_tol`
     ///        whenever `launch` returned (it throws otherwise).
-    double last_scc_residual() const { return scc_residual_; }
+    [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
     /// @brief SCC iterations the last solve took (dimensionless).
-    int last_scc_iterations() const { return scc_iterations_; }
+    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
 
   private:
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
-    void evaluate(Frame&, bool, bool, Runtime*);
-    double molecular(Frame&, bool, bool);
+    void evaluate(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/, Runtime* /*host*/);
+    double molecular(Frame& /*f*/, bool /*want_forces*/, bool /*accumulate*/);
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;
@@ -173,6 +169,4 @@ class DFTB3 : public cpu::Semiempirical
     bool warned_mixed_set_ = false;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

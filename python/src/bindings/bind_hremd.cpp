@@ -57,7 +57,7 @@ struct HRemdHandle
     void run(nb::object frame, int rounds)
     {
         auto ref = borrow_molpy_frame(frame);
-        const auto style = driver.units.name();
+        const auto* const style = driver.units.name();
         auto incoming = cpu::from_molpy(*ref);
         const auto source = units::has_frame_units(incoming) ? units::frame_profile(incoming) : style;
         if (owner.is_valid() &&

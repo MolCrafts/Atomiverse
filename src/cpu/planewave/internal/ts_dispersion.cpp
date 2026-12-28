@@ -89,7 +89,7 @@ TsRadial::Sample TsRadial::sample(double r) const
     if (r > cutoff)
         return {};
     const double x = r / spacing;
-    const int i = int(x);
+    const int i = static_cast<int>(x);
     return {std::lerp(table[i].rho, table[i + 1].rho, x - i), std::lerp(table[i].slope, table[i + 1].slope, x - i)};
 }
 
@@ -133,7 +133,7 @@ void visit_shell(int shell, Image image)
 TsRadial::CutoffBox TsRadial::cutoff_box(const Box& cell, const Vec3& position_bohr, const int (&dims)[3]) const
 {
     const auto pos = cell.to_fractional(position_bohr / rounded_units::angstrom_to_bohr);
-    CutoffBox box;
+    CutoffBox box{};
     for (int k = 0; k < 3; ++k)
     {
         const double x = pos[k] - std::floor(pos[k]);
@@ -141,8 +141,8 @@ TsRadial::CutoffBox TsRadial::cutoff_box(const Box& cell, const Vec3& position_b
         const double range = cutoff / (cell.face_height(k) * rounded_units::angstrom_to_bohr);
         // The box covers the whole sphere. In a cell narrower than the sphere
         // it meets a grid point once for every image of the atom in reach.
-        box.lo[k] = int(std::ceil((x - range) * dims[k]));
-        const int hi = int(std::floor((x + range) * dims[k]));
+        box.lo[k] = static_cast<int>(std::ceil((x - range) * dims[k]));
+        const int hi = static_cast<int>(std::floor((x + range) * dims[k]));
         box.width[k] = hi - box.lo[k] + 1;
     }
     return box;
@@ -190,7 +190,9 @@ TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup, double toleranc
                 for (int ix = lo[0]; ix < lo[0] + box.width[0]; ++ix)
                 {
                     const int x = fft_index(ix, nx), y = fft_index(iy, ny), z = fft_index(iz, nz);
-                    const Vec3 d = cell_ * (Vec3{double(ix) / nx, double(iy) / ny, double(iz) / nz} - site);
+                    const Vec3 d = cell_ * (Vec3{static_cast<double>(ix) / nx, static_cast<double>(iy) / ny,
+                                                 static_cast<double>(iz) / nz} -
+                                            site);
                     const double r = d.norm();
                     if (r > profile.cutoff)
                         continue;
@@ -265,7 +267,8 @@ void TsDispersion::sum_images(const PWResult& result)
                 visit_shell(shell, [&](int x, int y, int z) {
                     if (pair.a == pair.b && (x ? x : (y ? y : z)) < 0)
                         return;
-                    const auto d = pair.offset + cell_ * Vec3{double(x), double(y), double(z)};
+                    const auto d = pair.offset +
+                                   cell_ * Vec3{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)};
                     const double inv = 1 / d.norm_squared();
                     const double e = -inv * inv * inv;
                     m.energy += e;
@@ -303,7 +306,8 @@ void TsDispersion::sum_images(const PWResult& result)
             auto image = [&](int x, int y, int z) {
                 if (a == b && (x ? x : (y ? y : z)) < 0)
                     return;
-                const Vec3 d = offset + cell_ * Vec3{double(x), double(y), double(z)};
+                const Vec3 d =
+                    offset + cell_ * Vec3{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)};
                 const double r2 = d.norm_squared();
                 if (!(r2 > 0))
                     throw std::invalid_argument("PW TS: coincident atoms");
@@ -390,7 +394,7 @@ double TsDispersion::step(const PWSetup& setup, PWWorkspace& ws, PWResult& resul
         grid[i][0] = grid[i][1] = 0;
     for (int i = 0; i < ws.n_g; ++i)
     {
-        bool conjugate;
+        bool conjugate = false;
         auto& g = grid[index(i, conjugate)];
         g[0] = ws.rho_G[i].real();
         g[1] = (conjugate ? -1 : 1) * ws.rho_G[i].imag();
@@ -401,9 +405,9 @@ double TsDispersion::step(const PWSetup& setup, PWWorkspace& ws, PWResult& resul
     double integral = 0;
     for (int i = 0; i < ws.n_g; ++i)
     {
-        bool conjugate;
+        bool conjugate = false;
         const auto& g = grid[index(i, conjugate)];
-        const auto u = std::complex<AccReal>(g[0], conjugate ? -g[1] : g[1]) / AccReal(ws.nr);
+        const auto u = std::complex<AccReal>(g[0], conjugate ? -g[1] : g[1]) / static_cast<AccReal>(ws.nr);
         // PWWorkspace and the final band extraction both view this storage.
         ws.ts_local_G[i] = setup.V_loc_G[i] + u;
         integral += std::real(std::conj(ws.rho_G[i]) * u);

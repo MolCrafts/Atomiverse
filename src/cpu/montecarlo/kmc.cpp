@@ -66,7 +66,7 @@ void KMC::prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame)
         frame.meta.insert(kKineticTime, time);
 }
 
-bool KMC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt)
+bool KMC::advance_step_(cpu::Runtime& runtime, cpu::Frame& frame, BigInt /*step*/)
 {
     cpu::Runtime::DispatchScope dispatch(&runtime);
     event_rates_.clear();

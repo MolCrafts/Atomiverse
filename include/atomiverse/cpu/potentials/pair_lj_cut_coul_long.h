@@ -22,9 +22,7 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Fused `lj/cut/coul/long` with multi-type LJ and Amber specials.
@@ -38,7 +36,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
         GhostField::read_stable(kAtom_charge, "PairLJCutCoulLong"),
         GhostField::read_stable(kAtom_type, "PairLJCutCoulLong"),
     };
-    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
     /// @brief Construct from LJ type rows.
     ///
@@ -55,14 +53,14 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     ///         non-positive α / cutoff.
     PairLJCutCoulLong(std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff);
 
-    std::string name() const override { return "lj/cut/coul/long"; }
+    [[nodiscard]] std::string name() const override { return "lj/cut/coul/long"; }
     /// A pure function of the geometry (no trial-dependent state).
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
-    const LongRangeParticipant* as_long_range_participant() const override { return this; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::RealSpace, alpha_, AccReal(cut_coul_), AccReal(0)};
+        return {LongRangeRole::RealSpace, alpha_, static_cast<AccReal>(cut_coul_), static_cast<AccReal>(0)};
     }
 
     /// @brief Amber `special_bonds amber`: LJ (0,0,0.5), coul (0,0,5/6).
@@ -138,7 +136,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -167,5 +165,4 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     internal::ScreenedLJWalk walk_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

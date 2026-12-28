@@ -10,6 +10,7 @@
 /// Optional additive Grimme D3(BJ) dispersion (molecular sum, analytic forces).
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "result_units.h"
@@ -50,22 +51,7 @@
 #include "atomiverse/cpu/semiempirical/internal/scc_stages.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 
-// Complex overlap factorization and triangular solve for the Bloch basis.
-extern "C"
-{
-    void zpotrf_(const char* uplo, const int* n, std::complex<double>* a, const int* lda, int* info);
-    void zhegst_(const int* itype, const char* uplo, const int* n, std::complex<double>* a, const int* lda,
-                 const std::complex<double>* b, const int* ldb, int* info);
-    void ztrsm_(const char* side, const char* uplo, const char* transa, const char* diag, const int* m, const int* n,
-                const std::complex<double>* alpha, const std::complex<double>* a, const int* lda,
-                std::complex<double>* b, const int* ldb);
-}
-
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 namespace
 {
@@ -600,11 +586,11 @@ CplxMatrix overlap_factor_k(const CplxMatrix& S)
     for (int i = 0; i < n; ++i)
         L(i, i) -= 1e-12;
     int info = 0;
-    zpotrf_("U", &n, L.data(), &n, &info);
+    zpotrf_("U", &n, reinterpret_cast<double*>(L.data()), &n, &info);
     if (info != 0)
         throw std::runtime_error("DFTB2 multi-k: non-positive overlap eigenvalue at k");
     L = S;
-    zpotrf_("U", &n, L.data(), &n, &info);
+    zpotrf_("U", &n, reinterpret_cast<double*>(L.data()), &n, &info);
     if (info != 0)
         throw std::runtime_error("DFTB2 multi-k: overlap factorization failed");
     return L;
@@ -617,7 +603,8 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, con
     const int n = static_cast<int>(H.shape(0));
     const int itype = 1;
     int info = 0;
-    zhegst_(&itype, "U", &n, H.data(), &n, L.data(), &n, &info);
+    zhegst_(&itype, "U", &n, reinterpret_cast<double*>(H.data()), &n, reinterpret_cast<const double*>(L.data()), &n,
+            &info);
     if (info != 0)
         throw std::runtime_error("DFTB2 multi-k: Fock reduction failed");
     std::vector<double> eps;
@@ -625,7 +612,8 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, con
     linalg::eigh_hermitian(H, eps, C);
     // Solve L† C = C' as Cᵀ U† = C'ᵀ.
     const Cplx one(1, 0);
-    ztrsm_("R", "U", "C", "N", &n, &n, &one, L.data(), &n, C.data(), &n);
+    ztrsm_("R", "U", "C", "N", &n, &n, reinterpret_cast<const double*>(&one), reinterpret_cast<const double*>(L.data()),
+           &n, reinterpret_cast<double*>(C.data()), &n);
     return {std::move(eps), std::move(C)};
 }
 
@@ -635,7 +623,7 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, con
 void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ, CplxMatrix& P)
 {
     const int n = static_cast<int>(L.shape(0));
-    P.resize({n, n});
+    P = xt::empty<Cplx>({n, n});
     const Cplx two(2, 0), zero(0, 0);
     zgemm_("C", "N", &n, &n, &n_occ, reinterpret_cast<const double*>(&two), reinterpret_cast<const double*>(R.data()),
            &n, reinterpret_cast<const double*>(L.data()), &n, reinterpret_cast<const double*>(&zero),
@@ -1115,7 +1103,7 @@ void analytic_forces_restricted_kmesh(
                                 }
                             }
                         }
-                        max_imag = std::max(max_imag, std::max(std::abs(p_im), std::abs(w_im)));
+                        max_imag = std::max({max_imag, std::abs(p_im), std::abs(w_im)});
                         for (int k = 0; k < 3; ++k)
                         {
                             const double dh = dH0[k](i, j);
@@ -2675,22 +2663,18 @@ DFTB2::~DFTB2()
 }
 
 DFTB2::DFTB2(DFTB2&& other)
-    : cpu::Semiempirical(std::move(other)), cpu::Driver<ATV::scc::Phase>(std::move(other)),
-      scc_tol(std::move(other.scc_tol)), max_scc(std::move(other.max_scc)), mix_beta(std::move(other.mix_beta)),
-      sk_set(std::move(other.sk_set)), boundary(std::move(other.boundary)), ewald_cutoff(std::move(other.ewald_cutoff)),
-      ewald_accuracy(std::move(other.ewald_accuracy)), charge(std::move(other.charge)),
-      multiplicity(std::move(other.multiplicity)), electronic_temperature(other.electronic_temperature),
-      d3(std::move(other.d3)), d3_periodic(std::move(other.d3_periodic)), d3_atm(other.d3_atm),
-      d3_cutoff(std::move(other.d3_cutoff)), d3_s6(std::move(other.d3_s6)), d3_s8(std::move(other.d3_s8)),
-      d3_a1(std::move(other.d3_a1)), d3_a2(std::move(other.d3_a2)), k_mesh(std::move(other.k_mesh)),
-      k_time_reversal(std::move(other.k_time_reversal)), u_eff(std::move(other.u_eff)),
-      spin_w_ha(std::move(other.spin_w_ha)), shell_resolved_spin(std::move(other.shell_resolved_spin)),
-      workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
-      internal_energy_(other.internal_energy_), e_band_(std::move(other.e_band_)), e_scc_(std::move(other.e_scc_)),
-      e_rep_(std::move(other.e_rep_)), e_disp_(std::move(other.e_disp_)), e_u_(std::move(other.e_u_)),
-      scc_residual_(std::move(other.scc_residual_)), scc_iterations_(std::move(other.scc_iterations_)),
-      last_stress_(std::move(other.last_stress_)), stress_scale_(other.stress_scale_),
-      last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+    : cpu::Semiempirical(std::move(other)), cpu::Driver<ATV::scc::Phase>(std::move(other)), scc_tol(other.scc_tol),
+      max_scc(other.max_scc), mix_beta(other.mix_beta), sk_set(other.sk_set), boundary(other.boundary),
+      ewald_cutoff(other.ewald_cutoff), ewald_accuracy(other.ewald_accuracy), charge(other.charge),
+      multiplicity(other.multiplicity), electronic_temperature(other.electronic_temperature), d3(other.d3),
+      d3_periodic(other.d3_periodic), d3_atm(other.d3_atm), d3_cutoff(other.d3_cutoff), d3_s6(other.d3_s6),
+      d3_s8(other.d3_s8), d3_a1(other.d3_a1), d3_a2(other.d3_a2), k_mesh(other.k_mesh),
+      k_time_reversal(other.k_time_reversal), u_eff(other.u_eff), spin_w_ha(std::move(other.spin_w_ha)),
+      shell_resolved_spin(other.shell_resolved_spin), workspace_(std::move(other.workspace_)),
+      occupations_(std::move(other.occupations_)), entropy_(other.entropy_), internal_energy_(other.internal_energy_),
+      e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_),
+      scc_residual_(other.scc_residual_), scc_iterations_(other.scc_iterations_), last_stress_(other.last_stress_),
+      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }
@@ -3089,7 +3073,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress, bool his
                 fx[a] = fy[a] = fz[a] = 0;
             }
             const int mesh[3] = {1, 1, 1};
-            auto e_total_at = [&]() {
+            auto e_total_at = [&] {
                 std::vector<double> dq, spin;
                 std::array<double, 6> st{};
                 double res = 0;
@@ -3256,8 +3240,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress, bool his
         if (warm)
         {
             // Kolafa corrector, depth = K + 2. Blend directly into the ring.
-            const double scf = double(depth) / (2 * depth - 1);
-            const double pred = double(depth - 1) / (2 * depth - 1);
+            const double scf = static_cast<double>(depth) / (2 * depth - 1);
+            const double pred = static_cast<double>(depth - 1) / (2 * depth - 1);
             for (std::size_t i = 0; i < size; ++i)
                 dest[i] = scf * w.accepted[i] + pred * w.prediction[i];
         }
@@ -3282,10 +3266,6 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress, bool his
 // Slater-Koster / gamma / SCC machinery above is REUSED (anonymous-namespace
 // names stay visible for the rest of the TU) rather than extracted into
 // one-shot helpers or duplicated in a second method.
-
-extern "C" void dsyevr_(const char*, const char*, const char*, const int*, double*, const int*, const double*,
-                        const double*, const int*, const int*, const double*, int*, double*, double*, const int*, int*,
-                        double*, const int*, int*, const int*, int*);
 
 internal::CasidaRoots::CasidaRoots(const TdDftbResult& response, int n_states)
 {
@@ -3556,6 +3536,4 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     return out;
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

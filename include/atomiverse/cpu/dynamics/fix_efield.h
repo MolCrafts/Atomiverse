@@ -12,11 +12,7 @@
 #include "atomiverse/cpu/component/bias.h"
 #include "atomiverse/cpu/component/curvature_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Apply a uniform electric field to charged atoms (run units).
@@ -101,6 +97,4 @@ class FixEfield : public cpu::Bias, public cpu::ExternalDrive
     double last_u_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

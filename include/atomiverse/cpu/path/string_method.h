@@ -7,11 +7,7 @@
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 /// @brief Simplified string method with fixed endpoints and uniform Cartesian arc spacing.
@@ -86,6 +82,4 @@ class StringMethod : private internal::StaticForces
     bool ready_ = false;
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

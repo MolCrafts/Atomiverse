@@ -39,11 +39,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace
 {
@@ -58,8 +54,8 @@ xt::xtensor<double, 4> mp2_t2_(const xt::xtensor<double, 4>& ovvo, const RealVec
 {
     const int nocc = static_cast<int>(ovvo.shape(0));
     const int nvir = static_cast<int>(ovvo.shape(1));
-    auto t2 = xt::xtensor<double, 4>::from_shape(
-        {std::size_t(nocc), std::size_t(nocc), std::size_t(nvir), std::size_t(nvir)});
+    auto t2 = xt::xtensor<double, 4>::from_shape({static_cast<std::size_t>(nocc), static_cast<std::size_t>(nocc),
+                                                  static_cast<std::size_t>(nvir), static_cast<std::size_t>(nvir)});
     for (int i = 0; i < nocc; ++i)
     {
         for (int j = 0; j < nocc; ++j)
@@ -554,7 +550,7 @@ std::vector<double> davidson_adc_(const xt::xtensor<double, 2>& Mss, const MoBlo
     }
 
     std::vector<std::vector<double>> W; // M V
-    auto orthonormalize_last = [&]() {
+    auto orthonormalize_last = [&] {
         // On restart, apply the same basis change to the cached images.
         const bool has_image = W.size() == V.size();
         auto& v = V.back();
@@ -835,7 +831,7 @@ xt::xtensor<double, 2> compute_mij_ip_(const xt::xtensor<double, 4>& t2, const x
     // Keep the two exchange permutations distinct so that the skew check
     // in ip_adc_roots still sees any asymmetry in the input integrals.
     const int width = nocc * nvir;
-    const std::array panel{std::size_t(core), std::size_t(width)};
+    const std::array panel{static_cast<std::size_t>(core), static_cast<std::size_t>(width)};
     auto direct = xt::xtensor<double, 2>::from_shape(panel);
     auto exchange = xt::xtensor<double, 2>::from_shape(panel);
     auto v = xt::xtensor<double, 2>::from_shape(panel);
@@ -912,7 +908,7 @@ std::vector<double> internal::ip_adc_roots(ATV::scf::internal::IpAdcSpace space,
     };
     // Compare ~50 Schur evaluations per root (d*c² each) with a dense
     // eigensolve (d³). At most c eigenvalues can lie below the first pole.
-    if (count > c || 50.0 * count * c * c >= double(d) * d)
+    if (count > c || 50.0 * count * c * c >= static_cast<double>(d) * d)
         return dense();
 
     // The two contractions in M are transposes up to roundoff. Do not
@@ -1103,6 +1099,4 @@ EAADC2Result ADC<Method>::ea_adc2(int n_states) const
 
 template class ADC<RHF>;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

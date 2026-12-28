@@ -158,7 +158,7 @@ struct Model
             g.kvec = {.11, -.07, .03};
         c = wave(g);
     }
-    FrozenBandView orbitals() const { return {c, occupations, .73}; }
+    [[nodiscard]] FrozenBandView orbitals() const { return {c, occupations, .73}; }
 };
 // Term index: 0 kinetic, 1 Hartree, 2 local, 3 nonlocal.
 constexpr int kOpKinetic = 0, kOpHartree = 1, kOpLocal = 2, kOpNonlocal = 3;
@@ -308,7 +308,7 @@ TEST(FrozenOperatorVirial, KineticFrozenVirialKeepsSignedOccupations)
         const auto full = kinetic_frozen_virial(model.g, model.orbitals());
         auto clipped = model.occupations;
         for (auto& f : clipped)
-            f = std::max(f, AccReal(0));
+            f = std::max(f, static_cast<AccReal>(0));
         const FrozenBandView positive{model.c, clipped, .73};
         EXPECT_GT(std::abs(kinetic_frozen_virial(model.g, positive).energy_ha - full.energy_ha), 1e-4);
     }
@@ -331,7 +331,7 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialKeepsCompleteCouplingAndSignedOcc
             1e-5);
         auto clipped = model.occupations;
         for (auto& f : clipped)
-            f = std::max(f, AccReal(0));
+            f = std::max(f, static_cast<AccReal>(0));
         const FrozenBandView positive{model.c, clipped, .73};
         EXPECT_GT(std::abs(nonlocal_frozen_virial(model.d, model.g, model.atoms, positive, model.volume).energy_ha -
                            full.energy_ha),

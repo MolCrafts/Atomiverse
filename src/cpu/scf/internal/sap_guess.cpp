@@ -10,13 +10,7 @@
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/internal/sap_data.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 SapGuess::SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T,
@@ -81,7 +75,4 @@ SapGuess::SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T
     F = T + V;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

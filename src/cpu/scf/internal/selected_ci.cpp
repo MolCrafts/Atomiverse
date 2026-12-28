@@ -40,7 +40,7 @@ SelectedSpace::SelectedSpace(const SelectedCI& method, const xt::xtensor<double,
     coefficients.push_back(1);
     residual.resize(size);
     diag.resize(size);
-    basis.resize(std::size_t(size) * width);
+    basis.resize(static_cast<std::size_t>(size) * width);
     images.resize(basis.size());
     projected.resize(width * width);
     ritz.resize(width * width);
@@ -68,11 +68,11 @@ void SelectedSpace::select(Spin& spin, int stride, int count, int step)
     auto compact = [&] {
         std::sort(candidates.begin(), candidates.end());
         candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
-        if (candidates.size() > std::size_t(capacity))
+        if (candidates.size() > static_cast<std::size_t>(capacity))
             throw std::length_error("SelectedCI: increase max_strings");
     };
     auto add = [&](Mask s) {
-        if (candidates.size() == std::size_t(2 * capacity))
+        if (candidates.size() == static_cast<std::size_t>(2 * capacity))
             compact();
         candidates.push_back(s);
     };
@@ -260,8 +260,8 @@ void SelectedSpace::solve(double tolerance)
     double previous = 0;
     for (int iteration = 0; iteration < options.max_cycle; ++iteration)
     {
-        double* v = basis.data() + std::size_t(k) * size;
-        double* hv = images.data() + std::size_t(k) * size;
+        double* v = basis.data() + static_cast<std::size_t>(k) * size;
+        double* hv = images.data() + static_cast<std::size_t>(k) * size;
         if (k == 0)
             std::copy(coefficients.begin(), coefficients.end(), v);
         const double length = cblas_dnrm2(size, v, 1);
@@ -297,7 +297,7 @@ void SelectedSpace::solve(double tolerance)
         for (int pass = 0; pass < 2; ++pass)
             for (int j = 0; j < m; ++j)
             {
-                const double* q = basis.data() + std::size_t(j) * size;
+                const double* q = basis.data() + static_cast<std::size_t>(j) * size;
                 cblas_daxpy(size, -cblas_ddot(size, q, 1, residual.data(), 1), q, 1, residual.data(), 1);
             }
         if (cblas_dnrm2(size, residual.data(), 1) < 1e-14)
@@ -328,8 +328,8 @@ class SelectionStep : public Component
         : space(s), options(method), full(count), tolerance(method.start_tol)
     {
     }
-    std::string name() const override { return "ci_solve"; }
-    void launch(const LaunchContext&) override
+    [[nodiscard]] std::string name() const override { return "ci_solve"; }
+    void launch(const LaunchContext& /*ctx*/) override
     {
         const double previous = space.energy;
         tolerance = std::max(tolerance * options.tol_decay_rate, 100 * options.tol);
@@ -345,8 +345,8 @@ class SelectionCheck : public Criterion
 
   public:
     explicit SelectionCheck(SelectionStep& s) : step(s) {}
-    std::string name() const override { return "ci_select"; }
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "ci_select"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     void launch(const LaunchContext& ctx) override
     {
         auto& space = step.space;
@@ -366,7 +366,7 @@ class SelectionLoop : public Driver<Phase>
 {
     bool uses_electronic_frame() const override { return true; }
     void validate_components() const override {}
-    bool phase_wants_forces(Phase) const override { return false; }
+    bool phase_wants_forces(Phase /*unused*/) const override { return false; }
 
   public:
     SelectionLoop(SelectionStep& step, SelectionCheck& check)

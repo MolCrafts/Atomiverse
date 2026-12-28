@@ -7,11 +7,7 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Spin contamination <S^2> - S(S+1) (zero for a pure spin state); a
@@ -28,6 +24,4 @@ inline double compute_spin_contamination(const RealMatrix& C_alpha, const RealMa
     return static_cast<double>(n_beta) - xt::sum(O * O)();
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

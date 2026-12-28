@@ -142,7 +142,7 @@ class LJTypeTable
 
     /// @brief Global LJ cutoff given at construction.
     /// @return Cutoff [Å].
-    double cutoff() const { return cutoff_; }
+    [[nodiscard]] double cutoff() const { return cutoff_; }
 
     /// @brief Largest LJ or r⁻⁴ cutoff any pair can reach.
     ///
@@ -150,15 +150,15 @@ class LJTypeTable
     /// is attained on a row. Known before `build`, so a style can report its
     /// neighbor cutoff at construction.
     /// @return Cutoff [Å].
-    double max_cutoff() const;
+    [[nodiscard]] double max_cutoff() const;
 
     /// @brief One past the largest type any row names.
     /// @return Type count [dimensionless].
-    int named_types() const;
+    [[nodiscard]] int named_types() const;
 
     /// @brief Whether any r⁻⁴ row is present.
     /// @return True when the r⁻⁴ term is active.
-    bool has_r4() const { return !r4_.empty(); }
+    [[nodiscard]] bool has_r4() const { return !r4_.empty(); }
 
     /// @brief Resolve every ordered pair of `max(n_types, named_types())`
     ///        types.
@@ -168,7 +168,7 @@ class LJTypeTable
 
     /// @brief Number of types the last `build` covered.
     /// @return Type count; 0 before `build`.
-    int n_types() const { return n_types_; }
+    [[nodiscard]] int n_types() const { return n_types_; }
 
     /// @brief Resolved coefficients of (i, j) after `build`.
     /// @param i First type, 0 ≤ i < n_types().
@@ -178,13 +178,13 @@ class LJTypeTable
 
     /// @brief Row-major n_types() × n_types() pair records after `build`.
     /// @return The flattened table.
-    const std::vector<LJPairCoeff>& pairs() const { return pairs_; }
+    [[nodiscard]] const std::vector<LJPairCoeff>& pairs() const { return pairs_; }
 
     /// @brief Whether the built table is pure Lorentz–Berthelot on the
     ///        diagonals with every interacting pair at the global cutoff and
     ///        no r⁻⁴ term — the condition for per-atom (σ/2, 2√ε) kernels.
     /// @return True when such a per-atom form reproduces every pair.
-    bool lorentz_berthelot_uniform() const;
+    [[nodiscard]] bool lorentz_berthelot_uniform() const;
 
     /// @brief LJ tail prefactors of the built table over global type counts
     ///        (sum over type pairs, each pair at its own LJ cutoff; the r⁻⁴
@@ -192,7 +192,7 @@ class LJTypeTable
     /// @param counts Global atom count of each type, `counts.size()` ≥
     ///        n_types() [dimensionless]; types past the table have no LJ.
     /// @return Energy and virial prefactors [eV·Å³].
-    LJTail tail(const std::vector<double>& counts) const;
+    [[nodiscard]] LJTail tail(const std::vector<double>& counts) const;
 
   protected:
     // The row inventory and ordered-pair traversal are common to LJ forms.

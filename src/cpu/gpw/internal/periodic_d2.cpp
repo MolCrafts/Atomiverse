@@ -33,14 +33,14 @@ D2Geometry::D2Geometry(const Frame& frame, double cutoff_bohr, double epsilon)
         const double m = std::ceil(cutoff / lengths[a]);
         if (!(m > 0 && (2 * m + 1) * count < std::numeric_limits<int>::max() / 2))
             throw std::length_error("GPW D2: image bounds exceeded");
-        bound[a] = int(m);
+        bound[a] = static_cast<int>(m);
         count *= 2 * bound[a] + 1;
     }
     shifts.reserve(count / 2 + 1);
     for (int x = 0; x <= bound[0]; ++x)
         for (int y = x ? -bound[1] : 0; y <= bound[1]; ++y)
             for (int z = x || y ? -bound[2] : 0; z <= bound[2]; ++z)
-                shifts.push_back({x * lengths[0], y * lengths[1], z * lengths[2]});
+                shifts.emplace_back(x * lengths[0], y * lengths[1], z * lengths[2]);
 }
 
 D2Images::D2Images(const Frame& frame, double cutoff)
@@ -69,8 +69,8 @@ D2Images::D2Images(const Frame& frame, double cutoff)
         throw std::length_error("GPW D2: too many image rows");
     Frame images(n);
     images.box = Box::orthorhombic(lengths[0], lengths[1], lengths[2]);
-    images.grow(int(rows.size()));
-    images.set_nghost(int(rows.size()) - n);
+    images.grow(static_cast<int>(rows.size()));
+    images.set_nghost(static_cast<int>(rows.size()) - n);
     auto x = images.span(kAtom_x);
     auto y = images.span(kAtom_y);
     auto z = images.span(kAtom_z);
@@ -93,8 +93,9 @@ void validate_d2(const pw::internal::DispersionTerm& term)
     // Finite atomic units can still overflow the electronic Frame.
     const auto finite_ev = [](double x) { return std::isfinite(x * units::kHartreeInEv); };
     const auto finite_force = [](const auto& row) {
-        return std::all_of(row.begin(), row.end(),
-                           [](double x) { return std::isfinite(AccReal(x * units::kHartreePerBohrInEvPerAngstrom)); });
+        return std::all_of(row.begin(), row.end(), [](double x) {
+            return std::isfinite(static_cast<AccReal>(x * units::kHartreePerBohrInEvPerAngstrom));
+        });
     };
     if (!finite_ev(term.energy_ha) || !std::all_of(term.virial_ha.begin(), term.virial_ha.end(), finite_ev) ||
         !std::all_of(term.forces_ha_bohr.begin(), term.forces_ha_bohr.end(), finite_force))

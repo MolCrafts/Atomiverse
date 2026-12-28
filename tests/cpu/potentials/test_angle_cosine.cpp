@@ -33,7 +33,7 @@ Triple triple(double theta, double r1, double r2)
     // Orthonormal in-plane basis u, w (not aligned with the axes).
     const Vec u = {0.6, 0.0, 0.8};
     const Vec w = {0.0, 1.0, 0.0};
-    Triple t;
+    Triple t{};
     t.rj = rj;
     for (int d = 0; d < 3; ++d)
     {

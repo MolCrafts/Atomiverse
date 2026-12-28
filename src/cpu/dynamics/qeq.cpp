@@ -19,11 +19,7 @@
 #include <string>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -205,7 +201,7 @@ void QEq::launch(const LaunchContext& ctx)
     ChargePacker::forward(ctx);
 }
 
-void QEq::destroy(const DestroyContext&)
+void QEq::destroy(const DestroyContext& /*ctx*/)
 {
     // Keep the last charges and objective readable after teardown.
     factor_.clear();
@@ -264,8 +260,7 @@ void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor, uni
         factor[row + i] = eta_i_[i];
         for (int j = 0; j < i; ++j)
         {
-            factor[row + j] =
-                coupling(box, x[j] - double(x[i]), y[j] - double(y[i]), z[j] - double(z[i]), length, rc_sq, coulomb_);
+            factor[row + j] = coupling(box, x[j] - (x[i]), y[j] - (y[i]), z[j] - (z[i]), length, rc_sq, coulomb_);
         }
     }
     cholesky_factor(n, factor);
@@ -287,7 +282,7 @@ bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length)
     const int limit = static_cast<int>(std::cbrt(4. * n));
     if (limit <= 3)
         return false;
-    std::array<int, 3> bins;
+    std::array<int, 3> bins{};
     for (int d = 0; d < 3; ++d)
     {
         const double reach = length(box.face_height(d)) / cutoff;
@@ -325,8 +320,8 @@ bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length)
                 for (auto c : neighbor[2])
                     for (int j = head[a + b + c]; j >= 0; j = next[j])
                     {
-                        const double w = coupling(box, x[j] - double(x[i]), y[j] - double(y[i]), z[j] - double(z[i]),
-                                                  length, cutoff * cutoff, coulomb_);
+                        const double w = coupling(box, x[j] - (x[i]), y[j] - (y[i]), z[j] - (z[i]), length,
+                                                  cutoff * cutoff, coulomb_);
                         if (!w)
                             continue;
                         row_sum[i] += w;
@@ -514,6 +509,4 @@ void QEq::write_(cpu::Frame& frame, units::Conversion restore)
         charge[i] = restore(q_[static_cast<std::size_t>(i)]);
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

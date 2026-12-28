@@ -33,9 +33,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/vec3.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Simulation cell with cached inverse and ortho fast-path scalars.
@@ -63,7 +61,7 @@ class Box
 
     /// @brief Boundary flags in lattice order.
     /// @return True for each axis with periodic images.
-    const std::array<bool, 3>& periodic() const noexcept { return periodic_; }
+    [[nodiscard]] const std::array<bool, 3>& periodic() const noexcept { return periodic_; }
 
     Box(const Box&) noexcept = default;
     Box(Box&&) noexcept = default;
@@ -94,11 +92,11 @@ class Box
     /// @brief Diagonal cell entry along Cartesian axis `d`.
     /// @param d Axis index in `[0, 2]`.
     /// @return Diagonal cell entry `cell(d, d)` [Angstrom].
-    [[gnu::always_inline]] inline double length(int d) const noexcept { return cell_(d, d); }
+    [[nodiscard]] [[gnu::always_inline]] double length(int d) const noexcept { return cell_(d, d); }
 
     /// @brief Cell volume (determinant for triclinic, product of edges for ortho).
     /// @return Volume [Angstrom^3].
-    [[gnu::always_inline]] inline double volume() const noexcept
+    [[nodiscard]] [[gnu::always_inline]] double volume() const noexcept
     {
         if (ortho_)
         {
@@ -114,12 +112,12 @@ class Box
 
     /// @brief Whether the cell uses the positive diagonal fast path (or is absent).
     /// @return `true` for a positive diagonal or absent cell; otherwise `false`.
-    [[gnu::always_inline]] inline bool is_orthorhombic() const noexcept { return ortho_; }
+    [[nodiscard]] [[gnu::always_inline]] bool is_orthorhombic() const noexcept { return ortho_; }
 
     /// @brief Convert Cartesian coordinates to fractional lattice coordinates.
     /// @param r Cartesian position or displacement [Angstrom].
     /// @return Dimensionless fractional coordinates; zero for an absent cell.
-    Vec3 to_fractional(const Vec3& r) const noexcept
+    [[nodiscard]] Vec3 to_fractional(const Vec3& r) const noexcept
     {
         if (ortho_)
             return {r[0] * inv_lx_, r[1] * inv_ly_, r[2] * inv_lz_};
@@ -128,7 +126,7 @@ class Box
     /// @brief Convert fractional lattice coordinates to Cartesian coordinates.
     /// @param s Dimensionless fractional position or displacement.
     /// @return Cartesian coordinates [Angstrom].
-    Vec3 to_cartesian(const Vec3& s) const noexcept
+    [[nodiscard]] Vec3 to_cartesian(const Vec3& s) const noexcept
     {
         if (ortho_)
             return {s[0] * cell_(0, 0), s[1] * cell_(1, 1), s[2] * cell_(2, 2)};
@@ -140,19 +138,19 @@ class Box
     /// fractional units along that lattice direction.
     /// @param d Lattice direction in `[0, 2]`.
     /// @return Face separation [Angstrom].
-    double face_height(int d) const noexcept { return face_heights_[d]; }
+    [[nodiscard]] double face_height(int d) const noexcept { return face_heights_[d]; }
 
     /// @brief Cartesian bounds of a fractional parallelepiped, including tilt.
     /// Derived from the eight corners.
     /// @param lo Lower fractional bounds (dimensionless).
     /// @param hi Upper fractional bounds (dimensionless).
     /// @return Cartesian lower and upper bounds [Angstrom].
-    std::pair<Vec3, Vec3> cartesian_bounds(const Vec3& lo, const Vec3& hi) const noexcept;
+    [[nodiscard]] std::pair<Vec3, Vec3> cartesian_bounds(const Vec3& lo, const Vec3& hi) const noexcept;
 
     /// @brief Nearest periodic Cartesian displacement, for any lattice image.
     /// At a geometric tie, rounding can affect which image is returned.
     /// An absent cell leaves d unchanged.
-    [[gnu::always_inline]] inline void min_image(double& dx, double& dy, double& dz) const noexcept
+    [[gnu::always_inline]] void min_image(double& dx, double& dy, double& dz) const noexcept
     {
         if (ortho_ && periodic_[0] && periodic_[1] && periodic_[2])
         {
@@ -188,7 +186,7 @@ class Box
     /// @param d Axis index in `[0, 2]`.
     /// @return On a periodic axis, `q` shifted by a multiple of `L_d` into
     ///         `[0, L_d)`. On an open axis, `q` is unchanged even if `L_d > 0`.
-    [[gnu::always_inline]] inline double wrap_axis(double q, int d) const noexcept
+    [[nodiscard]] [[gnu::always_inline]] double wrap_axis(double q, int d) const noexcept
     {
         const double L = cell_(d, d);
         if (!periodic_[d])
@@ -222,7 +220,7 @@ class Box
     ///        Pass `nullptr` only for a scratch copy that is not atom state
     ///        (binning, a solver-private coordinate set); wrapping a Frame
     ///        row without its image corrupts every unwrapped consumer.
-    [[gnu::always_inline]] inline void wrap_into(double& x, double& y, double& z, ImageInt* image) const noexcept
+    [[gnu::always_inline]] void wrap_into(double& x, double& y, double& z, ImageInt* image) const noexcept
     {
         const double x0 = x, y0 = y, z0 = z;
         if (ortho_)
@@ -302,20 +300,23 @@ class Box
 
     /// @brief Read-only access to the cell matrix.
     /// @return Reference to the underlying `Mat3` cell [Angstrom].
-    [[gnu::always_inline]] inline const Mat3& cell() const noexcept { return cell_; }
+    [[nodiscard]] [[gnu::always_inline]] const Mat3& cell() const noexcept { return cell_; }
 
     /// @brief Read-only access to the cached inverse cell matrix.
     /// @return Reference to `cell^{-1}` [Angstrom^{-1}].
-    [[gnu::always_inline]] inline const Mat3& inv_cell() const noexcept { return inv_cell_; }
+    [[nodiscard]] [[gnu::always_inline]] const Mat3& inv_cell() const noexcept { return inv_cell_; }
 
     // ── Derived geometry (cold; returns a small value) ──────────────────
 
     /// @brief Reciprocal lattice `2*pi * (cell^{-1})^T`.
     /// @return Reciprocal cell matrix [Angstrom^{-1}] (columns are reciprocal lattice vectors).
-    Mat3 recip_cell() const noexcept { return inv_cell_.transpose() * AccReal(2.0 * units::pi); }
+    [[nodiscard]] Mat3 recip_cell() const noexcept
+    {
+        return inv_cell_.transpose() * static_cast<AccReal>(2.0 * units::pi);
+    }
 
     /// @brief Euclidean lengths of the three lattice vectors (cell columns).
-    Vec3 lengths() const noexcept
+    [[nodiscard]] Vec3 lengths() const noexcept
     {
         return {std::hypot(cell_(0, 0), cell_(1, 0), cell_(2, 0)), std::hypot(cell_(0, 1), cell_(1, 1), cell_(2, 1)),
                 std::hypot(cell_(0, 2), cell_(1, 2), cell_(2, 2))};
@@ -326,7 +327,7 @@ class Box
     /// Every explicit mutation and assignment advances the destination Box's
     /// revision.  Cell-dependent components compare this scalar rather than
     /// duplicating nine-entry cell snapshots and equality policies.
-    [[gnu::always_inline]] inline std::uint64_t revision() const noexcept { return revision_; }
+    [[nodiscard]] [[gnu::always_inline]] std::uint64_t revision() const noexcept { return revision_; }
 
   private:
     Mat3 cell_{};
@@ -345,5 +346,4 @@ class Box
     void bump_revision_() noexcept { ++revision_; }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

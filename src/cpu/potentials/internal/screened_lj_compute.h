@@ -47,9 +47,9 @@ struct LJCoulLongKernel
         std::size_t ti_base;
     };
 
-    double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
 
-    Row row(int i) const
+    [[nodiscard]] Row row(int i) const
     {
         return {qqr2e * q[i], static_cast<std::size_t>(type[i]) * static_cast<std::size_t>(ntypes)};
     }

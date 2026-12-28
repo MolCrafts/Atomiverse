@@ -19,9 +19,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 /// @brief A 4-atom PE-like fragment (one bond 0-1, one angle 0-1-2, one
@@ -90,5 +88,4 @@ void expect_energy_booked_to_term(Component& component, const Key& term)
     EXPECT_NE(frame.meta.get(term), 0.0);
 }
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

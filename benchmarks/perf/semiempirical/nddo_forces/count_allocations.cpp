@@ -93,7 +93,7 @@ void* operator new[](std::size_t n, std::align_val_t a)
 {
     return allocation_count::allocate(n, static_cast<std::size_t>(a));
 }
-void* operator new(std::size_t n, const std::nothrow_t&) noexcept
+void* operator new(std::size_t n, const std::nothrow_t& /*unused*/) noexcept
 {
     try
     {
@@ -104,7 +104,7 @@ void* operator new(std::size_t n, const std::nothrow_t&) noexcept
         return nullptr;
     }
 }
-void* operator new[](std::size_t n, const std::nothrow_t&) noexcept
+void* operator new[](std::size_t n, const std::nothrow_t& /*unused*/) noexcept
 {
     try
     {
@@ -115,7 +115,7 @@ void* operator new[](std::size_t n, const std::nothrow_t&) noexcept
         return nullptr;
     }
 }
-void* operator new(std::size_t n, std::align_val_t a, const std::nothrow_t&) noexcept
+void* operator new(std::size_t n, std::align_val_t a, const std::nothrow_t& /*unused*/) noexcept
 {
     try
     {
@@ -126,7 +126,7 @@ void* operator new(std::size_t n, std::align_val_t a, const std::nothrow_t&) noe
         return nullptr;
     }
 }
-void* operator new[](std::size_t n, std::align_val_t a, const std::nothrow_t&) noexcept
+void* operator new[](std::size_t n, std::align_val_t a, const std::nothrow_t& /*unused*/) noexcept
 {
     try
     {
@@ -139,16 +139,19 @@ void* operator new[](std::size_t n, std::align_val_t a, const std::nothrow_t&) n
 }
 void operator delete(void* p) noexcept { std::free(p); }
 void operator delete[](void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
-void operator delete(void* p, std::align_val_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::align_val_t) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
-void operator delete[](void* p, std::size_t, std::align_val_t) noexcept { std::free(p); }
-void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
-void operator delete[](void* p, const std::nothrow_t&) noexcept { std::free(p); }
-void operator delete(void* p, std::align_val_t, const std::nothrow_t&) noexcept { std::free(p); }
-void operator delete[](void* p, std::align_val_t, const std::nothrow_t&) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t /*unused*/) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t /*unused*/) noexcept { std::free(p); }
+void operator delete(void* p, std::align_val_t /*unused*/) noexcept { std::free(p); }
+void operator delete[](void* p, std::align_val_t /*unused*/) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t /*unused*/, std::align_val_t /*unused*/) noexcept { std::free(p); }
+void operator delete[](void* p, std::size_t /*unused*/, std::align_val_t /*unused*/) noexcept { std::free(p); }
+void operator delete(void* p, const std::nothrow_t& /*unused*/) noexcept { std::free(p); }
+void operator delete[](void* p, const std::nothrow_t& /*unused*/) noexcept { std::free(p); }
+void operator delete(void* p, std::align_val_t /*unused*/, const std::nothrow_t& /*unused*/) noexcept { std::free(p); }
+void operator delete[](void* p, std::align_val_t /*unused*/, const std::nothrow_t& /*unused*/) noexcept
+{
+    std::free(p);
+}
 
 namespace
 {

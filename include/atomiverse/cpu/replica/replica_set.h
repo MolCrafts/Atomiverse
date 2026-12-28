@@ -31,9 +31,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/replica/replica_expansion.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief The band: N replicas expanded from one Frame, plus their collective status.
@@ -55,16 +53,16 @@ class ReplicaSet
     }
 
     /// @brief Number of replicas.
-    int size() const { return static_cast<int>(replicas_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(replicas_.size()); }
 
     /// @brief Mutable access to replica `i`'s Frame (the driver sets it as the
     ///        backend's active frame; coupling components read their neighbours).
     cpu::Frame& frame(int i) { return replicas_[i].frame; }
-    const cpu::Frame& frame(int i) const { return replicas_[i].frame; }
+    [[nodiscard]] const cpu::Frame& frame(int i) const { return replicas_[i].frame; }
 
     /// @brief The expansion-assigned scalar for replica `i` (NEB: path coordinate;
     ///        REMD: temperature; PIMD: bead index). @see cpu::Replica::parameter
-    double parameter(int i) const { return replicas_[i].parameter; }
+    [[nodiscard]] double parameter(int i) const { return replicas_[i].parameter; }
 
     /// @brief Record whether replica `i` has met its stopping criterion.
     ///
@@ -85,7 +83,7 @@ class ReplicaSet
     /// neighbours. A metric is something you measure; a verdict is something you decide,
     /// and those are different jobs. @see cpu::AllReplicasConverged
     /// @return Converged fraction in [0,1] (dimensionless).
-    double converged_fraction() const
+    [[nodiscard]] double converged_fraction() const
     {
         if (converged_.empty())
             return 0.0;
@@ -104,5 +102,4 @@ class ReplicaSet
     std::vector<bool> converged_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

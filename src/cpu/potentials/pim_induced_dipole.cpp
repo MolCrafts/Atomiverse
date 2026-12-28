@@ -11,9 +11,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/potentials/internal/pim.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 using potentials::internal::pim_damping;
 
@@ -294,5 +292,4 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

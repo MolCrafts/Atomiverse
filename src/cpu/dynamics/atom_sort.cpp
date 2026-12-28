@@ -10,11 +10,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 bool sort_owned_atoms(Frame& f, int n_local, double binsize)
@@ -173,6 +169,4 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize)
     return true;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

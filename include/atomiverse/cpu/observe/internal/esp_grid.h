@@ -100,7 +100,7 @@ inline int mk_count(double density, double r)
     const double count = std::ceil(density * 4.0 * kPi * r * r);
     if (!std::isfinite(count) || count > std::numeric_limits<int>::max())
         throw std::invalid_argument("MK grid exceeds index range");
-    return count > 0 ? int(count) : 0;
+    return count > 0 ? static_cast<int>(count) : 0;
 }
 struct MkDirection
 {

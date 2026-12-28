@@ -30,11 +30,7 @@
 #include "atomiverse/cpu/component/path_coupling.h"
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 /// @brief The NEB force: project out, spring back, and let one image climb.
@@ -78,10 +74,10 @@ class NebCoupling : public cpu::PathCoupling
     {
     }
 
-    std::string name() const override { return "neb_coupling"; }
+    [[nodiscard]] std::string name() const override { return "neb_coupling"; }
     /* role via Potential/kind base */
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::path::Phase::couple, 0)};
     }
@@ -91,7 +87,7 @@ class NebCoupling : public cpu::PathCoupling
 
     /// @brief Index of the climbing image in the most recent iteration (-1 if not
     ///        climbing yet). The saddle, once converged.
-    int climbing_image() const { return climb_idx_; }
+    [[nodiscard]] int climbing_image() const { return climb_idx_; }
 
   private:
     friend class EvaluatedBand;
@@ -129,10 +125,10 @@ class BandLBFGS : public cpu::Optimizer
     {
     }
 
-    std::string name() const override { return "band_lbfgs"; }
+    [[nodiscard]] std::string name() const override { return "band_lbfgs"; }
     /* role via Optimizer base */
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::path::Phase::search_direction, 0),
                 ATV::make_binding(ATV::path::Phase::convergence_check, 0)};
@@ -142,7 +138,7 @@ class BandLBFGS : public cpu::Optimizer
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Largest NEB-force magnitude over the interior images [eV/Å].
-    double max_force() const { return max_force_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
 
   private:
     friend class EvaluatedBand;
@@ -158,6 +154,4 @@ class BandLBFGS : public cpu::Optimizer
     double max_force_ = 0.0;
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

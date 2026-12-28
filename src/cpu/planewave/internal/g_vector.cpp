@@ -8,13 +8,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const Vec3& k, int max_points)
@@ -24,7 +18,7 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
     Vec3 b1{recip(0, 1), recip(1, 1), recip(2, 1)};
     Vec3 b2{recip(0, 2), recip(1, 2), recip(2, 2)};
 
-    AccReal gmax = std::sqrt(AccReal(2) * ecut);
+    AccReal gmax = std::sqrt(static_cast<AccReal>(2) * ecut);
     constexpr auto limit = std::numeric_limits<int>::max();
     AccReal points = 1;
     for (const auto& b : {b0, b1, b2})
@@ -52,7 +46,7 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
     for (int i = 0; i < 3; ++i)
     {
         const AccReal an = std::sqrt(A(0, i) * A(0, i) + A(1, i) * A(1, i) + A(2, i) * A(2, i));
-        const AccReal two_pi = AccReal(2) * units::pi;
+        const AccReal two_pi = static_cast<AccReal>(2) * units::pi;
         const AccReal fi = (A(0, i) * k[0] + A(1, i) * k[1] + A(2, i) * k[2]) / two_pi;
         const AccReal hw = gmax * an / two_pi;
         if (!(std::abs(fi) + hw < limit / 2 - 4))
@@ -75,10 +69,10 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
         {
             for (int l = lo[2]; l <= hi[2]; ++l)
             {
-                Vec3 g = b0 * AccReal(h) + b1 * AccReal(kk) + b2 * AccReal(l);
+                Vec3 g = b0 * static_cast<AccReal>(h) + b1 * static_cast<AccReal>(kk) + b2 * static_cast<AccReal>(l);
                 Vec3 kpg = {g[0] + k[0], g[1] + k[1], g[2] + k[2]};
-                AccReal e = AccReal(0.5) * kpg.norm_squared();
-                if (e <= ecut + AccReal(1e-12))
+                AccReal e = static_cast<AccReal>(0.5) * kpg.norm_squared();
+                if (e <= ecut + static_cast<AccReal>(1e-12))
                 {
                     tmp.push_back({g, e, h, kk, l});
                 }
@@ -116,7 +110,4 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
     return result;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

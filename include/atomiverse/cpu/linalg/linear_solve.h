@@ -19,11 +19,7 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace linalg
+namespace ATV::cpu::linalg
 {
 
 /// @brief Solve A x = b for symmetric-positive-definite A by Jacobi-
@@ -118,6 +114,4 @@ RealVector solve_pcg(MatVec&& matvec, const RealVector& diag, const RealVector& 
                              std::to_string(max_iter) + " iterations — no fallback");
 }
 
-} // namespace linalg
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::linalg

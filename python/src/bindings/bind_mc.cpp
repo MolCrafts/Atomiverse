@@ -127,21 +127,21 @@ struct McHandle
     McHandle& operator=(McHandle&&) = delete;
 
     template <typename Params, typename Evaluator>
-    void set_categorical(const char* setter, const Params&, Evaluator evaluator)
+    void set_categorical(const char* setter, const Params& /*unused*/, Evaluator evaluator)
     {
         require_configurable_(setter);
         driver->set_evaluator(std::move(evaluator));
     }
 
     template <typename Evaluator>
-    void set_local_evaluator(Evaluator& evaluator, const char*)
+    void set_local_evaluator(Evaluator& evaluator, const char* /*unused*/)
     {
         require_configurable_("set_evaluator");
         driver->set_evaluator_ref(evaluator);
     }
 
     template <typename Evaluator>
-    void set_unmirrored_evaluator(Evaluator evaluator, const char*, bool)
+    void set_unmirrored_evaluator(Evaluator evaluator, const char* /*unused*/, bool /*unused*/)
     {
         require_configurable_("set_evaluator");
         driver->set_evaluator(std::move(evaluator));
@@ -208,7 +208,7 @@ struct McHandle
             work_ = cpu::from_molpy_for_run(*fref, driver->units().name());
             materialized_ = true;
         }
-        BigInt completed;
+        BigInt completed = 0;
         {
             nb::gil_scoped_release release;
             completed = driver->run(work_, n_trials);
@@ -220,7 +220,7 @@ struct McHandle
     /// @brief Trials of one verb, or of every verb when `verb` is omitted.
     /// @param verb Trial verb name, or `std::nullopt` for the aggregate.
     /// @return Attempt count across every `run()` call so far.
-    long long attempts(const std::optional<std::string>& verb) const
+    [[nodiscard]] long long attempts(const std::optional<std::string>& verb) const
     {
         return verb ? driver->attempts(verb_from_name(*verb)) : driver->attempts();
     }
@@ -228,7 +228,7 @@ struct McHandle
     /// @brief Accepted trials of one verb, or of every verb.
     /// @param verb Trial verb name, or `std::nullopt` for the aggregate.
     /// @return Accept count across every `run()` call so far.
-    long long accepts(const std::optional<std::string>& verb) const
+    [[nodiscard]] long long accepts(const std::optional<std::string>& verb) const
     {
         return verb ? driver->accepts(verb_from_name(*verb)) : driver->accepts();
     }
@@ -236,7 +236,7 @@ struct McHandle
     /// @brief Accepted fraction, in [0, 1].
     /// @param verb Trial verb name, or `std::nullopt` for the aggregate.
     /// @return accepts / attempts, or 0.0 when nothing was attempted.
-    double acceptance_ratio(const std::optional<std::string>& verb) const
+    [[nodiscard]] double acceptance_ratio(const std::optional<std::string>& verb) const
     {
         return verb ? driver->acceptance_ratio(verb_from_name(*verb)) : driver->acceptance_ratio();
     }
@@ -244,7 +244,7 @@ struct McHandle
     /// @brief Number of atoms in the chain's current configuration.
     /// @return `nlocal` of the working frame, or 0 before the first `run()`
     ///         (no chain exists yet, so there is no configuration to count).
-    int n_atoms() const { return materialized_ ? work_.nlocal() : 0; }
+    [[nodiscard]] int n_atoms() const { return materialized_ ? work_.nlocal() : 0; }
 
     /// @brief Refuse a configuration change once the chain has started.
     ///

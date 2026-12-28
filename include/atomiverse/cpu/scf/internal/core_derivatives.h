@@ -46,15 +46,15 @@ class CoreDerivatives
                                const std::vector<native::Atom>& nuclei, double* out, double* overlap = nullptr);
     // Bounded inspection of any ordered shell pair, same component layout.
     // Uses reserved worker scratch; calls on one owner must not overlap.
-    std::vector<double> inspect(int bra, int ket) const;
-    const std::vector<Pair>& pairs() const;
-    const Response& response() const;
-    int n_ao() const;
-    std::size_t output_size() const;
-    std::size_t workspace_bytes() const;
-    std::size_t batch_pairs() const;
+    [[nodiscard]] std::vector<double> inspect(int bra, int ket) const;
+    [[nodiscard]] const std::vector<Pair>& pairs() const;
+    [[nodiscard]] const Response& response() const;
+    [[nodiscard]] int n_ao() const;
+    [[nodiscard]] std::size_t output_size() const;
+    [[nodiscard]] std::size_t workspace_bytes() const;
+    [[nodiscard]] std::size_t batch_pairs() const;
     // Stored normalized transformation and its density dual Pcart=C P C^T.
-    const std::vector<double>& cart_to_spherical() const;
+    [[nodiscard]] const std::vector<double>& cart_to_spherical() const;
 
   private:
     struct Impl;

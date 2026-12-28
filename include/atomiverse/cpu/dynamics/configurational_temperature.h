@@ -39,9 +39,7 @@
 #include "atomiverse/cpu/component/curvature_protocol.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief One evaluation of \(T_{C1}\).
@@ -76,16 +74,16 @@ class CurvatureAssembly : public ForwardPacker, public ReversePacker
     /// @brief Owned-row results of the last `evaluate` (layout `d·n + i`
     ///        for the vectors): the interaction force, \(HF\),
     ///        \(\nabla_i^2 U\) and \(\nabla_i D\).
-    int n_owned() const { return n_owned_; }
-    const std::vector<double>& force() const { return u_; }
-    const std::vector<double>& hessian_force() const { return h_; }
-    const std::vector<double>& laplacian() const { return lap_; }
-    const std::vector<double>& laplacian_gradient() const { return g_; }
+    [[nodiscard]] int n_owned() const { return n_owned_; }
+    [[nodiscard]] const std::vector<double>& force() const { return u_; }
+    [[nodiscard]] const std::vector<double>& hessian_force() const { return h_; }
+    [[nodiscard]] const std::vector<double>& laplacian() const { return lap_; }
+    [[nodiscard]] const std::vector<double>& laplacian_gradient() const { return g_; }
 
-    int comm_forward() const override { return 3; }
+    [[nodiscard]] int comm_forward() const override { return 3; }
     int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc) override;
     void unpack_forward_comm(int n, int first, const double* buf) override;
-    int comm_reverse() const override { return 7; }
+    [[nodiscard]] int comm_reverse() const override { return 7; }
     int pack_reverse_comm(int n, int first, double* buf) override;
     void unpack_reverse_comm(int n, const int* list, const double* buf) override;
 
@@ -117,9 +115,9 @@ class ConfigurationalTemperature : public Observer, public CurvatureConsumer
     /// @param every Evaluate every `every` steps (> 0).
     explicit ConfigurationalTemperature(int every = 1);
 
-    std::string name() const override { return "configurational_temperature"; }
-    int frequency() const override { return every_; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "configurational_temperature"; }
+    [[nodiscard]] int frequency() const override { return every_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, 200)};
     }
@@ -130,16 +128,16 @@ class ConfigurationalTemperature : public Observer, public CurvatureConsumer
     void launch(const LaunchContext& ctx) override;
 
     /// @brief The last evaluation.
-    const ConfigurationalSample& last() const { return last_; }
+    [[nodiscard]] const ConfigurationalSample& last() const { return last_; }
     /// @brief Run averages \(\langle N\rangle\), \(\langle D\rangle\) and
     ///        \(T_\mathrm{CONF} = \langle N\rangle / (k_B\langle
     ///        D\rangle)\) over the `samples()` evaluations since the
     ///        current `run()` began (all zero before the first).
-    const ConfigurationalSample& mean() const { return mean_; }
+    [[nodiscard]] const ConfigurationalSample& mean() const { return mean_; }
     /// @brief Number of evaluations in `mean()`.
-    long long samples() const { return samples_; }
+    [[nodiscard]] long long samples() const { return samples_; }
     /// @brief Per-atom data of the last evaluation.
-    const CurvatureAssembly& assembly() const { return assembly_; }
+    [[nodiscard]] const CurvatureAssembly& assembly() const { return assembly_; }
 
   private:
     int every_;
@@ -150,5 +148,4 @@ class ConfigurationalTemperature : public Observer, public CurvatureConsumer
     long long samples_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

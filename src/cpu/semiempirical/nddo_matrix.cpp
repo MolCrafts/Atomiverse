@@ -2,6 +2,7 @@
 /// @brief Packed matrix conversion and diagonalization for NDDO solvers.
 
 #include "atomiverse/cpu/semiempirical/nddo_matrix.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,19 +15,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
-extern "C"
-{
-    // Fortran BLAS/LAPACK, the vocabulary of cpu/linalg/orbital_tangent.cpp.
-    void dpotrf_(const char* uplo, const int* n, double* a, const int* lda, int* info);
-    void dtrsm_(const char* side, const char* uplo, const char* transa, const char* diag, const int* m, const int* n,
-                const double* alpha, const double* a, const int* lda, double* b, const int* ldb);
-}
-
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 namespace
@@ -238,6 +227,4 @@ bool NDDODiagonalizer::pseudo_diagonalize_packed(const std::vector<double>& pack
     return true;
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

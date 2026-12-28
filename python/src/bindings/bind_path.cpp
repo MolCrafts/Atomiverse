@@ -41,7 +41,7 @@ class EvaluatedBand final : public Component
         : coupling_(coupling), optimizer_(optimizer), energies_(count), stresses_(count)
     {
     }
-    std::string name() const override { return "evaluated_band"; }
+    [[nodiscard]] std::string name() const override { return "evaluated_band"; }
     void launch(const LaunchContext& ctx) override
     {
         auto& band = *ctx.runtime.path.replicas;
@@ -94,7 +94,7 @@ cpu::Frame endpoint(nb::object obj)
     if (!has_molpy_column(*ref, "atoms", "tag") || !molrs::frame_has_block(*ref, "bonds") ||
         !molrs::frame_block_n_rows(*ref, "bonds"))
         throw std::invalid_argument("NEB requires atoms.tag and bonds");
-    for (auto block : {"angles", "dihedrals", "impropers"})
+    for (const auto* block : {"angles", "dihedrals", "impropers"})
         if (molrs::frame_has_block(*ref, block) && molrs::frame_block_n_rows(*ref, block))
             throw std::invalid_argument("NEB supports bond topology only");
     auto f = cpu::from_molpy(*ref);
@@ -242,7 +242,7 @@ struct NEB
         driver.on(Phase::couple).add_ref(coupling);
         driver.on(Phase::search_direction).add_ref(optimizer);
         driver.on(Phase::convergence_check).add_ref(optimizer).add_ref(result, 1);
-        int steps;
+        int steps = 0;
         {
             nb::gil_scoped_release release;
             driver.build();

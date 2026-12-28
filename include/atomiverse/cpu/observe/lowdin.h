@@ -31,9 +31,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Löwdin net charges q_A = Z_A − Σ_{μ∈A}(S^{1/2} P S^{1/2})_{μμ}
@@ -59,5 +57,4 @@ std::vector<double> lowdin_charge(const scf::MeanFieldOutputs& outputs, const Fr
 /// @throws std::runtime_error when a shell center matches no atom position.
 std::vector<double> lowdin_spin(const scf::MeanFieldOutputs& outputs, const Frame& frame);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

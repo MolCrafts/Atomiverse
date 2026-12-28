@@ -11,11 +11,7 @@
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 void MassWeighting::launch(const cpu::LaunchContext& ctx)
@@ -65,6 +61,4 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
     ws_->mass_weighted = true;
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

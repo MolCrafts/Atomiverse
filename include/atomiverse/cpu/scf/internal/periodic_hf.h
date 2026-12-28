@@ -16,13 +16,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 struct IntegralWorkspace;
@@ -82,7 +76,4 @@ void fill_eri_lattice(const std::vector<native::ShellBlock>& blocks, const Latti
 /// `!has_extra()`.
 void apply_gamma_images(IntegralWorkspace& ws, const LatticeSpec& spec);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

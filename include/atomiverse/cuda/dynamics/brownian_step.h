@@ -12,25 +12,21 @@
 
 #include "atomiverse/core/units.h"
 
-#if defined(__HIPCC__)
+#ifdef __HIPCC__
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #elif !defined(__CUDACC__)
-#if !defined(__host__)
+#ifndef __host__
 #define __host__
 #endif
-#if !defined(__device__)
+#ifndef __device__
 #define __device__
 #endif
-#if !defined(__forceinline__)
+#ifndef __forceinline__
 #define __forceinline__ inline
 #endif
 #endif
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 namespace detail
 {
@@ -141,6 +137,4 @@ __host__ __device__ __forceinline__ bool brownian_should_wrap(bool ortho, double
     return ortho && length_x > 0.0 && length_x < 1.0e5;
 }
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

@@ -494,7 +494,7 @@ NB_MODULE(_atomiverse, m)
                  {
                      double& energy;
                      explicit EndpointEnergy(double& value) : energy(value) {}
-                     std::string name() const override { return "endpoint_energy"; }
+                     [[nodiscard]] std::string name() const override { return "endpoint_energy"; }
                      void launch(const ATV::cpu::LaunchContext& ctx) override
                      {
                          energy = ctx.frame.meta.get(ATV::kEnergy);
@@ -660,7 +660,7 @@ NB_MODULE(_atomiverse, m)
 #endif
 #ifdef ATV_HAS_MD
     bind_md(m);
-    auto bind_wall = [&]<typename Wall>() {
+    auto bind_wall = [&]<typename Wall> {
         evaluate.def(
             "set_evaluator", [](EvaluateHandle& self, Wall& wall) { self.driver.set_evaluator_ref(wall); },
             nb::arg("wall"), nb::keep_alive<1, 2>());

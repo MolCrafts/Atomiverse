@@ -1189,7 +1189,7 @@ TaskSpec unpack(const std::byte* data, std::size_t size)
             wrong_task(id, TaskKind::SinglePoint);
         SinglePointTask task{read_am1(r), style};
         r.require_end();
-        return TaskSpec(std::move(task));
+        return TaskSpec(task);
     }
 
     MinimizeTask task;

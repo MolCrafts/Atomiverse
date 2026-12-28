@@ -12,9 +12,7 @@
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/cpu/frame/column.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
@@ -36,7 +34,7 @@ class Block
     bool contains(std::string_view key) const noexcept
     {
         note_resolution_();
-        return columns_.find(key) != columns_.end();
+        return columns_.contains(key);
     }
 
     /// Insert one canonical or runtime column.  Runtime columns use the same
@@ -195,5 +193,4 @@ class Block
 
 using BlockMap = std::map<std::string, Block, std::less<>>;
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

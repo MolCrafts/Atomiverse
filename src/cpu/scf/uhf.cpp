@@ -15,11 +15,7 @@
 #include "atomiverse/cpu/scf/slater_determinant.h"
 #include "atomiverse/cpu/units/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 UHF::UHF(BasisSet basis_in, int na, int nb, int charge_in, double tol_in, int max_iter_in)
@@ -34,7 +30,7 @@ UHF::UHF(BasisSet basis_in, int na, int nb, int charge_in, double tol_in, int ma
     tol = tol_in;
     max_iter = max_iter_in;
 }
-void UHF::resolve_occupation(int)
+void UHF::resolve_occupation(int /*n_electrons*/)
 {
     n_alpha_ = n_alpha;
     n_beta_ = n_beta;
@@ -129,6 +125,4 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style, co
     return out;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

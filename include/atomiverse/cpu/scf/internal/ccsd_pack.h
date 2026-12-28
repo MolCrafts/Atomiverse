@@ -9,11 +9,7 @@
 #include "atomiverse/cpu/scf/ccsd.h"
 #include "atomiverse/cpu/scf/internal/ccsd_spatial.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Converged spin-orbital CCSD amplitudes and antisymmetrized MO blocks
@@ -60,6 +56,4 @@ struct CCSDSolution
 CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle, const xt::xtensor<double, 1>& eps,
                                    const CCSDResult& ground);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

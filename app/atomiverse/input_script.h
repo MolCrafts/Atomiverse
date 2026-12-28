@@ -11,9 +11,7 @@
 #include <utility>
 #include <vector>
 
-namespace ATV
-{
-namespace app
+namespace ATV::app
 {
 
 /// @brief Parsed native input. Every value is in the script's `units` style;
@@ -55,10 +53,10 @@ struct InputDeck
 
     /// @return Mass of the created atoms [mass].
     /// @throws std::invalid_argument when no `mass` line names their type.
-    double type_mass() const;
+    [[nodiscard]] double type_mass() const;
     /// @return Coefficients between the created atoms.
     /// @throws std::invalid_argument when no `pair_coeff` line names them.
-    const PairCoeff& type_pair() const;
+    [[nodiscard]] const PairCoeff& type_pair() const;
 };
 
 /// @brief Parse a native input stream. Does not run physics.
@@ -73,5 +71,4 @@ void run_input_deck(const InputDeck& deck, std::ostream& log);
 /// @brief Open `path`, parse, run. Optional log file (empty = stdout).
 int run_input_script(const std::string& path, const std::string& log_path);
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app

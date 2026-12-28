@@ -16,11 +16,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief Which static SK parameter set DFTB2 / DFTB3 uses.
@@ -535,8 +531,8 @@ class DFTB2 : public cpu::Semiempirical, public cpu::Driver<ATV::scc::Phase>, pu
 
   protected:
     void validate_components() const override {}
-    bool phase_wants_forces(ATV::scc::Phase) const override { return false; }
-    bool phase_wants_stress(ATV::scc::Phase) const override { return false; }
+    bool phase_wants_forces(ATV::scc::Phase /*unused*/) const override { return false; }
+    bool phase_wants_stress(ATV::scc::Phase /*phase*/) const override { return false; }
 
   private:
     void compute(const Frame& frame, bool forces, bool stress, bool history_step, Runtime* host);
@@ -559,6 +555,4 @@ class DFTB2 : public cpu::Semiempirical, public cpu::Driver<ATV::scc::Phase>, pu
     std::vector<double> last_spin_;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

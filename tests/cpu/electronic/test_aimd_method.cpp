@@ -22,20 +22,20 @@ struct MethodProbe final
     bool cpmd = false, cpmd_thermostat = false, xl_bomd = false;
     double cpmd_mu = 0, cpmd_ekin_target_ha = 0, cpmd_tau_e = 0, dt = 0;
     int xl_bomd_k = 0, builds = 0, launches = 0, destroys = 0;
-    bool provides_energy() const { return true; }
-    bool provides_force() const { return true; }
-    bool requires_full_frame() const { return true; }
-    bool requires_tag_index() const { return false; }
-    int default_budget() const { return 37; }
-    bool timestep_required() const { return cpmd; }
+    [[nodiscard]] bool provides_energy() const { return true; }
+    [[nodiscard]] bool provides_force() const { return true; }
+    [[nodiscard]] bool requires_full_frame() const { return true; }
+    [[nodiscard]] bool requires_tag_index() const { return false; }
+    [[nodiscard]] int default_budget() const { return 37; }
+    [[nodiscard]] bool timestep_required() const { return cpmd; }
     void set_timestep(double value) { dt = value; }
-    void build_on(ATV::cpu::Runtime&) { ++builds; }
-    int run_nested_erased(ATV::cpu::Context&, ATV::cpu::Frame&, int budget)
+    void build_on(ATV::cpu::Runtime& /*unused*/) { ++builds; }
+    int run_nested_erased(ATV::cpu::Context& /*unused*/, ATV::cpu::Frame& /*unused*/, int budget)
     {
         ++launches;
         return budget;
     }
-    void destroy_on(ATV::cpu::Runtime&) { ++destroys; }
+    void destroy_on(ATV::cpu::Runtime& /*unused*/) { ++destroys; }
 };
 } // namespace
 

@@ -38,11 +38,7 @@
 #include "atomiverse/cpu/vibration/supercell.h"
 #include "atomiverse/cpu/vibration/symmetrize.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Finite-displacement Γ-point phonon preset (supercell-aware).
@@ -128,6 +124,4 @@ class Phonon : public Driver<ATV::vib::Phase>
     PhononResult last_result_;
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

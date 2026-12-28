@@ -11,11 +11,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F
@@ -55,19 +51,19 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator
     /// @param charge Net molecular charge [e].
     explicit GFN2(int charge = 0) : charge(charge) {}
 
-    std::string name() const override { return "gfn2"; }
+    [[nodiscard]] std::string name() const override { return "gfn2"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    std::string qm_evaluator_name() const override { return name(); }
+    [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
     /// @brief Last SCC residual (populations and multipoles).
-    double last_scc_residual() const { return scc_residual_; }
+    [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last solve.
-    int last_scc_iterations() const { return scc_iterations_; }
+    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
 
   private:
     struct SolveOut;
@@ -92,6 +88,4 @@ class GFN2 : public cpu::Semiempirical, public cpu::QmEvaluator
     int scc_iterations_ = 0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

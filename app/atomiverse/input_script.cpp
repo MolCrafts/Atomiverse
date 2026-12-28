@@ -22,9 +22,7 @@
 #include <type_traits>
 #include <vector>
 
-namespace ATV
-{
-namespace app
+namespace ATV::app
 {
 namespace
 {
@@ -356,5 +354,4 @@ int run_input_script(const std::string& path, const std::string& log_path)
     return 0;
 }
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app

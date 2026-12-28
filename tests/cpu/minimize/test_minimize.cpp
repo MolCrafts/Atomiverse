@@ -76,8 +76,8 @@ struct ConvergeAtStep : ATV::cpu::Component
     int converge_at_step;
     int launch_count = 0;
     explicit ConvergeAtStep(int s) : converge_at_step(s) {}
-    std::string name() const override { return "converge_at_step"; }
-    ATV::Role role() const override
+    [[nodiscard]] std::string name() const override { return "converge_at_step"; }
+    [[nodiscard]] ATV::Role role() const override
     {
         return 0; // LoopControl-like metrics publisher
     }
@@ -240,7 +240,7 @@ struct TrialFailure final : cpu::Component
         AfterForce
     } mode;
     explicit TrialFailure(Mode value) : mode(value) {}
-    std::string name() const override { return "trial_failure"; }
+    [[nodiscard]] std::string name() const override { return "trial_failure"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         if (ctx.runtime.exec.initializing_forces)
@@ -447,8 +447,8 @@ TEST(Minimize, RunResetsTerminalVerdictAndPollIndexOnReuse)
     struct Guard : cpu::Criterion
     {
         BigInt polls = 0;
-        void launch(const cpu::LaunchContext&) override {}
-        std::string name() const override { return "cancel"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
+        [[nodiscard]] std::string name() const override { return "cancel"; }
         Verdict verdict(const cpu::LoopState& state) override
         {
             EXPECT_EQ(state.iteration, polls);

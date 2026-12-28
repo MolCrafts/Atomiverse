@@ -113,7 +113,7 @@ TEST(FmmTree, EnergyWithUnsplitRootMatchesDirectSum)
     std::vector<AccReal> q;
     for (int i = 0; i < 10; ++i)
     {
-        pos.push_back(Vec3{0.1 * i, 0.05 * i, -0.02 * i});
+        pos.emplace_back(0.1 * i, 0.05 * i, -0.02 * i);
         q.push_back((i % 2 == 0) ? 1.0 : -1.0);
     }
     EXPECT_NEAR(tree.energy(pos, q), direct_energy(pos, q), 1e-12);
@@ -224,7 +224,7 @@ TEST(FmmTree, EnergyOfCoincidentClusterIncludesOtherParticles)
 {
     FmmTree tree(6, 2);
     std::vector<Vec3> pos(8, Vec3{0, 0, 0});
-    pos.push_back(Vec3{2, 0, 0});
+    pos.emplace_back(2, 0, 0);
     std::vector<AccReal> q(pos.size(), 1.0);
     EXPECT_NEAR(tree.energy(pos, q), direct_energy(pos, q), 1e-12);
 }

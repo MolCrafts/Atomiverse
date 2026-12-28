@@ -6,9 +6,7 @@
 #include <cmath>
 #include <string>
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 namespace
 {
@@ -20,7 +18,7 @@ void require_same_order(int a, int b, const char* op)
 }
 
 /// (−1)^n as AccReal.
-AccReal minus_one_pow(int n) { return (n & 1) ? AccReal(-1) : AccReal(1); }
+AccReal minus_one_pow(int n) { return (n & 1) ? static_cast<AccReal>(-1) : static_cast<AccReal>(1); }
 
 } // namespace
 
@@ -152,5 +150,4 @@ void M2L::apply(const MultipoleExpansion& src, LocalExpansion& dst) const
     }
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

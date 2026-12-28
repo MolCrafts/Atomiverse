@@ -23,9 +23,7 @@
 
 #include "atomiverse/cpu/communication/domain.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PairCoulCut::PairCoulCut(double cutoff) : PairPotential(cutoff), cutoff_sq_(cutoff * cutoff)
@@ -96,10 +94,10 @@ struct CoulCutKernel
         double qqi; ///< k · q_i
     };
 
-    double cutoff_sq() const { return rc_sq; }
-    Row row(int i) const { return {qqr2e * q[i]}; }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] Row row(int i) const { return {qqr2e * q[i]}; }
 
-    md::PairTerm term(const Row& ri, int j, double sc, double r2) const
+    [[nodiscard]] md::PairTerm term(const Row& ri, int j, double sc, double r2) const
     {
         // E = k qi qj / r, F = E / r^2 * d: one sqrt, one divide.
         const double rinv = 1.0 / std::sqrt(r2);
@@ -107,7 +105,7 @@ struct CoulCutKernel
         return {prefactor * rinv * rinv, prefactor};
     }
 
-    md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk&) const
+    md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
     {
         return term(ri, p.j, scales ? scales[p.entry] : 1.0, p.r2);
     }
@@ -304,11 +302,10 @@ void PairCoulCut::compute(const LaunchContext& ctx)
         sums.virial.flush_to(f.meta.get(kStress));
 }
 
-void PairCoulCut::destroy(const DestroyContext&)
+void PairCoulCut::destroy(const DestroyContext& /*ctx*/)
 {
     special_ = {};
     loop_.reset();
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

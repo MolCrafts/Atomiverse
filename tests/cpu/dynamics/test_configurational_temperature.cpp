@@ -202,8 +202,8 @@ class SampleSums final : public cpu::Component
 {
   public:
     explicit SampleSums(const cpu::ConfigurationalTemperature& observer) : observer_(observer) {}
-    std::string name() const override { return "sample_sums"; }
-    std::vector<ATV::DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "sample_sums"; }
+    [[nodiscard]] std::vector<ATV::DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, 300)};
     }

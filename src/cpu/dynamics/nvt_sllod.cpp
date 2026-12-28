@@ -22,11 +22,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 namespace
 {
@@ -84,7 +80,7 @@ NvtSllod::NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rat
 void NvtSllod::build(const cpu::BuildContext& ctx)
 {
     internal::require_masses(ctx.frame, 0, "NvtSllod");
-    n_dof_ = static_cast<int>(ctx.runtime.md.n_dof_global);
+    n_dof_ = ctx.runtime.md.n_dof_global;
     armed_ = false;
     kicked_ = false;
     step_ = 0;
@@ -381,6 +377,4 @@ void NvtSllod::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

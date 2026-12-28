@@ -25,11 +25,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P, double dt, double drag,
@@ -742,6 +738,4 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

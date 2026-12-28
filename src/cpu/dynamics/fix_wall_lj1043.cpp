@@ -6,11 +6,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 FixWallLJ1043::FixWallLJ1043(int axis_, int side_, double wall_pos_, double epsilon_, double sigma_, double cutoff_)
@@ -75,6 +71,4 @@ void FixWallLJ1043::launch(const cpu::LaunchContext& ctx)
     f.meta.get(kEnergy) += u;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

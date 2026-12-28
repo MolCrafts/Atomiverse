@@ -19,7 +19,7 @@ namespace
 using Complex = std::complex<AccReal>;
 
 /// Two-spin, three-mode workspace with equal spin densities {1, a, a}.
-void seed_spin_density(PWWorkspace& ws, AccReal amplitude = AccReal(.01))
+void seed_spin_density(PWWorkspace& ws, AccReal amplitude = static_cast<AccReal>(.01))
 {
     const xt::xarray<Complex> initial = {1., amplitude, amplitude};
     ws.rho_spin_G = {initial, initial};
@@ -43,7 +43,7 @@ void opposite_spin_workspace(PWWorkspace& ws, double damping)
 
 TEST(DensityBuilder, FinishReturnsUnmixedResidualAndMixesLinearly)
 {
-    for (const AccReal damping : {AccReal(0), AccReal(.25), AccReal(.8)})
+    for (const AccReal damping : {static_cast<AccReal>(0), static_cast<AccReal>(.25), static_cast<AccReal>(.8)})
     {
         GVectorList modes;
         PWWorkspace ws;
@@ -127,7 +127,7 @@ TEST(DensityBuilder, MixSpinPulayHandlesStiffLinearMapsAndSingularHistory)
     PWWorkspace ws;
     ws.n_g = 3;
     ws.nspin = 2;
-    ws.mix_beta = AccReal(.7);
+    ws.mix_beta = static_cast<AccReal>(.7);
     DensityBuilder builder;
     seed_spin_density(ws);
     // Preparation may see a current wave sphere smaller than the physical
@@ -139,8 +139,8 @@ TEST(DensityBuilder, MixSpinPulayHandlesStiffLinearMapsAndSingularHistory)
     // Joint Pulay cancels either affine error from two samples; later calls
     // exercise dependent and zero residual histories without losing charge.
     // These are fixed sequences of method calls, with no SCF or stop rule.
-    for (const AccReal amplitude : {AccReal(.01), AccReal(1e-12)})
-        for (const AccReal slope : {AccReal(-3), AccReal(-100)})
+    for (const AccReal amplitude : {static_cast<AccReal>(.01), static_cast<AccReal>(1e-12)})
+        for (const AccReal slope : {static_cast<AccReal>(-3), static_cast<AccReal>(-100)})
         {
             seed_spin_density(ws, amplitude);
             builder.reset(ws);
@@ -155,7 +155,7 @@ TEST(DensityBuilder, MixSpinPulayHandlesStiffLinearMapsAndSingularHistory)
                     beta[g] *= slope;
                     state2 += std::norm(ws.rho_spin_G[0][g]) + std::norm(ws.rho_spin_G[1][g]);
                 }
-                const AccReal expected = (AccReal(1) - slope) * std::sqrt(state2);
+                const AccReal expected = (static_cast<AccReal>(1) - slope) * std::sqrt(state2);
                 EXPECT_NEAR(builder.mix_spin(ws, alpha, beta), expected, AccReal(1e-14) * (AccReal(1) + expected));
                 EXPECT_NEAR(ws.rho_G[0].real(), AccReal(2), 1e-13);
                 EXPECT_EQ(ws.rho_G[0].imag(), AccReal(0));
@@ -172,7 +172,7 @@ TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear)
     PWWorkspace ws;
     ws.n_g = 3;
     ws.nspin = 2;
-    ws.mix_beta = AccReal(.7);
+    ws.mix_beta = static_cast<AccReal>(.7);
     DensityBuilder builder;
     seed_spin_density(ws);
     builder.prepare(ws);
@@ -183,14 +183,14 @@ TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear)
         auto beta = ws.rho_spin_G[1];
         for (int g = 1; g < 3; ++g)
         {
-            alpha[g] *= AccReal(-3);
-            beta[g] *= AccReal(-3);
+            alpha[g] *= static_cast<AccReal>(-3);
+            beta[g] *= static_cast<AccReal>(-3);
         }
         builder.mix_spin(ws, alpha, beta);
     }
     // Reset discards the previous physical density history. The first update
     // reads the live fraction and is ordinary linear mixing.
-    for (AccReal fraction : {AccReal(.7), AccReal(.25)})
+    for (AccReal fraction : {static_cast<AccReal>(.7), static_cast<AccReal>(.25)})
     {
         seed_spin_density(ws);
         ws.mix_beta = fraction;
@@ -223,7 +223,7 @@ TEST(DensityBuilder, AccumulateKpointWeightsReflectedPairsAndComplexTails)
     ws.wfc = {{Complex(1), Complex(1)}, {i, -i}, {i, Complex(0)}, {Complex(1), Complex(1)}, {i, -i}};
     DensityBuilder builder;
     builder.prepare(ws);
-    for (const AccReal tail : {AccReal(-.25), AccReal(0), AccReal(.25)})
+    for (const AccReal tail : {static_cast<AccReal>(-.25), static_cast<AccReal>(0), static_cast<AccReal>(.25)})
     {
         const AccReal occ[] = {.4, 1.6, .7, tail, .1};
         builder.begin(ws);

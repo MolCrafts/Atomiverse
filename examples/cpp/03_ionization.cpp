@@ -32,7 +32,7 @@ int main()
     const double koopmans_ev = -det.orbital_energies(Spin::alpha)(homo) * units::kHartreeInEv;
 
     // H2O+ has 9 electrons: 5 alpha, 4 beta.
-    cpu::scf::UHF cation{cpu::scf::BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
+    cpu::scf::UHF cation{cpu::scf::BasisSet::STO3G, /*n_alpha_in=*/5, /*n_beta=*/4,
                          /*charge=*/1};
     cation.tol = 1e-10;
     cation.calc_energy(frame);

@@ -44,11 +44,7 @@
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace linalg
+namespace ATV::cpu::linalg
 {
 
 namespace internal
@@ -278,10 +274,10 @@ class GeneralizedEigenSolver
 
     /// @brief Ascending orbital energies, valid after a successful solve.
     /// @return Energies in the Hamiltonian's unit.
-    const RealVector& eigenvalues() const { return eig_; }
+    [[nodiscard]] const RealVector& eigenvalues() const { return eig_; }
     /// @brief S-orthonormal eigenvectors in columns, after a successful solve.
     /// @return Dimensionless coefficient matrix.
-    const RealMatrix& eigenvectors() const { return C_; }
+    [[nodiscard]] const RealMatrix& eigenvectors() const { return C_; }
 
   private:
     int n_;
@@ -413,6 +409,4 @@ inline void eigh_hermitian(const CplxMatrix& A, std::vector<double>& w, CplxMatr
             V(i, j) = buf[static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * n];
 }
 
-} // namespace linalg
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::linalg

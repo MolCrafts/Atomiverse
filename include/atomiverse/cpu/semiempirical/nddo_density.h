@@ -4,11 +4,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 struct NDDODensityInput
@@ -44,6 +40,4 @@ class NDDODensityBuilder
     std::vector<double> dense_;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

@@ -16,11 +16,7 @@
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 void internal::validate_ladder(const std::vector<double>& temperatures, double dt, int steps_per_exchange)
@@ -186,7 +182,7 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj)
 void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion, Frame& out)
 {
     auto& cold = band.frame(0);
-    const auto tags = std::as_const(out).span(kAtom_tag).data();
+    const auto* const tags = std::as_const(out).span(kAtom_tag).data();
     const int n = out.nlocal();
     if (cold.nlocal() != n || (!std::equal(tags, tags + n, std::as_const(cold).span(kAtom_tag).data()) &&
                                !cold.restore_import_order(tags, n)))
@@ -215,6 +211,4 @@ void Remd::run(cpu::Frame& frame, int n_exchanges)
     internal::collapse_cold(*band_, *expansion_, frame);
 }
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

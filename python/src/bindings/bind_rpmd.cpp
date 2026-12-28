@@ -76,7 +76,7 @@ struct RpmdHandle
         for (int b = 0; b < p; ++b)
         {
             auto& slots = driver.evaluators(b);
-            if (fast.size() < size_t(p))
+            if (fast.size() < static_cast<size_t>(p))
                 fast.push_back(std::make_unique<RpmdBead>(slots));
         }
         mount(fast, setter, std::move(value));
@@ -87,7 +87,7 @@ struct RpmdHandle
         for (int a = 0; a < std::max(contracted, 1); ++a)
         {
             auto& slots = driver.slow_evaluators(a, contracted);
-            if (slow.size() < size_t(contracted))
+            if (slow.size() < static_cast<size_t>(contracted))
                 slow.push_back(std::make_unique<RpmdBead>(slots));
         }
         mount(slow, setter, std::move(value));
@@ -124,9 +124,9 @@ struct RpmdHandle
                 if (other.is(bead))
                     throw std::invalid_argument("Rpmd: supply distinct bead Frames");
             auto ref = borrow_molpy_frame(inputs.emplace_back(nb::borrow<nb::object>(bead)));
-            for (auto key : {"vx", "vy", "vz", "tag"})
+            for (const auto* key : {"vx", "vy", "vz", "tag"})
                 supplied &= has_molpy_column(*ref, "atoms", key);
-            for (auto key : {"ix", "iy", "iz"})
+            for (const auto* key : {"ix", "iy", "iz"})
             {
                 bool present = has_molpy_column(*ref, "atoms", key);
                 if (images && *images != present)
@@ -145,7 +145,7 @@ struct RpmdHandle
         auto incoming = cpu::from_molpy(*ref);
         if (!owner.is_valid() && incoming.box.periodic() != std::array<bool, 3>{})
         {
-            for (auto key : {"vx", "vy", "vz", "tag"})
+            for (const auto* key : {"vx", "vy", "vz", "tag"})
                 if (!complete || !has_molpy_column(*ref, "atoms", key))
                     throw std::invalid_argument("Rpmd: supply tags and complete velocities");
         }
@@ -217,7 +217,7 @@ void bind_rpmd(nb::module_& m)
             "bead",
             [](H& h, int index) {
                 h.require_idle();
-                auto& f = h.driver.bead(index);
+                const auto& f = h.driver.bead(index);
                 auto copy = h.bead_template.attr("copy")();
                 cpu::to_molpy(f, *borrow_molpy_frame(copy));
                 return copy;

@@ -8,11 +8,7 @@
 /// (1993).
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief CCSD energy on a converged RHF or UHF reference.
@@ -53,6 +49,4 @@ namespace internal
 void validate_uccsd(int frozen, double tol, int max_iter);
 } // namespace internal
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

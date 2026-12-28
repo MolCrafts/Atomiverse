@@ -16,7 +16,7 @@
 
 #include <stdexcept>
 
-#if defined(__CUDACC__)
+#ifdef __CUDACC__
 #define ATV_PW_HOST_DEVICE __host__ __device__
 #else
 #define ATV_PW_HOST_DEVICE
@@ -48,7 +48,7 @@ struct ProjectorPhase
 ///        (throws on the host, traps on the device; never a fallback value).
 ATV_PW_HOST_DEVICE inline void reject_projector_angular()
 {
-#if defined(__CUDA_ARCH__)
+#ifdef __CUDA_ARCH__
     __trap();
 #else
     throw std::invalid_argument("projector harmonics: angular momentum l must be in [0, 3] and the "

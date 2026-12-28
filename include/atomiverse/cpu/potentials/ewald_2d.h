@@ -27,16 +27,16 @@ class Ewald2D final : public Potential, public NeighborConsumer
     Ewald2D(double alpha, double cutoff, double accuracy = 1e-16);
     /// @brief Identify the complete interaction.
     /// @return Component name.
-    std::string name() const override { return "ewald/2d"; }
+    [[nodiscard]] std::string name() const override { return "ewald/2d"; }
     /// @brief Request the driver’s half neighbor list.
     /// @return This consumer.
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Report real-space reach.
     /// @return Cutoff in run length units.
-    AccReal neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
     /// @brief Specify fields read on neighbor images.
     /// @return Stable charge requirement.
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr std::array fields = {GhostField::read_stable(kAtom_charge, "Ewald2D")};
         return fields;
@@ -61,7 +61,7 @@ class Ewald2D final : public Potential, public NeighborConsumer
     {
         std::vector<Phase> planar, phase;
         std::vector<std::array<double, 3>> force;
-        double energy, xx, yy, xy;
+        double energy{}, xx{}, yy{}, xy{};
     };
     std::vector<Partial> partials_;
 };

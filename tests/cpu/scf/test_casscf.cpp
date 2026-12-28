@@ -337,7 +337,7 @@ TEST(CasscfCycle, ConstructorRejectsMoreWeightsThanDeterminants)
 
 TEST(CasscfCycle, UnpackPairsRestoresEachSymmetricRow)
 {
-    std::array<double, 36> packed;
+    std::array<double, 36> packed{};
     std::array<double, 54> expanded{};
     for (std::size_t i = 0; i < packed.size(); ++i)
         packed[i] = i + 1;
@@ -359,7 +359,7 @@ TEST(CasscfCycle, CasciReusesCiStorage)
                           cycle.ci.eigenvalues.data()};
     };
     const auto initial = storage();
-    for (auto ptr : initial)
+    for (auto* ptr : initial)
         ASSERT_NE(ptr, nullptr);
     for (int call = 0; call < 2; ++call)
     {
@@ -449,7 +449,7 @@ TEST(CasscfCycle, GradientReusesDensityStorage)
                           cycle.pair_density.data(), cycle.fock.data()};
     };
     const auto initial = storage();
-    for (auto ptr : initial)
+    for (auto* ptr : initial)
         ASSERT_NE(ptr, nullptr);
     for (int call = 0; call < 2; ++call)
     {

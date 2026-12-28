@@ -10,13 +10,7 @@
 
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Accumulates ρ(r) over k-points, FFTs to ρ(G), Pulay-mixes.
@@ -48,7 +42,8 @@ class DensityBuilder
     /// @param weight     k-point weight (Monkhorst-Pack).
     /// @param n_bands    Occupied band count.
     /// @param spin_degen Occupation weight per band (2 restricted, 1 collinear).
-    void accumulate_kpoint(const PWWorkspace& ws, AccReal weight, int n_bands, AccReal spin_degen = AccReal(2));
+    void accumulate_kpoint(const PWWorkspace& ws, AccReal weight, int n_bands,
+                           AccReal spin_degen = static_cast<AccReal>(2));
     /// @brief Fractional occupations: ρ += w·f_b·|ψ_b|²/Ω with f_b in [0,2].
     void accumulate_kpoint(const PWWorkspace& ws, AccReal weight, int n_bands, const AccReal* occ);
 
@@ -86,7 +81,4 @@ class DensityBuilder
     FftBuffer<fftw_complex> rho_g_full_;
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

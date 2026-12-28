@@ -521,7 +521,7 @@ TEST(SlaterDeterminant, PySCFDensityOccupationsAndPermutations)
             size_t other = f.size() - 1 - j;
             std::swap(f[j], f[other]);
             for (int i = 0; i < r.n; ++i)
-                std::swap(c[i + size_t(r.n) * j], c[i + size_t(r.n) * other]);
+                std::swap(c[i + static_cast<size_t>(r.n) * j], c[i + static_cast<size_t>(r.n) * other]);
         }
     }
     density_cpu_check(r);
@@ -545,11 +545,11 @@ TEST(SlaterDeterminant, PySCFDensityMolecularDimensions)
     // same analytical answer at the AO-size dispatch boundary.
     for (int n : {255, 256})
     {
-        RealMatrix c = RealMatrix::from_shape({size_t(n), 3});
+        RealMatrix c = RealMatrix::from_shape({static_cast<size_t>(n), 3});
         for (int i = 0; i < n; ++i)
         {
-            c(i, 0) = double(i % 13) / 13;
-            c(i, 1) = double(i % 7) / 7;
+            c(i, 0) = static_cast<double>(i % 13) / 13;
+            c(i, 1) = static_cast<double>(i % 7) / 7;
             c(i, 2) = 17;
         }
         const RealVector f = {.25, .75, 0};

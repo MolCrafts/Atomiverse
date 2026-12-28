@@ -23,13 +23,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Pulay DIIS accelerator over flattened CC amplitude vectors.
@@ -70,7 +64,7 @@ class CcAmplitudeDiis
 
     /// @brief Number of stored `(amp, err)` pairs.
     /// @return History length (dimensionless).
-    int size() const { return static_cast<int>(amp_hist_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(amp_hist_.size()); }
 
     /// @brief Clear all stored history.
     void reset()
@@ -85,7 +79,4 @@ class CcAmplitudeDiis
     std::deque<std::vector<double>> err_hist_;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -19,11 +19,7 @@
 #include <string>
 #include <xsimd/xsimd.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace native
 {
@@ -1723,6 +1719,4 @@ void eri_block(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, co
 }
 
 } // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

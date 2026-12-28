@@ -26,13 +26,13 @@ class D3Zero final : public cpu::Potential
     D3Zero(D3Zero&&) noexcept;
 
     /// @brief Component name. @return "d3zero".
-    std::string name() const override { return "d3zero"; }
+    [[nodiscard]] std::string name() const override { return "d3zero"; }
     /// @brief Coordination needs the entire molecule. @return true.
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @brief Reversible trials need only geometry. @return true.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
     /// @brief Accept edits at setup. @param changes Edited fields. @return true.
-    bool supports_input_changes(InputChange changes) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange changes) const override { return true; }
     /// @brief Prepare storage and conversions. @param ctx Parent setup.
     void build(const BuildContext& ctx) override;
     /// @brief Resize after edits. @param changes Edited fields. @param ctx Parent setup.

@@ -9,11 +9,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 LbfgsHistory::LbfgsHistory(int memory, int max_dim, Reducer sum)
@@ -213,6 +209,4 @@ void LbfgsHistory::save(const double* x, const double* g, int dim)
     has_prev_ = true;
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

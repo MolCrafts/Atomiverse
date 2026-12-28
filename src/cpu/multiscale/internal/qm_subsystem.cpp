@@ -17,13 +17,7 @@
 #include "atomiverse/cpu/multiscale/link_atom.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace multiscale
-{
-namespace internal
+namespace ATV::cpu::multiscale::internal
 {
 
 namespace
@@ -56,12 +50,12 @@ void QmSubsystem::resolve_mask_(const Frame& frame)
 {
     qm_rows_.clear();
     qm_z_.clear();
-    const int n = static_cast<int>(frame.nlocal());
-    const auto howto = std::string_view(mask_.key) == kAtomQm.key
-                           ? kMaskHowto
-                           : "Insert and fill atoms.qm_intermediate (kAtomQmIntermediate) "
-                             "before build(): select every QM row and any additional "
-                             "intermediate rows with 1, all others with 0.";
+    const int n = frame.nlocal();
+    const auto* const howto = std::string_view(mask_.key) == kAtomQm.key
+                                  ? kMaskHowto
+                                  : "Insert and fill atoms.qm_intermediate (kAtomQmIntermediate) "
+                                    "before build(): select every QM row and any additional "
+                                    "intermediate rows with 1, all others with 0.";
     const Block* atoms = nullptr;
     try
     {
@@ -192,7 +186,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
         frame.blocks.at("atoms").contains("num_bond") && frame.blocks.at("atoms").contains("bond_atom");
     if (has_bonds)
     {
-        const int n = static_cast<int>(frame.nlocal());
+        const int n = frame.nlocal();
         const TagIndex* index = &frame.meta.get(kTagIndex);
         TagIndex local;
 
@@ -265,7 +259,7 @@ void QmSubsystem::refresh_(Frame& frame)
     const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto mask = frame.span(mask_);
     const auto species = frame.span(kAtom_atomic_number);
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     int count = 0;
     for (int i = 0; i < n; ++i)
     {
@@ -392,7 +386,7 @@ void QmSubsystem::collect_sites_(const Frame& frame)
             capable->embedding_sites(0).clear();
         return;
     }
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto charge = std::as_const(frame).span(kAtom_charge);
     const StorageReal* x = frame.span(kAtom_x);
@@ -408,7 +402,7 @@ void QmSubsystem::collect_sites_(const Frame& frame)
     {
         if (qm[i])
             continue; // QM atoms are not embedding sites
-        if (link_mm_tags_.count(tags[i]))
+        if (link_mm_tags_.contains(tags[i]))
             continue; // link MM partner excluded (Z1 charge deletion)
         // Distance to nearest QM atom (minimum image).
         bool in_range = false;
@@ -485,7 +479,7 @@ void QmSubsystem::scatter_(Frame& frame, bool forces_requested, double e_qm)
     }
 
     // Residual over whole frame (third-law witness for self-energy off).
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     for (int i = 0; i < n; ++i)
     {
         force_residual_[0] += fx[i];
@@ -515,7 +509,4 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm, bool accumulate
         scatter_(frame, forces_requested, e_qm);
 }
 
-} // namespace internal
-} // namespace multiscale
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::multiscale::internal

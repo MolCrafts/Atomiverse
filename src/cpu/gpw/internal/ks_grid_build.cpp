@@ -12,13 +12,7 @@
 
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 XcOnGrid evaluate_xc_rks(const UniformGrid& grid, const std::vector<double>& rho, xc::XCType xc)
@@ -194,7 +188,4 @@ KsGridUks ks_grid_build_uks(const UniformGrid& grid, const std::vector<double>& 
     return out;
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

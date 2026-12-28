@@ -18,9 +18,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 inline constexpr double kKcalPerMolToEv = 1.0 / 23.060547830619026;
@@ -94,5 +92,4 @@ inline ATV::cpu::Frame make_all_trans_alkane(int n_carbons, double box_len)
     return frame;
 }
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

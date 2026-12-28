@@ -37,30 +37,33 @@ class GbObc2 final : public Potential, public NeighborConsumer
            double solute = 1, double solvent = 78.3, double gamma = 2.25936);
     /// @brief Last Born radii.
     /// @return Run lengths in owned Frame row order, paired with radius_tags().
-    std::span<const double> born_radii() const { return born_; }
+    [[nodiscard]] std::span<const double> born_radii() const { return born_; }
     /// @brief Atom identifiers for born_radii().
     /// @return Tags in the order of the last evaluation.
-    std::span<const TagInt> radius_tags() const { return tags_; }
+    [[nodiscard]] std::span<const TagInt> radius_tags() const { return tags_; }
     /// @brief Last polar contribution.
     /// @return Energy in run units.
-    double polar_energy() const { return polar_; }
+    [[nodiscard]] double polar_energy() const { return polar_; }
     /// @brief Last nonpolar contribution.
     /// @return Energy in run units.
-    double ace_energy() const { return ace_; }
-    std::string name() const override { return "gb/obc2"; }
-    AccReal neighbor_cutoff() const override { return model_.cutoff; }
-    const NeighborConsumer* as_neighbor_consumer() const override { return model_.cutoff > 0 ? this : nullptr; }
-    bool requires_full_frame() const override { return true; }
-    bool requires_tag_index() const override { return model_.mode == Mode::CutoffPeriodic; }
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] double ace_energy() const { return ace_; }
+    [[nodiscard]] std::string name() const override { return "gb/obc2"; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return model_.cutoff; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return model_.cutoff > 0 ? this : nullptr;
+    }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return model_.mode == Mode::CutoffPeriodic; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr std::array fields = {GhostField::read_stable(kAtom_charge, "GbObc2"),
                                               GhostField::read_stable(kAtom_type, "GbObc2"),
                                               GhostField::read_stable(kAtom_tag, "GbObc2")};
         return fields;
     }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
+    void build(const BuildContext& /*ctx*/) override;
+    void launch(const LaunchContext& /*ctx*/) override;
 
   private:
     friend struct internal::ObcWalk;

@@ -23,7 +23,7 @@ namespace
 struct Mode
 {
     UniformGrid grid;
-    double G[3];
+    double G[3]{};
     std::vector<double> f;
 };
 Mode build_mode(double L, double cutoff, int kx, int ky, int kz)

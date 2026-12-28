@@ -6,9 +6,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
@@ -50,5 +48,4 @@ void publish_global_dof(Context& ctx, const Frame& frame, int n_constraints);
 ///        column with constraints present); published as unknown.
 void publish_constraints_by_type(Context& ctx, std::vector<BigInt>& tallies, bool known);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

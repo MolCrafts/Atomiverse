@@ -97,9 +97,9 @@ struct SerialHalo : BoundRuntime
 struct Field : cpu::ForwardPacker, cpu::ReversePacker
 {
     std::array<double, 8> values{};
-    int comm_forward() const override { return 1; }
-    int comm_reverse() const override { return 1; }
-    int pack_forward_comm(int n, const int* list, double* out, int, const int*) override
+    [[nodiscard]] int comm_forward() const override { return 1; }
+    [[nodiscard]] int comm_reverse() const override { return 1; }
+    int pack_forward_comm(int n, const int* list, double* out, int /*pbc_flag*/, const int* /*pbc*/) override
     {
         for (int i = 0; i < n; ++i)
             out[i] = values[list[i]];

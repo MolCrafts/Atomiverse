@@ -21,11 +21,11 @@ class SteepestDescent final : public cpu::Optimizer
 
     /// @brief Identify the optimizer.
     /// @return Component name.
-    std::string name() const override { return "steepest_descent"; }
+    [[nodiscard]] std::string name() const override { return "steepest_descent"; }
 
     /// @brief Register the update and measurement phases.
     /// @return Minimize phase bindings.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -41,7 +41,7 @@ class SteepestDescent final : public cpu::Optimizer
 
     /// @brief Read the most recent convergence check.
     /// @return Metrics in run units.
-    const ConvergenceMetrics& metrics() const { return metrics_; }
+    [[nodiscard]] const ConvergenceMetrics& metrics() const { return metrics_; }
 
   private:
     double alpha_;

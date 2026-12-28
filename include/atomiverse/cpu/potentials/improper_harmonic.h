@@ -14,9 +14,7 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/improper.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Harmonic improper torsion.
@@ -32,7 +30,7 @@ class ImproperHarmonic : public Improper
     /// @param chi0  Equilibrium improper angles per type [radians].
     ImproperHarmonic(std::vector<double> K, std::vector<double> chi0);
 
-    std::string name() const override { return "harmonic_improper"; }
+    [[nodiscard]] std::string name() const override { return "harmonic_improper"; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -47,5 +45,4 @@ class ImproperHarmonic : public Improper
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -18,8 +18,11 @@ class ScaledSlater final : public ATV::electronic::XcFunctional
         if (!std::isfinite(scale) || scale <= 0)
             throw std::invalid_argument("ScaledSlater: scale must be finite and positive");
     }
-    ATV::electronic::XcIngredients ingredients() const noexcept override { return ATV::electronic::XcIngredients::Rho; }
-    bool supports(ATV::electronic::XcSpin spin, ATV::electronic::XcOrder order) const noexcept override
+    [[nodiscard]] ATV::electronic::XcIngredients ingredients() const noexcept override
+    {
+        return ATV::electronic::XcIngredients::Rho;
+    }
+    [[nodiscard]] bool supports(ATV::electronic::XcSpin spin, ATV::electronic::XcOrder order) const noexcept override
     {
         using namespace ATV::electronic;
         return (spin == XcSpin::Restricted || spin == XcSpin::Collinear) &&

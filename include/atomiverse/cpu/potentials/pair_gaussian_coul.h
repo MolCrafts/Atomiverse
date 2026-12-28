@@ -22,9 +22,7 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Gaussian / point Coulomb pair potential for electrode MD footholds.
@@ -59,21 +57,21 @@ class PairGaussianCoul : public Pair
         GhostField::read_stable(kAtom_charge, "PairGaussianCoul"),
         GhostField::read_stable(kAtom_type, "PairGaussianCoul"),
     };
-    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
-    std::string name() const override { return "gaussian/coul"; }
+    [[nodiscard]] std::string name() const override { return "gaussian/coul"; }
 
     // NeighborConsumer via Pair — production depth uses ctx.md.pair_list when
     // published; falls back to O(N²) if no list (small textbook cells).
 
     /// @brief Whether Gaussian self-energy is included.
-    bool include_self() const { return include_self_; }
+    [[nodiscard]] bool include_self() const { return include_self_; }
 
     /// @brief Width table (copy) [Å⁻¹].
-    const std::vector<double>& eta_by_type() const { return eta_by_type_; }
+    [[nodiscard]] const std::vector<double>& eta_by_type() const { return eta_by_type_; }
 
     /// @brief Forget the walk's cached row partition.
-    void build(const BuildContext&) override { loop_.reset(); }
+    void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -93,7 +91,7 @@ class PairGaussianCoul : public Pair
     /// without any sign that a parameter was missing.
     /// @throws std::out_of_range if the table is non-empty and @p type is
     ///         outside it.
-    double eta_of(int type) const
+    [[nodiscard]] double eta_of(int type) const
     {
         if (eta_by_type_.empty())
             return 0.0;
@@ -109,5 +107,4 @@ class PairGaussianCoul : public Pair
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -32,7 +32,7 @@ PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs, int l
         auto [i, j] = key;
         if (i < 0 || j < 0 || (i != j && coeffs.contains({j, i})))
             throw std::invalid_argument("PairTable requires unique unordered nonnegative type pairs");
-        width_ = std::max(width_, std::size_t(std::max(i, j)) + 1);
+        width_ = std::max(width_, static_cast<std::size_t>(std::max(i, j)) + 1);
     }
     if (width_ * (width_ + 1) / 2 != coeffs.size())
         throw std::invalid_argument("PairTable needs every type pair starting from type 0");
@@ -77,7 +77,7 @@ PairTable::Grid PairTable::append(const Samples& samples)
         x = radii;
         if (rsq)
             for (std::size_t i = 1; i + 1 < n; ++i)
-                x[i] = std::sqrt(lo + (end - lo) * (double(i) / (n - 1)));
+                x[i] = std::sqrt(lo + (end - lo) * (static_cast<double>(i) / (n - 1)));
         // Clamped cubic spline equations for second derivatives. Eliminate
         // the common tridiagonal matrix once for both right-hand sides.
         second.resize(n);
@@ -172,7 +172,7 @@ void PairTable::launch(const LaunchContext& ctx)
     std::atomic<bool> invalid{false};
     // Equal endpoints give every table the same squared grid. Keep its
     // arithmetic independent of the partner type lookup in that case.
-    auto walk = [&]<bool Common>() {
+    auto walk = [&]<bool Common> {
         struct Kernel
         {
             Grid shared;
@@ -184,9 +184,9 @@ void PairTable::launch(const LaunchContext& ctx)
             double outer;
             const double* scales;
             std::atomic<bool>& invalid;
-            double cutoff_sq() const { return outer; }
-            const Grid* row(int i) const { return type ? grids + width * type[i] : grids; }
-            bool singular_at_zero(int, int) const { return true; }
+            [[nodiscard]] double cutoff_sq() const { return outer; }
+            [[nodiscard]] const Grid* row(int i) const { return type ? grids + width * type[i] : grids; }
+            [[nodiscard]] bool singular_at_zero(int /*unused*/, int /*unused*/) const { return true; }
             md::PairTerm term(const Grid* row, int j, double w, double q) const
             {
                 const auto& pair = row[type ? type[j] : 0];
@@ -205,7 +205,7 @@ void PairTable::launch(const LaunchContext& ctx)
                 const auto& v = data[pair.offset + k];
                 return {w * (v.g + t * v.dg), w * (v.energy + t * v.de)};
             }
-            md::PairTerm operator()(const Grid* row, const md::PairSite& p, const md::PairChunk&) const
+            md::PairTerm operator()(const Grid* row, const md::PairSite& p, const md::PairChunk& /*unused*/) const
             {
                 return term(row, p.j, scales ? scales[p.entry] : 1, p.r2);
             }

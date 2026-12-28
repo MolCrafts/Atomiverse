@@ -15,11 +15,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 void FIRE::build(const cpu::BuildContext& ctx)
@@ -247,6 +243,4 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
     ++step_;
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

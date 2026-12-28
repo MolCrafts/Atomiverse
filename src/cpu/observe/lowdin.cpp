@@ -16,9 +16,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -232,5 +230,4 @@ std::vector<double> lowdin_spin(const scf::MeanFieldOutputs& outputs, const Fram
     return internal::LowdinAnalysis(outputs).spin(frame);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

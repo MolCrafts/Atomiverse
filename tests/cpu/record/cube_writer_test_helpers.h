@@ -20,9 +20,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace atv_test
-{
-namespace record
+namespace atv_test::record
 {
 
 /// @brief Two normalized s Gaussians of exponent 1 on the x axis with one
@@ -36,14 +34,14 @@ struct TwoGaussians
     std::shared_ptr<bool> ready = std::make_shared<bool>(true);
 
     /// @brief Gaussian `centre` at a point [Bohr^-3/2].
-    double value(int centre, double x, double y, double z) const
+    [[nodiscard]] double value(int centre, double x, double y, double z) const
     {
         const double dx = x - centre * kSeparation;
         return coeff * std::exp(-alpha * (dx * dx + y * y + z * z));
     }
 
     /// @brief Handle of the determinant; borrows this object.
-    ATV::cpu::scf::MeanFieldOutputs outputs() const
+    [[nodiscard]] ATV::cpu::scf::MeanFieldOutputs outputs() const
     {
         using namespace ATV::cpu::scf;
         ATV::cpu::scf::MeanFieldOutputs out;
@@ -71,9 +69,9 @@ inline ATV::cpu::Frame make_h2(double x)
 struct ParsedCube
 {
     std::vector<std::array<double, 3>> atoms;
-    std::array<double, 3> origin;
-    std::array<int, 3> dims;
-    std::array<double, 3> spacing;
+    std::array<double, 3> origin{};
+    std::array<int, 3> dims{};
+    std::array<double, 3> spacing{};
     std::vector<double> values;
 };
 
@@ -102,7 +100,7 @@ inline ParsedCube parse_cube(const std::string& path)
         is >> z >> q >> p[0] >> p[1] >> p[2];
         c.atoms.push_back(p);
     }
-    for (double v; is >> v;)
+    for (double v = 0; is >> v;)
         c.values.push_back(v);
     return c;
 }
@@ -148,5 +146,4 @@ inline void expect_state_of_step(const std::string& path, int step)
     EXPECT_NEAR(cube.atoms[1][0], (1.0 + step) * ATV::units::kAngstromInBohr, 2e-6);
 }
 
-} // namespace record
-} // namespace atv_test
+} // namespace atv_test::record

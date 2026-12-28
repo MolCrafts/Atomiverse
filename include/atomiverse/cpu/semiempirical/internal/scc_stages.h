@@ -12,9 +12,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/criterion.h"
 
-namespace ATV::cpu::semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 /// @brief One SCC stage. The body is the caller's physics for that phase.
@@ -26,7 +24,7 @@ class SccStep : public cpu::Component
     {
     }
 
-    std::string name() const override { return name_; }
+    [[nodiscard]] std::string name() const override { return name_; }
 
     void set_step(std::function<void()> step) { step_ = std::move(step); }
 
@@ -53,16 +51,16 @@ class SccResidual : public cpu::Criterion
     {
     }
 
-    bool contributes_to_convergence() const override { return true; }
-    std::string name() const override { return "scc_residual"; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "scc_residual"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 
-    ATV::Verdict verdict(const cpu::LoopState&) override
+    ATV::Verdict verdict(const cpu::LoopState& /*state*/) override
     {
         return accepts() ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 
-    bool accepts() const
+    [[nodiscard]] bool accepts() const
     {
         if (!std::isfinite(residual_) || residual_ < 0.0)
             throw std::runtime_error("SCC: invalid or unpublished charge residual");
@@ -76,5 +74,4 @@ class SccResidual : public cpu::Criterion
     double energy_tol_;
 };
 
-} // namespace internal
-} // namespace ATV::cpu::semiempirical
+} // namespace ATV::cpu::semiempirical::internal

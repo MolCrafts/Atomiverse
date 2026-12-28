@@ -17,11 +17,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief CSVR thermostat — canonical sampling through velocity rescaling.
@@ -62,7 +58,7 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
 {
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double dt) override
     {
         if (!std::isfinite(dt) || dt <= 0.0)
@@ -86,9 +82,9 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
     FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std::vector<int> types,
             ATV::md::TemperatureBias bias);
 
-    std::string name() const override { return "fix_csvr"; }
+    [[nodiscard]] std::string name() const override { return "fix_csvr"; }
     /// @brief Applied once per step, after the velocity-Verlet step.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +100)};
     }
@@ -112,18 +108,18 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
         return *this;
     }
     /// @return Live thermostat setpoint [K] — for diagnostics / observers.
-    double T_target() const noexcept { return T_live_; }
+    [[nodiscard]] double T_target() const noexcept { return T_live_; }
     /// @brief This instance's accumulated bath energy `−Σ ΔK` [eV].
-    double thermostat_energy() const noexcept { return thermostat_energy_; }
+    [[nodiscard]] double thermostat_energy() const noexcept { return thermostat_energy_; }
     /// @return Group degrees of freedom `N_f` (after `build`).
-    std::int64_t n_dof() const noexcept { return n_dof_; }
+    [[nodiscard]] std::int64_t n_dof() const noexcept { return n_dof_; }
     /// @return Group force-field types (empty = every atom).
-    const std::vector<int>& types() const noexcept { return types_; }
+    [[nodiscard]] const std::vector<int>& types() const noexcept { return types_; }
     /// @return Velocity bias.
-    ATV::md::TemperatureBias bias() const noexcept { return bias_; }
+    [[nodiscard]] ATV::md::TemperatureBias bias() const noexcept { return bias_; }
 
   private:
-    bool in_group_(int type) const
+    [[nodiscard]] bool in_group_(int type) const
     {
         return types_.empty() || (type >= 0 && static_cast<std::size_t>(type) < member_.size() &&
                                   member_[static_cast<std::size_t>(type)] != 0);
@@ -145,6 +141,4 @@ class FixCSVR : public cpu::Thermostat, public cpu::TimestepConsumer
     double T_live_ = 0.0;     ///< Live setpoint [K], interpolated each step.
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

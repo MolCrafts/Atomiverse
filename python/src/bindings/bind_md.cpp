@@ -213,7 +213,7 @@ struct MdHandle
         driver.set_evaluator_ref(evaluator);
         unmirrored_coulomb_ |= coulomb;
         requires_mass_ |= std::is_same_v<Evaluator, cpu::md::FixGravity>;
-        unmirrored_.push_back(name);
+        unmirrored_.emplace_back(name);
     }
 
     /// @brief Register a force source the task wire cannot carry.
@@ -226,7 +226,7 @@ struct MdHandle
         require_configurable_("set_evaluator");
         if (coulomb)
             unmirrored_coulomb_ = true;
-        unmirrored_.push_back(name);
+        unmirrored_.emplace_back(name);
         driver.set_evaluator(std::move(comp));
     }
 
@@ -236,7 +236,7 @@ struct MdHandle
     {
         require_configurable_("set_respa");
         driver.set_respa(ATV::python::respa_schedule(std::move(loop), levels));
-        unmirrored_.push_back("respa");
+        unmirrored_.emplace_back("respa");
     }
 
     void set_thermo(int every, std::vector<std::string> keywords)
@@ -248,20 +248,20 @@ struct MdHandle
         }
         require_configurable_("set_thermo");
         driver.set_thermo(every, std::move(keywords));
-        unmirrored_.push_back("custom thermo");
+        unmirrored_.emplace_back("custom thermo");
     }
 
     void set_deform(const std::string& mode, double rate, double dt, int axis)
     {
         require_configurable_("set_deform");
         ATV::python::register_deform<cpu::md::Deform>(driver, mode, rate, dt, axis);
-        unmirrored_.push_back("deform");
+        unmirrored_.emplace_back("deform");
     }
 
     void set_nvt_sllod_(cpu::md::NvtSllod integrator)
     {
         require_configurable_("set_integrator");
-        unmirrored_.push_back("nvt_sllod");
+        unmirrored_.emplace_back("nvt_sllod");
         driver.set_integrator(std::move(integrator));
     }
 
@@ -302,7 +302,7 @@ struct MdHandle
         if (sites)
             throw nb::value_error("Register all virtual sites in one table");
         auto& snapshot = sites.emplace(table);
-        unmirrored_.push_back("VirtualSites");
+        unmirrored_.emplace_back("VirtualSites");
         driver.set_observer(cpu::md::VirtualSites::Place{snapshot});
         driver.set_observer(cpu::md::VirtualSites::Redistribute{snapshot});
     }
@@ -319,7 +319,7 @@ struct MdHandle
 
     ~MdHandle()
     {
-        for (auto* spring : springs_)
+        for (const auto* spring : springs_)
             attached_springs_.erase(spring);
         if (electrode_solver_)
             attached_solvers_.erase(electrode_solver_);
@@ -1387,8 +1387,8 @@ void bind_md(nb::module_& m)
                                                       drag,     mtchain, mpchain,  couple_axis, T_stop};
             },
             nb::arg("T_target"), nb::arg("tau_T"), nb::arg("P_target"), nb::arg("tau_P"), nb::arg("dt"),
-            nb::arg("drag") = double(0), nb::arg("mtchain") = 3, nb::arg("mpchain") = 3,
-            nb::arg("couple_axis") = std::array<bool, 3>{true, true, true}, nb::arg("T_stop") = double(-1),
+            nb::arg("drag") = static_cast<double>(0), nb::arg("mtchain") = 3, nb::arg("mpchain") = 3,
+            nb::arg("couple_axis") = std::array<bool, 3>{true, true, true}, nb::arg("T_stop") = static_cast<double>(-1),
             "Construct with target temperature T_target [temperature], "
             "thermostat coupling time tau_T [time] (0 for NPH), target "
             "pressure P_target [pressure] (positive compressive; in the run's "
@@ -1462,7 +1462,7 @@ void bind_md(nb::module_& m)
             [](cpu::task::BerendsenBarostatParams* p, double P_target, double tau_P, double dt, double bulk_modulus) {
                 new (p) cpu::task::BerendsenBarostatParams{P_target, tau_P, dt, bulk_modulus};
             },
-            nb::arg("P_target"), nb::arg("tau_P"), nb::arg("dt"), nb::arg("bulk_modulus") = double(10),
+            nb::arg("P_target"), nb::arg("tau_P"), nb::arg("dt"), nb::arg("bulk_modulus") = static_cast<double>(10),
             "Construct with target pressure P_target [pressure] (positive "
             "compressive; metal bar, real atm), barostat coupling time tau_P "
             "[time], and timestep dt [time].\n\n"

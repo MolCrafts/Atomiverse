@@ -8,9 +8,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 LinearInterpolation::LinearInterpolation(cpu::Frame final_state, int n_images)
@@ -52,7 +50,7 @@ std::vector<Replica> LinearInterpolation::expand(const cpu::Frame& initial) cons
         // t = 0 at the initial state, 1 at the final state. This is also the replica's
         // parameter: for a band, the thing that distinguishes an image from its siblings
         // IS its position along the path.
-        const double t = double(im) / double(n_images_ - 1);
+        const double t = static_cast<double>(im) / static_cast<double>(n_images_ - 1);
 
         Replica r{initial, t}; // copies topology, masses, types, box — all shared
         // r.frame is a fresh frame each iteration: its spans resolve here, at this
@@ -141,5 +139,4 @@ void IdentityReplication::collapse(const std::vector<Replica>& replicas, cpu::Fr
     out.meta.copy_serializable_from(r0.meta);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

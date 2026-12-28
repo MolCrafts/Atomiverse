@@ -11,9 +11,7 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Cosine angle style \(V = K(1+\cos\theta)\), per angle type.
@@ -31,7 +29,7 @@ class AngleCosine : public Angle
     /// @throws std::invalid_argument on an empty or non-finite K.
     explicit AngleCosine(std::vector<double> K);
 
-    std::string name() const override { return "cosine_angle"; }
+    [[nodiscard]] std::string name() const override { return "cosine_angle"; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -47,5 +45,4 @@ class AngleCosine : public Angle
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

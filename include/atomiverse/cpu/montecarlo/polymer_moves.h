@@ -17,9 +17,9 @@ namespace ATV::cpu::mc
 class PolymerRotationMove : public Mover
 {
   public:
-    std::string name() const override;
-    std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
   protected:
@@ -84,9 +84,9 @@ class ReptationMove : public Mover
 {
   public:
     ReptationMove(std::vector<std::vector<TagInt>> chains, double bond_sigma);
-    std::string name() const override { return "reptation"; }
-    std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "reptation"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
   private:
@@ -103,11 +103,11 @@ class GeneralizedReptationMove : public Mover
     /// @brief Construct an isotropic Cartesian transfer proposal.
     /// @param bond_sigma Positive standard deviation per axis [run length].
     explicit GeneralizedReptationMove(double bond_sigma);
-    std::string name() const override { return "generalized_reptation"; }
-    std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_full_frame() const override { return true; }
-    bool requires_tag_index() const override { return true; }
-    bool changes_connectivity() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "generalized_reptation"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool changes_connectivity() const override { return true; }
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
@@ -120,20 +120,20 @@ class GeneralizedReptationMove : public Mover
 class PolymerClosureMove : public Mover
 {
   public:
-    std::string name() const override;
-    std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Number of choices on the last forward proposal.
     /// @return Count (one in local mode), absent for an invalid trial.
-    std::optional<int> forward_count() const { return forward_; }
+    [[nodiscard]] std::optional<int> forward_count() const { return forward_; }
     /// @brief Number of choices on the last reverse proposal.
     /// @return Count (one in local mode), absent for an invalid trial.
-    std::optional<int> reverse_count() const { return reverse_; }
+    [[nodiscard]] std::optional<int> reverse_count() const { return reverse_; }
     /// @brief Last proposal correction before the energy term.
     /// @return Dimensionless log ratio, absent for an invalid trial.
-    std::optional<double> log_proposal_ratio() const { return ratio_; }
+    [[nodiscard]] std::optional<double> log_proposal_ratio() const { return ratio_; }
 
   protected:
     PolymerClosureMove(std::vector<std::vector<TagInt>> paths, double max_angle, bool parallel, bool all_roots = false);
@@ -179,13 +179,13 @@ class AtomIdentityExchangeMove : public Mover
     /// @brief Draw uniformly from a fixed list on each trial.
     /// @param pairs Pairs of distinct owned atom tags (dimensionless).
     explicit AtomIdentityExchangeMove(std::vector<std::array<TagInt, 2>> pairs);
-    std::string name() const override { return "atom_identity_exchange"; }
-    std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "atom_identity_exchange"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
   private:
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     void build(const BuildContext& ctx) override;
     std::vector<std::array<TagInt, 2>> pairs_;
 };
@@ -203,9 +203,9 @@ class CBMCMove : public Mover
     /// @param move_branches Translate singly attached trees with moving tags.
     CBMCMove(std::vector<std::vector<TagInt>> paths, int trials, double bond_sigma, double bias_beta,
              bool move_branches = false);
-    std::string name() const override;
-    std::vector<DefaultBinding> default_bindings() const override;
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Dimensionless statistics of a completed proposal, in growth order.
@@ -219,7 +219,7 @@ class CBMCMove : public Mover
 
     /// @brief Inspect the latest attempt until the next launch.
     /// @return Proposal even on Metropolis rejection, or null if incomplete.
-    const Proposal* last_proposal() const { return complete_ ? &proposal_ : nullptr; }
+    [[nodiscard]] const Proposal* last_proposal() const { return complete_ ? &proposal_ : nullptr; }
 
   protected:
     enum class Endpoint

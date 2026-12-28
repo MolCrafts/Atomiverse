@@ -1,14 +1,12 @@
 #include "atomiverse/core/ewald_2d.h"
 #include "atomiverse/cpu/dynamics/charge_packer.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
 #ifdef _OPENMP
 #include <omp.h>
 #endif
-
-extern "C" void dpotrf_(const char*, const int*, double*, const int*, int*);
-extern "C" void dpotrs_(const char*, const int*, const int*, const double*, const int*, double*, const int*, int*);
 
 namespace ATV::cpu::md
 {
@@ -86,7 +84,7 @@ void ConstPotBO::prepare_slab_(const Frame& frame)
 void ConstPotBO::refresh_slab_(const Frame& frame)
 {
     if (!frame.box.is_orthorhombic() || frame.box.length(0) != lx_ || frame.box.length(1) != ly_ ||
-        size_t(frame.nlocal()) != positions_.size())
+        static_cast<size_t>(frame.nlocal()) != positions_.size())
         throw std::invalid_argument("ConstPotBO: rebuild slab after changing "
                                     "the planar cell or atom count");
     auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
@@ -120,9 +118,9 @@ void ConstPotBO::refresh_slab_(const Frame& frame)
     for (int i = 0; i < m; ++i)
         for (int j = 0; j <= i; ++j)
         {
-            auto& pair = site_pairs_[size_t(i) * (i + 1) / 2 + j];
+            auto& pair = site_pairs_[static_cast<size_t>(i) * (i + 1) / 2 + j];
             pair = slab_->pair(cached_sites_[i], cached_sites_[j], eta_vec_[i], eta_vec_[j], i == j);
-            A_[size_t(i) * m + j] = A_[size_t(j) * m + i] = qqrd2e_ * pair.value;
+            A_[static_cast<size_t>(i) * m + j] = A_[static_cast<size_t>(j) * m + i] = qqrd2e_ * pair.value;
         }
     if (m > 1)
     {
@@ -144,7 +142,7 @@ void ConstPotBO::launch_slab_(const LaunchContext& ctx)
     const int m = n_electrode(), count = frame.nlocal();
     const double mean = neutrality_target_ / m;
     const size_t ions = count - m;
-    const size_t triangle = size_t(m) * (m + 1) / 2;
+    const size_t triangle = static_cast<size_t>(m) * (m + 1) / 2;
     const size_t cached = ions ? (site_pairs_.size() - triangle) / ions : 0;
     auto* mixed = site_pairs_.data() + triangle;
 #ifdef _OPENMP
@@ -164,7 +162,7 @@ void ConstPotBO::launch_slab_(const LaunchContext& ctx)
             }
         Q_[i] = psi_vec_[i] - b_[i];
         for (int j = 0; j < m; ++j)
-            Q_[i] -= mean * A_[size_t(i) * m + j];
+            Q_[i] -= mean * A_[static_cast<size_t>(i) * m + j];
     }
     reflect_(Q_.data());
     Q_.back() = 0;
@@ -187,7 +185,7 @@ void ConstPotBO::launch_slab_(const LaunchContext& ctx)
     {
         double e = b_[i] - psi_vec_[i];
         for (int j = 0; j < m; ++j)
-            e += A_[size_t(i) * m + j] * Q_[j];
+            e += A_[static_cast<size_t>(i) * m + j] * Q_[j];
         if (!std::isfinite(e))
             throw std::runtime_error("ConstPotBO: nonfinite slab solution");
         cg_r_[i] = e;
@@ -229,7 +227,7 @@ void ConstPotBO::launch_slab_(const LaunchContext& ctx)
         };
         for (int i = block; i < m; i += blocks)
             for (int j = 0; j <= i; ++j)
-                add(elec_atoms_[i], elec_atoms_[j], site_pairs_[size_t(i) * (i + 1) / 2 + j]);
+                add(elec_atoms_[i], elec_atoms_[j], site_pairs_[static_cast<size_t>(i) * (i + 1) / 2 + j]);
         // Consume each mixed row in the same orientation and ion order as b.
         for (int i = block; ions && i < m; i += blocks)
         {

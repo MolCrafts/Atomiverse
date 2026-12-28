@@ -17,9 +17,7 @@
 #include "atomiverse/cpu/potentials/pair_curvature.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief One Born–Mayer–Huggins type-pair coefficient entry.
@@ -100,7 +98,7 @@ struct BornTypeCoeff
 class PairBorn : public Pair, public CurvatureSource
 {
   public:
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param A      Born–Mayer prefactor [eV] (must be ≥ 0).
     /// @param rho    Softness length [Å] (must be > 0).
     /// @param sigma  Ionic-pair radius parameter [Å].
@@ -120,7 +118,7 @@ class PairBorn : public Pair, public CurvatureSource
     /// @throws std::invalid_argument if `coeffs` is empty or a parameter is invalid.
     PairBorn(std::vector<BornTypeCoeff> coeffs, double cutoff);
 
-    std::string name() const override { return "born"; }
+    [[nodiscard]] std::string name() const override { return "born"; }
 
     /// @brief Energy shift: subtract \(U(r_c)\) from every counted pair so the
     ///        energy is continuous at the cutoff. Forces are unaffected.
@@ -143,13 +141,13 @@ class PairBorn : public Pair, public CurvatureSource
     void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
 
     /// @brief True when a per-type coefficient table is active.
-    bool is_multi_type() const { return multi_; }
+    [[nodiscard]] bool is_multi_type() const { return multi_; }
 
     /// @brief The per-type table reads the neighbour's force-field type.
     static constexpr std::array kTypedGhosts = {
         GhostField::read_stable(kAtom_type, "PairBorn"),
     };
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         if (multi_)
             return kTypedGhosts;
@@ -157,11 +155,11 @@ class PairBorn : public Pair, public CurvatureSource
     }
 
     /// @brief O(N²) path: withdraw neighbor-list gate.
-    const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walks' cached row partitions and the tail's type
     ///        counts (they belong to the frame of this build).
-    void build(const BuildContext&) override
+    void build(const BuildContext& /*ctx*/) override
     {
         loop_.reset();
         curvature_.reset();
@@ -183,7 +181,7 @@ class PairBorn : public Pair, public CurvatureSource
         bool set = false;
     };
 
-    const Entry& entry_for_(int ti, int tj) const;
+    [[nodiscard]] const Entry& entry_for_(int ti, int tj) const;
     /// @brief Gather the type counts and set `etail_pref_` / `ptail_pref_`.
     void prepare_tail_(const Frame& frame);
     // Single-type path
@@ -212,5 +210,4 @@ class PairBorn : public Pair, public CurvatureSource
     md::CurvatureLoop curvature_; ///< its curvature twin (`add_curvature`)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -60,7 +60,7 @@ class FrameFunction : public ATV::cpu::Potential
 {
   public:
     explicit FrameFunction(std::function<void(ATV::cpu::Frame&)> function) : function_(std::move(function)) {}
-    std::string name() const override { return "frame_function"; }
+    [[nodiscard]] std::string name() const override { return "frame_function"; }
     void launch(const ATV::cpu::LaunchContext& ctx) override { function_(ctx.frame); }
 
   private:

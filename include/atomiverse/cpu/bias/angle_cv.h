@@ -12,11 +12,7 @@ namespace ATV::cpu::bias::internal
 struct BuiltinCV;
 }
 
-namespace ATV
-{
-namespace cpu
-{
-namespace bias
+namespace ATV::cpu::bias
 {
 
 /// @brief ξ = angle at vertex j between atoms i–j–k [rad]; Wilson B-matrix grads.
@@ -39,6 +35,4 @@ class AngleCV : public CollectiveVariable
     mutable std::uint64_t revision_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

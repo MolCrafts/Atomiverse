@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace bias
+namespace ATV::cpu::bias
 {
 
 Metadynamics1D::Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
@@ -53,7 +49,7 @@ void Metadynamics1D::reserve_history(BigInt launches)
         hills_.reserve(std::max(needed, 2 * hills_.size()));
 }
 
-void Metadynamics1D::invalidate_inputs(InputChange, const BuildContext& ctx)
+void Metadynamics1D::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
     if (!compact_)
         grad_.resize(3ULL * ctx.frame.capacity());
@@ -128,6 +124,4 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

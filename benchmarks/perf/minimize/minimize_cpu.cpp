@@ -176,8 +176,8 @@ class Rosenbrock : public cpu::Potential
 {
   public:
     explicit Rosenbrock(Counts& c) : counts_(c) {}
-    std::string name() const override { return "rosenbrock"; }
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "rosenbrock"; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         counts_.tick(ctx);
@@ -209,8 +209,8 @@ class Probe : public cpu::Component
 {
   public:
     Probe(Counts& c, bool opening) : counts_(c), opening_(opening) {}
-    std::string name() const override { return opening_ ? "probe_open" : "probe_close"; }
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] std::string name() const override { return opening_ ? "probe_open" : "probe_close"; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         if (opening_)

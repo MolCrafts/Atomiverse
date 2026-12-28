@@ -11,11 +11,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief CIS(D) excitation energies and the parent CIS roots they correct.
@@ -55,12 +51,10 @@ class CISD
     /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is outside
     ///         [1, n_occ·n_virt] or the system has no virtual orbitals.
-    CISDResult solve(int n_states = 1) const;
+    [[nodiscard]] CISDResult solve(int n_states = 1) const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

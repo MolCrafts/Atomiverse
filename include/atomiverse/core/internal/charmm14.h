@@ -104,7 +104,7 @@ struct WeightTotal
         low += (high - (sum - part)) + (w - part);
         high = sum;
     }
-    bool exceeds_one() const { return (high - 1) + low > 0; }
+    [[nodiscard]] bool exceeds_one() const { return (high - 1) + low > 0; }
 };
 
 // Setup only. The ordered dihedral proves a length-three path. A direct
@@ -119,7 +119,7 @@ struct CharmmGraph
         edges.at(i).push_back(j);
         edges.at(j).push_back(i);
     }
-    bool linked(int i, int j) const
+    [[nodiscard]] bool linked(int i, int j) const
     {
         const auto& e = edges.at(i);
         return std::find(e.begin(), e.end(), j) != e.end();
@@ -142,7 +142,7 @@ struct CharmmGraph
             const auto* ns = counts + 3 * from;
             if (ns[0] < 0 || ns[0] > ns[1] || ns[1] > ns[2] || ns[2] > width)
                 return false;
-            const auto* row = partners + size_t(from) * width;
+            const auto* row = partners + static_cast<size_t>(from) * width;
             return std::count(row, row + ns[2], tags[to]) == 1 &&
                    std::find(row + ns[1], row + ns[2], tags[to]) != row + ns[2];
         };

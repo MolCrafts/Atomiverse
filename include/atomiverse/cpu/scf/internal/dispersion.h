@@ -6,13 +6,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Add the dispersion leg to a gradient already in the public currency.
@@ -27,7 +21,4 @@ namespace internal
 ///         the gradient's.
 void add_dispersion_forces(const Frame& frame, bool d4, GradientResult& gr);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -83,7 +83,7 @@ constexpr double kNaN = __builtin_nan("");
 template <int L>
 struct TupleTerm
 {
-    double energy;
+    double energy{};
     Vec f[L];
     double projected = 0;
 };
@@ -289,8 +289,8 @@ template <>
 struct Tuple<BondClass2Coeff>
 {
     static constexpr int kAtoms = 2, kLegs = 1;
-    ATV_CLASS2_HD static constexpr int end(int) { return 0; }
-    ATV_CLASS2_HD static constexpr int near(int) { return 1; }
+    ATV_CLASS2_HD static constexpr int end(int /*unused*/) { return 0; }
+    ATV_CLASS2_HD static constexpr int near(int /*unused*/) { return 1; }
     ATV_CLASS2_HD static TupleTerm<1> eval(const BondClass2Coeff& c, const Vec (&leg)[1]) { return bond(c, leg); }
 };
 
@@ -299,7 +299,7 @@ struct Tuple<AngleClass2Coeff>
 {
     static constexpr int kAtoms = 3, kLegs = 2;
     ATV_CLASS2_HD static constexpr int end(int l) { return l == 0 ? 0 : 2; }
-    ATV_CLASS2_HD static constexpr int near(int) { return 1; }
+    ATV_CLASS2_HD static constexpr int near(int /*unused*/) { return 1; }
     ATV_CLASS2_HD static TupleTerm<2> eval(const AngleClass2Coeff& c, const Vec (&leg)[2]) { return angle(c, leg); }
 };
 
@@ -320,7 +320,7 @@ struct Tuple<ImproperClass2Coeff>
 {
     static constexpr int kAtoms = 4, kLegs = 3;
     ATV_CLASS2_HD static constexpr int end(int l) { return l == 0 ? 0 : l + 1; }
-    ATV_CLASS2_HD static constexpr int near(int) { return 1; }
+    ATV_CLASS2_HD static constexpr int near(int /*unused*/) { return 1; }
     ATV_CLASS2_HD static TupleTerm<3> eval(const ImproperClass2Coeff& c, const Vec (&leg)[3])
     {
         return improper(c, leg);

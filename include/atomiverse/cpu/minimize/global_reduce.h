@@ -26,11 +26,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 namespace detail
@@ -112,6 +108,4 @@ inline void require_finite_forces(const cpu::LaunchContext& ctx)
     require_finite_forces(ctx, fx, fy, fz);
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

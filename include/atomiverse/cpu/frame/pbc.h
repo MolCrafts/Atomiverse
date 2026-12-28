@@ -17,11 +17,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Wrap owned Cartesian positions into the primary periodic cell and
@@ -62,6 +58,4 @@ inline void wrap_owned(cpu::Frame& frame, int n_owned)
         frame.block("atoms").mark_unset("image");
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

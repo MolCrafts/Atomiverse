@@ -9,11 +9,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 void Transaction::reserve_rows(const cpu::Frame& source, int rows)
@@ -117,6 +113,4 @@ void Transaction::prepare_patch_(const cpu::Frame& source, int required_rows)
     }
 }
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

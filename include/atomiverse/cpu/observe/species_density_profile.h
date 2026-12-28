@@ -29,9 +29,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Per-species planar number-density profile observer.
@@ -73,10 +71,10 @@ class SpeciesDensityProfile : public Observer
 
     /// @brief Component identifier.
     /// @return `"species_density_profile"`.
-    std::string name() const override { return "species_density_profile"; }
+    [[nodiscard]] std::string name() const override { return "species_density_profile"; }
 
     /// @brief Default phase: end of MD step (after integration).
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +46)};
     }
@@ -86,25 +84,25 @@ class SpeciesDensityProfile : public Observer
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Number of species (size of the type list).
-    std::size_t n_species() const { return types_.size(); }
+    [[nodiscard]] std::size_t n_species() const { return types_.size(); }
 
     /// @brief Atom type id for species `s`.
     /// @param s Species index in \([0, n_{\mathrm{species}})\).
     /// @return Type id.
-    int species_type(std::size_t s) const { return types_.at(s); }
+    [[nodiscard]] int species_type(std::size_t s) const { return types_.at(s); }
 
     /// @brief Number of bins.
     /// @return \(n_{\mathrm{bins}}\).
-    int n_bins() const { return n_bins_; }
+    [[nodiscard]] int n_bins() const { return n_bins_; }
 
     /// @brief Bin width \(\Delta z = (z_{\max}-z_{\min})/n_{\mathrm{bins}}\).
     /// @return \(\Delta z\) in run length units.
-    double dz() const { return dz_; }
+    [[nodiscard]] double dz() const { return dz_; }
 
     /// @brief Bin-center coordinate in run length units.
     /// @param i Bin index in \([0, n_{\mathrm{bins}})\).
     /// @return \(z_i = z_{\min} + (i+\tfrac12)\Delta z\).
-    double z_center(int i) const
+    [[nodiscard]] double z_center(int i) const
     {
         if (i < 0 || i >= n_bins_)
             throw std::out_of_range("SpeciesDensityProfile: bin out of range");
@@ -115,7 +113,10 @@ class SpeciesDensityProfile : public Observer
     ///        launch, one value per bin in inverse cubic run length units.
     /// @param s Species index.
     /// @return Pointer to `n_bins()` contiguous values.
-    const double* density(std::size_t s) const { return density_.data() + s * static_cast<std::size_t>(n_bins_); }
+    [[nodiscard]] const double* density(std::size_t s) const
+    {
+        return density_.data() + s * static_cast<std::size_t>(n_bins_);
+    }
 
     /// @brief Run-mean density profile of species `s` over all launches
     ///        since construction or the last `reset()`, in inverse cubic run
@@ -123,7 +124,7 @@ class SpeciesDensityProfile : public Observer
     /// @param s Species index.
     /// @param i Bin index.
     /// @return \(\langle\rho_s(z_i)\rangle\); 0 before the first launch.
-    double mean_density(std::size_t s, int i) const
+    [[nodiscard]] double mean_density(std::size_t s, int i) const
     {
         if (n_samples_ == 0)
             return 0.0;
@@ -133,12 +134,12 @@ class SpeciesDensityProfile : public Observer
 
     /// @brief Number of accumulated launches in the run mean.
     /// @return Sample count.
-    long n_samples() const { return n_samples_; }
+    [[nodiscard]] long n_samples() const { return n_samples_; }
 
     /// @brief Atoms of species `s` binned in the last launch (inside window).
     /// @param s Species index.
     /// @return Count of binned atoms.
-    long binned_count(std::size_t s) const { return counts_.at(s); }
+    [[nodiscard]] long binned_count(std::size_t s) const { return counts_.at(s); }
 
     /// @brief Clear the run-mean accumulation (instantaneous kept).
     void reset()
@@ -158,5 +159,4 @@ class SpeciesDensityProfile : public Observer
     long n_samples_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -7,11 +7,7 @@
 
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Identifier for a Gaussian basis set.
@@ -64,6 +60,4 @@ enum class AuxBasis
 /// @return The defining convention (no fallback).
 [[nodiscard]] basis_data::AngularConvention angular_convention(BasisSet basis);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -10,11 +10,7 @@
 
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Constructor tag selecting the Ha/Bohr → eV/Å converting overload of
@@ -49,7 +45,7 @@ struct GradientResult
     ///        primitive. `n_atoms` is read from `grad_ha_bohr.shape()[0]`.
     /// @param grad_ha_bohr Energy gradient ∂E/∂R, shape [n_atoms, 3] [Ha/Bohr].
     /// @param energy_ha    Total energy [Hartree].
-    GradientResult(FromHartreeBohr, const xt::xtensor<double, 2>& grad_ha_bohr, double energy_ha)
+    GradientResult(FromHartreeBohr /*unused*/, const xt::xtensor<double, 2>& grad_ha_bohr, double energy_ha)
     {
         const int natm = static_cast<int>(grad_ha_bohr.shape()[0]);
         forces = xt::zeros<double>({natm, 3});
@@ -66,7 +62,7 @@ struct GradientResult
     /// @param energy_ha Total energy [Hartree].
     /// @param site_grad_ha_bohr Embedding-site gradient [n_charges, 3]
     ///        [Ha/Bohr]; empty skips `embedding_forces`.
-    GradientResult(FromHartreeBohr, const xt::xtensor<double, 2>& grad_ha_bohr, double energy_ha,
+    GradientResult(FromHartreeBohr /*unused*/, const xt::xtensor<double, 2>& grad_ha_bohr, double energy_ha,
                    const xt::xtensor<double, 2>& site_grad_ha_bohr)
         : GradientResult(FromHartreeBohr{}, grad_ha_bohr, energy_ha)
     {
@@ -81,6 +77,4 @@ struct GradientResult
     }
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

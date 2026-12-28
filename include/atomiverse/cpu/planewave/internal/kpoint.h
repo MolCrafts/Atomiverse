@@ -6,13 +6,7 @@
 #include "atomiverse/core/vec3.h"
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 struct KPointGrid
@@ -23,7 +17,4 @@ struct KPointGrid
 
 KPointGrid generate_mp_mesh(int nk1, int nk2, int nk3, AccReal shift1 = 0, AccReal shift2 = 0, AccReal shift3 = 0);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

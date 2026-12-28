@@ -13,14 +13,14 @@ class LowdinAnalysis
   public:
     explicit LowdinAnalysis(const scf::MeanFieldOutputs& outputs,
                             const std::vector<scf::basis_data::AtomEcp>* ecp = nullptr);
-    std::vector<double> charge(const Frame& frame) const;
-    std::vector<double> spin(const Frame& frame) const;
+    [[nodiscard]] std::vector<double> charge(const Frame& frame) const;
+    [[nodiscard]] std::vector<double> spin(const Frame& frame) const;
 
   private:
     scf::MeanFieldOutputs outputs;
     const std::vector<scf::basis_data::AtomEcp>* table;
     scf::RealMatrix transform_;
-    std::vector<double> populations(const Frame& frame, const scf::RealMatrix& density) const;
+    [[nodiscard]] std::vector<double> populations(const Frame& frame, const scf::RealMatrix& density) const;
 };
 
 } // namespace ATV::cpu::internal

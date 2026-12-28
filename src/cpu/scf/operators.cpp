@@ -7,11 +7,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 // Dense-input adapter for internal post-HF/operator consumers. All exact
@@ -23,9 +19,7 @@ void internal::IntegralView::coulomb_exchange_fused(const RealMatrix& P_total, R
     engine.prepare(*this);
     RealMatrix J, K;
     engine.compute(P_total, J, K);
-    G = J - double(0.5) * K;
+    G = J - 0.5 * K;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

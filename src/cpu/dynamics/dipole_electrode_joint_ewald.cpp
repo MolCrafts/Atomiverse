@@ -1,6 +1,8 @@
 #include "atomiverse/core/ewald_2d.h"
 #include "atomiverse/cpu/dynamics/charge_packer.h"
 #include "atomiverse/cpu/dynamics/dipole_electrode_joint.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
 #include "atomiverse/cpu/electrodes/internal/joint_radial.h"
@@ -8,11 +10,6 @@
 #include <limits>
 #include <numbers>
 
-extern "C" void dpotrf_(const char*, const int*, double*, const int*, int*);
-extern "C" void dpotrs_(const char*, const int*, const int*, const double*, const int*, double*, const int*, int*);
-
-extern "C" void dsyrk_(const char*, const char*, const int*, const int*, const double*, const double*, const int*,
-                       const double*, double*, const int*);
 namespace ATV::cpu::md
 {
 namespace
@@ -72,7 +69,7 @@ void DipoleElectrodeJoint::prepare_periodic_(const BuildContext& ctx)
     A_work_.resize(d * d);
     state_.resize(d);
     b_.resize(d);
-    batch_.resize(std::max(width * d, size_t(2) * n));
+    batch_.resize(std::max(width * d, static_cast<size_t>(2) * n));
     // Reuse unit phases across the solve, bounding extra storage even for
     // many fixed charges. Recompute modes beyond the 8 MiB workspace.
     constexpr size_t capacity = (8 << 20) / sizeof(std::complex<double>);
@@ -83,7 +80,8 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
     auto& f = ctx.frame;
     int n = f.nlocal(), m = n_electrode(), d = dimension_, fixed = d - 1;
     last_joint_converged_ = false;
-    if (qi_.size() != size_t(n) || !f.box.is_orthorhombic() || f.box.periodic() != std::array{true, true, true} ||
+    if (qi_.size() != static_cast<size_t>(n) || !f.box.is_orthorhombic() ||
+        f.box.periodic() != std::array{true, true, true} ||
         cell_ != Vec{f.box.length(0), f.box.length(1), f.box.length(2)})
         throw std::invalid_argument("joint Ewald requires fixed cell and membership");
     sites_.refresh(ctx, elec_atoms_, "joint Ewald");
@@ -121,8 +119,8 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
     }
     if (next != fixed)
         throw std::invalid_argument("changed polarizable count");
-    auto coefficient = [&](int i) { return qi_[i] == fixed ? double(charge[i]) : 1.; };
-    auto H = [&](int i, int j) -> double& { return A_[std::max(i, j) + size_t(d) * std::min(i, j)]; };
+    auto coefficient = [&](int i) { return qi_[i] == fixed ? static_cast<double>(charge[i]) : 1.; };
+    auto H = [&](int i, int j) -> double& { return A_[std::max(i, j) + static_cast<size_t>(d) * std::min(i, j)]; };
     std::fill(A_.begin(), A_.end(), 0.);
     for (int i = 0; i < n; ++i)
         if (mi_[i] >= 0)
@@ -146,7 +144,7 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
             for (int j = 0; j <= i; ++j)
             {
                 int e = (qi_[i] != fixed) + (qi_[j] != fixed);
-                double gamma = e ? eta / std::sqrt(double(e)) : 0;
+                double gamma = e ? eta / std::sqrt(static_cast<double>(e)) : 0;
                 double damp = mi_[i] >= 0 && mi_[j] >= 0
                                   ? std::pow(thole_a, 3) / std::sqrt(alpha_of_(type[i]) * alpha_of_(type[j]))
                                   : 0;
@@ -155,7 +153,7 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
                 for (int a = 0; a < 3; ++a)
                 {
                     r[a] = std::remainder(r[a] - p[a], cell_[a]);
-                    limit[a] = int((cutoff_ + std::abs(r[a])) / cell_[a]);
+                    limit[a] = static_cast<int>((cutoff_ + std::abs(r[a])) / cell_[a]);
                 }
                 for (int u = -limit[0]; u <= limit[0]; ++u)
                     for (int v = -limit[1]; v <= limit[1]; ++v)
@@ -264,7 +262,7 @@ void DipoleElectrodeJoint::periodic_(const LaunchContext& ctx)
             rhs += (psi_vec_[i] - psi_vec_[0]) / qqrd2e_ + H(0, fixed) - permanent_ * H(0, 0);
         state_[i] = rhs;
         for (int j = 1; j <= i; ++j)
-            A_work_[i - 1 + size_t(size) * (j - 1)] =
+            A_work_[i - 1 + static_cast<size_t>(size) * (j - 1)] =
                 H(i, j) - (i < m ? H(0, j) : 0) - (j < m ? H(i, 0) : 0) + (i < m && j < m ? H(0, 0) : 0);
     }
     if (size)

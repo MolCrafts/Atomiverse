@@ -18,11 +18,7 @@
 #include "atomiverse/cpu/replica/replica_expansion.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 /// @brief Simple REMD driver: outer exchange loop + per-replica MD programs.
@@ -89,10 +85,10 @@ class Remd
 
     /// @brief Count proposed swaps.
     /// @return Total attempts since construction.
-    int exchange_attempts() const { return attempts_; }
+    [[nodiscard]] int exchange_attempts() const { return attempts_; }
     /// @brief Count accepted swaps.
     /// @return Total accepts since construction.
-    int exchange_accepts() const { return accepts_; }
+    [[nodiscard]] int exchange_accepts() const { return accepts_; }
 
   private:
     void ensure_built_(cpu::Frame& frame);
@@ -110,6 +106,4 @@ class Remd
     int accepts_ = 0;
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

@@ -8,11 +8,7 @@
 
 #include "atomiverse/cpu/gpw/basis_data/gpw_tables.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 GthPotential::GthPotential(molrs::Element element, std::string_view name) : element(element), name(name)
@@ -44,6 +40,4 @@ GthPotential::GthPotential(molrs::Element element, std::string_view name) : elem
                              " name='" + std::string(name) + "'. Supported:" + supported);
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

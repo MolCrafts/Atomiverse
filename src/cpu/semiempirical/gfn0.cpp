@@ -24,11 +24,7 @@
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "gfn0_basis.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 namespace
 {
@@ -219,7 +215,7 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
 
     // Same [moved * n_at + atom] layout as dcndr. The charge constraint
     // is independent of geometry, so it needs no derivative column.
-    auto& djdr = work.residual_derivative;
+    const auto& djdr = work.residual_derivative;
     std::fill_n(djdr.begin(), dcndr.size(), Grad3{});
     std::vector<Grad3> djdtr(static_cast<std::size_t>(n_at), Grad3{0, 0, 0});
     for (int i = 0; i < n_at; ++i)
@@ -723,6 +719,4 @@ void GFN0::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

@@ -16,11 +16,7 @@
 /// Szabo and Ostlund).
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Canonical closed-shell MP4(SDTQ) energy (RMP4).
@@ -50,6 +46,4 @@ struct MP4Result
 
 // Public: RHF::mp4(frame). Pack entry is private (internal/mp4_pack.h).
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

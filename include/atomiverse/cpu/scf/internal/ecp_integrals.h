@@ -30,21 +30,15 @@
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief One ECP-carrying atom: position + its semi-local potential row.
 struct EcpCenter
 {
-    double pos[3];                  ///< Center position [Bohr].
-    const basis_data::AtomEcp* ecp; ///< Borrowed table row (static-table or caller-owned lifetime).
-    int atom = -1;                  ///< Owning Frame atom (never inferred from coordinates).
+    double pos[3]{};                  ///< Center position [Bohr].
+    const basis_data::AtomEcp* ecp{}; ///< Borrowed table row (static-table or caller-owned lifetime).
+    int atom = -1;                    ///< Owning Frame atom (never inferred from coordinates).
 };
 
 /// @brief Private workspace computing the ECP matrix U over Cartesian AOs.
@@ -97,7 +91,4 @@ class EcpIntegrals
     double pair_center(const native::Shell& a, const native::Shell& b, const EcpCenter& center, BlockRadials& radial);
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

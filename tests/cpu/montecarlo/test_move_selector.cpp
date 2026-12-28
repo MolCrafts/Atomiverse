@@ -39,8 +39,8 @@ struct CountingMover : cpu::Mover
 {
     explicit CountingMover(int& calls) : calls(calls) {}
     int& calls;
-    std::string name() const override { return "count_draw"; }
-    void launch(const cpu::LaunchContext&) override { ++calls; }
+    [[nodiscard]] std::string name() const override { return "count_draw"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++calls; }
 };
 
 } // namespace

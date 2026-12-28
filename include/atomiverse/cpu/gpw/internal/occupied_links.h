@@ -40,7 +40,8 @@ class OccupiedLinks
     /// @return One n_occ × n_occ matrix per link, in input order.
     /// @throws std::invalid_argument when a k-point has fewer orbitals or
     ///         another basis size.
-    std::vector<linalg::CplxMatrix> overlaps(const std::vector<linalg::CplxMatrix>& orbitals, int n_occ) const;
+    [[nodiscard]] std::vector<linalg::CplxMatrix> overlaps(const std::vector<linalg::CplxMatrix>& orbitals,
+                                                           int n_occ) const;
 
   private:
     std::vector<KpointLink> links_;

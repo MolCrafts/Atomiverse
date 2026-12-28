@@ -14,9 +14,8 @@
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include <stdexcept>
 #include <string>
-namespace ATV
-{
-namespace semiempirical
+
+namespace ATV::semiempirical
 {
 namespace
 {
@@ -282,5 +281,4 @@ const AM1Parameter* rm1_parameter(int z) noexcept
 
 bool rm1_has_parameter(int z) noexcept { return rm1_parameter(z) != nullptr; }
 
-} // namespace semiempirical
-} // namespace ATV
+} // namespace ATV::semiempirical

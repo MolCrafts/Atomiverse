@@ -43,7 +43,7 @@ auto bound_slot(const C& c)
 
 TEST(NddoStep, DefaultBindingsBindEachStageToItsPhase)
 {
-    auto noop = []() {};
+    auto noop = [] {};
     NddoStep diagonalize(ATV::nddo::Phase::diagonalize, "nddo_diagonalize", noop);
     NddoStep density(ATV::nddo::Phase::density, "nddo_density", noop);
     NddoStep fock(ATV::nddo::Phase::fock, "nddo_fock", noop);

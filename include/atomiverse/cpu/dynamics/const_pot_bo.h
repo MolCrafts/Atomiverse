@@ -20,9 +20,7 @@
 #include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/internal/gaussian_ewald_2d.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 class ElastanceObserver;
 namespace md
@@ -92,8 +90,8 @@ class ConstPotBO : public cpu::Component
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared default for
     ///            every electrode group registered without its own width).
     explicit ConstPotBO(double eta);
@@ -105,16 +103,16 @@ class ConstPotBO : public cpu::Component
     ConstPotBO(double eta, double alpha, double cutoff, double accuracy);
     /// @brief Inspect the last slab elastance in ascending tag order.
     /// @return Row-major matrix in run energy per charge squared.
-    const std::vector<double>& last_matrix() const { return A_; }
+    [[nodiscard]] const std::vector<double>& last_matrix() const { return A_; }
     /// @brief Inspect the common neutrality shift.
     /// @return Mean AQ+b-Psi in run energy per charge.
-    double potential_offset() const { return offset_; }
+    [[nodiscard]] double potential_offset() const { return offset_; }
     /// @brief Inspect the projected slab solve error.
     /// @return Maximum absolute potential error after removing the shift.
-    double constrained_residual() const { return projected_error_; }
+    [[nodiscard]] double constrained_residual() const { return projected_error_; }
     /// @brief Inspect the ionic contribution in electrode tag order.
     /// @return Slab potentials in run energy per charge.
-    const std::vector<double>& ion_potentials() const { return b_; }
+    [[nodiscard]] const std::vector<double>& ion_potentials() const { return b_; }
 
     /// @brief Register one electrode group (type + applied potential) using
     ///        the shared Gaussian width `eta`.
@@ -146,20 +144,20 @@ class ConstPotBO : public cpu::Component
     ConstPotBO& add_electrode_charge(int type, double q_total) &;
     ConstPotBO add_electrode_charge(int type, double q_total) &&;
 
-    std::string name() const override { return "const_pot_bo"; }
+    [[nodiscard]] std::string name() const override { return "const_pot_bo"; }
 
     /// @brief The slab contributes all Coulomb forces.
     /// @return True for the four-argument constructor.
-    bool provides_force() const override { return alpha_ > 0; }
+    [[nodiscard]] bool provides_force() const override { return alpha_ > 0; }
     /// @brief The slab contributes electrostatic energy.
     /// @return True for the four-argument constructor.
-    bool provides_energy() const override { return alpha_ > 0; }
+    [[nodiscard]] bool provides_energy() const override { return alpha_ > 0; }
 
     /// @brief Declares the mid-step charge rewrite; `launch` posts
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
-    bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         // Before pair/kspace force so they see updated charges; after Zero*.
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
@@ -170,56 +168,56 @@ class ConstPotBO : public cpu::Component
     void launch(const LaunchContext& ctx) override;
     /// @brief Electrode sites are re-resolved by tag after atom sorting.
     /// @return true.
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Total charge on electrode group `ie` [e] after last launch.
     /// @param ie Electrode index in registration order.
-    double total_charge(std::size_t ie) const;
+    [[nodiscard]] double total_charge(std::size_t ie) const;
 
     /// @brief \(\Psi_{\mathrm{last}}-\Psi_{\mathrm{first}}\) [V]
     ///        (two-electrode convenience). Uses `electrode_potential`, so
     ///        const-Q groups report their **solved** potential after launch.
-    double delta_psi() const;
+    [[nodiscard]] double delta_psi() const;
 
     /// @brief Electrode potential \(\Psi_e\) [V] of group `ie`: the applied
     ///        value for const-Ψ groups, the **solved** response for const-Q
     ///        groups after the last launch (applied/zero before any solve).
     /// @param ie Electrode index in registration order.
-    double electrode_potential(std::size_t ie) const;
+    [[nodiscard]] double electrode_potential(std::size_t ie) const;
 
     /// @brief Integral capacitance \(|Q_{\mathrm{last}}| / |\Delta\Psi|\) [e/V]
     ///        for a two-electrode capacitor (uses first/last electrode groups).
-    double capacitance() const;
+    [[nodiscard]] double capacitance() const;
 
     /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over all electrode sites, including ion charge in slab mode.
-    double neutrality_residual() const;
+    [[nodiscard]] double neutrality_residual() const;
 
     /// @brief \(\lVert AQ-(\Psi-b+\mathbf{E}\cdot\mathbf{r})\rVert_\infty\) after last
     ///        solve (includes Lagrange shift when electroneutrality is on).
-    double solve_residual() const { return residual_; }
+    [[nodiscard]] double solve_residual() const { return residual_; }
 
     /// @brief Number of electrode atoms in the last solve.
-    int n_electrode() const { return static_cast<int>(elec_atoms_.size()); }
+    [[nodiscard]] int n_electrode() const { return static_cast<int>(elec_atoms_.size()); }
 
     /// @brief CG iterations used on the last launch (0 if dense Cholesky).
     /// @return Iteration count of the primary \(A Q = \mathrm{rhs}\) CG.
-    int last_iters() const { return last_iters_; }
+    [[nodiscard]] int last_iters() const { return last_iters_; }
 
     /// @brief Whether the last CG launch used an ASPC warm-start guess.
     /// @return True if `predict()` succeeded before the last solve.
-    bool last_used_predictor() const { return last_used_predictor_; }
+    [[nodiscard]] bool last_used_predictor() const { return last_used_predictor_; }
 
     /// @brief Target \(\sum Q\) used on the last neutrality projection [e]
     ///        (`0` for electrode-only; \(-\sum q_{\mathrm{elyt}}\) for global).
-    double neutrality_target() const { return neutrality_target_; }
+    [[nodiscard]] double neutrality_target() const { return neutrality_target_; }
 
     /// @brief Diagonal scale ratio of the current elastance matrix.
     /// @return Largest diagonal divided by smallest, or zero without a matrix.
-    double matrix_condition() const;
+    [[nodiscard]] double matrix_condition() const;
 
     /// @brief Copy of last electrode charges [e] (length `n_electrode()`).
-    const std::vector<double>& charges() const { return Q_; }
+    [[nodiscard]] const std::vector<double>& charges() const { return Q_; }
 
     // ── Public parameters (mutable after construction) ───────────────
     /// Shared Gaussian width [1/Å] for groups registered without their own
@@ -299,16 +297,16 @@ class ConstPotBO : public cpu::Component
     std::vector<electrodes::internal::SlabPair> site_pairs_;
     struct SlabPartial
     {
-        double energy;
-        std::array<double, 6> virial;
+        double energy{};
+        std::array<double, 6> virial{};
         std::vector<Kernel::Position> forces;
     };
     std::vector<SlabPartial> partials_;
     double lx_ = 0, ly_ = 0;
-    void prepare_slab_(const Frame&);
-    void refresh_slab_(const Frame&);
+    void prepare_slab_(const Frame& /*frame*/);
+    void refresh_slab_(const Frame& /*frame*/);
     void project_slab_(double* matrix, double* scratch) const;
-    void launch_slab_(const LaunchContext&);
+    void launch_slab_(const LaunchContext& /*ctx*/);
     void reflect_(double* x) const;
     std::size_t matrix_generation_ = 0;
     units::Conversion potential_units_;
@@ -366,5 +364,4 @@ class ConstPotBO : public cpu::Component
 };
 
 } // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

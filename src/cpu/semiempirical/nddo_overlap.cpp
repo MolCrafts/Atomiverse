@@ -10,11 +10,7 @@
 
 #include "atomiverse/semiempirical/am1_parameters.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 namespace
 {
@@ -487,7 +483,7 @@ void diat2(int z_a, Scalar esa, Scalar epa, Scalar r12, int z_b, Scalar esb, Sca
     const Scalar rab = r12 / kA0;
     OverlapSetState<Scalar> st;
 
-    auto zero_s = [&]() {
+    auto zero_s = [&] {
         for (int i = 0; i < 4; ++i)
             for (int j = 0; j < 4; ++j)
                 for (int k = 0; k < 4; ++k)
@@ -891,6 +887,4 @@ NDDOLocalMatrix9 one_electron_two_center(int z_i, int z_j, const std::array<doub
     return one_electron_two_center(require_am1_parameter(z_i), require_am1_parameter(z_j), x_i, x_j);
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

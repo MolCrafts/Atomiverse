@@ -12,13 +12,13 @@ template <bool displaced>
 struct ExpandKernel
 {
     potentials::LJKernel lj;
-    double delta;
+    double delta{};
 
-    bool singular_at_zero(int) const { return true; }
-    double cutoff_sq() const { return lj.cutoff_sq; }
-    int row(int) const { return 0; }
+    [[nodiscard]] bool singular_at_zero(int /*unused*/) const { return true; }
+    [[nodiscard]] double cutoff_sq() const { return lj.cutoff_sq; }
+    [[nodiscard]] int row(int /*unused*/) const { return 0; }
 
-    md::PairTermX operator()(int, const md::PairSite& p, const md::PairChunk&) const
+    md::PairTermX operator()(int /*unused*/, const md::PairSite& p, const md::PairChunk& /*unused*/) const
     {
         if constexpr (!displaced)
         {

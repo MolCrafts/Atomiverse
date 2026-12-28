@@ -11,13 +11,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 std::vector<double> CcAmplitudeDiis::step(const std::vector<double>& amp, const std::vector<double>& err)
@@ -112,7 +106,4 @@ std::vector<double> CcAmplitudeDiis::step(const std::vector<double>& amp, const 
     return amp_hist_.back();
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

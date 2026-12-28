@@ -26,11 +26,7 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace comm
+namespace ATV::cpu::comm
 {
 
 namespace
@@ -229,7 +225,7 @@ std::array<int, 3> Halo::derive_uniform_rounds(const md::mpi::DomainDecompositio
         {
             coords[d] = c;
             const HopNeed hops = derive_hops(dd, box, shell_width, coords);
-            axis_max = std::max(axis_max, std::max(hops.minus[d], hops.plus[d]));
+            axis_max = std::max({axis_max, hops.minus[d], hops.plus[d]});
         }
         coords[d] = saved;
         rounds[static_cast<std::size_t>(d)] = axis_max;
@@ -559,6 +555,4 @@ void Halo::invalidate()
     }
 }
 
-} // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::comm

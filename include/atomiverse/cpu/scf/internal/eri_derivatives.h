@@ -27,9 +27,9 @@ class ERIDerivatives
     // selects bare Coulomb. Every call refreshes density transforms/bounds.
     const std::vector<double>& contract(const double* pa, const double* pb, double omega = .3,
                                         double threshold = 1e-14);
-    int n_ao() const;
-    std::size_t workspace_bytes() const;
-    Statistics statistics() const;
+    [[nodiscard]] int n_ao() const;
+    [[nodiscard]] std::size_t workspace_bytes() const;
+    [[nodiscard]] Statistics statistics() const;
 
   private:
     struct Impl;

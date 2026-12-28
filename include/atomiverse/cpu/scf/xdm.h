@@ -15,9 +15,9 @@ class XDM
     /// @brief Caller-supplied neutral atom data in atomic units.
     struct Reference
     {
-        int z;         ///< Atomic number.
-        double volume; ///< Free volume [Bohr³].
-        double alpha;  ///< Free polarizability [Bohr³].
+        int z{};         ///< Atomic number.
+        double volume{}; ///< Free volume [Bohr³].
+        double alpha{};  ///< Free polarizability [Bohr³].
         /// Cubics for r²ρ⁰ in ascending powers of q-i/N, q=r/(r+Z^(-1/3)).
         /// N uniform intervals, i=0,...,N-1. Radius is in Bohr.
         std::vector<std::array<double, 4>> spline;
@@ -45,14 +45,14 @@ class XDM
     /// @return Correction energy [Ha].
     double calc_energy(const Frame& frame, const SlaterDeterminant& determinant);
     /// @brief Integrated atomic properties. @return Frame-ordered diagnostics.
-    std::span<const Atom> atoms() const { return atoms_; }
+    [[nodiscard]] std::span<const Atom> atoms() const { return atoms_; }
     /// @brief Explicit forces holding moments and damping fixed. @return Ha/Bohr.
-    std::span<const std::array<double, 3>> forces() const { return forces_; }
+    [[nodiscard]] std::span<const std::array<double, 3>> forces() const { return forces_; }
     /// @brief Compute a pair on demand, including diagonal terms.
     /// @param i First Frame row.
     /// @param j Second Frame row.
     /// @return Pair coefficients and damping radius in atomic units.
-    Pair pair(std::size_t i, std::size_t j) const;
+    [[nodiscard]] Pair pair(std::size_t i, std::size_t j) const;
 
   private:
     BasisSet basis_;

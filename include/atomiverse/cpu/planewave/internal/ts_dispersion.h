@@ -15,13 +15,13 @@ struct TsRadial
     {
         double rho, slope;
     };
-    Sample sample(double r) const;
+    [[nodiscard]] Sample sample(double r) const;
     struct CutoffBox
     {
         double pos[3]; // wrapped fractional coordinates
         int lo[3], width[3];
     };
-    CutoffBox cutoff_box(const Box& cell, const Vec3& position_bohr, const int (&dims)[3]) const;
+    [[nodiscard]] CutoffBox cutoff_box(const Box& cell, const Vec3& position_bohr, const int (&dims)[3]) const;
     double cutoff, free_volume, spacing;
     std::vector<Sample> table;
 };
@@ -31,18 +31,18 @@ struct TsGeometry
     TsGeometry(const Frame& frame, const PWSetup& setup, double tolerance);
     struct Point
     {
-        int grid;
-        bool reduced;
-        double q, direct, response;
+        int grid{};
+        bool reduced{};
+        double q{}, direct{}, response{};
         Vec3 delta;
     };
     struct Pair
     {
-        int a, b;
+        int a{}, b{};
         Vec3 offset;
-        double c6;
+        double c6{};
     };
-    double min_height_;
+    double min_height_{};
     Mat3 cell_;
     double dv_, reduced_dv_, tolerance_;
     std::vector<Pair> pairs_;

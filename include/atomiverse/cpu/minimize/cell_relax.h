@@ -20,11 +20,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Isotropic cell steepest-descent Optimizer.
@@ -45,12 +41,12 @@ class IsotropicCellRelax : public Optimizer
     /// @param alpha Relative scale gain (dimensionless).
     explicit IsotropicCellRelax(double P_target, double alpha = 0.05);
 
-    std::string name() const override { return "isotropic_cell_relax"; }
+    [[nodiscard]] std::string name() const override { return "isotropic_cell_relax"; }
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
@@ -61,13 +57,13 @@ class IsotropicCellRelax : public Optimizer
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Latest pressure residual |P − P_target| [style pressure].
-    double pressure_residual() const { return p_residual_; }
+    [[nodiscard]] double pressure_residual() const { return p_residual_; }
 
     /// @brief Latest pressure [style pressure].
-    double pressure() const { return pressure_; }
+    [[nodiscard]] double pressure() const { return pressure_; }
 
   private:
-    double pressure_from_frame_(const Frame& f) const;
+    [[nodiscard]] double pressure_from_frame_(const Frame& f) const;
 
     double pressure_ = 0;
     double p_residual_ = 0;
@@ -78,6 +74,4 @@ class IsotropicCellRelax : public Optimizer
     bool has_prev_ = false;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

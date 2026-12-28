@@ -53,7 +53,7 @@ double dot(const std::array<double, 3>& a, const std::array<double, 3>& b)
 CplxMatrix random_unitary(int n, std::mt19937& engine)
 {
     std::normal_distribution<double> normal;
-    auto a = CplxMatrix::from_shape({std::size_t(n), std::size_t(n)});
+    auto a = CplxMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (auto& z : a)
         z = {normal(engine), normal(engine)};
     return unitary_from_projection(a);
@@ -72,7 +72,7 @@ struct Orbitals
             gauge.push_back(mixed ? random_unitary(n, engine) : CplxMatrix(xt::eye<Cplx>(n)));
         for (const auto& link : mesh.links)
         {
-            CplxMatrix m = xt::zeros<Cplx>({std::size_t(n), std::size_t(n)});
+            CplxMatrix m = xt::zeros<Cplx>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
             for (int w = 0; w < n; ++w)
                 m(w, w) = std::polar(modulus, -dot(mesh.star[link.star].b_cart, centers[w]));
             links.push_back(

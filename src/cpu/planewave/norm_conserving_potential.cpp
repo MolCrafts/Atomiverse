@@ -28,7 +28,7 @@ struct RadialStorage
         for (int i = 0; i < radial.nwfc; ++i)
             orbitals.push_back({radial.lchi[i], radial.oc[i], radial.chi[i]});
     }
-    ::ATV::electronic::NcProjectorSetView view() const
+    [[nodiscard]] ::ATV::electronic::NcProjectorSetView view() const
     {
         return {radial.r, radial.rab, projectors, radial.d_ij, radial.rho_atom, orbitals, radial.rho_core};
     }
@@ -105,8 +105,8 @@ void UpfPseudopotential::evaluate_local(std::span<const AccReal> radius, std::sp
         }
         else if (r > p.r.back())
         {
-            value[i] = -AccReal(p.z_val) / r;
-            derivative[i] = AccReal(p.z_val) / (r * r);
+            value[i] = -static_cast<AccReal>(p.z_val) / r;
+            derivative[i] = static_cast<AccReal>(p.z_val) / (r * r);
             // Preserve the final supplied node and its Coulomb slope. UPF
             // rounding leaves a small residual there; join it C1 to the exact
             // tail over one final mesh interval, rather than introduce a jump.
@@ -114,7 +114,7 @@ void UpfPseudopotential::evaluate_local(std::span<const AccReal> radius, std::sp
             const AccReal t = (r - p.r.back()) / h;
             if (t < 1)
             {
-                const AccReal residual = p.v_loc.back() + AccReal(p.z_val) / p.r.back();
+                const AccReal residual = p.v_loc.back() + static_cast<AccReal>(p.z_val) / p.r.back();
                 value[i] += residual * (1 - 3 * t * t + 2 * t * t * t);
                 derivative[i] += residual * 6 * t * (t - 1) / h;
             }

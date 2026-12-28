@@ -67,7 +67,7 @@ void bind_bias(nb::module_& m)
         "production calls "
         "starting at pace + 1. Use run energy for height, CV units for sigma "
         "and kelvin for temperature. Set bias_factor=1 for constant heights.");
-    auto bind_cv = [&]<class CV>() {
+    auto bind_cv = [&]<class CV> {
         meta.def("__init__", &init_bias<Metadynamics1D, CV, double, double, double, double, int>, "cv"_a, "height"_a,
                  "sigma"_a, "temperature"_a, "bias_factor"_a = 10.0, "pace"_a = 10);
     };

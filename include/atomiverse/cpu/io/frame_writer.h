@@ -12,9 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Write one frame to a standard-XYZ file (element + coordinates).
@@ -56,5 +54,4 @@ void write_mrec_frame(const std::string& path, const std::vector<int>& atomic_nu
                       const std::vector<double>& y, const std::vector<double>& z, const std::array<double, 9>& box_h,
                       const std::vector<std::string>& field_names, const std::vector<double>& field_data);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

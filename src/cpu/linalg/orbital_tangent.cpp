@@ -14,11 +14,7 @@
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/core/xmath.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace linalg
+namespace ATV::cpu::linalg
 {
 
 namespace
@@ -131,6 +127,4 @@ CplxMatrix lowdin_orthonormalize_k(const CplxMatrix& C, const CplxMatrix& S)
     return c_mul(C, Ginvhalf);
 }
 
-} // namespace linalg
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::linalg

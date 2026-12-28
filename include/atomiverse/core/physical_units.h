@@ -32,7 +32,7 @@ struct ReducedReference
 class PhysicalUnits
 {
     double length_, mass_, time_, energy_, charge_, temperature_, pressure_, field_, density_, potential_;
-    constexpr Unit make(Dimension d, double scale) const { return {d, scale, 0}; }
+    [[nodiscard]] constexpr Unit make(Dimension d, double scale) const { return {d, scale, 0}; }
     constexpr PhysicalUnits(double l, double m, double t, double e, double q, double temperature, double p,
                             double field, double density = 0., double potential = 0.)
         : length_(l), mass_(m), time_(t), energy_(e), charge_(q), temperature_(temperature), pressure_(p),
@@ -104,22 +104,28 @@ class PhysicalUnits
     {
         return from_style(style, &reference);
     }
-    constexpr Quantity quantity(double value, Unit unit) const { return {value, unit}; }
-    constexpr Unit length() const { return make(length_dimension, length_); }
-    constexpr Unit mass() const { return make(mass_dimension, mass_); }
-    constexpr Unit time() const { return make(time_dimension, time_); }
-    constexpr Unit charge() const { return make(charge_dimension, charge_); }
-    constexpr Unit temperature() const { return make(temperature_dimension, temperature_); }
-    constexpr Unit velocity() const { return length() / time(); }
-    constexpr Unit energy() const
+    [[nodiscard]] constexpr Quantity quantity(double value, Unit unit) const { return {value, unit}; }
+    [[nodiscard]] constexpr Unit length() const { return make(length_dimension, length_); }
+    [[nodiscard]] constexpr Unit mass() const { return make(mass_dimension, mass_); }
+    [[nodiscard]] constexpr Unit time() const { return make(time_dimension, time_); }
+    [[nodiscard]] constexpr Unit charge() const { return make(charge_dimension, charge_); }
+    [[nodiscard]] constexpr Unit temperature() const { return make(temperature_dimension, temperature_); }
+    [[nodiscard]] constexpr Unit velocity() const { return length() / time(); }
+    [[nodiscard]] constexpr Unit energy() const
     {
         return make(mass_dimension * length_dimension * length_dimension / time_dimension / time_dimension, energy_);
     }
-    constexpr Unit force() const { return energy() / length(); }
-    constexpr Unit pressure() const { return make((energy() / length() / length() / length()).dimension, pressure_); }
-    constexpr Unit density() const { return make((mass() / (length() * length() * length())).dimension, density_); }
-    constexpr Unit electric_field() const { return make((force() / charge()).dimension, field_); }
-    constexpr Unit potential() const
+    [[nodiscard]] constexpr Unit force() const { return energy() / length(); }
+    [[nodiscard]] constexpr Unit pressure() const
+    {
+        return make((energy() / length() / length() / length()).dimension, pressure_);
+    }
+    [[nodiscard]] constexpr Unit density() const
+    {
+        return make((mass() / (length() * length() * length())).dimension, density_);
+    }
+    [[nodiscard]] constexpr Unit electric_field() const { return make((force() / charge()).dimension, field_); }
+    [[nodiscard]] constexpr Unit potential() const
     {
         // The electrical potential is the electric-field unit times length.
         return make((energy() / charge()).dimension, potential_);

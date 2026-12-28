@@ -182,7 +182,7 @@ struct MinimizeHandle
         }
 #endif
         driver.set_evaluator_ref(evaluator);
-        unmirrored_.push_back(name);
+        unmirrored_.emplace_back(name);
     }
 
     /// @brief Register a force source the Minimize wire cannot carry.
@@ -195,21 +195,21 @@ struct MinimizeHandle
         require_configurable_("set_evaluator");
         if (coulomb)
             unmirrored_coulomb_ = true;
-        unmirrored_.push_back(name);
+        unmirrored_.emplace_back(name);
         driver.set_evaluator(std::move(comp));
     }
     void install_internal(cpu::minimizer::InternalCoordinates& optimizer)
     {
         require_configurable_("set_optimizer");
         driver.set_optimizer_ref(optimizer);
-        unmirrored_.push_back("InternalCoordinates");
+        unmirrored_.emplace_back("InternalCoordinates");
     }
 
     void set_optimizer(cpu::minimizer::SteepestDescent sd)
     {
         require_configurable_("set_optimizer");
         driver.set_optimizer(std::move(sd));
-        unmirrored_.push_back("SteepestDescent");
+        unmirrored_.emplace_back("SteepestDescent");
     }
 
     template <typename Params, typename Component>
@@ -497,7 +497,7 @@ struct BasinHandle
         auto frame = borrow_molpy_frame(frame_obj);
         local.require_charge_column(*frame);
         auto work = cpu::from_molpy_for_run(*frame, local.driver.units().name());
-        BigInt accepted;
+        BigInt accepted = 0;
         {
             nb::gil_scoped_release release;
             accepted = search.run(work, hops);
@@ -531,7 +531,7 @@ struct MinimaHandle
             for (auto item : nb::borrow<nb::iterable>(directions))
             {
                 auto velocity = borrow_molpy_frame(nb::borrow<nb::object>(item));
-                for (auto key : {"vx", "vy", "vz", "mass"})
+                for (const auto* key : {"vx", "vy", "vz", "mass"})
                     if (!has_molpy_column(*velocity, "atoms", key))
                         throw std::invalid_argument("Velocity Frames require vx, vy, vz and mass");
                 schedule.push_back(cpu::from_molpy_for_run(*velocity, local.driver.units().name()));
@@ -539,7 +539,7 @@ struct MinimaHandle
             if (BigInt(schedule.size()) != attempts)
                 throw std::invalid_argument("Expected one velocity Frame per attempt");
         }
-        BigInt accepted;
+        BigInt accepted = 0;
         {
             nb::gil_scoped_release release;
             accepted = search.run(work, attempts, schedule);

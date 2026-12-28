@@ -7,20 +7,14 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 void DensityBuilder::prepare(const PWWorkspace& ws)
 {
     if (ws.nspin == 2 && ws.rho_G.size() > 0)
     {
-        spin_input_.resize({std::size_t(2) * ws.rho_G.size()});
+        spin_input_.resize({static_cast<std::size_t>(2) * ws.rho_G.size()});
         spin_output_.resize(spin_input_.shape());
     }
     if (ws.nr <= 0)
@@ -90,7 +84,7 @@ void DensityBuilder::begin(const PWWorkspace& ws)
 {
     auto* acc = rho_r_accum_.data();
     for (int i = 0; i < ws.nr; ++i)
-        acc[i] = AccReal(0);
+        acc[i] = static_cast<AccReal>(0);
 }
 
 void DensityBuilder::accumulate_kpoint(const PWWorkspace& ws, AccReal weight, int n_bands, AccReal spin_degen)
@@ -186,8 +180,8 @@ void DensityBuilder::extract(const PWWorkspace& ws, xt::xarray<std::complex<AccR
         rho_out.resize({static_cast<std::size_t>(ws.n_g)});
 
     int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
-    auto& gv = *ws.gvec;
-    AccReal inv_nr = AccReal(1) / AccReal(ws.nr);
+    const auto& gv = *ws.gvec;
+    AccReal inv_nr = static_cast<AccReal>(1) / static_cast<AccReal>(ws.nr);
     for (int ig = 0; ig < ws.n_g; ++ig)
     {
         bool conj = false;
@@ -203,7 +197,4 @@ void DensityBuilder::extract(const PWWorkspace& ws, xt::xarray<std::complex<AccR
     }
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

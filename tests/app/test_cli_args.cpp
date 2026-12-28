@@ -24,7 +24,7 @@ class Argv
             ptrs_.push_back(s.data());
         ptrs_.push_back(nullptr);
     }
-    int argc() const { return static_cast<int>(storage_.size()); }
+    [[nodiscard]] int argc() const { return static_cast<int>(storage_.size()); }
     char** argv() { return ptrs_.data(); }
 
   private:

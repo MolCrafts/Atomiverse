@@ -34,7 +34,7 @@ namespace
 /// 2×2 matrix from row-major literals (0,0)=a (0,1)=b (1,0)=c (1,1)=d.
 RealMatrix mat2(double a, double b, double c, double d)
 {
-    RealMatrix m = xt::zeros<double>({std::size_t(2), std::size_t(2)});
+    RealMatrix m = xt::zeros<double>({static_cast<std::size_t>(2), static_cast<std::size_t>(2)});
     m(0, 0) = a;
     m(0, 1) = b;
     m(1, 0) = c;

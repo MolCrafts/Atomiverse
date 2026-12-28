@@ -37,13 +37,7 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief EDIIS: energy-DIIS Fock mixer over a (F, D, E) history.
@@ -80,20 +74,20 @@ class EDIISMixer
     RealMatrix step(const RealMatrix& F, const RealMatrix& D, double energy);
 
     /// @brief Number of stored iterates.
-    int size() const { return static_cast<int>(Fa_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(Fa_.size()); }
 
     /// @brief Clear all history.
     void reset();
 
     /// @brief Simplex coefficients of the most recent `step` (Σ = 1, ≥ 0).
     /// @return c, ordered oldest → newest; empty before any step.
-    const std::vector<double>& coefficients() const { return c_; }
+    [[nodiscard]] const std::vector<double>& coefficients() const { return c_; }
 
     /// @brief EDIIS objective at given coefficients over the CURRENT history
     ///        (test/diagnostic surface).
     /// @param c Coefficient vector, size == size(), Σc = 1 expected.
     /// @return Σ c_i E_i − ½ Σ_ij c_i c_j ⟨D_i−D_j|F_i−F_j⟩ [Hartree].
-    double objective(const std::vector<double>& c) const;
+    [[nodiscard]] double objective(const std::vector<double>& c) const;
 
   private:
     int max_vectors_;
@@ -137,20 +131,20 @@ class ADIISMixer
     RealMatrix step(const RealMatrix& F, const RealMatrix& D);
 
     /// @brief Number of stored iterates.
-    int size() const { return static_cast<int>(Fa_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(Fa_.size()); }
 
     /// @brief Clear all history.
     void reset();
 
     /// @brief Simplex coefficients of the most recent `step` (Σ = 1, ≥ 0).
     /// @return c, ordered oldest → newest; empty before any step.
-    const std::vector<double>& coefficients() const { return c_; }
+    [[nodiscard]] const std::vector<double>& coefficients() const { return c_; }
 
     /// @brief ADIIS objective at given coefficients over the CURRENT history
     ///        (test/diagnostic surface).
     /// @param c Coefficient vector, size == size(), Σc = 1 expected.
     /// @return 2Σ c_i⟨D_i−D_n|F_n⟩ + Σ c_i c_j⟨D_i−D_n|F_j−F_n⟩ [Hartree].
-    double objective(const std::vector<double>& c) const;
+    [[nodiscard]] double objective(const std::vector<double>& c) const;
 
   private:
     int max_vectors_;
@@ -161,7 +155,4 @@ class ADIISMixer
     void solve_();
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

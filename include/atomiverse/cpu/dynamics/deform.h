@@ -13,11 +13,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Uniaxial affine deformation.
@@ -49,10 +45,10 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Consume the enclosing integrator's timestep [fs].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double timestep) override
     {
         if (!std::isfinite(timestep) || timestep <= 0.0)
@@ -80,10 +76,10 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
     /// @param axis  Box axis to deform: 0 = x, 1 = y, 2 = z.
     Deform(Mode mode, double rate, double dt, int axis = 0);
 
-    std::string name() const override { return "deform"; }
+    [[nodiscard]] std::string name() const override { return "deform"; }
     /* role via Integrator base */
     /// @brief Write-set: affine remap of coordinates as the box strains.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 200)};
     }
@@ -107,10 +103,10 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
     void set_rate(double rate) noexcept { rate_ = rate; }
 
     /// @return Current strain rate `R` [1/fs].
-    double rate() const noexcept { return rate_; }
+    [[nodiscard]] double rate() const noexcept { return rate_; }
 
     /// @return Current strain mode.
-    Mode mode() const noexcept { return mode_; }
+    [[nodiscard]] Mode mode() const noexcept { return mode_; }
 
   private:
     Mode mode_;              ///< erate (engineering) or trate (true strain)
@@ -121,6 +117,4 @@ class Deform : public cpu::Component, public cpu::TimestepConsumer
     BigInt origin_step_{-1}; ///< step index at activation; -1 = not yet snapshotted
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

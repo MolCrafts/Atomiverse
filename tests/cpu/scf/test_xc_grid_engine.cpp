@@ -170,7 +170,8 @@ xt::xtensor<double, 2> spin_density(std::size_t n, double phase)
     xt::xtensor<double, 2> P = xt::zeros<double>({n, n});
     for (std::size_t i = 0; i < n; ++i)
         for (std::size_t j = 0; j < n; ++j)
-            P(i, j) = 0.04 * std::cos(0.3 * (double(i) - double(j)) + phase) + (i == j ? 0.15 : 0.0);
+            P(i, j) = 0.04 * std::cos(0.3 * (static_cast<double>(i) - static_cast<double>(j)) + phase) +
+                      (i == j ? 0.15 : 0.0);
     return xt::xtensor<double, 2>(0.5 * (P + xt::transpose(P)));
 }
 
@@ -332,10 +333,11 @@ class RawDensityCapture final : public electronic::XcFunctional
         using I = electronic::XcIngredients;
         return I::Rho | I::Sigma | I::Tau;
     }
-    bool supports(electronic::XcSpin, electronic::XcOrder) const noexcept override { return true; }
+    bool supports(electronic::XcSpin /*spin*/, electronic::XcOrder /*order*/) const noexcept override { return true; }
 
   protected:
-    void evaluate_batch(const electronic::XcBatch& in, electronic::XcOrder, electronic::XcOutput& out) const override
+    void evaluate_batch(const electronic::XcBatch& in, electronic::XcOrder /*order*/,
+                        electronic::XcOutput& out) const override
     {
         ++calls;
         EXPECT_EQ(in.rho_alpha.size(), density_ng);
@@ -434,7 +436,7 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary)
         b.ao.push_back(i);
     for (int d = 0; d < 4; ++d)
     {
-        *dest[d] = RealMatrix::from_shape({std::size_t(density_ng), std::size_t(n)});
+        *dest[d] = RealMatrix::from_shape({static_cast<std::size_t>(density_ng), static_cast<std::size_t>(n)});
         std::fill_n(dest[d]->data(), n * density_ng, 0.0);
         for (int i = 0; i < n; ++i)
             for (std::size_t k = 0; k < cb.ao.size(); ++k)

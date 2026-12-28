@@ -21,9 +21,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 struct LaunchContext;
@@ -101,5 +99,4 @@ class CurvatureConsumer
                                      std::vector<const ExternalDrive*> drives) = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

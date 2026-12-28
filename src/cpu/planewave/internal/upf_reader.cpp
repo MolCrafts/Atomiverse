@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/planewave/internal/upf_reader.h"
 #include "atomiverse/molpy.hpp"
+
 #include <cctype>
 #include <charconv>
 #include <cmath>
@@ -15,13 +16,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 namespace
@@ -36,7 +31,7 @@ std::string extract_attr(const std::string& line, const std::string& attr)
     if (p == std::string::npos)
         return "";
     p += pat.size(); // skip past ' attr="'
-    auto q = line.find("\"", p);
+    auto q = line.find('\"', p);
     if (q == std::string::npos)
         return "";
     return line.substr(p, q - p);
@@ -186,7 +181,7 @@ std::vector<AccReal> parse_values(std::istream& in, const std::string& end_tag)
         ss >> std::ws;
         while (!ss.eof())
         {
-            double d;
+            double d = 0.0;
             if (!(ss >> d) || !std::isfinite(d))
                 throw std::invalid_argument("UPF: invalid numeric sample in " + end_tag);
             vals.push_back(static_cast<AccReal>(d));
@@ -227,7 +222,7 @@ class PositionalReader
         const auto end = row.find_first_of(" \t");
         const auto value = row.substr(0, end);
         const auto next = row.find_first_not_of(" \t", end);
-        row = next == row.npos ? std::string_view{} : row.substr(next);
+        row = next == std::string_view::npos ? std::string_view{} : row.substr(next);
         require(value.front() != '<');
         return value;
     }
@@ -243,14 +238,14 @@ class PositionalReader
         }
         std::string normalized;
         const auto exponent = value.find_first_of("dD");
-        if (exponent != value.npos)
+        if (exponent != std::string_view::npos)
         {
             normalized = value;
             normalized[exponent] = 'E';
             value = normalized;
         }
         Number result{};
-        const auto end = value.data() + value.size();
+        const auto* const end = value.data() + value.size();
         const auto parsed = std::from_chars(value.data(), end, result);
         require(parsed.ec == std::errc{} && parsed.ptr == end && std::isfinite(result));
         return result;
@@ -352,7 +347,7 @@ class PositionalReader
         // The functional record is not interpreted: as for XML UPF, the
         // XC functional is the method's (PWMethod::xc), never the file's.
         row = record();
-        require(row.find('<') == row.npos);
+        require(row.find('<') == std::string_view::npos);
         const auto valence = scalar<double>();
         require(valence >= 1 && valence <= data.atomic_number && valence == std::round(valence));
         data.z_val = static_cast<int>(valence);
@@ -372,7 +367,7 @@ class PositionalReader
         const int count = number<int>(row);
         require(data.nwfc >= 0 && count >= 0 && count * 1LL * count <= std::numeric_limits<int>::max());
         row = record();
-        require(row.find('<') == row.npos);
+        require(row.find('<') == std::string_view::npos);
         for (int index = 0; index < data.nwfc; ++index)
         {
             row = record();
@@ -398,7 +393,7 @@ class PositionalReader
         for (int index = 0; index < data.nwfc; ++index)
         {
             row = record();
-            require(row.find('<') == row.npos);
+            require(row.find('<') == std::string_view::npos);
             data.chi.push_back(samples(mesh));
         }
         require(record() == "</PP_PSWFC>");
@@ -579,14 +574,11 @@ NcPotentialData read_upf_v1(const std::string& path)
     // Atomic-unit canonical data begin here. The numerical operators never
     // know the file's Rydberg convention.
     for (auto& value : upf.v_loc)
-        value *= AccReal(0.5);
+        value *= static_cast<AccReal>(0.5);
     for (auto& value : upf.d_ij)
-        value *= AccReal(0.5);
+        value *= static_cast<AccReal>(0.5);
     upf.validate();
     return upf;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

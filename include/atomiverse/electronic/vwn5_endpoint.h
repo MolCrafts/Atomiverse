@@ -70,7 +70,7 @@ struct VwnChannel
     /// @brief Channel energy per electron F(x).
     /// @param x sqrt(r_s) [Bohr^{1/2}].
     /// @return F(x) [Ha].
-    ATV_VWN_HD double energy(double x) const
+    ATV_VWN_HD [[nodiscard]] double energy(double x) const
     {
         const double X = x * x + b * x + c;
         const double X0 = x0 * x0 + b * x0 + c;
@@ -83,7 +83,7 @@ struct VwnChannel
     /// @brief First derivative dF/dx; (2x+b)² + Q² = 4X cancels Q.
     /// @param x sqrt(r_s) [Bohr^{1/2}].
     /// @return dF/dx [Ha Bohr^{-1/2}].
-    ATV_VWN_HD double radial(double x) const
+    ATV_VWN_HD [[nodiscard]] double radial(double x) const
     {
         const double X = x * x + b * x + c;
         const double X0 = x0 * x0 + b * x0 + c;
@@ -94,7 +94,7 @@ struct VwnChannel
     /// @brief Second derivative d²F/dx².
     /// @param x sqrt(r_s) [Bohr^{1/2}].
     /// @return d²F/dx² [Ha Bohr^{-1}].
-    ATV_VWN_HD double curvature(double x) const
+    ATV_VWN_HD [[nodiscard]] double curvature(double x) const
     {
         const double X = x * x + b * x + c;
         const double X0 = x0 * x0 + b * x0 + c;
@@ -189,7 +189,7 @@ struct VwnSpin
     /// @brief ε = para + spin f/f''(0) (1 − ζ⁴) + (ferro − para) f ζ⁴.
     /// @param values Channel values (energies or their x-derivatives).
     /// @return The blended value.
-    ATV_VWN_HD double interpolate(Channels values) const
+    ATV_VWN_HD [[nodiscard]] double interpolate(Channels values) const
     {
         const auto [para, ferro, spin] = values;
         const double z4 = zeta * zeta * zeta * zeta;
@@ -199,7 +199,7 @@ struct VwnSpin
     /// @brief ∂/∂ζ of `interpolate`.
     /// @param values Channel values.
     /// @return The ζ derivative of the blend.
-    ATV_VWN_HD double angular_derivative(Channels values) const
+    ATV_VWN_HD [[nodiscard]] double angular_derivative(Channels values) const
     {
         const auto [para, ferro, spin] = values;
         const double z4 = zeta * zeta * zeta * zeta;
@@ -218,8 +218,9 @@ struct VwnSpin
     /// @param radial Channel x-derivatives.
     /// @param curvature Channel second x-derivatives.
     /// @return ∂v_c^β/∂ρ_α [Ha Bohr^3].
-    ATV_VWN_HD double minority_slope(double rho, double root, double tail, double root_a, double root_b, double dec_dx,
-                                     Channels energy, Channels radial, Channels curvature) const
+    ATV_VWN_HD [[nodiscard]] double minority_slope(double rho, double root, double tail, double root_a, double root_b,
+                                                   double dec_dx, Channels energy, Channels radial,
+                                                   Channels curvature) const
     {
         const double mixed = angular_derivative(radial);
         const double z4 = zeta * zeta * zeta * zeta;
@@ -252,10 +253,10 @@ struct ProjectedSpinDensity
 
     /// @brief Projected total density.
     /// @return max(ρ_α, 0) + max(ρ_β, 0) [Bohr^-3].
-    ATV_VWN_HD double total() const { return alpha + beta; }
+    ATV_VWN_HD [[nodiscard]] double total() const { return alpha + beta; }
     /// @brief Whether the point is vacuum.
     /// @return total() < kXcVacuumDensity.
-    ATV_VWN_HD bool vacuum() const { return total() < kXcVacuumDensity; }
+    ATV_VWN_HD [[nodiscard]] bool vacuum() const { return total() < kXcVacuumDensity; }
 };
 
 /// @brief LSDA energy and potentials of one point.

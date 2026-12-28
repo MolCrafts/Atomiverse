@@ -18,7 +18,7 @@ struct HirshfeldGrid
     {
         double origin[3], step[3], volume;
         int ny, nz;
-    } geometry;
+    } geometry{};
     units::Conversion charge;
 
     HirshfeldGrid(const Frame& frame, const DensityGrid& grid, std::span<const double> beta);

@@ -129,7 +129,7 @@ Array exact_array(const RustVec& values, const std::string& key)
     if (values.size() != out.size())
         throw meta_error("molpy meta '" + key + "' has invalid vector width");
     for (std::size_t i = 0; i < out.size(); ++i)
-        out[i] = static_cast<typename Array::value_type>(values[i]);
+        out[i] = static_cast<Array::value_type>(values[i]);
     return out;
 }
 

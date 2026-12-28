@@ -62,7 +62,7 @@ TEST(DihedralCV, EvaluateReturnsPiForPlanarTrans)
     // the adjacent heights then normalize to signed zeros.
     const auto step = std::numeric_limits<StorageReal>::denorm_min();
     double gradient[12];
-    for (StorageReal h : {-step, StorageReal(-0.0), step, StorageReal(0)})
+    for (StorageReal h : {-step, static_cast<StorageReal>(-0.0), step, static_cast<StorageReal>(0)})
     {
         f.span(kAtom_z)[3] = h;
         const double expected = h > 0 ? -units::pi : units::pi;
@@ -87,7 +87,8 @@ TEST(DihedralCV, EvaluateDistinguishesAdjacentSidesOfTiltedTrans)
     cpu::bias::DihedralCV cv(1, 2, 3, 4);
     cv.build(f);
     double gradient[12];
-    for (StorageReal h : {std::nextafter(trans, StorageReal(-3)), trans, std::nextafter(trans, StorageReal(-2))})
+    for (StorageReal h : {std::nextafter(trans, static_cast<StorageReal>(-3)), trans,
+                          std::nextafter(trans, static_cast<StorageReal>(-2))})
     {
         z[3] = h;
         const double expected = h > trans ? -units::pi : units::pi;

@@ -7,11 +7,7 @@
 
 #include "atomiverse/cpu/scf/basis_eval.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace recorder
+namespace ATV::cpu::recorder
 {
 
 DensityCubeWriter::DensityCubeWriter(scf::MeanFieldOutputs handle, std::string filename, double padding, double spacing,
@@ -110,6 +106,4 @@ void DensityCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
     ++n_writes_;
 }
 
-} // namespace recorder
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::recorder

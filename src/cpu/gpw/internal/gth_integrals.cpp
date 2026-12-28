@@ -23,11 +23,7 @@
 
 #include "atomiverse/core/real_harmonics.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -249,6 +245,4 @@ double gth_nonlocal(const Prim& a, const Prim& b, const double pp_center[3], con
     return total;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

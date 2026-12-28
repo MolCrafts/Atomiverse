@@ -15,13 +15,7 @@
 #include <xtensor/core/xmath.hpp>
 #include <xtensor/views/xview.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 namespace
@@ -266,7 +260,7 @@ RealMatrix OtOrbitalDiis::direction(const RealMatrix& g, const RealMatrix& preco
     hist_g_.push_back(g);
     // Keep x-history as zeros so step() and direction() share the same
     // ring buffer length discipline.
-    hist_x_.push_back(xt::zeros<double>(g.shape()));
+    hist_x_.emplace_back(xt::zeros<double>(g.shape()));
     if (static_cast<int>(hist_e_.size()) > depth_)
     {
         hist_e_.erase(hist_e_.begin());
@@ -432,7 +426,7 @@ OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H, const linalg::Cp
 
         const double E0 = band(C);
         double slope = c_frob(g, d);
-        double alpha;
+        double alpha = 0.0;
         if (slope >= 0.0)
         {
             d = -pz;
@@ -459,7 +453,4 @@ OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H, const linalg::Cp
     return res;
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

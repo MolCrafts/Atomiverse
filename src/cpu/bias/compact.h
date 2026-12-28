@@ -22,7 +22,7 @@ namespace ATV::cpu::bias::internal
 template <int Capacity>
 struct Expansion
 {
-    double parts[Capacity];
+    double parts[Capacity]{};
     int size = 0;
 
     void add(double x)
@@ -50,7 +50,7 @@ struct Expansion
         add(high);
     }
 
-    double leading() const { return size ? parts[size - 1] : 0.0; }
+    [[nodiscard]] double leading() const { return size ? parts[size - 1] : 0.0; }
 };
 
 // Two endpoints and three split products per component.
@@ -328,8 +328,8 @@ struct BuiltinCV
     static constexpr int count = std::extent_v<decltype(CV::tags_)>;
 
     template <class CV>
-    [[gnu::always_inline]] static inline Tuple evaluate(const CollectiveVariable& base, const Frame& frame,
-                                                        bool derivatives, const Block& atoms)
+    [[gnu::always_inline]] static Tuple evaluate(const CollectiveVariable& base, const Frame& frame, bool derivatives,
+                                                 const Block& atoms)
     {
         const auto& cv = static_cast<const CV&>(base);
         return compact(frame, cv.tags_, cv.rows_, cv.revision_, derivatives, &atoms);

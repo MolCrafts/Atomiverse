@@ -12,11 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace
@@ -238,6 +234,4 @@ WannierResult WannierCenters::compute(const MeanFieldOutputs& outs, const cpu::F
     return result;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

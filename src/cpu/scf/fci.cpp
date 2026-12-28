@@ -31,11 +31,7 @@
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/views/xview.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace
@@ -79,7 +75,7 @@ FCIResult fci_energy(const internal::IntegralView& ints, const SlaterDeterminant
     // CI matrix from ci_element and diagonalizes it.
     const xt::xtensor<double, 2> h = mo_hcore(ints.Hcore, C, n_mo);
     const xt::xtensor<double, 4> g = ao2mo_full(ints.ERI, C, n_mo);
-    CiDiagnostics state;
+    CiDiagnostics state{};
     const CiSolution sol = dense_ci_solve(h, g, ints.V_nuc, n_alpha, n_alpha, &state);
     return state.checked_fci_result("FCI", n_mo, n_det, n_alpha, sol.energy, e_scf_ha);
 }
@@ -204,6 +200,4 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
     return CASCIResult{e_casci, e_casci - e_scf_ha, ncas, nelecas, ncore, e_casci - e_core};
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

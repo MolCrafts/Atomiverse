@@ -10,9 +10,7 @@
 #include "atomiverse/molpy.hpp"
 #include "readable_path.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 static Frame read_extxyz(const std::string& path, std::string_view declared)
@@ -68,5 +66,4 @@ Frame load_extxyz(const std::string& path, std::string_view source_profile)
     return frame;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

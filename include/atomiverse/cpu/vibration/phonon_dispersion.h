@@ -40,11 +40,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Phonon dispersion spectrum on a list of fractional q-points.
@@ -102,8 +98,8 @@ class PhononDispersion
     /// @param nc         Supercell repeats along \(\mathbf{c}\) (≥1).
     /// @return Owned spectrum; frequencies [cm⁻¹].
     /// @throws std::invalid_argument on shape / factor / atom-count mismatch.
-    PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb,
-                                   int nc) const;
+    [[nodiscard]] PhononDispersionResult compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
+                                                 int na, int nb, int nc) const;
 
     /// @brief Raw Cartesian Fourier force constants C(q) [eV/Å²].
     ///
@@ -132,10 +128,9 @@ class PhononDispersion
     /// @param na,nb,nc   Supercell factors of `hessian_sc`.
     /// @param q_frac     Fractional wavevector.
     /// @return Length-\(3N\) wavenumbers [cm⁻¹], ascending.
-    std::vector<double> frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na,
-                                         int nb, int nc, const std::array<double, 3>& q_frac) const;
+    [[nodiscard]] std::vector<double> frequencies_at_q(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
+                                                       int na, int nb, int nc,
+                                                       const std::array<double, 3>& q_frac) const;
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

@@ -75,7 +75,7 @@ class Snapshot : public cpu::Component
 {
   public:
     explicit Snapshot(std::function<void(const cpu::Frame&)> write) : write_(std::move(write)) {}
-    std::string name() const override { return "BenchmarkSnapshot"; }
+    [[nodiscard]] std::string name() const override { return "BenchmarkSnapshot"; }
     void launch(const cpu::LaunchContext& ctx) override { write_(ctx.frame); }
 
   private:
@@ -347,7 +347,8 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
             const auto& p = potentials::internal::si;
             table << std::setprecision(17) << "# Original Si SW; DOI 10.1103/PhysRevB.31.5262\nSi Si Si " << p.eps
                   << ' ' << p.sigma << ' ' << p.a << ' ' << p.lambda << ' ' << p.gamma << ' ' << p.cos_theta0 << ' '
-                  << p.A << ' ' << p.B << ' ' << p.p << ' ' << p.q << " 0.0\n";
+                  << p.A << ' ' << p.B << ' ' << ATV::potentials::internal::SWParameters::p << ' '
+                  << ATV::potentials::internal::SWParameters::q << " 0.0\n";
         });
 #endif
     const std::string suffix = ".rank" + std::to_string(rank) + ".csv";

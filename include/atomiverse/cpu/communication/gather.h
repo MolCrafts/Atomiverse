@@ -23,17 +23,12 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/core/precision.h"
 
-namespace ATV
-{
-
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
 
-namespace md
-{
-namespace mpi
+namespace md::mpi
 {
 
 struct DomainDecomposition;
@@ -139,7 +134,6 @@ GatheredFrame gather_to_root(const cpu::Frame& frame, const DomainDecomposition&
 /// Called on a non-root rank (empty buffers) it returns a 0-atom Frame.
 cpu::Frame to_frame(const GatheredFrame& gathered);
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace md::mpi
+
+} // namespace ATV::cpu

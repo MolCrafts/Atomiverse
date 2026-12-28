@@ -13,9 +13,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 /// @brief Yeh–Berkowitz energy for the global dipole (and optional net Q).
@@ -75,5 +73,4 @@ inline void slab_dipole_partial(const StorageReal* q, const StorageReal* z, int 
     }
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

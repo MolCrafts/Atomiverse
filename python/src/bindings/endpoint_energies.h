@@ -17,7 +17,7 @@ void bind_endpoint_energies(nb::module_& m, nb::class_<Handle>& cls, const char*
     struct Workspace
     {
         std::optional<cpu::Frame> frame;
-        typename Handle::EndpointWork work;
+        Handle::EndpointWork work;
     };
     nb::class_<Workspace>(m, name).def(nb::init<>());
     cls.def(

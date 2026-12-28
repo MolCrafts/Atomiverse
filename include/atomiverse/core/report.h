@@ -26,9 +26,7 @@
 
 #include "atomiverse/core/log.h"
 
-namespace ATV
-{
-namespace report
+namespace ATV::report
 {
 
 enum class Align
@@ -61,7 +59,7 @@ class Table
 
     /// @brief Render the whole table (title + header + separator + rows) to a
     /// single string. Used by tests and by `emit()`.
-    std::string to_string() const
+    [[nodiscard]] std::string to_string() const
     {
         std::ostringstream o;
         if (!title_.empty())
@@ -86,7 +84,7 @@ class Table
     }
 
   private:
-    std::vector<std::string> headers() const
+    [[nodiscard]] std::vector<std::string> headers() const
     {
         std::vector<std::string> h;
         h.reserve(cols_.size());
@@ -95,7 +93,7 @@ class Table
         return h;
     }
 
-    std::string cell(std::size_t i, std::string_view s) const
+    [[nodiscard]] std::string cell(std::size_t i, std::string_view s) const
     {
         const int w = cols_[i].width;
         std::ostringstream o;
@@ -106,7 +104,7 @@ class Table
         return o.str();
     }
 
-    std::string render_row(const std::vector<std::string>& cells) const
+    [[nodiscard]] std::string render_row(const std::vector<std::string>& cells) const
     {
         std::ostringstream o;
         for (std::size_t i = 0; i < cols_.size(); ++i)
@@ -118,7 +116,7 @@ class Table
         return o.str();
     }
 
-    std::string separator() const
+    [[nodiscard]] std::string separator() const
     {
         std::ostringstream o;
         for (std::size_t i = 0; i < cols_.size(); ++i)
@@ -162,5 +160,4 @@ inline std::string fmt(double v, int precision = 4)
     return o.str();
 }
 
-} // namespace report
-} // namespace ATV
+} // namespace ATV::report

@@ -13,11 +13,7 @@
 
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
@@ -25,7 +21,7 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
 {
     // Isolate all callback writes, including metadata, even on exceptions.
     Frame frame(reference);
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     const int n3 = 3 * natm;
     // Central FD of the caller's analytic forces. The step is h = 1e-4 Bohr;
     // convert forces eV/Å → Ha/Bohr for the FD, then scale the Hessian to
@@ -121,6 +117,4 @@ void check_hessian_preconditions(std::string_view method_name, bool converged, s
                                  "driver.");
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

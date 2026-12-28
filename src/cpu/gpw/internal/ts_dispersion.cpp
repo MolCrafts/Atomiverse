@@ -10,11 +10,7 @@
 #include "atomiverse/core/dispersion/internal/ts_tables.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 namespace
 {
@@ -157,6 +153,4 @@ TsResult ts_pbe(const std::vector<int>& Z, const std::vector<std::array<double, 
     return res;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

@@ -39,7 +39,7 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
     double rr = 0;
     for (int x = 0; x < 3; ++x)
         rr += (A.center[x] - B.center[x]) * (A.center[x] - B.center[x]);
-    Recurrence g;
+    Recurrence g; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     // Ket primitives outside, bra primitives inside.
     for (int jp = 0; jp < B.n_prim; ++jp)
         for (int ip = 0; ip < A.n_prim; ++ip)
@@ -215,7 +215,7 @@ struct CoreDerivatives::Impl
         bytes += workers * per_worker;
         const CartToSph tables;
         if (sph)
-            transform.assign(std::size_t(ncart) * nao, 0.);
+            transform.assign(static_cast<std::size_t>(ncart) * nao, 0.);
         for (std::size_t s = 0; s < sh.size() && sph; ++s)
         {
             const auto& v = shells[s];
@@ -227,7 +227,7 @@ struct CoreDerivatives::Impl
                 for (int i = 0; i < v.n_cart; ++i)
                     for (int j = 0; j < ns; ++j)
                     {
-                        const double t = c2s[std::size_t(v.ao_start + i) * nao + loc[s] + j];
+                        const double t = c2s[static_cast<std::size_t>(v.ao_start + i) * nao + loc[s] + j];
                         if (!std::isfinite(t))
                             throw std::invalid_argument("CoreDerivatives: nonfinite stored c2s");
                         c[i * ns + j] = t;
@@ -254,7 +254,7 @@ struct CoreDerivatives::Impl
             }
             for (int i = 0; i < v.n_cart; ++i)
                 for (int j = 0; j < ns; ++j)
-                    transform[std::size_t(v.ao_start + i) * nao + loc[s] + j] = c[i * ns + j];
+                    transform[static_cast<std::size_t>(v.ao_start + i) * nao + loc[s] + j] = c[i * ns + j];
         }
         if (sph && c2s)
             for (std::size_t i = 0; i < transform.size(); ++i)
@@ -382,13 +382,15 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
     if (out)
     {
         const auto a = reinterpret_cast<std::uintptr_t>(p), b = reinterpret_cast<std::uintptr_t>(out);
-        if (a < b + v.total * sizeof(double) && b < a + std::size_t(v.nao) * v.nao * sizeof(double))
+        if (a < b + v.total * sizeof(double) && b < a + static_cast<std::size_t>(v.nao) * v.nao * sizeof(double))
             throw std::invalid_argument("CoreDerivatives: aliased publication");
     }
     for (int i = 0; i < v.nao; ++i)
         for (int j = 0; j <= i; ++j)
-            if (!std::isfinite(p[std::size_t(i) * v.nao + j]) || !std::isfinite(p[std::size_t(j) * v.nao + i]) ||
-                std::abs(p[std::size_t(i) * v.nao + j] - p[std::size_t(j) * v.nao + i]) > 1e-12)
+            if (!std::isfinite(p[static_cast<std::size_t>(i) * v.nao + j]) ||
+                !std::isfinite(p[static_cast<std::size_t>(j) * v.nao + i]) ||
+                std::abs(p[static_cast<std::size_t>(i) * v.nao + j] - p[static_cast<std::size_t>(j) * v.nao + i]) >
+                    1e-12)
                 throw std::invalid_argument("CoreDerivatives: density must be finite and symmetric");
     Impl::clear(v.result);
     for (auto& s : v.scratch)
@@ -411,7 +413,8 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
                     for (int j = 0; j < q.cols; ++j)
                     {
                         const int k = i * q.cols + j;
-                        const double d = factor * p[std::size_t(v.loc[q.bra] + i) * v.nao + v.loc[q.ket] + j];
+                        const double d =
+                            factor * p[static_cast<std::size_t>(v.loc[q.bra] + i) * v.nao + v.loc[q.ket] + j];
                         r.kinetic_energy += d * s.block[k];
                         r.attraction_energy += d * s.block[n + k];
                         for (int x = 0; x < 3; ++x)
@@ -449,7 +452,7 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
             double rr = 0;
             for (int x = 0; x < 3; ++x)
                 rr += (A.pos[x] - B.pos[x]) * (A.pos[x] - B.pos[x]);
-            const double e = double(A.Z) * B.Z / std::sqrt(rr);
+            const double e = static_cast<double>(A.Z) * B.Z / std::sqrt(rr);
             v.result.nuclear_energy += e;
             for (int x = 0; x < 3; ++x)
             {

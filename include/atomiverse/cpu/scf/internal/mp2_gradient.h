@@ -15,13 +15,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Spin-adapted non-separable AO pair density for dense ERI contraction.
@@ -56,7 +50,4 @@ GradientResult mp2_analytic_forces(const Frame& frame, const internal::IntegralV
 GradientResult ump2_analytic_forces(const Frame& frame, const internal::IntegralView& pack,
                                     const SlaterDeterminant& det, double e_scf_ha, double e_corr_ha);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

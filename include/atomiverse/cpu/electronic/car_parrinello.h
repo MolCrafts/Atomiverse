@@ -11,11 +11,7 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/gpw/gpw_evaluator.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 /// @brief Optional Nosé–Hoover control of fictitious electronic kinetic energy.
@@ -79,6 +75,4 @@ class CarParrinello : public cpu::GPW, public cpu::TimestepConsumer
     gpw::GPWEvaluator method_;
 };
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

@@ -11,11 +11,11 @@ namespace ATV::cpu::scf::internal
 class UccsdCycle
 {
   public:
-    UccsdCycle(const IntegralView&, const SlaterDeterminant&, double reference, bool diis);
+    UccsdCycle(const IntegralView& /*ints*/, const SlaterDeterminant& /*det*/, double reference, bool diis);
     void update();
     void mix();
     void energy();
-    double residual() const { return l2; }
+    [[nodiscard]] double residual() const { return l2; }
     CCSDSolution solution;
     double e_scf, e_corr = 0, maximum = 0, l2 = 0, energy_change = 0;
     bool trivial = false;

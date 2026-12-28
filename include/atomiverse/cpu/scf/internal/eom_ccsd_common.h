@@ -20,11 +20,7 @@
 
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief τ_ij^ab = t2 + ½·fac·P(ij)P(ab) t1_ia t1_jb. `fac=1` → τ, `fac=0.5` →
@@ -89,6 +85,4 @@ std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const 
 ///         (real part when wi≈0).
 std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const char* label, bool want_vectors);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

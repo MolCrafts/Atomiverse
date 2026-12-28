@@ -16,9 +16,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/eam_data/eam_tables.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 EAMPotential::EAMPotential(molrs::Element element, std::string_view name)
@@ -240,12 +238,11 @@ void EAM::launch(const cpu::LaunchContext& ctx)
         forces.virial().flush_to(f.meta.get(kStress));
 }
 
-void EAM::destroy(const cpu::DestroyContext&)
+void EAM::destroy(const cpu::DestroyContext& /*ctx*/)
 {
     rho_.clear();
     dF_.clear();
     rho_threads_.clear();
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -151,7 +151,7 @@ struct ParticleIdentity
     {
     }
 
-    bool same(int a, int b) const
+    [[nodiscard]] bool same(int a, int b) const
     {
         return (!types || types[a] == types[b]) && (!elements || elements[a] == elements[b]) &&
                charges[a] == charges[b] && masses[a] == masses[b];
@@ -711,13 +711,13 @@ struct Closure
     {
     }
 
-    Vec3 tail_direction(std::span<const Vec3> points) const
+    [[nodiscard]] Vec3 tail_direction(std::span<const Vec3> points) const
     {
         const auto i = points.size() - (parallel ? 3 : 2);
         return (points[i + 1] - points[i]).normalized();
     }
 
-    Vec3 tail_normal(std::span<const Vec3> points) const
+    [[nodiscard]] Vec3 tail_normal(std::span<const Vec3> points) const
     {
         const auto i = points.size() - 3;
         const Vec3 a = points[i + 1] - points[i];
@@ -730,7 +730,7 @@ struct Closure
     }
 
     template <std::size_t N>
-    ClosureVector<N> residual(std::span<const Vec3> points) const
+    [[nodiscard]] ClosureVector<N> residual(std::span<const Vec3> points) const
     {
         const Vec3 dr = tail_direction(points) - direction;
         if constexpr (N == 5)
@@ -746,7 +746,7 @@ struct Closure
     }
 
     template <std::size_t N>
-    ClosureMatrix<N> derivatives(std::span<const Vec3> points) const
+    [[nodiscard]] ClosureMatrix<N> derivatives(std::span<const Vec3> points) const
     {
         ClosureMatrix<N> a{};
         const Vec3 dir = tail_direction(points);
@@ -775,7 +775,7 @@ struct Closure
         return a;
     }
 
-    bool closed(std::span<const Vec3> points) const
+    [[nodiscard]] bool closed(std::span<const Vec3> points) const
     {
         constexpr double tolerance = 1e-10;
         if (!((tail_direction(points) - direction).norm() < tolerance))
@@ -905,7 +905,7 @@ std::optional<ClosureProposal> complete_closure(const std::vector<Vec3>& origina
         {
             if (matches != 1)
                 return std::nullopt;
-            return ClosureProposal{*old - selected + std::log(double(forward) / count), forward, count};
+            return ClosureProposal{*old - selected + std::log(static_cast<double>(forward) / count), forward, count};
         }
         // Give the root draw a reproducible Cartesian order independent of
         // subdivision and of which circle parameter is at a seam.

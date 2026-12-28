@@ -13,11 +13,7 @@
 #include "atomiverse/cpu/minimize/global_reduce.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 JointIsotropicRelax::JointIsotropicRelax(double P_target_ev_a3, double atom_step_a)
@@ -122,7 +118,7 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx)
             x[i] += dx;
             y[i] += dy;
             z[i] += dz;
-            max_disp = std::max(max_disp, std::max({std::abs(dx), std::abs(dy), std::abs(dz)}));
+            max_disp = std::max({max_disp, std::abs(dx), std::abs(dy), std::abs(dz)});
             sum_d2 += dx * dx + dy * dy + dz * dz;
         }
         if (scale != 1.0)
@@ -166,6 +162,4 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

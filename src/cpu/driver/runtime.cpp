@@ -36,9 +36,8 @@
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #endif
-namespace ATV
-{
-namespace cpu
+
+namespace ATV::cpu
 {
 
 namespace
@@ -361,9 +360,9 @@ void Runtime::refresh_plan_(BigInt step_idx)
     op_handle_.assign(plan_->slots.size(), {});
     for (std::size_t s = 0; s < plan_->slots.size(); ++s)
     {
-        auto& slot = plan_->slots[s];
+        const auto& slot = plan_->slots[s];
         op_handle_[s].reserve(slot.ops.size());
-        for (auto& op : slot.ops)
+        for (const auto& op : slot.ops)
             op_handle_[s].push_back(
                 profile.register_site(ProfileKey{node, plan_->phase_name(slot.phase), op.component->profile_category(),
                                                  op.component->name(), ""},
@@ -406,8 +405,8 @@ void Runtime::refresh_plan_(BigInt step_idx)
 void Runtime::launch_op_(std::size_t s, std::size_t o, BigInt step_idx)
 {
     DispatchScope dispatch(this);
-    auto& slot = plan_->slots[s];
-    auto& op = slot.ops[o];
+    const auto& slot = plan_->slots[s];
+    const auto& op = slot.ops[o];
     const int saved_slot = active_slot_;
     struct RestoreSlot
     {
@@ -462,7 +461,7 @@ void Runtime::walk_slot_(int phase, BigInt step_idx, bool skip_engine, int respa
     if (plan_ == nullptr || phase < 0 || static_cast<std::size_t>(phase) >= plan_->slots.size())
         return;
     const std::size_t s = static_cast<std::size_t>(phase);
-    auto& slot = plan_->slots[s];
+    const auto& slot = plan_->slots[s];
     for (std::size_t o = 0; o < slot.ops.size(); ++o)
     {
         if (skip_engine && slot.ops[o].component && slot.ops[o].component->verlet_engine())
@@ -1197,7 +1196,7 @@ void Runtime::build_plan(const Plan<cpu::Component>& plan)
             // plans run on the borrowed runtime with no trajectory budget.
             if (&plan != plan_ || plan.kind != PhaseKind::MD)
             {
-                if (auto* bias = dynamic_cast<const Bias*>(c); bias && bias->requires_md_history())
+                if (const auto* bias = dynamic_cast<const Bias*>(c); bias && bias->requires_md_history())
                     throw std::invalid_argument(c->name() + ": use MD as the top-level driver to reserve hill "
                                                             "history");
             }
@@ -1488,11 +1487,11 @@ void Runtime::run_slot_(int slot_index, BigInt step_idx)
         decide_neighbor_();
         comm_before_force_(slot_index, step_idx);
     }
-    for (auto& slot : plan_->slots)
+    for (const auto& slot : plan_->slots)
     {
         if (slot.phase != slot_index)
             continue;
-        for (auto& op : slot.ops)
+        for (const auto& op : slot.ops)
         {
             if (wrap && op.component && op.component->verlet_engine())
                 continue;
@@ -1781,5 +1780,4 @@ void Runtime::step_respa_(BigInt step_idx)
     force_box_revision_ = frame_->box.revision();
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

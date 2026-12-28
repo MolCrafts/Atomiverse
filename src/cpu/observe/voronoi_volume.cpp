@@ -14,9 +14,7 @@
 #include <string>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -267,5 +265,4 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
     return out;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -18,13 +18,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// Geometry and radial data admitted for this solve, in frame order.
@@ -49,8 +43,11 @@ struct PWKMesh
     std::vector<KBProjectors> kb_proj_k;
     std::vector<AtomicOrbitals> atom_wfc_k;
 
-    PWKPointView point(std::size_t ik) const& { return {gv_k.at(ik), kb_proj_k.at(ik), atom_wfc_k.at(ik)}; }
-    PWKPointView point(std::size_t) const&& = delete;
+    [[nodiscard]] PWKPointView point(std::size_t ik) const&
+    {
+        return {gv_k.at(ik), kb_proj_k.at(ik), atom_wfc_k.at(ik)};
+    }
+    [[nodiscard]] PWKPointView point(std::size_t) const&& = delete;
 };
 
 /// @brief Whether a k mesh is the single point Gamma.
@@ -76,10 +73,10 @@ struct PWSetup
     PWKMesh mesh;
     int n_bands = 0;
 
-    PWGridView grid() const& { return {gv0, V_loc_G, ions.vol_bohr, ions.core.density()}; }
-    PWGridView grid() const&& = delete;
-    PWStrainReference strain_reference() const& { return {ions, gv0, mesh.kg, mesh.gv_k}; }
-    PWStrainReference strain_reference() const&& = delete;
+    [[nodiscard]] PWGridView grid() const& { return {gv0, V_loc_G, ions.vol_bohr, ions.core.density()}; }
+    [[nodiscard]] PWGridView grid() const&& = delete;
+    [[nodiscard]] PWStrainReference strain_reference() const& { return {ions, gv0, mesh.kg, mesh.gv_k}; }
+    [[nodiscard]] PWStrainReference strain_reference() const&& = delete;
 };
 
 /// @brief Refuse an odd valence-electron count on the restricted,
@@ -289,7 +286,4 @@ PWEnergyTerms iteration_energy(const PWWorkspace& ws, AccReal e_band, AccReal ew
 /// @param iter     Zero-based SCF iteration index (logged as `iter + 1`).
 void log_iteration_energy(const PWEnergyTerms& terms, const PWWorkspace& ws, AccReal ew_total, int iter);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

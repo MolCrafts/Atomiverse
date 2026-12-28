@@ -7,9 +7,7 @@
 #include <cmath>
 #include <limits>
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 FmmTree::FmmTree(int order, int max_per_leaf)
@@ -46,7 +44,7 @@ bool FmmTree::well_separated(int a, int b) const
     const AccReal ra = A.half * std::sqrt(AccReal(3));
     const AccReal rb = B.half * std::sqrt(AccReal(3));
     const AccReal dist = (A.center - B.center).norm();
-    return dist >= AccReal(2) * (ra + rb);
+    return dist >= static_cast<AccReal>(2) * (ra + rb);
 }
 
 bool FmmTree::adjacent(int a, int b) const
@@ -392,5 +390,4 @@ AccReal FmmTree::energy(const std::vector<Vec3>& positions, const std::vector<Ac
     return 0.5 * e;
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

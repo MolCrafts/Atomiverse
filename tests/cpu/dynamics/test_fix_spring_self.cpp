@@ -12,7 +12,7 @@ TEST(FixSpringSelf, ConstructorRejectsInvalidParameters)
 {
     for (double k : {0., -1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
         EXPECT_THROW((FixSpringSelf{k}), std::invalid_argument);
-    for (auto dir : {"", "xx", "yx", "XYZ", "qx"})
+    for (const auto* dir : {"", "xx", "yx", "XYZ", "qx"})
         EXPECT_THROW((FixSpringSelf{1, dir}), std::invalid_argument);
 }
 

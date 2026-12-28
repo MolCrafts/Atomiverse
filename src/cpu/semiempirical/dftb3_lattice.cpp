@@ -5,7 +5,7 @@
 namespace ATV::cpu::semiempirical::internal
 {
 Dftb3Lattice::Dftb3Lattice(int atoms, double cutoff)
-    : points(atoms, cutoff, 1e-13), gradients(std::size_t(atoms) * atoms), rows(atoms), blocks(2 * atoms)
+    : points(atoms, cutoff, 1e-13), gradients(static_cast<std::size_t>(atoms) * atoms), rows(atoms), blocks(2 * atoms)
 {
     for (auto& m : blocks)
         m.resize({8, 8});
@@ -101,7 +101,8 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                     {
                         if (a == b && !i && !j && !k)
                             continue;
-                        const auto t = cell * Vec3{double(i), double(j), double(k)};
+                        const auto t =
+                            cell * Vec3{static_cast<double>(i), static_cast<double>(j), static_cast<double>(k)};
                         const double vx = dx + t[0], vy = dy + t[1], vz = dz + t[2];
                         const double r2 = vx * vx + vy * vy + vz * vz;
                         if (r2 > radius * radius)

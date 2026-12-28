@@ -15,11 +15,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Apply a uniform **time-dependent** electric field to charged atoms.
@@ -137,6 +133,4 @@ class FixOscillatingEfield : public cpu::Bias, public cpu::TimestepConsumer
     double last_Ez_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

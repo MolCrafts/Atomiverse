@@ -75,7 +75,7 @@ TEST(Mat3, OperatorMinusSubtractsEntrywise)
 
 TEST(Mat3, OperatorTimesScalarScalesEveryEntry)
 {
-    auto m = Mat3::identity() * AccReal(3);
+    auto m = Mat3::identity() * static_cast<AccReal>(3);
     EXPECT_EQ(m(0, 0), AccReal(3));
     EXPECT_EQ(m(1, 1), AccReal(3));
     EXPECT_EQ(m(2, 2), AccReal(3));
@@ -84,7 +84,7 @@ TEST(Mat3, OperatorTimesScalarScalesEveryEntry)
 
 TEST(Mat3, OperatorDivideScalarDividesEntries)
 {
-    auto m = Mat3::diagonal(6, 6, 6) / AccReal(2);
+    auto m = Mat3::diagonal(6, 6, 6) / static_cast<AccReal>(2);
     EXPECT_EQ(m(0, 0), AccReal(3));
 }
 
@@ -123,9 +123,9 @@ TEST(Mat3, InverseTimesMatrixIsIdentity)
     for (int n = 0; n < 5; ++n)
     {
         Mat3 m;
-        m(0, 0) = dist(rng) + AccReal(6); // ensure non-singular
-        m(1, 1) = dist(rng) + AccReal(6);
-        m(2, 2) = dist(rng) + AccReal(6);
+        m(0, 0) = dist(rng) + static_cast<AccReal>(6); // ensure non-singular
+        m(1, 1) = dist(rng) + static_cast<AccReal>(6);
+        m(2, 2) = dist(rng) + static_cast<AccReal>(6);
         m(0, 1) = dist(rng);
         m(0, 2) = dist(rng);
         m(1, 0) = dist(rng);
@@ -139,7 +139,7 @@ TEST(Mat3, InverseTimesMatrixIsIdentity)
         {
             for (int j = 0; j < 3; ++j)
             {
-                AccReal expected = (i == j) ? AccReal(1) : AccReal(0);
+                AccReal expected = (i == j) ? static_cast<AccReal>(1) : static_cast<AccReal>(0);
                 EXPECT_NEAR(prod(i, j), expected, kTol) << "I - M*inv(M) at (" << i << "," << j << ") for matrix " << n;
             }
         }
@@ -203,7 +203,7 @@ TEST(Mat3, OperatorTimesVec3MatchesRowDotProducts)
 TEST(Mat3, NormIsFrobeniusNorm)
 {
     auto m = Mat3::diagonal(3, 4, 0);
-    AccReal expected = std::sqrt(AccReal(9 + 16));
+    AccReal expected = std::sqrt(static_cast<AccReal>(9 + 16));
     EXPECT_NEAR(m.norm(), expected, kTol);
 }
 

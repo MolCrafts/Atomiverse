@@ -4,9 +4,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 QmmmElectrostatic::QmmmElectrostatic(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff, double embed_cutoff)
@@ -28,5 +26,4 @@ void QmmmElectrostatic::launch(const LaunchContext& ctx)
     // VdW is classical cross term — not counted in kEnergyElectronic.
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

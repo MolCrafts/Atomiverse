@@ -7,13 +7,7 @@
 
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 void MioSketchPair::add_block(double dx, double dy, double dz, double r, linalg::RealMatrix& h0, linalg::RealMatrix& s,
@@ -164,7 +158,4 @@ void MioSketchPair::set_block_derivative(double dx, double dy, double dz, double
     }
 }
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

@@ -6,13 +6,7 @@
 
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 HueckelGuess::HueckelGuess(const std::vector<native::Shell>& shells, const RealMatrix& S,
@@ -86,7 +80,4 @@ HueckelGuess::HueckelGuess(const std::vector<native::Shell>& shells, const RealM
     }
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -55,7 +55,7 @@ void expect_vloc_matches_closed_form(molrs::Element el, const char* name, double
     const double a = 12.0; // Bohr
     const auto box = cubic_bohr(a);
     const double omega = a * a * a;
-    const auto gv = enumerate_g_vectors(box, /*ecut_ht=*/8.0, Vec3::zeros());
+    const auto gv = enumerate_g_vectors(box, /*ecut=*/8.0, Vec3::zeros());
 
     const auto vg = nc_vloc_to_gspace(upf, gv, omega);
     ASSERT_EQ(static_cast<int>(vg.size()), gv.count());

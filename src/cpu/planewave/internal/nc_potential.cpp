@@ -34,7 +34,7 @@ NcComposition assign_species(const cpu::Frame& frame, const Potentials& potentia
         throw std::invalid_argument("PW requires at least one NC potential");
 
     const bool explicit_slots = frame.has("atoms", kAtomPwSpecies.key);
-    std::array<int, 119> index;
+    std::array<int, 119> index{};
     index.fill(-1);
     std::array<int, 119> valence_by_z{};
     for (std::size_t i = 0; i < potentials.size(); ++i)
@@ -223,13 +223,13 @@ AccReal NcPotentialData::integrate_radial(std::span<const AccReal> values) const
             throw std::invalid_argument("NC radial integral: nonfinite sample");
     AccReal sum = 0;
     for (std::size_t i = 1; i + 1 < n; ++i)
-        sum += (i % 2 ? AccReal(4) : AccReal(2)) * values[i] * rab[i];
+        sum += (i % 2 ? static_cast<AccReal>(4) : static_cast<AccReal>(2)) * values[i] * rab[i];
     if (n % 2)
         sum += values[0] * rab[0] + values[n - 1] * rab[n - 1];
     else
-        sum += values[0] * rab[0] - AccReal(0.25) * values[n - 3] * rab[n - 3] + values[n - 2] * rab[n - 2] +
-               AccReal(1.25) * values[n - 1] * rab[n - 1];
-    return sum / AccReal(3);
+        sum += values[0] * rab[0] - static_cast<AccReal>(0.25) * values[n - 3] * rab[n - 3] +
+               values[n - 2] * rab[n - 2] + static_cast<AccReal>(1.25) * values[n - 1] * rab[n - 1];
+    return sum / static_cast<AccReal>(3);
 }
 
 } // namespace ATV::cpu::pw::internal

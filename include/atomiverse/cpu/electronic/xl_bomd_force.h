@@ -9,11 +9,7 @@
 #include "atomiverse/cpu/component/gpw.h"
 #include "atomiverse/cpu/gpw/gpw_evaluator.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 /// @brief Tag: zero-SCF linearized-functional XL forces (Γ and multi-k,
@@ -37,7 +33,7 @@ class XlBomdForce : public cpu::GPW
 
     /// @brief Linearized shadow-force path (requires forces; Γ and multi-k,
     ///        RKS and collinear UKS).
-    XlBomdForce(gpw::GPWEvaluator method, int k, XlBomdLinearized) : XlBomdForce(std::move(method), k)
+    XlBomdForce(gpw::GPWEvaluator method, int k, XlBomdLinearized /*unused*/) : XlBomdForce(std::move(method), k)
     {
         method_.xl_bomd_linearized = true;
         method_.compute_forces = true;
@@ -57,6 +53,4 @@ class XlBomdForce : public cpu::GPW
     gpw::GPWEvaluator method_;
 };
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

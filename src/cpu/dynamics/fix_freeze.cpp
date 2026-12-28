@@ -10,11 +10,7 @@
 #include <array>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 FixFreeze::FixFreeze(int type_id) : type_id_(type_id) {}
@@ -77,9 +73,9 @@ void FixFreeze::zero_force_(cpu::Frame& f) const
     auto fz = f.span(kAtom_fz);
     for (int i : rows_)
     {
-        fx[i] = AccReal(0);
-        fy[i] = AccReal(0);
-        fz[i] = AccReal(0);
+        fx[i] = static_cast<AccReal>(0);
+        fy[i] = static_cast<AccReal>(0);
+        fz[i] = static_cast<AccReal>(0);
     }
 }
 
@@ -90,9 +86,9 @@ void FixFreeze::zero_velocity_(cpu::Frame& f) const
     auto vz = f.span(kAtom_vz);
     for (int i : rows_)
     {
-        vx[i] = StorageReal(0);
-        vy[i] = StorageReal(0);
-        vz[i] = StorageReal(0);
+        vx[i] = static_cast<StorageReal>(0);
+        vy[i] = static_cast<StorageReal>(0);
+        vz[i] = static_cast<StorageReal>(0);
     }
 }
 
@@ -145,6 +141,4 @@ void FixFreeze::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

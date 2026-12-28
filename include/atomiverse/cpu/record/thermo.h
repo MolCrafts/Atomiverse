@@ -11,9 +11,7 @@
 #include "atomiverse/core/thermo_style.h"
 #include "atomiverse/cpu/component/recorder.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Thermodynamic output recorder component (CPU backend).
@@ -44,7 +42,7 @@ class Thermo : public cpu::Recorder
     ///        `step temp pe ke etotal`.
     explicit Thermo(int freq, std::vector<std::string> keywords = {});
 
-    std::string name() const override { return "thermo"; }
+    [[nodiscard]] std::string name() const override { return "thermo"; }
     /* role via Recorder base */
     /// @brief Start of a run: header + the line of the current state.
     void setup_output(const cpu::LaunchContext& ctx) override;
@@ -66,5 +64,4 @@ class Thermo : public cpu::Recorder
     void print_(const cpu::LaunchContext& ctx, BigInt step, bool header);
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -22,13 +22,7 @@
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/rpa.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -79,7 +73,7 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det, const xt::xtensor<d
                                     "one doubly occupied orbital)");
     if (cache)
     {
-        const std::size_t pairs = std::size_t(n) * (n + 1) / 2;
+        const std::size_t pairs = static_cast<std::size_t>(n) * (n + 1) / 2;
         if (!cache->coulomb_cache_screening_bound() || cache->cache_bytes() != pairs * (pairs + 1) / 2 * sizeof(double))
             throw std::invalid_argument("OrbitalHessian: expected bare AO cache matching determinant");
     }
@@ -208,7 +202,7 @@ void OrbitalHessian::sigma_A(const RealMatrix& V, RealMatrix& W, int first, int 
                             -alpha_hf * oovv_(i, j, a, b) - (lr_exchange_.size() ? lr_exchange_(i, j, a, b) : 0.0);
                 if (ch == Channel::singlet)
                     for (int q = 0; q < n; ++q)
-                        strip(q, r) += 2.0 * ovov_.data()[std::size_t(p) * n + q];
+                        strip(q, r) += 2.0 * ovov_.data()[static_cast<std::size_t>(p) * n + q];
                 strip(p, r) += eps_virt_(a) - eps_occ_(i);
             }
             linalg::internal::gemm('T', 'N', count, end - first, n, 1., strip.data(), n, &V(0, first), n, 0.,
@@ -511,7 +505,4 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const
     return out;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -22,10 +22,10 @@ class RingIntegrator final : public Integrator, public TimestepProvider
     RingIntegrator(ReplicaSet& band, double omega, double dt, double scale) : modes_(band, omega, dt, 0, scale), dt_(dt)
     {
     }
-    std::string name() const override { return "ring_polymer"; }
-    const TimestepProvider* as_timestep_provider() const override { return this; }
-    double timestep() const override { return dt_; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "ring_polymer"; }
+    [[nodiscard]] const TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] double timestep() const override { return dt_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
@@ -50,28 +50,28 @@ class RingForces final : public Potential
     RingForces(ReplicaSet& band, Passes& fast, Passes& slow) : band_(&band), fast_(&fast), slow_(&slow)
     {
         if (!slow.empty())
-            contraction_.emplace(band, int(slow.size()));
+            contraction_.emplace(band, static_cast<int>(slow.size()));
         // Beads side by side pay off for the pair loops of a large ring.
-        parallel_ = size_t(band.frame(0).nlocal()) * fast.size() >= 16384 &&
+        parallel_ = static_cast<size_t>(band.frame(0).nlocal()) * fast.size() >= 16384 &&
                     std::ranges::all_of(fast, [](const auto& pass) { return pass->has_neighbor_list(); });
     }
-    std::string name() const override { return "ring_polymer_forces"; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "ring_polymer_forces"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::force, 0)};
     }
-    void build(const BuildContext&) override
+    void build(const BuildContext& /*ctx*/) override
     {
         sessions_.clear();
         for (size_t b = 0; b < fast_->size(); ++b)
-            open(*(*fast_)[b], band_->frame(int(b)));
+            open(*(*fast_)[b], band_->frame(static_cast<int>(b)));
         if (!contraction_)
             return;
         contraction_->project();
         for (size_t a = 0; a < slow_->size(); ++a)
-            open(*(*slow_)[a], contraction_->copy(int(a)));
+            open(*(*slow_)[a], contraction_->copy(static_cast<int>(a)));
     }
-    void launch(const LaunchContext&) override
+    void launch(const LaunchContext& /*ctx*/) override
     {
         complete_ = false;
         evaluate_fast();
@@ -80,7 +80,7 @@ class RingForces final : public Potential
         ++evaluations_;
         complete_ = true;
     }
-    void destroy(const DestroyContext&) override
+    void destroy(const DestroyContext& /*ctx*/) override
     {
         // After a failure the sessions only release their components.
         if (complete_)
@@ -96,7 +96,7 @@ class RingForces final : public Potential
     }
     void evaluate_fast()
     {
-        const int p = int(fast_->size());
+        const int p = static_cast<int>(fast_->size());
         std::exception_ptr failure;
 #if defined(_OPENMP) && !defined(ATV_HAS_MPI)
 #pragma omp parallel for schedule(static) if (parallel_)
@@ -125,7 +125,7 @@ class RingForces final : public Potential
         double energy = 0;
         for (size_t a = 0; a < slow_->size(); ++a)
         {
-            auto& copy = contraction_->copy(int(a));
+            auto& copy = contraction_->copy(static_cast<int>(a));
             (*slow_)[a]->evaluate(copy, evaluations_);
             energy += copy.meta.get(kEnergy);
         }
@@ -176,7 +176,7 @@ Evaluate& Rpmd::evaluators(int bead) { return slot(fast_, p_, bead); }
 Evaluate& Rpmd::slow_evaluators(int bead, int contracted_beads)
 {
     internal::RpmdContraction::validate(p_, contracted_beads);
-    if (!slow_.empty() && slow_.size() != size_t(contracted_beads))
+    if (!slow_.empty() && slow_.size() != static_cast<size_t>(contracted_beads))
         throw std::invalid_argument("Rpmd: use one contracted bead count for all slow evaluators");
     return slot(slow_, contracted_beads, bead);
 }
@@ -195,7 +195,7 @@ void Rpmd::assemble(const units::UnitSystem& system, double omega, double scale)
 }
 void Rpmd::initialize(std::vector<Frame> frames, bool infer_images)
 {
-    if (owner_ || frames.size() != size_t(p_))
+    if (owner_ || frames.size() != static_cast<size_t>(p_))
         throw std::invalid_argument("Rpmd: supply one initial Frame per bead before run");
     infer_images_ = infer_images;
     initial_ = std::move(frames);

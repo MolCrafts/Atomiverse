@@ -4,10 +4,10 @@
 
 namespace atv_perf::device
 {
-std::string fingerprint_json(int, std::string_view) { return "null"; }
+std::string fingerprint_json(int /*unused*/, std::string_view /*unused*/) { return "null"; }
 void synchronize() {}
 void profiler_start() {}
 void profiler_stop() {}
-void range_push(const char*) {}
+void range_push(const char* /*unused*/) {}
 void range_pop() {}
 } // namespace atv_perf::device

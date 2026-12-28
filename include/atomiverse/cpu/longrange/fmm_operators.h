@@ -18,9 +18,7 @@
 
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 /// @brief Multipole-to-multipole translation (child → parent centre).
@@ -34,7 +32,7 @@ class M2M
     /// @throws std::invalid_argument if order < 0.
     explicit M2M(int order);
 
-    int order() const { return order_; }
+    [[nodiscard]] int order() const { return order_; }
 
     /// @brief Add the translated source multipole into dst (does not clear dst).
     ///
@@ -58,7 +56,7 @@ class M2L
     /// @throws std::invalid_argument if order < 0.
     explicit M2L(int order);
 
-    int order() const { return order_; }
+    [[nodiscard]] int order() const { return order_; }
 
     /// @brief Add the local expansion of src's multipole into dst.
     ///
@@ -84,7 +82,7 @@ class L2L
     /// @throws std::invalid_argument if order < 0.
     explicit L2L(int order);
 
-    int order() const { return order_; }
+    [[nodiscard]] int order() const { return order_; }
 
     /// @brief Add the translated parent local expansion into dst.
     ///
@@ -96,5 +94,4 @@ class L2L
     int order_;
 };
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

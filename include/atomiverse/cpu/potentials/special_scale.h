@@ -18,11 +18,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Per-owner special-bond weight lookup.
@@ -75,7 +71,7 @@ struct SpecialScaleTable
                 const std::int64_t tj = special(i, s);
                 if (tj == tag[i])
                     return;
-                list.push_back({tj, scale});
+                list.emplace_back(tj, scale);
             };
             for (int s = 0; s < n12; ++s)
                 push(s, s12);
@@ -132,6 +128,4 @@ struct SpecialScaleTable
     }
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

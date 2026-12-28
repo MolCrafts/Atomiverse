@@ -195,7 +195,8 @@ TEST(StaticProblem, RunRejectsWrongSolution)
     // A solver that returns numbers without solving the system.
     struct Broken final : LinearSolver
     {
-        ATV::cpu::linalg::RealVector solve(const SparseMatrix&, const ATV::cpu::linalg::RealVector& load) const override
+        [[nodiscard]] ATV::cpu::linalg::RealVector solve(const SparseMatrix& /*matrix*/,
+                                                         const ATV::cpu::linalg::RealVector& load) const override
         {
             return load;
         }

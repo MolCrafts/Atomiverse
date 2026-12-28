@@ -21,7 +21,7 @@ namespace
 struct LifecycleProbe
 {
     int id;
-    std::string name() const { return "probe"; }
+    [[nodiscard]] std::string name() const { return "probe"; }
 };
 
 ATV::Plan<LifecycleProbe> lifecycle_plan(std::initializer_list<LifecycleProbe*> components)
@@ -150,10 +150,10 @@ TEST(PlanBuilder, BuildSnapshotsForceRevisionForPlanEquality)
     struct Probe
     {
         std::uint64_t revision = 0;
-        std::string name() const { return "probe"; }
-        ATV::Scheduling scheduling() const { return ATV::Scheduling::blocking; }
-        int frequency() const { return 0; }
-        std::uint64_t force_revision() const { return revision; }
+        [[nodiscard]] std::string name() const { return "probe"; }
+        [[nodiscard]] ATV::Scheduling scheduling() const { return ATV::Scheduling::blocking; }
+        [[nodiscard]] int frequency() const { return 0; }
+        [[nodiscard]] std::uint64_t force_revision() const { return revision; }
     } probe;
     ATV::PlanBuilder<Probe> builder;
     builder.add({0, 0, &probe});

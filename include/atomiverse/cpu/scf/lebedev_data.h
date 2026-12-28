@@ -32,13 +32,7 @@
  * sphere: x^2 + y^2 + z^2 = 1.
  */
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace lebedev
+namespace ATV::cpu::scf::lebedev
 {
 
 /// @brief A single angular quadrature point on the unit sphere.
@@ -3296,7 +3290,4 @@ static constexpr Point grid_770[] = {
     {-5.6487681490995001e-01, -7.3130079365976575e-01, -3.8224773795247868e-01, 1.4159147574669317e-03}};
 static constexpr int n_770 = 770;
 
-} // namespace lebedev
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::lebedev

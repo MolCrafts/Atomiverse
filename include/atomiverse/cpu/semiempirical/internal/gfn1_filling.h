@@ -69,7 +69,7 @@ class Gfn1Filling
             occ[i] += alpha_[i];
     }
 
-    int active_columns() const
+    [[nodiscard]] int active_columns() const
     {
         int active = static_cast<int>(occ.size());
         while (active && occ[active - 1] == 0)
@@ -118,7 +118,7 @@ class Gfn1Filling
         linalg::internal::gemm('N', 'T', n, n, active, 1., scaled_.data(), n, C.data(), n, 0., result.data(), n);
     }
 
-    double ts_eh() const { return width_ * entropy; }
+    [[nodiscard]] double ts_eh() const { return width_ * entropy; }
     std::vector<double> occ;
     double entropy = 0;
 

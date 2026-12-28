@@ -25,11 +25,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -158,7 +154,7 @@ void CellList::compute_grid(const cpu::Frame& frame)
         // cut the candidate volume per atom by ~1.8x against one-reach bins —
         // the stencil covers the reach exactly instead of rounding it up to
         // whole fat cells.
-        const int nc_global = std::max(int(1), static_cast<int>(std::floor(L / (0.5 * cutoff_skin_))));
+        const int nc_global = std::max(1, static_cast<int>(std::floor(L / (0.5 * cutoff_skin_))));
         global_bins_[d] = nc_global;
         const double cs_d = L / nc_global;
         const double lo = local_lo[d] - bbox_lo_[d];
@@ -331,7 +327,7 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active)
     const double ly = bbox_extent_[1];
     const double lz = bbox_extent_[2];
     // Clear cell counts
-    std::fill(cell_count_.begin(), cell_count_.end(), int(0));
+    std::fill(cell_count_.begin(), cell_count_.end(), 0);
 
     // Hoisted once at the launch boundary — never resolve a span inside the
     // `#pragma omp parallel` region below (data race + the 13.7x rule).
@@ -455,7 +451,7 @@ int list_team(int rows, std::size_t stencil_cells, int n_binned, std::size_t n_c
 
 void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& result, int n_local) const
 {
-    const int n = (n_active < 0) ? static_cast<int>(frame.n_total()) : n_active;
+    const int n = (n_active < 0) ? frame.n_total() : n_active;
     // Ghost ownership follows the Newton-on rule, independent of rank count.
     if (n_local < 0)
         n_local = frame.nlocal();
@@ -697,7 +693,7 @@ PairList CellList::build_half(const cpu::Frame& frame, int n_active) const
 
 void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& result, int n_rows) const
 {
-    const int n = (n_active < 0) ? static_cast<int>(frame.n_total()) : n_active;
+    const int n = (n_active < 0) ? frame.n_total() : n_active;
     const int centres = n_rows < 0 ? frame.nlocal() : n_rows;
     if (n_rows < -1 || centres > n)
         throw std::invalid_argument("CellList full-list centre count must be "
@@ -973,6 +969,4 @@ std::size_t CellList::bytes() const
     return n;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

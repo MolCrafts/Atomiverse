@@ -115,9 +115,9 @@ TEST(Respa, ConstructorRejectsMalformedSchedules)
 
 struct UnsupportedComponent
 {
-    std::optional<T> respa_term() const { return std::nullopt; }
-    bool supports_respa() const { return false; }
-    std::string name() const { return "unsupported"; }
+    [[nodiscard]] std::optional<T> respa_term() const { return std::nullopt; }
+    [[nodiscard]] bool supports_respa() const { return false; }
+    [[nodiscard]] std::string name() const { return "unsupported"; }
 };
 
 TEST(Respa, RespaOpLevelsRejectsForceWithoutLevelHooks)

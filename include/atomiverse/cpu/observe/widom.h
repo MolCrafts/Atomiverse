@@ -82,10 +82,10 @@ class Widom : public Observer
     Widom(double temperature_K, double diameter_a, int n_trials, std::uint64_t seed, WidomPotential tag);
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
-    bool requires_full_frame() const override { return true; }
-    std::string name() const override { return "widom"; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "widom"; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         // Prefer explicit bind for dual MD/MC; defaults cover MD end_of_step.
         // Sampling: users also `on(sampling::Phase::end_of_step).add_ref(*this)`.
@@ -104,16 +104,16 @@ class Widom : public Observer
 
     /// @brief Excess chemical potential μ_ex [energy].
     /// @return −kT ln⟨e^{−βΔU}⟩; NaN until a finite insertion energy is sampled.
-    double mu_ex() const;
+    [[nodiscard]] double mu_ex() const;
 
     /// @brief Running average ⟨exp(−β ΔU)⟩ (dimensionless).
     /// @return Mean weight or zero before sampling. Finite energies can give
     ///         zero or infinity by rounding without affecting mu_ex().
-    double boltzmann_avg() const;
+    [[nodiscard]] double boltzmann_avg() const;
 
     /// @brief Number of ghost insertions accumulated so far.
     /// @return Attempts since reset, including overlaps.
-    long long n_insertions() const { return n_insertions_; }
+    [[nodiscard]] long long n_insertions() const { return n_insertions_; }
 
   private:
     // Share the snapshot RNG and running statistics.

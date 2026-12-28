@@ -163,7 +163,7 @@ void NpaBasis::update(const IntegralView& ints)
 std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, const SlaterDeterminant& det) const
 {
     const int n = dimension;
-    if (n <= 0 || s.shape(0) != size_t(n) || s.shape(1) != size_t(n))
+    if (n <= 0 || s.shape(0) != static_cast<size_t>(n) || s.shape(1) != static_cast<size_t>(n))
         throw std::invalid_argument("NPA: invalid overlap dimensions");
     const RealMatrix alpha = occupied_overlap(s, det, Spin::alpha);
     const RealMatrix beta = det.restricted() ? RealMatrix{} : occupied_overlap(s, det, Spin::beta);
@@ -188,7 +188,7 @@ std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, co
                 for (int m = 0; m < d; ++m)
                     for (int k = 0; k < d; ++k)
                     {
-                        const double w = (spherical ? double(m == k) : weights(m, k)) / (2 * l + 1);
+                        const double w = (spherical ? static_cast<double>(m == k) : weights(m, k)) / (2 * l + 1);
                         if (!w)
                             continue;
                         const int a = radial[i][m], b = radial[j][k];
@@ -227,7 +227,7 @@ std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, co
         size_t width = 0;
         for (const auto& col : space)
             width += col.group.radial.front().size();
-        RealMatrix x = xt::zeros<double>({size_t(n), width});
+        RealMatrix x = xt::zeros<double>({static_cast<size_t>(n), width});
         for (const auto& [group, coeff] : space)
         {
             const auto& radial = group.radial;
@@ -300,7 +300,7 @@ void internal::NpaBasis::publish(Frame& frame, const std::vector<int>& species,
                                  const std::vector<std::array<double, 2>>& values, int expected, int net,
                                  int polarization)
 {
-    if (values.size() != size_t(frame.nlocal()))
+    if (values.size() != static_cast<size_t>(frame.nlocal()))
         throw std::runtime_error("NPA: atom count mismatch");
     double electrons = 0, charge = 0, spin = 0;
     for (size_t i = 0; i < values.size(); ++i)

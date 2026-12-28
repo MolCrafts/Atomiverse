@@ -12,11 +12,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 MP4Result mp4_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha, int n_frozen)
@@ -344,6 +340,4 @@ MP4Result mp4_energy(const internal::IntegralView& ints, const SlaterDeterminant
     return {e_corr, e_scf_ha + e_corr, e2, e3, e4, e4_s, e4_d, e4_t, e4_q, n_frozen};
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

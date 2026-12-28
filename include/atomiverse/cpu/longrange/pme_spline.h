@@ -20,9 +20,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 /// @brief Cardinal B-spline weights and derivatives on the n-point stencil.
@@ -239,5 +237,4 @@ inline void pme_spread_charges(const StorageReal* q, int n_atoms, int order, con
     } // omp parallel
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

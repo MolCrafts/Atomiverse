@@ -13,11 +13,7 @@
 #include "atomiverse/cpu/gpw/basis_data/hirshfeld_tables.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Hirshfeld volume ratios \(v_A = V_A / V_A^{\mathrm{free}}\).
@@ -42,6 +38,4 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
                                             const std::vector<int>& Z,
                                             const std::vector<std::array<double, 3>>& pos_bohr, bool periodic);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

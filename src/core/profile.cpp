@@ -400,96 +400,96 @@ std::string Profile::json() const
 {
     std::string out;
     out.reserve(256 + 320 * sites_.size() + 80 * trace_.size());
-    out += "{";
+    out += '{';
     append_field(out, "schema");
     append_escaped(out, "atomiverse.profile/1");
-    out += ",";
+    out += ',';
     append_field(out, "backend");
     append_escaped(out, backend_);
-    out += ",";
+    out += ',';
     append_field(out, "level");
     append_escaped(out, level_name(level_));
-    out += ",";
+    out += ',';
     append_field(out, "clock");
     append_escaped(out, clock_);
-    out += ",";
+    out += ',';
     append_field(out, "ranks");
     append_integer(out, ranks() ? ranks_.ranks : 1);
-    out += ",";
+    out += ',';
     append_field(out, "steps");
     append_integer(out, steps_);
-    out += ",";
+    out += ',';
     append_field(out, "loop_seconds");
     append_number(out, loop_seconds_);
-    out += ",";
+    out += ',';
     append_field(out, "dropped_samples");
     append_unsigned(out, dropped_);
-    out += ",";
+    out += ',';
     append_field(out, "incomplete");
     out += dropped_ > 0 ? "true" : "false";
-    out += ",";
+    out += ',';
     append_field(out, "sites");
-    out += "[";
+    out += '[';
     for (std::size_t i = 0; i < sites_.size(); ++i)
     {
         const auto id = static_cast<SiteId>(i);
         const ProfileKey k = key(id);
         const ProfileStat& st = sites_[i].stat;
         if (i)
-            out += ",";
-        out += "{";
+            out += ',';
+        out += '{';
         append_field(out, "key");
         append_escaped(out, k.path());
-        out += ",";
+        out += ',';
         append_field(out, "node");
         append_escaped(out, k.node);
-        out += ",";
+        out += ',';
         append_field(out, "phase");
         append_escaped(out, k.phase);
-        out += ",";
+        out += ',';
         append_field(out, "component");
         append_escaped(out, k.component);
-        out += ",";
+        out += ',';
         append_field(out, "scope");
         append_escaped(out, k.scope);
-        out += ",";
+        out += ',';
         append_field(out, "category");
         append_escaped(out, category_name(k.category));
-        out += ",";
+        out += ',';
         append_field(out, "calls");
         append_unsigned(out, st.calls);
-        out += ",";
+        out += ',';
         append_field(out, "total_s");
         append_number(out, st.total_s);
-        out += ",";
+        out += ',';
         append_field(out, "min_s");
         append_number(out, st.calls ? st.min_s : std::nan(""));
-        out += ",";
+        out += ',';
         append_field(out, "max_s");
         append_number(out, st.calls ? st.max_s : std::nan(""));
-        out += ",";
+        out += ',';
         append_field(out, "sumsq_s2");
         append_number(out, st.sumsq_s2);
         const RankSpread spread = ranks() ? ranks_.sites[i] : RankSpread{};
-        out += ",";
+        out += ',';
         append_field(out, "rank_min_s");
         append_number(out, spread.min);
-        out += ",";
+        out += ',';
         append_field(out, "rank_avg_s");
         append_number(out, spread.avg);
-        out += ",";
+        out += ',';
         append_field(out, "rank_max_s");
         append_number(out, spread.max);
-        out += ",";
+        out += ',';
         append_field(out, "metrics");
-        out += "{";
+        out += '{';
         bool first = true;
         for (std::size_t m = 0; m < sites_[i].metrics.size(); ++m)
         {
             if (sites_[i].metrics[m] == 0)
                 continue;
             if (!first)
-                out += ",";
+                out += ',';
             first = false;
             append_field(out, kMetricNames[m]);
             append_unsigned(out, sites_[i].metrics[m]);
@@ -498,13 +498,13 @@ std::string Profile::json() const
     }
     out += "],";
     append_field(out, "gauges");
-    out += "{";
+    out += '{';
     append_field(out, "nlocal");
     if (nlocal_ < 0)
         out += "null";
     else
         append_integer(out, nlocal_);
-    out += ",";
+    out += ',';
     append_field(out, "nghost");
     if (nghost_ < 0)
         out += "null";
@@ -512,28 +512,28 @@ std::string Profile::json() const
         append_integer(out, nghost_);
     out += "},";
     append_field(out, "trace");
-    out += "[";
+    out += '[';
     for (std::size_t i = 0; i < trace_.size(); ++i)
     {
         const TraceEvent& e = trace_[i];
         if (i)
-            out += ",";
-        out += "{";
+            out += ',';
+        out += '{';
         append_field(out, "site");
         append_integer(out, e.site);
-        out += ",";
+        out += ',';
         append_field(out, "step");
         append_integer(out, e.step);
-        out += ",";
+        out += ',';
         append_field(out, "t0_ns");
         append_integer(out, e.t0_ns);
-        out += ",";
+        out += ',';
         append_field(out, "t1_ns");
         append_integer(out, e.t1_ns);
-        out += ",";
+        out += ',';
         append_field(out, "stream");
         append_escaped(out, e.stream == 0 ? "main" : "defer");
-        out += "}";
+        out += '}';
     }
     out += "]}";
     return out;

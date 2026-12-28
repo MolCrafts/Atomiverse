@@ -43,11 +43,7 @@
 #include "atomiverse/electronic/pbe_parameters.h"
 #include "atomiverse/electronic/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace xc
+namespace ATV::cpu::xc
 {
 
 /// @brief XC functional type selector.
@@ -232,9 +228,9 @@ class BuiltinXc final : public ATV::electronic::XcFunctional
     explicit BuiltinXc(XCType type);
     /// @brief Built-in identity, including its separately applied exact exchange.
     /// @return Selected built-in functional.
-    XCType type() const noexcept { return type_; }
-    ATV::electronic::XcIngredients ingredients() const noexcept override;
-    bool supports(ATV::electronic::XcSpin spin, ATV::electronic::XcOrder order) const noexcept override;
+    [[nodiscard]] XCType type() const noexcept { return type_; }
+    [[nodiscard]] ATV::electronic::XcIngredients ingredients() const noexcept override;
+    [[nodiscard]] bool supports(ATV::electronic::XcSpin spin, ATV::electronic::XcOrder order) const noexcept override;
 
   protected:
     void evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electronic::XcOrder order,
@@ -244,6 +240,4 @@ class BuiltinXc final : public ATV::electronic::XcFunctional
     XCType type_;
 };
 
-} // namespace xc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::xc

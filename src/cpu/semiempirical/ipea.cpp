@@ -26,11 +26,7 @@
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 #include <xtensor/generators/xbuilder.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 namespace
 {
@@ -456,6 +452,4 @@ void IPEA::launch(const LaunchContext& ctx)
     accept_results_(f);
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

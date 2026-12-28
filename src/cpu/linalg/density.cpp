@@ -30,7 +30,8 @@ RealMatrix build_density_matrix(const RealMatrix& C, int n_occ, int n, double fa
         for (int begin = 0; begin < n; begin += 16)
             for (int j = 0; j < n_occ; ++j)
                 for (int i = begin; i < std::min(n, begin + 16); ++i)
-                    panel.data()[j + std::size_t(n_occ) * i] = C.data()[i + std::size_t(n) * j];
+                    panel.data()[j + static_cast<std::size_t>(n_occ) * i] =
+                        C.data()[i + static_cast<std::size_t>(n) * j];
         internal::density_product(n, n_occ, factor, panel.data(), panel.data(), density.data());
     }
     else

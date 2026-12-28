@@ -12,11 +12,7 @@
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include "atomiverse/semiempirical/nddo_parameters.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 struct NDDOAtom
@@ -84,6 +80,4 @@ void atomic_charges_from_packed_density(const NDDOSystem& system, const std::vec
 /// @brief Initial diagonal density guess for AM1 RHF.
 std::vector<double> initial_diagonal_density_guess(const NDDOSystem& system);
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

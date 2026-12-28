@@ -42,7 +42,7 @@ inline std::string resolve_units(const std::optional<std::string>& style)
 template <class Class, class DriverOf, class Guard>
 void bind_units(Class& cls, DriverOf driver_of, Guard guard)
 {
-    using Handle = typename Class::Type;
+    using Handle = Class::Type;
     cls.def(
            "set_units",
            [driver_of, guard](Handle& self, const std::string& style) {

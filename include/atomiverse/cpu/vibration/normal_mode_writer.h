@@ -27,11 +27,7 @@
 #include "atomiverse/cpu/component/recorder.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Recorder that writes per-mode XYZ animations.
@@ -62,7 +58,7 @@ class NormalModeWriter : public cpu::Recorder
     {
     }
 
-    std::string name() const override { return "vib_normal_mode_writer"; }
+    [[nodiscard]] std::string name() const override { return "vib_normal_mode_writer"; }
 
     /// @brief Structural role — Recorder (writes I/O only).
     /// @return `ComponentRole::Recorder`.
@@ -73,19 +69,19 @@ class NormalModeWriter : public cpu::Recorder
     /// Runs after `FrequencyReport` (@ 0) — both gate on the finalize
     /// pass and are independent, but a stable order keeps logs tidy.
     /// @return Single binding placing this at the end-of-step phase.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::vib::Phase::end_of_step, +1)};
     }
 
     /// @brief Output path prefix.
     /// @return The configured file-name prefix.
-    const std::string& prefix() const { return prefix_; }
+    [[nodiscard]] const std::string& prefix() const { return prefix_; }
 
     /// @brief Output path for a given mode.
     /// @param mode Mode index.
     /// @return `"<prefix>_mode<mode>.xyz"`.
-    std::string mode_path(int mode) const { return prefix_ + "_mode" + std::to_string(mode) + ".xyz"; }
+    [[nodiscard]] std::string mode_path(int mode) const { return prefix_ + "_mode" + std::to_string(mode) + ".xyz"; }
 
     /// @brief Write the per-mode XYZ animations on the finalize pass.
     ///
@@ -103,6 +99,4 @@ class NormalModeWriter : public cpu::Recorder
     int n_frames_;         ///< Frames per animation period.
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

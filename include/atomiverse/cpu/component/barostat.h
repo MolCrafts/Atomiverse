@@ -4,9 +4,7 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Pressure / cell control. Declares system-stress requirement.
@@ -15,10 +13,9 @@ class Barostat : public Component
   public:
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief NPT assembly needs a system-stress Observer in the Plan.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

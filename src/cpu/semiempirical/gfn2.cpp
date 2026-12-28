@@ -2,6 +2,7 @@
 /// GFN2-xTB energy (H/C/N/O/F): native static tables.
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "xtb_basis.h"
 
@@ -25,24 +26,7 @@
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 
-extern "C"
-{
-    void dpotrf_(const char*, const int*, double*, const int*, int*);
-    void dtrtri_(const char*, const char*, const int*, double*, const int*, int*);
-    void dtrmm_(const char*, const char*, const char*, const char*, const int*, const int*, const double*,
-                const double*, const int*, double*, const int*);
-    void dsytrd_(const char*, const int*, double*, const int*, double*, double*, double*, double*, const int*, int*);
-    void dstedc_(const char*, const int*, double*, double*, double*, const int*, double*, const int*, int*, const int*,
-                 int*);
-    void dormtr_(const char*, const char*, const char*, const int*, const int*, const double*, const int*,
-                 const double*, double*, const int*, double*, const int*, int*);
-}
-
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 namespace
 {
@@ -112,7 +96,7 @@ struct Shell
     // Every integral and its gradient contain exp(-ab R²/(a+b)).
     // The most diffuse pair minimizes ab/(a+b). Beyond 746 even
     // its exponential rounds to zero in binary64 (1075 ln 2 < 746).
-    bool vanishes_with(const Shell& other, double r2) const
+    [[nodiscard]] bool vanishes_with(const Shell& other, double r2) const
     {
         return min_alpha * other.min_alpha * r2 > 746.0 * (min_alpha + other.min_alpha);
     }
@@ -216,7 +200,7 @@ void shell_ints(const Shell& si, const double Ai[3], const Shell& sj, const doub
             const double b = sj.alpha[q];
             const double cab = si.coeff[p] * sj.coeff[q];
             double P[3];
-            double S00;
+            double S00 = 0.0;
             primitive_ss(a, b, Ai, Aj, S00, P);
             if (S00 == 0)
                 continue;
@@ -688,7 +672,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx)
                     const int nu = sj.ao0 + v;
                     const auto ij = pair_index(mu, nu);
                     const auto ji = pair_index(nu, mu);
-                    double s;
+                    double s = 0.0;
                     shell_ints(si, Ai, sj, Aj, u, v, s, dip[ij].data(), quad[ij].data());
                     // Global-origin integrals are symmetric before the
                     // distinct bra and ket origin shifts below.
@@ -719,7 +703,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx)
                 r = std::sqrt(dx * dx + dy * dy + dz * dz) * kBohr;
             }
             const double gexp = kGfn2Gexp;
-            double gij;
+            double gij = 0.0;
             if (r < 1e-12)
                 gij = gam;
             else
@@ -728,7 +712,7 @@ GFN2::SolveOut GFN2::solve(const LaunchContext& ctx)
         }
     }
 
-    auto repulsion = [&]() {
+    auto repulsion = [&] {
         double e = 0;
         for (int a = 0; a < n_at; ++a)
         {
@@ -1526,6 +1510,4 @@ void GFN2::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

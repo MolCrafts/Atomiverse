@@ -20,11 +20,7 @@
 #include "atomiverse/cpu/gpw/internal/xc_grid_gga.h"
 #include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 using internal::GpwAtom;
@@ -861,6 +857,4 @@ const G0W0Result& GpwDft::g0w0()
     return g0w0_result_;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

@@ -154,7 +154,7 @@ struct HydrogenCell
 TEST(KpointHf, KuhfAssembleAllowsOddMeshPopulation)
 {
     HydrogenCell h;
-    const auto packed = cpu::scf::internal::kuhf_assemble(h.frame, h.basis, h.mesh, 1, 0, 0);
+    const auto packed = cpu::scf::internal::kuhf_assemble(h.frame, HydrogenCell::basis, h.mesh, 1, 0, 0);
     EXPECT_EQ(packed.nmo, std::vector<int>{1});
     EXPECT_EQ(packed.ao.size(), packed.ng);
     EXPECT_EQ(packed.H.size(), 1u);
@@ -168,9 +168,9 @@ TEST(KpointHf, KrhfAssemblePreservesBlochPhaseAcrossCellBoundary)
     const double a = units::kBohrInAngstrom;
     h.frame.box = cpu::Box::orthorhombic(4 * a, 4 * a, 6 * a);
     const int mesh[3]{1, 1, 2};
-    const auto origin = krhf_assemble(h.frame, h.basis, mesh, 0);
+    const auto origin = krhf_assemble(h.frame, HydrogenCell::basis, mesh, 0);
     h.frame.span(kAtom_z)[0] = 6 * a;
-    const auto shifted = krhf_assemble(h.frame, h.basis, mesh, 0);
+    const auto shifted = krhf_assemble(h.frame, HydrogenCell::basis, mesh, 0);
     // Moving the center by L multiplies its Bloch sum by exp(-ikL).
     for (int k = 0; k < 2; ++k)
     {
@@ -204,7 +204,7 @@ TEST(KpointHf, KrhfCycleDensityOverwritesPreviousFractionalDensity)
     using namespace cpu::scf::internal;
     HydrogenCell h;
     const int mesh[3]{1, 1, 2};
-    auto cycle = krhf_cycle_open(h.frame, h.basis, mesh, 0, 0.1);
+    auto cycle = krhf_cycle_open(h.frame, HydrogenCell::basis, mesh, 0, 0.1);
     krhf_cycle_fock(*cycle);
     const double first = krhf_cycle_energy(*cycle);
     // With unchanged orbitals, neither density nor J/K may accumulate.
@@ -217,19 +217,19 @@ TEST(KpointHf, KuhfCycleFockRecordsTraceAndEmptyBetaMask)
 {
     using namespace cpu::scf::internal;
     HydrogenCell h;
-    auto cycle = kuhf_cycle_open(h.frame, h.basis, h.mesh, 1, 0, 0);
+    auto cycle = kuhf_cycle_open(h.frame, HydrogenCell::basis, h.mesh, 1, 0, 0);
     kuhf_cycle_fock(*cycle);
     const auto& occ = kuhf_cycle_occupations(*cycle);
     EXPECT_EQ(occ[0], std::vector<std::vector<double>>{{1}});
     EXPECT_EQ(occ[1], std::vector<std::vector<double>>{{0}});
-    const auto packed = kuhf_assemble(h.frame, h.basis, h.mesh, 1, 0, 0);
+    const auto packed = kuhf_assemble(h.frame, HydrogenCell::basis, h.mesh, 1, 0, 0);
     EXPECT_DOUBLE_EQ(kuhf_cycle_energy(*cycle), kuhf_cycle_electronic_energy(*cycle) + packed.enuc);
 }
 
 TEST(KpointHf, KuhfCycleDeltaStartsAtInfinity)
 {
     HydrogenCell h;
-    auto cycle = cpu::scf::internal::kuhf_cycle_open(h.frame, h.basis, h.mesh, 1, 0, 0);
+    auto cycle = cpu::scf::internal::kuhf_cycle_open(h.frame, HydrogenCell::basis, h.mesh, 1, 0, 0);
     EXPECT_EQ(kuhf_cycle_delta(*cycle), std::numeric_limits<double>::infinity());
     EXPECT_EQ(kuhf_cycle_delta(*cycle), 0);
 }
@@ -258,7 +258,7 @@ TEST(KpointHf, KrhfCycleFockKeepsEvaluatedFillingAfterDensityUpdate)
     using namespace cpu::scf::internal;
     HydrogenCell h;
     const int mesh[3]{1, 1, 2};
-    auto cycle = krhf_cycle_open(h.frame, h.basis, mesh, 0, 0.2);
+    auto cycle = krhf_cycle_open(h.frame, HydrogenCell::basis, mesh, 0, 0.2);
     krhf_cycle_fock(*cycle);
     const auto snapshot = krhf_cycle_filling(*cycle);
     ASSERT_TRUE(snapshot.mu);

@@ -14,13 +14,7 @@
 ///   - `vrho_a`, `vrho_b` are df_xc/d(rho_sigma) (the XC potential).
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace xc
-{
-namespace detail
+namespace ATV::cpu::xc::detail
 {
 
 /// @brief PADE LDA output at a single point (LDA: no gradient channels).
@@ -42,7 +36,4 @@ struct PadePoint
 /// @return PadePoint with energy_density and the two spin-resolved potentials.
 PadePoint pade_lsd(double rho_a, double rho_b);
 
-} // namespace detail
-} // namespace xc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::xc::detail

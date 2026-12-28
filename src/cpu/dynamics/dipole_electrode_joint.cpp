@@ -15,11 +15,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 namespace
 {
@@ -217,7 +213,7 @@ void DipoleElectrodeJoint::build_matrix_(const cpu::Frame& frame)
             {
                 for (int ny = -R; ny <= R; ++ny)
                 {
-                    double r;
+                    double r = 0.0;
                     if (R == 0)
                     {
                         r = min_image_r(box, x[ia] - x[ib], y[ia] - y[ib], z[ia] - z[ib]);
@@ -293,7 +289,7 @@ void DipoleElectrodeJoint::build_rhs_(const Spans& s, const std::vector<double>&
             {
                 for (int ny = -R; ny <= R; ++ny)
                 {
-                    double r;
+                    double r = 0.0;
                     if (R == 0)
                     {
                         r = min_image_r(box, x[ia] - x[j], y[ia] - y[j], z[ia] - z[j]);
@@ -678,7 +674,7 @@ void DipoleElectrodeJoint::launch(const LaunchContext& ctx)
     ChargePacker::forward(ctx);
 }
 
-void DipoleElectrodeJoint::destroy(const DestroyContext&)
+void DipoleElectrodeJoint::destroy(const DestroyContext& /*ctx*/)
 {
     // Release the elastance only; the last joint solution (charges, dipoles,
     // convergence) stays readable after the driver is gone, as for
@@ -703,6 +699,4 @@ double DipoleElectrodeJoint::neutrality_residual() const
     return std::abs(s);
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

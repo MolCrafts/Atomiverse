@@ -11,9 +11,7 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PairWCA::PairWCA(double epsilon, double sigma)
@@ -45,5 +43,4 @@ void PairWCA::compute(const LaunchContext& ctx)
         sums.virial.flush_to(f.meta.get(kStress));
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

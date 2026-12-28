@@ -35,11 +35,7 @@
 #include "atomiverse/cpu/scf/scf_guess.h"
 #include <type_traits>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 class RHF;
 class UHF;
@@ -242,7 +238,7 @@ class CASSCF : public cpu::Driver<ATV::mc::Phase>
 
     /// @brief Orbital stages do not assemble nuclear forces.
     /// @return False.
-    bool phase_wants_forces(ATV::mc::Phase) const override { return false; }
+    bool phase_wants_forces(ATV::mc::Phase /*unused*/) const override { return false; }
 
     /// @brief Fresh SCF on the reference, then the orbital macro-iteration.
     /// @param frame Geometry [Å]. Overwrites `kEnergy` with E_CASSCF [eV].
@@ -413,7 +409,7 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>
 
     /// @brief Amplitude stages do not assemble nuclear forces.
     /// @return False. `run_nested_erased` writes forces when the parent asks.
-    bool phase_wants_forces(ATV::cc::Phase) const override { return false; }
+    bool phase_wants_forces(ATV::cc::Phase /*unused*/) const override { return false; }
 
     /// @brief Fresh SCF on the reference, then the amplitude solve.
     /// @param frame Geometry [Å]. Overwrites `kEnergy` with E_HF + E_corr [eV].
@@ -587,7 +583,7 @@ class CC2 : public cpu::Driver<ATV::cc::Phase>
 
     /// @brief Amplitude stages do not assemble nuclear forces.
     /// @return False.
-    bool phase_wants_forces(ATV::cc::Phase) const override { return false; }
+    bool phase_wants_forces(ATV::cc::Phase /*unused*/) const override { return false; }
 
     /// @brief Fresh SCF on the reference, then the amplitude solve.
     /// @param frame Geometry [Å]. Overwrites `kEnergy` with E_HF + E_corr [eV].
@@ -660,6 +656,4 @@ class CC2 : public cpu::Driver<ATV::cc::Phase>
     int executed_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

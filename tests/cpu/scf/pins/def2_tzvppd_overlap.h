@@ -26,7 +26,7 @@ struct CoreEntry
 };
 struct AO
 {
-    int atom, l, occurrence;
+    int atom{}, l{}, occurrence{};
     std::string harmonic;
     void read(atv_test::Reference& in) { in(atom, l, occurrence, harmonic); }
 };
@@ -36,7 +36,7 @@ struct Molecule
     std::vector<Atom> atoms;
     std::vector<AO> order;
     std::vector<double> overlap;
-    int derivative_rows; // the functions of the first atom
+    int derivative_rows{}; // the functions of the first atom
     std::vector<double> bra_derivative;
     std::vector<CoreEntry> core;
     void read(atv_test::Reference& in) { in(name, atoms, order, overlap, derivative_rows, bra_derivative, core); }

@@ -35,9 +35,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace atv_test
-{
-namespace gpw
+namespace atv_test::gpw
 {
 
 /// Thread counts every kernel must agree on, bitwise.
@@ -101,5 +99,4 @@ inline std::vector<double> pseudo_field(const ATV::cpu::gpw::UniformGrid& g)
     return v;
 }
 
-} // namespace gpw
-} // namespace atv_test
+} // namespace atv_test::gpw

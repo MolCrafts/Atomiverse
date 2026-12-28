@@ -136,8 +136,8 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
             "PW frozen functional: invalid density mismatch");
     for (const auto rho : bands.orbital_density_G)
         require(finite(rho), "PW frozen functional: nonfinite orbital density");
-    const auto ionic_tolerance =
-        AccReal(64) * std::numeric_limits<AccReal>::epsilon() * std::max(AccReal(1), std::abs(ions.ew_total));
+    const auto ionic_tolerance = static_cast<AccReal>(64) * std::numeric_limits<AccReal>::epsilon() *
+                                 std::max(static_cast<AccReal>(1), std::abs(ions.ew_total));
     require(ionic.positions_bohr().size() == ions.positions.size() && std::isfinite(ionic.total_energy()) &&
                 std::abs(ionic.total_energy() - ions.ew_total) <= ionic_tolerance,
             "PW frozen functional: ionic contribution does not match the "
@@ -191,7 +191,8 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
                 require(nb == 0, "PW frozen functional: fixed beta must use "
                                  "canonical zero rows");
             for (std::size_t band = 0; band < nb; ++band)
-                require(b.occupations[band] == (band < static_cast<std::size_t>(occupied) ? AccReal(1) : AccReal(0)),
+                require(b.occupations[band] == (band < static_cast<std::size_t>(occupied) ? static_cast<AccReal>(1)
+                                                                                          : static_cast<AccReal>(0)),
                         "PW frozen functional: noncanonical fixed occupations");
         }
         require(!seen[b.spin * nk + b.ik], "PW frozen functional: duplicate spin block");

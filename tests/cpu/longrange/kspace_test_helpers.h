@@ -72,7 +72,7 @@ void expect_forces_match_finite_difference(Make make, double tol)
 
     const double cutoff = 3.9;
     const double alpha = 0.45;
-    auto run = [&]() { return ATV::test::electrostatic_energy(frame, ctx, alpha, cutoff, make()); };
+    auto run = [&] { return ATV::test::electrostatic_energy(frame, ctx, alpha, cutoff, make()); };
     auto force = [&](int a, int axis) {
         run();
         return axis == 0 ? frame.span(kAtom_fx)[a] : axis == 1 ? frame.span(kAtom_fy)[a] : frame.span(kAtom_fz)[a];

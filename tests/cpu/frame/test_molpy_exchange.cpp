@@ -44,7 +44,7 @@ auto tagged_chain()
 {
     auto fr = molrs::frame_new();
     const double zeros[4]{};
-    for (auto axis : {"x", "y", "z"})
+    for (const auto* axis : {"x", "y", "z"})
         molrs::frame_set_column_f64(*fr, "atoms", axis, {zeros, 4});
     const std::int32_t tags[]{80, 4, 91, 17};
     molrs::frame_set_column_i32(*fr, "atoms", "tag", {tags, 4});
@@ -200,7 +200,7 @@ TEST(MolpyExchange, FromMolpyResolvesSparseTags)
     column(*fr, "bonds", "atomi", {0, 1, 2});
     column(*fr, "bonds", "atomj", {1, 2, 3});
     column(*fr, "bonds", "type_id", {5, 6, 7});
-    for (auto block : {"angles", "dihedrals", "impropers"})
+    for (const auto* block : {"angles", "dihedrals", "impropers"})
     {
         column(*fr, block, "atomi", {3});
         column(*fr, block, "atomj", {1});
@@ -325,7 +325,7 @@ TEST(MolpyExchange, FromMolpyKeepsBondOrderForInterleavedOwners)
 TEST(MolpyExchange, FromMolpyRejectsInvalidTopology)
 {
     using namespace ATV;
-    for (auto block : {"bonds", "angles", "dihedrals", "impropers"})
+    for (const auto* block : {"bonds", "angles", "dihedrals", "impropers"})
     {
         SCOPED_TRACE(block);
         const int arity = std::string_view(block) == "bonds" ? 2 : std::string_view(block) == "angles" ? 3 : 4;
@@ -334,7 +334,7 @@ TEST(MolpyExchange, FromMolpyRejectsInvalidTopology)
         {
             auto fr = tagged_chain();
             for (int k = 0; k < arity; ++k)
-                column(*fr, block, keys[k], {k == missing ? (1ULL << 32) : std::uint64_t(k)});
+                column(*fr, block, keys[k], {k == missing ? (1ULL << 32) : static_cast<std::uint64_t>(k)});
             column(*fr, block, "type_id", {1});
             EXPECT_THROW(cpu::from_molpy(*fr), std::runtime_error);
         }
@@ -573,7 +573,7 @@ TEST(MolpyExchange, FromMolpyRejectsMissingPositionsNamingTheField)
     }
     catch (const std::exception& e)
     {
-        EXPECT_NE(std::string(e.what()).find("x"), std::string::npos)
+        EXPECT_NE(std::string(e.what()).find('x'), std::string::npos)
             << "exception message must name the missing field: " << e.what();
     }
 }

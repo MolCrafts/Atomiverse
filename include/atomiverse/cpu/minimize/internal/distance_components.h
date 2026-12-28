@@ -34,7 +34,7 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
     if (!f.has_bonded())
         throw std::invalid_argument("Add Frame bonds for the selected constraint types");
     const int n = f.nlocal();
-    const auto fixed = mobile_count(f, false) ? f.span(kAtomFixed).data() : nullptr;
+    auto* const fixed = mobile_count(f, false) ? f.span(kAtomFixed).data() : nullptr;
     mobile.resize(n);
     coords.resize(n);
     const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
@@ -122,7 +122,7 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
         const int count = int(edges.size()) - start;
         // Trees rooted at at most one fixed atom have independent rows by leaf
         // elimination. Other graphs need an explicit numerical rank check.
-        if (count > dense_limit && (anchors > 1 || count + 1 != int(queue.size())))
+        if (count > dense_limit && (anchors > 1 || count + 1 != static_cast<int>(queue.size())))
             throw std::invalid_argument("Large distance components require a "
                                         "tree with at most one fixed atom");
         if (count)

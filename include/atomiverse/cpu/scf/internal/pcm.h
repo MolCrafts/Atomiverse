@@ -48,13 +48,7 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Bondi van der Waals radius [Å] (Bondi, J. Phys. Chem. 68, 441
@@ -172,7 +166,4 @@ class Pcm
     Result solve_and_contract_(const std::vector<double>& V) const;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

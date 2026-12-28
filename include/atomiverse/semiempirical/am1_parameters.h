@@ -8,9 +8,7 @@
 
 #include <array>
 
-namespace ATV
-{
-namespace semiempirical
+namespace ATV::semiempirical
 {
 
 /// @brief One element's AM1 MNDO-form parameters.
@@ -60,9 +58,9 @@ struct AM1Parameter
     /// @brief STO-6G overlap and legacy electrostatic units.
     bool sto6g = false;
     /// @brief Length of one Bohr in Å for two-center integrals.
-    constexpr double bohr_angstrom() const { return sto6g ? 0.529177249 : 0.529177210903; }
+    [[nodiscard]] constexpr double bohr_angstrom() const { return sto6g ? 0.529177249 : 0.529177210903; }
     /// @brief Hartree in eV for two-center integrals.
-    constexpr double hartree_ev() const { return sto6g ? 27.21 : 27.211386245988; }
+    [[nodiscard]] constexpr double hartree_ev() const { return sto6g ? 27.21 : 27.211386245988; }
 };
 
 /// @brief Return AM1 parameters for atomic number `z`, or null when absent.
@@ -86,5 +84,4 @@ double am1_atomic_heat_kcal_mol(int z);
 /// kcal/mol on a triatomic.
 inline constexpr double kAm1EvToKcalMol = 23.060547830619029;
 
-} // namespace semiempirical
-} // namespace ATV
+} // namespace ATV::semiempirical

@@ -465,7 +465,6 @@ TEST(Multigrid, ProlongTrilinearReproducesConstantField)
         EXPECT_NEAR(v, 2.5, 1e-10);
 }
 
-#include <cmath>
 using ATV::cpu::gpw::prolong_fft;
 using ATV::cpu::gpw::restrict_fft;
 

@@ -21,11 +21,7 @@
 #include "atomiverse/cpu/xc/xc_functional.h"
 #include "atomiverse/electronic/gpw_pbe_spin_density.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -278,6 +274,4 @@ XcOnGridSpin xc_grid_optb88_vdw_spin(const UniformGrid& grid, const std::vector<
     return xc_grid_gga_spin(grid, rho_a, rho_b, cpu::xc::XCType::OptB88VdW);
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

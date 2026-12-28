@@ -16,11 +16,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Result of the periodic Poisson solve.
@@ -47,6 +43,4 @@ PoissonResult solve_poisson(const UniformGrid& grid, const std::vector<double>& 
 /// @return Hartree potential on the grid [Hartree].
 PoissonResult solve_poisson_q(const UniformGrid& grid, const std::vector<double>& rho_r, const double q_frac[3]);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

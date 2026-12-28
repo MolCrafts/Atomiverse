@@ -21,11 +21,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 NoseHoover::NoseHoover(double T_start, double tau_T, double dt)
@@ -143,10 +139,10 @@ void NoseHoover::launch(const cpu::LaunchContext& ctx)
 #endif
 
         // Update thermostat variable against the live target.
-        xi_ += (dt_ * double(0.5)) * (double(2) * ke - static_cast<double>(n_dof) * boltz_ * T_live_) / Q_;
+        xi_ += (dt_ * 0.5) * (static_cast<double>(2) * ke - static_cast<double>(n_dof) * boltz_ * T_live_) / Q_;
 
         // Rescale velocities (owners only).
-        double scale = std::exp(-dt_ * double(0.5) * xi_);
+        double scale = std::exp(-dt_ * 0.5 * xi_);
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i)
         {
@@ -157,6 +153,4 @@ void NoseHoover::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

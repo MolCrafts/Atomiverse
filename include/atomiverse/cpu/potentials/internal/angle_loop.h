@@ -73,7 +73,7 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
     const bool do_force = ctx.forces_requested;
     const bool do_virial = ctx.stress_requested;
     std::atomic<bool> invalid{false};
-    auto evaluate = [&]<bool Force, bool Virial>() {
+    auto evaluate = [&]<bool Force, bool Virial> {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
             double energy_total = 0;
             md::Voigt6 vir_local;
@@ -85,11 +85,13 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
                 const int k = tup[4 * t + 2];
                 const int type = tup[4 * t + 3];
 
-                double d1[3] = {double(x_ptr[i]) - double(x_ptr[j]), double(y_ptr[i]) - double(y_ptr[j]),
-                                double(z_ptr[i]) - double(z_ptr[j])};
+                double d1[3] = {static_cast<double>(x_ptr[i]) - static_cast<double>(x_ptr[j]),
+                                static_cast<double>(y_ptr[i]) - static_cast<double>(y_ptr[j]),
+                                static_cast<double>(z_ptr[i]) - static_cast<double>(z_ptr[j])};
                 f.box.min_image(d1[0], d1[1], d1[2]);
-                double d2[3] = {double(x_ptr[k]) - double(x_ptr[j]), double(y_ptr[k]) - double(y_ptr[j]),
-                                double(z_ptr[k]) - double(z_ptr[j])};
+                double d2[3] = {static_cast<double>(x_ptr[k]) - static_cast<double>(x_ptr[j]),
+                                static_cast<double>(y_ptr[k]) - static_cast<double>(y_ptr[j]),
+                                static_cast<double>(z_ptr[k]) - static_cast<double>(z_ptr[j])};
                 f.box.min_image(d2[0], d2[1], d2[2]);
 
                 const double aa = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];

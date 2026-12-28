@@ -26,11 +26,7 @@
 
 #include <xtensor/generators/xbuilder.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 namespace
@@ -95,7 +91,8 @@ electronic::WannierLocalization localize_channel(const std::vector<std::vector<s
         for (int ik = 0; ik < mesh.n_kpts; ++ik)
         {
             const int ng = gv_k[ik].count();
-            CplxMatrix projection = xt::zeros<Cdouble>({std::size_t(n_wann), std::size_t(n_wann)});
+            CplxMatrix projection =
+                xt::zeros<Cdouble>({static_cast<std::size_t>(n_wann), static_cast<std::size_t>(n_wann)});
             std::vector<Cdouble> trial;
             for (int n = 0; n < n_wann; ++n)
             {
@@ -176,7 +173,7 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Fram
     const auto kpoints = internal::generate_mp_mesh(k_mesh, k_mesh, k_mesh).kpoints;
     std::vector<std::array<double, 3>> k_frac;
     for (const auto& k : kpoints)
-        k_frac.push_back({double(k[0]), double(k[1]), double(k[2])});
+        k_frac.push_back({static_cast<double>(k[0]), static_cast<double>(k[1]), static_cast<double>(k[2])});
     const electronic::WannierMesh links(k_frac, k_mesh, frame.box.cell());
 
     const int n_elec = internal::assign_nc_species(frame, method.potentials).n_elec;
@@ -244,6 +241,4 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method, const cpu::Fram
     return out;
 }
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

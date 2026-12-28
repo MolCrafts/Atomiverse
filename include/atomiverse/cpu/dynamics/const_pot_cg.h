@@ -19,11 +19,7 @@
 #include "atomiverse/cpu/dynamics/const_pot_bo.h" // ElectrodeGroup
 #include "atomiverse/cpu/dynamics/electrode_rows.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Constant-potential CG electrode charge solver (large \(N_{\mathrm{elec}}\)).
@@ -43,8 +39,8 @@ class ConstPotCG : public cpu::Component
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param eta Gaussian charge width \(\eta\) [1/Å] (shared by all
     ///            electrode sites in v1).
     explicit ConstPotCG(double eta);
@@ -55,13 +51,13 @@ class ConstPotCG : public cpu::Component
     ConstPotCG& add_electrode(int type, double psi) &;
     ConstPotCG add_electrode(int type, double psi) &&;
 
-    std::string name() const override { return "const_pot_cg"; }
+    [[nodiscard]] std::string name() const override { return "const_pot_cg"; }
 
     /// @brief Declares the mid-step charge rewrite: under MPI DD the MD
     /// solver posts `ChargePacker` through `ctx.md.comm->forward_comm`.
-    bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         // Same slot as ConstPotBO: before pair/kspace; after Zero*.
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
@@ -72,27 +68,27 @@ class ConstPotCG : public cpu::Component
     void launch(const LaunchContext& ctx) override;
     /// @brief Electrode sites are re-resolved by tag after atom sorting.
     /// @return true.
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Total charge on electrode group `ie` [e] after last launch.
     /// @param ie Electrode index in registration order.
-    double total_charge(std::size_t ie) const;
+    [[nodiscard]] double total_charge(std::size_t ie) const;
 
     /// @brief \(\Psi_{\mathrm{last}}-\Psi_{\mathrm{first}}\) [V].
-    double delta_psi() const;
+    [[nodiscard]] double delta_psi() const;
 
     /// @brief \(\lvert\sum_i Q_i\rvert\) [e] over all electrode sites.
-    double neutrality_residual() const;
+    [[nodiscard]] double neutrality_residual() const;
 
     /// @brief \(\lVert AQ-(\Psi-b)\rVert_\infty\) after last solve.
-    double solve_residual() const { return residual_; }
+    [[nodiscard]] double solve_residual() const { return residual_; }
 
     /// @brief Number of electrode atoms in the last solve.
-    int n_electrode() const { return static_cast<int>(elec_atoms_.size()); }
+    [[nodiscard]] int n_electrode() const { return static_cast<int>(elec_atoms_.size()); }
 
     /// @brief CG iterations used by the primary \(A v=\Psi-b\) solve (last launch).
-    int cg_iterations() const { return cg_iters_primary_; }
+    [[nodiscard]] int cg_iterations() const { return cg_iters_primary_; }
 
     // ── Public parameters (mutable after construction) ───────────────
     double eta = 1.979;            ///< Gaussian width [1/Å].
@@ -130,13 +126,11 @@ class ConstPotCG : public cpu::Component
     void build_rhs_(const cpu::Frame& frame);
     void solve_();
     void write_charges_(cpu::Frame& frame) const;
-    double pair_A_(double r, double eta_i, double eta_j) const;
-    double pair_b_(double r, double q, double eta_i) const;
+    [[nodiscard]] double pair_A_(double r, double eta_i, double eta_j) const;
+    [[nodiscard]] double pair_b_(double r, double q, double eta_i) const;
 
     /// Jacobi-PCG for dense SPD \(A x = rhs\). Returns iteration count.
     int pcg_solve_(const std::vector<double>& rhs, std::vector<double>& x) const;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

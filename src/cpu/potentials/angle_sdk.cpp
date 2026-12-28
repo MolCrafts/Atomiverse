@@ -31,7 +31,7 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0, const Coef
         auto [i, j] = key;
         if (i < 0 || j < 0 || (i != j && coeffs.contains({j, i})))
             throw std::invalid_argument("AngleSDK: use unique unordered nonnegative type pairs");
-        width_ = std::max(width_, std::size_t(std::max(i, j)) + 1);
+        width_ = std::max(width_, static_cast<std::size_t>(std::max(i, j)) + 1);
     }
     if ((enabled && coeffs.empty()) || coeffs.size() != width_ * (width_ + 1) / 2)
         throw std::invalid_argument("AngleSDK: supply every unordered atom type pair from zero");
@@ -57,7 +57,7 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0, const Coef
         if (it == forms.end())
             throw std::invalid_argument("AngleSDK: expected lj9_6, lj12_4, lj12_5 or lj12_6");
         auto [power, n, m, scale] = it->second;
-        const double r = sigma * std::pow(double(n) / m, 1. / (n - m));
+        const double r = sigma * std::pow(static_cast<double>(n) / m, 1. / (n - m));
         const double a = scale * epsilon * std::pow(sigma, n);
         const double b = scale * epsilon * std::pow(sigma, m);
         const double shift = a / std::pow(r, n) - b / std::pow(r, m);
@@ -182,7 +182,7 @@ void AngleSDK::launch(const LaunchContext& ctx)
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
     std::atomic<bool> zero_leg{false}, coincident_endpoints{false};
-    auto evaluate = [&]<Power Mode>() {
+    auto evaluate = [&]<Power Mode> {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
             double energy_total = 0;
             md::Voigt6 vir_local;
@@ -194,11 +194,13 @@ void AngleSDK::launch(const LaunchContext& ctx)
                 const int k = tup[4 * t + 2];
                 const int type = tup[4 * t + 3];
 
-                double d1[3] = {double(x_ptr[i]) - double(x_ptr[j]), double(y_ptr[i]) - double(y_ptr[j]),
-                                double(z_ptr[i]) - double(z_ptr[j])};
+                double d1[3] = {static_cast<double>(x_ptr[i]) - static_cast<double>(x_ptr[j]),
+                                static_cast<double>(y_ptr[i]) - static_cast<double>(y_ptr[j]),
+                                static_cast<double>(z_ptr[i]) - static_cast<double>(z_ptr[j])};
                 f.box.min_image(d1[0], d1[1], d1[2]);
-                double d2[3] = {double(x_ptr[k]) - double(x_ptr[j]), double(y_ptr[k]) - double(y_ptr[j]),
-                                double(z_ptr[k]) - double(z_ptr[j])};
+                double d2[3] = {static_cast<double>(x_ptr[k]) - static_cast<double>(x_ptr[j]),
+                                static_cast<double>(y_ptr[k]) - static_cast<double>(y_ptr[j]),
+                                static_cast<double>(z_ptr[k]) - static_cast<double>(z_ptr[j])};
                 f.box.min_image(d2[0], d2[1], d2[2]);
 
                 double fi[3] = {}, fk[3] = {};
@@ -318,5 +320,5 @@ void AngleSDK::launch(const LaunchContext& ctx)
         forces.virial().flush_to(f.meta.get(kStress));
 }
 
-void AngleSDK::destroy(const DestroyContext&) { cache_.clear(); }
+void AngleSDK::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu

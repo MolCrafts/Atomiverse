@@ -10,8 +10,8 @@ struct EscapeMinimum final : Criterion
         : remaining(count), previous(start.meta.get(kEnergy)), valley(3 * start.nlocal())
     {
     }
-    std::string name() const override { return "escape_minimum"; }
-    void launch(const LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "escape_minimum"; }
+    void launch(const LaunchContext& /*ctx*/) override {}
     Verdict verdict(const LoopState& state) override;
     BigInt remaining;
     double previous;

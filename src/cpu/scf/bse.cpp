@@ -26,11 +26,7 @@
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace
 {
@@ -251,6 +247,4 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
 
 template class BSE<RHF>;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -12,11 +12,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 Pimd::Pimd(int n_beads_, double temperature_, double dt_, int steps_per_block_, std::uint64_t seed_, double k_external_)
@@ -45,7 +41,7 @@ void Pimd::ensure_built_(cpu::Frame& frame)
         throw std::invalid_argument("Pimd: spring must be finite and positive");
     const double modal_mass = units.kinetic_energy.scale() * mass;
     const double thermal_energy = units.thermal_energy(temperature);
-    const auto tags = std::as_const(frame).span(kAtom_tag).data();
+    const auto* const tags = std::as_const(frame).span(kAtom_tag).data();
     if (built_)
     {
         if (owner_ != &frame || static_cast<std::size_t>(n) != mode_tags_.size() || n_beads != n_beads_count() ||
@@ -126,6 +122,4 @@ void Pimd::run(cpu::Frame& frame, int n_blocks)
     collapse_centroid_(frame);
 }
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

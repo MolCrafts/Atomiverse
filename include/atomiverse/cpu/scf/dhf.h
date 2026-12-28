@@ -20,11 +20,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Dirac–Hartree–Fock in the kinetically balanced spinor basis.
@@ -59,7 +55,7 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     ~DHF() override;
 
     /// @brief Move. Stage pointers address a heap loop and stay valid.
-    DHF(DHF&&) noexcept;
+    DHF(DHF&& /*other*/) noexcept;
     DHF& operator=(DHF&&) = delete;
     DHF(const DHF&) = delete;
     DHF& operator=(const DHF&) = delete;
@@ -140,6 +136,4 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     int iterations_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -14,9 +14,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 AngleHarmonic::AngleHarmonic(std::vector<double> K, std::vector<double> theta0)
@@ -199,5 +197,4 @@ void AngleHarmonic::destroy(const DestroyContext& /*ctx*/)
     // Owned-tuple cache is owned by the cpu::Angle base.
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

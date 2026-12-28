@@ -46,11 +46,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h" // eigh_hermitian
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace linalg
+namespace ATV::cpu::linalg
 {
 
 /// @brief Apply a scalar function through a symmetric eigendecomposition:
@@ -245,6 +241,4 @@ CplxMatrix band_gradient_k(const CplxMatrix& H, const CplxMatrix& S, const CplxM
 ///         (≤ 1e-16) — the basis has gone linearly dependent; no fallback value.
 CplxMatrix lowdin_orthonormalize_k(const CplxMatrix& C, const CplxMatrix& S);
 
-} // namespace linalg
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::linalg

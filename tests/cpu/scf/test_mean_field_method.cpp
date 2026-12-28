@@ -138,15 +138,19 @@ cpu::Frame i2_frame()
 class LaplacianFunctional final : public ATV::electronic::XcFunctional
 {
   public:
-    ATV::electronic::XcIngredients ingredients() const noexcept override
+    [[nodiscard]] ATV::electronic::XcIngredients ingredients() const noexcept override
     {
         return ATV::electronic::XcIngredients::Rho | ATV::electronic::XcIngredients::Laplacian;
     }
-    bool supports(ATV::electronic::XcSpin, ATV::electronic::XcOrder) const noexcept override { return true; }
+    [[nodiscard]] bool supports(ATV::electronic::XcSpin /*spin*/,
+                                ATV::electronic::XcOrder /*order*/) const noexcept override
+    {
+        return true;
+    }
 
   protected:
-    void evaluate_batch(const ATV::electronic::XcBatch&, ATV::electronic::XcOrder,
-                        ATV::electronic::XcOutput&) const override
+    void evaluate_batch(const ATV::electronic::XcBatch& /*in*/, ATV::electronic::XcOrder /*order*/,
+                        ATV::electronic::XcOutput& /*out*/) const override
     {
     }
 };
@@ -163,7 +167,7 @@ class AccumulatingStub final : public cpu::Potential
   public:
     /// @param e Energy added to `kEnergy` on every launch [eV].
     explicit AccumulatingStub(double e) : e_(e) {}
-    std::string name() const override { return "accumulating_stub"; }
+    [[nodiscard]] std::string name() const override { return "accumulating_stub"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         ++launches;

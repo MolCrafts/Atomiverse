@@ -84,7 +84,9 @@ TEST(DispersionGeometry, ConstructorCoversEveryImageWithinTheCutoff)
                 for (int b = -12; b <= 12; ++b)
                     for (int c = -12; c <= 12; ++c)
                     {
-                        const Vec3 shift = cell * Vec3{double(a), double(b), double(c)} * units::kAngstromInBohr;
+                        const Vec3 shift =
+                            cell * Vec3{static_cast<double>(a), static_cast<double>(b), static_cast<double>(c)} *
+                            units::kAngstromInBohr;
                         brute += (sites[right] - sites[left] + shift).norm_squared() <= cutoff * cutoff;
                     }
             EXPECT_EQ(inside, brute) << left << ' ' << right;

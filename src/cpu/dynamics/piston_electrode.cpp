@@ -12,11 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 PistonElectrode::PistonElectrode(int type_id, double P_target, Side side)
@@ -144,9 +140,9 @@ void PistonElectrode::apply_forces_(cpu::Frame& f)
     {
         const double m = static_cast<double>(mass[i]);
         const double fi = last_F_net_ * (m / M);
-        fx[i] = AccReal(0);
-        fy[i] = AccReal(0);
-        fz[i] = AccReal(fi);
+        fx[i] = static_cast<AccReal>(0);
+        fy[i] = static_cast<AccReal>(0);
+        fz[i] = static_cast<AccReal>(fi);
     }
 }
 
@@ -189,8 +185,8 @@ void PistonElectrode::enforce_rigid_(cpu::Frame& f, bool update_positions)
 
     for (int i : rows_)
     {
-        vx[i] = StorageReal(0);
-        vy[i] = StorageReal(0);
+        vx[i] = static_cast<StorageReal>(0);
+        vy[i] = static_cast<StorageReal>(0);
         vz[i] = static_cast<StorageReal>(vz_com);
         if (!update_positions)
             continue;
@@ -224,8 +220,8 @@ void PistonElectrode::build(const cpu::BuildContext& ctx)
     auto vy = f.span(kAtom_vy);
     for (int i : rows_)
     {
-        vx[i] = StorageReal(0);
-        vy[i] = StorageReal(0);
+        vx[i] = static_cast<StorageReal>(0);
+        vy[i] = static_cast<StorageReal>(0);
     }
 }
 
@@ -251,6 +247,4 @@ void PistonElectrode::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

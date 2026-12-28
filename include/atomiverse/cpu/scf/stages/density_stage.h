@@ -22,11 +22,7 @@
 #include "atomiverse/cpu/scf/internal/density_builder.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Density-build stage: `P_new = factor·C_occ·C_occᵀ`, damping toward
@@ -97,11 +93,11 @@ class DensityStage : public cpu::Component
 
     /// @brief Component name.
     /// @return `"scf_density_stage"`.
-    std::string name() const override { return "scf_density_stage"; }
+    [[nodiscard]] std::string name() const override { return "scf_density_stage"; }
 
     /// @brief Default binding: `scf::Phase::density`, order 0.
     /// @return A single-element binding vector via `make_binding`.
-    std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
 
     /// @brief Pre-allocate the density-builder workspace (no launch alloc).
     /// @param ctx Build context (unused beyond lifecycle sequencing).
@@ -181,6 +177,4 @@ class DensityStage : public cpu::Component
     internal::DensityBuilder density_;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

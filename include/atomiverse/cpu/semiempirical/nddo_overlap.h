@@ -6,18 +6,14 @@
 
 #include "atomiverse/semiempirical/am1_parameters.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 struct NDDOLocalMatrix9
 {
     std::array<double, 81> values{};
 
-    double at(int row, int col) const;
+    [[nodiscard]] double at(int row, int col) const;
     double& at(int row, int col);
 };
 
@@ -37,6 +33,4 @@ NDDOLocalMatrix9 one_electron_two_center(const ATV::semiempirical::AM1Parameter&
 NDDOLocalMatrix9 one_electron_two_center(int z_i, int z_j, const std::array<double, 3>& x_i,
                                          const std::array<double, 3>& x_j);
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

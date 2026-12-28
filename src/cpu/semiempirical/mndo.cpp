@@ -5,11 +5,8 @@
 #include <utility>
 
 #include "atomiverse/core/frame_schema.h"
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+
+namespace ATV::cpu::semiempirical
 {
 MNDO::MNDO(int charge_, int multiplicity_, int max_iter_, double density_tol_, double energy_tol_)
     : charge(charge_), multiplicity(multiplicity_), max_iter(max_iter_), density_tol(density_tol_),
@@ -109,6 +106,4 @@ const MNDOResult& MNDO::last_result() const
 }
 bool MNDO::built() const noexcept { return engine_ && engine_->built(); }
 bool MNDO::has_density() const noexcept { return engine_ && engine_->has_density(); }
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

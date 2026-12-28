@@ -35,11 +35,7 @@
 #include <vector>
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Get Cartesian angular momentum exponents for a shell.
@@ -385,10 +381,10 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack)
 
     this->n_atoms = natm;
     this->n_basis = n_basis;
-    dS = xt::zeros<double>({(int)natm, (int)3, n_basis, n_basis});
-    dT = xt::zeros<double>({(int)natm, (int)3, n_basis, n_basis});
-    dV = xt::zeros<double>({(int)natm, (int)3, n_basis, n_basis});
-    dV_nuc = xt::zeros<double>({(int)natm, (int)3});
+    dS = xt::zeros<double>({natm, (int)3, n_basis, n_basis});
+    dT = xt::zeros<double>({natm, (int)3, n_basis, n_basis});
+    dV = xt::zeros<double>({natm, (int)3, n_basis, n_basis});
+    dV_nuc = xt::zeros<double>({natm, (int)3});
 
     // Reuse the shell list already resolved in the internal::IntegralWorkspace — same
     // normalization, same ordering as the SCF path, works for any l.
@@ -473,9 +469,9 @@ IntegralDerivPack::IntegralDerivPack(const internal::IntegralView& ipack)
             double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             double r3_inv = 1.0 / (r * r * r);
             double ZZ = atoms[a].Z * atoms[b].Z;
-            dV_nuc(a, 0) += static_cast<double>(ZZ * dx * r3_inv);
-            dV_nuc(a, 1) += static_cast<double>(ZZ * dy * r3_inv);
-            dV_nuc(a, 2) += static_cast<double>(ZZ * dz * r3_inv);
+            dV_nuc(a, 0) += (ZZ * dx * r3_inv);
+            dV_nuc(a, 1) += (ZZ * dy * r3_inv);
+            dV_nuc(a, 2) += (ZZ * dz * r3_inv);
         }
     }
 
@@ -587,7 +583,7 @@ namespace
 /// @param alpha Gaussian exponent on X.
 /// @return d²f/dX_i dX_j (units of `eval`, per Bohr²).
 template <typename Eval>
-static double d2_same_center(const Eval& eval, const int a_ang[3], int i, int j, double alpha)
+double d2_same_center(const Eval& eval, const int a_ang[3], int i, int j, double alpha)
 {
     double result = 0.0;
     // + branch of D_i: 2α f(a+e_i), then D_j of it.
@@ -631,8 +627,8 @@ static double d2_same_center(const Eval& eval, const int a_ang[3], int i, int j,
 /// @param alpha_a Exponent on A; @param alpha_b exponent on B.
 /// @return d²f/dA_i dB_j (units of `eval`, per Bohr²).
 template <typename Eval2>
-static double d2_cross_center(const Eval2& eval, const int a_ang[3], const int b_ang[3], int i, int j, double alpha_a,
-                              double alpha_b)
+double d2_cross_center(const Eval2& eval, const int a_ang[3], const int b_ang[3], int i, int j, double alpha_a,
+                       double alpha_b)
 {
     int ap[3] = {a_ang[0], a_ang[1], a_ang[2]};
     ap[i] += 1;
@@ -868,6 +864,4 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
     }
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

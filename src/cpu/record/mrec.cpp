@@ -29,9 +29,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief The molpy side: one persistent exchange frame (so the static
@@ -197,7 +195,7 @@ void write_status_group(const std::string& store, std::uint64_t written, const s
         const std::string msg = json_escape(failure);
         attrs += R"(,"message":")" + msg + R"(","error":{"type":"WriteError","message":")" + msg + R"("})";
     }
-    attrs += "}";
+    attrs += '}';
     const std::string doc = R"({"zarr_format":3,"node_type":"group","attributes":)" + attrs + "}\n";
     const fs::path file = dir / "zarr.json";
     {
@@ -218,7 +216,7 @@ void write_status_group(const std::string& store, std::uint64_t written, const s
 bool ends_with_mrec(const std::string& path)
 {
     static constexpr std::string_view kSuffix{".mrec"};
-    return path.size() > kSuffix.size() && path.compare(path.size() - kSuffix.size(), kSuffix.size(), kSuffix) == 0;
+    return path.size() > kSuffix.size() && path.ends_with(kSuffix);
 }
 
 } // namespace
@@ -368,5 +366,4 @@ std::uint64_t MrecWriter::committed() const
     return committed_at_close_;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

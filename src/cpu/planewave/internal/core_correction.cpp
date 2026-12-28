@@ -40,7 +40,8 @@ void CoreCorrection::prepare(const GVectorList& modes, std::span<const std::shar
             for (std::size_t i = 0; i < points; ++i)
             {
                 const AccReal r = nc.r[i], x = q * r;
-                const AccReal j0 = x < AccReal(1e-8) ? AccReal(1) - x * x / 6 : std::sin(x) / x;
+                const AccReal j0 =
+                    x < static_cast<AccReal>(1e-8) ? static_cast<AccReal>(1) - x * x / 6 : std::sin(x) / x;
                 integrand[i] = nc.rho_core[i] * r * r * j0;
             }
             return 4 * std::numbers::pi_v<AccReal> * nc.integrate_radial(integrand) / volume;
@@ -52,7 +53,7 @@ void CoreCorrection::prepare(const GVectorList& modes, std::span<const std::shar
         {
             const AccReal q = modes.g[mode].norm();
             value[mode] = table(q);
-            slope[mode] = q > 0 ? table.slope(q) / q : AccReal(0);
+            slope[mode] = q > 0 ? table.slope(q) / q : static_cast<AccReal>(0);
         }
     }
 }

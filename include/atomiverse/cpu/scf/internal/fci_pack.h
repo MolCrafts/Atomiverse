@@ -8,11 +8,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h" // SlaterDeterminant
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Dense CI Hamiltonian in the determinant basis (TINY systems only).
@@ -30,6 +26,4 @@ xt::xtensor<double, 2> fci_hamiltonian(const internal::IntegralView& ints, const
 /// @return Full-CI correlation and total energies [Hartree].
 FCIResult fci_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

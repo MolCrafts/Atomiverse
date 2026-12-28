@@ -20,7 +20,7 @@ RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap, d
     q_.resize(axes_.size() * n_);
     v_.resize(q_.size());
     const int width = trapped_ ? n_ : 1;
-    rows_.resize(size_t(p_) * width);
+    rows_.resize(static_cast<size_t>(p_) * width);
     for (int i = 0; i < width; ++i)
         for (int j = 0; j < p_; ++j)
         {
@@ -31,7 +31,7 @@ RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap, d
             for (int b = 0; b < p_; ++b)
             {
                 double weight = PimdModes::basis(0, j, p_) * PimdModes::basis(b, j, p_);
-                auto& row = rows_[size_t(b) * width + i];
+                auto& row = rows_[static_cast<size_t>(b) * width + i];
                 row.c += weight * c;
                 row.d += weight * (w ? s / w : time);
                 row.k -= weight * w * s;
@@ -61,14 +61,14 @@ void RpmdModes::advance(double half_dt)
 #endif
     for (int a = 0; a < 3 * p_; ++a)
     {
-        double* q = q_.data() + size_t(a) * n_;
-        double* v = v_.data() + size_t(a) * n_;
+        double* q = q_.data() + static_cast<size_t>(a) * n_;
+        double* v = v_.data() + static_cast<size_t>(a) * n_;
         std::fill_n(q, n_, 0.);
         std::fill_n(v, n_, 0.);
         for (int b = 0; b < p_; ++b)
         {
             auto x = axes_[3 * b + a % 3];
-            const Rotation* row = rows_.data() + size_t((b + p_ - a / 3) % p_) * width;
+            const Rotation* row = rows_.data() + static_cast<size_t>((b + p_ - a / 3) % p_) * width;
 #ifdef _OPENMP
 #pragma omp simd
 #endif

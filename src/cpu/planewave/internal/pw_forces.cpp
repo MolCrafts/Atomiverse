@@ -30,14 +30,7 @@
 #include <stdexcept>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 namespace
 {
@@ -76,7 +69,7 @@ void accumulate_local_forces(std::span<const Vec3> positions, const GVectorList&
     for (int ig = 0; ig < gv.count(); ++ig)
     {
         AccReal g2 = gv.g[ig].norm_squared();
-        if (g2 < AccReal(1e-16))
+        if (g2 < static_cast<AccReal>(1e-16))
             continue;
         AccReal Gx = gv.g[ig][0], Gy = gv.g[ig][1], Gz = gv.g[ig][2];
         AccReal rho_r = rho[ig].real();
@@ -84,17 +77,16 @@ void accumulate_local_forces(std::span<const Vec3> positions, const GVectorList&
 
         for (std::size_t ia = 0; ia < atom_species.size(); ++ia)
         {
-            AccReal ax = positions[static_cast<std::size_t>(ia)][0];
-            AccReal ay = positions[static_cast<std::size_t>(ia)][1];
-            AccReal az = positions[static_cast<std::size_t>(ia)][2];
+            AccReal ax = positions[ia][0];
+            AccReal ay = positions[ia][1];
+            AccReal az = positions[ia][2];
             AccReal phase = Gx * ax + Gy * ay + Gz * az;
             AccReal cosph = std::cos(phase);
             AccReal sinph = std::sin(phase);
 
             const AccReal vg_atom = nc_vg[atom_species[ia]][ig];
             AccReal scale = omega * vg_atom * (rho_r * sinph + rho_i * cosph);
-            F_ha_bohr[static_cast<std::size_t>(ia)] =
-                F_ha_bohr[static_cast<std::size_t>(ia)] + Vec3{scale * Gx, scale * Gy, scale * Gz};
+            F_ha_bohr[ia] = F_ha_bohr[ia] + Vec3{scale * Gx, scale * Gy, scale * Gz};
         }
     }
 }
@@ -243,7 +235,4 @@ std::vector<std::array<double, 3>> pw_forces_from_bands(const cpu::Frame& frame,
     return result;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

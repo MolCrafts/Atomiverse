@@ -10,11 +10,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Spin-flip EOM-CCSD excitation energies on a UHF → UCCSD reference.
@@ -34,6 +30,4 @@ struct EOMSFCCSDResult
     bool converged = false;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

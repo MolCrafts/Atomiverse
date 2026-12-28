@@ -19,7 +19,7 @@ struct NpaGroup
     std::vector<std::vector<int>> radial;
 
     // Core, valence, Rydberg in descending occupation order.
-    int space(int j) const { return j < core ? 0 : j < minimal ? 1 : 2; }
+    [[nodiscard]] int space(int j) const { return j < core ? 0 : j < minimal ? 1 : 2; }
 };
 
 struct NpaBasis
@@ -41,6 +41,7 @@ struct NpaBasis
                         int electrons, int charge, int polarization);
     void update(const IntegralView& ints);
     // Per-atom alpha and beta electron counts.
-    std::vector<std::array<double, 2>> populations(const RealMatrix& overlap, const SlaterDeterminant& det) const;
+    [[nodiscard]] std::vector<std::array<double, 2>> populations(const RealMatrix& overlap,
+                                                                 const SlaterDeterminant& det) const;
 };
 } // namespace ATV::cpu::scf::internal

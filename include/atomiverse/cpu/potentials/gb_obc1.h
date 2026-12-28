@@ -39,34 +39,37 @@ class GbObc1 final : public Potential, public NeighborConsumer
            double solute = 1, double solvent = 78.3, double gamma = 28.3919551 / (4 * std::numbers::pi));
     /// @brief Last Born radii.
     /// @return Run lengths in owned Frame row order, paired with radius_tags().
-    std::span<const double> born_radii() const { return born_; }
+    [[nodiscard]] std::span<const double> born_radii() const { return born_; }
     /// @brief Atom identifiers for born_radii().
     /// @return Tags in the order of the last evaluation.
-    std::span<const TagInt> radius_tags() const { return tags_; }
+    [[nodiscard]] std::span<const TagInt> radius_tags() const { return tags_; }
     /// @brief Last polar contribution.
     /// @return Energy in run units.
-    double polar_energy() const { return polar_; }
+    [[nodiscard]] double polar_energy() const { return polar_; }
     /// @brief Last nonpolar contribution.
     /// @return Energy in run units.
-    double ace_energy() const { return ace_; }
+    [[nodiscard]] double ace_energy() const { return ace_; }
     /// @brief Identify this potential.
     /// @return The style name gb/obc1.
-    std::string name() const override { return "gb/obc1"; }
+    [[nodiscard]] std::string name() const override { return "gb/obc1"; }
     /// @brief Report the required neighbor range.
     /// @return Cutoff in run lengths, zero for all pairs.
-    AccReal neighbor_cutoff() const override { return model_.cutoff; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return model_.cutoff; }
     /// @brief Expose the neighbor requirement.
     /// @return This consumer for finite cutoffs, otherwise null.
-    const NeighborConsumer* as_neighbor_consumer() const override { return model_.cutoff > 0 ? this : nullptr; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return model_.cutoff > 0 ? this : nullptr;
+    }
     /// @brief Require all owned particles on one rank.
     /// @return Always true.
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @brief Resolve periodic images by tag.
     /// @return True for periodic cutoffs.
-    bool requires_tag_index() const override { return model_.mode == Mode::CutoffPeriodic; }
+    [[nodiscard]] bool requires_tag_index() const override { return model_.mode == Mode::CutoffPeriodic; }
     /// @brief Declare image data.
     /// @return Stable charge, type and tag fields.
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr std::array fields = {GhostField::read_stable(kAtom_charge, "GbObc1"),
                                               GhostField::read_stable(kAtom_type, "GbObc1"),

@@ -60,7 +60,7 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
                 double* ka = k + a * n;
                 double* kb = k + b * n;
                 // The literal J/K comparison bounds SIMD rounding at 2e-10.
-                auto contract = [&]<bool OffDiagonal>() {
+                auto contract = [&]<bool OffDiagonal> {
                     double j_ab = 0.0;
                     V sum(0.);
                     std::size_t cd = 0;

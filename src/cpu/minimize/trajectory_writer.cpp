@@ -7,11 +7,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/communication/gather_for_io.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 TrajectoryWriter::TrajectoryWriter(std::string filename, int stride)
@@ -74,6 +70,4 @@ void TrajectoryWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
     ++n_written_;
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

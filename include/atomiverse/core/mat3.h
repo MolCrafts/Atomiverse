@@ -73,7 +73,7 @@ class Mat3
                 m_(2, 0) * v[0] + m_(2, 1) * v[1] + m_(2, 2) * v[2]};
     }
 
-    Mat3 transpose() const
+    [[nodiscard]] Mat3 transpose() const
     {
         Mat3 r;
         for (int i = 0; i < 3; ++i)
@@ -81,8 +81,8 @@ class Mat3
                 r(i, j) = m_(j, i);
         return r;
     }
-    AccReal trace() const { return m_(0, 0) + m_(1, 1) + m_(2, 2); }
-    AccReal norm() const
+    [[nodiscard]] AccReal trace() const { return m_(0, 0) + m_(1, 1) + m_(2, 2); }
+    [[nodiscard]] AccReal norm() const
     {
         AccReal s = 0;
         for (int i = 0; i < 3; ++i)
@@ -90,18 +90,18 @@ class Mat3
                 s += m_(i, j) * m_(i, j);
         return std::sqrt(s);
     }
-    AccReal det() const
+    [[nodiscard]] AccReal det() const
     {
         return m_(0, 0) * (m_(1, 1) * m_(2, 2) - m_(1, 2) * m_(2, 1)) -
                m_(0, 1) * (m_(1, 0) * m_(2, 2) - m_(1, 2) * m_(2, 0)) +
                m_(0, 2) * (m_(1, 0) * m_(2, 1) - m_(1, 1) * m_(2, 0));
     }
-    Mat3 inverse() const
+    [[nodiscard]] Mat3 inverse() const
     {
         AccReal d = det();
-        if (std::abs(d) < AccReal(1e-30))
+        if (std::abs(d) < static_cast<AccReal>(1e-30))
             throw std::runtime_error("Mat3::inverse: singular matrix");
-        AccReal inv = AccReal(1) / d;
+        AccReal inv = static_cast<AccReal>(1) / d;
         Mat3 r;
         r(0, 0) = (m_(1, 1) * m_(2, 2) - m_(1, 2) * m_(2, 1)) * inv;
         r(0, 1) = (m_(0, 2) * m_(2, 1) - m_(0, 1) * m_(2, 2)) * inv;

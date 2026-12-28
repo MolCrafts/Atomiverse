@@ -4,9 +4,7 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief True when `ctx` belongs to a single-pass plan (`cpu::Evaluate`): the
@@ -26,9 +24,11 @@ class Recorder : public Component
   public:
     /// @brief Kind default: I/O reports under Output.
     /// @return `ProfileCategory::output`.
-    ProfileCategory profile_category() const override { return ProfileCategory::output; }
-    Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred | RoleFlag::ExternalIO; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::output; }
+    [[nodiscard]] Role role() const override
+    {
+        return RoleFlag::FrameImmutable | RoleFlag::Deferred | RoleFlag::ExternalIO;
+    }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

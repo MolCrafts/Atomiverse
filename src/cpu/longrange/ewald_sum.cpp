@@ -13,9 +13,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 namespace
@@ -70,8 +68,8 @@ struct AtomBlocks
         size = std::clamp(quantized, kMinAtomBlock, kBlock);
         count = (n + size - 1) / size;
     }
-    int begin(int b) const { return b * size; }
-    int end(int b) const { return std::min(n, (b + 1) * size); }
+    [[nodiscard]] int begin(int b) const { return b * size; }
+    [[nodiscard]] int end(int b) const { return std::min(n, (b + 1) * size); }
 
     int n;     ///< atoms
     int size;  ///< atoms per block, ≤ kBlock (the last block may be short)
@@ -266,10 +264,10 @@ void EwaldSum::phases(const StorageReal* x, const StorageReal* y, const StorageR
                 const double* __restrict s1 = im + n;
                 for (int m = 2; m <= mmax_[a]; ++m)
                 {
-                    const double* __restrict cp = re + (m - 1) * std::size_t(n);
-                    const double* __restrict sp = im + (m - 1) * std::size_t(n);
-                    double* __restrict cm = re + m * std::size_t(n);
-                    double* __restrict sm = im + m * std::size_t(n);
+                    const double* __restrict cp = re + (m - 1) * static_cast<std::size_t>(n);
+                    const double* __restrict sp = im + (m - 1) * static_cast<std::size_t>(n);
+                    double* __restrict cm = re + m * static_cast<std::size_t>(n);
+                    double* __restrict sm = im + m * static_cast<std::size_t>(n);
 #pragma omp simd
                     for (int j = j0; j < j1; ++j)
                     {
@@ -605,5 +603,4 @@ std::size_t EwaldSum::memory_bytes() const noexcept
            columns_.capacity() * sizeof(Column);
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

@@ -38,7 +38,7 @@ void* operator new(std::size_t bytes)
     throw std::bad_alloc();
 }
 void operator delete(void* ptr) noexcept { std::free(ptr); }
-void operator delete(void* ptr, std::size_t) noexcept { std::free(ptr); }
+void operator delete(void* ptr, std::size_t /*unused*/) noexcept { std::free(ptr); }
 
 using namespace ATV;
 
@@ -912,7 +912,7 @@ TEST(ConstPotBO, LaunchConstPotentialCgMatchesDense)
 // iterations on average.
 TEST(ConstPotBO, LaunchWarmStartReducesCgIterations)
 {
-    auto make = []() {
+    auto make = [] {
         cpu::md::ConstPotBO c(2.0);
         c.add_electrode(1, 0.0);
         c.add_electrode(2, 1.0);

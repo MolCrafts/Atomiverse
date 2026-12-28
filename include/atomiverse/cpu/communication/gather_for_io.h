@@ -9,17 +9,13 @@
 /// @see cpu/comm/gather.h
 #pragma once
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
 struct Context;
 
-namespace md
-{
-namespace mpi
+namespace md::mpi
 {
 
 /// @brief Resolve which frame a root-writing recorder should persist.
@@ -36,7 +32,6 @@ namespace mpi
 ///         rank 0 under multi-rank, `nullptr` on non-root ranks (skip I/O).
 const cpu::Frame* gather_for_root_io(const cpu::Frame& frame, const cpu::Context& runtime, cpu::Frame& gathered);
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace md::mpi
+
+} // namespace ATV::cpu

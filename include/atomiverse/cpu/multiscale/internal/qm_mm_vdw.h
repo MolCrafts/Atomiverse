@@ -9,13 +9,7 @@
 #include "atomiverse/core/lj_type_coeff.h" // LJTypeCoeff
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace multiscale
-{
-namespace internal
+namespace ATV::cpu::multiscale::internal
 {
 
 /// @brief Per-type-pair QM–MM van der Waals (only cross pairs).
@@ -69,7 +63,4 @@ class QmMmVdw
     PairParam lookup_(int ti, int tj) const;
 };
 
-} // namespace internal
-} // namespace multiscale
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::multiscale::internal

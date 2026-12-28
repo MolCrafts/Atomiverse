@@ -10,13 +10,7 @@
 #include <memory>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Reject calculations that start from a ground state but lack the
@@ -63,7 +57,4 @@ struct GroundState
 /// @throws std::invalid_argument for TS dispersion, and as `PW::calc_energy`.
 GroundState solve_ground_state(const cpu::Frame& frame, const PW& method);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

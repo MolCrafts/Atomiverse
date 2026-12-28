@@ -11,13 +11,7 @@
 #include <stdexcept>
 #include <type_traits>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Deleter that destroys a plan under the shared planner mutex.
@@ -79,11 +73,11 @@ class FFTPlan3D
     /// @param inout Full complex grid of nr() entries, `fftw_malloc`-aligned
     ///        (e.g. an FftBuffer); throws std::invalid_argument otherwise.
     void c2c_bwd(fftw_complex* inout);
-    int nx() const { return nx_; }
-    int ny() const { return ny_; }
-    int nz() const { return nz_; }
-    int nr() const { return nr_; }
-    int nc() const { return nc_; }
+    [[nodiscard]] int nx() const { return nx_; }
+    [[nodiscard]] int ny() const { return ny_; }
+    [[nodiscard]] int nz() const { return nz_; }
+    [[nodiscard]] int nr() const { return nr_; }
+    [[nodiscard]] int nc() const { return nc_; }
 };
 
 /// @brief Storage index of a signed Fourier mode on an n-point FFT axis.
@@ -167,15 +161,15 @@ class PrunedFFT3D
     void c2r_consume(fftw_complex* modes, AccReal* field) const;
 
     /// @return Grid extent along x (points).
-    int nx() const { return nx_; }
+    [[nodiscard]] int nx() const { return nx_; }
     /// @return Grid extent along y (points).
-    int ny() const { return ny_; }
+    [[nodiscard]] int ny() const { return ny_; }
     /// @return Grid extent along z (points).
-    int nz() const { return nz_; }
+    [[nodiscard]] int nz() const { return nz_; }
     /// @return Real-space points nx·ny·nz.
-    int nr() const { return nx_ * ny_ * nz_; }
+    [[nodiscard]] int nr() const { return nx_ * ny_ * nz_; }
     /// @return Stored complex modes (nr() or (nx/2+1)·ny·nz).
-    int nc() const { return layout_ == Layout::complex ? nr() : (nx_ / 2 + 1) * ny_ * nz_; }
+    [[nodiscard]] int nc() const { return layout_ == Layout::complex ? nr() : (nx_ / 2 + 1) * ny_ * nz_; }
 
   private:
     Layout layout_;
@@ -236,11 +230,8 @@ class FftBuffer
         n_ = n;
     }
     T* data() { return p_; }
-    const T* data() const { return p_; }
-    std::size_t size() const { return n_; }
+    [[nodiscard]] const T* data() const { return p_; }
+    [[nodiscard]] std::size_t size() const { return n_; }
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

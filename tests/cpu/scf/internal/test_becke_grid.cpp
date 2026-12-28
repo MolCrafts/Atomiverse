@@ -35,7 +35,7 @@ struct GridPin
     };
     struct Shell
     {
-        int n;
+        int n{};
         std::vector<double> rows;
         void read(atv_test::Reference& in) { in(n, rows); }
     };

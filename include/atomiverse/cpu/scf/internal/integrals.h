@@ -23,13 +23,7 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Transitional storage for mean-field rebuild (not a public bag).
@@ -195,7 +189,7 @@ struct IntegralWorkspace
 
     /// @brief Number of doubly-occupied orbitals (RHF closed-shell).
     /// @return `n_electrons / 2`.
-    int n_occ() const { return n_electrons / 2; }
+    [[nodiscard]] int n_occ() const { return n_electrons / 2; }
 
     /// @brief Non-owning view of these fields (engines take IntegralView).
     /// @return View bound to this object's members; valid while `*this` lives.
@@ -305,7 +299,4 @@ struct IntegralWorkspace
                                                                  const xt::xtensor<double, 2>& c2s);
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

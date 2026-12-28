@@ -30,16 +30,16 @@ class FixSpringSelf final : public cpu::Bias
 
     /// @brief Identify the component.
     /// @return Diagnostic name.
-    std::string name() const override { return "fix_spring_self"; }
+    [[nodiscard]] std::string name() const override { return "fix_spring_self"; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, 100)};
     }
     /// @brief Request stable atom identity across spatial sorting.
     /// @return True for every selection.
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     /// @brief Snapshot selected unwrapped positions.
     /// @param ctx Initial Frame and runtime.
     void build(const BuildContext& ctx) override;
@@ -54,7 +54,7 @@ class FixSpringSelf final : public cpu::Bias
     void destroy(const DestroyContext& ctx) override;
     /// @brief Read the latest spring contribution.
     /// @return Energy in run units.
-    double last_energy() const noexcept { return energy_; }
+    [[nodiscard]] double last_energy() const noexcept { return energy_; }
 
   private:
     const double k_;

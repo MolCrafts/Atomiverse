@@ -17,11 +17,7 @@
 #include <utility>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -133,6 +129,4 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

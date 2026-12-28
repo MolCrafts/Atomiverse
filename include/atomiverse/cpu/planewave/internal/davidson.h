@@ -9,13 +9,7 @@
 #include "atomiverse/cpu/planewave/internal/wave_fft.h"
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief One H·ψ application on the bound k-sphere of `ws` — the exact
@@ -99,7 +93,4 @@ class DavidsonSolver
     std::vector<AccReal> residual_norm2_;
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

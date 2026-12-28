@@ -37,19 +37,19 @@ class EigenvectorFollowing
     /// @return Accepted moves [count].
     BigInt run(Frame& frame, BigInt max_iter, SaddleConverged& criterion);
     /// @brief Saddle test. @return True for a stationary index-one saddle on the followed mode.
-    bool converged() const { return converged_; }
+    [[nodiscard]] bool converged() const { return converged_; }
     /// @brief Search progress. @return Number of accepted moves.
-    BigInt iterations() const { return iterations_; }
+    [[nodiscard]] BigInt iterations() const { return iterations_; }
     /// @brief Model failures. @return Number of rejected moves.
-    BigInt rejections() const { return rejections_; }
+    [[nodiscard]] BigInt rejections() const { return rejections_; }
     /// @brief Free gradient. @return Euclidean norm [force].
-    double gradient_norm() const { return gradient_norm_; }
+    [[nodiscard]] double gradient_norm() const { return gradient_norm_; }
     /// @brief Followed direction. @return Rayleigh quotient [force/length].
-    double curvature() const { return curvature_; }
+    [[nodiscard]] double curvature() const { return curvature_; }
     /// @brief Free Cartesian Hessian. @return Ascending eigenvalues [force/length].
-    const std::vector<double>& spectrum() const { return spectrum_; }
+    [[nodiscard]] const std::vector<double>& spectrum() const { return spectrum_; }
     /// @brief Tracked mode. @return Unit vector in free coordinate order.
-    const std::vector<double>& mode() const { return mode_; }
+    [[nodiscard]] const std::vector<double>& mode() const { return mode_; }
 
   private:
     friend class SaddleConverged;
@@ -74,9 +74,9 @@ class SaddleConverged final : public Criterion
     /// @param owner Search that outlives this criterion.
     explicit SaddleConverged(const EigenvectorFollowing& owner) : search(owner) {}
     /// @brief Identify the stop reason. @return Criterion name.
-    std::string name() const override { return "index_one_saddle"; }
+    [[nodiscard]] std::string name() const override { return "index_one_saddle"; }
     /// @brief Require this test for convergence. @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     /// @brief No phase work. @param ctx Driver launch context.
     void launch(const LaunchContext& ctx) override {}
     /// @brief Check the accepted geometry. @param state Loop state.

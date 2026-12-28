@@ -50,11 +50,7 @@
 #include "atomiverse/cpu/minimize/line_search.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief L-BFGS Optimizer component.
@@ -117,10 +113,10 @@ class LBFGS : public cpu::Optimizer
     LBFGS& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.9,
                        double max_step = 0.2, double min_alpha = 1e-8);
 
-    std::string name() const override { return "lbfgs"; }
+    [[nodiscard]] std::string name() const override { return "lbfgs"; }
     /* role via Optimizer base */
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
@@ -131,14 +127,14 @@ class LBFGS : public cpu::Optimizer
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Current max force magnitude.
-    double max_force() const { return max_force_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
 
     /// @brief Line searches rescued by resetting the curvature history and
     ///        retrying along steepest descent (since `build()`).
-    int line_search_recoveries() const { return ls_recoveries_; }
+    [[nodiscard]] int line_search_recoveries() const { return ls_recoveries_; }
 
     /// @brief Per-step optimization trace.
-    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     std::optional<int> mobile_;
@@ -168,7 +164,7 @@ class LBFGS : public cpu::Optimizer
     const cpu::LaunchContext* ls_ctx_ = nullptr;
 
     /// @brief The all-reduce handed to `LbfgsHistory` — MPI under DD, identity serial.
-    double reduce_(double v) const;
+    [[nodiscard]] double reduce_(double v) const;
 
     /// @brief `direction_ = -g_ws_` over `[0, dim)`, returning the local
     /// partials `gᵀg` and `max|direction_|` from the same pass (unreduced).
@@ -204,6 +200,4 @@ class LBFGS : public cpu::Optimizer
     std::vector<ATV::minimizer::OptRecord> trace_;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

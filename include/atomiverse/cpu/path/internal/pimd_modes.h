@@ -17,7 +17,7 @@ class PimdModes
               std::uint64_t seed);
     static double link(int mode, int beads);
     void advance(double time);
-    double basis(int bead, int mode) const;
+    [[nodiscard]] double basis(int bead, int mode) const;
     static double basis(int bead, int mode, int beads);
 
     // Internal numerical boundary for deterministic mode tests.

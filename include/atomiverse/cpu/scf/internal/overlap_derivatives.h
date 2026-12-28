@@ -30,16 +30,16 @@ class OverlapDerivatives
     void reset();
     // Canonical a>=b; layout [center(A,B),xyz,AO_A,AO_B], Bohr^-1.
     // Addresses are stable until successful rebuild. Failed builds preserve state.
-    const double* block(int a, int b, bool spherical = false) const;
-    const double* cartesian_blocks() const;
-    const double* spherical_blocks() const;
-    std::size_t cartesian_size() const;
-    std::size_t spherical_size() const;
+    [[nodiscard]] const double* block(int a, int b, bool spherical = false) const;
+    [[nodiscard]] const double* cartesian_blocks() const;
+    [[nodiscard]] const double* spherical_blocks() const;
+    [[nodiscard]] std::size_t cartesian_size() const;
+    [[nodiscard]] std::size_t spherical_size() const;
     // [shell_id,xyz], Ha/Bohr; no atom scatter or translation projection.
-    const double* shell_pulay() const;
-    int block_count() const;
-    int pair_count() const;
-    std::size_t workspace_bytes() const;
+    [[nodiscard]] const double* shell_pulay() const;
+    [[nodiscard]] int block_count() const;
+    [[nodiscard]] int pair_count() const;
+    [[nodiscard]] std::size_t workspace_bytes() const;
 
   private:
     struct Impl;

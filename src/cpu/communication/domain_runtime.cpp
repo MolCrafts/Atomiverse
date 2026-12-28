@@ -19,11 +19,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace communication
+namespace ATV::cpu::communication
 {
 
 DomainRuntime::DomainRuntime() = default;
@@ -196,6 +192,4 @@ std::size_t DomainRuntime::memory_bytes() const
     return n;
 }
 
-} // namespace communication
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::communication

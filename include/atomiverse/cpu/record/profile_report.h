@@ -15,9 +15,7 @@
 #include "atomiverse/core/profile.h"
 #include "atomiverse/cpu/driver/runtime.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 struct Context;
@@ -82,5 +80,4 @@ MemReport reduce_memory(const ComponentMemory& local, std::size_t peak_rss_kb, c
 /// @param stage Label of the run.
 void emit_memory_table(const MemReport& rep, std::string_view stage);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

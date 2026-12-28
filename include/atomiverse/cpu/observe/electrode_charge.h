@@ -55,18 +55,18 @@ class ElectrodeChargeObserver : public Observer
 
     /// @brief Captured step labels.
     /// @return Zero-based MD steps in chronological order.
-    const std::vector<BigInt>& sample_steps() const { return steps_; }
+    [[nodiscard]] const std::vector<BigInt>& sample_steps() const { return steps_; }
 
     /// @brief Retained totals.
     /// @return Row-major charges in run units, one column per requested type.
-    const std::vector<double>& sample_charges() const { return charges_; }
+    [[nodiscard]] const std::vector<double>& sample_charges() const { return charges_; }
 
     /// @brief Component identifier.
     /// @return `"electrode_charge"`.
-    std::string name() const override { return "electrode_charge"; }
+    [[nodiscard]] std::string name() const override { return "electrode_charge"; }
 
     /// @brief Default phase: end of MD step (after force / charge update).
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +40)};
     }
@@ -76,21 +76,21 @@ class ElectrodeChargeObserver : public Observer
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Number of electrodes (size of the type list).
-    std::size_t n_electrodes() const { return electrode_types_.size(); }
+    [[nodiscard]] std::size_t n_electrodes() const { return electrode_types_.size(); }
 
     /// @brief Atom type id for electrode `e`.
     /// @param e Zero-based electrode index.
     /// @return Type id.
-    int electrode_type(std::size_t e) const { return electrode_types_.at(e); }
+    [[nodiscard]] int electrode_type(std::size_t e) const { return electrode_types_.at(e); }
 
     /// @brief Total charge on electrode `e` from the last launch.
     /// @param e Electrode index.
     /// @return Total charge in the driver's run units.
-    double total_charge(std::size_t e) const { return totals_.at(e); }
+    [[nodiscard]] double total_charge(std::size_t e) const { return totals_.at(e); }
 
     /// @brief All electrode totals from the last launch.
     /// @return Reference to the totals in the driver's run units, in electrode order.
-    const std::vector<double>& total_charges() const { return totals_; }
+    [[nodiscard]] const std::vector<double>& total_charges() const { return totals_; }
 
   private:
     friend struct ATV::python::ElectrodeAttachments<ElectrodeChargeObserver>;

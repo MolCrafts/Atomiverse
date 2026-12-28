@@ -12,11 +12,7 @@
 /// Ostlund.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Canonical closed-shell MP3 energy (RMP3).
@@ -36,6 +32,4 @@ struct MP3Result
 
 // Public: RHF::mp3(frame). Pack entry is private (internal/mp3_pack.h).
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

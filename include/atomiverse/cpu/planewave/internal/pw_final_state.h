@@ -39,7 +39,7 @@ struct MinorityWeights
         positive |= occupation > 0;
         negative |= occupation < 0;
     }
-    bool empty() const { return !positive && !negative; }
+    [[nodiscard]] bool empty() const { return !positive && !negative; }
 };
 
 struct FinalBandState

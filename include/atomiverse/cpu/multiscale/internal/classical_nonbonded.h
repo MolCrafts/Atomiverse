@@ -8,13 +8,7 @@
 #include "atomiverse/core/lj_type_coeff.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace multiscale
-{
-namespace internal
+namespace ATV::cpu::multiscale::internal
 {
 
 /// @brief Shifted 12-6 LJ over all pairs, or pairs within a row subset.
@@ -59,7 +53,4 @@ class ClassicalNonbonded
     PairParam lookup_(int ti, int tj) const;
 };
 
-} // namespace internal
-} // namespace multiscale
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::multiscale::internal

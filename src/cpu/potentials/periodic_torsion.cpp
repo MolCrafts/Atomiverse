@@ -16,11 +16,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 PeriodicTorsionSet::PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms, Topology topology,
@@ -102,7 +98,7 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
-    auto walk = [&]<bool Weighted>() {
+    auto walk = [&]<bool Weighted> {
         const StorageReal* charge = nullptr;
         const int* types = nullptr;
         if constexpr (Weighted)
@@ -206,6 +202,4 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
 
 void PeriodicTorsionSet::destroy() { cache_.clear(); }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

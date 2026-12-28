@@ -102,7 +102,7 @@ struct StopAtStep : ATV::cpu::Component
 {
     int stop_at;
     explicit StopAtStep(int s) : stop_at(s) {}
-    std::string name() const override { return "stop_at_step"; }
+    [[nodiscard]] std::string name() const override { return "stop_at_step"; }
     void launch(const ATV::cpu::LaunchContext& ctx) override
     {
         if (ctx.step >= stop_at && ctx.runtime.loop.status)
@@ -120,11 +120,11 @@ class ConvergeAtIteration : public ATV::cpu::Criterion
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     explicit ConvergeAtIteration(int at) : at_(at) {}
-    std::string name() const override { return "converge_at_iteration"; }
-    void launch(const ATV::cpu::LaunchContext&) override {} // verdict-only
+    [[nodiscard]] std::string name() const override { return "converge_at_iteration"; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {} // verdict-only
     ATV::Verdict verdict(const ATV::cpu::LoopState& s) override
     {
         return (s.iteration >= at_) ? ATV::Verdict::Converged : ATV::Verdict::Continue;
@@ -170,30 +170,33 @@ std::string render(const PlanSig& s)
 class CustomEndOfStepHook : public ATV::cpu::Component
 {
   public:
-    std::string name() const override { return "custom_eos_hook"; }
-    void launch(const ATV::cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "custom_eos_hook"; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
 /// Constraint and charge-updater stubs for the plan scan.
 class StubConstraint : public ATV::cpu::Constraint, public ATV::cpu::ConstraintProvider
 {
   public:
-    std::string name() const override { return "stub_constraint"; }
-    const ATV::cpu::ConstraintProvider* as_constraint() const override { return this; }
-    int n_constraints(const ATV::cpu::Context&, const ATV::cpu::Frame&) const override { return 0; }
-    void count_constraints_by_type(const ATV::cpu::Context&, const ATV::cpu::Frame&,
-                                   std::vector<ATV::BigInt>&) const override
+    [[nodiscard]] std::string name() const override { return "stub_constraint"; }
+    [[nodiscard]] const ATV::cpu::ConstraintProvider* as_constraint() const override { return this; }
+    [[nodiscard]] int n_constraints(const ATV::cpu::Context& /*ctx*/, const ATV::cpu::Frame& /*frame*/) const override
+    {
+        return 0;
+    }
+    void count_constraints_by_type(const ATV::cpu::Context& /*ctx*/, const ATV::cpu::Frame& /*frame*/,
+                                   std::vector<ATV::BigInt>& /*by_type*/) const override
     {
     }
-    void launch(const ATV::cpu::LaunchContext&) override {}
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
 class StubCharge : public ATV::cpu::Component
 {
   public:
-    std::string name() const override { return "stub_charge"; }
-    bool updates_owned_charges() const override { return true; }
-    void launch(const ATV::cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_charge"; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
 bool plan_has_name(const ATV::cpu::md::MD& sim, const char* needle)
@@ -207,7 +210,7 @@ bool plan_has_name(const ATV::cpu::md::MD& sim, const char* needle)
                 names.insert(op.component->name());
         }
     }
-    return names.count(needle) != 0;
+    return names.contains(needle);
 }
 
 /// @brief Component-name sequence of one compiled Plan phase slot.
@@ -274,9 +277,9 @@ TEST(MD, RunReservesHistoryForEveryBindingOfTheSameBias)
     struct CountingBias : cpu::Bias
     {
         BigInt budget = 0;
-        std::string name() const override { return "counting_bias"; }
+        [[nodiscard]] std::string name() const override { return "counting_bias"; }
         void reserve_history(BigInt launches) override { budget = launches; }
-        void launch(const cpu::LaunchContext&) override {}
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
     } bias;
     StubIntegrator integ;
     cpu::md::MD d;
@@ -294,9 +297,12 @@ TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping)
     using namespace ATV;
     struct HistoryBias : cpu::Bias
     {
-        std::string name() const override { return "history_bias"; }
-        bool requires_md_history() const override { return true; }
-        void launch(const cpu::LaunchContext&) override { ADD_FAILURE() << "History bias launched without a budget"; }
+        [[nodiscard]] std::string name() const override { return "history_bias"; }
+        [[nodiscard]] bool requires_md_history() const override { return true; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override
+        {
+            ADD_FAILURE() << "History bias launched without a budget";
+        }
     } bias;
     StubIntegrator inner_integ, outer_integ;
     StubForceEvaluator force;
@@ -679,8 +685,8 @@ struct RespaForce : ATV::cpu::Potential
     ATV::md::RespaTerm term;
     int launches = 0;
     explicit RespaForce(ATV::md::RespaTerm t) : term(t) {}
-    std::string name() const override { return "respa_term"; }
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return term; }
+    [[nodiscard]] std::string name() const override { return "respa_term"; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return term; }
     void launch(const ATV::cpu::LaunchContext& ctx) override
     {
         ++launches;

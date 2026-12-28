@@ -210,7 +210,8 @@ TEST(DensityFitting, KFittedMatchesDensityRouteOnOccupiedOrbitals)
     const H2Fit h2;
     const auto& pack = h2.pack;
     const RealMatrix K_fit = h2.df.k_fitted_from_density(h2.P);
-    RealMatrix C_occ = xt::zeros<double>({std::size_t(pack.n_basis), std::size_t(pack.n_occ())});
+    RealMatrix C_occ =
+        xt::zeros<double>({static_cast<std::size_t>(pack.n_basis), static_cast<std::size_t>(pack.n_occ())});
     for (int i = 0; i < pack.n_basis; ++i)
         for (int o = 0; o < pack.n_occ(); ++o)
             C_occ(i, o) = std::sqrt(2.0) * h2.C(i, o);
@@ -242,12 +243,12 @@ TEST(DensityFitting, KFittedFromDensityMatchesLiteralContractionOfIndefiniteDens
     internal::IntegralWorkspace pack{f, BasisSet::Def2SVP};
     internal::DensityFitting df(pack.shells, pack.atoms, AuxBasis::Def2JKFIT);
     const int n = df.n_ao();
-    RealMatrix P = xt::zeros<double>({std::size_t(n), std::size_t(n)});
+    RealMatrix P = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j)
             P(i, j) = std::cos(0.7 * i + 0.3 * j) + std::cos(0.7 * j + 0.3 * i);
     const auto& B = df.b_tensor();
-    RealMatrix Kref = xt::zeros<double>({std::size_t(n), std::size_t(n)});
+    RealMatrix Kref = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     std::vector<double> T(static_cast<std::size_t>(n) * n);
     for (int a = 0; a < df.n_aux(); ++a)
     {

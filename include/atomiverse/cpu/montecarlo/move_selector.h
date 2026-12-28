@@ -19,11 +19,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 /// @brief A Mover of Movers: each trial it draws which child move type to
@@ -88,14 +84,14 @@ class MoveSelector : public cpu::Mover
 
     /// @brief Component identifier.
     /// @return "move_selector".
-    std::string name() const override { return "move_selector"; }
+    [[nodiscard]] std::string name() const override { return "move_selector"; }
 
     /// @brief Structural role.
     /// @return `ComponentRole::Mover`.
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
@@ -186,17 +182,17 @@ class MoveSelector : public cpu::Mover
             std::rethrow_exception(failure);
     }
 
-    bool changes_connectivity() const override
+    [[nodiscard]] bool changes_connectivity() const override
     {
         return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->changes_connectivity(); });
     }
 
-    bool requires_full_frame() const override
+    [[nodiscard]] bool requires_full_frame() const override
     {
         return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->requires_full_frame(); });
     }
 
-    bool requires_tag_index() const override
+    [[nodiscard]] bool requires_tag_index() const override
     {
         return std::ranges::any_of(children_, [](const auto& entry) { return entry.second->requires_tag_index(); });
     }
@@ -257,6 +253,4 @@ class MoveSelector : public cpu::Mover
     double total_weight_ = 0.0; ///< Sum of all registered weights.
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

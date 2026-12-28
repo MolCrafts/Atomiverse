@@ -9,11 +9,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief EOM-IP-CCSD ionization potentials on a closed-shell
@@ -36,6 +32,4 @@ struct EOMIPCCSDResult
     std::vector<double> residual_norm_ha;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

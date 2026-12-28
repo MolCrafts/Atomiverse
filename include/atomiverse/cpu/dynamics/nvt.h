@@ -24,11 +24,7 @@
 
 #include <cstdint>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Canonical-ensemble (NVT) configuration: velocity-Verlet + a chosen
@@ -42,9 +38,9 @@ struct NVT
         CSVR
     };
 
-    double dt;                            ///< Timestep [fs].
-    double T;                             ///< Target temperature [K].
-    double tau;                           ///< Coupling time [fs].
+    double dt{};                          ///< Timestep [fs].
+    double T{};                           ///< Target temperature [K].
+    double tau{};                         ///< Coupling time [fs].
     Thermostat thermo = Thermostat::CSVR; ///< Thermostat kind.
     std::uint32_t seed = 0u;              ///< RNG seed (CSVR; ignored by NH).
 
@@ -56,7 +52,7 @@ struct NVT
 
     /// @brief True when a `T_start → T_stop` ramp over [ramp_first, ramp_last]
     /// is configured.
-    bool has_ramp() const { return T_stop == T_stop /*not NaN*/ && ramp_first >= 0 && ramp_last >= 0; }
+    [[nodiscard]] bool has_ramp() const { return T_stop == T_stop /*not NaN*/ && ramp_first >= 0 && ramp_last >= 0; }
 
   private:
     static constexpr double nan_()
@@ -65,6 +61,4 @@ struct NVT
     }
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

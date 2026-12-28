@@ -24,11 +24,7 @@
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace
 {
@@ -95,7 +91,7 @@ vib::HessianResult Hessian<Method>::run(Frame& frame, const SCFInitialGuess* gue
     const xt::xtensor<double, 2> H_ha = cphf.hessian();
 
     // Frame/vib working units: eV/Å² (vib::HessianResult contract).
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
 
     // ── Dipole derivatives (atomic polar tensor) for IR intensities ─────
     // ∂μ_a/∂R_{A,j} = −Tr[∂P/∂R_{A,j}·r_a] − Tr[P·∂r_a/∂R_{A,j}] + Z_A δ_{aj}
@@ -400,7 +396,7 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     cphf.solve();
     const xt::xtensor<double, 2> H_ha = cphf.hessian();
 
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     const double to_ev_ang2 = units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
     vib::HessianResult out;
     out.n_atoms = natm;
@@ -578,6 +574,4 @@ template class Hessian<ROHF>;
 template class Stability<RHF>;
 template class Polarizability<RHF>;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

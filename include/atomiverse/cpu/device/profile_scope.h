@@ -47,7 +47,7 @@ class ProfileScope
     /// @brief Nanoseconds of a steady-clock instant since the trace origin.
     /// @param t Instant.
     /// @return Offset [ns].
-    std::int64_t ns(std::chrono::steady_clock::time_point t) const noexcept
+    [[nodiscard]] std::int64_t ns(std::chrono::steady_clock::time_point t) const noexcept
     {
         return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count() -
                profile_->trace_origin_ns();

@@ -14,9 +14,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Every potential-energy accumulator a force evaluation adds to:
@@ -32,10 +30,10 @@ class ZeroForces : public cpu::Component
 {
   public:
     /// @brief rRESPA: clears on every level.
-    bool supports_respa() const override { return true; }
-    bool supports_input_changes(InputChange) const override { return true; }
-    bool trial_invariant() const override { return true; }
-    std::string name() const override { return "zero_forces"; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "zero_forces"; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 };
@@ -46,10 +44,10 @@ class ZeroEnergy : public cpu::Component
 {
   public:
     /// @brief rRESPA: clears on every level.
-    bool supports_respa() const override { return true; }
-    bool supports_input_changes(InputChange) const override { return true; }
-    bool trial_invariant() const override { return true; }
-    std::string name() const override { return "zero_energy"; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "zero_energy"; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 };
@@ -62,10 +60,10 @@ class ZeroStress : public cpu::Component
 {
   public:
     /// @brief rRESPA: clears on every level.
-    bool supports_respa() const override { return true; }
-    bool supports_input_changes(InputChange) const override { return true; }
-    bool trial_invariant() const override { return true; }
-    std::string name() const override { return "zero_stress"; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "zero_stress"; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 };
@@ -74,12 +72,11 @@ class ZeroStress : public cpu::Component
 class ZeroKinetic : public cpu::Component
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
-    bool trial_invariant() const override { return true; }
-    std::string name() const override { return "zero_kinetic"; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "zero_kinetic"; }
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

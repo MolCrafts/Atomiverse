@@ -31,13 +31,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 IntegralWorkspace::IntegralWorkspace(const Frame& frame, BasisSet basis, int charge, bool compute_eri,
@@ -194,7 +188,4 @@ void IntegralWorkspace::fill_rhf_matrices(const Frame& frame, BasisSet basis, in
     n_electrons = tmp.n_electrons;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

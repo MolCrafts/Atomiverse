@@ -89,8 +89,8 @@ void StaticForces::measure(const Frame& at, bool first)
     const auto mobile = cpu::minimizer::internal::mobile_count(at, false);
     const int* fixed = mobile ? at.span(ATV::minimizer::kAtomFixed).data() : nullptr;
     double force_max = 0, force_sum = 0, move_max = 0, move_sum = 0;
-    std::array<const StorageReal*, 3> x;
-    std::array<const AccReal*, 3> f;
+    std::array<const StorageReal*, 3> x{};
+    std::array<const AccReal*, 3> f{};
     for (int d = 0; d < 3; ++d)
     {
         x[d] = at.span(kPosition[d]).data();

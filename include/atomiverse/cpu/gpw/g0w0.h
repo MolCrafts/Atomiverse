@@ -31,11 +31,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Diagonal spectral G0W0 quasiparticle energies of a GPW KS
@@ -97,6 +93,4 @@ struct G0W0Result
     bool converged = false;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

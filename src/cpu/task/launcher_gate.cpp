@@ -15,11 +15,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace task
+namespace ATV::cpu::task
 {
 
 namespace
@@ -71,6 +67,4 @@ LauncherGate::LauncherGate() noexcept
 #endif
 }
 
-} // namespace task
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::task

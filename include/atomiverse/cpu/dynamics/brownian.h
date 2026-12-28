@@ -14,11 +14,7 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Overdamped Brownian dynamics integrator.
@@ -32,12 +28,12 @@ class Brownian : public cpu::Integrator, public cpu::TimestepProvider
     /// @param seed RNG seed.
     Brownian(double dt, double D, double temperature = 300.0, std::uint64_t seed = 1);
 
-    std::string name() const override { return "brownian"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] std::string name() const override { return "brownian"; }
+    [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [run time] (the constructor `dt`).
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         // Single-phase move at initial_integrate; final_integrate is no-op.
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
@@ -47,9 +43,9 @@ class Brownian : public cpu::Integrator, public cpu::TimestepProvider
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @return Diffusion coefficient in run length²/time.
-    double D() const { return D_; }
+    [[nodiscard]] double D() const { return D_; }
     /// @return Step length in run time units.
-    double dt() const { return dt_; }
+    [[nodiscard]] double dt() const { return dt_; }
 
   private:
     double dt_;
@@ -58,6 +54,4 @@ class Brownian : public cpu::Integrator, public cpu::TimestepProvider
     std::uint64_t seed_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

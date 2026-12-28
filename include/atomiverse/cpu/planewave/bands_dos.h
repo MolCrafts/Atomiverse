@@ -47,11 +47,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 /// @brief Result of a band-structure (NSCF path) calculation.
@@ -156,7 +152,7 @@ class Bands
     ///               `multiplicity`; both may be combined.
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `BandsResult` with eigenvalues [Ry], gap, optional \(E_F\).
-    BandsResult compute(const PW& method, const cpu::Frame& frame) const;
+    [[nodiscard]] BandsResult compute(const PW& method, const cpu::Frame& frame) const;
 };
 
 /// @brief Gaussian-broadened DOS from denser Monkhorst–Pack eigenvalues.
@@ -197,9 +193,7 @@ class Dos
     ///               spin + metallic smear is supported on this path).
     /// @param frame  Geometry [Å].
     /// @return Owned `DosResult`.
-    DosResult compute(const PW& method, const cpu::Frame& frame) const;
+    [[nodiscard]] DosResult compute(const PW& method, const cpu::Frame& frame) const;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

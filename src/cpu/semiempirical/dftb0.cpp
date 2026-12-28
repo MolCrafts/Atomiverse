@@ -29,11 +29,8 @@
 
 // Column-major GEMM, same binding as the DFTB2 density build: a rank-n_occ
 // update on raw buffers, not an expression-template temporary.
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+
+namespace ATV::cpu::semiempirical
 {
 namespace
 {
@@ -56,7 +53,7 @@ const DftbElementRow& element_row(int z)
 struct DFTB0::Workspace
 {
     explicit Workspace(const Frame& f);
-    bool matches(const Frame& f) const;
+    [[nodiscard]] bool matches(const Frame& f) const;
     void solve(const Frame& f, bool want_forces);
     void assemble(const Frame& f);
     void analytic_forces(const Frame& f);
@@ -79,7 +76,7 @@ DFTB0::Workspace::Workspace(const Frame& f)
 {
     if (f.nlocal() < 1 || f.nlocal() > std::numeric_limits<int>::max() / 8)
         throw std::invalid_argument("DFTB0: invalid atom count");
-    n_at = static_cast<int>(f.nlocal());
+    n_at = f.nlocal();
     const auto type = f.span(kAtom_atomic_number);
     species.assign(type.data(), type.data() + n_at);
     el.resize(n_at);
@@ -478,6 +475,4 @@ void DFTB0::launch(const LaunchContext& ctx)
     publish(ctx.frame, ctx.forces_requested, true);
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

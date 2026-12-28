@@ -8,11 +8,7 @@
 
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace xc
+namespace ATV::cpu::xc
 {
 
 namespace
@@ -119,6 +115,4 @@ PadePoint pade_lsd(double rho_a, double rho_b)
 }
 
 } // namespace detail
-} // namespace xc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::xc

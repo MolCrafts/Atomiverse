@@ -36,7 +36,7 @@ void StateTransitions::rates(const cpu::Frame& frame, std::vector<double>& out)
         out.push_back(entry.rate);
 }
 
-EventResult StateTransitions::apply(cpu::Frame& frame, std::size_t index, Transaction&)
+EventResult StateTransitions::apply(cpu::Frame& frame, std::size_t index, Transaction& /*transaction*/)
 {
     const auto current = frame.meta.get(kKineticState);
     const auto& channel = outgoing_.at(current).at(index);

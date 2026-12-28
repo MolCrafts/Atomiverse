@@ -19,9 +19,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 /// @brief Four-atom backbone with one bond chain, two angles, one dihedral
@@ -144,5 +142,4 @@ void expect_force_matches_energy_gradient(const std::string& label, Make make, d
     }
 }
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

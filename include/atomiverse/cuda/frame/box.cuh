@@ -28,24 +28,22 @@
 
 // Host TUs (the core Driver template) include this header. nvcc defines the
 // execution-space decorators; the host compiler does not.
-#if defined(__HIPCC__)
+#ifdef __HIPCC__
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #elif !defined(__CUDACC__)
-#if !defined(__host__)
+#ifndef __host__
 #define __host__
 #endif
-#if !defined(__device__)
+#ifndef __device__
 #define __device__
 #endif
-#if !defined(__forceinline__)
+#ifndef __forceinline__
 #define __forceinline__ inline
 #endif
 #include <cmath>
 #endif
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Cell matrix, cached inverse and orthorhombic scalars in precision T.
@@ -64,13 +62,13 @@ struct BoxGeometry
     bool ortho = true;
 
     /// @brief Edge length along axis `d`.
-    __host__ __device__ __forceinline__ T length(int d) const noexcept { return cell[d * 3 + d]; }
+    __host__ __device__ [[nodiscard]] __forceinline__ T length(int d) const noexcept { return cell[d * 3 + d]; }
 
     /// @brief Cell volume.
     ///
     /// Orthorhombic fast path: product of diagonal entries. Triclinic:
     /// |det(cell)|.
-    __host__ __device__ __forceinline__ T volume() const noexcept
+    __host__ __device__ [[nodiscard]] __forceinline__ T volume() const noexcept
     {
         if (ortho)
         {
@@ -151,7 +149,7 @@ struct BoxGeometry
         }
         if (image != nullptr)
             for (int d = 0; d < 3; ++d)
-                image[d] = static_cast<ImageInt>(image[d] + static_cast<ImageInt>(s[d]));
+                image[d] = (image[d] + static_cast<ImageInt>(s[d]));
     }
 
     /// @brief Wrap one axis into `[0, L_d)`. Orthorhombic only.
@@ -178,7 +176,7 @@ struct Box : BoxGeometry<geom_t>
     ///        as orthorhombic. Must match `cpu::Box`'s ortho threshold
     ///        so a borderline-triclinic frame doesn't get classified
     ///        differently on the two backends.
-    static constexpr geom_t kOrthoEps = geom_t(1e-12);
+    static constexpr geom_t kOrthoEps = static_cast<geom_t>(1e-12);
 
     /// Backend-owned derived cell cache. Kernel arguments resolve this view
     /// once at entry; the physical cell remains cuda::Frame::box.
@@ -190,7 +188,7 @@ struct Box : BoxGeometry<geom_t>
     /// boxes without a resident cache.
     unsigned long long revision = 0;
 
-    __host__ __device__ __forceinline__ Box current() const noexcept
+    __host__ __device__ [[nodiscard]] __forceinline__ Box current() const noexcept
     {
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
         return resident ? *resident : *this;
@@ -231,18 +229,18 @@ struct Box : BoxGeometry<geom_t>
         for (int axis = 0; axis < 3; ++axis)
         {
             const geom_t length = cell[4 * axis];
-            inv_l[axis] = length > geom_t(0) ? geom_t(1) / length : geom_t(0);
-            half_l[axis] = geom_t(0.5) * length;
+            inv_l[axis] = length > static_cast<geom_t>(0) ? static_cast<geom_t>(1) / length : static_cast<geom_t>(0);
+            half_l[axis] = static_cast<geom_t>(0.5) * length;
         }
         const geom_t a = cell[0], b = cell[1], c = cell[2];
         const geom_t d = cell[3], e = cell[4], f = cell[5];
         const geom_t g = cell[6], h = cell[7], i = cell[8];
         const geom_t det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
         for (auto& value : inv_cell)
-            value = geom_t(0);
-        if (det != geom_t(0))
+            value = static_cast<geom_t>(0);
+        if (det != static_cast<geom_t>(0))
         {
-            const geom_t r = geom_t(1) / det;
+            const geom_t r = static_cast<geom_t>(1) / det;
             inv_cell[0] = (e * i - f * h) * r;
             inv_cell[1] = (c * h - b * i) * r;
             inv_cell[2] = (b * f - c * e) * r;
@@ -256,8 +254,6 @@ struct Box : BoxGeometry<geom_t>
     }
 };
 
-static_assert(std::is_trivially_copyable<Box>::value,
-              "cuda::Box must be trivially copyable for kernel-arg pass-by-value");
+static_assert(std::is_trivially_copyable_v<Box>, "cuda::Box must be trivially copyable for kernel-arg pass-by-value");
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

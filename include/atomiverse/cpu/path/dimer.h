@@ -8,11 +8,7 @@
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 /// @brief Dimer saddle search over one Frame (midpoint = saddle estimate).
@@ -73,6 +69,4 @@ class Dimer : private internal::StaticForces
     std::shared_ptr<Sample> sample_; ///< Shared with the saddle criterion.
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

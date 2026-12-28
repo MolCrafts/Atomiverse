@@ -9,11 +9,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Planar Steele 10-4-3 wall potential (metal units).
@@ -68,9 +64,9 @@ class FixWallLJ1043 : public cpu::Bias
     double sigma = 0.0;    ///< [Å]
     double cutoff = 0.0;   ///< [Å]
 
-    std::string name() const override { return "fix_wall_lj1043"; }
+    [[nodiscard]] std::string name() const override { return "fix_wall_lj1043"; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         // After pair / bonded / kspace; before final velocity half-kick.
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
@@ -80,12 +76,10 @@ class FixWallLJ1043 : public cpu::Bias
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @return Last wall energy contribution written this launch [eV].
-    double last_energy() const noexcept { return last_u_; }
+    [[nodiscard]] double last_energy() const noexcept { return last_u_; }
 
   private:
     double last_u_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

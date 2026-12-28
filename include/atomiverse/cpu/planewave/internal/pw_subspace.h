@@ -9,13 +9,7 @@
 #include <complex>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Number of m components for angular momentum l.
@@ -75,7 +69,4 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
                   std::vector<std::complex<AccReal>>& sub_vectors, std::vector<std::complex<AccReal>>* seeds = nullptr,
                   std::span<const int> partner = {}, std::vector<double>* scratch = nullptr);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

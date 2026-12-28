@@ -7,11 +7,7 @@
 #pragma once
 #include <optional>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Ground / excited mean-field energies and the ΔSCF gap from a
@@ -33,6 +29,4 @@ struct DeltaScfResult
     std::optional<double> hole_character;     ///< UKS alpha hole projection.
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

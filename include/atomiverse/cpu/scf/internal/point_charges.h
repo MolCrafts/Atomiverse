@@ -19,13 +19,7 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Point-charge electrostatic embedding: Hcore, classical energy,
@@ -92,7 +86,4 @@ class PointChargeEmbedding
     std::vector<double> q_;                       ///< Charges [e].
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -29,9 +29,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "cpu/neighbor/periodic_neighbor_fixture.h"
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 // ── Resolved skin images ──────────────────────────────────────────────────
@@ -118,8 +116,10 @@ inline std::vector<PeriodicImage> periodic_images(const ATV::cpu::Frame& source,
                     {
                         if (i == j && nx == 0 && ny == 0 && nz == 0)
                             continue;
-                        const Vec3 delta = positions[i] - positions[j] -
-                                           source.box.to_cartesian(Vec3{double(nx), double(ny), double(nz)});
+                        const Vec3 delta =
+                            positions[i] - positions[j] -
+                            source.box.to_cartesian(
+                                Vec3{static_cast<double>(nx), static_cast<double>(ny), static_cast<double>(nz)});
                         const double r = delta.norm();
                         if (r >= cutoff)
                             continue;
@@ -194,5 +194,4 @@ void expect_cell_list_half_matches_explicit_images(const ATV::cpu::Frame& source
     }
 }
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

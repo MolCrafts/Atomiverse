@@ -359,7 +359,7 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
                 c.push_back((i % 2 ? -.03 : .05) * native::gto_norm(l, alpha[i]));
             coefficients.push_back(std::move(c));
             for (int k = 0; k < n_cart_of(l); ++k)
-                shells.push_back({int(alpha.size()),
+                shells.push_back({static_cast<int>(alpha.size()),
                                   alpha.data(),
                                   coefficients.back().data(),
                                   {atoms[owner].pos[0], atoms[owner].pos[1], atoms[owner].pos[2]},

@@ -23,13 +23,7 @@
 
 // solve_poisson_q is used by multi-k RPA finite-q pair densities.
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 std::vector<double> mo_on_grid(const CompactBasisGrid& cbg, const linalg::RealMatrix& C, int p0, int np)
@@ -2424,7 +2418,4 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::v
     }
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

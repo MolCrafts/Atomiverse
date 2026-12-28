@@ -28,11 +28,7 @@
 #include "atomiverse/cpu/record/cube.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace recorder
+namespace ATV::cpu::recorder
 {
 
 /// @brief Electron-density cube writer.
@@ -57,7 +53,7 @@ class DensityCubeWriter : public cpu::Component
     /// @brief Construct with an explicit grid.
     DensityCubeWriter(scf::MeanFieldOutputs handle, std::string filename, CubeGrid grid, int stride = 1);
 
-    std::string name() const override { return "density_cube_writer"; }
+    [[nodiscard]] std::string name() const override { return "density_cube_writer"; }
 
     /// @brief Start of the run: the initial state as step 0.
     void setup_output(const cpu::LaunchContext& ctx) override;
@@ -69,10 +65,10 @@ class DensityCubeWriter : public cpu::Component
 
     /// @brief Completed iterations of the state in the file now [count];
     ///        -1 before the first write.
-    BigInt last_step_written() const { return last_step_; }
+    [[nodiscard]] BigInt last_step_written() const { return last_step_; }
 
     /// @brief Number of cube files written.
-    int n_writes() const { return n_writes_; }
+    [[nodiscard]] int n_writes() const { return n_writes_; }
 
   private:
     scf::MeanFieldOutputs handle_;
@@ -89,6 +85,4 @@ class DensityCubeWriter : public cpu::Component
     void write_(const cpu::LaunchContext& ctx, BigInt step);
 };
 
-} // namespace recorder
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::recorder

@@ -14,9 +14,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
@@ -47,8 +45,7 @@ class VoronoiVolume
     /// @throws std::invalid_argument on an empty frame, a nonfinite position,
     ///         a non-orthorhombic box, or a non-positive box edge.
     /// @throws std::runtime_error on coincident sites (separation < 1e-6 Å).
-    std::vector<double> volumes(const Frame& frame) const;
+    [[nodiscard]] std::vector<double> volumes(const Frame& frame) const;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

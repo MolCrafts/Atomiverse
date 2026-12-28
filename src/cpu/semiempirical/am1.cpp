@@ -8,11 +8,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 AM1::AM1(int charge_, int multiplicity_, int max_iter_, double density_tol_, double energy_tol_, bool sto6g_)
@@ -149,6 +145,4 @@ const NDDOScfState& AM1::state() const
     return engine_->state();
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

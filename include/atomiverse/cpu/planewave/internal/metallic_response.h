@@ -12,7 +12,7 @@ namespace ATV::cpu::pw::internal
 struct ChargeConstraint
 {
     AccReal numerator = 0, denominator = 0, magnitude = 0;
-    AccReal shift() const;
+    [[nodiscard]] AccReal shift() const;
 };
 
 /// Response of the density matrix within the computed bands of one k point,

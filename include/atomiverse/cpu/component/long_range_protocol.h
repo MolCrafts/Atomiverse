@@ -9,9 +9,7 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Which half of a split long-range electrostatics method is provided.
@@ -33,7 +31,7 @@ struct ChargeSites
 struct LongRangeContract
 {
     LongRangeRole role;
-    AccReal alpha;           ///< Shared Ewald splitting parameter [1/Angstrom].
+    AccReal alpha{};         ///< Shared Ewald splitting parameter [1/Angstrom].
     AccReal real_cutoff = 0; ///< Real-space cutoff [Angstrom], or zero.
     AccReal accuracy = 0;    ///< Reciprocal target accuracy, or zero.
     ChargeSites sites{};
@@ -47,8 +45,7 @@ class LongRangeParticipant
     virtual ~LongRangeParticipant() = default;
 
     /// @return Immutable metadata used only while compiling the Plan.
-    virtual LongRangeContract long_range_contract() const = 0;
+    [[nodiscard]] virtual LongRangeContract long_range_contract() const = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

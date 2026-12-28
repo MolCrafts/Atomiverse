@@ -30,7 +30,7 @@ class Dftb3Lattice : public testing::Test
         s.fill(0.);
         sum.refresh(cpu::Box(cell), {8, 1}, {0, 4, 5}, u, du, x, y, z, h, s, kernel);
     }
-    double energy() const { return kernel.second_order_energy(q) + kernel.third_order_energy(q); }
+    [[nodiscard]] double energy() const { return kernel.second_order_energy(q) + kernel.third_order_energy(q); }
 };
 
 TEST_F(Dftb3Lattice, RefreshPreservesSkewImagesAndDirectedShifts)

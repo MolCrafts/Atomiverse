@@ -9,9 +9,7 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Harmonic bond stretching: V = K(r − r₀)².
@@ -29,7 +27,7 @@ class BondHarmonic : public Bond
     ///         on a type outside [0, K.size()) during evaluation.
     BondHarmonic(std::vector<double> K, std::vector<double> r0);
 
-    std::string name() const override { return "harmonic_bond"; }
+    [[nodiscard]] std::string name() const override { return "harmonic_bond"; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -44,5 +42,4 @@ class BondHarmonic : public Bond
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

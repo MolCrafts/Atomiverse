@@ -24,9 +24,9 @@ struct RealKernel
     const int* type;
     const TagInt* tag;
     double alpha;
-    double cutoff_sq() const { return table.cutoff() * table.cutoff(); }
-    int row(int i) const { return i; }
-    md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk&) const
+    [[nodiscard]] double cutoff_sq() const { return table.cutoff() * table.cutoff(); }
+    [[nodiscard]] int row(int i) const { return i; }
+    md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& /*unused*/) const
     {
         const double scale = tag ? special.scale(tag[i], tag[p.j]) : 1.;
         const auto term = lj_screened(p.r2, alpha, scale, table(type[i], type[p.j]));
@@ -123,7 +123,7 @@ struct PairLJPME::State
         const int stride[] = {mesh[1] * mesh[2], mesh[2], 1};
         const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
         const auto type = f.span(kAtom_type);
-        std::fill_n(field.begin(), std::size_t(channels) * points, 0.);
+        std::fill_n(field.begin(), static_cast<std::size_t>(channels) * points, 0.);
         for (int i = 0; i < f.nlocal(); ++i)
         {
             const double r[] = {x[i], y[i], z[i]};
@@ -143,10 +143,10 @@ struct PairLJPME::State
             }
             for (int a = 0; a < channels; ++a)
             {
-                const double w = mixing.weights[std::size_t(type[i]) * channels + a];
+                const double w = mixing.weights[static_cast<std::size_t>(type[i]) * channels + a];
                 if (w == 0)
                     continue;
-                double* grid = field.data() + std::size_t(a) * points;
+                double* grid = field.data() + static_cast<std::size_t>(a) * points;
                 site.each(order, [&](int j, double v) { grid[j] += w * v; });
             }
         }
@@ -175,20 +175,21 @@ struct PairLJPME::State
                     std::complex<double> phi{};
                     if (mixing.coupling.empty())
                     {
-                        phi = rho[std::size_t(channels - 1 - a) * modes + j];
+                        phi = rho[static_cast<std::size_t>(channels - 1 - a) * modes + j];
                     }
                     else
                     {
                         for (int b = 0; b < channels; ++b)
-                            phi += mixing.coupling[std::size_t(a) * channels + b] * rho[std::size_t(b) * modes + j];
+                            phi += mixing.coupling[static_cast<std::size_t>(a) * channels + b] *
+                                   rho[static_cast<std::size_t>(b) * modes + j];
                     }
-                    const auto density = rho[std::size_t(a) * modes + j];
+                    const auto density = rho[static_cast<std::size_t>(a) * modes + j];
                     norm += std::real(std::conj(density) * phi);
                     if (ctx.forces_requested)
                     {
                         const std::complex<double> minus_i_phi{phi.imag() * invV, -phi.real() * invV};
                         for (int d = 0; d < 3; ++d)
-                            gradient[std::size_t(3 * a + d) * modes + j] = mode.ik[d] * minus_i_phi;
+                            gradient[static_cast<std::size_t>(3 * a + d) * modes + j] = mode.ik[d] * minus_i_phi;
                     }
                 }
                 const int z = j % (nz / 2 + 1);
@@ -218,13 +219,13 @@ struct PairLJPME::State
                 double force[3] = {};
                 for (int a = 0; a < channels; ++a)
                 {
-                    const double w = mixing.weights[std::size_t(type[i]) * channels + a];
+                    const double w = mixing.weights[static_cast<std::size_t>(type[i]) * channels + a];
                     if (w == 0)
                         continue;
-                    const auto* grid = field.data() + std::size_t(3 * a) * points;
+                    const auto* grid = field.data() + static_cast<std::size_t>(3 * a) * points;
                     stencil[i].each(order, [&](int j, double v) {
                         for (int d = 0; d < 3; ++d)
-                            force[d] += w * v * grid[std::size_t(d) * points + j];
+                            force[d] += w * v * grid[static_cast<std::size_t>(d) * points + j];
                     });
                 }
                 fx[i] += force[0];
@@ -256,7 +257,8 @@ void PairLJPME::build(const BuildContext& ctx)
     state_ = std::make_unique<State>();
     auto& s = *state_;
     const auto& f = ctx.frame;
-    s.counts = longrange::internal::lj_type_counts(table_, {f.span(kAtom_type).data(), std::size_t(f.nlocal())});
+    s.counts =
+        longrange::internal::lj_type_counts(table_, {f.span(kAtom_type).data(), static_cast<std::size_t>(f.nlocal())});
     s.current.resize(s.counts.size());
     if (part_ != longrange::LJPart::reciprocal)
     {
@@ -266,7 +268,7 @@ void PairLJPME::build(const BuildContext& ctx)
         s.special.s13 = special_[1];
         s.special.s14 = special_[2];
         s.special.rebuild(f, f.nlocal());
-        if (s.special.active() && s.special.tag_to_owner.size() != std::size_t(f.nlocal()))
+        if (s.special.active() && s.special.tag_to_owner.size() != static_cast<std::size_t>(f.nlocal()))
             throw std::invalid_argument("PairLJPME: special weights require unique atom tags");
     }
     if (part_ != longrange::LJPart::real)
@@ -314,5 +316,5 @@ void PairLJPME::compute(const LaunchContext& ctx)
     f.meta.get(kEnergy) += energy;
     f.meta.get(kEnergyPair) += energy;
 }
-void PairLJPME::destroy(const DestroyContext&) { state_.reset(); }
+void PairLJPME::destroy(const DestroyContext& /*ctx*/) { state_.reset(); }
 } // namespace ATV::cpu

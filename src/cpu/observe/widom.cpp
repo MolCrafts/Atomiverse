@@ -15,9 +15,7 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -229,5 +227,4 @@ double Widom::mu_ex() const
     return weights_.minimum - boltz_ * temperature * std::log(mean);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

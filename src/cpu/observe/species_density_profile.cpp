@@ -11,9 +11,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 void SpeciesDensityProfile::launch(const LaunchContext& ctx)
@@ -76,5 +74,4 @@ void SpeciesDensityProfile::launch(const LaunchContext& ctx)
     ++n_samples_;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

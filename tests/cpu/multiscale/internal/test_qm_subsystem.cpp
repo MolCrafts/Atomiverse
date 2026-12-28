@@ -67,7 +67,7 @@ struct ProbeEngine : cpu::QmEvaluator
     BigInt step = -1;
     int resets = 0;
 
-    std::string qm_evaluator_name() const override { return "context_probe"; }
+    [[nodiscard]] std::string qm_evaluator_name() const override { return "context_probe"; }
     void prepare(const cpu::BuildContext& ctx) override
     {
         prepared = &ctx.runtime;
@@ -477,9 +477,9 @@ TEST(QmSubsystem, LaunchClearsBorrowedSitesAndIgnoresChargesInVacuum)
     {
         std::vector<cpu::EmbeddingSite> sites{cpu::EmbeddingSite{}};
         cpu::EmbeddingEvaluator* as_embedding() override { return this; }
-        std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t) override { return sites; }
-        void set_site_self_energy(bool) override { ADD_FAILURE(); }
-        const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const override
+        std::vector<cpu::EmbeddingSite>& embedding_sites(std::size_t /*capacity*/) override { return sites; }
+        void set_site_self_energy(bool /*enabled*/) override { ADD_FAILURE(); }
+        [[nodiscard]] const std::vector<cpu::EmbeddingForce>& embedding_site_forces() const override
         {
             ADD_FAILURE();
             static const std::vector<cpu::EmbeddingForce> empty;

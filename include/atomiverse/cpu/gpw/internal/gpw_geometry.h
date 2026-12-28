@@ -17,7 +17,7 @@ struct GpwAoBasis
     int mimg[3] = {0, 0, 0};
 
     GpwAoBasis(const std::vector<GpwAtom>& atoms, const double cell[3], bool periodic, double eps);
-    int nb() const { return static_cast<int>(basis.size()); }
+    [[nodiscard]] int nb() const { return static_cast<int>(basis.size()); }
 };
 
 enum class GpwGridTables

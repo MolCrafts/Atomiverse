@@ -13,9 +13,7 @@
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Solve isotropic induced-dipole SCC (Applequist/Thole).
@@ -90,5 +88,4 @@ class QmmmPolarizable : public Potential
     int last_pol_iters_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

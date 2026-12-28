@@ -17,9 +17,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 DihedralMultiHarmonic::DihedralMultiHarmonic(std::vector<std::vector<double>> Cn) : Cn_(std::move(Cn))
@@ -214,5 +212,4 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx)
 
 void DihedralMultiHarmonic::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

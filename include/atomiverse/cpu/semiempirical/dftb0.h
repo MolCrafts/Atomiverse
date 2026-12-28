@@ -8,11 +8,7 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief Non-SCC DFTB / DFTB0 energy (+ optional forces) for H/C/N/O.
@@ -60,7 +56,7 @@ class DFTB0 : public cpu::Semiempirical
     /// @param frame Input geometry and result destination.
     void calc_forces(Frame& frame);
 
-    std::string name() const override { return "dftb0"; }
+    [[nodiscard]] std::string name() const override { return "dftb0"; }
     /// @brief Allocate or rebuild scratch for the Frame's atom identities.
     /// @param ctx Parent build context.
     void build(const BuildContext& ctx) override;
@@ -76,6 +72,4 @@ class DFTB0 : public cpu::Semiempirical
     void publish(Frame& frame, bool want_forces, bool accumulate) const;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

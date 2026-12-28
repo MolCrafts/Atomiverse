@@ -16,9 +16,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 /// @brief Four atoms: A-B-C-D chain so A–D is 1-4 via build_special_list;
@@ -181,5 +179,4 @@ void expect_filtered_source_change(Pair pair)
     }
 }
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

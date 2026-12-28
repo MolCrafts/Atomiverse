@@ -26,10 +26,10 @@ class FixWallMorse final : public Bias
 
     /// @brief Identify this bias.
     /// @return Component name.
-    std::string name() const override { return "fix_wall_morse"; }
+    [[nodiscard]] std::string name() const override { return "fix_wall_morse"; }
     /// @brief Schedule after the ordinary force evaluation.
     /// @return MD post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
@@ -41,7 +41,7 @@ class FixWallMorse final : public Bias
     void launch(const LaunchContext& ctx) override;
     /// @brief Read the last successful local reaction on the plane.
     /// @return Signed axial force on this face [energy/length].
-    double last_reaction() const noexcept { return reaction_; }
+    [[nodiscard]] double last_reaction() const noexcept { return reaction_; }
 
   private:
     struct Face
@@ -52,7 +52,7 @@ class FixWallMorse final : public Bias
         {
             double energy, normal_force;
         };
-        Point evaluate(double d) const;
+        [[nodiscard]] Point evaluate(double d) const;
         [[noreturn]] void throw_contact(int bad, double coordinate) const;
     } wall_;
     double reaction_ = 0;

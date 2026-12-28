@@ -12,9 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Write a normalized g(r) curve to file — the single emitter of the
@@ -25,5 +23,4 @@ namespace cpu
 /// @throws std::invalid_argument when `r` and `gr` differ in length.
 void rdf_write_curve(const std::string& filename, const std::vector<double>& r, const std::vector<double>& gr);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

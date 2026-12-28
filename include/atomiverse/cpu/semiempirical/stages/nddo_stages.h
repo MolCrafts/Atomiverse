@@ -12,18 +12,14 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/criterion.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief One NDDO SCF stage. The step body is supplied by `NddoMethod`.
 class NddoStep : public cpu::Component
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Zero-argument body for this phase.
     using StepFn = std::function<void()>;
 
@@ -37,11 +33,14 @@ class NddoStep : public cpu::Component
 
     /// @brief Component name.
     /// @return The name given at construction.
-    std::string name() const override { return name_; }
+    [[nodiscard]] std::string name() const override { return name_; }
 
     /// @brief Default binding: `phase` at order 0.
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override { return {ATV::make_binding(phase_, 0)}; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
+        return {ATV::make_binding(phase_, 0)};
+    }
 
     /// @brief Run the step when `ctx` is at this phase.
     /// @param ctx Launch context.
@@ -66,10 +65,10 @@ class NddoStep : public cpu::Component
 class NddoConverged : public cpu::Criterion
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @param density_residual Max |ΔP| of this iteration.
     /// @param energy_residual |ΔE| of this iteration [eV].
@@ -92,11 +91,11 @@ class NddoConverged : public cpu::Criterion
 
     /// @brief Component identifier / stop reason.
     /// @return `"nddo_converged"`.
-    std::string name() const override { return "nddo_converged"; }
+    [[nodiscard]] std::string name() const override { return "nddo_converged"; }
 
     /// @brief Bind to `nddo::Phase::check`.
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::nddo::Phase::check, 0)};
     }
@@ -126,6 +125,4 @@ class NddoConverged : public cpu::Criterion
     double energy_tol_;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

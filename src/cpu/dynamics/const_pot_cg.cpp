@@ -14,11 +14,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -85,7 +81,7 @@ void ConstPotCG::launch(const LaunchContext& ctx)
     ChargePacker::forward(ctx);
 }
 
-void ConstPotCG::destroy(const DestroyContext&)
+void ConstPotCG::destroy(const DestroyContext& /*ctx*/)
 {
     // Release the matrix only; the last solution stays readable (see
     // ConstPotBO::destroy). build() re-collects the electrode sites.
@@ -185,7 +181,7 @@ void ConstPotCG::build_matrix_(const cpu::Frame& frame)
             {
                 for (int ny = -R; ny <= R; ++ny)
                 {
-                    double r;
+                    double r = 0.0;
                     if (R == 0)
                     {
                         r = min_image_r(box, x[ia] - x[ib], y[ia] - y[ib], z[ia] - z[ib]);
@@ -261,7 +257,7 @@ void ConstPotCG::build_rhs_(const cpu::Frame& frame)
             {
                 for (int ny = -R; ny <= R; ++ny)
                 {
-                    double r;
+                    double r = 0.0;
                     if (R == 0)
                     {
                         r = min_image_r(box, x[ia] - x[j], y[ia] - y[j], z[ia] - z[j]);
@@ -426,6 +422,4 @@ void ConstPotCG::write_charges_(cpu::Frame& frame) const
         q[elec_atoms_[a]] = static_cast<StorageReal>(Q_[a]);
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

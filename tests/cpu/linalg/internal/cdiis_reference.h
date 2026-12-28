@@ -16,7 +16,7 @@ using ATV::cpu::linalg::RealVector;
 using ATV::cpu::linalg::internal::DIISMixer;
 struct Step
 {
-    unsigned event, head, count, projected;
+    unsigned event{}, head{}, count{}, projected{};
     std::vector<unsigned> slots;
     std::vector<RealMatrix> p, f, errors, mixed, shifted, working;
     RealMatrix gram, coefficients, eigenvalues;
@@ -29,8 +29,8 @@ struct Step
 struct Record
 {
     std::string name, group;
-    unsigned depth, rollback, start, channels;
-    double damp, shift;
+    unsigned depth{}, rollback{}, start{}, channels{};
+    double damp{}, shift{};
     RealMatrix s, x;
     std::vector<Step> steps;
     void read(atv_test::Reference& in) { in(name, group, depth, rollback, start, channels, damp, shift, s, x, steps); }
@@ -75,7 +75,7 @@ inline Errors run(const Record& r)
         }
         if (i >= r.start && s.event != 2)
         {
-            const RealMatrix* prev = i ? &r.steps[i - 1].f[0] : nullptr;
+            const RealMatrix* prev = i ? r.steps[i - 1].f.data() : nullptr;
             if (r.channels == 1)
                 mixed[0] = d.step(s.f[0], errors[0], prev);
             else
@@ -106,7 +106,7 @@ inline Errors run(const Record& r)
             maximum.fock = std::max(maximum.fock, difference(working, s.working[k]));
         }
         if (static_cast<unsigned>(d.head()) != s.head || static_cast<unsigned>(d.size()) != s.count ||
-            d.projected() != bool(s.projected))
+            d.projected() != static_cast<bool>(s.projected))
             throw std::runtime_error("CDIIS source head/count/branch mismatch: " + r.name + " step " +
                                      std::to_string(i));
         if (std::vector<unsigned>(d.slots().begin(), d.slots().end()) != s.slots)

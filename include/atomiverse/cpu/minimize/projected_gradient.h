@@ -28,10 +28,10 @@ class ProjectedGradient final : public Optimizer
                                double tolerance = 1e-12, int projections = 32, int trials = 32);
     /// @brief Component identifier.
     /// @return Stable driver name.
-    std::string name() const override { return "projected_gradient"; }
+    [[nodiscard]] std::string name() const override { return "projected_gradient"; }
     /// @brief Search and post-evaluation stages.
     /// @return Bindings for Minimize.
-    std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
     /// @brief Resolve topology, reserve workspace and retract the initial state.
     /// @param ctx Run setup.
     void build(const BuildContext& ctx) override;
@@ -43,8 +43,8 @@ class ProjectedGradient final : public Optimizer
     void setup_output(const LaunchContext& ctx) override;
     struct Edge
     {
-        int i, j;
-        double target;
+        int i{}, j{};
+        double target{};
         Vec3 r;
         double diag = 0, lambda = 0, residual = 0, direction = 0, product = 0;
     };
@@ -73,12 +73,12 @@ class DistanceConverged final : public Criterion
     explicit DistanceConverged(double force, double tolerance = 1e-12);
     /// @brief Convergence requirement.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     /// @brief Driver stop reason.
     /// @return Stable identifier.
-    std::string name() const override { return "distance_converged"; }
+    [[nodiscard]] std::string name() const override { return "distance_converged"; }
     /// @brief Verdict-only criterion.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
     /// @brief Judge the published metrics.
     /// @param state Completed iteration.
     /// @return Converged when both bounds hold.

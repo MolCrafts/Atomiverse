@@ -13,11 +13,7 @@
 #include <span>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 struct PWResult;
 namespace internal
@@ -43,7 +39,7 @@ class RestrictedBands
     /// @brief Band energies of one k-point.
     /// @param point k-point index (0-based).
     /// @return The stored eigenvalues [Ha].
-    std::span<const AccReal> energies(std::size_t point) const { return energies_.at(point); }
+    [[nodiscard]] std::span<const AccReal> energies(std::size_t point) const { return energies_.at(point); }
 
     /// @brief Refine the restricted FD population after the bisection.
     /// @param spectrum Band energies [Ha].
@@ -65,16 +61,16 @@ class RestrictedBands
 
     /// @brief Occupations of every band in mesh order (k-major).
     /// @return Per-band occupations from the last fill() (no k weight).
-    std::span<const AccReal> occupations() const { return occupations_; }
+    [[nodiscard]] std::span<const AccReal> occupations() const { return occupations_; }
 
     /// @brief Occupations of one k-point's bands.
     /// @param point k-point index (0-based).
     /// @return Occupations from the last fill(), one per stored band.
-    std::span<const AccReal> occupation_row(std::size_t point) const;
+    [[nodiscard]] std::span<const AccReal> occupation_row(std::size_t point) const;
 
     /// @brief Weighted band energy Σ_k w_k Σ_b f_kb ε_kb of the last fill().
     /// @return Band energy [Ha].
-    AccReal band_energy_ha() const noexcept { return band_energy_ha_; }
+    [[nodiscard]] AccReal band_energy_ha() const noexcept { return band_energy_ha_; }
 
     /// @brief Write energy, Fermi level, occupied count and −TS to a result.
     /// @param result Destination (energies in Ry and Ha as PWResult defines).
@@ -90,6 +86,4 @@ class RestrictedBands
 };
 
 } // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

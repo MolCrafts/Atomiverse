@@ -11,11 +11,7 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Velocity Verlet with a per-step displacement (distance) cap.
@@ -48,13 +44,13 @@ class NVELimit : public cpu::Integrator, public cpu::TimestepProvider
     ///             Euclidean speed, i.e. `|v| <= xmax/dt`.
     NVELimit(double dt, double xmax);
 
-    std::string name() const override { return "nve_limit"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] std::string name() const override { return "nve_limit"; }
+    [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [run time units] (the constructor `dt`).
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
     /* role via Integrator base */
     /// @brief Write-set: velocity Verlet with a per-step displacement cap.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
@@ -68,6 +64,4 @@ class NVELimit : public cpu::Integrator, public cpu::TimestepProvider
     double xmax_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

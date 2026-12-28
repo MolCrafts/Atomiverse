@@ -32,13 +32,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Cartesian→spherical transform matrices for shells with l ≤ 4
@@ -53,7 +47,7 @@ class CartToSph
     /// @brief Coefficients of the common convention, (l+1)(l+2)/2 × (2l+1).
     /// @param l Angular momentum (0..4); throws std::out_of_range above.
     /// @return Coefficient matrix; s and p are identities [dimensionless].
-    const xt::xtensor<double, 2>& matrix(int l) const;
+    [[nodiscard]] const xt::xtensor<double, 2>& matrix(int l) const;
 
     /// @brief Engine-convention transform (unit-normalized Cartesian AOs),
     ///        (l+1)(l+2)/2 × (2l+1).
@@ -61,14 +55,11 @@ class CartToSph
     /// @return D(l)·matrix(l) — sandwiching the engine's Cartesian matrices
     ///         with this block yields the spherical-basis matrices
     ///         [dimensionless].
-    const xt::xtensor<double, 2>& block(int l) const;
+    [[nodiscard]] const xt::xtensor<double, 2>& block(int l) const;
 
   private:
     xt::xtensor<double, 2> matrix_[5];
     xt::xtensor<double, 2> block_[5];
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

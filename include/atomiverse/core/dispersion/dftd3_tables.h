@@ -9,11 +9,7 @@
 /// radii Pyykko & Atsumi, Chem. Eur. J. 15, 188 (2009).
 #pragma once
 
-namespace ATV
-{
-namespace dispersion
-{
-namespace tables
+namespace ATV::dispersion::tables
 {
 
 // AUTO-GENERATED element tables, 103 elements.
@@ -530,6 +526,4 @@ inline constexpr int kNC6RefSupported = 171;
 /// Elements covered by kC6RefSupported (atomic numbers).
 inline constexpr int kD3SupportedZ[] = {1, 8, 11, 17, 18, 30};
 
-} // namespace tables
-} // namespace dispersion
-} // namespace ATV
+} // namespace ATV::dispersion::tables

@@ -12,9 +12,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 BondHarmonic::BondHarmonic(std::vector<double> K, std::vector<double> r0) : K_(std::move(K)), r0_(std::move(r0))
@@ -163,7 +161,7 @@ void BondHarmonic::compute(const LaunchContext& ctx)
                     rsq = dx * dx + dy * dy + dz * dz;
                 }
                 const double k = K_[type];
-                double fpair;
+                double fpair = 0.0;
                 if (r0_[type] == 0)
                 {
                     // The Cartesian gradient exists even at coincidence.
@@ -212,5 +210,4 @@ void BondHarmonic::destroy(const DestroyContext& /*ctx*/)
     // Owned-tuple cache is owned by the cpu::Bond base; nothing to clear here.
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

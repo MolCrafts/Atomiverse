@@ -14,11 +14,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Berendsen thermostat — weak coupling to an external bath.
@@ -69,7 +65,7 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
   public:
     /// @brief Consume the enclosing integrator's timestep [fs].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double timestep) override
     {
         if (!std::isfinite(timestep) || timestep <= 0.0)
@@ -84,11 +80,11 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
     /// @throws std::invalid_argument on a non-positive argument.
     Berendsen(double T_start, double tau, double dt);
 
-    std::string name() const override { return "berendsen"; }
+    [[nodiscard]] std::string name() const override { return "berendsen"; }
 
     /// @brief Applied once per step, after the velocity-Verlet update — the
     ///        same slot `FixCSVR` occupies.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +100)};
     }
@@ -115,16 +111,16 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
     }
 
     /// @return Live thermostat setpoint [K] — for diagnostics / observers.
-    double T_target() const noexcept { return T_live_; }
+    [[nodiscard]] double T_target() const noexcept { return T_live_; }
 
     /// @brief Accumulated thermostat work \f$-\sum\Delta K\f$ [eV].
     ///        Bookkeeping, not a conserved quantity — see the class note.
-    double thermostat_energy() const noexcept { return thermostat_energy_; }
+    [[nodiscard]] double thermostat_energy() const noexcept { return thermostat_energy_; }
 
   private:
     /// @brief Interpolate the live setpoint for `step` (no-ramp default
     ///        returns `T_start_`), mirroring `FixCSVR::compute_temp_target`.
-    double compute_temp_target(std::int64_t step) const;
+    [[nodiscard]] double compute_temp_target(std::int64_t step) const;
 
     double T_start_;               ///< Ramp start / target temperature [K].
     double T_stop_;                ///< Ramp end temperature [K].
@@ -138,6 +134,4 @@ class Berendsen : public cpu::Thermostat, public cpu::TimestepConsumer
     double T_live_ = 0.0;     ///< Live setpoint [K], interpolated each step.
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

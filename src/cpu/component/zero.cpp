@@ -7,9 +7,7 @@
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 // ── ZeroForces ───────────────────────────────────────────────────
@@ -86,5 +84,4 @@ void ZeroStress::launch(const cpu::LaunchContext& ctx)
 
 void ZeroKinetic::launch(const cpu::LaunchContext& ctx) { ctx.frame.meta.get(kKinetic) = 0; }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

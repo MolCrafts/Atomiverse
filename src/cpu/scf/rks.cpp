@@ -8,11 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 RKS::RKS(BasisSet basis_in, xc::XCType xc_in, int charge_in)
@@ -56,6 +52,4 @@ void RKS::resolve_occupation(int n_electrons)
     n_beta_ = n_electrons / 2;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

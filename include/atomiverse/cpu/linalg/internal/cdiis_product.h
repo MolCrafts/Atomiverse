@@ -27,9 +27,9 @@ inline void cdiis_product(char ta, char tb, int m, int n, int k, const double* a
             const int height = std::max(1, std::min(128, 262144 / std::max(1, k) / cols));
             for (int row = row_begin; row < row_end; row += height)
                 gemm(ta, tb, std::min(height, row_end - row), cols, k, 1.0,
-                     a + (ta == 'N' ? std::size_t(row) : std::size_t(row) * lda), lda,
-                     b + (tb == 'N' ? std::size_t(col) * ldb : std::size_t(col)), ldb, 0.0,
-                     out + row + std::size_t(col) * ldc, ldc);
+                     a + (ta == 'N' ? static_cast<std::size_t>(row) : static_cast<std::size_t>(row) * lda), lda,
+                     b + (tb == 'N' ? static_cast<std::size_t>(col) * ldb : static_cast<std::size_t>(col)), ldb, 0.0,
+                     out + row + static_cast<std::size_t>(col) * ldc, ldc);
         }
     };
 #ifdef _OPENMP
@@ -39,7 +39,7 @@ inline void cdiis_product(char ta, char tb, int m, int n, int k, const double* a
         panels(0, m, 0, n);
         return;
     }
-    if (omp_get_max_threads() > 1 && double(m) * n * k >= 1048576)
+    if (omp_get_max_threads() > 1 && static_cast<double>(m) * n * k >= 1048576)
     {
 #pragma omp parallel
         {

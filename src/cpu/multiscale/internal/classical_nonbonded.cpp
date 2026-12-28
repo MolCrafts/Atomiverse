@@ -10,13 +10,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace multiscale
-{
-namespace internal
+namespace ATV::cpu::multiscale::internal
 {
 
 ClassicalNonbonded::ClassicalNonbonded(std::vector<LJTypeCoeff> lj, double cutoff, bool with_coulomb)
@@ -39,7 +33,7 @@ ClassicalNonbonded::ClassicalNonbonded(std::vector<LJTypeCoeff> lj, double cutof
         for (auto jt = std::next(it); jt != diag.end(); ++jt)
         {
             const auto k = key_(it->first, jt->first);
-            if (table_.count(k))
+            if (table_.contains(k))
                 continue;
             PairParam p;
             p.eps = std::sqrt(it->second.eps * jt->second.eps);
@@ -61,7 +55,7 @@ ClassicalNonbonded::PairParam ClassicalNonbonded::lookup_(int ti, int tj) const
 double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows, bool forces_requested, double qqrd2e,
                                   double force_sign) const
 {
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     if (n == 0)
         return 0.0;
 
@@ -145,7 +139,4 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows, bo
     return e;
 }
 
-} // namespace internal
-} // namespace multiscale
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::multiscale::internal

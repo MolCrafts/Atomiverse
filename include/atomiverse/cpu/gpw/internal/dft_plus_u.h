@@ -34,13 +34,7 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 /// @brief One AO: owning atom index and angular momentum ℓ.
@@ -516,7 +510,4 @@ inline void subtract_dftu_pulay_k(std::vector<linalg::CplxMatrix>& W_k, const st
     }
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

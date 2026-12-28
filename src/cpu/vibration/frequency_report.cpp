@@ -7,11 +7,7 @@
 #include <iomanip>
 #include <limits>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 void FrequencyReport::launch(const cpu::LaunchContext& ctx)
@@ -59,6 +55,4 @@ void FrequencyReport::launch(const cpu::LaunchContext& ctx)
     os << "# s_tot_hartree_per_K\t" << ws_->s_tot << '\n';
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

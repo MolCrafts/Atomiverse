@@ -25,9 +25,7 @@
 #include "atomiverse/cpu/longrange/fmm_operators.h"
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 /// @brief Adaptive octree FMM evaluator for open-boundary point charges.
@@ -43,8 +41,8 @@ class FmmTree
     /// @throws std::invalid_argument if order < 1 or max_per_leaf < 1.
     FmmTree(int order, int max_per_leaf);
 
-    int order() const { return order_; }
-    int max_per_leaf() const { return max_per_leaf_; }
+    [[nodiscard]] int order() const { return order_; }
+    [[nodiscard]] int max_per_leaf() const { return max_per_leaf_; }
 
     /// @brief Coulomb energy ½ Σ_i q_i Φ_i with self-terms excluded
     ///        [dimensionless; multiply by qqrd2e for eV].
@@ -63,23 +61,23 @@ class FmmTree
     void potentials(const std::vector<Vec3>& positions, const std::vector<AccReal>& charges, std::vector<AccReal>& out);
 
     /// @brief Number of nodes in the last-built tree (0 before first call).
-    int num_nodes() const { return static_cast<int>(nodes_.size()); }
+    [[nodiscard]] int num_nodes() const { return static_cast<int>(nodes_.size()); }
 
     /// @brief Interaction-list pairs from the last evaluation (src, dst node
     ///        indices). Exposed for unit tests of the well-separated criterion.
-    const std::vector<std::pair<int, int>>& interaction_list() const { return interactions_; }
+    [[nodiscard]] const std::vector<std::pair<int, int>>& interaction_list() const { return interactions_; }
 
     /// @brief Axis-aligned cell centre of node i (last tree).
-    Vec3 node_center(int i) const;
+    [[nodiscard]] Vec3 node_center(int i) const;
 
     /// @brief Half-width of node i's cubic cell (last tree) [length].
-    AccReal node_half_width(int i) const;
+    [[nodiscard]] AccReal node_half_width(int i) const;
 
     /// @brief True if node i is a leaf.
-    bool node_is_leaf(int i) const;
+    [[nodiscard]] bool node_is_leaf(int i) const;
 
     /// @brief Particle count stored on leaf i (0 for internal nodes).
-    int node_particle_count(int i) const;
+    [[nodiscard]] int node_particle_count(int i) const;
 
   private:
     struct Node
@@ -109,8 +107,8 @@ class FmmTree
 
     /// Neighbours: share a face/edge/corner or are the same cell (3³−1 = 26
     /// adjacent cells at the same level, plus self for near field).
-    bool adjacent(int a, int b) const;
-    bool well_separated(int a, int b) const;
+    [[nodiscard]] bool adjacent(int a, int b) const;
+    [[nodiscard]] bool well_separated(int a, int b) const;
 
     int order_;
     int max_per_leaf_;
@@ -121,5 +119,4 @@ class FmmTree
     std::vector<std::pair<int, int>> interactions_;
 };
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

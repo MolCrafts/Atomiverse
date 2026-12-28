@@ -14,9 +14,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
@@ -65,7 +63,7 @@ class ConstraintProvider
     /// @param ctx Execution context (decomposition, MPI size).
     /// @param frame The bound system state.
     /// @return Count of independent scalar constraints (e.g. 3 per rigid water).
-    virtual int n_constraints(const cpu::Context& ctx, const cpu::Frame& frame) const = 0;
+    [[nodiscard]] virtual int n_constraints(const cpu::Context& ctx, const cpu::Frame& frame) const = 0;
 
     /// @brief Add this rank's constraints to `by_type`, keyed by the
     ///        force-field type (`kAtom_type`) of the atom that owns each
@@ -85,8 +83,7 @@ class ConstraintProvider
 
     /// @brief Atoms of zero mass whose positions this component sets.
     /// @return Global count; 0 for a constraint between atoms with mass.
-    virtual int n_massless_sites() const { return 0; }
+    [[nodiscard]] virtual int n_massless_sites() const { return 0; }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

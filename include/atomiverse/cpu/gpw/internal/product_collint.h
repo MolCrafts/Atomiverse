@@ -15,13 +15,7 @@
 
 #include "atomiverse/cpu/gpw/internal/multigrid.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 /// Upper root of |c| r^l exp(-alpha r²) = eps, or zero below threshold.
@@ -86,7 +80,4 @@ inline bool collint_geom_less(const GridProduct& a, const GridProduct& b)
     return false;
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

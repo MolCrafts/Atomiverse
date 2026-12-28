@@ -50,9 +50,7 @@
 #include "atomiverse/cpu/communication/schema_mpi.h"
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 namespace
 {
@@ -149,7 +147,7 @@ KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, 
 KSpacePPPM::~KSpacePPPM() { release_storage(); }
 
 KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
-    : KSpace(std::move(other)), sites_(std::move(other.sites_)), oxygen_(other.oxygen_), hydrogen_(other.hydrogen_),
+    : KSpace(other), sites_(std::move(other.sites_)), oxygen_(other.oxygen_), hydrogen_(other.hydrogen_),
       isolated_(other.isolated_), b_(other.b_), alpha_(other.alpha_), spacing_(other.spacing_), order_(other.order_),
       fft_ranks_requested_(other.fft_ranks_requested_), part_skin_(other.part_skin_),
       box_identity_(other.box_identity_), cell_revision_(other.cell_revision_), have_grid_(other.have_grid_),
@@ -1366,7 +1364,7 @@ void KSpacePPPM::release_storage() noexcept
     part_skin_ = -1.0;
 }
 
-void KSpacePPPM::destroy(const DestroyContext&) { release_storage(); }
+void KSpacePPPM::destroy(const DestroyContext& /*ctx*/) { release_storage(); }
 
 std::size_t KSpacePPPM::memory_bytes() const
 {
@@ -1384,5 +1382,4 @@ std::size_t KSpacePPPM::memory_bytes() const
     return b;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

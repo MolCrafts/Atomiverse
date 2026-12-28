@@ -12,9 +12,7 @@
 
 #include "atomiverse/cpu/frame/box.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 template <class B>
@@ -30,5 +28,4 @@ inline void Box::min_image_batch(B& bdx, B& bdy, B& bdz) const noexcept
         bdz -= v_lz * xsimd::nearbyint(bdz / v_lz);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

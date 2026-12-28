@@ -43,15 +43,19 @@ struct OneAtomSystem
         const double norm = std::pow(2.0 * alpha / kPi, 0.75);
         storage = {alpha, norm};
         shells = std::make_shared<std::vector<Shell>>();
-        shells->push_back(Shell{1, &storage[0], &storage[1], {center_bohr[0], center_bohr[1], center_bohr[2]}, 0, 0});
-        cpu::linalg::RealMatrix C = xt::ones<double>({std::size_t(1), std::size_t(1)});
-        cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(1)});
-        cpu::linalg::RealVector occ = xt::ones<double>({std::size_t(1)});
+        shells->push_back(
+            Shell{1, storage.data(), &storage[1], {center_bohr[0], center_bohr[1], center_bohr[2]}, 0, 0});
+        cpu::linalg::RealMatrix C = xt::ones<double>({static_cast<std::size_t>(1), static_cast<std::size_t>(1)});
+        cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(1)});
+        cpu::linalg::RealVector occ = xt::ones<double>({static_cast<std::size_t>(1)});
         det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
         ready = std::make_shared<bool>(true);
     }
 
-    MeanFieldOutputs handle() const { return {det, shells, ready, std::make_shared<const xt::xtensor<double, 2>>()}; }
+    [[nodiscard]] MeanFieldOutputs handle() const
+    {
+        return {det, shells, ready, std::make_shared<const xt::xtensor<double, 2>>()};
+    }
 };
 
 cpu::Frame one_atom_frame(double x_ang, double y_ang, double z_ang, int z)

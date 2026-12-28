@@ -14,9 +14,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Packer for per-atom charge [e]. Ignores `pbc_flag` / `pbc`.
@@ -33,7 +31,7 @@ class ChargePacker : public ForwardPacker
 
     /// @brief One double per atom (charge [e]).
     /// @return 1.
-    int comm_forward() const override { return 1; }
+    [[nodiscard]] int comm_forward() const override { return 1; }
 
     /// @brief Pack owner charges [e]; PBC arguments are ignored.
     /// @param n Number of local rows in `list` [dimensionless].
@@ -79,5 +77,4 @@ class ChargePacker : public ForwardPacker
     StorageReal* q_; ///< kAtom_charge [e]; capacity is fixed for the pass
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -19,11 +19,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -227,7 +223,7 @@ void ConstPotBO::launch(const LaunchContext& ctx)
         aspc_.record(aspc_record_);
 }
 
-void ConstPotBO::destroy(const DestroyContext&)
+void ConstPotBO::destroy(const DestroyContext& /*ctx*/)
 {
     // Release the dense workspace only. The last solution (sites, charges,
     // potentials) stays readable through the accessors after the driver
@@ -421,7 +417,7 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
         cholesky_factor(m, A_work_);
     }
     // Cache U = A^-1 D and the factor of S = D^T U for this geometry.
-    const int n = constrained_.empty() ? int(electroneutrality) : static_cast<int>(constrained_.size());
+    const int n = constrained_.empty() ? static_cast<int>(electroneutrality) : static_cast<int>(constrained_.size());
     if (constrained_.empty())
         std::fill(column_.begin(), column_.end(), electroneutrality ? 0 : -1);
     schur_.assign(static_cast<std::size_t>(n) * n, 0.0);
@@ -678,6 +674,4 @@ double ConstPotBO::matrix_condition() const
     return amax / amin;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

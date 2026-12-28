@@ -21,13 +21,7 @@
 
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Uniform external electric field in the core Hamiltonian.
@@ -67,7 +61,4 @@ class ExternalField
     std::array<double, 3> origin_{}; ///< Nuclear-charge center [Bohr].
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

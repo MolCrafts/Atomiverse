@@ -25,11 +25,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Mass-zero constrained (SHAKE-like) constant-potential charges.
@@ -42,8 +38,8 @@ class ConstPotMaZe : public cpu::Component
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @param eta Gaussian charge width \(\eta\) [1/Å] for electrode sites.
     explicit ConstPotMaZe(double eta);
 
@@ -53,12 +49,12 @@ class ConstPotMaZe : public cpu::Component
     ConstPotMaZe& add_electrode(int type, double psi) &;
     ConstPotMaZe add_electrode(int type, double psi) &&;
 
-    std::string name() const override { return "const_pot_maze"; }
+    [[nodiscard]] std::string name() const override { return "const_pot_maze"; }
 
     /// @brief Declares the mid-step charge rewrite (owned ConstPotBO writes).
-    bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::pre_force, -50)};
     }
@@ -68,23 +64,23 @@ class ConstPotMaZe : public cpu::Component
     void launch(const LaunchContext& ctx) override;
     /// @brief Electrode sites are re-resolved by tag after atom sorting.
     /// @return true.
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Underlying BO solver (electrode registration, eta, images…).
     ConstPotBO& solver() { return bo_; }
-    const ConstPotBO& solver() const { return bo_; }
+    [[nodiscard]] const ConstPotBO& solver() const { return bo_; }
 
     /// @brief Max \(|Q_i(t)-Q_i(t-1)|\) after last launch [e].
-    double max_dQ() const { return max_dQ_; }
+    [[nodiscard]] double max_dQ() const { return max_dQ_; }
 
     /// @brief \(\lVert\sigma\rVert_\infty\) of the constant-potential
     ///        constraint after the last symplectic launch [V].
-    double constraint_residual() const { return constraint_residual_; }
+    [[nodiscard]] double constraint_residual() const { return constraint_residual_; }
 
     /// @brief Constraint-CG iterations on the last symplectic launch.
     /// @return 0 when the Verlet guess already satisfied the constraint.
-    int last_maze_iters() const { return last_maze_iters_; }
+    [[nodiscard]] int last_maze_iters() const { return last_maze_iters_; }
 
     /// @brief Drop the charge history — the next launch bootstraps cold.
     void clear_history();
@@ -120,6 +116,4 @@ class ConstPotMaZe : public cpu::Component
     void ensure_u_();
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

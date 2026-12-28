@@ -4,13 +4,7 @@
 /// The occupied ANO-RCC columns are in minao_data.cpp.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace minao
+namespace ATV::cpu::scf::minao
 {
 
 /// @brief One contracted shell (single l, possibly multiple contraction columns).
@@ -42,7 +36,4 @@ const ElementBasis* element_basis(int Z);
 /// @return True when the element has an entry.
 inline bool has_minao(int Z) { return element_basis(Z) != nullptr; }
 
-} // namespace minao
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::minao

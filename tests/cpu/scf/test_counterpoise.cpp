@@ -22,9 +22,9 @@ struct Probe
         if (iterations() == -fail)
             throw std::runtime_error("probe");
     }
-    int iterations() const { return static_cast<int>(ghosts.size()); }
-    bool converged() const { return iterations() != fail; }
-    double energy() const
+    [[nodiscard]] int iterations() const { return static_cast<int>(ghosts.size()); }
+    [[nodiscard]] bool converged() const { return iterations() != fail; }
+    [[nodiscard]] double energy() const
     {
         constexpr double e[]{-12, -5, -4, -6, -4.5};
         return e[iterations() - 1];

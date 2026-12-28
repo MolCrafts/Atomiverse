@@ -11,7 +11,7 @@ namespace gaussian_density_cpu_fixture
 struct Record
 {
     std::string name;
-    int n, ma, mb;
+    int n{}, ma{}, mb{};
     std::vector<double> ca, fa, cb, fb, pa, pb, total;
     void read(atv_test::Reference& in) { in(name, n, ma, mb, ca, fa, cb, fb, pa, pb, total); }
 };
@@ -21,7 +21,7 @@ using ATV::cpu::scf::RealVector;
 using ATV::cpu::scf::SlaterDeterminant;
 inline RealMatrix matrix(const std::vector<double>& v, int n, int m)
 {
-    RealMatrix c = RealMatrix::from_shape({std::size_t(n), std::size_t(m)});
+    RealMatrix c = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(m)});
     std::copy(v.begin(), v.end(), c.data());
     return c;
 }
@@ -39,7 +39,7 @@ inline SlaterDeterminant determinant(const Record& r)
         fb(i) = r.fb[i];
         nb += r.fb[i];
     }
-    return SlaterDeterminant(matrix(r.ca, r.n, r.ma), xt::zeros<double>({r.ma}), fa, int(std::lround(na)),
-                             matrix(r.cb, r.n, r.mb), xt::zeros<double>({r.mb}), fb, int(std::lround(nb)));
+    return SlaterDeterminant(matrix(r.ca, r.n, r.ma), xt::zeros<double>({r.ma}), fa, static_cast<int>(std::lround(na)),
+                             matrix(r.cb, r.n, r.mb), xt::zeros<double>({r.mb}), fb, static_cast<int>(std::lround(nb)));
 }
 } // namespace gaussian_density_cpu_fixture

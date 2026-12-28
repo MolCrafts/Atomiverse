@@ -84,9 +84,9 @@ class DestroyCounter : public cpu::Component
 {
   public:
     explicit DestroyCounter(int& destroys) : destroys_(destroys) {}
-    std::string name() const override { return "destroy_counter"; }
-    void launch(const cpu::LaunchContext&) override {}
-    void destroy(const cpu::DestroyContext&) override { ++destroys_; }
+    [[nodiscard]] std::string name() const override { return "destroy_counter"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys_; }
 
   private:
     int& destroys_;
@@ -165,7 +165,7 @@ TEST(Component, RequiresFullFrameMatchesTheClass)
 
 TEST(Component, ProfileCategoryMatchesTheBaseClass)
 {
-    const auto category = []<class Base>() { return ProbeStub<Base>{}.profile_category(); };
+    const auto category = []<class Base> { return ProbeStub<Base>{}.profile_category(); };
     using enum ProfileCategory;
     EXPECT_EQ(category.operator()<cpu::Component>(), other);
     EXPECT_EQ(category.operator()<cpu::Potential>(), pair);

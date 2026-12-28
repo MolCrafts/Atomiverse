@@ -11,9 +11,9 @@ class EomEa
     using Vector = std::vector<double>;
     EomEa(const xt::xtensor<double, 4>& eri, const xt::xtensor<double, 2>& singles,
           const xt::xtensor<double, 4>& doubles, const xt::xtensor<double, 1>& eps);
-    Vector apply(const Vector& x) const;
-    EOMEACCSDResult solve(int roots) const;
-    const Vector& diagonal() const { return diag; }
+    [[nodiscard]] Vector apply(const Vector& x) const;
+    [[nodiscard]] EOMEACCSDResult solve(int roots) const;
+    [[nodiscard]] const Vector& diagonal() const { return diag; }
 
   private:
     int o, v;

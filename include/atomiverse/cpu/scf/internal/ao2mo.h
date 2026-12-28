@@ -10,11 +10,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace internal
@@ -47,6 +43,4 @@ double coefficient_norm_squared(const xt::xtensor<double, 2>& C);
 /// @brief Transform the AO core Hamiltonian to the MO basis.
 xt::xtensor<double, 2> mo_hcore(const xt::xtensor<double, 2>& Hcore, const xt::xtensor<double, 2>& C, int n_mo);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -27,11 +27,7 @@
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/tdhf.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Singlet BSE@G0W0 excitation spectrum of a closed-shell RHF reference.
@@ -71,12 +67,10 @@ class BSE
     ///         non-restricted reference, or when G0W0 / BSE is ill-conditioned.
     /// @throws std::invalid_argument when `n_states` is out of range or the
     ///         system has no virtual orbitals.
-    BSEResult solve(int n_states = 1, bool tda = false) const;
+    [[nodiscard]] BSEResult solve(int n_states = 1, bool tda = false) const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

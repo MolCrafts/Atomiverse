@@ -22,11 +22,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Unrestricted Hartree–Fock with Monkhorst–Pack k-point sampling.
@@ -73,7 +69,7 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     ~KUHF() override;
 
     /// @brief Move. Stage pointers address a heap loop and stay valid.
-    KUHF(KUHF&&) noexcept;
+    KUHF(KUHF&& /*other*/) noexcept;
     KUHF& operator=(KUHF&&) = delete;
     KUHF(const KUHF&) = delete;
     KUHF& operator=(const KUHF&) = delete;
@@ -154,6 +150,4 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     int iterations_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

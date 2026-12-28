@@ -19,11 +19,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Charge equilibration minimizing
@@ -51,10 +47,10 @@ class QEq : public cpu::Component
   public:
     /// @brief Time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
-    bool requires_full_frame() const override { return true; }
-    bool requires_tag_index() const override { return true; }
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr GhostField fields[]{
             GhostField::read_stable(kAtom_tag, "QEq"), GhostField::read_each_step(kAtom_x, "QEq"),
@@ -88,13 +84,13 @@ class QEq : public cpu::Component
     QEq& set_type(int type, double chi, double eta) &;
     QEq set_type(int type, double chi, double eta) &&;
 
-    std::string name() const override { return "qeq"; }
+    [[nodiscard]] std::string name() const override { return "qeq"; }
 
     /// @brief QEq rewrites owned `kAtom_charge` at `pre_force`, then posts
     ///        `ChargePacker` through `ctx.md.comm->forward_comm`.
-    bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         // Before pair/kspace force components so they see equilibrated
         // charges; same slot as the const-potential electrode solvers.
@@ -107,21 +103,21 @@ class QEq : public cpu::Component
     void destroy(const DestroyContext& ctx) override;
 
     /// @brief Equilibrated charges [charge] in frame-row order (last solve).
-    const std::vector<double>& charges() const { return q_; }
+    [[nodiscard]] const std::vector<double>& charges() const { return q_; }
 
     /// @brief QEq objective \(\sum\chi q + \tfrac12 q^{\mathsf T}Hq\) at the
     ///        last solve [energy] (the run's energy unit).
-    double qeq_energy() const { return energy_; }
+    [[nodiscard]] double qeq_energy() const { return energy_; }
 
     /// @brief \(\sum_i q_i\) after the last solve [charge] (equals `qtot`).
-    double net_charge() const;
+    [[nodiscard]] double net_charge() const;
 
     /// @brief PCG updates per right-hand side in the last solve.
     /// @return Counts for −χ and −1, both zero for a direct solve.
-    std::array<int, 2> pcg_iterations() const { return iterations_; }
+    [[nodiscard]] std::array<int, 2> pcg_iterations() const { return iterations_; }
 
     /// @brief Number of atoms in the last solve.
-    int n_solved() const { return static_cast<int>(q_.size()); }
+    [[nodiscard]] int n_solved() const { return static_cast<int>(q_.size()); }
 
     // ── Public parameters (mutable after construction) ───────────────
     double cutoff = 10.0; ///< Coupling cutoff [length].
@@ -166,6 +162,4 @@ class QEq : public cpu::Component
     void write_(cpu::Frame& frame, units::Conversion restore = {});
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

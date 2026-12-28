@@ -20,8 +20,8 @@ class ForceArgumentRevision
 
     // A borrowed fix keeps its cache identity across assignment. Compare the
     // incoming arguments with this object's last observation on the next run.
-    ForceArgumentRevision& operator=(const ForceArgumentRevision&) noexcept { return *this; }
-    ForceArgumentRevision& operator=(ForceArgumentRevision&&) noexcept { return *this; }
+    ForceArgumentRevision& operator=(const ForceArgumentRevision& /*unused*/) noexcept { return *this; }
+    ForceArgumentRevision& operator=(ForceArgumentRevision&& /*unused*/) noexcept { return *this; }
 
     std::uint64_t observe(double x, double y, double z, int type = 0) noexcept
     {

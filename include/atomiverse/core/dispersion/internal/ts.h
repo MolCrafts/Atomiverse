@@ -10,7 +10,7 @@ struct TsAtom
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        TsAtom scaled(double v) const
+        [[nodiscard]] TsAtom scaled(double v) const
     {
         return {alpha * v, c6 * v * v, radius * std::cbrt(v)};
     }
@@ -18,7 +18,7 @@ struct TsAtom
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        constexpr double combine(TsAtom b) const
+        [[nodiscard]] constexpr double combine(TsAtom b) const
     {
         return 2 * c6 * b.c6 / (c6 * b.alpha / alpha + b.c6 * alpha / b.alpha);
     }
@@ -35,7 +35,7 @@ struct TsPair
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        Term evaluate(double r, double va, double vb, double ra, double rb) const
+        [[nodiscard]] Term evaluate(double r, double va, double vb, double ra, double rb) const
     {
         const double sum = ra + rb, t = r / (sr * sum), f = 1 / (1 + std::exp(d * (1 - t)));
         const double r3 = r * r * r, e = -free_c6 * va * vb * f / (r3 * r3);

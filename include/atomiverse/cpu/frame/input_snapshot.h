@@ -70,7 +70,7 @@ class FrameInputSnapshot
     }
 
     template <class Select>
-    InputChange changes(const Frame& frame, Select select) const
+    [[nodiscard]] InputChange changes(const Frame& frame, Select select) const
     {
         if (!valid_)
             return InputChange::None;

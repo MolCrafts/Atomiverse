@@ -132,7 +132,7 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first, const 
     // The first index of the CASCI intermediate still needs the core rotation.
     using linalg::internal::gemm;
     const Matrix canonical = xt::linalg::dot(coefficients, rotation);
-    auto g = xt::xtensor<double, 4>::from_shape({n, virt, n, virt});
+    auto g = xt::empty<double>({n, virt, n, virt});
     std::vector<double> half(ao * virt), block(ao * n * virt), work(g.size());
     for (int i = 0; i < virt; ++i)
     {

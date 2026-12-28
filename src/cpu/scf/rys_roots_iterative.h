@@ -24,13 +24,7 @@
 /// @see rys_roots.cpp for the closed-form nroots-1..5 dispatcher.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace native
+namespace ATV::cpu::scf::native
 {
 
 /// @brief Largest Rys order handled by the iterative finder.
@@ -61,7 +55,4 @@ constexpr int kIterativeRysMaxRoots = 9;
 ///         treats a non-zero return as fatal).
 int rys_roots_iterative(int nroots, double x, double* u, double* w);
 
-} // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::native

@@ -42,13 +42,7 @@
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief CPHF linear-response solve for all 3N nuclear perturbations plus
@@ -90,7 +84,7 @@ class CphfPack
     ///        σ₊, no reimplementation (`oh.sigma_plus(v, Channel::singlet)`).
     /// @param v Trial vector, length n_ov (dimensionless amplitudes).
     /// @return ¹(A+B)·v [Hartree].
-    RealVector apply_lhs(const RealVector& v) const;
+    [[nodiscard]] RealVector apply_lhs(const RealVector& v) const;
 
     /// @brief Solve ¹(A+B) U^x = −B^x for every nuclear coordinate x
     ///        (3·n_atoms right-hand sides).
@@ -101,30 +95,30 @@ class CphfPack
 
     /// @brief CPHF right-hand sides B^x [3·n_atoms, n_ov] [Hartree/Bohr],
     ///        composite column index a·n_occ + i.
-    const xt::xtensor<double, 2>& rhs() const { return B_; }
+    [[nodiscard]] const xt::xtensor<double, 2>& rhs() const { return B_; }
 
     /// @brief Occ-virt responses U^x [3·n_atoms, n_ov] (dimensionless).
     /// @pre `solve()` has run.
-    const xt::xtensor<double, 2>& response() const { return U_; }
+    [[nodiscard]] const xt::xtensor<double, 2>& response() const { return U_; }
 
     /// @brief Number of right-hand sides solved by the iterative (PCG) path
     ///        (0 for the dense path). The per-solve CG iteration total is no
     ///        longer tracked: the shared `linalg::solve_pcg` returns only the
     ///        solution, so this counts the iteratively-solved perturbations.
-    int iterations() const { return iterations_; }
+    [[nodiscard]] int iterations() const { return iterations_; }
 
     /// @brief AO density-matrix response ∂P/∂x for one nuclear coordinate
     ///        (dimensionless) — the convention-free response observable
     ///        (FD-checkable against the converged density).
     /// @param x Coordinate index 3·atom + axis.
     /// @pre `solve()` has run.
-    RealMatrix density_response(int x) const;
+    [[nodiscard]] RealMatrix density_response(int x) const;
 
     /// @brief Contract an AO potential with all nuclear density derivatives
     ///        using one adjoint solve, independent of solve().
     /// @param potential AO energy derivative with respect to P [Hartree].
     /// @return Gradient contribution [atoms, 3] in Hartree/Bohr.
-    RealMatrix contract_density_response(const RealMatrix& potential) const;
+    [[nodiscard]] RealMatrix contract_density_response(const RealMatrix& potential) const;
 
     /// @brief Assemble the analytic Hessian E^{xy} [Hartree/Bohr²],
     ///        shape [3N, 3N], symmetrized. Computes the skeleton
@@ -132,12 +126,12 @@ class CphfPack
     ///        the two-electron direct contraction, V_nuc^{xy}, −Tr[W S^{xy}])
     ///        and adds the CPHF response coupling.
     /// @pre `solve()` has run.
-    xt::xtensor<double, 2> hessian() const;
+    [[nodiscard]] xt::xtensor<double, 2> hessian() const;
 
   private:
     /// @brief Fock response for one perturbation: F^{(x)} + G[P^x]
     ///        [Hartree/Bohr] (G = Coulomb − ½ exchange over `eri_`).
-    RealMatrix fock_response_(int x, const RealMatrix& Py) const;
+    [[nodiscard]] RealMatrix fock_response_(int x, const RealMatrix& Py) const;
 
     const SlaterDeterminant& det_;        ///< Converged reference (borrowed).
     const OrbitalHessian& oh_;            ///< Shared σ-vector kernel (borrowed).
@@ -165,7 +159,4 @@ class CphfPack
     int iterations_ = 0;          ///< RHS solved by the iterative PCG path.
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

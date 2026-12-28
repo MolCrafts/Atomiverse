@@ -18,11 +18,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Classical polarization density \(\mathbf{P}=V^{-1}\sum q\mathbf{r}^{u}\).
@@ -36,10 +32,10 @@ class ClassicalPolarization : public Observer
 
     /// @brief Component identifier.
     /// @return `"classical_polarization"`.
-    std::string name() const override { return "classical_polarization"; }
+    [[nodiscard]] std::string name() const override { return "classical_polarization"; }
 
     /// @brief Default phase: end of MD step.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +50)};
     }
@@ -49,23 +45,21 @@ class ClassicalPolarization : public Observer
     void launch(const LaunchContext& ctx) override;
 
     /// @brief \(P_x\) from last launch [e/Å²].
-    double Px() const noexcept { return P_[0]; }
+    [[nodiscard]] double Px() const noexcept { return P_[0]; }
     /// @brief \(P_y\) from last launch [e/Å²].
-    double Py() const noexcept { return P_[1]; }
+    [[nodiscard]] double Py() const noexcept { return P_[1]; }
     /// @brief \(P_z\) from last launch [e/Å²].
-    double Pz() const noexcept { return P_[2]; }
+    [[nodiscard]] double Pz() const noexcept { return P_[2]; }
     /// @brief Full polarization vector from last launch [e/Å²].
-    std::array<double, 3> P() const noexcept { return P_; }
+    [[nodiscard]] std::array<double, 3> P() const noexcept { return P_; }
 
     /// @brief Total dipole \(\boldsymbol{\mu}=\sum q\mathbf{r}^{u}\) [e·Å]
     ///        before dividing by volume.
-    std::array<double, 3> dipole() const noexcept { return mu_; }
+    [[nodiscard]] std::array<double, 3> dipole() const noexcept { return mu_; }
 
   private:
     std::array<double, 3> P_{{0.0, 0.0, 0.0}};
     std::array<double, 3> mu_{{0.0, 0.0, 0.0}};
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

@@ -21,9 +21,7 @@
 #include <utility>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 namespace
 {
@@ -146,5 +144,4 @@ void internal::write_back(const Frame& src, molrs::FrameRef& dst, bool restore_o
         molrs::frame_set_meta(dst, std::move(entry));
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

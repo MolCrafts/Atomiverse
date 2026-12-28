@@ -14,9 +14,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 void CapacitanceChargeFluctuation::launch(const LaunchContext& ctx)
@@ -93,5 +91,4 @@ void CapacitanceChargeFluctuation::launch(const LaunchContext& ctx)
         f.meta.get(kElectrodeCharge) = pack;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

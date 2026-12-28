@@ -138,7 +138,7 @@ std::vector<double> internal::mulliken_ao(const IntegralView& pack, const scf::S
         for (int col = 0; col < n; col += tile)
         {
             const int width = std::min(tile, n - col);
-            const double* overlap = pack.S.data() + std::size_t(row) * n + col;
+            const double* overlap = pack.S.data() + static_cast<std::size_t>(row) * n + col;
             bool nonzero = false;
             for (int i = 0; i < height && !nonzero; ++i)
                 for (int j = 0; j < width; ++j)

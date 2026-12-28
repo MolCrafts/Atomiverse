@@ -10,7 +10,7 @@ namespace ATV::cpu::minimizer::internal
 struct BasinAcceptance final : OutcomePolicy
 {
     explicit BasinAcceptance(double temperature) : temperature(temperature) {}
-    const char* name() const override { return "basin_metropolis"; }
+    [[nodiscard]] const char* name() const override { return "basin_metropolis"; }
     void on_start(const LoopState& state) override;
     Outcome after_stages(const LoopState& state) override;
 

@@ -6,9 +6,7 @@
 
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 Thermo::Thermo(int freq, std::vector<std::string> keywords)
@@ -77,5 +75,4 @@ void Thermo::print_(const cpu::LaunchContext& ctx, BigInt step, bool header)
     ATV_INFO("{}", style_.line(sample));
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

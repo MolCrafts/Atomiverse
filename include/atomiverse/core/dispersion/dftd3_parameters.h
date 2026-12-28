@@ -23,9 +23,7 @@
 #include <array>
 #include <vector>
 
-namespace ATV
-{
-namespace dispersion
+namespace ATV::dispersion
 {
 
 /// @brief Largest atomic number supported by the D3 tables.
@@ -68,5 +66,4 @@ struct D3Params
     static bool supports_element(int z);
 };
 
-} // namespace dispersion
-} // namespace ATV
+} // namespace ATV::dispersion

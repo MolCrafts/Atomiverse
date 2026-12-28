@@ -2,13 +2,7 @@
 /// @brief Assemble V_eff(G) = V_loc + V_H + V_xc, then FFT to real-space V_eff(r).
 #include "atomiverse/cpu/planewave/internal/veff_builder.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 void VeffBuilder::prepare(const PWWorkspace& ws)
@@ -34,7 +28,7 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands)
         if (static_cast<std::size_t>(nc) > vg_.size())
             throw std::logic_error("PW: prepare VeffBuilder for the band grid");
         int nx = grid.fft_nx, ny = grid.fft_ny, nz = grid.fft_nz;
-        auto& gv = *ws.gvec;
+        const auto& gv = *ws.gvec;
 
         // Pad V_eff(G) to half-complex FFT grid
         auto* vg = vg_.data();
@@ -47,8 +41,8 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands)
             const int idx = half_complex_index(gv.h[ig], gv.k[ig], gv.l[ig], nx, ny, nz, conj);
             if (idx >= 0 && idx < nc)
             {
-                vg[idx][0] = static_cast<double>(ws.V_eff_G[ig].real());
-                vg[idx][1] = static_cast<double>(conj ? -ws.V_eff_G[ig].imag() : ws.V_eff_G[ig].imag());
+                vg[idx][0] = ws.V_eff_G[ig].real();
+                vg[idx][1] = (conj ? -ws.V_eff_G[ig].imag() : ws.V_eff_G[ig].imag());
             }
         }
 
@@ -62,7 +56,4 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands)
     }
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

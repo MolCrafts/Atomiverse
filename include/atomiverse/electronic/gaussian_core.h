@@ -50,11 +50,12 @@ class Model
 {
     std::vector<Pair> pairs_;
     TailBounds tail_;
-    friend Model make_model(const std::vector<Site>&, const std::array<double, 3>&, bool);
+    friend Model make_model(const std::vector<Site>& /*sites*/, const std::array<double, 3>& /*cell*/,
+                            bool /*periodic*/);
 
   public:
-    const std::vector<Pair>& pairs() const { return pairs_; }
-    TailBounds tail_bounds() const { return tail_; }
+    [[nodiscard]] const std::vector<Pair>& pairs() const { return pairs_; }
+    [[nodiscard]] TailBounds tail_bounds() const { return tail_; }
 };
 
 namespace detail

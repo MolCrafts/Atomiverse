@@ -21,11 +21,7 @@
 #include "atomiverse/cpu/dynamics/gauss_thermostat.h"
 #include "atomiverse/cpu/dynamics/internal/gauss_constraint.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Six-value Gear predictor–corrector on the first-order equations of
@@ -106,14 +102,14 @@ class GearPC : public cpu::Integrator, public cpu::TimestepProvider, public cpu:
     /// @param thermostat Target \(T_0\) and feedback constant `Q`.
     GearPC(double dt_fs, ConfigurationalThermostat thermostat);
 
-    std::string name() const override { return "gear_pc"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
-    double timestep() const override { return dt_; }
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "gear_pc"; }
+    [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] double timestep() const override { return dt_; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     CurvatureConsumer* as_curvature_consumer() override { return configurational_ ? this : nullptr; }
     void set_curvature_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives) override;
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
@@ -129,17 +125,17 @@ class GearPC : public cpu::Integrator, public cpu::TimestepProvider, public cpu:
 
     /// @brief Relative correction \(|K_w/K_0 - 1|\) the last Gaussian
     ///        projection removed (0 without a Gaussian thermostat).
-    double constraint_drift() const { return drift_; }
+    [[nodiscard]] double constraint_drift() const { return drift_; }
 
     /// @brief Gaussian multiplier \(\alpha\) [1/time] at the last corrector.
-    double gauss_multiplier() const { return alpha_; }
+    [[nodiscard]] double gauss_multiplier() const { return alpha_; }
 
     /// @brief Configurational thermostat variable \(\xi\)
     ///        [length²/(energy·time)] after the last corrector.
-    double xi() const { return xi_[0]; }
+    [[nodiscard]] double xi() const { return xi_[0]; }
 
     /// @brief \(T_{C1}\) [K] at the last evaluated (predicted) state.
-    double configurational_temperature() const { return t_c1_; }
+    [[nodiscard]] double configurational_temperature() const { return t_c1_; }
 
   private:
     void start_(const cpu::LaunchContext& ctx);
@@ -174,6 +170,4 @@ class GearPC : public cpu::Integrator, public cpu::TimestepProvider, public cpu:
     double alpha_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

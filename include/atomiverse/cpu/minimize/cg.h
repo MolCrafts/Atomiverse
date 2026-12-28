@@ -34,11 +34,7 @@
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/line_search.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Nonlinear conjugate-gradient Optimizer.
@@ -69,10 +65,10 @@ class CG : public cpu::Optimizer
     CG& line_search(LineSearchMode mode = LineSearchMode::StrongWolfe, double c1 = 1e-4, double c2 = 0.1,
                     double max_step = 0.2, double min_alpha = 1e-8);
 
-    std::string name() const override { return "cg"; }
+    [[nodiscard]] std::string name() const override { return "cg"; }
     /* role via Optimizer base */
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
@@ -82,8 +78,8 @@ class CG : public cpu::Optimizer
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
 
-    double max_force() const { return max_force_; }
-    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     std::optional<int> mobile_;
@@ -129,6 +125,4 @@ class CG : public cpu::Optimizer
     std::vector<ATV::minimizer::OptRecord> trace_;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

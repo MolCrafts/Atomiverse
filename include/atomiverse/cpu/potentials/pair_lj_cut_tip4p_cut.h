@@ -26,9 +26,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Cutoff LJ + cut Coulomb with TIP4P virtual M-site on oxygen.
@@ -152,5 +150,4 @@ class PairLJCutTip4pCut : public cpu::PairPotential
     unsigned long long filtered_version_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

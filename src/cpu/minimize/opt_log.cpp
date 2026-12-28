@@ -12,11 +12,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 OptLog::OptLog(std::string filename, bool also_stdout) : filename_(std::move(filename)), also_stdout_(also_stdout) {}
@@ -169,6 +165,4 @@ void OptLog::destroy(const cpu::DestroyContext& /*ctx*/)
         os_.close();
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

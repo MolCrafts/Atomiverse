@@ -109,7 +109,7 @@ void FixSpringSelf::launch(const LaunchContext& ctx)
     f.meta.get(kEnergy) += energy_;
 }
 
-void FixSpringSelf::destroy(const DestroyContext&)
+void FixSpringSelf::destroy(const DestroyContext& /*ctx*/)
 {
     owner_ = nullptr;
     tags_.clear();

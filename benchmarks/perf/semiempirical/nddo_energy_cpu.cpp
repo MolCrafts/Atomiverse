@@ -53,7 +53,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cpu-cold",
     const int waters = s.size(16);
     auto frame = nddo_water::water_cluster(waters);
     const auto method = nddo_water::method_of(s.variant());
-    with_cpu_method(method, [&]<class M>() {
+    with_cpu_method(method, [&]<class M> {
         auto fresh = [] {
             return std::make_unique<M>(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         };
@@ -88,7 +88,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy.cpu-warm",
     const BigInt calls = s.steps(20);
     auto frame = nddo_water::water_cluster(waters);
     const auto method = nddo_water::method_of(s.variant());
-    with_cpu_method(method, [&]<class M>() {
+    with_cpu_method(method, [&]<class M> {
         M m(0, 1, nddo_water::kMaxIter, nddo_water::kDensityTol, nddo_water::kEnergyTolEv);
         s.warmup([&] {
             for (int i = 0; i < nddo_water::kWarmCalls; ++i)

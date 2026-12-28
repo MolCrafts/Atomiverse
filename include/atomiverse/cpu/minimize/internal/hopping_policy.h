@@ -10,9 +10,9 @@ struct HoppingPolicy final : OutcomePolicy
         : initial_k(k), initial_d(d), beta1(b1), beta2(b2), beta3(b3), alpha1(a1), alpha2(a2), etol(et), xtol(xt)
     {
     }
-    const char* name() const override { return "minima_hopping"; }
-    void on_start(const LoopState&) override;
-    Outcome after_stages(const LoopState&) override;
+    [[nodiscard]] const char* name() const override { return "minima_hopping"; }
+    void on_start(const LoopState& /*s*/) override;
+    Outcome after_stages(const LoopState& /*s*/) override;
     double initial_k, initial_d, beta1, beta2, beta3, alpha1, alpha2, etol, xtol;
     double k = 0, d = 0, current = 0, best = 0, trial = NAN;
     BigInt attempts = 0, accepted = 0;
@@ -22,8 +22,8 @@ struct HoppingPolicy final : OutcomePolicy
     {
         double energy;
         std::vector<Vec3> positions;
-        explicit Minimum(const Frame&);
-        bool matches(const Minimum&, double tolerance) const;
+        explicit Minimum(const Frame& /*f*/);
+        [[nodiscard]] bool matches(const Minimum& /*other*/, double tolerance) const;
     };
     std::vector<Minimum> history;
 };

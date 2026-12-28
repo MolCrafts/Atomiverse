@@ -147,7 +147,7 @@ struct LJChannels
         const bool binomial = !cross && !geometric && types.size() >= 7;
         const int n = geometric ? 1 : binomial ? 7 : static_cast<int>(types.size());
         channels = n;
-        weights.resize(std::size_t(nt) * n);
+        weights.resize(static_cast<std::size_t>(nt) * n);
 
         double S = 0, T = 0;
         for (int t : types)
@@ -157,16 +157,16 @@ struct LJChannels
             for (int u : types)
                 T += counts[t] * table(t, u).lj4 * counts[u];
             for (int a = 0; a < n; ++a)
-                weights[std::size_t(t) * n + a] = geometric  ? std::sqrt(diag.lj4)
-                                                  : binomial ? lj_binomial_weight(diag, a)
-                                                             : double(t == types[a]);
+                weights[static_cast<std::size_t>(t) * n + a] = geometric  ? std::sqrt(diag.lj4)
+                                                               : binomial ? lj_binomial_weight(diag, a)
+                                                                          : static_cast<double>(t == types[a]);
         }
         if (!geometric && !binomial)
         {
-            coupling.resize(std::size_t(n) * n);
+            coupling.resize(static_cast<std::size_t>(n) * n);
             for (int a = 0; a < n; ++a)
                 for (int b = 0; b < n; ++b)
-                    coupling[std::size_t(a) * n + b] = table(types[a], types[b]).lj4;
+                    coupling[static_cast<std::size_t>(a) * n + b] = table(types[a], types[b]).lj4;
         }
         self = lj_self(alpha, S);
         zero = lj_zero_prefactor(alpha) * T;

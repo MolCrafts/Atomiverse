@@ -38,13 +38,7 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace native
+namespace ATV::cpu::scf::native
 {
 
 /// @brief Maximum supported angular momentum per shell (inclusive).
@@ -132,7 +126,4 @@ void rys_eri_block_deriv(const ShellBlock& A, const ShellBlock& B, const ShellBl
 void rys_eri_erf_block_deriv(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
                              int deriv_center, double omega, double* out_axes);
 
-} // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::native

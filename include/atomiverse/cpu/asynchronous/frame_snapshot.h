@@ -16,9 +16,7 @@
 #include "atomiverse/core/types.h"
 #include "atomiverse/cpu/frame/box.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Read-only view of one captured frame (locally owned atoms).
@@ -40,5 +38,4 @@ struct FrameSnapshot
     std::span<const ImageInt> image;    ///< Image flags, row-major 3 × n.
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

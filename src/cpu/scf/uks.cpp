@@ -18,11 +18,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 UKS::UKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
@@ -46,7 +42,7 @@ UKS::UKS(BasisSet basis_in, int na, int nb, std::shared_ptr<const ATV::electroni
     diis_start_iter = 1;
     tol = 1e-8;
 }
-void UKS::resolve_occupation(int)
+void UKS::resolve_occupation(int /*n_electrons*/)
 {
     xc_type_ = xc;
     n_alpha_ = n_alpha;
@@ -109,6 +105,4 @@ DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to)
     return out;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

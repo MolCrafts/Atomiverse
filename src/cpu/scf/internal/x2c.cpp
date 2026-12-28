@@ -15,13 +15,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 namespace
 {
@@ -532,7 +526,4 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
     return out;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

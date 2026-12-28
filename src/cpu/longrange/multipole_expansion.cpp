@@ -6,9 +6,7 @@
 #include <cmath>
 #include <utility>
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 namespace
 {
@@ -31,7 +29,7 @@ AccReal associated_legendre(int n, int m, AccReal x)
     AccReal pmm = 1.0;
     if (m > 0)
     {
-        const AccReal somx2 = std::sqrt(std::max(AccReal(0), 1.0 - x * x));
+        const AccReal somx2 = std::sqrt(std::max(static_cast<AccReal>(0), 1.0 - x * x));
         AccReal odd = 1.0;
         for (int i = 1; i <= m; ++i)
         {
@@ -110,7 +108,7 @@ std::complex<AccReal> regular_solid(int n, int m, const Vec3& r)
     // m = −absm: R = r^n P_n^{-m} e^{-imφ} / (n−m)!
     // P_n^{-m} = (−1)^m (n−m)!/(n+m)! P_n^m
     // ⇒ R = r^n (−1)^m /(n+m)! P e^{-i|m|φ}
-    const AccReal sign = (absm & 1) ? AccReal(-1) : AccReal(1);
+    const AccReal sign = (absm & 1) ? static_cast<AccReal>(-1) : static_cast<AccReal>(1);
     const AccReal scale = rn * p_pos / factorial(n + absm);
     return {sign * scale * cos_ph, -sign * scale * sin_ph};
 }
@@ -143,7 +141,7 @@ std::complex<AccReal> irregular_solid(int n, int m, const Vec3& r)
     // m = −absm: I = (n−m)! r^{-n-1} P_n^{-m} e^{-i|m|φ}
     //           = (n+|m|)! r^{-n-1} (−1)^m (n−|m|)!/(n+|m|)! P e^{-iφ}
     //           = (−1)^m (n−|m|)! r^{-n-1} P e^{-iφ}
-    const AccReal sign = (absm & 1) ? AccReal(-1) : AccReal(1);
+    const AccReal sign = (absm & 1) ? static_cast<AccReal>(-1) : static_cast<AccReal>(1);
     const AccReal scale = factorial(n - absm) * p_pos * inv_rn1;
     return {sign * scale * cos_ph, -sign * scale * sin_ph};
 }
@@ -188,7 +186,7 @@ AccReal MultipoleExpansion::evaluate(const Vec3& point) const
     {
         for (int m = -n; m <= n; ++m)
         {
-            const AccReal sign = (m & 1) ? AccReal(-1) : AccReal(1);
+            const AccReal sign = (m & 1) ? static_cast<AccReal>(-1) : static_cast<AccReal>(1);
             sum += sign * c_[static_cast<std::size_t>(solid_index(n, m))] * irregular_solid(n, m, d);
         }
     }
@@ -225,5 +223,4 @@ AccReal LocalExpansion::evaluate(const Vec3& point) const
     return sum.real();
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

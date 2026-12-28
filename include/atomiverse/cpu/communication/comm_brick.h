@@ -27,9 +27,7 @@
 #include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/communication/halo.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace communication
@@ -68,7 +66,7 @@ class CommBrick : public Comm
     void set_ghost_cutoff(double cutoff) override;
 
     /// @brief Resident heap bytes of the shared send/recv buffers.
-    std::size_t memory_bytes() const;
+    [[nodiscard]] std::size_t memory_bytes() const;
 
   private:
     explicit CommBrick(md::mpi::DomainDecomposition& domain);
@@ -106,5 +104,4 @@ class CommBrick : public Comm
 };
 
 } // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

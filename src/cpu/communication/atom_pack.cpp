@@ -14,11 +14,7 @@
 #include <string>
 #include <string_view>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace comm
+namespace ATV::cpu::comm
 {
 
 namespace
@@ -41,7 +37,7 @@ class Writer
         size_ += bytes;
     }
 
-    std::size_t size() const noexcept { return size_; }
+    [[nodiscard]] std::size_t size() const noexcept { return size_; }
 
   private:
     std::byte* data_;
@@ -64,7 +60,7 @@ class Reader
     }
 
     void skip(std::size_t bytes) { (void)take(bytes); }
-    std::size_t offset() const noexcept { return offset_; }
+    [[nodiscard]] std::size_t offset() const noexcept { return offset_; }
 
   private:
     const std::byte* data_;
@@ -257,7 +253,7 @@ void append_field(Writer& writer, const ColumnRef& col, int row, const double sh
     }
     if (col.dtype != ColDType::Storage || col.cols != 1 || col.wire_id > 2)
         throw column_error("position halo column has invalid schema");
-    StorageReal value;
+    StorageReal value = 0.0;
     std::memcpy(&value, row_ptr(col, row), sizeof(value));
     value = static_cast<StorageReal>(static_cast<double>(value) + shift[col.wire_id]);
     writer.append(&value, sizeof(value));
@@ -627,7 +623,6 @@ void pack_reverse_wire(const PackPlan& plan, int first, int count, std::vector<s
         std::memcpy(buffer.data() + offset, static_cast<const AccReal*>(field.read_data) + first, bytes);
         offset += bytes;
     }
-    return;
 }
 
 namespace
@@ -896,6 +891,4 @@ std::size_t PackPlan::unpack_row(Frame& frame, int row, const std::byte* data, s
     return unpack_exchange_wire(frame, *this, row, data, size);
 }
 
-} // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::comm

@@ -23,11 +23,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace internal
@@ -75,12 +71,10 @@ class DirectRPA
     /// @throws std::runtime_error when called before `mf.calc_energy`, on a
     ///         non-restricted reference, or when dRPA is ill-conditioned.
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
-    DirectRPAResult run() const;
+    [[nodiscard]] DirectRPAResult run() const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -11,17 +11,17 @@ namespace range_separated_eri
 
 struct Shell
 {
-    int l;
-    double xyz[3];
+    int l{};
+    double xyz[3]{};
     std::vector<double> alpha, coeff;
     void read(atv_test::Reference& in) { in(l, xyz, alpha, coeff); }
 };
 struct Pin
 {
     std::string molecule;
-    int sh[4];
-    double omega;
-    bool spherical;
+    int sh[4]{};
+    double omega{};
+    bool spherical{};
     std::vector<double> values;
     void read(atv_test::Reference& in) { in(molecule, sh, omega, spherical, values); }
 };

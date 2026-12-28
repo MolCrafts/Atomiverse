@@ -26,11 +26,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Result of a Foster–Boys localization of occupied MOs.
@@ -76,7 +72,7 @@ class WannierCenters
     /// @throws std::invalid_argument when `outs` is not ready, open-shell,
     ///         generalized, or has no occupied orbitals; std::invalid_argument
     ///         when `max_sweeps < 1` or `tol <= 0`.
-    WannierResult compute(const MeanFieldOutputs& outs, const cpu::Frame& frame) const;
+    [[nodiscard]] WannierResult compute(const MeanFieldOutputs& outs, const cpu::Frame& frame) const;
 };
 
 /// @brief Optimal Foster–Boys pair angle \(\gamma = \frac14\operatorname{atan2}(B,A)\)
@@ -90,6 +86,4 @@ class WannierCenters
 /// @return Rotation angle \(\gamma\) [rad] in \((-\pi/4,\pi/4]\).
 double boys_pair_angle(double A, double B);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

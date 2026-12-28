@@ -18,11 +18,7 @@
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/scf/internal/mean_field_energy.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 DensityStage::DensityStage(bool restricted, bool is_hf, double damping, const RealMatrix& C_alpha,
@@ -122,13 +118,13 @@ void DensityStage::launch(const cpu::LaunchContext& ctx)
         const int dim = 2 * n_basis_;
         RealMatrix P_new = density_.step(C_alpha_, n_alpha_, dim);
         if (!diis_active_)
-            P_new = (double(1) - damping_) * P_new + damping_ * P_old;
+            P_new = (static_cast<double>(1) - damping_) * P_new + damping_ * P_old;
 
         e_one_ = xt::sum(Hcore_ * P_old)();
         e_coulomb_ = 0; // folded into ½Tr[P(H+F)] for HF (never split out)
         // Free-energy convention: peel ½ Tr[V_pcm P] out of ½ Tr[(H+F)P]
         // and replace with ΔG_el (both zero when solvent is off).
-        e_total_ = double(0.5) * xt::sum((Hcore_ + F_alpha_) * P_old)() + v_nuc_ - e_pcm_fock_half_ + e_solvent_;
+        e_total_ = 0.5 * xt::sum((Hcore_ + F_alpha_) * P_old)() + v_nuc_ - e_pcm_fock_half_ + e_solvent_;
         P_alpha_ = std::move(P_new);
         P_beta_ = P_alpha_;
         return;
@@ -155,7 +151,7 @@ void DensityStage::launch(const cpu::LaunchContext& ctx)
     }
     else if (restricted)
     {
-        P_alpha_new = density_.step(C_alpha_, n_alpha_, n, double(2));
+        P_alpha_new = density_.step(C_alpha_, n_alpha_, n, static_cast<double>(2));
     }
     else
     {
@@ -188,6 +184,4 @@ void DensityStage::launch(const cpu::LaunchContext& ctx)
     e_coulomb_ = e.coulomb;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

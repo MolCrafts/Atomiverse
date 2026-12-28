@@ -47,8 +47,8 @@ void configure(PWWorkspace& ws, GVectorList& modes, int spin, double scale = 1.0
         modes.h.push_back(mode[0]);
         modes.k.push_back(mode[1]);
         modes.l.push_back(mode[2]);
-        modes.g.push_back(
-            {2 * M_PI * mode[0] / lengths[0], 2 * M_PI * mode[1] / lengths[1], 2 * M_PI * mode[2] / lengths[2]});
+        modes.g.emplace_back(2 * M_PI * mode[0] / lengths[0], 2 * M_PI * mode[1] / lengths[1],
+                             2 * M_PI * mode[2] / lengths[2]);
     }
     ws.n_g = 5;
     ws.gvec = &modes;
@@ -84,7 +84,9 @@ double quadrature_energy(const PWWorkspace& ws, cpu::xc::XCType type, bool predi
                     {
                         const auto coefficient = ws.nspin == 2 ? ws.rho_spin_G[spin][g] : .5 * ws.rho_G[g];
                         const double phase =
-                            2 * M_PI * (double(gv.h[g]) * x / nx + double(gv.k[g]) * y / ny + double(gv.l[g]) * z / nz);
+                            2 * M_PI *
+                            (static_cast<double>(gv.h[g]) * x / nx + static_cast<double>(gv.k[g]) * y / ny +
+                             static_cast<double>(gv.l[g]) * z / nz);
                         const auto value = coefficient * std::exp(Complex(0, phase));
                         rho[spin] += value.real();
                         for (int axis = 0; axis < 3; ++axis)
@@ -121,9 +123,10 @@ void expect_base_interpolation(const PWWorkspace& ws, const xt::xarray<Complex>&
                 Complex value{};
                 for (int g = 0; g < ws.n_g; ++g)
                 {
-                    const double phase = 2 * M_PI *
-                                         (double(gv.h[g]) * x / ws.fft_nx + double(gv.k[g]) * y / ws.fft_ny +
-                                          double(gv.l[g]) * z / ws.fft_nz);
+                    const double phase =
+                        2 * M_PI *
+                        (static_cast<double>(gv.h[g]) * x / ws.fft_nx + static_cast<double>(gv.k[g]) * y / ws.fft_ny +
+                         static_cast<double>(gv.l[g]) * z / ws.fft_nz);
                     value += coefficients[g] * std::exp(Complex(0, phase));
                 }
                 const int at = x + ws.fft_nx * (y + ws.fft_ny * z);
@@ -248,7 +251,7 @@ void expect_fused_response(PWWorkspace& ws, XCBuilder& response, cpu::xc::XCType
     const auto potential = ws.V_xc_G;
     const auto spin_potential = ws.V_xc_spin_G;
     const auto coarse_potential = ws.V_xc_r;
-    const auto coarse_spin_potential = ws.V_xc_spin_r;
+    auto* const coarse_spin_potential = ws.V_xc_spin_r;
     const auto energy = ws.E_xc, double_counting = ws.e_xc_int_spin;
     std::array<std::vector<AccReal>, 2> actual;
     std::array<XCBuilder::ResponseChannel, 2> fields;
@@ -319,7 +322,8 @@ void expect_uniform_single_point(cpu::xc::XCType xc, bool spin)
     // One admitted positive-density point, with exactly zero gradients.
     const auto point = cpu::xc::evaluate_xc(xc, alpha, beta, 0, 0, 0);
     const AccReal exact_integral = ws.omega * point.energy_density;
-    const AccReal bound = 8 * std::numeric_limits<AccReal>::epsilon() * std::max(AccReal(1), std::abs(exact_integral));
+    const AccReal bound =
+        8 * std::numeric_limits<AccReal>::epsilon() * std::max(static_cast<AccReal>(1), std::abs(exact_integral));
     XCBuilder builder;
     builder.prepare(ws); // Retain its existing automatic padded quadrature.
     if (spin)
@@ -388,7 +392,8 @@ void configure_triclinic(PWWorkspace& ws, GVectorList& modes, int spin, bool cli
             modes.h.push_back(sign * n[0]);
             modes.k.push_back(sign * n[1]);
             modes.l.push_back(sign * n[2]);
-            modes.g.push_back(reciprocal * Vec3{double(sign * n[0]), double(sign * n[1]), double(sign * n[2])});
+            modes.g.push_back(reciprocal * Vec3{static_cast<double>(sign * n[0]), static_cast<double>(sign * n[1]),
+                                                static_cast<double>(sign * n[2])});
             ca.push_back(sign > 0 ? alpha[m] : std::conj(alpha[m]));
             cb.push_back(sign > 0 ? beta[m] : std::conj(beta[m]));
             if (m == 0 && clipped)
@@ -448,7 +453,9 @@ Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc)
                     {
                         const auto c = ws.nspin == 2 ? ws.rho_spin_G[s][g] : .5 * ws.rho_G[g];
                         const double phase =
-                            2 * pi * (double(gv.h[g]) * x / nx + double(gv.k[g]) * y / ny + double(gv.l[g]) * z / nz);
+                            2 * pi *
+                            (static_cast<double>(gv.h[g]) * x / nx + static_cast<double>(gv.k[g]) * y / ny +
+                             static_cast<double>(gv.l[g]) * z / nz);
                         const auto value = c * std::exp(Complex(0, phase));
                         rho[s] += value.real();
                         if (gga)
@@ -1173,7 +1180,7 @@ TEST(XCBuilder, ResponsePreservesLastCompletedVirial)
         v.resize(ws.nr);
     std::array<XCBuilder::ResponseChannel, 2> channels;
     for (int s = 0; s < 2; ++s)
-        channels[s] = {{ws.rho_spin_G[s].data(), std::size_t(ws.n_g)}, variation, output[s]};
+        channels[s] = {{ws.rho_spin_G[s].data(), static_cast<std::size_t>(ws.n_g)}, variation, output[s]};
     builder.response(ws, cpu::xc::XCType::PBE, channels, 1e-4);
     EXPECT_EQ(builder.virial_ha(), before);
 }

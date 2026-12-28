@@ -32,9 +32,7 @@
 
 #include "atomiverse/cpu/frame/box_simd.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
@@ -46,9 +44,9 @@ PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
     // Compute V_shift = V(r_cutoff). The base's cutoff_ holds the
     // canonical Å value; the derived caches (cutoff_sq_, v_shift_,
     // sigma6_) are computed once from it.
-    double r2inv = double(1) / cutoff_sq_;
+    double r2inv = static_cast<double>(1) / cutoff_sq_;
     double r6inv = r2inv * r2inv * r2inv * sigma6_;
-    v_shift_ = double(4) * epsilon_ * (r6inv * r6inv - r6inv);
+    v_shift_ = static_cast<double>(4) * epsilon_ * (r6inv * r6inv - r6inv);
 }
 
 PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
@@ -249,11 +247,14 @@ struct LJCutKernel
         std::size_t ti_base; ///< type_i · ntypes (per-type form)
     };
 
-    double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
 
-    Row row(int i) const { return {tab ? static_cast<std::size_t>(type[i]) * static_cast<std::size_t>(ntypes) : 0}; }
+    [[nodiscard]] Row row(int i) const
+    {
+        return {tab ? static_cast<std::size_t>(type[i]) * static_cast<std::size_t>(ntypes) : 0};
+    }
 
-    md::PairTerm uniform_term(double r2, double sc) const
+    [[nodiscard]] md::PairTerm uniform_term(double r2, double sc) const
     {
         const double r2inv = 1.0 / r2;
         const double r6inv = r2inv * r2inv * r2inv * sig6;
@@ -262,7 +263,7 @@ struct LJCutKernel
         return {fpair, epair};
     }
 
-    md::PairTerm term(const Row& ri, int j, double sc, double r2) const
+    [[nodiscard]] md::PairTerm term(const Row& ri, int j, double sc, double r2) const
     {
         double fpair, epair;
         if (tab)
@@ -276,7 +277,7 @@ struct LJCutKernel
             epair = 0.0;
             if (r2 < c.cut_ljsq)
             {
-                const double r2inv = double(1) / r2;
+                const double r2inv = static_cast<double>(1) / r2;
                 const double r6inv = r2inv * r2inv * r2inv;
                 fpair = r2inv * r6inv * (c.lj1 * r6inv - c.lj2);
                 epair = r6inv * (c.lj3 * r6inv - c.lj4) - c.offset;
@@ -297,7 +298,7 @@ struct LJCutKernel
         return {fpair, epair};
     }
 
-    md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk&) const
+    md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
     {
         return term(ri, p.j, scales ? scales[p.entry] : 1.0, p.r2);
     }
@@ -333,17 +334,17 @@ struct LJCutSimdKernel : LJCutKernel
     const int* full_rows = nullptr;
     const md::PairList* inner = nullptr;
 
-    md::PairTerm masked_term(double r2) const
+    [[nodiscard]] md::PairTerm masked_term(double r2) const
     {
         auto t = uniform_term(r2, 1.0);
-        const auto mask = -std::uint64_t(r2 < rc_sq);
+        const auto mask = -static_cast<std::uint64_t>(r2 < rc_sq);
         t.fpair = std::bit_cast<double>(std::bit_cast<std::uint64_t>(t.fpair) & mask);
         t.energy = std::bit_cast<double>(std::bit_cast<std::uint64_t>(t.energy) & mask);
         return t;
     }
 
     using Batch = xsimd::batch<double>;
-    std::pair<Batch, Batch> masked_term(Batch r2) const
+    [[nodiscard]] std::pair<Batch, Batch> masked_term(Batch r2) const
     {
         const auto mask = r2 < Batch(rc_sq);
         // The reciprocal can run alongside the cutoff comparison. Masking
@@ -412,9 +413,9 @@ struct LJCutSimdKernel : LJCutKernel
             for (std::size_t lane = 0; lane < W; ++lane)
             {
                 const auto [i, j] = short_pairs[k + lane];
-                dx[lane] = double(px[i]) - px[j];
-                dy[lane] = double(py[i]) - py[j];
-                dz[lane] = double(pz[i]) - pz[j];
+                dx[lane] = static_cast<double>(px[i]) - px[j];
+                dy[lane] = static_cast<double>(py[i]) - py[j];
+                dz[lane] = static_cast<double>(pz[i]) - pz[j];
             }
             const Batch x = Batch::load_aligned(dx), y = Batch::load_aligned(dy), z = Batch::load_aligned(dz);
             const auto [force, energy] = masked_term(x * x + y * y + z * z);
@@ -443,9 +444,9 @@ struct LJCutSimdKernel : LJCutKernel
         for (; k < end; ++k)
         {
             const auto [i, j] = short_pairs[k];
-            const double dx = double(px[i]) - px[j];
-            const double dy = double(py[i]) - py[j];
-            const double dz = double(pz[i]) - pz[j];
+            const double dx = static_cast<double>(px[i]) - px[j];
+            const double dy = static_cast<double>(py[i]) - py[j];
+            const double dz = static_cast<double>(pz[i]) - pz[j];
             const auto t = masked_term(dx * dx + dy * dy + dz * dz);
             const double fx = t.fpair * dx, fy = t.fpair * dy, fz = t.fpair * dz;
             if constexpr (Forces)
@@ -781,8 +782,8 @@ void PairLJCut::compute(const LaunchContext& ctx)
     base.ntypes = n_types_;
     base.rc_sq = cutoff_sq_;
     base.sig6 = sigma6_;
-    base.eps4 = double(4) * epsilon_;
-    base.eps24 = double(24) * epsilon_;
+    base.eps4 = static_cast<double>(4) * epsilon_;
+    base.eps24 = static_cast<double>(24) * epsilon_;
     base.vshift = v_shift_;
 
     md::PairTotals sums;
@@ -858,9 +859,9 @@ void PairLJCut::compute(const LaunchContext& ctx)
 #pragma omp simd reduction(max : max_sq)
                     for (int i = 0; i < n_force; ++i)
                     {
-                        const double dx = double(simd.px[i]) - reference_[0][i];
-                        const double dy = double(simd.py[i]) - reference_[1][i];
-                        const double dz = double(simd.pz[i]) - reference_[2][i];
+                        const double dx = static_cast<double>(simd.px[i]) - reference_[0][i];
+                        const double dy = static_cast<double>(simd.py[i]) - reference_[1][i];
+                        const double dz = static_cast<double>(simd.pz[i]) - reference_[2][i];
                         max_sq = std::max(max_sq, dx * dx + dy * dy + dz * dz);
                     }
                     // Leave rounding margin at the displacement boundary.
@@ -880,9 +881,9 @@ void PairLJCut::compute(const LaunchContext& ctx)
                         for (int k = 0; k < rows.numneigh[i]; ++k)
                         {
                             const int j = rows.neighbors[rows.firstneigh[i] + k];
-                            const double dx = double(simd.px[i]) - simd.px[j];
-                            const double dy = double(simd.py[i]) - simd.py[j];
-                            const double dz = double(simd.pz[i]) - simd.pz[j];
+                            const double dx = static_cast<double>(simd.px[i]) - simd.px[j];
+                            const double dy = static_cast<double>(simd.py[i]) - simd.py[j];
+                            const double dz = static_cast<double>(simd.pz[i]) - simd.pz[j];
                             if (!(dx * dx + dy * dy + dz * dz > radius * radius))
                                 inner_.neighbors.push_back(j);
                         }
@@ -980,5 +981,4 @@ std::size_t PairLJCut::memory_bytes() const
            3 * reference_[0].size() * sizeof(StorageReal);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

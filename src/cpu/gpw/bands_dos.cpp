@@ -16,11 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 using internal::GpwAtom;
@@ -451,6 +447,4 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

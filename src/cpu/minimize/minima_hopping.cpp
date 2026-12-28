@@ -184,7 +184,7 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
     if (ranks != 1)
         throw std::invalid_argument("MinimaHopping requires a single rank");
 #endif
-    if (attempts < 0 || (!directions.empty() && directions.size() != size_t(attempts)))
+    if (attempts < 0 || (!directions.empty() && directions.size() != static_cast<size_t>(attempts)))
         throw std::invalid_argument("Expected one velocity Frame per attempt");
     int n = frame.nlocal();
     if (n < 2 || frame.has("atoms", "fixed") ||

@@ -36,11 +36,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 /// @brief Result of a Berry-phase polarization calculation.
@@ -100,7 +96,7 @@ class BerryPolarization
     ///
     /// @param dir Lattice direction in [0,2].
     /// @return `k_perp^2 * k_string` fractional (crystal) k-points.
-    std::vector<std::array<double, 3>> string_kpoints(int dir) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> string_kpoints(int dir) const;
 
     /// @brief SCF + Berry-phase strings for a fixed-occupation insulator.
     /// Requires a resolved indirect gap across the selected strings and spins.
@@ -108,9 +104,7 @@ class BerryPolarization
     /// @param method Plane-wave method (members only; not mutated).
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned `BerryPolarizationResult` (fractional [e], dipole [e Å]).
-    BerryPolarizationResult compute(const PW& method, const cpu::Frame& frame) const;
+    [[nodiscard]] BerryPolarizationResult compute(const PW& method, const cpu::Frame& frame) const;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

@@ -49,11 +49,7 @@
 
 #include "atomiverse/cpu/gpw/gpw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Result of a periodic multi-k MLWF calculation on GPW.
@@ -153,6 +149,4 @@ class PeriodicWannier
 /// @throws std::invalid_argument when `a_ang <= 0`.
 std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

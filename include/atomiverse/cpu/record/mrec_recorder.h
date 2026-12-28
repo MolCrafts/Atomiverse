@@ -37,9 +37,7 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/record/mrec.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Append the current frame to a `*.mrec` trajectory every `freq` steps.
@@ -104,13 +102,13 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer
     ///         `.mrec`, or `freq < 1`.
     MrecRecorder(std::string filename, int freq, std::uint64_t flush_every = 0, bool durable = true);
 
-    std::string name() const override { return "mrec"; }
+    [[nodiscard]] std::string name() const override { return "mrec"; }
     /* role via Recorder base */
 
     /// @brief Default binding: after the MD step is complete, behind the
     ///        observers that publish per-step quantities (order +10).
     /// @return One binding on `md::Phase::end_of_step`.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +10)};
     }
@@ -119,7 +117,7 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer
     ///        dt so frames can carry a time axis.
     TimestepConsumer* as_timestep_consumer() override { return this; }
     /// @brief A run without an integrator still records (steps only).
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     /// @brief Receive the nuclear MD timestep [style time].
     /// @throws std::invalid_argument when `dt_fs` is not finite and > 0.
     void set_timestep(double dt_fs) override;
@@ -161,10 +159,10 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer
     /// Reachable after the run only if the driver *borrowed* the recorder
     /// (`set_record_ref(rec)`); `set_record(cpu::MrecRecorder{…})` transfers
     /// ownership into the driver and leaves no handle to ask.
-    int n_frames_written() const { return n_written_; }
+    [[nodiscard]] int n_frames_written() const { return n_written_; }
 
     /// @brief Number of frames committed to the store [count]; rank 0 only.
-    std::uint64_t n_frames_committed() const { return writer_.committed(); }
+    [[nodiscard]] std::uint64_t n_frames_committed() const { return writer_.committed(); }
 
   protected:
     /// @brief Rank-0 sink for one tag-ordered frame (the same seam as
@@ -201,5 +199,4 @@ class MrecRecorder : public cpu::Recorder, public cpu::TimestepConsumer
     const cpu::Frame& tag_ordered_(const cpu::Frame& src);
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

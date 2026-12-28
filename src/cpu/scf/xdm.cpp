@@ -57,7 +57,7 @@ double neutral(const XDM::Reference& ref, double scale, double r)
     const auto n = ref.spline.size();
     const double q = r / (r + scale);
     const auto i = std::min(n - 1, static_cast<std::size_t>(q * n));
-    const double u = q - double(i) / n;
+    const double u = q - static_cast<double>(i) / n;
     const auto& c = ref.spline[i];
     return std::abs(c[0] + u * (c[1] + u * (c[2] + u * c[3]))) / (r * r);
 }
@@ -143,7 +143,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
     const auto& centers = mol.atoms;
     const int n = centers.size(), nao = shells.n_basis;
     scale.resize(n);
-    sep.resize(std::size_t(n) * n);
+    sep.resize(static_cast<std::size_t>(n) * n);
     for (int i = 0; i < n; ++i)
     {
         const auto& a = centers[i];
@@ -162,7 +162,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
             nodes.push_back({i, r, 4 * std::numbers::pi * r * r * scale[i] / ((nr + 1) * (1 - q) * (1 - q))});
         }
     }
-    occupied.resize(std::size_t(nao) * no);
+    occupied.resize(static_cast<std::size_t>(nao) * no);
     max_c.resize(nao);
     const auto& c = det.coefficients(SlaterDeterminant::Spin::alpha);
     for (int col = 0; col < no; ++col)
@@ -172,7 +172,7 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
         {
             if (!std::isfinite(c(i, j)))
                 throw std::invalid_argument("XDM nonfinite occupied coefficient");
-            occupied[std::size_t(i) * no + col] = c(i, j);
+            occupied[static_cast<std::size_t>(i) * no + col] = c(i, j);
             max_c[i] = std::max(max_c[i], std::abs(c(i, j)));
         }
     }
@@ -259,10 +259,10 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                                 x *= 1.5 - 0.5 * x * x;
                             return x;
                         };
-                        const double* row = sep.data() + std::size_t(i) * n;
+                        const double* row = sep.data() + static_cast<std::size_t>(i) * n;
                         V product(1.);
                         int j = 0;
-                        for (; j + int(V::size) <= i; j += V::size)
+                        for (; j + static_cast<int>(V::size) <= i; j += V::size)
                         {
                             const V x =
                                 switching((V(r[i]) - V::load_unaligned(r.data() + j)) / V::load_unaligned(row + j));

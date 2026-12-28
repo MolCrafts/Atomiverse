@@ -49,7 +49,8 @@ inline std::vector<double> rho_coeff(int order)
             for (int l = 0; l < j; l++)
             {
                 A(l + 1, k) = (A(l, k + 1) - A(l, k - 1)) / (l + 1);
-                s += std::pow(0.5, (double)l + 1) * (A(l, k - 1) + std::pow(-1.0, (double)l) * A(l, k + 1)) / (l + 1);
+                s += std::pow(0.5, static_cast<double>(l) + 1) *
+                     (A(l, k - 1) + std::pow(-1.0, static_cast<double>(l)) * A(l, k + 1)) / (l + 1);
             }
             A(0, k) = s;
         }
@@ -336,7 +337,7 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
                         {
                             std::complex<double> s = 0.0;
                             for (int t = 0; t < L; ++t)
-                                s += line[t] * std::polar(1.0, sign * 2 * pi * double(m) * t / L);
+                                s += line[t] * std::polar(1.0, sign * 2 * pi * static_cast<double>(m) * t / L);
                             out[m] = s;
                         }
                         for (int t = 0; t < L; ++t)
@@ -370,7 +371,7 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
                 const double G = green_ik(h[0], h[1], h[2], cell, K, g_ewald, order, 4.0 * pi);
                 const int u = (m0 * K[1] + m1) * K[2] + m2;
                 esum += G * std::norm(rhat[u]);
-                const double hd[3] = {double(h[0]), double(h[1]), double(h[2])};
+                const double hd[3] = {static_cast<double>(h[0]), static_cast<double>(h[1]), static_cast<double>(h[2])};
                 double k[3];
                 mat_t_vec(inv, hd, k);
                 for (double& c : k)

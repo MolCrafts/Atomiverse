@@ -19,11 +19,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Default rVV10 range-separation parameter b (Sabatini et al.).
@@ -68,6 +64,4 @@ Rvv10Result rvv10_energy(const UniformGrid& grid, const std::vector<double>& rho
                          const std::array<std::vector<double>, 3>& grad_rho, double b = kRvv10B, double C = kRvv10C,
                          bool potential = false);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

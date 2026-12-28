@@ -11,9 +11,7 @@
 #include "atomiverse/cpu/potentials/dihedral.h"
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Periodic Fourier torsion (CHARMM / AMBER-style).
@@ -37,8 +35,8 @@ class DihedralCharmm : public Dihedral
     /// @param lj14 Symmetric LJ rows [energy, length], without cutoffs.
     DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta, std::vector<double> weights,
                    std::vector<LJTypeCoeff> lj14);
-    bool requires_full_frame() const override { return !set_.endpoint_.weight.empty(); }
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] bool requires_full_frame() const override { return !set_.endpoint_.weight.empty(); }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr std::array fields = {GhostField::read_stable(kAtom_charge, "DihedralCharmm"),
                                               GhostField::read_stable(kAtom_type, "DihedralCharmm")};
@@ -47,7 +45,7 @@ class DihedralCharmm : public Dihedral
         return {};
     }
 
-    std::string name() const override { return "charmm_dihedral"; }
+    [[nodiscard]] std::string name() const override { return "charmm_dihedral"; }
 
     /// @brief Skip pair-virial from dihedrals when no barostat needs stress
     ///        (~extra 3 outer products per torsion). Default true.
@@ -74,5 +72,4 @@ class DihedralCharmm : public Dihedral
     md::PeriodicTorsionSet set_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -13,36 +13,41 @@ namespace eri_derivative_fixture
 
 struct Shell
 {
-    int l;
-    std::array<double, 3> xyz;
+    int l{};
+    std::array<double, 3> xyz{};
     std::vector<double> alpha, coeff;
     void read(atv_test::Reference& in) { in(l, xyz, alpha, coeff); }
 };
 struct Block
 {
-    std::array<int, 4> ids;
-    double omega;
+    std::array<int, 4> ids{};
+    double omega{};
     std::vector<double> values;
     void read(atv_test::Reference& in) { in(ids, omega, values); }
 };
 struct Case
 {
     std::string name;
-    int n;
-    bool spherical;
+    int n{};
+    bool spherical{};
     std::vector<Shell> shells;
     std::vector<double> pa, pb, response;
     std::vector<Block> blocks;
     void read(atv_test::Reference& in) { in(name, n, spherical, shells, pa, pb, response, blocks); }
-    std::vector<ATV::cpu::scf::native::ShellBlock> descriptors() const
+    [[nodiscard]] std::vector<ATV::cpu::scf::native::ShellBlock> descriptors() const
     {
         std::vector<ATV::cpu::scf::native::ShellBlock> out;
         int start = 0;
         for (const auto& s : shells)
         {
             const int nc = (s.l + 1) * (s.l + 2) / 2;
-            out.push_back(
-                {int(s.alpha.size()), s.alpha.data(), s.coeff.data(), {s.xyz[0], s.xyz[1], s.xyz[2]}, s.l, nc, start});
+            out.push_back({static_cast<int>(s.alpha.size()),
+                           s.alpha.data(),
+                           s.coeff.data(),
+                           {s.xyz[0], s.xyz[1], s.xyz[2]},
+                           s.l,
+                           nc,
+                           start});
             start += nc;
         }
         return out;

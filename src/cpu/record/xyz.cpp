@@ -15,9 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -31,7 +29,7 @@ namespace
 void extract(const Frame& frame, std::vector<std::uint64_t>& atomic_number, std::vector<double>& x,
              std::vector<double>& y, std::vector<double>& z, std::array<double, 9>& box)
 {
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     // Hoisted once before the loop -- the 13.7x rule.
     const int* __restrict sp_type = frame.span(kAtom_atomic_number);
     internal::molpy_atomic_numbers(sp_type, static_cast<std::size_t>(n), atomic_number, "cpu::XYZ");
@@ -76,5 +74,4 @@ void XYZ::write_impl(const Frame& frame, bool append)
     });
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

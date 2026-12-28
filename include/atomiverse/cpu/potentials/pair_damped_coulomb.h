@@ -20,13 +20,13 @@ class DampedPair final : public Potential, public NeighborConsumer
     DampedPair(double alpha, double cutoff) : cutoff_(cutoff), law_(alpha, cutoff) {}
     /// @brief Damped shifted force Coulomb pair style.
     /// @return Style identifier.
-    std::string name() const override { return DSF ? "coul/dsf" : "coul/wolf"; }
+    [[nodiscard]] std::string name() const override { return DSF ? "coul/dsf" : "coul/wolf"; }
     /// @brief No trial-dependent state.
     /// @return True.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
     /// @brief Read neighbor charges at stable freshness.
     /// @return Required ghost fields.
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr std::array fields{GhostField::read_stable(kAtom_charge, DSF ? "PairCoulDSF" : "PairCoulWolf")};
         return fields;
@@ -53,19 +53,19 @@ class DampedPair final : public Potential, public NeighborConsumer
     DampedPair& set_coulomb_constant(double k) &;
     /// @brief Schedule this force at the pair level.
     /// @return Pair term for rRESPA.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
     /// @brief Request a neighbor list.
     /// @return This evaluator's neighbor requirements.
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Interaction radius.
     /// @return Cutoff in run length units.
-    AccReal pair_cutoff() const { return cutoff_; }
+    [[nodiscard]] AccReal pair_cutoff() const { return cutoff_; }
     /// @brief Required neighbor coverage.
     /// @return Cutoff in run length units.
-    AccReal neighbor_cutoff() const override { return pair_cutoff(); }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return pair_cutoff(); }
     void launch(const LaunchContext& ctx) override;
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override { loop_.reset(); }
+    void destroy(const DestroyContext& /*ctx*/) override { loop_.reset(); }
 
   private:
     AccReal cutoff_;

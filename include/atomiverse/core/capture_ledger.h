@@ -79,7 +79,7 @@ class CaptureSink
     virtual void consume_capture(const CaptureTicket& ticket) = 0;
     /// @brief Name in errors and warnings, e.g. `cuda::MrecRecorder
     ///        'traj.mrec'`.
-    virtual std::string capture_name() const = 0;
+    [[nodiscard]] virtual std::string capture_name() const = 0;
 };
 
 /// @brief Host-side admission / fan-out / release engine of one driver's

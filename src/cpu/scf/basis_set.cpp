@@ -26,11 +26,7 @@
 #include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/internal/ecp_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 const char* basis_set_name(BasisSet basis)
@@ -128,7 +124,7 @@ void ShellList::move_from(ShellList&& o) noexcept
 
 AtomList::AtomList(const Frame& frame, int charge, const std::vector<int>& ghost_atoms)
 {
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
 
     // Validate ghost indices up front (no fallback / silent clamp).
     std::vector<char> is_ghost(static_cast<std::size_t>(natm), 0);
@@ -403,6 +399,4 @@ ShellList::ShellList(const AtomList& atoms, AuxBasis aux)
     *this = std::move(tmp);
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

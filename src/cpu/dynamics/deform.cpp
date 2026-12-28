@@ -14,11 +14,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 Deform::Deform(Mode mode, double rate, double dt, int axis) : mode_(mode), rate_(rate), dt_(dt), axis_(axis) {}
@@ -50,7 +46,7 @@ void Deform::launch(const cpu::LaunchContext& ctx)
     const double t_elapsed = static_cast<double>(ctx.step - origin_step_ + 1) * dt_;
 
     // Target edge length for the deformed axis.
-    double L_target;
+    double L_target = 0.0;
     switch (mode_)
     {
     case Mode::erate:
@@ -86,7 +82,7 @@ void Deform::launch(const cpu::LaunchContext& ctx)
     const int n = owned_count(ctx);
     // Resolve only the deformed axis's column -- matches the original
     // single-array selection (never resolve all three just to pick one).
-    StorageReal* __restrict coord;
+    StorageReal* __restrict coord = nullptr;
     switch (axis_)
     {
     case 0:
@@ -122,6 +118,4 @@ void Deform::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

@@ -12,21 +12,16 @@
 #include <cstddef>
 #include <memory>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Context;
 class Frame;
 
-namespace md
-{
-namespace mpi
+namespace md::mpi
 {
 struct DomainDecomposition;
-} // namespace mpi
-} // namespace md
+} // namespace md::mpi
 
 class Comm;
 
@@ -86,13 +81,13 @@ class DomainRuntime
     void release_comm(Context& ctx);
 
     /// @brief Non-owning DD accessor (may be null before allocate()).
-    md::mpi::DomainDecomposition* dd() const { return dd_.get(); }
+    [[nodiscard]] md::mpi::DomainDecomposition* dd() const { return dd_.get(); }
 
     /// @brief Non-owning communicator (null before allocate()).
-    Comm* comm() const;
+    [[nodiscard]] Comm* comm() const;
 
     /// @brief Heap bytes of the DD tag→local map + ghost-tag list (Comm bucket).
-    std::size_t memory_bytes() const;
+    [[nodiscard]] std::size_t memory_bytes() const;
 
   private:
     std::unique_ptr<md::mpi::DomainDecomposition> dd_;
@@ -101,5 +96,4 @@ class DomainRuntime
 };
 
 } // namespace communication
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

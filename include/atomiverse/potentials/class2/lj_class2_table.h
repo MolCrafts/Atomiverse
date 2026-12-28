@@ -33,7 +33,7 @@ class LJClass2TypeTable : public LJTypeTable
     ///        (σ³ − 2 r_c³).
     /// @param counts Global atom count of each type [dimensionless].
     /// @return Energy and virial prefactors [energy·length³].
-    LJTail tail(const std::vector<double>& counts) const;
+    [[nodiscard]] LJTail tail(const std::vector<double>& counts) const;
 };
 
 } // namespace ATV

@@ -12,12 +12,12 @@ class ImproperClass2 final : public Improper
     /// @brief Construct the evaluator from topology-type coefficients.
     /// @param rows Coefficients in run units keyed by original topology type ID.
     explicit ImproperClass2(std::vector<ImproperClass2Coeff> rows);
-    std::string name() const override { return "improper/class2"; }
+    [[nodiscard]] std::string name() const override { return "improper/class2"; }
     /// @brief Validated rows sorted by topology type ID.
     /// @return Validated coefficient rows in run units.
-    const std::vector<ImproperClass2Coeff>& rows() const { return rows_; }
+    [[nodiscard]] const std::vector<ImproperClass2Coeff>& rows() const { return rows_; }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override { cache_.clear(); }
+    void destroy(const DestroyContext& /*ctx*/) override { cache_.clear(); }
 
   private:
     void compute(const LaunchContext& ctx) override;

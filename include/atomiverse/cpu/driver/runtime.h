@@ -41,21 +41,16 @@
 #include "atomiverse/cpu/frame/input_snapshot.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class NeighborProvider;
 class DriverNode;
 
-namespace md
-{
-namespace mpi
+namespace md::mpi
 {
 struct DomainDecomposition;
-} // namespace mpi
-} // namespace md
+} // namespace md::mpi
 
 /// @brief Owned heap bytes of one rank, by declared profile category.
 struct ComponentMemory
@@ -475,5 +470,4 @@ class Runtime::ScopedPlan
     bool changed_, physical_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

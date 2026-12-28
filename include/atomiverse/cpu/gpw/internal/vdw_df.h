@@ -23,11 +23,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Result of a vdW-DF / vdW-DF2 nonlocal evaluation.
@@ -104,6 +100,4 @@ struct NonlocalVdwOnGrid
 NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vector<double>& rho, bool vdw_df,
                                        bool vdw_df2, bool rvv10, bool potential);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

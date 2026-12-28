@@ -10,10 +10,10 @@ using namespace atv_perf;
 struct ForceCount : cpu::Component
 {
     BigInt calls = 0;
-    std::string name() const override { return "force_count"; }
-    bool trial_invariant() const override { return true; }
-    void launch(const cpu::LaunchContext&) override { ++calls; }
-    void initialize_forces(const cpu::LaunchContext&) override { ++calls; }
+    [[nodiscard]] std::string name() const override { return "force_count"; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++calls; }
+    void initialize_forces(const cpu::LaunchContext& /*ctx*/) override { ++calls; }
 };
 
 ATV_PERF_CASE(s, {"minimize.internal_coordinates.cpu",

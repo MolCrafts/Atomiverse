@@ -47,7 +47,7 @@ FrozenOperatorVirial hartree_frozen_virial(const GVectorList& gv, std::span<cons
     for (int g = 0; g < gv.count(); ++g)
     {
         const auto g2 = gv.g[g].norm_squared();
-        if (g2 < AccReal(1e-16))
+        if (g2 < static_cast<AccReal>(1e-16))
             continue;
         const auto e = 2 * pi * omega * std::norm(rho[g]) / g2;
         out.energy_ha += e;
@@ -70,7 +70,7 @@ FrozenOperatorVirial local_potential_frozen_virial(const NcPotentialData& data, 
         const auto jet = local(norm);
         C structure{};
         for (const auto& r : atoms)
-            structure += std::polar(AccReal(1), -gv.g[g].dot(r));
+            structure += std::polar(static_cast<AccReal>(1), -gv.g[g].dot(r));
         const auto scalar = omega * std::real(std::conj(rho[g]) * structure);
         out.energy_ha += scalar * jet.value;
         if (norm > 0)
@@ -111,13 +111,13 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
         momentum[mode] = gv.g[mode] + gv.kvec;
     // Geometry-only jets are cached across atoms and bands; D stays full in
     // the original radial representation.
-    std::vector<ProjectorCartesianJet> jets(std::size_t(np) * modes);
+    std::vector<ProjectorCartesianJet> jets(static_cast<std::size_t>(np) * modes);
     std::vector<C> angular(np);
     for (int proj = 0; proj < np; ++proj)
     {
         RadialTable radial([&](AccReal radius) { return nc_projector_radial_jet(data, proj, radius); });
         for (int mode = 0; mode < modes; ++mode)
-            jets[std::size_t(proj) * modes + mode] =
+            jets[static_cast<std::size_t>(proj) * modes + mode] =
                 radial(momentum[mode].norm()).cartesian(data.kb[proj].l, momentum[mode]);
         const auto phase_l = minus_i_power(data.kb[proj].l);
         angular[proj] = C{phase_l.re, phase_l.im};
@@ -136,9 +136,9 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
         for (int proj = 0; proj < np; ++proj)
             for (int mode = 0; mode < modes; ++mode)
             {
-                const auto& jet = jets[std::size_t(proj) * modes + mode];
+                const auto& jet = jets[static_cast<std::size_t>(proj) * modes + mode];
                 for (int mag = 0; mag <= 2 * data.kb[proj].l; ++mag)
-                    projectors[std::size_t(offset[proj] + mag) * modes + mode] =
+                    projectors[static_cast<std::size_t>(offset[proj] + mag) * modes + mode] =
                         phase[mode] * angular[proj] * jet.value[mag];
             }
         zgemm_("C", "N", &channels, &bands, &modes, one, reinterpret_cast<const double*>(projectors.data()), &modes,
@@ -155,8 +155,8 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
                     for (int source = 0; source < np; ++source)
                         if (data.kb[source].l == ell)
                             product += data.d_ij[source * np + target] *
-                                       overlaps[std::size_t(band) * channels + offset[source] + mag];
-                    const auto index = std::size_t(band) * channels + offset[target] + mag;
+                                       overlaps[static_cast<std::size_t>(band) * channels + offset[source] + mag];
+                    const auto index = static_cast<std::size_t>(band) * channels + offset[target] + mag;
                     coupled[index] = weight * product;
                     out.energy_ha += std::real(std::conj(coupled[index]) * overlaps[index]);
                 }
@@ -168,11 +168,12 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
             for (int mode = 0; mode < modes; ++mode)
             {
                 const auto factor = std::conj(phase[mode] * angular[proj]);
-                const auto& jet = jets[std::size_t(proj) * modes + mode];
+                const auto& jet = jets[static_cast<std::size_t>(proj) * modes + mode];
                 const auto& q = momentum[mode];
                 for (int mag = 0; mag <= 2 * data.kb[proj].l; ++mag)
                 {
-                    const auto weighted = factor * projectors[std::size_t(offset[proj] + mag) * modes + mode];
+                    const auto weighted =
+                        factor * projectors[static_cast<std::size_t>(offset[proj] + mag) * modes + mode];
                     const auto scale = 2 * std::real(weighted);
                     for (int row = 0; row < 3; ++row)
                         for (int col = 0; col < 3; ++col)

@@ -74,7 +74,7 @@ MieCutTable::MieCutTable(const std::map<std::pair<int, int>, std::vector<double>
                 it = coeffs.find({j, i});
             double eps, sigma, n, m, gap, rc;
             // Mixing and normalization can underflow even for positive depths.
-            bool interacting;
+            bool interacting = false;
             if (it != coeffs.end())
             {
                 const auto& v = it->second;

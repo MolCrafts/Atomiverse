@@ -23,19 +23,19 @@ class FixLineForce final : public Component
 
     /// @brief Identify the component.
     /// @return Component name.
-    std::string name() const override { return "fix_lineforce"; }
+    [[nodiscard]] std::string name() const override { return "fix_lineforce"; }
 
     /// @brief Account for time spent projecting forces.
     /// @return Modify category.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 
     /// @brief Advertise the force contribution.
     /// @return Always true.
-    bool provides_force() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 
     /// @brief Project forces after force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +105)};
     }
@@ -70,19 +70,19 @@ class FixPlaneForce final : public Component
 
     /// @brief Identify the component.
     /// @return Component name.
-    std::string name() const override { return "fix_planeforce"; }
+    [[nodiscard]] std::string name() const override { return "fix_planeforce"; }
 
     /// @brief Account for time spent projecting forces.
     /// @return Modify category.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 
     /// @brief Advertise the force contribution.
     /// @return Always true.
-    bool provides_force() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 
     /// @brief Project forces after force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +105)};
     }

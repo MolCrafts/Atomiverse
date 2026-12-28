@@ -12,11 +12,7 @@
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace internal
@@ -85,6 +81,4 @@ struct ShellBlockPairList
 /// source storage must outlive the returned vector.
 [[nodiscard]] std::vector<native::ShellBlock> blocks_from_shells(const std::vector<native::Shell>& shells);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

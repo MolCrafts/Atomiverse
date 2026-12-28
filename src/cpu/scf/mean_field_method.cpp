@@ -57,11 +57,7 @@
 #include "atomiverse/cpu/scf/scf_guess.h"     // apply_homo_lumo_mixing
 #include "atomiverse/cpu/scf/spin_analysis.h" // compute_spin_contamination
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace
@@ -1226,7 +1222,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         }
         else if (restricted)
         {
-            P_alpha = density.step(C0, n_alpha, n, double(2));
+            P_alpha = density.step(C0, n_alpha, n, static_cast<double>(2));
             P_beta = P_alpha;
         }
         else
@@ -1327,7 +1323,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     }
     struct RestoreLoop
     {
-        cpu::Context* ctx;
+        cpu::Context* ctx{};
         LoopServices saved;
         ~RestoreLoop()
         {
@@ -1566,7 +1562,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
                                                                    last_grad_.embedding_forces(c, 2)};
             }
         }
-        const int natm = static_cast<int>(frame.nlocal());
+        const int natm = frame.nlocal();
         AccReal* __restrict fx = frame.span(kAtom_fx);
         AccReal* __restrict fy = frame.span(kAtom_fy);
         AccReal* __restrict fz = frame.span(kAtom_fz);
@@ -1894,7 +1890,7 @@ void MeanFieldMethod<D>::cpmd_step_(Frame& frame, bool advance_electrons)
     const RealMatrix empty;
     last_grad_ = gradient.compute_at_density(frame, ints, C_a, F_alpha_, restricted || !has_beta ? empty : beta->C(),
                                              restricted ? empty : F_beta_, e_total_);
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);
@@ -2025,7 +2021,7 @@ std::string MeanFieldMethod<D>::qm_evaluator_name() const
 }
 
 template <typename D>
-void MeanFieldMethod<D>::prepare(const cpu::BuildContext&)
+void MeanFieldMethod<D>::prepare(const cpu::BuildContext& /*qm_ctx*/)
 {
     // Integrals need geometry at evaluate time; nothing to allocate cold.
 }
@@ -2068,7 +2064,7 @@ void MeanFieldMethod<D>::evaluate(const cpu::LaunchContext& qm_ctx)
     {
         const auto charges = cpu::mulliken_charge(integral_view_(), det_sp_->density_total());
         StorageReal* __restrict q = qm_ctx.frame.span(kAtom_charge);
-        const int n = static_cast<int>(qm_ctx.frame.nlocal());
+        const int n = qm_ctx.frame.nlocal();
         const int nc = static_cast<int>(charges.size());
         for (int i = 0; i < n && i < nc; ++i)
             q[i] = static_cast<StorageReal>(charges[static_cast<std::size_t>(i)]);
@@ -2099,6 +2095,4 @@ template class MeanFieldMethod<RKS>;
 template class MeanFieldMethod<UKS>;
 template class MeanFieldMethod<ROKS>;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -14,11 +14,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Diagonal G0W0 quasiparticle energies of a closed-shell RHF reference.
@@ -66,12 +62,10 @@ class G0W0
     /// @throws std::runtime_error when called before `mf.calc_energy`, on a
     ///         non-restricted reference, or when dRPA is ill-conditioned.
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
-    G0W0Result run() const;
+    [[nodiscard]] G0W0Result run() const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

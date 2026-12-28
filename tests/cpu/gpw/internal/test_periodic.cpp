@@ -67,8 +67,8 @@ RealMatrix gamma_overlap_h(double L_ang, const std::vector<std::array<double, 3>
     for (const auto& f : frac)
     {
         const double p[3] = {f[0] * cellL, f[1] * cellL, f[2] * cellL};
-        atoms.push_back(ATV::cpu::gpw::internal::GpwAtom(p, GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-SR-GTH"),
-                                                         GthPotential(molrs::Element::H, "GTH-PBE-q1"), 1));
+        atoms.emplace_back(p, GaussianBasis(molrs::Element::H, "DZVP-MOLOPT-SR-GTH"),
+                           GthPotential(molrs::Element::H, "GTH-PBE-q1"), 1);
     }
     std::vector<GridBasisFunction> basis;
     for (const auto& a : atoms)

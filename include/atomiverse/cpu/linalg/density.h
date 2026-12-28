@@ -5,11 +5,7 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace linalg
+namespace ATV::cpu::linalg
 {
 
 /// @brief Build density matrix P = factor * C_occ * C_occ^T.
@@ -21,6 +17,4 @@ namespace linalg
 /// @throws std::invalid_argument on inconsistent dimensions or nonfinite factor.
 RealMatrix build_density_matrix(const RealMatrix& C, int n_occ, int n, double factor = 1.0);
 
-} // namespace linalg
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::linalg

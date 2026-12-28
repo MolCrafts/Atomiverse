@@ -26,11 +26,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Structural component that mass-weights the assembled Hessian.
@@ -44,14 +40,14 @@ class MassWeighting : public cpu::Component
     /// @param ws Non-owning pointer to the shared Hessian workspace.
     explicit MassWeighting(HessianWorkspace* ws) : ws_(ws) {}
 
-    std::string name() const override { return "vib_mass_weighting"; }
+    [[nodiscard]] std::string name() const override { return "vib_mass_weighting"; }
     /* role default default role 0 */
 
     /// @brief Default binding: `vib::Phase::diagonalize` @ 0.
     ///
     /// Runs after `Symmetrize` (@ -1) and before `HessianDiagonalizer` (@ +1).
     /// @return Single binding placing this at the diagonalize phase.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::vib::Phase::diagonalize, 0)};
     }
@@ -71,6 +67,4 @@ class MassWeighting : public cpu::Component
     HessianWorkspace* ws_; ///< Non-owning; driver-owned.
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

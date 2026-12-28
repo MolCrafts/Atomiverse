@@ -42,9 +42,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 /// @brief Per-atom powers exp(i m b_a·r_j) of the three reciprocal basis
@@ -57,11 +55,11 @@ struct EwaldPhases
     std::array<std::vector<double>, 3> re, im; ///< [m · n + j]
 
     /// @return Re exp(i m b_a·r_j) for j = 0..n−1 (m ≥ 0).
-    const double* cos_row(int a, int m) const { return re[a].data() + static_cast<std::size_t>(m) * n; }
+    [[nodiscard]] const double* cos_row(int a, int m) const { return re[a].data() + static_cast<std::size_t>(m) * n; }
     /// @return Im exp(i m b_a·r_j) for j = 0..n−1 (m ≥ 0).
-    const double* sin_row(int a, int m) const { return im[a].data() + static_cast<std::size_t>(m) * n; }
+    [[nodiscard]] const double* sin_row(int a, int m) const { return im[a].data() + static_cast<std::size_t>(m) * n; }
     /// @return Bytes of reserved table storage.
-    std::size_t memory_bytes() const noexcept
+    [[nodiscard]] std::size_t memory_bytes() const noexcept
     {
         std::size_t doubles = 0;
         for (int a = 0; a < 3; ++a)
@@ -122,18 +120,18 @@ class EwaldSum
     bool rebuild(const Mat3& inv_cell);
 
     /// @return Number of retained reciprocal vectors.
-    std::size_t size() const noexcept { return kx_.size(); }
+    [[nodiscard]] std::size_t size() const noexcept { return kx_.size(); }
 
     /// @return Reciprocal-vector k_x entries [Å⁻¹], length #size().
-    const double* kx() const noexcept { return kx_.data(); }
+    [[nodiscard]] const double* kx() const noexcept { return kx_.data(); }
     /// @return Reciprocal-vector k_y entries [Å⁻¹].
-    const double* ky() const noexcept { return ky_.data(); }
+    [[nodiscard]] const double* ky() const noexcept { return ky_.data(); }
     /// @return Reciprocal-vector k_z entries [Å⁻¹].
-    const double* kz() const noexcept { return kz_.data(); }
+    [[nodiscard]] const double* kz() const noexcept { return kz_.data(); }
     /// @return Kernel weights A(k) = exp(−k²/4α²)/k² [Å²].
-    const double* kw() const noexcept { return kw_.data(); }
+    [[nodiscard]] const double* kw() const noexcept { return kw_.data(); }
     /// @return Per-k virial geometric factor vterm = −2(1/k² + 1/4α²) [Å²].
-    const double* kvterm() const noexcept { return kvterm_.data(); }
+    [[nodiscard]] const double* kvterm() const noexcept { return kvterm_.data(); }
 
     /// @brief Phase tables of @p n atoms for the current reciprocal basis.
     /// @param x,y,z Atom coordinates [Å], length @p n.
@@ -191,13 +189,16 @@ class EwaldSum
     /// @brief Self-energy correction [eV] for Σ q_i² over owned atoms.
     /// @param qsq_sum Σ_i q_i² [e²].
     /// @return E_self [eV].
-    double self_energy(double qsq_sum) const { return longrange::self_energy_prefactor(alpha_, qqrd2e_) * qsq_sum; }
+    [[nodiscard]] double self_energy(double qsq_sum) const
+    {
+        return longrange::self_energy_prefactor(alpha_, qqrd2e_) * qsq_sum;
+    }
 
     /// @brief Net-charge (background) correction [eV].
     /// @param q_total Total charge Σ_i q_i [e].
     /// @param volume  Cell volume [Å³].
     /// @return E_corr [eV].
-    double net_charge_energy(double q_total, double volume) const
+    [[nodiscard]] double net_charge_energy(double q_total, double volume) const
     {
         return longrange::background_energy(q_total, volume, alpha_, qqrd2e_);
     }
@@ -211,15 +212,15 @@ class EwaldSum
                                   double stress[6]) const;
 
     /// @return α [1/Å].
-    double alpha() const noexcept { return alpha_; }
+    [[nodiscard]] double alpha() const noexcept { return alpha_; }
     /// @return Relative accuracy target.
-    double accuracy() const noexcept { return accuracy_; }
+    [[nodiscard]] double accuracy() const noexcept { return accuracy_; }
 
     /// @brief Drop k-vector storage.
     void clear() noexcept;
 
     /// @return Bytes of reserved k-vector storage.
-    std::size_t memory_bytes() const noexcept;
+    [[nodiscard]] std::size_t memory_bytes() const noexcept;
 
     /// @brief The run's Coulomb constant; the owning solver sets it at build
     ///        from `ctx.runtime.units`.
@@ -236,10 +237,10 @@ class EwaldSum
 
     /// Team of the atom-split kernels (phases, forces, curvature) over `n`
     /// atoms; one block split, so each thread reuses its own atoms' tables.
-    int atom_team_(int n) const;
+    [[nodiscard]] int atom_team_(int n) const;
     /// Team of the column-split kernels (S(k), T(k)) over `n` atoms: every
     /// thread reads all phase tables, so the pull gates it too.
-    int column_team_(int n) const;
+    [[nodiscard]] int column_team_(int n) const;
 
     double qqrd2e_ = 1.0;
     double alpha_;
@@ -250,5 +251,4 @@ class EwaldSum
     std::array<int, 3> mmax_{0, 0, 0}; ///< highest |m_a| of a kept vector
 };
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

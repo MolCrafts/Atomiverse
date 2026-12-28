@@ -30,9 +30,7 @@
 #include "atomiverse/cpu/component/recorder.h"
 #include "atomiverse/cpu/record/xyz.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Append the current geometry to an XYZ trajectory every `freq` steps.
@@ -79,13 +77,13 @@ class XyzRecorder : public cpu::Recorder
     /// @throws std::invalid_argument if `filename` is empty or `freq < 1`.
     XyzRecorder(std::string filename, int freq);
 
-    std::string name() const override { return "xyz"; }
+    [[nodiscard]] std::string name() const override { return "xyz"; }
     /* role via Recorder base */
 
     /// @brief Default binding: after the MD step is complete, behind the
     ///        observers that publish per-step quantities (order +10).
     /// @return One binding on `md::Phase::end_of_step`.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +10)};
     }
@@ -113,7 +111,7 @@ class XyzRecorder : public cpu::Recorder
     /// Reachable after the run only if the driver *borrowed* the recorder
     /// (`set_record_ref(rec)`); `set_record(cpu::XyzRecorder{…})` transfers
     /// ownership into the driver and leaves no handle to ask.
-    int n_frames_written() const { return n_written_; }
+    [[nodiscard]] int n_frames_written() const { return n_written_; }
 
   private:
     std::string filename_;
@@ -129,5 +127,4 @@ class XyzRecorder : public cpu::Recorder
     void write_(const cpu::LaunchContext& ctx, BigInt step);
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

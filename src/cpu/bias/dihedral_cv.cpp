@@ -3,11 +3,7 @@
 
 #include "compact.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace bias
+namespace ATV::cpu::bias
 {
 
 DihedralCV::DihedralCV(TagInt tag_i, TagInt tag_j, TagInt tag_k, TagInt tag_l) : tags_{tag_i, tag_j, tag_k, tag_l}
@@ -27,6 +23,4 @@ double DihedralCV::evaluate(const cpu::Frame& frame, double* grad) const
     return internal::compact(frame, tags_, rows_, revision_, grad != nullptr).scatter(frame.nlocal(), grad);
 }
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

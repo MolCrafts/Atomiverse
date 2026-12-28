@@ -18,11 +18,7 @@
 #include <array>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief One primitive Cartesian Gaussian:
@@ -46,9 +42,9 @@ struct UniformGrid
     double origin[3] = {0, 0, 0}; ///< lower corner [Bohr].
 
     /// @brief Total number of grid points.
-    long npts() const { return static_cast<long>(n[0]) * n[1] * n[2]; }
+    [[nodiscard]] long npts() const { return static_cast<long>(n[0]) * n[1] * n[2]; }
     /// @brief Uniform integration weight per point = cell_volume / npts.
-    double weight() const { return (L[0] * L[1] * L[2]) / static_cast<double>(npts()); }
+    [[nodiscard]] double weight() const { return (L[0] * L[1] * L[2]) / static_cast<double>(npts()); }
     /// @brief Cartesian coordinates of linear grid index `idx` (k fastest).
     void point(long idx, double r[3]) const;
 };
@@ -186,6 +182,4 @@ std::vector<double> integrate_potential(const UniformGrid& grid, const std::vect
 std::vector<double> integrate_potential(const UniformGrid& grid, const std::vector<double>& phi, int nbasis,
                                         const std::vector<double>& V_r, const std::vector<long>& active);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

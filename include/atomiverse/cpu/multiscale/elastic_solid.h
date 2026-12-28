@@ -58,15 +58,15 @@ class ElasticSolid : public Bias, public TimestepConsumer
     ///                  displacements.
     void set_weak_form(std::shared_ptr<const fem::WeakForm> weak_form);
 
-    std::string name() const override { return "elastic_solid"; }
+    [[nodiscard]] std::string name() const override { return "elastic_solid"; }
     /// The first phase comes after the integrator, which may move the box. The
     /// force phase comes before that of the ties, which need the nodes
     /// where the box has taken them. The end of the step comes after the
     /// barostats and before the recorders.
-    std::vector<DefaultBinding> default_bindings() const override;
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override;
 
     TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return true; }
+    [[nodiscard]] bool timestep_required() const override { return true; }
     void set_timestep(double timestep) override;
 
     /// @throws std::logic_error if the element, the weak form or the timestep
@@ -79,9 +79,9 @@ class ElasticSolid : public Bias, public TimestepConsumer
 
     /// @return Elastic energy less the work of the loads, at the last force
     ///         evaluation [energy].
-    double last_energy() const { return energy_; }
+    [[nodiscard]] double last_energy() const { return energy_; }
     /// @return Kinetic energy of the solid after the last step [energy].
-    double last_kinetic_energy() const { return kinetic_; }
+    [[nodiscard]] double last_kinetic_energy() const { return kinetic_; }
 
   private:
     void check_timestep_(const units::UnitSystem& units) const;

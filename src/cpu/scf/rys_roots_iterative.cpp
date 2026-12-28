@@ -21,13 +21,7 @@
 #include <cmath>
 #include <cstdio>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace native
+namespace ATV::cpu::scf::native
 {
 
 namespace
@@ -243,7 +237,7 @@ void flocke_jacobi_moments(int n, double t, double* mus)
     double mu1 = 1.; // arbitrary non-zero seed (Miller normalization)
     double mu2 = 0.;
     double mu0 = 0.;
-    int i;
+    int i = 0;
     for (i = n - 1 + kFlockeExtraOrder; i >= n; i--)
     {
         double rn = (2 * i + 3) * t_inv + kJacobiRnPart2[i];
@@ -339,7 +333,7 @@ int tql2(int n, double* d, double* e, double* z)
     for (int l = 0; l < n; l++)
     {
         int iter = 0;
-        int m;
+        int m = 0;
         do
         {
             for (m = l; m < n - 1; m++)
@@ -617,7 +611,7 @@ int R_dnode(const double* a, double* roots, int order)
             x0 = x1init;
             p0 = p1init;
         }
-        double xi;
+        double xi = 0.0;
         if (p1 == 0)
         {
             roots[m] = x1;
@@ -786,7 +780,7 @@ int hessenberg_qr(double* A, int nroots)
             int mm2 = n1 - 2;
             double a11 = A[mm1 * nroots + mm1];
             double a22 = A[mm2 * nroots + mm2];
-            double shift;
+            double shift = 0.0;
             double t = a11 + a22;
             double s = (a11 - a22) * (a11 - a22);
             s += 4 * A[mm1 * nroots + mm2] * A[mm2 * nroots + mm1];
@@ -987,7 +981,7 @@ int rys_roots_iterative(int nroots, double x, double* u, double* w)
 {
     // Jacobi at/below x = 11, Schmidt above; on failure, fall through to the
     // other scheme.
-    int err;
+    int err = 0;
     if (x <= kJacobiBreakpoint)
     {
         err = rys_jacobi(nroots, x, u, w);
@@ -1003,7 +997,4 @@ int rys_roots_iterative(int nroots, double x, double* u, double* w)
     return err;
 }
 
-} // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::native

@@ -11,11 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -155,6 +151,4 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
     return ratios;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

@@ -16,11 +16,7 @@
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief NVT SLLOD with one strain-rate direction and velocity remap. Supply
@@ -57,13 +53,13 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     /// @param tchain Nosé–Hoover chain length (>= 1).
     NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain = 1);
 
-    bool supports_input_changes(InputChange) const override { return true; }
-    std::string name() const override { return "nvt_sllod"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
-    double timestep() const override { return dt_; }
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    [[nodiscard]] std::string name() const override { return "nvt_sllod"; }
+    [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] double timestep() const override { return dt_; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {
             ATV::make_binding(ATV::md::Phase::initial_integrate, 0), ATV::make_binding(ATV::md::Phase::pre_exchange, 0),
@@ -75,12 +71,12 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
 
     /// @brief Current Nosé–Hoover chain.
     /// @return Chain positions [1] and velocities [1/fs], innermost first.
-    ATV::md::SllodChainState thermostat_chain() const { return {eta_, eta_dot_}; }
+    [[nodiscard]] ATV::md::SllodChainState thermostat_chain() const { return {eta_, eta_dot_}; }
 
   private:
     void capture_(const cpu::LaunchContext& ctx);
     void thermostat_(const cpu::LaunchContext& ctx, bool measure);
-    double peculiar_ke_(const cpu::LaunchContext& ctx) const;
+    [[nodiscard]] double peculiar_ke_(const cpu::LaunchContext& ctx) const;
     void nve_v_(const cpu::LaunchContext& ctx);
     void nve_x_(const cpu::LaunchContext& ctx);
     void pre_exchange_(const cpu::LaunchContext& ctx);
@@ -105,6 +101,4 @@ class NvtSllod : public cpu::Integrator, public cpu::TimestepProvider
     bool ke_valid_ = false;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

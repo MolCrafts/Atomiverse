@@ -10,11 +10,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 /// @brief Monte Carlo trial move for μVT: with equal probability, either
@@ -56,14 +52,14 @@ class InsertDeleteMove : public cpu::Mover
 
     /// @brief Component identifier.
     /// @return "insert_delete".
-    std::string name() const override { return "insert_delete"; }
+    [[nodiscard]] std::string name() const override { return "insert_delete"; }
 
     /// @brief Structural role.
     /// @return `ComponentRole::Mover`.
     /* role via Mover base */
 
     /// @brief Default binding: the `propose` phase, order 0.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
@@ -80,6 +76,4 @@ class InsertDeleteMove : public cpu::Mover
     double mass_;       ///< Mass in the run unit system stamped on inserted atoms.
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

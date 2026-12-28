@@ -145,7 +145,8 @@ ATV_MD_HD inline T ramp_target(T start, T stop, BigInt step, BigInt first, BigIn
         else
             // Unsigned differences avoid signed overflow and retain short
             // intervals even after the absolute clock exceeds 2^53.
-            fraction = T(std::uint64_t(step) - std::uint64_t(first)) / T(std::uint64_t(last) - std::uint64_t(first));
+            fraction = T(static_cast<std::uint64_t>(step) - static_cast<std::uint64_t>(first)) /
+                       T(static_cast<std::uint64_t>(last) - static_cast<std::uint64_t>(first));
     }
     return start + fraction * (stop - start);
 }

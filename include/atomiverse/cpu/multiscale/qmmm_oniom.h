@@ -14,9 +14,7 @@
 #include "atomiverse/cpu/multiscale/internal/classical_nonbonded.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Two- or three-layer ONIOM (subtractive) energy/forces.
@@ -139,5 +137,4 @@ class QmmmOniom : public Potential
     double e_low_model_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -31,11 +31,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Orbital-energy observer component.
@@ -83,6 +79,4 @@ class OrbitalInfoObserver : public cpu::Component
     double lumo_eV_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

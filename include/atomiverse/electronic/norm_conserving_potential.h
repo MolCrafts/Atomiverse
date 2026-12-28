@@ -75,11 +75,11 @@ class NormConservingPotential
   public:
     virtual ~NormConservingPotential() = default;
     /// @brief Chemical identity Z, independent of pseudopotential valence.
-    virtual int atomic_number() const noexcept = 0;
+    [[nodiscard]] virtual int atomic_number() const noexcept = 0;
     /// @brief Integral number of valence electrons, 0 < valence <= Z.
-    virtual int valence() const noexcept = 0;
+    [[nodiscard]] virtual int valence() const noexcept = 0;
     /// @brief Physical radial data only; no backend or solver workspace.
-    virtual NcProjectorSetView projectors() const = 0;
+    [[nodiscard]] virtual NcProjectorSetView projectors() const = 0;
 
     /// @brief Evaluate V [Ha] and dV/dr [Ha/Bohr] at radii [Bohr].
     /// Input and the two output spans must not overlap.

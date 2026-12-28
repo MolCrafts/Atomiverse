@@ -58,11 +58,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief ROHF coupling stage: assemble the Roothaan effective Fock (canonical,
@@ -95,20 +91,20 @@ class RohfCoupleStage : public cpu::Component
 
     /// @brief Component name.
     /// @return "scf_rohf_couple".
-    std::string name() const override { return "scf_rohf_couple"; }
+    [[nodiscard]] std::string name() const override { return "scf_rohf_couple"; }
 
     /// @brief Default binding: `scf::Phase::mix` @ −1 — strictly before the
     ///        MixStage (order 0), so DIIS extrapolates F_eff, and therefore
     ///        strictly before `scf::Phase::diagonalize`.
     /// @return Single binding at the mix phase, order −1.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::scf::Phase::mix, -1)};
     }
 
     /// @brief Allocate projector scratch for the current basis.
     /// @param ctx Driver build context.
-    void build(const cpu::BuildContext&) override
+    void build(const cpu::BuildContext& /*ctx*/) override
     {
         open_.resize(S_.shape());
         difference_.resize(S_.shape());
@@ -166,6 +162,4 @@ class RohfCoupleStage : public cpu::Component
     RealMatrix& P_total_;           ///< P_α + P_β (write).
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

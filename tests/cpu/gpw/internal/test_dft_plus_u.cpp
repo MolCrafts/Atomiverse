@@ -13,7 +13,7 @@ TEST(NetMullikenBlock, ApplyDifferentiatesCrossContractions)
     RealMatrix s = {{1., 0.1, -0.3}, {0.1, 1., 0.2}, {-0.3, 0.2, 1.}};
     RealMatrix q = xt::zeros<double>({2, 2});
     RealMatrix h = xt::zeros<double>({3, 3});
-    auto energy = [&]() {
+    auto energy = [&] {
         h.fill(0.);
         return NetMullikenBlock({0, 2}, 2., s).apply(h, p, q);
     };

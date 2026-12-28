@@ -63,11 +63,7 @@
 #include <utility>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 namespace
@@ -326,7 +322,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     result_.n_kpts_local = n_kpts / layout.nprocs + (layout.rank < n_kpts % layout.nprocs ? 1 : 0);
     const int n_elec = prob.ions.n_elec;
     const AccReal vol_bohr = prob.ions.vol_bohr;
-    ws.mix_beta = AccReal(mix_beta);
+    ws.mix_beta = static_cast<AccReal>(mix_beta);
     ws.pulay_depth = pulay_depth;
 
     // Declared here rather than beside the band count below because the
@@ -377,8 +373,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                 mp_order == 1)
                 internal::seed_gth_spin_density(prob, potentials, ws);
             // Seed spin densities by splitting the atomic total density.
-            const AccReal fa = (n_elec > 0) ? AccReal(n_alpha) / AccReal(n_elec) : AccReal(0.5);
-            const AccReal fb = (n_elec > 0) ? AccReal(n_beta) / AccReal(n_elec) : AccReal(0.5);
+            const AccReal fa =
+                (n_elec > 0) ? static_cast<AccReal>(n_alpha) / static_cast<AccReal>(n_elec) : static_cast<AccReal>(0.5);
+            const AccReal fb =
+                (n_elec > 0) ? static_cast<AccReal>(n_beta) / static_cast<AccReal>(n_elec) : static_cast<AccReal>(0.5);
             for (int ig = 0; ig < ws.n_g; ++ig)
             {
                 ws.rho_spin_G[0][ig] = fa * ws.rho_G[ig];
@@ -422,7 +420,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         if (spin_polarized)
             n_bands_eff = std::max(n_bands_eff, n_bands_r);
     }
-    const AccReal degauss_ha = AccReal(degauss) * AccReal(rounded_units::rydberg_to_hartree);
+    const AccReal degauss_ha = static_cast<AccReal>(degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
     ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
     if (smearing == ATV::electronic::Smearing::fermi_dirac)
         smear_kind = ATV::electronic::Smearing::fermi_dirac;
@@ -466,7 +464,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         compact_density.prepare(compact);
     auto& spin_density = compact_spin ? compact_density : *density_;
 
-    const auto update_spin_potential = [&]() {
+    const auto update_spin_potential = [&] {
         for (int ig = 0; ig < ws.n_g; ++ig)
             ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
         poisson_->step(ws);
@@ -491,8 +489,8 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     std::vector<internal::ProjectorPanel> panels(n_kpts);
     for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
         panels[ik].prepare(prob.mesh.point(ik), n_dav);
-    const auto density_target =
-        !use_smear && !spin_polarized && fft_grid[0] ? internal::fixed_grid_density_target(tol) : AccReal(tol);
+    const auto density_target = !use_smear && !spin_polarized && fft_grid[0] ? internal::fixed_grid_density_target(tol)
+                                                                             : static_cast<AccReal>(tol);
     // Publish the actual accepted-iteration energy and mixing residual before
     // user mix stages/criteria run, with the same eV metric convention as CUDA.
     const auto publish_metrics = [&](AccReal energy_ha, AccReal residual, int iteration) {
@@ -531,11 +529,11 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         std::vector<std::vector<AccReal>> evals_sk(static_cast<std::size_t>(2 * n_kpts));
         xt::xarray<std::complex<AccReal>> rho_out[2];
         AccReal e_band = 0;
-        AccReal mu_ha = AccReal(0);
-        AccReal n_occ = AccReal(0);
-        AccReal n_up = AccReal(0);
-        AccReal n_dn = AccReal(0);
-        AccReal entropy_sum = AccReal(0);
+        AccReal mu_ha = static_cast<AccReal>(0);
+        AccReal n_occ = static_cast<AccReal>(0);
+        AccReal n_up = static_cast<AccReal>(0);
+        AccReal n_dn = static_cast<AccReal>(0);
+        AccReal entropy_sum = static_cast<AccReal>(0);
         int iter_log = 0;
 
         internal::BandTolerance band_tol{tol};
@@ -544,7 +542,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
             /*veff=*/
             update_spin_potential,
             /*diag=*/
-            [&]() {
+            [&] {
                 sweep_ = {can_predict && iter_log + 1 < max_iter ? band_tol.current() : band_target, trial_only};
                 davidson_->set_tolerance(sweep_.band_tolerance);
                 const auto saved_point = band_ws.point();
@@ -598,8 +596,8 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                 }
 #endif
             },
-            /*density=*/
-            [&]() {
+            /*dens=*/
+            [&] {
                 const auto saved_point = band_ws.point();
                 std::vector<AccReal> all_evals;
                 std::vector<AccReal> all_weights;
@@ -619,13 +617,14 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                     }
                 }
 
-                mu_ha = ATV::electronic::find_fermi_level(all_evals, all_weights, AccReal(prob.ions.n_elec), degauss_ha,
-                                                          smear_kind, mp_order, AccReal(1));
+                mu_ha =
+                    ATV::electronic::find_fermi_level(all_evals, all_weights, static_cast<AccReal>(prob.ions.n_elec),
+                                                      degauss_ha, smear_kind, mp_order, static_cast<AccReal>(1));
 
                 if (all_evals.size() != static_cast<std::size_t>(2 * n_kpts * n_bs))
                     throw std::runtime_error("PW spin filling: incomplete spectrum");
                 auto fill = internal::fill_pw_spectrum(all_evals, all_weights, mu_ha, degauss_ha, smear_kind, mp_order,
-                                                       AccReal(1), n_elec);
+                                                       static_cast<AccReal>(1), n_elec);
                 n_occ = fill.n_occ;
                 entropy_sum = fill.entropy;
                 n_up = n_dn = 0;
@@ -672,7 +671,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
 #endif
             },
             /*mix=*/
-            [&]() {
+            [&] {
                 auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
                 const AccReal e_ent_ha = -degauss_ha * entropy_sum;
                 terms.total += e_ent_ha;
@@ -716,7 +715,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         internal::XcPredictor predictor(xc == cpu::xc::XCType::PBE && !band_tol.at_target() && can_predict, max_iter);
         ensure_driver_built_(
             /*veff=*/
-            [&]() {
+            [&] {
                 poisson_->step(ws);
                 predictor.step(*xc_, ws, xc);
                 if (ts)
@@ -724,7 +723,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                 veff_->step(ws, &band_ws);
             },
             /*diag=*/
-            [&]() {
+            [&] {
                 // Even a zero residual can hide a crossing. Restore the
                 // independent pool before any potentially accepted step.
                 const bool trial_only = can_predict && !band_tol.at_target() && iter_log + 1 < max_iter;
@@ -764,8 +763,8 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                 }
 #endif
             },
-            /*density=*/
-            [&]() {
+            /*dens=*/
+            [&] {
                 const auto saved_point = band_ws.point();
                 bands.fill(prob.mesh.kg.weights, prob.ions.n_elec, degauss_ha, smear_kind, mp_order);
 
@@ -794,7 +793,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
 #endif
             },
             /*mix=*/
-            [&]() {
+            [&] {
                 // Band energies and potentials were formed at the input
                 // density; finish() replaces rho_G with the mixed update.
                 auto terms = internal::iteration_energy(ws, bands.band_energy_ha(), prob.ions.ew_total, vol_bohr);
@@ -829,7 +828,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
             /*veff=*/
             update_spin_potential,
             /*diag=*/
-            [&]() {
+            [&] {
                 sweep_ = {band_target, false};
                 const auto saved_point = band_ws.point();
                 e_band = 0;
@@ -857,7 +856,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                         for (int b = 0; b < n_occ[s]; ++b)
                             e_band += weight * band_ws.eigenvalues[b];
 
-                        spin_density.accumulate_kpoint(band_ws, weight, n_occ[s], AccReal(1));
+                        spin_density.accumulate_kpoint(band_ws, weight, n_occ[s], static_cast<AccReal>(1));
 
                         band_ws.bind(saved_point);
                     }
@@ -872,12 +871,12 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                 }
 #endif
             },
-            /*density=*/
-            [&]() {
+            /*dens=*/
+            [&] {
                 // Pre-mix bookkeeping hook (spin extract already done).
             },
             /*mix=*/
-            [&]() {
+            [&] {
                 // Eigenvalues, Hartree and XC belong to the same input
                 // density. Form their energy before updating that density.
                 auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
@@ -906,13 +905,13 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         bool trial_only = can_predict && !band_tol.at_target() && max_iter > 1;
         ensure_driver_built_(
             /*veff=*/
-            [&]() {
+            [&] {
                 poisson_->step(ws);
                 xc_->step(ws, xc);
                 veff_->step(ws, &band_ws);
             },
             /*diag=*/
-            [&]() {
+            [&] {
                 // Only unaccepted sweeps may use the residual schedule.
                 sweep_ = {trial_only ? band_tol.current() : band_target, trial_only};
                 davidson_->set_tolerance(internal::fixed_band_solve_target(sweep_.band_tolerance));
@@ -943,7 +942,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
 
                     const AccReal weight = prob.mesh.kg.weights[ik];
                     for (int b = 0; b < n_bands_r; ++b)
-                        e_band += weight * ws.eigenvalues[b] * AccReal(2);
+                        e_band += weight * ws.eigenvalues[b] * static_cast<AccReal>(2);
 
                     density_->accumulate_kpoint(ws, weight, n_bands_r);
                     std::swap(ws.wfc, orbitals);
@@ -960,12 +959,12 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                 }
 #endif
             },
-            /*density=*/
-            [&]() {
+            /*dens=*/
+            [&] {
                 // Pre-mix bookkeeping hook (accumulation already done).
             },
             /*mix=*/
-            [&]() {
+            [&] {
                 // Evaluate at the density that generated this Hamiltonian,
                 // before finish() saves it and applies the Pulay update.
                 const auto terms = internal::iteration_energy(ws, e_band, prob.ions.ew_total, vol_bohr);
@@ -1177,10 +1176,10 @@ void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<doub
         const auto tensor =
             internal::assemble_frozen_functional_virial(setup.ions, setup.gv0, setup.mesh.gv_k, setup.mesh.kg.weights,
                                                         ws.density(), bands, xc, ionic, xc_scratch, local_kb);
-        if (!std::isfinite(tensor.max_antisymmetric_ha) || tensor.max_antisymmetric_ha > AccReal(1e-9))
+        if (!std::isfinite(tensor.max_antisymmetric_ha) || tensor.max_antisymmetric_ha > static_cast<AccReal>(1e-9))
             throw std::runtime_error("PW closed-form stress: nonsymmetric virial");
         constexpr int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
-        std::array<double, 6> stress;
+        std::array<double, 6> stress{};
         const double conversion = units::kHartreeInEv / frame.box.volume();
         for (int k = 0; k < 6; ++k)
         {
@@ -1301,6 +1300,4 @@ std::vector<std::array<double, 3>> pw_forces_fd(const cpu::Frame& frame, const P
     return forces;
 }
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

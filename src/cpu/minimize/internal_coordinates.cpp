@@ -219,7 +219,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
     auto& s = *state_;
     auto& f = ctx.frame;
     const int n = f.nlocal();
-    if (s.position.size() != size_t(3 * n) ||
+    if (s.position.size() != static_cast<size_t>(3 * n) ||
         (!s.tags.empty() && !std::equal(s.tags.begin(), s.tags.end(), std::as_const(f).span(kAtom_tag).data())))
         throw std::runtime_error("InternalCoordinates cannot migrate or reorder atoms");
     const int* mask = s.mobile ? f.span(internal::kAtomFixed).data() : nullptr;
@@ -239,14 +239,14 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
         force_norms_local(rows.fx, rows.fy, rows.fz, n, sum, max, mask);
         // Express the origin in the same image as the accepted position.
         const auto image = std::as_const(f).span(kAtom_image);
-        auto& cell = f.box.cell();
+        const auto& cell = f.box.cell();
         for (int i = 0; i < n; ++i)
             for (int j = 0; j < 3; ++j)
             {
                 int k = 3 * i + j;
                 if (image[k] == s.images[k])
                     continue;
-                double shift = double(image[k]) - s.images[k];
+                double shift = static_cast<double>(image[k]) - s.images[k];
                 for (int d = 0; d < 3; ++d)
                     s.position[3 * i + d] -= cell(d, j) * shift;
                 s.images[k] = image[k];

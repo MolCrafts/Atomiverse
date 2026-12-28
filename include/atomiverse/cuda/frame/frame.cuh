@@ -32,9 +32,7 @@
 #include "atomiverse/core/system_scalars.h"
 #include "atomiverse/cuda/frame/types.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Bond topology list -- all arrays on device, molcrafts naming.
@@ -251,19 +249,19 @@ struct Frame
 
     /// @brief Number of atoms cached on the host side.
     /// @return Atom count.
-    int n_atoms() const { return n_atoms_; }
+    [[nodiscard]] int n_atoms() const { return n_atoms_; }
     /// @brief Number of bonds cached on the host side.
     /// @return Bond count.
-    int n_bonds() const { return n_bonds_; }
+    [[nodiscard]] int n_bonds() const { return n_bonds_; }
     /// @brief Number of angles cached on the host side.
     /// @return Angle count.
-    int n_angles() const { return n_angles_; }
+    [[nodiscard]] int n_angles() const { return n_angles_; }
     /// @brief Number of dihedrals cached on the host side.
     /// @return Dihedral count.
-    int n_dihedrals() const { return n_dihedrals_; }
+    [[nodiscard]] int n_dihedrals() const { return n_dihedrals_; }
     /// @brief Number of impropers cached on the host side.
     /// @return Improper count.
-    int n_impropers() const { return n_impropers_; }
+    [[nodiscard]] int n_impropers() const { return n_impropers_; }
 
     int n_atoms_ = 0;     ///< Host-cached atom count.
     int n_bonds_ = 0;     ///< Host-cached bond count.
@@ -280,13 +278,13 @@ struct Frame
     // kernels that read n_atoms() are unchanged.
 
     /// Owned atoms this subdomain integrates (force kernels write [0,n_local)).
-    int n_local() const { return n_local_; }
+    [[nodiscard]] int n_local() const { return n_local_; }
     /// Ghost atoms received from peer GPUs (read-only halo copies).
-    int n_ghost() const { return n_ghost_; }
+    [[nodiscard]] int n_ghost() const { return n_ghost_; }
     /// Owned + ghost — the range force kernels must READ positions over.
-    int n_all() const { return n_local_ + n_ghost_; }
+    [[nodiscard]] int n_all() const { return n_local_ + n_ghost_; }
     /// Allocated per-atom array length (headroom for ghosts).
-    int capacity() const { return capacity_; }
+    [[nodiscard]] int capacity() const { return capacity_; }
 
     int n_local_ = 0;
     int n_ghost_ = 0;
@@ -303,5 +301,4 @@ struct Frame
     const int* row_counts = nullptr;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

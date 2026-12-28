@@ -11,15 +11,15 @@ namespace erf_molecular_pins
 
 struct Shell
 {
-    int l;
+    int l{};
     std::vector<double> alpha, coeff;
-    double xyz[3];
+    double xyz[3]{};
     void read(atv_test::Reference& in) { in(l, alpha, coeff, xyz); }
 };
 struct Block
 {
     std::string name;
-    double omega;
+    double omega{};
     Shell shells[4];
     std::vector<double> values;
     void read(atv_test::Reference& in) { in(name, omega, shells, values); }

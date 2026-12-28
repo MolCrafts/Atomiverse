@@ -22,9 +22,7 @@
 
 #include <string>
 
-namespace ATV
-{
-namespace app
+namespace ATV::app
 {
 
 /// @brief Resolves which Python interpreter the launcher embeds.
@@ -44,7 +42,7 @@ class InterpreterLocator
 
     /// @brief The resolved interpreter executable.
     /// @return Absolute or PATH-joined path exactly as resolved.
-    const std::string& executable() const noexcept { return executable_; }
+    [[nodiscard]] const std::string& executable() const noexcept { return executable_; }
 
     /// @brief ABI guard: the launcher links one libpython minor version and
     ///        can only host interpreters of the same minor.
@@ -59,5 +57,4 @@ class InterpreterLocator
     std::string executable_;
 };
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app

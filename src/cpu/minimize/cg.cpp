@@ -17,11 +17,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 CG::CG(double alpha0, ATV::minimizer::CGFormula formula) : alpha0_(alpha0), formula_(formula) {}
@@ -328,7 +324,7 @@ void CG::launch(const cpu::LaunchContext& ctx)
         const double* __restrict gp = g_prev_.data();
         const double* __restrict dp = d_prev_.data();
         double num = 0, den = 0;
-        double beta;
+        double beta = 0.0;
         if (formula_ == ATV::minimizer::CGFormula::FletcherReeves)
         {
             double slope = 0;
@@ -384,6 +380,4 @@ void CG::launch(const cpu::LaunchContext& ctx)
     ++step_;
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

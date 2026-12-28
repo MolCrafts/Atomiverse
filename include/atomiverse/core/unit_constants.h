@@ -26,9 +26,7 @@
 #include "atomiverse/core/quantity.h"
 #include <cmath>
 
-namespace ATV
-{
-namespace units
+namespace ATV::units
 {
 
 inline constexpr double elementary_charge_si = 1.602176634e-19;
@@ -88,7 +86,7 @@ enum class Force
 namespace detail
 {
 
-[[nodiscard]] inline constexpr double factor(Length u)
+[[nodiscard]] constexpr double factor(Length u)
 {
     switch (u)
     {
@@ -104,7 +102,7 @@ namespace detail
     throw "units::factor: unhandled unit enum value";
 }
 
-[[nodiscard]] inline constexpr double factor(Energy u)
+[[nodiscard]] constexpr double factor(Energy u)
 {
     switch (u)
     {
@@ -120,7 +118,7 @@ namespace detail
     throw "units::factor: unhandled unit enum value";
 }
 
-[[nodiscard]] inline constexpr double factor(Angle u)
+[[nodiscard]] constexpr double factor(Angle u)
 {
     switch (u)
     {
@@ -136,7 +134,7 @@ namespace detail
     throw "units::factor: unhandled unit enum value";
 }
 
-[[nodiscard]] inline constexpr double factor(Force u)
+[[nodiscard]] constexpr double factor(Force u)
 {
     switch (u)
     {
@@ -157,7 +155,7 @@ namespace detail
 // ── Single public convert() per dimension ────────────────────────────
 
 template <typename Dim>
-[[nodiscard]] inline constexpr double convert(double x, Dim from, Dim to)
+[[nodiscard]] constexpr double convert(double x, Dim from, Dim to)
 {
     return x * detail::factor(from) / detail::factor(to);
 }
@@ -208,6 +206,4 @@ inline constexpr double coulomb = coulomb_si * elementary_charge_si / 1.e-10;
 /// Classical MD uses the run's `UnitSystem::hplanck`, not this.
 inline constexpr double h_planck_ev_fs = planck_si / elementary_charge_si * 1.e15;
 
-} // namespace units
-
-} // namespace ATV
+} // namespace ATV::units

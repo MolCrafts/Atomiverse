@@ -52,7 +52,10 @@ struct PolicyHarness
         ctx.mc.rng = &rng;
     }
 
-    cpu::LoopState state(int iteration = 0) const { return cpu::LoopState{iteration, frame, ctx, metrics}; }
+    [[nodiscard]] cpu::LoopState state(int iteration = 0) const
+    {
+        return cpu::LoopState{iteration, frame, ctx, metrics};
+    }
 
     void stamp(Verb v)
     {

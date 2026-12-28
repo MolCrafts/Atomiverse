@@ -13,11 +13,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief CSR neighbor list (half or full).
@@ -78,7 +74,7 @@ struct PairList
     /// but-unwritten slack is lazily mapped and not resident, so `size()` is
     /// the figure that subtracts cleanly against peak RSS in the driver memory
     /// summary.
-    std::size_t bytes() const
+    [[nodiscard]] std::size_t bytes() const
     {
         return (ilist.size() + numneigh.size() + firstneigh.size() + neighbors.size()) * sizeof(int);
     }
@@ -127,6 +123,4 @@ struct PairList
     }
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

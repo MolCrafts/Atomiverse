@@ -10,11 +10,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Density-build stage for the GPW Driver loop (path-local Op).
@@ -33,11 +29,11 @@ class DensityStage : public cpu::Component
 
     /// @brief Component name.
     /// @return `"gpw_density_stage"`.
-    std::string name() const override { return "gpw_density_stage"; }
+    [[nodiscard]] std::string name() const override { return "gpw_density_stage"; }
 
     /// @brief Default binding: `gpw::Phase::density` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::gpw::Phase::density, 0)};
     }
@@ -58,6 +54,4 @@ class DensityStage : public cpu::Component
     const bool& skip_update_;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

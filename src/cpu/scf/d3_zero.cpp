@@ -2,6 +2,7 @@
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+
 #include <stdexcept>
 
 namespace ATV::cpu::scf
@@ -11,7 +12,7 @@ struct D3Zero::Impl
     gpw::D3ZeroDamping damping;
     gpw::D3MolecularWorkspace workspace;
     std::vector<std::array<double, 3>> forces;
-    dispersion::internal::D3Units units;
+    dispersion::internal::D3Units units{};
 
     Impl(double rs6, double rs8) : damping(rs6, rs8) {}
 };
@@ -36,7 +37,7 @@ void D3Zero::build(const BuildContext& ctx)
     impl_->forces.resize(n);
 }
 
-void D3Zero::invalidate_inputs(InputChange, const BuildContext& ctx) { build(ctx); }
+void D3Zero::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) { build(ctx); }
 
 void D3Zero::launch(const LaunchContext& ctx)
 {
@@ -57,7 +58,7 @@ void D3Zero::launch(const LaunchContext& ctx)
         ws.z[i] = z[i];
         ws.pos[i] = {units.to_bohr * x[i], units.to_bohr * y[i], units.to_bohr * zz[i]};
     }
-    double energy;
+    double energy = 0.0;
     ws.evaluate(gpw::d3_molecular_reference(), s6_, s8_, 0, 0, cn_cutoff_, pair_cutoff_, energy, impl_->forces,
                 &impl_->damping);
     frame.meta.get(kEnergy) += units.from_hartree * energy;

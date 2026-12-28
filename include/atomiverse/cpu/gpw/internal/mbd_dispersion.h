@@ -23,11 +23,7 @@
 #include <array>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace internal
@@ -74,6 +70,4 @@ MbdResult mbd_rsscs_pbe(const std::vector<int>& Z, const std::vector<std::array<
                         const double cell_bohr[3], bool periodic, double beta = 0.83, double a_fermi = 6.0,
                         const std::vector<double>& vol_ratio = {}, const int* k_mesh = nullptr);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

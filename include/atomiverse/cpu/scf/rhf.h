@@ -7,11 +7,7 @@
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Restricted Hartree–Fock — a mean-field electronic-structure method
@@ -48,6 +44,4 @@ class RHF : public MeanFieldMethod<RHF>
     void resolve_occupation(int n_electrons) override;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

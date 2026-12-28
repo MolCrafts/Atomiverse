@@ -13,11 +13,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h" // GridPrimitive, GridBasisFunction
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace internal
@@ -88,6 +84,4 @@ double kinetic(const GridBasisFunction& a, const GridBasisFunction& b, const dou
 void contracted_ST_periodic(const GridBasisFunction& a, const GridBasisFunction& b, const double L[3], const int m[3],
                             double reach, double& s_out, double& t_out);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

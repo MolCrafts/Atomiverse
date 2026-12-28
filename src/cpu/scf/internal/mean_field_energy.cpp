@@ -8,13 +8,7 @@
 #include <xtensor/core/xmath.hpp>
 #include <xtensor/reducers/xreducer.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const RealMatrix& Hcore,
@@ -59,14 +53,11 @@ MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const 
     }
     else
     {
-        E_total = double(0.5) * (xt::sum((Hcore + F_alpha) * P_alpha)() + xt::sum((Hcore + F_beta) * P_beta)()) +
-                  v_nuc - e_pcm_fock_half + e_solvent;
+        E_total = 0.5 * (xt::sum((Hcore + F_alpha) * P_alpha)() + xt::sum((Hcore + F_beta) * P_beta)()) + v_nuc -
+                  e_pcm_fock_half + e_solvent;
         E_one = xt::sum(Hcore * P_alpha)() + xt::sum(Hcore * P_beta)();
     }
     return {E_total, E_one, 0.0};
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

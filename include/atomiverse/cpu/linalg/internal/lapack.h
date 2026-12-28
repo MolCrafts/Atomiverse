@@ -46,4 +46,13 @@ extern "C"
     void dormtr_(const char* side, const char* uplo, const char* trans, const int* m, const int* n, const double* a,
                  const int* lda, const double* tau, double* c, const int* ldc, double* work, const int* lwork,
                  int* info);
+    // Solves with a factor: symmetric positive definite (dense, band) and triangular inverse.
+    void dpotrs_(const char* uplo, const int* n, const int* nrhs, const double* a, const int* lda, double* b,
+                 const int* ldb, int* info);
+    void dpbsv_(const char* uplo, const int* n, const int* kd, const int* nrhs, double* ab, const int* ldab, double* b,
+                const int* ldb, int* info);
+    void dtrtri_(const char* uplo, const char* diag, const int* n, double* a, const int* lda, int* info);
+    void zpotrf_(const char* uplo, const int* n, double* a, const int* lda, int* info);
+    void zhegst_(const int* itype, const char* uplo, const int* n, double* a, const int* lda, const double* b,
+                 const int* ldb, int* info);
 }

@@ -106,7 +106,7 @@ inline void prepare(PWSetup& problem, PWWorkspace& ws, const NcPotentialData& d,
     problem.n_bands = 3;
     problem.ions.species = {std::make_shared<const NcPotentialData>(d)};
     problem.ions.atom_species = {0, 0};
-    problem.ions.ionic_charges = {AccReal(d.z_val), AccReal(d.z_val)};
+    problem.ions.ionic_charges = {static_cast<AccReal>(d.z_val), static_cast<AccReal>(d.z_val)};
     ws.omega = problem.ions.vol_bohr;
     problem.ions.positions = {{.2, .4, .7}, {1.1, -.3, .5}};
     ws.atom_pos_bohr = problem.ions.positions;
@@ -115,8 +115,8 @@ inline void prepare(PWSetup& problem, PWWorkspace& ws, const NcPotentialData& d,
     ws.fft_nz = g.nz;
     ws.nr = g.nx * g.ny * g.nz;
     ws.fft = std::make_unique<FFTPlan3D>(g.nx, g.ny, g.nz);
-    ws.V_eff_r = xt::zeros<AccReal>({std::size_t(ws.nr)});
-    ws.wfc = xt::zeros<C>({std::size_t(3), std::size_t(g.count())});
+    ws.V_eff_r = xt::zeros<AccReal>({static_cast<std::size_t>(ws.nr)});
+    ws.wfc = xt::zeros<C>({static_cast<std::size_t>(3), static_cast<std::size_t>(g.count())});
     std::copy(c.begin(), c.end(), ws.wfc.begin());
     problem.mesh.kb_proj_k.resize(1);
     setup_kb_projectors(problem.mesh.kb_proj_k[0], g, d, problem.ions.positions, ws.omega);
@@ -157,8 +157,8 @@ inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p, std::
             {
                 beta[j][m].resize(ng);
                 for (int i = 0; i < ng; ++i)
-                    beta[j][m][i] =
-                        pref * il * std::polar(AccReal(1), -(g.g[i] + g.kvec).dot(atom)) * jets[j * ng + i].value[m];
+                    beta[j][m][i] = pref * il * std::polar(static_cast<AccReal>(1), -(g.g[i] + g.kvec).dot(atom)) *
+                                    jets[j * ng + i].value[m];
             }
         }
         for (int b = 0; b < 3; ++b)

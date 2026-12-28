@@ -22,11 +22,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Spin-orbital label: spatial MO index plus spin channel. A two-int
@@ -109,6 +105,4 @@ inline double mp_denominator(double e_i, double e_j, double e_a, double e_b)
     return denom;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

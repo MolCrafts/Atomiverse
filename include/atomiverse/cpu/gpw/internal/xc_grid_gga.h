@@ -16,11 +16,7 @@
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"   // XcOnGrid, XcOnGridSpin
 #include "atomiverse/cpu/xc/xc_functional.h"       // XCType
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Evaluate a pure GGA XC energy and potential on the grid.
@@ -100,6 +96,4 @@ XcOnGridSpin xc_grid_blyp_spin(const UniformGrid& grid, const std::vector<double
 XcOnGridSpin xc_grid_optb88_vdw_spin(const UniformGrid& grid, const std::vector<double>& rho_a,
                                      const std::vector<double>& rho_b);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

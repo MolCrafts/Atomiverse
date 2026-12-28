@@ -57,8 +57,8 @@ class PairLJCutTip4pLong final : public Potential, public NeighborConsumer, publ
     /// @brief Last screened Coulomb contribution including special corrections.
     /// @return Energy in run units.
     double coul_energy() const { return coul_energy_; }
-    void build(const BuildContext&) override;
-    void launch(const LaunchContext&) override;
+    void build(const BuildContext& /*ctx*/) override;
+    void launch(const LaunchContext& /*ctx*/) override;
 
   private:
     friend class KSpacePPPM;

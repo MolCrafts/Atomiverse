@@ -137,7 +137,7 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step)
         sz += mass[i] * (z[i] + offset[2]);
     }
     com_ = {sx * inv_mass_, sy * inv_mass_, sz * inv_mass_};
-    std::array<double, 3> d;
+    std::array<double, 3> d{};
     double full = 0, projected = 0;
     for (int j = 0; j < 3; ++j)
     {

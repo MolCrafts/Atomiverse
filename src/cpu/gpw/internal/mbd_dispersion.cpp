@@ -18,11 +18,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 namespace
 {
@@ -836,6 +832,4 @@ MbdResult mbd_rsscs_pbe(const std::vector<int>& Z, const std::vector<std::array<
     return res;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

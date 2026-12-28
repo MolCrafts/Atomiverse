@@ -200,7 +200,7 @@ TEST(PairLJCut, LaunchMixesUnlikePairsByLorentzBerthelot)
     const double rc = 9.0, r = 4.2;
 
     // Both like-pairs given at construction; the (0,1) entry must be mixed.
-    auto make = [&]() { return cpu::PairLJCut{{{0, 0, e1, s1}, {1, 1, e2, s2}}, rc}; };
+    auto make = [&] { return cpu::PairLJCut{{{0, 0, e1, s1}, {1, 1, e2, s2}}, rc}; };
 
     cpu::Frame f = plain_dimer(0, 1, r);
     const double e_mixed = energy_of(f, make(), rc);

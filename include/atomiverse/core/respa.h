@@ -16,9 +16,7 @@
 #include "atomiverse/core/plan.h"
 #include "atomiverse/core/stage.h"
 
-namespace ATV
-{
-namespace md
+namespace ATV::md
 {
 
 /// @brief Force kinds that can be placed on a level.
@@ -85,16 +83,16 @@ class Respa
 
     /// @brief Read the number of integration levels.
     /// @return N, the number of levels.
-    int levels() const { return static_cast<int>(loop_.size()); }
+    [[nodiscard]] int levels() const { return static_cast<int>(loop_.size()); }
     /// @brief Read the subdivision count.
     /// @param level Zero-based level index.
     /// @return Steps of `level` (0-based) per step of the next level out;
     ///         1 for the outermost level.
-    int loop(int level) const { return loop_.at(level); }
+    [[nodiscard]] int loop(int level) const { return loop_.at(level); }
     /// @brief Resolve the level assigned to a force kind.
     /// @param term Force kind to locate.
     /// @return The 0-based level that computes `term`.
-    int level(RespaTerm term) const { return resolved()[index(term)]; }
+    [[nodiscard]] int level(RespaTerm term) const { return resolved()[index(term)]; }
 
     /// @brief The levels must not decrease in the order bond, angle, dihedral,
     ///        improper, pair, kspace. Checked once all keywords are given, so
@@ -109,13 +107,13 @@ class Respa
     }
     /// @brief Locate the level advanced once per run timestep.
     /// @return 0-based outermost level.
-    int outermost() const { return levels() - 1; }
+    [[nodiscard]] int outermost() const { return levels() - 1; }
 
     /// @brief Timestep of one level.
     /// @param level 0-based level.
     /// @param dt Outermost timestep [run time units].
     /// @return Timestep at the requested level [run time units].
-    double step(int level, double dt) const
+    [[nodiscard]] double step(int level, double dt) const
     {
         for (int k = levels() - 2; k >= level; --k)
             dt /= loop_[k];
@@ -125,7 +123,7 @@ class Respa
     /// @brief One step in recursion order from the outermost level. The caller
     ///        then sums the levels and runs end_of_step.
     /// @return Ordered operations for one outer timestep.
-    std::vector<RespaEvent> step_events() const
+    [[nodiscard]] std::vector<RespaEvent> step_events() const
     {
         std::vector<RespaEvent> events;
         recurse(outermost(), events);
@@ -158,7 +156,7 @@ class Respa
 
     // Respa::Respa defaults: angle follows bond, dihedral follows angle,
     // improper follows dihedral, pair goes outermost, kspace follows pair.
-    std::array<int, 6> resolved() const
+    [[nodiscard]] std::array<int, 6> resolved() const
     {
         auto r = requested_;
         for (int k = 0; k < 6; ++k)
@@ -215,5 +213,4 @@ std::vector<std::vector<int>> respa_op_levels(const Plan<Component>& plan, const
     return levels;
 }
 
-} // namespace md
-} // namespace ATV
+} // namespace ATV::md

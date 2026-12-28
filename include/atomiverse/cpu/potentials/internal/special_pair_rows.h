@@ -16,12 +16,12 @@ class SpecialPairRows
     // Bind fresh spans on refresh instead of copying topology by tag.
     struct Topology
     {
-        const TagInt* tags;
+        const TagInt* tags{};
         Span<const int> counts;
         Span<const TagInt> partners;
-        std::array<double, 3> weights;
+        std::array<double, 3> weights{};
 
-        double scale(int i, int j) const
+        [[nodiscard]] double scale(int i, int j) const
         {
             const TagInt tag = tags[j];
             if (tag == tags[i])
@@ -40,7 +40,7 @@ class SpecialPairRows
     };
 
   public:
-    Topology topology(const Frame& f) const
+    [[nodiscard]] Topology topology(const Frame& f) const
     {
         return {std::as_const(f).span(kAtom_tag), f.span(kAtom_nspecial), f.span(kAtom_special), weights_};
     }
@@ -52,14 +52,14 @@ class SpecialPairRows
     {
         const Kernel& kernel;
         Topology topology;
-        double cutoff_sq() const { return kernel.cutoff_sq(); }
-        int row(int i) const { return i; }
-        bool singular_at_zero(int i, int j) const
+        [[nodiscard]] double cutoff_sq() const { return kernel.cutoff_sq(); }
+        [[nodiscard]] int row(int i) const { return i; }
+        [[nodiscard]] bool singular_at_zero(int i, int j) const
             requires requires { kernel.singular_at_zero(i, j); }
         {
             return topology.scale(i, j) != 0 && kernel.singular_at_zero(i, j);
         }
-        md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk&) const
+        md::PairTerm operator()(int i, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {
             const double sc = topology.scale(i, p.j);
             if (sc == 0)
@@ -93,7 +93,7 @@ class SpecialPairRows
 
     // A list rebuild can introduce fractional survivors even when the
     // current list needs no scale array. Keep the row layout stable.
-    bool has_fractional_weights() const { return fractional_; }
+    [[nodiscard]] bool has_fractional_weights() const { return fractional_; }
 
     struct View
     {
@@ -124,7 +124,7 @@ class SpecialPairRows
         return {view, scale_.empty() ? nullptr : scale_.data(), false};
     }
 
-    std::size_t memory_bytes() const
+    [[nodiscard]] std::size_t memory_bytes() const
     {
         return (neighbors_.size() + numneigh_.size() + firstneigh_.size()) * sizeof(int) +
                scale_.size() * sizeof(double);

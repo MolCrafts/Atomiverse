@@ -9,8 +9,8 @@ namespace ATV::cpu::semiempirical::internal
 struct IpeaCubic
 {
     double gamma;
-    double potential(double excess) const { return -gamma * excess * excess; }
-    double energy(double excess) const { return potential(excess) * excess / 3; }
+    [[nodiscard]] double potential(double excess) const { return -gamma * excess * excess; }
+    [[nodiscard]] double energy(double excess) const { return potential(excess) * excess / 3; }
 };
 
 } // namespace ATV::cpu::semiempirical::internal

@@ -88,10 +88,10 @@ struct PeriodicView
     const double* sin_delta;
     const char* active;
 
-    ATV_GEOM_HD bool enabled(int t) const { return active[t]; }
+    ATV_GEOM_HD [[nodiscard]] bool enabled(int t) const { return active[t]; }
     ATV_GEOM_HD void evaluate(int t, const dihedral_geom::Geometry& g, double& e, double& first) const
     {
-        double second;
+        double second = 0.0;
         torsion_sum(offset[t], offset[t + 1], K, n, cos_delta, sin_delta, g.cos_phi, g.sin_phi, e, first, second);
     }
 };

@@ -25,9 +25,7 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 class DihedralCharmm;
 
@@ -87,5 +85,4 @@ class PeriodicTorsionSet
 };
 
 } // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -24,11 +24,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 // ── KineticEnergy ────────────────────────────────────────────────
@@ -251,6 +247,4 @@ void InitVelocity::build(const cpu::BuildContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

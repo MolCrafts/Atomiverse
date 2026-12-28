@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/finite_element/linear_solver.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,9 +11,6 @@
 #include <xtensor/generators/xbuilder.hpp>
 
 #include "atomiverse/cpu/linalg/linear_solve.h"
-
-extern "C" void dpbsv_(const char* uplo, const int* n, const int* kd, const int* nrhs, double* ab, const int* ldab,
-                       double* b, const int* ldb, int* info);
 
 namespace ATV::cpu::fem
 {

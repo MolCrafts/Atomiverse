@@ -31,10 +31,10 @@ class FixWallLJ final : public Bias
 
     /// @brief Identify this bias.
     /// @return Component name.
-    std::string name() const override { return wall_.name; }
+    [[nodiscard]] std::string name() const override { return wall_.name; }
     /// @brief Schedule after the ordinary force evaluation.
     /// @return MD post-force binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +100)};
     }
@@ -46,7 +46,7 @@ class FixWallLJ final : public Bias
     void launch(const LaunchContext& ctx) override;
     /// @brief Read the last successful local reaction on the plane.
     /// @return Signed axial force on this face [energy/length].
-    double last_reaction() const noexcept { return reaction_; }
+    [[nodiscard]] double last_reaction() const noexcept { return reaction_; }
 
   private:
     ATV::md::internal::WallLJ<P> wall_;

@@ -17,8 +17,8 @@ namespace ATV::cpu::fem
 /// @brief A point of a quadrature rule on the reference element.
 struct QuadraturePoint
 {
-    Vec3 at;       ///< reference position
-    double weight; ///< the weights add up to the reference volume
+    Vec3 at;         ///< reference position
+    double weight{}; ///< the weights add up to the reference volume
 };
 
 /// @brief A node of a flat face and its share of a uniform flux.
@@ -36,7 +36,7 @@ using Face = std::vector<FaceNode>;
 struct Side
 {
     Vec3 normal;
-    double offset;
+    double offset{};
 };
 
 /// @brief All that tells one element from another.
@@ -76,23 +76,23 @@ class Element
     virtual ~Element() = default;
 
     /// @return Number of reference coordinates: 1 for a line, 3 for a solid.
-    int dimension() const { return table_.dimension; }
+    [[nodiscard]] int dimension() const { return table_.dimension; }
     /// @return Degree up to which every polynomial is reproduced.
-    int order() const { return table_.order; }
+    [[nodiscard]] int order() const { return table_.order; }
     /// @return Reference positions of the nodes; the corners come first.
-    std::span<const Vec3> nodes() const& { return table_.nodes; }
+    [[nodiscard]] std::span<const Vec3> nodes() const& { return table_.nodes; }
     void nodes() const&& = delete; ///< the span would outlive the element
     /// @return Points that integrate a product of two shape-function gradients
     ///         exactly where the map from the reference element is affine.
-    std::span<const QuadraturePoint> points() const& { return table_.points; }
+    [[nodiscard]] std::span<const QuadraturePoint> points() const& { return table_.points; }
     void points() const&& = delete; ///< the span would outlive the element
     /// @return The boundary faces.
-    std::span<const Face> faces() const& { return table_.faces; }
+    [[nodiscard]] std::span<const Face> faces() const& { return table_.faces; }
     void faces() const&& = delete; ///< the span would outlive the element
     /// @param at Reference position.
     /// @return Whether the point lies in the reference element or on its
     ///         boundary, up to rounding.
-    bool contains(const Vec3& at) const;
+    [[nodiscard]] bool contains(const Vec3& at) const;
     /// @brief Write the value of every shape function.
     /// @param at  Reference position.
     /// @param out One value per node; they add up to one.

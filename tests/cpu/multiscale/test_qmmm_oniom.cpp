@@ -160,7 +160,7 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation)
         explicit Layer(double value) : value(value) {}
         double value;
         int prepared = 0;
-        std::string qm_evaluator_name() const override { return "constant"; }
+        [[nodiscard]] std::string qm_evaluator_name() const override { return "constant"; }
         void prepare(const cpu::BuildContext& ctx) override { prepared = ctx.frame.nlocal(); }
         void evaluate(const cpu::LaunchContext& ctx) override
         {

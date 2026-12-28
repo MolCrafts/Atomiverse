@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/driver/driver_node.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 /// @brief Optional electronic thermostat for AO-CPMD (same numbers as GPW).
@@ -36,14 +32,14 @@ class MethodNode : public cpu::DriverNode, public cpu::TimestepConsumer
   public:
     explicit MethodNode(Method method) : method_(std::move(method)) {}
     Method& method() { return method_; }
-    const Method& method() const { return method_; }
-    bool provides_energy() const override { return method_.provides_energy(); }
-    bool provides_force() const override { return method_.provides_force(); }
-    bool requires_full_frame() const override { return method_.requires_full_frame(); }
-    bool requires_tag_index() const override { return method_.requires_tag_index(); }
-    int default_budget() const override { return method_.default_budget(); }
+    [[nodiscard]] const Method& method() const { return method_; }
+    [[nodiscard]] bool provides_energy() const override { return method_.provides_energy(); }
+    [[nodiscard]] bool provides_force() const override { return method_.provides_force(); }
+    [[nodiscard]] bool requires_full_frame() const override { return method_.requires_full_frame(); }
+    [[nodiscard]] bool requires_tag_index() const override { return method_.requires_tag_index(); }
+    [[nodiscard]] int default_budget() const override { return method_.default_budget(); }
     cpu::TimestepConsumer* timestep_consumer() override { return this; }
-    bool timestep_required() const override { return method_.timestep_required(); }
+    [[nodiscard]] bool timestep_required() const override { return method_.timestep_required(); }
     void set_timestep(double dt_fs) override { method_.set_timestep(dt_fs); }
     void build_on(cpu::Runtime& runtime) override { method_.build_on(runtime); }
     void refresh_on(cpu::Runtime& runtime) override
@@ -51,7 +47,7 @@ class MethodNode : public cpu::DriverNode, public cpu::TimestepConsumer
         if constexpr (requires { method_.refresh_on(runtime); })
             method_.refresh_on(runtime);
     }
-    const Plan<cpu::Component>* execution_plan() const override
+    [[nodiscard]] const Plan<cpu::Component>* execution_plan() const override
     {
         if constexpr (requires { method_.execution_plan(); })
             return method_.execution_plan();
@@ -112,6 +108,4 @@ class XlBomdMethod : public internal::MethodNode<Method>
     }
 };
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

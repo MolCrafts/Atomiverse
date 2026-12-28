@@ -24,11 +24,7 @@
 #include "atomiverse/cpu/scf/internal/pcm.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Fock-build stage: F = Hcore + J − αK + V_xc, method-dispatched
@@ -171,6 +167,4 @@ class FockStage : public cpu::Component
     internal::HamiltonianBuilder hamiltonian_;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

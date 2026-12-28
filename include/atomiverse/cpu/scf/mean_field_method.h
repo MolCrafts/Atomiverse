@@ -65,9 +65,7 @@
 #include "atomiverse/cpu/scf/stages/scf_converged.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 namespace internal
 {
@@ -1123,5 +1121,4 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 };
 
 } // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

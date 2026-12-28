@@ -14,23 +14,17 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/asynchronous/async_consumer.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief MD asynchronous observer (binds `md::Phase::end_of_step @ +20`).
 class AsyncObserver : public cpu::AsyncConsumer
 {
   public:
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, 20)};
     }
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

@@ -66,8 +66,8 @@ struct NextReplica final : Integrator
 {
     Frame* next;
     explicit NextReplica(Frame* next) : next(next) {}
-    std::string name() const override { return "rest2_next_replica"; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "rest2_next_replica"; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0)};
     }
@@ -99,9 +99,9 @@ Rest2::Rest2(double t, double e, double s, double rc, double c, double k, double
 struct Rest2::Neighborhood
 {
     md::PairList list;
-    Channels lengths;
+    Channels lengths{};
     std::vector<Channels> reference;
-    bool covers(const Frame& f, double skin) const
+    [[nodiscard]] bool covers(const Frame& f, double skin) const
     {
         if (f.nlocal() != list.inum)
             return false;
@@ -124,7 +124,7 @@ struct Rest2::Pairs final : PairPotential
     const Rest2& h;
     struct Buffers
     {
-        Channels w, other;
+        Channels w{}, other{};
         std::vector<int> images;
         std::vector<Channels> sums;
         std::vector<Trial> trial;
@@ -147,11 +147,11 @@ struct Rest2::Pairs final : PairPotential
         : PairPotential(h.cutoff_), h(h), first(first), second(second)
     {
     }
-    std::string name() const override { return "rest2"; }
+    [[nodiscard]] std::string name() const override { return "rest2"; }
     // The bond and exchange passes use the owned index after MD.run.
-    bool requires_tag_index() const override { return true; }
-    bool requires_system_stress() const override { return true; }
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr std::array fields = {GhostField::read_stable(kAtom_tag, "Rest2")};
         return fields;
@@ -166,8 +166,8 @@ struct Rest2::Pairs final : PairPotential
         const TagInt* tags;
         Span<const int> counts;
         Span<const TagInt> partners;
-        double cutoff_sq() const { return h.cutoff_ * h.cutoff_; }
-        bool singular_at_zero(int i, int j) const
+        [[nodiscard]] double cutoff_sq() const { return h.cutoff_ * h.cutoff_; }
+        [[nodiscard]] bool singular_at_zero(int i, int j) const
         {
             return h.epsilon_ != 0 || (h.coulomb_ != 0 && q[i] != 0 && q[owner ? owner[j] : j] != 0);
         }
@@ -176,7 +176,7 @@ struct Rest2::Pairs final : PairPotential
             int i;
             Trial* trial;
         };
-        Row row(int i) const
+        [[nodiscard]] Row row(int i) const
         {
             int rank = 0;
 #ifdef _OPENMP
@@ -184,7 +184,7 @@ struct Rest2::Pairs final : PairPotential
 #endif
             return {i, p.trial.empty() ? nullptr : &p.trial[rank]};
         }
-        md::PairTerm operator()(Row row, const md::PairSite& site, const md::PairChunk&) const
+        md::PairTerm operator()(Row row, const md::PairSite& site, const md::PairChunk& /*unused*/) const
         {
             int i = row.i;
             for (int a = 0; a < counts(i, 0); ++a)
@@ -311,7 +311,7 @@ struct Rest2::State
             f.ensure_bonded_storage();
         f.build_special_list();
     }
-    bool match(const State& other) const
+    [[nodiscard]] bool match(const State& other) const
     {
         for (int d = 0; d < 3; ++d)
             if (f.box.length(d) != other.f.box.length(d))
@@ -335,7 +335,7 @@ struct Rest2::State
         }
         return aligned;
     }
-    double value(Channels w) const { return energy[0] + w[1] * energy[1] + w[2] * energy[2]; }
+    [[nodiscard]] double value(Channels w) const { return energy[0] + w[1] * energy[1] + w[2] * energy[2]; }
     void reuse(const Rest2& h, const Neighborhood& neighborhood, Channels w, Channels other)
     {
         const int n = f.nlocal();
@@ -351,7 +351,7 @@ struct Rest2::State
         std::vector<Trial> current(device::max_team());
         for (auto& t : current)
             t.forces.resize(n);
-        md::PairChunk scratch;
+        md::PairChunk scratch; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
         std::atomic<bool> singular{false};
         neighborhood.list.for_each_pair_omp([&](int i, int j) {
             double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
@@ -447,7 +447,7 @@ struct Rest2::State
         {
             const int i = rows.at(a), j = rows.at(b);
             const int channel = mask[i] + mask[j];
-            auto delta = [&](int k) { return double(pos[k][i]) - pos[k][j]; };
+            auto delta = [&](int k) { return static_cast<double>(pos[k][i]) - pos[k][j]; };
             double x = delta(0), y = delta(1), z = delta(2);
             f.box.min_image(x, y, z);
             double r = std::sqrt(x * x + y * y + z * z), dr = r - h.length_;

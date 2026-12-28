@@ -22,13 +22,7 @@
 
 #include <omp.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 namespace
@@ -175,7 +169,7 @@ CplxMatrix energy_weighted_from_frac(const CplxMatrix& C, const std::vector<doub
 {
     const int nb = static_cast<int>(C.shape(0));
     const int m = static_cast<int>(C.shape(1));
-    const int nfill = std::min(m, std::min(static_cast<int>(eps.size()), static_cast<int>(f.size())));
+    const int nfill = std::min({m, static_cast<int>(eps.size()), static_cast<int>(f.size())});
     CplxMatrix W = xt::zeros<Cplx>({nb, nb});
     for (int o = 0; o < nfill; ++o)
     {
@@ -1518,7 +1512,4 @@ std::vector<CplxMatrix> KDiis::step(const std::vector<CplxMatrix>& H, const std:
     return out;
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

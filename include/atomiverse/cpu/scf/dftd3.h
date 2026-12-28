@@ -52,13 +52,13 @@ class D3BJ final : public cpu::Potential
     const D3BJResult& calc_forces(Frame& frame);
 
     /// @brief Component name. @return "d3bj".
-    std::string name() const override { return "d3bj"; }
+    [[nodiscard]] std::string name() const override { return "d3bj"; }
     /// @brief Molecular evaluation requires every atom. @return true.
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @brief Geometry-only evaluation can score reversible trials. @return true.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
     /// @brief Input changes are refreshed in setup. @return true.
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Allocate reusable workspace for the mounted Frame.
     /// @param ctx Parent-owned setup context.
     void build(const BuildContext& ctx) override;

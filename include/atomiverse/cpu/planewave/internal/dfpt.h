@@ -21,13 +21,7 @@
 
 #include <fftw3.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Analytic q = 0 ion–ion (Ewald) force-constant matrix.
@@ -91,7 +85,7 @@ struct DfptGammaOutput
     bool scf_converged = false;      ///< Ground-state SCF converged.
     bool response_converged = false; ///< All 3N response SCFs converged.
     /// Max |C − Cᵀ|/2 before symmetrization [Hartree/Bohr²] (diagnostic).
-    AccReal max_asymmetry = AccReal(0);
+    AccReal max_asymmetry = static_cast<AccReal>(0);
 };
 
 /// @brief Result of a finite-q DFPT force-constant assembly.
@@ -103,7 +97,7 @@ struct DfptQOutput
     bool scf_converged = false;
     bool response_converged = false;
     /// Max |C − C†|/2 before projection [Hartree/Bohr²].
-    AccReal max_asymmetry = AccReal(0);
+    AccReal max_asymmetry = static_cast<AccReal>(0);
 };
 
 /// @brief Assemble the q = 0 DFPT force-constant matrix for `frame`.
@@ -147,7 +141,4 @@ DfptGammaOutput dfpt_gamma_force_constants(const cpu::Frame& frame, const PW& me
 DfptQOutput dfpt_q_force_constants(const cpu::Frame& frame, const PW& method, const Vec3& q_frac, AccReal response_tol,
                                    int response_max_iter, AccReal cg_tol, int cg_max_iter, AccReal mix_beta);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

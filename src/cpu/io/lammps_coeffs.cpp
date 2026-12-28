@@ -11,9 +11,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -406,8 +404,7 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
     return out;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu
 
 namespace ATV::units
 {

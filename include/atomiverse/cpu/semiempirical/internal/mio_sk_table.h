@@ -22,13 +22,7 @@
 
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 /// @brief The mio-1-1 parameter set for one ordered element pair.
@@ -46,47 +40,71 @@ class MioSkTable
 
     /// @brief Range of the tabulated H⁰/S grid, including the taper.
     /// @return Separation beyond which H⁰ and S are identically zero [Å].
-    double cutoff() const
+    [[nodiscard]] double cutoff() const
     {
         return (static_cast<double>(data_->n_grid) * data_->grid_dist_bohr + basis_data::kMioSk_distFudge_Bohr) *
                basis_data::kMioSk_BohrToA;
     }
 
-    double hopping_ss(double r_A) const
+    [[nodiscard]] double hopping_ss(double r_A) const
     {
         return grid_value(data_->H_sss, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
     }
-    double hopping_sp(double r_A) const
+    [[nodiscard]] double hopping_sp(double r_A) const
     {
         return grid_value(data_->H_sps, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
     }
-    double hopping_pps(double r_A) const
+    [[nodiscard]] double hopping_pps(double r_A) const
     {
         return grid_value(data_->H_pps, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
     }
-    double hopping_ppp(double r_A) const
+    [[nodiscard]] double hopping_ppp(double r_A) const
     {
         return grid_value(data_->H_ppp, r_A * basis_data::kMioSk_AToBohr) * basis_data::kMioSk_HaToEV;
     }
 
-    double overlap_ss(double r_A) const { return grid_value(data_->S_sss, r_A * basis_data::kMioSk_AToBohr); }
-    double overlap_sp(double r_A) const { return grid_value(data_->S_sps, r_A * basis_data::kMioSk_AToBohr); }
-    double overlap_pps(double r_A) const { return grid_value(data_->S_pps, r_A * basis_data::kMioSk_AToBohr); }
-    double overlap_ppp(double r_A) const { return grid_value(data_->S_ppp, r_A * basis_data::kMioSk_AToBohr); }
+    [[nodiscard]] double overlap_ss(double r_A) const
+    {
+        return grid_value(data_->S_sss, r_A * basis_data::kMioSk_AToBohr);
+    }
+    [[nodiscard]] double overlap_sp(double r_A) const
+    {
+        return grid_value(data_->S_sps, r_A * basis_data::kMioSk_AToBohr);
+    }
+    [[nodiscard]] double overlap_pps(double r_A) const
+    {
+        return grid_value(data_->S_pps, r_A * basis_data::kMioSk_AToBohr);
+    }
+    [[nodiscard]] double overlap_ppp(double r_A) const
+    {
+        return grid_value(data_->S_ppp, r_A * basis_data::kMioSk_AToBohr);
+    }
 
-    double d_hopping_ss_dr(double r_A) const { return grid_derivative(data_->H_sss, r_A) * basis_data::kMioSk_HaToEV; }
-    double d_hopping_sp_dr(double r_A) const { return grid_derivative(data_->H_sps, r_A) * basis_data::kMioSk_HaToEV; }
-    double d_hopping_pps_dr(double r_A) const { return grid_derivative(data_->H_pps, r_A) * basis_data::kMioSk_HaToEV; }
-    double d_hopping_ppp_dr(double r_A) const { return grid_derivative(data_->H_ppp, r_A) * basis_data::kMioSk_HaToEV; }
-    double d_overlap_ss_dr(double r_A) const { return grid_derivative(data_->S_sss, r_A); }
-    double d_overlap_sp_dr(double r_A) const { return grid_derivative(data_->S_sps, r_A); }
-    double d_overlap_pps_dr(double r_A) const { return grid_derivative(data_->S_pps, r_A); }
-    double d_overlap_ppp_dr(double r_A) const { return grid_derivative(data_->S_ppp, r_A); }
+    [[nodiscard]] double d_hopping_ss_dr(double r_A) const
+    {
+        return grid_derivative(data_->H_sss, r_A) * basis_data::kMioSk_HaToEV;
+    }
+    [[nodiscard]] double d_hopping_sp_dr(double r_A) const
+    {
+        return grid_derivative(data_->H_sps, r_A) * basis_data::kMioSk_HaToEV;
+    }
+    [[nodiscard]] double d_hopping_pps_dr(double r_A) const
+    {
+        return grid_derivative(data_->H_pps, r_A) * basis_data::kMioSk_HaToEV;
+    }
+    [[nodiscard]] double d_hopping_ppp_dr(double r_A) const
+    {
+        return grid_derivative(data_->H_ppp, r_A) * basis_data::kMioSk_HaToEV;
+    }
+    [[nodiscard]] double d_overlap_ss_dr(double r_A) const { return grid_derivative(data_->S_sss, r_A); }
+    [[nodiscard]] double d_overlap_sp_dr(double r_A) const { return grid_derivative(data_->S_sps, r_A); }
+    [[nodiscard]] double d_overlap_pps_dr(double r_A) const { return grid_derivative(data_->S_pps, r_A); }
+    [[nodiscard]] double d_overlap_ppp_dr(double r_A) const { return grid_derivative(data_->S_ppp, r_A); }
 
     /// @brief Pair repulsive energy from the mio-1-1 spline.
     /// @param r_A Nuclear separation [Å].
     /// @return E_rep(r) [eV]; zero at or beyond the spline cutoff.
-    double repulsive(double r_A) const
+    [[nodiscard]] double repulsive(double r_A) const
     {
         const double rr = r_A * basis_data::kMioSk_AToBohr;
         if (rr < 1e-12 || rr >= data_->rep_cutoff_bohr)
@@ -129,7 +147,7 @@ class MioSkTable
     /// @brief Radial derivative of the mio-1-1 repulsive spline.
     /// @param r_A Nuclear separation [Å].
     /// @return dE_rep/dr [eV/Å].
-    double d_repulsive_dr(double r_A) const
+    [[nodiscard]] double d_repulsive_dr(double r_A) const
     {
         const double rr = r_A * basis_data::kMioSk_AToBohr;
         if (rr < 1e-12 || rr >= data_->rep_cutoff_bohr)
@@ -217,7 +235,7 @@ class MioSkTable
                 C[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii)] - xx) * rTmp;
                 D[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii + mm)] - xx) * rTmp;
             }
-            double dyy;
+            double dyy = 0.0;
             if (2 * iCl < nn - mm)
             {
                 dyy = C[static_cast<std::size_t>(iCl + 1)];
@@ -282,7 +300,4 @@ class MioSkTable
     }
 };
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

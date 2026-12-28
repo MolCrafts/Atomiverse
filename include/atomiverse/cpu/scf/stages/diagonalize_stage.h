@@ -32,11 +32,7 @@
 #include "atomiverse/cpu/scf/internal/eigen_solver.h"
 #include "atomiverse/cpu/scf/internal/soscf.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Diagonalize stage: solves the generalized eigenproblem for the
@@ -81,11 +77,11 @@ class DiagonalizeStage : public cpu::Component
 
     /// @brief Component name.
     /// @return "scf_diagonalize".
-    std::string name() const override { return "scf_diagonalize"; }
+    [[nodiscard]] std::string name() const override { return "scf_diagonalize"; }
 
     /// @brief Default binding: `scf::Phase::diagonalize` @ 0.
     /// @return Single binding placing this at the diagonalize phase.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::scf::Phase::diagonalize, 0)};
     }
@@ -146,6 +142,4 @@ class DiagonalizeStage : public cpu::Component
     internal::EigenSolver eigen_;   ///< Closed numeric kernel (NOT a Component).
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -36,11 +36,7 @@
 #include <xtensor/io/xio.hpp>
 #include <xtensor/views/xview.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 // ── Shared helpers ───────────────────────────────────────────────────
@@ -86,7 +82,7 @@ static void accumulate_common_gradient(xt::xtensor<double, 2>& grad, const xt::x
     {
         for (int d = 0; d < 3; ++d)
         {
-            double val;
+            double val = 0.0;
             if (d_hcore != nullptr)
             {
                 val = xt::sum(P * xt::view(*d_hcore, A, d, xt::all(), xt::all()))();
@@ -223,10 +219,10 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
 
         // Stack values and Cartesian derivatives for one GEMM per spin.
         xt::xtensor<double, 2> basis = xt::zeros<double>({Gs * (needs_hessian ? 4 : 1), Ns});
-        xt::xtensor<double, 3> dPhi = xt::zeros<double>({Gs, Ns, size_t(3)});
+        xt::xtensor<double, 3> dPhi = xt::zeros<double>({Gs, Ns, static_cast<size_t>(3)});
         xt::xtensor<double, 3> Hess;
         if (needs_hessian)
-            Hess = xt::zeros<double>({Gs, Ns, size_t(9)});
+            Hess = xt::zeros<double>({Gs, Ns, static_cast<size_t>(9)});
         for (int g = 0; g < G; ++g)
         {
             const auto& pt = grid.points[start + g];
@@ -293,8 +289,8 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
         xt::xtensor<double, 1> sigma_aa_arr, sigma_ab_arr, sigma_bb_arr;
         if (is_gga)
         {
-            grad_rho_a = xt::zeros<double>({Gs, size_t(3)});
-            grad_rho_b = xt::zeros<double>({Gs, size_t(3)});
+            grad_rho_a = xt::zeros<double>({Gs, static_cast<size_t>(3)});
+            grad_rho_b = xt::zeros<double>({Gs, static_cast<size_t>(3)});
             for (int d = 0; d < 3; ++d)
             {
                 auto dPhi_d = xt::view(dPhi, xt::all(), xt::all(), d);
@@ -710,7 +706,7 @@ xt::xtensor<double, 2> ScfGradient::xc_contribution(const internal::IntegralView
         Pa_cart = xt::linalg::dot(c2s, xt::linalg::dot(Pa, ct));
         Pb_cart = xt::linalg::dot(c2s, xt::linalg::dot(Pb, ct));
     }
-    xt::xtensor<double, 2> grad_xc = xt::zeros<double>({(int)natm, (int)3});
+    xt::xtensor<double, 2> grad_xc = xt::zeros<double>({natm, (int)3});
     accumulate_xc_gradient(
         grad_xc, integrals, integrals.spherical() ? Pa_cart : Pa, integrals.spherical() ? Pb_cart : Pb, xc_type_,
         grid_level_, n_radial_, n_angular_, natm, n_cart, functional_,
@@ -739,7 +735,7 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     // Waa+Wbb against dS (because S_spinor = S⊗1₂). Exchange uses all four
     // spin blocks via accumulate_two_electron_gradient.
     const auto t_total = LogClock::now();
-    int natm = static_cast<int>(frame.nlocal());
+    int natm = frame.nlocal();
     int n = integrals.n_basis;
     bool is_ks = (method_ == MeanFieldType::KS);
     bool restricted = (spin_ == SpinType::Restricted);
@@ -1040,6 +1036,4 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
 
 } // namespace internal
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

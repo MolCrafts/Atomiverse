@@ -23,8 +23,8 @@ inline const units::UnitSystem kUnits = units::from_style("metal");
 inline cpu::Frame make_liquid(int n_side, double density, bool charged)
 {
     const int n = n_side * n_side * n_side;
-    const double box = std::cbrt(double(n) / density);
-    const double spacing = box / double(n_side);
+    const double box = std::cbrt(static_cast<double>(n) / density);
+    const double spacing = box / static_cast<double>(n_side);
     cpu::Frame frame(n);
     std::mt19937_64 rng(20261029);
     std::normal_distribution<double> normal(0.0, 1.0);
@@ -92,7 +92,7 @@ void measure_lbfgs(Session& s, int side, Run&& run)
     };
     s.measure_difference(
         static_cast<double>(steps), "iteration", [&] { measure(kShort); }, [&] { measure(kShort + steps); });
-    s.metric("atoms", double(side) * side * side, "count");
+    s.metric("atoms", static_cast<double>(side) * side * side, "count");
     s.metric("moves", kShort + steps, "count");
 }
 } // namespace atv_perf::liquid

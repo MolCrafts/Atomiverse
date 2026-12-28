@@ -12,11 +12,7 @@
 
 #include "atomiverse/molpy.hpp"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief One contraction "set" of a Gaussian basis (shared exponents).
@@ -36,13 +32,16 @@ struct GaussianBasisSet
     std::vector<double> coef; ///< nexp*ncoef contraction matrix, row-major.
 
     /// @brief Number of primitive Gaussian exponents in this set.
-    int nexp() const { return static_cast<int>(exps.size()); }
+    [[nodiscard]] int nexp() const { return static_cast<int>(exps.size()); }
 
     /// @brief Contraction coefficient for exponent `iexp`, column `icol`.
-    double coef_at(int iexp, int icol) const { return coef[static_cast<std::size_t>(iexp) * ncoef + icol]; }
+    [[nodiscard]] double coef_at(int iexp, int icol) const
+    {
+        return coef[static_cast<std::size_t>(iexp) * ncoef + icol];
+    }
 
     /// @brief Number of contracted shells for angular momentum `l`.
-    int nshell_l(int l) const { return nshell[static_cast<std::size_t>(l - lmin)]; }
+    [[nodiscard]] int nshell_l(int l) const { return nshell[static_cast<std::size_t>(l - lmin)]; }
 };
 
 /// @brief A complete contracted Gaussian basis for one element/name.
@@ -71,6 +70,4 @@ struct GaussianBasis
     GaussianBasis(molrs::Element element, std::string_view name);
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

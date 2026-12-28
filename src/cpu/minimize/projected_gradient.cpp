@@ -162,7 +162,7 @@ bool ProjectedGradient::project(const Box& box, bool tangent)
         if (!tangent)
             for (auto& v : x_)
                 for (int a = 0; a < 3; ++a)
-                    v[a] = StorageReal(v[a]);
+                    v[a] = static_cast<StorageReal>(v[a]);
     }
     int start = 0;
     for (int end : ends_)
@@ -228,7 +228,7 @@ bool ProjectedGradient::project(const Box& box, bool tangent)
                 for (const auto& e : group)
                     for (int i : {e.i, e.j})
                         for (int a = 0; a < 3; ++a)
-                            x_[i][a] = StorageReal(x_[i][a]);
+                            x_[i][a] = static_cast<StorageReal>(x_[i][a]);
             }
         }
     }
@@ -274,7 +274,7 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
             auto delta = x_[i] - origin_[i];
             for (int j = 0; j < 3; ++j)
             {
-                const double shift = double(image(i, j)) - images_[i][j];
+                const double shift = static_cast<double>(image(i, j)) - images_[i][j];
                 if (shift != 0)
                     for (int a = 0; a < 3; ++a)
                         delta[a] += f.box.cell()(a, j) * shift;

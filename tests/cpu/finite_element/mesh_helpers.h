@@ -41,7 +41,7 @@ inline ATV::cpu::Frame cube(const ATV::cpu::fem::Element& element, std::span<con
     {
         const int grid[3] = {n / (side * side), n / side % side, n % side};
         for (int d = 0; d < 3; ++d)
-            frame.span(kNodePosition[d])[n] = double(grid[d]) / (side - 1);
+            frame.span(kNodePosition[d])[n] = static_cast<double>(grid[d]) / (side - 1);
     }
     // Kuhn's division: one tetrahedron per order of the three axes. Odd
     // orders are mirror images, so two of their corners change places.

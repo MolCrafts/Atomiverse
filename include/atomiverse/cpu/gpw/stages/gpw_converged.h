@@ -12,11 +12,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// Residual of one orbital-transformation step and the limit it must stay below
@@ -33,7 +29,7 @@ class GpwConverged : public cpu::Criterion
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @param previous Energy of the previous iteration [Ha]; NaN at the first.
     /// @param energy Energy of this iteration [Ha].
@@ -50,21 +46,21 @@ class GpwConverged : public cpu::Criterion
 
     /// @brief Component identifier / stop reason.
     /// @return `"gpw_converged"`.
-    std::string name() const override { return "gpw_converged"; }
+    [[nodiscard]] std::string name() const override { return "gpw_converged"; }
 
     /// @brief Bind to `gpw::Phase::check` (nothing is measured there).
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::gpw::Phase::check, 0)};
     }
 
     /// @brief No-op: the KS stage publishes the values.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Hold the published values against the thresholds.
     /// @return Whether both are met.
-    bool accepts() const
+    [[nodiscard]] bool accepts() const
     {
         if (respect_nostop_ && std::getenv("ATV_GPW_NOSTOP") != nullptr)
             return false;
@@ -73,7 +69,7 @@ class GpwConverged : public cpu::Criterion
 
     /// @brief Judge the iteration.
     /// @return `Converged` when `accepts()`, else `Continue`.
-    ATV::Verdict verdict(const cpu::LoopState&) override
+    ATV::Verdict verdict(const cpu::LoopState& /*state*/) override
     {
         return accepts() ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
@@ -87,6 +83,4 @@ class GpwConverged : public cpu::Criterion
     bool respect_nostop_; ///< False for OT, which never honoured the variable.
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

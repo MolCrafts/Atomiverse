@@ -4,11 +4,7 @@
 ///        types (rehomed from the since-deleted scf_result.h, 02-rehome).
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Mean-field flavor: Hartree-Fock or Kohn-Sham (dimensionless tag).
@@ -154,6 +150,4 @@ enum class MomStyle
     IMOM
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

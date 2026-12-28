@@ -26,7 +26,7 @@ class WangLandau final : public OutcomePolicy
 
     /// @brief Identify the policy.
     /// @return Diagnostic name.
-    const char* name() const override { return "wang_landau"; }
+    [[nodiscard]] const char* name() const override { return "wang_landau"; }
     /// @brief Reset the estimate and locate the initial bin without counting a visit.
     /// @param s Evaluated initial state.
     void on_start(const LoopState& s) override;
@@ -37,25 +37,25 @@ class WangLandau final : public OutcomePolicy
 
     /// @brief Inspect the density estimate.
     /// @return Natural log counts up to a common additive constant.
-    const std::vector<double>& log_dos() const { return log_dos_; }
+    [[nodiscard]] const std::vector<double>& log_dos() const { return log_dos_; }
     /// @brief Inspect the current refinement stage.
     /// @return Visits per bin since the most recent refinement.
-    const std::vector<BigInt>& histogram() const { return histogram_; }
+    [[nodiscard]] const std::vector<BigInt>& histogram() const { return histogram_; }
     /// @brief Inspect the update size.
     /// @return Current dimensionless log modification factor.
-    double log_factor() const { return gamma_; }
+    [[nodiscard]] double log_factor() const { return gamma_; }
     /// @brief Inspect refinement progress.
     /// @return Number of completed stages.
-    int refinements() const { return refinements_; }
+    [[nodiscard]] int refinements() const { return refinements_; }
     /// @brief Locate the last accepted state.
     /// @return Zero-based bin or -1 before initialization.
-    int current_bin() const { return current_; }
+    [[nodiscard]] int current_bin() const { return current_; }
     /// @brief Check whether weights are frozen.
     /// @return True after the last refinement.
-    bool complete() const { return gamma_ <= terminal_; }
+    [[nodiscard]] bool complete() const { return gamma_ <= terminal_; }
 
   private:
-    int bin_(double energy) const;
+    [[nodiscard]] int bin_(double energy) const;
     double lower_, upper_, width_, inverse_width_;
     double initial_, terminal_, flatness_, gamma_, min_log_growth_;
     BigInt interval_, visits_ = 0;

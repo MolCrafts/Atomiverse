@@ -21,40 +21,40 @@ class PairLJClass2CoulLong final : public Pair, public LongRangeParticipant
     /// @param tail Include the homogeneous LJ energy and virial tails.
     PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double alpha, double cutoff, std::array<double, 3> lj_weights,
                          std::array<double, 3> coul_weights, bool tail);
-    std::string name() const override { return "lj/class2/coul/long"; }
-    bool trial_invariant() const override { return true; }
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::string name() const override { return "lj/class2/coul/long"; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr std::array fields{GhostField::read_stable(kAtom_type, "PairLJClass2CoulLong"),
                                            GhostField::read_stable(kAtom_charge, "PairLJClass2CoulLong")};
         return fields;
     }
-    const LongRangeParticipant* as_long_range_participant() const override { return this; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] const LongRangeParticipant* as_long_range_participant() const override { return this; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::RealSpace, alpha_, AccReal(coul_cutoff_), 0};
+        return {LongRangeRole::RealSpace, alpha_, static_cast<AccReal>(coul_cutoff_), 0};
     }
     /// @brief Constructor rows, as given [energy, length].
     /// @return Validated coefficient rows in run units.
-    const std::vector<LJTypeCoeff>& rows() const { return rows_; }
+    [[nodiscard]] const std::vector<LJTypeCoeff>& rows() const { return rows_; }
     /// @brief Ewald splitting parameter [inverse length].
     /// @return Ewald splitting parameter [inverse length].
-    double alpha() const { return alpha_; }
+    [[nodiscard]] double alpha() const { return alpha_; }
     /// @brief Coulomb and default LJ cutoff [length].
     /// @return Real-space Coulomb cutoff [length].
-    double coulomb_cutoff() const { return coul_cutoff_; }
+    [[nodiscard]] double coulomb_cutoff() const { return coul_cutoff_; }
     /// @brief LJ weights of 1-2, 1-3 and 1-4 neighbors.
     /// @return Lennard-Jones weights at bond distances one through three [dimensionless].
-    const std::array<double, 3>& lj_weights() const { return lj_weights_; }
+    [[nodiscard]] const std::array<double, 3>& lj_weights() const { return lj_weights_; }
     /// @brief Coulomb weights of 1-2, 1-3 and 1-4 neighbors.
     /// @return Coulomb weights at bond distances one through three [dimensionless].
-    const std::array<double, 3>& coul_weights() const { return coul_weights_; }
+    [[nodiscard]] const std::array<double, 3>& coul_weights() const { return coul_weights_; }
     /// @brief Whether the LJ tail energy and virial are included.
     /// @return True when the homogeneous tail correction is enabled.
-    bool tail() const { return tail_; }
+    [[nodiscard]] bool tail() const { return tail_; }
     void build(const BuildContext& ctx) override;
-    void destroy(const DestroyContext&) override { walk_.destroy(); }
-    std::size_t memory_bytes() const override { return walk_.memory_bytes(); }
+    void destroy(const DestroyContext& /*ctx*/) override { walk_.destroy(); }
+    [[nodiscard]] std::size_t memory_bytes() const override { return walk_.memory_bytes(); }
 
   private:
     void compute(const LaunchContext& ctx) override;

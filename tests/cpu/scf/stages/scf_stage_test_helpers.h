@@ -25,9 +25,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace atv_test
-{
-namespace scf
+namespace atv_test::scf
 {
 
 inline ::testing::AssertionResult ScalarBitEqual(double got, double want)
@@ -110,5 +108,4 @@ inline ATV::cpu::scf::RealMatrix sym2(double a, double b, double c)
     return M;
 }
 
-} // namespace scf
-} // namespace atv_test
+} // namespace atv_test::scf

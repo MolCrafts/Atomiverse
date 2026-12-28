@@ -13,7 +13,7 @@ struct CsvrCase
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        double alpha2() const
+        [[nodiscard]] double alpha2() const
     {
         return ATV::md::csvr_alpha2(kinetic, dof * temperature / 2, dof, 0.002, 0.01, noise);
     }

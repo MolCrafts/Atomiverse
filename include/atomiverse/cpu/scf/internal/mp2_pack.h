@@ -7,11 +7,7 @@
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/cpu/scf/slater_determinant.h" // SlaterDeterminant
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace internal
@@ -111,6 +107,4 @@ MP2Result romp2_energy(const internal::IntegralView& ints, const SlaterDetermina
 MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
                         const RealMatrix& B, int n_frozen = 0, double os_scale = 1.0, double ss_scale = 1.0);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

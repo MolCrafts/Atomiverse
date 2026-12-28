@@ -10,9 +10,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PimXlDipole::PimXlDipole(double cutoff, std::vector<double> alpha_by_type, double thole_a, int xl_order, double pol_tol,
@@ -94,5 +92,4 @@ void PimXlDipole::launch(const LaunchContext& ctx)
     xl_.advance(d);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

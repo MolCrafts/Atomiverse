@@ -62,17 +62,17 @@ class ThermoStyle
     ///        unknown or repeated keyword, or an empty list.
     explicit ThermoStyle(const std::vector<std::string>& keywords);
 
-    const std::vector<ThermoKeyword>& columns() const { return columns_; }
+    [[nodiscard]] const std::vector<ThermoKeyword>& columns() const { return columns_; }
 
     /// @brief A printed column needs the potential energy this step.
-    bool needs_energy() const;
+    [[nodiscard]] bool needs_energy() const;
     /// @brief A printed column needs the virial this step.
-    bool needs_virial() const;
+    [[nodiscard]] bool needs_virial() const;
 
     /// @brief Column headers (`Step Temp PotEng...`).
-    std::string header() const;
+    [[nodiscard]] std::string header() const;
     /// @brief One formatted line for a sample.
-    std::string line(const ThermoSample& sample) const;
+    [[nodiscard]] std::string line(const ThermoSample& sample) const;
 
   private:
     std::vector<ThermoKeyword> columns_;

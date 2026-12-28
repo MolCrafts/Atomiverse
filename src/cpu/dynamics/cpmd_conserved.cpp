@@ -8,11 +8,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 void CpmdConserved::launch(const cpu::LaunchContext& ctx)
@@ -38,6 +34,4 @@ void CpmdConserved::launch(const cpu::LaunchContext& ctx)
                                f.meta.get(kEnergyElectronThermostat));
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

@@ -16,11 +16,7 @@
 #include "atomiverse/core/role.h"
 #include "atomiverse/cpu/component/potential.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electrodes
+namespace ATV::cpu::electrodes
 {
 
 /// @brief Potential bookkeeping \(E_{\mathrm{charge}} = -\sum_i \Psi_i Q_i\) [run energy].
@@ -60,6 +56,4 @@ class ChargingWork : public cpu::Potential
     double last_work_ = 0.0;
 };
 
-} // namespace electrodes
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electrodes

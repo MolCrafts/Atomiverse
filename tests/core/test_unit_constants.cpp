@@ -12,7 +12,7 @@ using namespace ATV;
 
 TEST(UnitConstants, ConvertAngstromToBohrUsesAngstromInBohr)
 {
-    const AccReal bohr = units::convert(AccReal(5.43), units::Length::Angstrom, units::Length::Bohr);
+    const AccReal bohr = units::convert(static_cast<AccReal>(5.43), units::Length::Angstrom, units::Length::Bohr);
     EXPECT_NEAR(bohr, 5.43 * units::kAngstromInBohr, 1e-12);
 }
 

@@ -34,11 +34,7 @@
 #include "atomiverse/cpu/scf/internal/dftd4_tables.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace
 {
@@ -737,9 +733,12 @@ struct ReferenceStates
         }
     }
 
-    const internal::D4Basis::Reference& reference(int z, int ir) const { return references[offset[z] + ir - 1]; }
+    [[nodiscard]] const internal::D4Basis::Reference& reference(int z, int ir) const
+    {
+        return references[offset[z] + ir - 1];
+    }
 
-    double c6(int zi, int zj, int ir, int jr) const
+    [[nodiscard]] double c6(int zi, int zj, int ir, int jr) const
     {
         return coefficients[(offset[zi] + ir - 1) * stride + offset[zj] + jr - 1];
     }
@@ -1076,7 +1075,7 @@ internal::D4Basis::D4Basis(const std::vector<int>& numbers, double ga, double gc
     ReferenceStates refs(numbers, ga, gc);
     coefficients = std::move(refs.coefficients);
     states = std::move(refs.references);
-    std::array<int, kD4MaxElem + 1> index;
+    std::array<int, kD4MaxElem + 1> index{};
     index.fill(-1);
     for (int z : numbers)
     {
@@ -1651,7 +1650,7 @@ D4Result evaluate_d4(const Frame& frame, const D4& m, bool want_forces)
 {
     constexpr double kCnCut = 30.0;    // Bohr (default)
     constexpr double kDisp2Cut = 60.0; // Bohr (default)
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     D4Result res;
     if (n <= 0)
         return res;
@@ -1693,6 +1692,4 @@ std::vector<std::array<double, 3>> D4::calc_forces(const Frame& frame) const
     return evaluate_d4(frame, *this, /*want_forces=*/true).forces;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

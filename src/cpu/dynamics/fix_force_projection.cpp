@@ -45,7 +45,8 @@ void project(const LaunchContext& ctx, const std::array<double, 3>& u, std::opti
     AccReal* __restrict fx = f.span(kAtom_fx);
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
-    const auto [a, b, c] = u;
+    // Named copies: OpenMP cannot capture a structured binding.
+    const double a = u[0], b = u[1], c = u[2];
     [[maybe_unused]] const int team = device::team_for(n, 4096);
     const auto apply = [&](auto selected) {
 #pragma omp parallel for simd schedule(static) num_threads(team) if (parallel : team > 1)

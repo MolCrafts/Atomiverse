@@ -52,13 +52,13 @@ TEST(BandTolerance, ConstructorStartsLooseAboveTarget)
 TEST(BandTolerance, TightenTracksBestResidualAndRequiresStrictFinalSolve)
 {
     BandTolerance threshold{1e-8};
-    threshold.tighten(AccReal(2e-4));
+    threshold.tighten(static_cast<AccReal>(2e-4));
     const auto tightened = threshold.current();
     EXPECT_EQ(tightened, BandTolerance::kTightening * AccReal(2e-4));
-    threshold.tighten(AccReal(0.2));
+    threshold.tighten(static_cast<AccReal>(0.2));
     EXPECT_EQ(threshold.current(), tightened);
     EXPECT_FALSE(threshold.at_target());
-    threshold.tighten(AccReal(1e-10));
+    threshold.tighten(static_cast<AccReal>(1e-10));
     EXPECT_EQ(threshold.current(), band_residual_target(1e-8));
     EXPECT_TRUE(threshold.at_target());
 }

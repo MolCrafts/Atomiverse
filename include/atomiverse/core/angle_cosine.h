@@ -59,7 +59,7 @@ ATV_ANGLE_COSINE_HD inline AngleCosineTerm<T> angle_cosine_term(T K, const T d1[
     const T a12 = -K / (r1 * r2);
     const T a22 = K * c / rsq2;
 
-    AngleCosineTerm<T> out;
+    AngleCosineTerm<T> out; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     out.energy = K * (T(1) + c);
     for (int d = 0; d < 3; ++d)
     {

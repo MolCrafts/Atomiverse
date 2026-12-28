@@ -26,9 +26,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Per-atom QM region mask on the `atoms` block (0 = MM, 1 = QM).
@@ -41,5 +39,4 @@ inline constexpr ColKey<int> kAtomQm{"atoms", "qm", kDynamicFieldId, ColDType::I
 /// @brief Binary intermediate membership for three-layer ONIOM, including all QM rows.
 inline constexpr ColKey<int> kAtomQmIntermediate{"atoms", "qm_intermediate", kDynamicFieldId, ColDType::Int};
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

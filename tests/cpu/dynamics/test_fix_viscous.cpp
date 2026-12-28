@@ -9,7 +9,7 @@ using cpu::md::FixViscous;
 
 TEST(FixViscous, ConstructorRejectsInvalidCoefficients)
 {
-    EXPECT_THROW(FixViscous(std::numeric_limits<double>::infinity()), std::invalid_argument);
+    EXPECT_THROW(FixViscous{std::numeric_limits<double>::infinity()}, std::invalid_argument);
     EXPECT_THROW(FixViscous(1, {{0, 1}}), std::invalid_argument);
     EXPECT_THROW(FixViscous(1, {{1, std::numeric_limits<double>::quiet_NaN()}}), std::invalid_argument);
     EXPECT_THROW(FixViscous(2, {{1, std::numeric_limits<double>::max()}}), std::invalid_argument);

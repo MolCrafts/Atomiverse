@@ -59,7 +59,8 @@ void FixAveForce::launch(const LaunchContext& ctx)
         original_ = {x, y, z};
         if (!count)
             return;
-        const auto& [dx, dy, dz] = offsets_;
+        // Named copies: OpenMP cannot capture a structured binding.
+        const auto dx = offsets_[0], dy = offsets_[1], dz = offsets_[2];
         if (!dx && !dy && !dz)
             return;
         const double tx = x / count + dx.value_or(0), ty = y / count + dy.value_or(0), tz = z / count + dz.value_or(0);

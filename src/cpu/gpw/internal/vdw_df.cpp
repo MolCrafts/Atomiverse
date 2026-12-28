@@ -22,11 +22,7 @@
 #include "atomiverse/cpu/gpw/internal/rvv10.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df_kernel_data.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 namespace
 {
@@ -284,7 +280,7 @@ VdwDfResult vdw_df_rps(const UniformGrid& grid, const std::vector<double>& rho,
         energy += e;
 
     const auto convolution_end = std::chrono::steady_clock::now();
-    auto profile = [&]() {
+    auto profile = [&] {
         if (!prof)
             return;
         const auto now = std::chrono::steady_clock::now();
@@ -442,6 +438,4 @@ NonlocalVdwOnGrid nonlocal_vdw_on_grid(const UniformGrid& grid, const std::vecto
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

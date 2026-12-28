@@ -7,11 +7,7 @@
 
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Generalized Hartree–Fock — the mean-field method whose molecular
@@ -80,6 +76,4 @@ class GHF : public MeanFieldMethod<GHF>
     void resolve_occupation(int n_electrons) override;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -15,7 +15,7 @@ using ATV::cpu::gpw::DensityStage;
 TEST(DensityStage, DefaultBindingsTargetDensityPhase)
 {
     bool skip = false;
-    auto nop = []() {};
+    auto nop = [] {};
     DensityStage stage(nop, skip);
     const auto bindings = stage.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
@@ -26,7 +26,7 @@ TEST(DensityStage, DefaultBindingsTargetDensityPhase)
 TEST(DensityStage, NameIsGpwDensityStage)
 {
     bool skip = false;
-    auto nop = []() {};
+    auto nop = [] {};
     DensityStage stage(nop, skip);
     EXPECT_EQ(stage.name(), "gpw_density_stage");
 }

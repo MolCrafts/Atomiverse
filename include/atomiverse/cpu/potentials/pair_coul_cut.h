@@ -16,9 +16,7 @@
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Truncated Coulomb pair style (no Ewald/PME partner required).
@@ -43,11 +41,11 @@ class PairCoulCut : public cpu::PairPotential
     static constexpr std::array kGhosts = {
         GhostField::read_stable(kAtom_charge, "PairCoulCut"),
     };
-    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
-    std::string name() const override { return "coul/cut"; }
+    [[nodiscard]] std::string name() const override { return "coul/cut"; }
     /// A pure function of the geometry (no trial-dependent state).
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
     /// @brief Enable special-bonds scales for Coulomb.
     /// @param s12 Weight for 1-2 pairs (0 = exclude; (0,1] multiplies E,F).
@@ -83,5 +81,4 @@ class PairCoulCut : public cpu::PairPotential
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

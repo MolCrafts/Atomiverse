@@ -83,25 +83,25 @@ class Rpmd
     /// @brief Inspect one physical copy after run.
     /// @param index Zero-based bead.
     /// @return Bead in run units.
-    const Frame& bead(int index) const;
+    [[nodiscard]] const Frame& bead(int index) const;
     /// @brief Ring size.
     /// @return Number of physical copies.
-    int beads() const { return p_; }
+    [[nodiscard]] int beads() const { return p_; }
     /// @brief Completed integration steps.
     /// @return Exact cumulative count.
-    BigInt steps() const { return steps_; }
+    [[nodiscard]] BigInt steps() const { return steps_; }
     /// @brief Physical potential.
     /// @return Sum over copies in run energy units.
-    double potential() const { return potential_; }
+    [[nodiscard]] double potential() const { return potential_; }
     /// @brief Cyclic spring energy.
     /// @return Sum over links in run energy units.
-    double spring() const { return spring_; }
+    [[nodiscard]] double spring() const { return spring_; }
     /// @brief Physical kinetic energy.
     /// @return Sum over copies in run energy units.
-    double kinetic() const { return kinetic_; }
+    [[nodiscard]] double kinetic() const { return kinetic_; }
     /// @brief Extensive Hamiltonian.
     /// @return Total energy in run units.
-    double total_energy() const { return potential_ + spring_ + kinetic_; }
+    [[nodiscard]] double total_energy() const { return potential_ + spring_ + kinetic_; }
 
   private:
     int p_;

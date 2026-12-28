@@ -46,9 +46,9 @@ concept Storage = std::is_same_v<Word, ForceWords> || std::is_same_v<Word, long 
 ATV_FORCE_HD bool sum_word(long long a, long long b, long long& result)
 {
     using U = unsigned long long;
-    const U sum = U(a) + U(b);
+    const U sum = static_cast<U>(a) + static_cast<U>(b);
     result = static_cast<long long>(sum);
-    return (((U(a) ^ sum) & (U(b) ^ sum)) >> 63) == 0;
+    return (((static_cast<U>(a) ^ sum) & (static_cast<U>(b) ^ sum)) >> 63) == 0;
 }
 } // namespace force_codec
 
@@ -91,7 +91,7 @@ ATV_FORCE_HD double ticks(ForceWords encoded)
     const auto fraction = encoded.residual % kResidualScale;
     // A faulted column can be visited before the host observes the fault.
     const auto whole = static_cast<long long>(static_cast<unsigned long long>(encoded.coarse) + carry);
-    return double(whole) + double(fraction) / kResidualScale;
+    return static_cast<double>(whole) + static_cast<double>(fraction) / kResidualScale;
 }
 } // namespace force_codec
 
@@ -124,7 +124,7 @@ namespace force_codec
 /// @brief Check the exclusive physical limit after carrying whole residual ticks.
 ATV_FORCE_HD bool in_force_range(ForceWords sum)
 {
-    long long whole;
+    long long whole = 0;
     return sum_word(sum.coarse, sum.residual / kResidualScale, whole) &&
            (whole != LLONG_MIN || sum.residual % kResidualScale > 0);
 }

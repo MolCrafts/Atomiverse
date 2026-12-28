@@ -77,17 +77,17 @@ class Conversion
     constexpr Conversion() = default;
     constexpr Conversion(const Unit& source, const Unit& target) : scale_(convert(1., source, target)) {}
     constexpr double operator()(double value) const noexcept { return value * scale_; }
-    constexpr double inverse(double value) const noexcept { return value / scale_; }
+    [[nodiscard]] constexpr double inverse(double value) const noexcept { return value / scale_; }
     /// For already-compiled lower-level numeric kernel argument blocks.
-    constexpr double scale() const noexcept { return scale_; }
+    [[nodiscard]] constexpr double scale() const noexcept { return scale_; }
 };
 static_assert(sizeof(Conversion) == sizeof(double));
 struct Quantity
 {
     double value;
     Unit unit;
-    constexpr double numerical_value_in(Unit target) const { return convert(value, unit, target); }
-    constexpr Quantity to(Unit target) const { return {numerical_value_in(target), target}; }
+    [[nodiscard]] constexpr double numerical_value_in(Unit target) const { return convert(value, unit, target); }
+    [[nodiscard]] constexpr Quantity to(Unit target) const { return {numerical_value_in(target), target}; }
 };
 constexpr Quantity operator*(Quantity a, Quantity b) { return {a.value * b.value, a.unit * b.unit}; }
 constexpr Quantity operator/(Quantity a, Quantity b) { return {a.value / b.value, a.unit / b.unit}; }

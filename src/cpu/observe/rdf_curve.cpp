@@ -9,9 +9,7 @@
 
 #include <spdlog/fmt/fmt.h>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 void rdf_write_curve(const std::string& filename, const std::vector<double>& r, const std::vector<double>& gr)
@@ -25,5 +23,4 @@ void rdf_write_curve(const std::string& filename, const std::vector<double>& r, 
         out << fmt::format("{:.6f}  {:.6f}\n", r[i], gr[i]);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

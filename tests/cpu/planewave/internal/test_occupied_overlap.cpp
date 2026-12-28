@@ -21,7 +21,7 @@ GVectorList sphere(std::initializer_list<int> h)
         out.h.push_back(i);
         out.k.push_back(0);
         out.l.push_back(0);
-        out.g.push_back({});
+        out.g.emplace_back();
     }
     return out;
 }

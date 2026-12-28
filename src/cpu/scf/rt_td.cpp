@@ -18,8 +18,8 @@ class Advance final : public Component
 
   public:
     Advance(internal::RTPropagator& rt, const ATV::scf::internal::RTImpulse& impulse) : rt_(rt), impulse_(impulse) {}
-    std::string name() const override { return "rt_tdhf_advance"; }
-    void launch(const LaunchContext&) override
+    [[nodiscard]] std::string name() const override { return "rt_tdhf_advance"; }
+    void launch(const LaunchContext& /*ctx*/) override
     {
         if (impulse_.frozen)
         {
@@ -47,9 +47,9 @@ class Observe final : public Component
         : rt_(rt), ints_(ints), nuclear_(nuclear), trace_(trace)
     {
     }
-    std::string name() const override { return "rt_tdhf_observe"; }
+    [[nodiscard]] std::string name() const override { return "rt_tdhf_observe"; }
     void record() { rt_.sample(trace_.samples[index_++], ints_.S, nuclear_); }
-    void launch(const LaunchContext&) override { record(); }
+    void launch(const LaunchContext& /*ctx*/) override { record(); }
 };
 
 class Propagation final : public cpu::Driver<ATV::scf::Phase>

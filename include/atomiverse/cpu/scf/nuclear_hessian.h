@@ -13,11 +13,7 @@
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Central finite-difference nuclear Hessian [eV/Å²] from analytic
@@ -41,6 +37,4 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& frame,
 void check_hessian_preconditions(std::string_view method_name, bool converged, std::string_view stop_reason,
                                  const internal::IntegralView& pack);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

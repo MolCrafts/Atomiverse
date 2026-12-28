@@ -34,11 +34,7 @@
 
 #include "atomiverse/cpu/device/team.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 class PairRowPartition
@@ -111,20 +107,20 @@ class PairRowPartition
     }
 
     /// @brief Total pairs in the list.
-    std::int64_t total() const { return prefix_.empty() ? 0 : prefix_.back(); }
+    [[nodiscard]] std::int64_t total() const { return prefix_.empty() ? 0 : prefix_.back(); }
 
     /// @brief One past the highest row (owner or partner) the list names.
-    int n_touch() const { return n_touch_; }
+    [[nodiscard]] int n_touch() const { return n_touch_; }
 
     /// @brief Team for this list: `max_threads` or one.
-    int team(int max_threads) const { return team_for(total(), n_touch_, max_threads); }
+    [[nodiscard]] int team(int max_threads) const { return team_for(total(), n_touch_, max_threads); }
 
     /// @brief Chunks for a team of `team` (1 for a team of one).
-    int chunks(int team) const { return chunks_for(total(), n_touch_, team); }
+    [[nodiscard]] int chunks(int team) const { return chunks_for(total(), n_touch_, team); }
 
     /// @brief Walked rows `[begin, end)` of chunk `t` out of `team` chunks,
     ///        cut so every chunk gets about `total() / team` pairs.
-    std::pair<int, int> range(int t, int team) const
+    [[nodiscard]] std::pair<int, int> range(int t, int team) const
     {
         const int inum = static_cast<int>(prefix_.size()) - 1;
         if (inum <= 0 || team <= 1)
@@ -133,7 +129,7 @@ class PairRowPartition
     }
 
   private:
-    int cut_(int t, int team) const
+    [[nodiscard]] int cut_(int t, int team) const
     {
         const int inum = static_cast<int>(prefix_.size()) - 1;
         if (t <= 0)
@@ -149,6 +145,4 @@ class PairRowPartition
     int n_touch_ = 0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

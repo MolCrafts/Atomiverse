@@ -23,13 +23,7 @@
 #include "atomiverse/cpu/scf/xc_grid_engine.h" // XCGridBasis (per-geometry cache)
 #include "atomiverse/cpu/xc/xc_functional.h"   // xc::XCType
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 struct FockResult
@@ -136,7 +130,4 @@ class HamiltonianBuilder
     std::unique_ptr<CfmmJ> cfmm_;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

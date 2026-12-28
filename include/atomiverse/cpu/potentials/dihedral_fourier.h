@@ -13,9 +13,7 @@
 #include "atomiverse/cpu/potentials/dihedral.h"
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Multi-term periodic dihedral (Amber proper torsion).
@@ -27,7 +25,7 @@ class DihedralFourier : public Dihedral
     ///         a multiplicity outside [0, 6].
     explicit DihedralFourier(std::vector<std::vector<TorsionTerm>> terms);
 
-    std::string name() const override { return "fourier_dihedral"; }
+    [[nodiscard]] std::string name() const override { return "fourier_dihedral"; }
 
     /// @brief Skip the dihedral virial when no barostat needs stress.
     /// @param on Accumulate the virial when stress is requested.
@@ -54,5 +52,4 @@ class DihedralFourier : public Dihedral
     md::PeriodicTorsionSet set_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

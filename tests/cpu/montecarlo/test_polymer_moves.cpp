@@ -34,7 +34,7 @@ namespace
 {
 struct CandidateEnergy : cpu::Potential
 {
-    std::string name() const override { return "cbmc_candidate_energy"; }
+    [[nodiscard]] std::string name() const override { return "cbmc_candidate_energy"; }
     int calls = 0;
     bool fail = false;
     void launch(const cpu::LaunchContext& ctx) override

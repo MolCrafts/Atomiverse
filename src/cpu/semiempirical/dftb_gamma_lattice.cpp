@@ -17,13 +17,8 @@
 // library for the same reason `eigensolve.h` spells out its LAPACK bindings by
 // hand: this is one call on raw buffers and it must accumulate (beta = 1)
 // straight into γ instead of materialising an N×N temporary.
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+
+namespace ATV::cpu::semiempirical::internal
 {
 
 namespace
@@ -484,7 +479,4 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
     }
 }
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

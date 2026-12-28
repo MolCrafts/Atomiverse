@@ -8,11 +8,7 @@
 #include "atomiverse/cpu/scf/mean_field_method.h"
 #include "atomiverse/cpu/scf/scf_guess.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Unrestricted Hartree–Fock — the same mean-field, single-determinant
@@ -78,6 +74,4 @@ class UHF : public MeanFieldMethod<UHF>
     void resolve_occupation(int n_electrons) override;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

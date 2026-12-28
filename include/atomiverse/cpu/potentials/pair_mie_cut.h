@@ -40,17 +40,17 @@ class PairMieCut final : public PairPotential
 
     /// @brief Identify the pair style.
     /// @return Unit style name.
-    std::string name() const override { return "mie/cut"; }
+    [[nodiscard]] std::string name() const override { return "mie/cut"; }
     /// @brief Request stable partner identities for typed runs.
     /// @return Required ghost fields.
-    std::span<const GhostField> declare_ghosts() const override;
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Reset the walk and reserve special-bond storage.
     /// @param ctx Frame and runtime services.
     void build(const BuildContext& ctx) override;
 
     /// @brief Read the resolved coefficients for backend registration.
     /// @return Immutable table owned by this evaluator.
-    const potentials::internal::MieCutTable& coefficients() const { return table_; }
+    [[nodiscard]] const potentials::internal::MieCutTable& coefficients() const { return table_; }
 
   private:
     void compute(const LaunchContext& ctx) override;

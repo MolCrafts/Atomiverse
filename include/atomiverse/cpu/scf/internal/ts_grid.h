@@ -10,8 +10,8 @@ class TsGrid
 {
   public:
     TsGrid(IntegralView ints, const RealMatrix& density);
-    std::size_t size() const { return points_.size(); }
-    std::vector<double> volumes() const;
+    [[nodiscard]] std::size_t size() const { return points_.size(); }
+    [[nodiscard]] std::vector<double> volumes() const;
     RealMatrix reverse(std::span<const double> adjoints, RealMatrix& gradient) const;
 
   private:

@@ -33,9 +33,7 @@
 #include "atomiverse/core/capture_ledger.h"
 #include "atomiverse/cpu/asynchronous/frame_snapshot.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
@@ -123,5 +121,4 @@ class CaptureBuffer
     std::atomic<std::uint64_t> published_{0};
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

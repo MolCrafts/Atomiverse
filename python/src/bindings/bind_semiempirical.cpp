@@ -521,7 +521,7 @@ void bind_semiempirical(nb::module_& m)
                 require_no_launcher();
                 auto fref = borrow_molpy_frame(frame_obj);
                 auto work = cpu::from_molpy(*fref);
-                std::array<double, 6> stress;
+                std::array<double, 6> stress{};
                 {
                     nb::gil_scoped_release release;
                     stress = self.calc_stress(work);
@@ -598,7 +598,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_n_intermediate_links", &QmmmOniom::last_n_intermediate_links,
              "Number of intermediate link hydrogens.")
         .def("last_n_links", &QmmmOniom::last_n_links, "Number of high-level link hydrogens.");
-    auto bind_engine = [&]<typename E>() {
+    auto bind_engine = [&]<typename E> {
         oniom.def("set_evaluator", &QmmmOniom::set_evaluator_ref<E>, nb::arg("engine"),
                   nb::rv_policy::reference_internal, nb::keep_alive<1, 2>(),
                   "Borrow a vacuum engine for the lifetime of this evaluator.");

@@ -231,6 +231,6 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
         forces.virial().flush_to(f.meta.get(kStress));
 }
 
-void BondFeneExpand::destroy(const DestroyContext&) { cache_.clear(); }
+void BondFeneExpand::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
 } // namespace ATV::cpu

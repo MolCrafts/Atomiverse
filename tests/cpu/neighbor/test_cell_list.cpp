@@ -106,7 +106,7 @@ std::set<Key> oracle(const cpu::Frame& f, double reach)
     std::set<Key> keys;
     int bounds[3];
     for (int d = 0; d < 3; ++d)
-        bounds[d] = int(std::ceil(reach / f.box.face_height(d))) + 1;
+        bounds[d] = static_cast<int>(std::ceil(reach / f.box.face_height(d))) + 1;
     for (int i = 0; i < f.nlocal(); ++i)
         for (int j = 0; j < f.nlocal(); ++j)
             for (int x = -bounds[0]; x <= bounds[0]; ++x)
@@ -115,7 +115,8 @@ std::set<Key> oracle(const cpu::Frame& f, double reach)
                     {
                         if (i == j && x == 0 && y == 0 && z == 0)
                             continue;
-                        const Vec3 shift = f.box.to_cartesian(Vec3{double(x), double(y), double(z)});
+                        const Vec3 shift = f.box.to_cartesian(
+                            Vec3{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)});
                         if ((position(f, i) - position(f, j) - shift).norm_squared() < reach * reach)
                             keys.emplace(i, j, x, y, z);
                     }
@@ -137,7 +138,8 @@ std::multiset<Key> listed(const cpu::Frame& f, const cpu::md::PairList& pairs, b
             const int row = pairs.neighbors[pairs.firstneigh[i] + k];
             const int j = owners.at(f.span(kAtom_tag)[row]);
             const Vec3 shift = f.box.to_fractional(position(f, row) - position(f, j));
-            Key key{i, j, int(std::llround(shift[0])), int(std::llround(shift[1])), int(std::llround(shift[2]))};
+            Key key{i, j, static_cast<int>(std::llround(shift[0])), static_cast<int>(std::llround(shift[1])),
+                    static_cast<int>(std::llround(shift[2]))};
             result.insert(half ? canonical(key) : key);
         }
     }
@@ -749,16 +751,18 @@ TEST(CellList, RefreshHalfOwnsPartitionBoundaryPairOnce)
                     for (bool periodic : {false, true})
                     {
                         const double plane = periodic ? 0.0 : 40.0 / ranks;
-                        for (StorageReal b :
-                             {std::nextafter(StorageReal(plane), -std::numeric_limits<StorageReal>::infinity()),
-                              StorageReal(plane),
-                              std::nextafter(StorageReal(plane), std::numeric_limits<StorageReal>::infinity())})
+                        for (StorageReal b : {std::nextafter(static_cast<StorageReal>(plane),
+                                                             -std::numeric_limits<StorageReal>::infinity()),
+                                              static_cast<StorageReal>(plane),
+                                              std::nextafter(static_cast<StorageReal>(plane),
+                                                             std::numeric_limits<StorageReal>::infinity())})
                         {
                             // Keep periodic probes in the canonical box; the
                             // lower-side neighbor is represented at L-1.
                             const std::array<double, 2> pos = {
                                 periodic ? 39.0 : plane - 1.0,
-                                b < 0.0 ? double(std::nextafter(StorageReal(40.0), StorageReal(0.0))) : double(b)};
+                                b < 0.0 ? std::nextafter(static_cast<StorageReal>(40.0), static_cast<StorageReal>(0.0))
+                                        : static_cast<double>(b)};
                             SCOPED_TRACE(::testing::Message()
                                          << "threads=" << threads << " axis=" << axis << " ranks=" << ranks
                                          << " periodic=" << periodic << " reverse_tags=" << reverse_tags << " b=" << b);
@@ -770,8 +774,8 @@ TEST(CellList, RefreshHalfOwnsPartitionBoundaryPairOnce)
                                 dd.coords[axis] = rank;
                                 for (int d = 0; d < 3; ++d)
                                 {
-                                    dd.sublo[d] = d == axis ? double(rank) / ranks : 0.0;
-                                    dd.subhi[d] = d == axis ? double(rank + 1) / ranks : 1.0;
+                                    dd.sublo[d] = d == axis ? static_cast<double>(rank) / ranks : 0.0;
+                                    dd.subhi[d] = d == axis ? static_cast<double>(rank + 1) / ranks : 1.0;
                                 }
                                 std::vector<int> rows;
                                 for (int j = 0; j < 2; ++j)
@@ -828,7 +832,7 @@ TEST(CellList, RefreshHalfKeepsPeriodicUpperEdgePairUnderRounding)
         for (bool reverse_tags : {false, true})
         {
             const double length = 15.78;
-            const double upper = std::nextafter(StorageReal(length), StorageReal(0));
+            const double upper = std::nextafter(static_cast<StorageReal>(length), static_cast<StorageReal>(0));
             int pairs = 0;
             for (int rank = 0; rank < 2; ++rank)
             {
@@ -837,8 +841,8 @@ TEST(CellList, RefreshHalfKeepsPeriodicUpperEdgePairUnderRounding)
                 dd.coords[0] = rank;
                 for (int d = 0; d < 3; ++d)
                 {
-                    dd.sublo[d] = d == 0 ? double(rank) / 2 : 0;
-                    dd.subhi[d] = d == 0 ? double(rank + 1) / 2 : 1.0;
+                    dd.sublo[d] = d == 0 ? static_cast<double>(rank) / 2 : 0;
+                    dd.subhi[d] = d == 0 ? static_cast<double>(rank + 1) / 2 : 1.0;
                 }
                 cpu::Frame frame(2);
                 frame.box = cpu::Box::cubic(length);

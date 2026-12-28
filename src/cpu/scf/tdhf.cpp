@@ -24,7 +24,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
-#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -44,11 +43,7 @@
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace internal
 {
@@ -111,7 +106,7 @@ void append_direction(RealMatrix& V, int& m, RealVector& t)
 
 void complete_xc_span(RealMatrix& V, int& m)
 {
-    const int n = int(V.shape(0));
+    const int n = static_cast<int>(V.shape(0));
     const int first = m;
     // A finite-difference XC residual can lie entirely in the span.
     // Complete its symmetric projection with independent coordinates.
@@ -273,7 +268,7 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states, std::span<const Transition> p
     if (diagonal)
     {
         // Pure KS: A-B is exactly the selected gap diagonal.
-        scale_gap.resize({n});
+        scale_gap.resize({pairs.size()});
         for (int i = 0; i < n; ++i)
         {
             if (!(pairs[i].gap > kAmBFloor))
@@ -313,8 +308,9 @@ TDHFPack::Roots TDHFPack::rpa_dense_(int n_states, std::span<const Transition> p
 
     Roots out;
     out.omega = xt::zeros<double>({n_states});
-    out.X.resize({n_states, n});
-    out.Y.resize({n_states, n});
+    const std::array<std::size_t, 2> shape{static_cast<std::size_t>(n_states), Mp.shape(0)};
+    out.X.resize(shape);
+    out.Y.resize(shape);
     // Store (X±Y)ᵀ in the output buffers before combining the two.
     if (!diagonal)
     {
@@ -634,7 +630,7 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
                         if (orthonormalize_against(t, basis) > 0.)
                             basis.push_back(std::move(t));
                     }
-            const int kept = int(basis.size());
+            const int kept = static_cast<int>(basis.size());
             if (kept < k)
                 throw std::runtime_error("TDHFPack::rpa: lost Ritz rank");
             RealMatrix S = xt::empty<double>({m, kept}), scratch = xt::empty<double>({n, kept});
@@ -812,7 +808,7 @@ ExcitedStatesResult excited_states_result(const SlaterDeterminant& det, const in
     out.tda = tda_flag;
     out.energy_ev.resize(k);
     out.oscillator_strength.assign(k, 0.0);
-    out.transition_dipole_au = xt::zeros<double>({k, std::size_t(3)});
+    out.transition_dipole_au = xt::zeros<double>({k, static_cast<std::size_t>(3)});
     for (std::size_t s = 0; s < k; ++s)
         out.energy_ev[s] = roots.omega(s) * units::kHartreeInEv;
     if (channel == ExcitationChannel::triplet)
@@ -1070,7 +1066,7 @@ std::vector<double> TDA<RHF>::calc_forces(cpu::Frame& frame, int state, double h
         return internal::tda_analytic_forces(pack, *jk, probe.determinant(), state);
     }
     Frame work(frame);
-    auto energy = [&]() {
+    auto energy = [&] {
         RHF probe{src.basis, src.charge, src.tol, src.max_iter};
         converge(probe, work);
         return probe.energy() * units::kHartreeInEv + TDA<RHF>{probe}.solve(state + 1).energy_ev.at(state);
@@ -1173,7 +1169,7 @@ std::vector<double> TDA<RHF>::nac_vectors(cpu::Frame& frame, int state_i, int st
     RHF center{src.basis, src.charge, src.tol, src.max_iter};
     const auto [c, x] = solve(center);
     const auto central = center.integral_view_();
-    auto difference = [&]() {
+    auto difference = [&] {
         RHF displaced{src.basis, src.charge, src.tol, src.max_iter};
         displaced.central_jk_ = center.post_hf_coulomb_cache_();
         const auto [other, y] = solve(displaced);
@@ -1558,12 +1554,12 @@ internal::UnrestrictedCasida build_uks_lsda_casida_A(const SlaterDeterminant& de
 
     using linalg::internal::gemm;
     constexpr int tile = XCGridBasis::kBlockSize;
-    RealMatrix ao = RealMatrix::from_shape({std::size_t(n_basis), tile});
-    RealMatrix occupied = RealMatrix::from_shape({tile, std::size_t(std::max(w.noa, w.nob))});
-    RealMatrix virt = RealMatrix::from_shape({tile, std::size_t(std::max(w.nva, w.nvb))});
-    RealMatrix alpha = RealMatrix::from_shape({tile, std::size_t(w.na)});
-    RealMatrix beta = RealMatrix::from_shape({tile, std::size_t(w.nb)});
-    RealMatrix weighted = RealMatrix::from_shape({tile, std::size_t(std::max(w.na, w.nb))});
+    RealMatrix ao = RealMatrix::from_shape({static_cast<std::size_t>(n_basis), tile});
+    RealMatrix occupied = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.noa, w.nob))});
+    RealMatrix virt = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.nva, w.nvb))});
+    RealMatrix alpha = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.na)});
+    RealMatrix beta = RealMatrix::from_shape({tile, static_cast<std::size_t>(w.nb)});
+    RealMatrix weighted = RealMatrix::from_shape({tile, static_cast<std::size_t>(std::max(w.na, w.nb))});
     double aa[tile], ab[tile], bb[tile];
 
     for (int g = 0; g < G;)
@@ -1683,7 +1679,7 @@ ExcitedStatesResult package_unrestricted(const internal::IntegralView& pack, con
         for (int p = 0; p < w.nb; ++p)
             position(w.na + p, axis) = d_mo_b(p / w.nvb, p % w.nvb);
     }
-    out.transition_dipole_au = w.transition_dipoles(roots, position);
+    out.transition_dipole_au = ATV::cpu::scf::internal::UnrestrictedCasida::transition_dipoles(roots, position);
     for (std::size_t s = 0; s < k; ++s)
     {
         const double mu2 = out.transition_dipole_au(s, 0) * out.transition_dipole_au(s, 0) +
@@ -1714,7 +1710,7 @@ ExcitedStatesResult TDA<UHF>::solve(int n_states)
 }
 
 template <>
-ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel) const
+ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) const
 {
     const UKS& mf = *mf_;
     if (mf.xc == xc::XCType::Custom)
@@ -1739,7 +1735,7 @@ ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel) const
 }
 
 template <>
-ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel) const
+ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/) const
 {
     const UKS& mf = *mf_;
     if (mf.xc == xc::XCType::Custom)
@@ -1936,7 +1932,7 @@ ExcitedStatesResult SfTDA<Method>::solve(int n_states) const
     out.alda = false;
     out.energy_ev.resize(k);
     out.oscillator_strength.assign(k, 0.0);
-    out.transition_dipole_au = xt::zeros<double>({k, std::size_t(3)});
+    out.transition_dipole_au = xt::zeros<double>({k, static_cast<std::size_t>(3)});
     for (std::size_t s = 0; s < k; ++s)
         out.energy_ev[s] = w(s) * units::kHartreeInEv;
     return out;
@@ -2014,27 +2010,28 @@ ExcitedStatesResult SfTDHF<Method>::solve(int n_states) const
     out.alda = false;
     out.energy_ev.resize(k);
     out.oscillator_strength.assign(k, 0.0);
-    out.transition_dipole_au = xt::zeros<double>({k, std::size_t(3)});
+    out.transition_dipole_au = xt::zeros<double>({k, static_cast<std::size_t>(3)});
     for (std::size_t s = 0; s < k; ++s)
         out.energy_ev[s] = pos[s] * units::kHartreeInEv;
     return out;
 }
 
 template <typename Method>
-std::vector<double> TDA<Method>::calc_forces(cpu::Frame&, int, double, bool) const
+std::vector<double> TDA<Method>::calc_forces(cpu::Frame& /*unused*/, int /*unused*/, double /*unused*/,
+                                             bool /*unused*/) const
 {
     throw std::logic_error("TDA::calc_forces: CIS nuclear forces are closed-shell RHF only "
                            "(TDA<RHF>)");
 }
 
 template <typename Method>
-std::vector<double> TDA<Method>::nac_vectors(cpu::Frame&, int, int) const
+std::vector<double> TDA<Method>::nac_vectors(cpu::Frame& /*unused*/, int /*unused*/, int /*unused*/) const
 {
     throw std::logic_error("TDA::nac_vectors: NAC vectors are closed-shell RHF only (TDA<RHF>)");
 }
 
 template <typename Method>
-double TDA<Method>::nac_strength(cpu::Frame&, int, int) const
+double TDA<Method>::nac_strength(cpu::Frame& /*unused*/, int /*unused*/, int /*unused*/) const
 {
     throw std::logic_error("TDA::nac_strength: NAC strength is closed-shell RHF only (TDA<RHF>)");
 }
@@ -2068,6 +2065,4 @@ template class TDDFT<UKS>;
 template class SfTDA<UHF>;
 template class SfTDHF<UHF>;
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

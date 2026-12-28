@@ -11,11 +11,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 /// @brief Density-mixing stage for the plane-wave Driver loop.
@@ -36,11 +32,11 @@ class MixStage : public cpu::Component
 
     /// @brief Component name.
     /// @return `"pw_mix_stage"`.
-    std::string name() const override { return "pw_mix_stage"; }
+    [[nodiscard]] std::string name() const override { return "pw_mix_stage"; }
 
     /// @brief Default binding: `pw::Phase::mix` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::pw::Phase::mix, 0)};
     }
@@ -58,6 +54,4 @@ class MixStage : public cpu::Component
     StepFn step_;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

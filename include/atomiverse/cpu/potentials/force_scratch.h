@@ -20,11 +20,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Voigt-order (xx yy zz xy xz yz) virial accumulator. Threaded
@@ -212,19 +208,19 @@ class ChunkForces
     }
 
     /// @brief Chunk `c`'s `kSums` partial sums of the open launch.
-    double* sums(int c) { return sums_.data() + std::size_t(c) * kSums; }
+    double* sums(int c) { return sums_.data() + static_cast<std::size_t>(c) * kSums; }
 
     /// @brief Partial `k` summed over the open launch's chunks, in order.
-    double total(int k) const
+    [[nodiscard]] double total(int k) const
     {
         double s = 0.0;
         for (int c = 0; c < n_chunks_; ++c)
-            s += sums_[std::size_t(c) * kSums + std::size_t(k)];
+            s += sums_[static_cast<std::size_t>(c) * kSums + static_cast<std::size_t>(k)];
         return s;
     }
 
     /// @brief True when some slot buffer holds unreduced forces.
-    bool pending() const noexcept
+    [[nodiscard]] bool pending() const noexcept
     {
         for (const Buffer& b : bufs_)
             if (b.pass == pass_)
@@ -334,7 +330,7 @@ class ChunkForces
         discard_ = false;
     }
 
-    std::size_t memory_bytes() const noexcept
+    [[nodiscard]] std::size_t memory_bytes() const noexcept
     {
         std::size_t bytes = sums_.capacity() * sizeof(double);
         for (const Buffer& b : bufs_)
@@ -411,7 +407,7 @@ class ForcePass
     ForcePass& operator=(const ForcePass&) = delete;
 
     /// @brief Threads available to the kernel's parallel region.
-    int team() const noexcept { return max_team_; }
+    [[nodiscard]] int team() const noexcept { return max_team_; }
 
     /// Terms a thread must get to repay its wake-up, barrier, and its
     /// buffer's zero + reduce sweep.
@@ -422,7 +418,7 @@ class ForcePass
     ///        so a small topology does not wake the team every evaluation.
     /// @param terms_per_thread Terms that repay a thread; costlier terms
     ///        (class2 dihedrals, impropers) pass fewer.
-    int team(int n_terms, int terms_per_thread = kMinTermsPerThread) const noexcept
+    [[nodiscard]] int team(int n_terms, int terms_per_thread = kMinTermsPerThread) const noexcept
     {
         return device::team_for(n_terms, terms_per_thread, max_team_);
     }
@@ -448,13 +444,13 @@ class ForcePass
     void open(int team) { open(team, team, frame_->n_total()); }
 
     /// @brief Chunks of the open launch.
-    int chunks() const noexcept { return n_chunks_; }
+    [[nodiscard]] int chunks() const noexcept { return n_chunks_; }
 
     /// @brief True when the open launch writes the frame directly.
-    bool direct() const noexcept { return direct_; }
+    [[nodiscard]] bool direct() const noexcept { return direct_; }
 
     /// @brief Chunk `c`'s force rows (call by the thread running it).
-    ForceRows rows(int c) const { return direct_ ? frame_rows_ : arena_->slot(c); }
+    [[nodiscard]] ForceRows rows(int c) const { return direct_ ? frame_rows_ : arena_->slot(c); }
 
     /// Sum-slot layout every kernel uses: energy, Voigt virial, one extra
     /// (e.g. a soft-core dU/dλ).
@@ -477,11 +473,11 @@ class ForcePass
     }
 
     /// @brief Partial `k` over every chunk, in chunk order.
-    double total(int k) const { return direct_ ? one_[k] : arena_->total(k); }
+    [[nodiscard]] double total(int k) const { return direct_ ? one_[k] : arena_->total(k); }
 
-    double energy() const { return total(kEnergy); }
-    double extra() const { return total(kExtra); }
-    Voigt6 virial() const
+    [[nodiscard]] double energy() const { return total(kEnergy); }
+    [[nodiscard]] double extra() const { return total(kExtra); }
+    [[nodiscard]] Voigt6 virial() const
     {
         Voigt6 v;
         for (int k = 0; k < 6; ++k)
@@ -536,6 +532,4 @@ class ForcePass
     double one_[kSums] = {};
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

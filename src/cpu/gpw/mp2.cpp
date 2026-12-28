@@ -14,11 +14,7 @@
 #include "atomiverse/cpu/gpw/internal/kpoints.h"
 #include "atomiverse/cpu/gpw/internal/mp2_kernels.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 using internal::GpwAtom;
@@ -433,6 +429,4 @@ const Mp2Result& GpwDft::mp2()
     return mp2_result_;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

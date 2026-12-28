@@ -19,13 +19,7 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Speed of light in atomic units — 137.03599967994. At the 1e-5 Ha Ar
@@ -97,7 +91,4 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S, const
                                           const xt::xtensor<double, 4>& dV, const xt::xtensor<double, 4>& dW,
                                           double c = kLightSpeedAU);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

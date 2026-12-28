@@ -68,7 +68,7 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
     std::map<int, std::size_t> by_exponent;
     for (auto& pair : active_pairs)
     {
-        int exponent;
+        int exponent = 0;
         std::frexp(bounds[pair.row], &exponent);
         auto [it, inserted] = by_exponent.try_emplace(exponent, groups.size());
         pair.group = it->second;
@@ -157,7 +157,7 @@ bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std:
             const double* const pb = exchange.data() + b * n;
             // Lane reductions regroup sums within the literal J/K test's
             // 2e-10 absolute tolerance. Dispatch equal bra indices once.
-            const auto contract = [&]<bool distinct>() {
+            const auto contract = [&]<bool distinct> {
                 Vec vj(0.);
                 for (const auto& [c, first, last, base] : runs)
                 {

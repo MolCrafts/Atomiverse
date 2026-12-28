@@ -32,7 +32,7 @@
 #include <utility>
 #include <vector>
 
-#if !defined(__CUDACC__)
+#ifndef __CUDACC__
 #include <xsimd/xsimd.hpp>
 #endif
 
@@ -50,11 +50,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Radial derivatives of one pair term at its separation.
@@ -145,7 +141,7 @@ class CurvatureLoop
     static constexpr bool has_prepare_ =
         requires(const K& k, const row_t_<K>& r, const int* j, CurvatureChunk& c) { k.prepare(r, j, 0, c); };
     template <class K>
-    static constexpr bool has_skip_ = requires(const K& k, const row_t_<K>& r) { bool(k.skip(r)); };
+    static constexpr bool has_skip_ = requires(const K& k, const row_t_<K>& r) { k.skip(r); };
 
     PairRowPartition partition_;
     const void* source_ = nullptr;
@@ -238,7 +234,7 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
         alignas(64) int surv[kPairChunk];
         alignas(64) double r2s[kPairChunk + 16];
         alignas(64) int js[kPairChunk];
-        CurvatureChunk chunk;
+        CurvatureChunk chunk; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
 
         int rank = 0, size = 1;
 #ifdef _OPENMP
@@ -309,7 +305,7 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
                     // Harmless padding for batch tails; never read back.
                     for (int p = ns; p < ns + 16; ++p)
                         r2s[p] = 1.0;
-#if defined(__CUDACC__)
+#ifdef __CUDACC__
                     for (int k = 0; k < ns; ++k)
                     {
                         chunk.r[k] = std::sqrt(r2s[k]);
@@ -404,6 +400,4 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

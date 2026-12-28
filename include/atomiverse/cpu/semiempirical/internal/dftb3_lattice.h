@@ -19,7 +19,7 @@ class Dftb3Lattice
                    std::vector<double>& y, std::vector<double>& z, linalg::RealMatrix& h, linalg::RealMatrix& s,
                    Dftb3Scc& kernel);
     void add_forces(const std::vector<double>& q, AccReal* fx, AccReal* fy, AccReal* fz);
-    const auto& bonds(int a) const { return rows[a]; }
+    [[nodiscard]] const auto& bonds(int a) const { return rows[a]; }
 
   private:
     GammaLattice points;

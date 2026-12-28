@@ -22,15 +22,15 @@ std::vector<std::array<double, 3>> string_kpoints(int dir, int k_perp, int k_str
     if (k_string < 2)
         throw std::invalid_argument("string_kpoints: k_string must be >= 2");
     std::vector<std::array<double, 3>> points;
-    points.reserve(std::size_t(k_perp) * k_perp * k_string);
+    points.reserve(static_cast<std::size_t>(k_perp) * k_perp * k_string);
     for (int i1 = 0; i1 < k_perp; ++i1)
         for (int i2 = 0; i2 < k_perp; ++i2)
             for (int j = 0; j < k_string; ++j)
             {
                 auto& point = points.emplace_back();
-                point[(dir + 1) % 3] = double(i1) / k_perp;
-                point[(dir + 2) % 3] = double(i2) / k_perp;
-                point[dir] = double(j) / k_string;
+                point[(dir + 1) % 3] = static_cast<double>(i1) / k_perp;
+                point[(dir + 2) % 3] = static_cast<double>(i2) / k_perp;
+                point[dir] = static_cast<double>(j) / k_string;
             }
     return points;
 }

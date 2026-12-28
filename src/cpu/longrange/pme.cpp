@@ -29,9 +29,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 KSpacePME::KSpacePME(double alpha, double grid_spacing, int order)
@@ -48,7 +46,7 @@ KSpacePME::KSpacePME(double alpha, double grid_spacing, int order)
 KSpacePME::~KSpacePME() { release_storage(); }
 
 KSpacePME::KSpacePME(KSpacePME&& other) noexcept
-    : KSpace(std::move(other)), alpha_(other.alpha_), spacing_(other.spacing_), order_(other.order_),
+    : KSpace(other), alpha_(other.alpha_), spacing_(other.spacing_), order_(other.order_),
       box_identity_(other.box_identity_), cell_revision_(other.cell_revision_), have_grid_(other.have_grid_),
       grid_(std::move(other.grid_)), plan_fwd_(other.plan_fwd_), plan_bwd_(other.plan_bwd_),
       influence_(std::move(other.influence_)), atom_capacity_(other.atom_capacity_), base_(std::move(other.base_)),
@@ -289,7 +287,7 @@ void KSpacePME::release_storage() noexcept
     have_grid_ = false;
 }
 
-void KSpacePME::destroy(const DestroyContext&) { release_storage(); }
+void KSpacePME::destroy(const DestroyContext& /*ctx*/) { release_storage(); }
 
 std::size_t KSpacePME::memory_bytes() const
 {
@@ -306,5 +304,4 @@ std::size_t KSpacePME::memory_bytes() const
     return bytes;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

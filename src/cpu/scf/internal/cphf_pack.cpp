@@ -18,13 +18,7 @@
 #include "atomiverse/cpu/linalg/linear_solve.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -333,7 +327,4 @@ xt::xtensor<double, 2> CphfPack::hessian() const
     return H;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

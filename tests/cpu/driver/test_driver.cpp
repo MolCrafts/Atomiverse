@@ -177,14 +177,14 @@ class LifetimeProbe final : public cpu::Potential
             ++state_->destroys;
     }
 
-    std::string name() const override { return "lifetime_probe"; }
-    Role role() const override { return 0; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "lifetime_probe"; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {make_binding(evaluate::Phase::evaluate, 0)};
     }
-    void build(const cpu::BuildContext&) override { ++state_->builds; }
-    void launch(const cpu::LaunchContext&) override { ++state_->launches; }
+    void build(const cpu::BuildContext& /*ctx*/) override { ++state_->builds; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++state_->launches; }
 
   private:
     std::shared_ptr<ProbeState> state_;
@@ -193,14 +193,14 @@ class LifetimeProbe final : public cpu::Potential
 class FailingLifecycleProbe : public cpu::Potential
 {
   public:
-    std::string name() const override { return "failing_lifecycle_probe"; }
-    void build(const cpu::BuildContext&) override
+    [[nodiscard]] std::string name() const override { return "failing_lifecycle_probe"; }
+    void build(const cpu::BuildContext& /*ctx*/) override
     {
         if (fail_build)
             throw std::runtime_error("build failure");
         ++builds;
     }
-    void launch(const cpu::LaunchContext&) override
+    void launch(const cpu::LaunchContext& /*ctx*/) override
     {
         if (fail_launch)
             throw std::runtime_error("launch failure");
@@ -219,15 +219,15 @@ class LifecycleProbe : public cpu::Component
 {
   public:
     explicit LifecycleProbe(std::string label) : label_(std::move(label)) {}
-    std::string name() const override { return label_; }
-    void build(const cpu::BuildContext&) override { ++builds; }
-    void launch(const cpu::LaunchContext&) override
+    [[nodiscard]] std::string name() const override { return label_; }
+    void build(const cpu::BuildContext& /*ctx*/) override { ++builds; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override
     {
         ++launches;
         if (action)
             action();
     }
-    void destroy(const cpu::DestroyContext&) override { ++destroys; }
+    void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys; }
     std::function<void()> action;
     int builds = 0, launches = 0, destroys = 0;
 
@@ -238,10 +238,10 @@ class LifecycleProbe : public cpu::Component
 class CountedObs : public cpu::Observer
 {
   public:
-    std::string name() const override { return "counted_obs"; }
-    void build(const cpu::BuildContext&) override { ++builds; }
-    void destroy(const cpu::DestroyContext&) override { ++destroys; }
-    void launch(const cpu::LaunchContext&) override { ++launches; }
+    [[nodiscard]] std::string name() const override { return "counted_obs"; }
+    void build(const cpu::BuildContext& /*ctx*/) override { ++builds; }
+    void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++launches; }
     int builds = 0;
     int destroys = 0;
     int launches = 0;
@@ -252,8 +252,8 @@ class LaunchUnfixer : public cpu::Observer
 {
   public:
     cpu::md::MD* host = nullptr;
-    std::string name() const override { return "launch_unfixer"; }
-    void launch(const cpu::LaunchContext&) override
+    [[nodiscard]] std::string name() const override { return "launch_unfixer"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override
     {
         if (host)
             host->unfix("counted_obs");
@@ -266,7 +266,7 @@ class ForcesFlagProbe final : public cpu::Component
 {
   public:
     explicit ForcesFlagProbe(std::string tag) : tag_(std::move(tag)) {}
-    std::string name() const override { return tag_; }
+    [[nodiscard]] std::string name() const override { return tag_; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         ++launches;
@@ -287,7 +287,7 @@ class ForcesFlagProbe final : public cpu::Component
 class RuntimeProbe : public cpu::Component
 {
   public:
-    std::string name() const override { return "runtime_probe"; }
+    [[nodiscard]] std::string name() const override { return "runtime_probe"; }
     void build(const cpu::BuildContext& ctx) override
     {
         ++builds;
@@ -313,9 +313,9 @@ class ConvergeAt : public cpu::Component
 {
   public:
     explicit ConvergeAt(int at) : at_(at) {}
-    std::string name() const override { return "converge_at"; }
-    void build(const cpu::BuildContext&) override { ++builds; }
-    void destroy(const cpu::DestroyContext&) override { ++destroys; }
+    [[nodiscard]] std::string name() const override { return "converge_at"; }
+    void build(const cpu::BuildContext& /*ctx*/) override { ++builds; }
+    void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         const bool done = (calls >= at_);
@@ -341,7 +341,7 @@ class PublishForce : public cpu::Component
 {
   public:
     explicit PublishForce(double f) : f_(f) {}
-    std::string name() const override { return "publish_force"; }
+    [[nodiscard]] std::string name() const override { return "publish_force"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         if (auto* m = ctx.runtime.loop.metrics)
@@ -362,7 +362,7 @@ class ActionHook : public cpu::Component
 {
   public:
     std::function<void(const cpu::LaunchContext&)> action;
-    std::string name() const override { return "hook"; }
+    [[nodiscard]] std::string name() const override { return "hook"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         if (action)
@@ -378,44 +378,44 @@ class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider
     int n_decide = 0;
     int delay = 10;
     double reach = 0;
-    std::string name() const override { return "spy_neighbor"; }
-    bool verlet_engine() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "spy_neighbor"; }
+    [[nodiscard]] bool verlet_engine() const override { return true; }
     NeighborProvider* neighbor_provider() override { return this; }
-    const NeighborProvider* as_neighbor_provider() const override { return this; }
+    [[nodiscard]] const NeighborProvider* as_neighbor_provider() const override { return this; }
     void forbid_row_reordering() override {}
-    double supported_cutoff() const override { return std::min(2.5, reach); }
-    double neighbor_reach() const override { return reach; }
-    bool decide_reneighbor(cpu::Context&, cpu::Frame&, bool) override
+    [[nodiscard]] double supported_cutoff() const override { return std::min(2.5, reach); }
+    [[nodiscard]] double neighbor_reach() const override { return reach; }
+    bool decide_reneighbor(cpu::Context& /*rt*/, cpu::Frame& /*frame*/, bool /*md_cadence*/) override
     {
         ++n_decide;
         return n_decide >= delay;
     }
-    void launch(const cpu::LaunchContext&) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 class CutoffConsumer : public cpu::Component, public cpu::NeighborConsumer
 {
   public:
     double cutoff = 2.7;
-    std::string name() const override { return "cutoff_consumer"; }
-    const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
-    AccReal neighbor_cutoff() const override { return cutoff; }
+    [[nodiscard]] std::string name() const override { return "cutoff_consumer"; }
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff; }
     // Halo width is a different contract; a wider halo cannot repair the CSR.
-    AccReal halo_cutoff() const override { return 5; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] AccReal halo_cutoff() const override { return 5; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 /// Evaluate-kind default bindings, for the kind gate of an MD driver.
 class EvaluateKindProbe : public cpu::Component
 {
   public:
-    std::string name() const override { return "evaluate_kind_probe"; }
-    Role role() const override { return 0; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "evaluate_kind_probe"; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {make_binding(evaluate::Phase::evaluate, 0)};
     }
-    void launch(const cpu::LaunchContext&) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 // ── Criteria ────────────────────────────────────────────────────────────────
@@ -426,8 +426,8 @@ class StopWhenTooHot : public cpu::Criterion
 {
   public:
     explicit StopWhenTooHot(double t_max) : t_max_(t_max) {}
-    std::string name() const override { return "stop_when_too_hot"; }
-    void launch(const cpu::LaunchContext&) override {} // verdict-only
+    [[nodiscard]] std::string name() const override { return "stop_when_too_hot"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {} // verdict-only
     Verdict verdict(const cpu::LoopState& s) override
     {
         const int ndof = s.runtime.md.n_dof_global;
@@ -445,17 +445,17 @@ class StopWhenTooHot : public cpu::Criterion
 class UndeclaredSuccess : public cpu::Criterion
 {
   public:
-    std::string name() const override { return "undeclared_success"; }
-    void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override { return Verdict::Converged; }
+    [[nodiscard]] std::string name() const override { return "undeclared_success"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    Verdict verdict(const cpu::LoopState& /*state*/) override { return Verdict::Converged; }
 };
 
 /// A no-op `scf::Phase::fock` stage that counts its launches.
 class StageProbe : public cpu::Component
 {
   public:
-    std::string name() const override { return "scf_stage_probe"; }
-    void launch(const cpu::LaunchContext&) override { ++launches; }
+    [[nodiscard]] std::string name() const override { return "scf_stage_probe"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++launches; }
     int launches = 0;
 };
 
@@ -464,9 +464,9 @@ class ContinueCriterion : public cpu::Criterion
 {
   public:
     explicit ContinueCriterion(const StageProbe* stage) : stage_(stage) {}
-    std::string name() const override { return "continue_criterion"; }
-    void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override
+    [[nodiscard]] std::string name() const override { return "continue_criterion"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    Verdict verdict(const cpu::LoopState& /*state*/) override
     {
         if (polls == 0 && stage_)
             stage_at_first_poll = stage_->launches;
@@ -485,11 +485,11 @@ class ContinueCriterion : public cpu::Criterion
 class ConvergeAfter : public cpu::Criterion
 {
   public:
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
     explicit ConvergeAfter(int at) : at_(at) {}
-    std::string name() const override { return "converge_after"; }
-    void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override
+    [[nodiscard]] std::string name() const override { return "converge_after"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    Verdict verdict(const cpu::LoopState& /*state*/) override
     {
         const bool done = polls >= at_;
         ++polls;
@@ -504,10 +504,10 @@ class ConvergeAfter : public cpu::Criterion
 class AlwaysConverged : public cpu::Criterion
 {
   public:
-    bool contributes_to_convergence() const override { return true; }
-    std::string name() const override { return "always_converged"; }
-    void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "always_converged"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    Verdict verdict(const cpu::LoopState& /*state*/) override
     {
         ++polls;
         return Verdict::Converged;
@@ -518,9 +518,9 @@ class AlwaysConverged : public cpu::Criterion
 class AlwaysStop : public cpu::Criterion
 {
   public:
-    std::string name() const override { return "always_stop"; }
-    void launch(const cpu::LaunchContext&) override {}
-    Verdict verdict(const cpu::LoopState&) override
+    [[nodiscard]] std::string name() const override { return "always_stop"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    Verdict verdict(const cpu::LoopState& /*state*/) override
     {
         ++polls;
         return Verdict::Stop;
@@ -628,7 +628,7 @@ class ContractDriver : public cpu::Driver<md::Phase>
 {
   public:
     ~ContractDriver() { this->flush_live_(); }
-    void run(cpu::Frame& frame, int) { this->begin_run_(frame); }
+    void run(cpu::Frame& frame, int /*unused*/) { this->begin_run_(frame); }
 
   protected:
     void validate_components() const override {}
@@ -662,13 +662,16 @@ class LongRangeStub final : public cpu::Potential, public cpu::LongRangeParticip
     {
     }
 
-    std::string name() const override { return name_; }
-    Role role() const override { return 0; }
-    bool provides_system_stress() const override { return provides_stress_; }
-    const cpu::LongRangeParticipant* as_long_range_participant() const override { return this; }
-    cpu::LongRangeContract long_range_contract() const override { return contract_; }
-    std::vector<DefaultBinding> default_bindings() const override { return {make_binding(md::Phase::force)}; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return name_; }
+    [[nodiscard]] Role role() const override { return 0; }
+    [[nodiscard]] bool provides_system_stress() const override { return provides_stress_; }
+    [[nodiscard]] const cpu::LongRangeParticipant* as_long_range_participant() const override { return this; }
+    [[nodiscard]] cpu::LongRangeContract long_range_contract() const override { return contract_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
+        return {make_binding(md::Phase::force)};
+    }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 
   private:
     std::string name_;
@@ -679,10 +682,13 @@ class LongRangeStub final : public cpu::Potential, public cpu::LongRangeParticip
 class StressConsumerStub final : public cpu::Component
 {
   public:
-    std::string name() const override { return "stress-consumer"; }
-    bool requires_system_stress() const override { return true; }
-    std::vector<DefaultBinding> default_bindings() const override { return {make_binding(md::Phase::final_integrate)}; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stress-consumer"; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
+    {
+        return {make_binding(md::Phase::final_integrate)};
+    }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 /// The message of the `build()` error, or "" (and a failure) if none.
@@ -713,14 +719,14 @@ class TimestepProviderStub final : public ATV::cpu::Integrator, public ATV::cpu:
   public:
     TimestepProviderStub(std::string name, double dt_fs) : name_(std::move(name)), dt_fs_(dt_fs) {}
 
-    std::string name() const override { return name_; }
-    const ATV::cpu::TimestepProvider* as_timestep_provider() const override { return this; }
-    double timestep() const override { return dt_fs_; }
-    std::vector<ATV::DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return name_; }
+    [[nodiscard]] const ATV::cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] double timestep() const override { return dt_fs_; }
+    [[nodiscard]] std::vector<ATV::DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0)};
     }
-    void launch(const ATV::cpu::LaunchContext&) override {}
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 
   private:
     std::string name_;
@@ -743,9 +749,9 @@ class TimestepConsumerStub final : public ATV::cpu::Component, public ATV::cpu::
     double received_dt_fs = 0.0;
     bool dt_known_at_build = false;
 
-    std::string name() const override { return name_; }
+    [[nodiscard]] std::string name() const override { return name_; }
     ATV::cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return required_; }
+    [[nodiscard]] bool timestep_required() const override { return required_; }
 
     void set_timestep(double dt_fs) override
     {
@@ -756,18 +762,18 @@ class TimestepConsumerStub final : public ATV::cpu::Component, public ATV::cpu::
     }
 
     /// @brief True once a usable nuclear dt has been received.
-    bool holds_usable_dt() const { return received_dt_fs > 0.0 && std::isfinite(received_dt_fs); }
+    [[nodiscard]] bool holds_usable_dt() const { return received_dt_fs > 0.0 && std::isfinite(received_dt_fs); }
 
-    std::vector<ATV::DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<ATV::DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, 0)};
     }
-    void build(const ATV::cpu::BuildContext&) override
+    void build(const ATV::cpu::BuildContext& /*ctx*/) override
     {
         ++build_calls;
         dt_known_at_build = holds_usable_dt();
     }
-    void launch(const ATV::cpu::LaunchContext&) override {}
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 
   private:
     std::string name_;
@@ -782,9 +788,9 @@ class TagNamingPotential : public cpu::Potential
 {
   public:
     explicit TagNamingPotential(bool declares) : declares_(declares) {}
-    std::string name() const override { return "tag_naming"; }
-    bool requires_tag_index() const override { return declares_; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "tag_naming"; }
+    [[nodiscard]] bool requires_tag_index() const override { return declares_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::evaluate::Phase::evaluate, 0)};
     }
@@ -800,7 +806,7 @@ class TagNamingPotential : public cpu::Potential
 class UndeclaredPush : public cpu::Potential
 {
   public:
-    std::string name() const override { return "undeclared_push"; }
+    [[nodiscard]] std::string name() const override { return "undeclared_push"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         for (int i = 0; i < ctx.frame.nlocal(); ++i)
@@ -885,8 +891,8 @@ TEST(Driver, BuildRetainsMountsAndRecompilesSamePlan)
     class LiveProbe : public cpu::Potential
     {
       public:
-        std::string name() const override { return "live_probe"; }
-        void launch(const cpu::LaunchContext&) override {}
+        [[nodiscard]] std::string name() const override { return "live_probe"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
     };
     cpu::Evaluate eval;
     LiveProbe a;
@@ -1560,11 +1566,11 @@ TEST(Driver, AddCriterionRefJoinsComponentLifecycle)
     class Criterion : public cpu::Criterion
     {
       public:
-        std::string name() const override { return "polled_lifetime"; }
-        void launch(const cpu::LaunchContext&) override {}
-        Verdict verdict(const cpu::LoopState&) override { return Verdict::Continue; }
-        void build(const cpu::BuildContext&) override { ++builds; }
-        void destroy(const cpu::DestroyContext&) override { ++destroys; }
+        [[nodiscard]] std::string name() const override { return "polled_lifetime"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
+        Verdict verdict(const cpu::LoopState& /*state*/) override { return Verdict::Continue; }
+        void build(const cpu::BuildContext& /*ctx*/) override { ++builds; }
+        void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys; }
         int builds = 0, destroys = 0;
     } criterion;
     auto state = std::make_shared<ProbeState>();
@@ -1827,8 +1833,8 @@ TEST(Driver, RunDetachesNestedChildAfterFailure)
     {
       public:
         bool fail = true;
-        std::string name() const override { return "nested_throwing"; }
-        void launch(const cpu::LaunchContext&) override
+        [[nodiscard]] std::string name() const override { return "nested_throwing"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override
         {
             if (fail)
                 throw std::runtime_error("nested failure");
@@ -1851,10 +1857,10 @@ TEST(Driver, RunBuildsChildSharedAcrossStagesOnce)
     {
       public:
         int builds = 0, destroys = 0, launches = 0;
-        std::string name() const override { return "shared_nested_probe"; }
-        void build(const cpu::BuildContext&) override { ++builds; }
-        void launch(const cpu::LaunchContext&) override { ++launches; }
-        void destroy(const cpu::DestroyContext&) override { ++destroys; }
+        [[nodiscard]] std::string name() const override { return "shared_nested_probe"; }
+        void build(const cpu::BuildContext& /*ctx*/) override { ++builds; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override { ++launches; }
+        void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys; }
     } probe;
     DirectScfLoop child, parent;
     child.on(scf::Phase::check).add_ref(probe);
@@ -1950,16 +1956,19 @@ TEST(Driver, BeginRunRetriesFailedConstraintRefresh)
     class Constraint : public cpu::Component, public cpu::ConstraintProvider
     {
       public:
-        std::string name() const override { return "live_constraint"; }
-        void launch(const cpu::LaunchContext&) override {}
-        const cpu::ConstraintProvider* as_constraint() const override { return this; }
-        int n_constraints(const cpu::Context&, const cpu::Frame&) const override { return 1; }
-        void count_constraints_by_type(const cpu::Context&, const cpu::Frame&,
+        [[nodiscard]] std::string name() const override { return "live_constraint"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
+        [[nodiscard]] const cpu::ConstraintProvider* as_constraint() const override { return this; }
+        [[nodiscard]] int n_constraints(const cpu::Context& /*ctx*/, const cpu::Frame& /*frame*/) const override
+        {
+            return 1;
+        }
+        void count_constraints_by_type(const cpu::Context& /*ctx*/, const cpu::Frame& /*frame*/,
                                        std::vector<BigInt>& by_type) const override
         {
             cpu::tally_constraints(by_type, 0, 1);
         }
-        std::span<const GhostField> declare_ghosts() const override
+        [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
         {
             static constexpr GhostField invalid[] = {
                 GhostField::read_stable("missing", ColDType::Storage, 1, "live_constraint")};
@@ -2174,8 +2183,8 @@ TEST(Driver, RunNestedRestoresParentLoopOnException)
     class Throwing : public cpu::Component
     {
       public:
-        std::string name() const override { return "throwing"; }
-        void launch(const cpu::LaunchContext&) override { throw std::runtime_error("nested failure"); }
+        [[nodiscard]] std::string name() const override { return "throwing"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override { throw std::runtime_error("nested failure"); }
     } throwing;
     class Loop : public cpu::Driver<scf::Phase>
     {

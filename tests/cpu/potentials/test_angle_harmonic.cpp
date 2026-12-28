@@ -116,7 +116,7 @@ TEST(AngleHarmonic, LaunchRegularizesNearlyStraightBend)
     angle.build({ctx, f});
     angle.launch({ctx, f, 0, 0});
     // Unit left leg. The transverse force is 2 delta sin(theta) / 0.001.
-    const double tilt = std::atan(double(f.span(kAtom_y)[2]));
+    const double tilt = std::atan(static_cast<double>(f.span(kAtom_y)[2]));
     const double delta = units::pi - tilt - 2;
     EXPECT_NEAR(f.span(kAtom_fy)[0], 2 * delta * std::sin(tilt) / 0.001, 1e-10);
     EXPECT_NEAR(f.meta.get(kEnergyAngle), delta * delta, 1e-10);

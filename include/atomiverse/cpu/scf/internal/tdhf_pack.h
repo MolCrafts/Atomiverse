@@ -26,13 +26,7 @@
 #include "atomiverse/cpu/scf/internal/orbital_hessian.h"
 #include "atomiverse/cpu/scf/internal/xc_response_kernel.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 // Host diagnostics shared by direct and matrix-free RPA solves.
@@ -40,7 +34,7 @@ namespace internal
 struct TdhfResidual
 {
     double metric, plus_squared, minus_squared, norm_squared;
-    bool converged(bool singlet, int root, int count) const;
+    [[nodiscard]] bool converged(bool singlet, int root, int count) const;
 };
 
 /// @brief Lowest-roots excitation solver bound to one channel of a borrowed
@@ -90,7 +84,7 @@ class TDHFPack
     /// @return {ω [Hartree], X, Y = 0}.
     /// @throws std::invalid_argument when n_states is outside [1, n_ov].
     /// @throws std::runtime_error on Davidson non-convergence (no fallback).
-    Roots tda(int n_states) const;
+    [[nodiscard]] Roots tda(int n_states) const;
 
     /// @brief Full TDHF/RPA lowest roots via the Hermitian reduced form
     ///        (A−B)^{1/2}(A+B)(A−B)^{1/2} Z = ω² Z, back-substituted to
@@ -105,16 +99,16 @@ class TDHFPack
     ///         (channel instability ⇒ imaginary ω — the link-08 trap; the
     ///         message carries the offending ω² [Hartree²]), or on Davidson
     ///         non-convergence. No fallback values.
-    Roots rpa(int n_states, std::span<const Transition> pairs = {}) const;
+    [[nodiscard]] Roots rpa(int n_states, std::span<const Transition> pairs = {}) const;
 
   private:
-    Roots tda_dense_(int n_states) const;                                         ///< Explicit A build + eigh.
-    Roots tda_davidson_(int n_states) const;                                      ///< Matrix-free block Davidson.
-    Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {}) const; ///< Dense reduced form.
-    Roots rpa_davidson_(int n_states) const;                                      ///< Reduced-subspace scheme.
-    void check_n_states_(int n_states) const;                                     ///< [1, n_ov] gate (throws).
-    RealVector plus_(const RealVector& v) const;                                  ///< (A+B)·v.
-    RealVector minus_(const RealVector& v) const;                                 ///< (A−B)·v.
+    [[nodiscard]] Roots tda_dense_(int n_states) const;    ///< Explicit A build + eigh.
+    [[nodiscard]] Roots tda_davidson_(int n_states) const; ///< Matrix-free block Davidson.
+    [[nodiscard]] Roots rpa_dense_(int n_states, std::span<const Transition> pairs = {}) const; ///< Dense reduced form.
+    [[nodiscard]] Roots rpa_davidson_(int n_states) const;      ///< Reduced-subspace scheme.
+    void check_n_states_(int n_states) const;                   ///< [1, n_ov] gate (throws).
+    [[nodiscard]] RealVector plus_(const RealVector& v) const;  ///< (A+B)·v.
+    [[nodiscard]] RealVector minus_(const RealVector& v) const; ///< (A−B)·v.
 
     const OrbitalHessian& hessian_;         ///< Borrowed kernel.
     Channel ch_;                            ///< Bound excitation channel.
@@ -122,7 +116,4 @@ class TDHFPack
     const XcResponseKernel* fxc_ = nullptr; ///< Optional f^xc (borrowed).
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

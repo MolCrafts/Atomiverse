@@ -14,9 +14,7 @@
 #include "atomiverse/cpu/potentials/improper.h"
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief CVFF/Amber improper torsion.
@@ -30,7 +28,7 @@ class ImproperCvff : public Improper
     ///         {−1, +1} or n outside [0, 6].
     ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n);
 
-    std::string name() const override { return "cvff_improper"; }
+    [[nodiscard]] std::string name() const override { return "cvff_improper"; }
 
     /// @brief Skip the improper virial when no barostat needs stress.
     /// @param on Accumulate the virial when stress is requested.
@@ -57,5 +55,4 @@ class ImproperCvff : public Improper
     md::PeriodicTorsionSet set_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

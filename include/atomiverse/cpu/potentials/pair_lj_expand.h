@@ -25,19 +25,19 @@ class PairLJExpand final : public Potential, public NeighborConsumer
 
     /// @brief Identify this interaction.
     /// @return The pair style name.
-    std::string name() const override { return "lj/expand"; }
+    [[nodiscard]] std::string name() const override { return "lj/expand"; }
 
     /// @brief Physical pair cutoff.
     /// @return Nominal cutoff plus delta [length].
-    AccReal pair_cutoff() const { return cutoff_; }
+    [[nodiscard]] AccReal pair_cutoff() const { return cutoff_; }
 
     /// @brief Radius for a supplied list. The minimum-image walk needs no list.
     /// @return Physical cutoff [length].
-    AccReal neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
 
     /// @brief Assign this force to the pair level of rRESPA.
     /// @return Pair force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
 
     /// @brief Reserve pair scratch and reset the row partition.
     /// @param ctx Build context containing frame capacity.

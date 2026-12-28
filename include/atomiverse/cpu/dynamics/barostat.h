@@ -13,11 +13,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/barostat.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Berendsen isotropic pressure coupling (Berendsen et al. 1984).
@@ -48,7 +44,7 @@ class Barostat : public cpu::Barostat, public cpu::TimestepConsumer
   public:
     /// @brief Consume the enclosing integrator's timestep [style time].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double timestep) override
     {
         if (!std::isfinite(timestep) || timestep <= 0.0)
@@ -67,12 +63,12 @@ class Barostat : public cpu::Barostat, public cpu::TimestepConsumer
     ///                     Default `10.0`.
     Barostat(double P_target, double tau_P, double dt, double bulk_modulus = 10.0);
 
-    std::string name() const override { return "barostat"; }
+    [[nodiscard]] std::string name() const override { return "barostat"; }
     /* role via Barostat base */
     /// @brief Reads `frame.stress` and `frame.stress_kinetic` (written by
     /// `KineticEnergy` at end_of_step @ -100) to derive the internal
     /// pressure for the rescaling factor `μ`.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -45)};
     }
@@ -82,21 +78,19 @@ class Barostat : public cpu::Barostat, public cpu::TimestepConsumer
     /// When disabled `launch()` is a no-op — useful for multi-stage
     /// protocols that mix NVT and NPT segments under one driver.
     void set_enabled(bool enabled) noexcept { enabled_ = enabled; }
-    bool enabled() const noexcept { return enabled_; }
+    [[nodiscard]] bool enabled() const noexcept { return enabled_; }
 
     /// @brief Retune the pressure setpoint between `Driver::run()` segments.
     void set_P_target(double P_target) noexcept { P_target_ = P_target; }
-    double P_target() const noexcept { return P_target_; }
+    [[nodiscard]] double P_target() const noexcept { return P_target_; }
 
     /// @brief Retune the modulus `β` at runtime.
     void set_bulk_modulus(double bulk_modulus) noexcept { bulk_modulus_ = bulk_modulus; }
-    double bulk_modulus() const noexcept { return bulk_modulus_; }
+    [[nodiscard]] double bulk_modulus() const noexcept { return bulk_modulus_; }
 
   private:
     double P_target_, tau_P_, dt_, bulk_modulus_;
     bool enabled_ = true;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

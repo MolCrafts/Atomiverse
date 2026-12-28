@@ -24,13 +24,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Highest atomic number with a tabulated SAP potential.
@@ -1180,7 +1174,7 @@ struct SapAtomicPotential
     ///          to keep the -Z/r nuclear singularity finite on quadrature
     ///          grids (radial grids never place a point exactly at r = 0).
     /// @return V_A(r) [Hartree] (negative near the nucleus, -> 0 far away).
-    double value(double r) const
+    [[nodiscard]] double value(double r) const
     {
         const double rc = (r > 1e-12) ? r : 1e-12;
         double q = static_cast<double>(Z);
@@ -1190,7 +1184,4 @@ struct SapAtomicPotential
     }
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

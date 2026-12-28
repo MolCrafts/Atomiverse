@@ -25,11 +25,7 @@
 #include "atomiverse/cpu/component/constraint_protocol.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Shared SHAKE/RATTLE/LINCS distance-constraint solver.
@@ -155,7 +151,7 @@ class DistanceConstraints : public cpu::Constraint,
     /// the cap forever.
     static constexpr double storage_tolerance_floor() noexcept
     {
-        return 64.0 * static_cast<double>(std::numeric_limits<StorageReal>::epsilon());
+        return 64.0 * std::numeric_limits<StorageReal>::epsilon();
     }
 
     /// @brief Precision-aware default: 1e-10 for double storage, the explicit
@@ -447,6 +443,4 @@ class DistanceConstraints : public cpu::Constraint,
     AccReal* force_col_[3] = {};
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

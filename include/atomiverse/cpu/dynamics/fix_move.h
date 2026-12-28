@@ -15,11 +15,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Impose \(\mathbf{r}(t)=\mathbf{r}_0+\mathbf{v}t\) on atoms of one type.
@@ -74,7 +70,7 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     void build(const BuildContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
-    void destroy(const DestroyContext&) override;
+    void destroy(const DestroyContext& /*ctx*/) override;
 
     /// @brief Unwrapped z of first selected atom after last integrate [length].
     double last_z() const { return last_z_; }
@@ -86,6 +82,4 @@ class FixMove : public cpu::Component, public cpu::TimestepConsumer
     double last_z_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

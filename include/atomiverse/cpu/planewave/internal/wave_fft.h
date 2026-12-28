@@ -12,13 +12,7 @@
 #include <memory>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Complex FFT on the bound k-sphere's translated support box.
@@ -61,7 +55,7 @@ class WaveFFT
   private:
     std::unique_ptr<PrunedFFT3D> pruned_;
     std::vector<int> indices_; // translated grid index per sphere mode
-    int index(const PWWorkspace& ws, int mode) const;
+    [[nodiscard]] int index(const PWWorkspace& ws, int mode) const;
 };
 
 /// @brief Pair each sphere mode with its reflection about the support center.
@@ -73,7 +67,4 @@ class WaveFFT
 ///         symmetric about its center (or the grid is inconsistent).
 std::vector<int> reflected_modes(const PWWorkspace& ws);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

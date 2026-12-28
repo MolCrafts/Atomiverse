@@ -15,7 +15,10 @@ class LocalPile
     struct Transition
     {
         double damping, noise;
-        double apply(double velocity, double gaussian) const { return damping * velocity + noise * gaussian; }
+        [[nodiscard]] double apply(double velocity, double gaussian) const
+        {
+            return damping * velocity + noise * gaussian;
+        }
     };
 
     LocalPile(int beads, std::size_t width, double mass, double thermal_energy, double spring, double dt, double tau,

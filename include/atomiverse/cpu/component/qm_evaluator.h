@@ -18,9 +18,7 @@
 
 #include "atomiverse/cpu/component/component.h" // BuildContext / LaunchContext
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief One external MM-like embedding charge (public currency).
@@ -58,7 +56,7 @@ class QmEvaluator
     virtual ~QmEvaluator() = default;
 
     /// @brief Engine label for diagnostics / exception messages.
-    virtual std::string qm_evaluator_name() const = 0;
+    [[nodiscard]] virtual std::string qm_evaluator_name() const = 0;
 
     /// @brief One-time setup against the QM reference geometry.
     /// @param qm_ctx Build context whose frame is the private QM subsystem.
@@ -97,12 +95,11 @@ class EmbeddingEvaluator
 
     /// @brief Site forces [eV/Å] of the last forces-enabled evaluate, ordered
     ///        as stored in `embedding_sites`.
-    virtual const std::vector<EmbeddingForce>& embedding_site_forces() const = 0;
+    [[nodiscard]] virtual const std::vector<EmbeddingForce>& embedding_site_forces() const = 0;
 
     /// @brief false ⇒ MM–MM Coulomb among the sites is excluded (additive
     ///        QM/MM; MM–MM belongs to the force field). Default true.
     virtual void set_site_self_energy(bool enabled) = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

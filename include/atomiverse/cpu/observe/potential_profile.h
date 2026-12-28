@@ -74,10 +74,10 @@ class PotentialProfile : public Observer
 
     /// @brief Component identifier.
     /// @return `"potential_profile"`.
-    std::string name() const override { return "potential_profile"; }
+    [[nodiscard]] std::string name() const override { return "potential_profile"; }
 
     /// @brief Default phase: end of MD step (after charge update).
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, +45)};
     }
@@ -89,41 +89,41 @@ class PotentialProfile : public Observer
 
     /// @brief Number of bins.
     /// @return \(n_{\mathrm{bins}}\).
-    int n_bins() const { return n_bins_; }
+    [[nodiscard]] int n_bins() const { return n_bins_; }
 
     /// @brief Left edge of the bin window [Å].
     /// @return \(z_{\min}\).
-    double z_min() const { return z_min_; }
+    [[nodiscard]] double z_min() const { return z_min_; }
 
     /// @brief Right edge of the bin window [Å].
     /// @return \(z_{\max}\).
-    double z_max() const { return z_max_; }
+    [[nodiscard]] double z_max() const { return z_max_; }
 
     /// @brief Bin width \(\Delta z = (z_{\max}-z_{\min})/n_{\mathrm{bins}}\) [Å].
     /// @return \(\Delta z\).
-    double dz() const { return dz_; }
+    [[nodiscard]] double dz() const { return dz_; }
 
     /// @brief Bin-center coordinate [Å].
     /// @param i Bin index in \([0, n_{\mathrm{bins}})\).
     /// @return \(z_i = z_{\min} + (i+\tfrac12)\Delta z\).
-    double z_center(int i) const { return z_min_ + (static_cast<double>(i) + 0.5) * dz_; }
+    [[nodiscard]] double z_center(int i) const { return z_min_ + (static_cast<double>(i) + 0.5) * dz_; }
 
     /// @brief Charge density profile \(\rho(z)\) from last launch [e/Å³].
     /// @return Length-\(n_{\mathrm{bins}}\) vector.
-    const std::vector<double>& rho() const { return rho_; }
+    [[nodiscard]] const std::vector<double>& rho() const { return rho_; }
 
     /// @brief Electric field \(E_z\) at bin centers from last launch [V/Å].
     /// @return Length-\(n_{\mathrm{bins}}\) vector.
-    const std::vector<double>& field() const { return field_; }
+    [[nodiscard]] const std::vector<double>& field() const { return field_; }
 
     /// @brief Electrostatic potential \(\Psi\) at bin centers [V].
     /// @return Length-\(n_{\mathrm{bins}}\) vector.
-    const std::vector<double>& psi() const { return psi_; }
+    [[nodiscard]] const std::vector<double>& psi() const { return psi_; }
 
     /// @brief Potential drop \(\Psi(z_{\max})-\Psi(z_{\min})\) [V] (right edge
     ///        minus left edge; left edge is the zero gauge).
     /// @return \(\Delta\Psi\) [V] from last launch.
-    double potential_drop() const { return potential_drop_; }
+    [[nodiscard]] double potential_drop() const { return potential_drop_; }
 
   private:
     friend class ATV::cuda::md::internal::PotentialProfile;

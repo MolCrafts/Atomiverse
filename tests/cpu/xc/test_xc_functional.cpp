@@ -52,7 +52,7 @@ struct SlaterRef
         double rb43 = std::pow(rho_b, 4.0 / 3.0);
         double fx = -Cx_spin * (ra43 + rb43);
 
-        SlaterRef ref;
+        SlaterRef ref{};
         ref.energy_density = fx;
         ref.vrho_a = -(4.0 / 3.0) * Cx_spin * std::cbrt(rho_a);
         ref.vrho_b = -(4.0 / 3.0) * Cx_spin * std::cbrt(rho_b);

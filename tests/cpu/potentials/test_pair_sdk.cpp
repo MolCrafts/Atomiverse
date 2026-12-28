@@ -33,7 +33,7 @@ TEST(PairSDK, LaunchSelectsCrossWellAndTruncatesAtPairRadius)
             f.span(kAtom_type)[1] = 0;
             PairSDK pair({{{0, 0}, {1, 1}}, {{1, 1}, {1, 1, 4}}, {{0, 1}, {2, 1, 2}}}, 3, shift);
             EXPECT_EQ(pair.pair_cutoff(), 4);
-            double energy;
+            double energy = 0.0;
             pt::Voigt stress;
             pt::run_style(pair, f, energy, stress);
             double offset = shift ? 13.5 * (1. / 512 - 1. / 64) : 0;
@@ -47,7 +47,7 @@ TEST(PairSDK, LaunchScalesOneFour)
 {
     auto f = pt::four_atom_chain();
     PairSDK pair(1, 1, 5, false, {0, 0, 0.5});
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     EXPECT_NEAR(energy, 3.375 * (std::pow(4.5, -9) - std::pow(4.5, -6)), 1e-16);
@@ -59,7 +59,7 @@ TEST(PairSDK, LaunchRejectsUnknownType)
     auto f = pt::four_atom_chain();
     f.span(kAtom_type)[3] = 1;
     PairSDK pair({{{0, 0}, {1, 1}}}, 5);
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     EXPECT_THROW(pt::run_style(pair, f, energy, stress), std::invalid_argument);
 }

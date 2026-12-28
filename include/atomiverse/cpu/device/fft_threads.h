@@ -17,11 +17,7 @@
 
 #include "atomiverse/cpu/device/team.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace device
+namespace ATV::cpu::device
 {
 
 /// Grid points per thread that repay a threaded transform. A 20^3 r2c+c2r
@@ -60,6 +56,4 @@ inline void ensure_fft_threads([[maybe_unused]] std::int64_t points)
 #endif
 }
 
-} // namespace device
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::device

@@ -37,26 +37,26 @@ class PairSDK final : public Potential, public NeighborConsumer
 
     /// @brief Identify the pair style.
     /// @return Unit style name.
-    std::string name() const override { return "lj/spica"; }
+    [[nodiscard]] std::string name() const override { return "lj/spica"; }
     /// @brief Largest interaction radius across all tables.
     /// @return Exclusive cutoff [length].
-    AccReal pair_cutoff() const { return cutoff_; }
+    [[nodiscard]] AccReal pair_cutoff() const { return cutoff_; }
 
     /// @brief Declare the required pair list coverage.
     /// @return Maximum interaction radius [length].
-    AccReal neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
 
     /// @brief Expose this consumer to the neighbor provider.
     /// @return This object's neighbor contract.
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     /// @brief Assign this interaction to the pair level of rRESPA.
     /// @return Pair force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
 
     /// @brief Request stable partner identities for typed runs.
     /// @return Required ghost fields.
-    std::span<const GhostField> declare_ghosts() const override;
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Reset the walk and reserve special-bond storage.
     /// @param ctx Frame and runtime services.
     void build(const BuildContext& ctx) override;
@@ -69,7 +69,7 @@ class PairSDK final : public Potential, public NeighborConsumer
     struct Entry
     {
         double rc2, a, b, na, mb, offset;
-        md::PairTerm radial(double q, double t, double w) const
+        [[nodiscard]] md::PairTerm radial(double q, double t, double w) const
         {
             const double s = t * t;
             return {w * q * s * (na * t - mb), w * (s * (a * t - b) - offset)};

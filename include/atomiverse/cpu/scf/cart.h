@@ -13,11 +13,7 @@
 /// extending to higher l = editing one function.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Maximum angular momentum currently supported by the CPU
@@ -32,7 +28,7 @@ inline constexpr int kMaxLOrbital = kMaxL;
 ///
 /// `n_cart_of(0) = 1`, `n_cart_of(1) = 3`, `n_cart_of(2) = 6`,
 /// `n_cart_of(3) = 10`, `n_cart_of(4) = 15`.
-[[nodiscard]] inline constexpr int n_cart_of(int l) { return (l + 1) * (l + 2) / 2; }
+[[nodiscard]] constexpr int n_cart_of(int l) { return (l + 1) * (l + 2) / 2; }
 
 /// @brief Maximum Cartesian AO count at the largest supported l (g: 15).
 inline constexpr int kMaxNCart = n_cart_of(kMaxL);
@@ -56,7 +52,7 @@ inline constexpr int kMaxNCartOrbital = n_cart_of(kMaxLOrbital);
 ///              xzzz, yyyy, yyyz, yyzz, yzzz, zzzz.
 ///
 /// The caller must supply `out` with at least `n_cart_of(l)` rows.
-inline constexpr void fill_cart_comps(int l, int out[][3])
+constexpr void fill_cart_comps(int l, int out[][3])
 {
     int c = 0;
     for (int nx = l; nx >= 0; --nx)
@@ -71,6 +67,4 @@ inline constexpr void fill_cart_comps(int l, int out[][3])
     }
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -65,7 +65,7 @@ TEST(PairMieCut, LaunchNormalizesFractionalWellAndShiftsOnlyEnergy)
         f.box = cpu::Box::cubic(12);
         f.span(kAtom_x)[1] = std::pow(n / m, 1 / (n - m));
         PairMieCut pair(2, 1, n, m, 2, shift);
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         double offset = 2 * n / (n - m) * std::pow(n / m, m / (n - m)) * (std::pow(0.5, n) - std::pow(0.5, m));
@@ -83,7 +83,7 @@ TEST(PairMieCut, LaunchPreservesWellForAdjacentExponents)
         f.box = cpu::Box::cubic(12);
         f.span(kAtom_x)[1] = std::exp(1. / 6);
         PairMieCut pair(1, 1, n, 6, 3, shift);
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         // As n approaches m, U(r) tends to -m e log(r) / r^m.
@@ -99,7 +99,7 @@ TEST(PairMieCut, LaunchKeepsSteepZeroCrossingFinite)
     f.box = cpu::Box::cubic(12);
     f.span(kAtom_x)[1] = 0.125;
     PairMieCut pair(1, 0.125, 360, 6, 3);
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     EXPECT_DOUBLE_EQ(energy, 0);
@@ -112,7 +112,7 @@ TEST(PairMieCut, LaunchUsesRatiosWhenCachedPowersOverflow)
     f.box = cpu::Box::cubic(12);
     f.span(kAtom_x)[1] = 4;
     PairMieCut pair(1, 4, 520, 6, 5);
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     EXPECT_DOUBLE_EQ(energy, 0);
@@ -131,7 +131,7 @@ TEST(PairMieCut, LaunchScalesOverflowingRatioPowerByWellDepth)
     f.box = cpu::Box::cubic(12);
     f.span(kAtom_x)[1] = 0.5;
     PairMieCut pair(0x1p-1000, 1, 1100, 6, 3);
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     // epsilon * 2^1100 = 2^100. The 2^-994 attraction is below one ulp.
@@ -148,7 +148,7 @@ TEST(PairMieCut, LaunchRetainsAttractionForLargeExponentRatios)
     f.box = cpu::Box::cubic(12);
     f.span(kAtom_x)[1] = 2;
     PairMieCut pair(1, 1, 1e18, 6, 3);
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     EXPECT_DOUBLE_EQ(energy, -1. / 64);
@@ -165,7 +165,7 @@ TEST(PairMieCut, LaunchPreservesTinyMixedWellDepth)
         f.span(kAtom_type)[1] = 1;
         f.span(kAtom_x)[1] = 0.5;
         PairMieCut pair({{{0, 0}, {1e-170 / ratio, 1, 570, 6}}, {{1, 1}, {1e-170 * ratio, 1, 570, 6}}}, 3);
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         const double expected = std::ldexp(1e-170, 570) * 570 / 564 * std::pow(95., 1. / 94);
@@ -181,7 +181,7 @@ TEST(PairMieCut, LaunchRetainsDepthWhenCubedSizeRatioUnderflows)
     f.span(kAtom_type)[1] = 1;
     f.span(kAtom_x)[1] = 0.5;
     PairMieCut pair({{{0, 0}, {1e300, 1e-110, 120, 6}}, {{1, 1}, {1e300, 1, 120, 6}}}, 3, "sixthpower");
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     // Mixed epsilon is 2e-30 and (sigma/r)^6 is 32 to double precision.
@@ -202,7 +202,7 @@ TEST(PairMieCut, LaunchPreservesMixedExponentGap)
         f.span(kAtom_x)[1] = std::exp(1. / m);
         PairMieCut pair({{{0, 0}, {1, 1, std::nextafter(5., 6.), 5}}, {{1, 1}, {1, 1, std::nextafter(9., 10.), 9}}}, 3,
                         "sixthpower");
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         EXPECT_NEAR(energy, -1, 1e-13);
@@ -218,7 +218,7 @@ TEST(PairMieCut, LaunchPreservesMixedExponentGap)
             f.span(kAtom_x)[1] = std::exp(1. / x);
             PairMieCut pair({{{0, 0}, {1, 1, x, std::nextafter(x, 0.)}}, {{1, 1}, {1, 1, std::nextafter(x, x + 1), x}}},
                             3, mix);
-            double energy;
+            double energy = 0.0;
             pt::Voigt stress;
             pt::run_style(pair, f, energy, stress);
             EXPECT_NEAR(energy, -1, 1e-13);
@@ -235,7 +235,7 @@ TEST(PairMieCut, LaunchResolvesTinyPowers)
         f.box = cpu::Box::cubic(12);
         f.span(kAtom_x)[1] = 2;
         PairMieCut pair(1 / m, 1, 2 * m, m, 3);
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         // For n = 2m the normalization is exactly four.
@@ -290,7 +290,7 @@ TEST(PairMieCut, LaunchMatchesLennardJonesForceAndVirial)
         const double s = std::pow(r2, -3);
         return 24 * s * (2 * s - 1) / r2;
     });
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     for (int k = 0; k < 6; ++k)
@@ -307,7 +307,7 @@ TEST(PairMieCut, LaunchExcludesMixedPairAtCommonCutoff)
         f.span(kAtom_x)[1] = 0.125;
         PairMieCut pair({{{0, 0}, {1, 0.1, 12, 6}}, {{1, 1}, {1, 0.1, 12, 6}}}, 0.125, mix);
         EXPECT_EQ(pair.pair_cutoff(), 0.125);
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         EXPECT_EQ(energy, 0);
@@ -331,7 +331,7 @@ TEST(PairMieCut, LaunchUsesCrossOverrideAndStrictPairCutoff)
             coeffs[{0, 1}] = {1, 2, 10, 5, 1};
         PairMieCut pair(coeffs, 3);
         EXPECT_DOUBLE_EQ(pair.pair_cutoff(), 4);
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         EXPECT_DOUBLE_EQ(energy, 0);
@@ -344,7 +344,7 @@ TEST(PairMieCut, LaunchScalesOnlyTheOneFourSurvivor)
 {
     auto f = pt::four_atom_chain();
     PairMieCut pair(1, 1, 12, 6, 5, false, {0, 0, 0.5});
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     const double s = std::pow(4.5, -6);
@@ -359,7 +359,7 @@ TEST(PairMieCut, LaunchRejectsUnresolvedFrameType)
     auto f = pt::four_atom_chain();
     f.span(kAtom_type)[3] = 1;
     PairMieCut pair({{{0, 0}, {1, 1, 12, 6}}}, 5);
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     EXPECT_THROW(pt::run_style(pair, f, energy, stress), std::invalid_argument);
 }
@@ -373,7 +373,7 @@ TEST(PairMieCut, LaunchMatchesScalarPowersForCloseExponents)
     const auto ref = pt::reference_virial(f, pt::kVirialCutoff, [&](int, int, double r2) {
         return scale * (n * std::pow(1 / r2, n / 2) - m * std::pow(1 / r2, m / 2)) / r2;
     });
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     for (int k = 0; k < 6; ++k)

@@ -124,7 +124,7 @@ struct PeriodicGpw
         solver.eps_default = eps;
     }
 
-    ATV::cpu::Frame import_frame(const molrs::FrameRef& ref, bool building = false) const
+    [[nodiscard]] ATV::cpu::Frame import_frame(const molrs::FrameRef& ref, bool building = false) const
     {
         auto work = ATV::cpu::from_molpy(ref, "electronic");
         if (!(work.box.volume() > 0) || !std::isfinite(work.box.volume()))
@@ -290,7 +290,7 @@ void bind_method(nb::module_& m, const char* name)
                         throw std::invalid_argument("GPW stress requires fixed-occupation Gamma RKS "
                                                     "with the default k mesh and no explicit k points");
                 }
-                std::array<double, 6> sigma;
+                std::array<double, 6> sigma{};
                 {
                     nb::gil_scoped_release release;
                     sigma = self.solver.calc_stress(work);

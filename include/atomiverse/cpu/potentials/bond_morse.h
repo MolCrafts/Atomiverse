@@ -20,19 +20,19 @@ class BondMorse final : public Potential
 
     /// @brief Identify this component.
     /// @return The profiling label.
-    std::string name() const override { return "morse_bond"; }
+    [[nodiscard]] std::string name() const override { return "morse_bond"; }
 
     /// @brief Account for this term in the bond energy.
     /// @return The bond profiling category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
 
     /// @brief Schedule this term at the bonded rRESPA level.
     /// @return The bond term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
 
     /// @brief The energy depends only on bond geometry for fixed coefficients.
     /// @return True for trial evaluations.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
     /// @brief Reserve tuple and force storage.
     /// @param ctx Driver setup context.

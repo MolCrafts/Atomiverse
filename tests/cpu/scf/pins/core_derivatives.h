@@ -15,8 +15,8 @@ using Engine = ATV::cpu::scf::internal::CoreDerivatives;
 using Atom = ATV::cpu::scf::native::Atom;
 struct Shell
 {
-    int l, atom;
-    std::array<double, 3> xyz;
+    int l{}, atom{};
+    std::array<double, 3> xyz{};
     std::vector<double> alpha, coeff;
     void read(atv_test::Reference& in) { in(l, atom, xyz, alpha, coeff); }
 };
@@ -27,8 +27,8 @@ struct Nucleus : Atom
 struct Record
 {
     std::string name;
-    bool spherical;
-    int nao;
+    bool spherical{};
+    int nao{};
     std::vector<Shell> shell_data;
     std::vector<Nucleus> centers;
     std::vector<double> density, outputs, response;
@@ -38,15 +38,20 @@ struct Record
         in(name, spherical, nao, shell_data, centers, density, outputs, response);
         nuclei.assign(centers.begin(), centers.end());
     }
-    std::vector<ATV::cpu::scf::native::ShellBlock> shells() const
+    [[nodiscard]] std::vector<ATV::cpu::scf::native::ShellBlock> shells() const
     {
         std::vector<ATV::cpu::scf::native::ShellBlock> result;
         int ao = 0;
         for (const auto& s : shell_data)
         {
             const int nc = (s.l + 1) * (s.l + 2) / 2;
-            result.push_back(
-                {int(s.alpha.size()), s.alpha.data(), s.coeff.data(), {s.xyz[0], s.xyz[1], s.xyz[2]}, s.l, nc, ao});
+            result.push_back({static_cast<int>(s.alpha.size()),
+                              s.alpha.data(),
+                              s.coeff.data(),
+                              {s.xyz[0], s.xyz[1], s.xyz[2]},
+                              s.l,
+                              nc,
+                              ao});
             ao += nc;
         }
         return result;
@@ -79,7 +84,7 @@ struct Errors
         for (const auto& q : pairs)
         {
             const int n = q.rows * q.cols;
-            for (int c = 0; c < 14 + 3 * int(r.nuclei.size()); ++c)
+            for (int c = 0; c < 14 + 3 * static_cast<int>(r.nuclei.size()); ++c)
                 for (int k = 0; k < n; ++k)
                 {
                     auto at = q.offset + c * n + k;

@@ -20,13 +20,7 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
-{
-namespace mpi
+namespace ATV::cpu::md::mpi
 {
 
 void DomainDecomposition::bind(const Frame& frame)
@@ -385,7 +379,4 @@ void DomainDecomposition::partition_atoms(ATV::cpu::Frame& frame)
 
 #endif // ATV_HAS_MPI
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md::mpi

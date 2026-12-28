@@ -9,9 +9,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/observer.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace md
@@ -67,5 +65,4 @@ class ChargeChargeAutocorr : public cpu::Observer
     mutable bool mean_valid_ = false;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

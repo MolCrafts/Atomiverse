@@ -15,13 +15,7 @@
 /// public code uses concrete methods (`RHF` / …) with Frame only.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace native
+namespace ATV::cpu::scf::native
 {
 
 /// @brief Contracted Gaussian shell (s and p type), single-AO view.
@@ -308,7 +302,4 @@ double eri_prim(const int a_ang[3], const int b_ang[3], const int c_ang[3], cons
                 const double A[3], double alpha_b, const double B[3], double alpha_c, const double C[3], double alpha_d,
                 const double D[3]);
 
-} // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::native

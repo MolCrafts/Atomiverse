@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -146,7 +142,7 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol, doub
     c = (d1x * (d2y * tz - d2z * ty) - d1y * (d2x * tz - d2z * tx) + d1z * (d2x * ty - d2y * tx)) / det;
 }
 
-void VirtualSites::Place::count_constraints_by_type(const Context&, const Frame& frame,
+void VirtualSites::Place::count_constraints_by_type(const Context& /*ctx*/, const Frame& frame,
                                                     std::vector<BigInt>& by_type) const
 {
     cpu::md::internal::tally_site_constraints(table_->sites_, frame, by_type);
@@ -255,7 +251,7 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image)
             }
             else if (image(is, d) != image(i0, d))
             {
-                const double shift = double(image(i0, d)) - image(is, d);
+                const double shift = static_cast<double>(image(i0, d)) - image(is, d);
                 sx += box.cell()(0, d) * shift;
                 sy += box.cell()(1, d) * shift;
                 sz += box.cell()(2, d) * shift;
@@ -378,6 +374,4 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested)
         correction.flush_to(f.meta.get(kStress));
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

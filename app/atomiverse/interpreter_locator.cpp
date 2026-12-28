@@ -10,9 +10,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace app
+namespace ATV::app
 {
 
 namespace
@@ -78,5 +76,4 @@ void InterpreterLocator::check_abi(const std::string& probed_major_minor, const 
                                  built_major_minor + " interpreter.");
 }
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app

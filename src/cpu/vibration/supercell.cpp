@@ -6,11 +6,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
@@ -94,6 +90,4 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
     return sc;
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

@@ -36,7 +36,10 @@ struct Primitive
         return true;
     }
 
-    double residual(double delta) const { return count == 4 ? std::atan2(std::sin(delta), std::cos(delta)) : delta; }
+    [[nodiscard]] double residual(double delta) const
+    {
+        return count == 4 ? std::atan2(std::sin(delta), std::cos(delta)) : delta;
+    }
 };
 
 using Vector = std::vector<double>;
@@ -203,7 +206,7 @@ class WilsonMatrix
             for (const auto& row : rows)
             {
                 auto [lo, hi] = std::minmax_element(row.atom.begin(), row.atom.begin() + row.count);
-                width_ = std::max(width_, size_t(3 * (*hi - *lo + 1)));
+                width_ = std::max(width_, static_cast<size_t>(3 * (*hi - *lo + 1)));
             }
             // Bound triangular storage by the sparse incidence storage budget.
             if (width_ * fixed.size() > 3 * incidence_.size())

@@ -18,13 +18,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/views/xview.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 double StabilityAnalysis::lowest(Channel ch) const { return lowest_pair(ch).value; }
@@ -243,7 +237,4 @@ StabilityAnalysis::Root StabilityResponse::lowest_pair(Channel ch) const
     return davidson(gaps_, [&](const RealVector& v) { return sigma_plus(v, ch); });
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

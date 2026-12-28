@@ -14,11 +14,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h" // UniformGrid
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Spectral gradient of a real periodic field.
@@ -30,6 +26,4 @@ std::array<std::vector<double>, 3> gradient(const UniformGrid& grid, const std::
 /// @return div v, length grid.npts().
 std::vector<double> divergence(const UniformGrid& grid, const std::array<std::vector<double>, 3>& v);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

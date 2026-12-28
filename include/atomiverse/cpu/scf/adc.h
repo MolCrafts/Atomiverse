@@ -18,11 +18,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief ADC(2) / ADC(2)-x electronic excitation energies on a closed-shell
@@ -87,7 +83,7 @@ class ADC
     /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is out of range or the
     ///         system has no virtual orbitals.
-    ADC2Result adc2(int n_states = 1) const;
+    [[nodiscard]] ADC2Result adc2(int n_states = 1) const;
 
     /// @brief ADC(2)-x singlet excitation energies (first-order doubles block).
     /// @param n_states Number of lowest roots (1 ≤ n_states ≤ n_occ·n_virt).
@@ -95,7 +91,7 @@ class ADC
     /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is out of range or the
     ///         system has no virtual orbitals.
-    ADC2Result adc2x(int n_states = 1) const;
+    [[nodiscard]] ADC2Result adc2x(int n_states = 1) const;
 
     /// @brief Strict ADC(2) ionization potentials.
     /// @param n_states Number of lowest IP roots (1 ≤ n_states ≤ n_occ).
@@ -103,7 +99,7 @@ class ADC
     /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is outside [1, n_occ] or
     ///         the system has no virtual orbitals.
-    IPADC2Result ip_adc2(int n_states = 1) const;
+    [[nodiscard]] IPADC2Result ip_adc2(int n_states = 1) const;
 
     /// @brief Core-valence separated IP-ADC(2) with all-electron MP2.
     /// @param n_core Count c of lowest-energy occupied orbitals (1 to o).
@@ -112,7 +108,7 @@ class ADC
     /// @return Ascending ionization energies [eV] and MP2 correlation [Ha].
     /// @throws std::runtime_error if the reference has no converged result.
     /// @throws std::invalid_argument for invalid counts or no virtuals.
-    IPADC2Result cvs_ip_adc2(int n_core, int n_states = 1) const;
+    [[nodiscard]] IPADC2Result cvs_ip_adc2(int n_core, int n_states = 1) const;
 
     /// @brief Strict EA-ADC(2) electron-attachment energies.
     /// @param n_states Number of lowest EA roots
@@ -121,13 +117,11 @@ class ADC
     /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is out of range or the
     ///         system has no virtual orbitals.
-    EAADC2Result ea_adc2(int n_states = 1) const;
+    [[nodiscard]] EAADC2Result ea_adc2(int n_states = 1) const;
 
   private:
-    IPADC2Result solve_ip(int n_states, int n_core) const;
+    [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core) const;
     const Method* mf_ = nullptr;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

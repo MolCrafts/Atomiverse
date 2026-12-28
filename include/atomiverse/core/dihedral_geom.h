@@ -14,9 +14,7 @@
 #define ATV_GEOM_HD
 #endif
 
-namespace ATV
-{
-namespace dihedral_geom
+namespace ATV::dihedral_geom
 {
 
 /// @brief Bond vectors (min-imaged), plane normals, and cos/sin of φ.
@@ -179,5 +177,4 @@ ATV_GEOM_HD inline void forces_from_dV_dcos(const Geometry& g, double dV_dcos, d
     f3z = -gz - f4z;
 }
 
-} // namespace dihedral_geom
-} // namespace ATV
+} // namespace ATV::dihedral_geom

@@ -16,8 +16,8 @@ using ATV::cpu::scf::UHF;
 
 TEST(UHF, ConstructorStoresBasisOccupationChargeToleranceAndIterationCap)
 {
-    const UHF uhf{BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
-                  /*charge=*/1,    /*tol=*/1e-12, /*max_iter=*/50};
+    const UHF uhf{BasisSet::STO3G, /*n_alpha_in=*/5, /*n_beta=*/4,
+                  /*charge=*/1,    /*tol=*/1e-12,    /*max_iter_in=*/50};
     EXPECT_EQ(uhf.basis, BasisSet::STO3G);
     EXPECT_EQ(uhf.n_alpha, 5);
     EXPECT_EQ(uhf.n_beta, 4);
@@ -28,7 +28,7 @@ TEST(UHF, ConstructorStoresBasisOccupationChargeToleranceAndIterationCap)
 
 TEST(UHF, ConstructorDefaultsChargeToleranceAndIterationCap)
 {
-    const UHF uhf{BasisSet::STO3G, /*n_alpha=*/1, /*n_beta=*/0};
+    const UHF uhf{BasisSet::STO3G, /*n_alpha_in=*/1, /*n_beta=*/0};
     EXPECT_EQ(uhf.n_alpha, 1);
     EXPECT_EQ(uhf.n_beta, 0);
     EXPECT_EQ(uhf.charge, 0);
@@ -83,8 +83,8 @@ TEST(UHF, InitialDensityRejectsInvalidOccupationOrEmptyMetricSpace)
 
 TEST(UHF, NameIsUhf)
 {
-    const UHF uhf{BasisSet::STO3G, /*n_alpha=*/5, /*n_beta=*/4,
-                  /*charge=*/1,    /*tol=*/1e-12, /*max_iter=*/50};
+    const UHF uhf{BasisSet::STO3G, /*n_alpha_in=*/5, /*n_beta=*/4,
+                  /*charge=*/1,    /*tol=*/1e-12,    /*max_iter_in=*/50};
     EXPECT_EQ(uhf.name(), "uhf");
 }
 

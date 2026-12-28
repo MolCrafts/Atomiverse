@@ -10,11 +10,7 @@
 
 #include "atomiverse/cpu/vibration/nist_constants.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 void PhononDiagonalizer::launch(const cpu::LaunchContext& ctx)
@@ -63,6 +59,4 @@ void PhononDiagonalizer::launch(const cpu::LaunchContext& ctx)
     ws_->is_linear = false; // crystal — rotor classification unused
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

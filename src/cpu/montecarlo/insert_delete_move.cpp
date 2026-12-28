@@ -12,11 +12,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 InsertDeleteMove::InsertDeleteMove(int type, int atomic_number, double mass)
@@ -169,6 +165,4 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

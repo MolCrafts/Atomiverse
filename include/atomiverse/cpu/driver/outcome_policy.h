@@ -38,9 +38,7 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Per-iteration commit/rollback policy. Asked once, after the stages have run.
@@ -53,7 +51,7 @@ class OutcomePolicy
     virtual ~OutcomePolicy() = default;
 
     /// @brief Stable identifier, for diagnostics.
-    virtual const char* name() const = 0;
+    [[nodiscard]] virtual const char* name() const = 0;
 
     /// @brief Reset to a fresh run's initial state.
     ///
@@ -94,13 +92,13 @@ class Metropolis : public OutcomePolicy
     /// @throws std::invalid_argument if `temperature_K <= 0`.
     Metropolis(AccReal temperature_K, std::mt19937_64& rng) : temperature_(temperature_K), rng_(rng)
     {
-        if (!std::isfinite(temperature_K) || temperature_K <= AccReal(0))
+        if (!std::isfinite(temperature_K) || temperature_K <= static_cast<AccReal>(0))
             throw std::invalid_argument("Metropolis: temperature must be > 0 K");
     }
 
     /// @brief Stable identifier, for diagnostics.
     /// @return `"metropolis"`.
-    const char* name() const override { return "metropolis"; }
+    [[nodiscard]] const char* name() const override { return "metropolis"; }
 
     /// @brief Bootstrap invariant: seed the reference energy from the INITIAL
     ///        configuration, before any trial move. Without this the first ΔE is
@@ -171,18 +169,18 @@ class Metropolis : public OutcomePolicy
 
     /// @brief Energy of the current (last-accepted) configuration.
     /// @return Energy [eV].
-    AccReal current_energy() const { return e_cur_; }
+    [[nodiscard]] AccReal current_energy() const { return e_cur_; }
 
     /// @brief Total trial moves attempted (lifetime).
     /// @return Attempt count.
-    long long attempts() const { return n_attempts_; }
+    [[nodiscard]] long long attempts() const { return n_attempts_; }
 
     /// @brief Total trial moves accepted (lifetime).
     /// @return Accept count.
-    long long accepts() const { return n_accepts_; }
+    [[nodiscard]] long long accepts() const { return n_accepts_; }
 
     /// @brief Accepted fraction of attempted moves, in [0,1] (0 if none attempted).
-    double acceptance_ratio() const
+    [[nodiscard]] double acceptance_ratio() const
     {
         return n_attempts_ > 0 ? static_cast<double>(n_accepts_) / static_cast<double>(n_attempts_) : 0.0;
     }
@@ -203,5 +201,4 @@ class Metropolis : public OutcomePolicy
     long long n_accepts_ = 0;  ///< Trial moves accepted (lifetime).
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

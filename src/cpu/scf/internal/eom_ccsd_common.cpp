@@ -18,11 +18,7 @@
 
 #include "atomiverse/cpu/linalg/eigensolve.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace
@@ -438,6 +434,4 @@ std::vector<EigPair> eig_dense(const std::vector<std::vector<double>>& H, const 
     return out;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

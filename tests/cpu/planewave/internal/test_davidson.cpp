@@ -48,7 +48,7 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes)
         modes.h.push_back(h);
         modes.k.push_back(0);
         modes.l.push_back(0);
-        modes.g.push_back({double(h), 0, 0});
+        modes.g.emplace_back(static_cast<double>(h), 0, 0);
         modes.ekin[i] = 0.5 * (h + 0.17) * (h + 0.17);
         exact(i, i) = modes.ekin[i] - 0.2;
         if (i > 0)
@@ -80,7 +80,7 @@ TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair)
         modes.h.push_back(h);
         modes.k.push_back(0);
         modes.l.push_back(0);
-        modes.g.push_back({double(h), 0, 0});
+        modes.g.emplace_back(static_cast<double>(h), 0, 0);
         modes.ekin.push_back(0.5 * h * h);
     }
     DavidsonSolver solver(1, 1e-10);
@@ -143,7 +143,8 @@ TEST(DavidsonSolver, StepRebindsEqualSizeSpheresOnSkewFrequencyLine)
     ws.V_eff_r = xt::zeros<AccReal>({ws.nr});
     for (int index = 0; index < ws.nr; ++index)
     {
-        const double phase = double(index % 17) / 17 - double(index / 17 % 5) / 5 + double(index / 85) / 3;
+        const double phase = static_cast<double>(index % 17) / 17 - static_cast<double>(index / 17 % 5) / 5 +
+                             static_cast<double>(index / 85) / 3;
         ws.V_eff_r[index] = 0.4 * std::cos(2 * std::acos(-1.0) * phase);
     }
     DavidsonSolver solver(2, 1e-9, 40);
@@ -221,12 +222,12 @@ TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports)
     {
         SCOPED_TRACE(dy);
         modes.k = {-3, dy - 3};
-        modes.g = {{-2, -3, 1}, {1, double(dy - 3), -1}};
+        modes.g = {{-2, -3, 1}, {1, static_cast<double>(dy - 3), -1}};
         for (int z = 0; z < nz; ++z)
             for (int y = 0; y < ny; ++y)
                 for (int x = 0; x < nx; ++x)
                 {
-                    const double phase = 3.0 * x / nx + double(dy * y) / ny - 2.0 * z / nz;
+                    const double phase = 3.0 * x / nx + static_cast<double>(dy * y) / ny - 2.0 * z / nz;
                     ws.V_eff_r[x + nx * (y + ny * z)] = std::sin(2 * std::acos(-1.) * phase);
                 }
         solver.step(ws);
@@ -251,7 +252,7 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors)
             modes.h.push_back(h);
             modes.k.push_back(0);
             modes.l.push_back(0);
-            modes.g.push_back({double(h), 0, 0});
+            modes.g.emplace_back(static_cast<double>(h), 0, 0);
             modes.ekin.push_back(.5 * (h + k) * (h + k));
         }
         const int ng = modes.count();
@@ -560,7 +561,7 @@ TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges)
         modes.h.push_back(h);
         modes.k.push_back(0);
         modes.l.push_back(0);
-        modes.g.push_back({double(h), 0, 0});
+        modes.g.emplace_back(static_cast<double>(h), 0, 0);
         modes.ekin[h + 1] = h * h;
     }
     DavidsonSolver solver(1, 1e-10, 10);
@@ -604,7 +605,7 @@ TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection)
         modes.h.push_back(h);
         modes.k.push_back(0);
         modes.l.push_back(0);
-        modes.g.push_back({double(h), 0, 0});
+        modes.g.emplace_back(static_cast<double>(h), 0, 0);
         modes.ekin[h] = 0.5 * h * h;
         exact(h, h) = modes.ekin[h];
         if (h > 0)
@@ -759,7 +760,7 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale)
             nonlocal_norm += std::norm(expected[i] - g.ekin[i % g.count()] * c[i]);
         ASSERT_GT(nonlocal_norm,
                   1e-4); // The old screens must be distinguishable.
-        for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)})
+        for (AccReal scale : {static_cast<AccReal>(1), static_cast<AccReal>(1e9), static_cast<AccReal>(1e-35)})
         {
             SCOPED_TRACE(::testing::Message() << "k=" << nonzero_k << " scale=" << scale);
             const auto d = potential(scale, nonzero_k, 3);

@@ -12,11 +12,7 @@
 #include <limits>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 std::vector<native::ShellBlock> blocks_from_shells(const std::vector<native::Shell>& shells)
@@ -115,6 +111,4 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, doubl
     *this = std::move(sbl);
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

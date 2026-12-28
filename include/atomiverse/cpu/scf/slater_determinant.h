@@ -35,11 +35,7 @@
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief A single Slater determinant: per-spin-channel MO coefficients,
@@ -136,27 +132,27 @@ class SlaterDeterminant
     /// @brief Whether this is a restricted (single spatial channel)
     ///        determinant.
     /// @return true for the restricted form (β accessors forward to α).
-    bool restricted() const { return restricted_; }
+    [[nodiscard]] bool restricted() const { return restricted_; }
 
     /// @brief Whether this is the generalized (two-component spinor) form.
     /// @return true when constructed with the `Generalized` tag: C is
     ///         2n×N_mo and `density()` is the 2n×2n spinor density.
-    bool generalized() const { return generalized_; }
+    [[nodiscard]] bool generalized() const { return generalized_; }
 
     /// @brief MO coefficient matrix of channel σ.
     /// @param s Spin channel.
     /// @return C^σ [n x n_mo] (dimensionless).
-    const RealMatrix& coefficients(Spin s) const { return channel_(s).C; }
+    [[nodiscard]] const RealMatrix& coefficients(Spin s) const { return channel_(s).C; }
 
     /// @brief Orbital energies of channel σ.
     /// @param s Spin channel.
     /// @return ε^σ, one per MO column [Hartree].
-    const RealVector& orbital_energies(Spin s) const { return channel_(s).epsilon; }
+    [[nodiscard]] const RealVector& orbital_energies(Spin s) const { return channel_(s).epsilon; }
 
     /// @brief Per-spin occupations of channel σ.
     /// @param s Spin channel.
     /// @return f^σ in [0, 1] per spin orbital (dimensionless).
-    const RealVector& occupations(Spin s) const { return channel_(s).occupation; }
+    [[nodiscard]] const RealVector& occupations(Spin s) const { return channel_(s).occupation; }
 
     /// @brief Electron count of channel σ.
     /// @param s Spin channel.
@@ -164,7 +160,7 @@ class SlaterDeterminant
     /// @throws std::invalid_argument for the generalized form — a spinor
     ///         determinant has no sharp per-spin electron count (use
     ///         `n_electrons_total()`).
-    int n_electrons(Spin s) const
+    [[nodiscard]] int n_electrons(Spin s) const
     {
         if (generalized_)
             throw std::invalid_argument("SlaterDeterminant::n_electrons(Spin): the generalized "
@@ -176,14 +172,14 @@ class SlaterDeterminant
     /// @brief Total electron count N = N^α + N^β (the spinor count N for
     ///        the generalized form).
     /// @return N (dimensionless count).
-    int n_electrons_total() const { return n_alpha_ + n_beta_; }
+    [[nodiscard]] int n_electrons_total() const { return n_alpha_ + n_beta_; }
 
     /// @brief Cached spin-contamination diagnostic ⟨S²⟩ − S(S+1)
     ///        (Amos-Hall; 0 for a pure spin state and for the restricted
     ///        form). Filled by the producing method's epilogue — evaluation
     ///        needs the AO overlap S, which is method-private workspace.
     /// @return ⟨S²⟩ deviation (dimensionless).
-    double spin_contamination() const { return spin_contamination_; }
+    [[nodiscard]] double spin_contamination() const { return spin_contamination_; }
 
     /// @brief Cache the spin-contamination diagnostic (producer-side).
     /// @param value ⟨S²⟩ − S(S+1) deviation (dimensionless).
@@ -197,7 +193,7 @@ class SlaterDeterminant
     /// @param s Spin channel.
     /// @return P^σ [n x n] (dimensionless). Exactly empty columns are excluded
     ///         before reading coefficients; every positive occupation is retained.
-    RealMatrix density(Spin s) const
+    [[nodiscard]] RealMatrix density(Spin s) const
     {
         if (generalized_)
             return spin_block(s, s);
@@ -210,7 +206,7 @@ class SlaterDeterminant
     ///         [[P^αα, P^αβ], [P^βα, P^ββ]].
     /// @throws std::invalid_argument when the determinant is not
     ///         generalized (use `density(Spin)` / `density_total()`).
-    RealMatrix density() const
+    [[nodiscard]] RealMatrix density() const
     {
         if (!generalized_)
             throw std::invalid_argument("SlaterDeterminant::density(): the 2n x 2n spinor density "
@@ -226,7 +222,7 @@ class SlaterDeterminant
     /// @param ket Column spin component σ'.
     /// @return P^{σσ'} [n x n] (dimensionless).
     /// @throws std::invalid_argument when the determinant is not generalized.
-    RealMatrix spin_block(Spin bra, Spin ket) const
+    [[nodiscard]] RealMatrix spin_block(Spin bra, Spin ket) const
     {
         if (!generalized_)
             throw std::invalid_argument("SlaterDeterminant::spin_block: spin blocks are defined for "
@@ -244,7 +240,7 @@ class SlaterDeterminant
     ///        For the generalized form it is the n×n charge density
     ///        P^αα + P^ββ (the spin-off-diagonal blocks carry no charge).
     /// @return P_total [n x n] (dimensionless).
-    RealMatrix density_total() const
+    [[nodiscard]] RealMatrix density_total() const
     {
         if (generalized_)
             return spin_block(Spin::alpha, Spin::alpha) + spin_block(Spin::beta, Spin::beta);
@@ -265,7 +261,7 @@ class SlaterDeterminant
     /// @return Tr(P_total·O), in the units of O.
     /// @throws std::invalid_argument when O's shape does not match the AO
     ///         dimension.
-    double expect(const RealMatrix& O) const
+    [[nodiscard]] double expect(const RealMatrix& O) const
     {
         const RealMatrix P = density_total();
         if (O.shape()[0] != P.shape()[0] || O.shape()[1] != P.shape()[1])
@@ -284,7 +280,7 @@ class SlaterDeterminant
     /// @param i MO index (0-based).
     /// @return ε_i [Hartree].
     /// @throws std::out_of_range when i is out of range.
-    double orbital_energy(Spin s, int i) const
+    [[nodiscard]] double orbital_energy(Spin s, int i) const
     {
         const Channel& ch = channel_(s);
         if (i < 0 || i >= static_cast<int>(ch.epsilon.size()))
@@ -300,7 +296,7 @@ class SlaterDeterminant
     /// @return ε_HOMO [Hartree].
     /// @throws std::invalid_argument when the channel has no occupied
     ///         orbital.
-    double homo(Spin s) const
+    [[nodiscard]] double homo(Spin s) const
     {
         const Channel& ch = channel_(s);
         bool found = false;
@@ -323,7 +319,7 @@ class SlaterDeterminant
     ///        virtual orbital (existing observer semantics).
     /// @param s Spin channel.
     /// @return ε_LUMO [Hartree] (or ε_HOMO when no virtuals exist).
-    double lumo(Spin s) const
+    [[nodiscard]] double lumo(Spin s) const
     {
         const Channel& ch = channel_(s);
         bool found = false;
@@ -349,7 +345,7 @@ class SlaterDeterminant
     /// @return The promoted determinant.
     /// @throws std::invalid_argument on out-of-range indices or when
     ///         f_from != 1 or f_to != 0 (only integer transfers are defined).
-    SlaterDeterminant with_occupation(Spin s, int from, int to) const&
+    [[nodiscard]] SlaterDeterminant with_occupation(Spin s, int from, int to) const&
     {
         SlaterDeterminant copy(*this);
         copy.promote_(s, from, to);
@@ -417,7 +413,7 @@ class SlaterDeterminant
 
     // Restricted AND generalized forms hold a single channel — β queries
     // forward to it; only the unrestricted form has a distinct β channel.
-    const Channel& channel_(Spin s) const
+    [[nodiscard]] const Channel& channel_(Spin s) const
     {
         return (s == Spin::beta && !restricted_ && !generalized_) ? beta_ : alpha_;
     }
@@ -521,6 +517,4 @@ class SlaterDeterminant
     double spin_contamination_ = 0; ///< Cached ⟨S²⟩ − S(S+1) deviation.
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

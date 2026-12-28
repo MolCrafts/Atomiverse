@@ -44,11 +44,7 @@
 #include <utility>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace comm
+namespace ATV::cpu::comm
 {
 
 // ── Per-instance buffer storage (PIMPL) ──────────────────────────────
@@ -1148,6 +1144,4 @@ void CommBrick::reverse_comm(ReversePacker& packer)
     }
 }
 
-} // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::comm

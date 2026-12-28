@@ -34,9 +34,7 @@
 #include "atomiverse/cpu/longrange/kspace.h"
 #include "atomiverse/cpu/longrange/pme_influence.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Smooth Particle-Mesh Ewald reciprocal-space electrostatics.
@@ -57,19 +55,19 @@ class KSpacePME : public cpu::KSpace
     KSpacePME(KSpacePME&& other) noexcept;
     KSpacePME& operator=(KSpacePME&&) = delete;
 
-    std::string name() const override { return "pme"; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] std::string name() const override { return "pme"; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::ReciprocalSpace, alpha_, AccReal(0), AccReal(0)};
+        return {LongRangeRole::ReciprocalSpace, alpha_, static_cast<AccReal>(0), static_cast<AccReal>(0)};
     }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
     }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -107,5 +105,4 @@ class KSpacePME : public cpu::KSpace
     std::vector<double> dtheta_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -24,21 +24,16 @@
 #include <cstddef>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Box;
 class Frame;
 
-namespace md
-{
-namespace mpi
+namespace md::mpi
 {
 struct DomainDecomposition;
-} // namespace mpi
-} // namespace md
+} // namespace md::mpi
 
 namespace comm
 {
@@ -169,7 +164,7 @@ struct Swap
     static constexpr int kNoPartner = -1;
 
     /// @brief Whether this swap has no transport partner.
-    bool is_silent() const noexcept { return sendproc == kNoPartner; }
+    [[nodiscard]] bool is_silent() const noexcept { return sendproc == kNoPartner; }
 
     /// @brief Periodic image displacement this swap applies at pack time.
     ///
@@ -292,7 +287,7 @@ class Halo
 
     /// @brief Total ghost rows the whole table received.
     /// @return `sum_i nrecv[i]`; must equal `Frame::nghost()` after a rebuild.
-    int total_recv() const;
+    [[nodiscard]] int total_recv() const;
 
     /// @brief Hops the ghost shell needs along one axis.
     ///
@@ -303,14 +298,14 @@ class Halo
     /// @param d Axis index in `[0, 3)`.
     /// @return Hop count on axis `d`.
     /// @throws std::runtime_error if `d` is out of range.
-    int max_hops(int d) const;
+    [[nodiscard]] int max_hops(int d) const;
 
     /// @brief Swap rounds the hop derivation asks for on one axis.
     /// @param d Axis index in `[0, 3)`.
     /// @return `2 * max_hops(d)` — one `(lo, hi)` pair per hop, 0 on an
     ///         axis needing no hop.
     /// @throws std::runtime_error if `d` is out of range.
-    int nswap(int d) const;
+    [[nodiscard]] int nswap(int d) const;
 
     /// @brief Swap **pairs** the table actually holds for one axis.
     ///
@@ -322,12 +317,12 @@ class Halo
     /// @param d Axis index in `[0, 3)`.
     /// @return Swap pairs on axis `d`; 0 before the first `setup`.
     /// @throws std::runtime_error if `d` is out of range.
-    int maxneed(int d) const;
+    [[nodiscard]] int maxneed(int d) const;
 
     /// @brief Ghost shell width the current table was derived against.
     /// @return The `halo_cutoff` [Angstrom] passed to the last `setup`;
     ///         0 before the first one.
-    double shell_width() const noexcept { return shell_width_; }
+    [[nodiscard]] double shell_width() const noexcept { return shell_width_; }
 
     /// @brief One past the last swap of the axis stage starting at `begin`.
     ///
@@ -337,7 +332,7 @@ class Halo
     /// ghosts every earlier axis delivered).
     /// @param begin First swap of the stage.
     /// @return One past the stage's last swap.
-    int stage_end(int begin) const;
+    [[nodiscard]] int stage_end(int begin) const;
 
     /// @brief One past the last swap of the forwarding round starting at
     /// `begin`: the `(lo, hi)` pair of one hop of one axis.
@@ -349,7 +344,7 @@ class Halo
     /// `Swap::recvproc`.
     /// @param begin First swap of the round.
     /// @return One past the round's last swap.
-    int round_end(int begin) const;
+    [[nodiscard]] int round_end(int begin) const;
 
     /// @brief Drop every stored row index, keep the swap geometry.
     ///
@@ -362,7 +357,7 @@ class Halo
 
     /// @brief Number of swaps, `2 * sum_d maxneed_d`.
     /// @return Swap count; 0 before the first `setup`.
-    std::size_t size() const noexcept { return swaps_.size(); }
+    [[nodiscard]] std::size_t size() const noexcept { return swaps_.size(); }
 
     /// @brief Access one swap. Caller iterates `[0, size())`; unchecked,
     /// like `std::vector::operator[]`.
@@ -395,5 +390,4 @@ class Halo
 };
 
 } // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -9,11 +9,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 struct NDDOOneCenterIntegrals
@@ -22,14 +18,14 @@ struct NDDOOneCenterIntegrals
     int dimension = 0;
     std::vector<double> values;
 
-    double at(int row, int col) const;
+    [[nodiscard]] double at(int row, int col) const;
 };
 
 /// @brief Builds one-center electron-repulsion matrices.
 class NDDOOneCenterIntegralBuilder
 {
   public:
-    NDDOOneCenterIntegrals build(const NDDOAtom& atom) const;
+    [[nodiscard]] NDDOOneCenterIntegrals build(const NDDOAtom& atom) const;
 };
 
 /// @brief Builds Fock matrices by one-center accumulation.
@@ -41,9 +37,9 @@ class NDDOOneCenterIntegralBuilder
 class NDDOFockBuilder
 {
   public:
-    std::vector<double> add_one_center(const NDDOSystem& system, const std::vector<double>& packed_hcore,
-                                       const std::vector<double>& total_density,
-                                       const std::vector<double>& spin_density) const;
+    [[nodiscard]] std::vector<double> add_one_center(const NDDOSystem& system, const std::vector<double>& packed_hcore,
+                                                     const std::vector<double>& total_density,
+                                                     const std::vector<double>& spin_density) const;
 
     std::vector<double> add_two_center(const NDDOSystem& system, const cpu::Frame& frame,
                                        const std::vector<double>& one_center_fock,
@@ -74,7 +70,7 @@ class NDDOFockBuilder
     /// @brief Drop the cached blocks.
     void release_two_center() noexcept;
     /// @brief Whether `cache_two_center` holds blocks for this system size.
-    bool has_two_center_cache(const NDDOSystem& system) const noexcept
+    [[nodiscard]] bool has_two_center_cache(const NDDOSystem& system) const noexcept
     {
         return cached_atoms_ == static_cast<int>(system.atoms.size());
     }
@@ -112,6 +108,4 @@ class NDDOFockBuilder
 double electronic_energy_ev(int n_orbitals, const std::vector<double>& density, const std::vector<double>& hcore,
                             const std::vector<double>& fock);
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

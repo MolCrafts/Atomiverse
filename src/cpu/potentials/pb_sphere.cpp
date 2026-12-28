@@ -60,14 +60,14 @@ void PbSphere::build(const BuildContext& ctx)
     size_t k = 0;
     for (int m = 0; m <= order_; ++m)
     {
-        const double mm = double(m) * m;
+        const double mm = static_cast<double>(m) * m;
         // On the diagonal the first factor multiplies x+iy instead of z.
         const double diagonal = m ? std::sqrt((2. * m - 1) / (2. * m)) : 1;
         for (int l = m; l <= order_; ++l)
         {
-            const double inv = l == m ? 0 : 1 / std::sqrt(double(l) * l - mm);
+            const double inv = l == m ? 0 : 1 / std::sqrt(static_cast<double>(l) * l - mm);
             modes_[k++] = {l == m ? diagonal : (2. * l - 1) * inv,
-                           l == m ? 0 : std::sqrt(double(l - 1) * (l - 1) - mm) * inv, (m ? 2 : 1) * b[l]};
+                           l == m ? 0 : std::sqrt(static_cast<double>(l - 1) * (l - 1) - mm) * inv, (m ? 2 : 1) * b[l]};
         }
     }
 }
@@ -158,7 +158,7 @@ void PbSphere::launch(const LaunchContext& ctx)
                             force[d] += std::real(moments_[k] * last[d + 1]);
                     }
                     else
-                        local[k] += double(q[i]) * last[0];
+                        local[k] += (q[i]) * last[0];
                 }
             }
             for (auto& v : force)

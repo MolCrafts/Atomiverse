@@ -25,13 +25,7 @@
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Matrix-free \(f^{\mathrm{xc}}\) kernel K of one excitation channel.
@@ -51,18 +45,18 @@ class XcResponseKernel
 
     /// @brief Rotation-space dimension n_occ·n_virt.
     /// @return n_ov (dimensionless count).
-    int n_ov() const { return no_ * nv_; }
+    [[nodiscard]] int n_ov() const { return no_ * nv_; }
 
     /// @brief K·v for one trial vector (composite index a·n_occ + i).
     /// @param v Trial amplitudes, length n_ov (dimensionless).
     /// @return K·v [Hartree].
     /// @throws std::invalid_argument when v.size() != n_ov().
-    RealVector apply(const RealVector& v) const;
+    [[nodiscard]] RealVector apply(const RealVector& v) const;
 
     /// @brief Explicit symmetric K from blockwise grid contractions.
     /// @param pairs Ordered rotation subset. Empty uses all rotations.
     /// @return Symmetric matrix on the retained rotations [Hartree].
-    RealMatrix dense(std::span<const Transition> pairs = {}) const;
+    [[nodiscard]] RealMatrix dense(std::span<const Transition> pairs = {}) const;
 
   private:
     struct GridResponse
@@ -82,7 +76,4 @@ class XcResponseKernel
     int nv_ = 0;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

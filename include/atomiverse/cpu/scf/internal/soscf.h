@@ -42,13 +42,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief CIAH second-order SCF stepper: owns the Davidson subspace budget,
@@ -105,34 +99,34 @@ class SOSCFStepper
     ///        step() time for the trust-region accept/reject.
     /// @return E = ½ Σ_σ Tr[P^σ (Hcore + F^σ)] + V_nuc [Hartree]
     ///         (restricted: single term with the factor-2 total density).
-    double current_energy() const;
+    [[nodiscard]] double current_energy() const;
 
     /// @brief Orbital-rotation gradient ∂E/∂κ in the CURRENT wired MO basis
     ///        (no semicanonicalization applied): RHF 4·F_ai single channel;
     ///        UHF 2·F^σ_ai, α block then β block, virtual-major within each.
     /// @return Concatenated gradient vector [Hartree].
-    RealVector gradient() const;
+    [[nodiscard]] RealVector gradient() const;
 
     /// @brief ‖κ‖₂ actually applied by the last accepted step (after
     ///        trust-region clipping).
     /// @return Step norm (dimensionless); 0 before any step.
-    double last_step_norm() const { return last_step_norm_; }
+    [[nodiscard]] double last_step_norm() const { return last_step_norm_; }
 
     /// @brief Current trust radius (halved on every energy-rise rejection).
     /// @return Radius bound on ‖κ‖₂ (dimensionless).
-    double trust_radius() const { return radius_; }
+    [[nodiscard]] double trust_radius() const { return radius_; }
 
     /// @brief Whether the last `step()` rejected the previous rotation
     ///        (energy rose): coefficients were restored, no new rotation.
     /// @return True when the last call was a reject-and-shrink.
-    bool last_step_rejected() const { return rejected_; }
+    [[nodiscard]] bool last_step_rejected() const { return rejected_; }
 
     /// @brief Macro SOSCF iterations executed since `reset()` — every
     ///        `step()` entry with a non-empty rotation space counts
     ///        (accepted rotations, rejects, and stationary no-ops alike: each
     ///        consumed one SCF loop iteration / Fock build).
     /// @return Macro iteration count (dimensionless).
-    int macro_steps() const { return macro_steps_; }
+    [[nodiscard]] int macro_steps() const { return macro_steps_; }
 
     /// @brief One eigenpair of the augmented Hessian [[0, gᵀ], [g, H]].
     struct AugmentedRoot
@@ -220,7 +214,4 @@ class SOSCFStepper
     int macro_steps_ = 0;         ///< step() entries since reset().
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

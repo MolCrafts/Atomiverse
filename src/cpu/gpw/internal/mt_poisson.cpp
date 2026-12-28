@@ -18,11 +18,7 @@
 
 #include <omp.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 namespace
 {
@@ -34,7 +30,7 @@ struct MtKernelCache
     int n0 = 0, n1 = 0, n2 = 0;
     double L0 = 0, L1 = 0, L2 = 0;
     std::vector<double> f; ///< Hermitian length n0*n1*(n2/2+1)
-    bool matches(int a, int b, int c, double l0, double l1, double l2) const
+    [[nodiscard]] bool matches(int a, int b, int c, double l0, double l1, double l2) const
     {
         return n0 == a && n1 == b && n2 == c && L0 == l0 && L1 == l1 && L2 == l2;
     }
@@ -173,6 +169,4 @@ PoissonResult solve_poisson_mt(const UniformGrid& grid, const std::vector<double
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

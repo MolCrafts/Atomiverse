@@ -61,13 +61,13 @@ class SelectedSpace
                   int electrons_per_spin);
     void enlarge();
     void apply(const double* x, double* y) const;
-    std::size_t workspace_bytes() const;
+    [[nodiscard]] std::size_t workspace_bytes() const;
     void precondition(std::span<double> direction, double eigenvalue) const;
     void solve(double tolerance);
     void adapt(Frame& frame);
     std::vector<double> coefficients;
-    const auto& alphas() const { return alpha.strings; }
-    const auto& betas() const { return beta.strings; }
+    [[nodiscard]] const auto& alphas() const { return alpha.strings; }
+    [[nodiscard]] const auto& betas() const { return beta.strings; }
     double energy = 0, norm = 0;
     int matvecs = 0, cycles = 0;
 };

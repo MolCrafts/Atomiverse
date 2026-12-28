@@ -19,11 +19,7 @@
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Result of a GPW band-structure (NSCF path) calculation.
@@ -180,6 +176,4 @@ class Dos
     DosResult compute(GpwDft& method, Frame& frame) const;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

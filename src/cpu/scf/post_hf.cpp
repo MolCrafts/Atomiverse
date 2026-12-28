@@ -39,11 +39,7 @@
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/methods.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace
 {
@@ -61,7 +57,7 @@ void write_gradient(Frame& frame, const GradientResult& gr)
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     for (int A = 0; A < natm; ++A)
     {
         fx[A] = gr.forces(A, 0);
@@ -99,7 +95,7 @@ class AmpStage : public cpu::Component
     {
     }
 
-    std::string name() const override
+    [[nodiscard]] std::string name() const override
     {
         const char* tail = "update";
         switch (kind_)
@@ -177,11 +173,11 @@ class AmplitudeConverged : public cpu::Criterion
     {
     }
 
-    std::string name() const override { return name_; }
+    [[nodiscard]] std::string name() const override { return name_; }
 
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
-    void launch(const cpu::LaunchContext&) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 
     ATV::Verdict verdict(const cpu::LoopState& state) override
     {
@@ -211,7 +207,7 @@ class McStage : public cpu::Component
 
     McStage(std::unique_ptr<CasscfCycle>* cycle, Kind kind) : cycle_(cycle), kind_(kind) {}
 
-    std::string name() const override
+    [[nodiscard]] std::string name() const override
     {
         switch (kind_)
         {
@@ -273,11 +269,11 @@ class OrbitalGradientConverged : public cpu::Criterion
   public:
     OrbitalGradientConverged(double tol, const std::unique_ptr<CasscfCycle>& cycle) : tol_(tol), cycle_(cycle) {}
 
-    std::string name() const override { return "casscf_orbital"; }
+    [[nodiscard]] std::string name() const override { return "casscf_orbital"; }
 
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
-    void launch(const cpu::LaunchContext&) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 
     ATV::Verdict verdict(const cpu::LoopState& state) override
     {
@@ -1102,7 +1098,7 @@ GradientResult CCSD<Method>::compute_forces(Frame& frame, Write write, cpu::Cont
     AccReal* __restrict fx = frame.span(kAtom_fx);
     AccReal* __restrict fy = frame.span(kAtom_fy);
     AccReal* __restrict fz = frame.span(kAtom_fz);
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     for (int A = 0; A < natm; ++A)
     {
         if (write == Write::Accumulate)
@@ -1557,6 +1553,4 @@ ATV_INST_POSTHF(ROKS)
 
 #undef ATV_INST_POSTHF
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

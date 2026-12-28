@@ -19,11 +19,7 @@
 #include <type_traits>
 #include <xsimd/xsimd.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 NVELimit::NVELimit(double dt, double xmax) : dt_(dt), xmax_(xmax)
@@ -137,6 +133,4 @@ void NVELimit::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

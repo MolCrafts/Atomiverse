@@ -43,26 +43,26 @@ class PairTable final : public Potential, public NeighborConsumer
               std::array<double, 3> special = {1, 1, 1});
     /// @brief Identify this evaluator.
     /// @return Pair style name.
-    std::string name() const override { return "table"; }
+    [[nodiscard]] std::string name() const override { return "table"; }
     /// @brief Largest interaction radius across all tables.
     /// @return Exclusive cutoff [length].
-    AccReal pair_cutoff() const { return cutoff_; }
+    [[nodiscard]] AccReal pair_cutoff() const { return cutoff_; }
 
     /// @brief Declare the required pair list coverage.
     /// @return Maximum interaction radius [length].
-    AccReal neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
 
     /// @brief Expose this consumer to the neighbor provider.
     /// @return This object's neighbor contract.
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     /// @brief Assign this interaction to the pair level of rRESPA.
     /// @return Pair force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
 
     /// @brief Request stable types for typed tables.
     /// @return Required ghost fields.
-    std::span<const GhostField> declare_ghosts() const override;
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Prepare neighbor and special-bond storage.
     /// @param ctx Frame and runtime services.
     void build(const BuildContext& ctx) override;

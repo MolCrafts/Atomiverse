@@ -19,13 +19,7 @@
 #include "atomiverse/cpu/gpw/gth_potential.h"
 #include "atomiverse/cpu/planewave/internal/nc_potential.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Canonical GTH local V [Ha] and dV/dr [Ha/Bohr] batch.
@@ -50,7 +44,7 @@ void gth_local_r(const gpw::GthPotential& potential, std::span<const AccReal> ra
 ///                assumes; the default is ample for every tabulated entry.
 /// @param n_r     Number of log-spaced mesh points.
 /// @return Canonical scalar NC data for this analytic potential.
-NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max = AccReal(12), int n_r = 2000);
+NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max = static_cast<AccReal>(12), int n_r = 2000);
 
 /// @brief Closed-form GTH local potential form factor \f$V_{loc}(G)\f$
 ///        [Hartree], per atom, already divided by the cell volume.
@@ -68,7 +62,4 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max = AccReal
 ///         jellium-cancelled convention `nc_vloc_to_gspace` returns.
 AccReal gth_vloc_gspace(const gpw::GthPotential& pot, AccReal g, AccReal omega);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

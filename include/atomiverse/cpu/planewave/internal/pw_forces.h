@@ -13,13 +13,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 struct FinalBandState;
@@ -66,7 +60,4 @@ std::vector<std::array<double, 3>> pw_forces_from_bands(
     std::span<const KBProjectors> projectors, const FinalBandState& bands, const EwaldSummation* ionic = nullptr,
     std::vector<Vec3> kb_ha_bohr = {});
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

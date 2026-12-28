@@ -18,11 +18,7 @@
 /// `internal/mp2_kernels.h`.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief GPW MP2 correlation energy (RKS/UKS Γ or multi-k; optional SCS).
@@ -51,6 +47,4 @@ struct Mp2Result
     int n_kpts = 0;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

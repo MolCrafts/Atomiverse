@@ -28,13 +28,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 using cpu::linalg::RealMatrix;
@@ -47,7 +41,7 @@ class OtPrecond
 {
   public:
     OtPrecond(const RealMatrix& T, const RealMatrix& S);
-    RealMatrix apply(const RealMatrix& g) const;
+    [[nodiscard]] RealMatrix apply(const RealMatrix& g) const;
 
   private:
     RealMatrix m_inv_;
@@ -69,7 +63,7 @@ class OtPrecondSingleInverse
     /// @param energy_gap Minimum virtual shift [Ha]
     OtPrecondSingleInverse(const RealMatrix& H, const RealMatrix& S, const RealMatrix& C, double energy_gap = 0.08);
 
-    RealMatrix apply(const RealMatrix& g) const;
+    [[nodiscard]] RealMatrix apply(const RealMatrix& g) const;
 
   private:
     RealMatrix m_inv_;
@@ -111,9 +105,9 @@ class OtOrbitalDiis
     /// @return Search direction [nb×no]
     RealMatrix direction(const RealMatrix& g, const RealMatrix& precond_g);
 
-    int depth() const { return depth_; }
-    double stepsize() const { return stepsize_; }
-    int n_hist() const { return static_cast<int>(hist_e_.size()); }
+    [[nodiscard]] int depth() const { return depth_; }
+    [[nodiscard]] double stepsize() const { return stepsize_; }
+    [[nodiscard]] int n_hist() const { return static_cast<int>(hist_e_.size()); }
 
   private:
     int depth_;
@@ -132,7 +126,7 @@ class OtPrecondSingleInverseK
 {
   public:
     OtPrecondSingleInverseK(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S, const linalg::CplxMatrix& C);
-    linalg::CplxMatrix apply(const linalg::CplxMatrix& g) const;
+    [[nodiscard]] linalg::CplxMatrix apply(const linalg::CplxMatrix& g) const;
 
   private:
     linalg::CplxMatrix m_inv_;
@@ -149,7 +143,4 @@ struct OtFixedResultK
 OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
                                    const linalg::CplxMatrix& T, const linalg::CplxMatrix& C0, double tol, int max_iter);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

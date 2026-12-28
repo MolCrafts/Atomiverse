@@ -14,11 +14,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace comm
+namespace ATV::cpu::comm
 {
 
 enum class PackKind : std::uint8_t
@@ -73,30 +69,30 @@ struct PackPlan
     /// True only while this plan still belongs to the exact Frame instance
     /// and atoms-Block generation it was compiled from.  This check performs
     /// no mapping lookup and is therefore safe in per-row pack loops.
-    bool valid_for(const Frame& frame) const noexcept;
+    [[nodiscard]] bool valid_for(const Frame& frame) const noexcept;
     void validate(const Frame& frame) const;
 
     // ── sizing ────────────────────────────────────────────────────────
 
     /// @brief Bytes one row occupies on this wire.
     /// @return Sum of every field's row size [bytes].
-    std::size_t row_bytes() const;
+    [[nodiscard]] std::size_t row_bytes() const;
 
     /// @brief Bytes `n` rows occupy on this wire, whichever wire it is.
     /// @param n Row count.
     /// @return Payload size [bytes].
-    std::size_t bytes(int n) const;
+    [[nodiscard]] std::size_t bytes(int n) const;
 
     /// @brief Widest single row this plan can produce, over every group.
     /// Exchange plans only — the variable-length topology row.
     /// @return Upper bound on one packed row [bytes].
-    std::size_t max_row_bytes() const;
+    [[nodiscard]] std::size_t max_row_bytes() const;
 
     /// @brief Wire-shape digest, for the collective agreement check.
     /// @param discriminator Extra value folded in, distinguishing two uses
     ///        of the same plan shape.
     /// @return 64-bit digest, identical on every rank with the same schema.
-    std::uint64_t wire_fingerprint(std::uint64_t discriminator = 0) const;
+    [[nodiscard]] std::uint64_t wire_fingerprint(std::uint64_t discriminator = 0) const;
 
     // ── fixed-stride wires: comm and border ───────────────────────────
 
@@ -150,7 +146,7 @@ struct PackPlan
     /// @param rows Owner row indices, one per ghost row.
     /// @return False, folding nothing, unless this is the fx/fy/fz wire;
     ///         another plan goes through `pack_rows` and `accumulate`.
-    bool fold_rows(int first, const std::vector<int>& rows) const;
+    [[nodiscard]] bool fold_rows(int first, const std::vector<int>& rows) const;
 
     // ── exchange wire: one variable-length row at a time ──────────────
 
@@ -240,6 +236,4 @@ std::size_t checked_mul(std::size_t a, std::size_t b, const char* operation);
 /// @return Payload size [bytes].
 std::size_t packer_bytes(int n_atoms, int nsize);
 
-} // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::comm

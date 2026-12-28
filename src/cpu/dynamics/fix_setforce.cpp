@@ -59,7 +59,8 @@ void FixSetForce::launch(const LaunchContext& ctx)
         }
         original_ = {x, y, z};
     };
-    const int mask = int(force_[0].has_value()) | (int(force_[1].has_value()) << 1) | (int(force_[2].has_value()) << 2);
+    const int mask = static_cast<int>(force_[0].has_value()) | (static_cast<int>(force_[1].has_value()) << 1) |
+                     (static_cast<int>(force_[2].has_value()) << 2);
     auto dispatch = [&](auto selected) {
         switch (mask)
         {

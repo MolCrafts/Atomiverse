@@ -17,13 +17,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool is_hf, xc::XCType xc_type,
@@ -144,7 +138,7 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     const RealMatrix P_total = restricted ? P_alpha : RealMatrix(P_alpha + P_beta);
 
     const double alpha_hf = exchange_.alpha;
-    const bool want_k = alpha_hf > double(0);
+    const bool want_k = alpha_hf > static_cast<double>(0);
     const bool exact_j = ri_ == RI::None;
     const bool exact_k = want_k && ri_ != RI::JK;
 
@@ -160,8 +154,7 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     if (restricted)
     {
         if (exact_j || exact_k)
-            requests.push_back(
-                {&P_total, exact_j ? &J : nullptr, exact_k ? &K_alpha : nullptr, double(0.5) * alpha_hf, 0});
+            requests.push_back({&P_total, exact_j ? &J : nullptr, exact_k ? &K_alpha : nullptr, 0.5 * alpha_hf, 0});
     }
     else
     {
@@ -198,7 +191,7 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
         {
             if (restricted)
             {
-                K_alpha = double(0.5) * alpha_hf * to_ao(df_->k_fitted_from_density(Pt_eng));
+                K_alpha = 0.5 * alpha_hf * to_ao(df_->k_fitted_from_density(Pt_eng));
             }
             else
             {
@@ -210,12 +203,12 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
 
     // ── Range-separated exchange: beta*K[erf(mu r)/r], same conventions.
     RealMatrix Klr_alpha, Klr_beta;
-    if (exchange_.beta != double(0))
+    if (exchange_.beta != static_cast<double>(0))
     {
         std::vector<JKRequest> lr;
         if (restricted)
         {
-            lr.push_back({&P_total, nullptr, &Klr_alpha, double(0.5) * exchange_.beta, 0});
+            lr.push_back({&P_total, nullptr, &Klr_alpha, 0.5 * exchange_.beta, 0});
         }
         else
         {
@@ -232,31 +225,31 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
         if (restricted)
         {
             out.F_alpha -= K_alpha;
-            out.E_exact_exchange = double(-0.5) * xt::sum(P_total * K_alpha)();
+            out.E_exact_exchange = (-0.5) * xt::sum(P_total * K_alpha)();
         }
         else
         {
             out.F_beta = out.F_alpha - K_beta;
             out.F_alpha -= K_alpha;
-            out.E_exact_exchange = double(-0.5) * (xt::sum(P_alpha * K_alpha)() + xt::sum(P_beta * K_beta)());
+            out.E_exact_exchange = (-0.5) * (xt::sum(P_alpha * K_alpha)() + xt::sum(P_beta * K_beta)());
         }
     }
     else if (!restricted)
     {
         out.F_beta = out.F_alpha;
     }
-    if (exchange_.beta != double(0))
+    if (exchange_.beta != static_cast<double>(0))
     {
         if (restricted)
         {
             out.F_alpha -= Klr_alpha;
-            out.E_exact_exchange -= double(0.5) * xt::sum(P_total * Klr_alpha)();
+            out.E_exact_exchange -= 0.5 * xt::sum(P_total * Klr_alpha)();
         }
         else
         {
             out.F_alpha -= Klr_alpha;
             out.F_beta -= Klr_beta;
-            out.E_exact_exchange -= double(0.5) * (xt::sum(P_alpha * Klr_alpha)() + xt::sum(P_beta * Klr_beta)());
+            out.E_exact_exchange -= 0.5 * (xt::sum(P_alpha * Klr_alpha)() + xt::sum(P_beta * Klr_beta)());
         }
     }
     if (is_hf_)
@@ -281,7 +274,7 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     const bool needs_gradients = (static_cast<unsigned>(functional->ingredients()) & 6u) != 0;
     if (!xc_basis_.built || xc_basis_.gga != needs_gradients)
         xc_basis_.build(grid_, integrals.shells, integrals.n_ao_cart(), needs_gradients);
-    const RealMatrix Pa_xc = restricted ? RealMatrix(double(0.5) * to_eng(P_alpha)) : to_eng(P_alpha);
+    const RealMatrix Pa_xc = restricted ? RealMatrix(0.5 * to_eng(P_alpha)) : to_eng(P_alpha);
     const RealMatrix Pb_xc = restricted ? Pa_xc : to_eng(P_beta);
     auto xc =
         evaluate_xc_batched(xc_basis_, grid_, Pa_xc, Pb_xc, *functional,
@@ -302,7 +295,4 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     return out;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

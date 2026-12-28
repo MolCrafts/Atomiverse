@@ -30,9 +30,7 @@
 #include <omp.h>
 #endif
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 inline constexpr int kDeterminismThreadCounts[] = {1, 4, 8};
@@ -261,5 +259,4 @@ inline void expect_threaded_close(const ThreadedResult& a, const ThreadedResult&
 }
 #endif
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

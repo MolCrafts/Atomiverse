@@ -49,9 +49,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Merz-Singh-Kollman ESP charges on nested scaled-Bondi shells.
@@ -69,7 +67,7 @@ class MKCharges
     /// @param frame Geometry (positions in Frame length units, species Z in `kAtom_atomic_number`).
     /// @return Grid points in Frame length units, in the documented deterministic order.
     /// @throws std::invalid_argument for an element without a Bondi radius.
-    std::vector<std::array<double, 3>> grid(const Frame& frame) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> grid(const Frame& frame) const;
 
     /// @brief Fit ESP charges from a converged mean-field wavefunction.
     /// @param outputs A method's `result_handle()` (determinant + shells +
@@ -79,7 +77,7 @@ class MKCharges
     ///         charge constraint Σq = Z_tot − N_el holds by construction.
     /// @throws std::invalid_argument on a null / not-ready handle or an
     ///         element without a Bondi radius.
-    std::vector<double> fit(const scf::MeanFieldOutputs& outputs, const Frame& frame) const;
+    [[nodiscard]] std::vector<double> fit(const scf::MeanFieldOutputs& outputs, const Frame& frame) const;
 
     /// @brief Constrained LSQ fit from an externally supplied potential —
     ///        the shared kernel behind `fit()`, public so the fit path is
@@ -92,9 +90,11 @@ class MKCharges
     /// @param grid_unit Override Frame length units (Å if unannotated).
     /// @return Per-atom fitted charges in Frame charge units, Frame atom order.
     /// @throws std::invalid_argument when V and grid sizes differ.
-    std::vector<double> fit_potential(const std::vector<double>& V, const std::vector<std::array<double, 3>>& grid_ang,
-                                      const Frame& frame, double q_tot, std::optional<units::Unit> potential_unit = {},
-                                      std::optional<units::Unit> grid_unit = {}) const;
+    [[nodiscard]] std::vector<double> fit_potential(const std::vector<double>& V,
+                                                    const std::vector<std::array<double, 3>>& grid_ang,
+                                                    const Frame& frame, double q_tot,
+                                                    std::optional<units::Unit> potential_unit = {},
+                                                    std::optional<units::Unit> grid_unit = {}) const;
 };
 
 /// @brief CHELPG ESP charges on a cubic grid over the padded bounding box.
@@ -114,7 +114,7 @@ class ChelpgCharges
     /// @throws std::invalid_argument for an element without a Bondi radius.
     /// @throws std::invalid_argument for an empty geometry, nonpositive spacing,
     ///         negative padding or nonfinite grid parameters.
-    std::vector<std::array<double, 3>> grid(const Frame& frame) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> grid(const Frame& frame) const;
 
     /// @brief Fit ESP charges from a converged mean-field wavefunction.
     /// @param outputs A method's `result_handle()`.
@@ -123,7 +123,7 @@ class ChelpgCharges
     ///         molecular net charge by construction.
     /// @throws std::invalid_argument on a null / not-ready handle or an
     ///         element without a Bondi radius.
-    std::vector<double> fit(const scf::MeanFieldOutputs& outputs, const Frame& frame) const;
+    [[nodiscard]] std::vector<double> fit(const scf::MeanFieldOutputs& outputs, const Frame& frame) const;
 
     /// @brief Constrained LSQ fit from an externally supplied potential
     ///        (same kernel and contract as `MKCharges::fit_potential`).
@@ -135,10 +135,11 @@ class ChelpgCharges
     /// @param grid_unit Override Frame length units (Å if unannotated).
     /// @return Per-atom fitted charges in Frame charge units, Frame atom order.
     /// @throws std::invalid_argument when V and grid sizes differ.
-    std::vector<double> fit_potential(const std::vector<double>& V, const std::vector<std::array<double, 3>>& grid_ang,
-                                      const Frame& frame, double q_tot, std::optional<units::Unit> potential_unit = {},
-                                      std::optional<units::Unit> grid_unit = {}) const;
+    [[nodiscard]] std::vector<double> fit_potential(const std::vector<double>& V,
+                                                    const std::vector<std::array<double, 3>>& grid_ang,
+                                                    const Frame& frame, double q_tot,
+                                                    std::optional<units::Unit> potential_unit = {},
+                                                    std::optional<units::Unit> grid_unit = {}) const;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -68,8 +68,8 @@ TEST(Wb97mXc, LibxcEnergyAndFirstDerivatives)
         {
             // Every component matches the exact value of the libxc formula.
             EXPECT_NEAR(actual[i], exact[i], xc_tolerance(exact[i])) << "component " << i;
-            const bool lost = std::find(kLibxcLostDigits.begin(), kLibxcLostDigits.end(), std::pair{int(p), i}) !=
-                              kLibxcLostDigits.end();
+            const bool lost = std::find(kLibxcLostDigits.begin(), kLibxcLostDigits.end(),
+                                        std::pair{static_cast<int>(p), i}) != kLibxcLostDigits.end();
             if (lost) // Keep the list honest: libxc really is off here.
                 EXPECT_GT(std::abs(pin.output[i] - exact[i]), xc_tolerance(exact[i])) << "component " << i;
             else // And libxc itself wherever its binary64 value is exact.
@@ -99,11 +99,17 @@ TEST(Wb97mXc, ExactAcrossTheDoubleDoubleSpinThreshold)
 class LinearTau final : public XcFunctional
 {
   public:
-    XcIngredients ingredients() const noexcept override { return XcIngredients::Rho | XcIngredients::Tau; }
-    bool supports(XcSpin, XcOrder order) const noexcept override { return order == XcOrder::First; }
+    [[nodiscard]] XcIngredients ingredients() const noexcept override
+    {
+        return XcIngredients::Rho | XcIngredients::Tau;
+    }
+    [[nodiscard]] bool supports(XcSpin /*spin*/, XcOrder order) const noexcept override
+    {
+        return order == XcOrder::First;
+    }
 
   protected:
-    void evaluate_batch(const XcBatch& in, XcOrder, XcOutput& out) const override
+    void evaluate_batch(const XcBatch& in, XcOrder /*order*/, XcOutput& out) const override
     {
         for (std::size_t i = 0; i < in.rho_alpha.size(); ++i)
         {

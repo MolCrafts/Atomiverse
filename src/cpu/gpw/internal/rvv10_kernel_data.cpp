@@ -15,24 +15,18 @@
 
 #include <zlib.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace rvv10_data
+namespace ATV::cpu::gpw::rvv10_data
 {
 namespace
 {
 
-static const double kQMesh[kNAlpha] = {
-    1.00000000000000e-04, 3.00000000000000e-04, 5.89385084561889e-04, 1.00810372039635e-03, 1.61395835958931e-03,
-    2.49058483956465e-03, 3.75899797974893e-03, 5.59429719890712e-03, 8.24983829756942e-03, 1.20922082245392e-02,
-    1.76518309557103e-02, 2.56961904266710e-02, 3.73357786554219e-02, 5.41773947746352e-02, 7.85459572987222e-02,
-    1.13805449932145e-01, 1.64823306218807e-01, 2.38642339497217e-01, 3.45452975434964e-01, 5.00000000000000e-01};
+const double kQMesh[kNAlpha] = {1.00000000000000e-04, 3.00000000000000e-04, 5.89385084561889e-04, 1.00810372039635e-03,
+                                1.61395835958931e-03, 2.49058483956465e-03, 3.75899797974893e-03, 5.59429719890712e-03,
+                                8.24983829756942e-03, 1.20922082245392e-02, 1.76518309557103e-02, 2.56961904266710e-02,
+                                3.73357786554219e-02, 5.41773947746352e-02, 7.85459572987222e-02, 1.13805449932145e-01,
+                                1.64823306218807e-01, 2.38642339497217e-01, 3.45452975434964e-01, 5.00000000000000e-01};
 
-static const unsigned char kKernelZ[] = {
+const unsigned char kKernelZ[] = {
     0x78, 0xda, 0x1c, 0x97, 0x65, 0x58, 0x55, 0x6d, 0x17, 0x84, 0xed, 0x40, 0x51, 0x50, 0x51, 0xac, 0x4f, 0xb0, 0xbb,
     0x0b, 0x15, 0x24, 0xed, 0xee, 0xee, 0xee, 0xc6, 0x0e, 0xec, 0x44, 0xec, 0xc2, 0x0e, 0x54, 0xf4, 0xb5, 0x5b, 0xe1,
     0xec, 0xb5, 0x9e, 0x7d, 0xc0, 0xee, 0x16, 0xb1, 0xbb, 0xbb, 0x3f, 0x6f, 0x7f, 0xf0, 0x77, 0xae, 0x59, 0xf3, 0xdc,
@@ -61434,10 +61428,10 @@ static const unsigned char kKernelZ[] = {
     0x85, 0x2f, 0x98, 0xe0, 0x1d, 0xc9, 0x9e, 0xbc, 0xb8, 0x11, 0x5f, 0x68, 0x39, 0x34, 0xb6, 0x6e, 0xff, 0x3f, 0x43,
     0x06, 0xab, 0xf1,
 };
-static const unsigned long kKernelZ_len = 1166584UL;
+const unsigned long kKernelZ_len = 1166584UL;
 
-static std::vector<float> g_kernel;
-static bool g_ready = false;
+std::vector<float> g_kernel;
+bool g_ready = false;
 
 void ensure_inflated()
 {
@@ -61467,7 +61461,4 @@ const float* kernel_kaa()
     return g_kernel.data();
 }
 
-} // namespace rvv10_data
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::rvv10_data

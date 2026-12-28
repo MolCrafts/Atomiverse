@@ -8,9 +8,7 @@
 #include <span>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 ChargeChargeAutocorr::ChargeChargeAutocorr(md::ConstPotBO* conp, int every, int max_lag) : conp_(conp), every_(every)
@@ -65,5 +63,4 @@ double ChargeChargeAutocorr::C_lag(int lag) const
     return sum / (count_ - lag);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

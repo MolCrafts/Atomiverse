@@ -18,11 +18,7 @@
 #pragma once
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace xc
+namespace ATV::cpu::xc
 {
 
 namespace internal
@@ -122,6 +118,4 @@ void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu, dou
 void lyp_correlation(double rho_a, double rho_b, double sigma_aa, double sigma_ab, double sigma_bb, double& fc,
                      double& vc_a, double& vc_b, double& vsigma_aa, double& vsigma_ab, double& vsigma_bb);
 
-} // namespace xc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::xc

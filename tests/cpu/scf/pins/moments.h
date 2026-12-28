@@ -10,14 +10,14 @@ namespace moment_reference
 
 struct Block
 {
-    int a, b, na, nb;
+    int a{}, b{}, na{}, nb{};
     std::vector<double> cart, sph;
     void read(atv_test::Reference& in) { in(a, b, na, nb, cart, sph); }
 };
 struct Case
 {
     std::string name;
-    int nao, charge, spin;
+    int nao{}, charge{}, spin{};
     std::vector<int> z;
     std::vector<double> xyz, density, mu, q;
     std::vector<Block> blocks;

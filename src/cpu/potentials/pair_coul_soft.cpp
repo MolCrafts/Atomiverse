@@ -12,9 +12,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PairCoulSoft::PairCoulSoft(double cutoff, double sigma_c, double alpha, double p)
@@ -43,12 +41,12 @@ struct CoulSoftKernel
         double qi;
     };
 
-    bool singular_at_zero(int j) const { return law.offset == 0.0 && q[j] != 0.0; }
-    double cutoff_sq() const { return rc_sq; }
-    Row row(int i) const { return {static_cast<double>(q[i])}; }
-    bool skip(const Row& ri) const { return ri.qi == 0.0; }
+    [[nodiscard]] bool singular_at_zero(int j) const { return law.offset == 0.0 && q[j] != 0.0; }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] Row row(int i) const { return {static_cast<double>(q[i])}; }
+    [[nodiscard]] bool skip(const Row& ri) const { return ri.qi == 0.0; }
 
-    md::PairTermX operator()(const Row& ri, const md::PairSite& p, const md::PairChunk&) const
+    md::PairTermX operator()(const Row& ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
     {
         const double qj = q[p.j];
         if (qj == 0.0)
@@ -78,5 +76,4 @@ void PairCoulSoft::compute(const LaunchContext& ctx)
     dU_dlambda_ = sums.extra;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

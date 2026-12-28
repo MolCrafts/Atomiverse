@@ -71,11 +71,11 @@ class XcFunctional
   public:
     virtual ~XcFunctional() = default;
     /// @brief Required physical input channels. @return Ingredient set.
-    virtual XcIngredients ingredients() const noexcept = 0;
+    [[nodiscard]] virtual XcIngredients ingredients() const noexcept = 0;
     /// @brief Whether a spin/derivative request is implemented.
     /// @param spin Spin convention. @param order Derivative order.
     /// @return True only for implemented requests.
-    virtual bool supports(XcSpin spin, XcOrder order) const noexcept = 0;
+    [[nodiscard]] virtual bool supports(XcSpin spin, XcOrder order) const noexcept = 0;
 
     /// @brief Validate, evaluate one batch and reject incomplete/nonfinite outputs.
     /// @param in Physical input views; valid for this call only.

@@ -12,13 +12,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 class ExactJK;
 class OrbitalHessian;
@@ -34,7 +28,7 @@ struct CisDerivative
     RealMatrix transition; ///< Cv U Co^T for the unit-normalized root U.
 
     /// Extra coefficient of (ij|kl), averaged over all eight permutations.
-    double weight(const xt::xtensor<double, 2>& ground, int i, int j, int k, int l) const
+    [[nodiscard]] double weight(const xt::xtensor<double, 2>& ground, int i, int j, int k, int l) const
     {
         const auto& t = transition;
         const auto& d = relaxed;
@@ -54,7 +48,4 @@ struct CisDerivative
 std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK& jk, const SlaterDeterminant& det,
                                         int state);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

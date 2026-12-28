@@ -22,9 +22,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/vec3.h"
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 /// @brief Flat index for complex solid-harmonic coefficient (n, m).
@@ -80,19 +78,19 @@ class MultipoleExpansion
     MultipoleExpansion(int order, Vec3 center);
 
     /// @brief Truncation order p.
-    int order() const { return order_; }
+    [[nodiscard]] int order() const { return order_; }
 
     /// @brief Expansion centre.
-    const Vec3& center() const { return center_; }
+    [[nodiscard]] const Vec3& center() const { return center_; }
 
     /// @brief Mutable centre (tree rebuild / M2M destination).
     Vec3& center() { return center_; }
 
     /// @brief Coefficient array length (p+1)².
-    int ncoef() const { return solid_ncoef(order_); }
+    [[nodiscard]] int ncoef() const { return solid_ncoef(order_); }
 
     /// @brief Complex multipole coefficients M_n^m (layout #solid_index).
-    const std::vector<std::complex<AccReal>>& coeffs() const { return c_; }
+    [[nodiscard]] const std::vector<std::complex<AccReal>>& coeffs() const { return c_; }
     std::vector<std::complex<AccReal>>& coeffs() { return c_; }
 
     /// @brief Zero all coefficients (keep centre and order).
@@ -113,7 +111,7 @@ class MultipoleExpansion
     ///
     /// @param point Absolute evaluation point [length].
     /// @return Potential Φ [dimensionless; multiply by qqrd2e for eV].
-    AccReal evaluate(const Vec3& point) const;
+    [[nodiscard]] AccReal evaluate(const Vec3& point) const;
 
   private:
     int order_;
@@ -135,12 +133,12 @@ class LocalExpansion
     /// @throws std::invalid_argument if order < 0.
     LocalExpansion(int order, Vec3 center);
 
-    int order() const { return order_; }
-    const Vec3& center() const { return center_; }
+    [[nodiscard]] int order() const { return order_; }
+    [[nodiscard]] const Vec3& center() const { return center_; }
     Vec3& center() { return center_; }
-    int ncoef() const { return solid_ncoef(order_); }
+    [[nodiscard]] int ncoef() const { return solid_ncoef(order_); }
 
-    const std::vector<std::complex<AccReal>>& coeffs() const { return c_; }
+    [[nodiscard]] const std::vector<std::complex<AccReal>>& coeffs() const { return c_; }
     std::vector<std::complex<AccReal>>& coeffs() { return c_; }
 
     /// @brief Zero all coefficients.
@@ -152,7 +150,7 @@ class LocalExpansion
     ///
     /// @param point Absolute evaluation point [length].
     /// @return Potential Φ [dimensionless].
-    AccReal evaluate(const Vec3& point) const;
+    [[nodiscard]] AccReal evaluate(const Vec3& point) const;
 
   private:
     int order_;
@@ -160,5 +158,4 @@ class LocalExpansion
     std::vector<std::complex<AccReal>> c_;
 };
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

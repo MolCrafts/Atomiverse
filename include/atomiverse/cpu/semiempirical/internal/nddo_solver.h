@@ -15,11 +15,7 @@
 #include "atomiverse/cpu/semiempirical/nddo_matrix.h"
 // internal only
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 struct NDDOConfig
@@ -109,15 +105,15 @@ class NDDOSolver
 
     /// @brief Max absolute packed-density change of this iteration.
     /// @return |ΔP|, or +∞ before `scf_density`.
-    const double& density_residual() const { return scf_delta_; }
+    [[nodiscard]] const double& density_residual() const { return scf_delta_; }
 
     /// @brief Absolute total-energy change of this iteration [eV].
     /// @return |ΔE| [eV], or +∞ before `scf_check`.
-    const double& energy_residual() const { return scf_energy_delta_; }
+    [[nodiscard]] const double& energy_residual() const { return scf_energy_delta_; }
 
     /// @brief Max |F P - P F| of the last Fock build [eV]; the DIIS residual.
     /// @return Commutator norm, or +∞ before the first `scf_fock`.
-    double commutator_residual() const { return scf_commutator_; }
+    [[nodiscard]] double commutator_residual() const { return scf_commutator_; }
 
     /// @brief Mutable result of the SCF in progress or just finished.
     ATV::semiempirical::NDDOResult& result() { return result_; }
@@ -129,12 +125,12 @@ class NDDOSolver
     /// or a non-finite derivative.
     ATV::semiempirical::NDDOResult& compute_forces(cpu::Frame& frame);
 
-    const ATV::semiempirical::NDDOResult& last_result() const { return result_; }
-    const NDDOConfig& config() const { return config_; }
-    const NDDOSystem& system() const { return system_; }
-    const NDDOScfState& state() const { return state_; }
-    bool built() const noexcept { return built_; }
-    bool has_density() const noexcept { return has_density_; }
+    [[nodiscard]] const ATV::semiempirical::NDDOResult& last_result() const { return result_; }
+    [[nodiscard]] const NDDOConfig& config() const { return config_; }
+    [[nodiscard]] const NDDOSystem& system() const { return system_; }
+    [[nodiscard]] const NDDOScfState& state() const { return state_; }
+    [[nodiscard]] bool built() const noexcept { return built_; }
+    [[nodiscard]] bool has_density() const noexcept { return has_density_; }
 
   protected:
     void validate_supported_atoms_(const cpu::Frame& frame) const;
@@ -146,8 +142,8 @@ class NDDOSolver
         NDDOSystem pair;
         std::vector<double> forces;
     };
-    int force_thread_count_() const noexcept;
-    int dense_thread_count_() const noexcept;
+    [[nodiscard]] int force_thread_count_() const noexcept;
+    [[nodiscard]] int dense_thread_count_() const noexcept;
     /// F(P) of the current SCF density, from cached two-center blocks.
     void build_scf_focks_();
     double commutator_(const std::vector<double>& fock, const std::vector<double>& density, double* error);
@@ -158,7 +154,6 @@ class NDDOSolver
                                 const std::vector<double>& projector, NDDOSystem& pair,
                                 std::vector<double>& forces) const;
 
-  private:
     NDDOConfig config_;
     bool built_ = false;
     bool has_density_ = false;
@@ -205,6 +200,4 @@ class NDDOSolver
     int scf_iter_ = 0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

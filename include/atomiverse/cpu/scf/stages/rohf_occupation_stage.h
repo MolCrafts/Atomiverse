@@ -33,11 +33,11 @@ class RohfOccupationStage final : public Component
 
     /// @brief Identify the occupation step.
     /// @return Stage name.
-    std::string name() const override { return "scf_rohf_occupation"; }
+    [[nodiscard]] std::string name() const override { return "scf_rohf_occupation"; }
 
     /// @brief Reserve space for the non-core columns.
     /// @param ctx Driver build context.
-    void build(const BuildContext&) override
+    void build(const BuildContext& /*ctx*/) override
     {
         product_.resize(static_cast<size_t>(n_) * (n_ - beta_));
         scores_.resize(n_ - beta_);

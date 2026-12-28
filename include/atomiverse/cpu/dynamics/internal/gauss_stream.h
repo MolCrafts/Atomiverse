@@ -27,7 +27,7 @@ namespace ATV::cpu::md::internal
 /// the 12 existing Langevin tests.
 struct GaussStream
 {
-    std::uint64_t s;
+    std::uint64_t s{};
     bool has_cached = false;
     double cached = 0.0;
     std::uint64_t next_u64()

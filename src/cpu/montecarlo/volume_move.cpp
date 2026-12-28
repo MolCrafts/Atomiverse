@@ -11,11 +11,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 VolumeMove::VolumeMove(double dv_max) : dv_max_(dv_max)
@@ -68,6 +64,4 @@ void VolumeMove::launch(const cpu::LaunchContext& ctx)
     ctx.frame.box.scale_isotropic(s);
 }
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

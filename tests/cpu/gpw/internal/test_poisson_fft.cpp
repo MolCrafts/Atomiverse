@@ -42,7 +42,7 @@ struct Gvec
 };
 Gvec gvec(const UniformGrid& grid, const int k[3])
 {
-    Gvec out;
+    Gvec out{};
     out.g2 = 0.0;
     for (int d = 0; d < 3; ++d)
     {

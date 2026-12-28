@@ -11,11 +11,7 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Optional density-matrix initial guess.
@@ -47,6 +43,4 @@ inline void apply_homo_lumo_mixing(RealMatrix& C, int n_occ, int n, double theta
     }
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

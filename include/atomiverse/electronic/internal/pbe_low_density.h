@@ -25,7 +25,7 @@ namespace ATV::electronic::internal
 // phi is amplified by the minority derivative near full polarization.
 ATV_PBE_HD inline double endpoint_cbrt(double value)
 {
-    int exponent;
+    int exponent = 0;
     const double m = std::frexp(value, &exponent);
     double root = 0.784932344976639262 - 0.145263899385486377 * m;
     root = -1.83469277483613086 + root * m;

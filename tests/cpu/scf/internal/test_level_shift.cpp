@@ -30,7 +30,7 @@ struct LevelShiftFixture
     RealMatrix S;
     RealMatrix D_occ; ///< C_occ C_occᵀ over the lowest n_occ orbitals.
     xt::xtensor<double, 1> eps;
-    int n_occ;
+    int n_occ{};
 };
 
 LevelShiftFixture make_level_shift_fixture()

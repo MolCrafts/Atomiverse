@@ -33,7 +33,7 @@ struct DistanceConstraintParams
     /// @brief The native component: `Native(dt, tolerance, max_iter,
     ///        extra...)` with every rule applied.
     template <class Native, class... Extra>
-    Native component(Extra... extra) const
+    [[nodiscard]] Native component(Extra... extra) const
     {
         Native result(dt, tolerance, max_iter, extra...);
         for (auto [type, length] : bonds)
@@ -74,7 +74,7 @@ struct FixLincsParams : DistanceConstraintParams<DistanceConstraintAlgorithm::Li
             throw std::invalid_argument("LINCS: the expansion order must be >= 1");
     }
     template <class Native>
-    Native component() const
+    [[nodiscard]] Native component() const
     {
         return DistanceConstraintParams::component<Native>(order);
     }

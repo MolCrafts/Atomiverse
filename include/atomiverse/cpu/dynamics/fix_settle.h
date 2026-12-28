@@ -19,11 +19,7 @@
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief SETTLE: analytic rigid water constraint (one molecule or list).
@@ -67,7 +63,7 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
 {
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     /// @brief Update the timestep used for the displacement impulse.
     /// @param dt Positive finite time increment in run units.
     void set_timestep(double dt) override
@@ -89,24 +85,24 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
     /// @param tag_H2 Second hydrogen atom tag.
     void add_water(TagInt tag_O, TagInt tag_H1, TagInt tag_H2);
 
-    std::string name() const override { return "settle"; }
+    [[nodiscard]] std::string name() const override { return "settle"; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +200)};
     }
 
-    const ConstraintProvider* as_constraint() const override { return this; }
+    [[nodiscard]] const ConstraintProvider* as_constraint() const override { return this; }
 
     /// @brief SETTLE names its waters by **tag** and hangs them on no topology,
     /// so a rigid-water box can legitimately carry no bonds at all. The Frame
     /// tag index is what turns those tags into rows, every step, after the
     /// spatial sort has renumbered them.
-    bool requires_tag_index() const override { return true; }
+    [[nodiscard]] bool requires_tag_index() const override { return true; }
 
-    int n_constraints(const cpu::Context& /*ctx*/, const cpu::Frame& /*frame*/) const override
+    [[nodiscard]] int n_constraints(const cpu::Context& /*ctx*/, const cpu::Frame& /*frame*/) const override
     {
         return 3 * static_cast<int>(waters_.size());
     }
@@ -133,7 +129,7 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
 
     /// @brief Three doubles per atom (x/y/z [Å] or vx/vy/vz [Å/fs]).
     /// @return 3.
-    int comm_forward() const override { return 3; }
+    [[nodiscard]] int comm_forward() const override { return 3; }
 
     /// @brief Pack sendlist rows. XSHAKE adds the image's lattice translation
     ///        `H·pbc` [Å] (general triclinic cells); VP/V do not.
@@ -154,7 +150,7 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
   private:
     struct Water
     {
-        TagInt o, h1, h2;
+        TagInt o{}, h1{}, h2{};
         int io = -1, ih1 = -1, ih2 = -1;
     };
 
@@ -176,6 +172,4 @@ class FixSettle : public Constraint, public ConstraintProvider, public ForwardPa
     std::uint64_t rows_revision_ = 0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

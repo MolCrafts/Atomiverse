@@ -4,9 +4,7 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Temperature control (Nose–Hoover, Langevin, CSVR, …).
@@ -15,8 +13,7 @@ class Thermostat : public Component
   public:
     /// @brief Kind default: time is reported under Modify.
     /// @return `ProfileCategory::modify`.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -7,11 +7,7 @@
 #include "atomiverse/cpu/communication/gather_for_io.h"
 #include "atomiverse/cpu/record/xyz.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 FinalGeometry::FinalGeometry(std::string filename) : filename_(std::move(filename)) {}
@@ -45,6 +41,4 @@ void FinalGeometry::destroy(const cpu::DestroyContext& ctx)
     ++n_writes_;
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

@@ -9,13 +9,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace multiscale
-{
-namespace internal
+namespace ATV::cpu::multiscale::internal
 {
 
 QmMmVdw::QmMmVdw(std::vector<LJTypeCoeff> cross_lj, double cutoff) : cutoff_(cutoff), cutoff2_(cutoff * cutoff)
@@ -39,7 +33,7 @@ QmMmVdw::QmMmVdw(std::vector<LJTypeCoeff> cross_lj, double cutoff) : cutoff_(cut
         for (auto jt = std::next(it); jt != diag.end(); ++jt)
         {
             const auto k = key_(it->first, jt->first);
-            if (table_.count(k))
+            if (table_.contains(k))
                 continue;
             PairParam p;
             p.eps = std::sqrt(it->second.epsilon * jt->second.epsilon);
@@ -74,7 +68,7 @@ double QmMmVdw::launch(Frame& frame, const std::vector<int>& qm_rows, bool force
 std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& qm_rows, bool forces_requested,
                                          double coulomb) const
 {
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     if (qm_rows.empty() || n == 0)
         return {};
 
@@ -112,7 +106,7 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& q
                 correction += std::abs(sum) >= std::abs(term) ? (sum - next) + term : (term - next) + sum;
                 sum = next;
             }
-            double value() const { return sum + correction; }
+            [[nodiscard]] double value() const { return sum + correction; }
         } qx, qy, qz;
         // Visit contiguous MM intervals between successive QM rows.
         int j = 0;
@@ -174,7 +168,4 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& q
     return {lj, electrostatic};
 }
 
-} // namespace internal
-} // namespace multiscale
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::multiscale::internal

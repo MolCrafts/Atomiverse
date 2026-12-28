@@ -8,9 +8,7 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Per-type K(θ−θ₀)² + Kub(rᵢₖ−r₀)² on Frame angles.
@@ -28,19 +26,19 @@ class AngleCharmm : public Potential
     AngleCharmm(std::vector<double> K, std::vector<double> theta0, std::vector<double> Kub, std::vector<double> r0);
     /// @brief Read the per-type bend stiffnesses.
     /// @return Coefficients in energy/rad².
-    const std::vector<double>& K() const { return K_; }
+    [[nodiscard]] const std::vector<double>& K() const { return K_; }
     /// @brief Read the per-type equilibrium angles.
     /// @return Coefficients in radians.
-    const std::vector<double>& theta0() const { return theta0_; }
+    [[nodiscard]] const std::vector<double>& theta0() const { return theta0_; }
     /// @brief Read the per-type endpoint stiffnesses.
     /// @return Coefficients in energy/length².
-    const std::vector<double>& Kub() const { return Kub_; }
+    [[nodiscard]] const std::vector<double>& Kub() const { return Kub_; }
     /// @brief Read the per-type endpoint distances.
     /// @return Coefficients in length units.
-    const std::vector<double>& r0() const { return r0_; }
+    [[nodiscard]] const std::vector<double>& r0() const { return r0_; }
     /// @brief Identify the component.
     /// @return Style name.
-    std::string name() const override { return "charmm_angle"; }
+    [[nodiscard]] std::string name() const override { return "charmm_angle"; }
 
     /// @brief Reserve tuples and force buffers.
     /// @param ctx Build context.
@@ -51,13 +49,13 @@ class AngleCharmm : public Potential
 
     /// @brief Report angle work as bonded interactions.
     /// @return The bonded profiling category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Select the angle level for rRESPA.
     /// @return The angle force term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
     /// @brief Both springs depend only on geometry.
     /// @return True for every trial.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
     /// @brief Accumulate bend and endpoint spring contributions.
     /// @param ctx Launch context.
@@ -72,5 +70,4 @@ class AngleCharmm : public Potential
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -10,9 +10,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/communication/gather_for_io.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 XyzRecorder::XyzRecorder(std::string filename, int freq)
@@ -89,5 +87,4 @@ void XyzRecorder::write_(const cpu::LaunchContext& ctx, BigInt step)
     ++n_written_;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

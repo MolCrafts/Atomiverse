@@ -15,14 +15,7 @@
 #include "atomiverse/cpu/gpw/internal/xc_grid.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 /// @brief RKS fine-grid KS result (one V_eff).
@@ -80,7 +73,4 @@ KsGridUks ks_grid_build_uks(const UniformGrid& grid, const std::vector<double>& 
                             const std::vector<double>& n_ion, const std::vector<double>& v_locsr, xc::XCType xc,
                             bool nonperiodic, bool vdw_df, bool vdw_df2, bool rvv10);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

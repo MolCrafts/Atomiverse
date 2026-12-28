@@ -14,11 +14,7 @@
 
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle, const xt::xtensor<double, 1>& eps,
@@ -148,6 +144,4 @@ CCSDSolution spin_orbital_solution(const CcsdSpatialCycle& cycle, const xt::xten
     return sol;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -13,9 +13,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/recorder.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 void AsyncConsumer::build(const BuildContext& ctx)
@@ -89,5 +87,4 @@ void AsyncConsumer::destroy(const DestroyContext& /*ctx*/)
 
 void AsyncConsumer::consume_capture(const CaptureTicket& ticket) { on_snapshot(buffer_->view(ticket)); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

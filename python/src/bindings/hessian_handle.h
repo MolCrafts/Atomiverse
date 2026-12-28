@@ -77,7 +77,7 @@ struct HessianHandle
         return result;
     }
 
-    cpu::vib::HessianResult last_result() const
+    [[nodiscard]] cpu::vib::HessianResult last_result() const
     {
         if (!ran_)
             throw std::runtime_error("last_result(): no vibrational analysis has run yet on this "

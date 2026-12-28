@@ -44,7 +44,7 @@ TEST(PairLoop, RunRequiresOptInForCoincidentSitesWithoutList)
     struct Soft : decltype(radial)
     {
         bool hard;
-        bool singular_at_zero(int) const { return hard; }
+        [[nodiscard]] bool singular_at_zero(int /*unused*/) const { return hard; }
     };
     const cpu::LaunchContext launch{ctx, frame, 0, 0};
     EXPECT_DOUBLE_EQ(loop.run(launch, radial, "radial").energy, 0);

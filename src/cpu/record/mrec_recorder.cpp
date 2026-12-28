@@ -15,9 +15,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/communication/gather_for_io.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 MrecRecorder::MrecRecorder(std::string filename, int freq, std::uint64_t flush_every, bool durable)
@@ -135,5 +133,4 @@ void MrecRecorder::destroy(const cpu::DestroyContext& ctx)
     }
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -31,13 +31,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Wolfsberg-Helmholz constant K in F_μν = ½K(H_μμ+H_νν)S_μν
@@ -123,7 +117,4 @@ class HueckelGuess
     RealMatrix F;
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

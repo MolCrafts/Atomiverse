@@ -29,11 +29,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace xc
+namespace ATV::cpu::xc
 {
 
 // ── Constants ────────────────────────────────────────────────────────────
@@ -492,6 +488,4 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa, double sigma_a
     vsigma_bb = tvsigma2;
 }
 
-} // namespace xc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::xc

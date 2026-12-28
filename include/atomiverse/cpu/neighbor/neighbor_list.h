@@ -51,11 +51,7 @@
 #include "atomiverse/cpu/neighbor/cell_list.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Neighbor list component -- builds and maintains spatial index.
@@ -75,8 +71,8 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
   public:
     /// @brief Neighbor-list builds report under Neigh.
     /// @return `ProfileCategory::neigh`.
-    ProfileCategory profile_category() const override { return ProfileCategory::neigh; }
-    Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::neigh; }
+    [[nodiscard]] Role role() const override { return role_bit(RoleFlag::FrameImmutable); }
 
     /// @param cutoff Interaction cutoff [Angstrom].
     /// @param skin Verlet skin width [length]. Negative = the default of the
@@ -113,12 +109,12 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
         return std::move(*this);
     }
 
-    std::string name() const override { return "neighbor_list"; }
-    bool verlet_engine() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "neighbor_list"; }
+    [[nodiscard]] bool verlet_engine() const override { return true; }
 
     /// @brief Supply side of the neighbor contract — the driver
     /// infrastructure scan probes this typed accessor, not `name()`.
-    const cpu::NeighborProvider* as_neighbor_provider() const override { return this; }
+    [[nodiscard]] const cpu::NeighborProvider* as_neighbor_provider() const override { return this; }
 
     /// @brief Mutable supply side, for a driver that configures the list.
     cpu::NeighborProvider* neighbor_provider() override { return this; }
@@ -130,7 +126,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     /// the whole skin band rather than the interaction cutoff alone (see
     /// `NeighborProvider::neighbor_reach`).
     /// @return Enumeration radius [Angstrom].
-    AccReal supported_cutoff() const override { return cutoff_; }
+    [[nodiscard]] AccReal supported_cutoff() const override { return cutoff_; }
 
     void apply_default_skin(double skin) override
     {
@@ -138,7 +134,7 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
             strategy_.set_skin(skin);
     }
 
-    AccReal neighbor_reach() const override { return static_cast<AccReal>(cutoff_ + strategy_.skin()); }
+    [[nodiscard]] AccReal neighbor_reach() const override { return static_cast<AccReal>(cutoff_ + strategy_.skin()); }
 
     void activate(cpu::Context& rt) override
     {
@@ -257,33 +253,33 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     }
 
     /// @brief Completed enumerations since lifecycle build (including setup launch).
-    int n_rebuilds() const { return n_rebuilds_; }
+    [[nodiscard]] int n_rebuilds() const { return n_rebuilds_; }
 
     /// @brief Displacement-check flag.
-    bool check() const { return check_; }
+    [[nodiscard]] bool check() const { return check_; }
 
     /// @brief Verlet skin width [length] (a negative input resolves to the run
     /// style's default when the driver builds). Surfaced for the MD/Evaluate
     /// auto-injection path that extends the halo cutoff by the skin to keep
     /// ghosts stable across full-rebuild boundaries.
-    double skin() const { return strategy_.skin(); }
+    [[nodiscard]] double skin() const { return strategy_.skin(); }
 
     /// @brief Access the current pair list (read-only).
-    const PairList& pairs() const { return pairs_; }
+    [[nodiscard]] const PairList& pairs() const { return pairs_; }
 
     /// @brief Access the underlying strategy.
     const Strategy& strategy() const { return strategy_; }
 
     /// @brief Resident heap bytes: the CSR neighbor list + the spatial index.
     /// Classified under the "Neighbor" category by the driver memory summary.
-    std::size_t memory_bytes() const override
+    [[nodiscard]] std::size_t memory_bytes() const override
     {
         return pairs_.bytes() + full_pairs_.bytes() + strategy_.bytes() + saved_positions_.capacity() * sizeof(Vec3);
     }
 
   private:
     /// Reuse one spatial index for the independently requested counting modes.
-    void refresh_(const cpu::Context&, cpu::Frame& f, int n_active)
+    void refresh_(const cpu::Context& /*unused*/, cpu::Frame& f, int n_active)
     {
         const int n_local = f.nlocal();
         if (want_full_)
@@ -359,6 +355,4 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
     std::uint64_t last_halo_generation_ = 0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

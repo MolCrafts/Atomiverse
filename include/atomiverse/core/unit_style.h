@@ -33,7 +33,7 @@ inline constexpr std::array<const char*, kStyleCount> kStyleNames = {"lj",  "rea
 
 /// @brief Style named `name`.
 /// @throws std::invalid_argument on an unknown name.
-[[nodiscard]] inline constexpr Style parse_style(std::string_view name)
+[[nodiscard]] constexpr Style parse_style(std::string_view name)
 {
     for (int i = 0; i < kStyleCount; ++i)
         if (name == kStyleNames[i])

@@ -151,7 +151,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
     // with the shared final-solve margin (convergence.h).
     DavidsonSolver davidson(bands, final_band_solve_target(target, !spin && !smear), kFinalSolveSweeps, spin && smear);
     DensityBuilder density;
-    std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, AccReal(0));
+    std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, static_cast<AccReal>(0));
     std::exception_ptr failure;
     try
     {
@@ -190,7 +190,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
                 block.k_weight = mesh.kg.weights[ik];
                 if (!smear && occupied[s] == 0)
                 {
-                    block.coefficients = xt::zeros<Complex>({std::size_t(0), mesh.gv_k[ik].g.size()});
+                    block.coefficients = xt::zeros<Complex>({static_cast<std::size_t>(0), mesh.gv_k[ik].g.size()});
                     result.local_blocks.push_back(std::move(block));
                     continue;
                 }
@@ -237,7 +237,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
                         norm2 += std::norm(hpsi[g] - block.epsilon_ha[b] * c[g]);
                         coefficient_norm2 += std::norm(c[g]);
                     }
-                    if (!std::isfinite(coefficient_norm2) || std::abs(coefficient_norm2 - AccReal(1)) > AccReal(1e-8))
+                    if (!std::isfinite(coefficient_norm2) ||
+                        std::abs(coefficient_norm2 - static_cast<AccReal>(1)) > static_cast<AccReal>(1e-8))
                         throw std::runtime_error("PW final bands: orbital normalization incomplete");
                     if (!std::isfinite(norm2))
                         throw std::runtime_error("PW final bands: nonfinite orbital residual");
@@ -274,8 +275,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
                 std::fill_n(weights.begin() + (s * nk + ik) * bands, bands, mesh.kg.weights[ik]);
         const AccReal width = method.degauss * rounded_units::rydberg_to_hartree;
         const AccReal degeneracy = spin ? 1 : 2;
-        result.auxiliary_mu_ha = electronic::find_fermi_level(spectrum, weights, AccReal(ions.n_elec), width,
-                                                              method.smearing, method.mp_order, degeneracy);
+        result.auxiliary_mu_ha = electronic::find_fermi_level(spectrum, weights, static_cast<AccReal>(ions.n_elec),
+                                                              width, method.smearing, method.mp_order, degeneracy);
         if (!spin && method.smearing == electronic::Smearing::fermi_dirac)
             result.auxiliary_mu_ha =
                 RestrictedBands::refine_mu(spectrum, weights, ions.n_elec, width, result.auxiliary_mu_ha);

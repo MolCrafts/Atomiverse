@@ -55,7 +55,7 @@ void PairMieCut::compute(const LaunchContext& ctx)
         throw std::runtime_error("mie/cut requires a NeighborList covering every pair cutoff");
     const auto view = special_.rows(f, *list);
     using Entry = potentials::internal::MieCutTable::Entry;
-    auto walk = [&]<bool LJ>() {
+    auto walk = [&]<bool LJ> {
         struct Kernel
         {
             const Entry* table;
@@ -63,10 +63,10 @@ void PairMieCut::compute(const LaunchContext& ctx)
             const int* type;
             double outer;
             const double* scales;
-            double cutoff_sq() const { return outer; }
-            const Entry* row(int i) const { return type ? table + width * type[i] : table; }
+            [[nodiscard]] double cutoff_sq() const { return outer; }
+            [[nodiscard]] const Entry* row(int i) const { return type ? table + width * type[i] : table; }
             const Entry& coeff(const Entry* row, int j) const { return row[type ? type[j] : 0]; }
-            bool singular_at_zero(int i, int j) const { return coeff(row(i), j).interacting; }
+            [[nodiscard]] bool singular_at_zero(int i, int j) const { return coeff(row(i), j).interacting; }
             void prepare(const Entry* row, const double* r2, const int* j, int count, md::PairChunk& c) const
                 requires(!LJ)
             {

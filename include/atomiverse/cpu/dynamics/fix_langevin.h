@@ -14,11 +14,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Schneider-Stoll Langevin thermostat applied as an additive force.
@@ -67,7 +63,7 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer
 {
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double dt) override
     {
         ATV::md::internal::validate_langevin_timestep(dt);
@@ -107,21 +103,21 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer
     /// step uses its end temperature, including the final ramp endpoint.
     /// @return Live thermostat setpoint [temperature] — for diagnostics / observers.
     ///         Equals `T_start` until the first `launch()` of a ramped run.
-    double T_target() const noexcept { return T_live_; }
+    [[nodiscard]] double T_target() const noexcept { return T_live_; }
 
-    std::string name() const override { return "fix_langevin"; }
+    [[nodiscard]] std::string name() const override { return "fix_langevin"; }
     /* role via Thermostat base */
     /// @brief Apply setup and production forces on the outermost level.
-    bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
     /// @brief Writes drag + random forces; the Thermostat kind stays
     ///        energy/force-false so only this concrete overrides.
-    bool provides_force() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
     /// @brief Langevin's role is Thermostat, but it functionally writes
     /// drag + random forces into fx/fy/fz — so it advertises
     /// `provides_force()`. This lets a pure Langevin run (no LJ / bonded
     /// evaluator) satisfy `cpu::md::MD::validate_components()`'s "something
     /// writes forces" contract.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +500)};
     }
@@ -138,6 +134,4 @@ class FixLangevin : public cpu::Thermostat, public cpu::TimestepConsumer
     double T_live_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

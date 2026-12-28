@@ -10,13 +10,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 void add_dispersion_forces(const Frame& frame, bool d4, GradientResult& gr)
@@ -35,7 +29,4 @@ void add_dispersion_forces(const Frame& frame, bool d4, GradientResult& gr)
                                               units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

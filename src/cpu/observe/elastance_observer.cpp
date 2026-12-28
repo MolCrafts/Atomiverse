@@ -1,18 +1,15 @@
 /// @file cpu/observe/elastance_observer.cpp
 #include "atomiverse/cpu/observe/elastance_observer.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 
 #include <algorithm>
 #include <limits>
 
-extern "C" void dsyev_(const char*, const char*, const int*, double*, const int*, double*, double*, const int*, int*);
-
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
-void ElastanceObserver::build(const BuildContext&)
+void ElastanceObserver::build(const BuildContext& /*ctx*/)
 {
     const int n = conp_->n_electrode();
     if (!conp_->matrix_ready_ || n < 1 || n > std::numeric_limits<int>::max() / 3)
@@ -24,7 +21,7 @@ void ElastanceObserver::build(const BuildContext&)
     generation_ = 0;
 }
 
-void ElastanceObserver::launch(const LaunchContext&)
+void ElastanceObserver::launch(const LaunchContext& /*ctx*/)
 {
     if (generation_ != conp_->matrix_generation_)
     {
@@ -57,5 +54,4 @@ void ElastanceObserver::launch(const LaunchContext&)
     last_C_ = conp_->capacitance();
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

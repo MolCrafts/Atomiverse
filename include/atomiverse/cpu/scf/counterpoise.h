@@ -35,11 +35,7 @@
 
 #include "atomiverse/cpu/frame/group_mask.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Boys–Bernardi counterpoise energies [Hartree].
@@ -191,6 +187,4 @@ class Counterpoise
     }
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

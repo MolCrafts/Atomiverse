@@ -12,9 +12,7 @@
 #include "atomiverse/cpu/potentials/gaussian_charge.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PairGaussianCoul::PairGaussianCoul(double cutoff, std::vector<double> eta_by_type, bool include_self)
@@ -54,9 +52,12 @@ void PairGaussianCoul::compute(const LaunchContext& ctx)
         {
             double qi, ei;
         };
-        double cutoff_sq() const { return rc_sq; }
-        Row row(int i) const { return {static_cast<double>(q[i]), self->eta_of(static_cast<int>(type[i]))}; }
-        md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk&) const
+        [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+        [[nodiscard]] Row row(int i) const
+        {
+            return {static_cast<double>(q[i]), self->eta_of(static_cast<int>(type[i]))};
+        }
+        md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {
             const int j = p.j;
             const double r = std::sqrt(p.r2);
@@ -92,5 +93,4 @@ void PairGaussianCoul::compute(const LaunchContext& ctx)
         sums.virial.flush_to(f.meta.get(kStress));
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

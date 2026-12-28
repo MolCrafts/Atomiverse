@@ -10,13 +10,7 @@
 
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 void ShellSpin::append(int z, int nao, const std::vector<basis_data::DftbSpinConstant>& table)
@@ -24,7 +18,7 @@ void ShellSpin::append(int z, int nao, const std::vector<basis_data::DftbSpinCon
     const auto row = std::find_if(table.begin(), table.end(), [z](const auto& r) { return r.z == z; });
     if (row == table.end() || (nao != 1 && nao != 4) || row->n_shell != (nao == 1 ? 1 : 2))
         throw std::invalid_argument("DFTB2: supply spin_w_ha for all active shells of Z=" + std::to_string(z));
-    std::array<double, 4> block;
+    std::array<double, 4> block{};
     int count = 0;
     for (int i = 0; i < row->n_shell; ++i)
         for (int j = 0; j < row->n_shell; ++j)
@@ -86,7 +80,4 @@ void collapse_spin_w_ev(const std::vector<basis_data::DftbSpinConstant>& spin_w_
     }
 }
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

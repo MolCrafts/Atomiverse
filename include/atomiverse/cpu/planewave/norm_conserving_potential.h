@@ -20,12 +20,13 @@ class GthPseudopotential final : public ::ATV::electronic::NormConservingPotenti
     /// @brief Use an explicitly supplied analytic GTH parameterization.
     explicit GthPseudopotential(gpw::GthPotential potential);
     ~GthPseudopotential() override;
-    int atomic_number() const noexcept override;
-    int valence() const noexcept override;
-    ::ATV::electronic::NcProjectorSetView projectors() const override;
+    [[nodiscard]] int atomic_number() const noexcept override;
+    [[nodiscard]] int valence() const noexcept override;
+    [[nodiscard]] ::ATV::electronic::NcProjectorSetView projectors() const override;
 
   protected:
-    void evaluate_local(std::span<const AccReal>, std::span<AccReal>, std::span<AccReal>) const override;
+    void evaluate_local(std::span<const AccReal> /*radius*/, std::span<AccReal> /*value*/,
+                        std::span<AccReal> /*derivative*/) const override;
 
   private:
     struct Data;
@@ -39,12 +40,13 @@ class UpfPseudopotential final : public ::ATV::electronic::NormConservingPotenti
     /// @brief Load a declared NC UPF, fixing element and Ha units at admission.
     explicit UpfPseudopotential(const std::string& path);
     ~UpfPseudopotential() override;
-    int atomic_number() const noexcept override;
-    int valence() const noexcept override;
-    ::ATV::electronic::NcProjectorSetView projectors() const override;
+    [[nodiscard]] int atomic_number() const noexcept override;
+    [[nodiscard]] int valence() const noexcept override;
+    [[nodiscard]] ::ATV::electronic::NcProjectorSetView projectors() const override;
 
   protected:
-    void evaluate_local(std::span<const AccReal>, std::span<AccReal>, std::span<AccReal>) const override;
+    void evaluate_local(std::span<const AccReal> /*radius*/, std::span<AccReal> /*value*/,
+                        std::span<AccReal> /*derivative*/) const override;
 
   private:
     struct Data;

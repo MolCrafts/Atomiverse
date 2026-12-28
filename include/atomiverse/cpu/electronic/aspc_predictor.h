@@ -57,11 +57,7 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 /// @brief Kolafa's ASPC predictor weights for `n_vectors` stored snapshots.
@@ -143,11 +139,11 @@ class ASPCPredictor
 
     /// @brief Number of history points currently stored.
     /// @return Count of stored density matrices, 0 … K+2.
-    int history_size() const { return static_cast<int>(history_.size()); }
+    [[nodiscard]] int history_size() const { return static_cast<int>(history_.size()); }
 
     /// @brief Extrapolation order K.
     /// @return ASPC order (dimensionless, ≥ 0).
-    int order() const { return K_; }
+    [[nodiscard]] int order() const { return K_; }
 
   private:
     int K_;                                      ///< Extrapolation order.
@@ -206,11 +202,11 @@ class ASPCPredictorCplx
 
     /// @brief Number of stored densities.
     /// @return History length, 0 … K+2.
-    int history_size() const { return static_cast<int>(history_.size()); }
+    [[nodiscard]] int history_size() const { return static_cast<int>(history_.size()); }
 
     /// @brief Extrapolation order K.
     /// @return ASPC order (dimensionless, ≥ 0).
-    int order() const { return K_; }
+    [[nodiscard]] int order() const { return K_; }
 
   private:
     int K_;
@@ -220,6 +216,4 @@ class ASPCPredictorCplx
     void compute_coefficients();
 };
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

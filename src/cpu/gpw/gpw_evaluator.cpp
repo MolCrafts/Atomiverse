@@ -24,11 +24,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -400,7 +396,7 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
     // Multi-k RKS: one CpmdCplx per sampled k (occ=2). Multi-k UKS: one
     // CpmdCplx per (k, spin), occ=1 each (β set empty when n_beta == 0).
     const bool cpmd_uks_k = (method_.n_alpha + method_.n_beta > 0);
-    const bool cpmd_multi_k = !cpmd_k_.empty() && cpmd_k_[0].ready() && [&]() {
+    const bool cpmd_multi_k = !cpmd_k_.empty() && cpmd_k_[0].ready() && [&] {
         for (const auto& ch : cpmd_k_)
             if (!ch.ready())
                 return false;
@@ -438,7 +434,7 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         using Cplx = std::complex<double>;
         const int nk = static_cast<int>(cp_k.size());
         const bool have_beta_k = cpmd_uks_k && !cp_k_beta.empty();
-        auto fixed_density_eval_k = [&]() {
+        auto fixed_density_eval_k = [&] {
             cpmd_guess_p_k_.resize(static_cast<std::size_t>(nk));
             if (cpmd_uks_k)
                 cpmd_guess_p_k_beta_.resize(static_cast<std::size_t>(nk));
@@ -1295,7 +1291,7 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
     // assembly. No iterative SCF (iters = 0). The cold seed falls through
     // to the SCF-XL path below (its first advance seeds each per-k history
     // with P_k^σ_scf).
-    const bool lin_k_ready = [&]() {
+    const bool lin_k_ready = [&] {
         if (!xl_bomd_linearized || xl_k_.empty())
             return false;
         for (const auto& x : xl_k_)
@@ -1764,6 +1760,4 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

@@ -7,13 +7,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 struct PWStrainReference;
@@ -59,7 +53,4 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& 
 /// @param h Dimensionless strain step (default 2e-3).
 std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame, const PW& method, double h = 2e-3);
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

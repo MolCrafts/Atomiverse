@@ -20,7 +20,7 @@ struct RattleBond
 
     // Keep sequential position impulses for a three-arm star, since
     // moving the center changes every arm.
-    ATV_RATTLE_HD bool forms_star(RattleBond b, RattleBond c) const
+    [[nodiscard]] ATV_RATTLE_HD bool forms_star(RattleBond b, RattleBond c) const
     {
         const auto center = [&](int k) { return (b.i == k || b.j == k) && (c.i == k || c.j == k); };
         return center(i) || center(j);
@@ -28,7 +28,7 @@ struct RattleBond
 
     // Signed inverse mass of the shared endpoint, zero for disjoint rows.
     template <class T>
-    ATV_RATTLE_HD T shared_mass(RattleBond b, T imi, T imj) const
+    [[nodiscard]] ATV_RATTLE_HD T shared_mass(RattleBond b, T imi, T imj) const
     {
         return imi * ((i == b.i) - (i == b.j)) + imj * ((j == b.j) - (j == b.i));
     }

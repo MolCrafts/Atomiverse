@@ -9,11 +9,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Diagonal-cell steepest-descent Optimizer (anisotropic skeleton).
@@ -44,12 +40,12 @@ class AnisotropicCellRelax : public Optimizer
     AnisotropicCellRelax() = default;
     explicit AnisotropicCellRelax(double P_target_ev_a3, double alpha = 0.05);
 
-    std::string name() const override { return "anisotropic_cell_relax"; }
+    [[nodiscard]] std::string name() const override { return "anisotropic_cell_relax"; }
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
@@ -59,8 +55,8 @@ class AnisotropicCellRelax : public Optimizer
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    double pressure_residual() const { return p_residual_; }
-    double pressure() const { return pressure_; }
+    [[nodiscard]] double pressure_residual() const { return p_residual_; }
+    [[nodiscard]] double pressure() const { return pressure_; }
 
   private:
     double pressure_ = 0;
@@ -72,6 +68,4 @@ class AnisotropicCellRelax : public Optimizer
     bool has_prev_ = false;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

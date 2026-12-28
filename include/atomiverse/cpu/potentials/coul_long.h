@@ -28,9 +28,7 @@
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Real-space screened Coulomb force/energy (Ewald/PME real part).
@@ -68,7 +66,7 @@ class CoulLong : public cpu::Potential,
     const LongRangeParticipant* as_long_range_participant() const override { return this; }
     LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::RealSpace, alpha_, cutoff_, AccReal(0)};
+        return {LongRangeRole::RealSpace, alpha_, cutoff_, static_cast<AccReal>(0)};
     }
 
     CurvatureSource* as_curvature_source() override { return this; }
@@ -100,5 +98,4 @@ class CoulLong : public cpu::Potential,
     md::CurvatureLoop curvature_; ///< its curvature twin (`add_curvature`)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

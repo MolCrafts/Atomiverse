@@ -16,13 +16,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
-{
-namespace mpi
+namespace ATV::cpu::md::mpi
 {
 
 #ifdef ATV_HAS_MPI
@@ -97,7 +91,4 @@ void Reduce::launch(const cpu::LaunchContext& /*ctx*/) {}
 
 #endif // ATV_HAS_MPI
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md::mpi

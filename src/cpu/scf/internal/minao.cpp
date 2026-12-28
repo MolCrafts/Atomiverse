@@ -28,11 +28,7 @@
 #include "atomiverse/cpu/scf/minao_data.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace
@@ -42,11 +38,11 @@ namespace
 struct MinaoAO
 {
     std::vector<double> data; // [n_prim alpha] + [n_prim coeff (normalized)]
-    native::Shell shell;
-    double occupation;
+    native::Shell shell{};
+    double occupation{};
 };
 
-static void build_minao_ao_list(const internal::IntegralView& integrals, std::vector<MinaoAO>& out)
+void build_minao_ao_list(const internal::IntegralView& integrals, std::vector<MinaoAO>& out)
 {
     out.clear();
     for (const auto& atom : integrals.atoms)
@@ -80,7 +76,7 @@ static void build_minao_ao_list(const internal::IntegralView& integrals, std::ve
 
                 // Renormalize the contracted function: <phi|phi>=1.
                 // We build a temporary Shell, compute overlap, divide coeffs by sqrt.
-                native::Shell probe;
+                native::Shell probe{};
                 probe.n_prim = np;
                 probe.alpha = base.data();
                 probe.coeff = base.data() + np;
@@ -204,6 +200,4 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals)
     return P;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

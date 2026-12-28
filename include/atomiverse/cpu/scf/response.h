@@ -15,11 +15,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 struct SCFInitialGuess;
@@ -71,7 +67,7 @@ class Polarizability
     /// @brief Static polarizability of the most recent SCF.
     /// @return Dense symmetric 3×3 tensor [a.u.], row = dipole axis,
     ///         column = field axis.
-    xt::xtensor<double, 2> run() const;
+    [[nodiscard]] xt::xtensor<double, 2> run() const;
 
   private:
     Method* mf_ = nullptr;
@@ -122,12 +118,10 @@ class Stability
     /// @return Eigenvalues [Hartree], stability flags, and `rotated_C`.
     /// @throws std::runtime_error when called before `mf.calc_energy`, or
     ///         std::invalid_argument when the system has no virtual orbitals.
-    StabilityResult run() const;
+    [[nodiscard]] StabilityResult run() const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

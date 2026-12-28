@@ -17,9 +17,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/column.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 using TagIndex = std::unordered_map<TagInt, int>;
@@ -52,15 +50,15 @@ class MetaRef
                                      "after a structural mutation");
     }
 
-    bool stale() const noexcept { return generation_ != nullptr && *generation_ != captured_; }
+    [[nodiscard]] bool stale() const noexcept { return generation_ != nullptr && *generation_ != captured_; }
 
-    T& get() const
+    [[nodiscard]] T& get() const
     {
         validate();
         return *ptr_;
     }
 
-    T* data() const
+    [[nodiscard]] T* data() const
     {
         validate();
         return ptr_;
@@ -147,7 +145,7 @@ class MetaMap
     }
 
     template <typename T>
-    MetaRef<const T> ref(MetaKey<T> key) const
+    [[nodiscard]] MetaRef<const T> ref(MetaKey<T> key) const
     {
         auto it = entries_.find(key.key);
         if (it == entries_.end())
@@ -165,7 +163,7 @@ class MetaMap
     }
 
     template <typename T>
-    const T& get(MetaKey<T> key) const
+    [[nodiscard]] const T& get(MetaKey<T> key) const
     {
         return ref(key).get();
     }
@@ -189,16 +187,19 @@ class MetaMap
         }
     }
 
-    bool contains(std::string_view key) const noexcept { return entries_.find(key) != entries_.end(); }
+    [[nodiscard]] bool contains(std::string_view key) const noexcept { return entries_.contains(key); }
 
-    const Storage& entries() const noexcept { return entries_; }
-    std::uint64_t generation() const noexcept { return generation_; }
-    const std::shared_ptr<ResolutionState>& resolution_state() const noexcept { return resolution_state_; }
+    [[nodiscard]] const Storage& entries() const noexcept { return entries_; }
+    [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
+    [[nodiscard]] const std::shared_ptr<ResolutionState>& resolution_state() const noexcept
+    {
+        return resolution_state_;
+    }
 
     /// Deterministic key-ordered serializable plan. Backend-local counts,
     /// strides, capacity and tag index are excluded by construction.
-    std::vector<SerializableMetaRef> serializable_entries() const;
-    std::uint64_t serializable_fingerprint() const;
+    [[nodiscard]] std::vector<SerializableMetaRef> serializable_entries() const;
+    [[nodiscard]] std::uint64_t serializable_fingerprint() const;
 
     /// Copy the exact serializable schema/value set while retaining every
     /// destination-local entry. Existing serializable destination keys must
@@ -229,5 +230,4 @@ class MetaMap
     std::shared_ptr<ResolutionState> resolution_state_ = std::make_shared<ResolutionState>();
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

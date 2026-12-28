@@ -15,9 +15,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 SWPotential::SWPotential(molrs::Element element, std::string_view name)
@@ -28,7 +26,7 @@ SWPotential::SWPotential(molrs::Element element, std::string_view name)
                             "' for Z=" + std::to_string(static_cast<int>(element)));
 }
 
-StillingerWeber::StillingerWeber(SWPotential, bool threebody)
+StillingerWeber::StillingerWeber(SWPotential /*unused*/, bool threebody)
     : table_(&potentials::internal::sw_si), threebody_(threebody)
 {
 }
@@ -66,7 +64,7 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
                 throw std::invalid_argument("StillingerWeber: set kAtom_atomic_number to 31 (Ga) or 7 "
                                             "(N)");
     }
-    const auto index = [species](int i) { return int(species && species[i] == 7); };
+    const auto index = [species](int i) { return static_cast<int>(species && species[i] == 7); };
     struct Leg
     {
         int atom, type;
@@ -159,7 +157,7 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
                         continue;
                     }
 
-                    double derivative;
+                    double derivative = 0.0;
                     e_total += pair.two_body(r, derivatives ? &derivative : nullptr);
                     if (!derivatives)
                         continue;
@@ -209,7 +207,7 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
                             const int k = b.atom;
                             const double bx = b.x, by = b.y, bz = b.z;
                             const auto& angle = angles[a.type][b.type];
-                            potentials::internal::SWAngle::Coefficients coeff;
+                            potentials::internal::SWAngle::Coefficients coeff{};
                             e_total += angle.three_body(ax * bx + ay * by + az * bz, a.leg, b.leg,
                                                         derivatives ? &coeff : nullptr);
                             if (!derivatives)
@@ -276,5 +274,4 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
         forces.virial().flush_to(f.meta.get(kStress));
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

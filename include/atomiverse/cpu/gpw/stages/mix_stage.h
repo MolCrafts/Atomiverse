@@ -10,11 +10,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Mix stage for the GPW Driver loop (path-local Op).
@@ -34,11 +30,11 @@ class MixStage : public cpu::Component
 
     /// @brief Component name.
     /// @return `"gpw_mix_stage"`.
-    std::string name() const override { return "gpw_mix_stage"; }
+    [[nodiscard]] std::string name() const override { return "gpw_mix_stage"; }
 
     /// @brief Default binding: `gpw::Phase::mix` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::gpw::Phase::mix, 0)};
     }
@@ -71,6 +67,4 @@ class MixStage : public cpu::Component
     std::function<void()> reset_;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

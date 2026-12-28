@@ -11,11 +11,7 @@
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "compact.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace bias
+namespace ATV::cpu::bias
 {
 
 HarmonicBias::HarmonicBias(std::unique_ptr<CollectiveVariable> cv, double k, double center)
@@ -38,7 +34,7 @@ void HarmonicBias::build(const BuildContext& ctx)
         grad_.resize(3ULL * ctx.frame.capacity());
 }
 
-void HarmonicBias::invalidate_inputs(InputChange, const BuildContext& ctx)
+void HarmonicBias::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
     if (!compact_)
         grad_.resize(3ULL * ctx.frame.capacity());
@@ -50,7 +46,7 @@ namespace
 // fields only on demand, including when the request changes mid-run.
 struct Outputs
 {
-    std::uint64_t revision;
+    std::uint64_t revision{};
     MetaRef<double> energy;
     MetaRef<MetaF64x6> stress;
     const Block* owner = nullptr;
@@ -129,7 +125,7 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
             const double factor = last_cv_ == 0 ? 0 : scale / (rows.size() * last_cv_);
             const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
             const int first = rows.front();
-            auto contract = [&]<bool Force, bool Stress>() {
+            auto contract = [&]<bool Force, bool Stress> {
                 md::Voigt6 virial;
                 std::size_t a = 0;
                 using B = xsimd::batch<double>;
@@ -205,7 +201,7 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
     auto* fx = out.fx;
     auto* fy = out.fy;
     auto* fz = out.fz;
-    int n;
+    int n = 0;
     if constexpr (dense)
         n = f.nlocal();
     else
@@ -220,6 +216,4 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
     }
 }
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

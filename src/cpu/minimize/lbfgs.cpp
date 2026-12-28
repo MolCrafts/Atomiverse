@@ -21,11 +21,7 @@
 #include <numeric>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 LBFGS::LBFGS(int memory, double alpha0, int max_ls) : memory_(memory), alpha0_(alpha0), max_ls_(max_ls) {}
@@ -182,8 +178,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
         max_force_ = maxs[0];
         const double rms_force = std::sqrt(sums[0] / (3 * n_global));
         const double max_disp = maxs[1];
-        const double rms_disp = disp_valid ? std::sqrt(sums[1] / (3 * n_global)) : double(0);
-        const double energy_change = (!trace_.empty()) ? std::abs(f.meta.get(kEnergy) - energy_prev_) : double(1e30);
+        const double rms_disp = disp_valid ? std::sqrt(sums[1] / (3 * n_global)) : static_cast<double>(0);
+        const double energy_change = (!trace_.empty()) ? std::abs(f.meta.get(kEnergy) - energy_prev_) : 1e30;
 
         ATV::minimizer::OptRecord rec;
         rec.step = step_;
@@ -445,6 +441,4 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
     ++step_;
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

@@ -19,7 +19,8 @@ class LinearSolver
     /// @param load   f.
     /// @return u.
     /// @throws std::exception if the system cannot be solved.
-    virtual linalg::RealVector solve(const SparseMatrix& matrix, const linalg::RealVector& load) const = 0;
+    [[nodiscard]] virtual linalg::RealVector solve(const SparseMatrix& matrix,
+                                                   const linalg::RealVector& load) const = 0;
 };
 
 /// @brief Jacobi-preconditioned conjugate gradient. Memory grows with the
@@ -32,7 +33,7 @@ class ConjugateGradient final : public LinearSolver
     /// @throws std::invalid_argument outside those ranges.
     ConjugateGradient(double tol, int max_iter);
 
-    linalg::RealVector solve(const SparseMatrix& matrix, const linalg::RealVector& load) const override;
+    [[nodiscard]] linalg::RealVector solve(const SparseMatrix& matrix, const linalg::RealVector& load) const override;
 
   private:
     double tol_;
@@ -44,7 +45,7 @@ class ConjugateGradient final : public LinearSolver
 class BandCholesky final : public LinearSolver
 {
   public:
-    linalg::RealVector solve(const SparseMatrix& matrix, const linalg::RealVector& load) const override;
+    [[nodiscard]] linalg::RealVector solve(const SparseMatrix& matrix, const linalg::RealVector& load) const override;
 };
 
 } // namespace ATV::cpu::fem

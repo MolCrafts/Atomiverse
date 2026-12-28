@@ -5,6 +5,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
+
 #include <type_traits>
 #include <xsimd/xsimd.hpp>
 
@@ -16,11 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 // ── Bragg-Slater atomic radii (Bohr) ────────────────────────────────────
@@ -308,7 +305,7 @@ V becke_step(V mu)
 // Both partition and response use the same level-dependent size adjustment.
 static double becke_size_adjust(int Z_a, int Z_b, GridLevel level)
 {
-    double a;
+    double a = 0.0;
     if (level == GridLevel::Fine)
     {
         // Treutler-Ahlrichs adjustment.
@@ -596,8 +593,8 @@ std::vector<GridPoint> atomic_points(GridLevel level, int z, int n_radial, int n
     {
         const auto& r = radial[ir];
         const int order = lebedev_order_for_shell(level, z, r.r, radius, ir, nr, n_angular);
-        const lebedev::Point* angular;
-        int na;
+        const lebedev::Point* angular = nullptr;
+        int na = 0;
         resolve_lebedev_grid(order, angular, na);
         for (int ia = 0; ia < na; ++ia)
         {
@@ -721,7 +718,7 @@ void internal::BeckeGrid::partition(GridPoint* points, std::size_t count) const
         }
         for (int a = 0; a < natm; ++a)
             point_lanes(tile.count, [&](std::size_t i, auto lanes) {
-                using V = typename decltype(lanes)::Value;
+                using V = decltype(lanes)::Value;
                 const auto x = lanes.load(xyz + i) - atoms_[a].pos[0];
                 const auto y = lanes.load(xyz + grid_tile + i) - atoms_[a].pos[1];
                 const auto z = lanes.load(xyz + 2 * grid_tile + i) - atoms_[a].pos[2];
@@ -740,7 +737,7 @@ void internal::BeckeGrid::partition(GridPoint* points, std::size_t count) const
                 lanes.store(b, lanes.load(b) * (0.5 + s));
             });
         point_lanes(tile.count, [&](std::size_t i, auto lanes) {
-            using V = typename decltype(lanes)::Value;
+            using V = decltype(lanes)::Value;
             V sum(0.0);
             for (int a = 0; a < natm; ++a)
                 sum += lanes.load(raw + a * grid_tile + i);
@@ -835,7 +832,7 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
         }
         for (int a = 0; a < natm; ++a)
             point_lanes(n, [&](std::size_t i, auto lanes) {
-                using V = typename decltype(lanes)::Value;
+                using V = decltype(lanes)::Value;
                 const auto x = atoms_[a].pos[0] - lanes.load(xyz + i);
                 const auto y = atoms_[a].pos[1] - lanes.load(xyz + stride + i);
                 const auto z = atoms_[a].pos[2] - lanes.load(xyz + 2 * stride + i);
@@ -883,7 +880,7 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
             });
         }
         point_lanes(n, [&](std::size_t i, auto lanes) {
-            using V = typename decltype(lanes)::Value;
+            using V = decltype(lanes)::Value;
             V sum(0.0);
             for (int b = 0; b < natm; ++b)
                 sum += lanes.load(raw + b * stride + i);
@@ -896,7 +893,7 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
             for (int d = 0; d < 3; ++d)
             {
                 point_lanes(n, [&](std::size_t i, auto lanes) {
-                    using V = typename decltype(lanes)::Value;
+                    using V = decltype(lanes)::Value;
                     V sum(0.0);
                     for (int b = 0; b < natm; ++b)
                         sum += lanes.load(DP(a, b, d, i)) * lanes.load(raw + b * stride + i);
@@ -984,6 +981,4 @@ double becke_weight_derivative(const native::Atom* atoms, int natm, double rx, d
     return weight;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

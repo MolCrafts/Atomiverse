@@ -20,13 +20,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief One primitive: contraction coefficient (radial norm included) and l.
@@ -238,7 +232,4 @@ const KuhfOccupations& kuhf_cycle_occupations(const KuhfCycle& cycle);
 ///        Does not decide convergence.
 double kuhf_cycle_delta(KuhfCycle& cycle);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

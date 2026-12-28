@@ -69,7 +69,7 @@ void measure(Session& s, Solve solve)
     s.metric("scf_iterations", iterations, "iterations");
     s.metric("scf_tol", tol, "Ha");
     s.metric("roots", result.energy_ev.size(), "states");
-    const auto source = chain ? "PySCF 2.15.1, H32" : "PySCF 2.15.1, water";
+    const auto* const source = chain ? "PySCF 2.15.1, H32" : "PySCF 2.15.1, water";
     s.check_oracle("uhf", energy, chain ? -17.329263351082034 : -74.65589871362087, 1e-6, 0., "Ha", source);
     s.check_oracle("first_root", result.energy_ev.front(),
                    (chain ? 0.10829984283489257 : 0.08638101598126702) * ATV::units::kHartreeInEv, 1e-4, 0., "eV",

@@ -22,13 +22,7 @@
 #include <string>
 #include <tuple>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -102,7 +96,7 @@ struct CMat
             }
         }
     }
-    linalg::CplxMatrix to_xt() const
+    [[nodiscard]] linalg::CplxMatrix to_xt() const
     {
         linalg::CplxMatrix m = xt::zeros<std::complex<double>>({n, n});
         for (int i = 0; i < n; ++i)
@@ -377,7 +371,7 @@ void occupy(const std::vector<std::vector<double>>& eps, int nocc, double fill, 
     const int nk = static_cast<int>(eps.size());
     for (int k = 0; k < nk; ++k)
         for (int a = 0; a < static_cast<int>(eps[k].size()); ++a)
-            all.push_back({eps[static_cast<std::size_t>(k)][static_cast<std::size_t>(a)], k, a});
+            all.emplace_back(eps[static_cast<std::size_t>(k)][static_cast<std::size_t>(a)], k, a);
     if (nocc < 0 || nocc > static_cast<int>(all.size()))
         throw std::runtime_error("k-point HF: occupied count exceeds the "
                                  "basis");
@@ -968,7 +962,7 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const int k_mesh[3], int ch
 
     out.kpts = std::move(kpts);
     out.coords = std::move(coords);
-    out.coul_j = std::move(coul_j);
+    out.coul_j = coul_j;
     out.coul_k = std::move(coul_k);
     out.ao = std::move(ao);
     out.H = std::move(H);
@@ -1278,7 +1272,4 @@ double kuhf_cycle_energy(const KuhfCycle& c) { return c.energy; }
 
 double kuhf_cycle_delta(KuhfCycle& c) { return energy_step(c.energy, c.previous, c.have_previous); }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

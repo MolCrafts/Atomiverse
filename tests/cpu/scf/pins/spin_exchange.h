@@ -11,8 +11,8 @@ namespace spin_exchange
 struct Case
 {
     std::string name;
-    int charge, n;
-    double omega;
+    int charge{}, n{};
+    double omega{};
     std::vector<double> pa, pb, j, ka, kb, la, lb;
     void read(atv_test::Reference& in) { in(name, charge, n, omega, pa, pb, j, ka, kb, la, lb); }
 };

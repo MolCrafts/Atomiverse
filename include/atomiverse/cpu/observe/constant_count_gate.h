@@ -25,9 +25,7 @@
 #include "atomiverse/core/types.h"
 #include "atomiverse/cpu/frame/box.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Latches the first snapshot's atom count and rejects (while counting)
@@ -55,9 +53,9 @@ class ConstantCountGate
     }
 
     /// @brief Latched atom count (0 before the first admitted frame).
-    int n_atoms() const { return n_atoms_; }
+    [[nodiscard]] int n_atoms() const { return n_atoms_; }
     /// @brief Number of rejected snapshots (changed atom count).
-    BigInt rejected() const { return n_rejected_; }
+    [[nodiscard]] BigInt rejected() const { return n_rejected_; }
 
   private:
     int n_atoms_ = 0;
@@ -84,9 +82,9 @@ class RejectedFrames
     }
 
     /// @brief Number of refused frames.
-    BigInt count() const { return count_; }
+    [[nodiscard]] BigInt count() const { return count_; }
     /// @brief The molpy message of the first refused frame (empty if none).
-    const std::string& first_reason() const { return first_reason_; }
+    [[nodiscard]] const std::string& first_reason() const { return first_reason_; }
 
   private:
     BigInt count_ = 0;
@@ -176,5 +174,4 @@ inline void pack_blocked(std::vector<double>& scratch, std::span<const double> a
     }
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

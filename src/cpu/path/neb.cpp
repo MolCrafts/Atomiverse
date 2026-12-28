@@ -11,11 +11,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 namespace
@@ -287,6 +283,4 @@ void BandLBFGS::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

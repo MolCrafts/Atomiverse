@@ -49,9 +49,9 @@ struct ProbeNode
 struct ProbeComponent
 {
     virtual ~ProbeComponent() = default;
-    virtual std::string name() const { return "probe"; }
-    ATV::Scheduling scheduling() const { return ATV::Scheduling::blocking; }
-    int frequency() const { return 0; }
+    [[nodiscard]] virtual std::string name() const { return "probe"; }
+    [[nodiscard]] ATV::Scheduling scheduling() const { return ATV::Scheduling::blocking; }
+    [[nodiscard]] int frequency() const { return 0; }
 };
 struct ProbeBackend
 {
@@ -62,7 +62,7 @@ struct ProbeBackend
         profile_.set_level(level);
         profile_.reset();
     }
-    const ATV::Profile& profile() const { return profile_; }
+    [[nodiscard]] const ATV::Profile& profile() const { return profile_; }
 };
 } // namespace
 
@@ -77,8 +77,8 @@ struct backend_traits<ProbeDevice>
     using frame_type = ProbeFrame;
     static constexpr const char* profile_backend = "probe";
     static constexpr const char* profile_clock = "none";
-    static void run(backend_type&, frame_type& frame, const Plan<component_type>& plan, const units::UnitSystem& units,
-                    int steps)
+    static void run(backend_type& /*unused*/, frame_type& frame, const Plan<component_type>& plan,
+                    const units::UnitSystem& units, int steps)
     {
         frame.style = units.style;
         EXPECT_EQ(plan.slots[slot_of(evaluate::Phase::evaluate)].ops.size(), 1u);
@@ -121,14 +121,14 @@ class LifetimeProbe final : public ATV::cpu::Potential
             ++state_->destroys;
     }
 
-    std::string name() const override { return "lifetime_probe"; }
-    ATV::Role role() const override { return 0; }
-    std::vector<ATV::DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "lifetime_probe"; }
+    [[nodiscard]] ATV::Role role() const override { return 0; }
+    [[nodiscard]] std::vector<ATV::DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::evaluate::Phase::evaluate, 0)};
     }
-    void build(const ATV::cpu::BuildContext&) override { ++state_->builds; }
-    void launch(const ATV::cpu::LaunchContext&) override { ++state_->launches; }
+    void build(const ATV::cpu::BuildContext& /*ctx*/) override { ++state_->builds; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override { ++state_->launches; }
 
   private:
     std::shared_ptr<ProbeState> state_;
@@ -139,16 +139,16 @@ class LifecycleProbe : public ATV::cpu::Component
 {
   public:
     explicit LifecycleProbe(std::string label) : label_(std::move(label)) {}
-    std::string name() const override { return label_; }
-    void build(const ATV::cpu::BuildContext&) override { ++builds; }
-    void launch(const ATV::cpu::LaunchContext&) override
+    [[nodiscard]] std::string name() const override { return label_; }
+    void build(const ATV::cpu::BuildContext& /*ctx*/) override { ++builds; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override
     {
         ++launches;
         if (action)
             action();
     }
-    void destroy(const ATV::cpu::DestroyContext&) override { ++destroys; }
-    int frequency() const override { return cadence; }
+    void destroy(const ATV::cpu::DestroyContext& /*ctx*/) override { ++destroys; }
+    [[nodiscard]] int frequency() const override { return cadence; }
     std::function<void()> action;
     int builds = 0, launches = 0, destroys = 0, cadence = 0;
 
@@ -205,9 +205,9 @@ class ConvergeAt : public ATV::cpu::Component
 {
   public:
     explicit ConvergeAt(int at) : at_(at) {}
-    std::string name() const override { return "converge_at"; }
-    void build(const ATV::cpu::BuildContext&) override { ++builds; }
-    void destroy(const ATV::cpu::DestroyContext&) override { ++destroys; }
+    [[nodiscard]] std::string name() const override { return "converge_at"; }
+    void build(const ATV::cpu::BuildContext& /*ctx*/) override { ++builds; }
+    void destroy(const ATV::cpu::DestroyContext& /*ctx*/) override { ++destroys; }
     void launch(const ATV::cpu::LaunchContext& ctx) override
     {
         const bool done = (calls >= at_);

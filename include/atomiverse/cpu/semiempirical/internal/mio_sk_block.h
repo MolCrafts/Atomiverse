@@ -7,13 +7,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 /// @brief One ordered element pair (A,B) of the static mio-style SK tables,
@@ -83,7 +77,4 @@ class MioSketchPair
     const basis_data::DftbElementRow& b_;
 };
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

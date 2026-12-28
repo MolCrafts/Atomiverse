@@ -17,11 +17,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Structural component that snapshots the equilibrium geometry.
@@ -35,12 +31,12 @@ class ReferenceGeometry : public cpu::Component
     /// @param ws Non-owning pointer to the shared Hessian workspace.
     explicit ReferenceGeometry(HessianWorkspace* ws) : ws_(ws) {}
 
-    std::string name() const override { return "vib_reference_geometry"; }
+    [[nodiscard]] std::string name() const override { return "vib_reference_geometry"; }
     /* role default default role 0 */
 
     /// @brief Default binding: `vib::Phase::setup` @ 0.
     /// @return Single binding placing this at the setup phase.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::vib::Phase::setup, 0)};
     }
@@ -69,6 +65,4 @@ class ReferenceGeometry : public cpu::Component
     HessianWorkspace* ws_; ///< Non-owning; outlives this component (driver-owned).
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

@@ -11,7 +11,7 @@ class InteriorStep final : public cpu::Optimizer
 
   public:
     InteriorStep(int atoms, int budget) : atoms_(atoms), budget_(budget) {}
-    std::string name() const override { return "interior_step"; }
+    [[nodiscard]] std::string name() const override { return "interior_step"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         if (ctx.step + 1 == budget_)

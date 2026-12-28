@@ -21,11 +21,7 @@
 #include <fftw3.h>
 #include <new>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief RAII `fftw_malloc` buffer (SIMD-aligned). Idempotent `resize`.
@@ -78,8 +74,8 @@ class FftBuffer
         n_ = n;
     }
     T* data() { return p_; }
-    const T* data() const { return p_; }
-    std::size_t size() const { return n_; }
+    [[nodiscard]] const T* data() const { return p_; }
+    [[nodiscard]] std::size_t size() const { return n_; }
 };
 
 /// @brief Cached r2c + c2r plans and primary scratch for shape `(n0,n1,n2)`.
@@ -94,12 +90,12 @@ class R2cFft
     /// @brief Thread-local instance for this shape (created on first use).
     static R2cFft& for_shape(int n0, int n1, int n2);
 
-    int n0() const { return n0_; }
-    int n1() const { return n1_; }
-    int n2() const { return n2_; }
-    int n2c() const { return n2c_; }
-    long ntot() const { return ntot_; }
-    long ncplx() const { return ncplx_; }
+    [[nodiscard]] int n0() const { return n0_; }
+    [[nodiscard]] int n1() const { return n1_; }
+    [[nodiscard]] int n2() const { return n2_; }
+    [[nodiscard]] int n2c() const { return n2c_; }
+    [[nodiscard]] long ntot() const { return ntot_; }
+    [[nodiscard]] long ncplx() const { return ncplx_; }
 
     double* r() { return r_.data(); }
     fftw_complex* c() { return c_.data(); }
@@ -171,10 +167,10 @@ class C2cFft
     /// @brief Thread-local instance for this shape (created on first use).
     static C2cFft& for_shape(int n0, int n1, int n2);
 
-    int n0() const { return n0_; }
-    int n1() const { return n1_; }
-    int n2() const { return n2_; }
-    long ntot() const { return ntot_; }
+    [[nodiscard]] int n0() const { return n0_; }
+    [[nodiscard]] int n1() const { return n1_; }
+    [[nodiscard]] int n2() const { return n2_; }
+    [[nodiscard]] long ntot() const { return ntot_; }
 
     fftw_complex* in() { return in_.data(); }
     fftw_complex* out() { return out_.data(); }
@@ -198,6 +194,4 @@ class C2cFft
     FftBuffer<fftw_complex> out_;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

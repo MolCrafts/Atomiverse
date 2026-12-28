@@ -9,11 +9,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 void FixMove::build(const BuildContext& ctx)
@@ -109,13 +105,11 @@ void FixMove::launch(const LaunchContext& ctx)
     }
 }
 
-void FixMove::destroy(const DestroyContext&)
+void FixMove::destroy(const DestroyContext& /*ctx*/)
 {
     origins_.clear();
     origin_step_.reset();
     origin_set_ = false;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

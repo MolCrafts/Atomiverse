@@ -26,11 +26,7 @@
 #include <limits>
 #include <numbers>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace xc
+namespace ATV::cpu::xc
 {
 
 // ── Constants ────────────────────────────────────────────────────────────
@@ -843,7 +839,7 @@ void b2plyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab, do
 // from the molecular quadrature. Klimeš, Bowler, Michaelides, J. Phys.:
 // Condens. Matter 22, 022201 (2010).
 template <bool Molecular>
-static void optb88_vdw_semilocal(double ra, double rb, double sigma_aa, double sigma_bb, XCOutput& out)
+void optb88_vdw_semilocal(double ra, double rb, double sigma_aa, double sigma_bb, XCOutput& out)
 {
     constexpr double beta = Molecular ? 0.00336865923905927 : 0.003368671161034469;
     constexpr double gamma = Molecular ? 6.98131700797731 : 6.981317007977318;
@@ -931,8 +927,8 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double s
         out.vrho_beta = p.vrho_beta;
         return out;
     }
-    double ra = static_cast<double>(rho_a);
-    double rb = static_cast<double>(rho_b);
+    double ra = rho_a;
+    double rb = rho_b;
     double rho = ra + rb;
 
     if (rho < kRhoMin)
@@ -947,8 +943,8 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double s
         const double fc = (ra + rb) * VwnSpin::correlation<true>(ra, rb, vc_a, vc_b);
 
         out.energy_density = ex + fc;
-        out.vrho_alpha = static_cast<double>(vx_a + vc_a);
-        out.vrho_beta = static_cast<double>(vx_b + vc_b);
+        out.vrho_alpha = (vx_a + vc_a);
+        out.vrho_beta = (vx_b + vc_b);
     }
     else if (type == XCType::PADE)
     {
@@ -973,9 +969,9 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double s
         double ra_pbe = ra;
         double rb_pbe = rb;
 
-        double sa = static_cast<double>(sigma_aa);
-        double sab = static_cast<double>(sigma_ab);
-        double sb = static_cast<double>(sigma_bb);
+        double sa = sigma_aa;
+        double sab = sigma_ab;
+        double sb = sigma_bb;
         sa = std::max(sa, 0.0);
         sb = std::max(sb, 0.0);
         double s_ave = 0.5 * (sa + sb);
@@ -1005,11 +1001,11 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double s
                         rounded_pw92);
 
         out.energy_density = ex_pbe_a + ex_pbe_b + fc_pbe;
-        out.vrho_alpha = static_cast<double>(vrho_x_a + vc_pbe_a);
-        out.vrho_beta = static_cast<double>(vrho_x_b + vc_pbe_b);
-        out.vsigma_aa = static_cast<double>(vsig_x_aa + vsig_c_aa);
-        out.vsigma_ab = static_cast<double>(vsig_c_ab);
-        out.vsigma_bb = static_cast<double>(vsig_x_bb + vsig_c_bb);
+        out.vrho_alpha = (vrho_x_a + vc_pbe_a);
+        out.vrho_beta = (vrho_x_b + vc_pbe_b);
+        out.vsigma_aa = (vsig_x_aa + vsig_c_aa);
+        out.vsigma_ab = vsig_c_ab;
+        out.vsigma_bb = (vsig_x_bb + vsig_c_bb);
     }
     else if (type == XCType::BLYP)
     {
@@ -1173,6 +1169,4 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electron
     }
 }
 
-} // namespace xc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::xc

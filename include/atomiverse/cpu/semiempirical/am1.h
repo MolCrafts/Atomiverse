@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 #include "atomiverse/cpu/semiempirical/nddo_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 using AM1Result = ATV::semiempirical::NDDOResult;
@@ -60,7 +56,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     explicit AM1(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
                  double energy_tol = 1.0e-10, bool sto6g = false);
     ~AM1();
-    AM1(AM1&&);
+    AM1(AM1&& /*other*/);
     AM1& operator=(AM1&&) = delete;
     /// @brief Copy parameters only (does not copy SCF engine state).
     AM1(const AM1& other);
@@ -136,6 +132,4 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     std::unique_ptr<NDDOSolver> engine_;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

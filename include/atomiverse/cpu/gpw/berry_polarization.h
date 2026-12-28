@@ -50,11 +50,7 @@
 
 #include "atomiverse/cpu/gpw/gpw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Result of a Berry-phase polarization calculation on GPW.
@@ -117,7 +113,7 @@ class BerryPolarization
     ///
     /// @param dir Lattice direction in [0,2].
     /// @return `k_perp^2 * k_string` fractional (crystal) k-points.
-    std::vector<std::array<double, 3>> string_kpoints(int dir) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> string_kpoints(int dir) const;
 
     /// @brief Multi-k SCF strings + Berry phase for the geometry in `frame`.
     ///
@@ -138,6 +134,4 @@ class BerryPolarization
     BerryPolarizationResult compute(GpwDft& method, Frame& frame) const;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

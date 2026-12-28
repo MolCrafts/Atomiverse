@@ -14,9 +14,7 @@
 
 #include "atomiverse/cpu/communication/comm.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Extra-field packer invoked by `Comm::forward_comm(Packer&)`.
@@ -33,7 +31,7 @@ class ForwardPacker
 
     /// @brief Doubles packed per atom, used to size the receive buffer.
     /// @return Count per atom [dimensionless]. Default 0 (no MPI).
-    virtual int comm_forward() const { return 0; }
+    [[nodiscard]] virtual int comm_forward() const { return 0; }
 
     /// @brief Pack `n` sendlist rows into `buf`.
     /// @param n Number of local rows in `list` [dimensionless].
@@ -76,12 +74,11 @@ class ReversePacker
   public:
     virtual ~ReversePacker() = default;
     /// Doubles packed per atom.
-    virtual int comm_reverse() const = 0;
+    [[nodiscard]] virtual int comm_reverse() const = 0;
     /// Pack `n` contiguous ghost rows beginning at `first`.
     virtual int pack_reverse_comm(int n, int first, double* buf) = 0;
     /// Add `n` received values onto the rows in `list`.
     virtual void unpack_reverse_comm(int n, const int* list, const double* buf) = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

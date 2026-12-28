@@ -21,9 +21,7 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Soft-core Lennard-Jones 12-6 pair Potential (single-type, CPU).
@@ -38,7 +36,7 @@ class PairLJSoft : public Pair
 
     /// @brief Invalidate the initial force when the coupling changes.
     /// @return The bit representation of the dimensionless coupling.
-    std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda); }
+    [[nodiscard]] std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda); }
 
     /// @param epsilon Well depth [eV].
     /// @param sigma   Length scale [Å].
@@ -48,12 +46,12 @@ class PairLJSoft : public Pair
     /// @throws std::invalid_argument if any length/energy/α/p is non-positive.
     PairLJSoft(double epsilon, double sigma, double cutoff, double alpha = 0.5, double p = 1.0);
 
-    std::string name() const override { return "lj/soft"; }
+    [[nodiscard]] std::string name() const override { return "lj/soft"; }
 
     void build(const BuildContext& ctx) override;
 
     /// @brief Analytic ∂U/∂λ [eV] from the last compute() (fixed geometry).
-    double dU_dlambda() const { return dU_dlambda_; }
+    [[nodiscard]] double dU_dlambda() const { return dU_dlambda_; }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -65,5 +63,4 @@ class PairLJSoft : public Pair
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

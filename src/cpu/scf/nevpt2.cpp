@@ -17,11 +17,7 @@
 #include "atomiverse/cpu/scf/internal/nevpt2_contractions.h"
 #include "atomiverse/cpu/scf/internal/nevpt2_pack.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 NEVPT2Result nevpt2_energy(CasscfCycle& cycle)
@@ -34,6 +30,4 @@ NEVPT2Result nevpt2_energy(CasscfCycle& cycle)
             cycle.n_mo - cycle.ncore - ncas, true};
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -42,7 +42,7 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch)
                 const double* source = ch.C.data() + j * n;
                 for (int i = begin; i < std::min(n, begin + 16); ++i)
                 {
-                    const auto offset = column + std::size_t(occupied) * i;
+                    const auto offset = column + static_cast<std::size_t>(occupied) * i;
                     selected.data()[offset] = source[i];
                     weighted.data()[offset] = source[i] * f;
                 }
@@ -59,8 +59,8 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch)
             if (f == 0.0)
                 continue;
             const double* source = ch.C.data() + j * n;
-            double* right = selected.data() + std::size_t(column) * n;
-            double* left = weighted.data() + std::size_t(column) * n;
+            double* right = selected.data() + static_cast<std::size_t>(column) * n;
+            double* left = weighted.data() + static_cast<std::size_t>(column) * n;
             for (int i = 0; i < n; ++i)
             {
                 right[i] = source[i];

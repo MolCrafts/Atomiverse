@@ -44,15 +44,15 @@ namespace
 /// @brief Minimal Mover-kind stub (no proposal logic) for validation tests.
 struct StubMover : cpu::Mover
 {
-    std::string name() const override { return "stub_mover"; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_mover"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief Minimal Potential-kind energy stub for validation tests.
 struct StubEnergy : cpu::Potential
 {
-    std::string name() const override { return "stub_energy"; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stub_energy"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief The exact shape a Gaussian method presents to an outer driver:
@@ -88,7 +88,7 @@ class ForcesFlagProbe final : public cpu::Component
   public:
     explicit ForcesFlagProbe(std::string tag) : tag_(std::move(tag)) {}
 
-    std::string name() const override { return tag_; }
+    [[nodiscard]] std::string name() const override { return tag_; }
 
     void launch(const cpu::LaunchContext& ctx) override
     {
@@ -119,8 +119,8 @@ std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan, 
 struct TrialMover : cpu::Mover
 {
     bool clear_index = false;
-    bool requires_tag_index() const override { return clear_index; }
-    std::string name() const override { return "trial_mover_probe"; }
+    [[nodiscard]] bool requires_tag_index() const override { return clear_index; }
+    [[nodiscard]] std::string name() const override { return "trial_mover_probe"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         auto& tx = *ctx.runtime.mc.proposal;
@@ -136,7 +136,7 @@ struct TrialEnergy : cpu::Potential
 {
     bool fail = false;
     int calls = 0;
-    std::string name() const override { return "trial_energy_probe"; }
+    [[nodiscard]] std::string name() const override { return "trial_energy_probe"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         EXPECT_TRUE(ctx.runtime.exec.trial_evaluation);
@@ -154,7 +154,7 @@ struct TrialEnergy : cpu::Potential
 struct TrialObserver : cpu::Component
 {
     int calls = 0;
-    std::string name() const override { return "trial_observer_probe"; }
+    [[nodiscard]] std::string name() const override { return "trial_observer_probe"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         EXPECT_FALSE(ctx.runtime.exec.trial_evaluation);

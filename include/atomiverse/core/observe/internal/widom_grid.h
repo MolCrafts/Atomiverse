@@ -46,18 +46,18 @@ struct WidomGrid
         double length, inverse;
         int cells;
 
-        ATV_WIDOM_HD int bin(double x) const
+        ATV_WIDOM_HD [[nodiscard]] int bin(double x) const
         {
             const double f = x * inverse;
-            const int i = int((f - std::floor(f)) * cells);
+            const int i = static_cast<int>((f - std::floor(f)) * cells);
             return i < cells ? i : cells - 1;
         }
-        ATV_WIDOM_HD int neighbor(int i, int offset) const
+        ATV_WIDOM_HD [[nodiscard]] int neighbor(int i, int offset) const
         {
             const int j = i + offset - 1;
             return j < 0 ? cells - 1 : (j == cells ? 0 : j);
         }
-        ATV_WIDOM_HD double image(double d) const { return d - length * std::nearbyint(d * inverse); }
+        ATV_WIDOM_HD [[nodiscard]] double image(double d) const { return d - length * std::nearbyint(d * inverse); }
     };
 
     WidomGrid() = default;
@@ -65,17 +65,18 @@ struct WidomGrid
     WidomGrid(int n, double cutoff, double lx, double ly, double lz)
     {
         // Bound storage in dilute snapshots and keep linear indices in int.
-        const int limit = std::clamp(int(std::ceil(std::cbrt(double(n)))), 1, 1290);
+        const int limit = std::clamp(static_cast<int>(std::ceil(std::cbrt(static_cast<double>(n)))), 1, 1290);
         auto axis = [&](double length) {
-            return Axis{length, 1 / length, std::max(1, int(std::min(double(limit), length / cutoff)))};
+            return Axis{length, 1 / length,
+                        std::max(1, static_cast<int>(std::min(static_cast<double>(limit), length / cutoff)))};
         };
         x = axis(lx);
         y = axis(ly);
         z = axis(lz);
     }
 
-    Axis x, y, z;
-    ATV_WIDOM_HD int index(int i, int j, int k) const { return (k * y.cells + j) * x.cells + i; }
+    Axis x{}, y{}, z{};
+    ATV_WIDOM_HD [[nodiscard]] int index(int i, int j, int k) const { return (k * y.cells + j) * x.cells + i; }
 };
 
 } // namespace ATV::observe::internal

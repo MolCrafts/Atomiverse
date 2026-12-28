@@ -13,7 +13,7 @@ inline constexpr double obc2_gamma = 2.25936;
 template <class Term>
 void bind_obc(nb::class_<Term>& cls, double gamma)
 {
-    using Mode = typename Term::Mode;
+    using Mode = Term::Mode;
     cls.def(nb::init<std::vector<double>, std::vector<double>, Mode, double, double, double, double>(),
             nb::arg("radii"), nb::arg("scales"), nb::arg("mode") = Mode::NoCutoff, nb::arg("cutoff") = 0.,
             nb::arg("solute") = 1., nb::arg("solvent") = 78.3, nb::arg("gamma") = gamma)

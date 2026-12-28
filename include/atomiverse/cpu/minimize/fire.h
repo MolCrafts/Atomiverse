@@ -26,11 +26,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Bitzek FIRE 1.0 geometry Optimizer (unit mass).
@@ -56,9 +52,9 @@ class FIRE : public cpu::Optimizer
     /// @brief Construct with the FIRE 1.0 defaults (see members).
     FIRE() = default;
 
-    std::string name() const override { return "fire"; }
+    [[nodiscard]] std::string name() const override { return "fire"; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::convergence_check, 0)};
@@ -68,10 +64,10 @@ class FIRE : public cpu::Optimizer
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Latest published max force magnitude [eV/Å].
-    double max_force() const { return max_force_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
 
     /// @brief Per-step diagnostic records (energy, forces, displacements).
-    const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
+    [[nodiscard]] const std::vector<ATV::minimizer::OptRecord>& trace() const { return trace_; }
 
   private:
     std::optional<int> mobile_;
@@ -92,6 +88,4 @@ class FIRE : public cpu::Optimizer
     std::vector<ATV::minimizer::OptRecord> trace_;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

@@ -12,11 +12,7 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Martyna–Tobias–Klein NPT with full cell-matrix (Parrinello–Rahman) DOFs.
@@ -80,13 +76,13 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
         return *this;
     }
 
-    bool requires_system_stress() const override { return true; }
-    std::string name() const override { return "parrinello_rahman_npt"; }
-    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "parrinello_rahman_npt"; }
+    [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [fs] (the constructor `dt`).
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0),
@@ -97,9 +93,9 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
     void launch(const cpu::LaunchContext& ctx) override;
 
     /// @brief Live strain-rate tensor \(\dot{\varepsilon}\) [1/fs] (diagnostic).
-    const Mat3& strain_rate() const { return eps_dot_; }
+    [[nodiscard]] const Mat3& strain_rate() const { return eps_dot_; }
     /// @brief Alias of @ref strain_rate.
-    const Mat3& cell_velocity() const { return eps_dot_; }
+    [[nodiscard]] const Mat3& cell_velocity() const { return eps_dot_; }
 
   private:
     double nktv2p_ = 1.0; ///< The run's nktv2p (pressure → energy/volume).
@@ -131,17 +127,15 @@ class ParrinelloRahmanNPT : public cpu::Integrator, public cpu::TimestepProvider
 
     double KE_global_ = 0.0;
 
-    double compute_global_KE(const cpu::LaunchContext& ctx) const;
-    std::array<double, 3> compute_axis_KE(const cpu::LaunchContext& ctx) const;
+    [[nodiscard]] double compute_global_KE(const cpu::LaunchContext& ctx) const;
+    [[nodiscard]] std::array<double, 3> compute_axis_KE(const cpu::LaunchContext& ctx) const;
     void nhc_atoms_half(const cpu::LaunchContext& ctx, double half_dt);
     void nhc_baro_half(double half_dt);
     void update_eps_dot(const cpu::LaunchContext& ctx, double half_dt);
     void scale_v_by_baro(const cpu::LaunchContext& ctx, double half_dt);
     void kick_v_by_force(const cpu::LaunchContext& ctx, double half_dt);
     void propagate_x_and_box(const cpu::LaunchContext& ctx);
-    double extended_hamiltonian(const cpu::LaunchContext& ctx) const;
+    [[nodiscard]] double extended_hamiltonian(const cpu::LaunchContext& ctx) const;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

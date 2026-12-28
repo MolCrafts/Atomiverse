@@ -12,11 +12,7 @@ namespace ATV::cpu::bias::internal
 struct BuiltinCV;
 }
 
-namespace ATV
-{
-namespace cpu
-{
-namespace bias
+namespace ATV::cpu::bias
 {
 
 /// @brief ξ = torsion φ(i–j–k–l) ∈ (−π, π] [rad]; gradients via dihedral_geom.
@@ -40,6 +36,4 @@ class DihedralCV : public CollectiveVariable
     mutable std::uint64_t revision_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

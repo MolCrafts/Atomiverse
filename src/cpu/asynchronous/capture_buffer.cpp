@@ -16,9 +16,7 @@
 #include "atomiverse/cpu/asynchronous/async_consumer.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -310,5 +308,4 @@ FrameSnapshot CaptureBuffer::view(const CaptureTicket& ticket) const
     return s;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

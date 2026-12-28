@@ -60,11 +60,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 namespace internal
 {
@@ -1140,6 +1136,4 @@ std::array<double, 6> GpwDft::calc_stress(Frame& frame)
     return sigma;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

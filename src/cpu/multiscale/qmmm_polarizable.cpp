@@ -12,9 +12,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 namespace
 {
@@ -167,11 +165,11 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
         throw std::runtime_error("QmmmPolarizable: engine left private kAtom_charge all-zero — "
                                  "permanent field requires density-derived charges");
 
-    const int n = static_cast<int>(f.nlocal());
+    const int n = f.nlocal();
     std::unordered_set<int> qm_set(qm_rows.begin(), qm_rows.end());
     std::vector<int> mm_rows;
     for (int i = 0; i < n; ++i)
-        if (!qm_set.count(i))
+        if (!qm_set.contains(i))
             mm_rows.push_back(i);
 
     const StorageReal* x = f.span(kAtom_x);
@@ -254,5 +252,4 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
     f.meta.get(kEnergy) += e_vdw_;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

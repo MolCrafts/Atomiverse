@@ -21,9 +21,7 @@
 #include "atomiverse/core/physical_units.h"
 #include "atomiverse/cpu/potentials/periodic_torsion.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Parsed LAMMPS coefficient tables, in the file's units style.
@@ -103,8 +101,7 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path);
 LammpsCoeffs load_lammps_coeffs(const std::string& path, const units::PhysicalUnits& source,
                                 const units::PhysicalUnits& target);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu
 
 namespace ATV::units
 {

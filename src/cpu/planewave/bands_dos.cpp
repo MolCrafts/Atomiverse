@@ -24,11 +24,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 namespace
@@ -64,8 +60,8 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
     // Bound the extra Ritz vectors to one eighth of the block (rounded up).
     const std::size_t nb = n_bands;
     const auto wide = nb + (nb + 7) / 8;
-    const auto bytes =
-        sizeof(std::complex<AccReal>) * (20 * ng * wide + 4 * 64 * wide * wide + 8 * std::size_t(frozen.nr));
+    const auto bytes = sizeof(std::complex<AccReal>) *
+                       (20 * ng * wide + 4 * 64 * wide * wide + 8 * static_cast<std::size_t>(frozen.nr));
     const int affordable = static_cast<int>((1ULL << 30) / bytes);
     const int workers = std::max(1, std::min({n_kpts, device::max_team(), affordable}));
     std::vector<std::exception_ptr> failures(workers);
@@ -92,7 +88,7 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
             std::vector<std::complex<AccReal>> hpsi;
             davidson.prepare(ws);
 
-            const auto certified = [&]() {
+            const auto certified = [&] {
                 for (int b = 0; b < n_bands; ++b)
                 {
                     // A stalled Davidson expansion can return before reaching its
@@ -136,7 +132,7 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
                 for (int b = 0; b < n_bands; ++b)
                 {
                     // Davidson eigenvalues are Hartree; report Ry.
-                    const double e_ha = static_cast<double>(ws.eigenvalues[b]);
+                    const double e_ha = ws.eigenvalues[b];
                     row[static_cast<std::size_t>(b)] = e_ha / rounded_units::rydberg_to_hartree;
                 }
             };
@@ -149,7 +145,7 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
                 hpsi.resize(ws.n_g);
 
                 // Equal sphere sizes do not imply equal bases at different k.
-                ws.wfc.resize({std::size_t(0)});
+                ws.wfc.resize({static_cast<std::size_t>(0)});
                 // Both spins share this k basis. Keep the alpha Ritz vectors
                 // alongside Davidson's independent seeds for the beta solve.
                 for (std::size_t s = 0; s < v_eff_r.size(); ++s)
@@ -353,14 +349,13 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const
             all.insert(all.end(), energies[spin].begin(), energies[spin].end());
             w.insert(w.end(), weights.begin(), weights.end());
         }
-        out.e_fermi_ry = ATV::electronic::find_fermi_level(all, w, AccReal(n_elec_est), AccReal(method.degauss),
-                                                           method.smearing, method.mp_order, AccReal(degeneracy));
+        out.e_fermi_ry = ATV::electronic::find_fermi_level(all, w, static_cast<AccReal>(n_elec_est),
+                                                           static_cast<AccReal>(method.degauss), method.smearing,
+                                                           method.mp_order, static_cast<AccReal>(degeneracy));
         e_cut = out.e_fermi_ry;
     }
     out.n_elec_to_vbm = cpu::electronic::integrate_dos_to(out.energy_ry, out.dos, e_cut);
     return out;
 }
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

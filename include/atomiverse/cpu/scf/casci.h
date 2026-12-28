@@ -10,11 +10,7 @@
 /// **69**, 399 (1987).
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Closed-shell CASCI ground-state energy on an RHF reference.
@@ -38,6 +34,4 @@ struct CASCIResult
 // Pack-based entry is private — see internal/casci_pack.h.
 // Public: CASCI<RHF> (post_hf.h), closed-shell RHF reference.
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

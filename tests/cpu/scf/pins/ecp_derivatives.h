@@ -18,7 +18,7 @@ struct Entry
 };
 struct Case
 {
-    int natm, ncart, nsph, center;
+    int natm{}, ncart{}, nsph{}, center{};
     std::vector<int> z;
     std::vector<double> xyz, density_cart, density_sph;
     std::vector<Entry> cart, sph;

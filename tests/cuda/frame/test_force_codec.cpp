@@ -126,7 +126,7 @@ TEST(ForceCodec, SumFixedAccumulatesLargeOpposingForces)
 
 TEST(ForceCodec, SumFixedRejectsLimbWrapAndOutOfRangeCarries)
 {
-    long long single;
+    long long single = 0;
     EXPECT_FALSE(force_codec::sum_fixed(LLONG_MIN + 1, -1, single));
     EXPECT_TRUE(force_codec::sum_fixed(LLONG_MIN + 2, -1, single));
     EXPECT_TRUE(force_codec::sum_fixed(LLONG_MAX - 1, 1, single));

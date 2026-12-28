@@ -23,9 +23,7 @@ namespace ATV::internal
 struct Charmm14;
 }
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Lennard-Jones 12-6, shifted at the cutoff by default.
@@ -125,11 +123,11 @@ class PairLJCut : public Pair
     PairLJCut set_r4_attraction(std::vector<R4TypeCoeff> rows) &&;
 
     /// @brief True when a per-type coefficient table is active (scalar path).
-    bool is_multi_type() const { return table_.has_value(); }
+    [[nodiscard]] bool is_multi_type() const { return table_.has_value(); }
 
-    std::string name() const override { return "lj"; }
+    [[nodiscard]] std::string name() const override { return "lj"; }
     /// A pure function of the geometry (no trial-dependent state).
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
     /// @brief Enable/disable "special bonds" exclusions. See the class-level
     /// special-bonds description for full semantics.
@@ -172,7 +170,7 @@ class PairLJCut : public Pair
     static constexpr std::array kTypedGhosts = {
         GhostField::read_stable(kAtom_type, "PairLJCut"),
     };
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         if (table_)
             return kTypedGhosts;
@@ -185,7 +183,7 @@ class PairLJCut : public Pair
     /// @brief Resident heap bytes: the exclusion map + filtered neighbor
     /// list (special-bonds runs); chunk force buffers belong to the Runtime.
     /// Classified under the "Pair" category by the driver memory summary.
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -206,7 +204,7 @@ class PairLJCut : public Pair
     // Neighbor build whose row types were last checked against the table.
     const md::PairList* types_source_ = nullptr;
     unsigned long long types_version_ = 0;
-    double sigma6_, cutoff_sq_, v_shift_;
+    double sigma6_, cutoff_sq_{}, v_shift_;
 
     /// Energy shift — see set_energy_shift. Applied at build().
     bool energy_shift_ = true;
@@ -236,5 +234,4 @@ class PairLJCut : public Pair
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

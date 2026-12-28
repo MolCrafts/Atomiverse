@@ -31,11 +31,7 @@
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 #include "atomiverse/cpu/scf/scf_enums.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief SCF `mix` stage: DIIS error, Fock extrapolation and level shift.
@@ -109,11 +105,11 @@ class MixStage : public cpu::Component
 
     /// @brief Component identity.
     /// @return The literal "scf_mix_stage".
-    std::string name() const override { return "scf_mix_stage"; }
+    [[nodiscard]] std::string name() const override { return "scf_mix_stage"; }
 
     /// @brief Default binding: `scf::Phase::mix` @ 0.
     /// @return Single binding placing this at the SCF mix phase.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::scf::Phase::mix, 0)};
     }
@@ -202,6 +198,4 @@ class MixStage : public cpu::Component
     bool switched_ = false;            ///< Permanent EDIIS/ADIIS→CDIIS latch.
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

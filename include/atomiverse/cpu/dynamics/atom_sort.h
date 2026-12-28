@@ -20,11 +20,7 @@
 
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 // DomainDecomposition lives in md::mpi (see domain.h).
@@ -53,7 +49,7 @@ struct AtomSortState
     BigInt next_sort = 0;
 
     /// @brief Resolve binsize (Å) from `binsize` + neighbor cutoff.
-    double resolved_binsize(double neighbor_cutoff) const
+    [[nodiscard]] double resolved_binsize(double neighbor_cutoff) const
     {
         if (binsize > 0.0)
             return binsize;
@@ -62,7 +58,7 @@ struct AtomSortState
     }
 
     /// @brief True when this opportunity should run a spatial sort.
-    bool due() const
+    [[nodiscard]] bool due() const
     {
         if (!enabled || nfreq <= 0)
             return false;
@@ -156,6 +152,4 @@ inline void notify_sorted(DomainDecomposition* dd, Frame& f, comm::Halo* swaps, 
     f.rebuild_tag_index(0, n_owned);
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

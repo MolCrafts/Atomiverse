@@ -8,13 +8,7 @@
 
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -96,7 +90,4 @@ double ExternalField::nuclear_energy(const std::vector<native::Atom>& atoms) con
     return e;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -28,9 +28,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -200,7 +198,7 @@ void read_atoms(DataReader& in, const std::string& path, Frame& frame, const Hea
         const std::string l = in.row("Atoms");
         std::istringstream iss(l);
         std::vector<double> v;
-        for (double x; iss >> x;)
+        for (double x = 0; iss >> x;)
             v.push_back(x);
         if (!style_known)
         {
@@ -418,5 +416,4 @@ Frame load_lammps_data(const std::string& path, std::string_view source_profile)
     return frame;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

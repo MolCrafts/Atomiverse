@@ -71,11 +71,11 @@ struct PythonMECP
             slot(copy);
             nb::object atoms = copy["atoms"], meta = copy.attr("meta");
             auto changed = [] { throw std::invalid_argument("MECP: surface changed geometry, identities or units"); };
-            for (auto key :
+            for (const auto* key :
                  {"units_style", "units_lj_identity", "units_lj_mass_kg", "units_lj_length_m", "units_lj_energy_j"})
             {
                 const bool present = PyMapping_HasKeyString(input_meta.ptr(), key);
-                if (present != bool(PyMapping_HasKeyString(meta.ptr(), key)) ||
+                if (present != static_cast<bool>(PyMapping_HasKeyString(meta.ptr(), key)) ||
                     (present && !nb::object(input_meta[key]).equal(meta[key])))
                     changed();
             }
@@ -169,7 +169,7 @@ struct PythonMECP
                 search.input_meta.reset();
             }
         } guard{*this};
-        BigInt updates;
+        BigInt updates = 0;
         try
         {
             nb::gil_scoped_release release;
@@ -189,7 +189,7 @@ struct PythonMECP
         return updates;
     }
 
-    const cpu::path::MECP& result() const
+    [[nodiscard]] const cpu::path::MECP& result() const
     {
         if (!ready)
             throw std::runtime_error("MECP: run first");

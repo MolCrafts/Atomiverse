@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/path/eigenvector_following.h"
 #include "atomiverse/cpu/component/optimizer.h"
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/path/internal/eigenvector_following.h"
 #include <algorithm>
@@ -11,7 +12,6 @@
 #include <stdexcept>
 #include <unordered_set>
 #include <utility>
-extern "C" void dsyev_(const char*, const char*, const int*, double*, const int*, double*, double*, const int*, int*);
 
 namespace ATV::cpu::path
 {
@@ -265,8 +265,8 @@ class EigenvectorFollowing::Step final : public Optimizer
           delta(n), radius(search.radius_)
     {
     }
-    std::string name() const override { return "eigenvector_following"; }
-    void build(const BuildContext&) override
+    [[nodiscard]] std::string name() const override { return "eigenvector_following"; }
+    void build(const BuildContext& /*ctx*/) override
     {
         auto ids = frame.span(kAtom_tag);
         tags.assign(ids.data(), ids.data() + frame.nlocal());
@@ -341,7 +341,7 @@ class EigenvectorFollowing::Step final : public Optimizer
         // LAPACK replaces the symmetric Hessian by its column eigenvectors.
         auto& values = search.spectrum_;
         const int dim = n, lwork = lapack.size();
-        int info;
+        int info = 0;
         dsyev_("V", "U", &dim, H.data(), &dim, values.data(), lapack.data(), &lwork, &info);
         auto finite = [](double x) { return std::isfinite(x); };
         if (info || !std::ranges::all_of(values, finite) || !std::ranges::all_of(H, finite))
@@ -360,7 +360,7 @@ class EigenvectorFollowing::Step final : public Optimizer
         search.gradient_norm_ = checked_norm(g);
     }
 };
-Verdict SaddleConverged::verdict(const LoopState&)
+Verdict SaddleConverged::verdict(const LoopState& /*state*/)
 {
     if (internal::saddle(search.gradient_norm(), search.gradient_tol_, search.curvature(), search.curvature_tol_,
                          search.spectrum()))

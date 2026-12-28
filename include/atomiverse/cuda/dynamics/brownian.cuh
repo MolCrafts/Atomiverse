@@ -21,11 +21,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cuda/component/component.cuh"
 
-namespace ATV
-{
-namespace cuda
-{
-namespace md
+namespace ATV::cuda::md
 {
 
 /// @brief Overdamped Brownian dynamics integrator.
@@ -37,9 +33,9 @@ class Brownian : public cuda::Integrator, public cuda::TimestepProvider
 {
   public:
     /// @brief Publishes the step to `cuda::md::MD` (timestep protocol).
-    const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt` [fs].
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Construct the integrator.
     /// @param dt Timestep [fs]. Must be > 0.
     /// @param D Diffusion constant [Å²/fs]. Must be > 0.
@@ -58,29 +54,29 @@ class Brownian : public cuda::Integrator, public cuda::TimestepProvider
 
     /// @brief Component name.
     /// @return "brownian".
-    std::string name() const override { return "brownian"; }
+    [[nodiscard]] std::string name() const override { return "brownian"; }
     /// @brief Integrator role. Zero means required and free to write positions.
     /// @return 0.
-    Role role() const override { return 0; }
+    [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Published timestep [fs].
     /// @return The constructor `dt`.
-    double dt() const { return dt_; }
+    [[nodiscard]] double dt() const { return dt_; }
     /// @brief Diffusion constant [Å²/fs].
     /// @return The constructor `D`.
-    double D() const { return D_; }
+    [[nodiscard]] double D() const { return D_; }
 
     /// @brief Bind the move at `initial_integrate` and a no-op at
     ///        `final_integrate`, both at order 0.
     /// @return Two `DefaultBinding` entries, order 0.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
     }
 
     /// @brief The noise counter reads the device step: replayable.
-    bool graph_capturable() const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
 
     /// @brief Advance positions on the device, or throw if the kernel
     ///        is not in this build.
@@ -94,6 +90,4 @@ class Brownian : public cuda::Integrator, public cuda::TimestepProvider
     std::uint64_t seed_;
 };
 
-} // namespace md
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda::md

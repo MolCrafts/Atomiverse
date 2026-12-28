@@ -24,11 +24,7 @@
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
 #include "atomiverse/cpu/vibration/supercell.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 namespace
@@ -74,8 +70,8 @@ void diagonalize_complex_C(const std::vector<std::complex<AccReal>>& C, int n, i
         for (int j = 0; j < dim; ++j)
         {
             const auto& cij = C[static_cast<std::size_t>(i) * dim + j];
-            result.force_constants(i, j) = static_cast<double>(cij.real()) * to_ev_ang2;
-            result.force_constants_imag(i, j) = static_cast<double>(cij.imag()) * to_ev_ang2;
+            result.force_constants(i, j) = cij.real() * to_ev_ang2;
+            result.force_constants_imag(i, j) = cij.imag() * to_ev_ang2;
         }
 
     std::vector<std::complex<AccReal>> dmat(static_cast<std::size_t>(dim) * dim);
@@ -131,8 +127,9 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     // ── Γ: native DFPT assembly ──────────────────────────────────────
     if (is_gamma(q_frac))
     {
-        const auto out = internal::dfpt_gamma_force_constants(frame, method, AccReal(response_tol), response_max_iter,
-                                                              AccReal(cg_tol), cg_max_iter, AccReal(mix_beta));
+        const auto out = internal::dfpt_gamma_force_constants(frame, method, static_cast<AccReal>(response_tol),
+                                                              response_max_iter, static_cast<AccReal>(cg_tol),
+                                                              cg_max_iter, static_cast<AccReal>(mix_beta));
         result.scf_converged = out.scf_converged;
         result.response_converged = out.response_converged;
         result.max_asymmetry = static_cast<double>(out.max_asymmetry) * to_ev_ang2;
@@ -191,8 +188,9 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
         if (na * nb * nc <= 8)
         {
             const cpu::Frame sc = vib::expand_supercell(frame, na, nb, nc);
-            const auto out = internal::dfpt_gamma_force_constants(sc, method, AccReal(response_tol), response_max_iter,
-                                                                  AccReal(cg_tol), cg_max_iter, AccReal(mix_beta));
+            const auto out = internal::dfpt_gamma_force_constants(sc, method, static_cast<AccReal>(response_tol),
+                                                                  response_max_iter, static_cast<AccReal>(cg_tol),
+                                                                  cg_max_iter, static_cast<AccReal>(mix_beta));
             result.scf_converged = out.scf_converged;
             result.response_converged = out.response_converged;
             result.max_asymmetry = static_cast<double>(out.max_asymmetry) * to_ev_ang2;
@@ -228,8 +226,9 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
 
     // ── Incommensurate / oversize: direct finite-q Sternheimer ────────
     const Vec3 qv{static_cast<AccReal>(q_frac[0]), static_cast<AccReal>(q_frac[1]), static_cast<AccReal>(q_frac[2])};
-    const auto out = internal::dfpt_q_force_constants(frame, method, qv, AccReal(response_tol), response_max_iter,
-                                                      AccReal(cg_tol), cg_max_iter, AccReal(mix_beta));
+    const auto out =
+        internal::dfpt_q_force_constants(frame, method, qv, static_cast<AccReal>(response_tol), response_max_iter,
+                                         static_cast<AccReal>(cg_tol), cg_max_iter, static_cast<AccReal>(mix_beta));
     result.scf_converged = out.scf_converged;
     result.response_converged = out.response_converged;
     result.max_asymmetry = static_cast<double>(out.max_asymmetry) * to_ev_ang2;
@@ -239,6 +238,4 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     return result;
 }
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

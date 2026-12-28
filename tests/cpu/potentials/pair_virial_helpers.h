@@ -54,9 +54,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 inline constexpr int kVirialN = 24;           ///< ≥ 8 neighbours for the low rows ⇒ the
@@ -134,7 +132,7 @@ inline ATV::cpu::md::PairList all_pairs_half(int n)
 struct Voigt
 {
     double v[6] = {0, 0, 0, 0, 0, 0};
-    double trace() const { return v[0] + v[1] + v[2]; }
+    [[nodiscard]] double trace() const { return v[0] + v[1] + v[2]; }
 };
 
 /// @brief `sum f_pair * d_a * d_b` over every pair inside @p cutoff.
@@ -147,7 +145,7 @@ Voigt reference_virial(const ATV::cpu::Frame& f, double cutoff, FPair fp)
 {
     using namespace ATV;
     Voigt w;
-    const int n = static_cast<int>(f.nlocal());
+    const int n = f.nlocal();
     for (int i = 0; i < n; ++i)
         for (int j = i + 1; j < n; ++j)
         {
@@ -180,7 +178,7 @@ inline Voigt atomic_virial(const ATV::cpu::Frame& f)
 {
     using namespace ATV;
     Voigt w;
-    const int n = static_cast<int>(f.nlocal());
+    const int n = f.nlocal();
     for (int i = 0; i < n; ++i)
     {
         const double x = f.span(kAtom_x)[i];
@@ -204,7 +202,7 @@ template <class Style>
 void run_style(Style& style, ATV::cpu::Frame& f, double& energy, Voigt& stress)
 {
     using namespace ATV;
-    cpu::md::PairList pairs = all_pairs_half(static_cast<int>(f.nlocal()));
+    cpu::md::PairList pairs = all_pairs_half(f.nlocal());
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     style.build({ctx, f});
@@ -320,5 +318,4 @@ void expect_force_and_stress_requests_independent(Pair pair)
     pair.destroy({runtime, f});
 }
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

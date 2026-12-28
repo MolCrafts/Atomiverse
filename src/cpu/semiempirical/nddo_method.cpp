@@ -19,11 +19,7 @@
 #include "atomiverse/cpu/semiempirical/stages/nddo_stages.h"
 #include "result_units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 namespace
@@ -79,7 +75,7 @@ struct NddoMethod::Workspace
         owner.add_criterion_ref(criterion);
     }
 
-    NDDOSolver& solver() const
+    [[nodiscard]] NDDOSolver& solver() const
     {
         if (!active_solver)
             throw std::logic_error("NddoMethod: stage outside an active solve");
@@ -328,7 +324,7 @@ void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_req
         frame.meta.get(kEnergy) = result.total_energy_ev;
         frame.meta.get(kEnergyElectronic) = result.total_energy_ev;
     }
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     StorageReal* __restrict sp_charge = frame.span(kAtom_charge);
     for (int i = 0; i < n; ++i)
     {
@@ -392,6 +388,4 @@ void NddoMethod::discard_evaluation() noexcept
     pending_solver_ = nullptr;
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

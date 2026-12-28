@@ -13,13 +13,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 /// @brief Anderson-mixed fixed-point iteration for an SCC population vector.
@@ -70,7 +64,4 @@ class ChargeMixer
     std::vector<double> gram_, rhs_, coefficients_, mixed_;
 };
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

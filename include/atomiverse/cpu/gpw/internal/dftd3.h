@@ -33,11 +33,7 @@
 #include "atomiverse/core/dispersion/dftd3_parameters.h"
 #include "atomiverse/core/dispersion/internal/d3_zero.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Bohr radius [Å] of the dispersion cutoffs (CODATA 2006).
@@ -221,6 +217,4 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
                       double a2 = 4.4407, bool tanh_cn = false, bool calculate_c9 = false,
                       AtmWorkspace* workspace = nullptr, bool energy_only = false);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

@@ -17,26 +17,26 @@ class PairZBL final : public Potential, public NeighborConsumer
     PairZBL(double inner, double outer);
     /// @brief Identify the style.
     /// @return Unit style name.
-    std::string name() const override { return "zbl"; }
+    [[nodiscard]] std::string name() const override { return "zbl"; }
     /// @brief Request stable nuclear identities.
     /// @return Required ghost fields.
-    std::span<const GhostField> declare_ghosts() const override;
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Prepare screening and switch coefficients.
     /// @param ctx Runtime units and workspace.
     void build(const BuildContext& ctx) override;
 
     /// @brief Expose the switching endpoint.
     /// @return Outer radius [run length].
-    AccReal pair_cutoff() const { return cutoff_; }
+    [[nodiscard]] AccReal pair_cutoff() const { return cutoff_; }
     /// @brief Require coverage through the switch.
     /// @return Neighbor radius [run length].
-    AccReal neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
     /// @brief Advertise the half-list requirement.
     /// @return This consumer.
-    const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @brief Place nuclear forces on the pair level.
     /// @return Pair term for rRESPA.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::pair; }
     /// @brief Accumulate energy, force and virial contributions.
     /// @param ctx Current frame and neighbor list.
     void launch(const LaunchContext& ctx) override;
@@ -49,7 +49,7 @@ class PairZBL final : public Potential, public NeighborConsumer
     std::vector<Interval> intervals_;
     struct Entry
     {
-        double scale, inverse_length, a, b, c;
+        double scale{}, inverse_length{}, a{}, b{}, c{};
         int offset = -1;
     };
     void tabulate(Entry& e);

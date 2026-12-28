@@ -64,7 +64,7 @@ double wrap_axis_reference(double q, double L)
 }
 
 // Independent lattice enumeration oracle for these bounded test fixtures.
-void min_image_triclinic_reference(double& dx, double& dy, double& dz, const Mat3& cell, const Mat3&)
+void min_image_triclinic_reference(double& dx, double& dy, double& dz, const Mat3& cell, const Mat3& /*unused*/)
 {
     const ATV::Vec3 original{dx, dy, dz};
     double best2 = original.norm_squared();

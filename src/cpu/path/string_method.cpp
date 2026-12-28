@@ -12,11 +12,7 @@
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/path/internal/string_band.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 using ATV::path::internal::CompensatedSum;
 
@@ -97,7 +93,7 @@ double StringMethod::max_energy() const
         throw std::runtime_error("StringMethod: run first");
     double result = std::numeric_limits<double>::lowest();
     for (const auto& image : images_)
-        result = std::max(result, double(image.meta.get(kEnergy)));
+        result = std::max(result, static_cast<double>(image.meta.get(kEnergy)));
     return result;
 }
 
@@ -295,6 +291,4 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
     return updates;
 }
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

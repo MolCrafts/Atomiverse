@@ -20,9 +20,7 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
@@ -52,14 +50,14 @@ class NeighborConsumer
     /// gate still applies, but halo sizing skips this component (the pre-protocol
     /// zero-hint semantics).
     /// @return Cutoff radius [Å]; `0` = no cutoff declared.
-    virtual AccReal neighbor_cutoff() const = 0;
+    [[nodiscard]] virtual AccReal neighbor_cutoff() const = 0;
 
-    virtual NeighborListMode neighbor_list_mode() const { return NeighborListMode::Half; }
+    [[nodiscard]] virtual NeighborListMode neighbor_list_mode() const { return NeighborListMode::Half; }
 
     /// @brief Require neighbour rows centred on ghosts as well as owners.
     /// Independent of full/half pair counting; ordinary full lists (e.g. SW)
     /// only need owned centres. Currently supported for full lists.
-    virtual bool requires_ghost_neighbor_rows() const { return false; }
+    [[nodiscard]] virtual bool requires_ghost_neighbor_rows() const { return false; }
 
     /// @brief How far the MPI halo must reach for this component [Å].
     ///
@@ -72,7 +70,7 @@ class NeighborConsumer
     /// and SW enumerates triplets at owned centres; both need only r_c.
     ///
     /// @return Halo radius [Å]; `0` = no halo requirement declared.
-    virtual AccReal halo_cutoff() const { return neighbor_cutoff(); }
+    [[nodiscard]] virtual AccReal halo_cutoff() const { return neighbor_cutoff(); }
 };
 
 /// @brief Supply side of the neighbor-list contract: a component that
@@ -86,7 +84,7 @@ class NeighborProvider
     virtual ~NeighborProvider() = default;
 
     /// Publish this provider's borrowed views/cadence for the active Plan.
-    virtual void activate(Context&) {}
+    virtual void activate(Context& /*unused*/) {}
 
     /// Compile the union of current consumers; replacement, not sticky opt-in.
     /// A provider supporting only half lists must reject a full-list request.
@@ -117,12 +115,12 @@ class NeighborProvider
 
     /// @brief Largest interaction cutoff safely supported during list reuse.
     /// @return Interaction radius [Å], excluding the displacement skin.
-    virtual AccReal supported_cutoff() const = 0;
+    [[nodiscard]] virtual AccReal supported_cutoff() const = 0;
 
     /// @brief Total pair enumeration distance, including the displacement skin.
     /// Runtime also includes this distance in the communication halo.
     /// @return Enumeration radius [Å], at least supported_cutoff().
-    virtual AccReal neighbor_reach() const = 0;
+    [[nodiscard]] virtual AccReal neighbor_reach() const = 0;
 
     /// @brief The skin follows the unit style: the driver hands the style's
     ///        default skin [length] before it validates or builds. A provider
@@ -131,7 +129,7 @@ class NeighborProvider
     virtual void apply_default_skin(double skin) { (void)skin; }
 
     /// @brief Validate the radii and return the allowed relative displacement.
-    double validated_skin() const
+    [[nodiscard]] double validated_skin() const
     {
         const double cutoff = supported_cutoff();
         const double reach = neighbor_reach();
@@ -179,5 +177,4 @@ class NeighborProvider
     }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

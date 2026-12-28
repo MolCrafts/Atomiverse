@@ -42,13 +42,7 @@
 #include "atomiverse/cpu/gpw/gpw.h"           // internal::GpwAtom, GridBasisFunction
 #include "atomiverse/cpu/linalg/eigensolve.h" // eigh_hermitian
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 /// @brief Complex dense matrix (row-major), the k-space sibling of RealMatrix.
@@ -168,7 +162,7 @@ struct OrbitalSupport
 {
     std::map<std::array<double, 4>, double> radii;
     OrbitalSupport(const std::vector<GridBasisFunction>& basis, double eps_default);
-    double radius(const GridPrimitive& p) const;
+    [[nodiscard]] double radius(const GridPrimitive& p) const;
 };
 
 /// @brief Build S_k and T_k for every k in ONE lattice-image sweep.
@@ -338,7 +332,4 @@ class KDiis
     std::vector<std::vector<double>> local_gram_;
 };
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

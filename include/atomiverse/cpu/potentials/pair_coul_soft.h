@@ -24,9 +24,7 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Soft-core Coulomb pair Potential (CPU).
@@ -41,7 +39,7 @@ class PairCoulSoft : public Pair
 
     /// @brief Invalidate the initial force when the coupling changes.
     /// @return The bit representation of the dimensionless coupling.
-    std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda); }
+    [[nodiscard]] std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda); }
 
     /// @param cutoff  Interaction cutoff on raw r [Å].
     /// @param sigma_c Soft-core length parameter [Å] (> 0).
@@ -61,15 +59,15 @@ class PairCoulSoft : public Pair
     static constexpr std::array kGhosts = {
         GhostField::read_stable(kAtom_charge, "PairCoulSoft"),
     };
-    std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override { return kGhosts; }
 
-    std::string name() const override { return "coul/soft"; }
+    [[nodiscard]] std::string name() const override { return "coul/soft"; }
 
     void build(const BuildContext& ctx) override;
 
     /// @brief Analytic ∂U/∂λ [eV] for the last compute() (single config).
     /// @return Sum of per-pair ∂V/∂λ at the last launch geometry.
-    double dU_dlambda() const { return dU_dlambda_; }
+    [[nodiscard]] double dU_dlambda() const { return dU_dlambda_; }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -81,5 +79,4 @@ class PairCoulSoft : public Pair
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -60,13 +60,13 @@ struct DimerAngles
     double curvature, residual, derivative;
     // Kästner & Sherwood, JCP 128, 014106 (2008), eqs. 5–8.
     // atan2 gives π/4 for zero curvature and a nonzero residual.
-    ATV_DIMER_HD double trial_angle() const
+    ATV_DIMER_HD [[nodiscard]] double trial_angle() const
     {
         const double angle = 0.5 * std::atan2(-derivative, 2 * std::abs(curvature));
         return 1 - std::cos(2 * angle) > 1e-14 ? angle : 0;
     }
 
-    ATV_DIMER_HD double minimum_angle(double trial, double trial_curvature) const
+    ATV_DIMER_HD [[nodiscard]] double minimum_angle(double trial, double trial_curvature) const
     {
         const double b = 0.5 * derivative;
         const double a = (curvature - trial_curvature + b * std::sin(2 * trial)) / (1 - std::cos(2 * trial));
@@ -74,7 +74,7 @@ struct DimerAngles
         return 0.5 * std::atan2(-b, -a);
     }
 
-    ATV_DIMER_HD bool at_saddle(double force, double f_tol, double rot_tol) const
+    ATV_DIMER_HD [[nodiscard]] bool at_saddle(double force, double f_tol, double rot_tol) const
     {
         return force < f_tol && residual < rot_tol && curvature < 0;
     }

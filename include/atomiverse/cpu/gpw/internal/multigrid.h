@@ -26,11 +26,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief A multigrid: `levels[0]` is the finest (at CUTOFF); coarser levels
@@ -342,6 +338,4 @@ std::vector<double> multigrid_integrate_veff(const MultiGrid& mg, const ProductS
 std::vector<std::vector<double>> multigrid_integrate_veff_cells(const MultiGrid& mg, const ProductSet& products, int nb,
                                                                 const std::vector<double>& veff, double eps);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

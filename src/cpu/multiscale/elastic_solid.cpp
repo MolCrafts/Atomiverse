@@ -101,7 +101,7 @@ void ElasticSolid::build(const BuildContext& ctx)
     remember_box_(frame.box);
 }
 
-void ElasticSolid::invalidate_inputs(InputChange, const BuildContext& ctx)
+void ElasticSolid::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
 {
     // An edit from outside gives the box and the nodes as they shall be.
     remember_box_(ctx.frame.box);

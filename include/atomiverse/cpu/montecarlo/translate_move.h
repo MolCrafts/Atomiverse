@@ -9,11 +9,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 /// @brief Monte Carlo trial move: displace one random atom by a uniform
@@ -46,7 +42,7 @@ class TranslateMove : public cpu::Mover
 
     /// @brief Component identifier.
     /// @return "translate".
-    std::string name() const override { return "translate"; }
+    [[nodiscard]] std::string name() const override { return "translate"; }
 
     /// @brief Structural role.
     /// @return `ComponentRole::Mover`.
@@ -54,7 +50,7 @@ class TranslateMove : public cpu::Mover
 
     /// @brief Default binding: the `propose` phase, order 0.
     /// @return One binding on `sampling::Phase::propose`.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::sampling::Phase::propose, 0)};
     }
@@ -68,6 +64,4 @@ class TranslateMove : public cpu::Mover
     double delta_; ///< Displacement half-width δ [Å].
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

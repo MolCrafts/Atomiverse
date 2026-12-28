@@ -22,13 +22,7 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Shift below which none is applied [Hartree].
@@ -63,7 +57,4 @@ RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S, const Rea
 void apply_level_shift(const RealMatrix& F, const RealMatrix& S, const RealMatrix& D_occ, double lambda,
                        bool coupled_spins, RealMatrix* scratch, RealMatrix& out);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

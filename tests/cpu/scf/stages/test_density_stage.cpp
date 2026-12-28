@@ -61,7 +61,7 @@ double frob_dot(const RealMatrix& a, const RealMatrix& b) { return xt::sum(a * b
 struct DensityRun
 {
     RealMatrix Pa_out, Pb_out;
-    double e_total, e_one, e_coulomb;
+    double e_total{}, e_one{}, e_coulomb{};
 };
 
 DensityRun run_density(bool restricted, bool is_hf, double damping, bool diis_active, const RealMatrix& Ca,

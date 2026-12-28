@@ -25,11 +25,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Owned/ghost counts + bounded tag→local resolution for force
@@ -51,17 +47,17 @@ class ResolveView
     }
 
     /// @brief Owned-atom count: kernels iterate owners in `[0, n_local())`.
-    int n_local() const noexcept { return n_local_; }
+    [[nodiscard]] int n_local() const noexcept { return n_local_; }
 
     /// @brief Owned + ghost count: force accumulators and reduction loops
     ///        size to `[0, n_force())`. Partner rows may be ghosts in
     ///        `[n_local(), n_force())`.
-    int n_force() const noexcept { return n_force_; }
+    [[nodiscard]] int n_force() const noexcept { return n_force_; }
 
     /// @brief Resolve a global tag to a local row, or -1 if not present /
     ///        out of range. The `[0, n_force_)` bound rejects stale map
     ///        entries that point at rows the current halo never populated.
-    int resolve(std::int64_t tag) const noexcept
+    [[nodiscard]] int resolve(std::int64_t tag) const noexcept
     {
         const auto it = map_->find(tag);
         if (it == map_->end())
@@ -76,6 +72,4 @@ class ResolveView
     int n_force_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

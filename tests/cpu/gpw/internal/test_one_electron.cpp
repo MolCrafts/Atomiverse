@@ -475,7 +475,7 @@ TEST(OneElectron, PrimOverlapFourierMatchesClosedMomentsUnderConcurrentCalls)
     using ATV::cpu::gpw::prim_overlap_fourier;
     constexpr int count = 96;
     std::array<GridPrimitive, count> a, b;
-    std::array<std::array<double, 3>, count> q;
+    std::array<std::array<double, 3>, count> q{};
     std::array<std::complex<double>, count> got, want;
     for (int n = 0; n < count; ++n)
     {

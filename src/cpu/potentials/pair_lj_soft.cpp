@@ -10,9 +10,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PairLJSoft::PairLJSoft(double epsilon, double sigma, double cutoff, double alpha, double p)
@@ -35,11 +33,11 @@ struct LJSoftKernel
     double rc_sq, sig6, eps4, vshift;
     potentials::internal::BeutlerKernel law;
 
-    bool singular_at_zero(int) const { return law.offset == 0.0; }
-    double cutoff_sq() const { return rc_sq; }
-    int row(int) const { return 0; }
+    [[nodiscard]] bool singular_at_zero(int /*unused*/) const { return law.offset == 0.0; }
+    [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+    [[nodiscard]] int row(int /*unused*/) const { return 0; }
 
-    md::PairTermX operator()(int, const md::PairSite& p, const md::PairChunk&) const
+    md::PairTermX operator()(int /*unused*/, const md::PairSite& p, const md::PairChunk& /*unused*/) const
     {
         const auto c = law.lj(p.r2, sig6, eps4, vshift);
         return {c.fpair, c.energy, c.derivative, c.fpair};
@@ -64,5 +62,4 @@ void PairLJSoft::compute(const LaunchContext& ctx)
     dU_dlambda_ = sums.extra;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

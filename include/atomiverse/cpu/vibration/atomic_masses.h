@@ -21,11 +21,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Standard atomic weight of element `Z` in amu (IUPAC-2013).
@@ -142,6 +138,4 @@ inline std::string element_symbol(int Z)
     }
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

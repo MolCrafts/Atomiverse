@@ -10,11 +10,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Eigenproblem stage for the GPW Driver loop (path-local Op).
@@ -34,11 +30,11 @@ class DiagonalizeStage : public cpu::Component
 
     /// @brief Component name.
     /// @return `"gpw_diagonalize_stage"`.
-    std::string name() const override { return "gpw_diagonalize_stage"; }
+    [[nodiscard]] std::string name() const override { return "gpw_diagonalize_stage"; }
 
     /// @brief Default binding: `gpw::Phase::diagonalize` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::gpw::Phase::diagonalize, 0)};
     }
@@ -59,6 +55,4 @@ class DiagonalizeStage : public cpu::Component
     const bool& skip_update_;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

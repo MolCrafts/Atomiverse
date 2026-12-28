@@ -39,8 +39,8 @@ cpu::Frame single_atom(int Z)
 cpu::scf::SlaterDeterminant garbage_determinant(int n, int nocc)
 {
     cpu::linalg::RealMatrix C = xt::eye<double>(n);
-    cpu::linalg::RealVector eps = xt::zeros<double>({std::size_t(n)});
-    cpu::linalg::RealVector occ = xt::zeros<double>({std::size_t(n)});
+    cpu::linalg::RealVector eps = xt::zeros<double>({static_cast<std::size_t>(n)});
+    cpu::linalg::RealVector occ = xt::zeros<double>({static_cast<std::size_t>(n)});
     for (int i = 0; i < nocc; ++i)
         occ(i) = 1.0;
     return cpu::scf::SlaterDeterminant{C, eps, occ, nocc};

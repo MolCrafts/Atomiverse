@@ -7,13 +7,7 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_workspace.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Assembles V_eff(G) and FFTs it to the real-space grid V_eff(r)
@@ -32,7 +26,4 @@ class VeffBuilder
     FftBuffer<fftw_complex> vg_;
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

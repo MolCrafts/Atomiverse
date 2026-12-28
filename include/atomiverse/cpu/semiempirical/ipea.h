@@ -9,11 +9,7 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief IPEA-xTB total energy, analytic nuclear forces, FD Hessian, and
@@ -66,28 +62,28 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
     explicit IPEA(int charge = 0, int multiplicity = 1);
     ~IPEA() override;
-    IPEA(const IPEA&);
+    IPEA(const IPEA& /*m*/);
     IPEA(IPEA&&) noexcept;
 
-    std::string name() const override { return "ipea"; }
+    [[nodiscard]] std::string name() const override { return "ipea"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    std::string qm_evaluator_name() const override { return name(); }
+    [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
     /// @brief Last SCC residual max|Δq| [e].
-    double last_scc_residual() const { return scc_residual_; }
+    [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last N-electron solve.
-    int last_scc_iterations() const { return scc_iterations_; }
+    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
     /// @brief Last vertical IP in the units of last_energy() (NaN if
     ///        `compute_vip` was false).
-    double last_vip() const { return vip_ * energy_scale_; }
+    [[nodiscard]] double last_vip() const { return vip_ * energy_scale_; }
     /// @brief Last vertical EA in the units of last_energy() (NaN if
     ///        `compute_vea` was false).
-    double last_vea() const { return vea_ * energy_scale_; }
+    [[nodiscard]] double last_vea() const { return vea_ * energy_scale_; }
 
   private:
     struct Workspace;
@@ -98,6 +94,4 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator
     double vea_ = 0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

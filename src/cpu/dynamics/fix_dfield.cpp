@@ -8,11 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 void FixDfield::launch(const cpu::LaunchContext& ctx)
@@ -86,6 +82,4 @@ void FixDfield::launch(const cpu::LaunchContext& ctx)
     f.meta.get(kEnergy) += last_.energy;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

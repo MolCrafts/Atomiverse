@@ -56,7 +56,7 @@ inline double initial_clock(const cpu::Frame& frame)
 struct EventResult
 {
     /// Stable channel identity, independent of the current rate vector index.
-    std::int64_t id;
+    std::int64_t id{};
     /// Unwrapped displacement of the transported particle, in Frame length units.
     /// An absent value means this event does not report a displacement.
     std::optional<MetaF64x3> displacement;

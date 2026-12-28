@@ -25,11 +25,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 long long choose(int n, int k)
@@ -48,7 +44,7 @@ long long choose(int n, int k)
 std::vector<std::uint64_t> enumerate_strings(int n_mo, int n_elec)
 {
     std::vector<std::uint64_t> out;
-    const std::uint64_t limit = std::uint64_t(1) << n_mo;
+    const std::uint64_t limit = static_cast<std::uint64_t>(1) << n_mo;
     for (std::uint64_t s = 0; s < limit; ++s)
     {
         if (__builtin_popcountll(s) == n_elec)
@@ -73,7 +69,8 @@ int jw_single_sign(std::uint64_t s, int p, int q)
     const int lo = std::min(p, q);
     const int hi = std::max(p, q);
     // Bits with index in the open interval (lo, hi).
-    const std::uint64_t mask = ((std::uint64_t(1) << hi) - 1) & ~((std::uint64_t(1) << (lo + 1)) - 1);
+    const std::uint64_t mask =
+        ((static_cast<std::uint64_t>(1) << hi) - 1) & ~((static_cast<std::uint64_t>(1) << (lo + 1)) - 1);
     return (__builtin_popcountll(s & mask) & 1) ? -1 : 1;
 }
 
@@ -138,7 +135,7 @@ double same_spin_double_element(std::uint64_t s_from, std::uint64_t hole_mask, s
     const int r = parts[0], t = parts[1];
 
     const int sign1 = jw_single_sign(s_from, p, r);
-    const std::uint64_t s_mid = (s_from & ~(std::uint64_t(1) << p)) | (std::uint64_t(1) << r);
+    const std::uint64_t s_mid = (s_from & ~(static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << r);
     const int sign2 = jw_single_sign(s_mid, q, t);
     const int sign = sign1 * sign2;
 
@@ -356,9 +353,10 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
             {
                 for (int q = 0; q < ncas; ++q)
                 {
-                    if (Aa & (std::uint64_t(1) << q))
+                    if (Aa & (static_cast<std::uint64_t>(1) << q))
                         continue;
-                    const std::uint64_t Aj = (Aa ^ (std::uint64_t(1) << p)) | (std::uint64_t(1) << q);
+                    const std::uint64_t Aj =
+                        (Aa ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
                     const int ja = alpha_index[Aj];
                     if (ja < 0)
                         continue;
@@ -373,9 +371,10 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
             {
                 for (int q = 0; q < ncas; ++q)
                 {
-                    if (Bb & (std::uint64_t(1) << q))
+                    if (Bb & (static_cast<std::uint64_t>(1) << q))
                         continue;
-                    const std::uint64_t Bj = (Bb ^ (std::uint64_t(1) << p)) | (std::uint64_t(1) << q);
+                    const std::uint64_t Bj =
+                        (Bb ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
                     const int jb = beta_index[Bj];
                     if (jb < 0)
                         continue;
@@ -461,7 +460,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
             {
                 xt::svector<int, 64> va;
                 for (int q = 0; q < ncas; ++q)
-                    if (!(Aa & (std::uint64_t(1) << q)))
+                    if (!(Aa & (static_cast<std::uint64_t>(1) << q)))
                         va.push_back(q);
                 for (std::size_t ip = 0; ip < oa.size(); ++ip)
                 {
@@ -475,19 +474,21 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
                                 const int q = va[iq], s = va[is];
                                 // phase p→q then r→s
                                 const int s1 = jw_single_sign(Aa, p, q);
-                                const std::uint64_t mid = (Aa ^ (std::uint64_t(1) << p)) | (std::uint64_t(1) << q);
+                                const std::uint64_t mid =
+                                    (Aa ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
                                 // r may have moved if r==q impossible (virt).
-                                if (mid & (std::uint64_t(1) << s))
+                                if (mid & (static_cast<std::uint64_t>(1) << s))
                                     continue;
-                                if (!(mid & (std::uint64_t(1) << r)))
+                                if (!(mid & (static_cast<std::uint64_t>(1) << r)))
                                     continue;
                                 const int s2 = jw_single_sign(mid, r, s);
-                                const std::uint64_t Aj = (mid ^ (std::uint64_t(1) << r)) | (std::uint64_t(1) << s);
+                                const std::uint64_t Aj =
+                                    (mid ^ (static_cast<std::uint64_t>(1) << r)) | (static_cast<std::uint64_t>(1) << s);
                                 const int ja = alpha_index[Aj];
                                 if (ja < 0)
                                     continue;
                                 const double cj = sol.c(static_cast<std::size_t>(ja) * n_b + ib);
-                                const double w = double(s1 * s2) * ci * cj;
+                                const double w = static_cast<double>(s1 * s2) * ci * cj;
                                 // a†_q a†_s a_r a_p |I⟩ ~ |J⟩  (order: annihilate
                                 // p,r create q,s). Operator a†_qα a†_sα a_rα a_pα
                                 // contributes to Γ_q p s r.
@@ -501,7 +502,7 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
             {
                 xt::svector<int, 64> vb;
                 for (int q = 0; q < ncas; ++q)
-                    if (!(Bb & (std::uint64_t(1) << q)))
+                    if (!(Bb & (static_cast<std::uint64_t>(1) << q)))
                         vb.push_back(q);
                 for (std::size_t ip = 0; ip < ob.size(); ++ip)
                 {
@@ -514,18 +515,20 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
                             {
                                 const int q = vb[iq], s = vb[is];
                                 const int s1 = jw_single_sign(Bb, p, q);
-                                const std::uint64_t mid = (Bb ^ (std::uint64_t(1) << p)) | (std::uint64_t(1) << q);
-                                if (mid & (std::uint64_t(1) << s))
+                                const std::uint64_t mid =
+                                    (Bb ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
+                                if (mid & (static_cast<std::uint64_t>(1) << s))
                                     continue;
-                                if (!(mid & (std::uint64_t(1) << r)))
+                                if (!(mid & (static_cast<std::uint64_t>(1) << r)))
                                     continue;
                                 const int s2 = jw_single_sign(mid, r, s);
-                                const std::uint64_t Bj = (mid ^ (std::uint64_t(1) << r)) | (std::uint64_t(1) << s);
+                                const std::uint64_t Bj =
+                                    (mid ^ (static_cast<std::uint64_t>(1) << r)) | (static_cast<std::uint64_t>(1) << s);
                                 const int jb = beta_index[Bj];
                                 if (jb < 0)
                                     continue;
                                 const double cj = sol.c(ia * n_b + static_cast<std::size_t>(jb));
-                                const double w = double(s1 * s2) * ci * cj;
+                                const double w = static_cast<double>(s1 * s2) * ci * cj;
                                 add_same_spin(q, p, s, r, w);
                             }
                         }
@@ -538,10 +541,11 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
                 {
                     for (int q = 0; q < ncas; ++q)
                     {
-                        if (Aa & (std::uint64_t(1) << q))
+                        if (Aa & (static_cast<std::uint64_t>(1) << q))
                             continue;
                         const int sa = jw_single_sign(Aa, p, q);
-                        const std::uint64_t Aj = (Aa ^ (std::uint64_t(1) << p)) | (std::uint64_t(1) << q);
+                        const std::uint64_t Aj =
+                            (Aa ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
                         const int ja = alpha_index[Aj];
                         if (ja < 0)
                             continue;
@@ -549,16 +553,17 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
                         {
                             for (int s = 0; s < ncas; ++s)
                             {
-                                if (Bb & (std::uint64_t(1) << s))
+                                if (Bb & (static_cast<std::uint64_t>(1) << s))
                                     continue;
                                 const int sb = jw_single_sign(Bb, r, s);
-                                const std::uint64_t Bj = (Bb ^ (std::uint64_t(1) << r)) | (std::uint64_t(1) << s);
+                                const std::uint64_t Bj =
+                                    (Bb ^ (static_cast<std::uint64_t>(1) << r)) | (static_cast<std::uint64_t>(1) << s);
                                 const int jb = beta_index[Bj];
                                 if (jb < 0)
                                     continue;
                                 const double cj =
                                     sol.c(static_cast<std::size_t>(ja) * n_b + static_cast<std::size_t>(jb));
-                                const double w = double(sa * sb) * ci * cj;
+                                const double w = static_cast<double>(sa * sb) * ci * cj;
                                 // a†_qα a†_sβ a_rβ a_pα → Γ_q p s r
                                 rdm2(q, p, s, r) += w;
                                 // a†_sβ a†_qα a_pα a_rβ → Γ_s r q p
@@ -588,10 +593,11 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
             {
                 for (int q = 0; q < ncas; ++q)
                 {
-                    if (Aa & (std::uint64_t(1) << q))
+                    if (Aa & (static_cast<std::uint64_t>(1) << q))
                         continue;
                     const int sgn = jw_single_sign(Aa, p, q);
-                    const std::uint64_t Aj = (Aa ^ (std::uint64_t(1) << p)) | (std::uint64_t(1) << q);
+                    const std::uint64_t Aj =
+                        (Aa ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
                     const int ja = alpha_index[Aj];
                     if (ja < 0)
                         continue;
@@ -603,10 +609,11 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
             {
                 for (int q = 0; q < ncas; ++q)
                 {
-                    if (Bb & (std::uint64_t(1) << q))
+                    if (Bb & (static_cast<std::uint64_t>(1) << q))
                         continue;
                     const int sgn = jw_single_sign(Bb, p, q);
-                    const std::uint64_t Bj = (Bb ^ (std::uint64_t(1) << p)) | (std::uint64_t(1) << q);
+                    const std::uint64_t Bj =
+                        (Bb ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
                     const int jb = beta_index[Bj];
                     if (jb < 0)
                         continue;
@@ -627,6 +634,4 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
         }
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

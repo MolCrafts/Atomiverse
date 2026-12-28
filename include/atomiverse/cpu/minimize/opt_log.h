@@ -20,11 +20,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/recorder.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief TSV logger for geometry-optimization diagnostics.
@@ -89,6 +85,4 @@ class OptLog : public cpu::Recorder
     void row_(const cpu::LaunchContext& ctx, BigInt step);
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

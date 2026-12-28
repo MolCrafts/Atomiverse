@@ -8,11 +8,7 @@
 #include "atomiverse/core/oscillating_efield.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
@@ -77,6 +73,4 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
     f.meta.get(kEnergy) += u;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

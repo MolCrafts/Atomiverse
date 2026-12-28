@@ -137,7 +137,7 @@ TEST(PwForces, PwForcesFromBandsKeepsTinySignedOccupationsLinear)
     p.mesh.kb_proj_k[0].resize(1);
     ws.kb_proj = p.mesh.kb_proj_k[0];
     ws.nc = (g.nx / 2 + 1) * g.ny * g.nz;
-    ws.eigenvalues = xt::zeros<AccReal>({std::size_t(3)});
+    ws.eigenvalues = xt::zeros<AccReal>({static_cast<std::size_t>(3)});
 
     cpu::Frame frame(1);
     const double bohr = units::convert(1., units::Length::Bohr, units::Length::Angstrom);

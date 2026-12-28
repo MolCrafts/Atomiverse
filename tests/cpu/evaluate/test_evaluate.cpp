@@ -61,8 +61,8 @@ constexpr double kEnergyTol = 1e-12;
 struct EnergyOnlyPotential : cpu::Potential
 {
     int launch_count = 0;
-    std::string name() const override { return "energy_only"; }
-    void launch(const cpu::LaunchContext&) override { ++launch_count; }
+    [[nodiscard]] std::string name() const override { return "energy_only"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++launch_count; }
 };
 
 /// @brief Minimal classical energy source: `kEnergy += ...` only.
@@ -71,7 +71,7 @@ class AccumulatingStub final : public cpu::Potential
   public:
     AccumulatingStub(double e, std::string tag) : e_(e), tag_(std::move(tag)) {}
 
-    std::string name() const override { return tag_; }
+    [[nodiscard]] std::string name() const override { return tag_; }
 
     void launch(const cpu::LaunchContext& ctx) override
     {
@@ -151,7 +151,7 @@ std::string dead_hit(const std::vector<std::string>& names)
 {
     for (const auto& n : names)
     {
-        if (kDeadCommNames.count(n) != 0)
+        if (kDeadCommNames.contains(n))
             return n;
     }
     return {};
@@ -334,7 +334,7 @@ TEST(Evaluate, RunPreservesMolpyRowsAcrossSpatialSort)
     const double xyz[]{24, 2, 6}, q[]{0.1, -0.2, 0.3};
     const std::int32_t tags[]{17, 91, 4};
     const std::uint64_t types[]{1, 0, 1};
-    for (auto axis : {"x", "y", "z"})
+    for (const auto* axis : {"x", "y", "z"})
         molrs::frame_set_column_f64(*frame, "atoms", axis, {xyz, 3});
     molrs::frame_set_column_f64(*frame, "atoms", "charge", {q, 3});
     molrs::frame_set_column_i32(*frame, "atoms", "tag", {tags, 3});
@@ -360,7 +360,7 @@ TEST(Evaluate, RunRejectsChangedMolpyIdentityBeforeWriteback)
 {
     struct Retag final : cpu::Potential
     {
-        std::string name() const override { return "retag"; }
+        [[nodiscard]] std::string name() const override { return "retag"; }
         void launch(const cpu::LaunchContext& ctx) override { ctx.frame.span(kAtom_tag)[0] = 42; }
     };
     const double xyz[]{1, 2};
@@ -377,7 +377,7 @@ TEST(Evaluate, RunRejectsChangedMolpyIdentityBeforeWriteback)
         units.dtype = molrs::MetaType::String;
         units.string_value = "real";
         molrs::frame_set_meta(*frame, std::move(units));
-        for (auto axis : {"x", "y", "z"})
+        for (const auto* axis : {"x", "y", "z"})
             molrs::frame_set_column_f64(*frame, "atoms", axis, {xyz, count});
         molrs::frame_set_column_i32(*frame, "atoms", "tag", {tags, count});
         EXPECT_THROW(eval.run(*frame), std::runtime_error);

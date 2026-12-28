@@ -16,9 +16,7 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/meta.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 inline constexpr MetaKey<TagIndex> kTagIndex{"tag_to_row", false};
@@ -39,7 +37,7 @@ class Frame
     Box box;
 
     Block& block(std::string_view key);
-    const Block& block(std::string_view key) const;
+    [[nodiscard]] const Block& block(std::string_view key) const;
 
     template <typename T>
     Span<T> span(const ColKey<T>& key)
@@ -49,12 +47,12 @@ class Frame
     }
 
     template <typename T>
-    Span<const T> span(const ColKey<T>& key) const
+    [[nodiscard]] Span<const T> span(const ColKey<T>& key) const
     {
         return block(key.block).span(key);
     }
 
-    bool has(std::string_view block_key, std::string_view column_key) const;
+    [[nodiscard]] bool has(std::string_view block_key, std::string_view column_key) const;
 
     /// @brief Give the atoms Block the canonical schema column `id` again,
     ///        zero-filled, after a boundary left it out (the identity
@@ -66,14 +64,14 @@ class Frame
 
     void begin_resolution_window(std::size_t budget) const noexcept;
     void end_resolution_window(const char* component) const;
-    std::size_t resolution_count() const noexcept;
-    ResolutionWindow resolution_window() const noexcept;
+    [[nodiscard]] std::size_t resolution_count() const noexcept;
+    [[nodiscard]] ResolutionWindow resolution_window() const noexcept;
     void restore_resolution_window(ResolutionWindow window) const noexcept;
 
-    int nlocal() const { return static_cast<int>(meta.get(kNLocal)); }
-    int nghost() const { return static_cast<int>(meta.get(kNGhost)); }
-    int capacity() const { return static_cast<int>(meta.get(kNMax)); }
-    int n_total() const { return nlocal() + nghost(); }
+    [[nodiscard]] int nlocal() const { return static_cast<int>(meta.get(kNLocal)); }
+    [[nodiscard]] int nghost() const { return static_cast<int>(meta.get(kNGhost)); }
+    [[nodiscard]] int capacity() const { return static_cast<int>(meta.get(kNMax)); }
+    [[nodiscard]] int n_total() const { return nlocal() + nghost(); }
 
     void set_nlocal(int n);
     void set_nghost(int n);
@@ -91,7 +89,7 @@ class Frame
     /// alone. Caches of resolved row indices (`BondedTupleCache`,
     /// `FixSettle`) key on it instead of re-reading tags. Permuting raw
     /// columns without republishing the index is not tracked.
-    std::uint64_t row_revision() const noexcept { return row_revision_; }
+    [[nodiscard]] std::uint64_t row_revision() const noexcept { return row_revision_; }
 
     /// Chunked capacity growth over the canonical atoms Block.
     void grow(int target_capacity);
@@ -105,7 +103,7 @@ class Frame
     /// @param src Source row in `source`.
     void copy_row_from(const Frame& source, int dst, int src);
 
-    bool has_bonded() const { return meta.get(kHasBonded) != 0; }
+    [[nodiscard]] bool has_bonded() const { return meta.get(kHasBonded) != 0; }
     void ensure_bonded_storage();
     void grow_bond_per_atom(int target);
     void grow_angle_per_atom(int target);
@@ -114,7 +112,7 @@ class Frame
     void grow_maxspecial(int target);
     void reserve_topology(int bond, int angle, int dihedral, int special_n);
     void reserve_topology(int bond, int angle, int dihedral, int improper, int special_n);
-    int group_capacity(ColGroup group) const;
+    [[nodiscard]] int group_capacity(ColGroup group) const;
     void grow_group(ColGroup group, int count);
 
     TagInt acquire_tag();
@@ -136,12 +134,12 @@ class Frame
     /// a successful permute rebuilds the tag index for owned rows only.
     bool restore_import_order(const TagInt* original, int n);
 
-    std::size_t memory_bytes() const noexcept;
+    [[nodiscard]] std::size_t memory_bytes() const noexcept;
 
     /// Create an independent Frame with the same exact Block/Column and
     /// serializable-meta schema. Per-row values and backend-local counts/index
     /// are fresh; topology strides and box are preserved.
-    Frame clone_structure(int rows) const;
+    [[nodiscard]] Frame clone_structure(int rows) const;
 
   private:
     void touch_rows_() noexcept;
@@ -150,7 +148,7 @@ class Frame
     static int cols_for_(const FieldSpec& spec, const MetaMap& meta);
     void bind_resolution_state_() const noexcept;
     Block& atoms_block_() { return block("atoms"); }
-    const Block& atoms_block_() const { return block("atoms"); }
+    [[nodiscard]] const Block& atoms_block_() const { return block("atoms"); }
 };
 
 /// @brief Validate a Frame against the folded ghost contract, pydantic
@@ -181,5 +179,4 @@ std::vector<SchemaError> validate_ghosts(const GhostContract& required, const Fr
 /// @throws std::runtime_error when the Frame does not satisfy the contract.
 void check_ghosts(const GhostContract& required, const Frame& frame, std::string_view who);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

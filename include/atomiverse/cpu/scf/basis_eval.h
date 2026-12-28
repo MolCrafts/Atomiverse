@@ -20,11 +20,7 @@
 
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace detail
@@ -300,6 +296,4 @@ inline void eval_basis_val_grad(const native::Shell& sh, double rx, double ry, d
     gz = dPz * f + P * dfz;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

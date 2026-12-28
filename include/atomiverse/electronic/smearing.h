@@ -12,9 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace ATV
-{
-namespace electronic
+namespace ATV::electronic
 {
 
 /// @brief Occupation smearing shared by plane-wave and GPW.
@@ -66,7 +64,8 @@ AccReal smear_entropy_spinor(AccReal eig, AccReal mu, AccReal degauss, Smearing 
 /// @param spin_degen 2 for closed-shell band form, 1 for collinear spin-orbitals.
 /// @return Fermi level \(\mu\).
 AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<AccReal>& weights, AccReal n_elec,
-                         AccReal degauss, Smearing kind, int mp_order = 1, AccReal spin_degen = AccReal(2));
+                         AccReal degauss, Smearing kind, int mp_order = 1,
+                         AccReal spin_degen = static_cast<AccReal>(2));
 
 /// @brief Occupations, electron sum, and entropy sum for a spectrum at fixed \(\mu\).
 /// @return `{occupations, n_occ, entropy_sum}` where
@@ -81,7 +80,7 @@ struct SmearFill
 };
 
 SmearFill fill_occupations(const std::vector<AccReal>& evals, const std::vector<AccReal>& weights, AccReal mu,
-                           AccReal degauss, Smearing kind, int mp_order = 1, AccReal spin_degen = AccReal(2));
+                           AccReal degauss, Smearing kind, int mp_order = 1,
+                           AccReal spin_degen = static_cast<AccReal>(2));
 
-} // namespace electronic
-} // namespace ATV
+} // namespace ATV::electronic

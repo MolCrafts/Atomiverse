@@ -51,11 +51,7 @@
 #include "atomiverse/cpu/vibration/symmetrize.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Finite-difference numerical-Hessian preset.
@@ -201,6 +197,4 @@ class Hessian : public Driver<ATV::vib::Phase>
     HessianResult last_result_;
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

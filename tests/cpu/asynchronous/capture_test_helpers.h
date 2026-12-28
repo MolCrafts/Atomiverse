@@ -30,9 +30,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-namespace atv_test
-{
-namespace asynchronous
+namespace atv_test::asynchronous
 {
 
 using namespace ATV;
@@ -107,9 +105,9 @@ class Probe : public cpu::md::AsyncObserver
     {
     }
 
-    std::string name() const override { return name_; }
-    int frequency() const override { return every_; }
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] std::string name() const override { return name_; }
+    [[nodiscard]] int frequency() const override { return every_; }
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns c;
         c.positions = true;
@@ -180,5 +178,4 @@ inline CaptureColumns probe_columns()
     return c;
 }
 
-} // namespace asynchronous
-} // namespace atv_test
+} // namespace atv_test::asynchronous

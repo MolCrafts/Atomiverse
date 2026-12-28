@@ -36,7 +36,7 @@ TEST(BasinHopping, RunRejectsIncompleteSourcesBeforeInitialQuench)
         }
         catch (const std::invalid_argument& error)
         {
-            const auto missing = source == &energy ? "force" : "energy";
+            const auto* const missing = source == &energy ? "force" : "energy";
             EXPECT_NE(std::string(error.what()).find(missing), std::string::npos) << error.what();
         }
     }

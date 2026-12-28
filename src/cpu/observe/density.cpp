@@ -21,9 +21,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -140,5 +138,4 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
     return grid;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

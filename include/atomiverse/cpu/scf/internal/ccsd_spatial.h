@@ -24,11 +24,7 @@
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief One closed-shell spatial CCSD amplitude state.
@@ -55,7 +51,7 @@ struct CcsdSpatialCycle
 
     /// @brief Canonical restricted perturbative triples.
     /// @return Energy increment [Hartree].
-    double triples() const;
+    [[nodiscard]] double triples() const;
 
     /// @brief One `rccsd.update_amps` step. Stores the Jacobi increment.
     ///        Doubles follow `if cc.cc2` when `cc2` is set.
@@ -71,7 +67,7 @@ struct CcsdSpatialCycle
 
     /// @brief max|Δt₁|, max|Δt₂| from the last `update` [dimensionless].
     /// @return Amplitude residual. Zero before the first update.
-    double residual() const { return std::max(dt1, dt2); }
+    [[nodiscard]] double residual() const { return std::max(dt1, dt2); }
 
     xt::xtensor<double, 4> eri;
     xt::xtensor<double, 2> t1;
@@ -107,15 +103,13 @@ struct CcsdSpatialCycle
     xt::xtensor<double, 4> pajb, iajb;
     xt::xtensor<double, 3> virtual_panel, occupied_panel;
 
-    double OO(int i, int j, int k, int l) const { return eri(i, j, k, l); }
-    double OVOV(int i, int a, int j, int b) const { return eri(i, no + a, j, no + b); }
-    double OOVV(int i, int j, int a, int b) const { return eri(i, j, no + a, no + b); }
-    double OVVO(int i, int a, int b, int j) const { return eri(i, no + a, no + b, j); }
-    double OVVV(int i, int a, int b, int c) const { return eri(i, no + a, no + b, no + c); }
-    double OVOO(int i, int a, int j, int k) const { return eri(i, no + a, j, k); }
-    double VVVV(int a, int b, int c, int d) const { return eri(no + a, no + b, no + c, no + d); }
+    [[nodiscard]] double OO(int i, int j, int k, int l) const { return eri(i, j, k, l); }
+    [[nodiscard]] double OVOV(int i, int a, int j, int b) const { return eri(i, no + a, j, no + b); }
+    [[nodiscard]] double OOVV(int i, int j, int a, int b) const { return eri(i, j, no + a, no + b); }
+    [[nodiscard]] double OVVO(int i, int a, int b, int j) const { return eri(i, no + a, no + b, j); }
+    [[nodiscard]] double OVVV(int i, int a, int b, int c) const { return eri(i, no + a, no + b, no + c); }
+    [[nodiscard]] double OVOO(int i, int a, int j, int k) const { return eri(i, no + a, j, k); }
+    [[nodiscard]] double VVVV(int a, int b, int c, int d) const { return eri(no + a, no + b, no + c, no + d); }
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

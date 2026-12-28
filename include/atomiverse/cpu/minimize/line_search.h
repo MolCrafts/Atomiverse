@@ -24,11 +24,7 @@
 #include <cmath>
 #include <limits>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Which line-search policy an optimizer uses for its step.
@@ -254,6 +250,4 @@ LineSearchResult optimizer_wolfe(Phi& phi, bool projected, double origin, double
 
 } // namespace detail
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

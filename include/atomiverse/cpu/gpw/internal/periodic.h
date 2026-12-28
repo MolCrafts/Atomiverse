@@ -12,11 +12,7 @@
 
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Per-axis half-count of lattice images covering a radius `rcut`.
@@ -60,6 +56,4 @@ inline void pair_image_counts(const double L[3], bool periodic, double rcut, int
                 m[d] += 1;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

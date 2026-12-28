@@ -8,13 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 RestrictedBands::RestrictedBands(std::size_t points) : energies_(points), offsets_(points) {}
@@ -24,7 +18,7 @@ void RestrictedBands::store(std::size_t point, std::span<const AccReal> eigenval
     if (bands < 0)
         throw std::invalid_argument("RestrictedBands: negative band count");
     auto& row = energies_.at(point);
-    const auto count = std::min(eigenvalues.size(), std::size_t(bands));
+    const auto count = std::min(eigenvalues.size(), static_cast<std::size_t>(bands));
     row.assign(eigenvalues.begin(), eigenvalues.begin() + count);
 }
 
@@ -93,7 +87,4 @@ void RestrictedBands::publish(PWResult& result, AccReal ks_energy_ha) const
     result.e_entropy = entropy_energy_ha_ / rounded_units::rydberg_to_hartree;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

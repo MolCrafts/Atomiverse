@@ -166,8 +166,8 @@ struct Point
     std::vector<double> x, g, n;
     double ea = 0, eb = 0;
     Point(const Frame& input, int dim) : frame(input), x(dim), g(dim), n(dim) {}
-    double gap() const { return ea - eb; }
-    double merit(double rho) const { return std::midpoint(ea, eb) + rho * std::abs(gap()); }
+    [[nodiscard]] double gap() const { return ea - eb; }
+    [[nodiscard]] double merit(double rho) const { return std::midpoint(ea, eb) + rho * std::abs(gap()); }
 };
 
 struct CrossingResiduals
@@ -186,10 +186,10 @@ class CrossingCriterion final : public Criterion
         : residuals(r), gap_tol(gap), force_tol(force)
     {
     }
-    std::string name() const override { return "crossing"; }
-    bool contributes_to_convergence() const override { return true; }
-    void launch(const LaunchContext&) override {}
-    Verdict verdict(const LoopState&) override
+    [[nodiscard]] std::string name() const override { return "crossing"; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    void launch(const LaunchContext& /*ctx*/) override {}
+    Verdict verdict(const LoopState& /*state*/) override
     {
         if (!residuals.failure.empty())
             return Verdict::Stop;
@@ -210,7 +210,7 @@ class CrossingStep final : public Optimizer
     Frame a, b;
     minimizer::LbfgsHistory history;
     std::vector<double> projected, step, next;
-    double nn, lambda;
+    double nn{}, lambda{};
 
   public:
     Point& result() { return points[accepted]; }
@@ -232,9 +232,9 @@ class CrossingStep final : public Optimizer
                     throw std::invalid_argument("MECP: supply finite coordinates");
         }
     }
-    std::string name() const override { return "mecp"; }
-    bool provides_energy() const override { return true; }
-    bool provides_force() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "mecp"; }
+    [[nodiscard]] bool provides_energy() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 
     // The first force stage measures the initial point. Later stages take
     // one step using the projection from the preceding accepted point.
@@ -269,7 +269,7 @@ class CrossingStep final : public Optimizer
     }
 
   private:
-    double dot(const std::vector<double>& x, const std::vector<double>& y) const
+    [[nodiscard]] double dot(const std::vector<double>& x, const std::vector<double>& y) const
     {
         return dot_local(x.data(), y.data(), dim);
     }
@@ -280,7 +280,7 @@ class CrossingStep final : public Optimizer
         point.ea = a.meta.get(kEnergy);
         point.eb = b.meta.get(kEnergy);
         point.frame.meta.get(kEnergy) = std::midpoint(point.ea, point.eb);
-        std::array<decltype(point.frame.span(kAtom_x).data()), 3> pos;
+        std::array<decltype(point.frame.span(kAtom_x).data()), 3> pos{};
         std::array<decltype(point.frame.span(kAtom_fx).data()), 3> mean, fa, fb;
         for (int k = 0; k < 3; ++k)
         {

@@ -20,7 +20,7 @@ class WeakForm
     virtual ~WeakForm() = default;
 
     /// @return The unknowns at a node.
-    virtual std::span<const Unknown> unknowns() const = 0;
+    [[nodiscard]] virtual std::span<const Unknown> unknowns() const = 0;
 
     /// @brief Add the contribution of one quadrature point to the element
     ///        matrix.
@@ -47,7 +47,7 @@ class Elasticity final : public WeakForm
     /// @throws std::invalid_argument outside those ranges.
     Elasticity(double youngs_modulus, double poisson_ratio);
 
-    std::span<const Unknown> unknowns() const override { return kUnknowns; }
+    [[nodiscard]] std::span<const Unknown> unknowns() const override { return kUnknowns; }
     /// K_(a i)(b j) = ∫ λ ∂iNa ∂jNb + μ ∂jNa ∂iNb + μ δij ∇Na·∇Nb
     void add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const override;
 
@@ -67,7 +67,7 @@ class AxialBar final : public WeakForm
     /// @throws std::invalid_argument if it is not positive.
     explicit AxialBar(double axial_stiffness);
 
-    std::span<const Unknown> unknowns() const override { return kUnknowns; }
+    [[nodiscard]] std::span<const Unknown> unknowns() const override { return kUnknowns; }
     /// K_ab = ∫ EA ∂xNa ∂xNb
     void add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const override;
 
@@ -88,7 +88,7 @@ class Conduction final : public WeakForm
     /// @throws std::invalid_argument if it is not positive.
     explicit Conduction(double conductivity);
 
-    std::span<const Unknown> unknowns() const override { return kUnknowns; }
+    [[nodiscard]] std::span<const Unknown> unknowns() const override { return kUnknowns; }
     /// K_ab = ∫ k ∇Na·∇Nb
     void add(std::span<const Vec3> gradient, double volume, std::span<double> matrix) const override;
 

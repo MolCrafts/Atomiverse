@@ -12,11 +12,7 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/semiempirical/nddo_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 class NDDOSolver;
@@ -165,6 +161,4 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>, private EvaluationHisto
     std::unique_ptr<Workspace> workspace_;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

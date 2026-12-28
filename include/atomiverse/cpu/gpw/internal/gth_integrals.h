@@ -34,11 +34,7 @@
 
 #include "atomiverse/cpu/gpw/gth_potential.h" // GthNonlocalChannel
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief A primitive Cartesian Gaussian.
@@ -86,6 +82,4 @@ double gth_projector_overlap(const Prim& g, const double pp_center[3], int l, in
 /// @return The channel's contribution to <g_a | V_nl | g_b>.
 double gth_nonlocal(const Prim& a, const Prim& b, const double pp_center[3], const GthNonlocalChannel& ch);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

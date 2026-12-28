@@ -28,11 +28,7 @@
 #include "atomiverse/cpu/component/observer.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Observer component computing harmonic thermochemistry.
@@ -70,10 +66,10 @@ class Thermochem : public cpu::Observer
     {
     }
 
-    std::string name() const override { return "vib_thermochem"; }
+    [[nodiscard]] std::string name() const override { return "vib_thermochem"; }
 
     /// @brief Default binding: `vib::Phase::thermochem` @ 0.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::vib::Phase::thermochem, 0)};
     }
@@ -85,6 +81,4 @@ class Thermochem : public cpu::Observer
     HessianWorkspace* ws_; ///< Non-owning; driver-owned (may be null).
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

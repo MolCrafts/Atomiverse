@@ -28,11 +28,7 @@
 #include "atomiverse/cpu/component/comm.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -96,7 +92,7 @@ void FixSettle::count_constraints_by_type(const cpu::Context& /*ctx*/, const cpu
     const auto tag = std::as_const(frame).span(kAtom_tag);
     const auto type = frame.span(kAtom_type);
     for (int i = 0; i < n_own; ++i)
-        if (oxygens.count(tag[i]) != 0)
+        if (oxygens.contains(tag[i]))
             cpu::tally_constraints(by_type, static_cast<int>(type[i]), 3);
 }
 
@@ -143,7 +139,7 @@ void FixSettle::resolve_rows_(Frame& f)
     for (const auto& w : waters_)
     {
         const TagIndex& tag_index = f.meta.get(kTagIndex);
-        if (tag_index.count(w.o) == 0 || tag_index.count(w.h1) == 0 || tag_index.count(w.h2) == 0)
+        if (!tag_index.contains(w.o) || !tag_index.contains(w.h1) || !tag_index.contains(w.h2))
             throw std::runtime_error("FixSettle: water (" + std::to_string(static_cast<long long>(w.o)) + ", " +
                                      std::to_string(static_cast<long long>(w.h1)) + ", " +
                                      std::to_string(static_cast<long long>(w.h2)) +
@@ -623,6 +619,4 @@ void FixSettle::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

@@ -8,9 +8,7 @@
 
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Semiempirical electronic structure (GFN-xTB, IPEA-xTB, DFTB).
@@ -25,13 +23,13 @@ class Semiempirical : public Component
   public:
     /// @brief Kind default: an electronic method reports under Electronic.
     /// @return `ProfileCategory::electronic`.
-    ProfileCategory profile_category() const override { return ProfileCategory::electronic; }
-    bool requires_full_frame() const override { return true; }
-    bool provides_energy() const override { return true; }
-    bool provides_force() const override { return true; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::electronic; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool provides_energy() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
     /// @brief Declare the atomic charge publication to the parent driver.
     /// @return True.
-    bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
 
     /// @brief Overwrite energy and charges; keep the forces of the Frame.
     /// @param frame Geometry in, results out, in Frame units. A failed
@@ -45,11 +43,11 @@ class Semiempirical : public Component
     /// @brief Last energy, equal to the value added to the Frame.
     /// @return Energy in the units of the last Frame [eV without units]; NaN
     ///         before the first evaluation and after a failed one.
-    double last_energy() const { return energy_ * energy_scale_; }
+    [[nodiscard]] double last_energy() const { return energy_ * energy_scale_; }
     /// @brief Last gross atomic charges.
     /// @return Charges [e] in Frame order, valid until the next evaluation;
     ///         empty before the first evaluation and after a failed one.
-    std::span<const double> last_charges() const { return charges_; }
+    [[nodiscard]] std::span<const double> last_charges() const { return charges_; }
 
   protected:
     /// @brief Drop the last results: energies read as NaN, charges as empty.
@@ -69,5 +67,4 @@ class Semiempirical : public Component
     void evaluate_alone_(Frame& frame, bool forces);
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -126,7 +126,7 @@ TEST(ASPCPredictor, RecordKeepsOnlyKPlus2Snapshots)
 {
     ASPCPredictor aspc(1);
     for (int i = 0; i < 10; ++i)
-        aspc.record(xt::xtensor<double, 2>{{double(i)}});
+        aspc.record(xt::xtensor<double, 2>{{static_cast<double>(i)}});
     EXPECT_EQ(aspc.history_size(), 3);
 }
 

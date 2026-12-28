@@ -75,11 +75,7 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 /// @brief Car–Parrinello occupied-orbital propagator with electronic RATTLE
@@ -102,11 +98,11 @@ class Cpmd
 
     /// @brief Fictitious electronic mass \(\mu\).
     /// @return \(\mu\) [a.u., in units of the electron mass]; always > 0.
-    double mu() const { return mu_; }
+    [[nodiscard]] double mu() const { return mu_; }
 
     /// @brief Whether occupied coefficients have been seeded.
     /// @return true once `seed` has run and `advance` may be called.
-    bool ready() const { return ready_; }
+    [[nodiscard]] bool ready() const { return ready_; }
 
     /// @brief Enable Nosé–Hoover control of fictitious \(T_e\) (default false).
     bool thermostat = false;
@@ -120,12 +116,12 @@ class Cpmd
     /// @brief Current occupied MO coefficients \(C\) (\(n_b \times n_{\mathrm{occ}}\),
     ///        dimensionless).
     /// @throws std::logic_error before `seed`.
-    const linalg::RealMatrix& C() const;
+    [[nodiscard]] const linalg::RealMatrix& C() const;
 
     /// @brief Current electronic velocity \(\dot C\) (\(n_b \times n_{\mathrm{occ}}\),
     ///        [a.u. time\(^{-1}\)]).
     /// @throws std::logic_error before `seed`.
-    const linalg::RealMatrix& Cdot() const;
+    [[nodiscard]] const linalg::RealMatrix& Cdot() const;
 
     /// @brief Electronic kinetic energy \(T_e = \frac12\mu\sum_i\lVert\dot c_i\rVert^2\),
     ///        the sum running over the \(n_{\mathrm{occ}}\) columns \(\dot c_i\)
@@ -133,7 +129,7 @@ class Cpmd
     /// @return \(T_e\) [Hartree] from the last `advance`; 0 after a rest seed
     ///         and before any step. Uses the post-RATTLE (and, when
     ///         thermostatted, post-rescaling) \(\dot C\).
-    double kinetic_ha() const { return ke_ha_; }
+    [[nodiscard]] double kinetic_ha() const { return ke_ha_; }
 
     /// @brief Nosé–Hoover thermostat energy
     ///        \(E_{\mathrm{therm}} = \frac12 Q\xi^2 + 2K_0\eta\), with
@@ -142,28 +138,28 @@ class Cpmd
     ///        energy conserved while the thermostat is acting.
     /// @return \(E_{\mathrm{therm}}\) [Hartree]; exactly 0 when `thermostat`
     ///         is false.
-    double thermostat_energy_ha() const { return e_therm_ha_; }
+    [[nodiscard]] double thermostat_energy_ha() const { return e_therm_ha_; }
 
     /// @brief Nosé–Hoover friction variable \(\xi\) (positive = damping
     ///        \(\dot C\), negative = pumping it).
     /// @return \(\xi\) [a.u. time\(^{-1}\)]; 0 when the thermostat is off.
-    double xi() const { return xi_; }
+    [[nodiscard]] double xi() const { return xi_; }
 
     /// @brief Nosé–Hoover thermostat coordinate \(\eta = \int\xi\,dt\).
     /// @return \(\eta\) (dimensionless log-scale factor); 0 when the
     ///         thermostat is off.
-    double eta() const { return eta_; }
+    [[nodiscard]] double eta() const { return eta_; }
 
     /// @brief Position-RATTLE iterations used by the last `advance`.
     /// @return Iteration count (dimensionless); 0 at rest or after `seed`.
-    int last_position_iters() const { return last_pos_iters_; }
+    [[nodiscard]] int last_position_iters() const { return last_pos_iters_; }
 
     /// @brief Largest absolute entry of the constraint residual
     ///        \(C^\top S C - I\) (an entrywise max-norm, **not** the induced
     ///        \(\infty\)-norm) after the last position stage.
     /// @return Residual (dimensionless); 0 after `seed`. `advance` throws when
     ///         it would exceed 1e-8.
-    double last_constraint_residual() const { return last_sigma_inf_; }
+    [[nodiscard]] double last_constraint_residual() const { return last_sigma_inf_; }
 
     /// @brief Seed the propagator at rest: \(C = C_{\mathrm{occ}}\), \(\dot C = 0\),
     ///        \(T_e = 0\). Resets the Nosé–Hoover state (\(\xi = \eta = 0\)).
@@ -274,11 +270,11 @@ class CpmdCplx
 
     /// @brief Fictitious electronic mass \(\mu\).
     /// @return \(\mu\) [a.u., electron-mass units]; always > 0.
-    double mu() const { return mu_; }
+    [[nodiscard]] double mu() const { return mu_; }
 
     /// @brief Whether occupied Bloch coefficients have been seeded.
     /// @return true once `seed` has run and `advance` may be called.
-    bool ready() const { return ready_; }
+    [[nodiscard]] bool ready() const { return ready_; }
 
     /// @brief Enable Nosé–Hoover control of the fictitious \(T_e\) at this
     ///        (k, σ) channel (default false; see the class note above).
@@ -293,45 +289,45 @@ class CpmdCplx
     /// @brief Occupied Bloch coefficients \(C_k\) (\(n_b \times n_{\mathrm{occ}}\),
     ///        dimensionless).
     /// @throws std::logic_error before `seed`.
-    const linalg::CplxMatrix& C() const;
+    [[nodiscard]] const linalg::CplxMatrix& C() const;
 
     /// @brief Electronic velocity \(\dot C_k\) (\(n_b \times n_{\mathrm{occ}}\),
     ///        [a.u. time\(^{-1}\)]).
     /// @throws std::logic_error before `seed`.
-    const linalg::CplxMatrix& Cdot() const;
+    [[nodiscard]] const linalg::CplxMatrix& Cdot() const;
 
     /// @brief Electronic kinetic energy of **this** k-point,
     ///        \(T_e^{(k)} = \frac12\mu\sum_i\lVert\dot c_i\rVert^2\) (Frobenius
     ///        norm over the complex columns of \(\dot C\)).
     /// @return \(T_e^{(k)}\) [Hartree] from the last `advance`; 0 after a rest
     ///         seed. The consumer forms the total as \(\sum_k w_k T_e^{(k)}\).
-    double kinetic_ha() const { return ke_ha_; }
+    [[nodiscard]] double kinetic_ha() const { return ke_ha_; }
 
     /// @brief Nosé–Hoover thermostat energy
     ///        \(E_{\mathrm{therm}} = \frac12 Q\xi^2 + 2K_0\eta\),
     ///        \(Q = 2K_0\tau_e^2\) (\(\tau_e\) in a.u. time).
     /// @return \(E_{\mathrm{therm}}\) [Hartree]; exactly 0 when `thermostat`
     ///         is false.
-    double thermostat_energy_ha() const { return e_therm_ha_; }
+    [[nodiscard]] double thermostat_energy_ha() const { return e_therm_ha_; }
 
     /// @brief Nosé–Hoover friction variable \(\xi\).
     /// @return \(\xi\) [a.u. time\(^{-1}\)]; 0 when the thermostat is off.
-    double xi() const { return xi_; }
+    [[nodiscard]] double xi() const { return xi_; }
 
     /// @brief Nosé–Hoover thermostat coordinate \(\eta = \int\xi\,dt\).
     /// @return \(\eta\) (dimensionless); 0 when the thermostat is off.
-    double eta() const { return eta_; }
+    [[nodiscard]] double eta() const { return eta_; }
 
     /// @brief Position-RATTLE iterations used by the last `advance`.
     /// @return Iteration count (dimensionless); 0 at rest or after `seed`.
-    int last_position_iters() const { return last_pos_iters_; }
+    [[nodiscard]] int last_position_iters() const { return last_pos_iters_; }
 
     /// @brief Largest absolute entry of \(C^\dagger S C - I\) (entrywise
     ///        max-norm, **not** the induced \(\infty\)-norm) after the last
     ///        position stage.
     /// @return Residual (dimensionless); 0 after `seed`. `advance` throws when
     ///         it would exceed 1e-8.
-    double last_constraint_residual() const { return last_sigma_inf_; }
+    [[nodiscard]] double last_constraint_residual() const { return last_sigma_inf_; }
 
     /// @brief Seed at rest: \(C = C_{\mathrm{occ}}\), \(\dot C = 0\),
     ///        \(T_e = 0\); resets the Nosé–Hoover state.
@@ -400,6 +396,4 @@ class CpmdCplx
     bool ready_ = false;
 };
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

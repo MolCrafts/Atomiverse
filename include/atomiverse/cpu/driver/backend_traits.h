@@ -71,7 +71,8 @@ struct backend_traits<cpu::device_tag>
     }
 
     template <typename Node>
-    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, int cap, bool, bool)
+    static std::unique_ptr<component_type> nested_slot(std::unique_ptr<Node> owned, Node* node, int cap,
+                                                       bool /*unused*/, bool /*unused*/)
     {
         cpu::TimestepConsumer* step = nullptr;
         if constexpr (std::is_base_of_v<cpu::TimestepConsumer, Node>)
@@ -86,8 +87,8 @@ struct backend_traits<cpu::device_tag>
             cpu::TimestepConsumer* step = nullptr;
             int budget = 0;
 
-            std::string name() const override { return "nested_driver"; }
-            ProfileCategory profile_category() const override
+            [[nodiscard]] std::string name() const override { return "nested_driver"; }
+            [[nodiscard]] ProfileCategory profile_category() const override
             {
                 // An electronic loop (SCF) nested as a force provider is the
                 // Electronic section; any other nested loop is Other.
@@ -95,14 +96,14 @@ struct backend_traits<cpu::device_tag>
                     return ProfileCategory::electronic;
                 return ProfileCategory::other;
             }
-            cpu::DriverNode* nested_node() const override { return node; }
-            bool provides_energy() const override { return backend_traits::node_outputs(*node).first; }
-            bool provides_force() const override { return backend_traits::node_outputs(*node).second; }
-            bool requires_full_frame() const override { return node->requires_full_frame(); }
-            bool requires_tag_index() const override { return node && node->requires_tag_index(); }
-            bool trial_invariant() const override { return node && node->trial_invariant(); }
+            [[nodiscard]] cpu::DriverNode* nested_node() const override { return node; }
+            [[nodiscard]] bool provides_energy() const override { return backend_traits::node_outputs(*node).first; }
+            [[nodiscard]] bool provides_force() const override { return backend_traits::node_outputs(*node).second; }
+            [[nodiscard]] bool requires_full_frame() const override { return node->requires_full_frame(); }
+            [[nodiscard]] bool requires_tag_index() const override { return node && node->requires_tag_index(); }
+            [[nodiscard]] bool trial_invariant() const override { return node && node->trial_invariant(); }
             cpu::TimestepConsumer* as_timestep_consumer() override { return step; }
-            bool supports_input_changes(InputChange changes) const override
+            [[nodiscard]] bool supports_input_changes(InputChange changes) const override
             {
                 return node->supports_input_changes(changes);
             }
@@ -120,8 +121,8 @@ struct backend_traits<cpu::device_tag>
                 {
                     const cpu::LaunchContext& ctx;
                     cpu::ResolutionWindow window;
-                    bool forces;
-                    bool stress;
+                    bool forces{};
+                    bool stress{};
                     ~Restore()
                     {
                         ctx.runtime.exec.forces_requested = forces;

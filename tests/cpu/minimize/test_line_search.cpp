@@ -86,7 +86,7 @@ UphillStart uphill_start()
 
 // A line function whose slope at 0 claims descent but whose every trial is
 // higher than phi(0): no step can be accepted.
-LsSample uphill_phi(double alpha, bool) { return LsSample{alpha, -1.0}; }
+LsSample uphill_phi(double alpha, bool /*unused*/) { return LsSample{alpha, -1.0}; }
 
 } // namespace
 

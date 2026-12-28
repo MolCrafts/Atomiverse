@@ -17,13 +17,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/basis_workspace.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 using ComplexMatrix = xt::xtensor<std::complex<double>, 2>;
@@ -154,7 +148,4 @@ double complex_ghf_cycle_energy(const ComplexGhfCycle& cycle);
 ///        Does not decide convergence.
 double complex_ghf_cycle_delta(ComplexGhfCycle& cycle);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

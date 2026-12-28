@@ -16,11 +16,7 @@
 #include "atomiverse/cpu/scf/gradient_result.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Mean-field method plus a continuum solvent.
@@ -88,7 +84,7 @@ class WithSolvent
 
     /// @brief Electrostatic solvation free energy of the most recent run.
     /// @return ΔG_el [Hartree]. 0 when `eps == 0`.
-    double e_solvent() const { return mf.e_solvent_; }
+    [[nodiscard]] double e_solvent() const { return mf.e_solvent_; }
 
   private:
     void bind_()
@@ -100,6 +96,4 @@ class WithSolvent
     }
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

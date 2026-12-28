@@ -8,11 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 ROHF::ROHF(BasisSet basis_in, int na, int nb, int charge_in)
@@ -26,7 +22,7 @@ ROHF::ROHF(BasisSet basis_in, int na, int nb, int charge_in)
     diis_start_iter = 5;
     tol = 1e-8;
 }
-void ROHF::resolve_occupation(int)
+void ROHF::resolve_occupation(int /*n_electrons*/)
 {
     if (n_alpha < n_beta)
         throw std::invalid_argument("ROHF::calc_energy: n_alpha (" + std::to_string(n_alpha) + ") < n_beta (" +
@@ -37,6 +33,4 @@ void ROHF::resolve_occupation(int)
     n_beta_ = n_beta;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

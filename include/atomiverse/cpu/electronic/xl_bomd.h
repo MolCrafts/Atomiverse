@@ -58,11 +58,7 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 /// @brief Dissipative XL-BOMD auxiliary-density propagator (real AO density).
@@ -81,25 +77,25 @@ class XlBomd
     explicit XlBomd(int k = 5);
 
     /// @brief Dissipation order K. @return K in [3, 9].
-    int order() const { return k_; }
+    [[nodiscard]] int order() const { return k_; }
     /// @brief Verlet coupling κ (dimensionless). @return κ of Table I.
-    double kappa() const { return kappa_; }
+    [[nodiscard]] double kappa() const { return kappa_; }
     /// @brief Dissipation strength α (dimensionless). @return α of Table I.
-    double alpha() const { return alpha_; }
+    [[nodiscard]] double alpha() const { return alpha_; }
     /// @brief Dissipation weights c_0..c_K (dimensionless).
     /// @return K+1 coefficients of Table I (integer-valued).
-    const std::vector<double>& c() const { return c_; }
+    [[nodiscard]] const std::vector<double>& c() const { return c_; }
 
     /// @brief Whether an auxiliary density is available (history seeded).
     /// @return true after the first `advance`.
-    bool ready() const { return ready_; }
+    [[nodiscard]] bool ready() const { return ready_; }
 
     /// @brief Current auxiliary density — the SCF initial guess for the
     ///        next MD step (same scale/convention as the SCF density fed to
     ///        `advance`: RKS total \(P\), or one UKS spin channel).
     /// @return P_{n+1} of the recursion above.
     /// @throws std::logic_error before the first `advance`.
-    const linalg::RealMatrix& aux() const;
+    [[nodiscard]] const linalg::RealMatrix& aux() const;
 
     /// @brief Record this step's SCF density and propagate the auxiliary
     ///        density one step.
@@ -145,26 +141,26 @@ class XlBomdCplx
 
     /// @brief Dissipation order K (history depth K+1).
     /// @return K in [3, 9] (dimensionless).
-    int order() const { return k_; }
+    [[nodiscard]] int order() const { return k_; }
     /// @brief Verlet coupling κ (dimensionless), \(\kappa=\omega^2\Delta t^2\).
     /// @return κ of Table I for this K.
-    double kappa() const { return kappa_; }
+    [[nodiscard]] double kappa() const { return kappa_; }
     /// @brief Dissipation strength α (dimensionless).
     /// @return α of Table I for this K.
-    double alpha() const { return alpha_; }
+    [[nodiscard]] double alpha() const { return alpha_; }
     /// @brief Dissipation weights c_0..c_K (dimensionless).
     /// @return K+1 coefficients of Table I (integer-valued).
-    const std::vector<double>& c() const { return c_; }
+    [[nodiscard]] const std::vector<double>& c() const { return c_; }
     /// @brief Whether an auxiliary density is available (history seeded).
     /// @return true after the first `advance`.
-    bool ready() const { return ready_; }
+    [[nodiscard]] bool ready() const { return ready_; }
 
     /// @brief Current auxiliary complex density \(P_{n+1}\) — the SCF initial
     ///        guess for the next MD step, in the same convention as the density
     ///        fed to `advance` (one k-point, one spin channel).
     /// @return \(P_{n+1}\) (n_ao × n_ao, dimensionless).
     /// @throws std::logic_error before the first `advance`.
-    const linalg::CplxMatrix& aux() const;
+    [[nodiscard]] const linalg::CplxMatrix& aux() const;
 
     /// @brief Record this step's SCF density \(D_n\) at this k-point and
     ///        propagate the auxiliary density one step (first call seeds the
@@ -187,6 +183,4 @@ class XlBomdCplx
     bool ready_ = false;
 };
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

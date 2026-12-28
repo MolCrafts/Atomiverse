@@ -19,11 +19,7 @@
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 namespace
@@ -64,7 +60,8 @@ void shortest_translations(const cpu::Box& super, const Vec3& delta, Translation
         for (int b = lo[1]; b <= hi[1]; ++b)
             for (int c = lo[2]; c <= hi[2]; ++c)
             {
-                const auto shift = super.to_cartesian({double(a), double(b), double(c)});
+                const auto shift =
+                    super.to_cartesian({static_cast<double>(a), static_cast<double>(b), static_cast<double>(c)});
                 if ((delta + shift).norm() <= r + tol)
                     images.push_back({cell[0] + a * repeats[0], cell[1] + b * repeats[1], cell[2] + c * repeats[2]});
             }
@@ -104,7 +101,8 @@ struct FourierSum
             for (int b = 0; b < nb; ++b)
                 for (int c = 0; c < nc; ++c)
                 {
-                    const auto offset = unit.box.to_cartesian({double(a), double(b), double(c)});
+                    const auto offset =
+                        unit.box.to_cartesian({static_cast<double>(a), static_cast<double>(b), static_cast<double>(c)});
                     for (int i = 0; i < n; ++i)
                         for (int j = 0; j < n; ++j)
                         {
@@ -372,6 +370,4 @@ std::vector<double> PhononDispersion::frequencies_at_q(const xt::xtensor<double,
     return omega_at_q(sum.at(q_frac), mass);
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

@@ -67,7 +67,7 @@ struct ReducedBox
     double h[6] = {};
     double h_inv[6] = {};
     bool triclinic = false;
-    double prd(int d) const { return h[d]; }
+    [[nodiscard]] double prd(int d) const { return h[d]; }
     // KSpace::lamda2xT: v = H^T λ with the tilts as |tilt|.
     void lamda2xT(const double* lamda, double* v) const
     {
@@ -119,12 +119,15 @@ struct Solver
     int n[3] = {0, 0, 0};
     double h[3] = {0, 0, 0};
 
-    double volume() const { return box.prd(0) * box.prd(1) * box.prd(2); }
+    [[nodiscard]] double volume() const { return box.prd(0) * box.prd(1) * box.prd(2); }
 
-    double estimate(double hd, double prd) const { return pppm_estimate_ik_error(hd, prd, natoms, q2, g_ewald, order); }
+    [[nodiscard]] double estimate(double hd, double prd) const
+    {
+        return pppm_estimate_ik_error(hd, prd, natoms, q2, g_ewald, order);
+    }
 
     // Reciprocal-space force error estimate for ik differentiation.
-    double df_kspace() const
+    [[nodiscard]] double df_kspace() const
     {
         const double lprx = estimate(h[0], box.prd(0));
         const double lpry = estimate(h[1], box.prd(1));
@@ -132,19 +135,19 @@ struct Solver
         return std::sqrt(lprx * lprx + lpry * lpry + lprz * lprz) / std::sqrt(3.0);
     }
 
-    double df_rspace() const
+    [[nodiscard]] double df_rspace() const
     {
         return 2.0 * q2 * std::exp(-g_ewald * g_ewald * cutoff * cutoff) /
                std::sqrt(static_cast<double>(natoms) * cutoff * volume());
     }
 
     // Real-space minus reciprocal-space error, the function whose root is α.
-    double newton_raphson_f() const { return df_rspace() - df_kspace(); }
+    [[nodiscard]] double newton_raphson_f() const { return df_rspace() - df_kspace(); }
 
     // Forward difference [f(g + step) - f(g)] / step. Evaluate the increments
     // before subtracting the real and reciprocal errors: direct subtraction of
     // rounded errors amplifies cell-rotation roundoff.
-    double derivf() const
+    [[nodiscard]] double derivf() const
     {
         constexpr double step = 1e-6;
         const double upper = g_ewald + step;
@@ -244,7 +247,7 @@ struct Solver
         }
         else
         {
-            double tmp[3] = {double(n[0]), double(n[1]), double(n[2])};
+            double tmp[3] = {static_cast<double>(n[0]), static_cast<double>(n[1]), static_cast<double>(n[2])};
             box.x2lamdaT(tmp, tmp);
             for (int d = 0; d < 3; ++d)
                 h[d] = 1.0 / tmp[d];

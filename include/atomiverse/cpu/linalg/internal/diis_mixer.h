@@ -83,25 +83,26 @@ class DIISMixer
     RealMatrix step(const RealMatrix& F, const RealMatrix& e, const RealMatrix* previous = nullptr);
 
     /// @brief Number of slots admitted to the last solve.
-    int size() const { return source_ ? count_ : static_cast<int>(legacy_fa_.size()); }
+    [[nodiscard]] int size() const { return source_ ? count_ : static_cast<int>(legacy_fa_.size()); }
     /// @brief Source head (one past last physical slot, before next wrap).
-    int head() const { return head_; }
+    [[nodiscard]] int head() const { return head_; }
     /// @brief Physical slots in source bookkeeping order (diagnostic).
-    const std::vector<int>& slots() const { return slots_; }
+    [[nodiscard]] const std::vector<int>& slots() const { return slots_; }
     /// @brief Last active physical-slot Gram (diagnostic).
-    const RealMatrix& gram() const { return gram_; }
+    [[nodiscard]] const RealMatrix& gram() const { return gram_; }
     /// @brief Last physical-slot coefficients (diagnostic).
-    const RealVector& coefficients() const { return coefficients_; }
+    [[nodiscard]] const RealVector& coefficients() const { return coefficients_; }
     /// @brief Last bordered-system eigenvalues (diagnostic).
-    const RealVector& eigenvalues() const { return eigenvalues_; }
+    [[nodiscard]] const RealVector& eigenvalues() const { return eigenvalues_; }
     /// @brief Whether the last solve retained only abs(w)>1e-14 modes.
-    bool projected() const { return projected_; }
+    [[nodiscard]] bool projected() const { return projected_; }
     /// @brief Release all history and diagnostic storage; reusable afterwards.
     void reset();
 
   private:
-    std::pair<RealMatrix, RealMatrix> update(const RealMatrix&, const RealMatrix&, const RealMatrix*, const RealMatrix*,
-                                             const RealMatrix*, const RealMatrix*);
+    std::pair<RealMatrix, RealMatrix> update(const RealMatrix& /*f*/, const RealMatrix& /*e*/, const RealMatrix* /*b*/,
+                                             const RealMatrix* /*eb*/, const RealMatrix* /*prev*/,
+                                             const RealMatrix* /*prevb*/);
     bool source_ = true;
     std::deque<RealMatrix> legacy_fa_, legacy_fb_, legacy_ea_, legacy_eb_;
     int max_vectors_, rollback_;

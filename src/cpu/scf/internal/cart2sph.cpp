@@ -10,13 +10,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -40,7 +34,7 @@ CartToSph::CartToSph()
     // l = 0, 1: identities.
     matrix_[0] = xt::xtensor<double, 2>({1, 1});
     matrix_[0](0, 0) = 1.0;
-    matrix_[1] = xt::zeros<double>({std::size_t(3), std::size_t(3)});
+    matrix_[1] = xt::zeros<double>({static_cast<std::size_t>(3), static_cast<std::size_t>(3)});
     for (int i = 0; i < 3; ++i)
         matrix_[1](i, i) = 1.0;
 
@@ -55,7 +49,7 @@ CartToSph::CartToSph()
         {0.0, 1.0925484305920792, 0.0, 0.0, 0.0},
         {0.0, 0.0, 0.6307831305050401, 0.0, 0.0},
     };
-    matrix_[2] = xt::zeros<double>({std::size_t(6), std::size_t(5)});
+    matrix_[2] = xt::zeros<double>({static_cast<std::size_t>(6), static_cast<std::size_t>(5)});
     for (int i = 0; i < 6; ++i)
         for (int j = 0; j < 5; ++j)
             matrix_[2](i, j) = kD[i][j];
@@ -73,7 +67,7 @@ CartToSph::CartToSph()
         {0.0, 0.0, 1.8281831978578629, 0.0, 0.0, 0.0, 0.0},
         {0.0, 0.0, 0.0, 0.7463526651802308, 0.0, 0.0, 0.0},
     };
-    matrix_[3] = xt::zeros<double>({std::size_t(10), std::size_t(7)});
+    matrix_[3] = xt::zeros<double>({static_cast<std::size_t>(10), static_cast<std::size_t>(7)});
     for (int i = 0; i < 10; ++i)
         for (int j = 0; j < 7; ++j)
             matrix_[3](i, j) = kF[i][j];
@@ -99,7 +93,7 @@ CartToSph::CartToSph()
         {0.0, 0.0, 0.0, 2.676186174229157, 0.0, 0.0, 0.0, 0.0, 0.0},
         {0.0, 0.0, 0.0, 0.0, 0.8462843753216345, 0.0, 0.0, 0.0, 0.0},
     };
-    matrix_[4] = xt::zeros<double>({std::size_t(15), std::size_t(9)});
+    matrix_[4] = xt::zeros<double>({static_cast<std::size_t>(15), static_cast<std::size_t>(9)});
     for (int i = 0; i < 15; ++i)
         for (int j = 0; j < 9; ++j)
             matrix_[4](i, j) = kG[i][j];
@@ -147,7 +141,4 @@ const xt::xtensor<double, 2>& CartToSph::block(int l) const
     return block_[l];
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

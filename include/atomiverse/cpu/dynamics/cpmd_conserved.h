@@ -9,11 +9,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief End-of-step assembler publishing the Car–Parrinello conserved
@@ -75,10 +71,10 @@ class CpmdConserved : public cpu::Component
   public:
     /// @brief Plan / timing label.
     /// @return `"cpmd_conserved"`.
-    std::string name() const override { return "cpmd_conserved"; }
+    [[nodiscard]] std::string name() const override { return "cpmd_conserved"; }
 
     /// @brief One binding: `md::Phase::end_of_step @ -90` (see class doc).
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -90)};
     }
@@ -90,6 +86,4 @@ class CpmdConserved : public cpu::Component
     void launch(const cpu::LaunchContext& ctx) override;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

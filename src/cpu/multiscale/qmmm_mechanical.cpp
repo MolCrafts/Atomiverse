@@ -8,9 +8,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/driver/runtime.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 QmmmMechanical::QmmmMechanical(std::vector<LJTypeCoeff> cross_lj, double lj_cutoff)
@@ -37,5 +35,4 @@ void QmmmMechanical::launch(const LaunchContext& ctx)
     ctx.frame.meta.get(kEnergy) += last_mm_energy();
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

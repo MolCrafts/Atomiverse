@@ -15,9 +15,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 ElectrodeChargeObserver::ElectrodeChargeObserver(std::vector<int> types, BigInt capture_every)
@@ -104,5 +102,4 @@ void ElectrodeChargeObserver::launch(const LaunchContext& ctx)
         f.meta.get(kElectrodeCharge) = pack;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

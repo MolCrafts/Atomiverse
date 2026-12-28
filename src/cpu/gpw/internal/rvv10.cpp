@@ -21,11 +21,7 @@
 #include "atomiverse/cpu/gpw/internal/grid_fft.h"
 #include "atomiverse/cpu/gpw/internal/rvv10_kernel_data.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 namespace
 {
@@ -374,7 +370,7 @@ Rvv10Result rvv10_energy(const UniformGrid& grid, const std::vector<double>& rho
 
     // Same FFT convention as DRSLL; rVV10 applies an extra ½.
     const auto convolution_end = std::chrono::steady_clock::now();
-    auto profile = [&]() {
+    auto profile = [&] {
         if (!prof)
             return;
         const auto now = std::chrono::steady_clock::now();
@@ -463,6 +459,4 @@ Rvv10Result rvv10_energy(const UniformGrid& grid, const std::vector<double>& rho
     return res;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

@@ -183,8 +183,8 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     // buffers so unchanged-input comparisons never read indeterminate values.
     ws.rho_G_old.fill(2);
     ws.V_eff_G.fill(-3);
-    ws.eigenvalues = xt::ones<AccReal>({std::size_t(1)});
-    ws.wfc = xt::ones<C>({std::size_t(1), std::size_t(1)});
+    ws.eigenvalues = xt::ones<AccReal>({static_cast<std::size_t>(1)});
+    ws.wfc = xt::ones<C>({static_cast<std::size_t>(1), static_cast<std::size_t>(1)});
     cpu::pw::PWResult reference;
     reference.energy = 17;
     reference.energy_ha = 8.5;
@@ -199,7 +199,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     require(bands.density_mismatch_l2 > 1e-6, "must distinguish rhoorb from rhoref");
     std::vector<Vec3> positions;
     for (int i = 0; i < f.nlocal(); ++i)
-        positions.push_back({f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]});
+        positions.emplace_back(f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]);
     EwaldSummation ew(positions, std::vector<AccReal>(positions.size(), 4), f.box);
     XCBuilder scratch;
     const auto result = assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(),

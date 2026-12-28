@@ -33,11 +33,7 @@
 // in docs/developer/project-contract.md is on `rust/cxx.h` in PUBLIC headers.
 #include "rust/cxx.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace internal
+namespace ATV::cpu::internal
 {
 
 /// @brief Compose the message for an unreadable path.
@@ -122,6 +118,4 @@ inline void require_readable_store(const char* who, const std::string& path)
         throw std::runtime_error(unreadable_message(who, path, "not a readable file (permission denied?)"));
 }
 
-} // namespace internal
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::internal

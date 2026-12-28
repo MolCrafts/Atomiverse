@@ -47,12 +47,12 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
         hf_.d4 || !hf_.ghost_atoms.empty() || !hf_.point_charges.empty() ||
         hf_.external_field != std::array<double, 3>{})
         throw std::invalid_argument("TS requires isolated vacuum STO-3G RHF without other corrections");
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     const auto z = static_cast<const Frame&>(frame).span(kAtom_atomic_number);
     std::vector<size_t> index(n);
     for (int a = 0; a < n; ++a)
     {
-        auto it = std::find(species.begin(), species.end(), z[a]);
+        const auto* it = std::find(species.begin(), species.end(), z[a]);
         if (it == species.end())
             throw std::invalid_argument("Molecular TS requires H, C or O");
         index[a] = it - species.begin();

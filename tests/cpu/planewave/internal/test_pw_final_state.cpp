@@ -105,8 +105,8 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     }
     // Stale last-k orbital/potential scratch must neither be treated as the
     // accepted all-k eigenset nor be overwritten during derivative extraction.
-    ws.wfc = xt::ones<Complex>({std::size_t(1), std::size_t(1)});
-    ws.eigenvalues = xt::ones<AccReal>({std::size_t(1)});
+    ws.wfc = xt::ones<Complex>({static_cast<std::size_t>(1), static_cast<std::size_t>(1)});
+    ws.eigenvalues = xt::ones<AccReal>({static_cast<std::size_t>(1)});
     ws.V_H_G.fill(7);
     ws.V_xc_G.fill(-5);
     // These stale caches are audit sentinels, not initialized physical inputs.
@@ -220,7 +220,7 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
             electrons.at(block.spin) += block.k_weight * f;
             number += block.k_weight * f;
             magnetization += (block.spin ? -1 : 1) * block.k_weight * f;
-            min_f = std::min(min_f, double(f));
+            min_f = std::min(min_f, f);
         }
         if (c.smearing == electronic::Smearing::none)
             for (std::size_t b = 0; b < block.occupations.size(); ++b)
@@ -313,7 +313,7 @@ std::vector<Case> cases()
                                   std::string(style == 0   ? "RKS"
                                               : style == 1 ? "UKS"
                                                            : "EmptyBeta") +
-                                      "_" + names[int(smearing)] + "_K" + std::to_string(mesh)});
+                                      "_" + names[static_cast<int>(smearing)] + "_K" + std::to_string(mesh)});
                 {
                     auto padded = result.back();
                     padded.name += "_Padded";

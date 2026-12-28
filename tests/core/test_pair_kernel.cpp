@@ -34,7 +34,7 @@ using batch = xsimd::batch<double>;
 /// Distinct r² per lane, all inside a 10 Å cutoff.
 struct LaneR2
 {
-    alignas(batch::arch_type::alignment()) double r2v[batch::size];
+    alignas(batch::arch_type::alignment()) double r2v[batch::size]{};
     LaneR2()
     {
         for (std::size_t k = 0; k < batch::size; ++k)

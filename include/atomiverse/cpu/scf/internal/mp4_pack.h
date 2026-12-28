@@ -6,11 +6,7 @@
 #include "atomiverse/cpu/scf/mp4.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Closed-shell canonical MP4(SDTQ) energy from a converged RHF reference.
@@ -33,6 +29,4 @@ namespace scf
 MP4Result mp4_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
                      int n_frozen = 0);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

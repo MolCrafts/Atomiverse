@@ -63,11 +63,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Energy-minimization driver — convergence-aware Optimize loop.
@@ -296,6 +292,4 @@ class Minimize : public Driver<ATV::minimizer::Phase>
     std::optional<std::string> optimizer_set_;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

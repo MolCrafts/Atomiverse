@@ -11,11 +11,7 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O.
@@ -62,33 +58,33 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator
     /// @param electronic_temperature Finite, nonnegative electronic temperature [K].
     explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
 
-    std::string name() const override { return "gfn1"; }
+    [[nodiscard]] std::string name() const override { return "gfn1"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
-    std::string qm_evaluator_name() const override { return name(); }
+    [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
     /// @brief Spin-summed occupations in ascending orbital energy order.
     /// @return Electrons per orbital, valid until the next evaluation.
-    std::span<const double> last_occupations() const { return occupations_; }
+    [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
     /// @brief Accepted density trace.
     /// @return Tr(PS) [electrons].
-    double last_electron_count() const { return electron_count_; }
+    [[nodiscard]] double last_electron_count() const { return electron_count_; }
     /// @brief Electronic entropy.
     /// @return S/kB [dimensionless].
-    double last_entropy() const { return entropy_; }
+    [[nodiscard]] double last_entropy() const { return entropy_; }
     /// @brief Total energy before the electronic entropy correction.
     /// @return Internal energy in the units of last_energy(), which is the
     ///         Helmholtz free energy U − TS.
-    double last_internal_energy() const { return internal_energy_ * energy_scale_; }
+    [[nodiscard]] double last_internal_energy() const { return internal_energy_ * energy_scale_; }
     /// @brief Last SCC residual max|Δq_shell| [e].
-    double last_scc_residual() const { return scc_residual_; }
+    [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
     /// @brief SCC iterations of the last solve.
-    int last_scc_iterations() const { return scc_iterations_; }
+    [[nodiscard]] int last_scc_iterations() const { return scc_iterations_; }
 
   private:
     struct Workspace;
@@ -99,6 +95,4 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator
     int scc_iterations_ = 0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

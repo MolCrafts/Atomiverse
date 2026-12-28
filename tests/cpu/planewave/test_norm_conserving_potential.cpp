@@ -53,7 +53,7 @@ TEST(UpfPseudopotential, LocalRInterpolatesTableWithMatchingDerivativeAndTail)
     EXPECT_EQ(potential.atomic_number(), 14);
     EXPECT_EQ(potential.valence(), 4);
     const auto view = potential.projectors();
-    for (AccReal r : {AccReal(.31), AccReal(.75), AccReal(1.15)})
+    for (AccReal r : {static_cast<AccReal>(.31), static_cast<AccReal>(.75), static_cast<AccReal>(1.15)})
     {
         const std::array<AccReal, 3> points{r - 1e-7, r, r + 1e-7};
         std::array<AccReal, 3> vp, dp;

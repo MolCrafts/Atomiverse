@@ -14,7 +14,7 @@ class RpmdContraction
     RpmdContraction(ReplicaSet& ring, int contracted);
     void project();
     Frame& copy(int a) { return copies_.at(a); }
-    const Frame& copy(int a) const { return copies_.at(a); }
+    [[nodiscard]] const Frame& copy(int a) const { return copies_.at(a); }
     // Combine with freshly evaluated fast forces, or replace stale forces.
     void expand(bool add_fast);
 

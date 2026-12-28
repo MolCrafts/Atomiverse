@@ -6,11 +6,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace bias
+namespace ATV::cpu::bias
 {
 
 /// @brief Narrow CV protocol: scalar ξ(R) and optional ∇_R ξ into caller storage.
@@ -28,9 +24,7 @@ class CollectiveVariable
     /// @return ξ [Å] (or other CV unit declared by the concrete type).
     virtual double evaluate(const cpu::Frame& frame, double* grad) const = 0;
 
-    virtual const char* name() const = 0;
+    [[nodiscard]] virtual const char* name() const = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

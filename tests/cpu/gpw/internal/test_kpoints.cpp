@@ -622,7 +622,7 @@ TEST(Kpoints, NaturalOrbitalsKRecoverDensityInNonOrthogonalBasis)
     const CplxMatrix V{
         {Cplx(1.0, 0.0), Cplx(0.0, 0.0)}, {Cplx(0.5, 0.1), Cplx(1.0, 0.0)}, {Cplx(0.0, 0.0), Cplx(0.3, -0.2)}};
     const CplxMatrix C = ATV::cpu::linalg::lowdin_orthonormalize_k(V, S);
-    CplxMatrix P = xt::zeros<Cplx>({std::size_t(3), std::size_t(3)});
+    CplxMatrix P = xt::zeros<Cplx>({static_cast<std::size_t>(3), static_cast<std::size_t>(3)});
     for (std::size_t i = 0; i < 3; ++i)
         for (std::size_t j = 0; j < 3; ++j)
             for (std::size_t o = 0; o < 2; ++o)

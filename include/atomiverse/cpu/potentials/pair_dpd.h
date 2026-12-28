@@ -13,9 +13,7 @@
 #include "atomiverse/cpu/potentials/pair.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Dissipative particle dynamics pair force (Groot–Warren 1997).
@@ -53,7 +51,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer
 {
   public:
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double dt) override;
     /// @brief DPD's dissipative term is \(v_j - v_i\), so ghost rows carry
     /// velocities. This is the ONLY style in the tree that reads a neighbour
@@ -79,7 +77,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer
         GhostField::read_each_step(kAtom_vy, "PairDpd"), GhostField::read_each_step(kAtom_vz, "PairDpd"),
         GhostField::read_stable(kAtom_type, "PairDpd"),
     };
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         if (!a_mat_.empty())
             return kTypedGhosts;
@@ -125,7 +123,7 @@ class PairDpd : public Pair, public cpu::TimestepConsumer
     PairDpd(std::vector<std::vector<double>> a_matrix, double gamma, double temperature, double cutoff, double dt,
             std::uint64_t seed = 1);
 
-    std::string name() const override { return "dpd"; }
+    [[nodiscard]] std::string name() const override { return "dpd"; }
 
     /// @brief Shift the random stream so loop step 0 draws at `step`.
     ///
@@ -140,13 +138,13 @@ class PairDpd : public Pair, public cpu::TimestepConsumer
     /// @param step Signed stream offset [steps].
     void set_step(BigInt step) { stream_origin_ = step; }
 
-    const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const final { return nullptr; }
 
     /// @brief Forget the walk's cached row partition.
-    void build(const BuildContext&) override { loop_.reset(); }
+    void build(const BuildContext& /*ctx*/) override { loop_.reset(); }
 
     /// @brief Restore the constructor noise scale for the next single point.
-    void destroy(const DestroyContext&) override { inv_sqrt_dt_ = single_point_scale_; }
+    void destroy(const DestroyContext& /*ctx*/) override { inv_sqrt_dt_ = single_point_scale_; }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -165,5 +163,4 @@ class PairDpd : public Pair, public cpu::TimestepConsumer
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

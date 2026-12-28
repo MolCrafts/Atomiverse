@@ -37,7 +37,7 @@ constexpr double kCentre = 50.0; // tether point, mid-box [Å]
 class Tether : public cpu::Potential
 {
   public:
-    std::string name() const override { return "tether"; }
+    [[nodiscard]] std::string name() const override { return "tether"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         auto& f = ctx.frame;
@@ -57,7 +57,7 @@ class CurvatureTether : public cpu::Potential, public cpu::CurvatureSource
 {
   public:
     explicit CurvatureTether(double k) : k_(k) {}
-    std::string name() const override { return "curvature_tether"; }
+    [[nodiscard]] std::string name() const override { return "curvature_tether"; }
     cpu::CurvatureSource* as_curvature_source() override { return this; }
     void launch(const cpu::LaunchContext& ctx) override
     {

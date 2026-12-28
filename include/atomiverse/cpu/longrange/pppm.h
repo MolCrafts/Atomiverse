@@ -100,9 +100,7 @@
 #include "atomiverse/cpu/longrange/pencil_fft.h"
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 class PairLJCutTip4pLong;
 namespace internal
@@ -200,7 +198,7 @@ class KSpacePPPM : public cpu::KSpace
     /// @param mesh Periodic grid dimensions in points.
     /// @param order Assignment order.
     KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order = 5);
-    bool requires_tag_index() const override { return bool(sites_); }
+    [[nodiscard]] bool requires_tag_index() const override { return bool(sites_); }
     ~KSpacePPPM() override;
 
     KSpacePPPM(const KSpacePPPM&) = delete;
@@ -223,21 +221,22 @@ class KSpacePPPM : public cpu::KSpace
 
     /// @brief Mesh of the last grid setup; zero before build().
     /// @return {K0, K1, K2} (grid points).
-    std::array<int, 3> mesh() const noexcept { return {K_[0], K_[1], K_[2]}; }
+    [[nodiscard]] std::array<int, 3> mesh() const noexcept { return {K_[0], K_[1], K_[2]}; }
 
-    std::string name() const override { return "pppm"; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] std::string name() const override { return "pppm"; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::ReciprocalSpace, alpha_, AccReal(0), AccReal(0), {oxygen_, hydrogen_, b_}, isolated_};
+        return {LongRangeRole::ReciprocalSpace, alpha_,   static_cast<AccReal>(0), static_cast<AccReal>(0),
+                {oxygen_, hydrogen_, b_},       isolated_};
     }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
     }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
     /// @brief FFT group size actually used by the last reciprocal solve.
     ///
@@ -248,7 +247,7 @@ class KSpacePPPM : public cpu::KSpace
     /// rank sharing the mesh (1 without a domain decomposition) because each of
     /// them repeats the whole serial FFT.
     /// @return Member rank count (count); 0 before the first compute().
-    int fft_ranks() const noexcept { return fft_ranks_resolved_; }
+    [[nodiscard]] int fft_ranks() const noexcept { return fft_ranks_resolved_; }
 
     /// @brief Mesh arm actually taken by the last reciprocal solve.
     ///
@@ -256,7 +255,7 @@ class KSpacePPPM : public cpu::KSpace
     /// at the top of this file.
     /// @return The selected PppmMeshArm; `Replicated` before the first
     ///         compute().
-    PppmMeshArm mesh_arm() const noexcept { return mesh_arm_; }
+    [[nodiscard]] PppmMeshArm mesh_arm() const noexcept { return mesh_arm_; }
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -424,11 +423,10 @@ class KSpacePPPM : public cpu::KSpace
     /// @brief Flat index into brick_ for global (ix,iy,iz) in out-range.
     /// z-fastest, matching the FFT layout so remap/halo rows are contiguous
     /// runs.
-    int brick_index_(int ix, int iy, int iz) const noexcept
+    [[nodiscard]] int brick_index_(int ix, int iy, int iz) const noexcept
     {
         return ((ix - nxlo_out_) * nyl_ + (iy - nylo_out_)) * nzl_ + (iz - nzlo_out_);
     }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -11,8 +11,8 @@ class CvsEomIp
     using Vector = std::vector<double>;
     CvsEomIp(const xt::xtensor<double, 4>& eri, const xt::xtensor<double, 2>& singles,
              const xt::xtensor<double, 4>& doubles, const xt::xtensor<double, 1>& eps, int core);
-    Vector apply(const Vector& x) const;
-    EOMIPCCSDResult solve(int roots) const;
+    [[nodiscard]] Vector apply(const Vector& x) const;
+    [[nodiscard]] EOMIPCCSDResult solve(int roots) const;
 
   private:
     ATV::scf::internal::IpAdcSpace space;

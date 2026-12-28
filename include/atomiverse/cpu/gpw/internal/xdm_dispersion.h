@@ -24,11 +24,7 @@
 
 #include "atomiverse/cpu/gpw/basis_data/xdm_tables.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Result of an XDM evaluation.
@@ -53,6 +49,4 @@ XdmResult xdm_pbe(const std::vector<int>& Z, const std::vector<std::array<double
                   const double cell_bohr[3], bool periodic, double rcut_bohr = 94.2, double a1 = kXdmPbeA1,
                   double a2_bohr = kXdmPbeA2Bohr);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

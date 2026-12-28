@@ -8,11 +8,7 @@
 
 #include "atomiverse/cpu/scf/basis_data/ecp_def2.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace
@@ -65,6 +61,4 @@ EcpPotential::EcpPotential(molrs::Element element, std::string_view name) : elem
                              " (all-electron element in this family). Supported:" + supported);
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

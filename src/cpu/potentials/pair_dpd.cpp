@@ -11,9 +11,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff, double dt, std::uint64_t seed)
@@ -96,10 +94,10 @@ void PairDpd::compute(const LaunchContext& ctx)
         double rc, sigma;
         std::uint64_t stream_step;
 
-        double cutoff_sq() const { return rc * rc; }
-        int row(int i) const { return i; }
+        [[nodiscard]] double cutoff_sq() const { return rc * rc; }
+        [[nodiscard]] int row(int i) const { return i; }
 
-        md::PairTermX operator()(int i, const md::PairSite& p, const md::PairChunk&) const
+        md::PairTermX operator()(int i, const md::PairSite& p, const md::PairChunk& /*unused*/) const
         {
             const int j = p.j;
             const double aij = type ? self->a_mat_[static_cast<std::size_t>(type[i])][static_cast<std::size_t>(type[j])]
@@ -123,5 +121,4 @@ void PairDpd::compute(const LaunchContext& ctx)
     loop_.run(ctx, kernel, "PairDpd").flush_to(ctx);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -51,11 +51,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/planewave/pw.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 /// @brief Result of a DFPT phonon calculation (Γ or finite q).
@@ -138,9 +134,7 @@ class DfptPhonon
     /// @param method Plane-wave method (members only; not mutated).
     /// @param frame  Atom positions [Å], types (Z), simulation cell.
     /// @return Owned result with ω [cm⁻¹] and force constants [eV/Å²].
-    DfptPhononResult compute(const PW& method, const cpu::Frame& frame) const;
+    [[nodiscard]] DfptPhononResult compute(const PW& method, const cpu::Frame& frame) const;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

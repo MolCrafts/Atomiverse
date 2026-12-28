@@ -22,13 +22,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
-{
-namespace mpi
+namespace ATV::cpu::md::mpi
 {
 
 namespace
@@ -137,7 +131,7 @@ void sort_by_tag(GatheredFrame& gathered)
     });
 
     auto permute = [&](auto& values) {
-        using T = typename std::decay_t<decltype(values)>::value_type;
+        using T = std::decay_t<decltype(values)>::value_type;
         std::vector<T> reordered(values.size());
         for (int i = 0; i < n; ++i)
             reordered[static_cast<std::size_t>(i)] = values[static_cast<std::size_t>(permutation[i])];
@@ -467,7 +461,4 @@ cpu::Frame to_frame(const GatheredFrame& gathered)
     return frame;
 }
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md::mpi

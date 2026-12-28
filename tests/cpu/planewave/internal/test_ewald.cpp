@@ -19,10 +19,10 @@ TEST(EwaldSummation, TotalEnergyScalesAsInverseCellLength)
     std::vector<AccReal> charges = {4, 4};
     EwaldSummation e1(pos, charges, box);
     for (auto& r : pos)
-        r = r * AccReal(2);
-    EwaldSummation e2(pos, charges, cpu::Box(box.cell() * AccReal(2)));
+        r = r * static_cast<AccReal>(2);
+    EwaldSummation e2(pos, charges, cpu::Box(box.cell() * static_cast<AccReal>(2)));
     // Coulomb energy, including the uniform background, scales as 1/L.
-    AccReal diff = std::abs(e1.total_energy() - AccReal(2) * e2.total_energy());
+    AccReal diff = std::abs(e1.total_energy() - static_cast<AccReal>(2) * e2.total_energy());
     EXPECT_LT(static_cast<double>(diff), 1e-4); // Hartree
 }
 
@@ -43,7 +43,7 @@ TEST(EwaldSummation, ForcesBohrMatchesEnergyFiniteDifference)
     cpu::Box box = cpu::Box::cubic(8.0); // Å
     std::vector<Vec3> pos = {{0.0, 0.0, 0.0}, {1.5, 0.2, -0.1}};
     std::vector<AccReal> charges = {1.0, 1.0};
-    const AccReal h = AccReal(1e-4); // Å
+    const AccReal h = static_cast<AccReal>(1e-4); // Å
 
     EwaldSummation e0(pos, charges, box);
     ASSERT_EQ(e0.forces_bohr().size(), 2u);
@@ -117,8 +117,8 @@ TEST(EwaldSummation, TotalEnergyMatchesChargedCubicMadelungWithBackground)
     // background: E=-alpha_M*q^2/(2L), alpha_M=2.837297479480619...
     // Makov & Payne, Phys. Rev. B 51, 4014 (1995), cubic Madelung constant.
     // This analytic pin includes the background, independent of a PW solver.
-    constexpr AccReal alpha_m = AccReal(2.837297479480619);
-    constexpr AccReal a2b = AccReal(1.8897259886);
+    constexpr AccReal alpha_m = static_cast<AccReal>(2.837297479480619);
+    constexpr AccReal a2b = static_cast<AccReal>(1.8897259886);
     const cpu::Box box = cpu::Box::cubic(6);
     const EwaldSummation e({{0, 0, 0}}, {1}, box);
     EXPECT_NEAR(e.total_energy(), -alpha_m / (AccReal(2) * 6 * a2b), 1e-12);
@@ -138,8 +138,8 @@ TEST(EwaldSummation, TotalEnergyMatchesNeutralRockSaltMadelung)
 {
     // Rock-salt conventional cube: four ion pairs, nearest distance L/2.
     // The analytic lattice constant is M_NaCl=1.7475645946331821906...
-    constexpr AccReal madelung = AccReal(1.7475645946331821906);
-    constexpr AccReal a2b = AccReal(1.8897259886);
+    constexpr AccReal madelung = static_cast<AccReal>(1.7475645946331821906);
+    constexpr AccReal a2b = static_cast<AccReal>(1.8897259886);
     const AccReal side = 5.64;
     std::vector<Vec3> pos{{0, 0, 0},    {0, .5, .5}, {.5, 0, .5}, {.5, .5, 0},
                           {.5, .5, .5}, {.5, 0, 0},  {0, .5, 0},  {0, 0, .5}};
@@ -170,7 +170,7 @@ TEST(EwaldSummation, VirialHaDifferentiatesAffineCellEnergyInAllSixComponents)
     for (int lane = 0; lane < 6; ++lane)
     {
         EXPECT_GT(std::abs(reference.virial_ha()[lane]), 1e-5);
-        for (const AccReal step : {AccReal(1e-3), AccReal(3e-4), AccReal(1e-4)})
+        for (const AccReal step : {static_cast<AccReal>(1e-3), static_cast<AccReal>(3e-4), static_cast<AccReal>(1e-4)})
         {
             auto energy = [&](AccReal strain) {
                 Mat3 affine = Mat3::diagonal(1, 1, 1);

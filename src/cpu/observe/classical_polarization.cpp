@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 void ClassicalPolarization::launch(const cpu::LaunchContext& ctx)
@@ -38,7 +34,8 @@ void ClassicalPolarization::launch(const cpu::LaunchContext& ctx)
     for (int i = 0; i < n; ++i)
     {
         const double qi = static_cast<double>(q[i]);
-        const auto shift = f.box.to_cartesian({double(image(i, 0)), double(image(i, 1)), double(image(i, 2))});
+        const auto shift = f.box.to_cartesian(
+            {static_cast<double>(image(i, 0)), static_cast<double>(image(i, 1)), static_cast<double>(image(i, 2))});
         mx += qi * (x[i] + shift[0]);
         my += qi * (y[i] + shift[1]);
         mz += qi * (z[i] + shift[2]);
@@ -58,6 +55,4 @@ void ClassicalPolarization::launch(const cpu::LaunchContext& ctx)
     P_ = {mx / V, my / V, mz / V};
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

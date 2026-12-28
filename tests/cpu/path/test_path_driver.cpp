@@ -66,7 +66,7 @@ class AccumulatingHarmonicX : public ATV::cpu::Potential
     /// @param x0 Harmonic centre [Angstrom].
     AccumulatingHarmonicX(double k, double x0) : k_(k), x0_(x0) {}
 
-    std::string name() const override { return "accumulating_harmonic_x"; }
+    [[nodiscard]] std::string name() const override { return "accumulating_harmonic_x"; }
 
     void launch(const ATV::cpu::LaunchContext& ctx) override
     {
@@ -96,8 +96,8 @@ class ForceProbe : public ATV::cpu::Component
   public:
     std::vector<double> fx; ///< Recorded `kAtom_fx[0]` [eV/Angstrom].
 
-    std::string name() const override { return "force_probe"; }
-    ATV::Role role() const override { return static_cast<ATV::Role>(ATV::RoleFlag::FrameImmutable); }
+    [[nodiscard]] std::string name() const override { return "force_probe"; }
+    [[nodiscard]] ATV::Role role() const override { return static_cast<ATV::Role>(ATV::RoleFlag::FrameImmutable); }
     void launch(const ATV::cpu::LaunchContext& ctx) override { fx.push_back(ctx.frame.span(ATV::kAtom_fx)[0]); }
 };
 
@@ -107,8 +107,8 @@ class ForceProbe : public ATV::cpu::Component
 class FrozenOptimizer : public ATV::cpu::Optimizer
 {
   public:
-    std::string name() const override { return "frozen_optimizer"; }
-    void launch(const ATV::cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "frozen_optimizer"; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief The exact shape a Gaussian method presents to an outer driver:

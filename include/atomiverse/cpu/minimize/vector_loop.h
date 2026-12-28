@@ -18,11 +18,7 @@
 
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// Optimizer vector loops (positions, gradients, inner products, the L-BFGS
@@ -140,6 +136,4 @@ inline void displacement_norms_local(const T* __restrict x, const T* __restrict 
     max_d = m;
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

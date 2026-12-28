@@ -12,9 +12,7 @@
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/units/frame.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 MultipoleObserver::MultipoleObserver(scf::MeanFieldOutputs handle) : handle_(std::move(handle))
@@ -214,5 +212,4 @@ std::array<double, 6> MultipoleObserver::quadrupole_buckingham() const
     return q;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -8,11 +8,7 @@
 /// declared in `internal/ao2mo.h`.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Canonical or density-fitted MP2 energy (RMP2 / UMP2 / ROMP2 / RI-MP2 / SCS).
@@ -32,8 +28,8 @@ namespace scf
 /// \(c_{\mathrm{SS}}=1/3\). SOS-MP2: \(c_{\mathrm{OS}}=1.3\), \(c_{\mathrm{SS}}=0\).
 struct MP2Result
 {
-    double e_corr; ///< Scaled MP2 correlation energy [Hartree].
-    double e_tot;  ///< Total energy = scf.energy + e_corr [Hartree].
+    double e_corr{}; ///< Scaled MP2 correlation energy [Hartree].
+    double e_tot{};  ///< Total energy = scf.energy + e_corr [Hartree].
     /// @brief true when the correlation energy used density-fitted (ia|jb).
     bool ri = false;
     /// @brief Number of lowest occupied spatial MOs frozen in the sum
@@ -51,6 +47,4 @@ struct MP2Result
 // Pack-based entry is private implementation — declared in
 // internal/mp2_pack.h if needed by unit tests.
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

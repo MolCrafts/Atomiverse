@@ -14,7 +14,7 @@ struct D3BJ::Impl
 {
     gpw::D3MolecularWorkspace workspace;
     D3BJResult result;
-    dispersion::internal::D3Units mounted;
+    dispersion::internal::D3Units mounted{};
 };
 D3BJ::D3BJ(double s6, double s8, double a1, double a2, double cn_cutoff, double pair_cutoff)
     : impl_(std::make_unique<Impl>()), s6_(s6), s8_(s8), a1_(a1), a2_(a2), cn_cutoff_(cn_cutoff),
@@ -98,7 +98,7 @@ void D3BJ::build(const BuildContext& ctx)
     impl_->mounted.prepare(ctx.runtime.units.physical());
     prepare_(ctx.frame);
 }
-void D3BJ::invalidate_inputs(InputChange, const BuildContext& ctx) { build(ctx); }
+void D3BJ::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) { build(ctx); }
 void D3BJ::launch(const LaunchContext& ctx)
 {
     const cpu::internal::OpenPositions open(ctx.frame);

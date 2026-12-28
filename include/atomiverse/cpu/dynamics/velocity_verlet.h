@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Velocity Verlet symplectic integrator (Swope et al., 1982).
@@ -28,20 +24,20 @@ namespace md
 class VelocityVerlet : public cpu::Integrator, public cpu::TimestepProvider
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @param dt Timestep [fs].
     explicit VelocityVerlet(double dt);
 
-    std::string name() const override { return "velocity_verlet"; }
+    [[nodiscard]] std::string name() const override { return "velocity_verlet"; }
     /// @brief rRESPA hooks: every level kicks with its own step, the innermost
     ///        level also drifts.
-    bool supports_respa() const override { return true; }
-    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
+    [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [fs] (the constructor `dt`).
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
     /* role via Integrator base */
     /// @brief Write-set: half-kick (v) + drift (x).
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0)};
@@ -49,13 +45,11 @@ class VelocityVerlet : public cpu::Integrator, public cpu::TimestepProvider
     /// @brief Validate finite, nonnegative masses. Zero denotes a construction row.
     /// @param ctx Bound frame and runtime.
     void build(const BuildContext& ctx) override;
-    void invalidate_inputs(InputChange, const BuildContext& ctx) override { build(ctx); }
+    void invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) override { build(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;
 
   private:
     double dt_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

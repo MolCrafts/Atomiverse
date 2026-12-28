@@ -13,11 +13,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Hartree result on the grid.
@@ -35,6 +31,4 @@ struct HartreeOnGrid
 HartreeOnGrid hartree_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
                            const std::vector<double>& P);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

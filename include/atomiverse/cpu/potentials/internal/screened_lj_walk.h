@@ -19,10 +19,10 @@ class ScreenedLJWalk
                  bool tail, Repulsion repulsion, const LJForceSwitch* switches = nullptr, double switch_inner = 0);
     void destroy();
     void invalidate_tail() { tail_ready_ = false; }
-    std::size_t memory_bytes() const;
+    [[nodiscard]] std::size_t memory_bytes() const;
 
   private:
-    void rebuild_filtered_list(const Frame&, const md::PairList&);
+    void rebuild_filtered_list(const Frame& /*f*/, const md::PairList& /*pairs*/);
     bool any_special_ = false;
     bool list_every_special_ = false;
     double tier_lj_[4] = {1, 1, 1, 1}, tier_coul_[4] = {1, 1, 1, 1};

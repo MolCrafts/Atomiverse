@@ -36,13 +36,7 @@
 #include "atomiverse/cpu/scf/slater_determinant.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief Unified analytic nuclear gradient for all mean-field methods.
@@ -80,8 +74,8 @@ class ScfGradient
     /// @param e_scf_ha  Converged SCF total energy [Hartree] (reported on the
     ///                  returned GradientResult in eV).
     /// @return Forces on all atoms (eV/Angstrom) and total energy (eV).
-    GradientResult compute(const Frame& frame, const internal::IntegralView& integrals, const SlaterDeterminant& det,
-                           double e_scf_ha) const;
+    [[nodiscard]] GradientResult compute(const Frame& frame, const internal::IntegralView& integrals,
+                                         const SlaterDeterminant& det, double e_scf_ha) const;
 
     /// @brief Analytic nuclear gradient at an arbitrary (non-stationary)
     ///        electronic state — the Car–Parrinello force.
@@ -118,15 +112,17 @@ class ScfGradient
     /// @throws std::invalid_argument for ROHF/ROKS/GHF spin treatments (their
     ///         weights are not this one), on a shape mismatch, or when a
     ///         restricted call supplies β matrices.
-    GradientResult compute_at_density(const Frame& frame, const internal::IntegralView& integrals,
-                                      const RealMatrix& C_occ_alpha, const RealMatrix& F_alpha,
-                                      const RealMatrix& C_occ_beta, const RealMatrix& F_beta, double e_ha) const;
+    [[nodiscard]] GradientResult compute_at_density(const Frame& frame, const internal::IntegralView& integrals,
+                                                    const RealMatrix& C_occ_alpha, const RealMatrix& F_alpha,
+                                                    const RealMatrix& C_occ_beta, const RealMatrix& F_beta,
+                                                    double e_ha) const;
 
     /// XC-only fixed-density nuclear derivative [Hartree/Bohr], including
     /// basis centers, parent-grid coordinates and Becke weight response.
     /// Densities are per-spin in the workspace AO convention. No projection.
-    xt::xtensor<double, 2> xc_contribution(const internal::IntegralView& integrals, const xt::xtensor<double, 2>& Pa,
-                                           const xt::xtensor<double, 2>& Pb) const;
+    [[nodiscard]] xt::xtensor<double, 2> xc_contribution(const internal::IntegralView& integrals,
+                                                         const xt::xtensor<double, 2>& Pa,
+                                                         const xt::xtensor<double, 2>& Pb) const;
 
   private:
     /// @brief The gradient assembly shared by both entry points.
@@ -162,7 +158,4 @@ class ScfGradient
     bool d4_;                          ///< Add the D4 dispersion leg.
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

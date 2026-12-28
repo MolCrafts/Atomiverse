@@ -9,9 +9,7 @@
 #include "atomiverse/cpu/potentials/dihedral.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class DihedralMultiHarmonic : public Dihedral
@@ -20,7 +18,7 @@ class DihedralMultiHarmonic : public Dihedral
     /// @param Cn Coefficients per dihedral type. Cn[type] = {C0, C1, C2, ...}.
     explicit DihedralMultiHarmonic(std::vector<std::vector<double>> Cn);
 
-    std::string name() const override { return "multi_harmonic_dihedral"; }
+    [[nodiscard]] std::string name() const override { return "multi_harmonic_dihedral"; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -38,5 +36,4 @@ class DihedralMultiHarmonic : public Dihedral
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

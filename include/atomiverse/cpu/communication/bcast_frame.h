@@ -41,9 +41,7 @@
 ///      distribute-by-ownership sibling of this replicate-everywhere call
 #pragma once
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
@@ -67,5 +65,4 @@ namespace comm
 void bcast_frame(Frame& frame, int root = 0, bool adopt_source_meta = false);
 
 } // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

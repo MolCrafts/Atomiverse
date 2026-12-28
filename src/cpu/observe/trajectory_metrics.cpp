@@ -21,11 +21,7 @@
 
 #include "rust/cxx.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace compute
+namespace ATV::cpu::compute
 {
 
 namespace
@@ -247,6 +243,4 @@ RDFResult RDFAccumulator::finish() const
         molpy_call<std::runtime_error>("cpu::compute::RDFAccumulator::finish", [&] { return impl_->obj->finish(); }));
 }
 
-} // namespace compute
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::compute

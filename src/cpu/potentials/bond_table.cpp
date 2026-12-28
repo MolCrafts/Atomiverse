@@ -234,5 +234,5 @@ void BondTable::launch(const LaunchContext& ctx)
     if (ctx.stress_requested)
         vir.flush_to(f.meta.get(kStress));
 }
-void BondTable::destroy(const DestroyContext&) { cache_.clear(); }
+void BondTable::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu

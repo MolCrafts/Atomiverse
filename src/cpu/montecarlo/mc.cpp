@@ -14,7 +14,7 @@ namespace ATV::cpu::mc
 
 using Phase = ATV::sampling::Phase;
 
-MC::MC(std::uint64_t seed, EmptyPlan) : rng_(seed) {}
+MC::MC(std::uint64_t seed, EmptyPlan /*unused*/) : rng_(seed) {}
 
 MC::MC(std::uint64_t seed) : MC(seed, EmptyPlan{})
 {

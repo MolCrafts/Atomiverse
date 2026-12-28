@@ -14,11 +14,7 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/driver/runtime.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 using internal::SccResidual;
@@ -40,7 +36,7 @@ SccOutcome SccDriver::solve(cpu::Runtime* host, int max_iter, double tol, Step s
         std::make_unique<SccStep>(ATV::scc::Phase::diagonalize, "scc_diagonalize", std::move(diagonalize));
     auto charges_step = std::make_unique<SccStep>(ATV::scc::Phase::charges, "scc_charges", std::move(charges));
     auto mix_step = std::make_unique<SccStep>(ATV::scc::Phase::mix, "scc_mix",
-                                              [&criterion, accept = std::move(accept), mix = std::move(mix)]() {
+                                              [&criterion, accept = std::move(accept), mix = std::move(mix)] {
                                                   if (criterion.accepts())
                                                       accept();
                                                   else
@@ -129,6 +125,4 @@ SccOutcome SccDriver::solve(cpu::Runtime* host, int max_iter, double tol, Step s
     return out;
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

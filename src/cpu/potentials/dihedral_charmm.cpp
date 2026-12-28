@@ -9,9 +9,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta,
                                std::vector<double> weights, std::vector<LJTypeCoeff> lj14)
@@ -58,7 +56,7 @@ void DihedralCharmm::check_endpoints(const Frame& f, const std::vector<const ATV
     const int width = f.meta.get(kMaxSpecial);
     for (int j = 0; j < n; ++j)
         for (int m = 0; m < nd[j]; ++m)
-            for (auto* p : terms)
+            for (const auto* p : terms)
                 graph.check(*p, types(j, m), row(atoms(j, 3 * m)), j, row(atoms(j, 3 * m + 1)),
                             row(atoms(j, 3 * m + 2)), atom_types.data(), tags.data(), counts.data(), partners.data(),
                             width);
@@ -79,5 +77,4 @@ void DihedralCharmm::compute(const LaunchContext& ctx) { set_.compute(ctx); }
 
 void DihedralCharmm::destroy(const DestroyContext& /*ctx*/) { set_.destroy(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

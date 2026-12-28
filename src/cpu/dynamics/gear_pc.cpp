@@ -17,11 +17,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/dynamics/internal/masses.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -73,7 +69,7 @@ void GearPC::set_curvature_terms(std::vector<CurvatureSource*> sources, std::vec
     assembly_.set_terms(std::move(sources), std::move(drives));
 }
 
-void GearPC::invalidate_inputs(InputChange changes, const BuildContext&)
+void GearPC::invalidate_inputs(InputChange changes, const BuildContext& /*unused*/)
 {
     if (has_input_change(changes, InputChange::Geometry) || has_input_change(changes, InputChange::Velocity) ||
         has_input_change(changes, InputChange::Cell))
@@ -347,6 +343,4 @@ void GearPC::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

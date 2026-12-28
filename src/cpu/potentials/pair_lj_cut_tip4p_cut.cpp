@@ -19,9 +19,7 @@
 
 #include "atomiverse/cpu/communication/domain.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh,
@@ -411,7 +409,7 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
         vir.flush_to(f.meta.get(kStress));
 }
 
-void PairLJCutTip4pCut::destroy(const DestroyContext&)
+void PairLJCutTip4pCut::destroy(const DestroyContext& /*ctx*/)
 {
     special_.clear();
     sites_ = {};
@@ -426,5 +424,4 @@ void PairLJCutTip4pCut::destroy(const DestroyContext&)
     any_special_ = false;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

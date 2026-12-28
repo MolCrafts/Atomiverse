@@ -22,9 +22,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 class Frame;
 namespace scf
@@ -99,7 +97,7 @@ class TDA
     /// @throws std::runtime_error when called before `mf.calc_energy`.
     /// @throws std::invalid_argument when n_states is outside
     ///         [1, n_occ·n_virt] or the system has no virtual orbitals.
-    ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
+    [[nodiscard]] ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
     /// @brief Total forces −∇(E_RHF + ω) for an isolated singlet CIS root.
     /// Solves a fresh canonical all-electron vacuum RHF at the given geometry.
@@ -154,7 +152,7 @@ class TDA<UHF>
     /// @brief Normalized X from the last successful solve.
     /// @return Dimensionless [root, occupied, virtual] tensors, alpha then
     /// beta. The two blocks together have unit norm per root.
-    const auto& amplitudes() const { return x_; }
+    [[nodiscard]] const auto& amplitudes() const { return x_; }
 
   private:
     const UHF& mf_;
@@ -180,7 +178,7 @@ class TDHF
     ///         oscillator strengths, `tda = false`.
     /// @throws std::runtime_error before `mf.calc_energy`, on an unstable (A+B)
     ///         block, or when (A−B) is not positive definite.
-    ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
+    [[nodiscard]] ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -204,14 +202,15 @@ class TDDFT
     /// @param channel Singlet or triplet for closed-shell RKS. Ignored for
     ///        UKS (no singlet/triplet split on the open-shell reference).
     /// @return Excitation energies [eV] and transition properties.
-    ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
+    [[nodiscard]] ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
     /// @brief Core-valence separation on a converged RKS reference.
     /// @param n_states Number of roots in the selected space.
     /// @param n_core Number of lowest occupied spatial orbitals.
     /// @param channel Singlet or triplet.
     /// @return Excitations [eV] and length-gauge transition properties.
-    ExcitedStatesResult cvs(int n_states, int n_core, ExcitationChannel channel = ExcitationChannel::singlet) const
+    [[nodiscard]] ExcitedStatesResult cvs(int n_states, int n_core,
+                                          ExcitationChannel channel = ExcitationChannel::singlet) const
         requires std::same_as<Method, RKS>;
 
     /// @brief Restricted energy window on a converged RKS reference.
@@ -220,13 +219,13 @@ class TDDFT
     /// @param max_ev Inclusive upper orbital gap [eV].
     /// @param channel Singlet or triplet.
     /// @return Excitations [eV] and length-gauge transition properties.
-    ExcitedStatesResult rew(int n_states, double min_ev, double max_ev,
-                            ExcitationChannel channel = ExcitationChannel::singlet) const
+    [[nodiscard]] ExcitedStatesResult rew(int n_states, double min_ev, double max_ev,
+                                          ExcitationChannel channel = ExcitationChannel::singlet) const
         requires std::same_as<Method, RKS>;
 
   private:
-    ExcitedStatesResult restricted(int n_states, ExcitationChannel channel, std::optional<int> core,
-                                   std::optional<std::array<double, 2>> window) const
+    [[nodiscard]] ExcitedStatesResult restricted(int n_states, ExcitationChannel channel, std::optional<int> core,
+                                                 std::optional<std::array<double, 2>> window) const
         requires std::same_as<Method, RKS>;
     const Method* mf_ = nullptr;
 };
@@ -247,7 +246,7 @@ class SfTDA
     /// @brief Lowest `n_states` spin-flip TDA roots.
     /// @param n_states Number of roots (1 ≤ n_states ≤ n_ov).
     /// @return Excitation energies [eV]. Oscillator strengths are zero.
-    ExcitedStatesResult solve(int n_states) const;
+    [[nodiscard]] ExcitedStatesResult solve(int n_states) const;
 
   private:
     const Method* mf_ = nullptr;
@@ -268,12 +267,11 @@ class SfTDHF
     /// @brief Lowest positive real spin-flip RPA roots.
     /// @param n_states Number of roots (1 ≤ n_states ≤ n_ov).
     /// @return Excitation energies [eV]. Oscillator strengths are zero.
-    ExcitedStatesResult solve(int n_states) const;
+    [[nodiscard]] ExcitedStatesResult solve(int n_states) const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
 } // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

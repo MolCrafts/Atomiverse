@@ -24,9 +24,7 @@
 #include <memory>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame; // fwd -- CUDA-safe
@@ -135,10 +133,10 @@ class MrecWriter
 
     /// @brief Frames committed to the store so far [count]. Live count while
     ///        open; after a successful `close()` equals `appended()`.
-    std::uint64_t committed() const;
+    [[nodiscard]] std::uint64_t committed() const;
 
     /// @brief Frames handed to `append` so far [count].
-    std::uint64_t appended() const noexcept { return appended_; }
+    [[nodiscard]] std::uint64_t appended() const noexcept { return appended_; }
 
     /// @brief Mark the run failed: `close()` records `state = "failed"` with
     ///        @p message as the error. The first failure wins.
@@ -146,7 +144,7 @@ class MrecWriter
     void set_failed(std::string message);
 
     /// @brief The recorded failure; empty while the run has not failed.
-    const std::string& failure() const noexcept { return failure_; }
+    [[nodiscard]] const std::string& failure() const noexcept { return failure_; }
 
     /// @brief Record the producer's buffer accounting; `close()` writes it
     ///        into the `status` section. The latest value wins.
@@ -157,10 +155,10 @@ class MrecWriter
     }
 
     /// @brief Whether `close()` has run.
-    bool closed() const noexcept { return closed_; }
+    [[nodiscard]] bool closed() const noexcept { return closed_; }
 
     /// @brief Output store path.
-    const std::string& path() const noexcept { return path_; }
+    [[nodiscard]] const std::string& path() const noexcept { return path_; }
 
   private:
     struct Impl;
@@ -180,5 +178,4 @@ class MrecWriter
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

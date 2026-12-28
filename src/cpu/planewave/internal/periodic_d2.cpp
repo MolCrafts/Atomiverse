@@ -16,16 +16,16 @@ D2Species::D2Species(const Frame& frame, const ATV::pw::D2& model)
 {
     FrameSpecies index(frame);
     species = std::move(index.species);
-    count = int(index.elements.size());
+    count = static_cast<int>(index.elements.size());
     std::vector<dispersion::D2Element> elements;
     for (const int z : index.elements)
     {
         const auto entry = model.elements.find(z);
         elements.push_back(entry != model.elements.end() ? entry->second : dispersion::d2_element(z));
     }
-    int scale_exponent;
+    int scale_exponent = 0;
     const double scale = std::frexp(model.scale, &scale_exponent);
-    pairs.resize(std::size_t(count) * count);
+    pairs.resize(static_cast<std::size_t>(count) * count);
     for (int left = 0; left < count; ++left)
         for (int right = 0; right < count; ++right)
         {

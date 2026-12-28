@@ -10,11 +10,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 Brownian::Brownian(double dt, double D, double temperature, std::uint64_t seed)
@@ -73,6 +69,4 @@ void Brownian::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

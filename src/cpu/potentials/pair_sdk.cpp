@@ -102,11 +102,11 @@ void PairSDK::launch(const LaunchContext& ctx)
         const int* type;
         double outer;
         const double* scales;
-        double cutoff_sq() const { return outer; }
-        const Entry* row(int i) const { return type ? table + width * type[i] : table; }
+        [[nodiscard]] double cutoff_sq() const { return outer; }
+        [[nodiscard]] const Entry* row(int i) const { return type ? table + width * type[i] : table; }
         const Entry& coeff(const Entry* row, int j) const { return row[type ? type[j] : 0]; }
-        bool singular_at_zero(int i, int j) const { return coeff(row(i), j).a != 0; }
-        void prepare(const Entry*, const double* r2, int count, md::PairChunk& c) const
+        [[nodiscard]] bool singular_at_zero(int i, int j) const { return coeff(row(i), j).a != 0; }
+        void prepare(const Entry* /*unused*/, const double* r2, int count, md::PairChunk& c) const
         {
             using B = xsimd::batch<double>;
             for (int k = 0; k < count; k += B::size)
@@ -142,13 +142,13 @@ void PairSDK::launch(const LaunchContext& ctx)
         // Fuse the ordinary MD half-list walk. Avoid compacting displacements
         // and rereading the survivor indices when no virial is requested.
         std::atomic<bool> singular{false};
-        auto run = [&]<bool Uniform>() {
+        auto run = [&]<bool Uniform> {
             struct ForceWalk : Kernel
             {
                 const StorageReal *x, *y, *z;
                 std::atomic<bool>* singular;
-                void walk(const md::PairRows& rows, int begin, int end, md::ForceRows forces, md::PairAcc& acc, bool,
-                          bool) const
+                void walk(const md::PairRows& rows, int begin, int end, md::ForceRows forces, md::PairAcc& acc,
+                          bool /*unused*/, bool /*unused*/) const
                 {
                     double* __restrict fx = forces.fx;
                     double* __restrict fy = forces.fy;

@@ -43,9 +43,9 @@ DispersionGeometry::DispersionGeometry(const Frame& frame, double pair_cutoff_bo
         const double bound = std::ceil(pair_cutoff_bohr * inverse);
         if (!(bound > 0 && (2 * bound + 1) * images < INT_MAX / 2))
             throw std::length_error("PW dispersion image bounds exceeded");
-        bounds[axis] = int(bound);
+        bounds[axis] = static_cast<int>(bound);
         pair_extent[axis] = 2 * bounds[axis] + 1;
-        coordination_extent[axis] = 2 * int(std::ceil(coordination_cutoff_bohr * inverse)) + 1;
+        coordination_extent[axis] = 2 * static_cast<int>(std::ceil(coordination_cutoff_bohr * inverse)) + 1;
         images *= pair_extent[axis];
         capacity *= coordination_extent[axis];
     }
@@ -53,7 +53,8 @@ DispersionGeometry::DispersionGeometry(const Frame& frame, double pair_cutoff_bo
     for (int first = -bounds[0]; first <= bounds[0]; ++first)
         for (int second = -bounds[1]; second <= bounds[1]; ++second)
             for (int third = -bounds[2]; third <= bounds[2]; ++third)
-                shifts.push_back(box.to_cartesian({double(first), double(second), double(third)}) *
+                shifts.push_back(box.to_cartesian({static_cast<double>(first), static_cast<double>(second),
+                                                   static_cast<double>(third)}) *
                                  units::kAngstromInBohr);
 }
 
@@ -62,7 +63,7 @@ FrameSpecies::FrameSpecies(const Frame& frame) : species(frame.nlocal())
     const auto numbers = frame.span(kAtom_atomic_number);
     for (int atom = 0; atom < frame.nlocal(); ++atom)
     {
-        const int z = int(numbers[atom]);
+        const int z = (numbers[atom]);
         int index = 0;
         while (index < int(elements.size()) && elements[index] != z)
             ++index;

@@ -7,13 +7,7 @@
 #include <limits>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 RealMatrix apply_level_shift(const RealMatrix& F, const RealMatrix& S, const RealMatrix& D_occ, double lambda,
@@ -52,7 +46,4 @@ void apply_level_shift(const RealMatrix& F, const RealMatrix& S, const RealMatri
         out.data()[i] = F.data()[i] + lambda * (S.data()[i] - out.data()[i]);
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

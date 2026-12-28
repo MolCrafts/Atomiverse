@@ -16,11 +16,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief Spin symmetry of the excitation out of a closed-shell SCC-DFTB2
@@ -125,6 +121,4 @@ struct TdDftbResult
     double coupling_scale = 1.0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

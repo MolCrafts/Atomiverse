@@ -182,9 +182,9 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
     const double range2 = cutoff_ * cutoff_;
     struct Leg
     {
-        int atom, type;
+        int atom{}, type{};
         Vec3 delta, u;
-        double r, inv;
+        double r{}, inv{};
     };
     struct Gradient
     {
@@ -295,7 +295,7 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
                     zeta += environment(first[k], cache[k]);
                 int tail = cursor;
                 Leg b;
-                Gradient grad;
+                Gradient grad; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
                 while (next_leg(tail, b))
                     zeta += environment(b, grad);
                 const auto [bij, slope] = p.order<derivatives>(zeta);

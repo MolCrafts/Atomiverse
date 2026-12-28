@@ -24,6 +24,10 @@ extern "C"
                 const int* lda, const double* beta, double* c, const int* ldc);
     void dtrsm_(const char* side, const char* uplo, const char* transa, const char* diag, const int* m, const int* n,
                 const double* alpha, const double* a, const int* lda, double* b, const int* ldb);
+    void dtrmm_(const char* side, const char* uplo, const char* transa, const char* diag, const int* m, const int* n,
+                const double* alpha, const double* a, const int* lda, double* b, const int* ldb);
+    void ztrsm_(const char* side, const char* uplo, const char* transa, const char* diag, const int* m, const int* n,
+                const double* alpha, const double* a, const int* lda, double* b, const int* ldb);
 }
 
 namespace ATV::cpu::linalg::internal

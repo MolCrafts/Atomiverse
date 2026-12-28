@@ -18,13 +18,7 @@
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -320,7 +314,7 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             if (r < 1e-12)
                 throw std::runtime_error("Pcm: two tesserae coincide (singular S)");
-            double s_kl;
+            double s_kl = 0.0;
             double xij = 0.0;
             if (use_gauss)
             {
@@ -530,7 +524,4 @@ Pcm::Result Pcm::update(const xt::xtensor<double, 2>& P_total) const
     return solve_and_contract_(V);
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

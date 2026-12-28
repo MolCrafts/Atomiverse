@@ -27,7 +27,7 @@ class AngleTable final : public Potential
                const std::vector<std::optional<std::array<double, 2>>>& fp = {});
     /// @brief Identify the style.
     /// @return Profiling label.
-    std::string name() const override { return "table_angle"; }
+    [[nodiscard]] std::string name() const override { return "table_angle"; }
     /// @brief Reserve topology and force storage.
     /// @param ctx Build context.
     void build(const BuildContext& ctx) override;
@@ -40,13 +40,13 @@ class AngleTable final : public Potential
     void launch(const LaunchContext& ctx) override;
     /// @brief Account for this interaction as bonded work.
     /// @return Bond profiling category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Schedule the force on the angle rRESPA level.
     /// @return Angle term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
     /// @brief The tables depend only on angle geometry.
     /// @return True for every trial.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
   private:
     struct alignas(64) Interval

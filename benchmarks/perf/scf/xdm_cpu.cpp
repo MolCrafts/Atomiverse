@@ -21,7 +21,7 @@ std::vector<XDM::Reference> read_atoms(const std::string& path)
     std::vector<XDM::Reference> refs(2);
     for (auto& ref : refs)
     {
-        int count;
+        int count = 0;
         input >> ref.z >> ref.volume >> ref.alpha >> count;
         if (count != (ref.z == 1 ? 201 : 401))
             throw std::invalid_argument("unexpected size of the density spline");

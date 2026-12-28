@@ -14,11 +14,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/thermostat.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Single-chain Nose-Hoover thermostat (Martyna et al., 1992).
@@ -55,7 +51,7 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
   public:
     /// @brief Consume the enclosing integrator's timestep [fs].
     cpu::TimestepConsumer* as_timestep_consumer() override { return this; }
-    bool timestep_required() const override { return false; }
+    [[nodiscard]] bool timestep_required() const override { return false; }
     void set_timestep(double timestep) override
     {
         if (!std::isfinite(timestep) || timestep <= 0.0)
@@ -69,10 +65,10 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
     /// @throws std::invalid_argument unless all three are finite and > 0.
     NoseHoover(double T_start, double tau_T, double dt);
 
-    std::string name() const override { return "nose_hoover"; }
+    [[nodiscard]] std::string name() const override { return "nose_hoover"; }
     /* role via Thermostat base */
     /// @brief Write-set: rescales velocities by the thermostat factor.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, +100),
                 ATV::make_binding(ATV::md::Phase::final_integrate, +100)};
@@ -134,12 +130,12 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
     }
 
     /// @return Live thermostat setpoint [K] — for diagnostics / observers.
-    double T_target() const noexcept { return T_live_; }
+    [[nodiscard]] double T_target() const noexcept { return T_live_; }
 
   private:
     /// @brief Interpolate the live thermostat setpoint for `step`. Returns
     ///        `T_start_` when no ramp is active.
-    double compute_temp_target(std::int64_t step) const;
+    [[nodiscard]] double compute_temp_target(std::int64_t step) const;
 
     double T_start_; ///< Ramp start temperature [K].
     double T_stop_;  ///< Ramp end temperature [K].
@@ -158,6 +154,4 @@ class NoseHoover : public cpu::Thermostat, public cpu::TimestepConsumer
     double T_live_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

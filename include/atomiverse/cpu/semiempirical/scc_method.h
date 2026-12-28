@@ -6,11 +6,7 @@
 
 #include "atomiverse/cpu/driver/driver.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 /// @brief Result of one `SccDriver::solve`.
@@ -74,8 +70,8 @@ class SccDriver : public cpu::Driver<ATV::scc::Phase>
 
   protected:
     void validate_components() const override {}
-    bool phase_wants_forces(ATV::scc::Phase) const override { return false; }
-    bool phase_wants_stress(ATV::scc::Phase) const override { return false; }
+    bool phase_wants_forces(ATV::scc::Phase /*unused*/) const override { return false; }
+    bool phase_wants_stress(ATV::scc::Phase /*phase*/) const override { return false; }
 
   private:
     friend class IPEA;
@@ -85,6 +81,4 @@ class SccDriver : public cpu::Driver<ATV::scc::Phase>
     double residual_ = 0;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

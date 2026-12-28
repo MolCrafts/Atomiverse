@@ -22,11 +22,7 @@
 #include "atomiverse/cpu/scf/slater_determinant.h" // SlaterDeterminant
 #include "atomiverse/cpu/xc/xc_functional.h"       // xc::XCType
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Derivatives of all molecular integrals w.r.t. nuclear positions.
@@ -279,6 +275,4 @@ void nuclear_deriv_prim_center_general(const int a_ang[3], const int b_ang[3], d
 void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], double alpha_a, const double A[3],
                                     double alpha_b, const double B[3], const double C[3], double dV_dC[3]);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -69,13 +69,7 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/longrange/ewald_sum.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 /// @brief Dense geometry-fixed SCC charge kernel \f$\gamma_{AB}\f$ [eV].
@@ -106,17 +100,20 @@ class GammaLattice
     void refresh_points(const double* x, const double* y, const double* z, const Box& box);
 
     /// @brief Atom count.
-    int size() const noexcept { return n_; }
+    [[nodiscard]] int size() const noexcept { return n_; }
 
     /// @brief \f$\gamma_{AB}\f$ [eV].
-    double pair(int a, int b) const
+    [[nodiscard]] double pair(int a, int b) const
     {
         return g_[static_cast<std::size_t>(a) * static_cast<std::size_t>(n_) + static_cast<std::size_t>(b)];
     }
 
     /// @brief Row pointer \f$\gamma_{A\cdot}\f$ [eV] — for a caller's own
     ///        contraction.
-    const double* row(int a) const { return g_.data() + static_cast<std::size_t>(a) * static_cast<std::size_t>(n_); }
+    [[nodiscard]] const double* row(int a) const
+    {
+        return g_.data() + static_cast<std::size_t>(a) * static_cast<std::size_t>(n_);
+    }
 
     /// @brief SCC potential \f$V_A=\sum_B\gamma_{AB}\Delta q_B\f$ [eV].
     /// @param dq  Mulliken fluctuations [e], length `size()`.
@@ -149,10 +146,10 @@ class GammaLattice
     void add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
 
     /// @brief Ewald splitting parameter \f$\alpha\f$ [1/Å]; 0 in cluster mode.
-    double alpha() const noexcept { return alpha_; }
+    [[nodiscard]] double alpha() const noexcept { return alpha_; }
 
     /// @brief Whether the lattice sum (Ewald) path was taken.
-    bool periodic() const noexcept { return periodic_; }
+    [[nodiscard]] bool periodic() const noexcept { return periodic_; }
 
     /// @brief Range at which the exponential short-range piece was dropped
     ///        [Å]; 0 in cluster mode, where nothing is dropped.
@@ -160,7 +157,7 @@ class GammaLattice
     /// Derived from \(S\)'s own decay, not from the SK grid range — the two
     /// are unrelated quantities that used to share one number, which silently
     /// truncated \(S\) at 5.81 Å and cost 0.4 meV on a 24-atom water cell.
-    double short_cutoff() const noexcept { return short_cutoff_; }
+    [[nodiscard]] double short_cutoff() const noexcept { return short_cutoff_; }
 
   private:
     std::vector<double> cs, sn, csw, snw;
@@ -177,7 +174,4 @@ class GammaLattice
     longrange::EwaldSum ewald_{1.0, 1.0e-8};
 };
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

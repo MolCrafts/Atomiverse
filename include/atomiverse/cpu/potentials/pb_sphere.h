@@ -24,10 +24,10 @@ class PbSphere final : public Potential
              double kappa, int order);
     /// @brief Identify the potential.
     /// @return Style name.
-    std::string name() const override { return "pb/sphere"; }
+    [[nodiscard]] std::string name() const override { return "pb/sphere"; }
     /// @brief All charges contribute to the same moments.
     /// @return Always true.
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @brief Prepare coefficients and thread storage.
     /// @param ctx Driver setup context.
     void build(const BuildContext& ctx) override;

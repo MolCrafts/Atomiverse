@@ -31,9 +31,7 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Run a single-pass evaluation with one evaluator or method-driver.
@@ -64,5 +62,4 @@ void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase 
         eval.run(frame);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

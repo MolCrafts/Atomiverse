@@ -12,13 +12,7 @@
 
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
-{
-namespace nist
+namespace ATV::cpu::vib::nist
 {
 
 /// @brief Pi to double precision.
@@ -89,7 +83,4 @@ inline double au2hz() { return std::sqrt(HARTREE2J / (ATOMIC_MASS * BOHR_SI * BO
 /// @return The freq_au-to-wavenumber conversion factor [cm^-1].
 inline double au2wavenumber() { return au2hz() / LIGHT_SPEED_SI * 1.0e-2; }
 
-} // namespace nist
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib::nist

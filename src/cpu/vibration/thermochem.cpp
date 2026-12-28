@@ -14,7 +14,7 @@ void Thermochem::launch(const cpu::LaunchContext& ctx)
     if (ctx.step < 2 * dim)
         return; // not the finalize pass yet.
 
-    internal::Rrho model;
+    internal::Rrho model{};
     model.prepare(internal::Rotor(ws_->mass_amu, ws_->r0), ctx.runtime.units.physical(), temperature, pressure,
                   multiplicity, symmetry_number);
     double sum[3]{};
@@ -22,14 +22,14 @@ void Thermochem::launch(const cpu::LaunchContext& ctx)
     {
         if (freq <= 0)
             continue; // Only the diagonalizer counts imaginary modes.
-        auto mode = model.mode(freq, model.temperature);
+        auto mode = ATV::cpu::vib::internal::Rrho::mode(freq, model.temperature);
         sum[0] += mode.theta;
         sum[1] += mode.energy;
         sum[2] += mode.entropy;
     }
     double thermal[internal::Rrho::FieldCount];
     model.totals(sum, thermal);
-    model.publish(thermal, *ws_);
+    ATV::cpu::vib::internal::Rrho::publish(thermal, *ws_);
     ws_->thermo_ready = true;
 }
 

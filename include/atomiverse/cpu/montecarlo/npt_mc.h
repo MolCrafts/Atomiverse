@@ -14,11 +14,7 @@
 #include "atomiverse/cpu/driver/outcome_policy.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 /// @brief NPT Metropolis acceptance (Frenkel & Smit §5.4): particle
@@ -43,14 +39,14 @@ class NptMetropolis : public OutcomePolicy
     NptMetropolis(AccReal temperature, AccReal pressure, std::mt19937_64& rng)
         : temperature_(temperature), pressure_(pressure), rng_(rng)
     {
-        if (!std::isfinite(temperature) || temperature <= AccReal(0))
+        if (!std::isfinite(temperature) || temperature <= static_cast<AccReal>(0))
             throw std::invalid_argument("NptMetropolis: temperature must be finite and positive");
         if (!std::isfinite(pressure))
             throw std::invalid_argument("NptMetropolis: pressure must be finite");
     }
 
     /// @brief Stable identifier, for diagnostics.
-    const char* name() const override { return "npt_metropolis"; }
+    [[nodiscard]] const char* name() const override { return "npt_metropolis"; }
 
     /// @brief Seed the reference energy AND volume from the initial
     ///        configuration.
@@ -73,7 +69,7 @@ class NptMetropolis : public OutcomePolicy
         const double beta = 1.0 / (s.runtime.units.boltzmann_constant() * static_cast<double>(temperature_));
         const double dE = static_cast<double>(e_trial - e_cur_);
 
-        double arg; // exponent of the Boltzmann acceptance factor
+        double arg = 0.0; // exponent of the Boltzmann acceptance factor
         switch (txn->verb)
         {
         case Transaction::Verb::None:
@@ -107,10 +103,10 @@ class NptMetropolis : public OutcomePolicy
     }
 
     /// @brief Energy [eV] of the current (last-accepted) configuration.
-    AccReal current_energy() const { return e_cur_; }
+    [[nodiscard]] AccReal current_energy() const { return e_cur_; }
 
     /// @brief Volume [Å³] of the current (last-accepted) configuration.
-    double current_volume() const { return v_cur_; }
+    [[nodiscard]] double current_volume() const { return v_cur_; }
 
   private:
     /// @brief Accept with probability `min(1, exp(-arg))`.
@@ -129,6 +125,4 @@ class NptMetropolis : public OutcomePolicy
     double v_cur_ = 0;     ///< Volume of the last accepted state [Å³].
 };
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

@@ -507,7 +507,8 @@ TEST(FixSettle, PackForwardCommShiftFollowsTriclinicLattice)
     {
         double buf[3] = {};
         ASSERT_EQ(settle.pack_forward_comm(1, list, buf, 1, image.data()), 3);
-        const Vec3 shift = f.box.to_cartesian({double(image[0]), double(image[1]), double(image[2])});
+        const Vec3 shift = f.box.to_cartesian(
+            {static_cast<double>(image[0]), static_cast<double>(image[1]), static_cast<double>(image[2])});
         EXPECT_DOUBLE_EQ(buf[0], f.span(kAtom_x)[0] + shift[0]);
         EXPECT_DOUBLE_EQ(buf[1], f.span(kAtom_y)[0] + shift[1]);
         EXPECT_DOUBLE_EQ(buf[2], f.span(kAtom_z)[0] + shift[2]);

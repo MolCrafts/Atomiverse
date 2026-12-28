@@ -9,9 +9,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 AngleCharmm::AngleCharmm(std::vector<double> K, std::vector<double> theta0, std::vector<double> Kub,
@@ -91,7 +89,7 @@ void AngleCharmm::launch(const LaunchContext& ctx)
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
-    auto evaluate = [&]<bool Bend, bool UB>() {
+    auto evaluate = [&]<bool Bend, bool UB> {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
             double energy_total = 0;
             md::Voigt6 vir_local;
@@ -103,11 +101,13 @@ void AngleCharmm::launch(const LaunchContext& ctx)
                 const int k = tup[4 * t + 2];
                 const int type = tup[4 * t + 3];
 
-                double d1[3] = {double(x_ptr[i]) - double(x_ptr[j]), double(y_ptr[i]) - double(y_ptr[j]),
-                                double(z_ptr[i]) - double(z_ptr[j])};
+                double d1[3] = {static_cast<double>(x_ptr[i]) - static_cast<double>(x_ptr[j]),
+                                static_cast<double>(y_ptr[i]) - static_cast<double>(y_ptr[j]),
+                                static_cast<double>(z_ptr[i]) - static_cast<double>(z_ptr[j])};
                 f.box.min_image(d1[0], d1[1], d1[2]);
-                double d2[3] = {double(x_ptr[k]) - double(x_ptr[j]), double(y_ptr[k]) - double(y_ptr[j]),
-                                double(z_ptr[k]) - double(z_ptr[j])};
+                double d2[3] = {static_cast<double>(x_ptr[k]) - static_cast<double>(x_ptr[j]),
+                                static_cast<double>(y_ptr[k]) - static_cast<double>(y_ptr[j]),
+                                static_cast<double>(z_ptr[k]) - static_cast<double>(z_ptr[j])};
                 f.box.min_image(d2[0], d2[1], d2[2]);
 
                 double fi[3] = {}, fk[3] = {};
@@ -187,5 +187,4 @@ void AngleCharmm::launch(const LaunchContext& ctx)
 
 void AngleCharmm::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

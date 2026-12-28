@@ -5,9 +5,7 @@
 
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 DihedralFourier::DihedralFourier(std::vector<std::vector<TorsionTerm>> terms)
@@ -21,5 +19,4 @@ void DihedralFourier::compute(const LaunchContext& ctx) { set_.compute(ctx); }
 
 void DihedralFourier::destroy(const DestroyContext& /*ctx*/) { set_.destroy(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

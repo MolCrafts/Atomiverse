@@ -33,18 +33,18 @@ struct UnitSystem
     double coulomb_ = 1.;
     std::optional<PhysicalUnits> physical_;
     std::optional<ReducedReference> reference_;
-    friend ATV_UNIT_SYSTEM_CONSTEXPR UnitSystem from_style(Style);
-    static ATV_UNIT_SYSTEM_CONSTEXPR UnitSystem prepare(const PhysicalUnits&);
+    friend ATV_UNIT_SYSTEM_CONSTEXPR UnitSystem from_style(Style /*style*/);
+    static ATV_UNIT_SYSTEM_CONSTEXPR UnitSystem prepare(const PhysicalUnits& /*u*/);
 
   public:
-    const PhysicalUnits& physical() const
+    [[nodiscard]] const PhysicalUnits& physical() const
     {
         if (!physical_)
             throw std::invalid_argument("units: LJ needs a physical reference "
                                         "for coupling to physical models");
         return *physical_;
     }
-    const std::optional<ReducedReference>& reference() const { return reference_; }
+    [[nodiscard]] const std::optional<ReducedReference>& reference() const { return reference_; }
     void bind_reference(const ReducedReference& reference)
     {
         if (style != Style::lj)
@@ -61,7 +61,7 @@ struct UnitSystem
     double dielectric = 1.;
     double dt = .005;
     double skin = .3;
-    constexpr const char* name() const
+    [[nodiscard]] constexpr const char* name() const
     {
         // Native electronic execution differs from metal in its clock.
         // Keep serialized results faithful to the actual prepared basis.
@@ -70,18 +70,18 @@ struct UnitSystem
                    ? "electronic"
                    : style_name(style);
     }
-    constexpr double boltzmann_constant() const { return boltzmann_; }
-    constexpr double planck_constant() const { return planck_; }
-    constexpr double thermal_energy(double temperature) const { return boltzmann_ * temperature; }
-    constexpr double coulomb_constant() const { return coulomb_ / dielectric; }
-    constexpr double two_charge_force() const
+    [[nodiscard]] constexpr double boltzmann_constant() const { return boltzmann_; }
+    [[nodiscard]] constexpr double planck_constant() const { return planck_; }
+    [[nodiscard]] constexpr double thermal_energy(double temperature) const { return boltzmann_ * temperature; }
+    [[nodiscard]] constexpr double coulomb_constant() const { return coulomb_ / dielectric; }
+    [[nodiscard]] constexpr double two_charge_force() const
     {
         return coulomb_ * charge_from_electron(1.) * charge_from_electron(1.) /
                (length_from_angstrom(1.) * length_from_angstrom(1.));
     }
     /// 1 eV/Å³ (160.2176634 GPa) in the run's pressure unit; 1 for LJ
     /// without a physical reference.
-    double ev_per_cubic_angstrom() const
+    [[nodiscard]] double ev_per_cubic_angstrom() const
     {
         if (!physical_)
             return 1.;

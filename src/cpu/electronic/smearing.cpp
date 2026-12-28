@@ -7,22 +7,20 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace electronic
+namespace ATV::electronic
 {
 
 namespace
 {
 
-constexpr AccReal kSqrtPi = AccReal(1.77245385090551602729);
+constexpr AccReal kSqrtPi = static_cast<AccReal>(1.77245385090551602729);
 
 // Fermi–Dirac cutoffs: the occupation is at its limits beyond |x| = 200, and
 // the entropy term is zero beyond |x| = 36.
-constexpr AccReal kFermiDiracOccupationCutoff = AccReal(200);
-constexpr AccReal kFermiDiracEntropyCutoff = AccReal(36);
+constexpr AccReal kFermiDiracOccupationCutoff = static_cast<AccReal>(200);
+constexpr AccReal kFermiDiracEntropyCutoff = static_cast<AccReal>(36);
 // Bisection stops at |N(mu) - N| < 1e-10 within 300 steps.
-constexpr AccReal kFermiCountTolerance = AccReal(1e-10);
+constexpr AccReal kFermiCountTolerance = static_cast<AccReal>(1e-10);
 constexpr int kFermiBisectionSteps = 300;
 // Signed MP1 counts can need more damped Newton steps than a nonnegative
 // filling; the cap matches the bisection budget.
@@ -43,21 +41,21 @@ struct MPTerms
 MPTerms mp_terms(AccReal x, int order)
 {
     MPTerms out;
-    if (std::abs(x) > AccReal(40))
+    if (std::abs(x) > static_cast<AccReal>(40))
         return out;
     AccReal even = std::exp(-x * x) / kSqrtPi;
     AccReal odd = 0;
     out.delta = even;
-    out.delta_odd = AccReal(2) * x * even;
+    out.delta_odd = static_cast<AccReal>(2) * x * even;
     for (int n = 1; n <= order; ++n)
     {
         // odd = A_n H_(2n-1) exp; even = A_n H_(2n) exp.
-        const AccReal dn = AccReal(n);
-        odd = -x * even / (AccReal(2) * dn) + (dn - AccReal(1)) / dn * odd;
-        even = AccReal(2) * x * odd + (AccReal(1) - AccReal(0.5) / dn) * even;
+        const AccReal dn = static_cast<AccReal>(n);
+        odd = -x * even / (static_cast<AccReal>(2) * dn) + (dn - static_cast<AccReal>(1)) / dn * odd;
+        even = static_cast<AccReal>(2) * x * odd + (static_cast<AccReal>(1) - static_cast<AccReal>(0.5) / dn) * even;
         out.correction += odd;
         out.delta += even;
-        out.delta_odd += AccReal(2) * x * even - AccReal(4) * dn * odd;
+        out.delta_odd += static_cast<AccReal>(2) * x * even - static_cast<AccReal>(4) * dn * odd;
     }
     out.even_last = even;
     return out;
@@ -67,9 +65,9 @@ AccReal fd_entropy(AccReal f)
 {
     // Exact endpoint limits, including f rounded to one. 1-1e-30 == 1
     // in double, so an epsilon clamp does not protect 0*log(0).
-    if (f <= AccReal(0) || f >= AccReal(1))
-        return AccReal(0);
-    return -(f * std::log(f) + (AccReal(1) - f) * std::log1p(-f));
+    if (f <= static_cast<AccReal>(0) || f >= static_cast<AccReal>(1))
+        return static_cast<AccReal>(0);
+    return -(f * std::log(f) + (static_cast<AccReal>(1) - f) * std::log1p(-f));
 }
 
 } // namespace
@@ -88,13 +86,13 @@ AccReal smear_f_spinless(AccReal x, Smearing kind, int mp_order)
     case Smearing::fermi_dirac: {
         // f = 1 / (1 + exp(x)); stable limits
         if (x > kFermiDiracOccupationCutoff)
-            return AccReal(0);
+            return static_cast<AccReal>(0);
         if (x < -kFermiDiracOccupationCutoff)
-            return AccReal(1);
-        return AccReal(1) / (AccReal(1) + std::exp(x));
+            return static_cast<AccReal>(1);
+        return static_cast<AccReal>(1) / (static_cast<AccReal>(1) + std::exp(x));
     }
     case Smearing::gaussian: {
-        return AccReal(0.5) * std::erfc(static_cast<double>(x));
+        return static_cast<AccReal>(0.5) * std::erfc(static_cast<double>(x));
     }
     case Smearing::methfessel_paxton: {
         if (mp_order < 1)
@@ -102,7 +100,7 @@ AccReal smear_f_spinless(AccReal x, Smearing kind, int mp_order)
                                         "1 for Methfessel-Paxton");
         // MP occupations are quasi-occupations: their signed tails may
         // lie outside [0,1]. Clamping destroys s'(x)=x f'(x).
-        return AccReal(0.5) * std::erfc(static_cast<double>(x)) + mp_terms(x, mp_order).correction;
+        return static_cast<AccReal>(0.5) * std::erfc(static_cast<double>(x)) + mp_terms(x, mp_order).correction;
     }
     }
     throw std::invalid_argument("smear_f_spinless: unknown kind");
@@ -110,15 +108,15 @@ AccReal smear_f_spinless(AccReal x, Smearing kind, int mp_order)
 
 AccReal smear_f_band(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, int mp_order)
 {
-    if (!(degauss > AccReal(0)))
+    if (!(degauss > static_cast<AccReal>(0)))
         throw std::invalid_argument("smear_f_band: degauss must be > 0");
     const AccReal x = (eig - mu) / degauss;
-    return AccReal(2) * smear_f_spinless(x, kind, mp_order);
+    return static_cast<AccReal>(2) * smear_f_spinless(x, kind, mp_order);
 }
 
 AccReal smear_f_spinor(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, int mp_order)
 {
-    if (!(degauss > AccReal(0)))
+    if (!(degauss > static_cast<AccReal>(0)))
         throw std::invalid_argument("smear_f_spinor: degauss must be > 0");
     const AccReal x = (eig - mu) / degauss;
     return smear_f_spinless(x, kind, mp_order);
@@ -126,7 +124,7 @@ AccReal smear_f_spinor(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, 
 
 AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, int mp_order)
 {
-    if (!(degauss > AccReal(0)))
+    if (!(degauss > static_cast<AccReal>(0)))
         throw std::invalid_argument("smear_entropy_band: degauss must be > 0");
     const AccReal x = (eig - mu) / degauss;
     switch (kind)
@@ -135,11 +133,11 @@ AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss, Smearing ki
         throw std::invalid_argument("smear_entropy_band: Smearing::none is fixed filling, not a law");
     case Smearing::fermi_dirac: {
         if (std::abs(x) > kFermiDiracEntropyCutoff)
-            return AccReal(0);
-        return AccReal(2) * fd_entropy(smear_f_spinless(x, kind, mp_order));
+            return static_cast<AccReal>(0);
+        return static_cast<AccReal>(2) * fd_entropy(smear_f_spinless(x, kind, mp_order));
     }
     case Smearing::gaussian: {
-        return std::abs(x) > AccReal(40) ? AccReal(0) : std::exp(-x * x) / kSqrtPi;
+        return std::abs(x) > static_cast<AccReal>(40) ? static_cast<AccReal>(0) : std::exp(-x * x) / kSqrtPi;
     }
     case Smearing::methfessel_paxton: {
         if (mp_order < 1)
@@ -155,7 +153,7 @@ AccReal smear_entropy_band(AccReal eig, AccReal mu, AccReal degauss, Smearing ki
 AccReal smear_entropy_spinor(AccReal eig, AccReal mu, AccReal degauss, Smearing kind, int mp_order)
 {
     // Half the closed-shell band entropy (one spin channel).
-    return AccReal(0.5) * smear_entropy_band(eig, mu, degauss, kind, mp_order);
+    return static_cast<AccReal>(0.5) * smear_entropy_band(eig, mu, degauss, kind, mp_order);
 }
 
 namespace
@@ -180,11 +178,11 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
         throw std::invalid_argument("find_fermi_level: empty spectrum");
     if (evals.size() != weights.size())
         throw std::invalid_argument("find_fermi_level: evals/weights size mismatch");
-    if (!(degauss > AccReal(0)))
+    if (!(degauss > static_cast<AccReal>(0)))
         throw std::invalid_argument("find_fermi_level: degauss must be > 0");
-    if (!(n_elec > AccReal(0)))
+    if (!(n_elec > static_cast<AccReal>(0)))
         throw std::invalid_argument("find_fermi_level: n_elec must be > 0");
-    if (!(spin_degen > AccReal(0)))
+    if (!(spin_degen > static_cast<AccReal>(0)))
         throw std::invalid_argument("find_fermi_level: spin_degen must be > 0");
 
     AccReal emin = evals[0];
@@ -197,7 +195,7 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
     AccReal capacity = 0;
     for (std::size_t i = 0; i < evals.size(); ++i)
     {
-        if (!std::isfinite(evals[i]) || !std::isfinite(weights[i]) || weights[i] < AccReal(0))
+        if (!std::isfinite(evals[i]) || !std::isfinite(weights[i]) || weights[i] < static_cast<AccReal>(0))
             throw std::invalid_argument("find_fermi_level: spectrum/weights must be finite and weights "
                                         "nonnegative");
         capacity += weights[i] * spin_degen;
@@ -208,8 +206,8 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
         throw std::invalid_argument("find_fermi_level: mp_order must be >= 1");
 
     constexpr AccReal count_tol = kFermiCountTolerance;
-    AccReal lo = emin - AccReal(10) * degauss;
-    AccReal hi = emax + AccReal(10) * degauss;
+    AccReal lo = emin - static_cast<AccReal>(10) * degauss;
+    AccReal hi = emax + static_cast<AccReal>(10) * degauss;
     const auto count = [&](AccReal mu, Smearing mode) {
         return nelec_of_mu(evals, weights, mu, degauss, mode, mp_order, spin_degen);
     };
@@ -217,14 +215,14 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
         AccReal lower = lo, upper = hi;
         for (int expand = 0; expand < 20 && (count(lower, mode) > n_elec || count(upper, mode) < n_elec); ++expand)
         {
-            lower -= AccReal(20) * degauss;
-            upper += AccReal(20) * degauss;
+            lower -= static_cast<AccReal>(20) * degauss;
+            upper += static_cast<AccReal>(20) * degauss;
         }
         if (count(lower, mode) > n_elec || count(upper, mode) < n_elec)
             throw std::runtime_error("find_fermi_level: cannot bracket electron count");
         for (int it = 0; it < kFermiBisectionSteps; ++it)
         {
-            const AccReal mid = AccReal(0.5) * lower + AccReal(0.5) * upper;
+            const AccReal mid = static_cast<AccReal>(0.5) * lower + static_cast<AccReal>(0.5) * upper;
             const AccReal residual = count(mid, mode) - n_elec;
             // Stop on N, including an exactly filled gap plateau. Shrinking
             // only the energy bracket drives mu to a gap edge and creates
@@ -233,7 +231,7 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
                 return mid;
             if (mid == lower || mid == upper)
                 break;
-            if (residual < AccReal(0))
+            if (residual < static_cast<AccReal>(0))
                 lower = mid;
             else
                 upper = mid;
@@ -260,7 +258,7 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
             second += factor * terms.delta_odd / (degauss * degauss);
         }
         const AccReal denominator = std::abs(first * first + residual * second);
-        if (!(denominator > AccReal(0)) || !std::isfinite(denominator))
+        if (!(denominator > static_cast<AccReal>(0)) || !std::isfinite(denominator))
             break;
         AccReal step = residual * first / denominator;
         bool accepted = false;
@@ -278,7 +276,7 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
                     break;
                 }
             }
-            step *= AccReal(0.5);
+            step *= static_cast<AccReal>(0.5);
         }
         if (!accepted)
             break;
@@ -293,7 +291,7 @@ SmearFill fill_occupations(const std::vector<AccReal>& evals, const std::vector<
 {
     if (evals.size() != weights.size())
         throw std::invalid_argument("fill_occupations: evals/weights size mismatch");
-    if (!(degauss > AccReal(0)) || !(spin_degen > AccReal(0)))
+    if (!(degauss > static_cast<AccReal>(0)) || !(spin_degen > static_cast<AccReal>(0)))
         throw std::invalid_argument("fill_occupations: width and spin degeneracy must be positive");
     SmearFill out;
     out.occ.resize(evals.size());
@@ -306,5 +304,4 @@ SmearFill fill_occupations(const std::vector<AccReal>& evals, const std::vector<
     return out;
 }
 
-} // namespace electronic
-} // namespace ATV
+} // namespace ATV::electronic

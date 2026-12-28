@@ -65,12 +65,12 @@ class MSD : public cpu::md::AsyncObserver
     explicit MSD(double dt, int freq = 0, int window = 256);
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
-    bool requires_full_frame() const override { return true; }
-    std::string name() const override { return "msd_async"; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "msd_async"; }
     /* role via Observer base */
-    int frequency() const override { return freq_; }
+    [[nodiscard]] int frequency() const override { return freq_; }
 
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns m;
         m.tags = true;
@@ -83,13 +83,13 @@ class MSD : public cpu::md::AsyncObserver
 
     /// @brief The MSD(t) curve [Å²] over lags `0..=window` (index 0 = 0);
     /// empty until a successful `finalize()`. For inspection/tests.
-    const std::vector<double>& curve() const { return msd_curve_; }
+    [[nodiscard]] const std::vector<double>& curve() const { return msd_curve_; }
     /// @brief Lag times [fs] of `curve()`.
-    const std::vector<double>& lag_times() const { return lag_times_; }
+    [[nodiscard]] const std::vector<double>& lag_times() const { return lag_times_; }
     /// @brief Einstein diffusion coefficient D [Å²/fs] from the last
     /// `finalize()`; NaN until one succeeds.
-    double diffusion() const { return d_; }
-    int n_frames() const { return n_frames_; }
+    [[nodiscard]] double diffusion() const { return d_; }
+    [[nodiscard]] int n_frames() const { return n_frames_; }
 
   private:
     double dt_;

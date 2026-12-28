@@ -29,9 +29,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Materialize a molpy.Frame into a new cpu::Frame.
@@ -121,5 +119,4 @@ Frame from_molpy_for_run(const molrs::FrameRef& src, std::string_view target_pro
 /// @throws std::runtime_error when an atom tag does not fit i32.
 void to_molpy(const Frame& src, molrs::FrameRef& dst, bool restore_original_units = true);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

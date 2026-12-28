@@ -26,14 +26,7 @@
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 // Return P(t) for the potential or P'(t) - P(t)/2 for its derivative,
@@ -80,8 +73,4 @@ std::vector<double> ionic_density(const UniformGrid& grid, const std::vector<Gpw
 void add_ionic_grid_forces(const UniformGrid& grid, const std::vector<GpwAtom>& atoms, bool periodic,
                            const std::vector<double>& v_es, const std::vector<double>* rho,
                            std::vector<std::array<double, 3>>& forces);
-} // namespace internal
-
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

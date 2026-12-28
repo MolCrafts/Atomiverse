@@ -10,11 +10,7 @@
 /// zero** and E_NEVPT2 = E_CASSCF = E_FCI in this basis.
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Closed-shell strongly contracted NEVPT2 on a CASSCF reference.
@@ -43,6 +39,4 @@ struct NEVPT2Result
 // Pack-based entry is private — see internal/nevpt2_pack.h.
 // Public: NEVPT2<RHF> (post_hf.h), closed-shell RHF reference.
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

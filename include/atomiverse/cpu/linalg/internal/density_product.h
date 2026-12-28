@@ -33,8 +33,9 @@ inline void density_product(int n, int k, double factor, const double* a, const 
                 for (int row = 0; row < n; row += 128)
                 {
                     const int height = std::min(128, n - row);
-                    gemm('T', 'N', height, width, k, factor, a + std::size_t(row) * k, k, b + std::size_t(column) * k,
-                         k, 0.0, out + row + std::size_t(n) * column, n);
+                    gemm('T', 'N', height, width, k, factor, a + static_cast<std::size_t>(row) * k, k,
+                         b + static_cast<std::size_t>(column) * k, k, 0.0,
+                         out + row + static_cast<std::size_t>(n) * column, n);
                 }
             }
         }

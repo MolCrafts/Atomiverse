@@ -12,11 +12,7 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 /// @brief How one SCF sweep solved its bands and potential.
@@ -44,7 +40,7 @@ class PwConverged : public cpu::Criterion
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @param sweep Published description of the latest sweep; outlives this.
     /// @param density_tolerance Limit of the density residual norm [Bohr⁻³].
@@ -56,17 +52,17 @@ class PwConverged : public cpu::Criterion
 
     /// @brief Component identifier / stop reason.
     /// @return `"pw_converged"`.
-    std::string name() const override { return "pw_converged"; }
+    [[nodiscard]] std::string name() const override { return "pw_converged"; }
 
     /// @brief Bind to `pw::Phase::check` (measurement is a no-op).
     /// @return Single binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::pw::Phase::check, 0)};
     }
 
     /// @brief No-op measure. The earlier stages published the metrics.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Judge the sweep just completed. Called once per iteration.
     /// @param state Loop state; reads `metrics.residual`.
@@ -74,7 +70,7 @@ class PwConverged : public cpu::Criterion
     ATV::Verdict verdict(const cpu::LoopState& state) override
     {
         // Count the sweep for the warm-up even when it is a predictor.
-        const bool density = density_.step(AccReal(state.metrics.residual));
+        const bool density = density_.step(static_cast<AccReal>(state.metrics.residual));
         const bool solved = !sweep_.predictor && sweep_.band_tolerance <= band_tolerance_;
         return density && solved ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
@@ -85,6 +81,4 @@ class PwConverged : public cpu::Criterion
     AccReal band_tolerance_;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

@@ -20,15 +20,7 @@
 
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
-{
-namespace dftb_gamma
+namespace ATV::cpu::semiempirical::internal::dftb_gamma
 {
 
 /// Thresholds (a.u.).
@@ -214,8 +206,4 @@ inline double gamma_charge_dr_eV(double r_A, double ua_eV, double ub_eV, double 
     return d2gamma_dUa_dr_au(r, ua, ub) * units::kAngstromInBohr * uda_eV;
 }
 
-} // namespace dftb_gamma
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal::dftb_gamma

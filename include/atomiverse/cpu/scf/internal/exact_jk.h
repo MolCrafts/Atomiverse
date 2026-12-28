@@ -85,7 +85,7 @@ class ExactJK
     /// @brief Check the erf operator and working AO dimension for response.
     bool matches_erf(int n, double mu) const
     {
-        return mu > 0 && omega_ == mu && n == (c2s_.size() ? int(c2s_.shape()[1]) : n_);
+        return mu > 0 && omega_ == mu && n == (c2s_.size() ? static_cast<int>(c2s_.shape()[1]) : n_);
     }
     bool prepared() const { return n_ > 0; }
 

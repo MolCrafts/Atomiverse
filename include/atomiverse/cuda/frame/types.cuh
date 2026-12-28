@@ -26,9 +26,7 @@
 
 #include <type_traits>
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Configured CUDA precision mode.
@@ -39,7 +37,7 @@ enum class PrecisionMode
     Single
 };
 
-#if defined(ATV_CUDA_PRECISION_MIXED)
+#ifdef ATV_CUDA_PRECISION_MIXED
 inline constexpr PrecisionMode kPrecisionMode = PrecisionMode::Mixed;
 #elif defined(ATV_CUDA_PRECISION_SINGLE)
 inline constexpr PrecisionMode kPrecisionMode = PrecisionMode::Single;
@@ -85,5 +83,4 @@ using work_t = double;
 using prec_t = double;
 /// @}
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

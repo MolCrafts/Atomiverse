@@ -11,11 +11,7 @@
 
 #include "atomiverse/molpy.hpp"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief One nonlocal projector angular-momentum channel of a GTH potential.
@@ -27,7 +23,7 @@ struct GthNonlocalChannel
     std::vector<double> h; ///< nproj*nproj symmetric coupling matrix, row-major.
 
     /// @brief h(i,j) accessor into the row-major dense matrix.
-    double hij(int i, int j) const { return h[static_cast<std::size_t>(i) * nproj + j]; }
+    [[nodiscard]] double hij(int i, int j) const { return h[static_cast<std::size_t>(i) * nproj + j]; }
 };
 
 /// @brief Analytic GTH pseudopotential for one element/parameterization.
@@ -69,6 +65,4 @@ struct GthPotential
     GthPotential(molrs::Element element, std::string_view name);
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

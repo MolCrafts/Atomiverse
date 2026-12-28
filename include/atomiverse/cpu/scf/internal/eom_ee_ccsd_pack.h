@@ -5,11 +5,7 @@
 #include "atomiverse/cpu/scf/eom_ee_ccsd.h"
 #include "atomiverse/cpu/scf/internal/ccsd_pack.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Closed-shell EOM-EE-CCSD singlet excitation energies.
@@ -23,6 +19,4 @@ namespace scf
 /// @throws std::invalid_argument for an empty space or invalid root count.
 EOMEECCSDResult eom_ee_ccsd_energies(const CCSDSolution& sol, int n_states);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

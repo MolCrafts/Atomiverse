@@ -20,11 +20,7 @@
 #include "atomiverse/cpu/gpw/internal/collocate.h"   // UniformGrid
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h" // PoissonResult
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief Solve the isolated (non-periodic) Poisson equation for the Hartree
@@ -34,6 +30,4 @@ namespace gpw
 /// @return Open-boundary Hartree potential V(r) and energy 0.5 Σ_g w ρ_g V_g.
 PoissonResult solve_poisson_mt(const UniformGrid& grid, const std::vector<double>& rho_r);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

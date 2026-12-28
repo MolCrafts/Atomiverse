@@ -7,13 +7,7 @@
 #include <mutex>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 namespace
 {
@@ -143,8 +137,8 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, in
         mirrored_y = false;
     }
     const int plane = pitch * ny;
-    FftBuffer<AccReal> field{complex ? 0 : std::size_t(nr())};
-    FftBuffer<fftw_complex> modes{std::size_t(nc())};
+    FftBuffer<AccReal> field{complex ? 0 : static_cast<std::size_t>(nr())};
+    FftBuffer<fftw_complex> modes{static_cast<std::size_t>(nc())};
     auto* g = modes.data();
     auto* r = field.data();
     const fftw_iodim y{ny, pitch, pitch}, z{nz, plane, plane};
@@ -211,7 +205,4 @@ void PrunedFFT3D::c2r_consume(fftw_complex* modes, AccReal* field) const
     fftw_execute_dft_c2r(backward_[0].get(), modes, field);
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

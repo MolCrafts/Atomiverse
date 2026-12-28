@@ -23,11 +23,7 @@
 
 #include <xsimd/xsimd.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -135,7 +131,7 @@ struct HermiteTab
         // If bottom-up filled this range, missing stamp ⇒ true zero (t gap).
         if (filled_i >= i && filled_j >= j)
             return 0.0;
-        double v;
+        double v = 0.0;
         if (i == 0 && j == 0)
         {
             v = std::exp(-mu * xab * xab); // t==0
@@ -165,7 +161,7 @@ struct HermiteTab
     }
 
     /// Fast S1d when fill_upto covers (i,j) — direct memo read.
-    double S1d_filled(int i, int j) const
+    [[nodiscard]] double S1d_filled(int i, int j) const
     {
         if (i < 0 || j < 0)
             return 0.0;
@@ -433,7 +429,7 @@ inline int basis_max_cart_l(const GridBasisFunction& f)
 {
     int m = 0;
     for (const auto& p : f)
-        m = std::max(m, std::max(p.l[0], std::max(p.l[1], p.l[2])));
+        m = std::max({m, p.l[0], p.l[1], p.l[2]});
     return m;
 }
 
@@ -503,14 +499,14 @@ struct HermiteAxisBatch
         }
     }
 
-    batch_t S1d(int i, int j) const
+    [[nodiscard]] batch_t S1d(int i, int j) const
     {
         if (i < 0 || j < 0)
             return batch_t(0.0);
         return memo[i][j][0] * sqrt_pi_p;
     }
 
-    batch_t kinetic_1d(int i, int j, double b_exp) const
+    [[nodiscard]] batch_t kinetic_1d(int i, int j, double b_exp) const
     {
         batch_t tt = batch_t(-2.0 * b_exp * b_exp) * S1d(i, j + 2) + batch_t(b_exp * (2 * j + 1)) * S1d(i, j);
         if (j >= 2)
@@ -576,7 +572,7 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
                     continue;
                 if (na_g < 64)
                     ia_list[na_g++] = ia;
-                imax = std::max(imax, std::max(pa.l[0], std::max(pa.l[1], pa.l[2])));
+                imax = std::max({imax, pa.l[0], pa.l[1], pa.l[2]});
                 if (pa.l[0] || pa.l[1] || pa.l[2])
                     all_ss = false;
             }
@@ -587,7 +583,7 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
                     continue;
                 if (nb_g < 64)
                     ib_list[nb_g++] = ib;
-                jmax_l = std::max(jmax_l, std::max(pb.l[0], std::max(pb.l[1], pb.l[2])));
+                jmax_l = std::max({jmax_l, pb.l[0], pb.l[1], pb.l[2]});
                 if (pb.l[0] || pb.l[1] || pb.l[2])
                     all_ss = false;
             }
@@ -1219,6 +1215,4 @@ double internal::pair_overlap_bound(const GridBasisFunction& mu, const GridBasis
     return best;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

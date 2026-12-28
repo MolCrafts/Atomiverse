@@ -14,6 +14,6 @@ struct LJPMEParams
     longrange::LJPart part;
     std::array<double, 3> special;
 
-    cpu::PairLJPME component() const { return {rows, cutoff, alpha, mesh, order, mix, part, special}; }
+    [[nodiscard]] cpu::PairLJPME component() const { return {rows, cutoff, alpha, mesh, order, mix, part, special}; }
 };
 } // namespace ATV::python

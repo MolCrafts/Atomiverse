@@ -25,13 +25,7 @@
 
 #include <xsimd/xsimd.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 namespace
 {
@@ -80,7 +74,7 @@ struct batch_width<T, true>
 // On NEON/aarch64 make_sized_batch_t<double,4> is void — never name it outside
 // an #if __AVX512F__ block (if constexpr alone is not enough: the type is
 // non-dependent and some hosts still diagnose the discarded arm).
-#if defined(__AVX512F__)
+#ifdef __AVX512F__
 using batch4_maybe_t = xsimd::make_sized_batch_t<double, 4>;
 constexpr bool kHasBatch4 = batch_width<batch4_maybe_t>::value == 4;
 constexpr int kNativeBatch = static_cast<int>(xsimd::batch<double>::size);
@@ -618,7 +612,7 @@ template <bool Enable, int LpZ>
 inline void collocate_cx_4wide_run(int& i, int istop, int cmax, int pol_len, const double* pol_i, const double* cx,
                                    int cube2grid, long base0, long base1, long base2, long base3, double* grid_io)
 {
-#if defined(__AVX512F__)
+#ifdef __AVX512F__
     if constexpr (Enable)
     {
         using batch4_t = xsimd::make_sized_batch_t<double, 4>;
@@ -683,7 +677,7 @@ inline void collocate_cx_4wide_dyn_run(int& i, int istop, int lp_z, int cmax, in
                                        const double* cx, int cube2grid, long base0, long base1, long base2, long base3,
                                        double* grid_io)
 {
-#if defined(__AVX512F__)
+#ifdef __AVX512F__
     if constexpr (Enable)
     {
         using batch4_t = xsimd::make_sized_batch_t<double, 4>;
@@ -847,7 +841,7 @@ template <bool Enable, int LpZ>
 inline void integrate_cx_4wide_run(int& i, int istop, int cmax, int pol_len, const double* pol_i, double* cx,
                                    int cube2grid, long base0, long base1, long base2, long base3, const double* grid_io)
 {
-#if defined(__AVX512F__)
+#ifdef __AVX512F__
     if constexpr (Enable)
     {
         using batch4_t = xsimd::make_sized_batch_t<double, 4>;
@@ -919,7 +913,7 @@ inline void integrate_cx_from_grid_lp(int lb, int ub, int cmax, int pol_len, con
                                       const int* map0, const int* sec0, long base0, long base1, long base2, long base3,
                                       const double* grid_io)
 {
-#if defined(__AVX512F__)
+#ifdef __AVX512F__
     // Width-4 primary on AVX-512 hosts (kUseBatch4Residual implies batch4 ok).
     constexpr int Wd = 4;
 #else
@@ -940,7 +934,7 @@ inline void integrate_cx_from_grid_lp(int lb, int ub, int cmax, int pol_len, con
             istart = istop + 1;
             continue;
         }
-#if defined(__AVX512F__)
+#ifdef __AVX512F__
         // Always-on 4-wide segment accumulate (not residual-only).
         {
             using batch4_t = xsimd::make_sized_batch_t<double, 4>;
@@ -999,7 +993,7 @@ inline void integrate_cx_4wide_dyn_run(int& i, int istop, int lp_z, int cmax, in
                                        double* cx, int cube2grid, long base0, long base1, long base2, long base3,
                                        const double* grid_io)
 {
-#if defined(__AVX512F__)
+#ifdef __AVX512F__
     if constexpr (Enable)
     {
         using batch4_t = xsimd::make_sized_batch_t<double, 4>;
@@ -1774,7 +1768,4 @@ void collint_integrate_group_idx(const UniformGrid& grid, const GridProduct* pro
     contract_group_from_I(packed.data(), n, lpx, lpy, lpz, I, out_acc);
 }
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

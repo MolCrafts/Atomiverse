@@ -17,11 +17,7 @@
 #include "atomiverse/cpu/semiempirical/nddo_two_electron.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 namespace
@@ -499,7 +495,7 @@ double electronic_energy_ev(int n_orbitals, const std::vector<double>& density, 
             carry += std::abs(sum) >= std::abs(x) ? (sum - t) + x : (x - t) + sum;
             sum = t;
         }
-        double value() const { return sum + carry; }
+        [[nodiscard]] double value() const { return sum + carry; }
     } diagonal, off_diagonal;
     std::size_t k = 0;
     for (int i = 0; i < n_orbitals; ++i)
@@ -512,6 +508,4 @@ double electronic_energy_ev(int n_orbitals, const std::vector<double>& density, 
     return off_diagonal.value() + 0.5 * diagonal.value();
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

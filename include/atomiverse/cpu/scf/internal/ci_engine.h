@@ -24,11 +24,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Binomial coefficient C(n, k) (dimensionless); 0 when out of range.
@@ -181,6 +177,4 @@ CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h, const xt::xtensor<dou
 /// @param[out] rdm2 Spin-summed 2-RDM Γ, ncas⁴ (dimensionless).
 void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, xt::xtensor<double, 4>& rdm2);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -44,12 +44,12 @@ class VACF : public cpu::md::AsyncObserver
     explicit VACF(double dt, int resolution = 256, int freq = 0);
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
-    bool requires_full_frame() const override { return true; }
-    std::string name() const override { return "vacf_async"; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "vacf_async"; }
     /* role via Observer base */
-    int frequency() const override { return freq_; }
+    [[nodiscard]] int frequency() const override { return freq_; }
 
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns m;
         m.tags = true;
@@ -62,10 +62,10 @@ class VACF : public cpu::md::AsyncObserver
 
     /// @brief The VACF(t) curve [(Å/fs)²] over lags `0..=resolution`; empty
     /// until a successful `finalize()`. For inspection/tests.
-    const std::vector<double>& curve() const { return vacf_curve_; }
+    [[nodiscard]] const std::vector<double>& curve() const { return vacf_curve_; }
     /// @brief Lag times [fs] of `curve()`.
-    const std::vector<double>& lag_times() const { return lag_times_; }
-    int n_frames() const { return n_frames_; }
+    [[nodiscard]] const std::vector<double>& lag_times() const { return lag_times_; }
+    [[nodiscard]] int n_frames() const { return n_frames_; }
 
   private:
     double dt_;

@@ -6,11 +6,7 @@
 #include "atomiverse/cpu/scf/mp3.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace internal
@@ -36,6 +32,4 @@ class ExactJK;
 MP3Result mp3_energy(const internal::IntegralView& ints, const SlaterDeterminant& det, double e_scf_ha,
                      int n_frozen = 0, const internal::ExactJK* cached_jk = nullptr);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

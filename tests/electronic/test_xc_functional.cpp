@@ -23,11 +23,14 @@ namespace
 class Incomplete final : public XcFunctional
 {
   public:
-    XcIngredients ingredients() const noexcept override { return XcIngredients::Rho; }
-    bool supports(XcSpin, XcOrder order) const noexcept override { return order != XcOrder::Second; }
+    [[nodiscard]] XcIngredients ingredients() const noexcept override { return XcIngredients::Rho; }
+    [[nodiscard]] bool supports(XcSpin /*spin*/, XcOrder order) const noexcept override
+    {
+        return order != XcOrder::Second;
+    }
 
   protected:
-    void evaluate_batch(const XcBatch&, XcOrder, XcOutput& out) const override
+    void evaluate_batch(const XcBatch& /*in*/, XcOrder /*order*/, XcOutput& out) const override
     {
         std::fill(out.energy_density.begin(), out.energy_density.end(), 0.0);
         // Deliberately omit the derivatives; they must never silently become zero.

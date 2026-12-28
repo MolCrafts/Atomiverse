@@ -19,9 +19,7 @@
 #include "atomiverse/cpu/component/long_range_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Observable cold-event ledger for reciprocal-space components.
@@ -38,16 +36,16 @@ class KSpace : public cpu::Potential, public cpu::LongRangeParticipant
   public:
     /// @brief A reciprocal-space solver reports under Kspace.
     /// @return `ProfileCategory::kspace`.
-    ProfileCategory profile_category() const override { return ProfileCategory::kspace; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::kspace; }
     /// @brief rRESPA: computes on the `kspace` level.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::kspace; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::kspace; }
     ~KSpace() override = default;
 
     /* role via Potential/kind base */
-    const LongRangeParticipant* as_long_range_participant() const final { return this; }
+    [[nodiscard]] const LongRangeParticipant* as_long_range_participant() const final { return this; }
 
     /// @return Cumulative lifecycle events for this component instance.
-    const KSpaceLifecycleStats& lifecycle_stats() const noexcept { return lifecycle_stats_; }
+    [[nodiscard]] const KSpaceLifecycleStats& lifecycle_stats() const noexcept { return lifecycle_stats_; }
 
     /// @brief Framework dispatch — `final`, calls `compute()` (mirrors
     ///        `cpu::Pair` / `cpu::Bond`).
@@ -68,5 +66,4 @@ class KSpace : public cpu::Potential, public cpu::LongRangeParticipant
     KSpaceLifecycleStats lifecycle_stats_{};
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

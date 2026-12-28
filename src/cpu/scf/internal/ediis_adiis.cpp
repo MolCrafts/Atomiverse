@@ -18,13 +18,7 @@
 #include <xtensor/core/xmath.hpp>
 #include <xtensor/reducers/xreducer.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -458,7 +452,4 @@ RealMatrix ADIISMixer::step(const RealMatrix& F, const RealMatrix& D)
     return step(F, D, Z, Z).first;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

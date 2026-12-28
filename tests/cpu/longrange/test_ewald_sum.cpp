@@ -375,7 +375,7 @@ TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell)
     const double alpha = 0.4, accuracy = 1e-5;
     EwaldSum sum(alpha, accuracy);
     sum.rebuild(h.inverse());
-    const Mat3 b = h.inverse().transpose() * AccReal(2 * units::pi);
+    const Mat3 b = h.inverse().transpose() * static_cast<AccReal>(2 * units::pi);
     const double cutoff2 = 4 * alpha * alpha * -std::log(accuracy);
     std::size_t count = 0;
     for (int i = -12; i <= 12; ++i)
@@ -384,7 +384,7 @@ TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell)
             {
                 if (k < 0 || (k == 0 && j < 0) || (k == 0 && j == 0 && i <= 0))
                     continue;
-                const Vec3 g = b * Vec3{AccReal(i), AccReal(j), AccReal(k)};
+                const Vec3 g = b * Vec3{static_cast<AccReal>(i), static_cast<AccReal>(j), static_cast<AccReal>(k)};
                 if (g.norm_squared() > cutoff2)
                     continue;
                 ++count;

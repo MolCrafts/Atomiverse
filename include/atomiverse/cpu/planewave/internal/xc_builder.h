@@ -25,11 +25,7 @@
 #include <span>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 class PW;
 namespace internal
@@ -105,7 +101,7 @@ class XCBuilder
     /// from the last completed ordinary step/step_spin at that evaluation's
     /// geometry and exact padded quadrature. Not the total PW stress.
     /// prepare/response and incomplete evaluations preserve this value.
-    const std::array<AccReal, 6>& virial_ha() const { return virial_ha_; }
+    [[nodiscard]] const std::array<AccReal, 6>& virial_ha() const { return virial_ha_; }
 
   private:
     bool signed_spin_ = false;
@@ -174,7 +170,7 @@ class XcPredictor
     /// @brief Unmixed density L2 residual below which the correction is
     ///        anchored (dimensionless). Policy: the linearization error is
     ///        second order in the density change after anchoring.
-    static constexpr AccReal kAnchorResidual = AccReal(1e-7);
+    static constexpr AccReal kAnchorResidual = static_cast<AccReal>(1e-7);
 
     /// @brief Start a predictor for one SCF run.
     /// @param enabled Whether predictor sweeps are admitted (PBE only, no
@@ -185,7 +181,7 @@ class XcPredictor
 
     /// @brief Whether the next XC step runs on the predictor grid.
     /// @return true while predictor sweeps remain admitted.
-    bool active() const noexcept { return active_; }
+    [[nodiscard]] bool active() const noexcept { return active_; }
 
     /// @brief Fill ws.V_xc_G, ws.V_xc_r and ws.E_xc for the current density.
     /// @param builder Prepared XC builder for `ws`.
@@ -208,6 +204,4 @@ class XcPredictor
 };
 
 } // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

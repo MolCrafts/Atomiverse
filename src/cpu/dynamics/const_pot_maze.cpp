@@ -10,11 +10,7 @@
 #include "atomiverse/cpu/component/comm.h"
 #include "atomiverse/cpu/dynamics/charge_packer.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -325,6 +321,4 @@ void ConstPotMaZe::destroy(const DestroyContext& ctx)
     last_maze_iters_ = 0;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

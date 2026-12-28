@@ -35,7 +35,7 @@ struct ForceScratch3ob
     std::vector<double> scaled;
     ForceScratch3ob(int orbitals, int occupied);
 
-    bool fits(int orbitals, int occupied) const
+    [[nodiscard]] bool fits(int orbitals, int occupied) const
     {
         const auto m = static_cast<std::size_t>(orbitals);
         return W.shape(0) == m && scaled.size() == m * occupied;

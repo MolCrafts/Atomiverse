@@ -24,7 +24,7 @@ struct SoftAttachment
     State state = State::stale;
     virtual ~SoftAttachment() = default;
     virtual void set_lambda(double value) = 0;
-    virtual double derivative() const = 0;
+    [[nodiscard]] virtual double derivative() const = 0;
 };
 
 template <class Pair>
@@ -36,7 +36,7 @@ struct MountedSoft final : SoftAttachment
     {
     }
     void set_lambda(double value) override { pair.lambda = value; }
-    double derivative() const override { return pair.dU_dlambda(); }
+    [[nodiscard]] double derivative() const override { return pair.dU_dlambda(); }
 };
 
 struct SoftTerms
@@ -80,7 +80,7 @@ struct SoftParams
         coupling = value;
     }
 
-    double derivative() const
+    [[nodiscard]] double derivative() const
     {
         auto term = mounted.lock();
         if (!term || term->state != SoftAttachment::State::ready)
@@ -109,7 +109,7 @@ struct CoulSoftParams : SoftParams
 template <class LJ, class Coul, class Handle, class Install>
 void bind_soft_pairs(nanobind::class_<Handle>& cls, Install install)
 {
-    auto bind = [&]<class Pair, class Params>() {
+    auto bind = [&]<class Pair, class Params> {
         cls.def(
             "set_evaluator",
             [install](Handle& self, Params& p) {

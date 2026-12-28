@@ -24,11 +24,7 @@
 
 #include <omp.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 MultiGrid make_multigrid(const double cell_abc[3], double cutoff_ry, int ngrids, double progression_factor,
@@ -477,7 +473,7 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
                 continue;
             PrimKey key{p.alpha, p.center[0], p.center[1], p.center[2], p.l[0], p.l[1], p.l[2]};
             auto it = uniq.find(key);
-            int pi;
+            int pi = 0;
             if (it == uniq.end())
             {
                 pi = static_cast<int>(ps.prims.size());
@@ -568,7 +564,7 @@ ProductSet build_products(const MultiGrid& mg, const std::vector<GridBasisFuncti
         const PrimRef& pr = ps.prims[static_cast<std::size_t>(pi)];
         GeomKey gk{pr.alpha, pr.center[0], pr.center[1], pr.center[2]};
         auto it = geom_of.find(gk);
-        int gi;
+        int gi = 0;
         if (it == geom_of.end())
         {
             gi = static_cast<int>(monoms.size());
@@ -1718,7 +1714,8 @@ static std::vector<std::array<double, 3>> product_center_gradient(const MultiGri
                         std::abs(product_density_weight(prod, products.prims, products.contribs, nb, density(prod)));
                     magnitude = std::max(
                         magnitude,
-                        weight * vmax * std::max({1.0, 2 * bra.alpha, double(prod.la[0] + prod.la[1] + prod.la[2])}));
+                        weight * vmax *
+                            std::max({1.0, 2 * bra.alpha, static_cast<double>(prod.la[0] + prod.la[1] + prod.la[2])}));
                 }
                 if (magnitude == 0)
                     continue;
@@ -1797,6 +1794,4 @@ std::vector<std::array<double, 3>> multigrid_density_center_gradient_cells(
 }
 } // namespace internal
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

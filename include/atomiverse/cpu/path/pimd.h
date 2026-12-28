@@ -12,11 +12,7 @@
 #include "atomiverse/cpu/path/internal/local_pile.h"
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 /// @brief Ring-polymer MD preset propagated exactly in its harmonic modes.
@@ -65,15 +61,15 @@ class Pimd
     void run(cpu::Frame& frame, int n_blocks);
 
     /// @return Actual replica count after expansion, requested count before.
-    int n_beads_count() const { return modes_ ? modes_->beads_ : n_beads; }
+    [[nodiscard]] int n_beads_count() const { return modes_ ? modes_->beads_ : n_beads; }
     /// @return Link stiffness [energy/length²].
-    double spring_constant() const { return k_spring_; }
+    [[nodiscard]] double spring_constant() const { return k_spring_; }
     /// @return Mean squared bead displacement from the centroid [length²].
-    double mean_bead_spread() const { return rg2_; }
+    [[nodiscard]] double mean_bead_spread() const { return rg2_; }
     /// @return Squared gyration radius averaged over atoms [length²].
-    double radius_of_gyration_sq() const { return rg2_; }
+    [[nodiscard]] double radius_of_gyration_sq() const { return rg2_; }
     /// @return Free finite-bead expectation for the run mass [length²].
-    double free_particle_rg2_analytic() const;
+    [[nodiscard]] double free_particle_rg2_analytic() const;
 
   private:
     void ensure_built_(cpu::Frame& frame);
@@ -91,6 +87,4 @@ class Pimd
     bool built_ = false;
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

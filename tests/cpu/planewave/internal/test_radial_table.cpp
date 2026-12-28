@@ -40,7 +40,7 @@ TEST(RadialTable, OperatorErrorScalesAsStepToTheFourth)
     // node polynomial peaks at 1 on [0, 1].
     constexpr AccReal a = 3;
     RadialTable table([](AccReal q) { return std::cos(a * q); });
-    const AccReal bound = std::pow(kRadialTableStep * a, 4) / 24 + AccReal(1e-15);
+    const AccReal bound = std::pow(kRadialTableStep * a, 4) / 24 + static_cast<AccReal>(1e-15);
     for (AccReal q = 0; q < 5; q += .0031)
         EXPECT_LE(std::abs(table(q) - std::cos(a * q)), bound) << q;
 }

@@ -24,7 +24,7 @@ class TransitionSpace
     /// Select inclusive orbital gaps in eV (REW).
     TransitionSpace(const RealVector& occupied, const RealVector& virtuals, double min_ev, double max_ev);
 
-    std::span<const Transition> pairs() const { return pairs_; }
+    [[nodiscard]] std::span<const Transition> pairs() const { return pairs_; }
 
   private:
     std::vector<Transition> pairs_;

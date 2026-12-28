@@ -40,7 +40,7 @@ struct BandEdges
     /// @return Gap in the unit of the eigenvalues.
     /// @throws std::invalid_argument when no occupied or no empty state was
     ///         scanned.
-    double gap() const;
+    [[nodiscard]] double gap() const;
 };
 
 /// @brief Gaussian-broadened density of states on a uniform grid.

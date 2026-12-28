@@ -14,9 +14,7 @@
 #include "atomiverse/cpu/multiscale/internal/qm_mm_vdw.h"
 #include "atomiverse/cpu/multiscale/internal/qm_subsystem.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Additive electrostatic QM/MM coupling (Senn–Thiel embedding).
@@ -85,5 +83,4 @@ class QmmmElectrostatic : public Potential
     double e_vdw_ = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -13,13 +13,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 namespace
 {
@@ -114,7 +108,7 @@ void CfmmJ::form_distributions_()
         {
             const auto& si = shells_[static_cast<std::size_t>(i)];
             const auto& sj = shells_[static_cast<std::size_t>(j)];
-            double schwarz;
+            double schwarz = 0.0;
             if (si.l >= 2 || sj.l >= 2)
             {
                 schwarz = std::numeric_limits<double>::infinity();
@@ -167,7 +161,7 @@ void CfmmJ::classify_pairs_()
             if (A.spherical && B.spherical)
             {
                 const double dist = (A.center - B.center).norm();
-                const double sep = AccReal(2) * (A.r_ext + B.r_ext);
+                const double sep = static_cast<AccReal>(2) * (A.r_ext + B.r_ext);
                 // Absolute floor keeps molecular CFMM (C10 scale) on the
                 // exact near path under default thr=1e-9 so the energy hard
                 // gate holds; stretched unit-test geometries still exercise
@@ -261,7 +255,4 @@ void CfmmJ::apply_far_correction(const RealMatrix& P_total, RealMatrix& J) const
     }
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -15,11 +15,7 @@
 #include "atomiverse/cpu/observe/density.h"
 #include "atomiverse/cpu/units/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace recorder
+namespace ATV::cpu::recorder
 {
 
 CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells, double padding, double spacing)
@@ -66,7 +62,7 @@ void write_cube(const std::string& filename, const std::string& title1, const st
     if (!fp)
         throw std::runtime_error("write_cube: cannot open " + filename);
 
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     std::fprintf(fp, "%s\n", title1.c_str());
     std::fprintf(fp, "%s\n", title2.c_str());
 
@@ -159,6 +155,4 @@ void write_cube(const std::string& filename, const std::string& title1, const st
     write_cube(filename, title1, title2, frame, grid, density.rho);
 }
 
-} // namespace recorder
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::recorder

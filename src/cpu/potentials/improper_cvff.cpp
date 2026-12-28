@@ -11,9 +11,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 ImproperCvff::ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n)
@@ -27,5 +25,4 @@ void ImproperCvff::compute(const LaunchContext& ctx) { set_.compute(ctx); }
 
 void ImproperCvff::destroy(const DestroyContext& /*ctx*/) { set_.destroy(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -13,11 +13,7 @@
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 HRemd::HRemd(std::vector<double> lambdas_, double temperature_, double dt_, int steps_per_exchange_,
@@ -195,6 +191,4 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges)
         expansion_->collapse(ordered, frame);
 }
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

@@ -15,9 +15,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 void PotentialProfile::launch(const LaunchContext& ctx)
@@ -101,5 +99,4 @@ void PotentialProfile::publish_drop(Frame& f, double drop)
         f.meta.get(kPotentialDrop) = potential_drop_;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

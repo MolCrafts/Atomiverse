@@ -31,7 +31,7 @@ AngleTable::AngleTable(const std::vector<std::vector<double>>& angles_deg,
         throw std::length_error("AngleTable: lookup grid too large");
     intervals_.resize(types * points);
     for (int k = 0; k < points; ++k)
-        knots_[k] = (double(k) / (points - 1)) * units::pi;
+        knots_[k] = (static_cast<double>(k) / (points - 1)) * units::pi;
     for (std::size_t t = 0; t < types; ++t)
     {
         auto x = angles_deg[t], q = forces_per_degree[t];
@@ -103,7 +103,7 @@ void AngleTable::build(const BuildContext& ctx)
 void AngleTable::launch(const LaunchContext& ctx)
 {
     const double inv_step = 1 / step_;
-    auto evaluate = [&]<bool Spline>() {
+    auto evaluate = [&]<bool Spline> {
         internal::angle_loop(ctx, cache_, intervals_.size() / knots_.size(), "AngleTable",
                              [&]<bool Gradient>(int type, double cosine) {
                                  const auto* grid = intervals_.data() + type * knots_.size();
@@ -136,5 +136,5 @@ void AngleTable::launch(const LaunchContext& ctx)
         evaluate.operator()<false>();
 }
 
-void AngleTable::destroy(const DestroyContext&) { cache_.clear(); }
+void AngleTable::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu

@@ -25,11 +25,7 @@
 #include "atomiverse/cpu/scf/internal/integral_view.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Orbital state for one closed-shell CASSCF macro cycle.
@@ -79,7 +75,7 @@ struct CasscfCycle
 
     /// @brief Orbital residual after `gradient` [Hartree].
     /// @return max |g_pq| without weights, or the packed Fock norm with weights.
-    double residual() const { return weights.empty() ? gmax : orbital_gradient_norm; }
+    [[nodiscard]] double residual() const { return weights.empty() ? gmax : orbital_gradient_norm; }
 
     internal::IntegralView ints;
     xt::xtensor<double, 2> C;
@@ -130,6 +126,4 @@ struct CasscfCycle
     bool have_step = false;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

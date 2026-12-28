@@ -15,11 +15,7 @@
 #include "atomiverse/cpu/minimize/lbfgs_history.h"
 #include "atomiverse/cpu/vibration/hessian_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 namespace
 {
@@ -179,7 +175,7 @@ class Irc::Path
                 continue;
             if (!(mass[i] > 0) || !std::isfinite(mass[i]))
                 throw std::invalid_argument("Irc: supply positive finite atoms.mass");
-            weight_[i] = 1 / std::sqrt(double(mass[i]));
+            weight_[i] = 1 / std::sqrt((mass[i]));
         }
         for (auto* p : {&here_, &next_, &trial_})
         {
@@ -196,7 +192,7 @@ class Irc::Path
         return here_.energy;
     }
 
-    Vector normalized(std::span<const double> mode) const
+    [[nodiscard]] Vector normalized(std::span<const double> mode) const
     {
         if (mode.size() != weight_.size() * 3)
             throw std::invalid_argument("Irc: supply three mode components per atom");
@@ -329,6 +325,4 @@ void Irc::run(const cpu::Frame& saddle, const vib::HessianResult& hessian)
     run(saddle, mode);
 }
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

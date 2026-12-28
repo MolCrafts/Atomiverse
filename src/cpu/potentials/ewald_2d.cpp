@@ -20,9 +20,9 @@ struct SlabReal
     const int* owner;
     double rc2, alpha, ke, height;
 
-    double cutoff_sq() const { return rc2; }
-    int row(int i) const { return i; }
-    void prepare(int, const double* r2, int n, md::PairChunk& chunk) const
+    [[nodiscard]] double cutoff_sq() const { return rc2; }
+    [[nodiscard]] int row(int i) const { return i; }
+    void prepare(int /*unused*/, const double* r2, int n, md::PairChunk& chunk) const
     {
         md::ewald_pair_factors(r2, n, alpha, chunk.a, chunk.b);
     }
@@ -43,7 +43,7 @@ double occupied_span(const Frame& f, double* z)
     const auto image = std::as_const(f).span(kAtom_image);
     const auto wrapped = f.span(kAtom_z);
     for (int i = 0; i < f.nlocal(); ++i)
-        z[i] = double(wrapped[i]) + f.box.cell()(2, 2) * image(i, 2);
+        z[i] = (wrapped[i]) + f.box.cell()(2, 2) * image(i, 2);
     return ATV::longrange::internal::occupied_span(f.nlocal(), f.span(kAtom_x), f.span(kAtom_y), z,
                                                    std::as_const(f).span(kAtom_charge));
 }
@@ -110,7 +110,7 @@ void Ewald2D::launch(const LaunchContext& ctx)
     const double origin = z[0];
     double q2 = 0;
     for (int i = 0; i < count_; ++i)
-        q2 += double(q[i]) * q[i];
+        q2 += static_cast<double>(q[i]) * q[i];
 
     // Cache the normal phases once for all planar modes. The zero mode
     // uses exp(iu)-1, so it needs its own cancellation-free real part.
@@ -133,7 +133,7 @@ void Ewald2D::launch(const LaunchContext& ctx)
         {
             const auto& g = grid.modes[m];
             for (int i = 0; i < count_; ++i)
-                p.planar[i] = double(q[i]) * std::polar(1., g.x * x[i] + g.y * y[i]);
+                p.planar[i] = static_cast<double>(q[i]) * std::polar(1., g.x * x[i] + g.y * y[i]);
             for (std::size_t j = 0; j < grid.nodes.size(); ++j)
             {
                 const auto [t, weight] = grid.nodes[j];
@@ -156,7 +156,7 @@ void Ewald2D::launch(const LaunchContext& ctx)
                 p.energy += energy;
                 if (ctx.stress_requested)
                 {
-                    const double factor = g.strain_factor(inv, grid.beta);
+                    const double factor = ATV::longrange::PlanarMode::strain_factor(inv, grid.beta);
                     p.xx += energy * (1 - g.x * g.x * factor);
                     p.yy += energy * (1 - g.y * g.y * factor);
                     p.xy -= energy * g.x * g.y * factor;

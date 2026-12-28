@@ -13,11 +13,7 @@
 #include <cmath>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 FixLangevin::FixLangevin(double T_start, double T_stop, double damp, double dt, std::uint32_t seed)
@@ -79,6 +75,4 @@ void FixLangevin::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

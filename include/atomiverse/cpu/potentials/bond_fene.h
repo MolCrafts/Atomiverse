@@ -9,9 +9,7 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Finite extensible nonlinear elastic bond (per bond type).
@@ -25,7 +23,7 @@ class BondFene : public Bond
     /// @param R0 Maximum extensions per bond type [Å].
     BondFene(std::vector<double> K, std::vector<double> R0);
 
-    std::string name() const override { return "fene_bond"; }
+    [[nodiscard]] std::string name() const override { return "fene_bond"; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -38,5 +36,4 @@ class BondFene : public Bond
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

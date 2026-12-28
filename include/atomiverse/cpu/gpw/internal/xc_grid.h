@@ -13,11 +13,7 @@
 
 #include "atomiverse/cpu/gpw/internal/collocate.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief XC result on the grid (spin-unpolarized collapse: one V_xc).
@@ -59,6 +55,4 @@ XcOnGrid xc_grid_pade(const UniformGrid& grid, const std::vector<double>& rho_r)
 XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid, const std::vector<double>& rho_a,
                               const std::vector<double>& rho_b);
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

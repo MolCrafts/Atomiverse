@@ -6,11 +6,7 @@
 #include "atomiverse/cpu/device/chunked_range.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -93,6 +89,4 @@ XcOnGridSpin xc_grid_pade_lsd(const UniformGrid& grid, const std::vector<double>
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

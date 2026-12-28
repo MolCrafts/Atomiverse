@@ -105,7 +105,7 @@ struct ProfileKey
 
     /// @brief The key path `<node>/<phase>/<component>[/<scope>]`.
     /// @return The path (the NVTX message of the site as well).
-    std::string path() const;
+    [[nodiscard]] std::string path() const;
     bool operator==(const ProfileKey&) const = default;
 };
 
@@ -152,7 +152,7 @@ class ProfileSite
     explicit ProfileSite(const char* literal);
     /// @brief The process-global scope id.
     /// @return Dense id < `kMaxScopes`.
-    std::uint16_t id() const noexcept { return id_; }
+    [[nodiscard]] std::uint16_t id() const noexcept { return id_; }
     /// @brief The literal of an interned scope id.
     /// @param id Id from `id()`.
     /// @return The literal ("" for an unknown id).
@@ -199,7 +199,7 @@ class Profile
     void set_level(ProfileLevel level);
     /// @brief The level in force (`off` while a `Suspension` is alive).
     /// @return Current level.
-    ProfileLevel level() const noexcept { return level_; }
+    [[nodiscard]] ProfileLevel level() const noexcept { return level_; }
 
     /// @brief Register a site (build time). Idempotent: an equal key from the
     ///        same instance returns the existing id and keeps its samples.
@@ -254,19 +254,19 @@ class Profile
 
     /// @brief The component site running now (scope parent).
     /// @return Site id or `kNoSite`.
-    SiteId active() const noexcept { return active_; }
+    [[nodiscard]] SiteId active() const noexcept { return active_; }
     /// @brief Mark the component site running now (Runtime only).
     /// @param site Site id or `kNoSite`.
     void set_active(SiteId site) noexcept { active_ = site; }
     /// @brief The loop step trace events are stamped with.
     /// @return Step.
-    BigInt step() const noexcept { return step_; }
+    [[nodiscard]] BigInt step() const noexcept { return step_; }
     /// @brief Set the loop step (Runtime only, once per step).
     /// @param step Step.
     void set_step(BigInt step) noexcept { step_ = step; }
     /// @brief Origin of trace offsets on the recording clock [ns].
     /// @return Origin.
-    std::int64_t trace_origin_ns() const noexcept { return trace_origin_ns_; }
+    [[nodiscard]] std::int64_t trace_origin_ns() const noexcept { return trace_origin_ns_; }
     /// @brief Set the origin of trace offsets on the recording clock [ns].
     /// @param ns Origin.
     void set_trace_origin_ns(std::int64_t ns) noexcept { trace_origin_ns_ = ns; }
@@ -290,70 +290,72 @@ class Profile
 
     /// @brief Number of sites (component and scope).
     /// @return Site count.
-    std::size_t size() const noexcept { return sites_.size(); }
+    [[nodiscard]] std::size_t size() const noexcept { return sites_.size(); }
     /// @brief Key of a site; a scope site inherits node, phase, category and
     ///        component from its parent.
     /// @param site Site id < `size()`.
     /// @return The key.
-    ProfileKey key(SiteId site) const;
+    [[nodiscard]] ProfileKey key(SiteId site) const;
     /// @brief Category of a site without building its key (no allocation);
     ///        a scope site reports its parent's.
     /// @param site Site id.
     /// @return The category (`other` for an unknown id).
-    ProfileCategory category(SiteId site) const noexcept;
+    [[nodiscard]] ProfileCategory category(SiteId site) const noexcept;
     /// @brief True for a scope site.
     /// @param site Site id < `size()`.
     /// @return Whether it is a scope site.
-    bool is_scope(SiteId site) const noexcept;
+    [[nodiscard]] bool is_scope(SiteId site) const noexcept;
     /// @brief Accumulated intervals of a site.
     /// @param site Site id < `size()`.
     /// @return The statistics.
-    const ProfileStat& stat(SiteId site) const noexcept;
+    [[nodiscard]] const ProfileStat& stat(SiteId site) const noexcept;
     /// @brief Counters of a site.
     /// @param site Site id < `size()`.
     /// @return One value per `Metric`.
-    const std::array<std::uint64_t, static_cast<std::size_t>(Metric::kCount)>& metrics(SiteId site) const noexcept;
+    [[nodiscard]] const std::array<std::uint64_t, static_cast<std::size_t>(Metric::kCount)>& metrics(
+        SiteId site) const noexcept;
     /// @brief Recorded trace events, in recording order.
     /// @return The events.
-    std::span<const TraceEvent> trace_events() const noexcept;
+    [[nodiscard]] std::span<const TraceEvent> trace_events() const noexcept;
     /// @brief Per-category sums over component sites (scopes excluded, they
     ///        are inside their component's interval).
     /// @return One statistic per category.
-    std::array<ProfileStat, static_cast<std::size_t>(ProfileCategory::kCount)> by_category() const noexcept;
+    [[nodiscard]] std::array<ProfileStat, static_cast<std::size_t>(ProfileCategory::kCount)> by_category()
+        const noexcept;
 
     /// @brief Loop wall time [s].
     /// @return Seconds.
-    double loop_seconds() const noexcept { return loop_seconds_; }
+    [[nodiscard]] double loop_seconds() const noexcept { return loop_seconds_; }
     /// @brief Steps accounted by `set_loop`.
     /// @return Steps.
-    BigInt steps() const noexcept { return steps_; }
+    [[nodiscard]] BigInt steps() const noexcept { return steps_; }
     /// @brief Owned rows at the last step, or -1.
     /// @return Rows.
-    LocalInt nlocal() const noexcept { return nlocal_; }
+    [[nodiscard]] LocalInt nlocal() const noexcept { return nlocal_; }
     /// @brief Ghost rows at the last step, or -1.
     /// @return Rows.
-    LocalInt nghost() const noexcept { return nghost_; }
+    [[nodiscard]] LocalInt nghost() const noexcept { return nghost_; }
     /// @brief Samples lost to a full table or ring or an unknown site.
     /// @return Count; > 0 marks the profile incomplete.
-    std::uint64_t dropped_samples() const noexcept { return dropped_; }
+    [[nodiscard]] std::uint64_t dropped_samples() const noexcept { return dropped_; }
     /// @brief Serialized backend name.
     /// @return "cpu" or "cuda".
-    const std::string& backend() const noexcept { return backend_; }
+    [[nodiscard]] const std::string& backend() const noexcept { return backend_; }
 
     /// @brief FNV-1a hash of the component site table (paths and categories
     ///        in order). Ranks that can be reduced together agree on it.
     /// @return Hash.
-    std::uint64_t site_table_hash() const;
+    [[nodiscard]] std::uint64_t site_table_hash() const;
     /// @brief Attach cross-rank statistics (`reduce_profile` only).
     /// @param ranks Statistics; `ranks.sites` has one entry per site.
     void set_ranks(Ranks ranks);
     /// @brief Cross-rank statistics, or null for a rank-local profile.
     /// @return Statistics or null.
-    const Ranks* ranks() const noexcept { return reduced_ ? &ranks_ : nullptr; }
+    [[nodiscard]] const Ranks* ranks() const noexcept { return reduced_ ? &ranks_ : nullptr; }
 
     /// @brief Serialize as `atomiverse.profile/1` JSON (the only export).
     /// @return One JSON object.
-    std::string json() const;
+    [[nodiscard]] std::string json() const;
 
   private:
     struct Site
@@ -372,7 +374,7 @@ class Profile
     std::string clock_;
     ProfileLevel level_ = ProfileLevel::off;
     std::vector<Site> sites_;
-    std::array<SiteId, kScopeIndex> scope_index_;
+    std::array<SiteId, kScopeIndex> scope_index_{};
     std::vector<TraceEvent> trace_;
     SiteId active_ = kNoSite;
     BigInt step_ = 0;

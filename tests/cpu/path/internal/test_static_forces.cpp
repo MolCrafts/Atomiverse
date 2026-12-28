@@ -37,14 +37,14 @@ class Counter final : public cpu::Potential
 {
   public:
     int builds = 0, launches = 0, live = 0;
-    std::string name() const override { return "counter"; }
-    void build(const cpu::BuildContext&) override
+    [[nodiscard]] std::string name() const override { return "counter"; }
+    void build(const cpu::BuildContext& /*ctx*/) override
     {
         ++builds;
         ++live;
     }
-    void launch(const cpu::LaunchContext&) override { ++launches; }
-    void destroy(const cpu::DestroyContext&) override { --live; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++launches; }
+    void destroy(const cpu::DestroyContext& /*ctx*/) override { --live; }
 };
 
 TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild)

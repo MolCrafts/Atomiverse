@@ -18,9 +18,7 @@
 
 #include "atomiverse/core/precision.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Place a link hydrogen on the QM–MM bond.
@@ -53,5 +51,4 @@ inline void project_link_force(double scale, double fhx, double fhy, double fhz,
     fmz += scale * fhz;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

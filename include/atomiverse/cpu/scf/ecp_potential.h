@@ -13,11 +13,7 @@
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Semi-local effective core potential of one element/parameterization:
@@ -78,6 +74,4 @@ struct EcpPotential
     static std::string element_symbol(int Z);
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

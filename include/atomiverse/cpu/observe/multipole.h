@@ -28,9 +28,7 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/mean_field_method.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Dipole + traceless quadrupole observer over MeanFieldOutputs.
@@ -45,8 +43,8 @@ class MultipoleObserver : public Observer
     /// @brief Component identifier.
     /// @return "multipole_observer".
     /// @brief This analysis consumes a complete system, not a spatial shard.
-    bool requires_full_frame() const override { return true; }
-    std::string name() const override { return "multipole_observer"; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "multipole_observer"; }
 
     /// @brief Prepare conversions and storage for the next publication.
     /// @param ctx Build context with the run units.
@@ -58,22 +56,22 @@ class MultipoleObserver : public Observer
 
     /// @brief Dipole from the last launch [a.u., e·Bohr].
     /// @return (x,y,z) components.
-    std::array<double, 3> dipole_au() const { return dipole_au_; }
+    [[nodiscard]] std::array<double, 3> dipole_au() const { return dipole_au_; }
 
     /// @brief Dipole from the last launch [Debye].
     /// @return (x,y,z) components.
-    std::array<double, 3> dipole_debye() const;
+    [[nodiscard]] std::array<double, 3> dipole_debye() const;
 
     /// @brief Traceless quadrupole from the last launch [D·Å].
     /// @return Packed xx,xy,xz,yy,yz,zz.
-    std::array<double, 6> quadrupole_buckingham() const;
+    [[nodiscard]] std::array<double, 6> quadrupole_buckingham() const;
 
     /// @brief Expansion origin from the last launch [Å].
     /// @return (x,y,z), center of nuclear charge.
-    std::array<double, 3> origin_angstrom() const { return origin_ang_; }
+    [[nodiscard]] std::array<double, 3> origin_angstrom() const { return origin_ang_; }
 
   private:
-    void prepare_(const units::PhysicalUnits&);
+    void prepare_(const units::PhysicalUnits& /*run*/);
     units::Conversion position_to_bohr_, dipole_to_run_, quadrupole_to_run_, origin_to_run_;
     scf::MeanFieldOutputs handle_;
     MetaMap pending_;
@@ -85,5 +83,4 @@ class MultipoleObserver : public Observer
     std::array<double, 3> origin_ang_{};
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

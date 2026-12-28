@@ -20,8 +20,8 @@ constexpr double kPi = 3.14159265358979323846;
 /// Two single-primitive shells with raw (unnormalized) coefficients.
 struct TwoShells
 {
-    double a_alpha[1], a_coeff[1], b_alpha[1], b_coeff[1];
-    Shell sh[2];
+    double a_alpha[1]{}, a_coeff[1]{}, b_alpha[1]{}, b_coeff[1]{};
+    Shell sh[2]{};
     TwoShells(double a, double b, double bx, int la = 0, int lb = 0, int carta = 0, int cartb = 0)
     {
         a_alpha[0] = a;

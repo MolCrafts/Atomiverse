@@ -16,11 +16,7 @@
 #include "atomiverse/cpu/vibration/normal_mode_writer.h"
 #include "atomiverse/cpu/vibration/thermochem.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 namespace
@@ -191,7 +187,7 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(
             frame, "electronic", [&](Frame& native) { return run_from_cartesian(native, std::move(hessian_ev_ang2)); });
-    const int n = static_cast<int>(frame.nlocal());
+    const int n = frame.nlocal();
     if (n < 1)
         throw std::invalid_argument("Hessian::run_from_cartesian: empty frame");
     const int dim = 3 * n;
@@ -240,6 +236,4 @@ HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double,
     return last_result_;
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

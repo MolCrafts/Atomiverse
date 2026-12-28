@@ -18,9 +18,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 namespace md
 {
@@ -66,18 +64,18 @@ class ChargeASPC
 
     /// @brief Number of stored history vectors.
     /// @return History length.
-    int history_size() const { return count_; }
+    [[nodiscard]] int history_size() const { return count_; }
 
     /// @brief ASPC order \(K\).
     /// @return Order passed to the constructor.
-    int order() const { return K_; }
+    [[nodiscard]] int order() const { return K_; }
 
     /// @brief ASPC coefficient \(\omega_k\) for history index \(k\)
     ///        (0 = oldest of the \(K+1\) window used for prediction), i.e.
     ///        Kolafa's \(B_{K+1-k}\).
     /// @param k Index in \([0, K]\).
     /// @return Coefficient \(\omega_k\).
-    double coefficient(int k) const;
+    [[nodiscard]] double coefficient(int k) const;
 
   private:
     int K_;
@@ -92,5 +90,4 @@ class ChargeASPC
 };
 
 } // namespace electrodes
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

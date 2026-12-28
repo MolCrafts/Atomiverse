@@ -22,11 +22,7 @@
 #include "atomiverse/cpu/gpw/basis_data/dftd3_reference.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -627,7 +623,7 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, double& energy, D
                 for (auto it = list.begin() + first; it != list.end(); ++it)
                 {
                     const int k = it->atom;
-                    std::array<double, 3> d;
+                    std::array<double, 3> d{};
                     double z = 0;
                     for (int a = 0; a < 3; ++a)
                     {
@@ -941,7 +937,7 @@ D3MolecularReference::D3MolecularReference() : c6(kD3MolecularMaxElem + 1)
         for (int i = 0; i < 7; ++i)
             reference_cn[a][i] = kD3ReferenceCN[a - 1][i];
         rcov[a] = (4.0 / 3.0) * kD3MolecularCovrad[a - 1] / molecular_bohr;
-        r2r4[a] = std::sqrt(0.5 * kD3MolecularR4R2[a - 1] * std::sqrt(double(a)));
+        r2r4[a] = std::sqrt(0.5 * kD3MolecularR4R2[a - 1] * std::sqrt(static_cast<double>(a)));
     }
     for (int a = 1; a <= kD3MolecularMaxElem; ++a)
         for (int b = 1; b <= kD3MolecularMaxElem; ++b)
@@ -1122,6 +1118,4 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
         }
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

@@ -9,9 +9,7 @@
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class AngleHarmonic : public Angle
@@ -21,7 +19,7 @@ class AngleHarmonic : public Angle
     /// @param theta0 Equilibrium angles per angle type [radians].
     AngleHarmonic(std::vector<double> K, std::vector<double> theta0);
 
-    std::string name() const override { return "harmonic_angle"; }
+    [[nodiscard]] std::string name() const override { return "harmonic_angle"; }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
@@ -36,5 +34,4 @@ class AngleHarmonic : public Angle
     md::BondedTupleCache cache_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

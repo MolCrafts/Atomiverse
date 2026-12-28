@@ -18,9 +18,7 @@
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/molpy.hpp"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace electronic
@@ -279,5 +277,4 @@ class GPWEvaluator : public cpu::GPW, public cpu::TimestepConsumer
 };
 
 } // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

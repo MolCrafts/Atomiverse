@@ -94,7 +94,7 @@ void PeriodicFMM::transform(C* data, int width, bool inverse) const
         for (int row = 0; row < g * g; ++row)
         {
             auto at = [&](int i) {
-                return data + size_t((row / stride) * stride * g + row % stride + i * stride) * width;
+                return data + static_cast<size_t>((row / stride) * stride * g + row % stride + i * stride) * width;
             };
             for (int i = 1, j = 0; i < g; ++i)
             {
@@ -150,7 +150,7 @@ void PeriodicFMM::build(const BuildContext& ctx)
                                             "adding bonds");
     }
     special_.rebuild(f, count_);
-    if (special_.active() && special_.tag_to_owner.size() != size_t(count_))
+    if (special_.active() && special_.tag_to_owner.size() != static_cast<size_t>(count_))
         throw std::invalid_argument("PeriodicFMM: provide unique tags");
     if (special_.active())
     {
@@ -182,8 +182,8 @@ void PeriodicFMM::build(const BuildContext& ctx)
     rows_.resize(count_);
     offsets_.resize(count_);
     charges_.resize(count_);
-    lattice_.assign(size_t(cells) * size * 7, {});
-    local_.resize(size_t(cells) * size);
+    lattice_.assign(static_cast<size_t>(cells) * size * 7, {});
+    local_.resize(static_cast<size_t>(cells) * size);
     moments_.resize(local_.size());
     basis_.resize(local_.size());
     const double alpha = 1.6, vol = box_[0] * box_[1] * box_[2] / (length * length * length);
@@ -193,7 +193,7 @@ void PeriodicFMM::build(const BuildContext& ctx)
     for (int cell = 0; cell < cells; ++cell)
     {
         C* basis = basis_.data() + cell * size;
-        C* kernel = lattice_.data() + size_t(cell) * 7 * size;
+        C* kernel = lattice_.data() + static_cast<size_t>(cell) * 7 * size;
         const int shift[] = {cell % g, (cell / g) % g, cell / (g * g)};
         // Central self limit and zero-mean constant. The latter cancels
         // in a neutral system. Keep its strain derivative for completeness.
@@ -207,7 +207,7 @@ void PeriodicFMM::build(const BuildContext& ctx)
                 for (int j = -limit; j <= limit; ++j)
                     for (int k = -limit; k <= limit; ++k)
                     {
-                        Point r{double(i), double(j), double(k)};
+                        Point r{static_cast<double>(i), static_cast<double>(j), static_cast<double>(k)};
                         double rr = 0, phase = 0;
                         bool near = true;
                         for (int d = 0; d < 3; ++d)
@@ -215,7 +215,7 @@ void PeriodicFMM::build(const BuildContext& ctx)
                             phase += 2 * pi * r[d] * shift[d] / g;
                             near = near && std::abs(r[d] * g + shift[d]) <= shells_;
                             r[d] = reciprocal ? r[d] * 2 * pi * length / box_[d]
-                                              : (r[d] + double(shift[d]) / g) * box_[d] / length;
+                                              : (r[d] + static_cast<double>(shift[d]) / g) * box_[d] / length;
                             rr += r[d] * r[d];
                         }
                         if (rr == 0)
@@ -252,11 +252,11 @@ void PeriodicFMM::build(const BuildContext& ctx)
                             for (int m = 0; m <= n; ++m)
                             {
                                 if (m)
-                                    factorial *= double(n + m) / (n - m + 1);
+                                    factorial *= static_cast<double>(n + m) / (n - m + 1);
                                 int index = solid_index(n, m);
                                 C v = basis[index] * factorial;
                                 auto grad = gradient(basis, n, m);
-                                auto entry = kernel + 7 * index;
+                                auto* entry = kernel + 7 * index;
                                 entry[0] += w * v;
                                 for (int h = 0; h < 6; ++h)
                                 {
@@ -313,7 +313,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
             if (!std::isfinite(s))
                 throw std::invalid_argument("PeriodicFMM: provide finite positions");
             r[d] = (s - std::floor(s) - .5) * side[d];
-            int idx = std::min(g - 1, int((s - std::floor(s)) * g));
+            int idx = std::min(g - 1, static_cast<int>((s - std::floor(s)) * g));
             bin += stride * idx;
             stride *= g;
             offsets_[i][d] = r[d] - ((idx + .5) / g - .5) * side[d];
@@ -359,7 +359,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
     for (int cell = 0; cell < cells; ++cell)
     {
         const C* moment = moments_.data() + size * cell;
-        const C* kernel = lattice_.data() + size_t(cell) * size * 7;
+        const C* kernel = lattice_.data() + static_cast<size_t>(cell) * size * 7;
         C* local = local_.data() + size * cell;
         for (int j = 0; j <= p_; ++j)
             for (int k = -j; k <= j; ++k)
@@ -375,8 +375,8 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
                             for (int h = 0; h < 6; ++h)
                                 strain[h] += factor * entry[1 + h];
                     }
-                local[solid_index(j, k)] = l / double(cells);
-                C weight = .5 * ke * sign(k) * std::conj(moment[solid_index(j, k)]) / double(cells);
+                local[solid_index(j, k)] = l / static_cast<double>(cells);
+                C weight = .5 * ke * sign(k) * std::conj(moment[solid_index(j, k)]) / static_cast<double>(cells);
                 energy += std::real(weight * l);
                 for (int h = 0; h < 6; ++h)
                     w[h] -= std::real(weight * strain[h]);
@@ -439,7 +439,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
                     // handles the rest of the central box and incomplete batches.
                     int j = start_[other];
                     int stop = central ? row : start_[other + 1];
-                    for (; j + int(B::size) <= stop; j += B::size)
+                    for (; j + static_cast<int>(B::size) <= stop; j += B::size)
                     {
                         B dx = B(x) - B::load_unaligned(x_.data() + j), dy = B(y) - B::load_unaligned(y_.data() + j),
                           dz = B(z) - B::load_unaligned(z_.data() + j);
@@ -544,7 +544,7 @@ void PeriodicFMM::launch(const LaunchContext& ctx)
                 double rr = 0;
                 for (int d = 0; d < 3; ++d)
                 {
-                    delta[d] = std::remainder(double(xyz[d][row] - xyz[d][j]) / length, side[d]);
+                    delta[d] = std::remainder(static_cast<double>(xyz[d][row] - xyz[d][j]) / length, side[d]);
                     rr += delta[d] * delta[d];
                 }
                 double e = ke * (s - 1) * q[row] * q[j] / std::sqrt(rr);

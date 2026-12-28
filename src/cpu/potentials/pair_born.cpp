@@ -15,9 +15,7 @@
 #include "atomiverse/cpu/potentials/pair_curvature.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -157,7 +155,7 @@ PairBorn::PairBorn(std::vector<BornTypeCoeff> coeffs, double cutoff) : Pair(cuto
             throw std::invalid_argument("PairBorn: A must be ≥ 0");
         if (!(c.C >= 0.0))
             throw std::invalid_argument("PairBorn: C must be ≥ 0");
-        tmax = std::max(tmax, std::max(c.type_i, c.type_j));
+        tmax = std::max({tmax, c.type_i, c.type_j});
     }
     n_types_ = tmax + 1;
     table_.assign(static_cast<std::size_t>(n_types_) * static_cast<std::size_t>(n_types_), Entry{});
@@ -213,8 +211,8 @@ void PairBorn::compute(const LaunchContext& ctx)
             const Entry* coeff;
         };
 
-        double cutoff_sq() const { return rc_sq; }
-        Row row(int i) const
+        [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+        [[nodiscard]] Row row(int i) const
         {
             if (table == nullptr)
                 return {&single};
@@ -222,11 +220,11 @@ void PairBorn::compute(const LaunchContext& ctx)
             return {ti >= 0 && ti < n_types ? table + static_cast<std::size_t>(ti) * static_cast<std::size_t>(n_types)
                                             : nullptr};
         }
-        bool skip(const Row& ri) const { return ri.coeff == nullptr; }
+        [[nodiscard]] bool skip(const Row& ri) const { return ri.coeff == nullptr; }
 
         /// The coefficients of the pair (row i, partner j), or null when
         /// the pair does not interact.
-        const Entry* coeff(const Row& ri, int j) const
+        [[nodiscard]] const Entry* coeff(const Row& ri, int j) const
         {
             if (table == nullptr)
                 return ri.coeff;
@@ -315,12 +313,15 @@ void PairBorn::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows
             int type;
         };
 
-        double cutoff_sq() const { return rc_sq; }
-        Row row(int i) const { return {type ? type[i] : 0}; }
+        [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+        [[nodiscard]] Row row(int i) const { return {type ? type[i] : 0}; }
 
         /// The coefficients of the pair (row i, partner j); unset when the
         /// pair does not interact.
-        const Entry& coeff(const Row& ri, int j) const { return type ? born->entry_for_(ri.type, type[j]) : single; }
+        [[nodiscard]] const Entry& coeff(const Row& ri, int j) const
+        {
+            return type ? born->entry_for_(ri.type, type[j]) : single;
+        }
 
         /// e^{(σ−r)/ρ} of every survivor into chunk.b.
         void prepare(const Row& ri, const int* j, int n, md::CurvatureChunk& c) const
@@ -367,5 +368,4 @@ void PairBorn::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows
     curvature_.run(ctx, rows, md::PairLoop::covering_list(ctx, cutoff_sq_) != nullptr, "PairBorn", kernel);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -5,13 +5,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 namespace
@@ -91,7 +85,7 @@ void WaveFFT::apply_local(const PWWorkspace& ws, const std::complex<AccReal>* ps
         ws.fft->c2c_fwd(grid);
     else
         pruned_->forward(grid);
-    const AccReal inv_n = AccReal(1) / ws.nr;
+    const AccReal inv_n = static_cast<AccReal>(1) / ws.nr;
     for (int i = 0; i < ws.n_g; ++i)
     {
         const auto& value = grid[index(ws, i)];
@@ -132,7 +126,4 @@ std::vector<int> reflected_modes(const PWWorkspace& ws)
     return partner;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

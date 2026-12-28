@@ -9,11 +9,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Singlet EOM-CC2 electronic excitation energies on a closed-shell
@@ -35,6 +31,4 @@ struct EOMCC2Result
     bool converged = false;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

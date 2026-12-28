@@ -17,11 +17,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 // ── Two-electron second-derivative direct contraction ────────────────
@@ -773,6 +769,4 @@ void accumulate_two_electron_hessian_uhf(xt::xtensor<double, 2>& hess, const int
     ATV_DEBUG("[hessian] two_e second-derivative UHF done ms={:.1f}", elapsed_ms(t_total));
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

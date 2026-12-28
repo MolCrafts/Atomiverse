@@ -25,11 +25,7 @@
 
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electrodes
+namespace ATV::cpu::electrodes
 {
 
 ChargeASPC::ChargeASPC(int order) : K_(-1)
@@ -137,6 +133,4 @@ double ChargeASPC::coefficient(int k) const
     return omega_[static_cast<std::size_t>(k)];
 }
 
-} // namespace electrodes
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electrodes

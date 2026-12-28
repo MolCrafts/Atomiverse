@@ -466,17 +466,11 @@ void bcast_frame(Frame& frame, int root, bool adopt_source_meta)
 
 #else // !ATV_HAS_MPI
 
-namespace ATV
-{
-namespace cpu
-{
-namespace comm
+namespace ATV::cpu::comm
 {
 
 void bcast_frame(Frame& /*frame*/, int /*root*/, bool /*adopt_source_meta*/) {}
 
-} // namespace comm
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::comm
 
 #endif // ATV_HAS_MPI

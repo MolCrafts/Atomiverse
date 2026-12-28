@@ -22,11 +22,7 @@
 
 #include <xsimd/xsimd.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief erfc(x) and e^{−x²} of one batch, x ≥ 0 (dimensionless).
@@ -159,6 +155,4 @@ inline void ewald_pair_factors(const double* r2, int n, double alpha, double* e,
 /// @return The SIMD double batch width of this build (count).
 constexpr int ewald_batch_width() { return static_cast<int>(xsimd::batch<double>::size); }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

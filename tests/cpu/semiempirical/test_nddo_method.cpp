@@ -55,7 +55,7 @@ TEST(NddoMethod, EvaluateKeepsDensityOfLineSearchTrialsOnly)
 
 TEST(NddoMethod, MoveConstructorKeepsPersistentStageAndCriterionAddresses)
 {
-    const auto check = []<typename Method>() {
+    const auto check = []<typename Method> {
         Method original;
         ASSERT_EQ(original.plan().slots.size(), 4u);
         ASSERT_EQ(original.plan().lifecycle_only.size(), 1u);
@@ -74,14 +74,14 @@ TEST(NddoMethod, MoveConstructorKeepsPersistentStageAndCriterionAddresses)
 
 TEST(NddoMethod, MoveConstructorRejectsMountedMethodWithoutReleasingLifecycle)
 {
-    const auto check = []<typename Method>() {
+    const auto check = []<typename Method> {
         struct Probe : ATV::cpu::Component
         {
             int builds = 0, destroys = 0;
-            std::string name() const override { return "nddo_lifecycle_probe"; }
-            void build(const ATV::cpu::BuildContext&) override { ++builds; }
-            void launch(const ATV::cpu::LaunchContext&) override {}
-            void destroy(const ATV::cpu::DestroyContext&) override { ++destroys; }
+            [[nodiscard]] std::string name() const override { return "nddo_lifecycle_probe"; }
+            void build(const ATV::cpu::BuildContext& /*ctx*/) override { ++builds; }
+            void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
+            void destroy(const ATV::cpu::DestroyContext& /*ctx*/) override { ++destroys; }
         } probe;
         ATV::cpu::Frame frame(1);
         ATV::cpu::Runtime runtime;

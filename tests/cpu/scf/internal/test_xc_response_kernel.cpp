@@ -82,7 +82,7 @@ const Water& water()
 /// Fixed trial vector of length n_ov = 10.
 RealVector trial_vector()
 {
-    RealVector v = xt::zeros<double>({std::size_t(10)});
+    RealVector v = xt::zeros<double>({static_cast<std::size_t>(10)});
     for (int p = 0; p < 10; ++p)
         v(p) = 0.1 * (p + 1) - 0.4;
     return v;
@@ -151,10 +151,10 @@ TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc)
     const RealMatrix& C = w.det.coefficients(Spin::alpha);
     const RealMatrix P0 = w.det.density(Spin::alpha);
     const int no = 5, nv = 2;
-    RealVector v = xt::zeros<double>({std::size_t(no * nv)});
+    RealVector v = xt::zeros<double>({static_cast<std::size_t>(no * nv)});
     v(0) = 0.6;
     v(7) = -0.8; // (a=1, i=2)
-    RealMatrix D = xt::zeros<double>({std::size_t(7), std::size_t(7)});
+    RealMatrix D = xt::zeros<double>({static_cast<std::size_t>(7), static_cast<std::size_t>(7)});
     for (int a = 0; a < nv; ++a)
         for (int i = 0; i < no; ++i)
             for (int mu = 0; mu < 7; ++mu)

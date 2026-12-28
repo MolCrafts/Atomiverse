@@ -17,9 +17,7 @@
 #include "atomiverse/molpy.hpp"
 #include "atomiverse/potentials/internal/sw_tables.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Stillinger-Weber parameterization for one element (lookup, no parsing).
@@ -35,24 +33,24 @@ class SWPotential
     SWPotential(molrs::Element element, std::string_view name);
 
     /// @brief Cutoff `a * sigma` [Angstrom]. Both terms vanish identically here.
-    double cutoff() const { return potentials::internal::sw_si.cutoff; }
+    [[nodiscard]] double cutoff() const { return potentials::internal::sw_si.cutoff; }
 
     /// @brief Two-body energy phi2(r) [eV]. Zero at and beyond the cutoff.
     /// @param r Separation [Angstrom].
-    double phi2(double r) const { return potentials::internal::sw_si.pair[0][0].two_body(r, nullptr); }
+    [[nodiscard]] double phi2(double r) const { return potentials::internal::sw_si.pair[0][0].two_body(r, nullptr); }
 
     /// @brief d(phi2)/dr [eV/Angstrom]. Zero at and beyond the cutoff.
     /// @param r Separation [Angstrom].
-    double dphi2(double r) const
+    [[nodiscard]] double dphi2(double r) const
     {
-        double derivative;
+        double derivative = 0.0;
         potentials::internal::sw_si.pair[0][0].two_body(r, &derivative);
         return derivative;
     }
 
     /// @brief Three-body radial factor exp(gamma*sigma/(r - a*sigma)).
     /// @param r Leg length [Angstrom].
-    double g(double r) const
+    [[nodiscard]] double g(double r) const
     {
         const double rc = cutoff();
         if (r >= rc)
@@ -62,7 +60,7 @@ class SWPotential
 
     /// @brief d(g)/dr [1/Angstrom].
     /// @param r Leg length [Angstrom].
-    double dg(double r) const
+    [[nodiscard]] double dg(double r) const
     {
         const double rc = cutoff();
         if (r >= rc)
@@ -71,10 +69,10 @@ class SWPotential
     }
 
     /// @brief Three-body strength lambda * eps [eV].
-    double lambda_eps() const { return potentials::internal::sw_si.angle[0][0][0].lambda_eps; }
+    [[nodiscard]] double lambda_eps() const { return potentials::internal::sw_si.angle[0][0][0].lambda_eps; }
     /// @brief Tetrahedral reference cosine of the silicon parameter set.
     /// @return Dimensionless cosine rounded to -0.333333333333.
-    double cos_theta0() const { return potentials::internal::sw_si.angle[0][0][0].cosine; }
+    [[nodiscard]] double cos_theta0() const { return potentials::internal::sw_si.angle[0][0][0].cosine; }
 };
 
 /// @brief Stillinger-Weber three-body force style for silicon or GaN.
@@ -101,19 +99,19 @@ class StillingerWeber : public cpu::Potential, public cpu::NeighborConsumer
     /// @param threebody Include angular interactions.
     explicit StillingerWeber(std::string_view name, bool threebody = true);
 
-    std::string name() const override { return "sw"; }
+    [[nodiscard]] std::string name() const override { return "sw"; }
     /* role via Potential/kind base */
 
     /// @brief Cutoff the neighbor list must cover [Angstrom] — `a * sigma`.
-    AccReal neighbor_cutoff() const override { return table_->cutoff; }
-    NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return table_->cutoff; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     static constexpr std::array kGhosts = {
         GhostField::read_stable(kAtom_tag, "StillingerWeber"),
         GhostField::read_stable(kAtom_atomic_number, "StillingerWeber"),
     };
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         return std::span{kGhosts}.first(table_ == &potentials::internal::sw_gan ? 2 : 1);
     }
@@ -126,5 +124,4 @@ class StillingerWeber : public cpu::Potential, public cpu::NeighborConsumer
     bool threebody_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -12,11 +12,7 @@
 
 #include "atomiverse/semiempirical/am1_parameters.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 namespace
@@ -573,6 +569,4 @@ std::array<std::array<double, 100>, 3> internal::two_center_integral_derivative(
     return out;
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

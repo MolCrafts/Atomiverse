@@ -40,25 +40,25 @@ class MECP
 
     /// @brief Check both residuals.
     /// @return Whether the last search converged.
-    bool converged() const { return reason_ == "converged"; }
+    [[nodiscard]] bool converged() const { return reason_ == "converged"; }
     /// @brief Inspect termination.
     /// @return converged, max_iter, singular, line_search_failed, trial_error or not_run.
-    std::string_view stop_reason() const { return reason_; }
+    [[nodiscard]] std::string_view stop_reason() const { return reason_; }
     /// @brief Inspect backtracking.
     /// @return Count of discarded trial geometries.
-    BigInt rejected_trials() const { return rejected_; }
+    [[nodiscard]] BigInt rejected_trials() const { return rejected_; }
     /// @brief Read surface A.
     /// @return Final A energy in Frame units.
-    double energy_a() const { return ea_; }
+    [[nodiscard]] double energy_a() const { return ea_; }
     /// @brief Read surface B.
     /// @return Final B energy in Frame units.
-    double energy_b() const { return eb_; }
+    [[nodiscard]] double energy_b() const { return eb_; }
     /// @brief Read the signed constraint residual.
     /// @return Energy A minus energy B in Frame units.
-    double gap() const { return ea_ - eb_; }
+    [[nodiscard]] double gap() const { return ea_ - eb_; }
     /// @brief Read the stationarity residual.
     /// @return Mobile projected force norm in Frame units, NaN if undefined.
-    double projected_force_norm() const { return norm_; }
+    [[nodiscard]] double projected_force_norm() const { return norm_; }
 
   private:
     static constexpr double missing = std::numeric_limits<double>::quiet_NaN();

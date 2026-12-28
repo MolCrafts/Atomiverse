@@ -7,11 +7,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 GHF::GHF(BasisSet basis_in, int n) : MeanFieldMethod<GHF>(basis_in, 0), n_electrons(n)
@@ -26,7 +22,7 @@ GHF::GHF(BasisSet basis_in, int n) : MeanFieldMethod<GHF>(basis_in, 0), n_electr
     compute_force = false; // forces() sets DriveOpts::forces explicitly
 }
 
-void GHF::resolve_occupation(int)
+void GHF::resolve_occupation(int /*n_electrons*/)
 {
     if (n_electrons <= 0)
         throw std::invalid_argument("GHF::calc_energy: n_electrons must be > 0 — got " + std::to_string(n_electrons) +
@@ -37,6 +33,4 @@ void GHF::resolve_occupation(int)
     n_beta_ = 0;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

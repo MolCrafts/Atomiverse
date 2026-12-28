@@ -19,9 +19,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/device/chunked_range.h"
 
-namespace ATV
-{
-namespace longrange
+namespace ATV::longrange
 {
 
 /// @brief Add one reciprocal mode's unscaled cell virial (xx,yy,zz,xy,xz,yz).
@@ -247,5 +245,4 @@ inline void pme_interpolate_forces(const StorageReal* q, int n_atoms, int order,
     }
 }
 
-} // namespace longrange
-} // namespace ATV
+} // namespace ATV::longrange

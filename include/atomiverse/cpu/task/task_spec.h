@@ -95,9 +95,9 @@ inline bool same_rows(const std::vector<R4TypeCoeff>& a, const std::vector<R4Typ
 /// rows, then the tail and energy-shift bytes.
 struct PairLJCutParams
 {
-    double epsilon; ///< Single-type well depth [energy]; 0 with a table.
-    double sigma;   ///< Single-type length [length]; 0 with a table.
-    double cutoff;  ///< Cutoff [length]; the global LJ cutoff with a table.
+    double epsilon{}; ///< Single-type well depth [energy]; 0 with a table.
+    double sigma{};   ///< Single-type length [length]; 0 with a table.
+    double cutoff{};  ///< Cutoff [length]; the global LJ cutoff with a table.
     /// 1-2 / 1-3 / 1-4 pair weights. Default 1 keeps every pair.
     double s12 = 1.0;
     double s13 = 1.0;
@@ -117,7 +117,7 @@ struct PairLJCutParams
     /// @return True for the per-type table constructor.
     /// @throws std::invalid_argument when a table is given together with a
     ///         nonzero epsilon/sigma, or r⁻⁴ rows without a table.
-    bool typed() const
+    [[nodiscard]] bool typed() const
     {
         if (!coeffs.empty() && (epsilon != 0.0 || sigma != 0.0))
             throw std::invalid_argument("PairLJCut: a per-type coefficient table and a system-wide "
@@ -147,8 +147,8 @@ struct PairLJCutCoulLongParams
 {
     /// LJ type rows (ε [energy], σ [length], optional per-pair LJ cutoff [length]).
     std::vector<LJTypeCoeff> coeffs;
-    double alpha;  ///< Ewald α [1/Å]; equals the reciprocal partner's.
-    double cutoff; ///< Coulomb cutoff and global LJ cutoff [length].
+    double alpha{};  ///< Ewald α [1/Å]; equals the reciprocal partner's.
+    double cutoff{}; ///< Coulomb cutoff and global LJ cutoff [length].
     /// LJ special weights of 1-2 / 1-3 / 1-4 pairs [dimensionless].
     double lj12 = 0.0, lj13 = 0.0, lj14 = 0.5;
     /// Coulomb special weights of 1-2 / 1-3 / 1-4 pairs [dimensionless].
@@ -584,7 +584,7 @@ struct KSpacePppmParams
     std::array<int, 3> mesh{0, 0, 0};
 
     template <typename Solver>
-    Solver component() const
+    [[nodiscard]] Solver component() const
     {
         if (mesh[0] > 0)
             return Solver{alpha, mesh, order};
@@ -1012,7 +1012,7 @@ struct DihedralCharmmParams
     std::vector<double> delta;
     std::vector<double> weights{};   ///< Endpoint fractions by type.
     std::vector<LJTypeCoeff> lj14{}; ///< Cutoff-free LJ rows.
-    bool weighted() const
+    [[nodiscard]] bool weighted() const
     {
         return std::any_of(weights.begin(), weights.end(), [](double w) { return w > 0; });
     }
@@ -1801,7 +1801,7 @@ inline bool operator==(const MinimizeComponentEntry& a, const MinimizeComponentE
 struct MDTask
 {
     std::vector<MDComponentEntry> entries;
-    std::int64_t n_steps;
+    std::int64_t n_steps{};
     /// Byte budget of the driver's shared asynchronous capture buffer
     /// (`Driver::set_capture_buffer_bytes`) [bytes; >= 1, checked when the
     /// task is materialized]. Default `ATV_CAPTURE_BUFFER_BYTES`.
@@ -1835,7 +1835,7 @@ struct MinimizeTask
     std::vector<MinimizeComponentEntry> entries;
     /// Iteration budget [count]; the loop stops here even if no criterion has
     /// fired.
-    std::int64_t max_iter;
+    std::int64_t max_iter{};
     /// The single stop policy of this run. A variant: a fixed-cell
     /// run judges forces, a variable-cell run judges pressure or stress.
     MinimizeCriterionParams convergence;
@@ -1870,11 +1870,11 @@ class TaskSpec
     explicit TaskSpec(SinglePointTask task);
     explicit TaskSpec(MinimizeTask task);
 
-    TaskKind kind() const noexcept;
-    const TaskPayload& payload() const noexcept { return payload_; }
-    const MDTask& md() const { return std::get<MDTask>(payload_); }
-    const SinglePointTask& single_point() const { return std::get<SinglePointTask>(payload_); }
-    const MinimizeTask& minimize() const { return std::get<MinimizeTask>(payload_); }
+    [[nodiscard]] TaskKind kind() const noexcept;
+    [[nodiscard]] const TaskPayload& payload() const noexcept { return payload_; }
+    [[nodiscard]] const MDTask& md() const { return std::get<MDTask>(payload_); }
+    [[nodiscard]] const SinglePointTask& single_point() const { return std::get<SinglePointTask>(payload_); }
+    [[nodiscard]] const MinimizeTask& minimize() const { return std::get<MinimizeTask>(payload_); }
 
   private:
     TaskPayload payload_;

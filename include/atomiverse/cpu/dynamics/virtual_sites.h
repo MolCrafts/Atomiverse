@@ -20,11 +20,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Table of virtual-site constructions + place / force-partition ops.
@@ -97,7 +93,7 @@ class VirtualSites
     void redistribute(Frame& f);
 
     /// @brief Number of registered sites.
-    int size() const { return static_cast<int>(sites_.size()); }
+    [[nodiscard]] int size() const { return static_cast<int>(sites_.size()); }
 
     /// @brief Component: place sites (MD: post_integrate + pre_force).
     class Place final : public Component, public ConstraintProvider
@@ -107,28 +103,32 @@ class VirtualSites
         explicit Place(VirtualSites& table) : table_(&table) {}
 
         // Only placement removes degrees of freedom, once per site.
-        const ConstraintProvider* as_constraint() const override { return this; }
-        int n_constraints(const Context&, const Frame&) const override { return 3 * table_->size(); }
-        int n_massless_sites() const override { return table_->size(); }
-        void count_constraints_by_type(const Context&, const Frame& frame, std::vector<BigInt>& by_type) const override;
+        [[nodiscard]] const ConstraintProvider* as_constraint() const override { return this; }
+        [[nodiscard]] int n_constraints(const Context& /*ctx*/, const Frame& /*frame*/) const override
+        {
+            return 3 * table_->size();
+        }
+        [[nodiscard]] int n_massless_sites() const override { return table_->size(); }
+        void count_constraints_by_type(const Context& /*ctx*/, const Frame& frame,
+                                       std::vector<BigInt>& by_type) const override;
 
-        std::string name() const override { return "virtual_sites_place"; }
+        [[nodiscard]] std::string name() const override { return "virtual_sites_place"; }
 
         /// @brief Sites and parents are named by tag; rows move at a sort.
-        bool requires_tag_index() const override { return true; }
+        [[nodiscard]] bool requires_tag_index() const override { return true; }
 
-        std::vector<DefaultBinding> default_bindings() const override
+        [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
         {
             return {ATV::make_binding(ATV::md::Phase::post_integrate, +100),
                     ATV::make_binding(ATV::md::Phase::pre_force, +50)};
         }
 
-        bool supports_input_changes(InputChange) const override { return true; }
+        [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
 
         /// @brief Place sites before the initial neighbor build.
         /// @param ctx Frame with massless sites and positive-mass parents.
         void build(const BuildContext& ctx) override;
-        void invalidate_inputs(InputChange, const BuildContext& ctx) override { build(ctx); }
+        void invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx) override { build(ctx); }
 
         void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
         void launch(const LaunchContext& ctx) override
@@ -148,17 +148,17 @@ class VirtualSites
         /// @param table Owning site table (must outlive this component).
         explicit Redistribute(VirtualSites& table) : table_(&table) {}
 
-        std::string name() const override { return "virtual_sites_redistribute"; }
+        [[nodiscard]] std::string name() const override { return "virtual_sites_redistribute"; }
 
         /// @brief Sites and parents are named by tag; rows move at a sort.
-        bool requires_tag_index() const override { return true; }
+        [[nodiscard]] bool requires_tag_index() const override { return true; }
 
-        std::vector<DefaultBinding> default_bindings() const override
+        [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
         {
             return {ATV::make_binding(ATV::md::Phase::post_force, +110)};
         }
 
-        bool supports_input_changes(InputChange) const override { return true; }
+        [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
 
         /// @brief Validate tags before the first force pass, even when
         /// placement was performed directly.
@@ -197,6 +197,4 @@ class VirtualSites
     std::vector<Site> sites_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

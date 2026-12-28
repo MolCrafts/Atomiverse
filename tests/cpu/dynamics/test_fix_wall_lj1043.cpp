@@ -28,7 +28,7 @@ struct Coeffs
 Coeffs make_coeffs(double eps, double sig, double rc)
 {
     const double sqrt2 = std::sqrt(2.0);
-    Coeffs c;
+    Coeffs c{};
     c.c1 = kTwoPi * 2.0 / 5.0 * eps * std::pow(sig, 10);
     c.c2 = kTwoPi * eps * std::pow(sig, 4);
     c.c3 = kTwoPi * sqrt2 / 3.0 * eps * std::pow(sig, 3);

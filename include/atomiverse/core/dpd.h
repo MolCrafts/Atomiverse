@@ -84,7 +84,8 @@ struct DpdPair
     }
 
     /// Force multiplier for ri − rj. dot is (ri − rj)·(vi − vj).
-    ATV_DPD_HD double force(double dot, double gamma, double sigma, double inv_sqrt_dt, double theta) const
+    ATV_DPD_HD [[nodiscard]] double force(double dot, double gamma, double sigma, double inv_sqrt_dt,
+                                          double theta) const
     {
         const double drag = gamma * (weight * weight) * (dot * inv_r);
         const double noise = sigma * weight * theta * inv_sqrt_dt;

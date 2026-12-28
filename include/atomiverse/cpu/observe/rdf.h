@@ -54,12 +54,12 @@ class RDF : public cpu::md::AsyncObserver
     RDF(double r_max, int n_bins, int freq = 0);
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
-    bool requires_full_frame() const override { return true; }
-    std::string name() const override { return "rdf_async"; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "rdf_async"; }
     /* role via Observer base */
-    int frequency() const override { return freq_; }
+    [[nodiscard]] int frequency() const override { return freq_; }
 
-    CaptureColumns capture_columns() const override
+    [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns m;
         m.positions = true;
@@ -70,11 +70,11 @@ class RDF : public cpu::md::AsyncObserver
     void finalize() override;
 
     /// @brief Normalized g(r) curve; empty until `finalize()` runs.
-    const std::vector<double>& gr() const { return gr_; }
+    [[nodiscard]] const std::vector<double>& gr() const { return gr_; }
     /// @brief Bin centers [Å] of `gr()`.
-    const std::vector<double>& bin_centers() const { return bin_centers_; }
+    [[nodiscard]] const std::vector<double>& bin_centers() const { return bin_centers_; }
     /// @brief Number of snapshots accumulated.
-    int n_samples() const { return n_frames_; }
+    [[nodiscard]] int n_samples() const { return n_frames_; }
 
   private:
     int freq_;

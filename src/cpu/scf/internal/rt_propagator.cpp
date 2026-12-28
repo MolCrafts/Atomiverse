@@ -34,7 +34,8 @@ void RTPropagator::require_memory(double n, const ATV::scf::internal::RTSnapshot
     // Both the packed RHF cache and one expanded n² row per unordered
     // bra pair remain live throughout self-consistent propagation.
     const double bytes = eri_bytes + (cache ? cache->cache_bytes() + n * (n + 1) / 2 * n * n * sizeof(double) : 0.) +
-                         n * n * sizeof(const double*) + double(snapshots.count()) * sizeof(ATV::scf::RTSample) +
+                         n * n * sizeof(const double*) +
+                         static_cast<double>(snapshots.count()) * sizeof(ATV::scf::RTSample) +
                          (snapshots.size() + 24.) * n * n * sizeof(std::complex<double>);
     if (!(bytes <= budget_mb * 1e6))
         throw std::length_error("RTTDHF workspace and snapshots exceed RHF max_memory_mb");

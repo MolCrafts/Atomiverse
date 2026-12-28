@@ -5,11 +5,7 @@
 
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 HartreeOnGrid hartree_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
@@ -23,6 +19,4 @@ HartreeOnGrid hartree_grid(const UniformGrid& grid, const std::vector<GridBasisF
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

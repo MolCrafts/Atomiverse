@@ -26,11 +26,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -646,7 +642,7 @@ struct ProjectionRow
     std::array<double, 3> r, direction;
     double rhs, error, min_diagonal;
 
-    double coefficient(const ProjectionRow& other) const
+    [[nodiscard]] double coefficient(const ProjectionRow& other) const
     {
         return r[0] * other.direction[0] + r[1] * other.direction[1] + r[2] * other.direction[2];
     }
@@ -814,7 +810,7 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx, bool d
             [&](int q, const std::array<double, 3>& direction, double g) ATV_RATTLE_INLINE {
                 const int i = local_i_[q], j = local_j_[q];
                 const double sx = direction[0], sy = direction[1], sz = direction[2];
-                const double owner_weight = 0.5 * (int(i < n_owned) + int(j < n_owned));
+                const double owner_weight = 0.5 * (static_cast<int>(i < n_owned) + static_cast<int>(j < n_owned));
                 const double lambda = owner_weight * virial_factor * g;
 
                 w0 += lambda * sx * sx;
@@ -886,7 +882,7 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx)
             box.min_image(r[0], r[1], r[2]);
             return r;
         };
-        std::array<std::array<double, 3>, 3> directions;
+        std::array<std::array<double, 3>, 3> directions{};
         const bool coupled = k1 - k0 == 2 || k1 - k0 == 3;
         if (coupled)
             for (int q = k0; q < k1; ++q)
@@ -984,7 +980,7 @@ void DistanceConstraints::initial_virial_(const cpu::LaunchContext& ctx)
             const int i = local_i_[k], j = local_j_[k];
             double x = col_[0][i] - col_[0][j], y = col_[1][i] - col_[1][j], z = col_[2][i] - col_[2][j];
             ctx.frame.box.min_image(x, y, z);
-            const double l = lambda[k] * 0.5 * (int(i < own) + int(j < own));
+            const double l = lambda[k] * 0.5 * (static_cast<int>(i < own) + static_cast<int>(j < own));
             const double w[6] = {x * x, y * y, z * z, x * y, x * z, y * z};
             for (int d = 0; d < 6; ++d)
                 constraint_virial_[d] += l * w[d];
@@ -1034,8 +1030,9 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
                 predicted[i] = {};
             else if (i < n_own)
                 for (int d = 0; d < 3; ++d)
-                    predicted[i][d] = ATV::md::internal::shake_predict(double(col_[d][i]), double(col_[3 + d][i]),
-                                                                       double(force_col_[d][i]), dt_, dtfsq * im);
+                    predicted[i][d] = ATV::md::internal::shake_predict(
+                        static_cast<double>(col_[d][i]), static_cast<double>(col_[3 + d][i]),
+                        static_cast<double>(force_col_[d][i]), dt_, dtfsq * im);
         }
     if (cpu::Comm* comm = halo_comm_(ctx))
     {
@@ -1063,7 +1060,7 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
                 {
                     Vec3 dv;
                     for (int d = 0; d < 3; ++d)
-                        dv[d] = double(col_[3 + d][i]) - double(col_[3 + d][j]);
+                        dv[d] = static_cast<double>(col_[3 + d][i]) - static_cast<double>(col_[3 + d][j]);
                     if (triclinic)
                     {
                         const Vec3 x{ref[0], ref[1], ref[2]};
@@ -1084,11 +1081,12 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
                 else if (trial)
                 {
                     for (int d = 0; d < 3; ++d)
-                        increment[d] =
-                            ATV::md::internal::shake_predict(0., double(col_[3 + d][i]), double(force_col_[d][i]), dt_,
-                                                             dtfsq * local_imi_[k]) -
-                            ATV::md::internal::shake_predict(0., double(col_[3 + d][j]), double(force_col_[d][j]), dt_,
-                                                             dtfsq * local_imj_[k]);
+                        increment[d] = ATV::md::internal::shake_predict(0., static_cast<double>(col_[3 + d][i]),
+                                                                        static_cast<double>(force_col_[d][i]), dt_,
+                                                                        dtfsq * local_imi_[k]) -
+                                       ATV::md::internal::shake_predict(0., static_cast<double>(col_[3 + d][j]),
+                                                                        static_cast<double>(force_col_[d][j]), dt_,
+                                                                        dtfsq * local_imj_[k]);
                 }
                 predicted_box.min_image(r[0], r[1], r[2]);
                 const double error = ATV::md::internal::shake_update(
@@ -1143,7 +1141,7 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
             if (j < n_own)
                 force_col_[d][j] -= l * r[d];
         }
-        const double weight = 0.5 * (int(i < n_own) + int(j < n_own));
+        const double weight = 0.5 * (static_cast<int>(i < n_own) + static_cast<int>(j < n_own));
         const double w[6] = {r[0] * r[0], r[1] * r[1], r[2] * r[2], r[0] * r[1], r[0] * r[2], r[1] * r[2]};
         for (int d = 0; d < 6; ++d)
             constraint_virial_[d] += weight * l * w[d];
@@ -1273,6 +1271,4 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

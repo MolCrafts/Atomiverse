@@ -67,7 +67,7 @@ class AccumulatingHarmonic : public ATV::cpu::Potential
     bool fail = false;
     double final_x = 0;
 
-    std::string name() const override { return "accumulating_harmonic"; }
+    [[nodiscard]] std::string name() const override { return "accumulating_harmonic"; }
 
     void launch(const ATV::cpu::LaunchContext& ctx) override
     {
@@ -265,7 +265,7 @@ TEST(Hessian, RunPreservesInputAcrossFailureAndRetry)
     EXPECT_EQ(frame.meta.get(kEnergy), 42);
     frame.span(kAtom_atomic_number)[0] = 6;
 
-    for (const auto profile : {"metal", "real"})
+    for (const auto* const profile : {"metal", "real"})
     {
         units::annotate(frame, profile);
         frame.span(kAtom_x)[0] += 1;

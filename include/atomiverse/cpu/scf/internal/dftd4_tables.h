@@ -6,13 +6,7 @@
 #include <array>
 #include <cstddef>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 constexpr int kD4MaxElem = 94;
@@ -4769,11 +4763,8 @@ inline constexpr std::array<double, (kD4NSec + 1) * kD4NFreq> kD4SecAiw = {
     8.41173700000000e-01, 5.79582400000000e-01, 2.98188300000000e-01, 1.87057200000000e-01,
 };
 
-inline constexpr int d4_idx2(int ir, int iz) { return ir * (kD4MaxElem + 1) + iz; }
-inline constexpr int d4_idx_aiw(int k, int ir, int iz) { return (k * (kD4MaxRef + 1) + ir) * (kD4MaxElem + 1) + iz; }
-inline constexpr int d4_idx_sec(int isec, int k) { return isec * kD4NFreq + k; }
+constexpr int d4_idx2(int ir, int iz) { return ir * (kD4MaxElem + 1) + iz; }
+constexpr int d4_idx_aiw(int k, int ir, int iz) { return (k * (kD4MaxRef + 1) + ir) * (kD4MaxElem + 1) + iz; }
+constexpr int d4_idx_sec(int isec, int k) { return isec * kD4NFreq + k; }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -46,7 +46,7 @@ TEST(D3MolecularWorkspace, EvaluateSwitchesEnergyAndRadialForceTogether)
     w.z = {1, 1};
     w.pos = {{{0, 0, 0}}, {{49.975, 0, 0}}};
     std::vector<std::array<double, 3>> forces(2);
-    double energy;
+    double energy = 0.0;
     const auto& ref = d3_molecular_reference();
     w.evaluate(ref, 1, 0, 0, 1, 25, 50, energy, forces);
     const double full = energy;

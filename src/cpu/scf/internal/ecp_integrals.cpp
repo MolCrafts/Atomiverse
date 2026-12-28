@@ -29,13 +29,7 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -645,7 +639,7 @@ xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id)
                         for (int e = 0; e < 3; ++e)
                             match &= shifted[c][e] == powers[ia][e] + (e == d ? shift : 0);
                         if (match)
-                            lanes[c].push_back({ia, d, shift == 1 ? 1.0 : double(powers[ia][d])});
+                            lanes[c].push_back({ia, d, shift == 1 ? 1.0 : static_cast<double>(powers[ia][d])});
                     }
             for (const auto& B : blocks)
             {
@@ -735,7 +729,4 @@ xt::xtensor<double, 2> EcpIntegrals::matrix()
     return U;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

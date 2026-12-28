@@ -27,9 +27,10 @@ class RESPCharges
     /// @return Charges in Frame order and Frame charge units.
     /// @throws std::invalid_argument for invalid samples, geometry or species.
     /// @throws std::runtime_error for singular or unconverged restrained fits.
-    std::vector<double> fit_potential(const std::vector<double>& values, const std::vector<std::array<double, 3>>& grid,
-                                      const Frame& frame, double q_tot, std::optional<units::Unit> potential_unit = {},
-                                      std::optional<units::Unit> grid_unit = {}) const;
+    [[nodiscard]] std::vector<double> fit_potential(const std::vector<double>& values,
+                                                    const std::vector<std::array<double, 3>>& grid, const Frame& frame,
+                                                    double q_tot, std::optional<units::Unit> potential_unit = {},
+                                                    std::optional<units::Unit> grid_unit = {}) const;
 
   private:
     double qwt_;

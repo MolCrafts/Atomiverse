@@ -43,7 +43,7 @@ NcComposition assign_nc_species(const cpu::Frame& frame, NcProviders potentials)
 /// is made odd for Simpson. The local potential (including its G = 0 term) and
 /// the core density are integrated over that prefix only; the long numerical
 /// tail of a UPF local potential otherwise shifts the energy by ~1e-5 Ha.
-inline constexpr AccReal kRadialCutoffRadius = AccReal(10);
+inline constexpr AccReal kRadialCutoffRadius = static_cast<AccReal>(10);
 
 /// Physical radial data only. Fourier tables and electronic state belong to
 /// PWSetup/PWWorkspace, never to a shared potential provider.
@@ -71,8 +71,8 @@ struct NcPotentialData
     int nwfc = 0;
 
     NcPotentialData() = default;
-    explicit NcPotentialData(const ::ATV::electronic::NormConservingPotential&);
-    int n_proj() const { return static_cast<int>(kb.size()); }
+    explicit NcPotentialData(const ::ATV::electronic::NormConservingPotential& /*provider*/);
+    [[nodiscard]] int n_proj() const { return static_cast<int>(kb.size()); }
 
     /// Validate species, radial shapes, scalar angular channels and couplings.
     void validate() const;
@@ -80,9 +80,9 @@ struct NcPotentialData
     /// @brief Mesh points through the first radius beyond kRadialCutoffRadius
     ///        (all points if none), rounded down to odd.
     /// @return Integration prefix length for local and core transforms.
-    std::size_t cutoff_points() const;
+    [[nodiscard]] std::size_t cutoff_points() const;
     /// Simpson quadrature over the full mesh or an exact prefix.
-    AccReal integrate_radial(std::span<const AccReal> values) const;
+    [[nodiscard]] AccReal integrate_radial(std::span<const AccReal> values) const;
 };
 
 /// Resolve the same slot or unique-Z mapping against admitted radial data.

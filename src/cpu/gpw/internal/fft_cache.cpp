@@ -14,11 +14,7 @@
 
 #include <omp.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 namespace
 {
@@ -241,6 +237,4 @@ C2cFft& C2cFft::for_shape(int n0, int n1, int n2)
     return result;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

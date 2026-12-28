@@ -42,19 +42,19 @@ struct PathHandle
     };
 
     template <class Params, class Evaluator>
-    void set_categorical(const char*, const Params&, Evaluator evaluator)
+    void set_categorical(const char* /*unused*/, const Params& /*unused*/, Evaluator evaluator)
     {
         require_idle();
         method.set_evaluator(std::move(evaluator));
     }
     template <class Evaluator>
-    void set_local_evaluator(Evaluator& evaluator, const char*)
+    void set_local_evaluator(Evaluator& evaluator, const char* /*unused*/)
     {
         require_idle();
         method.set_evaluator_ref(evaluator);
     }
     template <class Evaluator>
-    void set_unmirrored_evaluator(Evaluator evaluator, const char*, bool)
+    void set_unmirrored_evaluator(Evaluator evaluator, const char* /*unused*/, bool /*unused*/)
     {
         require_idle();
         method.set_evaluator(std::move(evaluator));
@@ -73,7 +73,7 @@ struct PathHandle
             function.reset();
     }
     /// A Frame of the band with the input-only fields of the prototype.
-    nb::object export_frame(const cpu::Frame& f) const
+    [[nodiscard]] nb::object export_frame(const cpu::Frame& f) const
     {
         auto copy = prototype.attr("copy")();
         cpu::to_molpy(f, *borrow_molpy_frame(copy));

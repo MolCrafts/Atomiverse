@@ -37,9 +37,7 @@
 #include "atomiverse/cpu/longrange/ewald_sum.h"
 #include "atomiverse/cpu/longrange/kspace.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Reciprocal-space Ewald summation for periodic electrostatics.
@@ -69,12 +67,12 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
     /// default `0`) disable slab mode — pure 3D Ewald.
     double slab_factor = 0.0;
 
-    std::string name() const override { return "ewald"; }
-    LongRangeContract long_range_contract() const override
+    [[nodiscard]] std::string name() const override { return "ewald"; }
+    [[nodiscard]] LongRangeContract long_range_contract() const override
     {
-        return {LongRangeRole::ReciprocalSpace, sum_.alpha(), AccReal(0), sum_.accuracy()};
+        return {LongRangeRole::ReciprocalSpace, sum_.alpha(), static_cast<AccReal>(0), sum_.accuracy()};
     }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
     }
@@ -84,7 +82,7 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
-    std::size_t memory_bytes() const override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   protected:
     void compute(const LaunchContext& ctx) override;
@@ -94,7 +92,7 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
     void ensure_kvectors(const cpu::Frame& frame, bool initial_build);
 
     /// @return true when slab volume factor is active (\(f > 1\)).
-    bool slab_active() const noexcept { return slab_factor > 1.0; }
+    [[nodiscard]] bool slab_active() const noexcept { return slab_factor > 1.0; }
 
     longrange::EwaldSum sum_;
 
@@ -113,5 +111,4 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
     std::vector<double> tr_, ti_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

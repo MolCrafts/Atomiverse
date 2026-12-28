@@ -14,18 +14,14 @@
 
 #include <omp.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 xt::xtensor<double, 4> internal::IntegralWorkspace::eri_dense(const ShellList& shells)
 {
     const int n = shells.n_basis;
     // The unscreened eightfold scatter assigns every entry, including zeros.
-    auto ERI = xt::xtensor<double, 4>::from_shape({n, n, n, n});
+    auto ERI = xt::empty<double>({n, n, n, n});
 
     // Group the per-AO shell list into l-blocks (s → n_cart=1, p → 3, d → 6, …)
     // so the amortized native::eri_block kernel replaces the per-AO scalar
@@ -111,6 +107,4 @@ xt::xtensor<double, 4> internal::IntegralWorkspace::eri_dense(const ShellList& s
     return ERI;
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

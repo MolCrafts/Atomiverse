@@ -265,7 +265,7 @@ void Box::min_image_triclinic_(double& dx, double& dy, double& dz) const noexcep
             t -= mic_r_[3 * level + j] * index[j];
         const long double center = t / mic_r_[3 * level + level];
         const long double first = std::nearbyint(center);
-        auto remaining = [&]() {
+        auto remaining = [&] {
             // Difference term-by-term avoids subtracting two huge total
             // norms when a long lattice axis has the same residual in both.
             long double budget = 0;

@@ -13,11 +13,7 @@
 
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 void MixStage::launch(const cpu::LaunchContext& ctx)
@@ -144,6 +140,4 @@ void MixStage::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

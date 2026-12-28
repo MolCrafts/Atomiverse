@@ -16,11 +16,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Rigid \(z\)-piston electrode at target pressure \(P_z\).
@@ -141,6 +137,4 @@ class PistonElectrode : public cpu::Component
     double last_vz_com_ = 0.0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

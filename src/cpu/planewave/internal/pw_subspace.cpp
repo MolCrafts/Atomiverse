@@ -8,13 +8,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 namespace
@@ -32,7 +26,7 @@ struct TinyRng
     AccReal next()
     {
         state = state * 1664525u + 1013904223u;
-        return AccReal(state) / AccReal(4294967296.0) - AccReal(0.5);
+        return static_cast<AccReal>(state) / static_cast<AccReal>(4294967296.0) - static_cast<AccReal>(0.5);
     }
 };
 
@@ -52,7 +46,7 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs, int max_sweep)
     for (int i = 0; i < n; ++i)
     {
         for (int j = 0; j < n; ++j)
-            vecs[i * n + j] = (i == j) ? AccReal(1) : AccReal(0);
+            vecs[i * n + j] = (i == j) ? static_cast<AccReal>(1) : static_cast<AccReal>(0);
         eig[i] = A[i * n + i];
     }
 
@@ -62,7 +56,7 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs, int max_sweep)
         for (int i = 0; i < n; ++i)
             for (int j = i + 1; j < n; ++j)
                 max_off = std::max(max_off, std::abs(A[i * n + j]));
-        if (max_off < AccReal(1e-14))
+        if (max_off < static_cast<AccReal>(1e-14))
             break;
 
         for (int p = 0; p < n - 1; ++p)
@@ -70,16 +64,16 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs, int max_sweep)
             for (int q = p + 1; q < n; ++q)
             {
                 AccReal apq = A[p * n + q];
-                if (std::abs(apq) < AccReal(1e-14))
+                if (std::abs(apq) < static_cast<AccReal>(1e-14))
                     continue;
                 AccReal app = A[p * n + p], aqq = A[q * n + q];
-                AccReal theta = AccReal(0.5) * std::atan2(AccReal(2) * apq, aqq - app);
+                AccReal theta = static_cast<AccReal>(0.5) * std::atan2(static_cast<AccReal>(2) * apq, aqq - app);
                 AccReal c = std::cos(theta), s = std::sin(theta);
 
                 // Rotate A
-                A[p * n + p] = c * c * app + s * s * aqq - AccReal(2) * c * s * apq;
-                A[q * n + q] = s * s * app + c * c * aqq + AccReal(2) * c * s * apq;
-                A[p * n + q] = A[q * n + p] = AccReal(0);
+                A[p * n + p] = c * c * app + s * s * aqq - static_cast<AccReal>(2) * c * s * apq;
+                A[q * n + q] = s * s * app + c * c * aqq + static_cast<AccReal>(2) * c * s * apq;
+                A[p * n + q] = A[q * n + p] = static_cast<AccReal>(0);
                 for (int r = 0; r < n; ++r)
                 {
                     if (r == p || r == q)
@@ -136,7 +130,7 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig, std::c
         for (int i = 0; i < n; ++i)
             for (int j = i + 1; j < n; ++j)
                 max_off = std::max(max_off, std::abs(A[i * n + j]));
-        if (max_off < AccReal(1e-14))
+        if (max_off < static_cast<AccReal>(1e-14))
             break;
 
         for (int p = 0; p < n - 1; ++p)
@@ -145,7 +139,7 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig, std::c
             {
                 const std::complex<AccReal> apq = A[p * n + q];
                 const AccReal m = std::abs(apq);
-                if (m < AccReal(1e-14))
+                if (m < static_cast<AccReal>(1e-14))
                     continue;
                 const AccReal app = A[p * n + p].real();
                 const AccReal aqq = A[q * n + q].real();
@@ -154,13 +148,15 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig, std::c
                 // the standard real rotation applies.
                 const std::complex<AccReal> ph = apq / m; // e^{i phi}
                 const std::complex<AccReal> phc = std::conj(ph);
-                const AccReal theta = AccReal(0.5) * std::atan2(AccReal(2) * m, aqq - app);
+                const AccReal theta = static_cast<AccReal>(0.5) * std::atan2(static_cast<AccReal>(2) * m, aqq - app);
                 const AccReal c = std::cos(theta), s = std::sin(theta);
 
                 // Rotate A (U columns: U_p = c e_p - s e^{-i phi} e_q,
                 //                      U_q = s e_p + c e^{-i phi} e_q).
-                A[p * n + p] = std::complex<AccReal>(c * c * app + s * s * aqq - AccReal(2) * c * s * m, 0);
-                A[q * n + q] = std::complex<AccReal>(s * s * app + c * c * aqq + AccReal(2) * c * s * m, 0);
+                A[p * n + p] =
+                    std::complex<AccReal>(c * c * app + s * s * aqq - static_cast<AccReal>(2) * c * s * m, 0);
+                A[q * n + q] =
+                    std::complex<AccReal>(s * s * app + c * c * aqq + static_cast<AccReal>(2) * c * s * m, 0);
                 A[p * n + q] = A[q * n + p] = std::complex<AccReal>(0, 0);
                 for (int r = 0; r < n; ++r)
                 {
@@ -301,7 +297,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
         for (size_t iw = 0; iw < orbitals[ia].size(); ++iw)
             n_atom_states += 2 * orbitals[ia][iw].l + 1;
 
-    int n_sub;
+    int n_sub = 0;
     std::vector<bool> selected;
     if (n_atom_states >= nb)
     {
@@ -312,7 +308,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
         // Pad the occupied kinetic sphere by a surface-sized shell.
         // A fixed multiple of its volume makes the cubic Ritz solve
         // expensive even before any residual directions are added.
-        const int shell = static_cast<int>(std::ceil(std::cbrt(double(nb) * nb)));
+        const int shell = static_cast<int>(std::ceil(std::cbrt(static_cast<double>(nb) * nb)));
         n_sub = std::min(ng, nb + 3 * shell);
         if (!partner.empty())
         {
@@ -352,7 +348,7 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
                                 Gz = gv.g[ig][2] + gv.kvec[2];
                         AccReal Gr = std::sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
                         AccReal chi = orbitals[ia][iw].chi_G[ig];
-                        if (std::abs(chi) < AccReal(1e-30))
+                        if (std::abs(chi) < static_cast<AccReal>(1e-30))
                         {
                             sub_vectors[j * ng + ig] = std::complex<AccReal>(0, 0);
                             continue;
@@ -371,14 +367,14 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
                     TinyRng rng(static_cast<std::uint32_t>(j + 1));
                     for (int ig = 0; ig < ng; ++ig)
                     {
-                        const AccReal rnd = rng.next() * AccReal(1e-4);
+                        const AccReal rnd = rng.next() * static_cast<AccReal>(1e-4);
                         if (partner.empty() || partner[ig] == ig)
                         {
                             sub_vectors[j * ng + ig] += rnd;
                         }
                         else if (ig < partner[ig])
                         {
-                            const std::complex<AccReal> noise(rnd, rng.next() * AccReal(1e-4));
+                            const std::complex<AccReal> noise(rnd, rng.next() * static_cast<AccReal>(1e-4));
                             sub_vectors[j * ng + ig] += noise;
                             sub_vectors[j * ng + partner[ig]] += std::conj(noise);
                         }
@@ -456,9 +452,9 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
         AccReal nrm2 = 0;
         for (int ig = 0; ig < ng; ++ig)
             nrm2 += std::norm(vj[ig]);
-        if (nrm2 < AccReal(1e-6))
+        if (nrm2 < static_cast<AccReal>(1e-6))
             continue;
-        AccReal inv = AccReal(1) / std::sqrt(nrm2);
+        AccReal inv = static_cast<AccReal>(1) / std::sqrt(nrm2);
         for (int ig = 0; ig < ng; ++ig)
             vj[ig] *= inv;
         ++n_sub;
@@ -466,7 +462,4 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
     return n_sub;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

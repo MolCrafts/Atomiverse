@@ -78,9 +78,9 @@ class DestroyCounter : public cpu::Component
 {
   public:
     explicit DestroyCounter(int& destroys) : destroys_(destroys) {}
-    std::string name() const override { return "destroy_counter"; }
-    void launch(const cpu::LaunchContext&) override {}
-    void destroy(const cpu::DestroyContext&) override { ++destroys_; }
+    [[nodiscard]] std::string name() const override { return "destroy_counter"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys_; }
 
   private:
     int& destroys_;
@@ -89,15 +89,15 @@ class DestroyCounter : public cpu::Component
 class RuntimeLifecycleProbe : public cpu::Component
 {
   public:
-    std::string name() const override { return "runtime_lifecycle_probe"; }
-    void build(const cpu::BuildContext&) override
+    [[nodiscard]] std::string name() const override { return "runtime_lifecycle_probe"; }
+    void build(const cpu::BuildContext& /*ctx*/) override
     {
         if (fail_build)
             throw std::runtime_error("build failed");
         ++builds;
     }
-    void launch(const cpu::LaunchContext&) override {}
-    void destroy(const cpu::DestroyContext&) override { ++destroys; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
+    void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys; }
     int builds = 0;
     int destroys = 0;
     bool fail_build = false;
@@ -107,16 +107,16 @@ class LifecycleProbe : public cpu::Component
 {
   public:
     explicit LifecycleProbe(std::string label) : label_(std::move(label)) {}
-    std::string name() const override { return label_; }
-    void build(const cpu::BuildContext&) override { ++builds; }
-    void launch(const cpu::LaunchContext&) override
+    [[nodiscard]] std::string name() const override { return label_; }
+    void build(const cpu::BuildContext& /*ctx*/) override { ++builds; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override
     {
         ++launches;
         if (action)
             action();
     }
-    void destroy(const cpu::DestroyContext&) override { ++destroys; }
-    int frequency() const override { return cadence; }
+    void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys; }
+    [[nodiscard]] int frequency() const override { return cadence; }
     std::function<void()> action;
     int builds = 0, launches = 0, destroys = 0, cadence = 0;
 
@@ -129,9 +129,9 @@ class LifecycleProbe : public cpu::Component
 class LiveProbe : public cpu::Potential
 {
   public:
-    std::string name() const override { return "live_probe"; }
-    void launch(const cpu::LaunchContext&) override { ++launches; }
-    std::span<const GhostField> declare_ghosts() const override
+    [[nodiscard]] std::string name() const override { return "live_probe"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++launches; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
     {
         static constexpr GhostField fields[] = {GhostField::read_stable(kAtom_charge, "live_probe")};
         static constexpr GhostField invalid[] = {
@@ -140,7 +140,7 @@ class LiveProbe : public cpu::Potential
             return invalid;
         return charges ? std::span<const GhostField>(fields) : std::span<const GhostField>{};
     }
-    bool requires_full_frame() const override { return full_frame; }
+    [[nodiscard]] bool requires_full_frame() const override { return full_frame; }
     bool full_frame = false;
     bool charges = false;
     bool missing = false;
@@ -168,14 +168,14 @@ struct InputForce : cpu::Potential
 {
     int builds = 0, invalidations = 0, initial_calls = 0;
     cpu::Runtime* runtime = nullptr;
-    std::string name() const override { return "input_force"; }
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] std::string name() const override { return "input_force"; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     void build(const cpu::BuildContext& ctx) override
     {
         ++builds;
         runtime = ctx.runtime.exec.runtime;
     }
-    void invalidate_inputs(InputChange, const cpu::BuildContext&) override { ++invalidations; }
+    void invalidate_inputs(InputChange /*unused*/, const cpu::BuildContext& /*unused*/) override { ++invalidations; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         EXPECT_EQ(ctx.runtime.exec.runtime, runtime);
@@ -187,21 +187,21 @@ struct InputForce : cpu::Potential
 
 struct UnknownCache : cpu::Component
 {
-    std::string name() const override { return "unknown_cache"; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "unknown_cache"; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 struct ThrowingInputCache : cpu::Component
 {
     bool fail = false;
-    std::string name() const override { return "throwing_input_cache"; }
-    bool supports_input_changes(InputChange) const override { return true; }
-    void invalidate_inputs(InputChange, const cpu::BuildContext&) override
+    [[nodiscard]] std::string name() const override { return "throwing_input_cache"; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    void invalidate_inputs(InputChange /*unused*/, const cpu::BuildContext& /*unused*/) override
     {
         if (fail)
             throw std::runtime_error("input cache refresh failed");
     }
-    void launch(const cpu::LaunchContext&) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 // ── Communication spies (LAMMPS Verlet::run comm on ctx.md.comm) ───────────
@@ -217,33 +217,33 @@ class SpyComm : public cpu::Comm
     double ghost_cutoff = 0;
     std::vector<std::string>* log = nullptr;
 
-    void setup(const cpu::LaunchContext&) override { ++n_setup; }
-    void forward_comm(const cpu::LaunchContext&) override
+    void setup(const cpu::LaunchContext& /*ctx*/) override { ++n_setup; }
+    void forward_comm(const cpu::LaunchContext& /*ctx*/) override
     {
         ++n_forward;
         if (log)
-            log->push_back("forward");
+            log->emplace_back("forward");
     }
-    void reverse_comm(const cpu::LaunchContext&) override
+    void reverse_comm(const cpu::LaunchContext& /*ctx*/) override
     {
         ++n_reverse;
         if (log)
-            log->push_back("reverse");
+            log->emplace_back("reverse");
     }
-    void exchange(const cpu::LaunchContext&) override
+    void exchange(const cpu::LaunchContext& /*ctx*/) override
     {
         ++n_exchange;
         if (log)
-            log->push_back("exchange");
+            log->emplace_back("exchange");
     }
-    void borders(const cpu::LaunchContext&) override
+    void borders(const cpu::LaunchContext& /*ctx*/) override
     {
         ++n_borders;
         if (log)
-            log->push_back("borders");
+            log->emplace_back("borders");
     }
-    void forward_comm(cpu::Packer&) override {}
-    void reverse_comm(cpu::ReversePacker&) override {}
+    void forward_comm(cpu::Packer& /*packer*/) override {}
+    void reverse_comm(cpu::ReversePacker& /*packer*/) override {}
     void set_ghost_cutoff(double reach) override { ghost_cutoff = reach; }
 
     /// Forget the calls made so far (the setup's), keeping the log binding.
@@ -258,14 +258,14 @@ class SpyNeighbor : public cpu::Component, public cpu::NeighborProvider
     int delay = 10;
     double reach = 0;
     const cpu::md::PairList* published = nullptr;
-    std::string name() const override { return "spy_neighbor"; }
-    bool verlet_engine() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "spy_neighbor"; }
+    [[nodiscard]] bool verlet_engine() const override { return true; }
     NeighborProvider* neighbor_provider() override { return this; }
-    const NeighborProvider* as_neighbor_provider() const override { return this; }
+    [[nodiscard]] const NeighborProvider* as_neighbor_provider() const override { return this; }
     void forbid_row_reordering() override {}
-    double supported_cutoff() const override { return std::min(2.5, reach); }
-    double neighbor_reach() const override { return reach; }
-    bool decide_reneighbor(cpu::Context&, cpu::Frame&, bool) override
+    [[nodiscard]] double supported_cutoff() const override { return std::min(2.5, reach); }
+    [[nodiscard]] double neighbor_reach() const override { return reach; }
+    bool decide_reneighbor(cpu::Context& /*rt*/, cpu::Frame& /*frame*/, bool /*md_cadence*/) override
     {
         ++n_decide;
         return n_decide >= delay;
@@ -282,9 +282,9 @@ class EngineStub : public cpu::Component
 {
   public:
     int n_launch = 0;
-    std::string name() const override { return "engine_stub"; }
-    bool verlet_engine() const override { return true; }
-    void launch(const cpu::LaunchContext&) override { ++n_launch; }
+    [[nodiscard]] std::string name() const override { return "engine_stub"; }
+    [[nodiscard]] bool verlet_engine() const override { return true; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++n_launch; }
 };
 
 class Hook : public cpu::Component
@@ -297,7 +297,7 @@ class Hook : public cpu::Component
     bool fail = false;
     bool saw_initializing = false;
     std::function<void(const cpu::LaunchContext&)> action;
-    std::string name() const override { return label; }
+    [[nodiscard]] std::string name() const override { return label; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         ++n_launch;
@@ -320,19 +320,19 @@ class CutoffConsumer : public cpu::Component, public cpu::NeighborConsumer
 {
   public:
     double cutoff = 2.7;
-    std::string name() const override { return "cutoff_consumer"; }
-    const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
-    AccReal neighbor_cutoff() const override { return cutoff; }
+    [[nodiscard]] std::string name() const override { return "cutoff_consumer"; }
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff; }
     // Halo width is a different contract; a wider halo cannot repair the CSR.
-    AccReal halo_cutoff() const override { return 5; }
-    void launch(const cpu::LaunchContext&) override {}
+    [[nodiscard]] AccReal halo_cutoff() const override { return 5; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 };
 
 /// Records that it was launched, and whether as part of initial forces.
 class PreparationProbe : public cpu::Component
 {
   public:
-    std::string name() const override { return "preparation_probe"; }
+    [[nodiscard]] std::string name() const override { return "preparation_probe"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         ++calls;
@@ -393,9 +393,9 @@ class TagNamingPotential : public cpu::Potential
 {
   public:
     explicit TagNamingPotential(bool declares) : declares_(declares) {}
-    std::string name() const override { return "tag_naming"; }
-    bool requires_tag_index() const override { return declares_; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::string name() const override { return "tag_naming"; }
+    [[nodiscard]] bool requires_tag_index() const override { return declares_; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::evaluate::Phase::evaluate, 0)};
     }
@@ -410,7 +410,7 @@ class TagNamingPotential : public cpu::Potential
 class KeyLookupInALoop : public cpu::Potential
 {
   public:
-    std::string name() const override { return "key_lookup_in_a_loop"; }
+    [[nodiscard]] std::string name() const override { return "key_lookup_in_a_loop"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         double acc = 0.0;
@@ -633,9 +633,9 @@ TEST(Runtime, DestroyPlanUnsubscribesAndFinalizesAsyncConsumer)
     class Observer : public cpu::AsyncConsumer
     {
       public:
-        std::string name() const override { return "async_lifetime"; }
-        CaptureColumns capture_columns() const override { return {}; }
-        void on_snapshot(const cpu::FrameSnapshot&) override {}
+        [[nodiscard]] std::string name() const override { return "async_lifetime"; }
+        [[nodiscard]] CaptureColumns capture_columns() const override { return {}; }
+        void on_snapshot(const cpu::FrameSnapshot& /*snap*/) override {}
         void finalize() override { ++finalized; }
         int finalized = 0;
     } observer;
@@ -788,9 +788,9 @@ TEST(Runtime, BuildComponentsFoldsNestedGhostDeclarations)
     class GhostProbe : public cpu::Component
     {
       public:
-        std::string name() const override { return "nested_ghost_probe"; }
-        void launch(const cpu::LaunchContext&) override {}
-        std::span<const GhostField> declare_ghosts() const override
+        [[nodiscard]] std::string name() const override { return "nested_ghost_probe"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
+        [[nodiscard]] std::span<const GhostField> declare_ghosts() const override
         {
             static constexpr GhostField fields[] = {GhostField::read_each_step(kAtom_charge, "nested_ghost_probe")};
             return fields;
@@ -1099,11 +1099,11 @@ TEST(Runtime, LoadReconfiguresNeighborListsFromLiveConsumers)
     {
       public:
         explicit Consumer(cpu::NeighborListMode mode) : mode_(mode) {}
-        std::string name() const override { return "neighbor_consumer"; }
-        void launch(const cpu::LaunchContext&) override {}
-        AccReal neighbor_cutoff() const override { return 2.0; }
-        cpu::NeighborListMode neighbor_list_mode() const override { return mode_; }
-        const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
+        [[nodiscard]] std::string name() const override { return "neighbor_consumer"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
+        [[nodiscard]] AccReal neighbor_cutoff() const override { return 2.0; }
+        [[nodiscard]] cpu::NeighborListMode neighbor_list_mode() const override { return mode_; }
+        [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
       private:
         cpu::NeighborListMode mode_;
@@ -1663,7 +1663,7 @@ TEST(Runtime, StepDecidesReneighborAfterLineSearchMovement)
         {
           public:
             double seen = 0;
-            bool decide_reneighbor(cpu::Context&, cpu::Frame& frame, bool) override
+            bool decide_reneighbor(cpu::Context& /*unused*/, cpu::Frame& frame, bool /*unused*/) override
             {
                 ++n_decide;
                 seen = frame.span(kAtom_x)[0];
@@ -1871,8 +1871,8 @@ TEST(Runtime, RunStageRestoresResolutionWindowOnException)
     class Throwing : public cpu::Component
     {
       public:
-        std::string name() const override { return "throwing_replay"; }
-        void launch(const cpu::LaunchContext&) override { throw std::runtime_error("replay failure"); }
+        [[nodiscard]] std::string name() const override { return "throwing_replay"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override { throw std::runtime_error("replay failure"); }
     } throwing;
     auto frame = two_atoms();
     ReplayableLoop outer;

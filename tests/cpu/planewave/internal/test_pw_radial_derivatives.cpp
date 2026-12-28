@@ -295,7 +295,7 @@ double exact_local_energy(int strain = -1, double h = 0)
         {
             if (g == 0 && sign == -1)
                 continue;
-            auto q = modes[g] * double(sign);
+            auto q = modes[g] * static_cast<double>(sign);
             if (strain >= 0)
                 q = strain_vector(q, strain, h, true);
             C structure{0, 0};
@@ -325,7 +325,7 @@ TEST(PwRadialDerivatives, NcVlocFourierJetGivesLocalStrainDerivativeWithZeroMode
         {
             if (g == 0 && sign == -1)
                 continue;
-            const auto q = modes[g] * double(sign);
+            const auto q = modes[g] * static_cast<double>(sign);
             C structure{0, 0};
             for (const auto& r : atoms)
                 structure += std::polar(1., -q.dot(r));

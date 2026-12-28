@@ -43,13 +43,7 @@
 
 #include "atomiverse/cpu/gpw/gpw.h" // GpwDft, internal::GpwAtom
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 /// @brief Center derivative of one contracted Gaussian along axis k.
@@ -139,7 +133,4 @@ std::vector<std::array<double, 3>> gpw_forces_at_density(const GpwGeometry& geom
                                                          const GpwResult* matching_density = nullptr,
                                                          const GpwWorkspace* workspace = nullptr);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

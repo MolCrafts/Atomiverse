@@ -31,16 +31,16 @@ class AngleSDK final : public Potential
              const std::vector<double>& repscale = {});
     /// @brief Identify this component.
     /// @return Style name.
-    std::string name() const override { return "sdk_angle"; }
+    [[nodiscard]] std::string name() const override { return "sdk_angle"; }
     /// @brief Select the bonded profiling group.
     /// @return Bond category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Assign this term to the angle rRESPA level.
     /// @return Angle term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::angle; }
     /// @brief Request endpoint identities when repulsion is active.
     /// @return Stable type field or an empty span.
-    std::span<const GhostField> declare_ghosts() const override;
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Reserve tuple and force storage.
     /// @param ctx Build context.
     void build(const BuildContext& ctx) override;

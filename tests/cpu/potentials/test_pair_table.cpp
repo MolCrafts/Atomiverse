@@ -40,7 +40,7 @@ TEST(PairTable, LaunchInterpolatesIndependentEnergyAndForceOverRadius)
     f.span(kAtom_x)[1] = 2;
     PairTable pair({1, 3}, {1, 9}, {2, 12}, 2);
     EXPECT_TRUE(pair.declare_ghosts().empty());
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     // t = 3/8, G = 2 + 2t.
@@ -57,7 +57,7 @@ TEST(PairTable, LaunchResamplesClampedCubicsAtInternalNodes)
     f.span(kAtom_x)[1] = 2;
     // E = r³, F = -3r². The fourth squared-distance node is 4.
     PairTable pair({1, 3}, {1, 27}, {-3, -27}, 9, {}, std::array{-6., -18.});
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     pt::run_style(pair, f, energy, stress);
     EXPECT_DOUBLE_EQ(energy, 8);
@@ -72,7 +72,7 @@ TEST(PairTable, LaunchIncludesLastRepresentableDistanceBelowCutoff)
         cpu::Frame f(2);
         f.box = cpu::Box::cubic(12);
         f.span(kAtom_x)[1] = r;
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         EXPECT_EQ(energy, r < 3 ? 1 : 0);
@@ -95,7 +95,7 @@ TEST(PairTable, LaunchSelectsReversedTypeAndExcludesAtPairCutoff)
         PairTable pair({{{0, 0}, diag}, {{0, 1}, cross}, {{1, 1}, diag}}, 2);
         EXPECT_EQ(pair.declare_ghosts().size(), 1u);
         EXPECT_EQ(pair.pair_cutoff(), 3);
-        double energy;
+        double energy = 0.0;
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         EXPECT_EQ(energy, r == 1 ? 6 : 0);
@@ -107,7 +107,7 @@ TEST(PairTable, LaunchRejectsInnerDistanceAndUnresolvedType)
 {
     auto f = pt::four_atom_chain();
     PairTable pair({{{0, 0}, {{2, 5}, {1, 1}, {2, 5}, {}, {}, true}}}, 2);
-    double energy;
+    double energy = 0.0;
     pt::Voigt stress;
     EXPECT_THROW(pt::run_style(pair, f, energy, stress), std::runtime_error);
     f.span(kAtom_type)[0] = 1;

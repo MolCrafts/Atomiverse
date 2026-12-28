@@ -11,11 +11,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace mc
+namespace ATV::cpu::mc
 {
 
 TranslateMove::TranslateMove(double delta) : delta_(delta)
@@ -99,6 +95,4 @@ void TranslateMove::launch(const cpu::LaunchContext& ctx)
     sp_z[i] = static_cast<StorageReal>(nz);
 }
 
-} // namespace mc
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::mc

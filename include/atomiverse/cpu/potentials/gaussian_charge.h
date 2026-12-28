@@ -25,9 +25,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Closed-form Coulomb kernels for Gaussian (and point) atomic charges.
@@ -162,5 +160,4 @@ class GaussianChargeKernel
     static double self_energy(double coulomb, double q, double eta) { return 0.5 * coulomb * q * q * self_greens(eta); }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

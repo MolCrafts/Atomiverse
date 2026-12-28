@@ -12,9 +12,9 @@ class GasteigerCharges final : public Component
     /// @param label GAS atom type name.
     /// @return Zero-based parameter index.
     static int type_id(const std::string& label) { return ATV::semiempirical::internal::gas_type(label); }
-    std::string name() const override { return "gasteiger"; }
-    bool updates_owned_charges() const override { return true; }
-    bool requires_full_frame() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "gasteiger"; }
+    [[nodiscard]] bool updates_owned_charges() const override { return true; }
+    [[nodiscard]] bool requires_full_frame() const override { return true; }
     /// @brief Prepare adjacency and scratch for one molecular graph.
     /// @param ctx Frame with GAS type IDs and explicit bonds.
     void build(const BuildContext& ctx) override;

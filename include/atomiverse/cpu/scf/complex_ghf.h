@@ -22,11 +22,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Complex generalized Hartree–Fock in the spin-orbital basis.
@@ -68,7 +64,7 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
     ~ComplexGHF() override;
 
     /// @brief Move. Stage pointers address a heap loop and stay valid.
-    ComplexGHF(ComplexGHF&&) noexcept;
+    ComplexGHF(ComplexGHF&& /*other*/) noexcept;
     ComplexGHF& operator=(ComplexGHF&&) = delete;
     ComplexGHF(const ComplexGHF&) = delete;
     ComplexGHF& operator=(const ComplexGHF&) = delete;
@@ -149,6 +145,4 @@ class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
     int iterations_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -31,7 +31,7 @@ class EnergySum
             add(a[i] * b[i]);
     }
 
-    double value() const { return sum_ + correction_; }
+    [[nodiscard]] double value() const { return sum_ + correction_; }
 
   private:
     double sum_ = 0;

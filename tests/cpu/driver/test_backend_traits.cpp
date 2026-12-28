@@ -98,7 +98,7 @@ class ForcesFlagProbe final : public cpu::Component
 {
   public:
     explicit ForcesFlagProbe(std::string tag) : tag_(std::move(tag)) {}
-    std::string name() const override { return tag_; }
+    [[nodiscard]] std::string name() const override { return tag_; }
     void launch(const cpu::LaunchContext& ctx) override
     {
         ++launches;
@@ -120,8 +120,8 @@ class LaunchCounter : public cpu::Component
 {
   public:
     explicit LaunchCounter(std::string label) : label_(std::move(label)) {}
-    std::string name() const override { return label_; }
-    void launch(const cpu::LaunchContext&) override { ++n_launch; }
+    [[nodiscard]] std::string name() const override { return label_; }
+    void launch(const cpu::LaunchContext& /*ctx*/) override { ++n_launch; }
     int n_launch = 0;
 
   private:
@@ -146,10 +146,13 @@ cpu::Frame two_atoms()
 /// A bare DriverNode whose concrete type also inherits the timestep protocol.
 struct ClockNode : cpu::DriverNode, cpu::TimestepConsumer
 {
-    void build_on(cpu::Runtime&) override {}
-    void destroy_on(cpu::Runtime&) override {}
-    int run_nested_erased(cpu::Context&, cpu::Frame&, int) override { throw std::runtime_error("nested failure"); }
-    bool timestep_required() const override { return true; }
+    void build_on(cpu::Runtime& /*rt*/) override {}
+    void destroy_on(cpu::Runtime& /*rt*/) override {}
+    int run_nested_erased(cpu::Context& /*ctx*/, cpu::Frame& /*f*/, int /*budget*/) override
+    {
+        throw std::runtime_error("nested failure");
+    }
+    [[nodiscard]] bool timestep_required() const override { return true; }
     void set_timestep(double value) override { dt = value; }
     double dt = 0;
 };
@@ -291,8 +294,8 @@ TEST(BackendTraits, NestedSlotLaunchAndsForcesVetoIntoNestedPlan)
 {
     struct StubMover final : cpu::Mover
     {
-        std::string name() const override { return "stub_mover"; }
-        void launch(const cpu::LaunchContext&) override {}
+        [[nodiscard]] std::string name() const override { return "stub_mover"; }
+        void launch(const cpu::LaunchContext& /*ctx*/) override {}
     };
     cpu::Frame frame = atv_test::make_trivial_frame(2);
 
@@ -361,7 +364,7 @@ TEST(BackendTraits, NestedSlotLaunchAndsStressVetoAndRestoresIt)
     class Probe : public cpu::Component
     {
       public:
-        std::string name() const override { return "derivative_probe"; }
+        [[nodiscard]] std::string name() const override { return "derivative_probe"; }
         void launch(const cpu::LaunchContext& ctx) override
         {
             forces = ctx.forces_requested;

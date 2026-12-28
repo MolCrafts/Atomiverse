@@ -19,12 +19,12 @@ TEST(SccDriver, SolveRunsShiftDiagonalizeChargesThenAccept)
     std::string order;
     SccDriver scc;
     const SccOutcome out = scc.solve(
-        nullptr, /*max_iter=*/1, /*tol=*/1e-8, [&] { order += "S"; }, [&] { order += "D"; },
+        nullptr, /*max_iter=*/1, /*tol=*/1e-8, [&] { order += 'S'; }, [&] { order += 'D'; },
         [&] {
-            order += "C";
+            order += 'C';
             scc.set_residual(1e-12);
         },
-        [&] { order += "A"; }, [&] { order += "M"; });
+        [&] { order += 'A'; }, [&] { order += 'M'; });
     EXPECT_EQ(order, "SDCA");
     EXPECT_EQ(out.iterations, 1);
     EXPECT_DOUBLE_EQ(out.residual, 1e-12);

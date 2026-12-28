@@ -163,7 +163,7 @@ TEST(LinearHexahedron, ValuesReproduceTrilinearField)
         return 1 + 2 * x - 3 * y + 5 * z + x * y - 4 * y * z + 6 * x * z + 7 * x * y * z;
     };
     const Vec3 at(0.3, 0.6, 0.8);
-    std::array<double, 8> value;
+    std::array<double, 8> value{};
     element.values(at, value);
     double sum = 0;
     for (int a = 0; a < 8; ++a)
@@ -373,7 +373,7 @@ TEST(Element, LocateInvertsTheMap)
     const QuadraticTetrahedron element;
     std::vector<Vec3> position;
     for (const Vec3& node : element.nodes())
-        position.push_back(Vec3(1 + 2 * node.x() + node.y(), 3 * node.y(), 4 * node.z()));
+        position.emplace_back(1 + 2 * node.x() + node.y(), 3 * node.y(), 4 * node.z());
     position[4] = position[4] + Vec3(0.05, -0.1, 0.1);
     const Vec3 at(0.3, 0.2, 0.1);
     std::vector<double> value(10);

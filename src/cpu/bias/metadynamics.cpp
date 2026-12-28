@@ -7,11 +7,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace bias
+namespace ATV::cpu::bias
 {
 
 Metadynamics::Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs, double height,
@@ -147,6 +143,4 @@ void Metadynamics::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

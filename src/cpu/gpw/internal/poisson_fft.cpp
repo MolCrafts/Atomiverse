@@ -13,11 +13,7 @@
 
 #include "atomiverse/cpu/gpw/internal/fft_cache.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 PoissonResult solve_poisson(const UniformGrid& grid, const std::vector<double>& rho_r)
@@ -171,6 +167,4 @@ PoissonResult solve_poisson_q(const UniformGrid& grid, const std::vector<double>
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

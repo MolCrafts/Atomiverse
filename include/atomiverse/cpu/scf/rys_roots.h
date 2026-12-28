@@ -11,13 +11,7 @@
 /// @see rys_eri.cpp   for the caller (2D-VRR + HRR + primitive loop).
 #pragma once
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace native
+namespace ATV::cpu::scf::native
 {
 
 /// @brief Compute Rys quadrature roots u[i] and weights w[i] for the Boys
@@ -37,7 +31,4 @@ namespace native
 /// @param w      Output array [nroots] — quadrature weights.
 void rys_roots(int nroots, double x, double* u, double* w);
 
-} // namespace native
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::native

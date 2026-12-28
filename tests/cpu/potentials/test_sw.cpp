@@ -38,10 +38,10 @@ cpu::Frame silicon(double a0, int n_cell, double jitter)
             for (int iz = 0; iz < n_cell; ++iz)
                 for (int k = 0; k < 8; ++k)
                 {
-                    const double j = jitter * std::sin(double(11 * idx + 5));
-                    f.span(ATV::kAtom_x)[idx] = (double(ix) + b[k][0]) * a0 + j;
-                    f.span(ATV::kAtom_y)[idx] = (double(iy) + b[k][1]) * a0 - 0.6 * j;
-                    f.span(ATV::kAtom_z)[idx] = (double(iz) + b[k][2]) * a0 + 0.4 * j;
+                    const double j = jitter * std::sin(static_cast<double>(11 * idx + 5));
+                    f.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + b[k][0]) * a0 + j;
+                    f.span(ATV::kAtom_y)[idx] = (static_cast<double>(iy) + b[k][1]) * a0 - 0.6 * j;
+                    f.span(ATV::kAtom_z)[idx] = (static_cast<double>(iz) + b[k][2]) * a0 + 0.4 * j;
                     f.span(ATV::kAtom_mass)[idx] = 28.0855;
                     f.span(ATV::kAtom_type)[idx] = 14;
                     ++idx;
@@ -286,7 +286,8 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages)
                 {
                     if (x == 0 && y == 0 && z == 0)
                         continue;
-                    const Vec3 leg = box.to_cartesian(Vec3{double(x), double(y), double(z)});
+                    const Vec3 leg =
+                        box.to_cartesian(Vec3{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)});
                     if (leg.norm() >= potential.cutoff())
                         continue;
                     energy += 0.5 * potential.phi2(leg.norm());

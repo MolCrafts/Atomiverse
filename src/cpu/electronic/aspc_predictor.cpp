@@ -13,11 +13,7 @@
 
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electronic
+namespace ATV::cpu::electronic
 {
 
 namespace
@@ -150,6 +146,4 @@ void ASPCPredictorCplx::correct(const linalg::CplxMatrix& P_scf, const linalg::C
 
 void ASPCPredictorCplx::reset() { history_.clear(); }
 
-} // namespace electronic
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electronic

@@ -8,11 +8,7 @@
 
 #include "atomiverse/core/units.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 OrbitalInfoObserver::OrbitalInfoObserver(MeanFieldOutputs handle, std::string filename, bool also_stdout)
@@ -69,6 +65,4 @@ void OrbitalInfoObserver::destroy(const cpu::DestroyContext& /*ctx*/)
         os_.close();
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

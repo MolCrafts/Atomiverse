@@ -13,11 +13,7 @@
 #include "atomiverse/core/unit_system.h"
 #include "atomiverse/cpu/component/optimizer.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 /// @brief Joint isotropic cell + atom steepest-descent Optimizer.
@@ -38,12 +34,12 @@ class JointIsotropicRelax : public Optimizer
     /// @param atom_step_a Atom step length [Å].
     explicit JointIsotropicRelax(double P_target_ev_a3, double atom_step_a = 0.01);
 
-    std::string name() const override { return "joint_isotropic_relax"; }
+    [[nodiscard]] std::string name() const override { return "joint_isotropic_relax"; }
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
 
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::minimizer::Phase::search_direction, 0),
                 ATV::make_binding(ATV::minimizer::Phase::line_search, 0),
@@ -53,9 +49,9 @@ class JointIsotropicRelax : public Optimizer
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
-    double pressure() const { return pressure_; }
-    double pressure_residual() const { return p_residual_; }
-    double max_force() const { return max_force_; }
+    [[nodiscard]] double pressure() const { return pressure_; }
+    [[nodiscard]] double pressure_residual() const { return p_residual_; }
+    [[nodiscard]] double max_force() const { return max_force_; }
 
   private:
     static double pressure_from_frame_(const Frame& f);
@@ -70,6 +66,4 @@ class JointIsotropicRelax : public Optimizer
     BigInt step_ = 0;
 };
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

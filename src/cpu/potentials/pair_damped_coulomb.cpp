@@ -11,9 +11,9 @@ template <bool DSF, bool Special>
 struct DampedKernel
 {
     const potentials::internal::DampedCoulomb<DSF>& law;
-    const StorageReal* q;
-    double constant;
-    std::array<double, 3> excluded;
+    const StorageReal* q{};
+    double constant{};
+    std::array<double, 3> excluded{};
     const TagInt* tags = nullptr;
     decltype(std::declval<const Frame&>().span(kAtom_nspecial)) counts{};
     decltype(std::declval<const Frame&>().span(kAtom_special)) partners{};
@@ -23,11 +23,11 @@ struct DampedKernel
         int i;
         double kqi;
     };
-    double cutoff_sq() const { return law.cutoff_sq; }
-    Row row(int i) const { return {i, constant * q[i]}; }
-    bool skip(const Row& row) const { return row.kqi == 0; }
+    [[nodiscard]] double cutoff_sq() const { return law.cutoff_sq; }
+    [[nodiscard]] Row row(int i) const { return {i, constant * q[i]}; }
+    [[nodiscard]] bool skip(const Row& row) const { return row.kqi == 0; }
 
-    void prepare(const Row&, const double* r2, int n, md::PairChunk& chunk) const
+    void prepare(const Row& /*unused*/, const double* r2, int n, md::PairChunk& chunk) const
     {
         using B = xsimd::batch<double>;
         const B alpha(law.alpha);

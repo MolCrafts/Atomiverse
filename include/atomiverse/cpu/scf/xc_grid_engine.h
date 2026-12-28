@@ -30,11 +30,7 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Result of batched XC grid integration.
@@ -42,9 +38,9 @@ struct XCGridResult
 {
     xt::xtensor<double, 2> Vxc_alpha; ///< XC potential matrix (alpha) [n_basis × n_basis].
     xt::xtensor<double, 2> Vxc_beta;  ///< XC potential matrix (beta) [n_basis × n_basis].
-    double E_xc;                      ///< Total XC energy [Hartree].
-    double n_alpha_integrated;        ///< Grid-integrated alpha electron count.
-    double n_beta_integrated;         ///< Grid-integrated beta electron count.
+    double E_xc{};                    ///< Total XC energy [Hartree].
+    double n_alpha_integrated{};      ///< Grid-integrated alpha electron count.
+    double n_beta_integrated{};       ///< Grid-integrated beta electron count.
 };
 
 /// @brief Geometry-fixed, block-compacted AO-on-grid basis (internal
@@ -112,6 +108,4 @@ XCGridResult evaluate_xc_batched(const MolecularGrid& grid, const std::vector<na
                                  const xt::xtensor<double, 2>& P_alpha, const xt::xtensor<double, 2>& P_beta,
                                  const ATV::electronic::XcFunctional& functional);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

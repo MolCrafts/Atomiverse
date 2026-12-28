@@ -21,11 +21,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 void DistanceConstraints::build_lincs_coupling_()
@@ -262,7 +258,8 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
             const std::size_t q = static_cast<std::size_t>(k);
             const double sx = ref_sx_[q], sy = ref_sy_[q], sz = ref_sz_[q];
             const double len = std::sqrt(sx * sx + sy * sy + sz * sz);
-            const double owner_weight = 0.5 * (int(local_i_[q] < n_owned) + int(local_j_[q] < n_owned));
+            const double owner_weight =
+                0.5 * (static_cast<int>(local_i_[q] < n_owned) + static_cast<int>(local_j_[q] < n_owned));
             // The displacement of atom i is g s / m_i with s the reference
             // bond vector, exactly the RATTLE multiplier.
             const double lambda = -owner_weight * virial_factor * lincs_lambda_[q] / len;
@@ -398,6 +395,4 @@ void DistanceConstraints::solve_lincs_velocities_(const cpu::LaunchContext& ctx)
     last_vel_iters_ = most_iters;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

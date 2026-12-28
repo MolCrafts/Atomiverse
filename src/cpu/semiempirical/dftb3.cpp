@@ -31,11 +31,7 @@
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 namespace
 {
@@ -213,7 +209,7 @@ struct SccSolution
     std::optional<internal::Dftb3Scc> scc;
 
     /// @brief Total electronic + repulsive energy [eV].
-    double energy() const { return e_h0 + e2 + e3 + e_rep; }
+    [[nodiscard]] double energy() const { return e_h0 + e2 + e3 + e_rep; }
 };
 
 /// The one DFTB3 self-consistency loop.
@@ -719,13 +715,11 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
         charge[a] = charges_[a] = -sol.dq[a];
     accept_results_(f);
     if (want_forces && !accumulate)
-        for (auto col : {fx, fy, fz})
+        for (auto* col : {fx, fy, fz})
             std::fill_n(col, n_at, 0.);
 
     if (want_forces)
         analytic_forces(n_at, n_ao, el, hubbard_du_ev, ao0, type.data(), x, y, z, f.box, sol, fx, fy, fz);
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

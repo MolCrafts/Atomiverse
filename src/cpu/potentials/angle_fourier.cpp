@@ -8,9 +8,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 AngleFourier::AngleFourier(const std::vector<double>& K, const std::vector<double>& C0, const std::vector<double>& C1,
@@ -38,5 +36,4 @@ void AngleFourier::launch(const LaunchContext& ctx)
 
 void AngleFourier::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

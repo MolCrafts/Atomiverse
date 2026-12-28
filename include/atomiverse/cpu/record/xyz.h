@@ -12,9 +12,7 @@
 #include <string>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame; // fwd — keeps this header CUDA-safe
@@ -51,5 +49,4 @@ class XYZ
     std::vector<double> x_, y_, z_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

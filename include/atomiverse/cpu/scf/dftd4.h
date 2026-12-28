@@ -30,11 +30,7 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief PBE-D4 energy and ionic forces (two-body + optional ATM).
@@ -130,7 +126,7 @@ class D4
     ///
     /// @param frame System geometry (Å, Z).
     /// @return E_disp [Hartree] (negative when dispersion is attractive).
-    double calc_energy(const Frame& frame) const;
+    [[nodiscard]] double calc_energy(const Frame& frame) const;
 
     /// @brief Dispersion forces \(F_A = -\partial E_{disp}/\partial R_A\) for
     ///        the same functional `energy()` evaluates.
@@ -144,9 +140,7 @@ class D4
     ///
     /// @param frame System geometry (Å, Z).
     /// @return One xyz triple per atom [Hartree/Bohr], length `frame.nlocal()`.
-    std::vector<std::array<double, 3>> calc_forces(const Frame& frame) const;
+    [[nodiscard]] std::vector<std::array<double, 3>> calc_forces(const Frame& frame) const;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

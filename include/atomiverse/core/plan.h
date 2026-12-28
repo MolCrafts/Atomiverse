@@ -49,7 +49,7 @@ struct Operation
 template <typename Component>
 struct StageSlot
 {
-    int phase;                             ///< Phase index within the driver's Phase enum.
+    int phase{};                           ///< Phase index within the driver's Phase enum.
     std::vector<Operation<Component>> ops; ///< Operations sorted by registration order.
 
     /// @brief Compiled per-phase force policy — the phase runs energy-only
@@ -93,7 +93,7 @@ struct Plan
     /// @brief Name of a phase slot (its decimal index when unnamed).
     /// @param slot Phase slot.
     /// @return Phase name.
-    std::string phase_name(int slot) const
+    [[nodiscard]] std::string phase_name(int slot) const
     {
         if (slot >= 0 && static_cast<std::size_t>(slot) < phase_names.size())
             return phase_names[static_cast<std::size_t>(slot)];
@@ -103,7 +103,7 @@ struct Plan
     /// @brief Profile node name of this loop: the lower-case workflow name
     ///        ("md", "minimizer", "evaluate", "vib", "sampling", "path", "scf").
     /// @return Node name.
-    std::string node_name() const
+    [[nodiscard]] std::string node_name() const
     {
         std::string name = phase_kind_name(kind);
         for (char& ch : name)
@@ -151,7 +151,7 @@ struct Plan
     bool operator==(const Plan&) const = default;
 
     /// Unique objects in construction order; phase bindings remain untouched.
-    std::vector<Component*> components() const
+    [[nodiscard]] std::vector<Component*> components() const
     {
         std::vector<Component*> objects;
         std::unordered_set<Component*> seen;
@@ -175,7 +175,7 @@ template <typename Component>
 class ComponentLifecycle
 {
   public:
-    bool empty() const noexcept { return entries_.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return entries_.empty(); }
     template <typename Build, typename Destroy>
     void build(const Plan<Component>& plan, Build&& build_one, Destroy&& destroy_one)
     {
@@ -275,8 +275,8 @@ class PlanBuilder
     /// @brief Binding entry: associates a node with a phase and order.
     struct Entry
     {
-        int phase;                      ///< Target phase index.
-        int order;                      ///< Ordering within phase (lower = earlier).
+        int phase{};                    ///< Target phase index.
+        int order{};                    ///< Ordering within phase (lower = earlier).
         Component* component = nullptr; ///< Plugin occupying the slot.
     };
 

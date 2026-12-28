@@ -9,11 +9,7 @@
 #include "atomiverse/cpu/bias/collective_variable.h"
 #include "atomiverse/cpu/component/bias.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace bias
+namespace ATV::cpu::bias
 {
 
 namespace internal
@@ -38,24 +34,24 @@ class Metadynamics1D : public cpu::Bias
     Metadynamics1D(std::unique_ptr<CollectiveVariable> cv, double height, double sigma, double temperature,
                    double bias_factor = 10.0, int pace = 10);
 
-    std::string name() const override { return "metadynamics_1d"; }
+    [[nodiscard]] std::string name() const override { return "metadynamics_1d"; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
     /// @return Number of hills since the last build.
-    std::size_t n_hills() const { return hills_.size(); }
+    [[nodiscard]] std::size_t n_hills() const { return hills_.size(); }
     /// @return Most recent coordinate in CV units.
-    double last_cv() const { return last_cv_; }
+    [[nodiscard]] double last_cv() const { return last_cv_; }
     /// @return Bias including any new hill in run energy units.
-    double last_bias_energy() const { return last_u_; }
+    [[nodiscard]] double last_bias_energy() const { return last_u_; }
 
   private:
     using Compact = internal::Tuple (*)(const CollectiveVariable&, const Frame&, bool);
     Compact compact_ = nullptr;
-    bool requires_md_history() const override { return true; }
+    [[nodiscard]] bool requires_md_history() const override { return true; }
     void reserve_history(BigInt launches) override;
-    void invalidate_inputs(InputChange, const BuildContext&) override;
+    void invalidate_inputs(InputChange /*unused*/, const BuildContext& /*ctx*/) override;
 
     std::unique_ptr<CollectiveVariable> cv_;
     double h0_ = 0;
@@ -74,6 +70,4 @@ class Metadynamics1D : public cpu::Bias
     double last_u_ = 0;
 };
 
-} // namespace bias
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::bias

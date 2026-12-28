@@ -82,7 +82,7 @@ struct Evaluation
     std::vector<std::vector<Edge>> neighbors;
     std::vector<PairData> pairs;
 
-    const math::D3Pair& pair(int left, int right) const
+    [[nodiscard]] const math::D3Pair& pair(int left, int right) const
     {
         return tables.pairs[tables.species[left] * tables.count + tables.species[right]];
     }
@@ -241,20 +241,20 @@ D3Species::D3Species(const Frame& frame)
                                         "elements)");
     species = std::move(index.species);
     const auto& elements = index.elements;
-    count = int(elements.size());
-    pairs.resize(std::size_t(count) * count);
+    count = static_cast<int>(elements.size());
+    pairs.resize(static_cast<std::size_t>(count) * count);
     for (int left = 0; left < count; ++left)
         for (int right = 0; right < count; ++right)
         {
             const int a = elements[left], b = elements[right];
             const auto& refs = params.c6ab[a][b];
-            if (refs.empty() || int(refs.size()) > math::kMaxReferences)
+            if (refs.empty() || static_cast<int>(refs.size()) > math::kMaxReferences)
                 throw std::logic_error("PW D3: malformed C6 reference table");
             auto& pair = pairs[left * count + right];
             pair.covalent = params.rcov[a] + params.rcov[b];
             pair.radius = params.r0ab[a][b];
             pair.ratio = 3 * params.r2r4[a] * params.r2r4[b];
-            pair.count = int(refs.size());
+            pair.count = static_cast<int>(refs.size());
             for (int ref = 0; ref < pair.count; ++ref)
             {
                 pair.c6[ref] = refs[ref].c6;

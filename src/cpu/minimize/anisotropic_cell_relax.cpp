@@ -11,11 +11,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace minimizer
+namespace ATV::cpu::minimizer
 {
 
 AnisotropicCellRelax::AnisotropicCellRelax(double P_target_ev_a3, double alpha)
@@ -113,7 +109,7 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx)
             x[i] += dx;
             y[i] += dy;
             z[i] += dz;
-            max_disp = std::max(max_disp, std::max({std::abs(dx), std::abs(dy), std::abs(dz)}));
+            max_disp = std::max({max_disp, std::abs(dx), std::abs(dy), std::abs(dz)});
             sum_d2 += dx * dx + dy * dy + dz * dz;
         }
         if (sx != 1.0 || sy != 1.0 || sz != 1.0)
@@ -165,6 +161,4 @@ void AnisotropicCellRelax::launch(const LaunchContext& ctx)
     }
 }
 
-} // namespace minimizer
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::minimizer

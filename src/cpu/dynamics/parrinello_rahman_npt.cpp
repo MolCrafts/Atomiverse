@@ -19,11 +19,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -45,12 +41,12 @@ inline double expm1c(double x)
 inline Mat3 matrix_exp_sym(const Mat3& A)
 {
     Mat3 A2 = A * A;
-    Mat3 R = Mat3::identity() + A + A2 * AccReal(0.5);
+    Mat3 R = Mat3::identity() + A + A2 * static_cast<AccReal>(0.5);
     // Keep result symmetric (numerical drift).
     for (int i = 0; i < 3; ++i)
         for (int j = i + 1; j < 3; ++j)
         {
-            const AccReal s = AccReal(0.5) * (R(i, j) + R(j, i));
+            const AccReal s = static_cast<AccReal>(0.5) * (R(i, j) + R(j, i));
             R(i, j) = s;
             R(j, i) = s;
         }
@@ -522,9 +518,9 @@ void ParrinelloRahmanNPT::propagate_x_and_box(const cpu::LaunchContext& ctx)
     h(1, 2) = static_cast<double>(h(1, 2)) * ay + gyz * static_cast<double>(h(2, 2));
     h(2, 1) = static_cast<double>(h(2, 1)) * az + gyz * static_cast<double>(h(1, 1));
     // Keep the stored cell symmetric (strain-rate is symmetric).
-    h(1, 0) = h(0, 1) = AccReal(0.5) * (h(0, 1) + h(1, 0));
-    h(2, 0) = h(0, 2) = AccReal(0.5) * (h(0, 2) + h(2, 0));
-    h(2, 1) = h(1, 2) = AccReal(0.5) * (h(1, 2) + h(2, 1));
+    h(1, 0) = h(0, 1) = static_cast<AccReal>(0.5) * (h(0, 1) + h(1, 0));
+    h(2, 0) = h(0, 2) = static_cast<AccReal>(0.5) * (h(0, 2) + h(2, 0));
+    h(2, 1) = h(1, 2) = static_cast<AccReal>(0.5) * (h(1, 2) + h(2, 1));
     f.box.set_cell(h);
 
     if (cpu::multi_rank_dd(ctx.runtime))
@@ -599,6 +595,4 @@ void ParrinelloRahmanNPT::launch(const cpu::LaunchContext& ctx)
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

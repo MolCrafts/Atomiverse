@@ -43,9 +43,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
-namespace atv_test
-{
-namespace minimize_output
+namespace atv_test::minimize_output
 {
 
 inline constexpr int kN = 10;
@@ -79,8 +77,8 @@ class StopAfter : public ATV::cpu::Criterion
 {
   public:
     explicit StopAfter(ATV::BigInt n) : n_(n) {}
-    std::string name() const override { return "stop_after"; }
-    void launch(const ATV::cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "stop_after"; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
     ATV::Verdict verdict(const ATV::cpu::LoopState& s) override
     {
         return s.iteration + 1 >= n_ ? ATV::Verdict::Stop : ATV::Verdict::Continue;
@@ -257,5 +255,4 @@ inline std::vector<std::pair<long long, double>> thermo_rows(const std::string& 
     return rows;
 }
 
-} // namespace minimize_output
-} // namespace atv_test
+} // namespace atv_test::minimize_output

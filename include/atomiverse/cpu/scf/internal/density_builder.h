@@ -19,13 +19,7 @@
 #include "atomiverse/cpu/linalg/density.h" // build_density_matrix
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 class DensityBuilder
@@ -43,7 +37,7 @@ class DensityBuilder
     /// @param factor   Occupancy factor (2 for closed-shell RHF, 1 per spin
     ///                 for unrestricted).
     /// @return Density matrix [n × n].
-    RealMatrix step(const RealMatrix& C, int n_occ, int n_basis, double factor = 1.0) const
+    [[nodiscard]] RealMatrix step(const RealMatrix& C, int n_occ, int n_basis, double factor = 1.0) const
     {
         auto density = linalg::build_density_matrix(C, n_occ, n_basis, factor);
         // Different BLAS edge tiles may round the two halves of C Cᵀ
@@ -92,7 +86,4 @@ class DensityBuilder
     }
 };
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

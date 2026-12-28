@@ -7,13 +7,7 @@
 
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 /// Active mio shells in atom order, with a contiguous W block per atom.
@@ -43,7 +37,4 @@ struct ShellSpin
 void collapse_spin_w_ev(const std::vector<basis_data::DftbSpinConstant>& spin_w_ha, std::span<const int> z_per_atom,
                         std::vector<double>& out);
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

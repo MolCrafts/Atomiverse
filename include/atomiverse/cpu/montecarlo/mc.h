@@ -81,7 +81,7 @@ class MC : public Driver<ATV::sampling::Phase>
     struct EmptyPlan
     {
     };
-    MC(std::uint64_t seed, EmptyPlan);
+    MC(std::uint64_t seed, EmptyPlan /*unused*/);
 
     virtual void prepare_sampling_(cpu::Runtime& runtime, cpu::Frame& frame);
     /// Return false to finish without consuming an iteration or observing it.

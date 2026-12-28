@@ -52,7 +52,7 @@ struct PendingBinding
     Component* component = nullptr; ///< Plugin occupying this slot.
 
     /// @brief Identity of the plugin instance on this row.
-    PluginIdentity identity() const noexcept { return {component}; }
+    [[nodiscard]] PluginIdentity identity() const noexcept { return {component}; }
 };
 } // namespace detail
 
@@ -60,7 +60,7 @@ struct PendingBinding
 template <typename PhaseEnum, typename DeviceTag>
 class PhaseBuilder
 {
-    using Component = typename backend_traits<DeviceTag>::component_type;
+    using Component = backend_traits<DeviceTag>::component_type;
 
   public:
     /// @brief Register a component explicitly on the current phase (owned rvalue).
@@ -179,9 +179,9 @@ class Driver
 {
   protected:
     using traits = backend_traits<DeviceTag>;
-    using Component = typename traits::component_type;
-    using BackendT = typename traits::backend_type;
-    using frame_type = typename traits::frame_type;
+    using Component = traits::component_type;
+    using BackendT = traits::backend_type;
+    using frame_type = traits::frame_type;
 
   public:
     Driver() = default;
@@ -257,14 +257,14 @@ class Driver
         units_explicit_ = true;
     }
     /// @brief The run's `units` style (default lj).
-    const units::UnitSystem& units() const noexcept { return units_; }
+    [[nodiscard]] const units::UnitSystem& units() const noexcept { return units_; }
 
     /// @brief The capture buffer budget [bytes].
-    std::uint64_t capture_buffer_bytes() const noexcept { return capture_buffer_bytes_; }
+    [[nodiscard]] std::uint64_t capture_buffer_bytes() const noexcept { return capture_buffer_bytes_; }
     /// @brief Accounting of the capture buffer (budget, frame size, frames
     ///        captured, peak occupancy, blocked episodes and seconds) since
     ///        the driver's current backend started; zeros before a run.
-    CaptureStats capture_stats() const { return backend_ ? backend_->capture().stats() : CaptureStats{}; }
+    [[nodiscard]] CaptureStats capture_stats() const { return backend_ ? backend_->capture().stats() : CaptureStats{}; }
 
     /// @brief Begin explicit phase binding — the only public Plan-registration
     ///        primitive (with `PhaseBuilder::add` / `add_ref`).
@@ -280,7 +280,7 @@ class Driver
     }
 
     /// @brief Read-only access to the compiled Plan (after `build()`).
-    const Plan<Component>& plan() const { return plan_; }
+    [[nodiscard]] const Plan<Component>& plan() const { return plan_; }
 
     /// @brief Compile the execution Plan from the live mount table.
     ///
@@ -298,7 +298,7 @@ class Driver
     }
 
     /// @brief Whether `build()` has compiled every mounted component.
-    bool is_built() const
+    [[nodiscard]] bool is_built() const
     {
         return !plan_.slots.empty() && std::all_of(pending_.begin(), pending_.end(), [this](const auto& pb) {
             const auto phase = static_cast<std::size_t>(pb.phase);
@@ -308,10 +308,10 @@ class Driver
     }
 
     /// @brief Live mount table (survives `build()`).
-    const std::vector<detail::PendingBinding<Component>>& mounted() const { return pending_; }
+    [[nodiscard]] const std::vector<detail::PendingBinding<Component>>& mounted() const { return pending_; }
 
     /// @brief True if `id` is currently mounted (instance pointer, not name).
-    bool is_mounted(PluginIdentity id) const
+    [[nodiscard]] bool is_mounted(PluginIdentity id) const
     {
         for (const auto& pb : pending_)
         {
@@ -336,7 +336,7 @@ class Driver
     /// A measurement of the run, not system state. On CUDA it is complete
     /// once `run()` has returned (filled at the end-of-run retrieve).
     /// @return The rank-local profile (empty before the first run).
-    const Profile& profile() const;
+    [[nodiscard]] const Profile& profile() const;
 
     /// @brief Shut down Backend and release all resources.
     virtual void shutdown();
@@ -406,7 +406,7 @@ class Driver
     /// (criteria). Repeated bindings of one instance are not namesakes.
     /// @throws std::runtime_error if none / several instances match.
     template <typename Extra = std::vector<Component*>>
-    Component* mounted_named_(std::string_view name, const Extra& extra = {}) const
+    [[nodiscard]] Component* mounted_named_(std::string_view name, const Extra& extra = {}) const
     {
         Component* found = nullptr;
         std::string mounted;

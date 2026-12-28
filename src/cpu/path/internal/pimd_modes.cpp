@@ -23,7 +23,7 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass, double therma
     frequency_.resize(beads);
     std::mt19937_64 rng(seed);
     std::normal_distribution<double> normal;
-    const double root = std::sqrt(double(beads));
+    const double root = std::sqrt(static_cast<double>(beads));
     const double sigma_v = std::sqrt(thermal_energy / mass);
     const auto n = initial.nlocal();
     for (int j = 0; j < beads; ++j)
@@ -95,9 +95,9 @@ double PimdModes::basis(int bead, int mode, int beads_)
 {
     const int k = std::min(mode, beads_ - mode);
     if (k == 0)
-        return 1 / std::sqrt(double(beads_));
+        return 1 / std::sqrt(static_cast<double>(beads_));
     if (k == beads_ - k)
-        return (bead % 2 ? -1 : 1) / std::sqrt(double(beads_));
+        return (bead % 2 ? -1 : 1) / std::sqrt(static_cast<double>(beads_));
     const double angle = 2 * std::numbers::pi * k * bead / beads_;
     return std::sqrt(2.0 / beads_) * (mode == k ? std::cos(angle) : std::sin(angle));
 }

@@ -33,13 +33,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 namespace
@@ -77,14 +71,14 @@ std::complex<AccReal> structure_factor(const Vec3& g, const std::vector<Vec3>& p
 
 std::vector<Vec3> pos_to_bohr(const cpu::Frame& frame)
 {
-    AccReal a2b = AccReal(rounded_units::angstrom_to_bohr);
+    AccReal a2b = static_cast<AccReal>(rounded_units::angstrom_to_bohr);
     std::vector<Vec3> pos;
     const StorageReal* __restrict sp_x = frame.span(kAtom_x);
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
     const StorageReal* __restrict sp_z = frame.span(kAtom_z);
     for (size_t i = 0; i < frame.nlocal(); ++i)
-        pos.push_back({static_cast<AccReal>(sp_x[i]) * a2b, static_cast<AccReal>(sp_y[i]) * a2b,
-                       static_cast<AccReal>(sp_z[i]) * a2b});
+        pos.emplace_back(static_cast<AccReal>(sp_x[i]) * a2b, static_cast<AccReal>(sp_y[i]) * a2b,
+                         static_cast<AccReal>(sp_z[i]) * a2b);
     return pos;
 }
 
@@ -101,7 +95,7 @@ AccReal spherical_bessel(int l, AccReal x) { return std::pow(x, l) * regularized
 void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, const internal::NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega)
 {
-    if (!(omega > AccReal(0)) || !std::isfinite(omega))
+    if (!(omega > static_cast<AccReal>(0)) || !std::isfinite(omega))
         throw std::invalid_argument("KB projectors: cell volume must be finite and positive");
     int n_atoms = static_cast<int>(pos_bohr.size());
     int ng = gv.count();
@@ -121,9 +115,9 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
     std::vector<int> proj_l(n_proj);
     for (size_t ip = 0; ip < upf.kb.size(); ++ip)
     {
-        auto& kb = upf.kb[ip];
+        const auto& kb = upf.kb[ip];
         proj_l[ip] = kb.l;
-        fl_all[ip].resize(ng, AccReal(0));
+        fl_all[ip].resize(ng, static_cast<AccReal>(0));
         // Tabulate R_l=f_l/q^l, as the force/stress jets do, and restore q^l
         // analytically: both paths then share every interpolated value.
         RadialTable radial([&](AccReal radius) { return nc_projector_reduced_value(upf, ip, radius); });
@@ -145,7 +139,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
             const auto value = upf.d_ij[static_cast<std::size_t>(i) * n_proj + j];
             if (!std::isfinite(value) || value != upf.d_ij[static_cast<std::size_t>(j) * n_proj + i])
                 throw std::invalid_argument("KB projectors: D_ij must be finite and symmetric");
-            if (proj_l[i] != proj_l[j] && value != AccReal(0))
+            if (proj_l[i] != proj_l[j] && value != static_cast<AccReal>(0))
                 throw std::invalid_argument("KB projectors: D_ij couples different angular momenta");
         }
 
@@ -168,7 +162,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
         const auto [eigenvalues, eigenvectors] = xt::linalg::eigh(block);
         for (int k = 0; k < nl; ++k, ++ip_out)
         {
-            fl_trans[ip_out].assign(ng, AccReal(0));
+            fl_trans[ip_out].assign(ng, static_cast<AccReal>(0));
             for (int i = 0; i < nl; ++i)
                 for (int ig = 0; ig < ng; ++ig)
                     fl_trans[ip_out][ig] += eigenvectors(i, k) * fl_all[indices[i]][ig];
@@ -190,7 +184,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
             const int nm = n_m_for_l(l);
             auto& beta = out[ia][ip].beta_G;
             beta = xt::zeros<std::complex<AccReal>>({static_cast<std::size_t>(nm), ng_sz});
-            const AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(omega);
+            const AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(omega);
             const auto phase_l = minus_i_power(l);
             const std::complex<AccReal> im_l(phase_l.re, phase_l.im);
             std::array<AccReal, kMaxProjectorComponents> ylm{};
@@ -198,7 +192,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
             {
                 const AccReal fl = fl_trans[ip][ig];
                 out[ia][ip].f_G[ig] = fl;
-                if (fl == AccReal(0))
+                if (fl == static_cast<AccReal>(0))
                     continue;
                 const Vec3 q = gv.g[ig] + gv.kvec;
                 const AccReal phase = q[0] * pos_bohr[ia][0] + q[1] * pos_bohr[ia][1] + q[2] * pos_bohr[ia][2];
@@ -221,7 +215,7 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv, cons
                       int n_atoms, AccReal omega)
 {
     int ng = gv.count();
-    AccReal pref = AccReal(4.0 * M_PI) / std::sqrt(omega);
+    AccReal pref = static_cast<AccReal>(4.0 * M_PI) / std::sqrt(omega);
 
     std::vector<std::vector<AccReal>> chi_g_all(upf.nwfc);
     for (int iw = 0; iw < upf.nwfc; ++iw)
@@ -234,7 +228,7 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv, cons
             throw std::invalid_argument("Atomic wavefunction must match PP_R");
         std::vector<AccReal> integrand(r.size());
 
-        chi_g_all[iw].resize(ng, AccReal(0));
+        chi_g_all[iw].resize(ng, static_cast<AccReal>(0));
         RadialTable orbital([&](AccReal radius) {
             for (std::size_t ir = 0; ir < r.size(); ++ir)
                 integrand[ir] = chi_r[ir] * spherical_bessel(l, radius * r[ir]) * r[ir];
@@ -275,7 +269,7 @@ void setup_atomic_wfc(AtomicOrbitals& out, const internal::GVectorList& gv, cons
 std::vector<AccReal> nc_vloc_to_gspace(const internal::NcPotentialData& upf, const internal::GVectorList& gv,
                                        AccReal omega)
 {
-    std::vector<AccReal> vg(gv.count(), AccReal(0));
+    std::vector<AccReal> vg(gv.count(), static_cast<AccReal>(0));
     LocalFourierTable local(upf, omega, false);
     for (int ig = 0; ig < gv.count(); ++ig)
         vg[ig] = local(gv.g[ig].norm()).value;
@@ -366,10 +360,11 @@ static GVectorList strained_g_vectors(const GVectorList& reference, const cpu::B
     for (int ig = 0; ig < out.count(); ++ig)
     {
         for (int axis = 0; axis < 3; ++axis)
-            out.g[ig][axis] = recip(axis, 0) * AccReal(out.h[ig]) + recip(axis, 1) * AccReal(out.k[ig]) +
-                              recip(axis, 2) * AccReal(out.l[ig]);
+            out.g[ig][axis] = recip(axis, 0) * static_cast<AccReal>(out.h[ig]) +
+                              recip(axis, 1) * static_cast<AccReal>(out.k[ig]) +
+                              recip(axis, 2) * static_cast<AccReal>(out.l[ig]);
         const Vec3 q = out.g[ig] + kcart;
-        out.ekin[ig] = AccReal(.5) * q.norm_squared();
+        out.ekin[ig] = static_cast<AccReal>(.5) * q.norm_squared();
     }
     return out;
 }
@@ -401,12 +396,12 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
 {
     if (!std::isfinite(ecut_ry) || ecut_ry <= 0 || k_mesh < 1)
         throw std::invalid_argument("PW setup requires a positive cutoff and k-mesh");
-    int n_atoms = static_cast<int>(frame.nlocal());
+    int n_atoms = frame.nlocal();
     const cpu::Box& box_ang = frame.box;
     cpu::Box box_bohr;
-    box_bohr.set_cell(box_ang.cell() * AccReal(rounded_units::angstrom_to_bohr));
+    box_bohr.set_cell(box_ang.cell() * static_cast<AccReal>(rounded_units::angstrom_to_bohr));
 
-    AccReal ecut_ht = static_cast<AccReal>(ecut_ry) * AccReal(0.5);
+    AccReal ecut_ht = static_cast<AccReal>(ecut_ry) * static_cast<AccReal>(0.5);
     AccReal vol_bohr = box_bohr.volume();
     if (!std::isfinite(vol_bohr) || vol_bohr <= 0)
         throw std::invalid_argument("PW setup requires a finite positive cell volume");
@@ -437,8 +432,8 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
     const StorageReal* __restrict sp_z = frame.span(kAtom_z);
     for (int i = 0; i < n_atoms; ++i)
-        pos_ang.push_back(
-            {static_cast<AccReal>(sp_x[i]), static_cast<AccReal>(sp_y[i]), static_cast<AccReal>(sp_z[i])});
+        pos_ang.emplace_back(static_cast<AccReal>(sp_x[i]), static_cast<AccReal>(sp_y[i]),
+                             static_cast<AccReal>(sp_z[i]));
     // Ewald uses the same charges as V_loc: pseudopotential valence.
     internal::EwaldSummation ewald(pos_ang, out.ions.ionic_charges, box_ang);
     const AccReal ew_total = ewald.total_energy();
@@ -464,7 +459,7 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
     static_assert(std::numeric_limits<std::size_t>::max() / sizeof(std::complex<AccReal>) >= max_points);
     out.gv0 = reference
                   ? strained_g_vectors(reference->density_modes, box_bohr, Vec3::zeros())
-                  : internal::enumerate_g_vectors(box_bohr, AccReal(0.5) * ecutrho_ry, Vec3::zeros(),
+                  : internal::enumerate_g_vectors(box_bohr, static_cast<AccReal>(0.5) * ecutrho_ry, Vec3::zeros(),
                                                   fft_grid == std::array<int, 3>{} ? max_points / 27 : max_points);
     auto& gv0 = out.gv0;
     if (fft_grid != std::array<int, 3>{})
@@ -507,9 +502,9 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
     out.V_loc_G.assign(ng, {});
     ws.V_loc_G = out.V_loc_G;
     out.ions.core.prepare(gv0, out.ions.species, vol_bohr);
-    ws.mix_beta = AccReal(0.7);  // default mixing factor
-    ws.omega = vol_bohr;         // cell volume for real-space integration
-    ws.atom_pos_bohr = pos_bohr; // atom positions for local/nonlocal structure factors
+    ws.mix_beta = static_cast<AccReal>(0.7); // default mixing factor
+    ws.omega = vol_bohr;                     // cell volume for real-space integration
+    ws.atom_pos_bohr = pos_bohr;             // atom positions for local/nonlocal structure factors
 
     // Assemble local potential and starting density with the same phases.
     for (int ig = 0; ig < ws.n_g; ++ig)
@@ -528,14 +523,16 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
         const auto vg = nc_vloc_to_gspace(nc, gv0, vol_bohr);
         // Providers without an atomic pseudocharge seed a uniform share.
         if (nc.rho_atom.empty())
-            ws.rho_G[0] += AccReal(positions.size()) * nc.z_val / vol_bohr;
+            ws.rho_G[0] += static_cast<AccReal>(positions.size()) * nc.z_val / vol_bohr;
         std::vector<AccReal> integrand(nc.rho_atom.size());
         RadialTable density([&](AccReal radius) {
             // PP_RHOATOM stores 4πr²ρ(r), integrated against j₀(Gr).
             for (std::size_t ir = 0; ir < integrand.size(); ++ir)
             {
                 const AccReal gr = radius * nc.r[ir];
-                const AccReal j0 = gr < AccReal(1e-8) ? AccReal(1) - gr * gr / AccReal(6) : std::sin(gr) / gr;
+                const AccReal j0 = gr < static_cast<AccReal>(1e-8)
+                                       ? static_cast<AccReal>(1) - gr * gr / static_cast<AccReal>(6)
+                                       : std::sin(gr) / gr;
                 integrand[ir] = nc.rho_atom[ir] * j0;
             }
             return nc.integrate_radial(integrand) / vol_bohr;
@@ -551,15 +548,15 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
         }
     }
     const AccReal total_charge = ws.rho_G[0].real() * vol_bohr;
-    if (std::abs(total_charge) > AccReal(1e-16))
+    if (std::abs(total_charge) > static_cast<AccReal>(1e-16))
     {
-        const AccReal rescale = AccReal(n_elec) / total_charge;
+        const AccReal rescale = static_cast<AccReal>(n_elec) / total_charge;
         for (int ig = 0; ig < ws.n_g; ++ig)
             ws.rho_G[ig] *= rescale;
     }
     else
     {
-        ws.rho_G[0] = AccReal(n_elec) / vol_bohr;
+        ws.rho_G[0] = static_cast<AccReal>(n_elec) / vol_bohr;
     }
 
     ws.core_G = out.ions.core.density();
@@ -757,11 +754,12 @@ PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry, 
     if (kfrac.empty())
         throw std::invalid_argument("PW k-mesh: empty k-list");
     cpu::Box box_bohr;
-    box_bohr.set_cell(box.cell() * AccReal(rounded_units::angstrom_to_bohr));
+    box_bohr.set_cell(box.cell() * static_cast<AccReal>(rounded_units::angstrom_to_bohr));
     KPointGrid grid;
     grid.kpoints = kfrac;
-    grid.weights.assign(kfrac.size(), AccReal(1) / AccReal(kfrac.size()));
-    return assemble_k_mesh(ions, box_bohr, AccReal(ecut_ry) * AccReal(.5), std::move(grid), {});
+    grid.weights.assign(kfrac.size(), static_cast<AccReal>(1) / static_cast<AccReal>(kfrac.size()));
+    return assemble_k_mesh(ions, box_bohr, static_cast<AccReal>(ecut_ry) * static_cast<AccReal>(.5), std::move(grid),
+                           {});
 }
 
 void solve_pulay_coefficients(const AccReal* B, int m, AccReal* c_out)
@@ -834,7 +832,7 @@ void pulay_mix(xt::xarray<std::complex<AccReal>>& output, const xt::xarray<std::
             output = input + fraction * residual;
             return;
         }
-        std::vector<AccReal> B(depth * depth, AccReal(0));
+        std::vector<AccReal> B(depth * depth, static_cast<AccReal>(0));
         AccReal scale = 0;
         for (int i = 0; i < depth; ++i)
         {
@@ -850,10 +848,10 @@ void pulay_mix(xt::xarray<std::complex<AccReal>>& output, const xt::xarray<std::
         // A common Gram scale leaves the constrained minimum unchanged and
         // prevents the shared solver's absolute pivot guard from discarding
         // physically small density residuals near self-consistency.
-        if (scale > AccReal(0) && std::isfinite(scale))
+        if (scale > static_cast<AccReal>(0) && std::isfinite(scale))
             for (auto& value : B)
                 value /= scale;
-        std::vector<AccReal> coefficients(depth, AccReal(0));
+        std::vector<AccReal> coefficients(depth, static_cast<AccReal>(0));
         solve_pulay_coefficients(B.data(), depth, coefficients.data());
         AccReal sum = 0;
         bool valid = std::isfinite(scale);
@@ -862,7 +860,7 @@ void pulay_mix(xt::xarray<std::complex<AccReal>>& output, const xt::xarray<std::
             valid = valid && std::isfinite(value);
             sum += value;
         }
-        valid = valid && std::isfinite(sum) && std::abs(sum - AccReal(1)) < AccReal(1e-10);
+        valid = valid && std::isfinite(sum) && std::abs(sum - static_cast<AccReal>(1)) < static_cast<AccReal>(1e-10);
         if (valid)
         {
             xt::xarray<std::complex<AccReal>> mixed = xt::zeros<std::complex<AccReal>>({n});
@@ -890,7 +888,7 @@ PWEnergyTerms combine_energy_terms(AccReal e_band, AccReal e_h, AccReal e_xc_int
     t.e_xc_int = e_xc_int;
     t.e_loc = e_loc;
     // one-electron = Σ ε_i - ∫ρ V_H - ∫ρ V_xc
-    t.e_one = e_band - AccReal(2.0) * t.e_h - t.e_xc_int;
+    t.e_one = e_band - static_cast<AccReal>(2.0) * t.e_h - t.e_xc_int;
     // total = one-electron + Hartree + XC + Ewald
     t.total = t.e_one + t.e_h + e_xc + ew_total;
     return t;
@@ -907,7 +905,7 @@ PWEnergyTerms iteration_energy(const PWWorkspace& ws, AccReal e_band, AccReal ew
     for (int i = 0; i < ws.n_g; ++i)
     {
         std::complex<AccReal> rh = ws.rho_G[i];
-        e_h += AccReal(0.5) * std::real(std::conj(rh) * ws.V_H_G[i]);
+        e_h += static_cast<AccReal>(0.5) * std::real(std::conj(rh) * ws.V_H_G[i]);
         if (ws.nspin == 1)
             e_xc_int += std::real(std::conj(rh) * ws.V_xc_G[i]);
         e_loc += std::real(std::conj(rh) * ws.V_loc_G[i]);
@@ -931,7 +929,4 @@ void log_iteration_energy(const PWEnergyTerms& terms, const PWWorkspace& ws, Acc
               terms.total / rounded_units::rydberg_to_hartree);
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

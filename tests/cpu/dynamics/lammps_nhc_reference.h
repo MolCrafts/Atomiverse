@@ -40,7 +40,7 @@ struct LammpsNhc
         const double ke_target = tdof * kT;
         double kecurrent = 2.0 * kinetic;
         eta_dotdot[0] = (kecurrent - ke_target) / eta_mass[0];
-        double expfac;
+        double expfac = 0.0;
         for (int ich = mtchain - 1; ich > 0; ich--)
         {
             expfac = std::exp(-dt8 * eta_dot[ich + 1]);

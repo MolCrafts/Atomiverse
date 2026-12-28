@@ -12,23 +12,19 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Single quadrature grid point with position and weight.
 struct GridPoint
 {
-    double x, y, z;      ///< Position in Bohr.
-    double weight;       ///< Quadrature weight (includes radial, angular, and Becke partition).
-    int parent_atom;     ///< Index of the atom this point is centered on (the
-                         ///< atom whose atomic quadrature generated it). The
-                         ///< point rides rigidly with this atom; needed by the
-                         ///< XC grid-response nuclear gradient.
-    double volume = 0.0; ///< Signed radial/angular volume before Becke partition (Bohr^3).
+    double x{}, y{}, z{}; ///< Position in Bohr.
+    double weight{};      ///< Quadrature weight (includes radial, angular, and Becke partition).
+    int parent_atom{};    ///< Index of the atom this point is centered on (the
+                          ///< atom whose atomic quadrature generated it). The
+                          ///< point rides rigidly with this atom; needed by the
+                          ///< XC grid-response nuclear gradient.
+    double volume = 0.0;  ///< Signed radial/angular volume before Becke partition (Bohr^3).
 };
 
 /// @brief A single radial quadrature point.
@@ -181,6 +177,4 @@ double bragg_slater_radius(int Z);
 /// @return Vector of n radial points and weights.
 std::vector<RadialPoint> radial_grid_mura_knowles(int n, double R_bragg);
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

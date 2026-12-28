@@ -16,7 +16,7 @@ template <typename Base>
 class ProbeStub : public Base
 {
   public:
-    std::string name() const override { return "probe_stub"; }
+    [[nodiscard]] std::string name() const override { return "probe_stub"; }
     void launch(const ATV::cpu::LaunchContext& ctx) override { (void)ctx; }
 };
 

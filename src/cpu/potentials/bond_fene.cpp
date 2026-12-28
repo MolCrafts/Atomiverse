@@ -12,9 +12,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 BondFene::BondFene(std::vector<double> K, std::vector<double> R0) : K_(std::move(K)), R0_(std::move(R0))
@@ -153,5 +151,4 @@ void BondFene::compute(const LaunchContext& ctx)
 
 void BondFene::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

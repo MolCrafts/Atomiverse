@@ -31,9 +31,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 
-namespace atv_test
-{
-namespace minimize
+namespace atv_test::minimize
 {
 
 // ── Contract checks on a bare optimizer component ─────────────────────────
@@ -333,8 +331,8 @@ class CountingWell : public ATV::cpu::Potential
   public:
     explicit CountingWell(bool invariant) : invariant_(invariant) {}
     int trials = 0, committed = 0, initial = 0;
-    std::string name() const override { return "counting_well"; }
-    bool trial_invariant() const override { return invariant_; }
+    [[nodiscard]] std::string name() const override { return "counting_well"; }
+    [[nodiscard]] bool trial_invariant() const override { return invariant_; }
     void launch(const ATV::cpu::LaunchContext& ctx) override
     {
         using namespace ATV;
@@ -372,8 +370,8 @@ class CountingWell : public ATV::cpu::Potential
 class OpaqueHook : public ATV::cpu::Component
 {
   public:
-    std::string name() const override { return "opaque_hook"; }
-    void launch(const ATV::cpu::LaunchContext&) override {}
+    [[nodiscard]] std::string name() const override { return "opaque_hook"; }
+    void launch(const ATV::cpu::LaunchContext& /*ctx*/) override {}
 };
 
 /// @brief Two atoms displaced off the centres of the counting well.
@@ -461,5 +459,4 @@ ReuseRun expect_accepted_trial_forces_reused()
     return reuse;
 }
 
-} // namespace minimize
-} // namespace atv_test
+} // namespace atv_test::minimize

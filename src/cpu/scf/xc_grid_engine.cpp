@@ -15,11 +15,7 @@
 
 #include <omp.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace
@@ -349,6 +345,4 @@ XCGridResult evaluate_xc_batched(const MolecularGrid& grid, const std::vector<na
     return evaluate_xc_batched(aog, grid, P_alpha, P_beta, functional);
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

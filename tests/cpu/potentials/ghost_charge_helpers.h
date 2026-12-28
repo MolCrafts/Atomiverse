@@ -19,9 +19,7 @@
 
 #include "atomiverse/core/ghost_contract.h"
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 /// @brief `style.declare_ghosts()` reads the ghost `charge` column at
@@ -42,5 +40,4 @@ void expect_declares_ghost_charge_read_at_stable_freshness(const Style& style)
     EXPECT_EQ(c.find("charge")->freshness, Freshness::stable);
 }
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

@@ -56,12 +56,12 @@ class ReplicaExpansion
     virtual ~ReplicaExpansion() = default;
 
     /// @brief How many replicas this expansion produces. Known before expanding.
-    virtual int n_replicas() const = 0;
+    [[nodiscard]] virtual int n_replicas() const = 0;
 
     /// @brief Expand the single input Frame into `n_replicas()` replicas.
     /// @param initial The Frame handed to `Driver::run()`.
     /// @return Exactly `n_replicas()` replicas, each a full independent Frame.
-    virtual std::vector<Replica> expand(const cpu::Frame& initial) const = 0;
+    [[nodiscard]] virtual std::vector<Replica> expand(const cpu::Frame& initial) const = 0;
 
     /// @brief Fold the converged replicas back into the single output Frame.
     ///
@@ -95,8 +95,8 @@ class LinearInterpolation : public ReplicaExpansion
     ///        is nothing between the endpoints to relax, which is not a path calculation.
     LinearInterpolation(cpu::Frame final_state, int n_images);
 
-    int n_replicas() const override { return n_images_; }
-    std::vector<Replica> expand(const cpu::Frame& initial) const override;
+    [[nodiscard]] int n_replicas() const override { return n_images_; }
+    [[nodiscard]] std::vector<Replica> expand(const cpu::Frame& initial) const override;
 
     /// @brief Collapse to the highest-energy image — the saddle-point estimate.
     ///
@@ -129,8 +129,8 @@ class IdentityReplication : public ReplicaExpansion
     ///        cannot ask for 8 replicas and supply 7 temperatures.
     explicit IdentityReplication(std::vector<double> parameters);
 
-    int n_replicas() const override { return static_cast<int>(parameters_.size()); }
-    std::vector<Replica> expand(const cpu::Frame& initial) const override;
+    [[nodiscard]] int n_replicas() const override { return static_cast<int>(parameters_.size()); }
+    [[nodiscard]] std::vector<Replica> expand(const cpu::Frame& initial) const override;
 
     /// @brief Collapse to replica 0.
     ///

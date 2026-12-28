@@ -19,7 +19,7 @@ class GaussianEwald2D
     using Position = std::array<double, 3>;
     GaussianEwald2D(double lx, double ly, double alpha, double cutoff, double accuracy, double min_eta);
     // Width zero denotes a point. Only the point self term excludes the origin.
-    SlabPair pair(Position i, Position j, double ei, double ej, bool self) const;
+    [[nodiscard]] SlabPair pair(Position i, Position j, double ei, double ej, bool self) const;
 
   private:
     struct Mode

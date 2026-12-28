@@ -19,9 +19,7 @@
 #include "atomiverse/cpu/scf/internal/esp_integrals.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 internal::MkDirection internal::mk_direction(int k, int n)
@@ -228,7 +226,7 @@ std::vector<std::array<double, 3>> MKCharges::grid(const Frame& frame) const
             for (int k = 0; k < n; ++k)
             {
                 const auto dir = internal::mk_direction(k, n);
-                std::array<double, 3> p;
+                std::array<double, 3> p{};
                 dir.project(r, sites.pos_ang[a].data(), p.data());
                 bool keep = true;
                 for (int b = 0; b < natm && keep; ++b)
@@ -292,7 +290,7 @@ std::vector<std::array<double, 3>> ChelpgCharges::grid(const Frame& frame) const
         const double stop = hi[static_cast<std::size_t>(d)] + band_ang;
         for (int i = 0;; ++i)
         {
-            const double c = std::fma(double(i), spacing_ang, start);
+            const double c = std::fma(static_cast<double>(i), spacing_ang, start);
             if (c > stop + 1e-9)
                 break;
             axes[static_cast<std::size_t>(d)].push_back(c);
@@ -338,5 +336,4 @@ std::vector<double> ChelpgCharges::fit_potential(const std::vector<double>& V,
     return fit_supplied(V, grid_ang, frame, q_tot, potential_unit, grid_unit);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

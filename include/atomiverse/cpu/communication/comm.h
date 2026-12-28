@@ -14,9 +14,7 @@
 ///     DOI 10.1016/j.cpc.2021.108171
 #pragma once
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 struct LaunchContext;
@@ -79,5 +77,4 @@ class Comm
     virtual void set_ghost_cutoff(double cutoff) = 0;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

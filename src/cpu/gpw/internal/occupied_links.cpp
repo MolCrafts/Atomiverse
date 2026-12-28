@@ -16,7 +16,7 @@ namespace ATV::cpu::gpw::internal
 
 linalg::CplxMatrix occupied_columns(const linalg::CplxMatrix& orbitals, int n_occ)
 {
-    if (n_occ < 1 || orbitals.shape(1) < std::size_t(n_occ))
+    if (n_occ < 1 || orbitals.shape(1) < static_cast<std::size_t>(n_occ))
         throw std::invalid_argument("GPW: fewer Bloch orbitals than occupied bands at a k-point");
     return xt::view(orbitals, xt::all(), xt::range(0, n_occ));
 }

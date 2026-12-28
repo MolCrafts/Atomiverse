@@ -5,11 +5,8 @@
 #include <utility>
 
 #include "atomiverse/core/frame_schema.h"
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+
+namespace ATV::cpu::semiempirical
 {
 RM1::RM1(int charge_, int multiplicity_, int max_iter_, double density_tol_, double energy_tol_)
     : charge(charge_), multiplicity(multiplicity_), max_iter(max_iter_), density_tol(density_tol_),
@@ -117,6 +114,4 @@ const NDDOScfState& RM1::state() const
         throw std::runtime_error("RM1::state before build");
     return engine_->state();
 }
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

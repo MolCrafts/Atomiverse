@@ -13,7 +13,7 @@ using ATV::cpu::gpw::DiagonalizeStage;
 TEST(DiagonalizeStage, DefaultBindingsTargetDiagonalizePhase)
 {
     bool skip = false;
-    auto nop = []() {};
+    auto nop = [] {};
     DiagonalizeStage stage(nop, skip);
     const auto bindings = stage.default_bindings();
     ASSERT_EQ(bindings.size(), 1u);
@@ -24,7 +24,7 @@ TEST(DiagonalizeStage, DefaultBindingsTargetDiagonalizePhase)
 TEST(DiagonalizeStage, NameIsGpwDiagonalizeStage)
 {
     bool skip = false;
-    auto nop = []() {};
+    auto nop = [] {};
     DiagonalizeStage stage(nop, skip);
     EXPECT_EQ(stage.name(), "gpw_diagonalize_stage");
 }

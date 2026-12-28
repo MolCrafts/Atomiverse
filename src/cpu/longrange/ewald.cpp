@@ -21,9 +21,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 KSpaceEwald::KSpaceEwald(double alpha, double accuracy) : sum_(alpha, accuracy) {}
@@ -248,7 +246,7 @@ void KSpaceEwald::add_curvature(const LaunchContext& ctx, const CurvatureRows& r
                        ti_.data(), rows.hx, rows.hy, rows.hz, rows.lap, rows.gx, rows.gy, rows.gz);
 }
 
-void KSpaceEwald::destroy(const DestroyContext&)
+void KSpaceEwald::destroy(const DestroyContext& /*ctx*/)
 {
     sum_.clear();
     phases_ = longrange::EwaldPhases{};
@@ -268,5 +266,4 @@ std::size_t KSpaceEwald::memory_bytes() const
            (sr_.capacity() + si_.capacity() + tr_.capacity() + ti_.capacity()) * sizeof(double);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -32,11 +32,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Cache of resolved bonded tuples (flat int array, fixed stride).
@@ -59,7 +55,7 @@ struct BondedTupleCache
 
     /// @brief True when the cache must be rebuilt before use.
     /// @param ctx Launch context (reads `dd` generation counters).
-    bool stale(const cpu::LaunchContext& ctx) const
+    [[nodiscard]] bool stale(const cpu::LaunchContext& ctx) const
     {
         return !built_ || frame_ != &ctx.frame || row_revision_ != ctx.frame.row_revision() ||
                block_generation_ != ctx.frame.block("atoms").generation();
@@ -118,6 +114,4 @@ struct BondedTupleCache
     bool built_ = false;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

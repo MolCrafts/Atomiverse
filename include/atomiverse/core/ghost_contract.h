@@ -201,16 +201,16 @@ class GhostContract
 
     /// @brief Declared fields, in declaration order.
     /// @return The folded union.
-    const std::vector<GhostField>& fields() const noexcept { return fields_; }
+    [[nodiscard]] const std::vector<GhostField>& fields() const noexcept { return fields_; }
 
     /// @brief Contradictions found while folding.
     /// @return One entry per disagreement.
-    const std::vector<SchemaError>& conflicts() const noexcept { return conflicts_; }
+    [[nodiscard]] const std::vector<SchemaError>& conflicts() const noexcept { return conflicts_; }
 
     /// @brief The declaration for `name`, or null.
     /// @param name Column key.
     /// @return Pointer into the field list; invalidated by further declares.
-    const GhostField* find(std::string_view name) const
+    [[nodiscard]] const GhostField* find(std::string_view name) const
     {
         auto it = std::find_if(fields_.begin(), fields_.end(), [&](const GhostField& f) { return f.name == name; });
         return it == fields_.end() ? nullptr : &*it;
@@ -219,16 +219,16 @@ class GhostContract
     /// @brief Whether the contract carries `name`.
     /// @param name Column key.
     /// @return True when some component declared it.
-    bool contains(std::string_view name) const { return find(name) != nullptr; }
+    [[nodiscard]] bool contains(std::string_view name) const { return find(name) != nullptr; }
 
     /// @brief Number of declared fields.
-    std::size_t size() const noexcept { return fields_.size(); }
+    [[nodiscard]] std::size_t size() const noexcept { return fields_.size(); }
     /// @brief Whether nothing has been declared.
-    bool empty() const noexcept { return fields_.empty(); }
+    [[nodiscard]] bool empty() const noexcept { return fields_.empty(); }
     /// @brief Iteration over the folded union.
-    auto begin() const noexcept { return fields_.begin(); }
+    [[nodiscard]] auto begin() const noexcept { return fields_.begin(); }
     /// @brief Iteration over the folded union.
-    auto end() const noexcept { return fields_.end(); }
+    [[nodiscard]] auto end() const noexcept { return fields_.end(); }
 
     /// @brief Drop everything, keeping heap capacity.
     void clear() noexcept

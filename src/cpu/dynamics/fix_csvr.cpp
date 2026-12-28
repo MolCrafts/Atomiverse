@@ -22,11 +22,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 namespace
@@ -241,6 +237,4 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx)
     f.meta.get(kConserved) = f.meta.get(kEnergy) + ke_all_after + f.meta.get(kThermostatEnergy);
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

@@ -14,11 +14,7 @@
 #include "atomiverse/cpu/replica/replica_expansion.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace path
+namespace ATV::cpu::path
 {
 
 /// @brief Hamiltonian REMD: outer exchange loop + per-replica MD programs.
@@ -97,9 +93,9 @@ class HRemd
     void run(cpu::Frame& frame, int n_exchanges);
 
     /// @return Cumulative number of attempted pair exchanges.
-    int exchange_attempts() const { return attempts_; }
+    [[nodiscard]] int exchange_attempts() const { return attempts_; }
     /// @return Cumulative number of accepted pair exchanges.
-    int exchange_accepts() const { return accepts_; }
+    [[nodiscard]] int exchange_accepts() const { return accepts_; }
 
   private:
     void ensure_built_(cpu::Frame& frame);
@@ -118,6 +114,4 @@ class HRemd
     int accepts_ = 0;
 };
 
-} // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::path

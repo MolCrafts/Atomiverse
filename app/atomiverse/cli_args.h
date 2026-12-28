@@ -6,9 +6,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace app
+namespace ATV::app
 {
 
 /// @brief Parsed argv for the native / launcher binary.
@@ -88,5 +86,4 @@ inline const char* cli_help()
            "Units are always eV, Å, fs, amu.\n";
 }
 
-} // namespace app
-} // namespace ATV
+} // namespace ATV::app

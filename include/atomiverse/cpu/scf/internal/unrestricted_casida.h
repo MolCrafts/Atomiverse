@@ -17,7 +17,7 @@ struct UnrestrictedCasida
         HartreeFock
     };
     UnrestrictedCasida(const SlaterDeterminant& det, const IntegralView& pack, int n_states, Kernel kernel);
-    TDHFPack::Roots tda() const;
+    [[nodiscard]] TDHFPack::Roots tda() const;
     static RealMatrix transition_dipoles(const TDHFPack::Roots& roots, const RealMatrix& position);
 
     RealMatrix A;

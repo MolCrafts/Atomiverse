@@ -20,11 +20,7 @@
 
 #include <omp.h>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -40,7 +36,7 @@ struct GInfo
 
 GInfo make_ginfo(const UniformGrid& grid)
 {
-    GInfo g;
+    GInfo g{};
     g.n0 = grid.n[0];
     g.n1 = grid.n[1];
     g.n2 = grid.n[2];
@@ -170,6 +166,4 @@ std::vector<double> divergence(const UniformGrid& grid, const std::array<std::ve
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

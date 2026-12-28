@@ -18,9 +18,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 void publish_global_dof(Context& ctx, const Frame& frame, int n_constraints)
@@ -79,5 +77,4 @@ void publish_constraints_by_type(Context& ctx, std::vector<BigInt>& tallies, boo
     ctx.md.constraints_by_type_known = known;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

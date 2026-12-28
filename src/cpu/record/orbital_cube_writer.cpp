@@ -7,11 +7,7 @@
 
 #include "atomiverse/cpu/scf/basis_eval.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace recorder
+namespace ATV::cpu::recorder
 {
 
 OrbitalCubeWriter::OrbitalCubeWriter(scf::MeanFieldOutputs handle, std::string filename, int mo_index, OrbitalSpin spin,
@@ -130,6 +126,4 @@ void OrbitalCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
     ++n_writes_;
 }
 
-} // namespace recorder
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::recorder

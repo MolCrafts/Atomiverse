@@ -21,17 +21,17 @@ class FixWallReflect final : public Component
 
     /// @brief Identify this component.
     /// @return Component name.
-    std::string name() const override { return "fix_wall_reflect"; }
+    [[nodiscard]] std::string name() const override { return "fix_wall_reflect"; }
     /// @brief Cartesian normal.
     /// @return Axis index (0, 1 or 2).
-    int axis() const noexcept { return axis_; }
+    [[nodiscard]] int axis() const noexcept { return axis_; }
 
     /// @brief Account for the reflection as a fix.
     /// @return Modify profile category.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
     /// @brief Schedule before neighbor and force processing.
     /// @return MD post-integrate binding.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_integrate, 0)};
     }

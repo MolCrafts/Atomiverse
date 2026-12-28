@@ -24,22 +24,22 @@ class FixSetForce final : public Component
 
     /// @brief Read the last selected total before replacement.
     /// @return Incoming x, y and z force sums in run units.
-    std::array<double, 3> original_force() const { return original_; }
+    [[nodiscard]] std::array<double, 3> original_force() const { return original_; }
     /// @brief Identify the component.
     /// @return Component name.
-    std::string name() const override { return "fix_setforce"; }
+    [[nodiscard]] std::string name() const override { return "fix_setforce"; }
 
     /// @brief Account for time spent replacing forces.
     /// @return Modify category.
-    ProfileCategory profile_category() const override { return ProfileCategory::modify; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::modify; }
 
     /// @brief Advertise the force contribution.
     /// @return Always true.
-    bool provides_force() const override { return true; }
+    [[nodiscard]] bool provides_force() const override { return true; }
 
     /// @brief Replace forces after force evaluation.
     /// @return MD phase and order.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::post_force, +105)};
     }

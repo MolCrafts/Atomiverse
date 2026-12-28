@@ -11,13 +11,7 @@
 
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 Dftb3Scc::Dftb3Scc(std::vector<double> hubbard_u, std::vector<double> hubbard_derivative, std::vector<double> distance)
@@ -270,7 +264,4 @@ std::vector<double> Dftb3Scc::potential(const std::vector<double>& dq) const
     return v;
 }
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

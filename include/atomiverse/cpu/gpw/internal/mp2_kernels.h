@@ -20,13 +20,7 @@
 #include "atomiverse/cpu/gpw/internal/kpoints.h"   // KpointBasisGrid, CplxMatrix
 #include "atomiverse/cpu/linalg/matrix.h"          // RealMatrix, CplxMatrix
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
-{
-namespace internal
+namespace ATV::cpu::gpw::internal
 {
 
 using Cplx = std::complex<double>;
@@ -422,7 +416,4 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::v
                                std::vector<std::vector<double>>& sigma_x_k,
                                std::vector<std::vector<double>>& vxc_diag_k, bool& all_converged);
 
-} // namespace internal
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw::internal

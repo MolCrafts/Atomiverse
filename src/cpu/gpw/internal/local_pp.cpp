@@ -8,11 +8,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 using internal::GpwAtom;
@@ -151,6 +147,4 @@ void internal::add_ionic_grid_forces(const UniformGrid& grid, const std::vector<
     }
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

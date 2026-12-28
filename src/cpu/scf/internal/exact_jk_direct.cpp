@@ -29,7 +29,7 @@ struct MatrixView
 {
     T* data;
     int stride;
-    T* at(int i, int j, int m) const { return data + (i * stride + j) * m; }
+    [[nodiscard]] T* at(int i, int j, int m) const { return data + (i * stride + j) * m; }
 };
 using TileView = MatrixView<double>;
 using DensityView = MatrixView<const double>;
@@ -206,7 +206,7 @@ void digest_shell(const double* eri, const std::array<int, 4>& dim, const std::a
 void ExactJK::Tiles::configure(int blocks, int m, std::size_t max_area)
 {
     channels = m;
-    offsets.assign(std::size_t(blocks) * blocks, -1);
+    offsets.assign(static_cast<std::size_t>(blocks) * blocks, -1);
     keys.clear();
     keys.reserve(tile_limit);
     used = 0;
@@ -227,7 +227,7 @@ void ExactJK::Tiles::flush(std::vector<double>& output, const std::vector<int>& 
             for (int i = ao[x]; i < ao[x + 1]; ++i)
                 for (int j = ao[y]; j < ao[y + 1]; ++j)
                     for (int t = 0; t < channels; ++t)
-                        output[(std::size_t(i) + std::size_t(j) * n) * channels + t] +=
+                        output[(static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * n) * channels + t] +=
                             tile[((i - ao[x]) * width + j - ao[y]) * channels + t];
             offsets[key] = -1;
         }
@@ -256,7 +256,7 @@ void ExactJK::Tiles::locate(std::span<const int> needed, std::vector<double>& ou
         if (offsets[key] < 0)
         {
             const int x = key / nb, y = key % nb;
-            const auto size = std::size_t(ao[x + 1] - ao[x]) * (ao[y + 1] - ao[y]) * channels;
+            const auto size = static_cast<std::size_t>(ao[x + 1] - ao[x]) * (ao[y + 1] - ao[y]) * channels;
             offsets[key] = static_cast<int>(used);
             std::fill_n(data.data() + used, size, 0.);
             used += size;
@@ -285,7 +285,7 @@ void ExactJK::prepare_direct(double available_bytes)
     shell_block_.resize(ns);
     for (int b = 0; b < nb; ++b)
         std::fill(shell_block_.begin() + block_shells[b], shell_block_.begin() + block_shells[b + 1], b);
-    density_offsets_.resize(std::size_t(ns) * ns);
+    density_offsets_.resize(static_cast<std::size_t>(ns) * ns);
     std::size_t offset = 0;
     for (int a = 0; a < ns; ++a)
         for (int b = 0; b < ns; ++b)
@@ -370,8 +370,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     auto start = LogClock::now();
     // Both orientations are bounded, even for signed/nonsymmetric densities.
     const auto bounds = [&](const auto& densities, auto& shell, auto& block, bool exchange) {
-        shell.assign(std::size_t(ns) * ns, 0.);
-        block.assign(std::size_t(nb) * nb, 0.);
+        shell.assign(static_cast<std::size_t>(ns) * ns, 0.);
+        block.assign(static_cast<std::size_t>(nb) * nb, 0.);
         for (int a = 0; a < ns; ++a)
             for (int b = 0; b <= a; ++b)
             {
@@ -398,7 +398,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     start = LogClock::now();
     const auto pack = [&](const auto& densities, auto& output, bool exchange) {
         const int m = densities.size();
-        output.resize(std::size_t(n_) * n_ * m);
+        output.resize(static_cast<std::size_t>(n_) * n_ * m);
         for (int a = 0; a < ns; ++a)
             for (int b = 0; b < ns; ++b)
             {
@@ -452,13 +452,13 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         shell_dim = std::max(shell_dim, shell.n_cart);
     for (auto& w : workers_)
     {
-        w.j.configure(nb, mj, std::size_t(largest) * largest);
-        w.k.configure(nb, mk, std::size_t(largest) * largest);
-        w.integral.resize(std::size_t(shell_dim) * shell_dim * shell_dim * shell_dim);
-        w.coulomb.resize(std::size_t(shell_dim) * shell_dim);
+        w.j.configure(nb, mj, static_cast<std::size_t>(largest) * largest);
+        w.k.configure(nb, mk, static_cast<std::size_t>(largest) * largest);
+        w.integral.resize(static_cast<std::size_t>(shell_dim) * shell_dim * shell_dim * shell_dim);
+        w.coulomb.resize(static_cast<std::size_t>(shell_dim) * shell_dim);
     }
-    direct_j_.assign(std::size_t(n_) * n_ * mj, 0.);
-    direct_k_.assign(std::size_t(n_) * n_ * mk, 0.);
+    direct_j_.assign(static_cast<std::size_t>(n_) * n_ * mj, 0.);
+    direct_k_.assign(static_cast<std::size_t>(n_) * n_ * mk, 0.);
     const auto& products = direct_products_->pairs;
     std::vector<Profile> statistics(profile ? nt : 0);
     if (profile)
@@ -632,8 +632,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         }
     const auto emit = [&](auto& data, int m, int t, RealMatrix* output) {
         const auto reduction_start = LogClock::now();
-        RealMatrix matrix = RealMatrix::from_shape({std::size_t(n_), std::size_t(n_)});
-        const std::size_t nn = std::size_t(n_) * n_;
+        RealMatrix matrix = RealMatrix::from_shape({static_cast<std::size_t>(n_), static_cast<std::size_t>(n_)});
+        const std::size_t nn = static_cast<std::size_t>(n_) * n_;
         for (std::size_t i = 0; i < nn; ++i)
             matrix.data()[i] = data[i * m + t];
 #ifdef ATV_HAS_MPI

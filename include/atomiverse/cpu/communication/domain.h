@@ -36,9 +36,7 @@ namespace cpu
 class Frame;
 class Box;
 
-namespace md
-{
-namespace mpi
+namespace md::mpi
 {
 
 /// @brief MD spatial domain decomposition state for a single rank.
@@ -297,7 +295,7 @@ struct DomainDecomposition
 #endif
 };
 
-} // namespace mpi
-} // namespace md
+} // namespace md::mpi
+
 } // namespace cpu
 } // namespace ATV

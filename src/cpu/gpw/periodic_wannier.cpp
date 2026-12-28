@@ -23,11 +23,7 @@
 
 #include <xtensor/generators/xbuilder.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 namespace
@@ -335,6 +331,4 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     return out;
 }
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

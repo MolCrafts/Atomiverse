@@ -40,11 +40,7 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/record/profile_report.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief CPU MD simulation driver.
@@ -319,7 +315,7 @@ class MD : public Driver<ATV::md::Phase>
     {
         using Base = ATV::Driver<ATV::md::Phase, cpu::device_tag>;
         if (!this->backend_)
-            this->backend_ = std::make_unique<typename Base::BackendT>();
+            this->backend_ = std::make_unique<Base::BackendT>();
         this->backend_->adopt_dd(std::move(dd));
     }
 
@@ -399,6 +395,4 @@ class MD : public Driver<ATV::md::Phase>
     std::optional<ATV::md::Respa> respa_;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

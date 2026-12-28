@@ -13,11 +13,7 @@
 #include "atomiverse/cpu/semiempirical/nddo_overlap.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 namespace
@@ -499,6 +495,4 @@ NDDOHCoreResult NDDOHCoreBuilder::build_one_center(const NDDOSystem& system) con
     return result;
 }
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

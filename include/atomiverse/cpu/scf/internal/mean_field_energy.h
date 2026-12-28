@@ -19,13 +19,7 @@
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 /// @brief The decomposed mean-field energy at one density.
@@ -70,7 +64,4 @@ MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const 
                                              double e_exact_exchange, double v_nuc, double e_solvent,
                                              double e_pcm_fock_half);
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

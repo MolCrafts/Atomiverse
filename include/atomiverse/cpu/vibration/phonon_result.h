@@ -6,11 +6,7 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Finite-displacement phonon result at the supercell Γ point.
@@ -46,6 +42,4 @@ struct PhononResult
     std::string hessian_units = "eV/Angstrom^2";
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

@@ -130,9 +130,9 @@ void BondMorse::launch(const LaunchContext& ctx)
                     const auto* bond = tuples + 3 * (t + k);
                     const int i = bond[0], j = bond[1];
                     const auto& p = coeffs_[bond[2]];
-                    dx[k] = double(x[i]) - x[j];
-                    dy[k] = double(y[i]) - y[j];
-                    dz[k] = double(z[i]) - z[j];
+                    dx[k] = static_cast<double>(x[i]) - x[j];
+                    dy[k] = static_cast<double>(y[i]) - y[j];
+                    dz[k] = static_cast<double>(z[i]) - z[j];
                     f.box.min_image(dx[k], dy[k], dz[k]);
                     depth[k] = p.depth;
                     alpha[k] = p.alpha;
@@ -176,5 +176,5 @@ void BondMorse::launch(const LaunchContext& ctx)
         forces.virial().flush_to(f.meta.get(kStress));
 }
 
-void BondMorse::destroy(const DestroyContext&) { cache_.clear(); }
+void BondMorse::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 } // namespace ATV::cpu

@@ -31,9 +31,9 @@ class TrialEvent final : public cpu::mc::Event
   public:
     bool fail = false;
 
-    void rates(const cpu::Frame&, std::vector<double>& out) override { out.push_back(1.0); }
+    void rates(const cpu::Frame& /*frame*/, std::vector<double>& out) override { out.push_back(1.0); }
 
-    cpu::mc::EventResult apply(cpu::Frame& frame, std::size_t, cpu::mc::Transaction& transaction) override
+    cpu::mc::EventResult apply(cpu::Frame& frame, std::size_t /*index*/, cpu::mc::Transaction& transaction) override
     {
         transaction.record_touch(frame, 0);
         frame.span(kAtom_x)[0] = 2.0;
@@ -52,7 +52,8 @@ class FixedSolver final : public cpu::mc::EventSelector
     int calls = 0;
 
   protected:
-    cpu::mc::KineticDraw draw_event(std::span<const double>, double, std::mt19937_64&) override
+    cpu::mc::KineticDraw draw_event(std::span<const double> /*rates*/, double /*total_rate*/,
+                                    std::mt19937_64& /*rng*/) override
     {
         ++calls;
         return {0, 2.0};

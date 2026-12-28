@@ -79,9 +79,7 @@
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 #ifdef ATV_HAS_MOLPY
@@ -213,9 +211,8 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
 
     void validate_components() const override
     {
-        ATV::evaluate::internal::require_output(this->scan_pending_infra_(), this->throw_missing);
+        ATV::evaluate::internal::require_output(this->scan_pending_infra_(), ATV::cpu::Evaluate::throw_missing);
     }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

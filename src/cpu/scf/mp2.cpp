@@ -24,11 +24,7 @@
 #include <xtensor/containers/xtensor.hpp>
 #include <xtensor/views/xview.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 namespace
@@ -161,8 +157,8 @@ struct SpinBlock
 {
     Matrix occ, vir;
     const xt::xtensor<double, 1>& eps;
-    bool same_spin() const { return occ.shape(1) >= 2 && vir.shape(1) >= 2; }
-    bool active() const { return occ.size() && vir.size(); }
+    [[nodiscard]] bool same_spin() const { return occ.shape(1) >= 2 && vir.shape(1) >= 2; }
+    [[nodiscard]] bool active() const { return occ.size() && vir.size(); }
 };
 
 struct Channel
@@ -714,8 +710,8 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
     const RealVector& eps = det.orbital_energies(Spin::alpha);
     // All denominators lie between these two extremes, even for unsorted
     // orbitals. Reject NaNs explicitly before entering parallel regions.
-    const auto first = eps.begin() + n_frozen;
-    const auto virt = eps.begin() + n_occ;
+    const auto* const first = eps.begin() + n_frozen;
+    const auto* const virt = eps.begin() + n_occ;
     if (!std::all_of(first, eps.end(), [](double e) { return std::isfinite(e); }))
         throw std::invalid_argument("ri_mp2_energy: nonfinite orbital energy");
     const auto [omin, omax] = std::minmax_element(first, virt);
@@ -727,12 +723,12 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
     if (ints.spherical())
         C = xt::linalg::dot(ints.c2s, C);
     const int n = static_cast<int>(C.shape(0));
-    const auto nn = std::size_t(n) * n;
+    const auto nn = static_cast<std::size_t>(n) * n;
     if (B.shape(0) != nn || nq == 0)
         throw std::invalid_argument("ri_mp2_energy: invalid fitted AO dimensions");
 
     using linalg::internal::gemm;
-    const auto ov = std::size_t(no) * nv;
+    const auto ov = static_cast<std::size_t>(no) * nv;
     std::vector<double> x(ov * nq);
     double e_os = 0, e_ss = 0;
 #pragma omp parallel reduction(+ : e_os, e_ss)
@@ -740,8 +736,8 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
         // Each symmetric B_P is contiguous. Transform the smaller occupied
         // side first, then multiply all columns in a panel by Cv^T together.
         constexpr int panel = 32;
-        std::vector<double> half(std::size_t(n) * no * panel);
-        std::vector<double> work(std::max(ov * panel, std::size_t(nv) * nv));
+        std::vector<double> half(static_cast<std::size_t>(n) * no * panel);
+        std::vector<double> work(std::max(ov * panel, static_cast<std::size_t>(nv) * nv));
 #pragma omp for schedule(static)
         for (int p = 0; p < nq; p += panel)
         {
@@ -749,15 +745,16 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
             // As in DensityFitting::k_signed_, view the panel as
             // n × (n count). Its transpose times Co gives [AO,P,i].
             gemm('T', 'N', n * count, no, n, 1.0, B.data() + p * nn, n, C.data(), n, 0.0, half.data(), n * count);
-            gemm('T', 'N', nv, no * count, n, 1.0, C.data() + std::size_t(n) * no, n, half.data(), n, 0.0, work.data(),
-                 nv);
+            gemm('T', 'N', nv, no * count, n, 1.0, C.data() + static_cast<std::size_t>(n) * no, n, half.data(), n, 0.0,
+                 work.data(), nv);
             for (int i = 0; i < no; ++i)
                 for (int a = 0; a < nv; ++a)
                     for (int k = 0; k < count; ++k)
-                        x[(std::size_t(i) * nv + a) * nq + p + k] = work[(std::size_t(i) * count + k) * nv + a];
+                        x[(static_cast<std::size_t>(i) * nv + a) * nq + p + k] =
+                            work[(static_cast<std::size_t>(i) * count + k) * nv + a];
         }
         // G_ji = G_ij^T. Both spin sums are invariant under a,b exchange.
-        const auto stride = std::size_t(nv) * nq;
+        const auto stride = static_cast<std::size_t>(nv) * nq;
 #pragma omp for schedule(dynamic)
         for (int i = 0; i < no; ++i)
         {
@@ -770,10 +767,10 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
                 for (int b = 0; b < nv; ++b)
                     for (int a = 0; a < nv; ++a)
                     {
-                        const double g = work[std::size_t(b) * nv + a];
+                        const double g = work[static_cast<std::size_t>(b) * nv + a];
                         const double t = weight * g / (eij - virt[a] - virt[b]);
                         e_os += t * g;
-                        e_ss += t * (g - work[std::size_t(a) * nv + b]);
+                        e_ss += t * (g - work[static_cast<std::size_t>(a) * nv + b]);
                     }
             }
         }
@@ -782,6 +779,4 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
     return {e_corr, e_scf_ha + e_corr, /*ri=*/true, n_frozen, e_os, e_ss};
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

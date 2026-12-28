@@ -15,9 +15,7 @@
 #include "atomiverse/cpu/potentials/eam_potential.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Embedded-atom-method force style (single element, analytic Sutton-Chen).
@@ -48,14 +46,14 @@ class EAM : public cpu::Potential, public cpu::NeighborConsumer, private cpu::Fo
     ///        pair term is continuous there.
     EAM(EAMPotential potential, double cutoff);
 
-    std::string name() const override { return "eam"; }
+    [[nodiscard]] std::string name() const override { return "eam"; }
     /* role via Potential/kind base */
 
     /// @brief Cutoff the neighbor list must cover [Angstrom].
-    AccReal neighbor_cutoff() const override { return cutoff_; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return cutoff_; }
 
-    NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Half; }
-    const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Half; }
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return this; }
 
     void build(const cpu::BuildContext& ctx) override;
     void launch(const cpu::LaunchContext& ctx) override;
@@ -63,7 +61,7 @@ class EAM : public cpu::Potential, public cpu::NeighborConsumer, private cpu::Fo
 
     /// @brief Resident heap bytes (the per-atom density + embedding-derivative
     /// arrays). Classified under "Pair" by the driver memory summary.
-    std::size_t memory_bytes() const override
+    [[nodiscard]] std::size_t memory_bytes() const override
     {
         std::size_t bytes = (rho_.capacity() + dF_.capacity()) * sizeof(double);
         for (const auto& density : rho_threads_)
@@ -72,10 +70,10 @@ class EAM : public cpu::Potential, public cpu::NeighborConsumer, private cpu::Fo
     }
 
   private:
-    int comm_forward() const override { return 1; }
+    [[nodiscard]] int comm_forward() const override { return 1; }
     int pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc) override;
     void unpack_forward_comm(int n, int first, const double* buf) override;
-    int comm_reverse() const override { return 1; }
+    [[nodiscard]] int comm_reverse() const override { return 1; }
     int pack_reverse_comm(int n, int first, double* buf) override;
     void unpack_reverse_comm(int n, const int* list, const double* buf) override;
 
@@ -90,5 +88,4 @@ class EAM : public cpu::Potential, public cpu::NeighborConsumer, private cpu::Fo
     std::vector<std::vector<double>> rho_threads_;
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

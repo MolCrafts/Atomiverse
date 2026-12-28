@@ -8,9 +8,7 @@
 
 #include "atomiverse/cpu/path/internal/static_forces.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 namespace vib
 {
@@ -126,7 +124,7 @@ class Irc : private internal::StaticForces
     class Path;
     void install_defaults() override;
     const Result& result_() const;
-    void image_(const Branch&, BigInt, cpu::Frame&) const;
+    void image_(const Branch& /*branch*/, BigInt /*i*/, cpu::Frame& /*out*/) const;
 
     double step_, f_tol_, kick_;
     BigInt max_steps_;
@@ -134,5 +132,4 @@ class Irc : private internal::StaticForces
 };
 
 } // namespace path
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

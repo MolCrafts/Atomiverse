@@ -11,9 +11,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief True multi-rank spatial decomposition (not "MPI linked, 1 rank").
@@ -40,5 +38,4 @@ inline int owned_count(const cpu::BuildContext& ctx) { return ctx.frame.nlocal()
 /// `owned_count` only.
 inline int force_count(const cpu::LaunchContext& ctx) { return ctx.frame.n_total(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

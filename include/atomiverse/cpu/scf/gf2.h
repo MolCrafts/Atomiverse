@@ -15,11 +15,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief One-shot GF2 quasiparticle spectrum of a closed-shell RHF reference.
@@ -82,12 +78,10 @@ class GF2
     /// @throws std::runtime_error when called before `mf.calc_energy` or on a
     ///         non-restricted reference.
     /// @throws std::invalid_argument when n_occ = 0 or n_virt = 0.
-    GF2Result run() const;
+    [[nodiscard]] GF2Result run() const;
 
   private:
     const Method* mf_ = nullptr;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

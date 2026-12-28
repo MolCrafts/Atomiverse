@@ -11,11 +11,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
+namespace ATV::cpu::pw
 {
 
 /// @brief Effective-potential build stage for the plane-wave Driver loop.
@@ -34,11 +30,11 @@ class VeffStage : public cpu::Component
 
     /// @brief Component name.
     /// @return `"pw_veff_stage"`.
-    std::string name() const override { return "pw_veff_stage"; }
+    [[nodiscard]] std::string name() const override { return "pw_veff_stage"; }
 
     /// @brief Default binding: `pw::Phase::veff` @ 0.
     /// @return Single binding vector.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::pw::Phase::veff, 0)};
     }
@@ -56,6 +52,4 @@ class VeffStage : public cpu::Component
     StepFn step_;
 };
 
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw

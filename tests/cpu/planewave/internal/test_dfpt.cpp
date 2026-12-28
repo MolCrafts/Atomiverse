@@ -98,7 +98,7 @@ TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale)
     for (int i = 0; i < ng; ++i)
         rhs[i] -= eigenvalue * expected[i];
     project(rhs);
-    for (AccReal scale : {AccReal(1), AccReal(1e9), AccReal(1e-35)})
+    for (AccReal scale : {static_cast<AccReal>(1), static_cast<AccReal>(1e9), static_cast<AccReal>(1e-35)})
     {
         SCOPED_TRACE(::testing::Message() << "scale=" << scale);
         const auto d = potential(scale, true);
@@ -133,8 +133,8 @@ TEST(Dfpt, EwaldDynamicalMatrixDifferentiatesTheSamePrecisionForce)
     const std::vector<Vec3> pos{{.2, .3, .4}, {1.5, .2, -.1}};
     const std::vector<AccReal> charges{1, -.7};
     const auto hessian = ewald_dynamical_matrix(pos, charges, box);
-    constexpr AccReal step = AccReal(1e-4); // Angstrom.
-    constexpr AccReal a2b = AccReal(1.8897259886);
+    constexpr AccReal step = static_cast<AccReal>(1e-4); // Angstrom.
+    constexpr AccReal a2b = static_cast<AccReal>(1.8897259886);
     auto plus = pos, minus = pos;
     plus[1][0] += step;
     minus[1][0] -= step;
@@ -143,7 +143,7 @@ TEST(Dfpt, EwaldDynamicalMatrixDifferentiatesTheSamePrecisionForce)
         for (int d = 0; d < 3; ++d)
         {
             const AccReal derivative =
-                -(ep.forces_bohr()[atom][d] - em.forces_bohr()[atom][d]) / (AccReal(2) * step * a2b);
+                -(ep.forces_bohr()[atom][d] - em.forces_bohr()[atom][d]) / (static_cast<AccReal>(2) * step * a2b);
             EXPECT_NEAR(hessian[(3 * atom + d) * 6 + 3], derivative, 1e-8);
         }
 }
@@ -180,7 +180,7 @@ TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance)
     auto translated = pos;
     translated[1] = translated[1] + box.cell() * image;
     const auto shifted = ewald_dynamical_matrix_q(translated, charges, box, q);
-    const AccReal angle = AccReal(2) * units::pi * (q[0] * image[0] + q[1] * image[1] + q[2] * image[2]);
+    const AccReal angle = static_cast<AccReal>(2) * units::pi * (q[0] * image[0] + q[1] * image[1] + q[2] * image[2]);
     const std::complex<AccReal> phase[2] = {{1, 0}, {std::cos(angle), std::sin(angle)}};
     for (int row = 0; row < 6; ++row)
         for (int column = 0; column < 6; ++column)

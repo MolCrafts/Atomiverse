@@ -6,9 +6,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace semiempirical
+namespace ATV::semiempirical
 {
 namespace
 {
@@ -1783,5 +1781,4 @@ double am1_atomic_heat_kcal_mol(int z)
     throw std::runtime_error("AM1 atomic heat requested for unsupported atomic number " + std::to_string(z));
 }
 
-} // namespace semiempirical
-} // namespace ATV
+} // namespace ATV::semiempirical

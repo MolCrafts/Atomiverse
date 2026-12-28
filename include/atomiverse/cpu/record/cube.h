@@ -14,9 +14,7 @@
 
 #include "atomiverse/cpu/scf/native_integrals.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 class Frame;
 struct DensityGrid;
@@ -31,10 +29,10 @@ struct CubeGrid
     std::array<double, 3> spacing; ///< Sample spacing [Bohr] along each axis.
 
     /// @brief Grid voxel volume [Bohr^3].
-    double voxel() const { return spacing[0] * spacing[1] * spacing[2]; }
+    [[nodiscard]] double voxel() const { return spacing[0] * spacing[1] * spacing[2]; }
 
     /// @brief Total number of samples.
-    long n_points() const { return static_cast<long>(dims[0]) * dims[1] * dims[2]; }
+    [[nodiscard]] long n_points() const { return static_cast<long>(dims[0]) * dims[1] * dims[2]; }
 };
 
 /// @brief Build a uniform grid that wraps the molecule with a padding margin.
@@ -82,5 +80,4 @@ void write_cube(const std::string& filename, const std::string& title1, const st
                 const DensityGrid& density);
 
 } // namespace recorder
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

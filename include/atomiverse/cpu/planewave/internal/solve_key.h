@@ -9,13 +9,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Every input that selects one PW SCF solution: atom positions,
@@ -51,8 +45,8 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method)
     const auto species = frame.span(kAtom_atomic_number);
     for (std::size_t i = 0; i < n; ++i)
     {
-        key.values.insert(key.values.end(), {double(x[i]), double(y[i]), double(z[i])});
-        key.integers.push_back(int(species[i]));
+        key.values.insert(key.values.end(), {(x[i]), (y[i]), (z[i])});
+        key.integers.push_back((species[i]));
     }
     if (slots)
     {
@@ -62,7 +56,7 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method)
     }
     for (int row = 0; row < 3; ++row)
         for (int column = 0; column < 3; ++column)
-            key.values.push_back(double(frame.box.cell()(row, column)));
+            key.values.push_back(static_cast<double>(frame.box.cell()(row, column)));
     key.values.insert(key.values.end(), {method.tol, method.mix_beta, method.degauss});
     key.integers.insert(key.integers.end(),
                         {method.fft_grid[0], method.fft_grid[1], method.fft_grid[2], method.max_iter,
@@ -71,7 +65,4 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method)
     return key;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

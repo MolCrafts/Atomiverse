@@ -51,9 +51,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief The five-criteria geometry-optimization convergence test.
@@ -68,7 +66,7 @@ class ForceConverged : public Criterion
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @brief Construct the convergence test from its five tolerances.
     /// @param ftol Max force [eV/Å].
@@ -84,10 +82,10 @@ class ForceConverged : public Criterion
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"force_converged"`.
-    std::string name() const override { return "force_converged"; }
+    [[nodiscard]] std::string name() const override { return "force_converged"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Declare convergence when all five criteria hold.
     /// @param s Iteration index, frame, context, metrics.
@@ -143,10 +141,10 @@ class PressureConverged : public Criterion
   public:
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @brief Construct the isotropic-pressure test.
     /// @param P_target Target pressure [run's pressure unit]; 0 is a relaxed cell, negative
@@ -166,10 +164,10 @@ class PressureConverged : public Criterion
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"pressure_converged"`.
-    std::string name() const override { return "pressure_converged"; }
+    [[nodiscard]] std::string name() const override { return "pressure_converged"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Judge the isotropic virial pressure of the current Frame.
     /// @param s Iteration index, frame, context, metrics.
@@ -223,10 +221,10 @@ class StressConverged : public Criterion
   public:
     /// @brief Reads the system stress (kStress) every iteration.
     /// @return True.
-    bool requires_system_stress() const override { return true; }
+    [[nodiscard]] bool requires_system_stress() const override { return true; }
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @brief Construct the per-axis diagonal-stress test.
     /// @param sigma_target Target diagonal stress [run's pressure unit]
@@ -251,10 +249,10 @@ class StressConverged : public Criterion
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"stress_converged"`.
-    std::string name() const override { return "stress_converged"; }
+    [[nodiscard]] std::string name() const override { return "stress_converged"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Judge every unmasked diagonal stress of the current Frame.
     /// @param s Iteration index, frame, context, metrics.
@@ -301,14 +299,14 @@ class AllReplicasConverged : public Criterion
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @brief Identifier reported as the stop reason.
     /// @return `"all_replicas_converged"`.
-    std::string name() const override { return "all_replicas_converged"; }
+    [[nodiscard]] std::string name() const override { return "all_replicas_converged"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Declare convergence when the whole band has converged.
     /// @param s Iteration index, frame, context, metrics.
@@ -331,10 +329,10 @@ class StopOnNaN : public Criterion
   public:
     /// @brief Identifier reported as the stop reason.
     /// @return `"stop_on_nan"`.
-    std::string name() const override { return "stop_on_nan"; }
+    [[nodiscard]] std::string name() const override { return "stop_on_nan"; }
 
     /// @brief Verdict-only: nothing to measure, nothing to launch.
-    void launch(const LaunchContext&) override {}
+    void launch(const LaunchContext& /*ctx*/) override {}
 
     /// @brief Abandon the run when the measured energy is not finite.
     /// @param s Iteration index, frame, context, metrics.
@@ -346,5 +344,4 @@ class StopOnNaN : public Criterion
     }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

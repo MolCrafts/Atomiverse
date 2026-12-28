@@ -13,9 +13,7 @@
 #include <omp.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 ImproperHarmonic::ImproperHarmonic(std::vector<double> K, std::vector<double> chi0)
@@ -150,5 +148,4 @@ void ImproperHarmonic::compute(const LaunchContext& ctx)
 
 void ImproperHarmonic::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

@@ -17,9 +17,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
-namespace atv_test
-{
-namespace montecarlo
+namespace atv_test::montecarlo
 {
 
 /// @brief Owns the context plumbing a Mover expects from an MC preset.
@@ -65,7 +63,10 @@ struct PolicyHarness
         ctx.mc.rng = &rng;
     }
 
-    ATV::cpu::LoopState state(int iteration = 0) const { return ATV::cpu::LoopState{iteration, frame, ctx, metrics}; }
+    [[nodiscard]] ATV::cpu::LoopState state(int iteration = 0) const
+    {
+        return ATV::cpu::LoopState{iteration, frame, ctx, metrics};
+    }
 
     void stamp(ATV::cpu::mc::Transaction::Verb v)
     {
@@ -75,5 +76,4 @@ struct PolicyHarness
     }
 };
 
-} // namespace montecarlo
-} // namespace atv_test
+} // namespace atv_test::montecarlo

@@ -10,9 +10,7 @@
 /// and the same messages as the CPU driver.
 #pragma once
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Supply side: a component that owns the MD integration step.
@@ -26,7 +24,7 @@ class TimestepProvider
 
     /// @brief Nuclear MD timestep in run time units.
     /// @return The integrator's own step size in run time units (its constructor `dt`).
-    virtual double timestep() const = 0;
+    [[nodiscard]] virtual double timestep() const = 0;
 };
 
 /// @brief Demand side: a component that must know the nuclear dt.
@@ -37,8 +35,8 @@ class TimestepConsumer
 
     /// @brief True when this consumer cannot run without a pushed dt.
     /// @return True to require a `TimestepProvider` in the same driver.
-    virtual bool timestep_required() const = 0;
-    virtual bool timestep_in_femtoseconds() const { return false; }
+    [[nodiscard]] virtual bool timestep_required() const = 0;
+    [[nodiscard]] virtual bool timestep_in_femtoseconds() const { return false; }
 
     /// @brief Receive the integrator timestep in run time units (before component build).
     /// @param dt_fs Nuclear MD timestep in run time units.
@@ -46,5 +44,4 @@ class TimestepConsumer
     virtual void set_timestep(double dt_fs) = 0;
 };
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

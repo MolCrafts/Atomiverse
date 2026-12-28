@@ -23,7 +23,7 @@ struct DistanceThresholds
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        Verdict verdict(const ConvergenceMetrics& metrics) const
+        [[nodiscard]] Verdict verdict(const ConvergenceMetrics& metrics) const
     {
         return metrics.max_force <= force && metrics.residual <= tolerance ? Verdict::Converged : Verdict::Continue;
     }

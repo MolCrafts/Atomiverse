@@ -39,11 +39,7 @@ int blas_thread_count()
 }
 } // namespace
 
-namespace ATV
-{
-namespace cpu
-{
-namespace device
+namespace ATV::cpu::device
 {
 
 DeviceRuntime::DeviceRuntime() { enable_profiling(ProfileLevel::components); }
@@ -119,6 +115,4 @@ void DeviceRuntime::enable_profiling(ProfileLevel level)
             .count());
 }
 
-} // namespace device
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::device

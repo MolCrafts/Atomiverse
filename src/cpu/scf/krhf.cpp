@@ -19,11 +19,7 @@
 #include <string>
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 namespace
 {
@@ -52,7 +48,7 @@ class Stage : public cpu::Component
 
     Stage(KrhfCycleOwner* cycle, Kind kind) : cycle_(cycle), kind_(kind) {}
 
-    std::string name() const override
+    [[nodiscard]] std::string name() const override
     {
         switch (kind_)
         {
@@ -129,11 +125,11 @@ class EnergyDelta : public cpu::Criterion
   public:
     explicit EnergyDelta(double tol_ha) : tol_ev_(tol_ha * units::kHartreeInEv) {}
 
-    std::string name() const override { return "krhf_energy_delta"; }
+    [[nodiscard]] std::string name() const override { return "krhf_energy_delta"; }
 
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
-    void launch(const cpu::LaunchContext&) override {}
+    void launch(const cpu::LaunchContext& /*ctx*/) override {}
 
     ATV::Verdict verdict(const cpu::LoopState& s) override
     {
@@ -197,7 +193,7 @@ KRHF::~KRHF()
 }
 
 KRHF::KRHF(KRHF&& other) noexcept
-    : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(std::move(other)), basis(other.basis), k_mesh(other.k_mesh),
+    : cpu::Driver<ATV::scf::Phase>(std::move(other)), HF(other), basis(other.basis), k_mesh(other.k_mesh),
       charge(other.charge), tol(other.tol), max_iter(other.max_iter), sigma_ha(other.sigma_ha),
       loop_(std::move(other.loop_)), energy_ha_(other.energy_ha_), iterations_(other.iterations_)
 {
@@ -328,6 +324,4 @@ GradientResult KRHF::calc_forces(Frame& /*frame*/)
                              "(missing kernel krhf_nuclear_forces)");
 }
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -9,11 +9,7 @@
 #include "atomiverse/cpu/semiempirical/nddo_method.h"
 #include "atomiverse/semiempirical/nddo_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
+namespace ATV::cpu::semiempirical
 {
 
 using PM3Result = ATV::semiempirical::NDDOResult;
@@ -43,7 +39,7 @@ class PM3 : public NddoMethod, public cpu::QmEvaluator
     explicit PM3(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
                  double energy_tol = 1.0e-10);
     ~PM3();
-    PM3(PM3&&);
+    PM3(PM3&& /*other*/);
     PM3& operator=(PM3&&) = delete;
     PM3(const PM3&) = delete;
     PM3& operator=(const PM3&) = delete;
@@ -97,6 +93,4 @@ class PM3 : public NddoMethod, public cpu::QmEvaluator
     std::unique_ptr<NDDOSolver> engine_;
 };
 
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical

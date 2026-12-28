@@ -9,9 +9,7 @@
 #include <typeinfo>
 #endif
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 QmmmOniom::QmmmOniom(std::vector<LJTypeCoeff> low_lj, double cutoff, bool with_coulomb)
@@ -22,7 +20,7 @@ QmmmOniom::QmmmOniom(std::vector<LJTypeCoeff> low_lj, double cutoff, bool with_c
 bool QmmmOniom::Middle::same_method() const
 {
 #ifdef ATV_HAS_HF
-    if (auto* i = dynamic_cast<const scf::RHF*>(intermediate.engine()))
+    if (const auto* i = dynamic_cast<const scf::RHF*>(intermediate.engine()))
     {
         const auto* s = dynamic_cast<const scf::RHF*>(model.engine());
         if (!s || i->basis != s->basis || i->ecp != s->ecp || i->x2c != s->x2c || i->ri != s->ri ||
@@ -115,5 +113,4 @@ void QmmmOniom::launch(const LaunchContext& ctx)
     ctx.frame.meta.get(kEnergy) += e_low_real_ - e_low_model_;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

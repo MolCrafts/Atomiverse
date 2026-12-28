@@ -9,11 +9,7 @@
 
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace electrodes
+namespace ATV::cpu::electrodes
 {
 
 ChargingWork::ChargingWork(std::vector<int> electrode_types, std::vector<double> potential_V)
@@ -50,6 +46,4 @@ void ChargingWork::launch(const LaunchContext& ctx)
     f.meta.get(kEnergyChargingWork) += work;
 }
 
-} // namespace electrodes
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::electrodes

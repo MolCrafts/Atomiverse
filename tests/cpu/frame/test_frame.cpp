@@ -238,7 +238,7 @@ TEST(Frame, SpanResolvesTypedColumns)
 {
     cpu::Frame frame(3);
     auto x = frame.span(kAtom_x);
-    x[1] = StorageReal(4.5);
+    x[1] = static_cast<StorageReal>(4.5);
     EXPECT_EQ(frame.span(ATV::kAtom_x)[1], StorageReal(4.5)); // same storage
 
     auto img = frame.span(kAtom_image);

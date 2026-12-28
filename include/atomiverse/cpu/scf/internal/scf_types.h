@@ -6,11 +6,7 @@
 #include <stdexcept>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Occupation resolver: (electron count, spin multiplicity) →
@@ -55,6 +51,4 @@ struct SpinResolution
     }
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

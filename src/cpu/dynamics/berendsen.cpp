@@ -21,11 +21,7 @@
 #include <mpi.h>
 #endif
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 Berendsen::Berendsen(double T_start, double tau, double dt) : T_start_(T_start), T_stop_(T_start), tau_(tau), dt_(dt)
@@ -122,6 +118,4 @@ void Berendsen::launch(const cpu::LaunchContext& ctx)
     f.meta.get(kConserved) = f.meta.get(kEnergy) + ke_after + thermostat_energy_;
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

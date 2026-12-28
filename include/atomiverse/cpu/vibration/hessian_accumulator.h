@@ -25,11 +25,7 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/vibration/hessian_workspace.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 /// @brief Structural component that assembles Hessian rows by central
@@ -44,13 +40,13 @@ class HessianAccumulator : public cpu::Component
     /// @param ws Non-owning pointer to the shared Hessian workspace.
     explicit HessianAccumulator(HessianWorkspace* ws) : ws_(ws) {}
 
-    std::string name() const override { return "vib_hessian_accumulator"; }
-    bool provides_hessian() const override { return true; }
+    [[nodiscard]] std::string name() const override { return "vib_hessian_accumulator"; }
+    [[nodiscard]] bool provides_hessian() const override { return true; }
     /* role default default role 0 */
 
     /// @brief Default binding: `vib::Phase::accumulate` @ 0.
     /// @return Single binding placing this at the accumulate phase.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::vib::Phase::accumulate, 0)};
     }
@@ -101,6 +97,4 @@ class HessianAccumulator : public cpu::Component
     HessianWorkspace* ws_; ///< Non-owning; driver-owned.
 };
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

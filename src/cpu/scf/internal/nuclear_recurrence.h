@@ -72,7 +72,7 @@ inline void integrate(int lj, int order, double z, const double* p, const double
         x += (c[t] - p[t]) * (c[t] - p[t]);
     double u[kMaxLOrbital + 2], w[kMaxLOrbital + 2];
     native::rys_roots(nr, z * x, u, w);
-    Recurrence g;
+    Recurrence g; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     for (int r = 0; r < nr; ++r)
     {
         const double ru = u[r] / (1 + u[r]);

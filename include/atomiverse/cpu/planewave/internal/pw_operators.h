@@ -13,8 +13,8 @@ namespace ATV::cpu::pw::internal
 
 struct KBProjector
 {
-    int l;
-    AccReal d;               ///< Diagonalized coupling eigenvalue [Ha].
+    int l{};
+    AccReal d{};             ///< Diagonalized coupling eigenvalue [Ha].
     xt::xarray<AccReal> f_G; ///< Radial Fourier integral on |G+k|.
     /// Normalized β_lm including the atomic phase, shape [2*l+1, n_g].
     xt::xarray<std::complex<AccReal>> beta_G;
@@ -22,7 +22,7 @@ struct KBProjector
 
 struct AtomicOrbital
 {
-    int l;
+    int l{};
     xt::xarray<AccReal> chi_G; ///< Radial atomic orbital Fourier integral.
 };
 

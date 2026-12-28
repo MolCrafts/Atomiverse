@@ -16,13 +16,7 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 
 namespace
@@ -374,7 +368,4 @@ RealMatrix XcResponseKernel::dense(std::span<const Transition> pairs) const
     return K;
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

@@ -254,7 +254,7 @@ struct Water
     cpu::scf::MolecularGrid grid{pack.view().atoms.data(), 3, cpu::scf::GridLevel::SG0, 50, 110};
     OrbitalHessian hessian{det, pack.ERI};
 
-    XcResponseKernel b3lyp_kernel(Channel ch) const
+    [[nodiscard]] XcResponseKernel b3lyp_kernel(Channel ch) const
     {
         return XcResponseKernel{det, pack.view(), cpu::xc::XCType::B3LYP, grid, ch};
     }

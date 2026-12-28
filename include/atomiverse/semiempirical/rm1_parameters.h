@@ -6,9 +6,7 @@
 
 #include "atomiverse/semiempirical/am1_parameters.h"
 
-namespace ATV
-{
-namespace semiempirical
+namespace ATV::semiempirical
 {
 
 /// @brief Return RM1 parameters for atomic number `z`, or null when absent.
@@ -17,5 +15,4 @@ const AM1Parameter* rm1_parameter(int z) noexcept;
 /// @brief True when this build carries RM1 parameters for atomic number `z`.
 bool rm1_has_parameter(int z) noexcept;
 
-} // namespace semiempirical
-} // namespace ATV
+} // namespace ATV::semiempirical

@@ -26,9 +26,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "core/typed_lj_cases.h"
 
-namespace atv_test
-{
-namespace potentials
+namespace atv_test::potentials
 {
 
 inline constexpr double kTypedTol = 1e-11;
@@ -44,7 +42,7 @@ struct TypedResult
 /// @brief Mounts nothing beyond the pair style.
 struct NoExtra
 {
-    void operator()(ATV::cpu::Evaluate&) const {}
+    void operator()(ATV::cpu::Evaluate& /*unused*/) const {}
 };
 
 /// @brief Two atoms of types (ta, tb) a distance r apart along x, optionally
@@ -250,5 +248,4 @@ void expect_typed_tail_is_integral_beyond_each_pair_cutoff(Make make, Extra extr
                 triplet_tail_virial() / v);
 }
 
-} // namespace potentials
-} // namespace atv_test
+} // namespace atv_test::potentials

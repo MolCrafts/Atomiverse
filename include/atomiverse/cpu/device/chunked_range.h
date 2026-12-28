@@ -44,11 +44,7 @@
 #include <algorithm>
 #include <cstddef>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace device
+namespace ATV::cpu::device
 {
 
 /// @brief Chunk count for a reproducible reduction whose accumulator is a
@@ -91,19 +87,17 @@ class ChunkedRange
     }
 
     /// @brief Number of chunks (dimensionless); 0 for an empty range.
-    long chunks() const { return k_; }
+    [[nodiscard]] long chunks() const { return k_; }
 
     /// @brief First index of chunk `c` (dimensionless), `0 <= c < chunks()`.
-    long begin(long c) const { return n_ * c / k_; }
+    [[nodiscard]] long begin(long c) const { return n_ * c / k_; }
 
     /// @brief One past the last index of chunk `c` (dimensionless).
-    long end(long c) const { return n_ * (c + 1) / k_; }
+    [[nodiscard]] long end(long c) const { return n_ * (c + 1) / k_; }
 
   private:
     long n_; ///< Range length.
     long k_; ///< Chunk count.
 };
 
-} // namespace device
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::device

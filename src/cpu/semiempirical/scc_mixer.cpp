@@ -6,13 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace semiempirical
-{
-namespace internal
+namespace ATV::cpu::semiempirical::internal
 {
 
 ChargeMixer::ChargeMixer(double beta, int depth) : beta_(beta), depth_(static_cast<std::size_t>(depth))
@@ -159,7 +153,4 @@ const std::vector<double>& ChargeMixer::next(const std::vector<double>& x_in, co
     return mixed_;
 }
 
-} // namespace internal
-} // namespace semiempirical
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::semiempirical::internal

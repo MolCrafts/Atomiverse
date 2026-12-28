@@ -11,7 +11,7 @@ namespace xc_density_reference
 struct Case
 {
     std::string name;
-    int nao;
+    int nao{};
     std::vector<double> ao, dm, rho;
     void read(atv_test::Reference& in) { in(name, nao, ao, dm, rho); }
 };

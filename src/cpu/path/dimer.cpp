@@ -31,7 +31,7 @@ auto forces(Frame& f) { return std::array{f.span(kAtom_fx), f.span(kAtom_fy), f.
 namespace internal
 {
 
-DimerRotation::DimerRotation(std::span<const double> mode, std::span<double> difference, double delta)
+DimerRotation::DimerRotation(std::span<const double> mode, std::span<double> difference, double delta) : DimerAngles()
 {
     const double parallel = dot(difference, mode);
     curvature = -parallel / (2 * delta);
@@ -76,10 +76,10 @@ class Dimer::Saddle final : public Criterion
 {
   public:
     explicit Saddle(std::shared_ptr<const Sample> sample) : sample_(std::move(sample)) {}
-    std::string name() const override { return "dimer_saddle"; }
-    void launch(const LaunchContext&) override {}
-    bool contributes_to_convergence() const override { return true; }
-    Verdict verdict(const LoopState&) override
+    [[nodiscard]] std::string name() const override { return "dimer_saddle"; }
+    void launch(const LaunchContext& /*ctx*/) override {}
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const LoopState& /*state*/) override
     {
         return sample_->rotation.at_saddle(sample_->force, sample_->f_tol, sample_->rot_tol) ? Verdict::Converged
                                                                                              : Verdict::Continue;

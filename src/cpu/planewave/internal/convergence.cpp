@@ -2,13 +2,7 @@
 #include "atomiverse/cpu/planewave/internal/convergence.h"
 #include <cmath>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 BandTolerance::BandTolerance(double scf_tolerance)
@@ -29,7 +23,4 @@ bool ConvergenceCheck::step(AccReal resid_l2)
     return resid_l2 < tol_;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

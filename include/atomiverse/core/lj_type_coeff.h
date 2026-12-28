@@ -18,10 +18,10 @@ namespace ATV
 /// explicit cross term that overrides mixing. Rows are symmetric in `(i, j)`.
 struct LJTypeCoeff
 {
-    int type_i;     ///< First atom type (Frame `kAtom_type` value).
-    int type_j;     ///< Second atom type.
-    double epsilon; ///< Well depth [eV].
-    double sigma;   ///< Length scale [Å].
+    int type_i{};     ///< First atom type (Frame `kAtom_type` value).
+    int type_j{};     ///< Second atom type.
+    double epsilon{}; ///< Well depth [eV].
+    double sigma{};   ///< Length scale [Å].
     /// Per-pair LJ cutoff [Å]. Unset on an explicit row means the style's
     /// global cutoff; a pair that has no row at all mixes its cutoff
     /// arithmetically from the two diagonal cutoffs.

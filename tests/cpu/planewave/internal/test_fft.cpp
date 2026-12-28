@@ -67,7 +67,7 @@ TEST(FFTPlan3D, C2rInvertsR2cUpToGridSize)
     plan.c2r(cbuf, back.data());
 
     // FFTW c2r is unnormalized: back[i] = nr * orig[i]. Normalize for round-trip check.
-    const AccReal norm = AccReal(1) / static_cast<AccReal>(nr);
+    const AccReal norm = static_cast<AccReal>(1) / static_cast<AccReal>(nr);
     AccReal max_err = 0;
     for (int i = 0; i < nr; ++i)
         max_err = std::max(max_err, std::abs(back[i] * norm - orig[i]));

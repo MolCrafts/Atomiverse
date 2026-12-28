@@ -22,7 +22,7 @@ d3::D3Pair oxygen_hydrogen()
     const dispersion::D3Params params;
     d3::D3Pair pair{};
     const auto& refs = params.c6ab[8][1];
-    pair.count = int(refs.size());
+    pair.count = static_cast<int>(refs.size());
     for (int ref = 0; ref < pair.count; ++ref)
     {
         pair.c6[ref] = refs[ref].c6;

@@ -11,13 +11,7 @@
 #include <utility>
 #include <variant>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 void require_secondary_scf(const PW& method)
@@ -58,7 +52,7 @@ GroundState solve_ground_state(const cpu::Frame& frame, const PW& method)
     out.workspace = std::move(solver.workspace_);
     auto& ws = *out.workspace;
     ws.bind({out.setup->gv0});
-    ws.wfc.resize({std::size_t(0)});
+    ws.wfc.resize({static_cast<std::size_t>(0)});
     ws.wfc_k.clear();
 
     PoissonSolver poisson;
@@ -88,7 +82,4 @@ GroundState solve_ground_state(const cpu::Frame& frame, const PW& method)
     return out;
 }
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

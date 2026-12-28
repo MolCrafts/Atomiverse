@@ -26,17 +26,17 @@ RpmdContraction::RpmdContraction(ReplicaSet& ring, int contracted)
     contracted_f_.resize(m_);
     if (m_ == p_ || m_ == 1)
         return;
-    projection_.resize(size_t(m_) * p_);
+    projection_.resize(static_cast<size_t>(m_) * p_);
     expansion_.resize(projection_.size());
     for (int a = 0; a < m_; ++a)
         for (int b = 0; b < p_; ++b)
         {
-            const double phase = 2 * std::numbers::pi * (double(a) / m_ - double(b) / p_);
+            const double phase = 2 * std::numbers::pi * (static_cast<double>(a) / m_ - static_cast<double>(b) / p_);
             double weight = 1;
             for (int k = 1; k <= m_ / 2; ++k)
                 weight += 2 * std::cos(k * phase);
-            projection_[size_t(a) * p_ + b] = weight / p_;
-            expansion_[size_t(b) * m_ + a] = weight / m_;
+            projection_[static_cast<size_t>(a) * p_ + b] = weight / p_;
+            expansion_[static_cast<size_t>(b) * m_ + a] = weight / m_;
         }
 }
 
@@ -51,12 +51,12 @@ void RpmdContraction::project()
             contracted_q_[a][d] = copies_[a].span(keys[d]).data();
     }
     constexpr int tile = 512;
-#pragma omp parallel for collapse(3) if (size_t(n_) * m_ > 16384)
+#pragma omp parallel for collapse(3) if (static_cast<size_t>(n_) * m_ > 16384)
     for (int a = 0; a < m_; ++a)
         for (int d = 0; d < 3; ++d)
             for (int start = 0; start < n_; start += tile)
             {
-                auto dst = contracted_q_[a][d] + start;
+                auto* dst = contracted_q_[a][d] + start;
                 const int count = std::min(n_ - start, tile);
                 if (m_ == p_)
                 {
@@ -66,8 +66,8 @@ void RpmdContraction::project()
                 std::fill_n(dst, count, 0.);
                 for (int b = 0; b < p_; ++b)
                 {
-                    const auto src = physical_q_[b][d] + start;
-                    const double weight = m_ == 1 ? 1. / p_ : projection_[size_t(a) * p_ + b];
+                    auto* const src = physical_q_[b][d] + start;
+                    const double weight = m_ == 1 ? 1. / p_ : projection_[static_cast<size_t>(a) * p_ + b];
                     for (int i = 0; i < count; ++i)
                         dst[i] += weight * src[i];
                 }
@@ -85,19 +85,19 @@ void RpmdContraction::expand(bool add_fast)
             contracted_f_[a][d] = copies_[a].span(keys[d]).data();
     }
     constexpr int tile = 512;
-#pragma omp parallel for collapse(3) if (size_t(n_) * p_ > 16384)
+#pragma omp parallel for collapse(3) if (static_cast<size_t>(n_) * p_ > 16384)
     for (int b = 0; b < p_; ++b)
         for (int d = 0; d < 3; ++d)
             for (int start = 0; start < n_; start += tile)
             {
-                auto combined = physical_f_[b][d] + start;
+                auto* combined = physical_f_[b][d] + start;
                 // Finish the slow sum before adding it to the fast force.
                 double scratch[tile];
-                auto dst = add_fast ? scratch : combined;
+                auto* dst = add_fast ? scratch : combined;
                 const int count = std::min(n_ - start, tile);
                 if (m_ == p_ || m_ == 1)
                 {
-                    const auto src = contracted_f_[m_ == 1 ? 0 : b][d];
+                    auto* const src = contracted_f_[m_ == 1 ? 0 : b][d];
                     std::copy_n(src + start, count, dst);
                 }
                 else
@@ -105,8 +105,8 @@ void RpmdContraction::expand(bool add_fast)
                     std::fill_n(dst, count, 0.);
                     for (int a = 0; a < m_; ++a)
                     {
-                        const auto src = contracted_f_[a][d] + start;
-                        const double weight = expansion_[size_t(b) * m_ + a];
+                        auto* const src = contracted_f_[a][d] + start;
+                        const double weight = expansion_[static_cast<size_t>(b) * m_ + a];
                         for (int i = 0; i < count; ++i)
                             dst[i] += weight * src[i];
                     }

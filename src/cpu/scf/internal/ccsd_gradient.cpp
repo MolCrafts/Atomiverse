@@ -24,13 +24,7 @@
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/rhf.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 namespace
 {
@@ -75,7 +69,7 @@ GradientResult ccsd_analytic_forces(const Frame& frame, const internal::Integral
     if (pack.spherical())
         throw std::invalid_argument("ccsd_analytic_forces: Cartesian AO only in this link");
 
-    const int natm = static_cast<int>(frame.nlocal());
+    const int natm = frame.nlocal();
     // Infer basis from AO count when possible; regression uses STO-3G (7 AO).
     // CCSD::calc_forces always materializes the same pack
     // the energy path used; FD rebuilds RHF with STO3G when n_basis matches
@@ -103,7 +97,4 @@ GradientResult ccsd_analytic_forces(const Frame& frame, const internal::Integral
     return GradientResult{FromHartreeBohr{}, de, e_scf_ha + e_corr_ha};
 }
 
-} // namespace internal
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf::internal

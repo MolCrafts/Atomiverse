@@ -19,9 +19,9 @@ class EaAdc
     /// Apply the symmetric operator to a panel of column vectors.
     void apply(const double* x, double* y, int count) const;
     /// Spin-summed pole strengths for orthonormal Ritz vectors (one per row).
-    std::vector<double> strengths(const Matrix& vectors) const;
+    [[nodiscard]] std::vector<double> strengths(const Matrix& vectors) const;
     /// Lowest signed energies and paired strengths.
-    EAADC2Result solve(int count) const;
+    [[nodiscard]] EAADC2Result solve(int count) const;
 
   private:
     int o_, v_, n_;

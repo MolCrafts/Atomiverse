@@ -22,9 +22,7 @@
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cuda/frame/box.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 namespace md
@@ -223,5 +221,4 @@ static_assert(std::is_trivially_copyable_v<LoopServices>);
 static_assert(std::is_trivially_copyable_v<ExecServices>);
 static_assert(!std::is_polymorphic_v<Context>);
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

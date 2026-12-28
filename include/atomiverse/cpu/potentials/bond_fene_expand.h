@@ -33,7 +33,7 @@ class BondFeneExpand final : public Bond
 
     /// @brief Component identifier.
     /// @return The expanded FENE style name.
-    std::string name() const override { return "fene_expand_bond"; }
+    [[nodiscard]] std::string name() const override { return "fene_expand_bond"; }
 
     /// @brief Reserve tuple and force storage.
     /// @param ctx Frame and runtime at setup.

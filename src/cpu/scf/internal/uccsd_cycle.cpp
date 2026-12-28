@@ -8,9 +8,7 @@
 #include <numeric>
 #include <xtensor-blas/xlinalg.hpp>
 
-namespace ATV::cpu::scf
-{
-namespace internal
+namespace ATV::cpu::scf::internal
 {
 UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, double reference, bool diis)
     : e_scf(reference), use_diis(diis)
@@ -586,5 +584,4 @@ void UccsdCycle::energy()
     energy_change = std::abs(e - e_corr);
     e_corr = e;
 }
-} // namespace internal
-} // namespace ATV::cpu::scf
+} // namespace ATV::cpu::scf::internal

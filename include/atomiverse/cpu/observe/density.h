@@ -22,9 +22,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 // -- Result type ---------------------------------------------------------------
@@ -40,7 +38,7 @@ struct DensityGrid
     double lx = 0, ly = 0, lz = 0; ///< Box extent [Angstrom].
     std::vector<double> rho;       ///< Density values [nx*ny*nz, e/Bohr^3].
 
-    bool empty() const { return rho.empty(); }
+    [[nodiscard]] bool empty() const { return rho.empty(); }
 };
 
 // -- Free function -------------------------------------------------------------
@@ -71,5 +69,4 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
                               const std::vector<double>& y, const std::vector<double>& z, const double* P, int n_basis,
                               int nx, int ny, int nz, double padding);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

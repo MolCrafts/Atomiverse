@@ -135,7 +135,7 @@ std::vector<std::array<double, 3>> fcc_band_path(int n_seg)
     for (std::size_t s = 0; s + 1 < corners.size(); ++s)
         for (int i = 1; i < n_seg; ++i)
         {
-            const double t = double(i) / (n_seg - 1);
+            const double t = static_cast<double>(i) / (n_seg - 1);
             auto& point = path.emplace_back();
             for (int d = 0; d < 3; ++d)
                 point[d] = corners[s][d] + t * (corners[s + 1][d] - corners[s][d]);

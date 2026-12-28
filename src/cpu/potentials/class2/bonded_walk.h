@@ -78,9 +78,10 @@ struct BondedPositions
     const StorageReal* y = frame.span(kAtom_y);
     const StorageReal* z = frame.span(kAtom_z);
 
-    potentials::class2::Vec displacement(int i, int j) const
+    [[nodiscard]] potentials::class2::Vec displacement(int i, int j) const
     {
-        potentials::class2::Vec d{double(x[i]) - x[j], double(y[i]) - y[j], double(z[i]) - z[j]};
+        potentials::class2::Vec d{static_cast<double>(x[i]) - x[j], static_cast<double>(y[i]) - y[j],
+                                  static_cast<double>(z[i]) - z[j]};
         frame.box.min_image(d.x, d.y, d.z);
         return d;
     }
@@ -127,7 +128,7 @@ void evaluate_bonded(const LaunchContext& ctx, const md::BondedTupleCache& cache
         std::pair<int, int> span{cache.rows, 0};
         for (int t = begin; t < end; ++t)
         {
-            const int* tuple = cache.flat.data() + size_t(t) * Stride;
+            const int* tuple = cache.flat.data() + static_cast<size_t>(t) * Stride;
             for (int k = 0; k < Stride - 1; ++k)
             {
                 span.first = std::min(span.first, tuple[k]);
@@ -143,7 +144,7 @@ void evaluate_bonded(const LaunchContext& ctx, const md::BondedTupleCache& cache
                             int tuple = -1;
                             for (int t = begin; t < end; ++t)
                             {
-                                energy += term(cache.flat.data() + size_t(t) * Stride, force, virial);
+                                energy += term(cache.flat.data() + static_cast<size_t>(t) * Stride, force, virial);
                                 if (!std::isfinite(energy))
                                 {
                                     tuple = t;
@@ -168,7 +169,7 @@ void evaluate_bonded(const LaunchContext& ctx, const md::BondedTupleCache& cache
             // last tuple included in the overflowing partial sum.
             if (t < 0)
                 t = static_cast<int>(static_cast<long long>(count) * (c + 1) / pass.chunks()) - 1;
-            const int* tuple = cache.flat.data() + size_t(t) * Stride;
+            const int* tuple = cache.flat.data() + static_cast<size_t>(t) * Stride;
             const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
             for (int i = 0; i < Stride - 1; ++i)
                 identity[i] = tags[tuple[i]];
@@ -207,7 +208,7 @@ void evaluate_bonded(const LaunchContext& ctx, const md::BondedTupleCache& cache
 struct NoTermHook
 {
     template <class Term>
-    void operator()(const int*, const Term&) const
+    void operator()(const int* /*unused*/, const Term& /*unused*/) const
     {
     }
 };

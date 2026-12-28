@@ -19,9 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 // --------------------------------------------------------------------------
@@ -139,7 +137,7 @@ void MetaMap::copy_serializable_from(const MetaMap& source)
     // Runtime serializable metadata is part of the current source schema.
     for (const auto& [key, source_entry] : source.entries_)
     {
-        if (!source_entry.serializable || entries_.find(key) != entries_.end())
+        if (!source_entry.serializable || entries_.contains(key))
             continue;
         if (meta_dtype(source_entry.value) == MetaDType::TagIndexLocal)
             throw meta_error("tag index cannot cross a Frame boundary");
@@ -217,7 +215,7 @@ std::size_t Column::memory_bytes() const noexcept
 {
     return std::visit(
         [](const auto& buffer) {
-            using T = typename std::decay_t<decltype(buffer)>::value_type;
+            using T = std::decay_t<decltype(buffer)>::value_type;
             return buffer.values.size() * sizeof(T);
         },
         storage_);
@@ -227,7 +225,7 @@ void Column::resize_rows(int old_rows, int new_rows)
 {
     std::visit(
         [&](auto& buffer) {
-            using T = typename std::decay_t<decltype(buffer)>::value_type;
+            using T = std::decay_t<decltype(buffer)>::value_type;
             auto& values = buffer.values;
             using Tensor = std::decay_t<decltype(values)>;
             Tensor fresh({static_cast<std::size_t>(new_rows), static_cast<std::size_t>(spec_.cols)}, T{});
@@ -254,7 +252,7 @@ void Column::restride(int rows, int new_cols)
         return;
     std::visit(
         [&](auto& buffer) {
-            using T = typename std::decay_t<decltype(buffer)>::value_type;
+            using T = std::decay_t<decltype(buffer)>::value_type;
             auto& values = buffer.values;
             using Tensor = std::decay_t<decltype(values)>;
             Tensor fresh({static_cast<std::size_t>(rows), static_cast<std::size_t>(new_cols)}, T{});
@@ -612,7 +610,7 @@ Frame::Frame(int n_atoms)
     if (team > 1)
     {
         auto& atoms = it->second;
-        std::array<Column*, kAtomFieldCount> columns;
+        std::array<Column*, kAtomFieldCount> columns{};
         int count = 0;
         for (auto& [key, column] : atoms.columns_)
             columns[count++] = &column;
@@ -1335,7 +1333,7 @@ Frame Frame::clone_structure(int rows) const
     // did not provide) stays out of the clone too.
     // (Read through columns(): a structural clone resolves no column plan.)
     for (const FieldSpec& field : kAtomFieldSpecs)
-        if (source_atoms.columns().find(field.key) == source_atoms.columns().end())
+        if (!source_atoms.columns().contains(field.key))
             target_atoms.erase(field.key);
         else if (source_atoms.unset(field.key))
             target_atoms.mark_unset(field.key);
@@ -1402,5 +1400,4 @@ void check_ghosts(const GhostContract& required, const Frame& frame, std::string
     throw std::runtime_error(msg);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

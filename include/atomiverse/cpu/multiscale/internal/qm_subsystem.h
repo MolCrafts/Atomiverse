@@ -14,13 +14,8 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
-namespace ATV
-{
-namespace cpu
-{
-namespace multiscale
-{
-namespace internal
+
+namespace ATV::cpu::multiscale::internal
 {
 
 /// @brief Resolved link bond (user-frame rows + private-frame H index).
@@ -28,7 +23,7 @@ struct ResolvedLink
 {
     int qm_row = -1; ///< User-frame row of QM host.
     int mm_row = -1; ///< User-frame row of MM partner.
-    TagInt qm_tag, mm_tag;
+    TagInt qm_tag{}, mm_tag{};
     int fqm_h_row = -1; ///< Private QM frame row of link H.
 };
 
@@ -142,7 +137,4 @@ class QmSubsystem
     bool built_ = false;
 };
 
-} // namespace internal
-} // namespace multiscale
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::multiscale::internal

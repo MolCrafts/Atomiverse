@@ -1,0 +1,2 @@
+# Generated kernels, included several times with different macros.
+Checks: "-*,misc-definitions-in-headers"

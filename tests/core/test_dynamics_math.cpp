@@ -63,7 +63,7 @@ TEST(DynamicsMath, BerendsenDilationUsesBulkModulusAndBoundsVolumeChange)
 
 TEST(DynamicsMath, RampTargetUsesFullWidthClockAndClampsAtEndpoints)
 {
-    const BigInt first = BigInt(1) << 60;
+    const BigInt first = static_cast<BigInt>(1) << 60;
     EXPECT_DOUBLE_EQ(md::ramp_target(100.0, 300.0, first + 5, first, first + 10), 200.0);
     EXPECT_DOUBLE_EQ(md::ramp_target(100.0, 300.0, first - 1, first, first + 10), 100.0);
     EXPECT_DOUBLE_EQ(md::ramp_target(100.0, 300.0, first + 11, first, first + 10), 300.0);

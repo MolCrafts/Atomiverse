@@ -13,7 +13,7 @@ namespace ATV::cpu::mc
 
 const WangLandau& MC::wang_landau() const
 {
-    auto* policy = dynamic_cast<const WangLandau*>(outcome_.get());
+    const auto* policy = dynamic_cast<const WangLandau*>(outcome_.get());
     if (!policy)
         throw std::logic_error("MC has no WangLandau policy installed");
     return *policy;

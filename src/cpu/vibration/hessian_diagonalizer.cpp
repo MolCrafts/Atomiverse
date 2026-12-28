@@ -24,11 +24,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace vib
+namespace ATV::cpu::vib
 {
 
 internal::Rotor::Rotor(const std::vector<double>& mass, const std::vector<double>& r0)
@@ -172,7 +168,7 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
     Matrix qr = xt::empty<double>({dim, n_tr});
     for (int c = 0; c < n_tr; ++c)
         std::copy_n(rigid.columns[c].data(), dim, qr.data() + c * dim);
-    std::array<double, 6> tau;
+    std::array<double, 6> tau{};
     if (xt::lapack::geqrf(qr, tau) != 0)
         throw std::runtime_error("Hessian: rigid basis QR failed");
 
@@ -280,6 +276,4 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
     ws_->normal_modes = mode;
 }
 
-} // namespace vib
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::vib

@@ -18,11 +18,7 @@
 #include <vector>
 #include <xtensor/containers/xtensor.hpp>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Stationary closed-shell CASSCF energy and density on an RHF reference.
@@ -55,6 +51,4 @@ struct CASSCFResult
 // SC-NEVPT2 reuses the orbital driver with a private BFGS update.
 // Public: CASSCF<RHF> (post_hf.h), `Driver<mc::Phase>`, closed-shell RHF.
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

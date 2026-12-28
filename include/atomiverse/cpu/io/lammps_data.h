@@ -28,9 +28,7 @@
 #include <string>
 #include <string_view>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class Frame;
@@ -47,5 +45,4 @@ Frame load_lammps_data(const std::string& path);
 /// conflicting declaration in the file is rejected; numbers are unchanged.
 Frame load_lammps_data(const std::string& path, std::string_view source_profile);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

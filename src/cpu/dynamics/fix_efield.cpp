@@ -7,11 +7,7 @@
 
 #include <utility>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 void FixEfield::launch(const cpu::LaunchContext& ctx)
@@ -85,6 +81,4 @@ void FixEfield::subtract_drive_force(const cpu::LaunchContext& ctx, int n, doubl
     }
 }
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

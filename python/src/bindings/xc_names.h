@@ -43,11 +43,11 @@ enum class XCScope
 
 struct XCName
 {
-    const char* name;
+    const char* name{};
     ATV::cpu::xc::XCType type;
     XCScope scope = XCScope::Shared;
 
-    constexpr bool available_in(XCScope requested) const
+    [[nodiscard]] constexpr bool available_in(XCScope requested) const
     {
         return scope == XCScope::Shared || scope == requested ||
                (requested == XCScope::CpuPoint && type == ATV::cpu::xc::XCType::PW92) ||

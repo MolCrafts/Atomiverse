@@ -8,13 +8,7 @@
 #include "atomiverse/core/precision.h"
 #include <algorithm>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace pw
-{
-namespace internal
+namespace ATV::cpu::pw::internal
 {
 
 /// @brief Final Davidson band-residual norm per unit SCF density tolerance.
@@ -23,7 +17,7 @@ namespace internal
 /// ‖Hψ − εψ‖₂ < 0.1·tol [Ha], where tol is
 /// the SCF tolerance on the unmixed density L2 residual. The factor keeps the
 /// band error an order of magnitude under the density error it feeds.
-inline constexpr AccReal kBandResidualPerScfTolerance = AccReal(0.1);
+inline constexpr AccReal kBandResidualPerScfTolerance = static_cast<AccReal>(0.1);
 
 /// @brief Final band-residual threshold paired with an SCF tolerance.
 /// @param scf_tolerance SCF tolerance on the unmixed density-residual L2 norm
@@ -31,7 +25,7 @@ inline constexpr AccReal kBandResidualPerScfTolerance = AccReal(0.1);
 /// @return Band residual norm threshold [Ha].
 inline AccReal band_residual_target(double scf_tolerance)
 {
-    return AccReal(scf_tolerance) * kBandResidualPerScfTolerance;
+    return static_cast<AccReal>(scf_tolerance) * kBandResidualPerScfTolerance;
 }
 
 /// @brief Guard factor and its floor [Ha] of `fixed_band_solve_target`.
@@ -46,7 +40,8 @@ inline constexpr double kFixedBandGuard = 1e-3, kFixedBandFloor = 1e-13;
 /// Stop adding guard digits at 1e-13 Ha, near the FP64 residual floor.
 inline AccReal fixed_band_solve_target(AccReal target)
 {
-    return std::min(target, std::max(AccReal(kFixedBandFloor), target * AccReal(kFixedBandGuard)));
+    return std::min(target,
+                    std::max(static_cast<AccReal>(kFixedBandFloor), target * static_cast<AccReal>(kFixedBandGuard)));
 }
 
 /// @brief Density stopping threshold for explicit-grid closed shells.
@@ -59,7 +54,7 @@ inline AccReal fixed_band_solve_target(AccReal target)
 /// numerical noise of the Fourier density.
 inline AccReal fixed_grid_density_target(AccReal tol)
 {
-    return std::min(tol, std::max(AccReal(2e-14), tol * AccReal(1e-4)));
+    return std::min(tol, std::max(static_cast<AccReal>(2e-14), tol * static_cast<AccReal>(1e-4)));
 }
 
 /// @brief Ratio of a final band solve's stopping residual to the residual it is
@@ -71,7 +66,7 @@ inline AccReal fixed_grid_density_target(AccReal tol)
 /// recheck a fixed roundoff margin; without it a solve at
 /// band_residual_target(1e-11) = 1e-12 Ha can pass its own test and fail the
 /// recheck. Used by the CPU and CUDA final-band solves.
-inline constexpr AccReal kFinalSolveMargin = AccReal(0.5);
+inline constexpr AccReal kFinalSolveMargin = static_cast<AccReal>(0.5);
 
 /// @brief Davidson expansion budget of a final (post-SCF) band solve, CPU and
 ///        CUDA. A fresh solve from the converged potential needs no more;
@@ -105,9 +100,9 @@ class BandTolerance
 {
   public:
     /// @brief Loose starting threshold [Ha].
-    static constexpr AccReal kInitialHa = AccReal(1e-3);
+    static constexpr AccReal kInitialHa = static_cast<AccReal>(1e-3);
     /// @brief Residual-to-threshold ratio (dimensionless).
-    static constexpr AccReal kTightening = AccReal(0.1);
+    static constexpr AccReal kTightening = static_cast<AccReal>(0.1);
 
     /// @brief Start the schedule for one SCF run.
     /// @param scf_tolerance SCF tolerance on the unmixed density-residual L2
@@ -116,10 +111,10 @@ class BandTolerance
 
     /// @brief Threshold for the next band solve.
     /// @return Band residual norm threshold [Ha].
-    AccReal current() const noexcept { return current_; }
+    [[nodiscard]] AccReal current() const noexcept { return current_; }
     /// @brief Whether the next band solve uses the final threshold.
     /// @return true once current() equals band_residual_target(tol).
-    bool at_target() const noexcept { return current_ == target_; }
+    [[nodiscard]] bool at_target() const noexcept { return current_ == target_; }
     /// @brief Tighten after an SCF iteration (never loosens).
     /// @param density_residual Unmixed density-residual L2 norm of the
     ///        iteration just finished (dimensionless).
@@ -147,12 +142,9 @@ class ConvergenceCheck
     bool step(AccReal resid_l2);
 
   private:
-    AccReal tol_ = AccReal(1e-8);
+    AccReal tol_ = static_cast<AccReal>(1e-8);
     int warmup_ = 2;
     int iter_ = 0;
 };
 
-} // namespace internal
-} // namespace pw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::pw::internal

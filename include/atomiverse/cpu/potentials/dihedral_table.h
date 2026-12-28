@@ -24,16 +24,16 @@ class DihedralTable final : public Potential
     DihedralTable(Samples angles, const Samples& energies, const Samples& torques, int points, bool spline = false);
     /// @brief Identify the style in profiles.
     /// @return Component name.
-    std::string name() const override { return "table_dihedral"; }
+    [[nodiscard]] std::string name() const override { return "table_dihedral"; }
     /// @brief Account for torsions with the bonded interactions.
     /// @return Bond profiling category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief Schedule this potential at the dihedral rRESPA level.
     /// @return Dihedral term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
     /// @brief The table depends only on geometry for fixed coefficients.
     /// @return True for trial evaluations.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
     /// @brief Reserve tuple and force storage.
     /// @param ctx Frame and runtime at setup.
     void build(const BuildContext& ctx) override;

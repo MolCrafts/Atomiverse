@@ -31,11 +31,7 @@
 
 #include <vector>
 
-namespace ATV
-{
-namespace cpu
-{
-namespace gpw
+namespace ATV::cpu::gpw
 {
 
 /// @brief GPW direct RPA correlation energy (RKS Γ/multi-k, or URPA@UKS
@@ -76,6 +72,4 @@ struct RpaResult
     std::vector<double> omega_ha;
 };
 
-} // namespace gpw
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::gpw

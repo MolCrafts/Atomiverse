@@ -23,11 +23,7 @@
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/gradient_result.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief Restricted Hartree–Fock with Monkhorst–Pack k-point sampling.
@@ -67,7 +63,7 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     ~KRHF() override;
 
     /// @brief Move. Stage pointers address a heap loop and stay valid.
-    KRHF(KRHF&&) noexcept;
+    KRHF(KRHF&& /*other*/) noexcept;
     KRHF& operator=(KRHF&&) = delete;
     KRHF(const KRHF&) = delete;
     KRHF& operator=(const KRHF&) = delete;
@@ -168,6 +164,4 @@ class KRHF : public cpu::Driver<ATV::scf::Phase>, public HF
     int iterations_ = 0;
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

@@ -14,11 +14,7 @@
 #include "atomiverse/cpu/component/integrator.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Martyna-Tobias-Klein integrator with Nosé-Hoover chains.
@@ -183,31 +179,31 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     }
 
     /// @brief Whether couple-xy lockstep is active.
-    bool couple_xy() const { return couple_xy_; }
+    [[nodiscard]] bool couple_xy() const { return couple_xy_; }
     /// @brief Target surface tension [eV/Å²] (0 ⇒ no \f$P_\perp\f$ offset).
-    double surface_tension() const { return gamma_; }
+    [[nodiscard]] double surface_tension() const { return gamma_; }
     /// @brief Number of planar interfaces in the surface-tension formula.
-    int n_surfaces() const { return n_surfaces_; }
+    [[nodiscard]] int n_surfaces() const { return n_surfaces_; }
 
     /// @brief The barostat reads the virial; NVT does not.
-    bool requires_system_stress() const override { return barostat_; }
-    std::string name() const override { return "nose_hoover_nh"; }
+    [[nodiscard]] bool requires_system_stress() const override { return barostat_; }
+    [[nodiscard]] std::string name() const override { return "nose_hoover_nh"; }
     /// @brief rRESPA hooks (chains and barostat outermost, kicks on every
     ///        level, remap and drift innermost).
-    bool supports_respa() const override { return true; }
+    [[nodiscard]] bool supports_respa() const override { return true; }
     /// @brief Whether the atom thermostat runs (`tau_T > 0`).
     /// @return True when temperature coupling is enabled.
-    bool thermostat() const { return thermostat_; }
+    [[nodiscard]] bool thermostat() const { return thermostat_; }
     /// @brief Whether the barostat runs (`tau_P > 0`).
     /// @return True when pressure coupling is enabled.
-    bool barostat() const { return barostat_; }
+    [[nodiscard]] bool barostat() const { return barostat_; }
     /// @brief Reference temperature [K]: the live setpoint with a
     ///        thermostat, else the barostat t0 (0 before the first build).
     /// @return Thermostat target or barostat reference temperature [run temperature units].
-    double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
-    const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
+    [[nodiscard]] double reference_temperature() const { return thermostat_ ? T_live_ : t0_; }
+    [[nodiscard]] const cpu::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @brief Published nuclear timestep [fs] (the constructor `dt`).
-    double timestep() const override { return dt_; }
+    [[nodiscard]] double timestep() const override { return dt_; }
     /// @brief Role tag — Integrator. Although this component subsumes
     /// VelocityVerlet + NoseHoover + Barostat in one Trotter splitting,
     /// only one structural role is exposed; the integrator role is the
@@ -217,7 +213,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     /// @brief Reads the virial `frame.stress` to compute the internal
     /// pressure feedback (the kinetic part is computed fresh from the
     /// current velocities).
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::final_integrate, 0),
@@ -259,7 +255,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     int pdim_ = 3;
     /// @brief Number of independent strain rates, which the barostat chain
     /// thermostats: one when all three edges move together.
-    int strain_dof() const { return pdim_ == 3 && !couple_xy_ ? 1 : pdim_; }
+    [[nodiscard]] int strain_dof() const { return pdim_ == 3 && !couple_xy_ ? 1 : pdim_; }
     /// @brief x-y coupling: lockstep lateral edges + average
     /// \f$P_{xx},P_{yy}\f$.
     bool couple_xy_ = false;
@@ -313,7 +309,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     ///        kinetic energy. Used by the anisotropic barostat so each
     ///        axis's driving pressure carries its own kinetic diagonal,
     ///        which is what keeps the per-axis Trotter split symplectic.
-    std::array<double, 3> compute_axis_KE(const cpu::LaunchContext& ctx) const;
+    [[nodiscard]] std::array<double, 3> compute_axis_KE(const cpu::LaunchContext& ctx) const;
     /// @brief Interpolate the live thermostat setpoint for `step`. Updates
     ///        `T_live_` and `kT_`.
     void compute_temp_target(BigInt step);
@@ -331,9 +327,7 @@ class NoseHooverNH : public cpu::Integrator, public cpu::TimestepProvider
     /// @brief The conserved MTK extended Hamiltonian — written to
     /// `frame.conserved` each step so `Thermo` can log it and a flat
     /// trace can confirm the integrator is symplectic.
-    double extended_hamiltonian(const cpu::LaunchContext& ctx) const;
+    [[nodiscard]] double extended_hamiltonian(const cpu::LaunchContext& ctx) const;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

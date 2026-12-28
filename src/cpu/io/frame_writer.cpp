@@ -15,9 +15,7 @@
 #include "molpy_species.h"
 #include "readable_path.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 namespace
@@ -81,5 +79,4 @@ void write_mrec_frame(const std::string& path, const std::vector<int>& atomic_nu
     });
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

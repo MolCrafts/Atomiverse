@@ -67,10 +67,10 @@ class GaussConstraint
     void bind(int n, const int* type);
 
     /// @brief Constrained degrees of freedom (class comment).
-    long long dof() const;
+    [[nodiscard]] long long dof() const;
 
     /// @brief How axis `d` is constrained.
-    GaussAxis mode(int d) const { return mode_[d]; }
+    [[nodiscard]] GaussAxis mode(int d) const { return mode_[d]; }
 
     /// @brief Peculiar velocities of rows [0, n): `w = v − group mean` on
     ///        constrained axes, 0 on a free axis.

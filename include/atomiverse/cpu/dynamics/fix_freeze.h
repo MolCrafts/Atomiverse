@@ -13,11 +13,7 @@
 #include "atomiverse/cpu/component/constraint.h"
 #include "atomiverse/cpu/component/constraint_protocol.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
+namespace ATV::cpu::md
 {
 
 /// @brief Freeze atoms of one type: zero force, zero velocity, restore positions.
@@ -85,6 +81,4 @@ class FixFreeze : public cpu::Constraint, public cpu::ConstraintProvider
     int n_frozen_global_ = 0;
 };
 
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md

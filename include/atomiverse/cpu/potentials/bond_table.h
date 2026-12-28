@@ -23,18 +23,18 @@ class BondTable final : public Potential
               const std::vector<std::optional<std::array<double, 2>>>& fp = {});
     /// @brief Identify the style.
     /// @return Profiling label.
-    std::string name() const override { return "table_bond"; }
+    [[nodiscard]] std::string name() const override { return "table_bond"; }
     /// @brief Account for this term in the bond energy.
     /// @return The bond profiling category.
-    ProfileCategory profile_category() const override { return ProfileCategory::bond; }
+    [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
 
     /// @brief Schedule this term at the bonded rRESPA level.
     /// @return The bond term.
-    std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::bond; }
 
     /// @brief The energy depends only on bond geometry for fixed coefficients.
     /// @return True for trial evaluations.
-    bool trial_invariant() const override { return true; }
+    [[nodiscard]] bool trial_invariant() const override { return true; }
 
     /// @brief Reserve topology and force storage.
     /// @param ctx Setup context.

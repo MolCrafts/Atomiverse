@@ -24,13 +24,7 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace md
-{
-namespace mpi
+namespace ATV::cpu::md::mpi
 {
 
 /// @brief Batched 20-double `MPI_Allreduce(SUM)` of the per-rank energy,
@@ -51,13 +45,13 @@ namespace mpi
 class Reduce : public cpu::Component
 {
   public:
-    bool supports_input_changes(InputChange) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     Reduce() = default;
     explicit Reduce(int every) : every_(every < 1 ? 1 : every) {}
-    std::string name() const override { return "reduce"; }
+    [[nodiscard]] std::string name() const override { return "reduce"; }
     /// Every-step reduction is trial-invariant; a cadence is not.
-    bool trial_invariant() const override { return every_ == 1; }
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] bool trial_invariant() const override { return every_ == 1; }
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::md::Phase::end_of_step, -50)};
     }
@@ -68,7 +62,4 @@ class Reduce : public cpu::Component
     int every_ = 1;
 };
 
-} // namespace mpi
-} // namespace md
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::md::mpi

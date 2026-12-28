@@ -37,7 +37,7 @@ struct RTSnapshots
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        constexpr BigInt slot(BigInt sample) const
+        [[nodiscard]] constexpr BigInt slot(BigInt sample) const
     {
         if (sample == 0)
             return 0;
@@ -46,8 +46,8 @@ struct RTSnapshots
             return 1 + step / stride;
         return step == steps ? 2 + step / stride : -1;
     }
-    constexpr BigInt count() const { return steps + 2; }
-    constexpr BigInt size() const { return slot(count() - 1) + 1; }
+    [[nodiscard]] constexpr BigInt count() const { return steps + 2; }
+    [[nodiscard]] constexpr BigInt size() const { return slot(count() - 1) + 1; }
 
     void prepare(RTTrajectory& trace, double dt) const
     {
@@ -57,7 +57,7 @@ struct RTSnapshots
             auto& sample = trace.samples[i];
             sample.time = i ? (i - 1) * dt : 0;
             if (slot(i) >= 0)
-                sample.density.resize(std::size_t(trace.nao) * trace.nao);
+                sample.density.resize(static_cast<std::size_t>(trace.nao) * trace.nao);
         }
     }
 };

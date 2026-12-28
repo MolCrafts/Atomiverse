@@ -69,9 +69,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/replica/replica_set.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 class PathDriver : public Driver<ATV::path::Phase>
@@ -187,5 +185,4 @@ class PathDriver : public Driver<ATV::path::Phase>
     }
 };
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

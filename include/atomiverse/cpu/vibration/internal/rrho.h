@@ -78,7 +78,7 @@ struct Rrho
         else if (rank == 6)
             q_rot = std::pow(kt / PLANCK, 1.5) * std::sqrt(PI) / (sigma * std::sqrt(a * b * c));
         double rot = 0.5 * (rank - 3);
-        out[Electronic] = R * std::log(double(multiplicity));
+        out[Electronic] = R * std::log(static_cast<double>(multiplicity));
         out[Translation] = R * (2.5 + std::log(q_trans));
         out[Rotation] = R * (rot + std::log(q_rot));
         out[Vibration] = R * sum[2];

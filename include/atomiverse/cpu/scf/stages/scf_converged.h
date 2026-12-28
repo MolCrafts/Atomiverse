@@ -30,11 +30,7 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
-namespace ATV
-{
-namespace cpu
-{
-namespace scf
+namespace ATV::cpu::scf
 {
 
 /// @brief SCF convergence test — `|ΔE| ∧ ‖err‖`, as a Criterion.
@@ -48,7 +44,7 @@ class ScfConverged : public cpu::Criterion
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
-    bool contributes_to_convergence() const override { return true; }
+    [[nodiscard]] bool contributes_to_convergence() const override { return true; }
 
     /// @brief Construct the convergence criterion, wiring the state it reads.
     /// @param tol_energy Energy-change tolerance |ΔE| must fall below [Hartree].
@@ -68,11 +64,11 @@ class ScfConverged : public cpu::Criterion
 
     /// @brief Component identifier, reported as the stop reason.
     /// @return `"scf_converged"`.
-    std::string name() const override { return "scf_converged"; }
+    [[nodiscard]] std::string name() const override { return "scf_converged"; }
 
     /// @brief Bind the measurement to the SCF `check` phase.
     /// @return Exactly one binding: `scf::Phase::check`, order 0.
-    std::vector<DefaultBinding> default_bindings() const override
+    [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
         return {ATV::make_binding(ATV::scf::Phase::check, 0)};
     }
@@ -132,11 +128,11 @@ class ScfConverged : public cpu::Criterion
     /// @brief Energy change measured at the last `launch()`.
     /// @return |ΔE| signed value E_total − E_prev [Hartree] (+∞ before the first
     ///         post-reset measurement).
-    double delta_energy() const { return delta_energy_; }
+    [[nodiscard]] double delta_energy() const { return delta_energy_; }
 
     /// @brief DIIS-error norm measured at the last `launch()`.
     /// @return ‖err‖_F [dimensionless Frobenius norm].
-    double diis_error() const { return diis_error_; }
+    [[nodiscard]] double diis_error() const { return diis_error_; }
 
     /// @brief Reset the rolling energy state at the start of a new run.
     ///
@@ -187,6 +183,4 @@ class ScfConverged : public cpu::Criterion
     double prev_energy_ = std::numeric_limits<double>::quiet_NaN(); ///< Prev-energy sentinel.
 };
 
-} // namespace scf
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu::scf

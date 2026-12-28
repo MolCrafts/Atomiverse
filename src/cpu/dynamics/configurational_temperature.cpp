@@ -11,9 +11,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 void CurvatureAssembly::set_terms(std::vector<CurvatureSource*> sources, std::vector<const ExternalDrive*> drives)
@@ -190,5 +188,4 @@ void ConfigurationalTemperature::launch(const LaunchContext& ctx)
     mean_.temperature = mean_.force_sq / (ctx.runtime.units.boltzmann_constant() * mean_.laplacian);
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

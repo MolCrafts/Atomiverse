@@ -159,7 +159,7 @@ void PairLJCutCoulLong::compute(const LaunchContext& ctx)
         ctx, table_, alpha_, cut_coulsq_, cut_sq_, compute_stress_, tail_, [](double r6inv) { return r6inv; },
         switch_pairs_.empty() ? nullptr : switch_pairs_.data(), switch_inner_);
 }
-void PairLJCutCoulLong::destroy(const DestroyContext&) { walk_.destroy(); }
+void PairLJCutCoulLong::destroy(const DestroyContext& /*ctx*/) { walk_.destroy(); }
 std::size_t PairLJCutCoulLong::memory_bytes() const
 {
     return walk_.memory_bytes() + switch_pairs_.capacity() * sizeof(internal::LJForceSwitch);
