@@ -122,13 +122,25 @@ class SpecialPairRows {
         const auto owners = topology(f);
         neighbors_.clear();
         scale_.clear();
+        // Reject unrelated tags before searching the bonded shells. Stamp
+        // buckets by row ordinal so neither clearing nor dense tags are needed.
+        std::array<int, 1024> stamp{};
+        const auto bucket = [](TagInt tag) {
+            return static_cast<unsigned>(tag) % 1024u;
+        };
         for (int ii = 0; ii < pairs.inum; ++ii) {
             const int i = pairs.ilist[ii];
             const int off = pairs.firstneigh[i];
             const int jn = pairs.numneigh[i];
             firstneigh_[i] = static_cast<int>(neighbors_.size());
+            for (int k = 0; k < owners.counts(i, 2); ++k)
+                stamp[bucket(owners.partners(i, k))] = ii + 1;
             for (int jj = 0; jj < jn; ++jj) {
                 const int j = pairs.neighbors[off + jj];
+                if (stamp[bucket(owners.tags[j])] != ii + 1 && scale_.empty()) {
+                    neighbors_.push_back(j);
+                    continue;
+                }
                 const double sc = owners.scale(i, j);
                 if (sc == 0.0)
                     continue;
