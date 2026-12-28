@@ -52,6 +52,9 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
     density.reset(ws);
     davidson.prepare(ws);
     ConvergenceCheck convergence{AccReal(method.tol), 2};
+    // Keep Ritz guesses on their own G-sphere across density updates.
+    ws.wfc_k.clear();
+    ws.wfc_k.resize(static_cast<std::size_t>(n_kpts));
 
     for (int iter = 0; iter < method.max_iter; ++iter) {
         poisson.step(ws);
@@ -64,6 +67,8 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
         for (int ik = 0; ik < n_kpts; ++ik) {
             ws.bind(prob.mesh.point(static_cast<std::size_t>(ik)));
 
+            auto& orbitals = ws.wfc_k[static_cast<std::size_t>(ik)];
+            std::swap(ws.wfc, orbitals);
             davidson.step(ws);
 
             const AccReal weight =
@@ -71,6 +76,7 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
             for (int b = 0; b < n_bands_occ; ++b)
                 e_band += weight * ws.eigenvalues[b] * AccReal(2);
             density.accumulate_kpoint(ws, weight, n_bands_occ);
+            std::swap(ws.wfc, orbitals);
 
             ws.bind(saved_point);
         }
