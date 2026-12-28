@@ -35,8 +35,7 @@ struct MatrixView {
 };
 using TileView = MatrixView<double>;
 using DensityView = MatrixView<const double>;
-constexpr std::array<std::array<int, 2>, 4> j_orientations{
-    {{0, 1}, {1, 0}, {2, 3}, {3, 2}}};
+constexpr std::array<std::array<int, 2>, 2> j_orientations{{{0, 1}, {2, 3}}};
 constexpr std::array<std::array<int, 2>, 8> k_orientations{
     {{0, 2}, {0, 3}, {1, 2}, {1, 3}, {2, 0}, {2, 1}, {3, 0}, {3, 1}}};
 
@@ -65,8 +64,7 @@ void digest(const double* eri, const std::array<int, 4>& dim,
         for (int b = 0; b < dim[1]; ++b) {
             double sum_ab = 0., density_ab = 0.;
             if constexpr (MJ == 1 && Mirror)
-                density_ab =
-                    *pj[0][1].at(a, b, 1) + (AB ? *pj[1][0].at(b, a, 1) : 0.);
+                density_ab = *pj[0][1].at(a, b, 1);
             for (int c = 0; c < dim[2]; ++c) {
                 // nrs8_li_s1kj keeps four exchange contractions in registers
                 // across the contiguous integral index. Preserve the source's
@@ -92,35 +90,19 @@ void digest(const double* eri, const std::array<int, 4>& dim,
                 for (int d = 0; d < width; ++d) {
                     const double v = eri[index++];
                     if constexpr (MJ == 1) {
-                        sum_ab += v
-                                  * (*pj[2][3].at(c, d, 1)
-                                     + (CD ? *pj[3][2].at(d, c, 1) : 0.));
+                        sum_ab += v * *pj[2][3].at(c, d, 1);
                         if constexpr (Mirror)
                             coulomb[c * width + d] += v * density_ab;
                     } else if (mj) {
                         const auto* pcd = pj[2][3].at(c, d, mj);
-                        const auto* pdc = pj[3][2].at(d, c, mj);
                         auto* jab = j[0][1].at(a, b, mj);
-                        auto* jba = j[1][0].at(b, a, mj);
-                        for (int t = 0; t < mj; ++t) {
-                            const double value =
-                                v * (pcd[t] + (CD ? pdc[t] : 0.));
-                            jab[t] += value;
-                            if constexpr (AB)
-                                jba[t] += value;
-                        }
+                        for (int t = 0; t < mj; ++t)
+                            jab[t] += v * pcd[t];
                         if constexpr (Mirror) {
                             const auto* pab = pj[0][1].at(a, b, mj);
-                            const auto* pba = pj[1][0].at(b, a, mj);
                             auto* jcd = j[2][3].at(c, d, mj);
-                            auto* jdc = j[3][2].at(d, c, mj);
-                            for (int t = 0; t < mj; ++t) {
-                                const double value =
-                                    v * (pab[t] + (AB ? pba[t] : 0.));
-                                jcd[t] += value;
-                                if constexpr (CD)
-                                    jdc[t] += value;
-                            }
+                            for (int t = 0; t < mj; ++t)
+                                jcd[t] += v * pab[t];
                         }
                     }
                     if constexpr (reduce_k) {
@@ -171,16 +153,12 @@ void digest(const double* eri, const std::array<int, 4>& dim,
             }
             if constexpr (MJ == 1) {
                 *j[0][1].at(a, b, 1) += sum_ab;
-                if constexpr (AB)
-                    *j[1][0].at(b, a, 1) += sum_ab;
             }
         }
     if constexpr (MJ == 1 && Mirror)
         for (int c = 0; c < dim[2]; ++c)
             for (int d = 0; d < width; ++d) {
                 *j[2][3].at(c, d, 1) += coulomb[c * width + d];
-                if constexpr (CD)
-                    *j[3][2].at(d, c, 1) += coulomb[c * width + d];
             }
 }
 template <int MJ, int MK, bool Symmetric = false>
@@ -474,11 +452,18 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                 auto offset = density_offsets_[a * ns + b] * m;
                 for (int i = 0; i < A.n_cart; ++i)
                     for (int j = 0; j < B.n_cart; ++j)
-                        for (int t = 0; t < m; ++t)
-                            output[offset++] =
-                                densities[t][A.ao_start + i
-                                             + (B.ao_start + j) * n_]
-                                * (exchange ? scales[t] : 1.);
+                        for (int t = 0; t < m; ++t) {
+                            const int x = A.ao_start + i, y = B.ao_start + j;
+                            const auto* p = densities[t];
+                            // Fold both J orientations once per density. Equal
+                            // shells already span the full Cartesian square.
+                            double v = p[x + y * n_];
+                            if (exchange)
+                                v *= scales[t];
+                            else if (a != b)
+                                v += p[y + x * n_];
+                            output[offset++] = v;
+                        }
             }
     };
     pack(pj, tiled_pj_, false);
@@ -717,6 +702,23 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
             profile->worker_s += s.worker_s;
             profile->flushes += s.flushes;
             profile->threads = std::max(profile->threads, s.threads);
+        }
+    // Each distinct shell pair owns one orientation, even across ranks.
+    // Restore its transpose before projection to the working basis.
+    if (mj)
+        for (const auto& pair : pairs_.pairs) {
+            if (pair.si == pair.sj)
+                continue;
+            const auto& a = pairs_.blocks[pair.si];
+            const auto& b = pairs_.blocks[pair.sj];
+            for (int i = a.ao_start; i < a.ao_start + a.n_cart; ++i)
+                for (int j = b.ao_start; j < b.ao_start + b.n_cart; ++j)
+                    for (int t = 0; t < mj; ++t)
+                        direct_j_[(std::size_t(j) + std::size_t(i) * n_) * mj
+                                  + t] =
+                            direct_j_[(std::size_t(i) + std::size_t(j) * n_)
+                                          * mj
+                                      + t];
         }
     const auto emit = [&](auto& data, int m, int t, RealMatrix* output) {
         const auto reduction_start = LogClock::now();

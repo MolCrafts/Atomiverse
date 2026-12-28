@@ -890,6 +890,11 @@ TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests) {
                                         {&p2, &j1, &k1, .3, 1},
                                         {&p3, nullptr, &k2, .9, 2}};
     engine.compute(many);
+    // An antisymmetric density cancels in J, including distinct shells.
+    RealMatrix skew = p - xt::transpose(p), zero_j;
+    const internal::JKRequest cancel{&skew, &zero_j};
+    engine.compute(std::span<const internal::JKRequest>(&cancel, 1));
+    EXPECT_LT(xt::amax(xt::abs(zero_j))(), 1e-10);
     EXPECT_LT(xt::amax(xt::abs(j0 - jref))(), 1e-10);
     EXPECT_LT(xt::amax(xt::abs(j1 + .4 * jref))(), 1e-10);
     EXPECT_LT(xt::amax(xt::abs(k0 + 2.1 * kref))(), 1e-10);
