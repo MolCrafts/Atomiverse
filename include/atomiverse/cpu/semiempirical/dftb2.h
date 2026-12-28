@@ -219,15 +219,14 @@ class DFTB2 : public cpu::Semiempirical,
     bool d3_periodic = false;
     /// @brief Include Axilrod–Teller–Muto triples (s9 = 1) when d3 is enabled.
     bool d3_atm = false;
-    /// @brief Pair cutoff (coordination and ATM capped at 40 Bohr) [Å]. Default 49.8485 Å = 94.2 Bohr,
-    ///        the legacy `dftd3` `rthr` convention.
+    /// @brief D3 pair cutoff [Å] for both isolated clusters and periodic sums.
     ///
-    /// Irrelevant for an isolated cluster (every pair is inside it), but it
-    /// **defines** the value of a `d3_periodic` lattice sum: the tail beyond
-    /// the cutoff is discarded, and different D3 engines truncate differently
-    /// (simple-dftd3 defaults to 60 Bohr = 31.75 Å for the two-body term).
-    /// Set it to the oracle's cutoff when pinning a periodic dispersion
-    /// energy — see `regressions/semiempirical/dftb2/`.
+    /// A cluster retains every two-body term only when the cutoff covers
+    /// all pair distances. Coordination numbers and each of the three
+    /// Axilrod–Teller–Muto edges use the smaller of this cutoff and 40 Bohr.
+    /// The default is 49.8485 Å (94.2 Bohr, the legacy dftd3 convention).
+    /// Match the reference cutoff when comparing lattice sums. For example,
+    /// simple-dftd3 defaults to 60 Bohr for the two-body term.
     double d3_cutoff = 49.84849326866401;
     /// @brief D3 C6 scale (dimensionless). DFTB3-D3(BJ) default = 1.
     double d3_s6 = 1.0;
