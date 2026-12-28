@@ -48,7 +48,7 @@ struct PhononHandle
         return driver;
     }
 
-    PhononResult run(nb::object frame)
+    PhononResult run(const nb::object& frame)
     {
         std::unique_lock lock(running, std::try_to_lock);
         if (!lock)
@@ -155,7 +155,7 @@ void bind_phonon(nb::module_& m)
              "Sample Gamma-X-W-L-Gamma-K with n_seg points per segment.")
         .def(
             "compute",
-            [](const Path& path, const R& result, nb::object unit) {
+            [](const Path& path, const R& result, const nb::object& unit) {
                 auto ref = borrow_molpy_frame(unit);
                 auto frame = cpu::from_molpy_for_run(*ref, "metal");
                 if (frame.nlocal() != result.n_unit)

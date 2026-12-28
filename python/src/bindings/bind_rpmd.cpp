@@ -125,7 +125,7 @@ struct RpmdHandle
                 bead->clear();
         }
     }
-    void initialize(nb::iterable beads)
+    void initialize(const nb::iterable& beads)
     {
         std::vector<cpu::Frame> frames;
         std::optional<bool> images;

@@ -3,6 +3,7 @@
 #include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include <nanobind/stl/array.h>
+#include <utility>
 #include <vector>
 using namespace ATV;
 using cpu::path::Rest2;
@@ -35,7 +36,7 @@ void bind_rest2(nb::module_& m)
              nb::arg("length"))
         .def(
             "evaluate",
-            [](const Rest2& h, nb::object frame, double l) {
+            [](const Rest2& h, const nb::object& frame, double l) {
                 auto ref = borrow_molpy_frame(frame);
                 auto f = read_replica(*ref);
                 double u = h.evaluate(f, l);
@@ -44,7 +45,7 @@ void bind_rest2(nb::module_& m)
             },
             nb::arg("frame"), nb::arg("lambda_"), "Write forces and virial and return the energy in eV.")
         .def("_attempt_round",
-             [](const Rest2& h, nb::tuple slots, nb::tuple lambdas, nb::tuple draws) {
+             [](const Rest2& h, const nb::tuple& slots, const nb::tuple& lambdas, const nb::tuple& draws) {
                  if (slots.size() != lambdas.size() || slots.size() != 2 * draws.size())
                      throw std::invalid_argument("REST2 requires two slots per draw");
                  // Keep the native replicas private until every proposal succeeds.
@@ -68,7 +69,7 @@ void bind_rest2(nb::module_& m)
              })
         .def(
             "attempt",
-            [](const Rest2& h, nb::object x, nb::object y, double li, double lj, double u) {
+            [](const Rest2& h, const nb::object& x, const nb::object& y, double li, double lj, double u) {
                 if (x.is(y))
                     throw std::invalid_argument("Rest2 requires distinct frames");
                 auto a = borrow_molpy_frame(x);

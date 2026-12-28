@@ -48,7 +48,7 @@ struct StringBinding : PathHandle<Method>
     using Base = PathHandle<Method>;
     using Base::Base;
 
-    BigInt run(nb::object start, nb::object end)
+    BigInt run(const nb::object& start, const nb::object& end)
     {
         this->require_idle();
         auto a = cpu::from_molpy(*borrow_molpy_frame(start));

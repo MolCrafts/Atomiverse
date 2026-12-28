@@ -69,7 +69,7 @@ void bind_path_evaluators(nb::class_<Handle>& cls)
     bind_evaluator_setters<true>(cls, "Append plane-wave DFT, solved once per geometry.");
     cls.def(
            "set_evaluator",
-           [](Handle& self, nb::callable function) {
+           [](Handle& self, const nb::callable& function) {
                self.require_idle();
                self.method.set_evaluator(PythonEvaluator{self.functions.emplace_back(function), self.prototype});
            },

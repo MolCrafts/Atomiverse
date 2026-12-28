@@ -109,6 +109,11 @@ using ATV::python::PythonCG;
 /// Bound Minimize driver + TaskSpec mirror of its registrations.
 struct MinimizeHandle
 {
+    MinimizeHandle() = default;
+    MinimizeHandle(const MinimizeHandle&) = delete;
+    MinimizeHandle& operator=(const MinimizeHandle&) = delete;
+    ~MinimizeHandle() = default;
+
     cpu::minimizer::Minimize driver;
     std::vector<MinimizeComponentEntry> mirror;
     MinimizeCriterionParams convergence{};
@@ -121,7 +126,7 @@ struct MinimizeHandle
     void require_saddle_slot() const
     {
         require_configurable_("saddle");
-        if (fixed_cg_ || !mirror.empty() || !unmirrored_.empty() || user_criterion)
+        if (fixed_cg || !mirror.empty() || !unmirrored.empty() || user_criterion)
         {
             throw std::invalid_argument("EigenvectorFollowing uses set_force_fn and SaddleConverged "
                                         "only");
@@ -159,7 +164,7 @@ struct MinimizeHandle
     /// @throws std::runtime_error once `run()` has completed.
     void require_configurable_(const char* setter) const
     {
-        if (ran_)
+        if (ran)
         {
             throw std::runtime_error(std::string(setter) + ": Minimize has already run; construct a new Minimize to "
                                                            "change the configuration.");
@@ -183,13 +188,13 @@ struct MinimizeHandle
         {
             if (dynamic_cast<cpu::QmmmMechanical*>(&evaluator))
             {
-                qm_mask_ = true;
-                unmirrored_coulomb_ = true;
+                qm_mask = true;
+                unmirrored_coulomb = true;
             }
         }
 #endif
         driver.set_evaluator_ref(evaluator);
-        unmirrored_.emplace_back(name);
+        unmirrored.emplace_back(name);
     }
 
     /// @brief Register a force source the Minimize wire cannot carry.
@@ -201,22 +206,22 @@ struct MinimizeHandle
     {
         require_configurable_("set_evaluator");
         if (coulomb)
-            unmirrored_coulomb_ = true;
-        unmirrored_.emplace_back(name);
+            unmirrored_coulomb = true;
+        unmirrored.emplace_back(name);
         driver.set_evaluator(std::move(comp));
     }
     void install_internal(cpu::minimizer::InternalCoordinates& optimizer)
     {
         require_configurable_("set_optimizer");
         driver.set_optimizer_ref(optimizer);
-        unmirrored_.emplace_back("InternalCoordinates");
+        unmirrored.emplace_back("InternalCoordinates");
     }
 
     void set_optimizer(cpu::minimizer::SteepestDescent sd)
     {
         require_configurable_("set_optimizer");
         driver.set_optimizer(std::move(sd));
-        unmirrored_.emplace_back("SteepestDescent");
+        unmirrored.emplace_back("SteepestDescent");
     }
 
     template <typename Params, typename Component>
@@ -228,13 +233,13 @@ struct MinimizeHandle
         // carry — `if constexpr` keeps the common path free of the string.
         if constexpr (!wire_carries_v<P> && !std::is_same_v<P, PythonCG>)
         {
-            unmirrored_.push_back(component.name());
+            unmirrored.push_back(component.name());
             // The mirror is the charge guard's evidence, and an unmirrored
             // registration leaves none behind — so an electrostatic one is
             // remembered here as a typed fact, not re-derived from that
             // display name. See `require_charge_column`.
             if constexpr (is_coulomb_params_v<P>)
-                unmirrored_coulomb_ = true;
+                unmirrored_coulomb = true;
         }
 
         if constexpr (std::is_same_v<P, cpu::task::PairLJCutParams> ||
@@ -247,7 +252,7 @@ struct MinimizeHandle
                       // every force source `MD` takes — but the Minimize WIRE
                       // carries none of these nine (`MinimizeComponentParams`
                       // has no such alternative), so each lands in
-                      // `unmirrored_` above and a launcher-dispatched run
+                      // `unmirrored` above and a launcher-dispatched run
                       // naming one is refused by name instead of silently
                       // optimizing a Hamiltonian short a term.
                       || std::is_same_v<P, cpu::task::PairMorseParams> ||
@@ -304,7 +309,7 @@ struct MinimizeHandle
             std::erase_if(mirror, [](const MinimizeComponentEntry& entry) {
                 return !entry.binding && std::holds_alternative<WireParams>(entry.params);
             });
-            fixed_cg_ = std::is_same_v<P, PythonCG>;
+            fixed_cg = std::is_same_v<P, PythonCG>;
         }
         else
         {
@@ -353,10 +358,10 @@ struct MinimizeHandle
     /// @throws std::runtime_error when a registered component has no mirror.
     void require_wire_representable_() const
     {
-        if (!fixed_cg_ && unmirrored_.empty())
+        if (!fixed_cg && unmirrored.empty())
             return;
-        std::string names = fixed_cg_ ? "fixed-step Fletcher-Reeves CG" : "";
-        for (const std::string& name : unmirrored_)
+        std::string names = fixed_cg ? "fixed-step Fletcher-Reeves CG" : "";
+        for (const std::string& name : unmirrored)
         {
             if (!names.empty())
                 names += ", ";
@@ -382,8 +387,8 @@ struct MinimizeHandle
     ///
     /// Both registration paths count. The mirror is the whole story on the MD
     /// side, but `MinimizeComponentParams` carries no Coulomb alternative, so
-    /// every electrostatic evaluator bound here lands in `unmirrored_` and is
-    /// remembered by `unmirrored_coulomb_` instead — a CoulLong the launcher
+    /// every electrostatic evaluator bound here lands in `unmirrored` and is
+    /// remembered by `unmirrored_coulomb` instead — a CoulLong the launcher
     /// would refuse must still trip this guard on the serial path, which is
     /// the path that actually ran it.
     ///
@@ -393,7 +398,7 @@ struct MinimizeHandle
     void require_charge_column(const molrs::FrameRef& frame) const
     {
         const bool coulomb =
-            unmirrored_coulomb_ || std::ranges::any_of(mirror, is_coulomb_entry<MinimizeComponentEntry>);
+            unmirrored_coulomb || std::ranges::any_of(mirror, is_coulomb_entry<MinimizeComponentEntry>);
         if (!coulomb || has_molpy_column(frame, "atoms", "charge"))
             return;
         throw std::runtime_error("this Minimize run registers a Coulomb evaluator but the "
@@ -402,7 +407,7 @@ struct MinimizeHandle
                                  "frame[\"atoms\"].insert(\"charge\", q).");
     }
 
-    TaskResult run(nb::object frame_obj, std::int64_t max_iter)
+    TaskResult run(const nb::object& frame_obj, std::int64_t max_iter)
     {
         const cpu::task::LauncherGate gate;
 #ifdef ATV_HAS_PATH
@@ -423,7 +428,7 @@ struct MinimizeHandle
             auto moves = search.search(frame_obj, max_iter, nb::cast<nb::callable>(owner.attr("_force_fn")), &criterion,
                                        driver.units().name());
             saddle_result = {moves, search.converged(), search.converged() ? criterion.name() : ""};
-            ran_ = true;
+            ran = true;
             return saddle_result;
         }
 #endif
@@ -434,7 +439,7 @@ struct MinimizeHandle
             std::int64_t iterations = 0;
             {
                 nb::gil_scoped_release release;
-                if (qm_mask_)
+                if (qm_mask)
                 {
                     for (const char* field : {"type_id", "atomic_number"})
                     {
@@ -455,7 +460,7 @@ struct MinimizeHandle
             // Armed only on a COMPLETED run: a run that threw left no
             // compiled plan behind, so the caller must still be able to
             // finish configuring.
-            ran_ = true;
+            ran = true;
             return TaskResult{iterations, driver.converged(), driver.stop_reason()};
         }
 
@@ -475,30 +480,31 @@ struct MinimizeHandle
             dispatched = dispatcher.dispatch(spec, std::move(work));
         }
         cpu::to_molpy(dispatched.frame, *frame);
-        ran_ = true;
+        ran = true;
         return std::move(dispatched.control);
 #else
         throw std::runtime_error("launcher mode requires an MPI-enabled Atomiverse build");
 #endif
     }
 
-  private:
-    friend struct BasinHandle;
-    friend struct MinimaHandle;
-    bool fixed_cg_ = false;
+    bool fixed_cg = false;
     /// Names of registrations the Minimize wire cannot
     /// mirror; see `require_wire_representable_`.
-    std::vector<std::string> unmirrored_;
-    bool qm_mask_ = false;
+    std::vector<std::string> unmirrored;
+    bool qm_mask = false;
     /// True once an unmirrored registration was electrostatic; see
     /// `require_charge_column`.
-    bool unmirrored_coulomb_ = false;
+    bool unmirrored_coulomb = false;
     /// True once a `run()` has completed; see `require_configurable_`.
-    bool ran_ = false;
+    bool ran = false;
 };
 
 struct BasinHandle
 {
+    BasinHandle(const BasinHandle&) = delete;
+    BasinHandle& operator=(const BasinHandle&) = delete;
+    ~BasinHandle() = default;
+
     MinimizeHandle& local;
     cpu::minimizer::BasinHopping search;
 
@@ -507,7 +513,7 @@ struct BasinHandle
     {
     }
 
-    BigInt run(nb::object frame_obj, BigInt hops)
+    BigInt run(const nb::object& frame_obj, BigInt hops)
     {
 #ifdef ATV_HAS_PATH
         if (local.following || local.saddle)
@@ -523,7 +529,7 @@ struct BasinHandle
             nb::gil_scoped_release release;
             accepted = search.run(work, hops);
         }
-        local.ran_ = true;
+        local.ran = true;
         cpu::to_molpy(work, *frame);
         return accepted;
     }
@@ -532,6 +538,10 @@ struct BasinHandle
 #ifdef ATV_HAS_MD
 struct MinimaHandle
 {
+    MinimaHandle(const MinimaHandle&) = delete;
+    MinimaHandle& operator=(const MinimaHandle&) = delete;
+    ~MinimaHandle() = default;
+
     MinimizeHandle& local;
     cpu::minimizer::MinimaHopping search;
     MinimaHandle(MinimizeHandle& l, double dt, double k, double d, BigInt count, BigInt steps, BigInt iterations,
@@ -539,7 +549,7 @@ struct MinimaHandle
         : local(l), search(l.driver, dt, k, d, count, steps, iterations, seed, b1, b2, b3, a1, a2, et, xt)
     {
     }
-    BigInt run(nb::object obj, BigInt attempts, nb::object directions)
+    BigInt run(const nb::object& obj, BigInt attempts, const nb::object& directions)
     {
         if (cpu::task::LauncherGate{}.active())
             throw std::runtime_error("MinimaHopping requires a single rank");
@@ -567,7 +577,7 @@ struct MinimaHandle
             nb::gil_scoped_release release;
             accepted = search.run(work, attempts, schedule);
         }
-        local.ran_ = true;
+        local.ran = true;
         cpu::to_molpy(work, *frame);
         return accepted;
     }

@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <nanobind/stl/vector.h>
+#include <utility>
 
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/internal/remd_exchange.h"
@@ -37,7 +38,7 @@ struct RemdHandle
     {
     }
 
-    void run(nb::object obj, int rounds)
+    void run(const nb::object& obj, int rounds)
     {
         if (!spring)
             throw std::invalid_argument("Remd: call set_evaluator(BondHarmonic(...)) before run");

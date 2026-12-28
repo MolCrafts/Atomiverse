@@ -9,9 +9,7 @@
 #include <nanobind/stl/string_view.h>
 #include <vector>
 
-namespace ATV
-{
-namespace
+namespace ATV::python
 {
 struct PythonMECP
 {
@@ -21,7 +19,7 @@ struct PythonMECP
     {
         nb::object frame;
         ::rust::Box<molrs::FrameRef> ref;
-        explicit Snapshot(nb::object input) : frame(input.attr("copy")()), ref(borrow_molpy_frame(frame)) {}
+        explicit Snapshot(const nb::object& input) : frame(input.attr("copy")()), ref(borrow_molpy_frame(frame)) {}
     };
     Snapshot* active = nullptr;
     nb::object input_meta;
@@ -41,90 +39,105 @@ struct PythonMECP
             throw std::runtime_error("MECP already running");
     }
 
+    template <class T = double>
+    static auto column(const nb::object& atoms, const char* name, int n)
+    {
+        nb::ndarray<nb::numpy, T, nb::ndim<1>, nb::device::cpu> view;
+        if (!nb::try_cast(atoms[name], view, false) || view.size() != static_cast<size_t>(n))
+            throw std::invalid_argument("MECP: invalid surface column");
+        return view;
+    }
+
+    [[noreturn]] static void changed()
+    {
+        throw std::invalid_argument("MECP: surface changed geometry, identities or units");
+    }
+
+    void check_units(const nb::object& meta) const
+    {
+        for (const auto* key :
+             {"units_style", "units_lj_identity", "units_lj_mass_kg", "units_lj_length_m", "units_lj_energy_j"})
+        {
+            const bool present = PyMapping_HasKeyString(input_meta.ptr(), key) != 0;
+            if (present != (PyMapping_HasKeyString(meta.ptr(), key) != 0) ||
+                (present && !nb::object(input_meta[key]).equal(meta[key])))
+                changed();
+        }
+    }
+
+    void check_box(const molrs::FrameRef& ref, const cpu::Box& expected) const
+    {
+        if (molrs::frame_has_box(ref) != boxed)
+            changed();
+        if (!boxed)
+            return;
+        const auto box = molrs::frame_box(ref);
+        for (int i = 0; i < 3; ++i)
+        {
+            if (box.origin[i] != 0 || box.pbc[i] != expected.periodic()[i])
+                changed();
+            for (int j = 0; j < 3; ++j)
+            {
+                if (box.h[3 * i + j] != expected.cell()(i, j))
+                    changed();
+            }
+        }
+    }
+
+    template <class T, class Key>
+    static void check_identity(const nb::object& atoms, cpu::Frame& point, Key key, const char* name, bool present)
+    {
+        if (present != nb::cast<bool>(atoms.attr("__contains__")(name)))
+            changed();
+        if (!present)
+            return;
+        const auto values = column<const T>(atoms, name, point.nlocal());
+        const auto* expected = point.span(key).data();
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            if (values(i) != static_cast<T>(expected[i]))
+                changed();
+        }
+    }
+
     auto callback(nb::object& slot, nb::callable fn)
     {
         idle();
         slot = std::move(fn);
         return [this, &slot](cpu::Frame& point) {
-            nb::gil_scoped_acquire acquire;
+            const nb::gil_scoped_acquire acquire;
             auto& snapshot = active[&slot == &surface_b];
             auto& copy = snapshot.frame;
-            auto& ref = *snapshot.ref;
+            const int n = point.nlocal();
             // evaluate() already poisoned all four outputs in the native
             // surface. Carry those sentinels over on every trial.
             copy.attr("meta")["energy"] = point.meta.get(kEnergy);
             // Callbacks can replace force columns. Borrow current storage
             // only until the next Python call into the surface.
             {
-                nb::object atoms = copy["atoms"];
+                const nb::object atoms = copy["atoms"];
                 for (auto key : columns)
                 {
-                    nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::device::cpu> view;
-                    if (!nb::try_cast(atoms[key.key], view, false) ||
-                        view.size() != static_cast<size_t>(point.nlocal()))
-                        throw std::invalid_argument("MECP: invalid surface column");
+                    const auto view = column(atoms, key.key, n);
                     const auto* values = point.span(key).data();
                     for (size_t i = 0; i < view.size(); ++i)
                         view(i) = values[i];
                 }
             }
             slot(copy);
-            nb::object atoms = copy["atoms"];
-            nb::object meta = copy.attr("meta");
-            auto changed = [] { throw std::invalid_argument("MECP: surface changed geometry, identities or units"); };
-            for (const auto* key :
-                 {"units_style", "units_lj_identity", "units_lj_mass_kg", "units_lj_length_m", "units_lj_energy_j"})
-            {
-                const bool present = PyMapping_HasKeyString(input_meta.ptr(), key);
-                if (present != static_cast<bool>(PyMapping_HasKeyString(meta.ptr(), key)) ||
-                    (present && !nb::object(input_meta[key]).equal(meta[key])))
-                    changed();
-            }
-            if (molrs::frame_has_box(ref) != boxed)
-                changed();
-            if (boxed)
-            {
-                const auto box = molrs::frame_box(ref);
-                for (int i = 0; i < 3; ++i)
-                {
-                    if (box.origin[i] != 0 || box.pbc[i] != point.box.periodic()[i])
-                        changed();
-                    for (int j = 0; j < 3; ++j)
-                    {
-                        if (box.h[3 * i + j] != point.box.cell()(i, j))
-                            changed();
-                    }
-                }
-            }
-            const auto column = [&]<class T>(const char* name) {
-                nb::ndarray<nb::numpy, const T, nb::ndim<1>, nb::device::cpu> view;
-                if (!nb::try_cast(atoms[name], view, false) || view.size() != static_cast<size_t>(point.nlocal()))
-                    throw std::invalid_argument("MECP: invalid surface column");
-                return view;
-            };
-            auto identity = [&]<class T>(auto key, const char* name, bool present) {
-                if (present != nb::cast<bool>(atoms.attr("__contains__")(name)))
-                    changed();
-                if (present)
-                {
-                    auto values = column.template operator()<T>(name);
-                    const auto* expected = point.span(key).data();
-                    for (size_t i = 0; i < values.size(); ++i)
-                    {
-                        if (values(i) != static_cast<T>(expected[i]))
-                            changed();
-                    }
-                }
-            };
-            identity.template operator()<std::int32_t>(kAtom_tag, "tag", tagged);
-            identity.template operator()<std::uint64_t>(kAtom_type, "type_id",
-                                                        point.has(kAtom_type.block, kAtom_type.key));
-            identity.template operator()<std::uint64_t>(kAtom_atomic_number, "atomic_number",
-                                                        point.has(kAtom_atomic_number.block, kAtom_atomic_number.key));
+            const nb::object atoms = copy["atoms"];
+            const nb::object meta = copy.attr("meta");
+            check_units(meta);
+            check_box(*snapshot.ref, point.box);
+            check_identity<std::int32_t>(atoms, point, kAtom_tag, "tag", tagged);
+            check_identity<std::uint64_t>(atoms, point, kAtom_type, "type_id",
+                                          point.has(kAtom_type.block, kAtom_type.key));
+            check_identity<std::uint64_t>(atoms, point, kAtom_atomic_number, "atomic_number",
+                                          point.has(kAtom_atomic_number.block, kAtom_atomic_number.key));
             // Native evaluate checks coordinates against the accepted input.
             for (auto key : columns)
             {
-                auto values = column.template operator()<double>(key.key);
+                const auto values = column<const double>(atoms, key.key, n);
                 auto* out = point.span(key).data();
                 for (size_t i = 0; i < values.size(); ++i)
                     out[i] = values(i);
@@ -133,7 +146,7 @@ struct PythonMECP
         };
     }
 
-    BigInt run(nb::object frame, BigInt budget)
+    BigInt run(const nb::object& frame, BigInt budget)
     {
         idle();
         ready = false;
@@ -145,7 +158,7 @@ struct PythonMECP
             if (!has_molpy_column(*ref, "atoms", "tag"))
                 throw std::invalid_argument("Supply atoms.tag when using fixed_axes");
             const auto count = molrs::frame_block_n_rows(*ref, "fixed_axes");
-            point.blocks.emplace("fixed_axes", cpu::Block(count));
+            point.blocks.emplace("fixed_axes", cpu::Block(static_cast<int>(count)));
             for (auto key : cpu::path::internal::axis_columns)
             {
                 auto values = molrs::frame_column_i32(*ref, key.block, key.key);
@@ -172,6 +185,9 @@ struct PythonMECP
         struct Guard
         {
             PythonMECP& search;
+            explicit Guard(PythonMECP& owner) : search(owner) {}
+            Guard(const Guard&) = delete;
+            Guard& operator=(const Guard&) = delete;
             ~Guard()
             {
                 search.active = nullptr;
@@ -208,8 +224,9 @@ struct PythonMECP
 
 // A surface can close over its search. Expose both owned references to
 // Python's cycle collector, including when the callbacks live at module scope.
-int traverse_mecp(PyObject* self, visitproc visit, void* arg)
+inline int traverse_mecp(PyObject* self, visitproc visit, void* arg)
 {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-cstyle-cast): the cast is inside the CPython macro.
     Py_VISIT(Py_TYPE(self));
     if (nb::inst_ready(self))
     {
@@ -221,7 +238,7 @@ int traverse_mecp(PyObject* self, visitproc visit, void* arg)
     return 0;
 }
 
-int clear_mecp(PyObject* self)
+inline int clear_mecp(PyObject* self)
 {
     if (nb::inst_ready(self))
     {
@@ -233,7 +250,7 @@ int clear_mecp(PyObject* self)
     return 0;
 }
 
-void bind_mecp(nb::module_& m)
+inline void bind_mecp(nb::module_& m)
 {
     static PyType_Slot slots[] = {{Py_tp_traverse, reinterpret_cast<void*>(traverse_mecp)},
                                   {Py_tp_clear, reinterpret_cast<void*>(clear_mecp)},
@@ -265,5 +282,4 @@ void bind_mecp(nb::module_& m)
         .def_prop_ro("gap", [](const PythonMECP& s) { return s.result().gap(); })
         .def_prop_ro("projected_force_norm", [](const PythonMECP& s) { return s.result().projected_force_norm(); });
 }
-} // namespace
-} // namespace ATV
+} // namespace ATV::python
