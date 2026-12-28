@@ -1500,25 +1500,32 @@ std::vector<std::vector<double>> integrate_products_cells(
     static thread_local FlatChunkPool pool;
     auto& g_ks_cell_scatter = pool;
     g_ks_cell_scatter.prepare_zeroed(nc, nnall);
+    // Shell integrals own disjoint product ranges. Let the full team gather
+    // them before the memory-limited image scatter, keeping its summation order.
+    std::vector<double> integrals(prods.size());
+#pragma omp parallel for schedule(dynamic, 8)
+    for (long g = 0; g < nt; ++g) {
+        const CollintTask& task = tasks[static_cast<std::size_t>(g)];
+        if (task.end <= task.beg || task.transposed)
+            continue;
+        const double mag = integrate_window_mag(
+            grid, V_level, prods[static_cast<std::size_t>(task.beg)],
+            task.geom_mag);
+        if (task.radius < 0 && mag < eps_drop)
+            continue;
+        internal::collint_integrate_group(
+            grid, prods.data() + task.beg, task.end - task.beg, mag, eps_win,
+            V_level.data(), integrals.data() + task.beg, task.radius);
+    }
 #pragma omp parallel for schedule(dynamic, 1)
     for (long c = 0; c < nc; ++c) {
         double* Vloc = g_ks_cell_scatter.chunk(c);
-        std::vector<double> gacc;
-        gacc.reserve(64);
         for (long g = c; g < nt; g += nc) {
             const CollintTask& task = tasks[static_cast<std::size_t>(g)];
             const int n = task.end - task.beg;
             if (n <= 0 || task.transposed)
                 continue;
-            const double mag = integrate_window_mag(
-                grid, V_level, prods[static_cast<std::size_t>(task.beg)],
-                task.geom_mag);
-            if (task.radius < 0 && mag < eps_drop)
-                continue;
-            gacc.resize(static_cast<std::size_t>(n));
-            internal::collint_integrate_group(grid, prods.data() + task.beg, n,
-                                              mag, eps_win, V_level.data(),
-                                              gacc.data(), task.radius);
+            const double* gacc = integrals.data() + task.beg;
             for (int gi = 0; gi < n; ++gi) {
                 const GridProduct& prod =
                     prods[static_cast<std::size_t>(task.beg + gi)];

@@ -913,6 +913,51 @@ Wall: CP2K **89.51** s vs ATV **0.999** s, \(r \approx 0.011\)
 (`OMP_NUM_THREADS=4`, single rank) — indicative only, not a same-multigrid
 throughput claim.
 
+### Weighted metallic forces in Python
+
+For displaced FCC aluminium use the short-range basis listed under Al in
+CP2K BASIS_MOLOPT. A positive Fermi–Dirac width is twice the thermal energy
+in Hartree because the argument is in Ry. The four explicit points below
+share one chemical potential. The weights are normalized by the solver.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.gpw import GpwDft, Kind
+
+bohr = 0.529177210903
+xyz = np.array([[0.10, 0.06, -0.04], [0, 3.825, 3.825],
+                [3.825, 0, 3.825], [3.825, 3.825, 0]])
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(7.65 * bohr)
+atoms = molpy.Block()
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column * bohr)
+atoms.insert("atomic_number", np.full(4, 13, dtype=np.uint32))
+frame["atoms"] = atoms
+method = GpwDft(
+    [Kind(13, "DZVP-MOLOPT-SR-GTH", "GTH-PBE-q3")], 300, "PBE",
+    k_points=[(.25, 0, 0), (-.25, 0, 0), (0, .25, .25), (0, -.25, -.25)],
+    k_point_weights=[1, 1, 2, 2], degauss_ry=2 * 3.166811563e-6 * 3000,
+    extra_bands=46, eps_default=1e-13, residual_tol=1e-8, tol=1e-10,
+    mix=0.3, local_pp_on_grid=False,
+)
+method.build(frame)
+forces = method.forces(frame)
+result = method.last_result
+print(result.e_total, result.iters, forces)
+print(np.dot(result.k_weights, np.sum(result.f_k, axis=1)))  # 12 electrons
+```
+
+Read `last_result` immediately after `forces` to inspect the same SCF.
+The snapshot holds the free energy in Hartree, including −TS. The electronic
+Frame stores that energy in eV and its fx, fy and fz columns match the
+returned array in eV/Å. Multiply by `bohr / 27.211386245988` to compare
+with CP2K forces in Hartree/Bohr. At fixed electron count the occupation
+derivatives cancel against the entropy derivative. Do not add an entropy
+force.
+
 ## gpw-pbesol-si — Γ-RKS PBEsol — Si₂ (MT) {#gpw-pbesol-si}
 
 *No section of the case runs this variant.*

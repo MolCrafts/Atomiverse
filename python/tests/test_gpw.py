@@ -42,6 +42,7 @@ def h():
 
 def test_constructor(h):
     assert h.atomic_number == 1
+    assert Kind(13, "DZVP-MOLOPT-SR-GTH", "GTH-PBE-q3").atomic_number == 13
     assert GpwDft([h], 80, "PBEsol").xc == "PBEsol"
     for z, basis, pp in [
         (0, BASIS, PP),
@@ -178,6 +179,32 @@ def test_forces_publishes_and_owns_array(h):
     np.testing.assert_array_equal(forces, saved)
 
 
+def test_forces_weighted_fermi_snapshot(h):
+    frame = hydrogen()
+    method = GpwDft(
+        [h],
+        80,
+        "PBE",
+        k_points=[(0.25, 0, 0), (-0.25, 0, 0), (0, 0.25, 0.25), (0, -0.25, -0.25)],
+        k_point_weights=[1, 1, 2, 2],
+        degauss_ry=0.2,
+        extra_bands=2,
+        local_pp_on_grid=False,
+    )
+    method.build(frame)
+    forces = method.forces(frame)
+    result = method.last_result
+    assert result.converged and result.iters > 0
+    np.testing.assert_allclose(result.k_weights, np.array([1, 1, 2, 2]) / 6)
+    occupations = np.array(result.f_k)
+    assert np.any((occupations > 1e-5) & (occupations < 2 - 1e-5))
+    assert np.dot(result.k_weights, occupations.sum(axis=1)) == pytest.approx(2)
+    assert frame.meta["energy"] == pytest.approx(result.e_total * 27.211386245988)
+    assert forces.shape == (2, 3) and np.isfinite(forces).all()
+    for i, axis in enumerate("xyz"):
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], forces[:, i])
+
+
 def test_stress_publishes_virial_and_owns_array(h):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBEsol")
@@ -199,7 +226,9 @@ def test_stress_publishes_virial_and_owns_array(h):
     real.meta["units_style"] = "real"
     np.testing.assert_allclose(method.stress(real), saved)
     kcal_per_mol_per_ev = 23.060547830619
-    assert real.meta["energy"] == pytest.approx(frame.meta["energy"] * kcal_per_mol_per_ev)
+    assert real.meta["energy"] == pytest.approx(
+        frame.meta["energy"] * kcal_per_mol_per_ev
+    )
     np.testing.assert_allclose(
         real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
     )
@@ -249,7 +278,9 @@ def test_forces_nonconvergence_does_not_publish(h):
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
 
 
-@pytest.mark.parametrize("options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}])
+@pytest.mark.parametrize(
+    "options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}]
+)
 def test_concurrent_run_and_forces_match_serial(h, options):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE", max_iter=20, **options)

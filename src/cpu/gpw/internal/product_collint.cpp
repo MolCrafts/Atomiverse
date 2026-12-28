@@ -1353,27 +1353,31 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic,
             const int j2 = 1 - j1;
             const int jg1 = map1[j1 + cmax];
             const int jg2 = map1[j2 + cmax];
-            std::memset(cx, 0, static_cast<std::size_t>(cx_n) * sizeof(double));
-
             if constexpr (Collocate) {
-                for (int ly = 0; ly <= lp_y; ++ly) {
-                    const double p1 = pol_j[ly * pol_len + (j1 + cmax)];
-                    const double p2 = pol_j[ly * pol_len + (j2 + cmax)];
-                    if (p1 == 0.0 && p2 == 0.0)
-                        continue;
-                    const int lz_max = imin(lp_z, Lcap - ly);
-                    for (int lz = 0; lz <= lz_max; ++lz) {
+                // Keep the four reflected rows together through the y sum.
+                // Each z coefficient is written once, in the same y order.
+                for (int lz = 0; lz <= lp_z; ++lz) {
+                    double r0 = 0.0, r1 = 0.0, r2 = 0.0, r3 = 0.0;
+                    const int ly_max = imin(lp_y, Lcap - lz);
+                    for (int ly = 0; ly <= ly_max; ++ly) {
+                        const double p1 = pol_j[ly * pol_len + (j1 + cmax)];
+                        const double p2 = pol_j[ly * pol_len + (j2 + cmax)];
                         const int cxy_i = (ly * sz + lz) * 2;
                         const double c0 = cxy[cxy_i + 0];
                         const double c1 = cxy[cxy_i + 1];
-                        if (c0 == 0.0 && c1 == 0.0)
-                            continue;
-                        cx[lz * 4 + 0] += c0 * p1;
-                        cx[lz * 4 + 1] += c1 * p1;
-                        cx[lz * 4 + 2] += c0 * p2;
-                        cx[lz * 4 + 3] += c1 * p2;
+                        r0 += c0 * p1;
+                        r1 += c1 * p1;
+                        r2 += c0 * p2;
+                        r3 += c1 * p2;
                     }
+                    cx[lz * 4 + 0] = r0;
+                    cx[lz * 4 + 1] = r1;
+                    cx[lz * 4 + 2] = r2;
+                    cx[lz * 4 + 3] = r3;
                 }
+            } else {
+                std::memset(cx, 0,
+                            static_cast<std::size_t>(cx_n) * sizeof(double));
             }
 
             const int start = *sb++;
