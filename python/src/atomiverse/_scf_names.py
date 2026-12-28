@@ -16,6 +16,7 @@ CASSCF = _cpp.CASSCF
 CASSCFResult = _cpp.CASSCFResult
 CCSD = _cpp.CCSD
 CCSDResult = _cpp.CCSDResult
+CCSDTResult = _cpp.CCSDTResult
 ChelpgCharges = _cpp.ChelpgCharges
 CPCM = _cpp.CPCM
 D4 = _cpp.D4

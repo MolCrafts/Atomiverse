@@ -44,6 +44,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "CC2Result": ("atomiverse.scf", "CC2Result"),
     "CCSD": ("atomiverse.scf", "CCSD"),
     "CCSDResult": ("atomiverse.scf", "CCSDResult"),
+    "CCSDTResult": ("atomiverse.scf", "CCSDTResult"),
     "CG": ("atomiverse.minimizer", "CG"),
     "CapacitanceChargeFluctuation": ("atomiverse.md", "CapacitanceChargeFluctuation"),
     "ChargeChargeAutocorr": ("atomiverse.md", "ChargeChargeAutocorr"),
