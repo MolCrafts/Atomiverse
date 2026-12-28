@@ -303,8 +303,13 @@ void Rpmd::run(Frame& frame, BigInt steps) {
             auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
             auto images = f.span(kAtom_image);
             std::fill_n(images.data(), 3 * n, 0);
-            for (int i = 0; i < n; ++i)
-                f.box.wrap_into(x[i], y[i], z[i], images.data() + 3 * i);
+            for (int i = 0; i < n; ++i) {
+                double px = x[i], py = y[i], pz = z[i];
+                f.box.wrap_into(px, py, pz, images.data() + 3 * i);
+                x[i] = px;
+                y[i] = py;
+                z[i] = pz;
+            }
         }
     }
     frame.meta.get(kEnergy) = potential_ / p_;

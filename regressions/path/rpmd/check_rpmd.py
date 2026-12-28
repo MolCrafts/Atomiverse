@@ -187,6 +187,22 @@ def crossing():
                 (driver.total_energy, "H"),
             ):
                 errors.append(check(value, pin[key]))
+    # Independently remove a lattice offset or replace P² by P.
+    first = json.loads((root / "crossing.jsonl").read_text().splitlines()[0])
+    for control in ("missing image", "wrong stiffness"):
+        bad = json.loads((root / "crossing.json").read_text())
+        if control == "missing image":
+            bad["dq"][0][0] -= bad["box"]
+        else:
+            bad["omega_per_bead_ps"] /= np.sqrt(bad["beads"])
+        driver, f = setup(bad, 1, True)
+        driver.run(f, 0)
+        try:
+            check(driver.spring, first["spring"])
+        except AssertionError:
+            print(control, "rejected", driver.spring, first["spring"])
+        else:
+            raise AssertionError(control)
     print("Crossing max relative", max(errors), flush=True)
 
 
