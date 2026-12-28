@@ -14,7 +14,7 @@ OH = 0.9572
 HH = 2 * OH * np.sin(np.deg2rad(104.52 / 2))
 
 
-def prepare(x, v, length=24.0, dt=1.0, hh=HH):
+def prepare(x, v, length=24.0, dt=1.0, hh=HH, *, constrained=True):
     frame = molpy.Frame()
     frame.meta["units_style"] = "real"
     frame.box = molpy.Box.cube(length)
@@ -31,6 +31,8 @@ def prepare(x, v, length=24.0, dt=1.0, hh=HH):
     sim.set_integrator(VelocityVerlet(dt))
     sim.set_neighbor(NeighborList(8.5, 2.0))
     sim.set_evaluator(LJCut([LJTypeCoeff(1, 1, 0.1521, 3.1507)], 8.5))
+    if not constrained:
+        return sim, frame
     fix = FixSettle(dt, OH, hh)
     for i in range(1, len(x) + 1, 3):
         fix.add_water(i, i + 1, i + 2)
@@ -60,6 +62,7 @@ def check_constraints(x, v, hh):
 def replay():
     for line in (
         Path(__file__).with_name("settle_lammps.jsonl").read_text().splitlines()
+        + Path(__file__).with_name("settle_slow_oh.jsonl").read_text().splitlines()
     ):
         pin = json.loads(line)
         target = (np.array(pin["x"]) + 24 * np.array(pin["image"])).reshape(-1, 3)
@@ -73,6 +76,15 @@ def replay():
         np.testing.assert_allclose(x, target, rtol=1e-8, atol=0)
         np.testing.assert_allclose(v, velocity, rtol=1e-8, atol=0)
         error, residual = check_constraints(x, v, HH)
+        if "pe" in pin:
+            frozen, snapshot = prepare(target, velocity, constrained=False)
+            frozen.run(snapshot, 0)
+            for actual, expected in (
+                (snapshot.meta["energy"], pin["pe"]),
+                (columns(snapshot, "f").ravel(), pin["force"]),
+                (snapshot.meta["stress"], pin["virial"]),
+            ):
+                np.testing.assert_allclose(actual, expected, rtol=1e-8, atol=0)
         print(
             json.dumps(
                 dict(

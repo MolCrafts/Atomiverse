@@ -27,14 +27,15 @@ def water(first, x, spin):
                 f"vz {0.016 + spin * (0.5 * b - 0.3 * a)}",
             ]
         )
-    commands.extend(
-        [
-            f"create_bonds single/bond 1 {first} {first + 1}",
-            f"create_bonds single/bond 1 {first} {first + 2}",
-            f"create_bonds single/angle 1 {first + 1} {first} {first + 2}",
-        ]
-    )
-    return "\n".join(commands)
+    return "\n".join(commands + topology(first))
+
+
+def topology(first):
+    return [
+        f"create_bonds single/bond 1 {first} {first + 1}",
+        f"create_bonds single/bond 1 {first} {first + 2}",
+        f"create_bonds single/angle 1 {first + 1} {first} {first + 2}",
+    ]
 
 
 def oblique(first, origin, h):
@@ -60,7 +61,7 @@ def oblique(first, origin, h):
                 f"set atom {i} vx {vx} vy {vy} vz {vz}",
             ]
         )
-    return "\n".join(commands + water(first, 8, 0).splitlines()[-3:])
+    return "\n".join(commands + topology(first))
 
 
 def replay(name, waters, tolerance):
@@ -122,7 +123,9 @@ if __name__ == "__main__":
             replay(name, waters, 1e-14), replay(name, waters, 1e-15), strict=True
         ):
             assert sample["image"] == check["image"]
-            for key in ("x", "v"):
+            if "pe" in sample:
+                assert math.isclose(sample["pe"], check["pe"], rel_tol=1e-9)
+            for key in ("x", "v", "force", "virial") if "pe" in sample else ("x", "v"):
                 assert all(
                     math.isclose(a, b, rel_tol=1e-9)
                     for a, b in zip(sample[key], check[key], strict=True)

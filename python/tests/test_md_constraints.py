@@ -74,7 +74,8 @@ def test_settle_device_guard_rejects_cuda(monkeypatch):
         sim.set_observer(FixSettle(1))
 
 
-def test_settle_run_owns_tag_snapshot():
+@pytest.mark.parametrize("moving", [None, 42, 25])
+def test_settle_run_owns_tag_snapshot(moving):
     import molpy
     import numpy as np
 
@@ -90,7 +91,10 @@ def test_settle_run_owns_tag_snapshot():
     atoms.insert("y", np.array([5, 5 + np.sqrt(0.9572**2 - half**2), 5]))
     atoms.insert("z", np.full(3, 5.0))
     for axis in "xyz":
-        atoms.insert("v" + axis, np.full(3, 0.002))
+        velocity = np.full(3, 0.002)
+        if axis == "z" and moving is not None:
+            velocity[np.asarray(atoms["tag"]) == moving] += 1e-11
+        atoms.insert("v" + axis, velocity)
     frame["atoms"] = atoms
     sim = MD(device="cpu", units="real")
     sim.set_integrator(VelocityVerlet(1))
@@ -102,7 +106,15 @@ def test_settle_run_owns_tag_snapshot():
     fix.add_water(4, 5, 6)
     del fix
     sim.run(frame, 1)
-    np.testing.assert_allclose(frame["atoms"]["z"], 5.002, atol=1e-12, rtol=0)
+    if moving is None:
+        np.testing.assert_allclose(frame["atoms"]["z"], 5.002, atol=1e-12, rtol=0)
+    else:
+        atoms = frame["atoms"]
+        active = np.asarray(atoms["tag"]) == moving
+        for key in ("vx", "vy", "vz"):
+            a, b = np.asarray(atoms[key])[~active]
+            assert a == b
+        assert np.asarray(atoms["vz"])[active][0] - a == pytest.approx(1e-11, abs=5e-19)
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
