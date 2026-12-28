@@ -10,7 +10,9 @@
 /// both sides derive it from one shared cutoff radius (set by EPS_DEFAULT).
 #pragma once
 
+#include <array>
 #include <cmath>
+#include <vector>
 
 namespace ATV::cpu::gpw
 {
@@ -37,11 +39,9 @@ inline void image_counts(const double L[3], bool periodic, double rcut, int m[3]
 /// |T| <= |R_A - R_B| + reach — and two centers can be a full cell edge apart. One
 /// extra shell per axis covers that: m[d] = ceil(rcut/L[d]) + 1.
 ///
-/// Missing that shell truncates the Γ-point sum, and a truncated sum is not a
-/// Gram matrix: a 13726-AO slab overlap came out with s_min = -1.92
-/// (unit-diagonal). It is invisible for a single atom at the origin, where
-/// R_A = R_B and the extra shell is empty — which is exactly why it survived
-/// the small-system tests.
+/// Without that shell the Γ-point sum is truncated and is no Gram matrix: the
+/// unit-diagonal overlap of a slab with 13726 functions has s_min = -1.92. A
+/// single atom at the origin does not show it, because R_A = R_B.
 ///
 /// @param L        Orthorhombic cell edges [Bohr].
 /// @param periodic false ⇒ all counts 0 (isolated).
@@ -58,6 +58,33 @@ inline void pair_image_counts(const double L[3], bool periodic, double rcut, int
                 m[d] += 1;
         }
     }
+}
+
+/// @brief One lattice image.
+struct LatticeImage
+{
+    std::array<int, 3> cell{};     ///< Cells along each axis.
+    std::array<double, 3> shift{}; ///< The same translation [Bohr].
+};
+
+/// @brief All images within the half-counts, z running fastest.
+/// @param m Half-count per axis.
+/// @param L Box lengths a,b,c [Bohr].
+/// @return (2m+1)^3 images in lexicographic order.
+inline std::vector<LatticeImage> lattice_images(const int m[3], const double L[3])
+{
+    std::vector<LatticeImage> images;
+    images.reserve((2 * static_cast<std::size_t>(m[0]) + 1) * (2 * static_cast<std::size_t>(m[1]) + 1) *
+                   (2 * static_cast<std::size_t>(m[2]) + 1));
+    for (int x = -m[0]; x <= m[0]; ++x)
+    {
+        for (int y = -m[1]; y <= m[1]; ++y)
+        {
+            for (int z = -m[2]; z <= m[2]; ++z)
+                images.push_back({{x, y, z}, {x * L[0], y * L[1], z * L[2]}});
+        }
+    }
+    return images;
 }
 
 } // namespace ATV::cpu::gpw

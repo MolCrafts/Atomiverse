@@ -149,118 +149,154 @@ double basis_function_radius(const GridBasisFunction& bf, double eps)
     return rc;
 }
 
-namespace
+namespace internal
 {
-// Both pointwise and tiled storage use exactly the same unwrapped window,
-// primitive factors and per-image cutoff.
-struct GaussianWindow
+GaussianWindow::GaussianWindow(const UniformGrid& grid, const GridBasisFunction& bf, bool periodic, double eps)
 {
-    long lo[3], width[3];
-    std::array<std::vector<double>, 3> axis;
-    GaussianWindow(const UniformGrid& grid, const GridBasisFunction& bf, bool periodic, double eps)
+    const double rc = basis_function_radius(bf, eps);
+    const double c[3] = {bf[0].center[0], bf[0].center[1], bf[0].center[2]};
+    const auto& n = grid.n;
+
+    long hi[3];
+    for (int d = 0; d < 3; ++d)
     {
-        const double rc = basis_function_radius(bf, eps);
-        const double c[3] = {bf[0].center[0], bf[0].center[1], bf[0].center[2]};
-        const auto& n = grid.n;
-
-        long hi[3];
-        for (int d = 0; d < 3; ++d)
-        {
-            const double dx = grid.L[d] / n[d];
-            const long ih = static_cast<long>(std::ceil(rc / dx));
-            const long ic = static_cast<long>(std::floor(c[d] / dx));
-            lo[d] = ic - ih;
-            hi[d] = ic + ih;
-            if (!periodic)
-            { // isolated: clamp to the box, no wrap
-                lo[d] = std::max(0L, lo[d]);
-                hi[d] = std::min(n[d] - 1L, hi[d]);
-            }
-            width[d] = hi[d] - lo[d] + 1;
+        const double dx = grid.L[d] / n[d];
+        const long ih = static_cast<long>(std::ceil(rc / dx));
+        const long ic = static_cast<long>(std::floor(c[d] / dx));
+        lo[d] = ic - ih;
+        hi[d] = ic + ih;
+        if (!periodic)
+        { // isolated: clamp to the box, no wrap
+            lo[d] = std::max(0L, lo[d]);
+            hi[d] = std::min(n[d] - 1L, hi[d]);
         }
-        const long nx = width[0];
-        const long ny = width[1];
-        const long nz = width[2];
-        if (nx <= 0 || ny <= 0 || nz <= 0)
-            return;
+        width[d] = hi[d] - lo[d] + 1;
+    }
+    const long nx = width[0];
+    const long ny = width[1];
+    const long nz = width[2];
+    if (nx <= 0 || ny <= 0 || nz <= 0)
+        return;
 
-        // Like multigrid's collocate_one, factor each Cartesian Gaussian
-        // into three unwrapped axis tables. Contract primitives in order
-        // along a contiguous z row before applying the per-image cutoff.
-
-        for (int d = 0; d < 3; ++d)
+    for (int d = 0; d < 3; ++d)
+    {
+        axis[d].reserve(bf.size() * width[d]);
+        for (const auto& p : bf)
         {
-            axis[d].reserve(bf.size() * width[d]);
-            for (const auto& p : bf)
+            for (long t = lo[d]; t <= hi[d]; ++t)
             {
-                for (long t = lo[d]; t <= hi[d]; ++t)
-                {
-                    const double x = grid.origin[d] + grid.L[d] * static_cast<double>(t) / n[d] - p.center[d];
-                    double v = std::exp(-p.alpha * x * x);
-                    for (int l = 0; l < p.l[d]; ++l)
-                        v *= x;
-                    axis[d].push_back(v);
-                }
+                const double x = grid.origin[d] + grid.L[d] * static_cast<double>(t) / n[d] - p.center[d];
+                double v = std::exp(-p.alpha * x * x);
+                for (int l = 0; l < p.l[d]; ++l)
+                    v *= x;
+                axis[d].push_back(v);
             }
         }
     }
+}
+} // namespace internal
+
+namespace
+{
+/// Value of a basis function at one grid point.
+struct Sample
+{
+    long g;
+    double v;
 };
+
+/// Values above eps, one entry for every image that reaches a point.
+std::vector<Sample> sample_function(const UniformGrid& grid, const GridBasisFunction& bf, bool periodic, double eps)
+{
+    const long n0 = grid.n[0];
+    const long n1 = grid.n[1];
+    const long n2 = grid.n[2];
+    std::vector<Sample> out;
+    const internal::GaussianWindow window(grid, bf, periodic, eps);
+    const auto& [lo, width, axis] = window;
+    const long nx = width[0];
+    const long ny = width[1];
+    const long nz = width[2];
+    if (nx <= 0 || ny <= 0 || nz <= 0)
+        return out;
+    std::vector<double> row(nz);
+    for (long i = 0; i < nx; ++i)
+    {
+        const long ii = ((lo[0] + i) % n0 + n0) % n0;
+        for (long j = 0; j < ny; ++j)
+        {
+            const long jj = ((lo[1] + j) % n1 + n1) % n1;
+            const long base = (ii * n1 + jj) * n2;
+            std::ranges::fill(row, 0.0);
+            for (std::size_t p = 0; p < bf.size(); ++p)
+            {
+                const double xy = bf[p].coeff * axis[0][p * nx + i] * axis[1][p * ny + j];
+                const double* z = axis[2].data() + p * nz;
+                for (long k = 0; k < nz; ++k)
+                    row[k] += xy * z[k];
+            }
+            long kk = (lo[2] % n2 + n2) % n2;
+            for (double val : row)
+            {
+                if (std::fabs(val) > eps)
+                    out.push_back({base + kk, val});
+                if (++kk == n2)
+                    kk = 0;
+            }
+        }
+    }
+    return out;
+}
+
+/// Add up neighboring entries of one function at one point. A window wider
+/// than the box maps several images onto a point. Their sum is the Bloch
+/// function \(\chi_u(r) = \sum_T \phi_u(r-T)\). As separate entries they would
+/// be an off-diagonal pair for the integration, which visits a triangle, so the
+/// Hamiltonian would not be the derivative of the energy.
+void merge_images(CompactBasisGrid& cbg)
+{
+    std::vector<std::size_t> noff;
+    noff.reserve(cbg.off.size());
+    noff.push_back(0);
+    std::size_t w = 0;
+    for (std::size_t a = 0; a + 1 < cbg.off.size(); ++a)
+    {
+        const std::size_t s = cbg.off[a];
+        const std::size_t e = cbg.off[a + 1];
+        const std::size_t pstart = w;
+        for (std::size_t i = s; i < e; ++i)
+        {
+            if (w > pstart && cbg.fu[w - 1] == cbg.fu[i])
+            {
+                cbg.fv[w - 1] += cbg.fv[i];
+            }
+            else
+            {
+                cbg.fu[w] = cbg.fu[i];
+                cbg.fv[w] = cbg.fv[i];
+                ++w;
+            }
+        }
+        noff.push_back(w);
+    }
+    cbg.fu.resize(w);
+    cbg.fv.resize(w);
+    cbg.off = std::move(noff);
+}
 } // namespace
 
 CompactBasisGrid build_compact_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
                                           bool periodic, double eps)
 {
     const int nb = static_cast<int>(basis.size());
-    const long n0 = grid.n[0];
-    const long n1 = grid.n[1];
-    const long n2 = grid.n[2];
     // The bucket index identifies the basis function. Scatter buckets in
     // ascending order so images of the same function remain adjacent.
-    struct Sample
-    {
-        long g;
-        double v;
-    };
     std::vector<std::vector<Sample>> per_u(static_cast<std::size_t>(nb));
 
 #pragma omp parallel for schedule(dynamic, 8)
     for (int u = 0; u < nb; ++u)
     {
-        auto& out = per_u[static_cast<std::size_t>(u)];
-        const auto& bf = basis[u];
-        const GaussianWindow window(grid, bf, periodic, eps);
-        const auto& [lo, width, axis] = window;
-        const long nx = width[0];
-        const long ny = width[1];
-        const long nz = width[2];
-        if (nx <= 0 || ny <= 0 || nz <= 0)
-            continue;
-        std::vector<double> row(nz);
-        for (long i = 0; i < nx; ++i)
-        {
-            const long ii = ((lo[0] + i) % n0 + n0) % n0;
-            for (long j = 0; j < ny; ++j)
-            {
-                const long jj = ((lo[1] + j) % n1 + n1) % n1;
-                const long base = (ii * n1 + jj) * n2;
-                std::ranges::fill(row, 0.0);
-                for (std::size_t p = 0; p < bf.size(); ++p)
-                {
-                    const double xy = bf[p].coeff * axis[0][p * nx + i] * axis[1][p * ny + j];
-                    const double* z = axis[2].data() + p * nz;
-                    for (long k = 0; k < nz; ++k)
-                        row[k] += xy * z[k];
-                }
-                long kk = (lo[2] % n2 + n2) % n2;
-                for (double val : row)
-                {
-                    if (std::fabs(val) > eps)
-                        out.push_back({base + kk, val});
-                    if (++kk == n2)
-                        kk = 0;
-                }
-            }
-        }
+        per_u[static_cast<std::size_t>(u)] = sample_function(grid, basis[u], periodic, eps);
     }
 
     // Count directly from contiguous groups of basis buckets. Bound the
@@ -329,44 +365,7 @@ CompactBasisGrid build_compact_basis_grid(const UniformGrid& grid, const std::ve
             }
         }
     }
-    // Coalesce duplicate (g, u) entries. A window wider than the box maps
-    // several unwrapped cells of the same function onto one grid point, and
-    // the stable counting sort leaves those images adjacent, so summing runs
-    // of equal `u` stores the Γ Bloch sum χ_u(r_g) = Σ_T φ_u(r_g − T) as ONE
-    // entry. The per-image layout silently broke the KS-integrate triangle:
-    // the cross-image product φ_u^{T1}·φ_u^{T2} belongs to the DIAGONAL
-    // element (u,u), which the upper-triangle + symmetrize pass counts once
-    // instead of twice — the Γ H_KS was not the exact ∂E/∂P of the collocated
-    // energy, so the Γ SCF fixed point drifted off the k={Γ} path's.
-    {
-        std::vector<std::size_t> noff;
-        noff.reserve(cbg.off.size());
-        noff.push_back(0);
-        std::size_t w = 0;
-        for (std::size_t a = 0; a + 1 < cbg.off.size(); ++a)
-        {
-            const std::size_t s = cbg.off[a];
-            const std::size_t e = cbg.off[a + 1];
-            const std::size_t pstart = w;
-            for (std::size_t i = s; i < e; ++i)
-            {
-                if (w > pstart && cbg.fu[w - 1] == cbg.fu[i])
-                {
-                    cbg.fv[w - 1] += cbg.fv[i];
-                }
-                else
-                {
-                    cbg.fu[w] = cbg.fu[i];
-                    cbg.fv[w] = cbg.fv[i];
-                    ++w;
-                }
-            }
-            noff.push_back(w);
-        }
-        cbg.fu.resize(w);
-        cbg.fv.resize(w);
-        cbg.off = std::move(noff);
-    }
+    merge_images(cbg);
     return cbg;
 }
 
@@ -448,7 +447,89 @@ struct SparseBasisTile
         }
         return true;
     }
+
+    /// Density at the packed points.
+    void density(const CompactBasisGrid& cbg, long first, int count, int nbasis, const std::vector<double>& P,
+                 std::vector<double>& rho)
+    {
+        // rho = diag(X^T P X). Use the same symmetric upper triangle as CSR.
+        const int n = static_cast<int>(active.size());
+        for (int j = 0; j < n; ++j)
+        {
+            const int v = active[j];
+            for (int i = 0; i < n; ++i)
+            {
+                const int u = active[i];
+                matrix[static_cast<std::size_t>(j) * n + i] =
+                    P[static_cast<std::size_t>(std::min(u, v)) * nbasis + std::max(u, v)];
+            }
+        }
+        linalg::internal::gemm('N', 'N', n, count, n, 1.0, matrix.data(), n, x.data(), n, 0.0, y.data(), n);
+        for (int g = 0; g < count; ++g)
+        {
+            double value = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                const auto k = static_cast<std::size_t>(g) * n + i;
+                value += x[k] * y[k];
+            }
+            rho[cbg.gidx[first + g]] = value;
+        }
+    }
+
+    /// Add the matrix of a potential at the packed points.
+    void add_matrix(const CompactBasisGrid& cbg, long first, int count, int nbasis, const std::vector<double>& V_r,
+                    double* Vloc)
+    {
+        // Add the upper triangle of X diag(w V) X^T.
+        const int n = static_cast<int>(active.size());
+        for (int g = 0; g < count; ++g)
+        {
+            const double vw = V_r[cbg.gidx[first + g]] * cbg.weight;
+            for (int i = 0; i < n; ++i)
+            {
+                const auto k = static_cast<std::size_t>(g) * n + i;
+                y[k] = x[k] * vw;
+            }
+        }
+        linalg::internal::gemm('N', 'T', n, n, count, 1.0, y.data(), n, x.data(), n, 0.0, matrix.data(), n);
+        for (int j = 0; j < n; ++j)
+        {
+            const int u = active[j];
+            for (int i = 0; i < n; ++i)
+            {
+                const int v = active[i];
+                if (u <= v)
+                {
+                    Vloc[static_cast<std::size_t>(u) * nbasis + v] += matrix[static_cast<std::size_t>(j) * n + i];
+                }
+            }
+        }
+    }
 };
+
+/// Density at active point a.
+inline double point_density(const CompactBasisGrid& cbg, long a, int nbasis, const std::vector<double>& P)
+{
+    const std::size_t s = cbg.off[static_cast<std::size_t>(a)];
+    const std::size_t k = cbg.off[static_cast<std::size_t>(a) + 1] - s;
+    const int* fu = cbg.fu.data() + s;
+    const double* fv = cbg.fv.data() + s;
+    // ρ(g) = Σ_uv P_uv χ_u χ_v with P symmetric → diagonal + 2×upper.
+    double acc = 0.0;
+    for (std::size_t ia = 0; ia < k; ++ia)
+    {
+        const int u = fu[ia];
+        const double va = fv[ia];
+        const double* Pu = &P[static_cast<std::size_t>(u) * nbasis];
+        acc += va * va * Pu[u];
+        double s2 = 0.0;
+        for (std::size_t ib = ia + 1; ib < k; ++ib)
+            s2 += Pu[fu[ib]] * fv[ib];
+        acc += 2.0 * va * s2;
+    }
+    return acc;
+}
 
 // Triangle accumulate into upper of nb×nb over one contiguous χ run:
 // V += vw · φφᵀ. Callers pass the CSR span directly (`cbg.fu.data() + s`).
@@ -513,7 +594,7 @@ struct PanelTasks
     const UniformGrid& grid;
     Basis basis;
     double eps;
-    std::vector<GaussianWindow> windows;
+    std::vector<internal::GaussianWindow> windows;
     std::vector<std::vector<Image>> jobs;
     int counts[3];
 
@@ -630,7 +711,89 @@ struct PanelTasks
 // extends beyond that of the corresponding undifferentiated function.
 struct PanelProjection
 {
+    static constexpr int block = 48; ///< Functions per matrix product.
     std::vector<double> local, projected;
+    /// Density at the points of a tile.
+    void add_density(const BasisTile& tile, int nbasis, const std::vector<double>& P, std::vector<double>& rho)
+    {
+        if (tile.functions.empty())
+            return;
+        // In diag(X P X^T), each off-diagonal block and its
+        // transpose multiply the same pair of basis values. Fold
+        // their coefficients together and keep diagonal blocks dense.
+        const int m = static_cast<int>(tile.points.size());
+        const int n = static_cast<int>(tile.functions.size());
+        double acc[extent[0] * extent[1] * extent[2]]{};
+        for (int first = 0; first < n; first += block)
+        {
+            const int cols = std::min(block, n - first);
+            const int rows = n - first;
+            const double* values = tile.values.data() + static_cast<std::ptrdiff_t>(first) * m;
+            local.resize(static_cast<std::size_t>(cols) * rows);
+            projected.resize(static_cast<std::size_t>(m) * cols);
+            for (int j = 0; j < cols; ++j)
+            {
+                const std::size_t u = tile.functions[first + j];
+                auto* column = local.data() + static_cast<std::ptrdiff_t>(j) * rows;
+                for (int i = 0; i < rows; ++i)
+                    column[i] = P[u * nbasis + tile.functions[first + i]];
+                for (int i = cols; i < rows; ++i)
+                {
+                    const std::size_t v = tile.functions[first + i];
+                    column[i] += P[v * nbasis + u];
+                }
+            }
+            linalg::internal::gemm('N', 'N', m, cols, rows, 1., values, m, local.data(), rows, 0., projected.data(), m);
+            for (int j = 0; j < cols; ++j)
+            {
+                for (int i = 0; i < m; ++i)
+                    acc[i] += values[j * m + i] * projected[j * m + i];
+            }
+        }
+        for (int i = 0; i < m; ++i)
+            rho[tile.points[i]] = acc[i];
+    }
+
+    /// Add X diag(w V) X^T in the rows lo to hi of the upper triangle.
+    void add_matrix(const BasisTile& tile, int nbasis, double w, const std::vector<double>& V_r, long lo, long hi,
+                    double* Vloc)
+    {
+        const int m = static_cast<int>(tile.points.size());
+        const int n = static_cast<int>(tile.functions.size());
+        const auto& ids = tile.functions;
+        const auto begin = std::ranges::lower_bound(ids, lo);
+        const auto end = std::lower_bound(begin, ids.end(), hi);
+        if (begin == end)
+            return;
+        double v[extent[0] * extent[1] * extent[2]];
+        for (int i = 0; i < m; ++i)
+            v[i] = w * V_r[tile.points[i]];
+        // Each GEMM covers a dense diagonal block and the rows below
+        // it. Weight just this strip of columns (the potential is signed).
+        const int limit = static_cast<int>(end - ids.begin());
+        projected.resize(static_cast<std::size_t>(m) * std::min(block, n));
+        local.resize(static_cast<std::size_t>(n) * std::min(block, n));
+        for (int first = static_cast<int>(begin - ids.begin()); first < limit; first += block)
+        {
+            const int cols = std::min(block, limit - first);
+            const int rows = n - first;
+            const double* values = tile.values.data() + static_cast<std::ptrdiff_t>(first) * m;
+            for (int j = 0; j < cols; ++j)
+            {
+                for (int i = 0; i < m; ++i)
+                    projected[j * m + i] = v[i] * values[j * m + i];
+            }
+            linalg::internal::gemm('T', 'N', rows, cols, m, 1., values, m, projected.data(), m, 0., local.data(), rows);
+            for (int j = 0; j < cols; ++j)
+            {
+                const int u = tile.functions[first + j];
+                double* row = Vloc + static_cast<std::size_t>(u) * nbasis;
+                for (int i = j; i < rows; ++i)
+                    row[tile.functions[first + i]] += local[static_cast<std::size_t>(j) * rows + i];
+            }
+        }
+    }
+
     void apply(const BasisTile& tile, const std::vector<int>& rows, int nb, const std::vector<double>& density)
     {
         const int m = static_cast<int>(tile.points.size());
@@ -722,44 +885,7 @@ std::vector<double> collocate_density(const CompactBasisGrid& cbg, int nbasis, c
 #pragma omp for schedule(dynamic, 8)
             for (const auto& tile : cbg.tiles)
             {
-                if (tile.functions.empty())
-                    continue;
-                // In diag(X P X^T), each off-diagonal block and its
-                // transpose multiply the same pair of basis values. Fold
-                // their coefficients together and keep diagonal blocks dense.
-                const int m = static_cast<int>(tile.points.size());
-                const int n = static_cast<int>(tile.functions.size());
-                double acc[extent[0] * extent[1] * extent[2]]{};
-                constexpr int block = 48;
-                for (int first = 0; first < n; first += block)
-                {
-                    const int cols = std::min(block, n - first);
-                    const int rows = n - first;
-                    const double* values = tile.values.data() + static_cast<std::ptrdiff_t>(first) * m;
-                    work.local.resize(static_cast<std::size_t>(cols) * rows);
-                    work.projected.resize(static_cast<std::size_t>(m) * cols);
-                    for (int j = 0; j < cols; ++j)
-                    {
-                        const std::size_t u = tile.functions[first + j];
-                        auto* column = work.local.data() + static_cast<std::ptrdiff_t>(j) * rows;
-                        for (int i = 0; i < rows; ++i)
-                            column[i] = P[u * nbasis + tile.functions[first + i]];
-                        for (int i = cols; i < rows; ++i)
-                        {
-                            const std::size_t v = tile.functions[first + i];
-                            column[i] += P[v * nbasis + u];
-                        }
-                    }
-                    linalg::internal::gemm('N', 'N', m, cols, rows, 1., values, m, work.local.data(), rows, 0.,
-                                           work.projected.data(), m);
-                    for (int j = 0; j < cols; ++j)
-                    {
-                        for (int i = 0; i < m; ++i)
-                            acc[i] += values[j * m + i] * work.projected[j * m + i];
-                    }
-                }
-                for (int i = 0; i < m; ++i)
-                    rho[tile.points[i]] = acc[i];
+                work.add_density(tile, nbasis, P, rho);
             }
         }
         return rho;
@@ -774,52 +900,12 @@ std::vector<double> collocate_density(const CompactBasisGrid& cbg, int nbasis, c
             const int count = static_cast<int>(std::min<long>(SparseBasisTile::width, na - first));
             if (tile.pack(cbg, first, count))
             {
-                // rho = diag(X^T P X). Use the same symmetric upper triangle as CSR.
-                const int n = static_cast<int>(tile.active.size());
-                for (int j = 0; j < n; ++j)
-                {
-                    const int v = tile.active[j];
-                    for (int i = 0; i < n; ++i)
-                    {
-                        const int u = tile.active[i];
-                        tile.matrix[static_cast<std::size_t>(j) * n + i] =
-                            P[static_cast<std::size_t>(std::min(u, v)) * nbasis + std::max(u, v)];
-                    }
-                }
-                linalg::internal::gemm('N', 'N', n, count, n, 1.0, tile.matrix.data(), n, tile.x.data(), n, 0.0,
-                                       tile.y.data(), n);
-                for (int g = 0; g < count; ++g)
-                {
-                    double value = 0;
-                    for (int i = 0; i < n; ++i)
-                    {
-                        const auto k = static_cast<std::size_t>(g) * n + i;
-                        value += tile.x[k] * tile.y[k];
-                    }
-                    rho[cbg.gidx[first + g]] = value;
-                }
+                tile.density(cbg, first, count, nbasis, P, rho);
                 continue;
             }
             for (long a = first; a < first + count; ++a)
             {
-                const std::size_t s = cbg.off[static_cast<std::size_t>(a)];
-                const std::size_t k = cbg.off[static_cast<std::size_t>(a) + 1] - s;
-                const int* fu = cbg.fu.data() + s;
-                const double* fv = cbg.fv.data() + s;
-                // ρ(g) = Σ_uv P_uv χ_u χ_v with P symmetric → diagonal + 2×upper.
-                double acc = 0.0;
-                for (std::size_t ia = 0; ia < k; ++ia)
-                {
-                    const int u = fu[ia];
-                    const double va = fv[ia];
-                    const double* Pu = &P[static_cast<std::size_t>(u) * nbasis];
-                    acc += va * va * Pu[u];
-                    double s2 = 0.0;
-                    for (std::size_t ib = ia + 1; ib < k; ++ib)
-                        s2 += Pu[fu[ib]] * fv[ib];
-                    acc += 2.0 * va * s2;
-                }
-                rho[cbg.gidx[static_cast<std::size_t>(a)]] = acc;
+                rho[cbg.gidx[a]] = point_density(cbg, a, nbasis, P);
             }
         }
     }
@@ -905,10 +991,10 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
     // panel indices allow skipping unowned columns before the GEMM.
     constexpr int block = 48;
     const device::ChunkedRange bands(
-        std::max(1, nbasis),
-        cbg.tiles.empty()
-            ? 1
-            : std::min<long>((nbasis + block - 1) / block, device::block_reduce_chunks(sizeof(double)) / capacity));
+        std::max(1, nbasis), cbg.tiles.empty()
+                                 ? 1
+                                 : std::min<long>((nbasis + PanelProjection::block - 1) / PanelProjection::block,
+                                                  device::block_reduce_chunks(sizeof(double)) / capacity));
     const long parts = std::max(1L, bands.chunks());
     const long nc = range.chunks();
     double* part = g_cbg_integrate_part.ensure(nc, nn);
@@ -927,46 +1013,10 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
                 const long band = job % parts;
                 const long lo = bands.begin(band);
                 const long hi = bands.end(band);
-                std::vector<double> weighted;
-                std::vector<double> local;
+                PanelProjection panels;
                 for (long t = alo; t < ahi; ++t)
                 {
-                    const auto& tile = cbg.tiles[t];
-                    const int m = static_cast<int>(tile.points.size());
-                    const int n = static_cast<int>(tile.functions.size());
-                    const auto& ids = tile.functions;
-                    const auto begin = std::ranges::lower_bound(ids, lo);
-                    const auto end = std::lower_bound(begin, ids.end(), hi);
-                    if (begin == end)
-                        continue;
-                    double v[extent[0] * extent[1] * extent[2]];
-                    for (int i = 0; i < m; ++i)
-                        v[i] = w * V_r[tile.points[i]];
-                    // Each GEMM covers a dense diagonal block and the rows below
-                    // it. Weight just this strip of columns (the potential is signed).
-                    const int limit = static_cast<int>(end - ids.begin());
-                    weighted.resize(static_cast<std::size_t>(m) * std::min(block, n));
-                    local.resize(static_cast<std::size_t>(n) * std::min(block, n));
-                    for (int first = static_cast<int>(begin - ids.begin()); first < limit; first += block)
-                    {
-                        const int cols = std::min(block, limit - first);
-                        const int rows = n - first;
-                        const double* values = tile.values.data() + static_cast<std::ptrdiff_t>(first) * m;
-                        for (int j = 0; j < cols; ++j)
-                        {
-                            for (int i = 0; i < m; ++i)
-                                weighted[j * m + i] = v[i] * values[j * m + i];
-                        }
-                        linalg::internal::gemm('T', 'N', rows, cols, m, 1., values, m, weighted.data(), m, 0.,
-                                               local.data(), rows);
-                        for (int j = 0; j < cols; ++j)
-                        {
-                            const int u = tile.functions[first + j];
-                            double* row = Vloc + static_cast<std::size_t>(u) * nbasis;
-                            for (int i = j; i < rows; ++i)
-                                row[tile.functions[first + i]] += local[static_cast<std::size_t>(j) * rows + i];
-                        }
-                    }
+                    panels.add_matrix(cbg.tiles[t], nbasis, w, V_r, lo, hi, Vloc);
                 }
                 continue;
             }
@@ -975,32 +1025,7 @@ std::vector<double> integrate_potential(const CompactBasisGrid& cbg, int nbasis,
                 const int count = static_cast<int>(std::min<long>(SparseBasisTile::width, ahi - first));
                 if (tile.pack(cbg, first, count))
                 {
-                    // Add the upper triangle of X diag(w V) X^T.
-                    const int n = static_cast<int>(tile.active.size());
-                    for (int g = 0; g < count; ++g)
-                    {
-                        const double vw = V_r[cbg.gidx[first + g]] * w;
-                        for (int i = 0; i < n; ++i)
-                        {
-                            const auto k = static_cast<std::size_t>(g) * n + i;
-                            tile.y[k] = tile.x[k] * vw;
-                        }
-                    }
-                    linalg::internal::gemm('N', 'T', n, n, count, 1.0, tile.y.data(), n, tile.x.data(), n, 0.0,
-                                           tile.matrix.data(), n);
-                    for (int j = 0; j < n; ++j)
-                    {
-                        const int u = tile.active[j];
-                        for (int i = 0; i < n; ++i)
-                        {
-                            const int v = tile.active[i];
-                            if (u <= v)
-                            {
-                                Vloc[static_cast<std::size_t>(u) * nbasis + v] +=
-                                    tile.matrix[static_cast<std::size_t>(j) * n + i];
-                            }
-                        }
-                    }
+                    tile.add_matrix(cbg, first, count, nbasis, V_r, Vloc);
                     continue;
                 }
                 for (long a = first; a < first + count; ++a)

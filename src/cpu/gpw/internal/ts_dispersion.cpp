@@ -8,7 +8,7 @@
 #include <string>
 
 #include "atomiverse/core/dispersion/internal/ts_tables.h"
-#include "atomiverse/cpu/gpw/internal/periodic.h"
+#include "atomiverse/cpu/gpw/internal/dispersion_pairs.h"
 
 namespace ATV::cpu::gpw
 {
@@ -86,76 +86,17 @@ TsResult ts_pbe(const std::vector<int>& Z, const std::vector<std::array<double, 
         rvdw[i] *= std::cbrt(v);
     }
 
-    TsResult res;
-    res.forces.assign(n, {0.0, 0.0, 0.0});
-    if (n == 0)
-        return res;
-
-    int m[3] = {0, 0, 0};
-    if (periodic)
-        pair_image_counts(cell_bohr, true, rcut_bohr, m);
-
-    const double rcut2 = rcut_bohr * rcut_bohr;
-
-    for (std::size_t i = 0; i < n; ++i)
-    {
-        for (std::size_t j = 0; j <= i; ++j)
-        {
-            for (int tx = -m[0]; tx <= m[0]; ++tx)
-            {
-                for (int ty = -m[1]; ty <= m[1]; ++ty)
-                {
-                    for (int tz = -m[2]; tz <= m[2]; ++tz)
-                    {
-                        if (tx == 0 && ty == 0 && tz == 0 && i == j)
-                            continue;
-                        const double Rx = pos_bohr[i][0] - pos_bohr[j][0] - (periodic ? tx * cell_bohr[0] : 0.0);
-                        const double Ry = pos_bohr[i][1] - pos_bohr[j][1] - (periodic ? ty * cell_bohr[1] : 0.0);
-                        const double Rz = pos_bohr[i][2] - pos_bohr[j][2] - (periodic ? tz * cell_bohr[2] : 0.0);
-                        const double r2 = Rx * Rx + Ry * Ry + Rz * Rz;
-                        if (r2 < 1e-24)
-                            continue;
-                        if (periodic && r2 > rcut2)
-                            continue;
-                        const double r = std::sqrt(r2);
-                        const double cij = combine_c6(c6[i], c6[j], alpha[i], alpha[j]);
-                        const double s_vdw = s_r * (rvdw[i] + rvdw[j]);
-                        double f = 0.0;
-                        double dfdR = 0.0;
-                        damping_fermi(r, s_vdw, d_fermi, f, dfdR);
-                        const double inv_r6 = 1.0 / (r2 * r2 * r2);
-                        double eij = -cij * f * inv_r6;
-                        // Force on i along Rij: F = -dE/dR_i
-                        // E = -C6 f / R^6
-                        // dE/dR = -C6 (dfdR / R^6 - 6 f / R^7)
-                        // unit vector u = R/r; dR_i component of pair vector.
-                        const double dEdR = -cij * (dfdR * inv_r6 - 6.0 * f * inv_r6 / r);
-                        double fx = -dEdR * (Rx / r);
-                        double fy = -dEdR * (Ry / r);
-                        double fz = -dEdR * (Rz / r);
-                        if (i == j)
-                        {
-                            eij *= 0.5;
-                            fx *= 0.5;
-                            fy *= 0.5;
-                            fz *= 0.5;
-                        }
-                        res.energy += eij;
-                        res.forces[i][0] += fx;
-                        res.forces[i][1] += fy;
-                        res.forces[i][2] += fz;
-                        if (i != j)
-                        {
-                            res.forces[j][0] -= fx;
-                            res.forces[j][1] -= fy;
-                            res.forces[j][2] -= fz;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    return res;
+    return internal::sum_pairs<TsResult>(pos_bohr, cell_bohr, periodic, rcut_bohr, [&](std::size_t i, std::size_t j) {
+        const double cij = combine_c6(c6[i], c6[j], alpha[i], alpha[j]);
+        const double s_vdw = s_r * (rvdw[i] + rvdw[j]);
+        return [cij, s_vdw, d_fermi](double r, double r2) {
+            double f = 0.0;
+            double dfdR = 0.0;
+            damping_fermi(r, s_vdw, d_fermi, f, dfdR);
+            const double inv_r6 = 1.0 / (r2 * r2 * r2);
+            return internal::PairTerm{-cij * f * inv_r6, -cij * (dfdR * inv_r6 - 6.0 * f * inv_r6 / r)};
+        };
+    });
 }
 
 } // namespace ATV::cpu::gpw

@@ -58,33 +58,21 @@ Cdouble gaussian_ao_overlap_k(const GridBasisFunction& bf, const double tau_bohr
     const double reach = 10.0;
     const double reach2 = reach * reach;
     Cdouble s{0, 0};
-    for (int tx = -m[0]; tx <= m[0]; ++tx)
+    for (const auto& [t, T] : lattice_images(m, L))
     {
-        for (int ty = -m[1]; ty <= m[1]; ++ty)
-        {
-            for (int tz = -m[2]; tz <= m[2]; ++tz)
-            {
-                const double T[3] = {tx * L[0], ty * L[1], tz * L[2]};
-                const double dx = ac[0] - (tau_bohr[0] + T[0]);
-                const double dy = ac[1] - (tau_bohr[1] + T[1]);
-                const double dz = ac[2] - (tau_bohr[2] + T[2]);
-                if (dx * dx + dy * dy + dz * dz > reach2)
-                    continue;
-                GridPrimitive g = g0;
-                g.center[0] += T[0];
-                g.center[1] += T[1];
-                g.center[2] += T[2];
-                double local = 0.0;
-                for (const auto& pa : bf)
-                    local += prim_overlap(pa, g);
-                if (local == 0.0)
-                    continue;
-                const double arg = 2 * units::pi *
-                                   (k_frac[0] * static_cast<double>(tx) + k_frac[1] * static_cast<double>(ty) +
-                                    k_frac[2] * static_cast<double>(tz));
-                s += Cdouble{std::cos(arg), std::sin(arg)} * local;
-            }
-        }
+        const double dx = ac[0] - (tau_bohr[0] + T[0]);
+        const double dy = ac[1] - (tau_bohr[1] + T[1]);
+        const double dz = ac[2] - (tau_bohr[2] + T[2]);
+        if (dx * dx + dy * dy + dz * dz > reach2)
+            continue;
+        GridPrimitive g = g0;
+        for (int d = 0; d < 3; ++d)
+            g.center[d] += T[d];
+        double local = 0.0;
+        for (const auto& pa : bf)
+            local += prim_overlap(pa, g);
+        const double arg = 2 * units::pi * (k_frac[0] * t[0] + k_frac[1] * t[1] + k_frac[2] * t[2]);
+        s += Cdouble{std::cos(arg), std::sin(arg)} * local;
     }
     return s;
 }
@@ -161,72 +149,31 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
     const double bond2_lo = (bond * 0.98) * (bond * 0.98);
     const double bond2_hi = (bond * 1.02) * (bond * 1.02);
 
+    // Each bond joins the sublattices {0, 1} and {2, 3}.
     std::vector<std::array<double, 3>> mids;
     mids.reserve(8);
-    auto min_image = [&](double& dx, double& dy, double& dz) {
-        dx -= L[0] * std::nearbyint(dx / L[0]);
-        dy -= L[1] * std::nearbyint(dy / L[1]);
-        dz -= L[2] * std::nearbyint(dz / L[2]);
-    };
-    // Enumerate unique undirected bonds (i < j with images of j).
-    for (int i = 0; i < 4; ++i)
+    constexpr int kNearest[3] = {1, 1, 1};
+    const std::vector<LatticeImage> images = lattice_images(kNearest, L);
+    for (std::size_t i = 0; i < 2; ++i)
     {
-        for (int j = i; j < 4; ++j)
+        for (std::size_t j = 2; j < 4; ++j)
         {
-            for (int tx = -1; tx <= 1; ++tx)
+            for (const LatticeImage& image : images)
             {
-                for (int ty = -1; ty <= 1; ++ty)
+                std::array<double, 3> bond_vector{};
+                double d2 = 0.0;
+                for (std::size_t d = 0; d < 3; ++d)
                 {
-                    for (int tz = -1; tz <= 1; ++tz)
-                    {
-                        if (i == j && tx == 0 && ty == 0 && tz == 0)
-                            continue;
-                        // Avoid double-counting: for i==j require ordered
-                        // lattice index; for i<j allow all images.
-                        if (i == j)
-                        {
-                            const int key = (tx + 1) * 9 + (ty + 1) * 3 + (tz + 1);
-                            if (key > 13) // only half of self-image shell
-                                continue;
-                        }
-                        double dx =
-                            atoms[static_cast<std::size_t>(j)][0] + tx * L[0] - atoms[static_cast<std::size_t>(i)][0];
-                        double dy =
-                            atoms[static_cast<std::size_t>(j)][1] + ty * L[1] - atoms[static_cast<std::size_t>(i)][1];
-                        double dz =
-                            atoms[static_cast<std::size_t>(j)][2] + tz * L[2] - atoms[static_cast<std::size_t>(i)][2];
-                        // Use unwrapped distance for bond check (already imaged).
-                        const double d2 = dx * dx + dy * dy + dz * dz;
-                        if (d2 < bond2_lo || d2 > bond2_hi)
-                            continue;
-                        std::array<double, 3> mid = {atoms[static_cast<std::size_t>(i)][0] + 0.5 * dx,
-                                                     atoms[static_cast<std::size_t>(i)][1] + 0.5 * dy,
-                                                     atoms[static_cast<std::size_t>(i)][2] + 0.5 * dz};
-                        // Wrap midpoint into [0,L)
-                        for (int d = 0; d < 3; ++d)
-                        {
-                            double& c = mid[static_cast<std::size_t>(d)];
-                            c -= L[d] * std::floor(c / L[d]);
-                            if (c < 0.0)
-                                c += L[d];
-                        }
-                        // Dedup
-                        bool dupe = false;
-                        for (const auto& m : mids)
-                        {
-                            double ddx = m[0] - mid[0];
-                            double ddy = m[1] - mid[1];
-                            double ddz = m[2] - mid[2];
-                            min_image(ddx, ddy, ddz);
-                            if (ddx * ddx + ddy * ddy + ddz * ddz < 1e-8)
-                            {
-                                dupe = true;
-                                break;
-                            }
-                        }
-                        if (!dupe)
-                            mids.push_back(mid);
-                    }
+                    bond_vector[d] = atoms[j][d] + image.shift[d] - atoms[i][d];
+                    d2 += bond_vector[d] * bond_vector[d];
+                }
+                if (d2 < bond2_lo || d2 > bond2_hi)
+                    continue;
+                auto& mid = mids.emplace_back();
+                for (std::size_t d = 0; d < 3; ++d)
+                {
+                    mid[d] = atoms[i][d] + 0.5 * bond_vector[d];
+                    mid[d] -= L[d] * std::floor(mid[d] / L[d]);
                 }
             }
         }
@@ -237,8 +184,7 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
                                  std::to_string(mids.size()));
     }
     std::array<std::array<double, 3>, 8> out{};
-    for (int i = 0; i < 8; ++i)
-        out[static_cast<std::size_t>(i)] = mids[static_cast<std::size_t>(i)];
+    std::ranges::copy(mids, out.begin());
     return out;
 }
 

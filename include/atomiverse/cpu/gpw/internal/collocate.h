@@ -66,6 +66,21 @@ struct BasisTile
     std::vector<int> functions;
     std::vector<double> values;
 };
+
+/// @brief Values of a contracted Gaussian on the box of grid points it reaches.
+///
+/// The indices are not wrapped. A primitive is the product of one factor per
+/// axis, so the function is contracted along a z line before a cutoff applies.
+struct GaussianWindow
+{
+    long lo[3];                              ///< First index per axis.
+    long width[3];                           ///< Points per axis; the axes are empty when one is <= 0.
+    std::array<std::vector<double>, 3> axis; ///< [axis][primitive * width + point].
+
+    /// @param periodic Keep the points beyond the box.
+    /// @param eps Magnitude that the function does not exceed outside.
+    GaussianWindow(const UniformGrid& grid, const GridBasisFunction& bf, bool periodic, double eps);
+};
 } // namespace internal
 
 /// @brief Screened basis values stored by point or spatial tile.

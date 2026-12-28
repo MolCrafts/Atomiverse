@@ -529,6 +529,7 @@ struct HermiteAxisBatch
 /// Mixed-angular multi-image ST: image-axis SIMD Hermite. Monoms that share
 /// (α_a, α_b) share one Hermite fill per image batch. Not bit-identical (vector
 /// exp + reduce).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): vectorized kernel, one loop per recursion step
 inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const GridBasisFunction& b, const double* dx,
                                               const double* dy, const double* dz, int nimg, double& s_out,
                                               double& t_out)
