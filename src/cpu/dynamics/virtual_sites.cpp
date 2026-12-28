@@ -29,7 +29,7 @@ inline double norm3(double x, double y, double z) { return std::sqrt(x * x + y *
 
 void VirtualSites::add_weighted3(TagInt site_tag, TagInt p0, TagInt p1, TagInt p2, double alpha)
 {
-    if (!(std::isfinite(alpha)))
+    if (!std::isfinite(alpha))
         throw std::invalid_argument("VirtualSites::add_weighted3: alpha must be finite");
     Site s;
     s.kind = Kind::Weighted3;
@@ -93,7 +93,9 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol, doub
     const double d2z = r_oh * std::cos(half_h);
 
     // Bisector (toward H) and plane normal.
-    double bx = d1x + d2x, by = d1y + d2y, bz = d1z + d2z;
+    double bx = d1x + d2x;
+    double by = d1y + d2y;
+    double bz = d1z + d2z;
     const double bn = norm3(bx, by, bz);
     if (!(bn > 0.0))
         throw std::invalid_argument("tip5p_out_of_plane_coeffs: degenerate HOH bisector");
@@ -101,7 +103,9 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol, doub
     by /= bn;
     bz /= bn;
 
-    double nx, ny, nz;
+    double nx;
+    double ny;
+    double nz;
     cross(d1x, d1y, d1z, d2x, d2y, d2z, nx, ny, nz);
     const double nn = norm3(nx, ny, nz);
     if (!(nn > 0.0))
@@ -114,7 +118,7 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol, doub
     const double half_l = 0.5 * theta_lol;
     const double cl = std::cos(half_l);
     const double sl = std::sin(half_l);
-    const double s = static_cast<double>(sign);
+    const auto s = static_cast<double>(sign);
     double ux = -cl * bx + s * sl * nx;
     double uy = -cl * by + s * sl * ny;
     double uz = -cl * bz + s * sl * nz;
@@ -128,7 +132,9 @@ void VirtualSites::tip5p_out_of_plane_coeffs(double r_ol, double theta_lol, doub
     const double tz = r_ol * uz;
 
     // Basis columns: d1, d2, d1×d2 — solve M [a,b,c]^T = target.
-    double cx, cy, cz;
+    double cx;
+    double cy;
+    double cz;
     cross(d1x, d1y, d1z, d2x, d2y, d2z, cx, cy, cz);
 
     // 3×3 determinant
@@ -166,8 +172,10 @@ void VirtualSites::resolve_(Frame& f)
     {
         const auto targets = internal::site_tags(sites_);
         for (const auto& s : sites_)
+        {
             if (targets.contains(s.p0) || targets.contains(s.p1) || targets.contains(s.p2))
                 throw std::invalid_argument("VirtualSites: parents must not be virtual sites");
+        }
         validated_ = true;
     }
     // Resolve on every call: the atom sort renumbers owned rows at a reneighbor
@@ -212,7 +220,10 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image)
 
     for (const auto& s : sites_)
     {
-        const int i0 = s.i0, i1 = s.i1, i2 = s.i2, is = s.is;
+        const int i0 = s.i0;
+        const int i1 = s.i1;
+        const int i2 = s.i2;
+        const int is = s.is;
         // Closest-image parents relative to p0.
         double d1x = static_cast<double>(x[i1]) - static_cast<double>(x[i0]);
         double d1y = static_cast<double>(y[i1]) - static_cast<double>(y[i0]);
@@ -223,7 +234,9 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image)
         double d2z = static_cast<double>(z[i2]) - static_cast<double>(z[i0]);
         box.min_image(d2x, d2y, d2z);
 
-        double sx, sy, sz;
+        double sx;
+        double sy;
+        double sz;
         if (s.kind == Kind::Weighted3)
         {
             const double alpha = s.param[0];
@@ -234,8 +247,12 @@ void VirtualSites::place_resolved_(Frame& f, bool preserve_image)
         }
         else
         {
-            const double a = s.param[0], b = s.param[1], c = s.param[2];
-            double cx, cy, cz;
+            const double a = s.param[0];
+            const double b = s.param[1];
+            const double c = s.param[2];
+            double cx;
+            double cy;
+            double cz;
             cross(d1x, d1y, d1z, d2x, d2y, d2z, cx, cy, cz);
             sx = static_cast<double>(x[i0]) + a * d1x + b * d2x + c * cx;
             sy = static_cast<double>(y[i0]) + a * d1y + b * d2y + c * cy;
@@ -282,10 +299,13 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested)
 
     for (const auto& s : sites_)
     {
-        const int i0 = s.i0, i1 = s.i1, i2 = s.i2, is = s.is;
-        const double Fsx = static_cast<double>(fx[is]);
-        const double Fsy = static_cast<double>(fy[is]);
-        const double Fsz = static_cast<double>(fz[is]);
+        const int i0 = s.i0;
+        const int i1 = s.i1;
+        const int i2 = s.i2;
+        const int is = s.is;
+        const auto Fsx = static_cast<double>(fx[is]);
+        const auto Fsy = static_cast<double>(fy[is]);
+        const auto Fsz = static_cast<double>(fz[is]);
 
         if (s.kind == Kind::Weighted3)
         {
@@ -306,7 +326,9 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested)
         {
             // Linear part + cross-term Jacobian (out-of-plane three-site
             // construction).
-            const double a = s.param[0], b = s.param[1], cc = s.param[2];
+            const double a = s.param[0];
+            const double b = s.param[1];
+            const double cc = s.param[2];
             double d1x = static_cast<double>(x[i1]) - static_cast<double>(x[i0]);
             double d1y = static_cast<double>(y[i1]) - static_cast<double>(y[i0]);
             double d1z = static_cast<double>(z[i1]) - static_cast<double>(z[i0]);
@@ -329,7 +351,12 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested)
             fz[i2] += static_cast<AccReal>(b * Fsz);
 
             // Cross term: t1 = c (d2 × F), t2 = c (F × d1)
-            double t1x, t1y, t1z, t2x, t2y, t2z;
+            double t1x;
+            double t1y;
+            double t1z;
+            double t2x;
+            double t2y;
+            double t2z;
             cross(d2x, d2y, d2z, Fsx, Fsy, Fsz, t1x, t1y, t1z);
             t1x *= cc;
             t1y *= cc;
@@ -341,7 +368,9 @@ void VirtualSites::redistribute_(Frame& f, bool stress_requested)
             if (stress_requested)
             {
                 // The affine parts cancel in the parent minus site moment.
-                double nx, ny, nz;
+                double nx;
+                double ny;
+                double nz;
                 cross(d1x, d1y, d1z, d2x, d2y, d2z, nx, ny, nz);
                 // Cofactor derivative of n = d1 × d2 under strain, as in
                 // CUDA apply_sites. Avoid subtracting cancelling parent moments

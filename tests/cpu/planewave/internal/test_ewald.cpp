@@ -43,7 +43,7 @@ TEST(EwaldSummation, ForcesBohrMatchesEnergyFiniteDifference)
     cpu::Box box = cpu::Box::cubic(8.0); // Å
     std::vector<Vec3> pos = {{0.0, 0.0, 0.0}, {1.5, 0.2, -0.1}};
     std::vector<AccReal> charges = {1.0, 1.0};
-    const AccReal h = static_cast<AccReal>(1e-4); // Å
+    const auto h = static_cast<AccReal>(1e-4); // Å
 
     EwaldSummation e0(pos, charges, box);
     ASSERT_EQ(e0.forces_bohr().size(), 2u);
@@ -65,7 +65,7 @@ TEST(EwaldSummation, ForcesBohrMatchesEnergyFiniteDifference)
             const double em = static_cast<double>(EwaldSummation(pm, charges, box).total_energy());
             const double f_fd_ha_per_ang = -(ep - em) / (2.0 * static_cast<double>(h));
             const double f_fd_ha_bohr = f_fd_ha_per_ang / a2b;
-            const double f_an = static_cast<double>(e0.forces_bohr()[static_cast<std::size_t>(ia)][k]);
+            const auto f_an = static_cast<double>(e0.forces_bohr()[static_cast<std::size_t>(ia)][k]);
             EXPECT_NEAR(f_an, f_fd_ha_bohr, 5e-4)
                 << " atom=" << ia << " axis=" << k << " analytic=" << f_an << " fd=" << f_fd_ha_bohr
                 << " (eV/Å analytic would be " << f_an * to_ev_a << ")";
@@ -79,7 +79,8 @@ TEST(EwaldSummation, ConstructorIsRotationCovariantInNonSymmetricCell)
     h(0, 1) = 1.5;
     h(1, 2) = 0.8;
     Mat3 rotation = Mat3::diagonal(1.0, 1.0, 1.0);
-    const double c = std::cos(0.37), s = std::sin(0.37);
+    const double c = std::cos(0.37);
+    const double s = std::sin(0.37);
     rotation(0, 0) = c;
     rotation(0, 1) = -s;
     rotation(1, 0) = s;
@@ -105,8 +106,10 @@ TEST(EwaldSummation, ConstructorIsRotationCovariantInNonSymmetricCell)
     {
         AccReal expected = 0;
         for (int row = 0; row < 3; ++row)
+        {
             for (int column = 0; column < 3; ++column)
                 expected += rotation(ia[lane], row) * tensor[row][column] * rotation(ib[lane], column);
+        }
         EXPECT_NEAR(b.virial_ha()[lane], expected, 1e-11);
     }
 }
@@ -117,8 +120,8 @@ TEST(EwaldSummation, TotalEnergyMatchesChargedCubicMadelungWithBackground)
     // background: E=-alpha_M*q^2/(2L), alpha_M=2.837297479480619...
     // Makov & Payne, Phys. Rev. B 51, 4014 (1995), cubic Madelung constant.
     // This analytic pin includes the background, independent of a PW solver.
-    constexpr AccReal alpha_m = static_cast<AccReal>(2.837297479480619);
-    constexpr AccReal a2b = static_cast<AccReal>(1.8897259886);
+    constexpr auto alpha_m = static_cast<AccReal>(2.837297479480619);
+    constexpr auto a2b = static_cast<AccReal>(1.8897259886);
     const cpu::Box box = cpu::Box::cubic(6);
     const EwaldSummation e({{0, 0, 0}}, {1}, box);
     EXPECT_NEAR(e.total_energy(), -alpha_m / (AccReal(2) * 6 * a2b), 1e-12);
@@ -138,8 +141,8 @@ TEST(EwaldSummation, TotalEnergyMatchesNeutralRockSaltMadelung)
 {
     // Rock-salt conventional cube: four ion pairs, nearest distance L/2.
     // The analytic lattice constant is M_NaCl=1.7475645946331821906...
-    constexpr AccReal madelung = static_cast<AccReal>(1.7475645946331821906);
-    constexpr AccReal a2b = static_cast<AccReal>(1.8897259886);
+    constexpr auto madelung = static_cast<AccReal>(1.7475645946331821906);
+    constexpr auto a2b = static_cast<AccReal>(1.8897259886);
     const AccReal side = 5.64;
     std::vector<Vec3> pos{{0, 0, 0},    {0, .5, .5}, {.5, 0, .5}, {.5, .5, 0},
                           {.5, .5, .5}, {.5, 0, 0},  {0, .5, 0},  {0, 0, .5}};
@@ -178,6 +181,7 @@ TEST(EwaldSummation, VirialHaDifferentiatesAffineCellEnergyInAllSixComponents)
                 if (ia[lane] != ib[lane])
                     affine(ib[lane], ia[lane]) += strain;
                 std::vector<Vec3> deformed;
+                deformed.reserve(positions.size());
                 for (const auto& r : positions)
                     deformed.push_back(affine * r);
                 // This independently differentiates the existing energy,
@@ -227,7 +231,9 @@ TEST(EwaldSummation, ConstructorIsInvariantUnderLatticeImageShift)
         const EwaldSummation e(translated, charges, box);
         EXPECT_NEAR(e.total_energy(), reference.total_energy(), 1e-12);
         for (int atom = 0; atom < 2; ++atom)
+        {
             for (int d = 0; d < 3; ++d)
                 EXPECT_NEAR(e.forces_bohr()[atom][d], reference.forces_bohr()[atom][d], 1e-11);
+        }
     }
 }

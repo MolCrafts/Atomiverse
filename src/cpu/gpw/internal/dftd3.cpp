@@ -85,7 +85,8 @@ void damping_d3(double rab, double rcutab, double srn, double alpn, double rcut,
 {
     const double rl = rcut - 1.0;
     const double ru = rcut;
-    double fcc, dfcc;
+    double fcc;
+    double dfcc;
     if (rab >= ru)
     {
         fcc = 0.0;
@@ -128,8 +129,14 @@ void damping_d3(double rab, double rcutab, double srn, double alpn, double rcut,
 /// @param dc6b Out: dC6/dCN_B.
 void getc6(const std::vector<dispersion::D3C6Ref>& refs, double nci, double ncj, double& c6, double& dc6a, double& dc6b)
 {
-    double rsave = 1.0e99, c6mem = -1.0e99;
-    double rsum = 0.0, csum = 0.0, dza = 0.0, dwa = 0.0, dzb = 0.0, dwb = 0.0;
+    double rsave = 1.0e99;
+    double c6mem = -1.0e99;
+    double rsum = 0.0;
+    double csum = 0.0;
+    double dza = 0.0;
+    double dwa = 0.0;
+    double dzb = 0.0;
+    double dwb = 0.0;
     double last_c6 = 0.0;
     for (const auto& rf : refs)
     {
@@ -199,10 +206,16 @@ void accumulate_atm_c9(const std::vector<int>& Z, const std::vector<std::array<d
     // stay attributed by atom index.
     std::vector<std::array<double, 3>> pos_bohr(pos_raw.begin(), pos_raw.end());
     if (periodic)
+    {
         for (auto& p : pos_bohr)
+        {
             for (int d = 0; d < 3; ++d)
+            {
                 if (cell_bohr[d] > 0.0)
                     p[d] -= cell_bohr[d] * std::round(p[d] / cell_bohr[d]);
+            }
+        }
+    }
 
     // Enumeration over AB then C in cell_c: the AB pairs form a half neighbor
     // list exactly as in the two-body loop — iatom <= jatom with ONE
@@ -222,7 +235,9 @@ void accumulate_atm_c9(const std::vector<int>& Z, const std::vector<std::array<d
             if (refs_ab.empty())
                 continue;
             for (int tbx = -m[0]; tbx <= m[0]; ++tbx)
+            {
                 for (int tby = -m[1]; tby <= m[1]; ++tby)
+                {
                     for (int tbz = -m[2]; tbz <= m[2]; ++tbz)
                     {
                         if (jatom == iatom && tbx == 0 && tby == 0 && tbz == 0)
@@ -242,7 +257,9 @@ void accumulate_atm_c9(const std::vector<int>& Z, const std::vector<std::array<d
                         const bool is000 = (tbx == 0 && tby == 0 && tbz == 0);
 
                         for (int tcx = -m[0]; tcx <= m[0]; ++tcx)
+                        {
                             for (int tcy = -m[1]; tcy <= m[1]; ++tcy)
+                            {
                                 for (int tcz = -m[2]; tcz <= m[2]; ++tcz)
                                 {
                                     const bool c000 = (tcx == 0 && tcy == 0 && tcz == 0);
@@ -306,9 +323,15 @@ void accumulate_atm_c9(const std::vector<int>& Z, const std::vector<std::array<d
                                             fac = 1.0 / 3.0;
                                         fac *= fac0;
 
-                                        double cc6ab, dcc6aba, dcc6abb;
-                                        double cc6bc, dcc6bcb, dcc6bcc;
-                                        double cc6ca, dcc6cac, dcc6caa;
+                                        double cc6ab;
+                                        double dcc6aba;
+                                        double dcc6abb;
+                                        double cc6bc;
+                                        double dcc6bcb;
+                                        double dcc6bcc;
+                                        double cc6ca;
+                                        double dcc6cac;
+                                        double dcc6caa;
                                         getc6(refs_ab, cn[iatom], cn[jatom], cc6ab, dcc6aba, dcc6abb);
                                         getc6(refs_bc, cn[jatom], cn[katom], cc6bc, dcc6bcb, dcc6bcc);
                                         getc6(refs_ca, cn[katom], cn[iatom], cc6ca, dcc6cac, dcc6caa);
@@ -318,7 +341,8 @@ void accumulate_atm_c9(const std::vector<int>& Z, const std::vector<std::array<d
                                         const double rabc = std::pow(r2abc, 1.0 / 6.0);
                                         const double r0 =
                                             std::cbrt(params.r0ab[za][zb] * params.r0ab[zb][zc] * params.r0ab[zc][za]);
-                                        double fdabc, dfdabc;
+                                        double fdabc;
+                                        double dfdabc;
                                         // α=16 (paper)
                                         damping_d3(rabc, r0, 4.0 / 3.0, 16.0, rcut, fdabc, dfdabc);
                                         const double s1 = r2ab + r2bc - r2ca;
@@ -367,7 +391,11 @@ void accumulate_atm_c9(const std::vector<int>& Z, const std::vector<std::array<d
                                         dEdCN[katom] += (-0.5 * e9 / cc6bc) * dcc6bcc + (-0.5 * e9 / cc6ca) * dcc6cac;
                                     }
                                 }
+                            }
+                        }
                     }
+                }
+            }
         }
     }
 }
@@ -403,7 +431,9 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
             const int zj = Z[j];
             const double rcovab = params.rcov[zi] + params.rcov[zj];
             for (int tx = -m[0]; tx <= m[0]; ++tx)
+            {
                 for (int ty = -m[1]; ty <= m[1]; ++ty)
+                {
                     for (int tz = -m[2]; tz <= m[2]; ++tz)
                     {
                         if (j == i && tx == 0 && ty == 0 && tz == 0)
@@ -415,13 +445,16 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
                         if (r2 > rcut2 || r2 < 1.0e-12)
                             continue;
                         const double rab = std::sqrt(r2);
-                        double cnab, dcnab;
+                        double cnab;
+                        double dcnab;
                         cnparam_d3(rab, rcovab, cnab, dcnab);
                         if (cnab <= kEpsCn)
                             continue;
                         cn[i] += cnab;
                         dcn[i].push_back({j, dcnab, {dx, dy, dz}});
                     }
+                }
+            }
         }
     }
 
@@ -440,7 +473,9 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
             const auto& refs = params.c6ab[za][zb];
             if (refs.empty())
                 continue;
-            double c6, dc6a, dc6b;
+            double c6;
+            double dc6a;
+            double dc6b;
             getc6(refs, cn[i], cn[j], c6, dc6a, dc6b);
             const double r2r4ab = params.r2r4[za] * params.r2r4[zb];
             const double c8 = 3.0 * c6 * r2r4ab;
@@ -449,7 +484,9 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
             const double r0ab = params.r0ab[za][zb];
 
             for (int tx = -m[0]; tx <= m[0]; ++tx)
+            {
                 for (int ty = -m[1]; ty <= m[1]; ++ty)
+                {
                     for (int tz = -m[2]; tz <= m[2]; ++tz)
                     {
                         if (j == i && tx == 0 && ty == 0 && tz == 0)
@@ -467,7 +504,10 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
                         const double r6 = r2 * r2 * r2;
                         const double r8 = r6 * r2;
 
-                        double fdab6, dfdab6, fdab8, dfdab8;
+                        double fdab6;
+                        double dfdab6;
+                        double fdab8;
+                        double dfdab8;
                         damping_d3(dr, r0ab, kSr6, kAlp6, rcut, fdab6, dfdab6);
                         damping_d3(dr, r0ab, kSr8, kAlp8, rcut, fdab8, dfdab8);
                         const double e6 = kS6 * fac * c6 * fdab6 / r6;
@@ -498,6 +538,8 @@ D3Result dftd3_pbe(const std::vector<int>& Z, const std::vector<std::array<doubl
                         dEdCN[i] += -kS6 * fac * dc6a * fdab6 / r6 - kS8 * fac * dc8a * fdab8 / r8;
                         dEdCN[j] += -kS6 * fac * dc6b * fdab6 / r6 - kS8 * fac * dc8b * fdab8 / r8;
                     }
+                }
+            }
         }
     }
 
@@ -588,8 +630,8 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, double& energy, D
         auto& cn = work.partials[thread].cn;
         local.energy = 0;
         std::fill_n(local.virial, 6, 0.);
-        std::fill(local.forces.begin(), local.forces.end(), std::array<double, 3>{});
-        std::fill(cn.begin(), cn.end(), 0.);
+        std::ranges::fill(local.forces, std::array<double, 3>{});
+        std::ranges::fill(cn, 0.);
         auto edge = [&](int i, int j, const AtmWorkspace::AtmPair& pair, const std::array<double, 3>& d, double slope,
                         double e) {
             cn[i] += e * pair.left;
@@ -673,12 +715,14 @@ void AtmWorkspace::resize(int n, const double* cell)
     // Each axis spans an interval of at most 80 Bohr, independent of origin.
     std::size_t copies = 1;
     if (cell)
+    {
         for (int a = 0; a < 3; ++a)
         {
             if (!(cell[a] > 0))
                 throw std::invalid_argument("ATM requires positive cell lengths");
             copies *= 1 + static_cast<std::size_t>(80 / cell[a]);
         }
+    }
     for (int i = 0; i < n; ++i)
         images[i].reserve((n - i) * copies);
     int threads = 1;
@@ -725,7 +769,9 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
             const int zj = Z[j];
             const double rcovab = params.rcov[zi] + params.rcov[zj];
             for (int tx = -m[0]; tx <= m[0]; ++tx)
+            {
                 for (int ty = -m[1]; ty <= m[1]; ++ty)
+                {
                     for (int tz = -m[2]; tz <= m[2]; ++tz)
                     {
                         if (j == i && tx == 0 && ty == 0 && tz == 0)
@@ -737,16 +783,23 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
                         if (r2 > cn2 || r2 < 1.0e-12)
                             continue;
                         const double rab = std::sqrt(r2);
-                        double cnab, dcnab;
+                        double cnab;
+                        double dcnab;
                         if (tanh_cn)
+                        {
                             cnparam_d3(rab, rcovab, cnab, dcnab);
+                        }
                         else
+                        {
                             cnparam_grimme(rab, rcovab, cnab, dcnab);
+                        }
                         if (tanh_cn && cnab <= kEpsCn)
                             continue;
                         cn[i] += cnab;
                         dcn[i].push_back({j, dcnab, {dx, dy, dz}});
                     }
+                }
+            }
         }
     }
 
@@ -776,13 +829,17 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
             const auto& refs = params.c6ab[za][zb];
             if (refs.empty())
                 continue;
-            double c6, dc6a, dc6b;
+            double c6;
+            double dc6a;
+            double dc6b;
             getc6(refs, cn[i], cn[j], c6, dc6a, dc6b);
             if (c6 <= 0.0)
                 continue;
             if (grimme_atm)
+            {
                 workspace->pairs[pair_slot(i, j)] = {std::sqrt(c6), params.r0ab[za][zb], dc6a / (2 * c6),
                                                      dc6b / (2 * c6)};
+            }
             const double r2r4ab = params.r2r4[za] * params.r2r4[zb];
             const double c8 = 3.0 * c6 * r2r4ab;
             const double dc8a = 3.0 * dc6a * r2r4ab;
@@ -795,7 +852,9 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
             const double r0_8 = r0_6 * r0_2;
 
             for (int tx = -m[0]; tx <= m[0]; ++tx)
+            {
                 for (int ty = -m[1]; ty <= m[1]; ++ty)
+                {
                     for (int tz = -m[2]; tz <= m[2]; ++tz)
                     {
                         if (j == i && tx == 0 && ty == 0 && tz == 0)
@@ -811,8 +870,10 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
                         {
                             auto& list = workspace->images[i];
                             if (list.size() == list.capacity())
+                            {
                                 throw std::runtime_error("ATM cell contracted beyond image "
                                                          "capacity, rebuild DFTB2");
+                            }
                             list.push_back({j, r2, {-rx, -ry, -rz}});
                         }
                         const double dr = std::sqrt(r2);
@@ -865,15 +926,21 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z, const std::vector<std::array<do
                         dEdCN[i] += -s6 * fac * dc6a / den6 - s8 * fac * dc8a / den8;
                         dEdCN[j] += -s6 * fac * dc6b / den6 - s8 * fac * dc8b / den8;
                     }
+                }
+            }
         }
     }
 
     if (grimme_atm)
     {
         if (energy_only)
+        {
             accumulate_grimme_atm<false>(*workspace, cn2, energy, res, dEdCN);
+        }
         else
+        {
             accumulate_grimme_atm<true>(*workspace, cn2, energy, res, dEdCN);
+        }
     }
     else if (calculate_c9)
     {
@@ -919,13 +986,16 @@ D3ZeroDamping::D3ZeroDamping(double rs6, double rs8) : pairs(kD3MolecularMaxElem
 {
     const auto& ref = d3_molecular_reference();
     for (int hi = 1; hi <= kD3MolecularMaxElem; ++hi)
+    {
         for (int lo = 1; lo <= hi; ++lo)
         {
             const int pair = lo - 1 + hi * (hi - 1) / 2;
             const double r0 = basis_data::kD3ReferenceR0[pair] / molecular_bohr;
-            const double r6 = rs6 * r0, r8 = rs8 * r0;
+            const double r6 = rs6 * r0;
+            const double r8 = rs8 * r0;
             pairs[hi][lo] = pairs[lo][hi] = {3 * ref.r2r4[hi] * ref.r2r4[lo], r6 * r6, r8 * r8};
         }
+    }
 }
 
 D3MolecularReference::D3MolecularReference() : c6(kD3MolecularMaxElem + 1)
@@ -940,13 +1010,16 @@ D3MolecularReference::D3MolecularReference() : c6(kD3MolecularMaxElem + 1)
         r2r4[a] = std::sqrt(0.5 * kD3MolecularR4R2[a - 1] * std::sqrt(static_cast<double>(a)));
     }
     for (int a = 1; a <= kD3MolecularMaxElem; ++a)
+    {
         for (int b = 1; b <= kD3MolecularMaxElem; ++b)
         {
             auto& refs = c6[a][b];
             refs.fill(0.0);
-            const int hi = std::max(a, b), lo = std::min(a, b);
+            const int hi = std::max(a, b);
+            const int lo = std::min(a, b);
             const int pair = lo - 1 + hi * (hi - 1) / 2;
             for (int i = 0; i < reference_count[a]; ++i)
+            {
                 for (int j = 0; j < reference_count[b]; ++j)
                 {
                     const double value = kD3ReferenceC6[pair][a > b ? i + 7 * j : j + 7 * i];
@@ -954,7 +1027,9 @@ D3MolecularReference::D3MolecularReference() : c6(kD3MolecularMaxElem + 1)
                         throw std::runtime_error("D3: invalid reference coefficient");
                     refs[7 * i + j] = value;
                 }
+            }
         }
+    }
 }
 
 const D3MolecularReference& d3_molecular_reference()
@@ -979,20 +1054,24 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
 {
     const auto n = z.size();
     energy = 0;
-    std::fill(forces.begin(), forces.end(), std::array<double, 3>{});
-    std::fill(cn.begin(), cn.end(), 0.0);
-    std::fill(dedcn.begin(), dedcn.end(), 0.0);
+    std::ranges::fill(forces, std::array<double, 3>{});
+    std::ranges::fill(cn, 0.0);
+    std::ranges::fill(dedcn, 0.0);
     for (std::size_t i = 0; i < n; ++i)
     {
         if (z[i] < 1 || z[i] > kD3MolecularMaxElem)
             throw std::invalid_argument("Molecular D3: elemental Z must be in [1,103]");
         for (double v : pos[i])
+        {
             if (!std::isfinite(v))
                 throw std::invalid_argument("Molecular D3: positions must be finite");
+        }
     }
-    const double cn2 = cn_cutoff * cn_cutoff, pair2 = pair_cutoff * pair_cutoff;
+    const double cn2 = cn_cutoff * cn_cutoff;
+    const double pair2 = pair_cutoff * pair_cutoff;
     // Every contribution within the independent CN cutoff survives.
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j < i; ++j)
         {
             double r2 = 0;
@@ -1010,6 +1089,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
             cn[i] += count;
             cn[j] += count;
         }
+    }
     // Log-sum-exp normalization and its derivative.
     for (std::size_t i = 0; i < n; ++i)
     {
@@ -1025,7 +1105,8 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
             const double dc = rcn[r] - cn[i];
             dmin = std::min(dmin, dc * dc);
         }
-        double norm = 0, mean = 0;
+        double norm = 0;
+        double mean = 0;
         for (int r = 0; r < nr; ++r)
         {
             const double dc = rcn[r] - cn[i];
@@ -1041,6 +1122,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
             dw[r] = w[r] * (8.0 * (rcn[r] - cn[i]) - mean);
     }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j < i; ++j)
         {
             std::array<double, 3> v{};
@@ -1056,8 +1138,11 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
             const auto& refs = ref.c6[z[i]][z[j]];
             const int ni = ref.reference_count[z[i]];
             const int nj = ref.reference_count[z[j]];
-            double c6 = 0, di = 0, dj = 0;
+            double c6 = 0;
+            double di = 0;
+            double dj = 0;
             for (int a = 0; a < ni; ++a)
+            {
                 for (int b = 0; b < nj; ++b)
                 {
                     const double value = refs[7 * a + b];
@@ -1065,7 +1150,9 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
                     di += derivative[i][a] * weight[j][b] * value;
                     dj += weight[i][a] * derivative[j][b] * value;
                 }
-            double edisp, gdisp;
+            }
+            double edisp;
+            double gdisp;
             if (zero)
             {
                 const auto term = zero->pairs[z[i]][z[j]].radial(r2, s6, s8);
@@ -1075,9 +1162,13 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
             else
             {
                 const double rr = 3 * ref.r2r4[z[i]] * ref.r2r4[z[j]];
-                const double r0 = a1 * std::sqrt(rr) + a2, r02 = r0 * r0;
-                const double r06 = r02 * r02 * r02, r08 = r06 * r02, r4 = r2 * r2;
-                const double t6 = 1.0 / (r4 * r2 + r06), t8 = 1.0 / (r4 * r4 + r08);
+                const double r0 = a1 * std::sqrt(rr) + a2;
+                const double r02 = r0 * r0;
+                const double r06 = r02 * r02 * r02;
+                const double r08 = r06 * r02;
+                const double r4 = r2 * r2;
+                const double t6 = 1.0 / (r4 * r2 + r06);
+                const double t8 = 1.0 / (r4 * r4 + r08);
                 edisp = s6 * t6 + s8 * rr * t8;
                 gdisp = -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
             }
@@ -1092,8 +1183,10 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
                 forces[j][d] -= force;
             }
         }
+    }
     // Contract the entire CN chain.
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j < i; ++j)
         {
             std::array<double, 3> v{};
@@ -1116,6 +1209,7 @@ void D3MolecularWorkspace::evaluate(const D3MolecularReference& ref, double s6, 
                 forces[j][d] -= force;
             }
         }
+    }
 }
 
 } // namespace ATV::cpu::gpw

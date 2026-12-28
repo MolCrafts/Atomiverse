@@ -40,7 +40,9 @@ class OpenPositions
         if (!frame.has("atoms", "image") || frame.block("atoms").unset("image"))
             return;
         const auto& box = frame.box;
-        const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+        const auto x = frame.span(kAtom_x);
+        const auto y = frame.span(kAtom_y);
+        const auto z = frame.span(kAtom_z);
         const auto image = frame.span(kAtom_image);
         const auto flags = std::as_const(frame).span(kAtom_image);
         for (int i = 0; i < frame.nlocal(); ++i)
@@ -60,7 +62,9 @@ class OpenPositions
     {
         if (moved_.empty())
             return;
-        const auto x = frame_.span(kAtom_x), y = frame_.span(kAtom_y), z = frame_.span(kAtom_z);
+        const auto x = frame_.span(kAtom_x);
+        const auto y = frame_.span(kAtom_y);
+        const auto z = frame_.span(kAtom_z);
         const auto image = frame_.span(kAtom_image);
         for (const auto& [i, r, flags] : moved_)
         {

@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
@@ -34,6 +35,7 @@ void response_near(const std::vector<double>& value, const std::vector<double>& 
     }
     const auto ns = value.size() / 15;
     for (int leg = 0; leg < 5; ++leg)
+    {
         for (int ax = 0; ax < 3; ++ax)
         {
             double sum = 0.;
@@ -41,6 +43,7 @@ void response_near(const std::vector<double>& value, const std::vector<double>& 
                 sum += value[(leg * ns + s) * 3 + ax];
             EXPECT_NEAR(sum, 0., 1e-10) << leg << ":" << ax;
         }
+    }
 }
 
 } // namespace
@@ -72,7 +75,8 @@ TEST(ERIDerivatives, OptimizerDensityMutationAndEmptyReset)
     response_near(e.contract(c.pa.data(), c.pa.data()), c.response);
     for (int k : {38, 37, 36})
         response_near(e.contract(cases[k].pa.data(), cases[k].pb.data()), cases[k].response);
-    auto pa = c.pa, pb = c.pb;
+    auto pa = c.pa;
+    auto pb = c.pb;
     for (double& x : pa)
         x *= 2.;
     for (double& x : pb)
@@ -81,8 +85,8 @@ TEST(ERIDerivatives, OptimizerDensityMutationAndEmptyReset)
     for (double& x : expected)
         x *= 4.;
     response_near(e.contract(pa.data(), pb.data()), expected);
-    std::fill(pa.begin(), pa.end(), 0.);
-    std::fill(pb.begin(), pb.end(), 0.);
+    std::ranges::fill(pa, 0.);
+    std::ranges::fill(pb, 0.);
     response_near(e.contract(pa.data(), pb.data()), std::vector<double>(expected.size(), 0.));
     response_near(e.contract(c.pa.data(), c.pb.data()), c.response);
     const auto bare = e.contract(c.pa.data(), c.pb.data(), 0.);
@@ -94,14 +98,18 @@ TEST(ERIDerivatives, OptimizerGeometrySnapshotAndMutation)
     auto c = derivative_cases().front();
     DerivativeEngine e(c.descriptors(), c.spherical);
     for (auto& s : c.shells)
+    {
         for (double& x : s.xyz)
             x += 1.7;
+    }
     response_near(e.contract(c.pa.data(), c.pb.data()), c.response);
     e.reset_geometry(c.descriptors(), c.spherical);
     response_near(e.contract(c.pa.data(), c.pb.data()), c.response);
     for (auto& sh : c.shells)
+    {
         for (double& x : sh.coeff)
             x *= 2.;
+    }
     response_near(e.contract(c.pa.data(), c.pb.data()), c.response);
     e.reset_geometry(c.descriptors(), c.spherical);
     auto scaled = c.response;

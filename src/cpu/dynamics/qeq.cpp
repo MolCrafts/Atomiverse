@@ -41,8 +41,10 @@ void cholesky_factor(int n, std::vector<double>& A)
             if (i == j)
             {
                 if (!(s > 0.0) || !std::isfinite(s))
+                {
                     throw std::runtime_error("QEq: hardness matrix not SPD (Cholesky); eta too "
                                              "small vs 1/r coupling");
+                }
                 A[static_cast<std::size_t>(i) * n + j] = std::sqrt(s);
             }
             else
@@ -146,7 +148,8 @@ void QEq::prepare_(const cpu::Frame& frame)
 void QEq::run(cpu::Frame& frame, std::string_view style)
 {
     const auto run_units = units::from_style(style);
-    units::Conversion length, restore;
+    units::Conversion length;
+    units::Conversion restore;
     if (units::needs_conversion(frame, style))
     {
         const auto source =
@@ -172,7 +175,7 @@ void QEq::build(const BuildContext& ctx)
     prepare_(ctx.frame);
     const std::size_t n = ctx.frame.nlocal();
     const auto* list = ctx.runtime.md.pair_list;
-    bool sparse = ctx.runtime.mpi_size == 1 && list && list->cutoff >= cutoff;
+    bool sparse = ctx.runtime.mpi_size == 1 && (list != nullptr) && list->cutoff >= cutoff;
     for (int d = 0; d < 3; ++d)
     {
         const double height = ctx.frame.box.face_height(d);
@@ -235,8 +238,10 @@ void QEq::collect_params_(const cpu::Frame& frame)
             }
         }
         if (!found)
+        {
             throw std::runtime_error("QEq: no set_type parameters for atom type " + std::to_string(ti) +
                                      " (no fallback)");
+        }
         chi_i_[static_cast<std::size_t>(i)] = found->chi;
         eta_i_[static_cast<std::size_t>(i)] = found->eta;
     }
@@ -260,13 +265,13 @@ void QEq::dense_solve_(const cpu::Frame& frame, std::vector<double>& factor, uni
         factor[row + i] = eta_i_[i];
         for (int j = 0; j < i; ++j)
         {
-            factor[row + j] = coupling(box, x[j] - (x[i]), y[j] - (y[i]), z[j] - (z[i]), length, rc_sq, coulomb_);
+            factor[row + j] = coupling(box, x[j] - x[i], y[j] - y[i], z[j] - z[i], length, rc_sq, coulomb_);
         }
     }
     cholesky_factor(n, factor);
     for (int i = 0; i < n; ++i)
         s_[i] = -chi_i_[i];
-    std::fill(t_.begin(), t_.end(), -1.);
+    std::ranges::fill(t_, -1.);
     cholesky_substitute(n, factor, s_);
     cholesky_substitute(n, factor, t_);
 }
@@ -290,11 +295,14 @@ bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length)
             return false;
         bins[d] = std::max(3, static_cast<int>(std::min<double>(limit, reach * (1. - 1e-10))));
     }
-    if (*std::max_element(bins.begin(), bins.end()) == 3)
+    if (*std::ranges::max_element(bins) == 3)
         return false;
 
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
-    std::vector<int> head(static_cast<size_t>(bins[0]) * bins[1] * bins[2], -1), next(n);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    std::vector<int> head(static_cast<size_t>(bins[0]) * bins[1] * bins[2], -1);
+    std::vector<int> next(n);
     std::vector<double> row_sum(n);
     std::vector<Edge> edges;
     edges.reserve(n);
@@ -316,13 +324,16 @@ bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length)
             stride *= bins[d];
         }
         for (auto a : neighbor[0])
+        {
             for (auto b : neighbor[1])
+            {
                 for (auto c : neighbor[2])
+                {
                     for (int j = head[a + b + c]; j >= 0; j = next[j])
                     {
-                        const double w = coupling(box, x[j] - (x[i]), y[j] - (y[i]), z[j] - (z[i]), length,
-                                                  cutoff * cutoff, coulomb_);
-                        if (!w)
+                        const double w =
+                            coupling(box, x[j] - x[i], y[j] - y[i], z[j] - z[i], length, cutoff * cutoff, coulomb_);
+                        if (w == 0.0)
                             continue;
                         row_sum[i] += w;
                         row_sum[j] += w;
@@ -332,6 +343,9 @@ bool QEq::periodic_solve_(const cpu::Frame& frame, units::Conversion length)
                             return false;
                         edges.push_back({i, j, w});
                     }
+                }
+            }
+        }
         int& first = head[neighbor[0][1] + neighbor[1][1] + neighbor[2][1]];
         next[i] = first;
         first = i;
@@ -359,10 +373,14 @@ void QEq::sparse_solve_(const LaunchContext& ctx)
     }
     const ResolveView owners(ctx);
     const auto tag = std::as_const(f).span(kAtom_tag);
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     auto walk = [&](auto visit) {
         list->for_each_pair([&](int i, int row) {
-            const double dx = x[i] - x[row], dy = y[i] - y[row], dz = z[i] - z[row];
+            const double dx = x[i] - x[row];
+            const double dy = y[i] - y[row];
+            const double dz = z[i] - z[row];
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (!(r2 > 0) || !std::isfinite(r2))
                 throw std::runtime_error("QEq: invalid pair distance");
@@ -379,14 +397,20 @@ void QEq::sparse_solve_(const LaunchContext& ctx)
     if (cache)
         walk([&](Edge edge) { edges_.push_back(edge); });
     for (int i = 0; i < n; ++i)
+    {
         if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i]))
             throw std::runtime_error("QEq: nonfinite position");
+    }
     pcg_solve_([&](auto add) {
         if (cache)
+        {
             for (auto edge : edges_)
                 add(edge);
+        }
         else
+        {
             walk(add);
+        }
     });
 }
 
@@ -414,8 +438,10 @@ void QEq::pcg_solve_(const auto& for_each_edge)
     }
     auto multiply = [&] {
         for (int i = 0; i < n; ++i)
+        {
             for (int d = 0; d < 2; ++d)
                 product_[i][d] = eta_i_[i] * direction_[i][d];
+        }
         auto add = [&](Edge edge) {
             const auto [i, j, w] = edge;
             for (int d = 0; d < 2; ++d)
@@ -468,8 +494,10 @@ void QEq::pcg_solve_(const auto& for_each_edge)
             error[d] += r[d] * r[d] / eta_i_[i];
     }
     for (int d = 0; d < 2; ++d)
+    {
         if (active(d) || !std::isfinite(error[d]) || error[d] > pcg::recomputed_tol_sq * initial[d])
             throw std::runtime_error("QEq: failed residual check");
+    }
 }
 
 void QEq::write_(cpu::Frame& frame, units::Conversion restore)

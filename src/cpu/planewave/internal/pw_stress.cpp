@@ -97,12 +97,15 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
 {
     Mat3 F{};
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
             F(a, b) = (a == b ? static_cast<AccReal>(1) : static_cast<AccReal>(0)) + strain(a, b);
+    }
 
     Mat3 cell = frame.box.cell();
     Mat3 cell_new;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
         {
             AccReal s = 0;
@@ -110,6 +113,7 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
                 s += F(i, k) * cell(k, j);
             cell_new(i, j) = s;
         }
+    }
     frame.box.set_cell(cell_new);
 
     auto x = frame.span(kAtom_x);
@@ -118,7 +122,9 @@ void apply_strain(cpu::Frame& frame, const Mat3& strain)
     const int n = frame.nlocal();
     for (int a = 0; a < n; ++a)
     {
-        AccReal rx = x[a], ry = y[a], rz = z[a];
+        AccReal rx = x[a];
+        AccReal ry = y[a];
+        AccReal rz = z[a];
         x[a] = F(0, 0) * rx + F(0, 1) * ry + F(0, 2) * rz;
         y[a] = F(1, 0) * rx + F(1, 1) * ry + F(1, 2) * rz;
         z[a] = F(2, 0) * rx + F(2, 1) * ry + F(2, 2) * rz;
@@ -241,17 +247,27 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
     {
         ATV::electronic::Smearing kind = ATV::electronic::Smearing::fermi_dirac;
         if (method.smearing == ATV::electronic::Smearing::gaussian)
+        {
             kind = ATV::electronic::Smearing::gaussian;
+        }
         else if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
+        {
             kind = ATV::electronic::Smearing::methfessel_paxton;
+        }
         const AccReal width =
             static_cast<AccReal>(method.degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
         std::vector<AccReal> weights(spectrum.size());
         for (int s = 0; s < 2; ++s)
+        {
             for (int ik = 0; ik < n_kpts; ++ik)
+            {
                 for (int b = 0; b < n_bands; ++b)
+                {
                     weights[static_cast<std::size_t>((s * n_kpts + ik) * n_bands + b)] =
                         prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
+                }
+            }
+        }
         const AccReal mu = find_fermi_level(spectrum, weights, static_cast<AccReal>(prob.ions.n_elec), width, kind,
                                             method.mp_order, static_cast<AccReal>(1));
         const auto fill = fill_pw_spectrum(spectrum, weights, mu, width, kind, method.mp_order, static_cast<AccReal>(1),
@@ -269,8 +285,10 @@ double nscf_energy_spin_ry(const cpu::Frame& frame, const PW& method, PWStrainRe
     terms.e_one = e_band - static_cast<AccReal>(2.0) * terms.e_h - ws.e_xc_int_spin;
     terms.total = terms.e_one + terms.e_h + ws.E_xc + prob.ions.ew_total;
     if (use_smear)
+    {
         terms.total -= static_cast<AccReal>(method.degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree) *
                        entropy_sum;
+    }
     return static_cast<double>(terms.total) / rounded_units::rydberg_to_hartree;
 }
 
@@ -307,7 +325,7 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
     const int n_kpts = static_cast<int>(prob.mesh.kg.kpoints.size());
     const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
     AccReal e_band = 0;
-    AccReal entropy_sum = static_cast<AccReal>(0);
+    auto entropy_sum = static_cast<AccReal>(0);
     const auto saved_point = ws.point();
     auto& gv0 = prob.gv0;
 
@@ -315,9 +333,13 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
     {
         ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
         if (method.smearing == ATV::electronic::Smearing::methfessel_paxton)
+        {
             smear_kind = ATV::electronic::Smearing::methfessel_paxton;
+        }
         else if (method.smearing == ATV::electronic::Smearing::gaussian)
+        {
             smear_kind = ATV::electronic::Smearing::gaussian;
+        }
         const AccReal degauss_ha = static_cast<AccReal>(method.degauss) * static_cast<AccReal>(0.5);
         const int mp_order = method.mp_order;
 
@@ -381,10 +403,10 @@ double nscf_energy_ry(const cpu::Frame& frame, const PW& method, PWStrainReferen
             std::vector<AccReal> w_one(ev.size(), w);
             auto fill = fill_occupations(ev, w_one, mu_ha, degauss_ha, smear_kind, mp_order);
             entropy_sum += fill.entropy;
-            for (std::size_t b = 0; b < ev.size(); ++b)
+            for (double b : ev)
             {
-                const AccReal f_b = smear_f_band(ev[b], mu_ha, degauss_ha, smear_kind, mp_order);
-                e_band += w * ev[b] * f_b;
+                const AccReal f_b = smear_f_band(b, mu_ha, degauss_ha, smear_kind, mp_order);
+                e_band += w * b * f_b;
             }
         }
     }
@@ -450,8 +472,10 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame, const PW& metho
         PW solver = copy_pw_params(method);
         const auto& sample = solver.run_native_(sample_frame, follow_spin ? &center : nullptr);
         if (!sample.converged || !std::isfinite(sample.energy))
+        {
             throw std::runtime_error("pw_stress_fd: invalid SCF sample at lane " + std::to_string(lane) + " strain " +
                                      std::to_string(strain));
+        }
         return sample.energy;
     };
 
@@ -461,7 +485,8 @@ std::array<double, 6> pw_stress_fd_impl(const cpu::Frame& frame, const PW& metho
     std::array<double, 6> stress{};
     for (int v = 0; v < 6; ++v)
     {
-        int a = 0, b = 0;
+        int a = 0;
+        int b = 0;
         voigt_pair(v, a, b);
         Mat3 ep = Mat3{};
         Mat3 em = Mat3{};
@@ -531,12 +556,15 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& 
     VeffBuilder veff;
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol), 40};
     if (!result.converged)
+    {
         ATV_WARN("[pw] pw_stress_analytic: SCF not converged after {} iters; "
                  "using last density for HF stress",
                  result.iterations);
+    }
 
     const AccReal omega0 = reference.ions.vol_bohr;
-    FrozenDensity rho_a0, rho_b0;
+    FrozenDensity rho_a0;
+    FrozenDensity rho_b0;
     if (method.spin_polarized)
     {
         rho_a0 = {density.spin[0].data(), density.spin[0].size()};
@@ -552,7 +580,8 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& 
     std::array<double, 6> stress{};
     for (int v = 0; v < 6; ++v)
     {
-        int a = 0, b = 0;
+        int a = 0;
+        int b = 0;
         voigt_pair(v, a, b);
         Mat3 ep = Mat3{};
         Mat3 em = Mat3{};

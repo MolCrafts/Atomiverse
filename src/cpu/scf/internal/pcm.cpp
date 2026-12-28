@@ -188,9 +188,13 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
     // IEF-PCM uses f = (ε−1)/(ε+1) (Cancès–Mennucci–Tomasi); conductor models
     // keep f = (ε−1)/(ε+x).
     if (model_ == SolventModel::IEFPCM)
+    {
         f_eps_ = (eps_ - 1.0) / (eps_ + 1.0);
+    }
     else
+    {
         f_eps_ = (eps_ - 1.0) / (eps_ + x_);
+    }
 
     const int nat = static_cast<int>(atoms_.size());
     std::vector<double> R(static_cast<std::size_t>(nat));
@@ -247,9 +251,13 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
             area_.push_back(ak);
             R_sphere_.push_back(Ra);
             if (xi_tab > 0.0)
+            {
                 xi_.push_back(xi_tab / (Ra * std::sqrt(w4pi)));
+            }
             else
+            {
                 xi_.push_back(0.0);
+            }
         }
     }
     if (pos_.empty())
@@ -366,8 +374,10 @@ Pcm::Pcm(std::vector<native::Atom> atoms, double eps, double radii_scale, double
         // R = −f (I − DA/(2π)) This is IEF-PCM.
         xt::xtensor<double, 2> DA = xt::zeros<double>({static_cast<std::size_t>(nt), static_cast<std::size_t>(nt)});
         for (int i = 0; i < nt; ++i)
+        {
             for (int j = 0; j < nt; ++j)
                 DA(i, j) = D(i, j) * area_[static_cast<std::size_t>(j)];
+        }
         const auto DAS = xt::linalg::dot(DA, S_);
         const double fac = f_eps_ / (2.0 * units::pi);
         K_ = S_ - fac * DAS;
@@ -510,9 +520,11 @@ Pcm::Result Pcm::update(const xt::xtensor<double, 2>& P_total) const
     if (n_ao_ > 0 && !V_unit_.empty())
     {
         if (static_cast<int>(P_total.shape(0)) != n_ao_ || static_cast<int>(P_total.shape(1)) != n_ao_)
+        {
             throw std::invalid_argument("Pcm::update: P_total shape does not match prepared AO "
                                         "dimension n_ao=" +
                                         std::to_string(n_ao_));
+        }
         for (int k = 0; k < nt; ++k)
         {
             // V_unit = −⟨1/r⟩ ⇒ Tr[P V_unit] = −v_e; total V = v_nuc − v_e

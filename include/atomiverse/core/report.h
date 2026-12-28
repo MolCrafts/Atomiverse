@@ -98,9 +98,13 @@ class Table
         const int w = cols_[i].width;
         std::ostringstream o;
         if (cols_[i].align == Align::Left)
+        {
             o << std::left << std::setw(w) << s;
+        }
         else
+        {
             o << std::right << std::setw(w) << s;
+        }
         return o.str();
     }
 

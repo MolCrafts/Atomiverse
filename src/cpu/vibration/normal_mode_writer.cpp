@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/vibration/normal_mode_writer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -65,8 +66,7 @@ void NormalModeWriter::launch(const cpu::LaunchContext& ctx)
                 disp[3 * i + d] = comp[d];
             }
             const double nrm = std::sqrt(comp[0] * comp[0] + comp[1] * comp[1] + comp[2] * comp[2]);
-            if (nrm > max_norm)
-                max_norm = nrm;
+            max_norm = std::max(nrm, max_norm);
         }
         const double scale = (max_norm > 0.0) ? amplitude_ / max_norm : 0.0;
 

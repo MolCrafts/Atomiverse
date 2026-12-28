@@ -46,6 +46,7 @@ AccReal DensityBuilder::mix_spin(PWWorkspace& ws, const xt::xarray<std::complex<
     const xt::xarray<std::complex<AccReal>>* output[2] = {&alpha, &beta};
     AccReal residual2 = 0;
     for (int spin = 0; spin < 2; ++spin)
+    {
         for (std::size_t g = 0; g < n; ++g)
         {
             const auto value = (*output[spin])[g];
@@ -55,17 +56,20 @@ AccReal DensityBuilder::mix_spin(PWWorkspace& ws, const xt::xarray<std::complex<
                 throw std::invalid_argument("PW spin density mix: nonfinite density");
             residual2 += std::norm(value - previous);
         }
+    }
     const AccReal residual = std::sqrt(residual2);
     if (!std::isfinite(residual))
         throw std::invalid_argument("PW spin density mix: residual overflow");
     if (spin_input_.size() != 2 * n || spin_output_.size() != 2 * n)
         throw std::invalid_argument("PW spin density mix: call prepare for this G-sphere");
     for (int spin = 0; spin < 2; ++spin)
+    {
         for (std::size_t g = 0; g < n; ++g)
         {
             spin_input_[spin * n + g] = ws.rho_spin_G[spin][g];
             spin_output_[spin * n + g] = (*output[spin])[g];
         }
+    }
     internal::pulay_mix(spin_output_, spin_input_, ws.pulay_res, ws.pulay_rho, ws.mix_beta, ws.pulay_depth);
     for (std::size_t g = 0; g < n; ++g)
     {
@@ -109,8 +113,10 @@ void DensityBuilder::accumulate(const PWWorkspace& ws, AccReal weight, int bands
         if (partner.empty())
             return false;
         for (int i = 0; i < ws.n_g; ++i)
+        {
             if (v[i] != std::conj(v[partner[i]]))
                 return false;
+        }
         return true;
     };
     auto* grid = psi_cc_.data();
@@ -130,7 +136,8 @@ void DensityBuilder::accumulate(const PWWorkspace& ws, AccReal weight, int bands
             if (next > 0 && paired(v) && paired(v + ws.n_g))
             {
                 packed_.resize(ws.n_g);
-                const AccReal a = std::sqrt(f), c = std::sqrt(next);
+                const AccReal a = std::sqrt(f);
+                const AccReal c = std::sqrt(next);
                 for (int i = 0; i < ws.n_g; ++i)
                 {
                     const auto z = v[ws.n_g + i];
@@ -179,7 +186,9 @@ void DensityBuilder::extract(const PWWorkspace& ws, xt::xarray<std::complex<AccR
     if (static_cast<int>(rho_out.size()) != ws.n_g)
         rho_out.resize({static_cast<std::size_t>(ws.n_g)});
 
-    int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
+    int nx = ws.fft_nx;
+    int ny = ws.fft_ny;
+    int nz = ws.fft_nz;
     const auto& gv = *ws.gvec;
     AccReal inv_nr = static_cast<AccReal>(1) / static_cast<AccReal>(ws.nr);
     for (int ig = 0; ig < ws.n_g; ++ig)
@@ -193,7 +202,9 @@ void DensityBuilder::extract(const PWWorkspace& ws, xt::xarray<std::complex<AccR
                                       static_cast<AccReal>(conj ? -rho_g_full[idx][1] : rho_g_full[idx][1]) * inv_nr);
         }
         else
+        {
             rho_out[ig] = std::complex<AccReal>(0, 0);
+        }
     }
 }
 

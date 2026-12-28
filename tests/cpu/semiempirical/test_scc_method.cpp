@@ -99,7 +99,8 @@ TEST(SccDriver, SolveRejectsNegativeBudget)
 TEST(SccDriver, SolveRejectsInvalidResidualAndCanRetry)
 {
     SccDriver scc;
-    int accepts = 0, mixes = 0;
+    int accepts = 0;
+    int mixes = 0;
     for (double residual : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), -1.0})
     {
         EXPECT_THROW(scc.solve(

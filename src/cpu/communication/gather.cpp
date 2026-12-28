@@ -45,7 +45,7 @@ std::vector<ColumnRef> migrated_columns(const Frame& frame)
     return frame.block("atoms").resolve_columns(kColExchange);
 }
 
-void copy_runtime_columns(GatheredFrame& out, const Frame& frame, int n_local, const std::vector<ColumnRef>& fields)
+void copy_runtime_columns(GatheredFrame& out, int n_local, const std::vector<ColumnRef>& fields)
 {
     for (const ColumnRef& field : fields)
     {
@@ -74,8 +74,10 @@ void copy_owners_into(GatheredFrame& out, const Frame& frame, int n_local)
     out.n_total = n_local;
     out.box = frame.box.cell();
     for (const auto& [key, column] : frame.block("atoms").columns())
+    {
         if (column.unset())
             out.unset.push_back(key);
+    }
     const StorageReal* x = frame.span(kAtom_x).data();
     const StorageReal* y = frame.span(kAtom_y).data();
     const StorageReal* z = frame.span(kAtom_z).data();
@@ -94,7 +96,7 @@ void copy_owners_into(GatheredFrame& out, const Frame& frame, int n_local)
         if (count != 0)
             std::copy_n(source, count, destination.data());
     };
-    const std::size_t rows = static_cast<std::size_t>(n_local);
+    const auto rows = static_cast<std::size_t>(n_local);
     copy(out.x, x, rows);
     copy(out.y, y, rows);
     copy(out.z, z, rows);
@@ -113,7 +115,7 @@ void copy_owners_into(GatheredFrame& out, const Frame& frame, int n_local)
         copy(out.atomic_number.emplace(), frame.span(kAtom_atomic_number).data(), rows);
     copy(out.tag, tag, rows);
     copy(out.image, image, checked_product(rows, std::size_t{3}, "gather/image"));
-    copy_runtime_columns(out, frame, n_local, migrated_columns(frame));
+    copy_runtime_columns(out, n_local, migrated_columns(frame));
 }
 
 // Owners are returned in tag order at every rank count: spatial sorting
@@ -126,7 +128,7 @@ void sort_by_tag(GatheredFrame& gathered)
         return;
     std::vector<int> permutation(static_cast<std::size_t>(n));
     std::iota(permutation.begin(), permutation.end(), 0);
-    std::stable_sort(permutation.begin(), permutation.end(), [&](int a, int b) {
+    std::ranges::stable_sort(permutation, [&](int a, int b) {
         return gathered.tag[static_cast<std::size_t>(a)] < gathered.tag[static_cast<std::size_t>(b)];
     });
 
@@ -169,9 +171,13 @@ void sort_by_tag(GatheredFrame& gathered)
         const std::size_t row_bytes = column.bytes.size() / static_cast<std::size_t>(n);
         std::vector<std::byte> reordered(column.bytes.size());
         for (int i = 0; i < n; ++i)
+        {
             if (row_bytes != 0)
+            {
                 std::memcpy(reordered.data() + static_cast<std::size_t>(i) * row_bytes,
                             column.bytes.data() + static_cast<std::size_t>(permutation[i]) * row_bytes, row_bytes);
+            }
+        }
         column.bytes.swap(reordered);
     }
 }
@@ -369,7 +375,7 @@ GatheredFrame gather_to_root(const cpu::Frame& frame, const DomainDecomposition&
 
 #else // !ATV_HAS_MPI
 
-GatheredFrame gather_to_root(const cpu::Frame& frame, const DomainDecomposition& dd, int root)
+GatheredFrame gather_to_root(const cpu::Frame& frame, const DomainDecomposition& /*dd*/, int root)
 {
     GatheredFrame out;
     out.root_rank = root;
@@ -419,24 +425,26 @@ cpu::Frame to_frame(const GatheredFrame& gathered)
                                                            column.entries_per_item, column.flags, kDynamicFieldId});
     }
 
-    std::copy(gathered.x.begin(), gathered.x.end(), frame.span(kAtom_x).data());
-    std::copy(gathered.y.begin(), gathered.y.end(), frame.span(kAtom_y).data());
-    std::copy(gathered.z.begin(), gathered.z.end(), frame.span(kAtom_z).data());
-    std::copy(gathered.vx.begin(), gathered.vx.end(), frame.span(kAtom_vx).data());
-    std::copy(gathered.vy.begin(), gathered.vy.end(), frame.span(kAtom_vy).data());
-    std::copy(gathered.vz.begin(), gathered.vz.end(), frame.span(kAtom_vz).data());
-    std::copy(gathered.fx.begin(), gathered.fx.end(), frame.span(kAtom_fx).data());
-    std::copy(gathered.fy.begin(), gathered.fy.end(), frame.span(kAtom_fy).data());
-    std::copy(gathered.fz.begin(), gathered.fz.end(), frame.span(kAtom_fz).data());
-    std::copy(gathered.mass.begin(), gathered.mass.end(), frame.span(kAtom_mass).data());
-    std::copy(gathered.charge.begin(), gathered.charge.end(), frame.span(kAtom_charge).data());
+    std::ranges::copy(gathered.x, frame.span(kAtom_x).data());
+    std::ranges::copy(gathered.y, frame.span(kAtom_y).data());
+    std::ranges::copy(gathered.z, frame.span(kAtom_z).data());
+    std::ranges::copy(gathered.vx, frame.span(kAtom_vx).data());
+    std::ranges::copy(gathered.vy, frame.span(kAtom_vy).data());
+    std::ranges::copy(gathered.vz, frame.span(kAtom_vz).data());
+    std::ranges::copy(gathered.fx, frame.span(kAtom_fx).data());
+    std::ranges::copy(gathered.fy, frame.span(kAtom_fy).data());
+    std::ranges::copy(gathered.fz, frame.span(kAtom_fz).data());
+    std::ranges::copy(gathered.mass, frame.span(kAtom_mass).data());
+    std::ranges::copy(gathered.charge, frame.span(kAtom_charge).data());
     if (gathered.type)
         std::copy(gathered.type->begin(), gathered.type->end(), frame.span(kAtom_type).data());
     if (gathered.atomic_number)
+    {
         std::copy(gathered.atomic_number->begin(), gathered.atomic_number->end(),
                   frame.span(kAtom_atomic_number).data());
-    std::copy(gathered.tag.begin(), gathered.tag.end(), frame.span(kAtom_tag).data());
-    std::copy(gathered.image.begin(), gathered.image.end(), frame.span(kAtom_image).data());
+    }
+    std::ranges::copy(gathered.tag, frame.span(kAtom_tag).data());
+    std::ranges::copy(gathered.image, frame.span(kAtom_image).data());
 
     for (const std::string& key : gathered.unset)
         frame.block("atoms").mark_unset(key);
@@ -444,9 +452,8 @@ cpu::Frame to_frame(const GatheredFrame& gathered)
     auto refs = frame.block("atoms").resolve_columns();
     for (const GatheredColumn& column : gathered.runtime_columns)
     {
-        auto it = std::find_if(refs.begin(), refs.end(), [&](const ColumnRef& ref) {
-            return ref.wire_id == kDynamicFieldId && ref.key == column.key;
-        });
+        auto it = std::ranges::find_if(
+            refs, [&](const ColumnRef& ref) { return ref.wire_id == kDynamicFieldId && ref.key == column.key; });
         if (it == refs.end())
             throw column_error("to_frame: missing runtime column '" + column.key + "'");
         const std::size_t expected =

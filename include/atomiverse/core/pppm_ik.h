@@ -37,6 +37,7 @@
 /// Nothing is zeroed by hand; the fold gives it.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
@@ -100,12 +101,13 @@ inline int pppm_fft_size(int n)
 {
     auto ok = [](int m) {
         for (int p : {2, 3, 5})
+        {
             while (m % p == 0)
                 m /= p;
+        }
         return m == 1;
     };
-    if (n < 4)
-        n = 4;
+    n = std::max(n, 4);
     while (!ok(n))
     {
         if (n == std::numeric_limits<int>::max())
@@ -146,7 +148,7 @@ inline void pppm_gf_b_fill(int order, double* gf_b)
     long double ifact = 1;
     for (int k = 1; k < 2 * order; ++k)
         ifact *= k;
-    const double gaminv = static_cast<double>(1.0L / ifact);
+    const auto gaminv = static_cast<double>(1.0L / ifact);
     for (int l = 0; l < order; ++l)
         gf_b[l] *= gaminv;
 }
@@ -160,7 +162,9 @@ ATV_PPPM_HD inline double pppm_gf_denom_scalar(const double* gf_b, int order, do
 {
     // Horner in sin², then (Sx Sy Sz)². The polynomial is Σ W²; the ik
     // influence divides by |Σ W²|².
-    double sx = 0, sy = 0, sz = 0;
+    double sx = 0;
+    double sy = 0;
+    double sz = 0;
     for (int l = order - 1; l >= 0; --l)
     {
         sx = gf_b[l] + sx * x;
@@ -338,7 +342,8 @@ ATV_PPPM_HD inline PppmHalfMode pppm_half_mode(int m0, int m1, int m2, const dou
                                                int order, const double* gf_b, const double* inv, bool want_virial)
 {
     const int m[3] = {m0, m1, m2};
-    int h[3], p[3];
+    int h[3];
+    int p[3];
     bool negated = true;
     for (int d = 0; d < 3; ++d)
     {
@@ -349,7 +354,8 @@ ATV_PPPM_HD inline PppmHalfMode pppm_half_mode(int m0, int m1, int m2, const dou
     const double G = pppm_green_ik(h[0], h[1], h[2], cell, K, alpha, order, gf_b, inv);
     // G is even under h → −h; only a Nyquist partner needs its own sum.
     const double Gp = negated ? G : pppm_green_ik(p[0], p[1], p[2], cell, K, alpha, order, gf_b, inv);
-    double k[3], kp[3];
+    double k[3];
+    double kp[3];
     pppm_wavevector(h[0], h[1], h[2], inv, k);
     pppm_wavevector(p[0], p[1], p[2], inv, kp);
     const bool interior = m2 != 0 && !(K[2] % 2 == 0 && m2 == K[2] / 2);
@@ -400,19 +406,27 @@ inline void pppm_fill_half_modes(const int K[3], const double* cell, const doubl
     const int n2 = K[2] / 2 + 1;
     const long long n = static_cast<long long>(K[0]) * K[1] * n2;
     for (int m0 = 0; m0 < K[0]; ++m0)
+    {
         for (int m1 = 0; m1 < K[1]; ++m1)
+        {
             for (int m2 = 0; m2 < n2; ++m2)
             {
                 const long long idx = m2 + static_cast<long long>(n2) * (m1 + K[1] * m0);
                 const PppmHalfMode hm = pppm_half_mode(m0, m1, m2, cell, K, alpha, order, gf_b, inv, virial != nullptr);
                 green[idx] = hm.green;
                 if (ik)
+                {
                     for (int a = 0; a < 3; ++a)
                         ik[a * n + idx] = hm.ik[a];
+                }
                 if (virial)
+                {
                     for (int c = 0; c < 6; ++c)
                         virial[c * n + idx] = hm.virial[c];
+                }
             }
+        }
+    }
 }
 
 } // namespace ATV::longrange

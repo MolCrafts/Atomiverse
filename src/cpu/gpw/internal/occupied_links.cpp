@@ -36,7 +36,7 @@ OccupiedLinks::OccupiedLinks(const GpwGeometry& geometry, const std::vector<std:
     for (const auto& values : operators)
     {
         auto& matrix = basis_.emplace_back(linalg::CplxMatrix::from_shape({n, n}));
-        std::copy(values.begin(), values.end(), matrix.begin());
+        std::ranges::copy(values, matrix.begin());
     }
 }
 

@@ -69,14 +69,20 @@ inline bool collint_geom_less(const GridProduct& a, const GridProduct& b)
     if (a.p != b.p)
         return a.p < b.p;
     for (int d = 0; d < 3; ++d)
+    {
         if (a.pc[d] != b.pc[d])
             return a.pc[d] < b.pc[d];
+    }
     for (int d = 0; d < 3; ++d)
+    {
         if (a.ra[d] != b.ra[d])
             return a.ra[d] < b.ra[d];
+    }
     for (int d = 0; d < 3; ++d)
+    {
         if (a.rb[d] != b.rb[d])
             return a.rb[d] < b.rb[d];
+    }
     return false;
 }
 

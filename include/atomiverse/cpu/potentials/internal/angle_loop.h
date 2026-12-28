@@ -42,9 +42,11 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
             {
                 const int type = angle_type(j, m);
                 if (type < 0 || static_cast<std::size_t>(type) >= types)
+                {
                     throw std::runtime_error(std::string(style) + ": angle type " + std::to_string(type) +
                                              " outside coefficient tables, supply one entry per "
                                              "zero-based type");
+                }
                 const int i = rv.resolve(angle_atom(j, 2 * m + 0));
                 const int k = rv.resolve(angle_atom(j, 2 * m + 1));
                 if (i < 0 || k < 0)
@@ -53,8 +55,10 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
                     continue;
                 }
                 if (cache.flat.size() + 4 > cache.flat.capacity())
+                {
                     throw std::runtime_error(std::string(style) + ": topology outgrew reserved storage, "
                                                                   "start a new run after expanding the Frame");
+                }
                 cache.flat.insert(cache.flat.end(), {i, j, k, type});
             }
         }
@@ -112,8 +116,11 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
                 energy_total += energy;
                 if constexpr (Force || Virial)
                 {
-                    double fi[3], fk[3];
-                    const double a11 = a * cosine / aa, a22 = a * cosine / bb, a12 = -a / ab;
+                    double fi[3];
+                    double fk[3];
+                    const double a11 = a * cosine / aa;
+                    const double a22 = a * cosine / bb;
+                    const double a12 = -a / ab;
                     for (int l = 0; l < 3; ++l)
                     {
                         fi[l] = a11 * d1[l] + a12 * d2[l];
@@ -142,13 +149,21 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
         });
     };
     if (do_force && do_virial)
+    {
         evaluate.template operator()<true, true>();
+    }
     else if (do_force)
+    {
         evaluate.template operator()<true, false>();
+    }
     else if (do_virial)
+    {
         evaluate.template operator()<false, true>();
+    }
     else
+    {
         evaluate.template operator()<false, false>();
+    }
     if (invalid.load(std::memory_order_relaxed))
         throw std::runtime_error(std::string(style) + ": zero-length or invalid minimum-image angle leg");
     const double energy_total = forces.energy();

@@ -43,7 +43,7 @@ void Metadynamics1D::build(const BuildContext& ctx)
 void Metadynamics1D::reserve_history(BigInt launches)
 {
     // At most ceil(launches / pace) deposits regardless of the starting phase.
-    const std::size_t extra = launches / pace_ + (launches % pace_ != 0);
+    const std::size_t extra = launches / pace_ + static_cast<BigInt>(launches % pace_ != 0);
     const auto needed = hills_.size() + extra;
     if (needed > hills_.capacity())
         hills_.reserve(std::max(needed, 2 * hills_.size()));
@@ -58,7 +58,7 @@ void Metadynamics1D::invalidate_inputs(InputChange /*unused*/, const BuildContex
 void Metadynamics1D::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
-    const bool stress = compact_ && ctx.stress_requested;
+    const bool stress = (compact_ != nullptr) && ctx.stress_requested;
     const bool need_gradient = ctx.forces_requested || stress;
     internal::Tuple tuple{};
     if (compact_)
@@ -112,7 +112,9 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
     }
     if (!ctx.forces_requested)
         return;
-    auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
+    auto fx = f.span(kAtom_fx);
+    auto fy = f.span(kAtom_fy);
+    auto fz = f.span(kAtom_fz);
     const int n = compact_ ? tuple.count : f.nlocal();
     for (int i = 0; i < n; ++i)
     {

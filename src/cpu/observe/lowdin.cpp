@@ -38,8 +38,10 @@ internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle,
     : outputs(handle), table(ecp)
 {
     if (!outputs.result || !outputs.shells || !outputs.ready)
+    {
         throw std::invalid_argument("lowdin: null MeanFieldOutputs (did you forget "
                                     "method.result_handle()?)");
+    }
     if (!*outputs.ready)
         throw std::invalid_argument("lowdin: MeanFieldOutputs not ready — run the method first");
     const auto& shells = *outputs.shells;
@@ -59,12 +61,14 @@ internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle,
             buf.assign(static_cast<std::size_t>(A.n_cart * B.n_cart), 0.0);
             scf::native::overlap_block(A, B, buf.data());
             for (int ia = 0; ia < A.n_cart; ++ia)
+            {
                 for (int ib = 0; ib < B.n_cart; ++ib)
                 {
                     const double v = buf[ia * B.n_cart + ib];
                     S_cart(A.ao_start + ia, B.ao_start + ib) = v;
                     S_cart(B.ao_start + ib, A.ao_start + ia) = v;
                 }
+            }
         }
     }
 
@@ -91,8 +95,10 @@ internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle,
     for (int i = 0; i < n_ao; ++i)
     {
         if (S(i, i) <= 0.0)
+        {
             throw std::runtime_error("lowdin: AO self-overlap S(" + std::to_string(i) + "," + std::to_string(i) +
                                      ") = " + std::to_string(S(i, i)) + " <= 0");
+        }
         norm[i] = std::sqrt(S(i, i));
     }
     for (int j = 0; j < n_ao; ++j)
@@ -108,8 +114,10 @@ internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle,
     for (int j = 0; j < n_ao; ++j)
     {
         if (s_eig(j) <= 0.0)
+        {
             throw std::runtime_error("lowdin: overlap eigenvalue " + std::to_string(s_eig(j)) +
                                      " <= 0 — basis is numerically linearly dependent");
+        }
         const double sq = std::sqrt(s_eig(j));
         for (int i = 0; i < n_ao; ++i)
             Us(i, j) = U(i, j) * sq;
@@ -121,8 +129,10 @@ internal::LowdinAnalysis::LowdinAnalysis(const MeanFieldOutputs& handle,
     // Fold density counter-scaling into T = D⁻¹ H, H = (D S D)^{1/2}.
     // Both charge and spin then use diag(Tᵀ P T) with the original density.
     for (int j = 0; j < n_ao; ++j)
+    {
         for (int i = 0; i < n_ao; ++i)
             S(i, j) *= norm[i];
+    }
     transform_ = std::move(S);
 }
 
@@ -135,8 +145,10 @@ std::vector<double> internal::LowdinAnalysis::populations(const Frame& frame, co
     }
     const int n_ao = static_cast<int>(transform_.shape()[0]);
     if (P.shape() != transform_.shape())
+    {
         throw std::runtime_error("lowdin: density dimension " + std::to_string(P.shape()[0]) + " != AO dimension " +
                                  std::to_string(n_ao));
+    }
 
     const auto blocks = scf::blocks_from_shells(*outputs.shells);
     const int n_blocks = static_cast<int>(blocks.size());
@@ -164,16 +176,20 @@ std::vector<double> internal::LowdinAnalysis::populations(const Frame& frame, co
             }
         }
         if (atom < 0)
+        {
             throw std::runtime_error("lowdin: shell block " + std::to_string(b) +
                                      " center matches no atom position in the Frame");
+        }
         const int n_fn = sph ? (2 * blk.l + 1) : blk.n_cart;
         for (int k = 0; k < n_fn; ++k)
             ao_to_atom[static_cast<std::size_t>(ao + k)] = atom;
         ao += n_fn;
     }
     if (ao != n_ao)
+    {
         throw std::runtime_error("lowdin: AO map covers " + std::to_string(ao) + " of " + std::to_string(n_ao) +
                                  " functions");
+    }
 
     // Contract matching columns instead of materializing the full sandwich.
     RealMatrix product = RealMatrix::from_shape(P.shape());

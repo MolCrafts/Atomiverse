@@ -114,9 +114,13 @@ struct CoulCutKernel
               bool do_virial) const
     {
         if (do_virial)
+        {
             walk_rows<true>(L, ii_begin, ii_end, rows, acc, do_forces);
+        }
         else
+        {
             walk_rows<false>(L, ii_begin, ii_end, rows, acc, do_forces);
+        }
     }
 
     // Dispatch once per chunk. A runtime guard inside the SIMD reduction
@@ -135,9 +139,16 @@ struct CoulCutKernel
         double* __restrict fz = rows.fz;
         using batch_t = xsimd::batch<double>;
         constexpr int W = static_cast<int>(batch_t::size);
-        const batch_t v_rc_sq(rc_sq), v_one(1.0), v_zero(0.0);
-        alignas(64) double xj_buf[16], yj_buf[16], zj_buf[16], qj_buf[16];
-        alignas(64) double fxp_buf[16], fyp_buf[16], fzp_buf[16];
+        const batch_t v_rc_sq(rc_sq);
+        const batch_t v_one(1.0);
+        const batch_t v_zero(0.0);
+        alignas(64) double xj_buf[16];
+        alignas(64) double yj_buf[16];
+        alignas(64) double zj_buf[16];
+        alignas(64) double qj_buf[16];
+        alignas(64) double fxp_buf[16];
+        alignas(64) double fyp_buf[16];
+        alignas(64) double fzp_buf[16];
 
         for (int ii = ii_begin; ii < ii_end; ++ii)
         {
@@ -148,14 +159,26 @@ struct CoulCutKernel
             const int jnum = L.numneigh[i];
             const int entry0 = L.firstneigh[i];
             const int* __restrict nb = L.neighbors + entry0;
-            const double xi = x[i], yi = y[i], zi = z[i];
+            const double xi = x[i];
+            const double yi = y[i];
+            const double zi = z[i];
             const double qqi = ri.qqi;
             const double* __restrict sc_row = scales ? scales + entry0 : nullptr;
             int jj = 0;
-            const batch_t v_xi(xi), v_yi(yi), v_zi(zi), v_qqi(qqi);
-            batch_t acc_fx(0.0), acc_fy(0.0), acc_fz(0.0), acc_e(0.0);
-            batch_t acc_xx(0.0), acc_yy(0.0), acc_zz(0.0);
-            batch_t acc_xy(0.0), acc_xz(0.0), acc_yz(0.0);
+            const batch_t v_xi(xi);
+            const batch_t v_yi(yi);
+            const batch_t v_zi(zi);
+            const batch_t v_qqi(qqi);
+            batch_t acc_fx(0.0);
+            batch_t acc_fy(0.0);
+            batch_t acc_fz(0.0);
+            batch_t acc_e(0.0);
+            batch_t acc_xx(0.0);
+            batch_t acc_yy(0.0);
+            batch_t acc_zz(0.0);
+            batch_t acc_xy(0.0);
+            batch_t acc_xz(0.0);
+            batch_t acc_yz(0.0);
             for (; jj + W <= jnum; jj += W)
             {
                 for (int lane = 0; lane < W; ++lane)
@@ -210,7 +233,12 @@ struct CoulCutKernel
             double fi_y = xsimd::reduce_add(acc_fy);
             double fi_z = xsimd::reduce_add(acc_fz);
             double e_i = xsimd::reduce_add(acc_e);
-            double a_xx = 0, a_yy = 0, a_zz = 0, a_xy = 0, a_xz = 0, a_yz = 0;
+            double a_xx = 0;
+            double a_yy = 0;
+            double a_zz = 0;
+            double a_xy = 0;
+            double a_xz = 0;
+            double a_yz = 0;
             if constexpr (Virial)
             {
                 a_xx = xsimd::reduce_add(acc_xx);

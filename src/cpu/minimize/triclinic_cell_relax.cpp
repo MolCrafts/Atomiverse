@@ -58,8 +58,10 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
         eps_(1, 2) = eps_(2, 1) = eyz;
         residual_ = 0;
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 residual_ = std::max(residual_, std::fabs(eps_(a, b)));
+        }
         ++step_;
         return;
     }
@@ -85,7 +87,9 @@ void TriclinicCellRelax::launch(const LaunchContext& ctx)
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
         for (int i = 0; i < n; ++i)
         {
-            const double rx = x[i], ry = y[i], rz = z[i];
+            const double rx = x[i];
+            const double ry = y[i];
+            const double rz = z[i];
             x[i] = Ipe(0, 0) * rx + Ipe(0, 1) * ry + Ipe(0, 2) * rz;
             y[i] = Ipe(1, 0) * rx + Ipe(1, 1) * ry + Ipe(1, 2) * rz;
             z[i] = Ipe(2, 0) * rx + Ipe(2, 1) * ry + Ipe(2, 2) * rz;

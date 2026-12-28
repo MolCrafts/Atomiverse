@@ -35,7 +35,7 @@ inline void zero_half(fftw_complex* buf, int nc)
 
 /// @brief Pack sphere values into half-complex layout (Hermitian fold).
 template <typename F>
-void pack_sphere_to_half(const GVectorList& gv, int ng, int nx, int ny, int nz, int nxc, int nc, fftw_complex* half,
+void pack_sphere_to_half(const GVectorList& gv, int ng, int nx, int ny, int nz, int nc, fftw_complex* half,
                          F&& value_at_ig)
 {
     zero_half(half, nc);
@@ -69,7 +69,7 @@ void interpolate_density(const PrunedFFT3D& fft, const GVectorList& modes, int c
     for (int field = 0; field < count; ++field)
     {
         auto* half = scratch[field].data();
-        pack_sphere_to_half(modes, count_modes, nx, ny, nz, nx / 2 + 1, nc, half, [&](int mode) {
+        pack_sphere_to_half(modes, count_modes, nx, ny, nz, nc, half, [&](int mode) {
             const std::complex<AccReal> value = density(mode);
             if (field == 0)
                 return value;
@@ -92,7 +92,9 @@ void project_potential(const PrunedFFT3D& fft, const GVectorList& modes, int cou
     for (int field = 0; field < count; ++field)
         fft.r2c(field ? fluxes[field - 1] : values, scratch[field].data());
 
-    const int nx = fft.nx(), ny = fft.ny(), nz = fft.nz();
+    const int nx = fft.nx();
+    const int ny = fft.ny();
+    const int nz = fft.nz();
     const AccReal inverse = static_cast<AccReal>(1) / fft.nr();
     for (int mode = 0; mode < count_modes; ++mode)
     {
@@ -129,19 +131,24 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga, const XcPointInput& i
         result.potential[1] = point.vrho_beta;
         return result;
     }
-    double aa = 0, ab = 0, bb = 0;
+    double aa = 0;
+    double ab = 0;
+    double bb = 0;
     if (gga)
+    {
         for (int d = 0; d < 3; ++d)
         {
             aa += input.gradient[0][d] * input.gradient[0][d];
             ab += input.gradient[0][d] * input.gradient[1][d];
             bb += input.gradient[1][d] * input.gradient[1][d];
         }
+    }
     const auto point = cpu::xc::evaluate_xc(xc, ra, rb, aa, ab, bb, rounded_pw92, endpoint);
     result.energy = static_cast<AccReal>(point.energy_density);
     result.potential[0] = input.rho[0] > 0 ? static_cast<AccReal>(point.vrho_alpha) : static_cast<AccReal>(0);
     result.potential[1] = input.rho[1] > 0 ? static_cast<AccReal>(point.vrho_beta) : static_cast<AccReal>(0);
     if (gga)
+    {
         for (int d = 0; d < 3; ++d)
         {
             result.flux[0][d] = static_cast<AccReal>(2 * point.vsigma_aa * input.gradient[0][d] +
@@ -149,6 +156,7 @@ XcPointOutput evaluate_point(cpu::xc::XCType xc, bool gga, const XcPointInput& i
             result.flux[1][d] = static_cast<AccReal>(2 * point.vsigma_bb * input.gradient[1][d] +
                                                      point.vsigma_ab * input.gradient[0][d]);
         }
+    }
     return result;
 }
 
@@ -239,7 +247,8 @@ std::array<AccReal, 6> for_xc_blocks(int nr, Block block)
 // Compensated serial sum of the per-point energy density times dV.
 AccReal compensated_xc_energy(const AccReal* point_energy, int nr, AccReal dV)
 {
-    AccReal energy = 0, compensation = 0;
+    AccReal energy = 0;
+    AccReal compensation = 0;
     for (int i = 0; i < nr; ++i)
     {
         const AccReal contribution = point_energy[i] * dV - compensation;
@@ -274,10 +283,14 @@ void validate_density_modes(const PWWorkspace& ws)
         (!ws.core_G.empty() && ws.core_G.size() != ng))
         throw std::invalid_argument("PW XC: inconsistent G-sphere sizes");
     for (int ig = 0; ig < ws.n_g; ++ig)
+    {
         if (2 * std::abs(gv.h[ig]) >= ws.fft_nx || 2 * std::abs(gv.k[ig]) >= ws.fft_ny ||
             2 * std::abs(gv.l[ig]) >= ws.fft_nz)
+        {
             throw std::invalid_argument("PW XC: density modes must lie below "
                                         "the base-grid Nyquist plane");
+        }
+    }
 }
 
 struct QuadratureGrid
@@ -351,9 +364,13 @@ void XcPredictor::step(XCBuilder& builder, PWWorkspace& ws, cpu::xc::XCType xc)
 void XcPredictor::advance(int iteration, AccReal residual, bool final_bands)
 {
     if (final_bands || iteration + 1 >= stop_iteration_)
+    {
         active_ = false;
+    }
     else if (active_ && delta_v_.empty() && residual <= kAnchorResidual)
+    {
         anchor_ = true;
+    }
 }
 
 void XCBuilder::prepare(const PWWorkspace& ws)
@@ -364,7 +381,8 @@ void XCBuilder::prepare(const PWWorkspace& ws)
     // non-polynomial. Automatic grids use fixed oversampling, with
     // more points for the GGA gradient dependence. Keep these grids fixed
     // throughout energy/potential evaluation and response differences.
-    const QuadratureGrid local(ws, false), gradient(ws, true);
+    const QuadratureGrid local(ws, false);
+    const QuadratureGrid gradient(ws, true);
     if (!local.matches(local_quadrature_fft_))
         local_quadrature_fft_ = local.plan(ws);
     if (!gradient.matches(gradient_quadrature_fft_))
@@ -411,7 +429,7 @@ void XCBuilder::project_to_base(const PWWorkspace& ws, const xt::xarray<std::com
                                 std::span<AccReal> output)
 {
     auto* work = field_half_[0].data();
-    pack_sphere_to_half(*ws.gvec, ws.n_g, ws.fft_nx, ws.fft_ny, ws.fft_nz, ws.fft_nx / 2 + 1, ws.nc, work,
+    pack_sphere_to_half(*ws.gvec, ws.n_g, ws.fft_nx, ws.fft_ny, ws.fft_nz, ws.nc, work,
                         [&](int ig) { return potential[ig]; });
     ws.fft->c2r(work, output.data());
 }
@@ -487,15 +505,19 @@ void XCBuilder::step(PWWorkspace& ws, cpu::xc::XCType xc, Quadrature quadrature)
             XcPointInput input;
             input.rho[0] = input.rho[1] = static_cast<double>(rho_r[index]) / 2;
             if (gga)
+            {
                 for (int axis = 0; axis < 3; ++axis)
                     input.gradient[0][axis] = input.gradient[1][axis] = static_cast<double>(gradients[axis][index]) / 2;
+            }
             const auto point = evaluate_point(xc, gga, input, rounded_pw92_);
             add_point_virial(input, point, dV, block_virial);
             vxc_r[index] = point.potential[0];
             point_energy[index] = point.energy;
             if (gga)
+            {
                 for (int axis = 0; axis < 3; ++axis)
                     fluxes[axis][index] = point.flux[0][axis];
+            }
         }
     });
     ws.E_xc = compensated_xc_energy(point_energy, nr, dV);
@@ -536,8 +558,10 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
     const bool use_mp1_gga = signed_spin_ && endpoint == electronic::PbeEndpoint::Native && cpu::xc::is_pbe_family(xc);
     const auto params = use_mp1_gga ? cpu::xc::pbe_parameters(xc) : electronic::PbeParameters{};
     for (const auto& channel : ws.rho_spin_G)
+    {
         if (channel.size() != static_cast<std::size_t>(ng))
             throw std::invalid_argument("PW XC: spin density does not match G-sphere");
+    }
     auto& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
     const int nr = fft.nr();
     const auto& gv = *ws.gvec;
@@ -577,9 +601,11 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
     AccReal* fluxes[2][3] = {{fx_up, fy_up, fz_up}, {fx_dn, fy_dn, fz_dn}};
     AccReal* densities[2] = {rho_up, rho_dn};
     for (int spin = 0; spin < 2; ++spin)
+    {
         interpolate_density(
             fft, gv, ng, [&](int ig) { return ws.xc_density(ig, spin); }, gga, field_half_, densities[spin],
             gradients[spin]);
+    }
     auto* point_energy = point_energy_.data();
     const auto virial = for_xc_blocks(nr, [&](int begin, int end, std::array<AccReal, 6>& block_virial) {
         for (int i = begin; i < end; ++i)
@@ -588,9 +614,13 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
             input.rho[0] = static_cast<double>(rho_up[i]);
             input.rho[1] = static_cast<double>(rho_dn[i]);
             if (gga)
+            {
                 for (int spin = 0; spin < 2; ++spin)
+                {
                     for (int d = 0; d < 3; ++d)
                         input.gradient[spin][d] = static_cast<double>(gradients[spin][d][i]);
+                }
+            }
             const auto point = use_mp1_gga    ? signed_spin_gga(input, params)
                                : use_mp1_lsda ? mp1_lsda_point(input.rho[0], input.rho[1])
                                               : evaluate_point(xc, gga, input, rounded_pw92_, endpoint);
@@ -599,9 +629,13 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
             vxc_dn[i] = point.potential[1];
             point_energy[i] = point.energy;
             if (gga)
+            {
                 for (int spin = 0; spin < 2; ++spin)
+                {
                     for (int d = 0; d < 3; ++d)
                         fluxes[spin][d][i] = point.flux[spin][d];
+                }
+            }
         }
     });
     ws.E_xc = compensated_xc_energy(point_energy, nr, dV);
@@ -619,8 +653,10 @@ void XCBuilder::step_spin(PWWorkspace& ws, cpu::xc::XCType xc, electronic::PbeEn
     // Parseval is the exact weighted adjoint of the fine-grid interpolation.
     AccReal e_xc_int = 0;
     for (int spin = 0; spin < 2; ++spin)
+    {
         for (int ig = 0; ig < ng; ++ig)
             e_xc_int += ws.omega * (std::conj(ws.rho_spin_G[spin][ig]) * ws.V_xc_spin_G[spin][ig]).real();
+    }
     ws.e_xc_int_spin = e_xc_int;
     // Restricted-compatible total Vxc (not used by spin Davidson).
     for (int ig = 0; ig < ng; ++ig)
@@ -638,16 +674,26 @@ void XCBuilder::cache_response_reference(const PWWorkspace& ws, cpu::xc::XCType 
                 response_h_ == gv.h && response_k_ == gv.k && response_l_ == gv.l &&
                 response_metric_.size() == gv.g.size();
     if (same)
+    {
         for (std::size_t g = 0; g < gv.g.size(); ++g)
+        {
             for (int d = 0; d < 3; ++d)
+            {
                 if (response_metric_[g][d] != gv.g[g][d])
                     same = false;
+            }
+        }
+    }
     if (same)
+    {
         for (std::size_t spin = 0; spin < channels.size(); ++spin)
+        {
             if (response_reference_[spin].size() != channels[spin].reference.size() ||
                 !std::equal(response_reference_[spin].begin(), response_reference_[spin].end(),
                             channels[spin].reference.begin()))
                 same = false;
+        }
+    }
     if (same)
         return;
     // Commit the cache key only after every reference transform succeeds.
@@ -659,12 +705,14 @@ void XCBuilder::cache_response_reference(const PWWorkspace& ws, cpu::xc::XCType 
         response_density_[spin].resize(nr);
         AccReal* gradients[3]{};
         if (gga)
+        {
             for (int axis = 0; axis < 3; ++axis)
             {
                 auto& gradient = response_gradient_[spin][axis];
                 gradient.resize(nr);
                 gradients[axis] = gradient.data();
             }
+        }
         const auto& reference = channels[spin].reference;
         interpolate_density(
             fft, gv, ws.n_g, [&](int g) { return reference[g]; }, gga, field_half_, response_density_[spin].data(),
@@ -695,14 +743,17 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<co
             channel.potential.size() != static_cast<std::size_t>(ws.nr))
             throw std::invalid_argument("PW XC response: channel shape mismatch");
         for (std::size_t g = 0; g < channel.reference.size(); ++g)
+        {
             if (!std::isfinite(channel.reference[g].real()) || !std::isfinite(channel.reference[g].imag()) ||
                 !std::isfinite(channel.variation[g].real()) || !std::isfinite(channel.variation[g].imag()))
                 throw std::invalid_argument("PW XC response: nonfinite Fourier coefficient");
+        }
     }
     cache_response_reference(ws, xc, channels);
     const bool gga = cpu::xc::is_gga(xc);
     auto& fft = gga ? *gradient_quadrature_fft_ : *local_quadrature_fft_;
-    const int nr = fft.nr(), ng = ws.n_g;
+    const int nr = fft.nr();
+    const int ng = ws.n_g;
     const auto& gv = *ws.gvec;
     const bool spin = channels.size() == 2;
     AccReal* density_delta[2] = {spin ? rho_up_r_.data() : rho_r_.data(), rho_dn_r_.data()};
@@ -721,7 +772,8 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<co
     const AccReal inverse = static_cast<AccReal>(1) / (2 * epsilon);
     for (int i = 0; i < nr; ++i)
     {
-        XcPointInput plus, minus;
+        XcPointInput plus;
+        XcPointInput minus;
         for (int s = 0; s < 2; ++s)
         {
             const int source = spin ? s : 0;
@@ -731,6 +783,7 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<co
             plus.rho[s] = weight * (r0 + dr);
             minus.rho[s] = weight * (r0 - dr);
             if (gga)
+            {
                 for (int d = 0; d < 3; ++d)
                 {
                     const double g0 = response_gradient_[source][d].data()[i];
@@ -738,6 +791,7 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<co
                     plus.gradient[s][d] = weight * (g0 + dg);
                     minus.gradient[s][d] = weight * (g0 - dg);
                 }
+            }
         }
         const auto positive = evaluate_point(xc, gga, plus, rounded_pw92_);
         const auto negative = evaluate_point(xc, gga, minus, rounded_pw92_);
@@ -745,8 +799,10 @@ void XCBuilder::response(const PWWorkspace& ws, cpu::xc::XCType xc, std::span<co
         {
             potential_delta[s][i] = (positive.potential[s] - negative.potential[s]) * inverse;
             if (gga)
+            {
                 for (int d = 0; d < 3; ++d)
                     flux_delta[s][d][i] = (positive.flux[s][d] - negative.flux[s][d]) * inverse;
+            }
         }
     }
     for (std::size_t s = 0; s < channels.size(); ++s)

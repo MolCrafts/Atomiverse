@@ -100,7 +100,7 @@ void CG::launch(const cpu::LaunchContext& ctx)
     // generation bump is lockstep on every rank (`Comm::exchange`).
     {
         const auto* dd = ctx.runtime.md.dd;
-        const std::uint64_t gen = (cpu::multi_rank_dd(ctx.runtime)) ? dd->neighbor_generation : 0;
+        const std::uint64_t gen = cpu::multi_rank_dd(ctx.runtime) ? dd->neighbor_generation : 0;
         if (gen != last_generation_)
         {
             if (last_generation_ != ~std::uint64_t{0})
@@ -118,12 +118,14 @@ void CG::launch(const cpu::LaunchContext& ctx)
     // ── Convergence check ──────────────────────────────────────────────
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
-        double sum_f2 = 0, max_f2 = 0;
+        double sum_f2 = 0;
+        double max_f2 = 0;
         force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2, fixed);
         const double local_max_force = std::sqrt(max_f2);
 
         const bool disp_valid = step_ > 0 && x_prev_valid_;
-        double local_max_disp = 0, sum_d2 = 0;
+        double local_max_disp = 0;
+        double sum_d2 = 0;
         if (disp_valid)
             displacement_norms_local(sp_x, sp_y, sp_z, x_prev_.data(), n, sum_d2, local_max_disp, fixed);
 
@@ -219,9 +221,11 @@ void CG::launch(const cpu::LaunchContext& ctx)
             const double alpha_max = std::max(cap_now, ls_min_alpha_);
             const double alpha_init = std::min(1.0, alpha_max);
             if (ls_mode_ == LineSearchMode::StrongWolfe)
+            {
                 return detail::optimizer_wolfe(phi, mobile_.value_or(n) < n, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
                                                ls_c2_,
                                                /*max_evals=*/20, alpha_max);
+            }
             return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_contract_, /*max_evals=*/20,
                                     ls_min_alpha_);
         };
@@ -323,7 +327,8 @@ void CG::launch(const cpu::LaunchContext& ctx)
         const double* __restrict gc = g.data();
         const double* __restrict gp = g_prev_.data();
         const double* __restrict dp = d_prev_.data();
-        double num = 0, den = 0;
+        double num = 0;
+        double den = 0;
         double beta = 0.0;
         if (formula_ == ATV::minimizer::CGFormula::FletcherReeves)
         {

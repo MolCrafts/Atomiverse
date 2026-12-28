@@ -15,25 +15,36 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, c
 {
     ChargedIntermediates shared(e, s, t, eps);
     const int vv = v * v;
-    const size_t V = v, O = o;
+    const size_t V = v;
+    const size_t O = o;
     w.resize({V, V, V, V});
     up.resize({O, V, V, V});
     down.resize(up.shape());
-    xt::xtensor<double, 4> integrals(t.shape()), tau(t.shape());
+    xt::xtensor<double, 4> integrals(t.shape());
+    xt::xtensor<double, 4> tau(t.shape());
     for (int k = 0; k < o; ++k)
+    {
         for (int l = 0; l < o; ++l)
+        {
             for (int c = 0; c < v; ++c)
+            {
                 for (int d = 0; d < v; ++d)
                 {
                     integrals(k, l, c, d) = e(k, o + c, l, o + d);
                     tau(k, l, c, d) = t(k, l, c, d) + s(k, c) * s(l, d);
                     g(k, l, c, d) = 2 * e(k, o + c, l, o + d) - e(k, o + d, l, o + c);
                 }
+            }
+        }
+    }
     // Wvvvv(ab,cd) = tau^T(ab,kl) G(kl,cd) plus the bare and T1 terms.
     gemm('N', 'T', vv, vv, o * o, 1, integrals.data(), vv, tau.data(), vv, 0, w.data(), vv);
     for (int a = 0; a < v; ++a)
+    {
         for (int b = 0; b < v; ++b)
+        {
             for (int c = 0; c < v; ++c)
+            {
                 for (int d = 0; d < v; ++d)
                 {
                     double z = e(o + a, o + c, o + b, o + d);
@@ -41,10 +52,16 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, c
                         z -= s(k, b) * e(k, o + d, o + a, o + c) + s(k, a) * e(k, o + c, o + b, o + d);
                     w(a, b, c, d) += z;
                 }
+            }
+        }
+    }
     // Fuse Fov with the antisymmetrized Wvovv for the 2p1h -> 1p block.
     for (int j = 0; j < o; ++j)
+    {
         for (int a = 0; a < v; ++a)
+        {
             for (int b = 0; b < v; ++b)
+            {
                 for (int c = 0; c < v; ++c)
                 {
                     double y = 2 * e(j, o + b, o + c, o + a) - e(j, o + a, o + c, o + b);
@@ -61,25 +78,33 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, c
                         for (int l = 0; l < o; ++l)
                             z += e(k, o + c, l, j) * tau(k, l, a, b);
                         for (int d = 0; d < v; ++d)
+                        {
                             z += e(k, o + d, o + a, o + c) * (2 * t(k, j, d, b) - t(k, j, b, d)) -
                                  e(k, o + c, o + a, o + d) * t(k, j, d, b) - e(k, o + c, o + b, o + d) * t(j, k, d, a);
+                        }
                     }
                     for (int d = 0; d < v; ++d)
                         z += w(a, b, c, d) * s(j, d);
                     up(j, a, b, c) = y;
                     down(j, a, b, c) = z;
                 }
+            }
+        }
+    }
     shared.complete(e, s);
     loo = std::move(shared.loo);
     lvv = std::move(shared.lvv);
     for (int a = 0; a < v; ++a)
         diag[a] = lvv(a, a);
     for (int j = 0; j < o; ++j)
+    {
         for (int a = 0; a < v; ++a)
+        {
             for (int b = 0; b < v; ++b)
             {
-                double z = diag[a] + diag[b] - loo(j, j) + w(a, b, a, b) + (2 - (a == b)) * shared.a(j, j, b, b) -
-                           shared.b(j, j, a, a) - shared.b(j, j, b, b);
+                double z = diag[a] + diag[b] - loo(j, j) + w(a, b, a, b) +
+                           (2 - static_cast<int>(a == b)) * shared.a(j, j, b, b) - shared.b(j, j, a, a) -
+                           shared.b(j, j, b, b);
                 for (int k = 0; k < o; ++k)
                 {
                     z -= g(k, j, a, b) * t(k, j, a, b);
@@ -88,14 +113,21 @@ EomEa::EomEa(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>& s, c
                 }
                 diag[space.index(j, a, b)] = z;
             }
+        }
+    }
 }
 
 EomEa::Vector EomEa::apply(const Vector& x) const
 {
     if (x.size() != diag.size())
         throw std::invalid_argument("EA vector dimension");
-    const int vv = v * v, n = o * vv, width = o * v;
-    Vector y(x.size()), u(o), panel(3ULL * n), out(2ULL * n);
+    const int vv = v * v;
+    const int n = o * vv;
+    const int width = o * v;
+    Vector y(x.size());
+    Vector u(o);
+    Vector panel(3ULL * n);
+    Vector out(2ULL * n);
     const auto* r = x.data() + v;
     auto* z = y.data() + v;
     gemm('T', 'N', v, 1, v, 1, lvv.data(), v, x.data(), v, 0, y.data(), v);
@@ -110,7 +142,9 @@ EomEa::Vector EomEa::apply(const Vector& x) const
         gemm('N', 'N', v, v, v, 1, r + j * vv, v, lvv.data(), v, 1, z + j * vv, v);
     // Columns share one spectator particle. Pack both orders once.
     for (int a = 0; a < v; ++a)
+    {
         for (int j = 0; j < o; ++j)
+        {
             for (int b = 0; b < v; ++b)
             {
                 size_t p = a * width + j * v + b;
@@ -118,16 +152,22 @@ EomEa::Vector EomEa::apply(const Vector& x) const
                 panel[n + p] = r[j * vv + b * v + a];
                 panel[2ULL * n + p] = 2 * panel[p] - panel[n + p];
             }
+        }
+    }
     gemm('T', 'N', width, 2 * v, width, -1, exchange.data(), width, panel.data(), width, 0, out.data(), width);
     gemm('T', 'N', width, v, width, 1, direct.data(), width, panel.data() + 2ULL * n, width, 1, out.data(), width);
     for (int a = 0; a < v; ++a)
+    {
         for (int j = 0; j < o; ++j)
+        {
             for (int b = 0; b < v; ++b)
             {
                 size_t p = a * width + j * v + b;
                 z[j * vv + a * v + b] += out[p];
                 z[j * vv + b * v + a] += out[n + p];
             }
+        }
+    }
     return y;
 }
 EOMEACCSDResult EomEa::solve(int roots) const

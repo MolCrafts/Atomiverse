@@ -77,7 +77,8 @@ TEST(DistanceCV, EvaluateChecksDuplicatesAfterUnchangedOwnedRows)
         f.span(kAtom_tag)[i] = 10 + i;
         f.span(kAtom_x)[i] = i;
     }
-    cpu::bias::DistanceCV first(10, 11), second(11, 12);
+    cpu::bias::DistanceCV first(10, 11);
+    cpu::bias::DistanceCV second(11, 12);
     first.build(f);
     second.build(f);
     f.set_nghost(0);

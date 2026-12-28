@@ -18,7 +18,8 @@ ATV_PERF_CASE(s, {"scf.ump2-cpu",
                   1e-4})
 {
     auto [frame, guess] = wc::cation(s);
-    const int waters = s.size(4), alpha = 5 * waters;
+    const int waters = s.size(4);
+    const int alpha = 5 * waters;
     std::optional<cpu::scf::UHF> host;
     wc::Result result{};
     const auto run = [&] {
@@ -31,7 +32,7 @@ ATV_PERF_CASE(s, {"scf.ump2-cpu",
     wc::require(result);
     s.metric("nao", 7 * waters, "count");
     s.metric("iterations", host->iterations(), "count");
-    s.metric("converged", host->converged(), "bool");
+    s.metric("converged", static_cast<double>(host->converged()), "bool");
     s.metric("e_uhf", host->energy(), "Ha");
     s.metric("e_ss", result.e_corr_ss, "Ha");
     s.metric("e_os", result.e_corr_os, "Ha");

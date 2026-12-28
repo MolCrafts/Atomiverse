@@ -70,7 +70,9 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
         return;
     const int* __restrict tup = cache_.flat.data();
 
-    std::atomic<bool> invalid{false}, overstretched{false}, clamped{false};
+    std::atomic<bool> invalid{false};
+    std::atomic<bool> overstretched{false};
+    std::atomic<bool> clamped{false};
 
     const StorageReal* __restrict x_ptr = f.span(kAtom_x);
     const StorageReal* __restrict y_ptr = f.span(kAtom_y);
@@ -102,7 +104,9 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                 auto displacement = [&](const StorageReal* p) {
                     return Batch::load_unaligned(p + i) - Batch::load_unaligned(p + j);
                 };
-                Batch dx = displacement(x_ptr), dy = displacement(y_ptr), dz = displacement(z_ptr);
+                Batch dx = displacement(x_ptr);
+                Batch dy = displacement(y_ptr);
+                Batch dz = displacement(z_ptr);
                 f.box.min_image_batch(dx, dy, dz);
                 const Batch r = xsimd::sqrt(dx * dx + dy * dy + dz * dz);
                 const Batch s = r - a.delta;
@@ -122,7 +126,9 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                     radial += 12. * a.four_eps * b * (b - 0.5) / s;
                 }
                 const Batch factor = radial / r;
-                const Batch fx = factor * dx, fy = factor * dy, fz = factor * dz;
+                const Batch fx = factor * dx;
+                const Batch fy = factor * dy;
+                const Batch fz = factor * dz;
                 if (ctx.forces_requested)
                 {
                     auto apply = [&](double* p, Batch force) {
@@ -212,8 +218,10 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
             }
             energy_total += xsimd::reduce_add(energy);
             if (ctx.stress_requested)
+            {
                 for (int k = 0; k < 6; ++k)
                     vir_local.v[k] += xsimd::reduce_add(virial[k]);
+            }
             forces.store(c, energy_total, vir_local);
         });
 

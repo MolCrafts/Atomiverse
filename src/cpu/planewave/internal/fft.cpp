@@ -20,7 +20,7 @@ void DestroyFftPlan::operator()(fftw_plan plan) const
 {
     if (!plan)
         return;
-    std::lock_guard lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     fftw_destroy_plan(plan);
 }
 
@@ -39,7 +39,7 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz)
             fftw_free(cbuf_);
         throw std::runtime_error("FFTPlan3D: allocation failed");
     }
-    std::lock_guard lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     device::ensure_fft_threads(nr_);
     fwd_ = fftw_plan_dft_r2c_3d(nz, ny, nx, rbuf_, cbuf_, FFTW_ESTIMATE | FFTW_PRESERVE_INPUT);
     bwd_ = fftw_plan_dft_c2r_3d(nz, ny, nx, cbuf_, rbuf_, FFTW_ESTIMATE);
@@ -50,7 +50,7 @@ FFTPlan3D::FFTPlan3D(int nx, int ny, int nz) : nx_(nx), ny_(ny), nz_(nz)
 
 FFTPlan3D::~FFTPlan3D()
 {
-    std::lock_guard lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     if (fwd_)
         fftw_destroy_plan(fwd_);
     if (bwd_)
@@ -141,24 +141,31 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, in
     FftBuffer<fftw_complex> modes{static_cast<std::size_t>(nc())};
     auto* g = modes.data();
     auto* r = field.data();
-    const fftw_iodim y{ny, pitch, pitch}, z{nz, plane, plane};
+    const fftw_iodim y{ny, pitch, pitch};
+    const fftw_iodim z{nz, plane, plane};
     const fftw_iodim rows[] = {{active_x, 1, 1}, {nz, plane, plane}};
     const int wrap = (ny - active_y) * pitch;
     const fftw_iodim sticks[] = {{active_x, 1, 1}, {active_y, pitch, pitch}, {2, wrap, wrap}};
-    std::lock_guard lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     device::ensure_fft_threads(nr());
     for (int sign : {FFTW_FORWARD, FFTW_BACKWARD})
     {
         auto& plans = sign == FFTW_FORWARD ? forward_ : backward_;
         if (complex)
+        {
             plans[0].reset(
                 fftw_plan_many_dft(1, &nx_, ny * nz, g, nullptr, 1, nx, g, nullptr, 1, nx, sign, FFTW_ESTIMATE));
+        }
         else if (sign == FFTW_FORWARD)
+        {
             plans[0].reset(
                 fftw_plan_many_dft_r2c(1, &nx_, ny * nz, r, nullptr, 1, nx, g, nullptr, 1, pitch, FFTW_ESTIMATE));
+        }
         else
+        {
             plans[0].reset(
                 fftw_plan_many_dft_c2r(1, &nx_, ny * nz, g, nullptr, 1, pitch, r, nullptr, 1, nx, FFTW_ESTIMATE));
+        }
         plans[1].reset(fftw_plan_guru_dft(1, &y, 2, rows, g, g, sign, FFTW_ESTIMATE));
         plans[2].reset(fftw_plan_guru_dft(1, &z, mirrored_y ? 3 : 2, sticks, g, g, sign, FFTW_ESTIMATE));
         if (!plans[0] || !plans[1] || !plans[2])
@@ -169,8 +176,10 @@ PrunedFFT3D::PrunedFFT3D(Layout layout, int nx, int ny, int nz, int active_x, in
 void PrunedFFT3D::forward(fftw_complex* grid) const
 {
     if (layout_ != Layout::complex || !plan_aligned(grid))
+    {
         throw std::invalid_argument("PrunedFFT3D::forward: aligned complex "
                                     "grid required");
+    }
     for (const auto& pass : forward_)
         fftw_execute_dft(pass.get(), grid, grid);
 }
@@ -178,8 +187,10 @@ void PrunedFFT3D::forward(fftw_complex* grid) const
 void PrunedFFT3D::backward(fftw_complex* grid) const
 {
     if (layout_ != Layout::complex || !plan_aligned(grid))
+    {
         throw std::invalid_argument("PrunedFFT3D::backward: aligned complex "
                                     "grid required");
+    }
     for (int pass = 2; pass >= 0; --pass)
         fftw_execute_dft(backward_[pass].get(), grid, grid);
 }
@@ -187,8 +198,10 @@ void PrunedFFT3D::backward(fftw_complex* grid) const
 void PrunedFFT3D::r2c(const AccReal* field, fftw_complex* modes) const
 {
     if (layout_ != Layout::half_complex || !plan_aligned(field) || !plan_aligned(modes))
+    {
         throw std::invalid_argument("PrunedFFT3D::r2c: aligned half-complex "
                                     "arrays required");
+    }
     // A 1D out-of-place r2c batch preserves its input.
     fftw_execute_dft_r2c(forward_[0].get(), const_cast<AccReal*>(field), modes);
     fftw_execute_dft(forward_[1].get(), modes, modes);
@@ -198,8 +211,10 @@ void PrunedFFT3D::r2c(const AccReal* field, fftw_complex* modes) const
 void PrunedFFT3D::c2r_consume(fftw_complex* modes, AccReal* field) const
 {
     if (layout_ != Layout::half_complex || !plan_aligned(field) || !plan_aligned(modes))
+    {
         throw std::invalid_argument("PrunedFFT3D::c2r_consume: aligned "
                                     "half-complex arrays required");
+    }
     fftw_execute_dft(backward_[2].get(), modes, modes);
     fftw_execute_dft(backward_[1].get(), modes, modes);
     fftw_execute_dft_c2r(backward_[0].get(), modes, field);

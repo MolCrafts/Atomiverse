@@ -99,7 +99,7 @@ class MD : public Driver<ATV::md::Phase>
 {
   public:
     /// @brief Flush the deferred component `destroy()` of a live continuable run.
-    ~MD() { this->flush_live_(); }
+    ~MD() override { this->flush_live_(); }
 
     /// @brief Advance the system for `n_steps` MD steps.
     ///
@@ -127,9 +127,13 @@ class MD : public Driver<ATV::md::Phase>
         // History advances per operation, even for repeated bindings of one bias.
         std::unordered_map<cpu::Bias*, BigInt> bindings;
         for (const auto& slot : this->plan().slots)
+        {
             for (const auto& op : slot.ops)
+            {
                 if (auto* bias = dynamic_cast<cpu::Bias*>(op.component))
                     ++bindings[bias];
+            }
+        }
         for (auto [bias, count] : bindings)
         {
             if (n_steps > std::numeric_limits<BigInt>::max() / count)

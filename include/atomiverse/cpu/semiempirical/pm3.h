@@ -38,7 +38,7 @@ class PM3 : public NddoMethod, public cpu::QmEvaluator
     /// @param energy_tol Energy residual tolerance [eV].
     explicit PM3(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
                  double energy_tol = 1.0e-10);
-    ~PM3();
+    ~PM3() override;
     PM3(PM3&& /*other*/);
     PM3& operator=(PM3&&) = delete;
     PM3(const PM3&) = delete;

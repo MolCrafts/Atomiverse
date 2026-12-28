@@ -25,14 +25,17 @@ void exchange_round(ReplicaSet& band, double kb, bool even, Draw draw, int& atte
     {
         const auto& meta = band.frame(i).meta;
         if (!std::isfinite(meta.get(kEnergy)) || !std::isfinite(meta.get(kKinetic)))
+        {
             throw std::runtime_error("Remd: nonfinite replica energy; check "
                                      "the geometry and timestep");
+        }
     }
     for (int i = even ? 0 : 1; i + 1 < band.size(); i += 2)
     {
         auto& left = band.frame(i);
         auto& right = band.frame(i + 1);
-        const double ti = band.parameter(i), tj = band.parameter(i + 1);
+        const double ti = band.parameter(i);
+        const double tj = band.parameter(i + 1);
         const double p = exchange_probability(kb, ti, tj, left.meta.get(kEnergy), right.meta.get(kEnergy));
         ++attempts;
         if (draw(i) < p)

@@ -51,9 +51,13 @@ inline void pair_image_counts(const double L[3], bool periodic, double rcut, int
 {
     image_counts(L, periodic, rcut, m);
     if (periodic)
+    {
         for (int d = 0; d < 3; ++d)
+        {
             if (L[d] > 0.0)
                 m[d] += 1;
+        }
+    }
 }
 
 } // namespace ATV::cpu::gpw

@@ -12,6 +12,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <numbers>
 
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -27,7 +28,7 @@ using cpu::scf::native::Shell;
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 /// One normalized single-primitive s AO at (x0,y0,z0) Å-independent (Bohr).
 struct OneAtomSystem
@@ -105,8 +106,10 @@ TEST(MultipoleObserver, LaunchReportsTranslationInvariantDipoleWithCoMovingOrigi
     const double c0[3] = {0.0, 0.0, 0.0};
     const double c1[3] = {shift_ang * units::kAngstromInBohr, 0.0, 0.0};
 
-    OneAtomSystem s0{c0}, s1{c1};
-    MultipoleObserver o0{s0.handle()}, o1{s1.handle()};
+    OneAtomSystem s0{c0};
+    OneAtomSystem s1{c1};
+    MultipoleObserver o0{s0.handle()};
+    MultipoleObserver o1{s1.handle()};
 
     auto f0 = one_atom_frame(0.0, 0.0, 0.0, 1);
     auto f1 = one_atom_frame(shift_ang, 0.0, 0.0, 1);

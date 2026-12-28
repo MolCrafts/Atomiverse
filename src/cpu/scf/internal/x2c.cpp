@@ -33,15 +33,19 @@ RealMatrix get_r(const RealMatrix& S, const RealMatrix& S_tilde)
         ++first;
     const int m = n - first;
     if (m == 0)
+    {
         throw std::runtime_error("X2cWorkspace: every overlap eigenvalue below 1e-14 — no "
                                  "basis left for the renormalisation matrix R");
+    }
 
     // r_mid = s^{−1/2} Vᵀ S̃ V s^{−1/2} over kept directions (m × m).
     const RealMatrix kept = xt::view(V, xt::all(), xt::range(first, n));
     RealMatrix St_proj = xt::linalg::dot(xt::transpose(kept), xt::linalg::dot(S_tilde, kept));
     for (int a = 0; a < m; ++a)
+    {
         for (int b = 0; b < m; ++b)
             St_proj(a, b) /= std::sqrt(s_eig(first + a)) * std::sqrt(s_eig(first + b));
+    }
 
     auto [w1, v1] = xt::linalg::eigh(St_proj);
     RealMatrix r_mid = xt::zeros<double>({m, m});
@@ -162,12 +166,16 @@ RealMatrix get_r1(const RealVector& w_sqrt, const RealMatrix& v_s, const RealMat
 
     RealMatrix R1_mid = product(s1_invsqrt, s_nesc0_vbas);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             R1_mid(i, j) *= w_invsqrt(j);
+    }
     R1_mid = R1_mid + xt::transpose(R1_mid);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             R1_mid(i, j) += w_invsqrt(i) * sn1(i, j) * w_invsqrt(j);
+    }
 
     R1_mid = product(vr0, product(R1_mid, vr0), 'T');
     for (int i = 0; i < n; ++i)
@@ -274,9 +282,11 @@ X2cWorkspace::X2cWorkspace(const RealMatrix& S, const RealMatrix& T, const RealM
         ++col;
     }
     if (col < n)
+    {
         throw std::runtime_error("X2cWorkspace: fewer than n positive-energy Dirac solutions "
                                  "(got " +
                                  std::to_string(col) + ", need " + std::to_string(n) + ")");
+    }
 
     // X = C_S C_L⁻¹  ⇔  solve C_Lᵀ Xᵀ = C_Sᵀ
     RealMatrix X;
@@ -314,8 +324,10 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
     const int n = static_cast<int>(S_in.shape(0));
     const auto square = [&](const xt::xtensor<double, 2>& M, const char* name) {
         if (static_cast<int>(M.shape(0)) != n || static_cast<int>(M.shape(1)) != n)
+        {
             throw std::invalid_argument(std::string("x2c_hcore_gradient: ") + name +
                                         " must be n×n with n=" + std::to_string(n));
+        }
     };
     square(S_in, "S");
     square(T_in, "T");
@@ -330,9 +342,13 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
             throw std::invalid_argument(std::string("x2c_hcore_gradient: ") + name + " must be [n_atoms, 3, n, n]");
         const int na = static_cast<int>(A.shape(0));
         if (natm < 0)
+        {
             natm = na;
+        }
         else if (na != natm)
+        {
             throw std::invalid_argument("x2c_hcore_gradient: derivative tensors disagree on n_atoms");
+        }
     };
     check4(dS, "dS");
     check4(dT, "dT");
@@ -372,9 +388,11 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
     // Take the upper half of the ascending spectrum as the positive-energy
     // block (columns n:). The gap about −c² is O(c²).
     if (!(e0(n - 1) < -c2) || !(e0(n) > -c2))
+    {
         throw std::runtime_error("x2c_hcore_gradient: Dirac spectrum does not split into n "
                                  "negative and n positive states (ε ≷ −c²) — refusing to build "
                                  "dh^X2C");
+    }
 
     // Positive-energy block is columns [n, 2n).
     const RealMatrix Cl = xt::view(c0, xt::range(0, n), xt::range(n, n2));
@@ -399,10 +417,12 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
     for (int i = 0; i < n; ++i)
     {
         if (!(w_s(i) > 1e-14))
+        {
             throw std::runtime_error("x2c_hcore_gradient: overlap eigenvalue " + std::to_string(w_s(i)) +
                                      " is below 1e-14 — the x2c-1e gradient "
                                      "(sfx2c1e_grad._get_r1) needs a positive-definite "
                                      "overlap; canonical projection of R is not this path");
+        }
         w_sqrt(i) = std::sqrt(w_s(i));
     }
 
@@ -413,8 +433,10 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
 
     RealMatrix R0_mid = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             R0_mid(i, j) = s_nesc0_vbas(i, j) / (w_sqrt(i) * w_sqrt(j));
+    }
     auto [wr0_raw, vr0_raw] = xt::linalg::eigh(R0_mid);
     RealVector wr0 = wr0_raw;
     RealMatrix vr0 = vr0_raw;
@@ -422,22 +444,28 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
     for (int i = 0; i < n; ++i)
     {
         if (!(wr0(i) > 1e-14))
+        {
             throw std::runtime_error("x2c_hcore_gradient: NESC metric eigenvalue " + std::to_string(wr0(i)) +
                                      " is not positive — cannot form R¹");
+        }
         wr0_sqrt(i) = std::sqrt(wr0(i));
     }
 
     RealMatrix vr0_scaled = vr0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             vr0_scaled(i, j) /= wr0_sqrt(j);
+    }
     RealMatrix R0b = xt::linalg::dot(vr0_scaled, xt::transpose(vr0));
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
         {
             R0b(i, j) *= w_sqrt(j);
             R0b(i, j) /= w_sqrt(i);
         }
+    }
     const RealMatrix R0 = xt::linalg::dot(v_s, xt::linalg::dot(R0b, xt::transpose(v_s)));
 
     RealMatrix c_fw0 = xt::zeros<double>({n2, n});
@@ -454,11 +482,13 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
     constexpr double kDegen = 1e-7;
     RealMatrix gap = xt::zeros<double>({n, n});
     for (int p = 0; p < n; ++p)
+    {
         for (int i = 0; i < n; ++i)
         {
             const double dep = e0(n + i) - e0(p);
             gap(p, i) = std::abs(dep) < kDegen ? 0.0 : 1.0 / dep;
         }
+    }
 
     xt::xtensor<double, 4> out = xt::zeros<double>({natm, 3, n, n});
     std::exception_ptr failure;
@@ -481,8 +511,10 @@ xt::xtensor<double, 4> x2c_hcore_gradient(const xt::xtensor<double, 2>& S_in, co
                 RealMatrix response = product(h1, positive);
                 const RealMatrix metric = product(m1, positive);
                 for (int i = 0; i < n; ++i)
+                {
                     for (int p = 0; p < n2; ++p)
                         response(p, i) -= metric(p, i) * e0(n + i);
+                }
                 const RealMatrix amplitudes = product(negative, response, 'T') * gap;
                 const RealMatrix tmp = product(coupling, amplitudes);
                 RealMatrix x1;

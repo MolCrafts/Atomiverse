@@ -83,8 +83,10 @@ void expect_response(const OverlapResponse& e, const response_fixture::Basis& b,
             sum += pulay[3 * a + d];
         EXPECT_LE(std::abs(sum), 1e-10);
     }
-    std::size_t co = 0, so = 0;
+    std::size_t co = 0;
+    std::size_t so = 0;
     for (int a = 0; a < e.block_count(); ++a)
+    {
         for (int z = 0; z <= a; ++z)
         {
             EXPECT_EQ(e.block(a, z), e.cartesian_blocks() + co);
@@ -95,6 +97,7 @@ void expect_response(const OverlapResponse& e, const response_fixture::Basis& b,
                 so += 6 * (2 * blocks[a].l + 1) * (2 * blocks[z].l + 1);
             }
         }
+    }
     EXPECT_EQ(co, e.cartesian_size());
     if (sph)
         EXPECT_EQ(so, e.spherical_size());
@@ -125,7 +128,8 @@ void expect_response_pin(int index)
 TEST(OverlapDerivatives, ComputeContractedGPair)
 {
     // PySCF 2.15.1, shells 4 and 10.
-    const double alpha[] = {.9, .4}, coeff[] = {.7470751769771943, .03442592325631634};
+    const double alpha[] = {.9, .4};
+    const double coeff[] = {.7470751769771943, .03442592325631634};
     std::vector<native::Shell> shells;
     std::vector<int> owners;
     const internal::CartToSph table;
@@ -186,7 +190,8 @@ TEST(OverlapDerivatives, SignedSharedZeroSpins)
     {
         OverlapResponse e;
         build_response(e, b, sph);
-        auto w = sph ? f.w : f.wcart, beta = w;
+        auto w = sph ? f.w : f.wcart;
+        auto beta = w;
         const std::vector<double> zero(w.size());
         for (double& x : beta)
             x *= -.4;
@@ -219,7 +224,8 @@ TEST(OverlapDerivatives, GeometryResetReuse)
     const auto* sph = e.spherical_blocks();
     const auto* pulay = e.shell_pulay();
     const auto bytes = e.workspace_bytes();
-    auto xyz = f.xyz, w = f.w;
+    auto xyz = f.xyz;
+    auto w = f.w;
     for (int t = 0; t < 3; ++t)
     {
         for (std::size_t i = 0; i < xyz.size(); ++i)
@@ -260,7 +266,7 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
     for (int i = 0; i < n * n; ++i)
         w[i] = .005 * std::sin(.3 * i + .2);
     const auto ref = response_fixture::cpu_reference(b, w, false);
-    ASSERT_GT(*std::max_element(ref.pulay.begin(), ref.pulay.end()), 1e-6);
+    ASSERT_GT(*std::ranges::max_element(ref.pulay), 1e-6);
     OverlapResponse e;
     build_response(e, b, false);
     e.compute(w.data());
@@ -271,7 +277,9 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
     ghost.compute(w.data());
     EXPECT_EQ(response_values(ghost.cartesian_blocks(), ghost.cartesian_size()),
               response_values(e.cartesian_blocks(), e.cartesian_size()));
-    std::vector<int> perm, sperm, loc{0};
+    std::vector<int> perm;
+    std::vector<int> sperm;
+    std::vector<int> loc{0};
     for (const auto& block : blocks)
         loc.push_back(loc.back() + 2 * block.l + 1);
     for (int a = f.nbas - 1; a >= 0; --a)
@@ -293,31 +301,46 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
         const auto& order = spherical ? sperm : perm;
         const auto& source = spherical ? f.w : w;
         const int ns = order.size();
-        std::vector<double> wp(ns * ns), cp(spherical ? n * ns : 0);
+        std::vector<double> wp(ns * ns);
+        std::vector<double> cp(spherical ? n * ns : 0);
         for (int i = 0; i < ns; ++i)
+        {
             for (int j = 0; j < ns; ++j)
                 wp[i * ns + j] = source[order[i] * ns + order[j]];
+        }
         if (spherical)
+        {
             for (int i = 0; i < n; ++i)
+            {
                 for (int j = 0; j < ns; ++j)
                     cp[i * ns + j] = b.c2s(perm[i], sperm[j]);
+            }
+        }
         const auto original = response_fixture::cpu_reference(b, source, spherical);
         OverlapResponse reversed;
         reversed.build(b.atoms.atoms, aos, owners, ns, cp);
         reversed.compute(wp.data());
         for (int a = 0; a < f.nbas; ++a)
+        {
             for (int d = 0; d < 3; ++d)
                 EXPECT_NEAR(reversed.shell_pulay()[3 * a + d], original.pulay[3 * (f.nbas - 1 - a) + d], 3e-6);
+        }
         std::vector<std::size_t> offsets{0};
         for (int hi = 0; hi < f.nbas; ++hi)
+        {
             for (int lo = 0; lo <= hi; ++lo)
+            {
                 offsets.push_back(offsets.back() + 6 * (spherical ? (2 * blocks[hi].l + 1) * (2 * blocks[lo].l + 1)
                                                                   : blocks[hi].n_cart * blocks[lo].n_cart));
+            }
+        }
         // Reversal exchanges canonical bra/ket: compare every component and leg.
         for (int a = 0; a < f.nbas; ++a)
+        {
             for (int z = 0; z <= a; ++z)
             {
-                const int oa = f.nbas - 1 - a, ob = f.nbas - 1 - z;
+                const int oa = f.nbas - 1 - a;
+                const int ob = f.nbas - 1 - z;
                 const int na = spherical ? 2 * blocks[oa].l + 1 : blocks[oa].n_cart;
                 const int nz = spherical ? 2 * blocks[ob].l + 1 : blocks[ob].n_cart;
                 const auto* got = reversed.block(a, z, spherical);
@@ -325,19 +348,27 @@ TEST(OverlapDerivatives, CoincidentShellPermutation)
                 const auto offset = offsets[ob * (ob + 1) / 2 + oa];
                 const auto& values = spherical ? original.sph : original.cart;
                 for (int leg = 0; leg < 2; ++leg)
+                {
                     for (int d = 0; d < 3; ++d)
+                    {
                         for (int i = 0; i < na; ++i)
+                        {
                             for (int j = 0; j < nz; ++j)
                             {
                                 // Same-shell ordering does not exchange center labels.
                                 const int old_leg = a == z ? leg : 1 - leg;
-                                const int old_i = a == z ? i : j, old_j = a == z ? j : i;
+                                const int old_i = a == z ? i : j;
+                                const int old_j = a == z ? j : i;
                                 const int stride = a == z ? nz : na;
                                 EXPECT_NEAR(got[(3 * leg + d) * na * nz + i * nz + j],
                                             values[offset + (3 * old_leg + d) * na * nz + old_i * stride + old_j],
                                             1e-10);
                             }
+                        }
+                    }
+                }
             }
+        }
     }
 }
 TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
@@ -352,13 +383,16 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
     std::vector<int> owners;
     coefficients.reserve(8);
     for (int owner = 0; owner < 2; ++owner)
+    {
         for (int l = 0; l <= 3; ++l)
         {
             std::vector<double> c;
+            c.reserve(alpha.size());
             for (std::size_t i = 0; i < alpha.size(); ++i)
                 c.push_back((i % 2 ? -.03 : .05) * native::gto_norm(l, alpha[i]));
             coefficients.push_back(std::move(c));
             for (int k = 0; k < n_cart_of(l); ++k)
+            {
                 shells.push_back({static_cast<int>(alpha.size()),
                                   alpha.data(),
                                   coefficients.back().data(),
@@ -366,7 +400,9 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
                                   l,
                                   k}),
                     owners.push_back(owner);
+            }
         }
+    }
     const int n = shells.size();
     std::vector<double> w(n * n);
     for (int i = 0; i < n * n; ++i)
@@ -383,25 +419,32 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
         e.compute(w.data());
         const auto current = blocks_from_shells(shells);
         std::vector<double> pulay(3 * blocks.size());
-        for (int a = 0; a < int(blocks.size()); ++a)
+        for (int a = 0; a < static_cast<int>(blocks.size()); ++a)
+        {
             for (int b = 0; b <= a; ++b)
             {
                 const auto& A = current[a];
                 const auto& B = current[b];
-                int ac[kMaxNCart][3], bc[kMaxNCart][3];
+                int ac[kMaxNCart][3];
+                int bc[kMaxNCart][3];
                 fill_cart_comps(A.l, ac);
                 fill_cart_comps(B.l, bc);
                 const int count = A.n_cart * B.n_cart;
                 std::vector<double> ref(6 * count);
                 for (int i = 0; i < A.n_cart; ++i)
+                {
                     for (int j = 0; j < B.n_cart; ++j)
+                    {
                         for (int p = 0; p < A.n_prim; ++p)
+                        {
                             for (int q = 0; q < B.n_prim; ++q)
+                            {
                                 for (int leg = 0; leg < 2; ++leg)
+                                {
                                     for (int d = 0; d < 3; ++d)
                                     {
-                                        int x[3] = {ac[i][0], ac[i][1], ac[i][2]},
-                                            y[3] = {bc[j][0], bc[j][1], bc[j][2]};
+                                        int x[3] = {ac[i][0], ac[i][1], ac[i][2]};
+                                        int y[3] = {bc[j][0], bc[j][1], bc[j][2]};
                                         int* shifted = leg ? y : x;
                                         const int l = shifted[d]++;
                                         double value =
@@ -416,9 +459,15 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
                                         ref[(3 * leg + d) * count + i * B.n_cart + j] +=
                                             A.coeff[p] * B.coeff[q] * value;
                                     }
+                                }
+                            }
+                        }
+                    }
+                }
                 EXPECT_LE(response_fixture::error(response_values(e.block(a, b), 6 * count), ref), 1e-10)
                     << "shells " << a << ',' << b;
                 for (int i = 0; i < A.n_cart; ++i)
+                {
                     for (int j = 0; j < B.n_cart; ++j)
                     {
                         const double weight = w[(A.ao_start + i) * n + B.ao_start + j] +
@@ -429,7 +478,9 @@ TEST(OverlapDerivatives, TightDiffusePrimitivePairs)
                             pulay[3 * b + d] -= weight * ref[(3 + d) * count + i * B.n_cart + j];
                         }
                     }
+                }
             }
+        }
         EXPECT_LE(response_fixture::error(response_values(e.shell_pulay(), pulay.size()), pulay), 3e-6);
         EXPECT_LE(response_fixture::translation(response_values(e.cartesian_blocks(), e.cartesian_size()), current),
                   1e-10);

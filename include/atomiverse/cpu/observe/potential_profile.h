@@ -64,8 +64,10 @@ class PotentialProfile : public Observer
             throw std::invalid_argument("PotentialProfile: z_min and z_max must be finite");
         dz_ = (z_max_ - z_min_) / static_cast<double>(n_bins_);
         if (!std::isfinite(dz_) || dz_ <= 0.0)
+        {
             throw std::invalid_argument("PotentialProfile: choose z_max > z_min and n_bins so the bin "
                                         "width is finite and positive");
+        }
         q_bin_.assign(static_cast<std::size_t>(n_bins_), 0.0);
         rho_.assign(static_cast<std::size_t>(n_bins_), 0.0);
         field_.assign(static_cast<std::size_t>(n_bins_), 0.0);

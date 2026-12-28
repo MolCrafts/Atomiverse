@@ -22,7 +22,8 @@ namespace
 // Correlation energy per volume (ra + rb) ε_c of the LSDA spin blend.
 double correlation_energy(double ra, double rb)
 {
-    double alpha, beta;
+    double alpha;
+    double beta;
     return (ra + rb) * VwnSpin::correlation<true>(ra, rb, alpha, beta);
 }
 // Polarization blend at ζ, built as `correlation` builds it.
@@ -39,23 +40,27 @@ VwnSpin blend(double zeta)
 TEST(VwnChannel, RadialMatchesFiniteDifferenceOfEnergy)
 {
     for (const auto& channel : {kVwnPara, kVwnFerro, kVwnStiffness})
+    {
         for (double x : {0.2, 1.0, 3.5})
         {
             const double h = 1e-5;
             const double fd = (channel.energy(x + h) - channel.energy(x - h)) / (2 * h);
             EXPECT_NEAR(channel.radial(x), fd, 1e-9) << "x=" << x;
         }
+    }
 }
 
 TEST(VwnChannel, CurvatureMatchesFiniteDifferenceOfRadial)
 {
     for (const auto& channel : {kVwnPara, kVwnFerro, kVwnStiffness})
+    {
         for (double x : {0.2, 1.0, 3.5})
         {
             const double h = 1e-5;
             const double fd = (channel.radial(x + h) - channel.radial(x - h)) / (2 * h);
             EXPECT_NEAR(channel.curvature(x), fd, 1e-8) << "x=" << x;
         }
+    }
 }
 
 // ── VwnSpin ───────────────────────────────────────────────────────────────
@@ -64,7 +69,8 @@ TEST(VwnSpin, CorrelationPotentialsMatchFiniteDifference)
 {
     for (const auto [ra, rb] : {std::pair{0.03, 0.01}, std::pair{0.2, 0.19}, std::pair{1e-3, 4e-3}})
     {
-        double alpha, beta;
+        double alpha;
+        double beta;
         VwnSpin::correlation<true>(ra, rb, alpha, beta);
         const double h = 1e-6 * (ra + rb);
         EXPECT_NEAR(alpha, (correlation_energy(ra + h, rb) - correlation_energy(ra - h, rb)) / (2 * h), 1e-8);
@@ -96,10 +102,13 @@ TEST(VwnSpin, MinoritySlopeMatchesFiniteDifferenceOfMinorityPotential)
 {
     for (double ra : {1e-4, 0.02, 0.9})
     {
-        double alpha, beta, slope;
+        double alpha;
+        double beta;
+        double slope;
         VwnSpin::correlation<true>(ra, 0.0, alpha, beta, &slope);
         const auto minority = [](double density) {
-            double a, b;
+            double a;
+            double b;
             VwnSpin::correlation<true>(density, 0.0, a, b);
             return b;
         };
@@ -145,7 +154,9 @@ TEST(Vwn5Endpoint, SpinInterpolationMatchesClosedFormAndDerivative)
 
 TEST(Vwn5Endpoint, SignedLsdaPointMatchesFiniteDifferenceOfPopulatedEnergy)
 {
-    const double ra = 0.04, rb = 0.015, h = 1e-7;
+    const double ra = 0.04;
+    const double rb = 0.015;
+    const double h = 1e-7;
     const auto point = signed_lsda_point(ra, rb);
     const auto energy = [](double a, double b) { return signed_lsda_point(a, b).energy_density; };
     EXPECT_NEAR(point.vrho_alpha, (energy(ra + h, rb) - energy(ra - h, rb)) / (2 * h), 1e-7);
@@ -154,7 +165,9 @@ TEST(Vwn5Endpoint, SignedLsdaPointMatchesFiniteDifferenceOfPopulatedEnergy)
 
 TEST(Vwn5Endpoint, SignedLsdaPointContinuesBoundaryLinearlyInEitherChannel)
 {
-    constexpr double majority = 0.04, minority = -0.003, step = 1e-6;
+    constexpr double majority = 0.04;
+    constexpr double minority = -0.003;
+    constexpr double step = 1e-6;
     const auto boundary = signed_lsda_point(majority, 0.0);
     const auto point = signed_lsda_point(majority, minority);
     EXPECT_NEAR(point.energy_density, boundary.energy_density + minority * boundary.vrho_beta, 1e-15);

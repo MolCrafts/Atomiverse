@@ -29,7 +29,8 @@ TEST(HRemdExchange, HremdExchangeRoundUsesReceivingEnergiesOnlyOnAcceptance)
         double v = frame.span(kAtom_vx)[frame.span(kAtom_tag)[0] == 73 ? 0 : 1];
         frame.meta.get(kKinetic) = 0.5 * v * v;
     };
-    int attempts = 0, accepts = 0;
+    int attempts = 0;
+    int accepts = 0;
     // Delta U = 4.5. The first draw rejects, the second accepts.
     for (double draw : {0.5, 0.001})
     {

@@ -32,7 +32,7 @@ class Incomplete final : public XcFunctional
   protected:
     void evaluate_batch(const XcBatch& /*in*/, XcOrder /*order*/, XcOutput& out) const override
     {
-        std::fill(out.energy_density.begin(), out.energy_density.end(), 0.0);
+        std::ranges::fill(out.energy_density, 0.0);
         // Deliberately omit the derivatives; they must never silently become zero.
     }
 };
@@ -40,7 +40,10 @@ class Incomplete final : public XcFunctional
 
 TEST(XcFunctional, EvaluateRejectsUnwrittenRequestedDerivatives)
 {
-    std::array<double, 1> a{0.5}, e{}, va{}, vb{};
+    std::array<double, 1> a{0.5};
+    std::array<double, 1> e{};
+    std::array<double, 1> va{};
+    std::array<double, 1> vb{};
     XcBatch in;
     in.rho_alpha = a;
     in.rho_beta = a;
@@ -52,7 +55,10 @@ TEST(XcFunctional, EvaluateRejectsUnwrittenRequestedDerivatives)
 
 TEST(XcFunctional, EvaluateRejectsUnsupportedOrderAndInvalidSpin)
 {
-    std::array<double, 1> a{0.5}, e{}, va{}, vb{};
+    std::array<double, 1> a{0.5};
+    std::array<double, 1> e{};
+    std::array<double, 1> va{};
+    std::array<double, 1> vb{};
     XcBatch in;
     in.rho_alpha = a;
     in.rho_beta = a;
@@ -65,7 +71,8 @@ TEST(XcFunctional, EvaluateRejectsUnsupportedOrderAndInvalidSpin)
 
 TEST(XcFunctional, EvaluateRejectsInvalidBatchBeforeWritingOutput)
 {
-    std::array<double, 1> a{0.5}, e{42.0};
+    std::array<double, 1> a{0.5};
+    std::array<double, 1> e{42.0};
     XcBatch in;
     in.rho_alpha = a;
     XcOutput out;

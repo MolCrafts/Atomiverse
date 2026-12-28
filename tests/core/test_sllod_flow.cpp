@@ -112,8 +112,8 @@ TEST(SllodFlow, SllodErateRatesSetsUniaxialAndShearRates)
     double s_ratelo[6]{};
     sllod_erate_rates(h0, 0.02, kFlowXY, s_rate, s_ratelo);
     EXPECT_NEAR(s_rate[5], 0.16, 1e-15);
-    for (int i = 0; i < 6; ++i)
-        EXPECT_EQ(s_ratelo[i], 0.0);
+    for (double i : s_ratelo)
+        EXPECT_EQ(i, 0.0);
 }
 
 TEST(SllodFlow, SllodBoxAtAdvancesUniaxialEdgeAndShearTilt)
@@ -149,7 +149,9 @@ TEST(SllodFlow, SllodRefreshSetsUniaxialAndShearVelocityGradient)
 TEST(SllodFlow, SllodApplyBiasAddsStreamingVelocity)
 {
     const SllodFlow uni = uniaxial_flow();
-    double vx = 0, vy = 0, vz = 0;
+    double vx = 0;
+    double vy = 0;
+    double vz = 0;
     sllod_apply_bias(vx, vy, vz, 10, 0, 0, uni.h, uni.grad_u, 0);
     EXPECT_NEAR(vx, 0.05, 1e-15);
 
@@ -165,7 +167,9 @@ TEST(SllodFlow, SllodApplyBiasAddsStreamingVelocity)
 TEST(SllodFlow, SllodDeformBiasMatchesStreamingVelocity)
 {
     const SllodFlow uni = uniaxial_flow();
-    double bx, by, bz;
+    double bx;
+    double by;
+    double bz;
     sllod_deform_bias(10, 0, 0, uni.h_inv, uni.h_rate, uni.h_ratelo, bx, by, bz);
     EXPECT_NEAR(bx, 0.05, 1e-15);
     EXPECT_NEAR(by, 0.0, 1e-15);
@@ -197,7 +201,12 @@ TEST(SllodFlow, SllodNveXKeepsCentreAtomFixed)
     flow.h[0] = flow.h[1] = flow.h[2] = 10;
     sllod_erate_rates(flow.h, 0.01, kFlowX, flow.h_rate, flow.h_ratelo);
     ASSERT_TRUE(sllod_refresh(flow));
-    double x = 5, y = 1, z = 2, vx = 0, vy = 0, vz = 0;
+    double x = 5;
+    double y = 1;
+    double z = 2;
+    double vx = 0;
+    double vy = 0;
+    double vz = 0;
     sllod_nve_x(x, y, z, vx, vy, vz, flow.h, flow.grad_u, 0.1);
     EXPECT_NEAR(x, 5.0, 1e-12);
     EXPECT_NEAR(y, 1.0, 1e-12);
@@ -211,7 +220,12 @@ TEST(SllodFlow, SllodNveXMatchesUniaxialStep)
     flow.h[0] = flow.h[1] = flow.h[2] = 10;
     sllod_erate_rates(flow.h, 0.01, kFlowX, flow.h_rate, flow.h_ratelo);
     ASSERT_TRUE(sllod_refresh(flow));
-    double x = 7, y = 1, z = 2, vx = 0.2, vy = 0.1, vz = -0.05;
+    double x = 7;
+    double y = 1;
+    double z = 2;
+    double vx = 0.2;
+    double vy = 0.1;
+    double vz = -0.05;
     sllod_nve_x(x, y, z, vx, vy, vz, flow.h, flow.grad_u, 0.1);
     const double xfac = std::exp(0.0005);
     const double vfac = std::exp(-0.0005);
@@ -230,7 +244,12 @@ TEST(SllodFlow, SllodPbcWrapsPositionAndRemapsVelocity)
     double h_inv[6]{};
     ASSERT_TRUE(sllod_invert(h, h_inv));
     const double h_rate[6] = {0.1, 0, 0, 0, 0, 0};
-    double x = -0.1, y = 1, z = 2, vx = 0.3, vy = 0, vz = 0;
+    double x = -0.1;
+    double y = 1;
+    double z = 2;
+    double vx = 0.3;
+    double vy = 0;
+    double vz = 0;
     sllod_pbc(x, y, z, vx, vy, vz, h, h_inv, h_rate);
     EXPECT_NEAR(x, 9.9, 1e-12);
     EXPECT_NEAR(vx, 0.4, 1e-12);
@@ -263,8 +282,15 @@ TEST(SllodFlow, SllodPbcReportsLatticeTranslationForImageFlags)
     double h_inv[6]{};
     ASSERT_TRUE(sllod_invert(h, h_inv));
     const double h_rate[6] = {0, 0, 0, 0, 0, 0};
-    const double x0 = 23.0, y0 = -2.0, z0 = 17.5;
-    double x = x0, y = y0, z = z0, vx = 0, vy = 0, vz = 0;
+    const double x0 = 23.0;
+    const double y0 = -2.0;
+    const double z0 = 17.5;
+    double x = x0;
+    double y = y0;
+    double z = z0;
+    double vx = 0;
+    double vy = 0;
+    double vz = 0;
     int shift[3] = {9, 9, 9};
     sllod_pbc(x, y, z, vx, vy, vz, h, h_inv, h_rate, shift);
     EXPECT_EQ(shift[2], 2);
@@ -293,10 +319,18 @@ TEST(SllodFlow, SllodApplyBiasRestoresVelocityRemovedByDeformBias)
     const double h0[6] = {10, 8, 6, 0, 0, 0};
     sllod_erate_rates(h0, 0.01, kFlowX, flow.h_rate, flow.h_ratelo);
     ASSERT_TRUE(sllod_refresh(flow));
-    const double x = 3.5, y = 1.25, z = 2.5;
-    double vx = 0.4, vy = -0.2, vz = 0.1;
-    const double vx0 = vx, vy0 = vy, vz0 = vz;
-    double bx, by, bz;
+    const double x = 3.5;
+    const double y = 1.25;
+    const double z = 2.5;
+    double vx = 0.4;
+    double vy = -0.2;
+    double vz = 0.1;
+    const double vx0 = vx;
+    const double vy0 = vy;
+    const double vz0 = vz;
+    double bx;
+    double by;
+    double bz;
     sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
     vx -= bx;
     vy -= by;
@@ -311,13 +345,17 @@ TEST(SllodFlow, SllodChainMassesMatchesLammpsEtaMass)
 {
     // Single link: Q = N_f k_B T tau^2.
     const double kB = ATV::units::UnitSystem::lj().boltzmann_constant();
-    const double T = 0.025851999786, tau1 = 100, ndof1 = 3;
+    const double T = 0.025851999786;
+    const double tau1 = 100;
+    const double ndof1 = 3;
     double mass1 = 0;
     sllod_chain_masses(&mass1, 1, ndof1, kB * T, tau1);
     EXPECT_NEAR(mass1, ndof1 * kB * T * tau1 * tau1, 1e-15);
 
     const double kT = kB * 300.0;
-    const double ndof = 45, tau = 20, dt = 2;
+    const double ndof = 45;
+    const double tau = 20;
+    const double dt = 2;
     for (int m : {1, 2, 3, 5})
     {
         atv_test::LammpsNhc ref(m, ndof, kT, tau, dt);
@@ -340,7 +378,9 @@ TEST(SllodFlow, SllodNhcHalfSingleLinkMatchesClosedForm)
     const double ke_target = ndof * kB * T;
     EXPECT_NEAR(ke_target, 0.077555999358, 1e-12);
 
-    double eta = 0, eta_dot = 0, mass = 0;
+    double eta = 0;
+    double eta_dot = 0;
+    double mass = 0;
     sllod_chain_masses(&mass, 1, ndof, kB * T, tau);
     double ke = ke_target;
     const double scale = sllod_nhc_half(&eta, &eta_dot, &mass, 1, ke, ke_target, kB * T, dt);
@@ -349,7 +389,8 @@ TEST(SllodFlow, SllodNhcHalfSingleLinkMatchesClosedForm)
     // LAMMPS carries t_current *= factor_eta^2 into the next half-step.
     EXPECT_NEAR(ke, ke_target * scale * scale, 1e-16);
 
-    double eq_eta = 0, eq_dot = 0;
+    double eq_eta = 0;
+    double eq_dot = 0;
     double eq_ke = 0.5 * ke_target;
     const double eq_scale = sllod_nhc_half(&eq_eta, &eq_dot, &mass, 1, eq_ke, ke_target, kB * T, dt);
     EXPECT_NEAR(eq_scale, 1.0, 1e-15);
@@ -361,13 +402,18 @@ TEST(SllodFlow, SllodNhcHalfMatchesLammpsNhcTempIntegrate)
     // Chains of several lengths over half-steps whose measured KE jumps
     // between calls (as final_integrate's fresh measurement does).
     const double kT = ATV::units::UnitSystem::lj().boltzmann_constant() * 300.0;
-    const double ndof = 45, tau = 20, dt = 2;
+    const double ndof = 45;
+    const double tau = 20;
+    const double dt = 2;
     for (int m : {1, 2, 3, 5})
     {
         atv_test::LammpsNhc ref(m, ndof, kT, tau, dt);
-        std::vector<double> eta(m, 0.0), dot(m, 0.0), mass(m, 0.0);
+        std::vector<double> eta(m, 0.0);
+        std::vector<double> dot(m, 0.0);
+        std::vector<double> mass(m, 0.0);
         sllod_chain_masses(mass.data(), m, ndof, kT, tau);
-        double ke_ref = 1.7 * 0.5 * ndof * kT, ke = ke_ref;
+        double ke_ref = 1.7 * 0.5 * ndof * kT;
+        double ke = ke_ref;
         for (int call = 0; call < 40; ++call)
         {
             if (call % 2 == 1)
@@ -484,19 +530,24 @@ TEST(SllodFlow, SllodImageFlipKeepsUnwrappedPositions)
     int moved = 0;
     for (int a = 0; a < 4; ++a)
     {
-        double u0[3], u1[3];
+        double u0[3];
+        double u1[3];
         unwrap(flow.h, rows[a], images[a], u0);
         int n[3] = {images[a][0], images[a][1], images[a][2]};
         sllod_image_flip(n[0], n[1], n[2], flow.flip);
-        double x = rows[a][0], y = rows[a][1], z = rows[a][2];
-        double vx = 0, vy = 0, vz = 0;
+        double x = rows[a][0];
+        double y = rows[a][1];
+        double z = rows[a][2];
+        double vx = 0;
+        double vy = 0;
+        double vz = 0;
         int shift[3];
         sllod_pbc(x, y, z, vx, vy, vz, after.h, after.h_inv, after.h_rate, shift);
         const double r[3] = {x, y, z};
         for (int d = 0; d < 3; ++d)
         {
             n[d] += shift[d];
-            moved += n[d] != images[a][d];
+            moved += static_cast<int>(n[d] != images[a][d]);
         }
         unwrap(after.h, r, n, u1);
         for (int d = 0; d < 3; ++d)
@@ -510,7 +561,9 @@ TEST(SllodFlow, SllodVelocityHalfUsesUnscaledPeculiarVelocity)
     // A nonzero yz tilt makes Gxz nonzero even for pure xy deformation.
     const double h[6] = {10, 8, 6, 1.5, 0, 0};
     const auto flow = make_flow(h, .25, .5, kFlowXY);
-    double vx = 1., vy = 2., vz = -4.;
+    double vx = 1.;
+    double vy = 2.;
+    double vz = -4.;
     ATV::md::sllod_velocity_half(flow, .75, 2., 3., 4., vx, vy, vz);
     // b_x = (3 - 4/4)/4, (Gc)_x = (2 + 4/4)/4.
     EXPECT_DOUBLE_EQ(vx, .5 + .75 * .5 - .25 * .75);

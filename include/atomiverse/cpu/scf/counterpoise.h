@@ -92,8 +92,10 @@ class Counterpoise
     CounterpoiseResult run(const Frame& dimer, Method& m) const
     {
         if (m.charge != 0)
+        {
             throw std::invalid_argument("cpu::scf::Counterpoise: the method must be neutral "
                                         "(charge 0); charged fragments are out of scope");
+        }
 
         if (!dimer.has("atoms", "group_mask"))
             throw std::invalid_argument("Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
@@ -102,7 +104,8 @@ class Counterpoise
             throw std::invalid_argument("Counterpoise: supply atoms.atomic_number for both fragments");
         const auto z = dimer.span(kAtom_atomic_number);
         std::array<int, 2> parity{};
-        std::vector<int> monomer_a, monomer_b;
+        std::vector<int> monomer_a;
+        std::vector<int> monomer_b;
         for (int i = 0; i < dimer.nlocal(); ++i)
         {
             const int fragment = mask[i];
@@ -114,12 +117,16 @@ class Counterpoise
             (fragment == 1 ? monomer_a : monomer_b).push_back(i);
         }
         if (monomer_a.empty() || monomer_b.empty())
+        {
             throw std::invalid_argument("Counterpoise: atoms.group_mask must "
                                         "select both fragments (1 and 2)");
+        }
 
         if (parity[0] || parity[1])
+        {
             throw std::invalid_argument("Counterpoise: select neutral "
                                         "fragments with even electron counts");
+        }
 
         // RAII restore of the caller's ghost_atoms.
         struct Restore

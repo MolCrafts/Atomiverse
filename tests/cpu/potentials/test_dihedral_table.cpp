@@ -21,9 +21,9 @@ class DihedralTable : public testing::Test
         frame.add_dihedral(0, 1, 2, 3, 0);
         for (int i = 0; i < 4; ++i)
         {
-            frame.span(kAtom_x)[i] = i > 0;
-            frame.span(kAtom_y)[i] = i > 1;
-            frame.span(kAtom_z)[i] = i > 2;
+            frame.span(kAtom_x)[i] = static_cast<double>(i > 0);
+            frame.span(kAtom_y)[i] = static_cast<double>(i > 1);
+            frame.span(kAtom_z)[i] = static_cast<double>(i > 2);
             frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
         }
         table.build({ctx, frame});
@@ -34,7 +34,7 @@ class DihedralTable : public testing::Test
 TEST_F(DihedralTable, ConstructorRejectsInvalidSamples)
 {
     const auto nan = std::numeric_limits<double>::quiet_NaN();
-    for (auto x : {std::vector<double>{0, 0}, {1, 0}, {0, 2 * pi}, {0, nan}, {1}})
+    for (const auto& x : {std::vector<double>{0, 0}, {1, 0}, {0, 2 * pi}, {0, nan}, {1}})
         EXPECT_THROW(cpu::DihedralTable({x}, {{1, 2}}, {{}}, 4), std::invalid_argument);
     EXPECT_THROW(cpu::DihedralTable({{0, 1}}, {{1, 2}}, {{}}, 2), std::invalid_argument);
     EXPECT_THROW(cpu::DihedralTable({{0, 1}}, {{1, nan}}, {{}}, 4), std::invalid_argument);

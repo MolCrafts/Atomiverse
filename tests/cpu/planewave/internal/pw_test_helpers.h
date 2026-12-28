@@ -11,6 +11,7 @@
 #include <complex>
 #include <gtest/gtest.h>
 #include <memory>
+#include <numbers>
 #include <span>
 #include <utility>
 #include <vector>
@@ -18,7 +19,7 @@
 namespace atv_test::planewave
 {
 
-inline constexpr double kPi = 3.1415926535897932384626433832795;
+inline constexpr double kPi = std::numbers::pi;
 
 /// (−i)^l by repeated multiplication: the KB projector phase, computed
 /// independently of the production table in projector_harmonics.h.
@@ -148,7 +149,8 @@ inline ATV::cpu::pw::internal::NcPotentialData gaussian_nc_data()
     data.z_val = 1;
     data.l_max = 3;
     constexpr int n = 4001;
-    constexpr double dr = .005, sigma = .4;
+    constexpr double dr = .005;
+    constexpr double sigma = .4;
     data.r.resize(n);
     data.rab.assign(n, dr);
     data.v_loc.resize(n);
@@ -156,9 +158,10 @@ inline ATV::cpu::pw::internal::NcPotentialData gaussian_nc_data()
     {
         const double r = i * dr;
         data.r[i] = r;
-        data.v_loc[i] = i ? -std::erf(r / (std::sqrt(2.) * sigma)) / r : -std::sqrt(2. / kPi) / sigma;
+        data.v_loc[i] = i ? -std::erf(r / (std::numbers::sqrt2 * sigma)) / r : -std::sqrt(2. / kPi) / sigma;
     }
     for (int l = 0; l <= 3; ++l)
+    {
         for (double alpha : {.7, 1.1})
         {
             ATV::cpu::pw::internal::NcPotentialData::KBProjector p;
@@ -169,6 +172,7 @@ inline ATV::cpu::pw::internal::NcPotentialData gaussian_nc_data()
                 p.beta[i] = std::pow(data.r[i], l + 1) * std::exp(-alpha * data.r[i] * data.r[i]);
             data.kb.push_back(std::move(p));
         }
+    }
     data.d_ij.assign(64, 0);
     for (int l = 0; l <= 3; ++l)
     {

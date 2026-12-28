@@ -22,7 +22,8 @@ double oscillator_error(double h, double t_end)
     const int steps = static_cast<int>(std::lround(t_end / h));
     // d^k cos t / dt^k at 0: 1, 0, −1, 0, 1, 0, −1.
     const double deriv[7] = {1, 0, -1, 0, 1, 0, -1};
-    double zx[6], zv[6];
+    double zx[6];
+    double zv[6];
     double scale = 1.0;
     for (int k = 0; k < 6; ++k)
     {

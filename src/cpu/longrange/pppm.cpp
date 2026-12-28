@@ -90,9 +90,13 @@ void require_supported_mesh_partition(const cpu::Context& ctx)
 inline int wrap_k(int g, int K) noexcept
 {
     if (g < 0)
+    {
         g += K;
+    }
     else if (g >= K)
+    {
         g -= K;
+    }
     return g;
 }
 
@@ -220,7 +224,10 @@ void KSpacePPPM::setup_brick_partition_(const int (&coords)[3], const int (&dims
     const int nupper = longrange::pppm_stencil_upper(order_);
     const double shift_atom = longrange::pppm_stencil_shift(order_);
     constexpr int offset = longrange::kPppmOffset;
-    int in_lo[3], in_hi[3], out_lo[3], out_hi[3];
+    int in_lo[3];
+    int in_hi[3];
+    int out_lo[3];
+    int out_hi[3];
     for (int d = 0; d < 3; ++d)
     {
         const double fraclo = static_cast<double>(coords[d]) / dims[d];
@@ -333,15 +340,19 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
     if (have_grid_ && !initial_build)
     {
         if (shape_changed)
+        {
             note_capacity_rebuild();
+        }
         else
+        {
             note_cell_refresh();
+        }
     }
 
     if (shape_changed)
     {
         {
-            std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
+            std::scoped_lock planner(device::fft_planner_mutex());
             if (plan_fwd_)
                 fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
             if (plan_bwd_)
@@ -370,7 +381,7 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
         // minimization then followed a different path from identical input.
         // Threaded only for a grid that repays the team (fft_threads.h).
         {
-            std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
+            std::scoped_lock planner(device::fft_planner_mutex());
             device::ensure_fft_threads(std::int64_t{K_[0]} * K_[1] * K_[2]);
             plan_fwd_ = fftw_plan_dft_r2c_3d(K_[0], K_[1], K_[2], dens_full_.data(),
                                              reinterpret_cast<fftw_complex*>(work_.data()), FFTW_ESTIMATE);
@@ -389,13 +400,16 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
     {
         const auto& ic = box.inv_cell();
         const auto& h = box.cell();
-        double inv[9], cell[9];
+        double inv[9];
+        double cell[9];
         for (int d = 0; d < 3; ++d)
+        {
             for (int r = 0; r < 3; ++r)
             {
                 inv[3 * d + r] = ic(d, r);
                 cell[3 * d + r] = h(d, r);
             }
+        }
         longrange::pppm_fill_half_modes(K_, cell, inv, alpha_, order_, green_.data(), ik_coef_.data(),
                                         virial_coef_.data());
     }
@@ -440,10 +454,15 @@ std::string KSpacePPPM::map_stencils_(int n_local)
             if (!(sm >= lo[d] && sm + nm1 <= hi[d]))
             {
                 if (s + K >= lo[d] && s + K + nm1 <= hi[d])
+                {
                     sm = s + K;
+                }
                 else if (s - K >= lo[d] && s - K + nm1 <= hi[d])
+                {
                     sm = s - K;
+                }
                 else
+                {
                     return std::string("KSpacePPPM: atom " + std::to_string(i) +
                                        " maps to mesh cells outside this rank's "
                                        "ghost-extended brick on axis " +
@@ -453,6 +472,7 @@ std::string KSpacePPPM::map_stencils_(int n_local)
                                        "). The atom drifted farther than the ghost depth "
                                        "since the last reneighbouring. Reduce the "
                                        "timestep or reneighbour more often.");
+                }
             }
             stencil_min_[3 * i + d] = sm;
         }
@@ -731,7 +751,9 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
 
     const auto& ic = f.box.inv_cell();
     const double vol = f.box.volume();
-    const int K0 = K_[0], K1 = K_[1], K2 = K_[2];
+    const int K0 = K_[0];
+    const int K1 = K_[1];
+    const int K2 = K_[2];
     const int n = order_;
 
     if (sites_)
@@ -825,7 +847,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         // ── dens_full path (serial, or multi-rank via Allreduce) ───────
         {
             ATV_PROFILE_SCOPE(ctx, "pppm/spread");
-            std::fill(dens_full_.begin(), dens_full_.end(), 0.0);
+            std::ranges::fill(dens_full_, 0.0);
             // Charge spreading on the periodic full mesh: θ[a] lands on grid
             // point base + a (base = nx + nlower), folded into [0, K).
             // Threads own disjoint slabs of x planes and each walks every
@@ -907,14 +929,20 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
 #pragma omp parallel for schedule(static) num_threads(mode_team) if (mode_team > 1)
             for (long c = 0; c < n_rows_chunks; ++c)
             {
-                double e = 0, s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, s5 = 0;
+                double e = 0;
+                double s0 = 0;
+                double s1 = 0;
+                double s2 = 0;
+                double s3 = 0;
+                double s4 = 0;
+                double s5 = 0;
                 for (long r = rows.begin(c); r < rows.end(c); ++r)
                 {
                     const int m0 = static_cast<int>(r / K1);
                     const int m1 = static_cast<int>(r % K1);
                     for (int m2 = 0; m2 < n2; ++m2)
                     {
-                        const std::size_t u = static_cast<std::size_t>(m2 + n2 * (m1 + K1 * m0));
+                        const auto u = static_cast<std::size_t>(m2 + n2 * (m1 + K1 * m0));
                         const double G = green_[u];
                         const auto w = work_[u];
                         density[u] = w * inv_vol;
@@ -956,7 +984,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
             if (ctx.forces_requested)
             {
                 const std::size_t ntot = dens_full_.size();
-                const std::ptrdiff_t nh = static_cast<std::ptrdiff_t>(nhalf);
+                const auto nh = static_cast<std::ptrdiff_t>(nhalf);
                 std::complex<double>* __restrict wk = work_.data();
                 for (int axis = 0; axis < 3; ++axis)
                 {
@@ -965,7 +993,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
                     for (std::ptrdiff_t u = 0; u < nh; ++u)
                         wk[u] = {-ik[u] * density[u].imag(), ik[u] * density[u].real()};
                     fftw_execute(static_cast<fftw_plan>(plan_bwd_));
-                    std::copy(dens_full_.begin(), dens_full_.end(), field_full_.begin() + axis * ntot);
+                    std::ranges::copy(dens_full_, field_full_.begin() + axis * ntot);
                 }
             }
         }
@@ -988,7 +1016,9 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
                 const int b0 = base_[3 * i + 0];
                 const int b1 = base_[3 * i + 1];
                 const int b2 = base_[3 * i + 2];
-                double ax = 0, ay = 0, az = 0;
+                double ax = 0;
+                double ay = 0;
+                double az = 0;
                 for (int a = 0; a < n; ++a)
                 {
                     const int g0 = wrap_k(b0 + a, K0);
@@ -1280,7 +1310,8 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
 
     if (sites_ && ctx.forces_requested)
         sites_->scatter(f, n_local, b_);
-    double qsq_local = 0, q_local = 0;
+    double qsq_local = 0;
+    double q_local = 0;
     for (int i = 0; i < n_local; ++i)
     {
         qsq_local += q[i] * q[i];
@@ -1303,8 +1334,10 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         f.meta.get(kEnergy) += e_recip;
         f.meta.get(kEnergyPair) += e_recip;
         if (ctx.stress_requested)
+        {
             for (int d = 0; d < 6; ++d)
                 f.meta.get(kStress)[d] += energy_scale * stress[d];
+        }
     }
     if (first_rank)
     {
@@ -1312,15 +1345,17 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         f.meta.get(kEnergy) += e_net;
         f.meta.get(kEnergyPair) += e_net;
         if (ctx.stress_requested)
+        {
             for (int d = 0; d < 3; ++d)
                 f.meta.get(kStress)[d] += e_net;
+        }
     }
 }
 
 void KSpacePPPM::release_storage() noexcept
 {
     {
-        std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
+        std::scoped_lock planner(device::fft_planner_mutex());
         if (plan_fwd_)
             fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
         if (plan_bwd_)

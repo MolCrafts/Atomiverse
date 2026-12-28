@@ -185,8 +185,10 @@ constexpr AM1Parameter kParameters[] = {
 const AM1Parameter* mndo_parameter(int z) noexcept
 {
     for (const auto& p : kParameters)
+    {
         if (p.atomic_number == z)
             return &p;
+    }
     return nullptr;
 }
 } // namespace ATV::semiempirical

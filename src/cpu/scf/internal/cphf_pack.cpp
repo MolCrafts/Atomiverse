@@ -39,8 +39,10 @@ RealMatrix g_contraction(const xt::xtensor<double, 4>& eri, const RealMatrix& X)
         {
             double acc = 0.0;
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                     acc += X(k, l) * (eri(i, j, k, l) - 0.5 * eri(i, k, j, l));
+            }
             G(i, j) = acc;
         }
     }
@@ -55,8 +57,10 @@ CphfPack::CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh, const
     : det_(det), oh_(oh), pack_(pack), eri_(eri_ao), dS_ao_(dS_ao), dF_ao_(dF_ao)
 {
     if (!det.restricted())
+    {
         throw std::invalid_argument("CphfPack: requires a restricted (closed-shell RHF) determinant "
                                     "— open-shell CPHF is a follow-up chain link");
+    }
 
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
     const RealVector& eps = det.orbital_energies(SlaterDeterminant::Spin::alpha);
@@ -67,19 +71,24 @@ CphfPack::CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh, const
 
     if (static_cast<int>(dS_ao.shape()[2]) != n_ || static_cast<int>(dF_ao.shape()[2]) != n_ ||
         static_cast<int>(eri_ao.shape()[0]) != n_)
+    {
         throw std::invalid_argument("CphfPack: AO dimension mismatch between determinant (" + std::to_string(n_) +
                                     ") and derivative tensors");
+    }
 
     // Same integer-occupation split convention as OrbitalHessian.
-    std::vector<int> occ, virt;
+    std::vector<int> occ;
+    std::vector<int> virt;
     for (int p = 0; p < n_mo; ++p)
         (f(p) == 1.0 ? occ : virt).push_back(p);
     no_ = static_cast<int>(occ.size());
     nv_ = static_cast<int>(virt.size());
     if (no_ != oh.n_occ() || nv_ != oh.n_virt())
+    {
         throw std::invalid_argument("CphfPack: occ/virt split disagrees with the OrbitalHessian "
                                     "kernel (n_occ " +
                                     std::to_string(no_) + " vs " + std::to_string(oh.n_occ()) + ")");
+    }
 
     Co_ = xt::zeros<double>({n_, no_});
     Cv_ = xt::zeros<double>({n_, nv_});
@@ -103,12 +112,12 @@ CphfPack::CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh, const
     {
         xt::xtensor<double, 4> cur = eri_;
         const RealMatrix* Cs[4] = {&Co_, &Co_, &Co_, &Cv_}; // l, k, i, a
-        for (int round = 0; round < 4; ++round)
+        for (auto& C : Cs)
         {
             const auto sh = cur.shape();
             auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-            xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-            xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
+            xt::xtensor<double, 2> h = xt::linalg::dot(flat, *C);
+            xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], C->shape()[1]});
             cur = xt::transpose(next, {3, 0, 1, 2});
         }
         vooo_ = cur; // [a, i, k, l]
@@ -137,8 +146,10 @@ CphfPack::CphfPack(const SlaterDeterminant& det, const OrbitalHessian& oh, const
                 {
                     double b = F_vo(a, i) - eps_occ_(i) * S_vo(a, i);
                     for (int k = 0; k < no_; ++k)
+                    {
                         for (int l = 0; l < no_; ++l)
                             b -= S_oo(k, l) * (2.0 * vooo_(a, i, k, l) - vooo_(a, k, i, l));
+                    }
                     B_(x, a * no_ + i) = b;
                 }
             }
@@ -164,12 +175,16 @@ void CphfPack::solve()
         // Dense direct solve: one factorization for all right-hand sides.
         RealMatrix rhs = xt::zeros<double>({nov, n3});
         for (int x = 0; x < n3; ++x)
+        {
             for (int p = 0; p < nov; ++p)
                 rhs(p, x) = -B_(x, p);
+        }
         const RealMatrix sol = xt::linalg::solve(Aplus, rhs);
         for (int x = 0; x < n3; ++x)
+        {
             for (int p = 0; p < nov; ++p)
                 U_(x, p) = sol(p, x);
+        }
         solved_ = true;
         return;
     }
@@ -216,8 +231,10 @@ RealMatrix CphfPack::density_response(int x) const
     // Virt-occ rotation part: 2 Σ_ai U^x_ai (C_a C_iᵀ + C_i C_aᵀ).
     RealMatrix Umat = xt::zeros<double>({nv_, no_});
     for (int a = 0; a < nv_; ++a)
+    {
         for (int i = 0; i < no_; ++i)
             Umat(a, i) = U_(x, a * no_ + i);
+    }
     const RealMatrix Pvo = xt::linalg::dot(xt::linalg::dot(Cv_, Umat), xt::transpose(Co_));
     // Occ-occ orthonormality part: −2 Σ_ij S^{(x)}_ij C_i C_jᵀ (only the
     // symmetric combination U_ji + U_ij = −S^{(x)}_ij enters — convention
@@ -249,8 +266,10 @@ RealMatrix CphfPack::contract_density_response(const RealMatrix& potential) cons
         for (int p = 0; p < oh_.n_ov(); ++p)
             value -= z(p) * B_(x, p);
         for (int i = 0; i < no_; ++i)
+        {
             for (int j = 0; j < no_; ++j)
                 value -= 2 * oo(i, j) * S_oo_(x, i, j);
+        }
         grad(x / 3, x % 3) = value;
     }
     return grad;
@@ -273,27 +292,39 @@ xt::xtensor<double, 2> CphfPack::hessian() const
     const RealMatrix F_ao = pack_.Hcore + g_contraction(eri_, P);
     RealMatrix W = xt::zeros<double>({n_, n_});
     for (int i = 0; i < no_; ++i)
+    {
         for (int mu = 0; mu < n_; ++mu)
+        {
             for (int nu = 0; nu < n_; ++nu)
                 W(mu, nu) += 2.0 * eps_occ_(i) * Co_(mu, i) * Co_(nu, i);
+        }
+    }
 
     // ── Skeleton second-derivative part ──────────────────────────────
     const IntegralSecondDerivPack d2{pack_};
     xt::xtensor<double, 2> H = xt::zeros<double>({n3, n3});
     for (int A = 0; A < natm_; ++A)
+    {
         for (int di = 0; di < 3; ++di)
+        {
             for (int Bt = 0; Bt < natm_; ++Bt)
+            {
                 for (int dj = 0; dj < 3; ++dj)
                 {
                     double acc = d2.d2V_nuc(A, di, Bt, dj);
                     for (int mu = 0; mu < n_; ++mu)
+                    {
                         for (int nu = 0; nu < n_; ++nu)
                         {
                             const double h2 = d2.d2T(A, di, Bt, dj, mu, nu) + d2.d2V(A, di, Bt, dj, mu, nu);
                             acc += P(mu, nu) * h2 - W(mu, nu) * d2.d2S(A, di, Bt, dj, mu, nu);
                         }
+                    }
                     H(3 * A + di, 3 * Bt + dj) += acc;
                 }
+            }
+        }
+    }
     accumulate_two_electron_hessian(H, pack_, P);
 
     // ── CPHF response part: Tr[P^y F^{(x)}] − Tr[W^y S^{(x)}] ─────────
@@ -310,20 +341,24 @@ xt::xtensor<double, 2> CphfPack::hessian() const
         {
             double resp = 0.0;
             for (int mu = 0; mu < n_; ++mu)
+            {
                 for (int nu = 0; nu < n_; ++nu)
                     resp += dF_ao_(x / 3, x % 3, mu, nu) * Py(mu, nu) - dS_ao_(x / 3, x % 3, mu, nu) * Wy(mu, nu);
+            }
             H(x, y) += resp;
         }
     }
 
     // Exact symmetry up to CPHF convergence — enforce it.
     for (int x = 0; x < n3; ++x)
+    {
         for (int y = 0; y < x; ++y)
         {
             const double s = 0.5 * (H(x, y) + H(y, x));
             H(x, y) = s;
             H(y, x) = s;
         }
+    }
     return H;
 }
 

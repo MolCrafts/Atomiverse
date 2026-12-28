@@ -30,8 +30,10 @@ std::vector<double> mo_on_grid(const CompactBasisGrid& cbg, const linalg::RealMa
 {
     const int n_mo = static_cast<int>(C.shape(1));
     if (p0 < 0 || np < 0 || p0 + np > n_mo)
+    {
         throw std::invalid_argument("gpw mo_on_grid: MO range [" + std::to_string(p0) + ", " + std::to_string(p0 + np) +
                                     ") outside 0.." + std::to_string(n_mo));
+    }
     const long npts = cbg.npts;
     std::vector<double> psi(static_cast<std::size_t>(np) * static_cast<std::size_t>(npts), 0.0);
     const std::size_t na = cbg.gidx.size();
@@ -43,8 +45,10 @@ std::vector<double> mo_on_grid(const CompactBasisGrid& cbg, const linalg::RealMa
             const int u = cbg.fu[nz];
             const double val = cbg.fv[nz];
             for (int p = 0; p < np; ++p)
+            {
                 psi[static_cast<std::size_t>(p) * static_cast<std::size_t>(npts) + static_cast<std::size_t>(g)] +=
                     C(u, p0 + p) * val;
+            }
         }
     }
     return psi;
@@ -99,8 +103,10 @@ std::vector<double> mo_eri_ovov_ri(const UniformGrid& grid, const std::vector<do
     const double w = grid.weight();
     if (psi_occ.size() != static_cast<std::size_t>(n_occ) * static_cast<std::size_t>(npts) ||
         psi_virt.size() != static_cast<std::size_t>(n_virt) * static_cast<std::size_t>(npts))
+    {
         throw std::invalid_argument("gpw mo_eri_ovov_ri: MO grid arrays do not "
                                     "match n_occ/n_virt/npts");
+    }
     if (n_occ < 0 || n_virt < 0)
         throw std::invalid_argument("gpw mo_eri_ovov_ri: negative orbital count");
 
@@ -139,8 +145,10 @@ std::vector<double> mo_eri_ovov_ri(const UniformGrid& grid, const std::vector<do
         cxxblas::gemm<xt::blas_index_t>(cxxblas::RowMajor, cxxblas::NoTrans, cxxblas::Trans, first + count, count, npts,
                                         w, V.data(), npts, panel.data(), npts, 0.0, v.data() + first, nov);
         for (int j = first; j < first + count; ++j)
+        {
             for (int i = 0; i < j; ++i)
                 v[static_cast<std::size_t>(j) * nov + i] = v[static_cast<std::size_t>(i) * nov + j];
+        }
     }
     return v;
 }
@@ -156,8 +164,11 @@ void mp2_rhf_energy(const std::vector<double>& v_ovov, const std::vector<double>
     e_os = 0.0;
     e_ss = 0.0;
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     const double v_iajb =
@@ -169,6 +180,9 @@ void mp2_rhf_energy(const std::vector<double>& v_ovov, const std::vector<double>
                     e_os += v_iajb * v_iajb / denom;
                     e_ss += v_iajb * (v_iajb - v_ibja) / denom;
                 }
+            }
+        }
+    }
 }
 
 std::vector<double> mo_eri_ovov_ab(const UniformGrid& grid, const std::vector<double>& psi_occ_a, int n_occ_a,
@@ -283,8 +297,11 @@ double same_spin_ump2_(const std::vector<double>& v_ovov, const std::vector<doub
         throw std::invalid_argument("gpw mp2_uhf_energy: same-spin tensor size mismatch");
     double e = 0.0;
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     const double v_iajb =
@@ -296,6 +313,9 @@ double same_spin_ump2_(const std::vector<double>& v_ovov, const std::vector<doub
                                          eps_virt[static_cast<std::size_t>(a)] - eps_virt[static_cast<std::size_t>(b)];
                     e += 0.25 * t * t / denom;
                 }
+            }
+        }
+    }
     return e;
 }
 
@@ -321,8 +341,11 @@ void mp2_uhf_energy(const std::vector<double>& v_aa, const std::vector<double>& 
         if (v_ab.size() != nov_a * nov_b)
             throw std::invalid_argument("gpw mp2_uhf_energy: cross-spin tensor size mismatch");
         for (int i = 0; i < no_a; ++i)
+        {
             for (int j = 0; j < no_b; ++j)
+            {
                 for (int a = 0; a < nv_a; ++a)
+                {
                     for (int b = 0; b < nv_b; ++b)
                     {
                         const std::size_t ia = static_cast<std::size_t>(i) * nv_a + static_cast<std::size_t>(a);
@@ -333,6 +356,9 @@ void mp2_uhf_energy(const std::vector<double>& v_aa, const std::vector<double>& 
                             eps_virt_a[static_cast<std::size_t>(a)] - eps_virt_b[static_cast<std::size_t>(b)];
                         e_os += v * v / denom;
                     }
+                }
+            }
+        }
     }
     else if (!v_ab.empty())
     {
@@ -345,8 +371,10 @@ std::vector<Cplx> mo_on_grid_k(const KpointBasisGrid& kbg, int ik, const linalg:
     const int n_mo = static_cast<int>(C.shape(1));
     const int nb = static_cast<int>(C.shape(0));
     if (p0 < 0 || np < 0 || p0 + np > n_mo)
+    {
         throw std::invalid_argument("gpw mo_on_grid_k: MO range [" + std::to_string(p0) + ", " +
                                     std::to_string(p0 + np) + ") outside 0.." + std::to_string(n_mo));
+    }
     if (ik < 0 || ik >= static_cast<int>(kbg.chi.size()))
         throw std::invalid_argument("gpw mo_on_grid_k: k index out of range");
     if (nb != kbg.nb)
@@ -387,7 +415,9 @@ double wrap_frac(double x)
 
 int find_k_index(const std::vector<std::array<double, 3>>& k_frac, double fx, double fy, double fz, double tol = 1e-8)
 {
-    const double tx = wrap_frac(fx), ty = wrap_frac(fy), tz = wrap_frac(fz);
+    const double tx = wrap_frac(fx);
+    const double ty = wrap_frac(fy);
+    const double tz = wrap_frac(fz);
     for (std::size_t i = 0; i < k_frac.size(); ++i)
     {
         const double dx = wrap_frac(k_frac[i][0] - tx);
@@ -449,8 +479,10 @@ void mp2_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<std::vect
     {
         if (static_cast<int>(eps_occ_k[static_cast<std::size_t>(ik)].size()) != n_occ ||
             static_cast<int>(eps_virt_k[static_cast<std::size_t>(ik)].size()) != n_virt)
+        {
             throw std::invalid_argument("gpw mp2_rhf_energy_kpoints: "
                                         "inconsistent n_occ/n_virt across k");
+        }
         const std::size_t need_o = static_cast<std::size_t>(n_occ) * static_cast<std::size_t>(npts);
         const std::size_t need_v = static_cast<std::size_t>(n_virt) * static_cast<std::size_t>(npts);
         if (psi_occ_k[static_cast<std::size_t>(ik)].size() != need_o ||
@@ -538,12 +570,17 @@ void mp2_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<std::vect
                                    k_frac[static_cast<std::size_t>(ka)][2];
                 const int kb = find_k_index(k_frac, fbx, fby, fbz);
                 if (kb < 0)
+                {
                     throw std::runtime_error("gpw mp2_rhf_energy_kpoints: momentum-conserving kb "
                                              "not in the sampled mesh — use a closed (uniform) "
                                              "k-mesh");
+                }
                 for (int i = 0; i < n_occ; ++i)
+                {
                     for (int j = 0; j < n_occ; ++j)
+                    {
                         for (int a = 0; a < n_virt; ++a)
+                        {
                             for (int b = 0; b < n_virt; ++b)
                             {
                                 const Cplx v_iajb = contract(ki, ka, i, a, kj, kb, j, b);
@@ -559,6 +596,9 @@ void mp2_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<std::vect
                                 e_os += std::norm(v_iajb) * inv;
                                 e_ss += (v_iajb * std::conj(v_iajb - v_ibja)).real() * inv;
                             }
+                        }
+                    }
+                }
             }
         }
     }
@@ -656,12 +696,17 @@ double same_spin_ump2_k_(const UniformGrid& grid, const std::vector<std::vector<
                                    k_frac[static_cast<std::size_t>(ka)][2];
                 const int kb = find_k_index(k_frac, fbx, fby, fbz);
                 if (kb < 0)
+                {
                     throw std::runtime_error("gpw mp2_uhf_energy_kpoints: momentum-conserving kb "
                                              "not in the sampled mesh — use a closed (uniform) "
                                              "k-mesh");
+                }
                 for (int i = 0; i < n_occ; ++i)
+                {
                     for (int j = 0; j < n_occ; ++j)
+                    {
                         for (int a = 0; a < n_virt; ++a)
+                        {
                             for (int b = 0; b < n_virt; ++b)
                             {
                                 const Cplx v_iajb = contract_ovov_k_(Via, psi_occ_k, psi_virt_k, nk, n_virt, npts, w,
@@ -677,6 +722,9 @@ double same_spin_ump2_k_(const UniformGrid& grid, const std::vector<std::vector<
                                     continue;
                                 e += 0.25 * std::norm(v_iajb - v_ibja) * w_ij / denom;
                             }
+                        }
+                    }
+                }
             }
         }
     }
@@ -722,8 +770,10 @@ void mp2_uhf_energy_kpoints(
             static_cast<int>(eps_virt_a_k[static_cast<std::size_t>(ik)].size()) != n_va ||
             static_cast<int>(eps_occ_b_k[static_cast<std::size_t>(ik)].size()) != n_ob ||
             static_cast<int>(eps_virt_b_k[static_cast<std::size_t>(ik)].size()) != n_vb)
+        {
             throw std::invalid_argument("gpw mp2_uhf_energy_kpoints: "
                                         "inconsistent n_occ/n_virt across k");
+        }
         const std::size_t need_oa = static_cast<std::size_t>(n_oa) * static_cast<std::size_t>(npts);
         const std::size_t need_va = static_cast<std::size_t>(n_va) * static_cast<std::size_t>(npts);
         const std::size_t need_ob = static_cast<std::size_t>(n_ob) * static_cast<std::size_t>(npts);
@@ -760,12 +810,17 @@ void mp2_uhf_energy_kpoints(
                                    k_frac[static_cast<std::size_t>(ka)][2];
                 const int kb = find_k_index(k_frac, fbx, fby, fbz);
                 if (kb < 0)
+                {
                     throw std::runtime_error("gpw mp2_uhf_energy_kpoints: momentum-conserving kb "
                                              "not in the sampled mesh — use a closed (uniform) "
                                              "k-mesh");
+                }
                 for (int i = 0; i < n_oa; ++i)
+                {
                     for (int j = 0; j < n_ob; ++j)
+                    {
                         for (int a = 0; a < n_va; ++a)
+                        {
                             for (int b = 0; b < n_vb; ++b)
                             {
                                 // Via_a indexed with n_va; ρ_jb from β grids.
@@ -780,6 +835,9 @@ void mp2_uhf_energy_kpoints(
                                     continue;
                                 e_os += std::norm(v) * w_ij / denom;
                             }
+                        }
+                    }
+                }
             }
         }
     }
@@ -810,11 +868,13 @@ void direct_rpa_rhf(const std::vector<double>& v_ovov, const std::vector<double>
     RealMatrix B = xt::zeros<double>({static_cast<int>(nov), static_cast<int>(nov)});
     out.tr_A = 0.0;
     for (int i = 0; i < no; ++i)
+    {
         for (int a = 0; a < nv; ++a)
         {
             const int p = i * nv + a;
             const double de = eps_virt[static_cast<std::size_t>(a)] - eps_occ[static_cast<std::size_t>(i)];
             for (int j = 0; j < no; ++j)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     const int q = j * nv + b;
@@ -826,8 +886,10 @@ void direct_rpa_rhf(const std::vector<double>& v_ovov, const std::vector<double>
                     A(p, q) = Aval;
                     B(p, q) = two_v;
                 }
+            }
             out.tr_A += A(p, p);
         }
+    }
 
     const RealMatrix Mp = A + B;
     const RealMatrix Mm = A - B;
@@ -835,20 +897,24 @@ void direct_rpa_rhf(const std::vector<double>& v_ovov, const std::vector<double>
         auto [s, U] = xt::linalg::eigh(Mm);
         (void)U;
         if (s(0) <= kRestrictedGapFloor)
+        {
             throw std::runtime_error("gpw direct_rpa_rhf: (A - B) is not positive definite "
                                      "(lowest eigenvalue = " +
                                      std::to_string(s(0)) + " Ha) — dRPA reduction undefined (no fallback)");
+        }
     }
     const RealMatrix T = sym_power(Mm, 0.5, kRestrictedGapFloor, "gpw direct_rpa_rhf");
     const RealMatrix Ti = sym_power(Mm, -0.5, kRestrictedGapFloor, "gpw direct_rpa_rhf");
     RealMatrix M = xt::linalg::dot(T, RealMatrix(xt::linalg::dot(Mp, T)));
     for (std::size_t r = 0; r < nov; ++r)
+    {
         for (std::size_t c = r + 1; c < nov; ++c)
         {
             const double v = 0.5 * (M(r, c) + M(c, r));
             M(r, c) = v;
             M(c, r) = v;
         }
+    }
     auto [w2, Z] = xt::linalg::eigh(M);
 
     out.omega.assign(nov, 0.0);
@@ -858,18 +924,23 @@ void direct_rpa_rhf(const std::vector<double>& v_ovov, const std::vector<double>
     for (std::size_t s = 0; s < nov; ++s)
     {
         if (w2(s) < -kRestrictedOmega2Tol)
+        {
             throw std::runtime_error("gpw direct_rpa_rhf: dRPA omega^2 = " + std::to_string(w2(s)) + " Ha^2 (root " +
                                      std::to_string(s) + ") is negative — imaginary excitation (no fallback)");
+        }
         if (w2(s) <= kRestrictedOmega2Tol)
+        {
             throw std::runtime_error("gpw direct_rpa_rhf: dRPA omega^2 = " + std::to_string(w2(s)) + " Ha^2 (root " +
                                      std::to_string(s) + ") is numerically zero (no fallback)");
+        }
         const double w = std::sqrt(w2(s));
         out.omega[s] = w;
         sum_om += w;
         // (X+Y) = ω^{-1/2} T z, (X−Y) = ω^{1/2} T^{-1} z
         for (std::size_t r = 0; r < nov; ++r)
         {
-            double xpy = 0.0, xmy = 0.0;
+            double xpy = 0.0;
+            double xmy = 0.0;
             for (std::size_t c = 0; c < nov; ++c)
             {
                 xpy += T(static_cast<int>(r), static_cast<int>(c)) * Z(static_cast<int>(c), static_cast<int>(s));
@@ -941,12 +1012,14 @@ void direct_rpa_uhf(const std::vector<double>& v_aa, const std::vector<double>& 
     const int nov_b = nob * nvb;
     const int nov = nov_a + nov_b;
     if (nov < 1)
+    {
         throw std::invalid_argument("gpw direct_rpa_uhf: need at least one non-empty spin channel "
                                     "(n_ov_α + n_ov_β >= 1)");
+    }
 
-    const std::size_t nov_a_sz = static_cast<std::size_t>(nov_a);
-    const std::size_t nov_b_sz = static_cast<std::size_t>(nov_b);
-    const std::size_t nov_sz = static_cast<std::size_t>(nov);
+    const auto nov_a_sz = static_cast<std::size_t>(nov_a);
+    const auto nov_b_sz = static_cast<std::size_t>(nov_b);
+    const auto nov_sz = static_cast<std::size_t>(nov);
 
     if (nov_a > 0 && v_aa.size() != nov_a_sz * nov_a_sz)
         throw std::invalid_argument("gpw direct_rpa_uhf: α same-spin tensor size mismatch");
@@ -969,28 +1042,34 @@ void direct_rpa_uhf(const std::vector<double>& v_aa, const std::vector<double>& 
 
     // αα block
     for (int i = 0; i < noa; ++i)
+    {
         for (int a = 0; a < nva; ++a)
         {
             const int p = i * nva + a;
             const double de = eps_virt_a[static_cast<std::size_t>(a)] - eps_occ_a[static_cast<std::size_t>(i)];
             A(p, p) += de;
             for (int j = 0; j < noa; ++j)
+            {
                 for (int b = 0; b < nva; ++b)
                 {
                     const int q = j * nva + b;
                     const double v = v_aa[static_cast<std::size_t>(p) * nov_a_sz + static_cast<std::size_t>(q)];
                     set_V(p, q, v);
                 }
+            }
             out.tr_A += A(p, p);
         }
+    }
     // ββ block
     for (int i = 0; i < nob; ++i)
+    {
         for (int a = 0; a < nvb; ++a)
         {
             const int p = nov_a + i * nvb + a;
             const double de = eps_virt_b[static_cast<std::size_t>(a)] - eps_occ_b[static_cast<std::size_t>(i)];
             A(p, p) += de;
             for (int j = 0; j < nob; ++j)
+            {
                 for (int b = 0; b < nvb; ++b)
                 {
                     const int q = nov_a + j * nvb + b;
@@ -999,18 +1078,22 @@ void direct_rpa_uhf(const std::vector<double>& v_aa, const std::vector<double>& 
                     const double v = v_bb[static_cast<std::size_t>(p0) * nov_b_sz + static_cast<std::size_t>(q0)];
                     set_V(p, q, v);
                 }
+            }
             out.tr_A += A(p, p);
         }
+    }
     // αβ / βα cross blocks
     if (nov_a > 0 && nov_b > 0)
     {
         for (int p0 = 0; p0 < nov_a; ++p0)
+        {
             for (int q0 = 0; q0 < nov_b; ++q0)
             {
                 const double v = v_ab[static_cast<std::size_t>(p0) * nov_b_sz + static_cast<std::size_t>(q0)];
                 set_V(p0, nov_a + q0, v);
                 set_V(nov_a + q0, p0, v);
             }
+        }
     }
 
     constexpr double kAmBFloor = 1e-10;
@@ -1021,20 +1104,24 @@ void direct_rpa_uhf(const std::vector<double>& v_aa, const std::vector<double>& 
         auto [s, U] = xt::linalg::eigh(Mm);
         (void)U;
         if (s(0) <= kAmBFloor)
+        {
             throw std::runtime_error("gpw direct_rpa_uhf: (A - B) is not positive definite "
                                      "(lowest eigenvalue = " +
                                      std::to_string(s(0)) + " Ha) — dRPA reduction undefined (no fallback)");
+        }
     }
     const RealMatrix T = sym_power(Mm, 0.5, kAmBFloor, "gpw direct_rpa_uhf");
     const RealMatrix Ti = sym_power(Mm, -0.5, kAmBFloor, "gpw direct_rpa_uhf");
     RealMatrix M = xt::linalg::dot(T, RealMatrix(xt::linalg::dot(Mp, T)));
     for (std::size_t r = 0; r < nov_sz; ++r)
+    {
         for (std::size_t c = r + 1; c < nov_sz; ++c)
         {
             const double v = 0.5 * (M(r, c) + M(c, r));
             M(r, c) = v;
             M(c, r) = v;
         }
+    }
     auto [w2, Z] = xt::linalg::eigh(M);
 
     out.omega.assign(nov_sz, 0.0);
@@ -1044,17 +1131,22 @@ void direct_rpa_uhf(const std::vector<double>& v_aa, const std::vector<double>& 
     for (std::size_t s = 0; s < nov_sz; ++s)
     {
         if (w2(s) < -kOmega2Tol)
+        {
             throw std::runtime_error("gpw direct_rpa_uhf: dRPA omega^2 = " + std::to_string(w2(s)) + " Ha^2 (root " +
                                      std::to_string(s) + ") is negative — imaginary excitation (no fallback)");
+        }
         if (w2(s) <= kOmega2Tol)
+        {
             throw std::runtime_error("gpw direct_rpa_uhf: dRPA omega^2 = " + std::to_string(w2(s)) + " Ha^2 (root " +
                                      std::to_string(s) + ") is numerically zero (no fallback)");
+        }
         const double w = std::sqrt(w2(s));
         out.omega[s] = w;
         sum_om += w;
         for (std::size_t r = 0; r < nov_sz; ++r)
         {
-            double xpy = 0.0, xmy = 0.0;
+            double xpy = 0.0;
+            double xmy = 0.0;
             for (std::size_t c = 0; c < nov_sz; ++c)
             {
                 xpy += T(static_cast<int>(r), static_cast<int>(c)) * Z(static_cast<int>(c), static_cast<int>(s));
@@ -1075,8 +1167,10 @@ std::vector<double> mo_pair_potentials_ov(const UniformGrid& grid, const std::ve
     const long npts = grid.npts();
     if (psi_occ.size() != static_cast<std::size_t>(n_occ) * static_cast<std::size_t>(npts) ||
         psi_virt.size() != static_cast<std::size_t>(n_virt) * static_cast<std::size_t>(npts))
+    {
         throw std::invalid_argument("gpw mo_pair_potentials_ov: MO grid arrays do not match "
                                     "n_occ/n_virt/npts");
+    }
     if (n_occ < 0 || n_virt < 0)
         throw std::invalid_argument("gpw mo_pair_potentials_ov: negative orbital count");
 
@@ -1159,8 +1253,10 @@ void direct_rpa_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<st
     {
         if (static_cast<int>(eps_occ_k[static_cast<std::size_t>(ik)].size()) != n_occ ||
             static_cast<int>(eps_virt_k[static_cast<std::size_t>(ik)].size()) != n_virt)
+        {
             throw std::invalid_argument("gpw direct_rpa_rhf_energy_kpoints: inconsistent n_occ/n_virt "
                                         "across k");
+        }
         const std::size_t need_o = static_cast<std::size_t>(n_occ) * static_cast<std::size_t>(npts);
         const std::size_t need_v = static_cast<std::size_t>(n_virt) * static_cast<std::size_t>(npts);
         if (psi_occ_k[static_cast<std::size_t>(ik)].size() != need_o ||
@@ -1195,7 +1291,9 @@ void direct_rpa_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<st
     // Unique q = wrap(ka − ki) over all ordered pairs.
     std::vector<std::array<double, 3>> q_list;
     auto q_index_of = [&](double qx, double qy, double qz) -> int {
-        const double tx = wrap_frac(qx), ty = wrap_frac(qy), tz = wrap_frac(qz);
+        const double tx = wrap_frac(qx);
+        const double ty = wrap_frac(qy);
+        const double tz = wrap_frac(qz);
         for (std::size_t iq = 0; iq < q_list.size(); ++iq)
         {
             const double dx = wrap_frac(q_list[iq][0] - tx);
@@ -1219,8 +1317,10 @@ void direct_rpa_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<st
     }
     const int nq = static_cast<int>(q_list.size());
     if (nq < 1)
+    {
         throw std::runtime_error("gpw direct_rpa_rhf_energy_kpoints: empty q mesh from k "
                                  "differences");
+    }
 
     for (int iq = 0; iq < nq; ++iq)
     {
@@ -1295,8 +1395,10 @@ void direct_rpa_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<st
                     de[static_cast<std::size_t>(alpha)] =
                         ev[static_cast<std::size_t>(a)] - eo[static_cast<std::size_t>(i)];
                     if (de[static_cast<std::size_t>(alpha)] <= kAmBFloor)
+                    {
                         throw std::runtime_error("gpw direct_rpa_rhf_energy_kpoints: non-positive "
                                                  "Δε at a (q,k,i,a) transition — dRPA (A−B) not PD");
+                    }
                 }
             }
         }
@@ -1363,13 +1465,17 @@ void direct_rpa_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<st
         {
             double lam = w2[static_cast<std::size_t>(s)];
             if (lam < -kOmega2Tol)
+            {
                 throw std::runtime_error("gpw direct_rpa_rhf_energy_kpoints: dRPA omega^2 = " + std::to_string(lam) +
                                          " Ha^2 (q=" + std::to_string(iq) + " root " + std::to_string(s) +
                                          ") is negative — imaginary excitation (no fallback)");
+            }
             if (lam <= kOmega2Tol)
+            {
                 throw std::runtime_error("gpw direct_rpa_rhf_energy_kpoints: dRPA omega^2 = " + std::to_string(lam) +
                                          " Ha^2 (q=" + std::to_string(iq) + " root " + std::to_string(s) +
                                          ") is numerically zero (no fallback)");
+            }
             const double om = std::sqrt(lam);
             omega.push_back(om);
             sum_om += om;
@@ -1377,7 +1483,7 @@ void direct_rpa_rhf_energy_kpoints(const UniformGrid& grid, const std::vector<st
         e_corr += wq * 0.5 * (sum_om - tr_Aq);
         tr_A += wq * tr_Aq;
     }
-    std::sort(omega.begin(), omega.end());
+    std::ranges::sort(omega);
 }
 
 void direct_rpa_uhf_energy_kpoints(
@@ -1408,11 +1514,15 @@ void direct_rpa_uhf_energy_kpoints(
     const int nov_b = n_ob * n_vb;
     const int nov = nov_a + nov_b;
     if (nov < 1)
+    {
         throw std::invalid_argument("gpw direct_rpa_uhf_energy_kpoints: need at least one non-empty "
                                     "spin channel (n_ov_α + n_ov_β >= 1)");
+    }
     if ((n_oa == 0) != (n_va == 0) || (n_ob == 0) != (n_vb == 0))
+    {
         throw std::invalid_argument("gpw direct_rpa_uhf_energy_kpoints: each spin channel must be "
                                     "empty on both occ and virt or neither");
+    }
 
     const long npts = grid.npts();
     const double w_grid = grid.weight();
@@ -1423,8 +1533,10 @@ void direct_rpa_uhf_energy_kpoints(
             static_cast<int>(eps_virt_a_k[static_cast<std::size_t>(ik)].size()) != n_va ||
             static_cast<int>(eps_occ_b_k[static_cast<std::size_t>(ik)].size()) != n_ob ||
             static_cast<int>(eps_virt_b_k[static_cast<std::size_t>(ik)].size()) != n_vb)
+        {
             throw std::invalid_argument("gpw direct_rpa_uhf_energy_kpoints: inconsistent n_occ/n_virt "
                                         "across k");
+        }
         const std::size_t need_oa = static_cast<std::size_t>(n_oa) * static_cast<std::size_t>(npts);
         const std::size_t need_va = static_cast<std::size_t>(n_va) * static_cast<std::size_t>(npts);
         const std::size_t need_ob = static_cast<std::size_t>(n_ob) * static_cast<std::size_t>(npts);
@@ -1455,7 +1567,9 @@ void direct_rpa_uhf_energy_kpoints(
 
     std::vector<std::array<double, 3>> q_list;
     auto q_index_of = [&](double qx, double qy, double qz) -> int {
-        const double tx = wrap_frac(qx), ty = wrap_frac(qy), tz = wrap_frac(qz);
+        const double tx = wrap_frac(qx);
+        const double ty = wrap_frac(qy);
+        const double tz = wrap_frac(qz);
         for (std::size_t iq = 0; iq < q_list.size(); ++iq)
         {
             const double dx = wrap_frac(q_list[iq][0] - tx);
@@ -1479,8 +1593,10 @@ void direct_rpa_uhf_energy_kpoints(
     }
     const int nq = static_cast<int>(q_list.size());
     if (nq < 1)
+    {
         throw std::runtime_error("gpw direct_rpa_uhf_energy_kpoints: empty q mesh from k "
                                  "differences");
+    }
 
     for (int iq = 0; iq < nq; ++iq)
     {
@@ -1542,9 +1658,11 @@ void direct_rpa_uhf_energy_kpoints(
                     de[static_cast<std::size_t>(alpha)] =
                         ev[static_cast<std::size_t>(a)] - eo[static_cast<std::size_t>(i)];
                     if (de[static_cast<std::size_t>(alpha)] <= kAmBFloor)
+                    {
                         throw std::runtime_error("gpw direct_rpa_uhf_energy_kpoints: "
                                                  "non-positive Δε at a (q,k,i,a,σ) transition "
                                                  "— dRPA (A−B) not PD");
+                    }
                 }
             }
         };
@@ -1619,13 +1737,17 @@ void direct_rpa_uhf_energy_kpoints(
         {
             double lam = w2[static_cast<std::size_t>(s)];
             if (lam < -kOmega2Tol)
+            {
                 throw std::runtime_error("gpw direct_rpa_uhf_energy_kpoints: dRPA omega^2 = " + std::to_string(lam) +
                                          " Ha^2 (q=" + std::to_string(iq) + " root " + std::to_string(s) +
                                          ") is negative — imaginary excitation (no fallback)");
+            }
             if (lam <= kOmega2Tol)
+            {
                 throw std::runtime_error("gpw direct_rpa_uhf_energy_kpoints: dRPA omega^2 = " + std::to_string(lam) +
                                          " Ha^2 (q=" + std::to_string(iq) + " root " + std::to_string(s) +
                                          ") is numerically zero (no fallback)");
+            }
             const double om = std::sqrt(lam);
             omega.push_back(om);
             sum_om += om;
@@ -1633,7 +1755,7 @@ void direct_rpa_uhf_energy_kpoints(
         e_corr += wq * 0.5 * (sum_om - tr_Aq);
         tr_A += wq * tr_Aq;
     }
-    std::sort(omega.begin(), omega.end());
+    std::ranges::sort(omega);
 }
 
 namespace
@@ -1729,7 +1851,7 @@ void spectral_g0w0_rhf_kpoints(const UniformGrid& grid, const std::vector<std::v
     constexpr double kAmBFloor = 1e-10;
     constexpr double kOmega2Tol = 1e-10;
     constexpr double kQTol = 1e-10;
-    const double sqrt2 = std::sqrt(2.0);
+    const double sqrt2 = std::numbers::sqrt2;
     // Equal-mesh spectral weight: each q contributes 1/N_k (N_k=1 → 1).
     const double w_q_se = 1.0 / static_cast<double>(nk);
 
@@ -1747,7 +1869,9 @@ void spectral_g0w0_rhf_kpoints(const UniformGrid& grid, const std::vector<std::v
     // ── Unique q = wrap(ka − ki) ──────────────────────────────────────
     std::vector<std::array<double, 3>> q_list;
     auto q_index_of = [&](double qx, double qy, double qz) -> int {
-        const double tx = wrap_frac(qx), ty = wrap_frac(qy), tz = wrap_frac(qz);
+        const double tx = wrap_frac(qx);
+        const double ty = wrap_frac(qy);
+        const double tz = wrap_frac(qz);
         for (std::size_t iq = 0; iq < q_list.size(); ++iq)
         {
             const double dx = wrap_frac(q_list[iq][0] - tx);
@@ -1835,9 +1959,11 @@ void spectral_g0w0_rhf_kpoints(const UniformGrid& grid, const std::vector<std::v
                     de[static_cast<std::size_t>(alpha)] =
                         eps_v[static_cast<std::size_t>(n_occ + a)] - eps_o[static_cast<std::size_t>(i)];
                     if (de[static_cast<std::size_t>(alpha)] <= kAmBFloor)
+                    {
                         throw std::runtime_error("gpw spectral_g0w0_rhf_kpoints: non-positive "
                                                  "Δε at a (q,k,i,a) transition — dRPA (A−B) not "
                                                  "PD");
+                    }
                 }
             }
         }
@@ -1903,13 +2029,17 @@ void spectral_g0w0_rhf_kpoints(const UniformGrid& grid, const std::vector<std::v
         {
             double lam = w2[static_cast<std::size_t>(s)];
             if (lam < -kOmega2Tol)
+            {
                 throw std::runtime_error("gpw spectral_g0w0_rhf_kpoints: dRPA omega^2 = " + std::to_string(lam) +
                                          " Ha^2 (q=" + std::to_string(iq) + " root " + std::to_string(s) +
                                          ") is negative — imaginary excitation (no fallback)");
+            }
             if (lam <= kOmega2Tol)
+            {
                 throw std::runtime_error("gpw spectral_g0w0_rhf_kpoints: dRPA omega^2 = " + std::to_string(lam) +
                                          " Ha^2 (q=" + std::to_string(iq) + " root " + std::to_string(s) +
                                          ") is numerically zero (no fallback)");
+            }
             const double om = std::sqrt(lam);
             Om[static_cast<std::size_t>(s)] = om;
             const double inv_sqrt_om = 1.0 / std::sqrt(om);
@@ -1925,7 +2055,7 @@ void spectral_g0w0_rhf_kpoints(const UniformGrid& grid, const std::vector<std::v
         std::vector<Cplx> Ws(static_cast<std::size_t>(npts));
         for (int s = 0; s < n_block; ++s)
         {
-            std::fill(Ws.begin(), Ws.end(), Cplx{0.0, 0.0});
+            std::ranges::fill(Ws, Cplx{0.0, 0.0});
             for (int alpha = 0; alpha < n_block; ++alpha)
             {
                 const Cplx z = sqrt2 * Xpy[static_cast<std::size_t>(s) * static_cast<std::size_t>(n_block) +
@@ -2056,13 +2186,17 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::v
         static_cast<int>(k_frac.size()) != nk)
         throw std::invalid_argument("gpw spectral_g0w0_uhf_kpoints: per-k array length mismatch");
     if (n_oa < 1 || n_va < 1)
+    {
         throw std::invalid_argument("gpw spectral_g0w0_uhf_kpoints: need n_oa>=1 and n_va>=1 "
                                     "(α primary report)");
+    }
     if (n_ob < 0 || n_vb < 0)
         throw std::invalid_argument("gpw spectral_g0w0_uhf_kpoints: negative β orbital counts");
     if ((n_ob == 0) != (n_vb == 0))
+    {
         throw std::invalid_argument("gpw spectral_g0w0_uhf_kpoints: β channel must be empty on both "
                                     "occ and virt or neither");
+    }
 
     const long npts = grid.npts();
     const double w_grid = grid.weight();
@@ -2094,8 +2228,10 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::v
         if (n_ob > 0)
         {
             if (static_cast<int>(eps_b_k[static_cast<std::size_t>(ik)].size()) != n_mo_b)
+            {
                 throw std::invalid_argument("gpw spectral_g0w0_uhf_kpoints: inconsistent n_mo_b "
                                             "across k");
+            }
             if (psi_mo_b_k[static_cast<std::size_t>(ik)].size() != need_b)
                 throw std::invalid_argument("gpw spectral_g0w0_uhf_kpoints: β MO grid size mismatch");
         }
@@ -2126,7 +2262,9 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::v
     // ── Unique q = wrap(ka − ki) ──────────────────────────────────────
     std::vector<std::array<double, 3>> q_list;
     auto q_index_of = [&](double qx, double qy, double qz) -> int {
-        const double tx = wrap_frac(qx), ty = wrap_frac(qy), tz = wrap_frac(qz);
+        const double tx = wrap_frac(qx);
+        const double ty = wrap_frac(qy);
+        const double tz = wrap_frac(qz);
         for (std::size_t iq = 0; iq < q_list.size(); ++iq)
         {
             const double dx = wrap_frac(q_list[iq][0] - tx);
@@ -2210,9 +2348,11 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::v
                     de[static_cast<std::size_t>(alpha)] =
                         eps_v[static_cast<std::size_t>(n_o + a)] - eps_o[static_cast<std::size_t>(i)];
                     if (de[static_cast<std::size_t>(alpha)] <= kAmBFloor)
+                    {
                         throw std::runtime_error("gpw spectral_g0w0_uhf_kpoints: non-positive "
                                                  "Δε at a (q,k,i,a,σ) transition — dRPA (A−B) not "
                                                  "PD");
+                    }
                 }
             }
         };
@@ -2285,13 +2425,17 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::v
         {
             double lam = w2[static_cast<std::size_t>(s)];
             if (lam < -kOmega2Tol)
+            {
                 throw std::runtime_error("gpw spectral_g0w0_uhf_kpoints: dRPA omega^2 = " + std::to_string(lam) +
                                          " Ha^2 (q=" + std::to_string(iq) + " root " + std::to_string(s) +
                                          ") is negative — imaginary excitation (no fallback)");
+            }
             if (lam <= kOmega2Tol)
+            {
                 throw std::runtime_error("gpw spectral_g0w0_uhf_kpoints: dRPA omega^2 = " + std::to_string(lam) +
                                          " Ha^2 (q=" + std::to_string(iq) + " root " + std::to_string(s) +
                                          ") is numerically zero (no fallback)");
+            }
             const double om = std::sqrt(lam);
             Om[static_cast<std::size_t>(s)] = om;
             const double inv_sqrt_om = 1.0 / std::sqrt(om);
@@ -2307,7 +2451,7 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid, const std::vector<std::v
         std::vector<Cplx> Ws(static_cast<std::size_t>(npts));
         for (int s = 0; s < n_block; ++s)
         {
-            std::fill(Ws.begin(), Ws.end(), Cplx{0.0, 0.0});
+            std::ranges::fill(Ws, Cplx{0.0, 0.0});
             for (int alpha = 0; alpha < n_block; ++alpha)
             {
                 const Cplx z = Xpy[static_cast<std::size_t>(s) * static_cast<std::size_t>(n_block) +

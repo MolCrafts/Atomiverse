@@ -46,7 +46,9 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize)
     // bin counts → prefix → scatter order[new_pos] = old_index
     std::vector<int> counts(static_cast<std::size_t>(nbin), 0);
     auto bin_of = [&](int i) -> int {
-        double px = x[i], py = y[i], pz = z[i];
+        double px = x[i];
+        double py = y[i];
+        double pz = z[i];
         f.box.wrap_into(px, py, pz, /*image=*/nullptr); // bin of a copy
         px -= lower[0];
         py -= lower[1];
@@ -54,12 +56,9 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize)
         int ix = static_cast<int>(px * inv_dx);
         int iy = static_cast<int>(py * inv_dy);
         int iz = static_cast<int>(pz * inv_dz);
-        if (ix < 0)
-            ix = 0;
-        if (iy < 0)
-            iy = 0;
-        if (iz < 0)
-            iz = 0;
+        ix = std::max(ix, 0);
+        iy = std::max(iy, 0);
+        iz = std::max(iz, 0);
         if (ix >= nx)
             ix = nx - 1;
         if (iy >= ny)
@@ -126,9 +125,13 @@ bool sort_owned_atoms(Frame& f, int n_local, double binsize)
     const int cap = f.capacity();
     int scratch = -1;
     if (cap > f.n_total())
+    {
         scratch = f.n_total(); // unused capacity past ghosts
+    }
     else if (cap > n_local && f.nghost() == 0)
+    {
         scratch = n_local;
+    }
     else
     {
         // Grow by 1 for a scratch row (rare — usually capacity has headroom).

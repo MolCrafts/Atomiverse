@@ -12,8 +12,10 @@ FixWallMorse::FixWallMorse(int axis, int side, double wall_pos, double epsilon, 
         throw std::invalid_argument("Morse wall requires axis 0..2, side -1 or +1 and a finite plane");
     if (!(epsilon > 0 && alpha > 0 && cutoff > 0 && r0 >= 0) || !std::isfinite(epsilon) || !std::isfinite(alpha) ||
         !std::isfinite(cutoff) || !std::isfinite(r0))
+    {
         throw std::invalid_argument("Morse wall requires positive finite epsilon, alpha and cutoff and "
                                     "nonnegative finite r0");
+    }
     wall_.offset = wall_.evaluate(cutoff).energy;
 }
 FixWallMorse::Face::Point FixWallMorse::Face::evaluate(double d) const

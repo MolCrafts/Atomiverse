@@ -22,7 +22,9 @@ std::vector<double> ratios(int copies)
     std::vector<int> Z;
     std::vector<std::array<double, 3>> pos;
     for (int x = 0; x < copies; ++x)
+    {
         for (int y = 0; y < copies; ++y)
+        {
             for (int z = 0; z < copies; ++z)
             {
                 const double shift[3] = {x * cell[0], y * cell[1], z * cell[2]};
@@ -32,6 +34,8 @@ std::vector<double> ratios(int copies)
                 Z.push_back(8);
                 pos.push_back({shift[0] + 2.2, shift[1] + 2.9, shift[2] + 2.5});
             }
+        }
+    }
     std::vector<double> rho(static_cast<std::size_t>(grid.npts()));
     for (long g = 0; g < grid.npts(); ++g)
     {
@@ -46,7 +50,8 @@ std::vector<double> ratios(int copies)
 
 TEST(HirshfeldVolumes, SmallCellAgreesWithItsSupercell)
 {
-    const auto one = ratios(1), eight = ratios(2);
+    const auto one = ratios(1);
+    const auto eight = ratios(2);
     for (std::size_t a = 0; a < eight.size(); ++a)
         EXPECT_NEAR(eight[a], one[a % 2], 1e-11 * one[a % 2]);
 }

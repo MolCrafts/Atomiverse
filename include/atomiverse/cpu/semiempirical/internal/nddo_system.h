@@ -65,8 +65,8 @@ double am1_core_charge(int z) noexcept;
 /// Inline: every Fock, density and force contraction indexes through it.
 inline std::size_t packed_index(int i, int j) noexcept
 {
-    const std::size_t hi = static_cast<std::size_t>(i < j ? j : i);
-    const std::size_t lo = static_cast<std::size_t>(i < j ? i : j);
+    const auto hi = static_cast<std::size_t>(i < j ? j : i);
+    const auto lo = static_cast<std::size_t>(i < j ? i : j);
     return hi * (hi + 1) / 2 + lo;
 }
 

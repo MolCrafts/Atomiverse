@@ -104,11 +104,15 @@ class HueckelGuess
     static double vsip(int Z, int l)
     {
         if (Z < 1 || Z > kVsipMaxZ)
+        {
             throw std::invalid_argument("HueckelGuess: no VSIP tabulated for element Z=" + std::to_string(Z) +
                                         " (supported: 1.." + std::to_string(kVsipMaxZ) + ")");
+        }
         if (l < 0 || l > 2)
+        {
             throw std::invalid_argument("HueckelGuess: no VSIP tabulated for shell type l=" + std::to_string(l) +
                                         " (supported: s, p, d)");
+        }
         return kVsipHartree[Z - 1][l];
     }
 

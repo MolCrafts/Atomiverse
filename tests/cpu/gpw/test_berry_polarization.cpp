@@ -31,7 +31,7 @@ ATV::cpu::Frame si_frame()
     atoms.span(ATV::kAtom_x)[0] = 0.0;
     atoms.span(ATV::kAtom_y)[0] = 0.0;
     atoms.span(ATV::kAtom_z)[0] = 0.0;
-    atoms.box = ATV::cpu::Box::orthorhombic(a / std::sqrt(2.0) * b2a, a / std::sqrt(2.0) * b2a, a * b2a);
+    atoms.box = ATV::cpu::Box::orthorhombic(a / std::numbers::sqrt2 * b2a, a / std::numbers::sqrt2 * b2a, a * b2a);
     return atoms;
 }
 

@@ -174,9 +174,13 @@ TEST(Frame, ConvertHandlesThermostatEnergyAndKmcMeta)
     auto f = physical_frame();
     auto put = [&f]<class T>(const MetaKey<T>& key, T value) {
         if (f.meta.contains(key.key))
+        {
             f.meta.set(key, value);
+        }
         else
+        {
             f.meta.insert(key, value);
+        }
     };
     put(kThermostatEnergy, 23.060547830619);
     // The KMC clock stays in ps, whatever the run's time unit.

@@ -43,7 +43,7 @@ using namespace ATV;
 namespace
 {
 
-using DomainDecomposition = cpu::md::mpi::DomainDecomposition;
+using cpu::md::mpi::DomainDecomposition;
 
 // ── Lattice-image oracle ─────────────────────────────────────────────────
 
@@ -56,7 +56,9 @@ cpu::Frame lattice(int side)
     f.box = cpu::Box::cubic(side * 1.9);
     int i = 0;
     for (int x = 0; x < side; ++x)
+    {
         for (int y = 0; y < side; ++y)
+        {
             for (int z = 0; z < side; ++z, ++i)
             {
                 const double jitter = 0.07 * std::sin(7.0 * i + 1);
@@ -65,6 +67,8 @@ cpu::Frame lattice(int side)
                 f.span(kAtom_z)[i] = (z + .5) * 1.9 + .5 * jitter;
                 f.span(kAtom_tag)[i] = i + 1;
             }
+        }
+    }
     return f;
 }
 
@@ -108,9 +112,13 @@ std::set<Key> oracle(const cpu::Frame& f, double reach)
     for (int d = 0; d < 3; ++d)
         bounds[d] = static_cast<int>(std::ceil(reach / f.box.face_height(d))) + 1;
     for (int i = 0; i < f.nlocal(); ++i)
+    {
         for (int j = 0; j < f.nlocal(); ++j)
+        {
             for (int x = -bounds[0]; x <= bounds[0]; ++x)
+            {
                 for (int y = -bounds[1]; y <= bounds[1]; ++y)
+                {
                     for (int z = -bounds[2]; z <= bounds[2]; ++z)
                     {
                         if (i == j && x == 0 && y == 0 && z == 0)
@@ -120,6 +128,10 @@ std::set<Key> oracle(const cpu::Frame& f, double reach)
                         if ((position(f, i) - position(f, j) - shift).norm_squared() < reach * reach)
                             keys.emplace(i, j, x, y, z);
                     }
+                }
+            }
+        }
+    }
     return keys;
 }
 
@@ -232,7 +244,9 @@ void expect_enumerator_matches_oracle(Enumerator which)
 /// inside a serialized nested parallel region.
 void expect_enumerator_matches_oracle_under_any_team(Enumerator which)
 {
-    const int saved = omp_get_max_threads(), dynamic = omp_get_dynamic(), levels = omp_get_max_active_levels();
+    const int saved = omp_get_max_threads();
+    const int dynamic = omp_get_dynamic();
+    const int levels = omp_get_max_active_levels();
     omp_set_dynamic(0);
     for (int side : {2, 6})
     {
@@ -548,7 +562,9 @@ TEST(CellList, GridStaleTracksCapturedGhostShellWidth)
 TEST(CellList, BuildFullFindsTiltedBoundaryPairInTriclinicCell)
 {
     auto frame = tilted_boundary_pair();
-    double dx = -3.84, dy = -9.6, dz = 0.0;
+    double dx = -3.84;
+    double dy = -9.6;
+    double dz = 0.0;
     frame.box.min_image(dx, dy, dz);
     ASSERT_LT(dx * dx + dy * dy + dz * dz, 0.8 * 0.8);
     test::PeriodicNeighborFixture fixture(frame, 1.0);
@@ -600,7 +616,7 @@ TEST(CellList, BuildFullKeepsSkinBandImagesOfOneAtom)
     for (int k = 0; k < full.numneigh[0]; ++k)
     {
         const int j = full.neighbors[full.firstneigh[0] + k];
-        inside += (position(f, 0) - position(f, j)).norm() < 3.77118;
+        inside += static_cast<int>((position(f, 0) - position(f, j)).norm() < 3.77118);
     }
     EXPECT_EQ(inside, 1);
 }
@@ -641,7 +657,8 @@ TEST(CellList, RefreshFullRestrictsCentresButKeepsNeighborRows)
 {
     ImageScenario s(lattice(2), 2.6, .4, 3.0);
     auto& f = s.frame;
-    cpu::md::PairList full, one;
+    cpu::md::PairList full;
+    cpu::md::PairList one;
     s.cells.refresh_full(f, f.n_total(), full);
     s.cells.refresh_full(f, f.n_total(), one, 1);
     EXPECT_EQ(one.inum, 1);
@@ -746,8 +763,11 @@ TEST(CellList, RefreshHalfOwnsPartitionBoundaryPairOnce)
         omp_set_num_threads(threads);
 #endif
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (int ranks : {2, 3, 4})
+            {
                 for (bool reverse_tags : {false, true})
+                {
                     for (bool periodic : {false, true})
                     {
                         const double plane = periodic ? 0.0 : 40.0 / ranks;
@@ -779,14 +799,18 @@ TEST(CellList, RefreshHalfOwnsPartitionBoundaryPairOnce)
                                 }
                                 std::vector<int> rows;
                                 for (int j = 0; j < 2; ++j)
+                                {
                                     if (pos[j] >= 40.0 * dd.sublo[axis] && pos[j] < 40.0 * dd.subhi[axis])
                                         rows.push_back(j);
+                                }
                                 const int owned = static_cast<int>(rows.size());
                                 if (owned == 0)
                                     continue;
                                 for (int j = 0; j < 2; ++j)
+                                {
                                     if (!(pos[j] >= 40.0 * dd.sublo[axis] && pos[j] < 40.0 * dd.subhi[axis]))
                                         rows.push_back(j);
+                                }
                                 cpu::Frame frame(2);
                                 frame.box = cpu::Box::cubic(40.0);
                                 for (int row = 0; row < 2; ++row)
@@ -811,6 +835,9 @@ TEST(CellList, RefreshHalfOwnsPartitionBoundaryPairOnce)
                             EXPECT_EQ(pairs, 1);
                         }
                     }
+                }
+            }
+        }
     }
 #ifdef _OPENMP
     omp_set_num_threads(saved_threads);

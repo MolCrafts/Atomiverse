@@ -176,9 +176,13 @@ NddoMethod::~NddoMethod()
     // The plan contains references into workspace_: release every lifecycle
     // while those objects are still alive, as in the persistent DFTB2 driver.
     if (attached_runtime_)
+    {
         destroy_on(*attached_runtime_);
+    }
     else
+    {
         this->shutdown();
+    }
 }
 
 ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu::Frame& frame)
@@ -233,7 +237,8 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     // a Runtime for one evaluation; standalone entry owns only this pass.
     cpu::Runtime* host = nested_active_ ? host_runtime_ : nullptr;
     cpu::Frame loop_frame;
-    bool standalone = false, temporary_plan = false;
+    bool standalone = false;
+    bool temporary_plan = false;
     auto release = [&] {
         if (temporary_plan)
         {
@@ -265,8 +270,10 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
         release();
         solver.result().converged = this->converged();
         if (!solver.result().converged)
+        {
             throw std::runtime_error(
                 nonconvergence_message(solver, iterations_, work.density_residual, work.energy_residual));
+        }
         const auto& result = solver.result();
         energy_ = result.total_energy_ev;
         heat_of_formation_ =
@@ -338,10 +345,10 @@ void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_req
         AccReal* __restrict fz = frame.span(kAtom_fz);
         for (int i = 0; i < n; ++i)
         {
-            const std::size_t base = static_cast<std::size_t>(3 * i);
-            const AccReal fxi = static_cast<AccReal>(fr.forces_ev_a[base + 0]);
-            const AccReal fyi = static_cast<AccReal>(fr.forces_ev_a[base + 1]);
-            const AccReal fzi = static_cast<AccReal>(fr.forces_ev_a[base + 2]);
+            const auto base = static_cast<std::size_t>(3 * i);
+            const auto fxi = static_cast<AccReal>(fr.forces_ev_a[base + 0]);
+            const auto fyi = static_cast<AccReal>(fr.forces_ev_a[base + 1]);
+            const auto fzi = static_cast<AccReal>(fr.forces_ev_a[base + 2]);
             if (accumulate)
             {
                 fx[i] += fxi;

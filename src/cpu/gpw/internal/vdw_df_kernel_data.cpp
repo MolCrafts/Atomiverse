@@ -55217,7 +55217,7 @@ const std::size_t kSplineZ_len = 5694;
 std::vector<float> inflate_f32(const unsigned char* z, std::size_t zlen, std::size_t nfloat)
 {
     std::vector<float> out(nfloat);
-    uLongf dest = static_cast<uLongf>(nfloat * sizeof(float));
+    auto dest = static_cast<uLongf>(nfloat * sizeof(float));
     const int rc = uncompress(reinterpret_cast<Bytef*>(out.data()), &dest,
                               const_cast<Bytef*>(reinterpret_cast<const Bytef*>(z)), static_cast<uLong>(zlen));
     if (rc != Z_OK || dest != nfloat * sizeof(float))

@@ -21,8 +21,10 @@ PairGaussianCoul::PairGaussianCoul(double cutoff, std::vector<double> eta_by_typ
     if (!(cutoff > 0.0))
         throw std::invalid_argument("PairGaussianCoul: cutoff must be > 0 [Å]");
     for (double eta : eta_by_type_)
+    {
         if (!std::isfinite(eta))
             throw std::invalid_argument("PairGaussianCoul: Gaussian widths must be finite [Å^-1]");
+    }
     cutoff_sq_ = cutoff * cutoff;
 }
 
@@ -80,7 +82,7 @@ void PairGaussianCoul::compute(const LaunchContext& ctx)
     {
         for (int i = 0; i < f.nlocal(); ++i)
         {
-            const double qi = static_cast<double>(q[i]);
+            const auto qi = static_cast<double>(q[i]);
             const double ei = eta_of(static_cast<int>(type[i]));
             if (GaussianChargeKernel::is_gaussian(ei))
                 energy += GaussianChargeKernel::self_energy(K, qi, ei);

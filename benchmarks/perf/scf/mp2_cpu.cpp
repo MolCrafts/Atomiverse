@@ -50,6 +50,7 @@ ATV_PERF_CASE(s, {"scf.mp2-cpu",
     const int calls = s.repeats();
     std::vector<cpu::Frame> frames(static_cast<std::size_t>(calls), prototype);
     std::vector<std::unique_ptr<CpuMp2>> methods;
+    methods.reserve((cold ? calls : 1));
     for (int k = 0; k < (cold ? calls : 1); ++k)
         methods.push_back(std::make_unique<CpuMp2>());
     s.warmup([&] {

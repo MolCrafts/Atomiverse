@@ -65,12 +65,16 @@ TEST(DensityBuilder, FinishReturnsUnmixedResidualAndMixesLinearly)
         builder.begin(ws);
         // An analytic real Fourier field, independent of the FFT extractor.
         for (int z = 0; z < 4; ++z)
+        {
             for (int y = 0; y < 4; ++y)
+            {
                 for (int x = 0; x < 8; ++x)
                 {
                     const double phase = 2 * M_PI * x / 8;
                     builder.accumulation()[x + 8 * (y + 4 * z)] = 1 + .6 * std::cos(phase) - .4 * std::sin(phase);
                 }
+            }
+        }
         EXPECT_NEAR(builder.finish(ws), std::sqrt(2 * (.28 * .28 + .2 * .2)), 1e-14);
         for (int g = 0; g < 3; ++g)
         {
@@ -115,8 +119,10 @@ TEST(DensityBuilder, MixSpinRejectsShapeMismatchWithoutChangingState)
         const xt::xarray<Complex> wrong = {1., 0.};
         EXPECT_THROW(builder.mix_spin(ws, alpha, wrong), std::invalid_argument);
         for (int spin = 0; spin < 2; ++spin)
+        {
             for (int g = 0; g < 3; ++g)
                 EXPECT_EQ(ws.rho_spin_G[spin][g], before[spin][g]);
+        }
         EXPECT_EQ(ws.pulay_res.size(), history_size);
         EXPECT_EQ(ws.pulay_rho.size(), history_size);
     }
@@ -140,6 +146,7 @@ TEST(DensityBuilder, MixSpinPulayHandlesStiffLinearMapsAndSingularHistory)
     // exercise dependent and zero residual histories without losing charge.
     // These are fixed sequences of method calls, with no SCF or stop rule.
     for (const AccReal amplitude : {static_cast<AccReal>(.01), static_cast<AccReal>(1e-12)})
+    {
         for (const AccReal slope : {static_cast<AccReal>(-3), static_cast<AccReal>(-100)})
         {
             seed_spin_density(ws, amplitude);
@@ -162,9 +169,12 @@ TEST(DensityBuilder, MixSpinPulayHandlesStiffLinearMapsAndSingularHistory)
                 EXPECT_EQ(ws.mix_beta, AccReal(.7));
             }
             for (int spin = 0; spin < 2; ++spin)
+            {
                 for (int g = 1; g < 3; ++g)
                     EXPECT_LT(std::abs(ws.rho_spin_G[spin][g]), amplitude * 1e-8);
+            }
         }
+    }
 }
 
 TEST(DensityBuilder, ResetDiscardsHistorySoNextMixIsLinear)
@@ -244,7 +254,9 @@ TEST(DensityBuilder, ExtractPreservesSignedFourierModesAcrossBandGrids)
     modes.h = {0, 1};
     modes.k = modes.l = {0, 0};
     modes.g.resize(2);
-    PWWorkspace full, compact, unused;
+    PWWorkspace full;
+    PWWorkspace compact;
+    PWWorkspace unused;
     full.bind({modes});
     full.nspin = 2;
     full.omega = 5;

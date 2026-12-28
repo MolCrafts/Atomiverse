@@ -61,9 +61,13 @@ void PimXlDipole::launch(const LaunchContext& ctx)
         const auto& aux = xl_.aux(); // n×3
         guess.resize(static_cast<std::size_t>(3 * n));
         for (long i = 0; i < n; ++i)
+        {
             for (long c = 0; c < 3; ++c)
+            {
                 guess[static_cast<std::size_t>(3 * i + c)] =
                     aux(static_cast<std::size_t>(i), static_cast<std::size_t>(c));
+            }
+        }
         pim_.mu_guess = guess;
         last_warm_ = true;
     }
@@ -78,8 +82,10 @@ void PimXlDipole::launch(const LaunchContext& ctx)
     const std::vector<double>& mu = pim_.last_mu();
     linalg::RealMatrix d = linalg::RealMatrix::from_shape({static_cast<std::size_t>(n), std::size_t{3}});
     for (long i = 0; i < n; ++i)
+    {
         for (long c = 0; c < 3; ++c)
             d(static_cast<std::size_t>(i), static_cast<std::size_t>(c)) = mu[static_cast<std::size_t>(3 * i + c)];
+    }
 
     if (last_warm_)
     {

@@ -100,9 +100,11 @@ class SlaterDeterminant
         check_channel_("alpha", alpha_, n_alpha_);
         check_channel_("beta", beta_, n_beta_);
         if (alpha_.C.shape()[0] != beta_.C.shape()[0])
+        {
             throw std::invalid_argument(
                 "SlaterDeterminant: alpha/beta AO row mismatch: " + std::to_string(alpha_.C.shape()[0]) +
                 " != " + std::to_string(beta_.C.shape()[0]));
+        }
     }
 
     /// @brief Generalized (GHF) constructor: one channel of two-component
@@ -124,9 +126,11 @@ class SlaterDeterminant
         (void)tag;
         check_channel_("spinor", alpha_, n_alpha_);
         if (alpha_.C.shape()[0] % 2 != 0)
+        {
             throw std::invalid_argument("SlaterDeterminant: generalized (spinor) C has " +
                                         std::to_string(alpha_.C.shape()[0]) +
                                         " rows — must be even (2n: stacked alpha/beta components)");
+        }
     }
 
     /// @brief Whether this is a restricted (single spatial channel)
@@ -163,9 +167,11 @@ class SlaterDeterminant
     [[nodiscard]] int n_electrons(Spin s) const
     {
         if (generalized_)
+        {
             throw std::invalid_argument("SlaterDeterminant::n_electrons(Spin): the generalized "
                                         "(spinor) form has no sharp per-spin electron count — use "
                                         "n_electrons_total()");
+        }
         return (s == Spin::beta) ? n_beta_ : n_alpha_;
     }
 
@@ -209,9 +215,11 @@ class SlaterDeterminant
     [[nodiscard]] RealMatrix density() const
     {
         if (!generalized_)
+        {
             throw std::invalid_argument("SlaterDeterminant::density(): the 2n x 2n spinor density "
                                         "is defined for the generalized form only — use "
                                         "density(Spin) or density_total()");
+        }
         return density_of_(alpha_);
     }
 
@@ -225,8 +233,10 @@ class SlaterDeterminant
     [[nodiscard]] RealMatrix spin_block(Spin bra, Spin ket) const
     {
         if (!generalized_)
+        {
             throw std::invalid_argument("SlaterDeterminant::spin_block: spin blocks are defined for "
                                         "the generalized (spinor) form only");
+        }
         const RealMatrix P = density_of_(alpha_);
         const std::size_t n = P.shape()[0] / 2;
         const std::size_t r = (bra == Spin::beta) ? n : 0;
@@ -265,9 +275,11 @@ class SlaterDeterminant
     {
         const RealMatrix P = density_total();
         if (O.shape()[0] != P.shape()[0] || O.shape()[1] != P.shape()[1])
+        {
             throw std::invalid_argument("SlaterDeterminant::expect: operator shape (" + std::to_string(O.shape()[0]) +
                                         "x" + std::to_string(O.shape()[1]) + ") != AO dimension (" +
                                         std::to_string(P.shape()[0]) + ")");
+        }
         const RealMatrix PO = xt::linalg::dot(P, O);
         double tr = 0.0;
         for (std::size_t i = 0; i < PO.shape()[0]; ++i)
@@ -284,8 +296,10 @@ class SlaterDeterminant
     {
         const Channel& ch = channel_(s);
         if (i < 0 || i >= static_cast<int>(ch.epsilon.size()))
+        {
             throw std::out_of_range("SlaterDeterminant::orbital_energy: index " + std::to_string(i) +
                                     " out of range [0, " + std::to_string(ch.epsilon.size()) + ")");
+        }
         return ch.epsilon(i);
     }
 
@@ -386,10 +400,12 @@ class SlaterDeterminant
         {
             const std::size_t two_n = alpha_.C.shape()[0];
             if (S.shape()[0] * 2 != two_n || S.shape()[1] * 2 != two_n)
+            {
                 throw std::invalid_argument("SlaterDeterminant::validate: AO overlap is " +
                                             std::to_string(S.shape()[0]) + "x" + std::to_string(S.shape()[1]) +
                                             " but the spinor dimension is " + std::to_string(two_n) +
                                             " (expected 2n x N_mo C)");
+            }
             const std::size_t n = two_n / 2;
             RealMatrix S_spinor = xt::zeros<double>({two_n, two_n});
             xt::view(S_spinor, xt::range(0, n), xt::range(0, n)) = S;
@@ -427,26 +443,32 @@ class SlaterDeterminant
     {
         const std::size_t n_mo = ch.C.shape().size() == 2 ? ch.C.shape()[1] : 0;
         if (ch.C.shape().size() != 2 || ch.epsilon.size() != n_mo || ch.occupation.size() != n_mo)
+        {
             throw std::invalid_argument(
                 std::string("SlaterDeterminant: channel ") + name + " dimension mismatch: C is " +
                 (ch.C.shape().size() == 2 ? std::to_string(ch.C.shape()[0]) + "x" + std::to_string(ch.C.shape()[1])
                                           : std::string("not a matrix")) +
                 ", epsilon size " + std::to_string(ch.epsilon.size()) + ", occupation size " +
                 std::to_string(ch.occupation.size()));
+        }
         double sum = 0.0;
         for (std::size_t i = 0; i < n_mo; ++i)
         {
             const double f = ch.occupation(i);
             if (!std::isfinite(f) || f < 0.0 || f > 1.0)
+            {
                 throw std::invalid_argument(std::string("SlaterDeterminant: channel ") + name + " occupation f[" +
                                             std::to_string(i) + "] = " + std::to_string(f) + " outside [0, 1]");
+            }
             sum += f;
         }
         const double dev = std::abs(sum - static_cast<double>(n_el));
         if (dev > 1e-12 * std::max(1.0, static_cast<double>(n_el)))
+        {
             throw std::invalid_argument(std::string("SlaterDeterminant: channel ") + name + " occupation sum " +
                                         std::to_string(sum) + " != electron count " + std::to_string(n_el) +
                                         " (deviation " + std::to_string(dev) + ")");
+        }
     }
 
     void promote_(Spin s, int from, int to)
@@ -454,15 +476,19 @@ class SlaterDeterminant
         Channel& ch = channel_(s);
         const int n_mo = static_cast<int>(ch.occupation.size());
         if (from < 0 || from >= n_mo || to < 0 || to >= n_mo)
+        {
             throw std::invalid_argument("SlaterDeterminant::with_occupation: index out of range "
                                         "(from=" +
                                         std::to_string(from) + ", to=" + std::to_string(to) +
                                         ", n_mo=" + std::to_string(n_mo) + ")");
+        }
         if (ch.occupation(from) != 1.0 || ch.occupation(to) != 0.0)
+        {
             throw std::invalid_argument("SlaterDeterminant::with_occupation: requires f[from] = 1 "
                                         "and f[to] = 0 (got f[" +
                                         std::to_string(from) + "] = " + std::to_string(ch.occupation(from)) + ", f[" +
                                         std::to_string(to) + "] = " + std::to_string(ch.occupation(to)) + ")");
+        }
         ch.occupation(from) = 0.0;
         ch.occupation(to) = 1.0;
         const bool single_channel = restricted_ || generalized_;
@@ -482,9 +508,11 @@ class SlaterDeterminant
         for (std::size_t i = 0; i < ch.occupation.size(); ++i)
             expected += ch.occupation(i);
         if (std::abs(tr - expected) > tol)
+        {
             throw std::runtime_error(std::string("SlaterDeterminant::validate: channel ") + name +
                                      " Tr(PS) = " + std::to_string(tr) + " != sum(f) = " + std::to_string(expected) +
                                      " (deviation " + std::to_string(std::abs(tr - expected)) + ")");
+        }
         bool integer_occ = true;
         for (std::size_t i = 0; i < ch.occupation.size(); ++i)
         {
@@ -500,12 +528,16 @@ class SlaterDeterminant
         const RealMatrix PSP = xt::linalg::dot(PS, P);
         double max_dev = 0.0;
         for (std::size_t i = 0; i < P.shape()[0]; ++i)
+        {
             for (std::size_t j = 0; j < P.shape()[1]; ++j)
                 max_dev = std::max(max_dev, std::abs(PSP(i, j) - P(i, j)));
+        }
         if (max_dev > tol)
+        {
             throw std::runtime_error(std::string("SlaterDeterminant::validate: channel ") + name +
                                      " idempotency |PSP - P|_max = " + std::to_string(max_dev) +
                                      " > tol = " + std::to_string(tol));
+        }
     }
 
     Channel alpha_;                 ///< Alpha channel (the only channel when restricted).

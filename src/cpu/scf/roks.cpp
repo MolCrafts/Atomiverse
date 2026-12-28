@@ -31,10 +31,12 @@ ROKS::ROKS(BasisSet basis_in, int na, int nb, xc::XCType xc_in, int charge_in)
 void ROKS::resolve_occupation(int /*n_electrons*/)
 {
     if (n_alpha < n_beta)
+    {
         throw std::invalid_argument("ROKS::calc_energy: n_alpha (" + std::to_string(n_alpha) + ") < n_beta (" +
                                     std::to_string(n_beta) +
                                     ") — ROKS defines the open shell as excess alpha electrons; "
                                     "swap the counts (no fallback).");
+    }
     xc_type_ = xc;
     n_alpha_ = n_alpha;
     n_beta_ = n_beta;

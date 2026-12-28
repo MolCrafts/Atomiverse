@@ -22,8 +22,10 @@ void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const i
     const int natm = static_cast<int>(integrals.atoms.size());
     const int n = integrals.n_basis;
     if (alpha_hf < 0.0 || alpha_hf > 1.0 + 1e-14)
+    {
         throw std::invalid_argument("accumulate_two_electron_fock_derivative: alpha_hf = " + std::to_string(alpha_hf) +
                                     " outside [0, 1]");
+    }
 
     const ShellBlockPairList bpl{integrals, /*thr=*/1e-12};
     const int n_blocks = static_cast<int>(bpl.blocks.size());
@@ -72,19 +74,26 @@ void accumulate_two_electron_fock_derivative(xt::xtensor<double, 4>& dF, const i
                 for (int bl = 0; bl < n_blocks; ++bl)
                 {
                     const auto& BD = bpl.blocks[bl];
-                    const int na = BA.n_cart, nb = BB.n_cart, nc = BC.n_cart, nd = BD.n_cart;
+                    const int na = BA.n_cart;
+                    const int nb = BB.n_cart;
+                    const int nc = BC.n_cart;
+                    const int nd = BD.n_cart;
                     const int block_n = na * nb * nc * nd;
                     const int atom_of[4] = {block_to_atom[bi], block_to_atom[bj], block_to_atom[bk], block_to_atom[bl]};
 
                     deriv.assign(static_cast<std::size_t>(4) * 3 * block_n, 0.0);
                     for (int ctr = 0; ctr < 3; ++ctr)
+                    {
                         native::rys_eri_block_deriv(BA, BB, BC, BD, ctr,
                                                     deriv.data() + static_cast<std::size_t>(ctr) * 3 * block_n);
+                    }
                     // ∂/∂R_D = −(∂A + ∂B + ∂C).
                     for (int k = 0; k < 3 * block_n; ++k)
+                    {
                         deriv[static_cast<std::size_t>(3) * 3 * block_n + k] =
                             -(deriv[k] + deriv[static_cast<std::size_t>(1) * 3 * block_n + k] +
                               deriv[static_cast<std::size_t>(2) * 3 * block_n + k]);
+                    }
 
                     for (int ia = 0; ia < na; ++ia)
                     {
@@ -184,18 +193,25 @@ void accumulate_two_electron_fock_derivative_uhf(xt::xtensor<double, 4>& dFa, xt
                 for (int bl = 0; bl < n_blocks; ++bl)
                 {
                     const auto& BD = bpl.blocks[bl];
-                    const int na = BA.n_cart, nb = BB.n_cart, nc = BC.n_cart, nd = BD.n_cart;
+                    const int na = BA.n_cart;
+                    const int nb = BB.n_cart;
+                    const int nc = BC.n_cart;
+                    const int nd = BD.n_cart;
                     const int block_n = na * nb * nc * nd;
                     const int atom_of[4] = {block_to_atom[bi], block_to_atom[bj], block_to_atom[bk], block_to_atom[bl]};
 
                     deriv.assign(static_cast<std::size_t>(4) * 3 * block_n, 0.0);
                     for (int ctr = 0; ctr < 3; ++ctr)
+                    {
                         native::rys_eri_block_deriv(BA, BB, BC, BD, ctr,
                                                     deriv.data() + static_cast<std::size_t>(ctr) * 3 * block_n);
+                    }
                     for (int k = 0; k < 3 * block_n; ++k)
+                    {
                         deriv[static_cast<std::size_t>(3) * 3 * block_n + k] =
                             -(deriv[k] + deriv[static_cast<std::size_t>(1) * 3 * block_n + k] +
                               deriv[static_cast<std::size_t>(2) * 3 * block_n + k]);
+                    }
 
                     for (int ia = 0; ia < na; ++ia)
                     {

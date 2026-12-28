@@ -15,9 +15,13 @@ PairLJClass2CoulLong::PairLJClass2CoulLong(std::vector<LJTypeCoeff> rows, double
     if (!std::isfinite(alpha) || alpha <= 0)
         throw std::invalid_argument("PairLJClass2CoulLong: provide finite positive alpha");
     for (const auto& weights : {lj_weights, coul_weights})
+    {
         for (double w : weights)
+        {
             if (!std::isfinite(w) || w < 0 || w > 1)
                 throw std::invalid_argument("PairLJClass2CoulLong: special weights must be in [0,1]");
+        }
+    }
     cutoff_ = std::max(cutoff, table_.max_cutoff());
 }
 void PairLJClass2CoulLong::build(const BuildContext& ctx)
@@ -28,8 +32,10 @@ void PairLJClass2CoulLong::build(const BuildContext& ctx)
     {
         const int t = types[i];
         if (t < 0 || t >= table_.n_types() || table_(t, t).cut_lj == 0)
+        {
             throw std::invalid_argument("PairLJClass2CoulLong: supply a diagonal row for atom type " +
                                         std::to_string(t));
+        }
     }
     walk_.build(ctx, lj_weights_, coul_weights_);
 }

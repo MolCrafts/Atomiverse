@@ -10,6 +10,7 @@
 /// Build:
 ///   -DATV_BUILD_HF=ON -DATV_BUILD_MINIMIZER=ON -DATV_BUILD_EXAMPLES=ON,
 ///   target `06_geometry_optimization`
+#include <algorithm>
 #include <cmath>
 
 #include "atomiverse/core/log.h"
@@ -141,10 +142,11 @@ int main()
     double max_f = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
     {
-        double fx = frame.span(ATV::kAtom_fx)[i], fy = frame.span(ATV::kAtom_fy)[i], fz = frame.span(ATV::kAtom_fz)[i];
+        double fx = frame.span(ATV::kAtom_fx)[i];
+        double fy = frame.span(ATV::kAtom_fy)[i];
+        double fz = frame.span(ATV::kAtom_fz)[i];
         double mag = std::sqrt(fx * fx + fy * fy + fz * fz);
-        if (mag > max_f)
-            max_f = mag;
+        max_f = std::max(mag, max_f);
     }
     ATV_INFO("[example] final state energy_eV={:.6f} max_force_eVA={:.6f}", frame.meta.get(ATV::kEnergy), max_f);
 

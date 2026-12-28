@@ -40,14 +40,22 @@ struct ObcModel
         if (radii.empty() || radii.size() != scales.size())
             throw std::invalid_argument(std::string(name) + ": supply a radius and screen for each type");
         for (const auto* table : {&radii, &scales})
+        {
             for (double value : *table)
+            {
                 if (!std::isfinite(value) || value <= 0)
+                {
                     throw std::invalid_argument(std::string(name) + ": radii and screens "
                                                                     "must be finite and positive");
+                }
+            }
+        }
         if (!std::isfinite(solute) || solute <= 0 || !std::isfinite(solvent) || solvent <= 0 || !std::isfinite(gamma) ||
             gamma < 0)
+        {
             throw std::invalid_argument(std::string(name) + ": supply positive dielectrics and "
                                                             "nonnegative surface tension");
+        }
         if (!std::isfinite(cutoff) || (mode == Mode::NoCutoff ? cutoff != 0 : cutoff <= 0))
             throw std::invalid_argument(std::string(name) + ": use zero for NoCutoff or a positive cutoff");
         dielectric_difference = 1 / solvent - 1 / solute;
@@ -60,7 +68,8 @@ struct ObcModel
         std::vector<ObcType> types(radii.size());
         for (size_t i = 0; i < types.size(); ++i)
         {
-            const double a = radii[i] - 0.009 * nm, surface = radii[i] + 0.14 * nm;
+            const double a = radii[i] - 0.009 * nm;
+            const double surface = radii[i] + 0.14 * nm;
             if (!(a > 0))
                 throw std::invalid_argument(std::string(name) + ": radius must exceed 0.009 nm");
             types[i] = {radii[i], a, a * scales[i], 4 * std::numbers::pi * tension * surface * surface};
@@ -77,8 +86,10 @@ ATV_OBC_HD inline double obc_screen(double a, double b, double r)
 {
     if (a >= r + b)
         return 0;
-    const double l = 1 / fmax(a, fabs(r - b)), u = 1 / (r + b);
-    const double diff = l * l - u * u, log_ratio = log(u / l);
+    const double l = 1 / fmax(a, fabs(r - b));
+    const double u = 1 / (r + b);
+    const double diff = l * l - u * u;
+    const double log_ratio = log(u / l);
     if constexpr (derivative)
     {
         const double slope = (1 + b * b / (r * r)) * diff / 8 + log_ratio / (4 * r * r);
@@ -111,8 +122,10 @@ struct ObcPair
 
 ATV_OBC_HD inline ObcPair obc_pair(double r2, double product, double kqq, double inv_cutoff)
 {
-    const double d = r2 / (4 * product), h = exp(-d);
-    const double f2 = r2 + product * h, g = kqq / sqrt(f2);
+    const double d = r2 / (4 * product);
+    const double h = exp(-d);
+    const double f2 = r2 + product * h;
+    const double g = kqq / sqrt(f2);
     return {g - kqq * inv_cutoff, g * (1 - h / 4) / f2, -g * h * (1 + d) / (2 * f2)};
 }
 

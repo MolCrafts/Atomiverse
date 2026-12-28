@@ -37,8 +37,11 @@ struct TsPair
 #endif
         [[nodiscard]] Term evaluate(double r, double va, double vb, double ra, double rb) const
     {
-        const double sum = ra + rb, t = r / (sr * sum), f = 1 / (1 + std::exp(d * (1 - t)));
-        const double r3 = r * r * r, e = -free_c6 * va * vb * f / (r3 * r3);
+        const double sum = ra + rb;
+        const double t = r / (sr * sum);
+        const double f = 1 / (1 + std::exp(d * (1 - t)));
+        const double r3 = r * r * r;
+        const double e = -free_c6 * va * vb * f / (r3 * r3);
         const double response = d * t * (1 - f);
         return {e, e * (response - 6) / r, e * (1 - response * ra / (3 * sum)) / va,
                 e * (1 - response * rb / (3 * sum)) / vb};

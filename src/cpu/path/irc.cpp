@@ -74,8 +74,10 @@ class Irc::Path
         p.energy = frame_.meta.get(kEnergy);
         const std::array f{frame_.span(kAtom_fx), frame_.span(kAtom_fy), frame_.span(kAtom_fz)};
         for (int i = 0; i < n_; ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 p.tangent[3 * i + d] = weight_[i] * f[d][i];
+        }
         p.gradient = norm(p.tangent);
         if (!std::isfinite(p.gradient))
             throw std::domain_error("Irc: nonfinite gradient");
@@ -151,11 +153,13 @@ class Irc::Path
         branch.energies.push_back(here_.energy);
         branch.coordinates.push_back(coordinate);
         for (const auto& keys : {internal::kPosition, internal::kForce})
+        {
             for (auto key : keys)
             {
                 const auto column = frame_.span(key);
                 branch.samples.insert(branch.samples.end(), column.data(), column.data() + n_);
             }
+        }
         const auto image = static_cast<BigInt>(branch.energies.size()) - 1;
         irc_.measure(frame_, image == 0);
         branch.max_force = irc_.metrics().max_force;
@@ -175,7 +179,7 @@ class Irc::Path
                 continue;
             if (!(mass[i] > 0) || !std::isfinite(mass[i]))
                 throw std::invalid_argument("Irc: supply positive finite atoms.mass");
-            weight_[i] = 1 / std::sqrt((mass[i]));
+            weight_[i] = 1 / std::sqrt(mass[i]);
         }
         for (auto* p : {&here_, &next_, &trial_})
         {
@@ -225,9 +229,12 @@ class Irc::Path
             throw std::runtime_error("Irc: displacement below coordinate resolution");
         sample(here_);
         if (here_.energy - top > noise(top))
+        {
             throw std::invalid_argument("Irc: the energy rises along the mode. Supply the mode of "
                                         "negative curvature at the saddle, or a smaller kick");
-        double coordinate = irc_.kick_, step = irc_.step_;
+        }
+        double coordinate = irc_.kick_;
+        double step = irc_.step_;
         if (record(branch, coordinate))
             return;
         for (BigInt s = 0; s < irc_.max_steps_ && here_.gradient > 0; ++s)
@@ -260,8 +267,10 @@ Irc::Irc(double step, BigInt max_steps, double f_tol, double kick)
     : step_(step), f_tol_(f_tol), kick_(kick), max_steps_(max_steps)
 {
     for (double v : {step, f_tol, kick})
+    {
         if (!std::isfinite(v) || v <= 0)
             throw std::invalid_argument("Irc: step, f_tol and kick must be finite and positive");
+    }
     if (max_steps < 1)
         throw std::invalid_argument("Irc: max_steps must be positive");
 }
@@ -289,11 +298,13 @@ void Irc::image_(const Branch& branch, BigInt i, cpu::Frame& out) const
     const size_t n = out.nlocal();
     auto column = branch.samples.begin() + 6 * n * i;
     for (const auto& keys : {internal::kPosition, internal::kForce})
+    {
         for (auto key : keys)
         {
             std::copy_n(column, n, out.span(key).data());
             column += n;
         }
+    }
 }
 
 void Irc::run(const cpu::Frame& saddle, std::span<const double> mode)
@@ -315,8 +326,10 @@ void Irc::run(const cpu::Frame& saddle, std::span<const double> mode)
 void Irc::run(const cpu::Frame& saddle, const vib::HessianResult& hessian)
 {
     if (hessian.n_imaginary != 1)
+    {
         throw std::invalid_argument("Irc: the Hessian has " + std::to_string(hessian.n_imaginary) +
                                     " imaginary modes. A first-order saddle has one");
+    }
     // Ascending wavenumbers list the imaginary mode first.
     const auto& modes = hessian.normal_modes;
     Vector mode(modes.shape(0));

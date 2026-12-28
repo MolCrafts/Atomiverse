@@ -42,7 +42,7 @@ const double kWaterHH = 2.0 * kWaterOH * std::sin(kHalfAngle);
 cpu::Frame make_clusters()
 {
     cpu::Frame f(kAtoms);
-    const double t = kCH / std::sqrt(3.0);
+    const double t = kCH / std::numbers::sqrt3;
     const double wx = kWaterOH * std::sin(kHalfAngle);
     const double wy = kWaterOH * std::cos(kHalfAngle);
     const double xyz[kAtoms][3] = {{19.8, 9.0, 9.0},
@@ -90,8 +90,10 @@ double bond(const cpu::Frame& f, int i, int j, double* r = nullptr)
     for (double& v : d)
         v -= kBox * std::nearbyint(v / kBox);
     if (r)
+    {
         for (int k = 0; k < 3; ++k)
             r[k] = d[k];
+    }
     return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
@@ -242,8 +244,10 @@ TEST(FixLincs, LaunchConvergedStagesEqualRattle)
     stage(md::Phase::post_force, true);
     stage(md::Phase::final_integrate);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         for (int i = 0; i < kAtoms; ++i)
             EXPECT_NEAR(a.span(key)[i], b.span(key)[i], 1e-11) << i;
+    }
     double trace = 0.0;
     for (int d = 0; d < 6; ++d)
     {
@@ -299,7 +303,8 @@ TEST(FixLincs, LaunchRotatingSquareUsesExactlyOneCorrection)
     // the radius requires a radial factor of 4/5 in one correction.
     cpu::Frame f(4);
     f.box = cpu::Box::cubic(kBox);
-    constexpr double x[] = {1, 0, -1, 0}, y[] = {0, 1, 0, -1};
+    constexpr double x[] = {1, 0, -1, 0};
+    constexpr double y[] = {0, 1, 0, -1};
     for (int i = 0; i < 4; ++i)
     {
         f.span(kAtom_x)[i] = 5 + x[i];
@@ -313,7 +318,7 @@ TEST(FixLincs, LaunchRotatingSquareUsesExactlyOneCorrection)
     for (int i = 0; i < 4; ++i)
         f.add_bond(i, (i + 1) % 4, 0);
     cpu::md::FixLincs fix(1, 1e-12, 1);
-    fix.constrain_bond(0, std::sqrt(2.0));
+    fix.constrain_bond(0, std::numbers::sqrt2);
     cpu::Context ctx;
     fix.build({ctx, f});
     fix.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});

@@ -50,7 +50,7 @@ MPTerms mp_terms(AccReal x, int order)
     for (int n = 1; n <= order; ++n)
     {
         // odd = A_n H_(2n-1) exp; even = A_n H_(2n) exp.
-        const AccReal dn = static_cast<AccReal>(n);
+        const auto dn = static_cast<AccReal>(n);
         odd = -x * even / (static_cast<AccReal>(2) * dn) + (dn - static_cast<AccReal>(1)) / dn * odd;
         even = static_cast<AccReal>(2) * x * odd + (static_cast<AccReal>(1) - static_cast<AccReal>(0.5) / dn) * even;
         out.correction += odd;
@@ -96,8 +96,10 @@ AccReal smear_f_spinless(AccReal x, Smearing kind, int mp_order)
     }
     case Smearing::methfessel_paxton: {
         if (mp_order < 1)
+        {
             throw std::invalid_argument("smear_f_spinless: mp_order must be >= "
                                         "1 for Methfessel-Paxton");
+        }
         // MP occupations are quasi-occupations: their signed tails may
         // lie outside [0,1]. Clamping destroys s'(x)=x f'(x).
         return static_cast<AccReal>(0.5) * std::erfc(static_cast<double>(x)) + mp_terms(x, mp_order).correction;
@@ -196,8 +198,10 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
     for (std::size_t i = 0; i < evals.size(); ++i)
     {
         if (!std::isfinite(evals[i]) || !std::isfinite(weights[i]) || weights[i] < static_cast<AccReal>(0))
+        {
             throw std::invalid_argument("find_fermi_level: spectrum/weights must be finite and weights "
                                         "nonnegative");
+        }
         capacity += weights[i] * spin_degen;
     }
     if (n_elec > capacity)
@@ -212,7 +216,8 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
         return nelec_of_mu(evals, weights, mu, degauss, mode, mp_order, spin_degen);
     };
     const auto bisect = [&](Smearing mode) {
-        AccReal lower = lo, upper = hi;
+        AccReal lower = lo;
+        AccReal upper = hi;
         for (int expand = 0; expand < 20 && (count(lower, mode) > n_elec || count(upper, mode) < n_elec); ++expand)
         {
             lower -= static_cast<AccReal>(20) * degauss;
@@ -232,9 +237,13 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
             if (mid == lower || mid == upper)
                 break;
             if (residual < static_cast<AccReal>(0))
+            {
                 lower = mid;
+            }
             else
+            {
                 upper = mid;
+            }
         }
         throw std::runtime_error("find_fermi_level: electron count did not converge");
     };
@@ -249,7 +258,8 @@ AccReal find_fermi_level(const std::vector<AccReal>& evals, const std::vector<Ac
     {
         if (std::abs(residual) <= count_tol)
             return mu;
-        AccReal first = 0, second = 0;
+        AccReal first = 0;
+        AccReal second = 0;
         for (std::size_t i = 0; i < evals.size(); ++i)
         {
             const auto terms = mp_terms((evals[i] - mu) / degauss, mp_order);

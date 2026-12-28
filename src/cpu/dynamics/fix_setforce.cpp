@@ -11,8 +11,10 @@ FixSetForce::FixSetForce(std::optional<double> fx, std::optional<double> fy, std
     : force_{fx, fy, fz}, type_id_(type_id)
 {
     for (auto axis : force_)
+    {
         if (axis && !std::isfinite(*axis))
             throw std::invalid_argument("FixSetForce: supply finite forces or None");
+    }
     if (type_id && *type_id <= 0)
         throw std::invalid_argument("FixSetForce: supply a positive type_id");
 }
@@ -27,8 +29,10 @@ void FixSetForce::build(const BuildContext& ctx)
         throw std::invalid_argument("FixSetForce: supply atoms.type_id");
     const auto types = ctx.frame.span(kAtom_type);
     for (int i = 0, n = owned_count(ctx); i < n; ++i)
+    {
         if (types[i] <= 0)
             throw std::invalid_argument("FixSetForce: supply positive atoms.type_id values");
+    }
 }
 
 void FixSetForce::launch(const LaunchContext& ctx)
@@ -88,6 +92,8 @@ void FixSetForce::launch(const LaunchContext& ctx)
         dispatch([types, id = *type_id_](int i) { return types[i] == id; });
     }
     else
+    {
         dispatch([](int) { return true; });
+    }
 }
 } // namespace ATV::cpu::md

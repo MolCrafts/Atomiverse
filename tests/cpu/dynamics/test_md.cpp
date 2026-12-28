@@ -304,9 +304,11 @@ TEST(MD, RunRejectsNestedHistoryBiasBeforeStepping)
             ADD_FAILURE() << "History bias launched without a budget";
         }
     } bias;
-    StubIntegrator inner_integ, outer_integ;
+    StubIntegrator inner_integ;
+    StubIntegrator outer_integ;
     StubForceEvaluator force;
-    cpu::md::MD inner, outer;
+    cpu::md::MD inner;
+    cpu::md::MD outer;
     inner.on(md::Phase::initial_integrate).add_ref(inner_integ);
     inner.set_evaluator_ref(bias);
     outer.on(md::Phase::initial_integrate).add_ref(outer_integ);
@@ -554,9 +556,13 @@ TEST(MD, BuildMountsZeroStressOnceBeforeForce)
         ASSERT_NO_THROW(sim.build());
         EXPECT_EQ(sim.name_counts["zero_stress"], 1);
         for (const auto& slot : sim.plan().slots)
+        {
             for (const auto& op : slot.ops)
+            {
                 if (op.component->name() == "zero_stress")
                     EXPECT_EQ(slot.phase, ATV::slot_of(ATV::md::Phase::pre_force));
+            }
+        }
     }
 }
 
@@ -740,8 +746,10 @@ TEST(MD, RunRefusesComponentsWithoutRespaHooks)
 TEST(MD, RunIntegratesEveryRespaLevelWithItsOwnStep)
 {
     using namespace ATV;
-    constexpr double dt = 0.2, h = dt / 2;
-    RespaForce bond(md::RespaTerm::bond), pair(md::RespaTerm::pair);
+    constexpr double dt = 0.2;
+    constexpr double h = dt / 2;
+    RespaForce bond(md::RespaTerm::bond);
+    RespaForce pair(md::RespaTerm::pair);
     cpu::md::MD d;
     d.set_units("lj");
     d.set_respa(md::Respa({2}));
@@ -753,7 +761,8 @@ TEST(MD, RunIntegratesEveryRespaLevelWithItsOwnStep)
     frame.span(kAtom_x)[0] = 1.0;
     d.run(frame, 1);
 
-    double x = 1.0, v = 0.5 * dt * 0.5;
+    double x = 1.0;
+    double v = 0.5 * dt * 0.5;
     for (int inner = 0; inner < 2; ++inner)
     {
         v += 0.5 * h * -x;
@@ -909,8 +918,10 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         if (!ff.angle_K.empty())
             sim.set_evaluator(cpu::AngleHarmonic{ff.angle_K, ff.angle_theta0});
         if (ff.has_charmm)
+        {
             sim.set_evaluator(
                 cpu::DihedralCharmm{ff.dihedral_charmm_K, ff.dihedral_charmm_n, ff.dihedral_charmm_delta});
+        }
         if (ff.has_improper_cvff)
             sim.set_evaluator(cpu::ImproperCvff{ff.improper_K, ff.improper_d, ff.improper_n});
         sim.set_integrator(cpu::md::VelocityVerlet{1.0});
@@ -929,11 +940,13 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
 
         ASSERT_EQ(forces.size(), 3u * f.nlocal());
         const auto by_size = [](double a, double b) { return std::abs(a) < std::abs(b); };
-        const double largest = std::abs(*std::max_element(forces.begin(), forces.end(), by_size));
+        const double largest = std::abs(*std::ranges::max_element(forces, by_size));
         const AccReal* const force[] = {f.span(kAtom_fx).data(), f.span(kAtom_fy).data(), f.span(kAtom_fz).data()};
         for (int i = 0; i < f.nlocal(); ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 EXPECT_NEAR(force[d][i], forces[3 * f.span(kAtom_tag)[i] + d], 1e-6 * largest);
+        }
 
         // The reference with the constants of today instead of its rounded ones.
         const auto u = units::from_style(row.style);
@@ -943,11 +956,13 @@ TEST(MD, RunOfZeroStepsMatchesReferenceInEveryUnitStyle)
         EXPECT_NEAR(kT * row.mass_v2 / u.kinetic_energy(1.0), row.temperature * row.boltzmann,
                     1e-10 * row.temperature * row.boltzmann);
 
-        const double scale = std::abs(*std::max_element(row.pressure.begin(), row.pressure.end(), by_size));
+        const double scale = std::abs(*std::ranges::max_element(row.pressure, by_size));
         for (int a = 0; a < 6; ++a)
+        {
             EXPECT_NEAR((f.meta.get(kStress)[a] + f.meta.get(kStressKinetic)[a]) / f.box.volume() * u.pressure.scale(),
                         row.pressure[a], 1e-6 * (std::abs(row.pressure[a]) + scale))
                 << "component " << a;
+        }
     }
 }
 #endif // ATV_HAS_IO

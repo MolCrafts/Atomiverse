@@ -15,9 +15,13 @@ TEST(PwSubspace, ComputeYlmGivesNormalizedCubicHarmonicsThroughF)
 {
     // Explicit Y_3m(q̂) in the m = −3..3 order (no Condon–Shortley sign).
     constexpr double pi = atv_test::planewave::kPi;
-    const double x = .3, y = -.4, z = 1.2;
+    const double x = .3;
+    const double y = -.4;
+    const double z = 1.2;
     const double r = std::sqrt(x * x + y * y + z * z);
-    const double u = x / r, v = y / r, w = z / r;
+    const double u = x / r;
+    const double v = y / r;
+    const double w = z / r;
     const std::array<double, 7> want{
         std::sqrt(35 / (32 * pi)) * v * (3 * u * u - v * v), std::sqrt(105 / (4 * pi)) * u * v * w,
         std::sqrt(21 / (32 * pi)) * v * (5 * w * w - 1),     std::sqrt(7 / (16 * pi)) * w * (5 * w * w - 3),
@@ -83,7 +87,8 @@ TEST(PwSubspace, InitSubspacePadsKineticSphereBySurfaceArea)
     modes.g.resize(32);
     for (int i = 0; i < 32; ++i)
         modes.ekin.push_back(31 - i);
-    std::vector<std::complex<ATV::AccReal>> basis, seeds;
+    std::vector<std::complex<ATV::AccReal>> basis;
+    std::vector<std::complex<ATV::AccReal>> seeds;
     // Eight roots plus three shells of four directions each.
     ASSERT_EQ(init_subspace(modes, {}, {}, {}, 8, basis, &seeds), 20);
     ASSERT_EQ(seeds.size(), 20 * 32);
@@ -103,13 +108,16 @@ TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels)
         // the span of earlier columns, including the retained prefix.
         std::vector<Complex> basis{1, 0, 0, 2, i, -i, 3, 2. * i, -2. * i, 1, 1. + i, 1. - i, 0, 1, 1};
         if (!reflected)
+        {
             for (int j = 3; j < 15; ++j)
                 basis[j] *= i;
+        }
         std::vector<int> dropped;
         ASSERT_EQ(orthonormalize(basis, 3, 1, 5, overlaps, reflected, 1e-24, &dropped), 3);
         EXPECT_EQ(storage, overlaps.data());
         EXPECT_EQ(dropped, (std::vector<int>{2, 4}));
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
             {
                 Complex dot{};
@@ -117,5 +125,6 @@ TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels)
                     dot += std::conj(basis[3 * a + k]) * basis[3 * b + k];
                 EXPECT_NEAR(std::abs(dot - double(a == b)), 0, 1e-14);
             }
+        }
     }
 }

@@ -35,9 +35,11 @@ using basis::kPi;
 
 inline const Gfn0Element& element_row(int z)
 {
-    for (std::size_t i = 0; i < kGfn0NElements; ++i)
-        if (kGfn0Elements[i].z == z)
-            return kGfn0Elements[i];
+    for (const auto& kGfn0Element : kGfn0Elements)
+    {
+        if (kGfn0Element.z == z)
+            return kGfn0Element;
+    }
     throw std::runtime_error("GFN0: unsupported element Z=" + std::to_string(z) +
                              " (static tables cover H/C/N/O only; add a transcribed row to "
                              "basis_data/gfn0_tables.h)");
@@ -225,8 +227,10 @@ inline double contracted_s_overlap(const double* aa, const double* ca, int na, c
     double s = 0;
     const double Z[3] = {0, 0, 0};
     for (int i = 0; i < na; ++i)
+    {
         for (int j = 0; j < nb; ++j)
             s += ca[i] * cb[j] * primitive_overlap(aa[i], Z, 0, ab[j], Z, 0);
+    }
     return s;
 }
 
@@ -345,9 +349,13 @@ ATV_GFN0_HD inline double hamiltonian_scale(const Orbital& u, const Orbital& v, 
     const bool vali = u.valence != 0;
     const bool valj = v.valence != 0;
     if (!vali && !valj)
+    {
         km = 0.0;
+    }
     else if (!vali || !valj)
+    {
         km *= kGfn0Kdiff;
+    }
     return km;
 }
 

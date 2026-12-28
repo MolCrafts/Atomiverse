@@ -51,8 +51,8 @@ struct Basis
         atoms.apply_ecp("def2-ECP");
         shells = ShellList(atoms, BasisSet::Def2TZVPPD);
         (void)internal::IntegralWorkspace::overlap(shells, &c2s);
-        if (int(shells.shells.size()) != f.ncart || int(c2s.shape()[1]) != f.nsph ||
-            int(blocks_from_shells(shells.shells).size()) != f.nbas)
+        if (static_cast<int>(shells.shells.size()) != f.ncart || static_cast<int>(c2s.shape()[1]) != f.nsph ||
+            static_cast<int>(blocks_from_shells(shells.shells).size()) != f.nbas)
             throw std::runtime_error("overlap basis dimensions");
     }
     [[nodiscard]] std::vector<double> transform() const { return {c2s.begin(), c2s.end()}; }
@@ -61,11 +61,15 @@ struct Basis
         if (xyz.size() != 3 * atoms.atoms.size())
             throw std::runtime_error("reference geometry size");
         for (std::size_t a = 0; a < atoms.atoms.size(); ++a)
+        {
             for (int d = 0; d < 3; ++d)
                 atoms.atoms[a].pos[d] = xyz[3 * a + d];
+        }
         for (std::size_t i = 0; i < shells.shells.size(); ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 shells.shells[i].center[d] = xyz[3 * shells.atom_of[i] + d];
+        }
     }
 };
 struct Result
@@ -75,29 +79,39 @@ struct Result
 inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bool spherical = true)
 {
     auto blocks = blocks_from_shells(basis.shells.shells);
-    int nb = blocks.size(), nc = basis.shells.shells.size(), ns = basis.c2s.shape()[1], n = spherical ? ns : nc;
+    int nb = blocks.size();
+    int nc = basis.shells.shells.size();
+    int ns = basis.c2s.shape()[1];
+    int n = spherical ? ns : nc;
     if (w.size() != static_cast<std::size_t>(n) * n)
         throw std::runtime_error("reference W dimensions");
     RealMatrix wm = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
-    std::copy(w.begin(), w.end(), wm.begin());
+    std::ranges::copy(w, wm.begin());
     RealMatrix wc;
     if (spherical)
+    {
         wc = xt::linalg::dot(basis.c2s, xt::linalg::dot(wm, xt::transpose(basis.c2s)));
+    }
     else
+    {
         wc = wm;
+    }
     int np = nb * (nb + 1) / 2;
     std::vector<std::pair<int, int>> pairs;
-    std::vector<std::size_t> co{0}, so{0};
+    std::vector<std::size_t> co{0};
+    std::vector<std::size_t> so{0};
     std::vector<int> sloc{0};
     for (auto& a : blocks)
         sloc.push_back(sloc.back() + 2 * a.l + 1);
     for (int a = 0; a < nb; ++a)
+    {
         for (int b = 0; b <= a; ++b)
         {
             pairs.emplace_back(a, b);
             co.push_back(co.back() + 6 * blocks[a].n_cart * blocks[b].n_cart);
             so.push_back(so.back() + 6 * (2 * blocks[a].l + 1) * (2 * blocks[b].l + 1));
         }
+    }
     Result r;
     r.cart.resize(co.back());
     if (spherical)
@@ -114,14 +128,19 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bo
         auto& A = blocks[a];
         auto& B = blocks[b];
         int count = A.n_cart * B.n_cart;
-        int aang[kMaxNCart][3], bang[kMaxNCart][3];
+        int aang[kMaxNCart][3];
+        int bang[kMaxNCart][3];
         fill_cart_comps(A.l, aang);
         fill_cart_comps(B.l, bang);
         double* out = r.cart.data() + co[p];
         for (int i = 0; i < A.n_cart; ++i)
+        {
             for (int j = 0; j < B.n_cart; ++j)
+            {
                 for (int ap = 0; ap < A.n_prim; ++ap)
+                {
                     for (int bp = 0; bp < B.n_prim; ++bp)
+                    {
                         for (int d = 0; d < 3; ++d)
                         {
                             double coeff = A.coeff[ap] * B.coeff[bp];
@@ -151,37 +170,58 @@ inline Result cpu_reference(const Basis& basis, const std::vector<double>& w, bo
                             }
                             out[(3 + d) * count + i * B.n_cart + j] += coeff * v;
                         }
+                    }
+                }
+            }
+        }
         for (int i = 0; i < A.n_cart; ++i)
+        {
             for (int j = 0; j < B.n_cart; ++j)
             {
                 double weight = wc(A.ao_start + i, B.ao_start + j) + (a == b ? 0. : wc(B.ao_start + j, A.ao_start + i));
                 for (int k = 0; k < 6; ++k)
                     partial[p][k] -= weight * out[k * count + i * B.n_cart + j];
             }
+        }
         if (spherical)
         {
-            int sa = 2 * A.l + 1, sb = 2 * B.l + 1;
+            int sa = 2 * A.l + 1;
+            int sb = 2 * B.l + 1;
             for (int k = 0; k < 6; ++k)
+            {
                 for (int i = 0; i < sa; ++i)
+                {
                     for (int j = 0; j < sb; ++j)
                     {
                         double v = 0.;
                         for (int u = 0; u < A.n_cart; ++u)
+                        {
                             if (basis.c2s(A.ao_start + u, sloc[a] + i) != 0.)
+                            {
                                 for (int t = 0; t < B.n_cart; ++t)
+                                {
                                     if (basis.c2s(B.ao_start + t, sloc[b] + j) != 0.)
+                                    {
                                         v += basis.c2s(A.ao_start + u, sloc[a] + i) *
                                              out[k * count + u * B.n_cart + t] * basis.c2s(B.ao_start + t, sloc[b] + j);
+                                    }
+                                }
+                            }
+                        }
                         r.sph[so[p] + k * sa * sb + i * sb + j] = v;
                     }
+                }
+            }
         }
     }
     for (int p = 0; p < np; ++p)
+    {
         for (int d = 0; d < 3; ++d)
         {
             r.pulay[3 * pairs[p].first + d] += partial[p][d];
             r.pulay[3 * pairs[p].second + d] += partial[p][3 + d];
         }
+    }
     return r;
 }
 inline double error(const std::vector<double>& a, const std::vector<double>& b)
@@ -202,7 +242,8 @@ inline double translation(const std::vector<double>& cart, const std::vector<nat
 {
     double err = 0.;
     std::size_t offset = 0;
-    for (int a = 0; a < int(blocks.size()); ++a)
+    for (int a = 0; a < static_cast<int>(blocks.size()); ++a)
+    {
         for (int b = 0; b <= a; ++b)
         {
             int n = blocks[a].n_cart * blocks[b].n_cart;
@@ -210,6 +251,7 @@ inline double translation(const std::vector<double>& cart, const std::vector<nat
                 err = std::max(err, std::abs(cart[offset + k] + cart[offset + 3 * n + k]));
             offset += 6 * n;
         }
+    }
     return err;
 }
 } // namespace overlap_derivatives_cpu_fixture

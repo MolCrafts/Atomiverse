@@ -46,13 +46,21 @@ using internal::GpwDftAccess;
 void publish_electronic_energies(cpu::Frame& frame, double te_ev, double etherm_ev)
 {
     if (!frame.meta.contains(kEnergyElectronKinetic.key))
+    {
         frame.meta.insert(kEnergyElectronKinetic, te_ev);
+    }
     else
+    {
         frame.meta.set(kEnergyElectronKinetic, te_ev);
+    }
     if (!frame.meta.contains(kEnergyElectronThermostat.key))
+    {
         frame.meta.insert(kEnergyElectronThermostat, etherm_ev);
+    }
     else
+    {
         frame.meta.set(kEnergyElectronThermostat, etherm_ev);
+    }
 }
 
 /// Complex Bloch density from occupied coefficients:
@@ -68,12 +76,14 @@ linalg::CplxMatrix density_from_cocc(const linalg::CplxMatrix& C, int n_occ, dou
     const int nb = static_cast<int>(C.shape(0));
     linalg::CplxMatrix P = xt::zeros<Cplx>({static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)});
     for (int o = 0; o < n_occ; ++o)
+    {
         for (int mu = 0; mu < nb; ++mu)
         {
             const Cplx cmu = occ * C(mu, o);
             for (int nu = 0; nu < nb; ++nu)
                 P(mu, nu) += cmu * std::conj(C(nu, o));
         }
+    }
     return P;
 }
 
@@ -86,9 +96,13 @@ std::vector<std::complex<double>> flatten_occ(const linalg::CplxMatrix& C, int n
     const int nb = static_cast<int>(C.shape(0));
     std::vector<std::complex<double>> flat(static_cast<std::size_t>(nb) * static_cast<std::size_t>(n_occ));
     for (int mu = 0; mu < nb; ++mu)
+    {
         for (int o = 0; o < n_occ; ++o)
+        {
             flat[static_cast<std::size_t>(mu) * static_cast<std::size_t>(n_occ) + static_cast<std::size_t>(o)] =
                 C(mu, o);
+        }
+    }
     return flat;
 }
 
@@ -117,9 +131,11 @@ void add_stress_to_frame(cpu::Frame& frame, const std::array<double, 6>& sigma_h
 void GPWEvaluator::set_timestep(double dt_fs)
 {
     if (!(dt_fs > 0.0) || !std::isfinite(dt_fs))
+    {
         throw std::invalid_argument("GPWEvaluator::set_timestep: nuclear timestep must be finite and "
                                     "> 0 (fs), got " +
                                     std::to_string(dt_fs));
+    }
     cpmd_dt_fs_ = dt_fs;
 }
 
@@ -135,10 +151,12 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
     }
 
     if (ctx.runtime.exec.serial_on_replica && ctx.runtime.mpi_size > 1)
+    {
         throw std::runtime_error("GPWEvaluator: independent serial replicas "
                                  "under multi-rank MPI are "
                                  "unsupported; GPW collective execution "
                                  "currently uses MPI_COMM_WORLD");
+    }
     // Frame → cell, kinds → atoms, derived n_occ, fail-fast validation: all
     // owned by the method. This shell only checks its own AIMD mode bits.
     method_.build(ctx.frame);
@@ -152,29 +170,39 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
     //   multi-k RKS: one complex propagator per k (seeded on first SCF)
     //   multi-k UKS: dual complex propagators per k (P_k^α, P_k^β)
     if (xl_bomd_linearized && !xl_bomd)
+    {
         throw std::invalid_argument("GPWEvaluator: xl_bomd_linearized requires xl_bomd=true "
                                     "(zero-SCF shadow forces ride on the XL auxiliary density)");
+    }
     if (xl_bomd)
     {
         if (method_.use_ot)
+        {
             throw std::invalid_argument("GPWEvaluator: xl_bomd requires the diagonalization SCF path "
                                         "(use_ot parameterizes orbitals, not the density)");
+        }
         if (cpmd)
+        {
             throw std::invalid_argument("GPWEvaluator: xl_bomd and cpmd are mutually exclusive "
                                         "(XL is SCF-converged auxiliary density; CP is fictitious "
                                         "orbital dynamics)");
+        }
         if (second_gen_cp)
+        {
             throw std::invalid_argument("GPWEvaluator: xl_bomd and second_gen_cp are mutually "
                                         "exclusive (XL = Niklasson aux density; SGCP = ASPC + "
                                         "partial SCF corrector)");
+        }
         if (xl_bomd_linearized)
         {
             // Zero-SCF linearized forces on the diagonalization path:
             // Γ RKS (total P), Γ UKS (dual P_α/P_β), multi-k RKS (complex
             // P_k per k), multi-k UKS (dual P_k^α/P_k^β per k).
             if (!compute_forces)
+            {
                 throw std::invalid_argument("GPWEvaluator: xl_bomd_linearized requires "
                                             "compute_forces=true (shadow forces are the product)");
+            }
             // compute_stress is product: each warm branch evaluates the
             // analytic fixed-P stress at the shadow payload (P = D = q[n],
             // W from the H[n] eigenpairs) — zero-SCF preserved. Only the
@@ -182,11 +210,13 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
             // SCF at every strained cell, which is the Born–Oppenheimer
             // stress, not the shadow functional.
             if (compute_stress && stress_use_fd)
+            {
                 throw std::invalid_argument("GPWEvaluator: xl_bomd_linearized refuses stress_use_fd "
                                             "(the multi-SCF strain-FD oracle re-converges the SCF "
                                             "under strain — Born–Oppenheimer stress, not the "
                                             "zero-SCF shadow functional; use the analytic fixed-P "
                                             "path, stress_use_fd=false)");
+            }
         }
         // Validates xl_bomd_k ∈ [3, 9] via the real constructor even when
         // multi-k uses XlBomdCplx (same Table I).
@@ -202,9 +232,13 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
         {
             xl_.emplace(xl_bomd_k);
             if (method_.n_alpha + method_.n_beta > 0)
+            {
                 xl_beta_.emplace(xl_bomd_k);
+            }
             else
+            {
                 xl_beta_.reset();
+            }
             xl_k_.clear();
             xl_k_beta_.clear();
         }
@@ -222,11 +256,15 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
     if (cpmd)
     {
         if (method_.use_ot)
+        {
             throw std::invalid_argument("GPWEvaluator: cpmd requires the diagonalization SCF path for "
                                         "the cold seed (use_ot is refused — no silent OT-CP hybrid)");
+        }
         if (second_gen_cp)
+        {
             throw std::invalid_argument("GPWEvaluator: cpmd and second_gen_cp are mutually exclusive "
                                         "(CPMD = fictitious mass; SGCP = ASPC + partial SCF)");
+        }
         if (!(cpmd_mu > 0.0) || !std::isfinite(cpmd_mu))
             throw std::invalid_argument("GPWEvaluator: cpmd_mu must be finite and > 0 (a.u. mass)");
         // The electronic step rides the nuclear clock, so the dt is PUSHED by
@@ -234,27 +272,37 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
         // re-declared here. No push ⇒ either there is no MD loop around this
         // evaluator, or its integrator publishes nothing: both are broken CP.
         if (!(cpmd_dt_fs_ > 0.0))
+        {
             throw std::runtime_error("GPWEvaluator: cpmd requires an MD integrator publishing the "
                                      "timestep (TimestepProvider); CPMD outside MD is meaningless");
+        }
         if (!compute_forces)
+        {
             throw std::invalid_argument("GPWEvaluator: cpmd requires compute_forces=true (nuclear "
                                         "forces from the fixed-density electronic state)");
+        }
         // Every CPMD branch of `launch` returns before the stress block, so a
         // stress request would be silently dropped rather than refused.
         if (compute_stress)
+        {
             throw std::runtime_error("GPWEvaluator: CPMD stress path is not productized; "
                                      "variable-cell CP is deferred");
+        }
         // UKS CPMD: alpha is the primary channel (mirrors XL dual setup).
         if (method_.n_alpha + method_.n_beta > 0 && method_.n_alpha < 1)
             throw std::invalid_argument("GPWEvaluator: cpmd UKS requires n_alpha >= 1");
         if (cpmd_thermostat)
         {
             if (!(cpmd_ekin_target_ha > 0.0) || !std::isfinite(cpmd_ekin_target_ha))
+            {
                 throw std::invalid_argument("GPWEvaluator: cpmd_thermostat requires "
                                             "cpmd_ekin_target_ha finite and > 0 (Ha)");
+            }
             if (!(cpmd_tau_e > 0.0) || !std::isfinite(cpmd_tau_e))
+            {
                 throw std::invalid_argument("GPWEvaluator: cpmd_thermostat requires cpmd_tau_e "
                                             "finite and > 0 (fs)");
+            }
         }
         if (multi_k)
         {
@@ -314,11 +362,15 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
         if (!(second_gen_cp_k >= 0))
             throw std::invalid_argument("GPWEvaluator: second_gen_cp_k must be >= 0 (ASPC order K)");
         if (!(second_gen_cp_max_iter >= 1))
+        {
             throw std::invalid_argument("GPWEvaluator: second_gen_cp_max_iter must be >= 1 "
                                         "(corrector SCF budget)");
+        }
         if (!compute_forces)
+        {
             throw std::invalid_argument("GPWEvaluator: second_gen_cp requires compute_forces=true "
                                         "(forces at the post-corrector density)");
+        }
         if (multi_k)
         {
             // Validate K early; k-histories sized after the first multi-k SCF
@@ -333,9 +385,13 @@ void GPWEvaluator::build(const cpu::BuildContext& ctx)
         {
             sgcp_aspc_.emplace(second_gen_cp_k);
             if (method_.n_alpha + method_.n_beta > 0)
+            {
                 sgcp_aspc_beta_.emplace(second_gen_cp_k);
+            }
             else
+            {
                 sgcp_aspc_beta_.reset();
+            }
             sgcp_aspc_k_.clear();
             sgcp_aspc_k_beta_.clear();
         }
@@ -363,14 +419,18 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
     }
 
     if (ctx.runtime.exec.serial_on_replica && ctx.runtime.mpi_size > 1)
+    {
         throw std::runtime_error("GPWEvaluator: independent serial replicas "
                                  "under multi-rank MPI are "
                                  "unsupported; GPW collective execution "
                                  "currently uses MPI_COMM_WORLD");
+    }
     const bool initializing = ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation;
     if (ctx.runtime.exec.trial_evaluation && (cpmd || second_gen_cp || xl_bomd_linearized))
+    {
         throw std::runtime_error("GPWEvaluator: propagating/shadow electronic "
                                  "modes cannot score reversible trials");
+    }
     const bool want_stress = compute_stress && ctx.stress_requested;
     const bool want_forces = compute_forces && ctx.forces_requested;
     cpu::Frame& frame = ctx.frame;
@@ -398,15 +458,19 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
     const bool cpmd_uks_k = (method_.n_alpha + method_.n_beta > 0);
     const bool cpmd_multi_k = !cpmd_k_.empty() && cpmd_k_[0].ready() && [&] {
         for (const auto& ch : cpmd_k_)
+        {
             if (!ch.ready())
                 return false;
+        }
         if (cpmd_uks_k && method_.n_beta > 0)
         {
             if (cpmd_k_beta_.size() != cpmd_k_.size())
                 return false;
             for (const auto& ch : cpmd_k_beta_)
+            {
                 if (!ch.ready())
                     return false;
+            }
         }
         return true;
     }();
@@ -488,8 +552,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         if (static_cast<int>(last_.H_ks_k.size()) != nk)
             throw std::runtime_error("GPWEvaluator: multi-k CPMD fixed-density missing H_ks_k");
         if (cpmd_uks_k && static_cast<int>(last_.H_ks_k_beta.size()) != nk)
+        {
             throw std::runtime_error("GPWEvaluator: multi-k UKS CPMD fixed-density missing "
                                      "H_ks_k_beta");
+        }
 
         frame.meta.get(kEnergy) += last_.e_total * ATV::units::kHartreeInEv;
         frame.meta.get(kEnergyElectronic) += last_.e_total * ATV::units::kHartreeInEv;
@@ -573,17 +639,21 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                                   ? last_.k_weights[static_cast<std::size_t>(ik)]
                                   : (1.0 / static_cast<double>(nk));
             if (!initializing)
+            {
                 cp_k[static_cast<std::size_t>(ik)].advance(last_.H_ks_k[static_cast<std::size_t>(ik)],
                                                            S_k[static_cast<std::size_t>(ik)], cpmd_dt_fs_,
                                                            /*occ=*/cpmd_uks_k ? 1.0 : 2.0);
+            }
             double te_k = cp_k[static_cast<std::size_t>(ik)].kinetic_ha();
             double eth_k = cp_k[static_cast<std::size_t>(ik)].thermostat_energy_ha();
             if (have_beta_k)
             {
                 if (!initializing)
+                {
                     cp_k_beta[static_cast<std::size_t>(ik)].advance(last_.H_ks_k_beta[static_cast<std::size_t>(ik)],
                                                                     S_k[static_cast<std::size_t>(ik)], cpmd_dt_fs_,
                                                                     /*occ=*/1.0);
+                }
                 te_k += cp_k_beta[static_cast<std::size_t>(ik)].kinetic_ha();
                 eth_k += cp_k_beta[static_cast<std::size_t>(ik)].thermostat_energy_ha();
             }
@@ -661,8 +731,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
             if (want_forces)
             {
                 if (last_.H_ks.size() == 0 || last_.H_ks_beta.size() == 0)
+                {
                     throw std::runtime_error("GPWEvaluator: UKS CPMD force path needs H_ks and "
                                              "H_ks_beta from fixed-density eval");
+                }
                 const auto F = internal::gpw_forces_at_density(GpwDftAccess::geometry(method_), method_, last_.P, Ca2,
                                                                last_.H_ks, last_.P_beta, Cb2, last_.H_ks_beta, &last_,
                                                                &GpwDftAccess::workspace(method_));
@@ -687,8 +759,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
             if (cp_beta && cp_beta->ready())
             {
                 if (!initializing)
+                {
                     cp_beta->advance(last_.H_ks_beta, S, cpmd_dt_fs_,
                                      /*occ=*/1.0);
+                }
                 te_ha += cp_beta->kinetic_ha();
                 eth_ha += cp_beta->thermostat_energy_ha();
             }
@@ -722,8 +796,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         }
 
         if (!initializing)
+        {
 
             cp_alpha->advance(last_.H_ks, S, cpmd_dt_fs_, /*occ=*/2.0);
+        }
         last_te_ev_ = cp_alpha->kinetic_ha() * ATV::units::kHartreeInEv;
         last_etherm_ev_ = cp_alpha->thermostat_energy_ha() * ATV::units::kHartreeInEv;
         publish_electronic_energies(frame, last_te_ev_, last_etherm_ev_);
@@ -766,7 +842,9 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                 if (have_pred && uks_sgcp)
                 {
                     if (sgcp_aspc_k_beta_.size() != sgcp_aspc_k_.size())
+                    {
                         have_pred = false;
+                    }
                     else
                     {
                         P_pred_k_beta.resize(sgcp_aspc_k_beta_.size());
@@ -884,13 +962,17 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                 if (!(last_.n_kpts > 0 && static_cast<int>(last_.C_occ_k.size()) == last_.n_kpts &&
                       static_cast<int>(last_.eps_k.size()) == last_.n_kpts &&
                       static_cast<int>(last_.P_k.size()) == last_.n_kpts))
+                {
                     throw std::runtime_error("GPWEvaluator: multi-k second_gen_cp force path needs "
                                              "P_k / C_occ_k / eps_k from the corrector SCF");
+                }
                 if (uks_sgcp && (static_cast<int>(last_.P_k_beta.size()) != last_.n_kpts ||
                                  static_cast<int>(last_.C_occ_k_beta.size()) != last_.n_kpts ||
                                  static_cast<int>(last_.eps_k_beta.size()) != last_.n_kpts))
+                {
                     throw std::runtime_error("GPWEvaluator: multi-k UKS second_gen_cp force path "
                                              "needs dual-spin k payloads from the corrector SCF");
+                }
                 GpwResult force_scf = last_;
                 force_scf.converged = true;
                 const auto F = internal::gpw_forces_from_scf(GpwDftAccess::geometry(method_), method_, force_scf,
@@ -931,8 +1013,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
             const auto n1 = P_pred.shape(1);
             sgcp_guess_p_ = xt::zeros<double>({n0, n1});
             for (std::size_t i = 0; i < n0; ++i)
+            {
                 for (std::size_t j = 0; j < n1; ++j)
                     sgcp_guess_p_(i, j) = P_pred(i, j);
+            }
             guess_p = &sgcp_guess_p_;
             if (uks_sgcp)
             {
@@ -940,8 +1024,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                 const auto m1 = P_pred_beta.shape(1);
                 sgcp_guess_p_beta_ = xt::zeros<double>({m0, m1});
                 for (std::size_t i = 0; i < m0; ++i)
+                {
                     for (std::size_t j = 0; j < m1; ++j)
                         sgcp_guess_p_beta_(i, j) = P_pred_beta(i, j);
+                }
                 guess_p_beta = &sgcp_guess_p_beta_;
             }
             method_.max_iter = second_gen_cp_max_iter;
@@ -964,8 +1050,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                                  const xt::xtensor<double, 2>& P_pred_in) {
             xt::xtensor<double, 2> P_scf = xt::zeros<double>({Pmat.shape(0), Pmat.shape(1)});
             for (std::size_t i = 0; i < Pmat.shape(0); ++i)
+            {
                 for (std::size_t j = 0; j < Pmat.shape(1); ++j)
                     P_scf(i, j) = Pmat(i, j);
+            }
             if (do_correct)
             {
                 xt::xtensor<double, 2> P_corr;
@@ -980,40 +1068,45 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
 
         if (last_.P.size() > 0)
         {
-            if (!uks_sgcp)
+            if ((!uks_sgcp) && (last_.H_ks.size() == 0 || last_.S.size() == 0))
+
+            // RKS force-at-density needs H_ks / S when the SCF stored
+            // orbitals without the fixed-density payload. DIIS path can
+            // re-eval with max_iter=0; OT forbids fixed-density eval —
+            // OT exit must export H_ks/S itself (second-gen-cpmd-ot).
             {
-                // RKS force-at-density needs H_ks / S when the SCF stored
-                // orbitals without the fixed-density payload. DIIS path can
-                // re-eval with max_iter=0; OT forbids fixed-density eval —
-                // OT exit must export H_ks/S itself (second-gen-cpmd-ot).
-                if (last_.H_ks.size() == 0 || last_.S.size() == 0)
+                if (method_.use_ot)
                 {
-                    if (method_.use_ot)
-                        throw std::runtime_error("GPWEvaluator: second_gen_cp OT corrector did not "
-                                                 "export H_ks/S (required for forces at density)");
-                    const int saved = method_.max_iter;
-                    method_.max_iter = 0;
-                    try
-                    {
-                        auto tmp = GpwDftAccess::run(method_, atoms, /*guess_C=*/nullptr, &last_.P);
-                        last_.H_ks = std::move(tmp.H_ks);
-                        last_.S = std::move(tmp.S);
-                    }
-                    catch (...)
-                    {
-                        method_.max_iter = saved;
-                        throw;
-                    }
-                    method_.max_iter = saved;
+                    throw std::runtime_error("GPWEvaluator: second_gen_cp OT corrector did not "
+                                             "export H_ks/S (required for forces at density)");
                 }
+                const int saved = method_.max_iter;
+                method_.max_iter = 0;
+                try
+                {
+                    auto tmp = GpwDftAccess::run(method_, atoms, /*guess_C=*/nullptr, &last_.P);
+                    last_.H_ks = std::move(tmp.H_ks);
+                    last_.S = std::move(tmp.S);
+                }
+                catch (...)
+                {
+                    method_.max_iter = saved;
+                    throw;
+                }
+                method_.max_iter = saved;
             }
+
             record_channel(*sgcp_aspc_, last_.P, have_pred, P_pred);
             if (uks_sgcp && sgcp_aspc_beta_)
             {
                 if (last_.P_beta.size() > 0)
+                {
                     record_channel(*sgcp_aspc_beta_, last_.P_beta, have_pred, P_pred_beta);
+                }
                 else
+                {
                     sgcp_aspc_beta_->reset();
+                }
             }
         }
         else
@@ -1036,8 +1129,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                 // flag; SGCP semantics are forces at the corrector state.
                 if (last_.P.size() == 0 || last_.C.size() == 0 || last_.eps.empty() || last_.P_beta.size() == 0 ||
                     last_.C_beta.size() == 0 || last_.eps_beta.empty())
+                {
                     throw std::runtime_error("GPWEvaluator: second_gen_cp UKS force path needs "
                                              "P/C/eps for both spins from the corrector SCF");
+                }
                 GpwResult force_scf = last_;
                 force_scf.converged = true;
                 F = internal::gpw_forces_from_scf(GpwDftAccess::geometry(method_), method_, force_scf,
@@ -1062,8 +1157,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                     linalg::RealMatrix C_occ =
                         xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(n_occ)});
                     for (int mu = 0; mu < nb; ++mu)
+                    {
                         for (int i = 0; i < n_occ; ++i)
                             C_occ(mu, i) = last_.C(mu, i);
+                    }
                     F = internal::gpw_forces_at_density(GpwDftAccess::geometry(method_), method_, last_.P, C_occ,
                                                         last_.H_ks);
                 }
@@ -1076,15 +1173,19 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
             else
             {
                 if (last_.C.size() == 0 || last_.P.size() == 0 || last_.H_ks.size() == 0)
+                {
                     throw std::runtime_error("GPWEvaluator: second_gen_cp force path needs P, C, "
                                              "H_ks from the corrector SCF");
+                }
                 const int nb = static_cast<int>(last_.C.shape(0));
                 const int n_occ = method_.n_occ;
                 linalg::RealMatrix C_occ =
                     xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(n_occ)});
                 for (int mu = 0; mu < nb; ++mu)
+                {
                     for (int i = 0; i < n_occ; ++i)
                         C_occ(mu, i) = last_.C(mu, i);
+                }
                 F = internal::gpw_forces_at_density(GpwDftAccess::geometry(method_), method_, last_.P, C_occ,
                                                     last_.H_ks);
             }
@@ -1130,8 +1231,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
 
         if (last_.H_ks.size() == 0 || last_.S.size() == 0 || last_.P.size() == 0 ||
             (lin_uks && (last_.H_ks_beta.size() == 0 || last_.P_beta.size() == 0)))
+        {
             throw std::runtime_error("GPWEvaluator: xl_bomd_linearized fixed-density step needs "
                                      "H_ks (+H_ks_beta for UKS), S, and P from max_iter=0");
+        }
 
         const int nb = static_cast<int>(last_.H_ks.shape(0));
 
@@ -1139,18 +1242,26 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         auto tr_HM = [nb](const linalg::RealMatrix& H, const linalg::RealMatrix& M) {
             double t = 0.0;
             for (int i = 0; i < nb; ++i)
+            {
                 for (int j = 0; j < nb; ++j)
+                {
                     t += H(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) *
                          M(static_cast<std::size_t>(j), static_cast<std::size_t>(i));
+                }
+            }
             return t;
         };
         auto occupied_block = [nb](const linalg::RealMatrix& C, int n_occ) {
             linalg::RealMatrix C_occ =
                 xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(n_occ)});
             for (int mu = 0; mu < nb; ++mu)
+            {
                 for (int i = 0; i < n_occ; ++i)
+                {
                     C_occ(static_cast<std::size_t>(mu), static_cast<std::size_t>(i)) =
                         C(static_cast<std::size_t>(mu), static_cast<std::size_t>(i));
+                }
+            }
             return C_occ;
         };
         const double e_ks_n = last_.e_total;
@@ -1207,22 +1318,30 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                 linalg::RealMatrix SCb =
                     xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(method_.n_beta)});
                 for (int mu = 0; mu < nb; ++mu)
+                {
                     for (int nu = 0; nu < nb; ++nu)
                     {
                         const double s = last_.S(static_cast<std::size_t>(mu), static_cast<std::size_t>(nu));
                         for (int j = 0; j < method_.n_beta; ++j)
+                        {
                             SCb(static_cast<std::size_t>(mu), static_cast<std::size_t>(j)) +=
                                 s * Cb(static_cast<std::size_t>(nu), static_cast<std::size_t>(j));
+                        }
                     }
+                }
                 for (int i = 0; i < method_.n_alpha; ++i)
+                {
                     for (int j = 0; j < method_.n_beta; ++j)
                     {
                         double sab = 0.0;
                         for (int mu = 0; mu < nb; ++mu)
+                        {
                             sab += Ca(static_cast<std::size_t>(mu), static_cast<std::size_t>(i)) *
                                    SCb(static_cast<std::size_t>(mu), static_cast<std::size_t>(j));
+                        }
                         ov += sab * sab;
                     }
+                }
             }
             last_.s2 = sz * (sz + 1.0) + static_cast<double>(method_.n_beta) - ov;
 
@@ -1295,15 +1414,19 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         if (!xl_bomd_linearized || xl_k_.empty())
             return false;
         for (const auto& x : xl_k_)
+        {
             if (!x.ready())
                 return false;
+        }
         if (lin_uks)
         {
             if (xl_k_beta_.size() != xl_k_.size())
                 return false;
             for (const auto& x : xl_k_beta_)
+            {
                 if (!x.ready())
                     return false;
+            }
         }
         return true;
     }();
@@ -1338,9 +1461,11 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         if (last_.n_kpts != nk || static_cast<int>(last_.H_ks_k.size()) != nk ||
             static_cast<int>(last_.S_k.size()) != nk || static_cast<int>(last_.k_weights.size()) != nk ||
             (lin_uks && static_cast<int>(last_.H_ks_k_beta.size()) != nk))
+        {
             throw std::runtime_error("GPWEvaluator: multi-k xl_bomd_linearized fixed-density step "
                                      "needs H_ks_k (+H_ks_k_beta for UKS), S_k and k_weights from "
                                      "max_iter=0");
+        }
 
         const double e_ks_n = last_.e_total;
         // Re Tr(H M) over one complex Bloch pair (shadow trace term).
@@ -1348,20 +1473,26 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
             const int m = static_cast<int>(H.shape(0));
             double t = 0.0;
             for (int i = 0; i < m; ++i)
+            {
                 for (int j = 0; j < m; ++j)
+                {
                     t += (H(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) *
                           M(static_cast<std::size_t>(j), static_cast<std::size_t>(i)))
                              .real();
+                }
+            }
             return t;
         };
 
         const int n_occ_a = lin_uks ? method_.n_alpha : method_.n_occ;
         const int n_occ_b = lin_uks ? method_.n_beta : 0;
         if (n_occ_a < 1)
+        {
             throw std::runtime_error(lin_uks ? "GPWEvaluator: multi-k UKS xl_bomd_linearized needs "
                                                "n_alpha >= 1"
                                              : "GPWEvaluator: multi-k xl_bomd_linearized needs "
                                                "n_occ >= 1");
+        }
 
         last_.eps_k.assign(static_cast<std::size_t>(nk), {});
         last_.C_occ_k.assign(static_cast<std::size_t>(nk), {});
@@ -1376,14 +1507,16 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         double shadow = 0.0;
         for (int ik = 0; ik < nk; ++ik)
         {
-            const std::size_t k = static_cast<std::size_t>(ik);
+            const auto k = static_cast<std::size_t>(ik);
             const double wk = last_.k_weights[k];
             const internal::KOrth orth(last_.S_k[k], method_.lindep_threshold);
             auto [eps_a, Ca] = internal::diagonalize_k(last_.H_ks_k[k], orth);
             if (static_cast<int>(Ca.shape(1)) < n_occ_a)
+            {
                 throw std::runtime_error("GPWEvaluator: multi-k xl_bomd_linearized: occupied "
                                          "count exceeds the independent basis directions at a "
                                          "k-point");
+            }
             const linalg::CplxMatrix Da = density_from_cocc(Ca, n_occ_a, lin_uks ? 1.0 : 2.0);
             shadow += wk * (tr_HM(last_.H_ks_k[k], Da) - tr_HM(last_.H_ks_k[k], xl_guess_p_k_[k]));
             last_.eps_k[k] = std::move(eps_a);
@@ -1393,9 +1526,11 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
             {
                 auto [eps_b, Cb] = internal::diagonalize_k(last_.H_ks_k_beta[k], orth);
                 if (static_cast<int>(Cb.shape(1)) < n_occ_b)
+                {
                     throw std::runtime_error("GPWEvaluator: multi-k UKS xl_bomd_linearized: "
                                              "occupied beta count exceeds the independent basis "
                                              "directions at a k-point");
+                }
                 const linalg::CplxMatrix Db = density_from_cocc(Cb, n_occ_b, 1.0);
                 shadow += wk * (tr_HM(last_.H_ks_k_beta[k], Db) - tr_HM(last_.H_ks_k_beta[k], xl_guess_p_k_beta_[k]));
                 last_.eps_k_beta[k] = std::move(eps_b);
@@ -1532,9 +1667,13 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
             if (xl_beta_)
             {
                 if (last_.P_beta.size() > 0)
+                {
                     xl_beta_->advance(last_.P_beta);
+                }
                 else
+                {
                     xl_beta_->reset();
+                }
             }
         }
         else
@@ -1611,16 +1750,20 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
     if (cpmd && cp_k.empty() && (method_.k_mesh[0] != 1 || method_.k_mesh[1] != 1 || method_.k_mesh[2] != 1))
     {
         if (!last_.converged || last_.n_kpts < 1)
+        {
             throw std::runtime_error("GPWEvaluator: multi-k cpmd seed requires a converged multi-k "
                                      "SCF");
+        }
         const int nk = last_.n_kpts;
         const bool seed_uks = (method_.n_alpha + method_.n_beta > 0);
         const int n_occ_a = seed_uks ? method_.n_alpha : method_.n_occ;
         if (n_occ_a < 1)
+        {
             throw std::runtime_error(seed_uks ? "GPWEvaluator: multi-k UKS CPMD seed requires "
                                                 "n_alpha >= 1"
                                               : "GPWEvaluator: multi-k RKS CPMD seed requires "
                                                 "n_occ >= 1");
+        }
         // One channel of per-k propagators from full C_k (preferred) or the
         // flat occupied block; `tag` names the channel in error messages.
         auto seed_channel = [&](const std::vector<linalg::CplxMatrix>& C_k_full,
@@ -1640,31 +1783,39 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                     const auto& Cfull = C_k_full[static_cast<std::size_t>(ik)];
                     const int nb = static_cast<int>(Cfull.shape(0));
                     if (static_cast<int>(Cfull.shape(1)) < n_occ)
+                    {
                         throw std::runtime_error(std::string("GPWEvaluator: multi-k cpmd "
                                                              "seed: ") +
                                                  tag + " columns < occupied count");
+                    }
                     C_occ = xt::zeros<std::complex<double>>(
                         {static_cast<std::size_t>(nb), static_cast<std::size_t>(n_occ)});
                     for (int mu = 0; mu < nb; ++mu)
+                    {
                         for (int o = 0; o < n_occ; ++o)
                             C_occ(mu, o) = Cfull(mu, o);
+                    }
                 }
                 else
                 {
                     const auto& flat = C_occ_k[static_cast<std::size_t>(ik)];
                     // Infer nb from flat size / n_occ.
                     if (static_cast<int>(flat.size()) % n_occ != 0)
+                    {
                         throw std::runtime_error(std::string("GPWEvaluator: multi-k cpmd "
                                                              "seed: ") +
                                                  tag +
                                                  " size not divisible by the occupied "
                                                  "count");
+                    }
                     const int nb = static_cast<int>(flat.size()) / n_occ;
                     C_occ = xt::zeros<std::complex<double>>(
                         {static_cast<std::size_t>(nb), static_cast<std::size_t>(n_occ)});
                     for (int mu = 0; mu < nb; ++mu)
+                    {
                         for (int o = 0; o < n_occ; ++o)
                             C_occ(mu, o) = flat[static_cast<std::size_t>(mu) * n_occ + static_cast<std::size_t>(o)];
+                    }
                 }
                 electronic::CpmdCplx ch(cpmd_mu);
                 // Electronic Nose-Hoover per (k, sigma) channel — each
@@ -1681,8 +1832,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
         cp_k = seed_channel(last_.C_k, last_.C_occ_k, n_occ_a, seed_uks ? "C_k / C_occ_k (alpha)" : "C_k / C_occ_k");
         cp_k_beta.clear();
         if (seed_uks && method_.n_beta > 0)
+        {
             cp_k_beta =
                 seed_channel(last_.C_k_beta, last_.C_occ_k_beta, method_.n_beta, "C_k_beta / C_occ_k_beta (beta)");
+        }
         // Seed step: the electronic coefficients have not been propagated, so
         // both electronic energies are exactly 0 (a re-`build()` after a warm
         // run must reset the thermostat readback too, not leave it stale).
@@ -1693,35 +1846,45 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
     else if (cp_alpha && !cp_alpha->ready())
     {
         if (!last_.converged || last_.C.size() == 0)
+        {
             throw std::runtime_error("GPWEvaluator: cpmd seed requires a converged SCF with "
                                      "occupied MO coefficients");
+        }
         const int nb = static_cast<int>(last_.C.shape(0));
         if (method_.n_alpha + method_.n_beta > 0)
         {
             // Collinear UKS: seed α (and β when present) occupied blocks.
             if (method_.n_alpha < 1)
+            {
                 throw std::runtime_error("GPWEvaluator: UKS CPMD seed requires n_alpha >= 1 "
                                          "(alpha propagator is primary)");
+            }
             if (static_cast<int>(last_.C.shape(1)) < method_.n_alpha)
                 throw std::runtime_error("GPWEvaluator: UKS CPMD seed: alpha MO count < n_alpha");
             linalg::RealMatrix Ca =
                 xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(method_.n_alpha)});
             for (int mu = 0; mu < nb; ++mu)
+            {
                 for (int i = 0; i < method_.n_alpha; ++i)
                     Ca(mu, i) = last_.C(mu, i);
+            }
             cp_alpha->seed(Ca);
             if (method_.n_beta > 0)
             {
                 if (!cp_beta)
                     throw std::runtime_error("GPWEvaluator: UKS CPMD missing beta propagator");
                 if (last_.C_beta.size() == 0 || static_cast<int>(last_.C_beta.shape(1)) < method_.n_beta)
+                {
                     throw std::runtime_error("GPWEvaluator: UKS CPMD seed requires beta MO "
                                              "coefficients");
+                }
                 linalg::RealMatrix Cb =
                     xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(method_.n_beta)});
                 for (int mu = 0; mu < nb; ++mu)
+                {
                     for (int i = 0; i < method_.n_beta; ++i)
                         Cb(mu, i) = last_.C_beta(mu, i);
+                }
                 cp_beta->seed(Cb);
             }
         }
@@ -1733,8 +1896,10 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
             linalg::RealMatrix C_occ =
                 xt::zeros<double>({static_cast<std::size_t>(nb), static_cast<std::size_t>(n_occ)});
             for (int mu = 0; mu < nb; ++mu)
+            {
                 for (int i = 0; i < n_occ; ++i)
                     C_occ(mu, i) = last_.C(mu, i);
+            }
             cp_alpha->seed(C_occ);
         }
         // Seed step: see the multi-k branch above — both terms are 0 here.

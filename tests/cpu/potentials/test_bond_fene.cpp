@@ -37,7 +37,9 @@ cpu::Frame dimer_with_bond(double r)
 
 TEST(BondFene, LaunchMatchesAnalyticEnergyAndAttractiveForce)
 {
-    const double K = 30.0, R0 = 1.5, r = 1.0;
+    const double K = 30.0;
+    const double R0 = 1.5;
+    const double r = 1.0;
     const double U = -0.5 * K * R0 * R0 * std::log(1.0 - (r / R0) * (r / R0));
 
     auto f = dimer_with_bond(r);
@@ -112,7 +114,8 @@ TEST(BondFene, LaunchHonoursRequestsAndRefreshesTuplesOnFrameRebinding)
     f.meta.get(kStress).fill(0);
     f.span(kAtom_fx)[0] = f.span(kAtom_fx)[1] = 0;
     bond.launch({ctx, f, 0, 0});
-    const double energy = f.meta.get(kEnergy), force = f.span(kAtom_fx)[0];
+    const double energy = f.meta.get(kEnergy);
+    const double force = f.span(kAtom_fx)[0];
     const auto stress = f.meta.get(kStress);
     auto reordered = f;
     reordered.copy_row_from(f, 0, 1);
@@ -120,6 +123,7 @@ TEST(BondFene, LaunchHonoursRequestsAndRefreshesTuplesOnFrameRebinding)
     reordered.clear_tag_index();
     reordered.rebuild_tag_index(0, 2);
     for (bool forces : {false, true})
+    {
         for (bool virial : {false, true})
         {
             reordered.meta.get(kEnergy) = 0;
@@ -132,5 +136,6 @@ TEST(BondFene, LaunchHonoursRequestsAndRefreshesTuplesOnFrameRebinding)
             for (int d = 0; d < 6; ++d)
                 EXPECT_NEAR(reordered.meta.get(kStress)[d], 7 + (virial ? stress[d] : 0), 1e-12);
         }
+    }
     bond.destroy({ctx, reordered});
 }

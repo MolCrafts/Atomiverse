@@ -53,8 +53,10 @@ void embed_rdms(int ncore, int ncas, const xt::xtensor<double, 2>& act1, const x
         g1(i, i) = 2.0;
     // Active block of 1-RDM.
     for (int u = 0; u < ncas; ++u)
+    {
         for (int v = 0; v < ncas; ++v)
             g1(ncore + u, ncore + v) = act1(u, v);
+    }
 
     // Core–core 2-RDM (closed shell):
     // Γ_iijj = 4, Γ_ijji = −2 for all core i,j (including i=j: Γ_iiii = 2).
@@ -73,7 +75,8 @@ void embed_rdms(int ncore, int ncas, const xt::xtensor<double, 2>& act1, const x
         {
             for (int v = 0; v < ncas; ++v)
             {
-                const int U = ncore + u, V = ncore + v;
+                const int U = ncore + u;
+                const int V = ncore + v;
                 const double d = act1(u, v);
                 g2(i, i, U, V) += 2.0 * d;
                 g2(U, V, i, i) += 2.0 * d;
@@ -84,10 +87,16 @@ void embed_rdms(int ncore, int ncas, const xt::xtensor<double, 2>& act1, const x
     }
     // Active–active 2-RDM.
     for (int u = 0; u < ncas; ++u)
+    {
         for (int v = 0; v < ncas; ++v)
+        {
             for (int x = 0; x < ncas; ++x)
+            {
                 for (int y = 0; y < ncas; ++y)
                     g2(ncore + u, ncore + v, ncore + x, ncore + y) += act2(u, v, x, y);
+            }
+        }
+    }
 }
 
 void generalized_fock(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& ijkp,
@@ -109,8 +118,11 @@ void generalized_fock(const xt::xtensor<double, 2>& h, const xt::xtensor<double,
     // (pr|st) is contiguous in p. Each nonzero density element
     // contributes a whole column without transposing the ERI tensor.
     for (int r = 0; r < m; ++r)
+    {
         for (int q = 0; q < m; ++q)
+        {
             for (int s = 0; s < m; ++s)
+            {
                 for (int t = 0; t < m; ++t)
                 {
                     const double weight = rdm2(r, q, s, t);
@@ -119,6 +131,9 @@ void generalized_fock(const xt::xtensor<double, 2>& h, const xt::xtensor<double,
                     for (int p = 0; p < n; ++p)
                         F(p, q) += ijkp(s, t, r, p) * weight;
                 }
+            }
+        }
+    }
 }
 
 } // namespace
@@ -126,8 +141,9 @@ void generalized_fock(const xt::xtensor<double, 2>& h, const xt::xtensor<double,
 internal::CasscfIntegrals::CasscfIntegrals(const xt::xtensor<double, 4>& ao, int orbitals, int active,
                                            const ExactJK* cache, std::size_t nao)
 {
-    const auto n = cache ? nao : ao.shape(0), m = static_cast<std::size_t>(orbitals),
-               a = static_cast<std::size_t>(active);
+    const auto n = cache ? nao : ao.shape(0);
+    const auto m = static_cast<std::size_t>(orbitals);
+    const auto a = static_cast<std::size_t>(active);
     if (!n || (!cache && ao.shape() != std::array{n, n, n, n}) || !m || m > n || !a || a > m || a > 14)
         throw std::invalid_argument("CASSCF: inconsistent integral dimensions");
     if (n > std::numeric_limits<int>::max() / a / a)
@@ -156,7 +172,7 @@ internal::CasscfIntegrals::CasscfIntegrals(const xt::xtensor<double, 4>& ao, int
             for (std::size_t pair = 0; pair < pairs; ++pair)
             {
                 cache->unpack_coulomb_cache_row(pair, scratch.data());
-                if (std::any_of(scratch.begin(), scratch.end(), [](double x) { return x != 0; }))
+                if (std::ranges::any_of(scratch, [](double x) { return x != 0; }))
                     rows[pair] = scratch;
             }
         }
@@ -164,6 +180,7 @@ internal::CasscfIntegrals::CasscfIntegrals(const xt::xtensor<double, 4>& ao, int
     partners.resize(n);
 #pragma omp parallel for schedule(static)
     for (std::size_t mu = 0; mu < n; ++mu)
+    {
         for (std::size_t nu = 0; nu < n; ++nu)
         {
             if (cache)
@@ -179,20 +196,27 @@ internal::CasscfIntegrals::CasscfIntegrals(const xt::xtensor<double, 4>& ao, int
                     partners[mu].emplace_back(nu, row);
             }
         }
+    }
 }
 
 void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 2>& C, int core)
 {
     using linalg::internal::gemm;
-    const int n = density.shape(0), m = coulomb.shape(0), a = coulomb.shape(2);
+    const int n = density.shape(0);
+    const int m = coulomb.shape(0);
+    const int a = coulomb.shape(2);
     if (C.shape(0) != density.shape(0) || C.shape(1) != coulomb.shape(0) || h.shape() != density.shape() || core < 0 ||
         core > m - a)
         throw std::invalid_argument("CASSCF: inconsistent coefficient or core dimensions");
     // D = C_core C_core^T. BLAS views row-major buffers as transposes.
     if (core)
+    {
         gemm('T', 'N', n, n, core, 1, C.data(), m, C.data(), m, 0, density.data(), n);
+    }
     else
+    {
         density.fill(0);
+    }
     std::copy_n(h.data(), h.size(), potential.data());
     j.fill(0);
     k.fill(0);
@@ -222,7 +246,8 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h, const
                 potential(mu, r) -= exch;
                 for (int u = 0; u < a; ++u)
                 {
-                    const double cr = C(r, core + u), cn = C(nu, core + u);
+                    const double cr = C(r, core + u);
+                    const double cn = C(nu, core + u);
                     for (int v = 0; v < a; ++v)
                     {
                         j(mu, nu, u, v) += cr * projected[v];
@@ -241,8 +266,10 @@ void internal::CasscfIntegrals::transform(const xt::xtensor<double, 2>& h, const
     {
         gemm('N', 'N', core, n, n, 1, C.data(), m, h.data(), n, 0, projected.data(), m);
         for (int i = 0; i < core; ++i)
+        {
             for (int mu = 0; mu < n; ++mu)
                 bare_core_trace += C(mu, i) * projected(mu, i);
+        }
     }
     // Leave the active pair contiguous through both remaining rotations.
     auto rotate = [&](const auto& block, auto& result) {
@@ -271,8 +298,10 @@ void internal::casscf_fock(const CasscfIntegrals& mo, const xt::xtensor<double, 
                 continue;
             double f = 2 * mo.inactive(p, i);
             for (int u = 0; u < a; ++u)
+            {
                 for (int v = 0; v < a; ++v)
                     f += one(u, v) * (2 * mo.coulomb(p, i, u, v) - mo.exchange(p, i, u, v));
+            }
             F(p, i) = f;
         }
     }
@@ -304,8 +333,10 @@ void internal::casscf_fock(const CasscfIntegrals& mo, const xt::xtensor<double, 
     // external-active blocks. Within the active block only F_vv is used.
     auto block = [&](int start, int rows) {
         if (rows > 0)
+        {
             linalg::internal::gemm('T', 'N', a, rows, width, 1.0, density.data(), width,
                                    integrals.data() + start * width, width, 0.0, &F(start, core), n);
+        }
     };
     if (complete)
     {
@@ -341,9 +372,11 @@ void internal::casscf_core_active_curvature(const CasscfIntegrals& mo, const xt:
             {
                 d -= 2 * act1(t, u) * (3 * mo.exchange(i, i, t, u) - mo.coulomb(i, i, t, u));
                 for (int v = 0; v < ncas; ++v)
+                {
                     d += act1(u, v) * (2 * mo.coulomb(q, q, u, v) - mo.exchange(q, q, u, v)) +
                          act2(t, t, u, v) * mo.coulomb(i, i, u, v) +
                          (act2(t, u, t, v) + act2(t, u, v, t)) * mo.exchange(i, i, u, v);
+                }
             }
             curvature(i, t) = 2 * d;
         }
@@ -412,14 +445,20 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view, const SlaterDetermi
     // Non-redundant orbital pairs: core–active, active–virtual, core–virtual.
     pairs.reserve(core * a + (a + core) * nvirt);
     for (int i = 0; i < ncore; ++i)
+    {
         for (int u = 0; u < ncas; ++u)
             pairs.emplace_back(i, ncore + u);
+    }
     for (int u = 0; u < ncas; ++u)
+    {
         for (int a = 0; a < nvirt; ++a)
             pairs.emplace_back(ncore + u, ncore + ncas + a);
+    }
     for (int i = 0; i < ncore; ++i)
+    {
         for (int a = 0; a < nvirt; ++a)
             pairs.emplace_back(i, ncore + ncas + a);
+    }
 
     const auto n = static_cast<std::size_t>(n_mo);
     K = xt::zeros<double>({n, n});
@@ -494,7 +533,8 @@ void CasscfCycle::rotate()
     // Scaled Taylor series for exp(K). CASCI overwrites these buffers
     // next. Both ERI intermediates fit at least ao x n_mo (ao >= n_mo).
     using linalg::internal::gemm;
-    const int n = n_mo, ao = static_cast<int>(C.shape(0));
+    const int n = n_mo;
+    const int ao = static_cast<int>(C.shape(0));
     const auto size = K.size();
     double norm2 = 0;
     for (double x : K)
@@ -539,8 +579,10 @@ void CasscfCycle::unpack_pairs(const double* source, double* dest, std::size_t r
     for (std::size_t row = 0; row < rows; ++row)
     {
         for (std::size_t c = 0; c < n; ++c)
+        {
             for (std::size_t d = 0; d <= c; ++d)
                 dest[c * n + d] = dest[d * n + c] = *source++;
+        }
         dest += n * n;
     }
 }
@@ -557,7 +599,7 @@ void CasscfCycle::casci()
             e_core += mo->inactive(i, i);
 
         // Effective active Hamiltonian.
-        const std::size_t na = static_cast<std::size_t>(ncas);
+        const auto na = static_cast<std::size_t>(ncas);
 
         for (int u = 0; u < ncas; ++u)
         {
@@ -576,7 +618,8 @@ void CasscfCycle::casci()
         // Contract three leading AO indices into the core + active block,
         // then leave the full MO index contiguous for the last product.
         using linalg::internal::gemm;
-        const int n = static_cast<int>(C.shape(0)), m = ncore + ncas;
+        const int n = static_cast<int>(C.shape(0));
+        const int m = ncore + ncas;
         const int width = packed_eri.empty() ? n * n : n * (n + 1) / 2;
         const int cube = n * width;
         // Row-major C and Hcore appear transposed to column-major BLAS.
@@ -593,8 +636,10 @@ void CasscfCycle::casci()
             if (!packed_eri.empty())
                 unpack_pairs(half, second.data(), m, n);
             for (int j = 0; j < m; ++j)
+            {
                 gemm('N', 'T', n, m, n, 1, second.data() + j * n * n, n, C.data(), n_mo, 0,
                      third.data() + (static_cast<std::size_t>(i) * m + j) * m * n, n);
+            }
         }
         gemm('N', 'N', n_mo, m * m * m, n, 1, C.data(), n_mo, third.data(), n, 0, ijkp.data(), n_mo);
         const auto g_mo = xt::transpose(ijkp, {3, 2, 0, 1});
@@ -677,7 +722,7 @@ void CasscfCycle::casci()
     for (std::size_t r = 1; r < weights.size(); ++r)
     {
         root_energies[r] = ci.eigenvalues[r];
-        if (!weights[r])
+        if (weights[r] == 0.0)
             continue;
         e_cas += weights[r] * root_energies[r];
         std::copy_n(ci.matrix.data() + r * dim, dim, root.c.data());
@@ -849,16 +894,22 @@ void CasscfCycle::gradient()
             const double ry = std::inner_product(by.begin(), by.end(), y.begin(), 0.0);
             const double rr = std::inner_product(by.begin(), by.end(), by.begin(), 0.0);
             if (std::abs(ry) > std::sqrt(eps * rr * yy))
+            {
                 for (std::size_t i = 0; i < m; ++i)
+                {
                     for (std::size_t j = 0; j < m; ++j)
                         inverse_hessian(i, j) += by[i] * by[j] / ry;
+                }
+            }
         }
         else if (sy > noise)
         {
             const double scale = 1 + std::inner_product(y.begin(), y.end(), by.begin(), 0.0) / sy;
             for (std::size_t i = 0; i < m; ++i)
+            {
                 for (std::size_t j = 0; j < m; ++j)
                     inverse_hessian(i, j) += (scale * step[i] * step[j] - by[i] * step[j] - step[i] * by[j]) / sy;
+            }
         }
     }
     double largest = 0;
@@ -922,7 +973,8 @@ void internal::CasscfBfgs::update(CasscfCycle& cycle)
     }
     else
     {
-        double sy = 0, yhy = 0;
+        double sy = 0;
+        double yhy = 0;
         for (std::size_t i = 0; i < m; ++i)
         {
             y[i] = previous[i] - cycle.grad[i];
@@ -938,8 +990,10 @@ void internal::CasscfBfgs::update(CasscfCycle& cycle)
                 yhy += y[i] * hy[i];
             }
             for (std::size_t i = 0; i < m; ++i)
+            {
                 for (std::size_t j = 0; j < m; ++j)
                     inverse(i, j) += ((1 + yhy / sy) * step[i] * step[j] - hy[i] * step[j] - step[i] * hy[j]) / sy;
+            }
         }
     }
     previous = cycle.grad;

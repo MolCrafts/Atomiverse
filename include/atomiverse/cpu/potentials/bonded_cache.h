@@ -72,7 +72,7 @@ struct BondedTupleCache
 
     /// @brief Fail together before any rank computes an incomplete force field.
     /// Called by every rank even when its cache has no local tuples.
-    void require_complete(const cpu::LaunchContext& ctx, const char* kernel, std::string_view invalid = {}) const
+    void require_complete(const cpu::LaunchContext& /*ctx*/, const char* kernel, std::string_view invalid = {}) const
     {
         // Give malformed topology priority over missing partners in the same reduction.
         enum : int
@@ -89,11 +89,15 @@ struct BondedTupleCache
             MPI_Allreduce(MPI_IN_PLACE, &failure, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);
 #endif
         if (failure == invalid_topology)
+        {
             throw std::runtime_error(std::string(kernel) + ": " +
                                      (invalid.empty() ? "invalid topology on another rank" : std::string(invalid)));
+        }
         if (failure == missing_partner)
+        {
             throw std::runtime_error(std::string(kernel) + ": bonded partner is absent from owned/ghost rows; "
                                                            "check topology tags and increase the communication halo");
+        }
     }
 
     /// @brief Drop contents and force a rebuild on next use.

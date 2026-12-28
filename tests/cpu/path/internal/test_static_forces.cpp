@@ -100,13 +100,15 @@ TEST(StaticForces, SessionKeepsComponentsAliveAndReleasesThemOnError)
 
 TEST(StaticForces, EvaluateRejectsNonfiniteOutputAndChangedAtomCount)
 {
-    double energy = 0, force = NAN;
+    double energy = 0;
+    double force = NAN;
     StaticForces forces;
     forces.set_evaluator(FrameFunction{[&](cpu::Frame& f) {
         f.meta.get(kEnergy) = energy;
         f.span(kAtom_fy)[0] = force;
     }});
-    cpu::Frame f(1), two(2);
+    cpu::Frame f(1);
+    cpu::Frame two(2);
     StaticForces::Session session(forces, f);
     EXPECT_THROW(forces.evaluate(f), std::domain_error);
     force = 0;

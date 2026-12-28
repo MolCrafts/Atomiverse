@@ -59,7 +59,10 @@ class RadialTable
         if (!(q >= 0) || !(x < static_cast<AccReal>(1e8)))
             throw std::invalid_argument("radial table: invalid momentum");
         const auto i = static_cast<std::size_t>(x);
-        const AccReal p = x - AccReal(i), u = 1 - p, v = 2 - p, w = 3 - p;
+        const AccReal p = x - AccReal(i);
+        const AccReal u = 1 - p;
+        const AccReal v = 2 - p;
+        const AccReal w = 3 - p;
         reach(i + 3);
         return (u * v * w / 6) * *nodes_[i] + (p * v * w / 2) * *nodes_[i + 1] + (-p * u * w / 2) * *nodes_[i + 2] +
                (p * u * v / 6) * *nodes_[i + 3];
@@ -78,7 +81,10 @@ class RadialTable
         if (!(q >= 0) || !(x < static_cast<AccReal>(1e8)))
             throw std::invalid_argument("radial table: invalid momentum");
         const auto i = static_cast<std::size_t>(x);
-        const AccReal p = x - AccReal(i), u = 1 - p, v = 2 - p, w = 3 - p;
+        const AccReal p = x - AccReal(i);
+        const AccReal u = 1 - p;
+        const AccReal v = 2 - p;
+        const AccReal w = 3 - p;
         reach(i + 3);
         const AccReal h = 1 / kRadialTableStep;
         return (-h * (u * v + v * w + u * w) / 6) * *nodes_[i] + (h * (v * w - p * w - p * v) / 2) * *nodes_[i + 1] +
@@ -101,8 +107,10 @@ class RadialTable
         if (nodes_.size() <= last)
             nodes_.resize(last + 1);
         for (std::size_t i = last - 3; i <= last; ++i)
+        {
             if (!nodes_[i])
                 nodes_[i] = transform_(static_cast<AccReal>(i) * kRadialTableStep);
+        }
     }
 
     Transform transform_;

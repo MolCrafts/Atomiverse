@@ -55,7 +55,8 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
     const double res_tol = 1e-9;    // ‖r‖₂ threshold [Hartree]
     const double theta_tol = 1e-13; // Ritz-value stagnation [Hartree]
 
-    std::vector<RealVector> V, W; // subspace vectors and their σ products
+    std::vector<RealVector> V;
+    std::vector<RealVector> W; // subspace vectors and their σ products
     RealVector b = xt::zeros<double>({static_cast<std::size_t>(n)});
     // A single coordinate cannot leave a disconnected symmetry sector.
     // Break equal-gap ties to retain projections onto antisymmetric modes.
@@ -77,6 +78,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
         const int m = static_cast<int>(V.size());
         // Old products survive expansion. Only project the new columns.
         for (int q = known; q < m; ++q)
+        {
             for (int p = 0; p <= q; ++p)
             {
                 double sum = 0;
@@ -84,6 +86,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
                     sum += V[p](r) * W[q](r);
                 projected(p, q) = projected(q, p) = sum;
             }
+        }
         known = m;
         const RealMatrix H = xt::view(projected, xt::range(0, m), xt::range(0, m));
         auto [w, S] = xt::linalg::eigh(H);
@@ -143,7 +146,8 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
         if (m >= max_subspace)
         {
             const int keep = m / 4;
-            std::vector<RealVector> next_v, next_w;
+            std::vector<RealVector> next_v;
+            std::vector<RealVector> next_w;
             next_v.push_back(std::move(x));
             next_w.push_back(std::move(Ax));
             for (int k = 1; k < keep; ++k)
@@ -159,6 +163,7 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
 
         // Orthogonalize the correction against the subspace (two MGS passes).
         for (int pass = 0; pass < 2; ++pass)
+        {
             for (const RealVector& v : V)
             {
                 double proj = 0.0;
@@ -167,13 +172,16 @@ StabilityAnalysis::Root davidson(const RealVector& diag, Apply apply)
                 for (int r = 0; r < n; ++r)
                     t(r) -= proj * v(r);
             }
+        }
         double tn = 0.0;
         for (int r = 0; r < n; ++r)
             tn += t(r) * t(r);
         tn = std::sqrt(tn);
         if (tn < 1e-12)
+        {
             throw std::runtime_error("StabilityAnalysis: Davidson correction "
                                      "vanished before convergence");
+        }
         for (int r = 0; r < n; ++r)
             t(r) /= tn;
         V.push_back(t);
@@ -196,7 +204,8 @@ StabilityResponse::StabilityResponse(const SlaterDeterminant& det, const ExactJK
     const auto& c = det.coefficients(Spin::alpha);
     const auto& eps = det.orbital_energies(Spin::alpha);
     const auto& f = det.occupations(Spin::alpha);
-    std::vector<std::size_t> occ, virt;
+    std::vector<std::size_t> occ;
+    std::vector<std::size_t> virt;
     for (std::size_t p = 0; p < f.size(); ++p)
     {
         if (f(p) != 0 && f(p) != 1)
@@ -209,8 +218,10 @@ StabilityResponse::StabilityResponse(const SlaterDeterminant& det, const ExactJK
     virtual_ = xt::view(c, xt::all(), xt::keep(virt));
     gaps_.resize({occ.size() * virt.size()});
     for (std::size_t a = 0; a < virt.size(); ++a)
+    {
         for (std::size_t i = 0; i < occ.size(); ++i)
             gaps_(a * occ.size() + i) = eps(virt[a]) - eps(occ[i]);
+    }
 }
 
 RealVector StabilityResponse::sigma_plus(const RealVector& trial, Channel ch) const
@@ -223,7 +234,8 @@ RealVector StabilityResponse::sigma_plus(const RealVector& trial, Channel ch) co
     const xt::xtensor<double, 2> x = xt::reshape_view(trial, {virtual_.shape()[1], occupied_.shape()[1]});
     const RealMatrix d = dot(RealMatrix(dot(virtual_, x)), xt::transpose(occupied_));
     const RealMatrix density = d + xt::transpose(d);
-    RealMatrix j, k;
+    RealMatrix j;
+    RealMatrix k;
     const JKRequest request{&density, ch == Channel::singlet ? &j : nullptr, &k, -1.0};
     jk_.compute({&request, 1});
     if (ch == Channel::singlet)

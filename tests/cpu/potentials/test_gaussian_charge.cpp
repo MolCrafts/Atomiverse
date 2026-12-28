@@ -40,7 +40,8 @@ TEST(GaussianChargeKernel, GreensRecoversCoulombInPointLimit)
 
 TEST(GaussianChargeKernel, DgreensDrMatchesFiniteDifference)
 {
-    const double r = 2.5, eta = 0.9;
+    const double r = 2.5;
+    const double eta = 0.9;
     const double h = 1e-6;
     const double g_p = cpu::GaussianChargeKernel::greens(r + h, eta, eta);
     const double g_m = cpu::GaussianChargeKernel::greens(r - h, eta, eta);

@@ -121,8 +121,10 @@ struct MinimizeHandle
     {
         require_configurable_("saddle");
         if (fixed_cg_ || !mirror.empty() || !unmirrored_.empty() || user_criterion)
+        {
             throw std::invalid_argument("EigenvectorFollowing uses set_force_fn and SaddleConverged "
                                         "only");
+        }
     }
 #endif
 
@@ -157,12 +159,16 @@ struct MinimizeHandle
     void require_configurable_(const char* setter) const
     {
         if (ran_)
+        {
             throw std::runtime_error(std::string(setter) + ": Minimize has already run; construct a new Minimize to "
                                                            "change the configuration.");
+        }
 #ifdef ATV_HAS_PATH
         if ((following || saddle) && std::string_view(setter) != "saddle" && std::string_view(setter) != "set_units")
+        {
             throw std::invalid_argument("EigenvectorFollowing uses set_force_fn and SaddleConverged "
                                         "only");
+        }
 #endif
     }
 
@@ -252,25 +258,35 @@ struct MinimizeHandle
                       std::is_same_v<P, cpu::task::AngleCosineParams>
                       // MD-only on the wire; locally a force source as well.
                       || std::is_same_v<P, cpu::task::FixEfieldParams>)
+        {
             driver.set_evaluator(std::move(component));
 #ifdef ATV_HAS_KSPACE
+        }
         else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams> ||
                            std::is_same_v<P, cpu::task::KSpacePppmParams>)
+        {
             // Move-only (it owns FFT plans), so the component arrives here
             // already moved from the setter's prvalue.
             driver.set_evaluator(std::move(component));
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
+        }
         else if constexpr (std::is_same_v<P, cpu::task::AM1Params>)
+        {
             driver.set_evaluator(std::move(component));
 #endif
 #ifdef ATV_HAS_PW
+        }
         else if constexpr (std::is_same_v<P, cpu::task::PWParams>)
+        {
             // Move-only for the same reason as KSpacePME.
             driver.set_evaluator(std::move(component));
 #endif
+        }
         else if constexpr (std::is_same_v<P, cpu::task::NeighborListParams>)
+        {
             driver.set_neighbor(std::move(component));
+        }
         else if constexpr (std::is_same_v<P, cpu::task::LBFGSParams> || std::is_same_v<P, cpu::task::CGParams> ||
                            std::is_same_v<P, PythonCG> || std::is_same_v<P, cpu::task::FIREParams> ||
                            std::is_same_v<P, cpu::task::IsotropicCellRelaxParams> ||
@@ -290,7 +306,9 @@ struct MinimizeHandle
             fixed_cg_ = std::is_same_v<P, PythonCG>;
         }
         else
+        {
             static_assert(cpu::task::detail::unsupported_component_v<P>);
+        }
 
         if constexpr (wire_carries_v<P>)
             mirror.push_back(MinimizeComponentEntry{p, std::nullopt});
@@ -374,7 +392,7 @@ struct MinimizeHandle
     void require_charge_column(const molrs::FrameRef& frame) const
     {
         const bool coulomb =
-            unmirrored_coulomb_ || std::any_of(mirror.begin(), mirror.end(), is_coulomb_entry<MinimizeComponentEntry>);
+            unmirrored_coulomb_ || std::ranges::any_of(mirror, is_coulomb_entry<MinimizeComponentEntry>);
         if (!coulomb || has_molpy_column(frame, "atoms", "charge"))
             return;
         throw std::runtime_error("this Minimize run registers a Coulomb evaluator but the "
@@ -418,8 +436,10 @@ struct MinimizeHandle
                 if (qm_mask_)
                 {
                     for (const char* field : {"type_id", "atomic_number"})
+                    {
                         if (!has_molpy_column(*frame, "atoms", field))
                             throw std::runtime_error(std::string("QM/MM requires atoms.") + field);
+                    }
                     auto work = cpu::internal::materialize(
                         *frame, cpu::internal::EmptyHost::reject, {}, driver.units().name(), {},
                         cpu::internal::FixedAtoms::import_mask, cpu::internal::SpecialList::build, true);
@@ -532,11 +552,13 @@ struct MinimaHandle
             {
                 auto velocity = borrow_molpy_frame(nb::borrow<nb::object>(item));
                 for (const auto* key : {"vx", "vy", "vz", "mass"})
+                {
                     if (!has_molpy_column(*velocity, "atoms", key))
                         throw std::invalid_argument("Velocity Frames require vx, vy, vz and mass");
+                }
                 schedule.push_back(cpu::from_molpy_for_run(*velocity, local.driver.units().name()));
             }
-            if (BigInt(schedule.size()) != attempts)
+            if (static_cast<BigInt>(schedule.size()) != attempts)
                 throw std::invalid_argument("Expected one velocity Frame per attempt");
         }
         BigInt accepted = 0;
@@ -559,7 +581,7 @@ struct MinimizePhaseBuilder
 
 } // namespace
 
-void bind_minimizer(nb::module_& m)
+static void bind_minimizer(nb::module_& m)
 {
     nb::enum_<minimizer::Phase>(m, "MinimizePhase", "Geometry-minimization phase sequence.")
         .value("search_direction", minimizer::Phase::search_direction)
@@ -575,7 +597,7 @@ void bind_minimizer(nb::module_& m)
                                                 "per-atom displacement limit in length units.")
         .def(nb::init<double, std::optional<double>>(), nb::arg("alpha"), nb::arg("max_step") = nb::none());
 
-    using InternalCoordinates = cpu::minimizer::InternalCoordinates;
+    using cpu::minimizer::InternalCoordinates;
     nb::class_<InternalCoordinates>(m, "InternalCoordinates",
                                     "Local fixed-cell Wilson descent with optional atoms.fixed anchors. "
                                     "Use one instance per driver. Inverse curvature has units of length "

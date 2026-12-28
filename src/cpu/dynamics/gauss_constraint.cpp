@@ -14,9 +14,13 @@ GaussConstraint::GaussConstraint(GaussKind kind, int axis)
     if (axis < 0 || axis > 2)
         throw std::invalid_argument("GaussThermostat: axis must be 0, 1 or 2, got " + std::to_string(axis));
     if (kind == GaussKind::Flow)
+    {
         mode_[axis] = GaussAxis::Species;
+    }
     else if (kind == GaussKind::Transverse)
+    {
         mode_[axis] = GaussAxis::Free;
+    }
 }
 
 void GaussConstraint::bind(int n, const int* type)
@@ -45,9 +49,13 @@ long long GaussConstraint::dof() const
     for (const GaussAxis m : mode_)
     {
         if (m == GaussAxis::Barycentric)
+        {
             count += n_atoms_ - 1;
+        }
         else if (m == GaussAxis::Species)
+        {
             count += n_atoms_ - n_species_;
+        }
     }
     return count;
 }
@@ -62,8 +70,10 @@ void GaussConstraint::peculiar(int n, const double* mass, const int* type, Const
                           ? species_of_type_[static_cast<std::size_t>(t)]
                           : -1;
         if (s < 0)
+        {
             throw std::invalid_argument("GaussThermostat: atom type " + std::to_string(t) +
                                         " was not present when the thermostat was bound");
+        }
         species[static_cast<std::size_t>(i)] = s;
     }
     std::vector<double> group_mass(static_cast<std::size_t>(n_species_));
@@ -76,8 +86,8 @@ void GaussConstraint::peculiar(int n, const double* mass, const int* type, Const
             continue;
         }
         const bool by_species = mode_[d] == GaussAxis::Species;
-        std::fill(group_mass.begin(), group_mass.end(), 0.0);
-        std::fill(group_momentum.begin(), group_momentum.end(), 0.0);
+        std::ranges::fill(group_mass, 0.0);
+        std::ranges::fill(group_momentum, 0.0);
         for (int i = 0; i < n; ++i)
         {
             const std::size_t g = by_species ? static_cast<std::size_t>(species[i]) : 0;
@@ -94,16 +104,21 @@ void GaussConstraint::peculiar(int n, const double* mass, const int* type, Const
 
 double GaussConstraint::multiplier(int n, const double* mass, ConstRows3 w, ConstRows3 a)
 {
-    double num = 0.0, den = 0.0;
+    double num = 0.0;
+    double den = 0.0;
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n; ++i)
         {
             num += mass[i] * w[d][i] * a[d][i];
             den += mass[i] * w[d][i] * w[d][i];
         }
+    }
     if (!(den > 0.0))
+    {
         throw std::runtime_error("GaussThermostat: the constrained kinetic energy is zero; give "
                                  "the atoms peculiar velocities before the run");
+    }
     return num / den;
 }
 
@@ -111,8 +126,10 @@ double GaussConstraint::twice_kinetic(int n, const double* mass, ConstRows3 w)
 {
     double sum = 0.0;
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n; ++i)
             sum += mass[i] * w[d][i] * w[d][i];
+    }
     return sum;
 }
 

@@ -45,12 +45,14 @@ Observation observe(const Model& model, std::size_t n)
         const auto value = evaluate_pair(pair);
         out.energy += value.energy;
         if (pair.atom_a != pair.atom_b)
+        {
             for (int k = 0; k < 3; ++k)
             {
                 const double f = value.force_over_r * pair.displacement[k];
                 out.force[pair.atom_a][k] += f;
                 out.force[pair.atom_b][k] -= f;
             }
+        }
         for (int k = 0; k < 6; ++k)
             out.virial[k] += value.force_over_r * pair.displacement[aa[k]] * pair.displacement[bb[k]];
     }
@@ -64,15 +66,20 @@ Observation ordered(const std::vector<Site>& input, const std::array<double, 3>&
     Observation out;
     out.force.resize(input.size());
     for (std::size_t a = 0; a < input.size(); ++a)
+    {
         for (std::size_t b = 0; b < input.size(); ++b)
+        {
             for (int x = -images; x <= images; ++x)
+            {
                 for (int y = -images; y <= images; ++y)
+                {
                     for (int z = -images; z <= images; ++z)
                     {
                         if (a == b && x == 0 && y == 0 && z == 0)
                             continue;
                         const int image[3] = {x, y, z};
-                        double d[3], r2 = 0;
+                        double d[3];
+                        double r2 = 0;
                         for (int k = 0; k < 3; ++k)
                             d[k] = input[a].position[k] - input[b].position[k] - image[k] * lengths[k];
                         // F=I+epsilon acts on both the positions and the
@@ -95,14 +102,20 @@ Observation ordered(const std::vector<Site>& input, const std::array<double, 3>&
                                               2 * g / std::sqrt(std::acos(-1.0)) * std::exp(-g * g * r2) / r2);
                         out.energy += .5 * energy;
                         if (a != b)
+                        {
                             for (int k = 0; k < 3; ++k)
                             {
                                 out.force[a][k] += .5 * c * d[k];
                                 out.force[b][k] -= .5 * c * d[k];
                             }
+                        }
                         for (int k = 0; k < 6; ++k)
                             out.virial[k] += .5 * c * d[aa[k]] * d[bb[k]];
                     }
+                }
+            }
+        }
+    }
     return out;
 }
 void compare(const Observation& got, const Observation& expected, double tolerance = 3e-14)
@@ -110,8 +123,10 @@ void compare(const Observation& got, const Observation& expected, double toleran
     EXPECT_NEAR(got.energy, expected.energy, tolerance);
     ASSERT_EQ(got.force.size(), expected.force.size());
     for (std::size_t a = 0; a < got.force.size(); ++a)
+    {
         for (int k = 0; k < 3; ++k)
             EXPECT_NEAR(got.force[a][k], expected.force[a][k], tolerance);
+    }
     for (int k = 0; k < 6; ++k)
         EXPECT_NEAR(got.virial[k], expected.virial[k], tolerance);
 }
@@ -123,8 +138,10 @@ TEST(GaussianCore, MakeModelIsInvariantToLatticeTranslationsOfSingleSites)
     auto moved = sites;
     const int shifts[2][3] = {{17, -23, 11}, {-31, 9, -15}};
     for (int a = 0; a < 2; ++a)
+    {
         for (int k = 0; k < 3; ++k)
             moved[a].position[k] += shifts[a][k] * cell[k];
+    }
     compare(observe(make_model(moved, cell, true), 2), observe(make_model(sites, cell, true), 2));
 }
 
@@ -133,8 +150,10 @@ TEST(GaussianCore, MakeModelIsolatedUsesActualSeparationWithoutMinimumImage)
     auto moved = sites;
     const int shifts[2][3] = {{17, -23, 11}, {-31, 9, -15}};
     for (int a = 0; a < 2; ++a)
+    {
         for (int k = 0; k < 3; ++k)
             moved[a].position[k] += shifts[a][k] * cell[k];
+    }
     const auto original = observe(make_model(sites, cell, false), 2);
     const auto translated = observe(make_model(moved, cell, false), 2);
     EXPECT_GT(original.energy, .001);
@@ -163,8 +182,10 @@ TEST(GaussianCore, MakeModelKeepsTailBudgetsAndPhysicalScalingAtSmallLengthScale
     auto scaled = observe(model, 2);
     scaled.energy *= 1e-3;
     for (auto& f : scaled.force)
+    {
         for (double& component : f)
             component *= 1e-6;
+    }
     for (double& w : scaled.virial)
         w *= 1e-3;
     compare(scaled, observe(make_model(sites, cell, true), 2));

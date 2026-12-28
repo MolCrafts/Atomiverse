@@ -72,8 +72,8 @@ class Runtime
     {
       public:
         explicit DispatchScope(Runtime* runtime)
-            : runtime_(runtime), flag_(runtime ? &runtime->dispatch_active_ : nullptr), saved_(flag_ && *flag_),
-              exceptions_(std::uncaught_exceptions())
+            : runtime_(runtime), flag_(runtime ? &runtime->dispatch_active_ : nullptr),
+              saved_((flag_ != nullptr) && *flag_), exceptions_(std::uncaught_exceptions())
         {
             if (flag_)
                 *flag_ = true;
@@ -201,7 +201,7 @@ class Runtime
     Context& context() { return context_; }
     /// @brief Does the plan being dispatched consume the system stress?
     /// @return True when some component of the active plan reads it.
-    bool stress_consumed() const { return plan_ && plan_->stress_consumed; }
+    bool stress_consumed() const { return (plan_ != nullptr) && plan_->stress_consumed; }
 
     /// @brief Cap the OpenMP thread count. Must be called before `init()`.
     void set_threads(int n) { device_.set_threads(context_, n); }

@@ -77,13 +77,16 @@ std::array<Member, 4> obtuse_superbase(const Mat3& cell)
     {
         reduced = true;
         for (int i = 0; i < 4 && reduced; ++i)
+        {
             for (int j = i + 1; j < 4 && reduced; ++j)
             {
                 if (dot(e[i].cart, e[j].cart) <= 1e-12 * scale)
                     continue;
                 for (int k = 0; k < 4; ++k)
+                {
                     if (k != i && k != j)
                         e[k] = {sum(e[k].cart, e[i].cart), sum(e[k].index, e[i].index)};
+                }
                 for (int c = 0; c < 3; ++c)
                 {
                     e[i].cart[c] = -e[i].cart[c];
@@ -91,6 +94,7 @@ std::array<Member, 4> obtuse_superbase(const Mat3& cell)
                 }
                 reduced = false;
             }
+        }
     }
     return e;
 }
@@ -109,27 +113,37 @@ std::vector<StarVector> selling_star(const Mat3& cell, int mesh)
     const auto e = obtuse_superbase(cell);
     std::vector<StarVector> star;
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = i + 1; j < 4; ++j)
         {
             const double weight = -dot(e[i].cart, e[j].cart);
             if (weight <= 1e-12 * dot(e[i].cart, e[i].cart))
                 continue;
-            int rest[2], n = 0;
+            int rest[2];
+            int n = 0;
             for (int k = 0; k < 4; ++k)
+            {
                 if (k != i && k != j)
                     rest[n++] = k;
+            }
             StarVector s{cross(e[rest[0]].index, e[rest[1]].index), {}, weight / (2 * unit * unit)};
             const Vec dual[3] = {cross(a[1], a[2]), cross(a[2], a[0]), cross(a[0], a[1])};
             for (int d = 0; d < 3; ++d)
+            {
                 for (int c = 0; c < 3; ++c)
                     s.b_cart[c] += unit * s.step[d] * dual[d][c] / volume;
+            }
             star.push_back(s);
         }
+    }
     // Every star spans the mesh, so some triple is unimodular.
     const int n = static_cast<int>(star.size());
     for (int i = 0; i < n; ++i)
+    {
         for (int j = i + 1; j < n; ++j)
+        {
             for (int k = j + 1; k < n; ++k)
+            {
                 if (std::abs(dot(star[i].step, cross(star[j].step, star[k].step))) == 1)
                 {
                     std::swap(star[0], star[i]);
@@ -137,6 +151,9 @@ std::vector<StarVector> selling_star(const Mat3& cell, int mesh)
                     std::swap(star[2], star[k]);
                     return star;
                 }
+            }
+        }
+    }
     throw std::logic_error("WannierMesh: star does not span the mesh");
 }
 
@@ -146,8 +163,10 @@ std::vector<CplxMatrix> rotate(const WannierMesh& mesh, std::span<const CplxMatr
 {
     std::vector<CplxMatrix> rotated(overlaps.size());
     for (std::size_t l = 0; l < overlaps.size(); ++l)
+    {
         rotated[l] =
             linalg::c_dagger_mul(gauge[mesh.links[l].from], linalg::c_mul(overlaps[l], gauge[mesh.links[l].to]));
+    }
     return rotated;
 }
 
@@ -155,8 +174,10 @@ double real_trace(const std::vector<CplxMatrix>& a, const std::vector<CplxMatrix
 {
     double value = 0;
     for (std::size_t k = 0; k < a.size(); ++k)
+    {
         for (std::size_t i = 0; i < a[k].size(); ++i)
             value += std::real(std::conj(a[k].data()[i]) * b[k].data()[i]);
+    }
     return value;
 }
 
@@ -175,8 +196,10 @@ struct Rotation
     {
         CplxMatrix phased = xt::conj(xt::transpose(vectors));
         for (std::size_t i = 0; i < angles.size(); ++i)
+        {
             for (std::size_t j = 0; j < angles.size(); ++j)
                 phased(i, j) *= std::polar(1.0, alpha * angles[i]);
+        }
         return linalg::c_mul(gauge, linalg::c_mul(vectors, phased));
     }
 };
@@ -186,8 +209,10 @@ void check_links(const WannierMesh& mesh, std::span<const CplxMatrix> overlaps)
     if (overlaps.size() != mesh.links.size())
         throw std::invalid_argument("Wannier: one overlap matrix per link");
     for (const auto& m : overlaps)
+    {
         if (m.shape(0) != m.shape(1) || m.shape(0) != overlaps[0].shape(0) || m.shape(0) == 0)
             throw std::invalid_argument("Wannier: link matrices must be square and of one size");
+    }
 }
 
 } // namespace
@@ -209,8 +234,10 @@ WannierMesh::WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh
             const double x = (k_frac[ik][d] - k_frac[0][d]) * mesh;
             position[ik][d] = static_cast<int>(std::lround(x));
             if (!(std::abs(x - position[ik][d]) < 1e-6))
+            {
                 throw std::invalid_argument("WannierMesh: k-points are not on "
                                             "one uniform mesh");
+            }
         }
         const auto& p = position[ik];
         if (!index.emplace(Step{wrap(p[0]), wrap(p[1]), wrap(p[2])}, ik).second)
@@ -218,6 +245,7 @@ WannierMesh::WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh
     }
     links.reserve(k_frac.size() * star.size());
     for (int ik = 0; ik < n_kpts; ++ik)
+    {
         for (int s = 0; s < static_cast<int>(star.size()); ++s)
         {
             const Step target = sum(position[ik], star[s].step);
@@ -226,6 +254,7 @@ WannierMesh::WannierMesh(std::span<const std::array<double, 3>> k_frac, int mesh
                 link.umklapp[d] = (target[d] - position[link.to][d]) / mesh;
             links.push_back(link);
         }
+    }
 }
 
 WannierSpread wannier_spread(const WannierMesh& mesh, std::span<const linalg::CplxMatrix> overlaps)
@@ -244,8 +273,10 @@ WannierSpread wannier_spread(const WannierMesh& mesh, std::span<const linalg::Cp
     {
         Cplx mean[3]{};
         for (std::size_t l = 0; l < overlaps.size(); ++l)
+        {
             if (mesh.links[l].star < 3)
                 mean[mesh.links[l].star] += overlaps[l](w, w);
+        }
         Vec guide{};
         for (int s = 0; s < 3; ++s)
         {
@@ -289,9 +320,11 @@ std::vector<linalg::CplxMatrix> wannier_gradient(const WannierMesh& mesh, std::s
         {
             // The squared centre contributes b·r_n beside the link phase.
             if (!(std::norm(m(w, w)) > kNoPhase))
+            {
                 throw std::invalid_argument("Wannier: a diagonal overlap vanishes, so the spread has "
                                             "no gradient. Start from a projection on trial_centers or "
                                             "use a finer k_mesh");
+            }
             const double q = spread.phases[l][w] + dot(s.b_cart, spread.centers[w]);
             const Cplx factor = -4 * s.weight * (std::conj(m(w, w)) + Cplx(0, q) / m(w, w));
             for (std::size_t v = 0; v < n; ++v)
@@ -312,7 +345,7 @@ double wannier_invariant_spread(const WannierMesh& mesh, std::span<const linalg:
     double total = 0;
     for (std::size_t l = 0; l < overlaps.size(); ++l)
     {
-        double deficit = static_cast<double>(overlaps[l].shape(0));
+        auto deficit = static_cast<double>(overlaps[l].shape(0));
         for (const auto z : overlaps[l])
             deficit -= std::norm(z);
         total += 2 * mesh.star[mesh.links[l].star].weight * deficit;
@@ -327,8 +360,10 @@ linalg::CplxMatrix unitary_from_projection(const linalg::CplxMatrix& projection)
     const auto [left, sigma, right] = xt::linalg::svd(projection);
     const double floor = static_cast<double>(projection.shape(0)) * std::numeric_limits<double>::epsilon() * sigma(0);
     if (!(sigma(sigma.size() - 1) > floor))
+    {
         throw std::invalid_argument("Wannier: rank-deficient projection. Give one distinct trial "
                                     "centre per occupied band");
+    }
     return linalg::c_mul(CplxMatrix(left), CplxMatrix(right));
 }
 
@@ -354,8 +389,10 @@ WannierLocalization localize_wannier(const WannierMesh& mesh, std::span<const li
     const auto largest = [](const std::vector<CplxMatrix>& g) {
         double value = 0;
         for (const auto& matrix : g)
+        {
             for (const auto z : matrix)
                 value = std::max(value, std::abs(z));
+        }
         return value;
     };
     out.converged = max_iter == 0;
@@ -408,7 +445,9 @@ WannierLocalization localize_wannier(const WannierMesh& mesh, std::span<const li
                 accepted = true;
             }
             else
+            {
                 length /= 2;
+            }
         }
         if (!accepted)
             break;

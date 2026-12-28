@@ -41,12 +41,14 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method)
     key.values.reserve(3 * n + 12);
     const bool slots = frame.has("atoms", kAtomPwSpecies.key);
     key.integers.reserve((slots ? 2 : 1) * n + 12);
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     const auto species = frame.span(kAtom_atomic_number);
     for (std::size_t i = 0; i < n; ++i)
     {
-        key.values.insert(key.values.end(), {(x[i]), (y[i]), (z[i])});
-        key.integers.push_back((species[i]));
+        key.values.insert(key.values.end(), {x[i], y[i], z[i]});
+        key.integers.push_back(species[i]);
     }
     if (slots)
     {
@@ -55,8 +57,10 @@ SolveKey solve_key(const cpu::Frame& frame, const Method& method)
             key.integers.push_back(ids[i]);
     }
     for (int row = 0; row < 3; ++row)
+    {
         for (int column = 0; column < 3; ++column)
             key.values.push_back(static_cast<double>(frame.box.cell()(row, column)));
+    }
     key.values.insert(key.values.end(), {method.tol, method.mix_beta, method.degauss});
     key.integers.insert(key.integers.end(),
                         {method.fft_grid[0], method.fft_grid[1], method.fft_grid[2], method.max_iter,

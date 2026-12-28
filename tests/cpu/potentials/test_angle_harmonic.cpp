@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 #include "atomiverse/core/frame_schema.h"
@@ -40,10 +41,8 @@ TEST(AngleHarmonic, LaunchEnergyMatchesClosedFormForBentAngle)
         const double mij = std::sqrt(rij[0] * rij[0] + rij[1] * rij[1] + rij[2] * rij[2]);
         const double mkj = std::sqrt(rkj[0] * rkj[0] + rkj[1] * rkj[1] + rkj[2] * rkj[2]);
         double c = dot / (mij * mkj);
-        if (c > 1.0)
-            c = 1.0;
-        if (c < -1.0)
-            c = -1.0;
+        c = std::min(c, 1.0);
+        c = std::max(c, -1.0);
         return std::acos(c);
     };
     const double theta_new = angle_at(fresh, 0, 1, 2);

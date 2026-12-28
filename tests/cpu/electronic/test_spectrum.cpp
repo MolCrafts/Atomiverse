@@ -65,7 +65,8 @@ TEST(BandEdges, ScanRejectsBadSpectrum)
 
 TEST(Spectrum, GaussianDosWeightsEachState)
 {
-    std::vector<double> energy, dos;
+    std::vector<double> energy;
+    std::vector<double> dos;
     gaussian_dos({0, 1}, {0.25, 0.75}, 0, 1, 2, 1, energy, dos, 1);
     const double norm = std::sqrt(2 * std::numbers::pi);
     ASSERT_EQ(dos.size(), 2u);
@@ -75,7 +76,8 @@ TEST(Spectrum, GaussianDosWeightsEachState)
 
 TEST(Spectrum, GaussianDosIntegratesToOccupation)
 {
-    std::vector<double> energy, dos;
+    std::vector<double> energy;
+    std::vector<double> dos;
     gaussian_dos({-0.5, 0.5}, {0.25, 0.75}, -1, 1, 2001, 0.05, energy, dos, 2);
     EXPECT_NEAR(integrate_dos_to(energy, dos, 0), 0.5, 1e-12);
     EXPECT_NEAR(integrate_dos_to(energy, dos, 1), 2, 1e-12);
@@ -83,7 +85,8 @@ TEST(Spectrum, GaussianDosIntegratesToOccupation)
 
 TEST(Spectrum, GaussianDosRejectsBadInput)
 {
-    std::vector<double> energy, dos;
+    std::vector<double> energy;
+    std::vector<double> dos;
     EXPECT_THROW(gaussian_dos({0}, {}, 0, 1, 2, 1, energy, dos, 1), std::invalid_argument);
     EXPECT_THROW(gaussian_dos({0}, {1}, 0, 1, 1, 1, energy, dos, 1), std::invalid_argument);
     EXPECT_THROW(gaussian_dos({0}, {1}, 0, 1, 2, 0, energy, dos, 1), std::invalid_argument);

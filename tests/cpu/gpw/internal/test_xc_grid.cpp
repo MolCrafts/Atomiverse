@@ -126,7 +126,7 @@ TEST(XcGrid, XcGridPadeLsdEnergyIsThreadIndependent)
     std::vector<double> rho_b(static_cast<std::size_t>(ng));
     for (long i = 0; i < ng; ++i)
     {
-        const double t = static_cast<double>(i);
+        const auto t = static_cast<double>(i);
         rho_a[static_cast<std::size_t>(i)] = 0.22 + 0.18 * std::sin(0.0007 * t);
         rho_b[static_cast<std::size_t>(i)] = 0.11 + 0.09 * std::cos(0.0011 * t);
     }

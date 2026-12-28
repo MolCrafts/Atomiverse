@@ -76,7 +76,8 @@ TEST(PairLJExpand, LaunchVirialMatchesPhysicalPairSum)
     pot_test::expect_virial_matches_pair_sum(
         pair, f, 14,
         [](int, int, double r2) {
-            const double r = std::sqrt(r2), s = r + 0.25;
+            const double r = std::sqrt(r2);
+            const double s = r + 0.25;
             return 24 * (2 * std::pow(s, -13) - std::pow(s, -7)) / r;
         },
         1.);

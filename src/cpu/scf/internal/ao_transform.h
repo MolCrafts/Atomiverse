@@ -17,21 +17,29 @@ inline linalg::RealMatrix transform_ao_matrix(const linalg::RealMatrix& M, const
     linalg::RealMatrix T = xt::zeros<double>({cols, rows});
     linalg::RealMatrix result = xt::zeros<double>({rows, rows});
     for (std::size_t i = 0; i < rows; ++i)
+    {
         for (std::size_t k = 0; k < cols; ++k)
         {
             const double a = A(i, k);
             if (a != 0.0)
+            {
                 for (std::size_t j = 0; j < cols; ++j)
                     T(j, i) += a * M(j, k);
+            }
         }
+    }
     for (std::size_t i = 0; i < rows; ++i)
+    {
         for (std::size_t k = 0; k < cols; ++k)
         {
             const double a = A(i, k);
             if (a != 0.0)
+            {
                 for (std::size_t j = 0; j < rows; ++j)
                     result(i, j) += a * T(k, j);
+            }
         }
+    }
     return result;
 }
 

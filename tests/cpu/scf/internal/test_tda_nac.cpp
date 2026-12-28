@@ -13,8 +13,10 @@ TEST(TdaNac, CisOverlapIncludesBothSpinReplacements)
     const RealMatrix m = {{0.8, 0.2, 0.1}, {-0.3, 0.7, 0.2}, {0.1, -0.2, 0.9}};
     const auto overlap = cis_overlap(m, 1, x, x);
     for (int a = 1; a < 3; ++a)
+    {
         for (int b = 1; b < 3; ++b)
             EXPECT_NEAR(overlap(a - 1, b - 1), m(0, 0) * m(a, b) + m(a, 0) * m(0, b), 1e-14);
+    }
     RealMatrix phase = m;
     phase(0, 1) *= -1;
     phase(1, 1) *= -1;

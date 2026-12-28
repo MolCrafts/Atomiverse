@@ -13,8 +13,10 @@ inline void validate_angle_charmm(const std::vector<double>& K, const std::vecto
         if (table->empty() || table->size() != K.size())
             throw std::invalid_argument("AngleCharmm: supply four nonempty tables of equal length");
         for (double x : *table)
+        {
             if (!std::isfinite(x))
                 throw std::invalid_argument("AngleCharmm: coefficients must be finite");
+        }
     }
 }
 } // namespace ATV::internal

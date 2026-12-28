@@ -19,8 +19,10 @@ namespace
 void free_atom_params(int Z, double& alpha, double& c6, double& rvdw)
 {
     if (!ATV::dispersion::internal::ts_supports_element(Z))
+    {
         throw std::runtime_error("GPW TS: element Z=" + std::to_string(Z) +
                                  " is not in the in-tree free-atom table (no fallback)");
+    }
     const double* row = ATV::dispersion::internal::kTsFreeAtom[Z - 1];
     alpha = row[0];
     c6 = row[1];
@@ -69,7 +71,9 @@ TsResult ts_pbe(const std::vector<int>& Z, const std::vector<std::array<double, 
     if (!vol_ratio.empty() && vol_ratio.size() != n)
         throw std::runtime_error("GPW TS: vol_ratio size mismatch");
 
-    std::vector<double> alpha(n), c6(n), rvdw(n);
+    std::vector<double> alpha(n);
+    std::vector<double> c6(n);
+    std::vector<double> rvdw(n);
     for (std::size_t i = 0; i < n; ++i)
     {
         free_atom_params(Z[i], alpha[i], c6[i], rvdw[i]);
@@ -116,7 +120,8 @@ TsResult ts_pbe(const std::vector<int>& Z, const std::vector<std::array<double, 
                         const double r = std::sqrt(r2);
                         const double cij = combine_c6(c6[i], c6[j], alpha[i], alpha[j]);
                         const double s_vdw = s_r * (rvdw[i] + rvdw[j]);
-                        double f = 0.0, dfdR = 0.0;
+                        double f = 0.0;
+                        double dfdR = 0.0;
                         damping_fermi(r, s_vdw, d_fermi, f, dfdR);
                         const double inv_r6 = 1.0 / (r2 * r2 * r2);
                         double eij = -cij * f * inv_r6;

@@ -190,10 +190,12 @@ struct CoulLongCurvature
     {
         using B = xsimd::batch<double>;
         constexpr int W = static_cast<int>(B::size);
-        const B a(alpha), inv_a(1.0 / alpha);
+        const B a(alpha);
+        const B inv_a(1.0 / alpha);
         for (int k = 0; k < n; k += W)
         {
-            B erfc_x, exp_m;
+            B erfc_x;
+            B exp_m;
             md::ewald_erfc_exp(a * B::load_aligned(c.r + k), B::load_aligned(c.inv_r + k) * inv_a, erfc_x, exp_m);
             erfc_x.store_aligned(c.a + k);
             exp_m.store_aligned(c.b + k);

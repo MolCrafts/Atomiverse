@@ -41,35 +41,47 @@ CaptureLedger::~CaptureLedger() { stop(); }
 
 int CaptureLedger::subscribe(CaptureSink& sink)
 {
-    std::lock_guard<std::mutex> lk(mtx_);
+    std::scoped_lock lk(mtx_);
     if (running_)
+    {
         throw std::logic_error(owner_ + ": a consumer subscribed while the buffer "
                                         "is running");
+    }
     for (std::size_t i = 0; i < sinks_.size(); ++i)
+    {
         if (sinks_[i] == &sink)
             return static_cast<int>(i);
+    }
     for (std::size_t i = 0; i < sinks_.size(); ++i)
+    {
         if (sinks_[i] == nullptr)
         {
             sinks_[i] = &sink;
             return static_cast<int>(i);
         }
+    }
     if (static_cast<int>(sinks_.size()) >= kMaxConsumers)
+    {
         throw std::logic_error(owner_ + ": more than " + std::to_string(kMaxConsumers) +
                                " asynchronous consumers on one driver");
+    }
     sinks_.push_back(&sink);
     return static_cast<int>(sinks_.size()) - 1;
 }
 
 void CaptureLedger::unsubscribe(CaptureSink& sink)
 {
-    std::lock_guard<std::mutex> lk(mtx_);
+    std::scoped_lock lk(mtx_);
     if (running_)
+    {
         throw std::logic_error(owner_ + ": a consumer unsubscribed while the buffer "
                                         "is running");
+    }
     for (auto& s : sinks_)
+    {
         if (s == &sink)
             s = nullptr;
+    }
     while (!sinks_.empty() && sinks_.back() == nullptr)
         sinks_.pop_back();
 }
@@ -77,8 +89,10 @@ void CaptureLedger::unsubscribe(CaptureSink& sink)
 int CaptureLedger::id_of(const CaptureSink& sink) const
 {
     for (std::size_t i = 0; i < sinks_.size(); ++i)
+    {
         if (sinks_[i] == &sink)
             return static_cast<int>(i);
+    }
     return -1;
 }
 
@@ -89,10 +103,12 @@ std::uint64_t CaptureLedger::capacity_for(const std::string& owner, std::uint64_
         throw std::logic_error(owner + ": a captured frame has no bytes");
     const std::uint64_t capacity = budget / frame_bytes;
     if (capacity == 0)
+    {
         throw std::invalid_argument(owner + ": capture_buffer_bytes = " + std::to_string(budget) +
                                     " cannot hold one captured frame (" + what_frame + "), which needs " +
                                     std::to_string(frame_bytes) +
                                     " bytes; set capture_buffer_bytes >= " + std::to_string(frame_bytes));
+    }
     return capacity;
 }
 
@@ -101,7 +117,7 @@ void CaptureLedger::start(std::uint64_t budget, std::uint64_t frame_bytes, Ready
     if (running_)
         throw std::logic_error(owner_ + ": start() while running");
     const std::uint64_t capacity = capacity_for(owner_, budget, frame_bytes, what_frame);
-    std::lock_guard<std::mutex> lk(mtx_);
+    std::scoped_lock lk(mtx_);
     budget_ = budget;
     frame_bytes_ = frame_bytes;
     capacity_ = capacity;
@@ -194,8 +210,10 @@ CaptureLedger::Join CaptureLedger::join(CaptureSink& sink, long long step, Captu
 {
     std::unique_lock<std::mutex> lk(mtx_);
     if (!running_)
+    {
         throw std::logic_error(owner_ + ": a capture was requested before the "
                                         "buffer was allocated");
+    }
     const int id = id_of(sink);
     if (id < 0)
         throw std::logic_error(owner_ + ": " + sink.capture_name() + " is not subscribed to this buffer");
@@ -261,7 +279,7 @@ void CaptureLedger::check()
 {
     if (!failed())
         return;
-    std::lock_guard<std::mutex> lk(mtx_);
+    std::scoped_lock lk(mtx_);
     throw_failure_locked_();
 }
 
@@ -371,11 +389,13 @@ void CaptureLedger::drain(bool raise)
     episodes_reported_ = blocked_episodes_;
     blocked_reported_ = blocked_;
     if (episodes > 0)
+    {
         ATV_WARN("{}: the run waited {} time(s) for capture buffer space, "
                  "{:.3f} s in total (budget {} bytes = {} frame(s) of {} "
                  "bytes, peak {} bytes); nothing was dropped. A larger "
                  "capture_buffer_bytes or faster consumers remove the waits",
                  owner_, episodes, seconds(time), budget_, capacity_, frame_bytes_, peak_frames_ * frame_bytes_);
+    }
     if (raise && failed_.load(std::memory_order_acquire) && !failure_raised_)
         throw_failure_locked_();
 }
@@ -383,7 +403,7 @@ void CaptureLedger::drain(bool raise)
 void CaptureLedger::stop() noexcept
 {
     {
-        std::lock_guard<std::mutex> lk(mtx_);
+        std::scoped_lock lk(mtx_);
         if (!running_)
             return;
         abandoned_ = true;
@@ -392,9 +412,11 @@ void CaptureLedger::stop() noexcept
     space_.notify_all();
     done_.notify_all();
     for (auto& c : consumers_)
+    {
         if (c.thread.joinable())
             c.thread.join();
-    std::lock_guard<std::mutex> lk(mtx_);
+    }
+    std::scoped_lock lk(mtx_);
     consumers_.clear();
     running_ = false;
     open_ = false;
@@ -402,14 +424,14 @@ void CaptureLedger::stop() noexcept
 
 void CaptureLedger::reset_stats()
 {
-    std::lock_guard<std::mutex> lk(mtx_);
+    std::scoped_lock lk(mtx_);
     captures_ = peak_frames_ = blocked_episodes_ = episodes_reported_ = 0;
     blocked_ = blocked_reported_ = std::chrono::nanoseconds{0};
 }
 
 CaptureStats CaptureLedger::stats() const
 {
-    std::lock_guard<std::mutex> lk(mtx_);
+    std::scoped_lock lk(mtx_);
     CaptureStats s;
     s.budget_bytes = budget_;
     s.frame_bytes = frame_bytes_;
@@ -423,7 +445,7 @@ CaptureStats CaptureLedger::stats() const
 
 std::string CaptureLedger::failure() const
 {
-    std::lock_guard<std::mutex> lk(mtx_);
+    std::scoped_lock lk(mtx_);
     return failure_;
 }
 

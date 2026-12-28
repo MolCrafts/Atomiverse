@@ -20,6 +20,7 @@ using ATV::cpu::device::ChunkedRange;
 TEST(ChunkedRange, ConstructorTilesTheRangeExactlyOnce)
 {
     for (long n : {1L, 2L, 7L, 64L, 65L, 1000L, 1'000'001L})
+    {
         for (long k : {1L, 2L, 3L, 8L, 64L, 256L})
         {
             const ChunkedRange r(n, k);
@@ -30,12 +31,14 @@ TEST(ChunkedRange, ConstructorTilesTheRangeExactlyOnce)
             for (long c = 0; c + 1 < r.chunks(); ++c)
                 EXPECT_EQ(r.end(c), r.begin(c + 1)) << "n=" << n << " k=" << k << " c=" << c;
         }
+    }
 }
 
 TEST(ChunkedRange, ConstructorBalancesChunkSizesWithinOne)
 {
     const ChunkedRange r(1000, 7);
-    long lo = 1000, hi = 0;
+    long lo = 1000;
+    long hi = 0;
     for (long c = 0; c < r.chunks(); ++c)
     {
         const long len = r.end(c) - r.begin(c);

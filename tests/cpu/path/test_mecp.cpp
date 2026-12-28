@@ -17,7 +17,8 @@ class MECP : public testing::Test
     void SetUp() override
     {
         auto surface = [this](cpu::Frame& f, double sign) {
-            double x = f.span(kAtom_x)[0], y = f.span(kAtom_y)[0];
+            double x = f.span(kAtom_x)[0];
+            double y = f.span(kAtom_y)[0];
             f.meta.get(kEnergy) = 2 * x + tangent * y + sign * (normal * x - 1) / 2 + (reject && x != 0 ? 100. : 0.);
             f.span(kAtom_fx)[0] = -2 - sign * normal / 2;
             f.span(kAtom_fy)[0] = -tangent;

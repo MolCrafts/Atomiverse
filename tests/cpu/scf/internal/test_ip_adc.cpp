@@ -22,7 +22,7 @@ TEST(IpAdc, IpAdcMatrixRetainsSignedMixedCouplingsAndExchangeMetric)
     EXPECT_EQ(h(0, 2), 1.);
     EXPECT_EQ(h(0, 3), -11.);
     // Multiplying B by S and the upper block by S^-1 gives transposes.
-    const double t = std::sqrt(3.);
+    const double t = std::numbers::sqrt3;
     for (int i : {2, 3})
     {
         int j = 5 - i;
@@ -40,8 +40,10 @@ TEST(IpAdc, IpAdcMatrixMatchesGatherAfterZeroExtension)
     // Compare every basis vector. Drop hole 1 and both (a,1,1) rows.
     constexpr int keep[] = {0, 2, 3, 4, 6, 7, 8};
     for (int i = 0; i < 7; ++i)
+    {
         for (int j = 0; j < 7; ++j)
             EXPECT_EQ(cvs(i, j), full(keep[i], keep[j]));
+    }
 }
 
 TEST(IpAdc, IpAdcRootsCountsMixedExchangeRootsAndRepeatedSatellites)

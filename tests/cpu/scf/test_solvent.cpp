@@ -54,7 +54,8 @@ TEST(WithSolvent, CalcForcesIsTheNegativeEnergySlope)
         };
         // Surface points enter and leave the cavity as the atoms move, and the
         // energy jumps there. The step is too short to meet such a point.
-        constexpr double z = 1.0, h = 2e-5;
+        constexpr double z = 1.0;
+        constexpr double h = 2e-5;
         const double slope = (energy(z + h) - energy(z - h)) / (2 * h);
         auto frame = hydroxide(z);
         method.calc_forces(frame);
@@ -69,7 +70,8 @@ TEST(WithSolvent, CalcEnergyOfAConstFrameGivesTheSameEnergy)
     auto method = in_water(cpu::scf::SolventModel::CPCM);
     auto frame = hydroxide(0.95);
     method.calc_energy(frame);
-    const double total = method.mf.energy(), solvent = method.e_solvent();
+    const double total = method.mf.energy();
+    const double solvent = method.e_solvent();
     const auto& geometry = frame;
     method.calc_energy(geometry);
     EXPECT_NEAR(method.mf.energy(), total, 1e-9);

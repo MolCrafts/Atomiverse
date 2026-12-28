@@ -84,7 +84,8 @@ TEST(D3Zero, LaunchIncludesCoordinationDerivativeAfterDisplacement)
     };
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
         std::fill_n(f.span(k).data(), 3, 0.);
-    constexpr double r = 3.5, h = 1e-5;
+    constexpr double r = 3.5;
+    constexpr double h = 1e-5;
     energy(r, true);
     const double left = energy(r - h, false);
     const double right = energy(r + h, false);

@@ -35,6 +35,7 @@ MetallicResponse::MetallicResponse(std::span<const AccReal> eps, std::span<const
     // subtracting nearly equal occupations within a degenerate multiplet.
     const auto limit = std::cbrt(std::numeric_limits<AccReal>::epsilon()) * width;
     for (int i = 0; i < bands; ++i)
+    {
         for (int j = 0; j <= i; ++j)
         {
             const auto gap = eps[i] - eps[j];
@@ -42,12 +43,14 @@ MetallicResponse::MetallicResponse(std::span<const AccReal> eps, std::span<const
                 std::abs(gap) <= limit ? derivative(((eps[i] - mu) + (eps[j] - mu)) / (2 * width))
                                        : (occ[i] - occ[j]) / gap;
         }
+    }
 }
 
 void MetallicResponse::project(int ng, const Cx* u, const Cx* vu, Cx* matrix, AccReal weight,
                                ChargeConstraint& charge) const
 {
-    constexpr double one[] = {1, 0}, zero[] = {0, 0};
+    constexpr double one[] = {1, 0};
+    constexpr double zero[] = {0, 0};
     zgemm_("C", "N", &bands, &bands, &ng, one, reinterpret_cast<const double*>(u), &ng,
            reinterpret_cast<const double*>(vu), &ng, zero, reinterpret_cast<double*>(matrix), &bands);
     for (int i = 0; i < bands; ++i)
@@ -66,7 +69,8 @@ void MetallicResponse::apply(int ng, const Cx* u, Cx* matrix, AccReal shift, Cx*
         matrix[i * (bands + 1)] -= shift;
     for (std::size_t i = 0; i < slope.size(); ++i)
         matrix[i] *= slope[i];
-    constexpr double half[] = {0.5, 0}, zero[] = {0, 0};
+    constexpr double half[] = {0.5, 0};
+    constexpr double zero[] = {0, 0};
     zgemm_("N", "N", &ng, &bands, &bands, half, reinterpret_cast<const double*>(u), &ng,
            reinterpret_cast<const double*>(matrix), &bands, zero, reinterpret_cast<double*>(out), &ng);
 }

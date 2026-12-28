@@ -65,10 +65,14 @@ struct Charmm14
         std::vector<const Charmm14*> weighted;
         // Each scheduled binding contributes, even when it borrows the same object.
         for (const auto& slot : plan.slots)
+        {
             for (const auto& op : slot.ops)
+            {
                 if (auto* term = dynamic_cast<DihedralCharmm*>(op.component);
                     term && !term->set_.endpoint_.weight.empty())
                     weighted.push_back(&term->set_.endpoint_);
+            }
+        }
         if (weighted.empty())
             return;
         for (auto* component : plan.components())
@@ -82,11 +86,15 @@ struct Charmm14
             {
                 const auto [excluded, k] = coulomb(*coul);
                 if (!excluded || (k > 0 && k != units.coulomb_constant()))
+                {
                     throw std::invalid_argument("DihedralCharmm: exclude ordinary Coulomb 1-4 and use "
                                                 "the run Coulomb constant");
+                }
             }
             else if (dynamic_cast<Pair*>(component) || component->respa_term() == ATV::md::RespaTerm::pair)
+            {
                 throw std::invalid_argument("DihedralCharmm: cannot establish 1-4 exclusions for " + component->name());
+            }
         }
         DihedralCharmm::check_endpoints(frame, weighted);
     }
@@ -100,7 +108,8 @@ struct WeightTotal
     double high = 0, low = 0;
     void add(double w)
     {
-        const double sum = high + w, part = sum - high;
+        const double sum = high + w;
+        const double part = sum - high;
         low += (high - (sum - part)) + (w - part);
         high = sum;
     }
@@ -122,7 +131,7 @@ struct CharmmGraph
     [[nodiscard]] bool linked(int i, int j) const
     {
         const auto& e = edges.at(i);
-        return std::find(e.begin(), e.end(), j) != e.end();
+        return std::ranges::find(e, j) != e.end();
     }
     template <class Tag>
     void check(const Charmm14& params, int t, int i, int j, int k, int l, const int* types, const Tag* tags,
@@ -131,7 +140,8 @@ struct CharmmGraph
         double w = params.weight.at(t);
         if (!w)
             return;
-        int a = types[i], b = types[l];
+        int a = types[i];
+        int b = types[l];
         if (a < 0 || b < 0 || a >= params.stride || b >= params.stride || params.pairs[a * params.stride + b].a < 0)
             throw std::invalid_argument("DihedralCharmm: missing LJ14 row for endpoint types");
         if (i == j || j == k || k == l || i == l || i == k || j == l || !linked(i, j) || !linked(j, k) ||
@@ -147,8 +157,10 @@ struct CharmmGraph
                    std::find(row + ns[1], row + ns[2], tags[to]) != row + ns[2];
         };
         if (!shell(i, l) || !shell(l, i))
+        {
             throw std::invalid_argument("DihedralCharmm: rebuild both endpoint "
                                         "shells with build_special_list()");
+        }
         auto& total = totals[std::minmax(i, l)];
         total.add(w);
         if (total.exceeds_one())
@@ -167,8 +179,12 @@ __host__ __device__
 #endif
     inline Endpoint14 charmm_endpoint(const dihedral_geom::Geometry& g, LJ14 p, double w, double qq)
 {
-    const double x = -(g.b1x + g.b2x + g.b3x), y = -(g.b1y + g.b2y + g.b3y), z = -(g.b1z + g.b2z + g.b3z);
-    const double u = 1 / (x * x + y * y + z * z), s = u * u * u, c = qq * sqrt(u);
+    const double x = -(g.b1x + g.b2x + g.b3x);
+    const double y = -(g.b1y + g.b2y + g.b3y);
+    const double z = -(g.b1z + g.b2z + g.b3z);
+    const double u = 1 / (x * x + y * y + z * z);
+    const double s = u * u * u;
+    const double c = qq * sqrt(u);
     const double f = w * u * (s * (12 * p.a * s - 6 * p.b) + c);
     return {w * (s * (p.a * s - p.b) + c), x, y, z, x * f, y * f, z * f};
 }

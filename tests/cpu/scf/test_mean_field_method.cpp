@@ -338,7 +338,9 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau)
 {
     auto frame = make_h2o();
     constexpr auto basis = BasisSet::STO3G;
-    constexpr int charge = 1, n_alpha = 5, n_beta = 4;
+    constexpr int charge = 1;
+    constexpr int n_alpha = 5;
+    constexpr int n_beta = 4;
     // The explicit AO density must use the same unit-norm contractions as UHF.
     const internal::IntegralWorkspace ints{frame, basis, charge, false, {}, {}, false, /*normalize_sto3g=*/true};
     const auto orbitals = internal::EigenSolver{}.step(ints.Hcore, ints.S);
@@ -389,7 +391,7 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon)
 
 /// @brief Visit one instance of every mean-field method on neutral water.
 template <typename Visit>
-void for_each_method(Visit&& visit)
+static void for_each_method(Visit&& visit)
 {
     constexpr auto basis = BasisSet::STO3G;
     using cpu::xc::XCType;

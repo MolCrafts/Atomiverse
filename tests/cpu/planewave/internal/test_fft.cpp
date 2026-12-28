@@ -49,7 +49,9 @@ TEST(FFTPlan3D, C2cFwdReusesPlanAcrossIndependentComplexGrids)
 
 TEST(FFTPlan3D, C2rInvertsR2cUpToGridSize)
 {
-    int nx = 12, ny = 12, nz = 12;
+    int nx = 12;
+    int ny = 12;
+    int nz = 12;
     FFTPlan3D plan(nx, ny, nz);
     int nr = nx * ny * nz;
     int nc = (nx / 2 + 1) * ny * nz;
@@ -115,10 +117,15 @@ TEST(PrunedFFT3D, ConstructorRejectsWindowOutsideGrid)
 
 TEST(PrunedFFT3D, ForwardMatchesFullTransformInsideWindow)
 {
-    constexpr int nx = 8, ny = 6, nz = 5, ax = 4, ay = 3;
+    constexpr int nx = 8;
+    constexpr int ny = 6;
+    constexpr int nz = 5;
+    constexpr int ax = 4;
+    constexpr int ay = 3;
     FFTPlan3D full(nx, ny, nz);
     PrunedFFT3D pruned(PrunedFFT3D::Layout::complex, nx, ny, nz, ax, ay, false);
-    FftBuffer<fftw_complex> a(full.nr()), b(full.nr());
+    FftBuffer<fftw_complex> a(full.nr());
+    FftBuffer<fftw_complex> b(full.nr());
     for (int i = 0; i < full.nr(); ++i)
     {
         a.data()[i][0] = b.data()[i][0] = sample(i, 1);
@@ -127,7 +134,9 @@ TEST(PrunedFFT3D, ForwardMatchesFullTransformInsideWindow)
     full.c2c_fwd(a.data());
     pruned.forward(b.data());
     for (int z = 0; z < nz; ++z)
+    {
         for (int y = 0; y < ny; ++y)
+        {
             for (int x = 0; x < nx; ++x)
             {
                 if (!in_window(x, y, ax, ay, ny, false))
@@ -136,18 +145,27 @@ TEST(PrunedFFT3D, ForwardMatchesFullTransformInsideWindow)
                 EXPECT_NEAR(b.data()[i][0], a.data()[i][0], 1e-12) << i;
                 EXPECT_NEAR(b.data()[i][1], a.data()[i][1], 1e-12) << i;
             }
+        }
+    }
     FftBuffer<AccReal> field(full.nr());
     EXPECT_THROW(pruned.r2c(field.data(), b.data()), std::invalid_argument);
 }
 
 TEST(PrunedFFT3D, BackwardMatchesFullTransformOfWindowedModes)
 {
-    constexpr int nx = 8, ny = 6, nz = 5, ax = 4, ay = 3;
+    constexpr int nx = 8;
+    constexpr int ny = 6;
+    constexpr int nz = 5;
+    constexpr int ax = 4;
+    constexpr int ay = 3;
     FFTPlan3D full(nx, ny, nz);
     PrunedFFT3D pruned(PrunedFFT3D::Layout::complex, nx, ny, nz, ax, ay, false);
-    FftBuffer<fftw_complex> a(full.nr()), b(full.nr());
+    FftBuffer<fftw_complex> a(full.nr());
+    FftBuffer<fftw_complex> b(full.nr());
     for (int z = 0; z < nz; ++z)
+    {
         for (int y = 0; y < ny; ++y)
+        {
             for (int x = 0; x < nx; ++x)
             {
                 const int i = x + nx * (y + ny * z);
@@ -155,6 +173,8 @@ TEST(PrunedFFT3D, BackwardMatchesFullTransformOfWindowedModes)
                 a.data()[i][0] = b.data()[i][0] = keep ? sample(i, 3) : 0;
                 a.data()[i][1] = b.data()[i][1] = keep ? sample(i, 4) : 0;
             }
+        }
+    }
     full.c2c_bwd(a.data());
     pruned.backward(b.data());
     for (int i = 0; i < full.nr(); ++i)
@@ -171,20 +191,25 @@ TEST(PrunedFFT3D, R2cMatchesFullTransformInsideMirroredWindow)
     for (const auto [ny, ay] : {std::pair{8, 3}, std::pair{5, 3}})
     {
         SCOPED_TRACE(ny);
-        constexpr int nx = 10, nz = 4, ax = 4;
+        constexpr int nx = 10;
+        constexpr int nz = 4;
+        constexpr int ax = 4;
         FFTPlan3D full(nx, ny, nz);
         PrunedFFT3D pruned(PrunedFFT3D::Layout::half_complex, nx, ny, nz, ax, ay, true);
         ASSERT_EQ(pruned.nc(), full.nc());
         FftBuffer<AccReal> field(full.nr());
         for (int i = 0; i < full.nr(); ++i)
             field.data()[i] = sample(i, 5);
-        FftBuffer<fftw_complex> a(full.nc()), b(full.nc());
+        FftBuffer<fftw_complex> a(full.nc());
+        FftBuffer<fftw_complex> b(full.nc());
         full.r2c(field.data(), a.data());
         pruned.r2c(field.data(), b.data());
         const int pitch = nx / 2 + 1;
         const bool overlapping = 2 * ay >= ny;
         for (int z = 0; z < nz; ++z)
+        {
             for (int y = 0; y < ny; ++y)
+            {
                 for (int x = 0; x < pitch; ++x)
                 {
                     if (!overlapping && !in_window(x, y, ax, ay, ny, true))
@@ -195,25 +220,36 @@ TEST(PrunedFFT3D, R2cMatchesFullTransformInsideMirroredWindow)
                     EXPECT_NEAR(b.data()[i][0], a.data()[i][0], 1e-12) << i;
                     EXPECT_NEAR(b.data()[i][1], a.data()[i][1], 1e-12) << i;
                 }
+            }
+        }
     }
 }
 
 TEST(PrunedFFT3D, C2rConsumeMatchesFullTransformOfWindowedModes)
 {
-    constexpr int nx = 10, ny = 8, nz = 4, ax = 4, ay = 3;
+    constexpr int nx = 10;
+    constexpr int ny = 8;
+    constexpr int nz = 4;
+    constexpr int ax = 4;
+    constexpr int ay = 3;
     FFTPlan3D full(nx, ny, nz);
     PrunedFFT3D pruned(PrunedFFT3D::Layout::half_complex, nx, ny, nz, ax, ay, true);
     // Keep |k_y| < ay only (rows ny - ay + 1 … ny - 1 and 0 … ay - 1): a
     // ±k-symmetric set, so the truncated spectrum of a real field stays
     // Hermitian and both inverses are well defined.
-    FftBuffer<AccReal> field(full.nr()), expected(full.nr()), actual(full.nr());
+    FftBuffer<AccReal> field(full.nr());
+    FftBuffer<AccReal> expected(full.nr());
+    FftBuffer<AccReal> actual(full.nr());
     for (int i = 0; i < full.nr(); ++i)
         field.data()[i] = sample(i, 6);
-    FftBuffer<fftw_complex> a(full.nc()), b(full.nc());
+    FftBuffer<fftw_complex> a(full.nc());
+    FftBuffer<fftw_complex> b(full.nc());
     full.r2c(field.data(), a.data());
     const int pitch = nx / 2 + 1;
     for (int z = 0; z < nz; ++z)
+    {
         for (int y = 0; y < ny; ++y)
+        {
             for (int x = 0; x < pitch; ++x)
             {
                 const int i = x + pitch * (y + ny * z);
@@ -222,6 +258,8 @@ TEST(PrunedFFT3D, C2rConsumeMatchesFullTransformOfWindowedModes)
                 b.data()[i][0] = a.data()[i][0];
                 b.data()[i][1] = a.data()[i][1];
             }
+        }
+    }
     full.c2r_consume(a.data(), expected.data());
     pruned.c2r_consume(b.data(), actual.data());
     for (int i = 0; i < full.nr(); ++i)

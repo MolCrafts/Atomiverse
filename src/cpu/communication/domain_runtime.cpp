@@ -185,8 +185,10 @@ std::size_t DomainRuntime::memory_bytes() const
 {
     std::size_t n = 0;
     if (dd_)
+    {
         n += dd_->tag_to_local.size() * 32 + dd_->tag_to_local.bucket_count() * sizeof(void*) +
              dd_->ghost_tags.capacity() * sizeof(std::int64_t);
+    }
     if (comm_)
         n += comm_->memory_bytes();
     return n;

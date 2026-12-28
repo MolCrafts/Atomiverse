@@ -87,7 +87,7 @@ TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale)
     std::vector<C> expected(c.begin(), c.begin() + ng);
     project(expected);
     std::vector<C> all(3 * ng);
-    std::copy(expected.begin(), expected.end(), all.begin());
+    std::ranges::copy(expected, all.begin());
     const auto original = potential(1, true);
     PWSetup ref;
     PWWorkspace ref_ws;
@@ -105,7 +105,8 @@ TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale)
         PWSetup p;
         PWWorkspace p_ws;
         prepare(p, p_ws, d, g, c);
-        std::vector<C> response(ng), residual(ng);
+        std::vector<C> response(ng);
+        std::vector<C> residual(ng);
         auto* scratch = static_cast<fftw_complex*>(fftw_malloc(sizeof(fftw_complex) * p_ws.nr));
         ASSERT_NE(scratch, nullptr);
         std::unique_ptr<fftw_complex, decltype(&fftw_free)> work(scratch, fftw_free);
@@ -116,7 +117,8 @@ TEST(Dfpt, SternheimerCgIsInvariantUnderProjectorNormalizationScale)
         for (int i = 0; i < ng; ++i)
             residual[i] -= eigenvalue * response[i];
         project(residual);
-        AccReal equation_error = 0, rhs_norm = 0;
+        AccReal equation_error = 0;
+        AccReal rhs_norm = 0;
         for (int i = 0; i < ng; ++i)
         {
             EXPECT_LE(std::abs(response[i] - expected[i]), 1e-8 + 1e-7 * std::abs(expected[i]));
@@ -133,19 +135,23 @@ TEST(Dfpt, EwaldDynamicalMatrixDifferentiatesTheSamePrecisionForce)
     const std::vector<Vec3> pos{{.2, .3, .4}, {1.5, .2, -.1}};
     const std::vector<AccReal> charges{1, -.7};
     const auto hessian = ewald_dynamical_matrix(pos, charges, box);
-    constexpr AccReal step = static_cast<AccReal>(1e-4); // Angstrom.
-    constexpr AccReal a2b = static_cast<AccReal>(1.8897259886);
-    auto plus = pos, minus = pos;
+    constexpr auto step = static_cast<AccReal>(1e-4); // Angstrom.
+    constexpr auto a2b = static_cast<AccReal>(1.8897259886);
+    auto plus = pos;
+    auto minus = pos;
     plus[1][0] += step;
     minus[1][0] -= step;
-    const EwaldSummation ep(plus, charges, box), em(minus, charges, box);
+    const EwaldSummation ep(plus, charges, box);
+    const EwaldSummation em(minus, charges, box);
     for (int atom = 0; atom < 2; ++atom)
+    {
         for (int d = 0; d < 3; ++d)
         {
             const AccReal derivative =
                 -(ep.forces_bohr()[atom][d] - em.forces_bohr()[atom][d]) / (static_cast<AccReal>(2) * step * a2b);
             EXPECT_NEAR(hessian[(3 * atom + d) * 6 + 3], derivative, 1e-8);
         }
+    }
 }
 
 TEST(Dfpt, EwaldDynamicalMatrixIsInvariantUnderLatticeImageShift)
@@ -175,7 +181,8 @@ TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance)
     const cpu::Box box = cpu::Box::cubic(5);
     const std::vector<Vec3> pos{{.4, .5, .6}, {1.3, 2.1, 1.4}};
     const std::vector<AccReal> charges{1, -.7};
-    const Vec3 q{.13, .07, -.11}, image{13, -9, 17};
+    const Vec3 q{.13, .07, -.11};
+    const Vec3 image{13, -9, 17};
     const auto reference = ewald_dynamical_matrix_q(pos, charges, box, q);
     auto translated = pos;
     translated[1] = translated[1] + box.cell() * image;
@@ -183,9 +190,11 @@ TEST(Dfpt, EwaldDynamicalMatrixQHasRawAtomicImageGaugeCovariance)
     const AccReal angle = static_cast<AccReal>(2) * units::pi * (q[0] * image[0] + q[1] * image[1] + q[2] * image[2]);
     const std::complex<AccReal> phase[2] = {{1, 0}, {std::cos(angle), std::sin(angle)}};
     for (int row = 0; row < 6; ++row)
+    {
         for (int column = 0; column < 6; ++column)
         {
             const auto expected = phase[row / 3] * std::conj(phase[column / 3]) * reference[row * 6 + column];
             EXPECT_NEAR(std::abs(shifted[row * 6 + column] - expected), 0, 1e-11);
         }
+    }
 }

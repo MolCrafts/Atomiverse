@@ -38,8 +38,12 @@ template <class Method>
 std::vector<double> assign_am1_bcc(Method& am1, std::string_view correction, const molrs::FrameRef& molecule,
                                    NDDOResult& last_result)
 {
-    ::rust::Vec<double> x, y, z;
-    ::rust::Vec<std::uint64_t> atomic_numbers, bond_i, bond_j;
+    ::rust::Vec<double> x;
+    ::rust::Vec<double> y;
+    ::rust::Vec<double> z;
+    ::rust::Vec<std::uint64_t> atomic_numbers;
+    ::rust::Vec<std::uint64_t> bond_i;
+    ::rust::Vec<std::uint64_t> bond_j;
     // The bridge writes atoms.charge. A cloned FrameRef aliases its source,
     // so give molrs an independent graph for species lookup and correction.
     auto graph = molrs::frame_new();
@@ -62,8 +66,10 @@ std::vector<double> assign_am1_bcc(Method& am1, std::string_view correction, con
         // BCC corrections are looked up per bond: refuse a graph without
         // connectivity by name rather than as a missing frame key.
         if (!molrs::frame_has_block(molecule, "bonds"))
+        {
             throw std::invalid_argument("AM1BCCCharges: the molecule has no bonds; BCC corrections "
                                         "are looked up per bond, so connectivity is required");
+        }
         bond_i = molrs::frame_column_u64(molecule, "bonds", "atomi");
         bond_j = molrs::frame_column_u64(molecule, "bonds", "atomj");
     }

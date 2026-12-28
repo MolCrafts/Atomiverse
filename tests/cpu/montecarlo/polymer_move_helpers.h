@@ -150,7 +150,8 @@ void check_cbmc_trees(bool bridge)
         }
     };
     int calls = 0;
-    bool invalid = false, fail = false;
+    bool invalid = false;
+    bool fail = false;
     const std::function<AccReal()> score = [&]() -> AccReal {
         ++calls;
         check(false);

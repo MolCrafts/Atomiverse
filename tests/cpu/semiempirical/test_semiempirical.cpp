@@ -23,8 +23,10 @@ TEST(Semiempirical, RunKeepsForcesAndOverwritesEnergy)
 {
     auto frame = qm::make_water();
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 3; ++i)
             frame.span(key)[i] = 7;
+    }
     frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = 42;
     GFN0 method;
     method.calc_energy(frame);

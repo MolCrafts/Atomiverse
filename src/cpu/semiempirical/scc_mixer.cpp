@@ -47,6 +47,7 @@ bool ChargeMixer::pulay_coefficients()
     std::fill_n(rhs.begin(), dim, 0.0);
     double scale = 0.0;
     for (std::size_t i = 0; i < m; ++i)
+    {
         for (std::size_t j = 0; j < m; ++j)
         {
             double dot = 0.0;
@@ -55,6 +56,7 @@ bool ChargeMixer::pulay_coefficients()
             B[i * dim + j] = dot;
             scale = std::max(scale, std::abs(dot));
         }
+    }
     if (!(scale > 0.0))
         return false;
     for (std::size_t i = 0; i < m; ++i)
@@ -78,8 +80,10 @@ bool ChargeMixer::pulay_coefficients()
     {
         std::size_t piv = col;
         for (std::size_t r = col + 1; r < dim; ++r)
+        {
             if (std::abs(B[r * dim + col]) > std::abs(B[piv * dim + col]))
                 piv = r;
+        }
         if (std::abs(B[piv * dim + col]) < 1e-14)
             return false;
         if (piv != col)
@@ -143,7 +147,7 @@ const std::vector<double>& ChargeMixer::next(const std::vector<double>& x_in, co
     if (count_ == 1)
         coefficients_[0] = 1.0;
 
-    std::fill(mixed_.begin(), mixed_.end(), 0.0);
+    std::ranges::fill(mixed_, 0.0);
     for (std::size_t j = 0; j < count_; ++j)
     {
         const std::size_t retained = (first_ + j) % depth_;

@@ -33,7 +33,9 @@ class AngleTable : public ::testing::Test
 TEST_F(AngleTable, ConstructorRejectsMalformedTables)
 {
     using Rows = std::vector<std::vector<double>>;
-    Rows x{{0, 180}}, e{{1, 2}}, q{{0, 0}};
+    Rows x{{0, 180}};
+    Rows e{{1, 2}};
+    Rows q{{0, 0}};
     EXPECT_THROW(cpu::AngleTable({}, {}, {}, 2), std::invalid_argument);
     EXPECT_THROW(cpu::AngleTable(x, e, {}, 2), std::invalid_argument);
     EXPECT_THROW(cpu::AngleTable(x, e, q, 1), std::invalid_argument);

@@ -30,7 +30,9 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges)
         throw UsageError("--size must be positive (number of clusters)");
     cpu::Frame frame(3 * waters);
     const double side = std::cbrt(30.);
-    auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    auto x = frame.span(kAtom_x);
+    auto y = frame.span(kAtom_y);
+    auto z = frame.span(kAtom_z);
     auto species = frame.span(kAtom_atomic_number);
     for (int i = 0; i < 3 * waters; ++i)
     {
@@ -43,7 +45,8 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges)
     // At fixed 0.3 Å spacing the compact grid grows with the molecule.
     const double step = 0.3;
     const int n = compact ? static_cast<int>(std::ceil((edge * side + 6) / step)) : 40;
-    const double length = n * step, origin = -length / 2;
+    const double length = n * step;
+    const double origin = -length / 2;
     cpu::DensityGrid grid{n, n, n, origin, origin, origin, length, length, length, {}};
     grid.rho.resize(static_cast<std::size_t>(n) * n * n);
     // Identical water orientations let us factor the lattice sum into
@@ -51,7 +54,9 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges)
     const double norm = std::pow(1 / std::numbers::pi, 1.5);
     for (int site = 0; site < 3; ++site)
     {
-        std::vector<double> gx(n), gy(n), gz(n);
+        std::vector<double> gx(n);
+        std::vector<double> gy(n);
+        std::vector<double> gz(n);
         for (int i = 0; i < n; ++i)
         {
             auto gaussian = [&](double center) {
@@ -67,9 +72,13 @@ void ensemble(Session& s, decltype(cpu::hirshfeld_charge)& charges)
         }
         std::size_t index = 0;
         for (double u : gx)
+        {
             for (double v : gy)
+            {
                 for (double w : gz)
                     grid.rho[index++] += species[site] * norm * u * v * w;
+            }
+        }
     }
     const double beta[] = {0, 1, 0, 0, 0, 0, 0, 0, 2};
     std::vector<double> q;

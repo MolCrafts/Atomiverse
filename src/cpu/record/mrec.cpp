@@ -77,9 +77,11 @@ struct MrecWriter::Impl
             for (int i = 0; i < n; ++i)
             {
                 if (sp_type[i] < 0)
+                {
                     throw std::invalid_argument("cpu::MrecWriter: atom " + std::to_string(i) +
                                                 " has force-field type " + std::to_string(sp_type[i]) +
                                                 "; types are >= 0");
+                }
                 type_scratch[static_cast<std::size_t>(i)] = static_cast<std::uint64_t>(sp_type[i]);
             }
             molrs::frame_set_column_u64(dst, "atoms", "type_id",
@@ -229,9 +231,11 @@ MrecWriter::MrecWriter(std::string path, std::uint64_t flush_every, bool durable
     // first append below replaces whatever stands at the path — a guard that
     // only ever deletes a `.mrec` tree is the point of insisting on it here.
     if (!ends_with_mrec(path_))
+    {
         throw std::invalid_argument("MrecWriter: output path '" + path_ +
                                     "' must end in .mrec (molpy scientific record store; "
                                     "e.g. traj.mrec)");
+    }
 }
 
 MrecWriter::MrecWriter(MrecWriter&&) noexcept = default;
@@ -253,9 +257,11 @@ MrecWriter::~MrecWriter()
 void MrecWriter::append(const Frame& frame, std::int64_t step, double time, bool has_time)
 {
     if (closed_ || !impl_)
+    {
         throw std::logic_error("MrecWriter: '" + path_ +
                                "' is closed (or moved-from) — one writer records one run; "
                                "construct a new MrecWriter (or MrecRecorder) for another");
+    }
     try
     {
         append_(frame, step, time, has_time);
@@ -281,10 +287,12 @@ void MrecWriter::append_(const Frame& frame, std::int64_t step, double time, boo
         std::error_code ec;
         std::filesystem::remove_all(path_, ec);
         if (ec)
+        {
             throw std::runtime_error("cpu::MrecWriter::append('" + path_ +
                                      "'): cannot replace the existing "
                                      "store: " +
                                      ec.message());
+        }
         impl_->writer = internal::with_molpy_context("cpu::MrecWriter::append", path_, [&] {
             return molrs::mrec_writer_create({path_.data(), path_.size()}, *impl_->frame, flush_every_, durable_);
         });

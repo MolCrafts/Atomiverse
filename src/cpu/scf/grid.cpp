@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 
+#include <algorithm>
 #include <type_traits>
 #include <xsimd/xsimd.hpp>
 
@@ -199,7 +200,7 @@ static std::vector<RadialPoint> radial_grid_treutler_ahlrichs(int n, int Z, Grid
 {
     std::vector<RadialPoint> pts(n);
     double xi = treutler_ahlrichs_xi(Z, level);
-    double ln2 = xi / std::log(2.0);
+    double ln2 = xi / std::numbers::ln2;
     double step = units::pi / (n + 1);
 
     // Loop i=0..n-1 with x=cos((i+1)*step), then reverse, so r is ascending and
@@ -265,10 +266,10 @@ std::vector<RadialPoint> radial_grid_mura_knowles(int n, double R_bragg)
 std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R)
 {
     std::vector<RadialPoint> pts(n);
-    const double np1 = static_cast<double>(n + 1);
+    const auto np1 = static_cast<double>(n + 1);
     for (int idx = 0; idx < n; ++idx)
     {
-        const double i = static_cast<double>(idx + 1); // i = 1..n
+        const auto i = static_cast<double>(idx + 1); // i = 1..n
         const double denom = np1 - i;
         const double r = R * i * i / (denom * denom);
         // dr/di = R * 2 i (n+1) / (n+1-i)^3
@@ -297,7 +298,7 @@ std::vector<RadialPoint> radial_grid_euler_maclaurin(int n, double R)
 
 // Becke step function: f(μ) = 1.5μ - 0.5μ³ (one iteration).
 template <class V>
-V becke_step(V mu)
+static V becke_step(V mu)
 {
     return (3.0 - mu * mu) * mu * 0.5;
 }
@@ -393,8 +394,10 @@ static double becke_raw_weights(const native::Atom* atoms, int natm, double rx, 
     if (!fine_level)
     {
         if (total > 1e-30)
+        {
             for (int a = 0; a < natm; ++a)
                 weights[a] /= total;
+        }
         return 1.0;
     }
     return 1.0 / total;
@@ -613,16 +616,24 @@ struct PointLanes
     V load(const double* p) const
     {
         if constexpr (std::is_same_v<V, double>)
+        {
             return *p;
+        }
         else
+        {
             return V::load_unaligned(p);
+        }
     }
     void store(double* p, V v) const
     {
         if constexpr (std::is_same_v<V, double>)
+        {
             *p = v;
+        }
         else
+        {
             v.store_unaligned(p);
+        }
     }
 };
 template <class F>
@@ -639,7 +650,9 @@ template <class V>
 V response_inverse(V x)
 {
     if constexpr (std::is_same_v<V, double>)
+    {
         return std::abs(x) > 1e-14 ? 1.0 / x : 0.0;
+    }
     else
     {
         const auto active = xsimd::abs(x) > V(1e-14);
@@ -681,6 +694,7 @@ internal::BeckeGrid::BeckeGrid(const native::Atom* atoms, int natm, GridLevel le
     // Legacy partition has a different pair orientation. Response always uses
     // the lower triangle.
     for (int a = 0; a < natm; ++a)
+    {
         for (int b = 0; b < a; ++b)
         {
             const double x = atoms[a].pos[0] - atoms[b].pos[0];
@@ -698,6 +712,7 @@ internal::BeckeGrid::BeckeGrid(const native::Atom* atoms, int natm, GridLevel le
                               becke_size_adjust(atoms[a].Z, atoms[b].Z, level),
                               {x, y, z}});
         }
+    }
 }
 
 void internal::BeckeGrid::partition(GridPoint* points, std::size_t count) const
@@ -717,6 +732,7 @@ void internal::BeckeGrid::partition(GridPoint* points, std::size_t count) const
             xyz[2 * grid_tile + i] = points[tile.start + i].z;
         }
         for (int a = 0; a < natm; ++a)
+        {
             point_lanes(tile.count, [&](std::size_t i, auto lanes) {
                 using V = decltype(lanes)::Value;
                 const auto x = lanes.load(xyz + i) - atoms_[a].pos[0];
@@ -725,7 +741,9 @@ void internal::BeckeGrid::partition(GridPoint* points, std::size_t count) const
                 lanes.store(dist + a * grid_tile + i, sqrt(x * x + y * y + z * z));
                 lanes.store(raw + a * grid_tile + i, V(1.0));
             });
+        }
         for (const auto& pair : pairs_)
+        {
             point_lanes(tile.count, [&](std::size_t i, auto lanes) {
                 auto mu = (lanes.load(dist + pair.a * grid_tile + i) - lanes.load(dist + pair.b * grid_tile + i)) *
                           pair.inverse;
@@ -736,6 +754,7 @@ void internal::BeckeGrid::partition(GridPoint* points, std::size_t count) const
                 lanes.store(a, lanes.load(a) * (0.5 - s));
                 lanes.store(b, lanes.load(b) * (0.5 + s));
             });
+        }
         point_lanes(tile.count, [&](std::size_t i, auto lanes) {
             using V = decltype(lanes)::Value;
             V sum(0.0);
@@ -753,8 +772,8 @@ void internal::BeckeGrid::partition(GridPoint* points, std::size_t count) const
     {
         GridBuffer scratch((2 * natm + 3) * grid_tile);
 #pragma omp for schedule(static)
-        for (std::size_t t = 0; t < tiles.size(); ++t)
-            tile_work(tiles[t], scratch);
+        for (const auto& tile : tiles)
+            tile_work(tile, scratch);
     }
 }
 
@@ -791,7 +810,9 @@ std::vector<GridPoint> internal::BeckeGrid::raw_points(int n_radial, int n_angul
         }
     }
     if (level_ == GridLevel::Fine)
+    {
         partition(result.data(), result.size());
+    }
     else
     {
         // Preserve legacy pair orientation and division/reduction arithmetic.
@@ -831,6 +852,7 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
             xyz[2 * stride + i] = points[tile.start + i].z;
         }
         for (int a = 0; a < natm; ++a)
+        {
             point_lanes(n, [&](std::size_t i, auto lanes) {
                 using V = decltype(lanes)::Value;
                 const auto x = atoms_[a].pos[0] - lanes.load(xyz + i);
@@ -844,28 +866,36 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
                 lanes.store(norm + (a * 3 + 2) * stride + i, z * inv);
                 lanes.store(raw + a * stride + i, V(1.0));
             });
+        }
         for (const auto& pair : pairs_)
         {
-            const int a = pair.a, b = pair.b, parent = tile.parent;
+            const int a = pair.a;
+            const int b = pair.b;
+            const int parent = tile.parent;
             point_lanes(n, [&](std::size_t i, auto lanes) {
                 const auto dr = lanes.load(dist + a * stride + i) - lanes.load(dist + b * stride + i);
                 const auto g = dr * pair.inverse;
                 const auto adjusted = g + pair.adjustment * (1.0 - g * g);
                 const auto gadj = 1.0 - 2.0 * pair.adjustment * g;
-                const auto p1 = becke_step(adjusted), p2 = becke_step(p1), p3 = becke_step(p2);
+                const auto p1 = becke_step(adjusted);
+                const auto p2 = becke_step(p1);
+                const auto p3 = becke_step(p2);
                 const auto t =
                     (27.0 / 8.0) * (1.0 - p2 * p2) * (1.0 - p1 * p1) * (1.0 - adjusted * adjusted) * (0.5 * gadj);
-                const auto sa = 0.5 * (1.0 - p3), sb = 0.5 * (1.0 + p3);
+                const auto sa = 0.5 * (1.0 - p3);
+                const auto sb = 0.5 * (1.0 + p3);
                 lanes.store(raw + a * stride + i, lanes.load(raw + a * stride + i) * sa);
                 lanes.store(raw + b * stride + i, lanes.load(raw + b * stride + i) * sb);
-                const auto pa = -t * response_inverse(sa), pb = t * response_inverse(sb);
+                const auto pa = -t * response_inverse(sa);
+                const auto pb = t * response_inverse(sb);
                 for (int d = 0; d < 3; ++d)
                 {
                     const auto na = lanes.load(norm + (a * 3 + d) * stride + i);
                     const auto nb = lanes.load(norm + (b * 3 + d) * stride + i);
                     const auto da = pair.inverse * na - (pair.delta[d] * pair.inverse3) * dr;
                     const auto db = pair.inverse * nb - (-pair.delta[d] * pair.inverse3) * (-dr);
-                    const auto dir_a = a == parent ? db : da, dir_b = b == parent ? da : db;
+                    const auto dir_a = a == parent ? db : da;
+                    const auto dir_b = b == parent ? da : db;
                     lanes.store(DP(a, a, d, i), lanes.load(DP(a, a, d, i)) + pa * dir_a);
                     lanes.store(DP(a, b, d, i), lanes.load(DP(a, b, d, i)) + pb * dir_a);
                     lanes.store(DP(b, b, d, i), lanes.load(DP(b, b, d, i)) - pb * dir_b);
@@ -887,9 +917,12 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
             lanes.store(dist + i, 1.0 / sum);
         });
         if (normalized_weights)
+        {
             for (std::size_t i = 0; i < n; ++i)
                 normalized_weights[tile.start + i] = raw[tile.parent * stride + i] * dist[i];
+        }
         for (int a = 0; a < natm; ++a)
+        {
             for (int d = 0; d < 3; ++d)
             {
                 point_lanes(n, [&](std::size_t i, auto lanes) {
@@ -897,13 +930,15 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
                     V sum(0.0);
                     for (int b = 0; b < natm; ++b)
                         sum += lanes.load(DP(a, b, d, i)) * lanes.load(raw + b * stride + i);
-                    const auto z = lanes.load(dist + i), p = lanes.load(raw + tile.parent * stride + i);
+                    const auto z = lanes.load(dist + i);
+                    const auto p = lanes.load(raw + tile.parent * stride + i);
                     const auto value = (lanes.load(DP(a, tile.parent, d, i)) * p) * z - p * z * z * sum;
                     lanes.store(xyz + i, value);
                 });
                 for (std::size_t i = 0; i < n; ++i)
                     dw[(tile.start + i) * natm * 3 + a * 3 + d] = xyz[i] * points[tile.start + i].volume;
             }
+        }
     };
     const std::size_t scratch_size = (3 + 5 * natm + 3 * natm * natm) * stride;
     // Avoid even a serialized OpenMP region on the existing scalar entry.
@@ -918,8 +953,8 @@ void internal::BeckeGrid::response(const GridPoint* points, std::size_t count, d
         {
             GridBuffer scratch(scratch_size);
 #pragma omp for schedule(static)
-            for (std::size_t t = 0; t < tiles.size(); ++t)
-                tile_work(tiles[t], scratch);
+            for (const auto& tile : tiles)
+                tile_work(tile, scratch);
         }
     }
 }
@@ -939,7 +974,7 @@ MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm, GridLevel leve
     {
         points = internal::BeckeGrid(atoms, natm, level).raw_points(n_radial, n_angular);
         points.erase(
-            std::remove_if(points.begin(), points.end(), [](const auto& p) { return !(std::abs(p.weight) > 1e-30); }),
+            std::ranges::remove_if(points, [](const auto& p) { return !(std::abs(p.weight) > 1e-30); }).begin(),
             points.end());
         return;
     }

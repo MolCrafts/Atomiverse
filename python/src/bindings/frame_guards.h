@@ -36,8 +36,10 @@ inline bool has_molpy_column(const molrs::FrameRef& frame, const char* block, st
     if (!molrs::frame_has_block(frame, block))
         return false;
     for (const ::rust::String& raw : molrs::frame_block_columns(frame, block))
+    {
         if (std::string_view{raw.data(), raw.size()} == key)
             return true;
+    }
     return false;
 }
 
@@ -49,8 +51,10 @@ inline void require_charging_work_inputs(const molrs::FrameRef& frame, std::stri
     if (units != "metal")
         throw std::invalid_argument("ChargingWork requires units='metal' (energy in eV)");
     if (!has_molpy_column(frame, "atoms", "type_id"))
+    {
         throw std::runtime_error("ChargingWork requires atoms.type_id. Add a UInt column "
                                  "of electrode and other atom types before run().");
+    }
 }
 
 /// @brief Is `P` the mirror of an electrostatic evaluator?

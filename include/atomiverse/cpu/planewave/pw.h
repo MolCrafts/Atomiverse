@@ -189,7 +189,7 @@ class PW : public cpu::Driver<ATV::pw::Phase>
        int k_mesh, cpu::xc::XCType xc = cpu::xc::XCType::PBE, ATV::pw::Dispersion dispersion = {},
        bool rounded_pw92 = false, std::optional<double> ecutrho_ry = {});
 
-    ~PW();
+    ~PW() override;
     PW(PW&&);
     PW& operator=(PW&&) = delete;
     PW(const PW&) = delete;

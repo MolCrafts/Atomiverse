@@ -24,8 +24,10 @@ AngleCosine::AngleCosine(std::vector<double> K) : K_(std::move(K))
     if (K_.empty())
         throw std::invalid_argument("AngleCosine: K must be non-empty");
     for (double k : K_)
+    {
         if (!std::isfinite(k))
             throw std::invalid_argument("AngleCosine: K must be finite");
+    }
 }
 
 void AngleCosine::build(const BuildContext& ctx)

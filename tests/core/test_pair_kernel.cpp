@@ -24,7 +24,8 @@ namespace
 
 LJKernel make_lj(double eps, double sigma, double cutoff)
 {
-    const double sr = sigma / cutoff, sr6 = std::pow(sr, 6);
+    const double sr = sigma / cutoff;
+    const double sr6 = std::pow(sr, 6);
     const double v_shift = 4.0 * eps * (sr6 * sr6 - sr6);
     return LJKernel{eps, sigma * sigma, cutoff * cutoff, v_shift};
 }
@@ -51,13 +52,17 @@ struct LaneR2
 
 TEST(LJKernel, CallMatchesClosedFormShiftedLJ)
 {
-    const double eps = 0.0104, sigma = 3.4, cutoff = 10.0;
+    const double eps = 0.0104;
+    const double sigma = 3.4;
+    const double cutoff = 10.0;
     auto lj = make_lj(eps, sigma, cutoff);
-    const double r = 3.9, r2 = r * r;
+    const double r = 3.9;
+    const double r2 = r * r;
 
     auto c = lj.operator()<double>(r2, 0.0, 0.0);
 
-    const double sr6 = std::pow(sigma / r, 6), sr12 = sr6 * sr6;
+    const double sr6 = std::pow(sigma / r, 6);
+    const double sr12 = sr6 * sr6;
     const double e_ref =
         4 * eps * (sr12 - sr6) - 4 * eps * (std::pow(sigma / cutoff, 12) - std::pow(sigma / cutoff, 6));
     const double f_ref = 24 * eps * (2 * sr12 - sr6) / r2;
@@ -91,11 +96,13 @@ TEST(LJKernel, CallBatchLanesMatchScalar)
     auto lj = make_lj(0.0104, 3.4, 10.0);
     const LaneR2 lanes;
     const batch r2 = batch::load_aligned(lanes.r2v);
-    const batch qi(1.0), qj(-1.0);
+    const batch qi(1.0);
+    const batch qj(-1.0);
 
     auto clj = lj.operator()<batch>(r2, qi, qj);
 
-    double ljf[batch::size], lje[batch::size];
+    double ljf[batch::size];
+    double lje[batch::size];
     clj.fpair.store_unaligned(ljf);
     clj.energy.store_unaligned(lje);
     for (std::size_t k = 0; k < batch::size; ++k)
@@ -110,9 +117,13 @@ TEST(LJKernel, CallBatchLanesMatchScalar)
 
 TEST(CoulKernel, CallMatchesClosedFormErfcCoulomb)
 {
-    const double alpha = 0.30, cutoff = 10.0, qi = 1.0, qj = -1.0;
+    const double alpha = 0.30;
+    const double cutoff = 10.0;
+    const double qi = 1.0;
+    const double qj = -1.0;
     CoulKernel coul{units::UnitSystem::lj().coulomb_constant(), alpha, cutoff * cutoff};
-    const double r = 4.2, r2 = r * r;
+    const double r = 4.2;
+    const double r2 = r * r;
 
     auto c = coul.operator()<double>(r2, qi, qj);
 
@@ -129,11 +140,13 @@ TEST(CoulKernel, CallBatchLanesMatchScalar)
     CoulKernel coul{units::UnitSystem::lj().coulomb_constant(), 0.30, 100.0};
     const LaneR2 lanes;
     const batch r2 = batch::load_aligned(lanes.r2v);
-    const batch qi(1.0), qj(-1.0);
+    const batch qi(1.0);
+    const batch qj(-1.0);
 
     auto cco = coul.operator()<batch>(r2, qi, qj);
 
-    double cof[batch::size], coe[batch::size];
+    double cof[batch::size];
+    double coe[batch::size];
     cco.fpair.store_unaligned(cof);
     cco.energy.store_unaligned(coe);
     for (std::size_t k = 0; k < batch::size; ++k)
@@ -162,7 +175,7 @@ TEST(SumKernel, CallAddsTermContributions)
 
 TEST(YukawaKernel, RawUsesAmplitudeIndependentlyOfCharge)
 {
-    const potentials::internal::YukawaKernel law{4, std::log(2.0) / 2, 4};
+    const potentials::internal::YukawaKernel law{4, std::numbers::ln2 / 2, 4};
     const auto c = law.raw(4.0); // At r=2 the unshifted energy is 1.
     EXPECT_NEAR(c.energy, 0.75, 1e-14);
     EXPECT_NEAR(c.fpair, (1 + std::log(2.0)) / 4, 1e-14);
@@ -170,7 +183,7 @@ TEST(YukawaKernel, RawUsesAmplitudeIndependentlyOfCharge)
 
 TEST(BuckKernel, RawIncludesDispersionInForce)
 {
-    const potentials::internal::BuckKernel law{2, 2 / std::log(2.0), 32, 4};
+    const potentials::internal::BuckKernel law{2, 2 / std::numbers::ln2, 32, 4};
     const auto c = law.raw(4.0); // Repulsion 1, dispersion -1/2.
     EXPECT_NEAR(c.energy, 32.0 / 4096, 1e-14);
     EXPECT_NEAR(c.fpair, (std::log(2.0) - 3) / 4, 1e-14);
@@ -178,7 +191,7 @@ TEST(BuckKernel, RawIncludesDispersionInForce)
 
 TEST(MorseKernel, RawAttractiveBranchUsesSquaredFormShift)
 {
-    const potentials::internal::MorseKernel law{4, std::log(2.0), 1, 3};
+    const potentials::internal::MorseKernel law{4, std::numbers::ln2, 1, 3};
     const auto c = law.raw(4.0); // exp(-alpha*(r-r0)) = 1/2.
     EXPECT_NEAR(c.energy, -1.25, 1e-14);
     EXPECT_NEAR(c.fpair, -std::log(2.0), 1e-14);

@@ -51,8 +51,10 @@ CartToSph::CartToSph()
     };
     matrix_[2] = xt::zeros<double>({static_cast<std::size_t>(6), static_cast<std::size_t>(5)});
     for (int i = 0; i < 6; ++i)
+    {
         for (int j = 0; j < 5; ++j)
             matrix_[2](i, j) = kD[i][j];
+    }
 
     // l = 3 — rows xxx,xxy,xxz,xyy,xyz,xzz,yyy,yyz,yzz,zzz; cols m = -3..+3.
     static const double kF[10][7] = {
@@ -69,8 +71,10 @@ CartToSph::CartToSph()
     };
     matrix_[3] = xt::zeros<double>({static_cast<std::size_t>(10), static_cast<std::size_t>(7)});
     for (int i = 0; i < 10; ++i)
+    {
         for (int j = 0; j < 7; ++j)
             matrix_[3](i, j) = kF[i][j];
+    }
 
     // l = 4 — rows xxxx,xxxy,xxxz,xxyy,xxyz,xxzz,xyyy,xyyz,xyzz,xzzz,
     //              yyyy,yyyz,yyzz,yzzz,zzzz; cols m = -4..+4. Digit-exact
@@ -95,8 +99,10 @@ CartToSph::CartToSph()
     };
     matrix_[4] = xt::zeros<double>({static_cast<std::size_t>(15), static_cast<std::size_t>(9)});
     for (int i = 0; i < 15; ++i)
+    {
         for (int j = 0; j < 9; ++j)
             matrix_[4](i, j) = kG[i][j];
+    }
 
     // Engine convention: block(l) = D(l) · matrix(l), with
     // D_i = sqrt(4π (2lx−1)!!(2ly−1)!!(2lz−1)!! / (2l+1)!!) for l ≥ 2
@@ -128,16 +134,20 @@ CartToSph::CartToSph()
 const xt::xtensor<double, 2>& CartToSph::matrix(int l) const
 {
     if (l < 0 || l > kMaxL)
+    {
         throw std::out_of_range("CartToSph::matrix: l=" + std::to_string(l) + " outside supported range 0.." +
                                 std::to_string(kMaxL));
+    }
     return matrix_[l];
 }
 
 const xt::xtensor<double, 2>& CartToSph::block(int l) const
 {
     if (l < 0 || l > kMaxL)
+    {
         throw std::out_of_range("CartToSph::block: l=" + std::to_string(l) + " outside supported range 0.." +
                                 std::to_string(kMaxL));
+    }
     return block_[l];
 }
 

@@ -92,7 +92,8 @@ TEST(BerryPhase, AverageStringPhaseIgnoresBranchAndOrder)
 
 TEST(BerryPhase, PolarizationQuantumFollowsValenceParity)
 {
-    const std::vector<double> silicon{4, 4}, hydride{1, 7};
+    const std::vector<double> silicon{4, 4};
+    const std::vector<double> hydride{1, 7};
     EXPECT_EQ(polarization_quantum(silicon, true), 2);
     EXPECT_EQ(polarization_quantum(hydride, true), 1);
     EXPECT_EQ(polarization_quantum(silicon, false), 1);

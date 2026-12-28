@@ -33,9 +33,10 @@ inline NcPotentialData potential(AccReal scale, bool unequal_prefix = false, int
     {
         const AccReal r = i * dr;
         d.r[i] = r;
-        d.v_loc[i] = i ? -std::erf(r / (std::sqrt(2.) * .4)) / r : -std::sqrt(2. / M_PI) / .4;
+        d.v_loc[i] = i ? -std::erf(r / (std::numbers::sqrt2 * .4)) / r : -std::sqrt(2. / M_PI) / .4;
     }
     for (int ell = 0; ell <= highest; ++ell)
+    {
         for (AccReal alpha : {.7, 1.1})
         {
             NcPotentialData::KBProjector p;
@@ -46,6 +47,7 @@ inline NcPotentialData potential(AccReal scale, bool unequal_prefix = false, int
                 p.beta[i] = scale * std::pow(d.r[i], ell + 1) * std::exp(-alpha * d.r[i] * d.r[i]);
             d.kb.push_back(std::move(p));
         }
+    }
     if (unequal_prefix)
     {
         d.kb[1].radial_points = 578;
@@ -117,7 +119,7 @@ inline void prepare(PWSetup& problem, PWWorkspace& ws, const NcPotentialData& d,
     ws.fft = std::make_unique<FFTPlan3D>(g.nx, g.ny, g.nz);
     ws.V_eff_r = xt::zeros<AccReal>({static_cast<std::size_t>(ws.nr)});
     ws.wfc = xt::zeros<C>({static_cast<std::size_t>(3), static_cast<std::size_t>(g.count())});
-    std::copy(c.begin(), c.end(), ws.wfc.begin());
+    std::ranges::copy(c, ws.wfc.begin());
     problem.mesh.kb_proj_k.resize(1);
     setup_kb_projectors(problem.mesh.kb_proj_k[0], g, d, problem.ions.positions, ws.omega);
     problem.mesh.atom_wfc_k.resize(1);
@@ -128,11 +130,14 @@ inline void prepare(PWSetup& problem, PWWorkspace& ws, const NcPotentialData& d,
 inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p, std::span<const C> c)
 {
     const auto& g = p.gv0;
-    const int np = d.n_proj(), ng = g.count();
+    const int np = d.n_proj();
+    const int ng = g.count();
     std::vector<C> answer(c.size());
     for (int b = 0; b < 3; ++b)
+    {
         for (int i = 0; i < ng; ++i)
             answer[b * ng + i] = g.ekin[i] * c[b * ng + i];
+    }
     // Production interpolates R_l on the dq grid (radial_table.h); use the
     // same tabulated values so this contraction checks only the D algebra.
     std::vector<ProjectorCartesianJet> jets(np * ng);
@@ -157,26 +162,43 @@ inline std::vector<C> full_d_h(const NcPotentialData& d, const PWSetup& p, std::
             {
                 beta[j][m].resize(ng);
                 for (int i = 0; i < ng; ++i)
+                {
                     beta[j][m][i] = pref * il * std::polar(static_cast<AccReal>(1), -(g.g[i] + g.kvec).dot(atom)) *
                                     jets[j * ng + i].value[m];
+                }
             }
         }
         for (int b = 0; b < 3; ++b)
         {
-            std::vector<std::array<C, 7>> overlap(np), weighted(np);
+            std::vector<std::array<C, 7>> overlap(np);
+            std::vector<std::array<C, 7>> weighted(np);
             for (int j = 0; j < np; ++j)
+            {
                 for (int m = 0; m < 2 * d.kb[j].l + 1; ++m)
+                {
                     for (int i = 0; i < ng; ++i)
                         overlap[j][m] += std::conj(beta[j][m][i]) * c[b * ng + i];
+                }
+            }
             for (int j = 0; j < np; ++j)
+            {
                 for (int k = 0; k < np; ++k)
+                {
                     if (d.kb[j].l == d.kb[k].l)
+                    {
                         for (int m = 0; m < 2 * d.kb[j].l + 1; ++m)
                             weighted[j][m] += d.d_ij[j * np + k] * overlap[k][m];
+                    }
+                }
+            }
             for (int j = 0; j < np; ++j)
+            {
                 for (int m = 0; m < 2 * d.kb[j].l + 1; ++m)
+                {
                     for (int i = 0; i < ng; ++i)
                         answer[b * ng + i] += beta[j][m][i] * weighted[j][m];
+                }
+            }
         }
     }
     return answer;

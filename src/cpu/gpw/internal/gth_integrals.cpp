@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <vector>
 #include <xtensor/containers/xstorage.hpp>
 
@@ -29,7 +30,7 @@ namespace ATV::cpu::gpw
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 /// One 1D Gaussian factor (x-c)^l exp(-alpha (x-c)^2).
 struct G1
@@ -76,7 +77,8 @@ double gauss_moment(int m, double gamma)
 template <std::size_t N>
 double integral_1d(const std::array<G1, N>& gs)
 {
-    double gamma = 0.0, wc = 0.0;
+    double gamma = 0.0;
+    double wc = 0.0;
     for (const auto& g : gs)
     {
         gamma += g.alpha;
@@ -86,8 +88,10 @@ double integral_1d(const std::array<G1, N>& gs)
 
     double s = 0.0;
     for (std::size_t j = 0; j < gs.size(); ++j)
+    {
         for (std::size_t k = j + 1; k < gs.size(); ++k)
             s += gs[j].alpha * gs[k].alpha * (gs[j].c - gs[k].c) * (gs[j].c - gs[k].c);
+    }
     const double pref = std::exp(-s / gamma);
 
     // A nonlocal projector has only two factors. Contract each even
@@ -171,7 +175,7 @@ double moment3d(const Prim& a, const Prim* b, const double D[3], double beta, in
 double gth_norm(int l, int iproj, double r_l)
 {
     const double e = l + (4.0 * iproj - 1.0) / 2.0;
-    return std::sqrt(2.0) / (std::pow(r_l, e) * std::sqrt(std::tgamma(e)));
+    return std::numbers::sqrt2 / (std::pow(r_l, e) * std::sqrt(std::tgamma(e)));
 }
 
 /// Cached L2(S^2)-normalized real spherical harmonics (r^l Y_lm) for any l.
@@ -232,15 +236,18 @@ double gth_nonlocal(const Prim& a, const Prim& b, const double pp_center[3], con
     double total = 0.0;
     for (int m = 0; m < n_m; ++m)
     {
-        std::vector<double> oa(ch.nproj), ob(ch.nproj);
+        std::vector<double> oa(ch.nproj);
+        std::vector<double> ob(ch.nproj);
         for (int i = 0; i < ch.nproj; ++i)
         {
             oa[i] = gth_projector_overlap(a, pp_center, ch.l, i + 1, ch.r, m);
             ob[i] = gth_projector_overlap(b, pp_center, ch.l, i + 1, ch.r, m);
         }
         for (int i = 0; i < ch.nproj; ++i)
+        {
             for (int j = 0; j < ch.nproj; ++j)
                 total += oa[i] * ch.hij(i, j) * ob[j];
+        }
     }
     return total;
 }

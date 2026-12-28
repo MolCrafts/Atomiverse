@@ -52,7 +52,9 @@ void D3Zero::launch(const LaunchContext& ctx)
     const auto& input = frame;
     const auto& units = impl_->units;
     const auto z = input.span(kAtom_atomic_number);
-    const auto x = input.span(kAtom_x), y = input.span(kAtom_y), zz = input.span(kAtom_z);
+    const auto x = input.span(kAtom_x);
+    const auto y = input.span(kAtom_y);
+    const auto zz = input.span(kAtom_z);
     for (std::size_t i = 0; i < n; ++i)
     {
         ws.z[i] = z[i];
@@ -64,7 +66,9 @@ void D3Zero::launch(const LaunchContext& ctx)
     frame.meta.get(kEnergy) += units.from_hartree * energy;
     if (!ctx.forces_requested || !ctx.runtime.exec.forces_requested)
         return;
-    const auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy), fz = frame.span(kAtom_fz);
+    const auto fx = frame.span(kAtom_fx);
+    const auto fy = frame.span(kAtom_fy);
+    const auto fz = frame.span(kAtom_fz);
     for (std::size_t i = 0; i < n; ++i)
     {
         fx[i] += units.from_atomic_force * impl_->forces[i][0];

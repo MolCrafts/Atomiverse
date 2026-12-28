@@ -26,7 +26,7 @@ Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapp
     std::map<std::string, int> labels;
     for (const auto& [z, label] : mapping)
     {
-        if (z < 1 || z >= int(index_.size()) || label.empty() || !labels.emplace(label, count_).second)
+        if (z < 1 || z >= static_cast<int>(index_.size()) || label.empty() || !labels.emplace(label, count_).second)
             throw std::invalid_argument("Tersoff: map atomic numbers 1..118 to distinct labels");
         index_[z] = count_++;
     }
@@ -35,7 +35,10 @@ Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapp
     table_.resize(count_ * count_ * count_);
     std::istringstream lines(text);
     std::stringstream records;
-    std::string line, i, j, k;
+    std::string line;
+    std::string i;
+    std::string j;
+    std::string k;
     while (std::getline(lines, line))
     {
         const auto comment = line.find('#');
@@ -44,9 +47,13 @@ Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapp
             std::istringstream header(line.substr(comment + 1));
             std::string token;
             while (header >> token)
+            {
                 if (token == "UNITS:" && (!(header >> token) || token != "metal"))
+                {
                     throw std::invalid_argument("Tersoff: supply a metal parameter file (UNITS: metal, "
                                                 "eV and angstrom)");
+                }
+            }
             line.resize(comment);
         }
         records << line << '\n';
@@ -57,12 +64,14 @@ Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapp
         if (!(records >> j >> k))
             throw std::invalid_argument("Tersoff: expected three labels");
         for (double& value : a)
+        {
             if (!(records >> value) || !std::isfinite(value))
                 throw std::invalid_argument("Tersoff: expected 14 finite values per triple");
+        }
         if (!labels.contains(i) || !labels.contains(j) || !labels.contains(k))
             continue;
         auto& p = table_[(labels.at(i) * count_ + labels.at(j)) * count_ + labels.at(k)];
-        if (p.cut)
+        if (p.cut != 0.0)
             throw std::invalid_argument("Tersoff: duplicate triple " + i + " " + j + " " + k);
         auto [m, gamma, l3, c, d, h, n, beta, l2, B, R, D, l1, A] = a;
         if ((m != 1 && m != 3) || gamma < 0 || c < 0 || d <= 0 || n < 0 || (j == k && n == 0) || beta < 0 || l2 < 0 ||
@@ -95,8 +104,10 @@ Tersoff::Tersoff(const std::string& text, const std::map<int, std::string>& mapp
         cutoff_ = std::max(cutoff_, p.cut - shift);
     }
     for (const auto& p : table_)
-        if (!p.cut)
+    {
+        if (p.cut == 0.0)
             throw std::invalid_argument("Tersoff: provide each ordered species triple exactly once");
+    }
     if (!(cutoff_ > 0 && std::isfinite(cutoff_)))
         throw std::invalid_argument("Tersoff: shift must leave a finite positive range");
 }
@@ -154,20 +165,28 @@ void Tersoff::launch(const LaunchContext& ctx)
     for (int i = 0; i < f.n_total(); ++i)
     {
         const int z = species[i];
-        if (z <= 0 || z >= int(index_.size()) || index_[z] < 0)
+        if (z <= 0 || z >= static_cast<int>(index_.size()) || index_[z] < 0)
             throw std::invalid_argument("Tersoff: map every Frame atomic_number to a file label");
     }
     if (ctx.forces_requested)
     {
         if (ctx.stress_requested)
+        {
             evaluate<true, true>(ctx);
+        }
         else
+        {
             evaluate<true, false>(ctx);
+        }
     }
     else if (ctx.stress_requested)
+    {
         evaluate<false, true>(ctx);
+    }
     else
+    {
         evaluate<false, false>(ctx);
+    }
 }
 
 template <bool Forces, bool Stress>
@@ -176,7 +195,9 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
     constexpr bool derivatives = Forces || Stress;
     auto& f = ctx.frame;
     const auto& pl = *ctx.runtime.md.full_pair_list;
-    const auto *x = f.span(kAtom_x).data(), *y = f.span(kAtom_y).data(), *z = f.span(kAtom_z).data();
+    const auto* x = f.span(kAtom_x).data();
+    const auto* y = f.span(kAtom_y).data();
+    const auto* z = f.span(kAtom_z).data();
     const auto* tag = std::as_const(f).span(kAtom_tag).data();
     const auto* species = f.span(kAtom_atomic_number).data();
     const double range2 = cutoff_ * cutoff_;
@@ -200,7 +221,8 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
         Gradient cache[batch];
         for (int ii = begin; ii < end; ++ii)
         {
-            const int i = pl.ilist[ii], nn = pl.numneigh[i];
+            const int i = pl.ilist[ii];
+            const int nn = pl.numneigh[i];
             const auto* center = table_.data() + index_[species[i]] * count_ * count_;
             Vec3 fi = Vec3::zeros();
             auto next_leg = [&](int& cursor, Leg& leg) {
@@ -270,11 +292,13 @@ void Tersoff::evaluate(const LaunchContext& ctx) const
                         return 0.0;
                     }
                     const auto [fk, dfk] = t.cutoff<derivatives>(b.r);
-                    const double cosine = a.u.dot(b.u), h = t.h - cosine;
+                    const double cosine = a.u.dot(b.u);
+                    const double h = t.h - cosine;
                     const double denom = t.d2 + h * h;
                     const double ratio = t.c2 / denom;
                     const double g = t.gamma * (t.angular - ratio);
-                    double e = 1, L = 0;
+                    double e = 1;
+                    double L = 0;
                     if (t.lambda3 != 0)
                     {
                         const double w = t.lambda3 * (a.r - b.r);

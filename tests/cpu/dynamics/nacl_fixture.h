@@ -64,9 +64,14 @@ inline ATV::cpu::Frame nacl(double temperature, unsigned seed, double jitter = 0
     const int n = side * side * side;
     cpu::Frame f(n);
     int idx = 0;
-    double px = 0, py = 0, pz = 0, mass_sum = 0;
+    double px = 0;
+    double py = 0;
+    double pz = 0;
+    double mass_sum = 0;
     for (int i = 0; i < side; ++i)
+    {
         for (int j = 0; j < side; ++j)
+        {
             for (int k = 0; k < side; ++k, ++idx)
             {
                 const int row = n - 1 - idx;
@@ -89,6 +94,8 @@ inline ATV::cpu::Frame nacl(double temperature, unsigned seed, double jitter = 0
                 pz += m * f.span(kAtom_vz)[row];
                 mass_sum += m;
             }
+        }
+    }
     for (int i = 0; i < n; ++i)
     {
         f.span(kAtom_vx)[i] -= px / mass_sum;

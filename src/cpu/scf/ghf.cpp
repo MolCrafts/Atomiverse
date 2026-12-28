@@ -25,8 +25,10 @@ GHF::GHF(BasisSet basis_in, int n) : MeanFieldMethod<GHF>(basis_in, 0), n_electr
 void GHF::resolve_occupation(int /*n_electrons*/)
 {
     if (n_electrons <= 0)
+    {
         throw std::invalid_argument("GHF::calc_energy: n_electrons must be > 0 — got " + std::to_string(n_electrons) +
                                     ". The spinor aufbau needs the total electron count.");
+    }
     // The single spinor channel carries all N electrons; the β channel is
     // unused for the generalized form.
     n_alpha_ = n_electrons;

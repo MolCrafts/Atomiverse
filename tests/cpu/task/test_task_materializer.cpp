@@ -255,8 +255,10 @@ void expect_frames_bitwise_equal(const cpu::Frame& got, const cpu::Frame& want)
     EXPECT_EQ(got.meta.get(kEnergy), want.meta.get(kEnergy));
     EXPECT_EQ(got.meta.get(kStress), want.meta.get(kStress));
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(got.box.cell()(i, j), want.box.cell()(i, j)) << "cell(" << i << "," << j << ")";
+    }
     ASSERT_EQ(got.nlocal(), want.nlocal());
     for (int i = 0; i < want.nlocal(); ++i)
     {
@@ -676,8 +678,10 @@ template <class Method>
 const Method& nested_method(const TaskMaterializer& mat)
 {
     for (const auto* component : mat.plan().components())
+    {
         if (const auto* method = dynamic_cast<const Method*>(component->nested_node()))
             return *method;
+    }
     throw std::logic_error("the plan holds no such method");
 }
 

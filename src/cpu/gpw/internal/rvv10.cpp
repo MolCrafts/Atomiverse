@@ -5,12 +5,14 @@
 
 #include "atomiverse/cpu/gpw/internal/rvv10.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -26,7 +28,7 @@ namespace ATV::cpu::gpw
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 constexpr double kRhoCut = 1e-10;
 
 /// @brief Natural cubic spline second derivatives of Kronecker-δ basis on
@@ -98,9 +100,13 @@ void palpha_and_deriv_at_q(const double* x, const std::vector<double>& d2, int n
     {
         const int mid = (upper + lower) / 2;
         if (q > x[mid])
+        {
             lower = mid;
+        }
         else
+        {
             upper = mid;
+        }
     }
     const double dx = x[upper] - x[lower];
     const double const_ = dx * dx / 6.0;
@@ -140,8 +146,7 @@ void interpolate_kernel_linear(double k, double* kernel_aa)
             kernel_aa[i] = 0.0;
         return;
     }
-    if (istart < 0)
-        istart = 0;
+    istart = std::max(istart, 0);
     const double t = index - static_cast<double>(istart);
     const double t2 = 1.0 - t;
     const float* left = tab + static_cast<std::size_t>(istart) * asqr;
@@ -194,10 +199,10 @@ void rvv10_q0(const std::vector<double>& rho, const std::vector<double>& sigma, 
         const double k = b * 3.0 * kPi * std::pow(mrho / (9.0 * kPi), 1.0 / 6.0);
         const double w0 = std::sqrt(wg2 + wp2 / 3.0);
         double q = w0 / k;
-        double qsat = 0.0, dq0_dq = 0.0;
+        double qsat = 0.0;
+        double dq0_dq = 0.0;
         soft_saturate(q, qcut, qsat, dq0_dq);
-        if (qsat < qmin)
-            qsat = qmin;
+        qsat = std::max(qsat, qmin);
         q0[i] = qsat;
     }
 }
@@ -244,10 +249,10 @@ Rvv10Result rvv10_energy(const UniformGrid& grid, const std::vector<double>& rho
         const double k = b * 3.0 * kPi * std::pow(mrho / (9.0 * kPi), 1.0 / 6.0);
         const double w0 = std::sqrt(wg2 + wp2 / 3.0);
         const double q = w0 / k;
-        double qsat = 0.0, dq0_dq = 0.0;
+        double qsat = 0.0;
+        double dq0_dq = 0.0;
         soft_saturate(q, qcut, qsat, dq0_dq);
-        if (qsat < qmin)
-            qsat = qmin;
+        qsat = std::max(qsat, qmin);
         q0[static_cast<std::size_t>(g)] = qsat;
         if (!want_potential)
             continue;
@@ -335,7 +340,9 @@ Rvv10Result rvv10_energy(const UniformGrid& grid, const std::vector<double>& rho
             const int i0 = static_cast<int>(kindex / (static_cast<long>(n1) * n2c));
             const int m0 = (i0 <= n0 / 2) ? i0 : i0 - n0;
             const int m1 = (i1 <= n1 / 2) ? i1 : i1 - n1;
-            const double gx = m0 * gx_unit, gy = m1 * gy_unit, gz = i2 * gz_unit;
+            const double gx = m0 * gx_unit;
+            const double gy = m1 * gy_unit;
+            const double gz = i2 * gz_unit;
             const int weight = (i2 == 0 || (n2 % 2 == 0 && i2 == n2c - 1)) ? 1 : 2;
             const double k = std::sqrt(gx * gx + gy * gy + gz * gz);
             interpolate_kernel_linear(k, kernel_aa.data());
@@ -438,8 +445,10 @@ Rvv10Result rvv10_energy(const UniformGrid& grid, const std::vector<double>& rho
                                 const_theta * tmp_3_4 * dp_a[static_cast<std::size_t>(a)] *
                                     dq0_drho[static_cast<std::size_t>(g)]);
                     if (qg != qcut)
+                    {
                         hpref += u * const_theta * tmp_3_4 * dp_a[static_cast<std::size_t>(a)] *
                                  dq0_dgradrho[static_cast<std::size_t>(g)];
+                    }
                 }
             }
             // potential = 0.5 * pot + beta; hpot = 0.5 * hpref

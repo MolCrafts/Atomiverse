@@ -49,7 +49,9 @@ struct MtKernelCache
         // then retain the original reciprocal-space modes.
         const double alpha = 7.0 / std::min({l0, l1, l2});
         const double alpha2 = alpha * alpha;
-        const int aa = 2 * a, bb = 2 * b, cc = 2 * c;
+        const int aa = 2 * a;
+        const int bb = 2 * b;
+        const int cc = 2 * c;
         const int cc2 = cc / 2 + 1;
         auto& auxiliary = R2cFft::for_shape(aa, bb, cc);
         double* values = auxiliary.r();

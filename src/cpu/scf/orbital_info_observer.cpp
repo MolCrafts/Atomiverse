@@ -15,8 +15,10 @@ OrbitalInfoObserver::OrbitalInfoObserver(MeanFieldOutputs handle, std::string fi
     : handle_(std::move(handle)), filename_(std::move(filename)), also_stdout_(also_stdout)
 {
     if (!handle_.result || !handle_.ready)
+    {
         throw std::invalid_argument("OrbitalInfoObserver: null MeanFieldOutputs (did you forget "
                                     "method.result_handle()?)");
+    }
 }
 
 void OrbitalInfoObserver::build(const cpu::BuildContext& ctx)
@@ -54,8 +56,10 @@ void OrbitalInfoObserver::launch(const cpu::LaunchContext& ctx)
         os_.flush();
     }
     if (also_stdout_)
+    {
         std::printf("%6lld  %12.6f  %12.6f  %12.6f  %12.6f\n", static_cast<long long>(ctx.step), homo_eV_, lumo_eV_,
                     gap, ip_koopmans_eV());
+    }
     ++n_rows_;
 }
 

@@ -98,11 +98,17 @@ constexpr int kSideDim = 2 * kMaxLOrbital + 3; // 9 for f-shells
 void quartet_second_derivatives(const native::ShellBlock& A, const native::ShellBlock& B, const native::ShellBlock& C,
                                 const native::ShellBlock& D, std::vector<double>& out, std::vector<double>& R_scratch)
 {
-    const int na = A.n_cart, nb = B.n_cart, nc = C.n_cart, nd = D.n_cart;
+    const int na = A.n_cart;
+    const int nb = B.n_cart;
+    const int nc = C.n_cart;
+    const int nd = D.n_cart;
     const int n_combo = na * nb * nc * nd;
     out.assign(static_cast<std::size_t>(n_combo) * kSuper * kSuper, 0.0);
 
-    int compsA[kMaxNCart][3], compsB[kMaxNCart][3], compsC[kMaxNCart][3], compsD[kMaxNCart][3];
+    int compsA[kMaxNCart][3];
+    int compsB[kMaxNCart][3];
+    int compsC[kMaxNCart][3];
+    int compsD[kMaxNCart][3];
     fill_cart_comps(A.l, compsA);
     fill_cart_comps(B.l, compsB);
     fill_cart_comps(C.l, compsC);
@@ -118,7 +124,10 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
     };
 
     // Hermite E tables, bra and ket, with both indices extended by +2.
-    const int adim = A.l + 3, bdim = B.l + 3, cdim = C.l + 3, ddim = D.l + 3;
+    const int adim = A.l + 3;
+    const int bdim = B.l + 3;
+    const int cdim = C.l + 3;
+    const int ddim = D.l + 3;
     std::vector<double> Ebra(static_cast<std::size_t>(3) * adim * bdim * kD2EDim);
     std::vector<double> Eket(static_cast<std::size_t>(3) * cdim * ddim * kD2EDim);
     const auto EB = [&](int d, int ia, int jb) -> const double* {
@@ -136,15 +145,28 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
             {
                 for (int s = 0; s < D.n_prim; ++s)
                 {
-                    const double aa = A.alpha[p], ab = B.alpha[q], ac = C.alpha[r], ad = D.alpha[s];
+                    const double aa = A.alpha[p];
+                    const double ab = B.alpha[q];
+                    const double ac = C.alpha[r];
+                    const double ad = D.alpha[s];
                     const double coeff = A.coeff[p] * B.coeff[q] * C.coeff[r] * D.coeff[s];
-                    const double g1 = aa + ab, g2 = ac + ad;
+                    const double g1 = aa + ab;
+                    const double g2 = ac + ad;
                     const double delta = g1 + g2;
                     const double rho = g1 * g2 / delta;
-                    const double inv2g1 = 0.5 / g1, inv2g2 = 0.5 / g2;
+                    const double inv2g1 = 0.5 / g1;
+                    const double inv2g2 = 0.5 / g2;
 
-                    double P[3], Q[3], PA[3], PB[3], QC[3], QD[3], PQ[3];
-                    double R2_AB = 0.0, R2_CD = 0.0, PQ2 = 0.0;
+                    double P[3];
+                    double Q[3];
+                    double PA[3];
+                    double PB[3];
+                    double QC[3];
+                    double QD[3];
+                    double PQ[3];
+                    double R2_AB = 0.0;
+                    double R2_CD = 0.0;
+                    double PQ2 = 0.0;
                     for (int d = 0; d < 3; ++d)
                     {
                         P[d] = (aa * A.center[d] + ab * B.center[d]) / g1;
@@ -167,7 +189,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                         2.0 * std::pow(units::pi, 2.5) / (g1 * g2 * std::sqrt(delta)) * K_AB * K_CD * coeff;
 
                     // Shared R-table to order Ltot + 2.
-                    std::fill(R_scratch.begin(), R_scratch.end(), 0.0);
+                    std::ranges::fill(R_scratch, 0.0);
                     {
                         double neg2rho = -2.0 * rho;
                         double pw = 1.0;
@@ -216,11 +238,15 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                     for (int d = 0; d < 3; ++d)
                     {
                         for (int ia = 0; ia < adim; ++ia)
+                        {
                             for (int jb = 0; jb < bdim; ++jb)
                                 md_e_table(ia, jb, PA[d], PB[d], inv2g1, const_cast<double*>(EB(d, ia, jb)));
+                        }
                         for (int ic = 0; ic < cdim; ++ic)
+                        {
                             for (int jd = 0; jd < ddim; ++jd)
                                 md_e_table(ic, jd, QC[d], QD[d], inv2g2, const_cast<double*>(EK(d, ic, jd)));
+                        }
                     }
 
                     // Per-AO-combo assembly.
@@ -240,14 +266,21 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     double* M = &out[static_cast<std::size_t>(combo) * kSuper * kSuper];
 
                                     // Per-axis vectors: base + derivatives.
-                                    double vA[3][kD2EDim], vB[3][kD2EDim], vAA[3][kD2EDim], vBB[3][kD2EDim],
-                                        vAB[3][kD2EDim], vC[3][kD2EDim], vCC[3][kD2EDim];
+                                    double vA[3][kD2EDim];
+                                    double vB[3][kD2EDim];
+                                    double vAA[3][kD2EDim];
+                                    double vBB[3][kD2EDim];
+                                    double vAB[3][kD2EDim];
+                                    double vC[3][kD2EDim];
+                                    double vCC[3][kD2EDim];
                                     const double* Eb0[3];
                                     const double* Ek0[3];
                                     for (int d = 0; d < 3; ++d)
                                     {
-                                        const int ax = a[d], bx = b[d];
-                                        const int cx = c[d], dx = dd[d];
+                                        const int ax = a[d];
+                                        const int bx = b[d];
+                                        const int cx = c[d];
+                                        const int dx = dd[d];
                                         Eb0[d] = EB(d, ax, bx);
                                         Ek0[d] = EK(d, cx, dx);
                                         const double* Ap1 = EB(d, ax + 1, bx);
@@ -291,12 +324,16 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                     // sign folded in): Gket[t][u][v].
                                     double Gket[kSideDim][kSideDim][kSideDim];
                                     for (int t = 0; t <= braP[0] + 2; ++t)
+                                    {
                                         for (int u = 0; u <= braP[1] + 2; ++u)
+                                        {
                                             for (int v = 0; v <= braP[2] + 2; ++v)
                                             {
                                                 double acc = 0.0;
                                                 for (int tau = 0; tau <= ketP[0]; ++tau)
+                                                {
                                                     for (int nu = 0; nu <= ketP[1]; ++nu)
+                                                    {
                                                         for (int ph = 0; ph <= ketP[2]; ++ph)
                                                         {
                                                             const double e2 = Ek0[0][tau] * Ek0[1][nu] * Ek0[2][ph];
@@ -305,19 +342,27 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                             const int sg = ((tau + nu + ph) & 1) ? -1 : 1;
                                                             acc += sg * e2 * Rat(0, t + tau, u + nu, v + ph);
                                                         }
+                                                    }
+                                                }
                                                 Gket[t][u][v] = acc;
                                             }
+                                        }
+                                    }
 
                                     // Bra-contracted partial (plain bra, no
                                     // sign): Hbra[tau][nu][phi].
                                     double Hbra[kSideDim][kSideDim][kSideDim];
                                     for (int tau = 0; tau <= ketP[0] + 2; ++tau)
+                                    {
                                         for (int nu = 0; nu <= ketP[1] + 2; ++nu)
+                                        {
                                             for (int ph = 0; ph <= ketP[2] + 2; ++ph)
                                             {
                                                 double acc = 0.0;
                                                 for (int t = 0; t <= braP[0]; ++t)
+                                                {
                                                     for (int u = 0; u <= braP[1]; ++u)
+                                                    {
                                                         for (int v = 0; v <= braP[2]; ++v)
                                                         {
                                                             const double e1 = Eb0[0][t] * Eb0[1][u] * Eb0[2][v];
@@ -325,8 +370,12 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                                 continue;
                                                             acc += e1 * Rat(0, t + tau, u + nu, v + ph);
                                                         }
+                                                    }
+                                                }
                                                 Hbra[tau][nu][ph] = acc;
                                             }
+                                        }
+                                    }
 
                                     // Bra-derivative partials K[X][i]
                                     // (X = A(0) or B(1), first-derivative
@@ -351,12 +400,16 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                             const int by = braP[1] + (i == 1 ? 1 : 0);
                                             const int bz = braP[2] + (i == 2 ? 1 : 0);
                                             for (int tau = 0; tau <= ketP[0] + 1; ++tau)
+                                            {
                                                 for (int nu = 0; nu <= ketP[1] + 1; ++nu)
+                                                {
                                                     for (int ph = 0; ph <= ketP[2] + 1; ++ph)
                                                     {
                                                         double acc = 0.0;
                                                         for (int t = 0; t <= bx; ++t)
+                                                        {
                                                             for (int u = 0; u <= by; ++u)
+                                                            {
                                                                 for (int v = 0; v <= bz; ++v)
                                                                 {
                                                                     const double e1 = wx[t] * wy[u] * wz[v];
@@ -364,8 +417,12 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                                         continue;
                                                                     acc += e1 * Rat(0, t + tau, u + nu, v + ph);
                                                                 }
+                                                            }
+                                                        }
                                                         Kat(X, i, tau, nu, ph) = acc;
                                                     }
+                                                }
+                                            }
                                         }
                                     }
 
@@ -374,13 +431,17 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                               const double* wz, int bz) {
                                         double acc = 0.0;
                                         for (int t = 0; t <= bx; ++t)
+                                        {
                                             for (int u = 0; u <= by; ++u)
+                                            {
                                                 for (int v = 0; v <= bz; ++v)
                                                 {
                                                     const double e1 = wx[t] * wy[u] * wz[v];
                                                     if (e1 != 0.0)
                                                         acc += e1 * Gket[t][u][v];
                                                 }
+                                            }
+                                        }
                                         return acc;
                                     };
                                     // ── Elements among {C} (ket side) ──
@@ -388,7 +449,9 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                               const double* wz, int kz) {
                                         double acc = 0.0;
                                         for (int tau = 0; tau <= kx; ++tau)
+                                        {
                                             for (int nu = 0; nu <= ky; ++nu)
+                                            {
                                                 for (int ph = 0; ph <= kz; ++ph)
                                                 {
                                                     const double e2 = wx[tau] * wy[nu] * wz[ph];
@@ -397,6 +460,8 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                     const int sg = ((tau + nu + ph) & 1) ? -1 : 1;
                                                     acc += sg * e2 * Hbra[tau][nu][ph];
                                                 }
+                                            }
+                                        }
                                         return acc;
                                     };
                                     // ── Mixed bra-ket elements ──
@@ -409,7 +474,9 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                         const int kz = ketP[2] + (j == 2 ? 1 : 0);
                                         double acc = 0.0;
                                         for (int tau = 0; tau <= kx; ++tau)
+                                        {
                                             for (int nu = 0; nu <= ky; ++nu)
+                                            {
                                                 for (int ph = 0; ph <= kz; ++ph)
                                                 {
                                                     const double e2 = wx[tau] * wy[nu] * wz[ph];
@@ -418,15 +485,19 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                                                     const int sg = ((tau + nu + ph) & 1) ? -1 : 1;
                                                     acc += sg * e2 * Kat(X, i, tau, nu, ph);
                                                 }
+                                            }
+                                        }
                                         return acc;
                                     };
 
                                     for (int su = 0; su < 9; ++su)
                                     {
-                                        const int cX = su / 3, i = su % 3;
+                                        const int cX = su / 3;
+                                        const int i = su % 3;
                                         for (int sv = su; sv < 9; ++sv)
                                         {
-                                            const int cY = sv / 3, j = sv % 3;
+                                            const int cY = sv / 3;
+                                            const int j = sv % 3;
                                             double val = 0.0;
                                             if (cY <= 1)
                                             {
@@ -511,6 +582,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
             }
         }
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
             {
                 double acc = 0.0;
@@ -518,6 +590,7 @@ void quartet_second_derivatives(const native::ShellBlock& A, const native::Shell
                     acc += M[(cX * 3 + i) * kSuper + (9 + j)];
                 M[(9 + i) * kSuper + (9 + j)] = -acc;
             }
+        }
     }
 }
 
@@ -531,8 +604,10 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const interna
     const int n = integrals.n_basis;
     (void)n;
     if (alpha_hf < 0.0 || alpha_hf > 1.0 + 1e-14)
+    {
         throw std::invalid_argument("accumulate_two_electron_hessian: alpha_hf = " + std::to_string(alpha_hf) +
                                     " outside [0, 1]");
+    }
 
     const ShellBlockPairList bpl{integrals, /*thr=*/1e-12};
     const int n_bpairs = static_cast<int>(bpl.pairs.size());
@@ -557,8 +632,7 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const interna
     double D_max = 0.0;
     for (std::size_t i = 0; i < P_total.size(); ++i)
         D_max = std::max(D_max, std::abs(P_total.data()[i]));
-    if (D_max < 1.0)
-        D_max = 1.0;
+    D_max = std::max(D_max, 1.0);
     const double schwarz_tol = 1e-14;
 
     const int nT = omp_get_max_threads();
@@ -578,8 +652,10 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const interna
         const auto& bp_l = bpl.pairs[left];
         const auto& BA = bpl.blocks[bp_l.si];
         const auto& BB = bpl.blocks[bp_l.sj];
-        const int na = BA.n_cart, nb = BB.n_cart;
-        const int i0 = BA.ao_start, j0 = BB.ao_start;
+        const int na = BA.n_cart;
+        const int nb = BB.n_cart;
+        const int i0 = BA.ao_start;
+        const int j0 = BB.ao_start;
         const bool diag_bra = (bp_l.si == bp_l.sj);
 
         for (int right = 0; right <= left; ++right)
@@ -590,8 +666,10 @@ void accumulate_two_electron_hessian(xt::xtensor<double, 2>& hess, const interna
 
             const auto& BC = bpl.blocks[bp_r.si];
             const auto& BD = bpl.blocks[bp_r.sj];
-            const int nc = BC.n_cart, nd = BD.n_cart;
-            const int k0 = BC.ao_start, l0 = BD.ao_start;
+            const int nc = BC.n_cart;
+            const int nd = BD.n_cart;
+            const int k0 = BC.ao_start;
+            const int l0 = BD.ao_start;
             const bool diag_ket = (bp_r.si == bp_r.sj);
             const bool same_pair = (left == right);
             const int mult = (diag_bra ? 1 : 2) * (diag_ket ? 1 : 2) * (same_pair ? 1 : 2);
@@ -681,8 +759,7 @@ void accumulate_two_electron_hessian_uhf(xt::xtensor<double, 2>& hess, const int
         D_max = std::max(D_max, std::abs(Pa.data()[i]));
     for (std::size_t i = 0; i < Pb.size(); ++i)
         D_max = std::max(D_max, std::abs(Pb.data()[i]));
-    if (D_max < 1.0)
-        D_max = 1.0;
+    D_max = std::max(D_max, 1.0);
     const double schwarz_tol = 1e-14;
 
     const int nT = omp_get_max_threads();
@@ -702,8 +779,10 @@ void accumulate_two_electron_hessian_uhf(xt::xtensor<double, 2>& hess, const int
         const auto& bp_l = bpl.pairs[left];
         const auto& BA = bpl.blocks[bp_l.si];
         const auto& BB = bpl.blocks[bp_l.sj];
-        const int na = BA.n_cart, nb = BB.n_cart;
-        const int i0 = BA.ao_start, j0 = BB.ao_start;
+        const int na = BA.n_cart;
+        const int nb = BB.n_cart;
+        const int i0 = BA.ao_start;
+        const int j0 = BB.ao_start;
         const bool diag_bra = (bp_l.si == bp_l.sj);
 
         for (int right = 0; right <= left; ++right)
@@ -714,8 +793,10 @@ void accumulate_two_electron_hessian_uhf(xt::xtensor<double, 2>& hess, const int
 
             const auto& BC = bpl.blocks[bp_r.si];
             const auto& BD = bpl.blocks[bp_r.sj];
-            const int nc = BC.n_cart, nd = BD.n_cart;
-            const int k0 = BC.ao_start, l0 = BD.ao_start;
+            const int nc = BC.n_cart;
+            const int nd = BD.n_cart;
+            const int k0 = BC.ao_start;
+            const int l0 = BD.ao_start;
             const bool diag_ket = (bp_r.si == bp_r.sj);
             const bool same_pair = (left == right);
             const int mult = (diag_bra ? 1 : 2) * (diag_ket ? 1 : 2) * (same_pair ? 1 : 2);

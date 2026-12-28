@@ -77,7 +77,10 @@ void nuclear_deriv_prim_center_general(const int a_ang[3], const int b_ang[3], d
     const double R2_AB = (A[0] - B[0]) * (A[0] - B[0]) + (A[1] - B[1]) * (A[1] - B[1]) + (A[2] - B[2]) * (A[2] - B[2]);
     const double K_AB = std::exp(-mu * R2_AB);
 
-    double P[3], PA[3], PB[3], PC[3];
+    double P[3];
+    double PA[3];
+    double PB[3];
+    double PC[3];
     for (int dd = 0; dd < 3; ++dd)
     {
         P[dd] = (alpha_a * A[dd] + alpha_b * B[dd]) / gamma;
@@ -150,7 +153,10 @@ void nuclear_deriv_prim_nuc_general(const int a_ang[3], const int b_ang[3], doub
     const double R2_AB = (A[0] - B[0]) * (A[0] - B[0]) + (A[1] - B[1]) * (A[1] - B[1]) + (A[2] - B[2]) * (A[2] - B[2]);
     const double K_AB = std::exp(-mu * R2_AB);
 
-    double P[3], PA[3], PB[3], PC[3];
+    double P[3];
+    double PA[3];
+    double PB[3];
+    double PC[3];
     for (int dd = 0; dd < 3; ++dd)
     {
         P[dd] = (alpha_a * A[dd] + alpha_b * B[dd]) / gamma;
@@ -276,8 +282,10 @@ static std::vector<int> shell_owner(const std::vector<native::Shell>& shells, co
             }
         }
         if (owner[static_cast<std::size_t>(i)] < 0)
+        {
             throw std::runtime_error(std::string(who) + ": shell " + std::to_string(i) +
                                      " center has no matching atom");
+        }
     }
     return owner;
 }
@@ -293,9 +301,13 @@ static xt::xtensor<double, 4> deriv_to_spherical(const xt::xtensor<double, 4>& d
     const int n_sph = static_cast<int>(c2s.shape(1));
     std::vector<std::vector<std::pair<int, double>>> columns(n_sph);
     for (int j = 0; j < n_sph; ++j)
+    {
         for (int k = 0; k < n_cart; ++k)
+        {
             if (c2s(k, j) != 0.0)
                 columns[j].emplace_back(k, c2s(k, j));
+        }
+    }
 
     const int natm = static_cast<int>(d_cart.shape(0));
     xt::xtensor<double, 4> d_sph = xt::empty<double>({natm, 3, n_sph, n_sph});
@@ -306,13 +318,17 @@ static xt::xtensor<double, 4> deriv_to_spherical(const xt::xtensor<double, 4>& d
         std::vector<double> row(n_cart);
 #pragma omp for collapse(3) schedule(static)
         for (int a = 0; a < natm; ++a)
+        {
             for (int d = 0; d < 3; ++d)
+            {
                 for (int i = 0; i < n_sph; ++i)
                 {
-                    std::fill(row.begin(), row.end(), 0.0);
+                    std::ranges::fill(row, 0.0);
                     for (const auto& [k, coeff] : columns[i])
+                    {
                         for (int l = 0; l < n_cart; ++l)
                             row[l] += coeff * d_cart(a, d, k, l);
+                    }
                     for (int j = 0; j < n_sph; ++j)
                     {
                         double sum = 0;
@@ -321,6 +337,8 @@ static xt::xtensor<double, 4> deriv_to_spherical(const xt::xtensor<double, 4>& d
                         d_sph(a, d, i, j) = sum;
                     }
                 }
+            }
+        }
     }
     return d_sph;
 }
@@ -336,8 +354,10 @@ void pvp_prim_deriv(const int i[3], const int j[3], double a, const double* A, d
 {
     using namespace internal::nuclear;
     const double z = a + b;
-    double p[3], rr = 0;
-    int la = 0, lb = 0;
+    double p[3];
+    double rr = 0;
+    int la = 0;
+    int lb = 0;
     for (int t = 0; t < 3; ++t)
     {
         p[t] = (a * A[t] + b * B[t]) / z;
@@ -354,9 +374,11 @@ void pvp_prim_deriv(const int i[3], const int j[3], double a, const double* A, d
             mixed[t] = didj(root.g[t], i[t], j[t], a, b);
         for (int t = 0; t < 3; ++t)
         {
-            const int y = (t + 1) % 3, w = (t + 2) % 3;
+            const int y = (t + 1) % 3;
+            const int w = (t + 2) % 3;
             const auto& h = root.g[t];
-            const double va = di(h, i[t], j[t], a), vb = dj(h, i[t], j[t], b);
+            const double va = di(h, i[t], j[t], a);
+            const double vb = dj(h, i[t], j[t], b);
             const double other = v[y] * v[w];
             // Differentiate the matching dot-product leg twice on one
             // centre, and the two transverse legs once on that centre.
@@ -500,8 +522,10 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack)
     const auto& shells = ipack.shells;
     const auto& atoms = ipack.atoms;
     if (static_cast<int>(shells.size()) != n_cart)
+    {
         throw std::runtime_error("pvp_nuclear_deriv: shell count does not match the Cartesian "
                                  "AO dimension");
+    }
 
     const std::vector<int> shell_to_atom = shell_owner(shells, atoms, n_cart, "pvp_nuclear_deriv");
 
@@ -530,7 +554,9 @@ xt::xtensor<double, 4> pvp_nuclear_deriv(const internal::IntegralView& ipack)
                     {
                         if (atoms[static_cast<std::size_t>(c)].Z == 0)
                             continue;
-                        double dA[3], dB[3], dC[3];
+                        double dA[3];
+                        double dB[3];
+                        double dC[3];
                         pvp_prim_deriv(a_ang, b_ang, shi.alpha[p], shi.center, shj.alpha[q], shj.center,
                                        atoms[static_cast<std::size_t>(c)].pos, dA, dB, dC);
                         const double mz = -static_cast<double>(atoms[static_cast<std::size_t>(c)].Z);
@@ -662,9 +688,11 @@ double d2_cross_center(const Eval2& eval, const int a_ang[3], const int b_ang[3]
 IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& ipack)
 {
     if (ipack.spherical())
+    {
         throw std::runtime_error("cpu::scf::IntegralSecondDerivPack: spherical-convention packs "
                                  "are not supported — the derivative c2s sandwich is a follow-up "
                                  "chain link (no fallback)");
+    }
 
     const int natm = static_cast<int>(ipack.atoms.size());
     const int n = ipack.n_basis;
@@ -679,9 +707,13 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
     const auto& atoms = ipack.atoms;
     const std::vector<int> shell_to_atom = build_shell_to_atom_from_integrals(ipack);
     for (int mu = 0; mu < n; ++mu)
+    {
         if (shell_to_atom[mu] < 0)
+        {
             throw std::runtime_error("cpu::scf::IntegralSecondDerivPack: shell " + std::to_string(mu) +
                                      " center has no matching atom");
+        }
+    }
 
     // Scatter helper: one (μν) value into the rank-6 tensor at
     // [(X,i),(Y,j)] and, when μ ≠ ν, into the mirrored (νμ) element.
@@ -709,7 +741,8 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
             {
                 for (int dj = di; dj < 3; ++dj)
                 {
-                    double s_aa = 0.0, t_aa = 0.0;
+                    double s_aa = 0.0;
+                    double t_aa = 0.0;
                     for (int p = 0; p < shells[mu].n_prim; ++p)
                     {
                         for (int q = 0; q < shells[nu].n_prim; ++q)
@@ -736,7 +769,8 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                         const int n_dir = (di == dj) ? 1 : 2;
                         for (int k = 0; k < n_dir; ++k)
                         {
-                            const int i = dirs[k][0], j = dirs[k][1];
+                            const int i = dirs[k][0];
+                            const int j = dirs[k][1];
                             scatter(t, atom_a, i, atom_a, j, mu, nu, v);
                             scatter(t, atom_b, i, atom_b, j, mu, nu, v);
                             scatter(t, atom_a, i, atom_b, j, mu, nu, -v);
@@ -753,7 +787,9 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
             //    invariance of each derivative slot.
             for (int c = 0; c < natm; ++c)
             {
-                double AA[3][3] = {}, BB[3][3] = {}, AB[3][3] = {};
+                double AA[3][3] = {};
+                double BB[3][3] = {};
+                double AB[3][3] = {};
                 for (int p = 0; p < shells[mu].n_prim; ++p)
                 {
                     for (int q = 0; q < shells[nu].n_prim; ++q)
@@ -768,7 +804,9 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                         const double r2 = (A[0] - B[0]) * (A[0] - B[0]) + (A[1] - B[1]) * (A[1] - B[1]) +
                                           (A[2] - B[2]) * (A[2] - B[2]);
                         const double K_AB = std::exp(-m * r2);
-                        double PA[3], PB[3], PC[3];
+                        double PA[3];
+                        double PB[3];
+                        double PC[3];
                         for (int d = 0; d < 3; ++d)
                         {
                             const double Pd = (aa * A[d] + ab * B[d]) / gamma;
@@ -798,11 +836,13 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                 }
                 // Symmetric completion of the same-center blocks.
                 for (int di = 0; di < 3; ++di)
+                {
                     for (int dj = 0; dj < di; ++dj)
                     {
                         AA[di][dj] = AA[dj][di];
                         BB[di][dj] = BB[dj][di];
                     }
+                }
 
                 for (int di = 0; di < 3; ++di)
                 {

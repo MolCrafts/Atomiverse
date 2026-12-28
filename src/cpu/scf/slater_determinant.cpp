@@ -15,8 +15,10 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch)
     const int n = static_cast<int>(ch.C.shape()[0]);
     int occupied = 0;
     for (double f : ch.occupation)
+    {
         if (f > 0.0)
             ++occupied;
+    }
     if (occupied == 0 || n == 0)
         return xt::zeros<double>({n, n});
 
@@ -71,10 +73,14 @@ RealMatrix SlaterDeterminant::density_of_(const Channel& ch)
     }
     RealMatrix density = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     if (transposed)
+    {
         linalg::internal::density_product(n, occupied, 1.0, weighted.data(), selected.data(), density.data());
+    }
     else
+    {
         linalg::internal::gemm('N', 'T', n, n, occupied, 1.0, weighted.data(), n, selected.data(), n, 0.0,
                                density.data(), n);
+    }
     return density;
 }
 

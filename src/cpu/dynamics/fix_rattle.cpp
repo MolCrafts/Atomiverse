@@ -77,9 +77,11 @@ DistanceConstraints::DistanceConstraints(double dt, double tolerance, int max_it
     if (!std::isfinite(tolerance) || tolerance <= 0.0)
         throw std::invalid_argument("DistanceConstraints: tolerance must be positive");
     if (tolerance < storage_tolerance_floor())
+    {
         throw std::invalid_argument("DistanceConstraints: tolerance is below the "
                                     "configured Frame storage precision "
                                     "floor");
+    }
     if (max_iter < 1)
         throw std::invalid_argument("DistanceConstraints: max_iter must be >= 1");
     if (algorithm == Algorithm::Lincs && expansion_order < 1)
@@ -91,23 +93,29 @@ void DistanceConstraints::constrain_bond(int bond_type, double length)
     if (bond_type < 0 || !std::isfinite(length) || length <= 0.0)
         throw std::invalid_argument("DistanceConstraints: constrained length must be positive");
     for (const auto& rule : bond_rules_)
+    {
         if (rule.type == bond_type)
             throw std::invalid_argument("distance constraints: duplicate bond type rule");
+    }
     bond_rules_.push_back({bond_type, length});
 }
 
 void DistanceConstraints::constrain_angle(int angle_type, double distance_13)
 {
     if (angle_type < 0 || !std::isfinite(distance_13) || distance_13 <= 0.0)
+    {
         throw std::invalid_argument("DistanceConstraints: constrained 1-3 distance must be "
                                     "positive");
+    }
     for (const auto& rule : angle_rules_)
+    {
         if (rule.type == angle_type)
             throw std::invalid_argument("distance constraints: duplicate angle type rule");
+    }
     angle_rules_.push_back({angle_type, distance_13});
 }
 
-std::vector<DistanceConstraints::Spec> DistanceConstraints::discover_local_(const cpu::Context& ctx,
+std::vector<DistanceConstraints::Spec> DistanceConstraints::discover_local_(const cpu::Context& /*ctx*/,
                                                                             const cpu::Frame& frame) const
 {
     std::vector<Spec> out;
@@ -127,16 +135,26 @@ std::vector<DistanceConstraints::Spec> DistanceConstraints::discover_local_(cons
     for (int i = 0; i < n_own; ++i)
     {
         for (int m = 0; m < num_bond[i]; ++m)
+        {
             for (const Rule& r : bond_rules_)
+            {
                 if (bond_type(i, m) == r.type)
                     out.push_back({tag[i], bond_atom(i, m), r.distance});
+            }
+        }
 
         for (int m = 0; m < num_angle[i]; ++m)
+        {
             for (const Rule& r : angle_rules_)
+            {
                 if (angle_type(i, m) == r.type)
+                {
                     // Atom i is the CENTRE; the outer two atoms of the triplet are the
                     // 1 and 3. Freezing their separation freezes the angle.
                     out.push_back({angle_atom(i, 2 * m + 0), angle_atom(i, 2 * m + 1), r.distance});
+                }
+            }
+        }
     }
     return out;
 }
@@ -172,11 +190,15 @@ void DistanceConstraints::count_constraints_by_type(const cpu::Context& /*ctx*/,
     {
         BigInt n = 0;
         for (int m = 0; m < num_bond[i]; ++m)
+        {
             for (const Rule& r : bond_rules_)
-                n += bond_type(i, m) == r.type;
+                n += static_cast<BigInt>(bond_type(i, m) == r.type);
+        }
         for (int m = 0; m < num_angle[i]; ++m)
+        {
             for (const Rule& r : angle_rules_)
-                n += angle_type(i, m) == r.type;
+                n += static_cast<BigInt>(angle_type(i, m) == r.type);
+        }
         if (n > 0)
             cpu::tally_constraints(by_type, static_cast<int>(type[i]), n);
     }
@@ -276,9 +298,11 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx)
 #endif
 
     if (global.empty())
+    {
         throw std::runtime_error("DistanceConstraints: no constraints matched the topology. Did you "
                                  "call "
                                  "constrain_bond()/constrain_angle() with the right type indices?");
+    }
 
     std::vector<Constraint> table;
     table.reserve(global.size());
@@ -287,10 +311,12 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx)
         const auto mi = mass_of.find(s.ti);
         const auto mj = mass_of.find(s.tj);
         if (mi == mass_of.end() || mj == mass_of.end())
+        {
             throw std::runtime_error("DistanceConstraints: a constrained atom has no mass in the "
                                      "global table "
                                      "— the "
                                      "topology references a tag that no rank owns");
+        }
         Constraint c;
         c.ti = s.ti;
         c.tj = s.tj;
@@ -361,9 +387,13 @@ void DistanceConstraints::build(const cpu::BuildContext& ctx)
             if (other == this)
                 continue;
             for (const auto& [t, cluster] : cluster_of_tag_)
+            {
                 if (other->cluster_of_tag_.contains(t))
+                {
                     throw std::invalid_argument("FixRattle observers share atom tag " + std::to_string(t) +
                                                 ". Register all connected rules on one FixRattle.");
+                }
+            }
         }
     }
     // Explicit run(0) prepares the input before neighbor construction.
@@ -400,7 +430,8 @@ void DistanceConstraints::index_paths_()
         return;
     for (int c = 0; c + 1 < static_cast<int>(cluster_offset_.size()); ++c)
     {
-        const int first = cluster_offset_[c], last = cluster_offset_[c + 1];
+        const int first = cluster_offset_[c];
+        const int last = cluster_offset_[c + 1];
         if (last - first <= 3)
             continue;
         struct Incident
@@ -415,16 +446,22 @@ void DistanceConstraints::index_paths_()
             {
                 auto& edge = edges[tag];
                 if (edge.a < 0)
+                {
                     edge.a = k;
+                }
                 else if (edge.b < 0)
+                {
                     edge.b = k;
+                }
                 else
+                {
                     branch = true;
+                }
             }
         }
         if (branch)
             continue;
-        auto endpoint = std::find_if(edges.begin(), edges.end(), [](const auto& pair) { return pair.second.b < 0; });
+        auto endpoint = std::ranges::find_if(edges, [](const auto& pair) { return pair.second.b < 0; });
         if (endpoint == edges.end())
             continue;
         if (path_start_.empty())
@@ -479,7 +516,7 @@ void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx)
             clusters.push_back(it->second);
         }
     }
-    std::sort(clusters.begin(), clusters.end());
+    std::ranges::sort(clusters);
 
     local_offset_.assign(1, 0);
     local_i_.clear();
@@ -503,11 +540,13 @@ void DistanceConstraints::refresh_local_(const cpu::LaunchContext& ctx)
             // constraint is a molecule that is not rigid: throw, never
             // approximate.
             if (i < 0 || j < 0)
+            {
                 throw std::runtime_error("DistanceConstraints: a constrained pair spans ranks but "
                                          "its "
                                          "partner is not even a ghost here. The halo must cover "
                                          "the whole constrained cluster — widen the cutoff/skin, "
                                          "use fewer ranks, or use a bigger box.");
+            }
             local_i_.push_back(i);
             local_j_.push_back(j);
             local_d2_.push_back(con.d2);
@@ -536,7 +575,9 @@ int DistanceConstraints::pack_forward_comm(int n, const int* list, double* buf, 
     {
         // The image translation is the lattice combination H·pbc, which
         // has off-axis components in a tilted cell.
-        double dx = 0.0, dy = 0.0, dz = 0.0;
+        double dx = 0.0;
+        double dy = 0.0;
+        double dz = 0.0;
         if (pbc_flag != 0)
         {
             const Vec3 shift = frame_->box.to_cartesian(
@@ -569,8 +610,10 @@ int DistanceConstraints::pack_forward_comm(int n, const int* list, double* buf, 
     if (comm_mode_ == CommMode::F)
     {
         for (int i = 0; i < n; ++i)
-            for (int d = 0; d < 3; ++d)
-                buf[m++] = force_col_[d][list[i]];
+        {
+            for (auto& d : force_col_)
+                buf[m++] = d[list[i]];
+        }
         return m;
     }
     const int base = 3;
@@ -592,16 +635,20 @@ void DistanceConstraints::unpack_forward_comm(int n, int first, const double* bu
     {
         int m = 0;
         for (int i = first; i < first + n; ++i)
-            for (int d = 0; d < 3; ++d)
-                force_col_[d][i] = buf[m++];
+        {
+            for (auto& d : force_col_)
+                d[i] = buf[m++];
+        }
         return;
     }
     if (comm_mode_ == CommMode::PREDICTED)
     {
         int m = 0;
         for (int i = first; i < first + n; ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 shake_predicted_[static_cast<std::size_t>(i)][static_cast<std::size_t>(d)] = buf[m++];
+        }
         return;
     }
     const int base = comm_mode_ == CommMode::XSHAKE ? 0 : 3;
@@ -627,7 +674,9 @@ void DistanceConstraints::snapshot_(const cpu::LaunchContext& ctx)
     {
         const int i = local_i_[static_cast<std::size_t>(k)];
         const int j = local_j_[static_cast<std::size_t>(k)];
-        double sx = x[i] - x[j], sy = y[i] - y[j], sz = z[i] - z[j];
+        double sx = x[i] - x[j];
+        double sy = y[i] - y[j];
+        double sz = z[i] - z[j];
         box.min_image(sx, sy, sz);
         ref_sx_[static_cast<std::size_t>(k)] = sx;
         ref_sy_[static_cast<std::size_t>(k)] = sy;
@@ -765,10 +814,15 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx, bool d
     // 2/dt² in the reaction. Preserve the image and invalidate shifted ghosts
     // when a serial periodic list changes images. MPI wraps at exchange.
     const bool periodic = drift && algorithm_ == Algorithm::Rattle && !cpu::multi_rank_dd(ctx.runtime) &&
-                          (ctx.runtime.md.pair_list || ctx.runtime.md.full_pair_list);
+                          ((ctx.runtime.md.pair_list != nullptr) || (ctx.runtime.md.full_pair_list != nullptr));
     auto* __restrict image = f.span(kAtom_image).data();
     bool crossed = false;
-    double w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0;
+    double w0 = 0;
+    double w1 = 0;
+    double w2 = 0;
+    double w3 = 0;
+    double w4 = 0;
+    double w5 = 0;
     int most_iters = 0;
     double failed_residual = 0.0;
 
@@ -784,7 +838,9 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx, bool d
             {
                 for (int i : {local_i_[k], local_j_[k]})
                 {
-                    double a = x[i], b = y[i], d = z[i];
+                    double a = x[i];
+                    double b = y[i];
+                    double d = z[i];
                     if (box.is_orthorhombic() && a >= 0 && a < box.length(0) && b >= 0 && b < box.length(1) && d >= 0 &&
                         d < box.length(2))
                         continue;
@@ -800,7 +856,8 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx, bool d
         const double worst = project_cluster_(
             k0, k1, /*position=*/true, iter,
             [&](int q) ATV_RATTLE_INLINE {
-                const int i = local_i_[q], j = local_j_[q];
+                const int i = local_i_[q];
+                const int j = local_j_[q];
                 std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
                 box.min_image(r[0], r[1], r[2]);
                 const double sigma = r[0] * r[0] + r[1] * r[1] + r[2] * r[2] - local_d2_[q];
@@ -808,8 +865,11 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx, bool d
                     r, {ref_sx_[q], ref_sy_[q], ref_sz_[q]}, -0.5 * sigma, std::abs(sigma) / local_d2_[q], 5e-13};
             },
             [&](int q, const std::array<double, 3>& direction, double g) ATV_RATTLE_INLINE {
-                const int i = local_i_[q], j = local_j_[q];
-                const double sx = direction[0], sy = direction[1], sz = direction[2];
+                const int i = local_i_[q];
+                const int j = local_j_[q];
+                const double sx = direction[0];
+                const double sy = direction[1];
+                const double sz = direction[2];
                 const double owner_weight = 0.5 * (static_cast<int>(i < n_owned) + static_cast<int>(j < n_owned));
                 const double lambda = owner_weight * virial_factor * g;
 
@@ -819,7 +879,8 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx, bool d
                 w3 += lambda * sx * sy;
                 w4 += lambda * sx * sz;
                 w5 += lambda * sy * sz;
-                const double gi = g * local_imi_[q], gj = g * local_imj_[q];
+                const double gi = g * local_imi_[q];
+                const double gj = g * local_imj_[q];
                 x[i] += gi * sx;
                 y[i] += gi * sy;
                 z[i] += gi * sz;
@@ -842,11 +903,13 @@ void DistanceConstraints::solve_positions_(const cpu::LaunchContext& ctx, bool d
             failed_residual = std::max(failed_residual, worst);
     }
     if (failed_residual > 0.0)
+    {
         throw std::runtime_error("DistanceConstraints: the position stage did not converge in " +
                                  std::to_string(max_iter_) + " iterations (last relative residual " +
                                  std::to_string(failed_residual) +
                                  "). An unconverged constraint is a corrupted molecule, not an "
                                  "approximation.");
+    }
     constraint_virial_ = {w0, w1, w2, w3, w4, w5};
     if (crossed)
         ctx.runtime.md.reneighbor_requested = true;
@@ -877,7 +940,8 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx)
         // coupled block's minimum images local across corrections and the
         // residual check. General clusters still stream one row at a time.
         const auto displacement = [&](int q) ATV_RATTLE_INLINE {
-            const int i = local_i_[q], j = local_j_[q];
+            const int i = local_i_[q];
+            const int j = local_j_[q];
             std::array<double, 3> r{x[i] - x[j], y[i] - y[j], z[i] - z[j]};
             box.min_image(r[0], r[1], r[2]);
             return r;
@@ -885,20 +949,26 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx)
         std::array<std::array<double, 3>, 3> directions{};
         const bool coupled = k1 - k0 == 2 || k1 - k0 == 3;
         if (coupled)
+        {
             for (int q = k0; q < k1; ++q)
                 directions[q - k0] = displacement(q);
+        }
         int iter = 0;
         const double worst = project_cluster_(
             k0, k1, /*position=*/false, iter,
             [&](int q) ATV_RATTLE_INLINE {
-                const int i = local_i_[q], j = local_j_[q];
+                const int i = local_i_[q];
+                const int j = local_j_[q];
                 const auto r = coupled ? directions[q - k0] : displacement(q);
                 const double rv = r[0] * (vx[i] - vx[j]) + r[1] * (vy[i] - vy[j]) + r[2] * (vz[i] - vz[j]);
                 return ProjectionRow{r, r, -rv, std::abs(rv) / local_d2_[q], 0.0};
             },
             [&](int q, const std::array<double, 3>& direction, double g) ATV_RATTLE_INLINE {
-                const int i = local_i_[q], j = local_j_[q];
-                const double rx = direction[0], ry = direction[1], rz = direction[2];
+                const int i = local_i_[q];
+                const int j = local_j_[q];
+                const double rx = direction[0];
+                const double ry = direction[1];
+                const double rz = direction[2];
                 const double ki = g * local_imi_[q];
                 const double kj = g * local_imj_[q];
                 vx[i] += ki * rx;
@@ -913,9 +983,11 @@ void DistanceConstraints::solve_velocities_(const cpu::LaunchContext& ctx)
             failed_residual = std::max(failed_residual, worst);
     }
     if (failed_residual > 0.0)
+    {
         throw std::runtime_error("DistanceConstraints: the velocity stage did not converge in " +
                                  std::to_string(max_iter_) + " iterations (last relative residual " +
                                  std::to_string(failed_residual) + ").");
+    }
     last_vel_iters_ = most_iters;
 }
 
@@ -926,29 +998,36 @@ void DistanceConstraints::initial_virial_(const cpu::LaunchContext& ctx)
     // At run(0) there is no position impulse yet. Solve the differentiated
     // constraints r.a_rel + v_rel² = 0 without changing x, v or the force.
     // This supplies the step-zero barostat with the reaction virial too.
-    const int n = ctx.frame.n_total(), own = ctx.frame.nlocal();
+    const int n = ctx.frame.n_total();
+    const int own = ctx.frame.nlocal();
     std::vector<std::array<double, 3>> acceleration(n);
     std::vector<double> lambda(local_i_.size(), 0.0);
     for (std::size_t k = 0; k < local_i_.size(); ++k)
     {
         for (auto [i, im] : {std::pair{local_i_[k], local_imi_[k]}, std::pair{local_j_[k], local_imj_[k]}})
+        {
             for (int d = 0; d < 3; ++d)
                 acceleration[i][d] = force_col_[d][i] * im;
+        }
     }
     constraint_virial_.fill(0.0);
     for (std::size_t c = 0; c + 1 < local_offset_.size(); ++c)
     {
-        const int begin = local_offset_[c], end = local_offset_[c + 1];
+        const int begin = local_offset_[c];
+        const int end = local_offset_[c + 1];
         int iteration = 0;
         for (; iteration < max_iter_; ++iteration)
         {
             double worst = 0;
             for (int k = begin; k < end; ++k)
             {
-                const int i = local_i_[k], j = local_j_[k];
+                const int i = local_i_[k];
+                const int j = local_j_[k];
                 double r[3] = {col_[0][i] - col_[0][j], col_[1][i] - col_[1][j], col_[2][i] - col_[2][j]};
                 ctx.frame.box.min_image(r[0], r[1], r[2]);
-                double rv2 = 0, ra = 0, r2 = 0;
+                double rv2 = 0;
+                double ra = 0;
+                double r2 = 0;
                 for (int d = 0; d < 3; ++d)
                 {
                     const double dv = col_[3 + d][i] - col_[3 + d][j];
@@ -973,12 +1052,17 @@ void DistanceConstraints::initial_virial_(const cpu::LaunchContext& ctx)
                 break;
         }
         if (iteration == max_iter_)
+        {
             throw std::runtime_error("distance constraints: initial reaction "
                                      "solve did not converge");
+        }
         for (int k = begin; k < end; ++k)
         {
-            const int i = local_i_[k], j = local_j_[k];
-            double x = col_[0][i] - col_[0][j], y = col_[1][i] - col_[1][j], z = col_[2][i] - col_[2][j];
+            const int i = local_i_[k];
+            const int j = local_j_[k];
+            double x = col_[0][i] - col_[0][j];
+            double y = col_[1][i] - col_[1][j];
+            double z = col_[2][i] - col_[2][j];
             ctx.frame.box.min_image(x, y, z);
             const double l = lambda[k] * 0.5 * (static_cast<int>(i < own) + static_cast<int>(j < own));
             const double w[6] = {x * x, y * y, z * z, x * y, x * z, y * z};
@@ -1019,21 +1103,33 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
     const auto* diagonal = std::get_if<DiagonalDrift>(&prediction);
     const auto* triclinic = std::get_if<TriclinicDrift>(&prediction);
     if (triclinic)
+    {
         predicted_box.set_cell(triclinic->cell);
+    }
     else if (diagonal && diagonal->cell)
+    {
         predicted_box.set_cell(*diagonal->cell);
+    }
     const int n_own = f.nlocal();
     for (std::size_t k = 0; k < local_i_.size(); ++k)
+    {
         for (auto [i, im] : {std::pair{local_i_[k], local_imi_[k]}, std::pair{local_j_[k], local_imj_[k]}})
         {
             if (!velocity)
+            {
                 predicted[i] = {};
+            }
             else if (i < n_own)
+            {
                 for (int d = 0; d < 3; ++d)
+                {
                     predicted[i][d] = ATV::md::internal::shake_predict(
                         static_cast<double>(col_[d][i]), static_cast<double>(col_[3 + d][i]),
                         static_cast<double>(force_col_[d][i]), dt_, dtfsq * im);
+                }
+            }
         }
+    }
     if (cpu::Comm* comm = halo_comm_(ctx))
     {
         ATV_PROFILE_SCOPE(ctx, "constraint/halo");
@@ -1043,18 +1139,21 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
     ATV_PROFILE_SCOPE(ctx, "constraint/solve");
     for (std::size_t c = 0; c + 1 < local_offset_.size(); ++c)
     {
-        const int begin = local_offset_[c], end = local_offset_[c + 1];
+        const int begin = local_offset_[c];
+        const int end = local_offset_[c + 1];
         int iteration = 0;
         for (; iteration < max_iter_; ++iteration)
         {
             double worst = 0;
             for (int k = begin; k < end; ++k)
             {
-                const int i = local_i_[k], j = local_j_[k];
+                const int i = local_i_[k];
+                const int j = local_j_[k];
                 double r[3] = {predicted[i][0] - predicted[j][0], predicted[i][1] - predicted[j][1],
                                predicted[i][2] - predicted[j][2]};
                 const double ref[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
-                const bool trial = iteration == 0 && end == begin + 1 && !triclinic && i < n_own && j < n_own;
+                const bool trial =
+                    iteration == 0 && end == begin + 1 && (triclinic == nullptr) && i < n_own && j < n_own;
                 double increment[3]{};
                 if (!velocity)
                 {
@@ -1081,12 +1180,14 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
                 else if (trial)
                 {
                     for (int d = 0; d < 3; ++d)
+                    {
                         increment[d] = ATV::md::internal::shake_predict(0., static_cast<double>(col_[3 + d][i]),
                                                                         static_cast<double>(force_col_[d][i]), dt_,
                                                                         dtfsq * local_imi_[k]) -
                                        ATV::md::internal::shake_predict(0., static_cast<double>(col_[3 + d][j]),
                                                                         static_cast<double>(force_col_[d][j]), dt_,
                                                                         dtfsq * local_imj_[k]);
+                    }
                 }
                 predicted_box.min_image(r[0], r[1], r[2]);
                 const double error = ATV::md::internal::shake_update(
@@ -1113,7 +1214,8 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
             Vec3 r{ref_sx_[k], ref_sy_[k], ref_sz_[k]};
             if (triclinic)
                 r = inverse * r;
-            const int i = local_i_[k], j = local_j_[k];
+            const int i = local_i_[k];
+            const int j = local_j_[k];
             for (int d = 0; d < 3; ++d)
             {
                 const double impulse = lambda[k] * r[d] /
@@ -1131,7 +1233,8 @@ void DistanceConstraints::solve_shake_(const cpu::LaunchContext& ctx, const Pred
     constraint_virial_.fill(0);
     for (std::size_t k = 0; k < local_i_.size(); ++k)
     {
-        const int i = local_i_[k], j = local_j_[k];
+        const int i = local_i_[k];
+        const int j = local_j_[k];
         const double l = lambda[k] / dtfsq;
         const double r[3] = {ref_sx_[k], ref_sy_[k], ref_sz_[k]};
         for (int d = 0; d < 3; ++d)
@@ -1243,9 +1346,13 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx)
         }
         ATV_PROFILE_SCOPE(ctx, "constraint/solve");
         if (algorithm_ == Algorithm::Lincs)
+        {
             solve_lincs_positions_(ctx);
+        }
         else
+        {
             solve_positions_(ctx, /*drift=*/true);
+        }
         return;
     }
 
@@ -1265,9 +1372,13 @@ void DistanceConstraints::launch(const cpu::LaunchContext& ctx)
         }
         ATV_PROFILE_SCOPE(ctx, "constraint/solve");
         if (algorithm_ == Algorithm::Lincs)
+        {
             solve_lincs_velocities_(ctx);
+        }
         else
+        {
             solve_velocities_(ctx);
+        }
     }
 }
 

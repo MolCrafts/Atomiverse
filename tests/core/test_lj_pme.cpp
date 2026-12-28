@@ -37,7 +37,9 @@ TEST(LJPme, LjZeroPrefactorUsesNegativeVolumeTerm)
 
 TEST(LJPme, LjHalfModeFoldsNyquistAndAllShears)
 {
-    const int mesh[] = {8, 8, 8}, origin[] = {0, 0, 0}, m[] = {4, 4, 1};
+    const int mesh[] = {8, 8, 8};
+    const int origin[] = {0, 0, 0};
+    const int m[] = {4, 4, 1};
     const double lengths[] = {8, 8, 8};
     double gf[5];
     pppm_gf_b_fill(5, gf);

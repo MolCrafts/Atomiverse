@@ -62,25 +62,38 @@ TEST(ProductCollint, CollintCollocateGroupClipsIsolatedAngularProducts)
         }
         for (bool indexed : {false, true})
         {
-            std::vector<double> rho(64), v(64);
-            double w = 1, integral = 0, expected = 0;
+            std::vector<double> rho(64);
+            std::vector<double> v(64);
+            double w = 1;
+            double integral = 0;
+            double expected = 0;
             int idx = 0;
             if (indexed)
+            {
                 internal::collint_collocate_group_idx(grid, &p, &idx, &w, 1, 1, 1e-12, rho.data());
+            }
             else
+            {
                 internal::collint_collocate_group(grid, &p, &w, 1, 1, 1e-12, rho.data(), 6);
+            }
             for (int i = 0; i < 64; ++i)
             {
-                double x = i / 16 * .5 - offset, y = i / 4 % 4 * .5 - offset, z = i % 4 * .5 - offset;
+                double x = i / 16 * .5 - offset;
+                double y = i / 4 % 4 * .5 - offset;
+                double z = i % 4 * .5 - offset;
                 double shape = y * std::exp(-x * x - y * y - z * z);
                 EXPECT_NEAR(rho[i], shape, 1e-12);
                 v[i] = .01 * i;
                 expected += v[i] * shape;
             }
             if (indexed)
+            {
                 internal::collint_integrate_group_idx(grid, &p, &idx, 1, 1, 1e-12, v.data(), &integral);
+            }
             else
+            {
                 internal::collint_integrate_group(grid, &p, 1, 1, 1e-12, v.data(), &integral, 6);
+            }
             EXPECT_NEAR(integral * grid.weight(), expected * grid.weight(), 1e-12);
         }
     }

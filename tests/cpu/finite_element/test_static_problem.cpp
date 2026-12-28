@@ -57,8 +57,10 @@ double error(const Frame& frame, const Unknown& unknown, int axis, double at_zer
 {
     double largest = 0;
     for (int n = 0; n < frame.block("nodes").rows(); ++n)
+    {
         largest = std::max(
             largest, std::abs(frame.span(unknown.value)[n] - at_zero - slope * frame.span(kNodePosition[axis])[n]));
+    }
     return largest;
 }
 
@@ -116,7 +118,8 @@ TEST(StaticProblem, RunRequiresEveryPart)
 TEST(StaticProblem, RunReproducesUniaxialTension)
 {
     // Hooke's law, on top of a face held at a displacement that is not zero.
-    const double strain = kTraction / kYoungs, root = 5e-4;
+    const double strain = kTraction / kYoungs;
+    const double root = 5e-4;
     for (const auto& element : kElements)
     {
         Frame frame = pulled_cube(*element, root);
@@ -166,8 +169,10 @@ TEST(StaticProblem, RunRejectsInvertedElement)
 TEST(StaticProblem, RunRejectsUnknownNode)
 {
     for (const int node : {-1, 27})
+    {
         expect_rejects<std::invalid_argument>("element 3 names node " + std::to_string(node),
                                               [&](Frame& frame) { frame.span(kElementNodes)(3, 2) = node; });
+    }
 }
 
 TEST(StaticProblem, RunRejectsMeshOfAnotherElement)

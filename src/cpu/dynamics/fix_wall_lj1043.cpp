@@ -39,7 +39,7 @@ void FixWallLJ1043::launch(const cpu::LaunchContext& ctx)
     for (int i = 0; i < n; ++i)
     {
         // delta = distance into the fluid half-space.
-        const double xi = static_cast<double>(x[i]);
+        const auto xi = static_cast<double>(x[i]);
         const double delta = side * (wall_pos - xi);
 
         if (delta <= 0.0)

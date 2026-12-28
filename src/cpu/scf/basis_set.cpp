@@ -348,10 +348,12 @@ std::vector<internal::EcpCenter> AtomList::apply_ecp(std::string_view family, bo
         if (!row)
             continue;
         if (x2c)
+        {
             throw std::runtime_error("IntegralWorkspace: x2c would "
                                      "double-count scalar relativity for " +
                                      EcpPotential::element_symbol(atom.Z) + " (Z=" + std::to_string(atom.Z) +
                                      ") with " + std::string(family) + ". Disable x2c.");
+        }
         centers.push_back({{atom.pos[0], atom.pos[1], atom.pos[2]}, row, static_cast<int>(&atom - atoms.data())});
         n_electrons -= row->n_core;
         atom.Z -= row->n_core;
@@ -373,8 +375,10 @@ ShellList::ShellList(const AtomList& atoms, BasisSet basis_id, bool normalize_st
             const int z = basis_lookup_z(atoms, a);
             const auto* row = internal::ecp_row(table, z);
             if (row && charge != 0 && charge != z - row->n_core)
+            {
                 throw std::invalid_argument("def2-TZVPPD on Z=" + std::to_string(z) +
                                             " requires def2-ECP; use molecular ECP integral setup.");
+            }
         }
     }
     tmp.basis = basis_id;

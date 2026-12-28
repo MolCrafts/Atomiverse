@@ -103,11 +103,12 @@ ATV_TORSION_HD inline void torsion_sum(int first, int last, const double* K, con
     energy = dE_dphi = d2E_dphi2 = 0.0;
     for (int k = first; k < last; ++k)
     {
-        double cn, sn;
+        double cn;
+        double sn;
         multiple_angle(n[k], cos_phi, sin_phi, cn, sn);
         const double carg = cn * cos_delta[k] + sn * sin_delta[k];
         const double sarg = sn * cos_delta[k] - cn * sin_delta[k];
-        const double m = static_cast<double>(n[k]);
+        const auto m = static_cast<double>(n[k]);
         energy += K[k] * (1.0 + carg);
         dE_dphi -= K[k] * m * sarg;
         d2E_dphi2 -= K[k] * m * m * carg;

@@ -47,7 +47,9 @@ void D3BJ::evaluate_(const Frame& frame, double to_bohr)
     if (frame.nlocal())
     {
         const auto z = frame.span(kAtom_atomic_number);
-        const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), zz = frame.span(kAtom_z);
+        const auto x = frame.span(kAtom_x);
+        const auto y = frame.span(kAtom_y);
+        const auto zz = frame.span(kAtom_z);
         for (std::size_t i = 0; i < ws.z.size(); ++i)
         {
             ws.z[i] = z[i]; // Elemental Z, never the ECP effective nuclear charge.
@@ -61,12 +63,18 @@ void D3BJ::publish_(Frame& frame, bool force, bool accumulate) const
 {
     const auto& result = impl_->result;
     if (accumulate)
+    {
         frame.meta.get(kEnergy) += result.energy * impl_->mounted.from_hartree;
+    }
     else
+    {
         frame.meta.set(kEnergy, result.energy * units::kHartreeInEv);
+    }
     if (!force || !frame.nlocal())
         return;
-    const auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy), fz = frame.span(kAtom_fz);
+    const auto fx = frame.span(kAtom_fx);
+    const auto fy = frame.span(kAtom_fy);
+    const auto fz = frame.span(kAtom_fz);
     const double scale = accumulate ? impl_->mounted.from_atomic_force : units::kHartreePerBohrInEvPerAngstrom;
     for (std::size_t i = 0; i < result.forces.size(); ++i)
     {

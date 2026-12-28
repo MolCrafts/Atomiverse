@@ -59,7 +59,9 @@ void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase 
         units::publish_electronic_results(restored, frame);
     }
     else
+    {
         eval.run(frame);
+    }
 }
 
 } // namespace ATV::cpu

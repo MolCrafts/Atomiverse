@@ -142,11 +142,13 @@ class RohfCoupleStage : public cpu::Component
         gemm('N', 'N', n, n, n, 1., F_beta_.data(), n, difference_.data(), n, 0., F_alpha_.data(), n);
         gemm('T', 'N', n, n, n, 1., open_.data(), n, F_alpha_.data(), n, 0., F_beta_.data(), n);
         for (int j = 0; j < n; ++j)
+        {
             for (int i = 0; i <= j; ++i)
             {
                 const double fc = 0.5 * (F_alpha_uncoupled_(i, j) + F_beta_uncoupled_(i, j));
                 F_alpha_(i, j) = F_alpha_(j, i) = fc + (F_beta_(i, j) + F_beta_(j, i));
             }
+        }
         F_beta_ = F_alpha_;
     }
 

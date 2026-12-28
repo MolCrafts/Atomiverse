@@ -24,10 +24,10 @@
 namespace allocation_count
 {
 // These objects require no dynamic allocation, including during startup.
-std::atomic<bool> enabled{false};
-std::atomic<std::uint64_t> calls{0}, bytes{0};
+static std::atomic<bool> enabled{false};
+static std::atomic<std::uint64_t> calls{0}, bytes{0};
 
-void* allocate(std::size_t size, std::size_t alignment = 0)
+static void* allocate(std::size_t size, std::size_t alignment = 0)
 {
     void* result = nullptr;
     for (;;)
@@ -192,8 +192,10 @@ void write_result(std::FILE* output, bool& first, const char* name, int atoms, c
         force_checksum += force * force;
     }
     for (const double charge : result.mulliken_charges)
+    {
         if (!std::isfinite(charge))
             throw std::runtime_error("non-finite charge");
+    }
     if (!result.converged || !std::isfinite(result.total_energy_ev) ||
         !std::isfinite(result.heat_of_formation_kcal_mol) ||
         result.forces_ev_a.size() != static_cast<std::size_t>(3 * atoms) ||
@@ -298,8 +300,9 @@ int main(int argc, char** argv)
             void* p6 = ::operator new(67, std::align_val_t{64}, std::nothrow);
             void* p7 = ::operator new[](131, std::align_val_t{64}, std::nothrow);
             aligned = reinterpret_cast<std::uintptr_t>(p2) % 64 == 0 &&
-                      reinterpret_cast<std::uintptr_t>(p3) % 64 == 0 && p4 && p5 && p6 && p7 &&
-                      reinterpret_cast<std::uintptr_t>(p6) % 64 == 0 && reinterpret_cast<std::uintptr_t>(p7) % 64 == 0;
+                      reinterpret_cast<std::uintptr_t>(p3) % 64 == 0 && (p4 != nullptr) && (p5 != nullptr) &&
+                      (p6 != nullptr) && (p7 != nullptr) && reinterpret_cast<std::uintptr_t>(p6) % 64 == 0 &&
+                      reinterpret_cast<std::uintptr_t>(p7) % 64 == 0;
             ::operator delete(p0, std::size_t{17});
             ::operator delete[](p1, std::size_t{23});
             ::operator delete(p2, std::size_t{65}, std::align_val_t{64});
@@ -357,7 +360,9 @@ int main(int argc, char** argv)
                 pair.n_orbitals = pi->n_orbitals + pj->n_orbitals;
                 for (const auto pos : {std::array{0.73, -0.38, 1.17}, std::array{0.0, 0.0, 1.43}})
                 {
-                    const std::array<StorageReal, 2> x{0, pos[0]}, y{0, pos[1]}, z{0, pos[2]};
+                    const std::array<StorageReal, 2> x{0, pos[0]};
+                    const std::array<StorageReal, 2> y{0, pos[1]};
+                    const std::array<StorageReal, 2> z{0, pos[2]};
                     constexpr int repeats = 1000;
                     for (int kernel = 0; kernel < 2; ++kernel)
                     {

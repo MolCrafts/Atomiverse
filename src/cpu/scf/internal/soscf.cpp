@@ -59,11 +59,15 @@ SOSCFStepper::SOSCFStepper(bool restricted, const internal::IntegralView& ints, 
       radius_(trust_radius)
 {
     if (max_micro < 1)
+    {
         throw std::invalid_argument("SOSCFStepper: max_micro = " + std::to_string(max_micro) +
                                     " — the Davidson micro budget must be >= 1");
+    }
     if (!(trust_radius > 0.0))
+    {
         throw std::invalid_argument("SOSCFStepper: trust_radius = " + std::to_string(trust_radius) +
                                     " — the trust radius must be positive");
+    }
 }
 
 void SOSCFStepper::reset()
@@ -82,17 +86,21 @@ void SOSCFStepper::validate_() const
     const auto n = Hcore_.shape()[0];
     auto check = [&](const char* name, const RealMatrix& M) {
         if (M.shape()[0] != n)
+        {
             throw std::invalid_argument(std::string("SOSCFStepper: ") + name + " AO dimension " +
                                         std::to_string(M.shape()[0]) + " != Hcore dimension " + std::to_string(n) +
                                         " (no fallback)");
+        }
     };
     check("C_alpha", C_alpha_);
     check("F_alpha", F_alpha_);
     check("P_alpha", P_alpha_);
     const int m_a = static_cast<int>(C_alpha_.shape()[1]);
     if (n_alpha_ < 0 || n_alpha_ > m_a)
+    {
         throw std::invalid_argument("SOSCFStepper: n_alpha = " + std::to_string(n_alpha_) +
                                     " outside [0, n_mo = " + std::to_string(m_a) + "]");
+    }
     if (!restricted_)
     {
         check("C_beta", C_beta_);
@@ -100,13 +108,17 @@ void SOSCFStepper::validate_() const
         check("P_beta", P_beta_);
         const int m_b = static_cast<int>(C_beta_.shape()[1]);
         if (m_b != m_a)
+        {
             throw std::invalid_argument("SOSCFStepper: alpha/beta MO-space mismatch (n_mo_alpha = " +
                                         std::to_string(m_a) + ", n_mo_beta = " + std::to_string(m_b) +
                                         ") — the concatenated UHF rotation vector requires both "
                                         "channels in the same MO space (no fallback)");
+        }
         if (n_beta_ < 0 || n_beta_ > m_b)
+        {
             throw std::invalid_argument("SOSCFStepper: n_beta = " + std::to_string(n_beta_) +
                                         " outside [0, n_mo = " + std::to_string(m_b) + "]");
+        }
     }
 }
 
@@ -126,8 +138,10 @@ RealVector SOSCFStepper::gradient() const
         const RealMatrix Fmo = xt::linalg::dot(xt::transpose(C), RealMatrix(xt::linalg::dot(F, C)));
         RealVector g = xt::zeros<double>({static_cast<std::size_t>(std::max(nv * no, 0))});
         for (int a = 0; a < nv; ++a)
+        {
             for (int i = 0; i < no; ++i)
                 g(a * no + i) = scale * Fmo(no + a, i);
+        }
         return g;
     };
     if (restricted_)
@@ -150,12 +164,12 @@ xt::xtensor<double, 4> SOSCFStepper::mo_transform_(const xt::xtensor<double, 4>&
     // to the front — the OrbitalHessian::transform_block_ pattern.
     xt::xtensor<double, 4> cur = eri_ao;
     const xt::xtensor<double, 2>* Cs[4] = {&C3, &C2, &C1, &C0};
-    for (int round = 0; round < 4; ++round)
+    for (auto& C : Cs)
     {
         const auto sh = cur.shape();
         auto flat = xt::reshape_view(cur, {sh[0] * sh[1] * sh[2], sh[3]});
-        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *Cs[round]);
-        xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], Cs[round]->shape()[1]});
+        xt::xtensor<double, 2> h = xt::linalg::dot(flat, *C);
+        xt::xtensor<double, 4> next = xt::reshape_view(h, {sh[0], sh[1], sh[2], C->shape()[1]});
         cur = xt::transpose(next, {3, 0, 1, 2});
     }
     return cur;
@@ -167,32 +181,41 @@ void SOSCFStepper::rotate_channel_(const RealVector& kappa, int n_occ, RealMatri
     const int nv = m - n_occ;
     RealMatrix K = xt::zeros<double>({static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
     for (int a = 0; a < nv; ++a)
+    {
         for (int i = 0; i < n_occ; ++i)
         {
             const double k_ai = kappa(a * n_occ + i);
             K(n_occ + a, i) = k_ai;
             K(i, n_occ + a) = -k_ai;
         }
+    }
     C = xt::linalg::dot(C, exp_antisymmetric(K));
 }
 
 RealMatrix SOSCFStepper::exp_antisymmetric(const RealMatrix& K)
 {
     if (K.shape()[0] != K.shape()[1])
+    {
         throw std::invalid_argument("SOSCFStepper::exp_antisymmetric: non-square generator (" +
                                     std::to_string(K.shape()[0]) + "x" + std::to_string(K.shape()[1]) + ")");
+    }
     const std::size_t m = K.shape()[0];
-    double asym = 0.0, norm2 = 0.0;
+    double asym = 0.0;
+    double norm2 = 0.0;
     for (std::size_t r = 0; r < m; ++r)
+    {
         for (std::size_t c = 0; c < m; ++c)
         {
             asym = std::max(asym, std::abs(K(r, c) + K(c, r)));
             norm2 += K(r, c) * K(r, c);
         }
+    }
     if (asym > 1e-12)
+    {
         throw std::invalid_argument("SOSCFStepper::exp_antisymmetric: generator is not antisymmetric "
                                     "(max|K + K^T| = " +
                                     std::to_string(asym) + " > 1e-12 — no fallback)");
+    }
     const double fro = std::sqrt(norm2);
 
     // Scaling: bring ‖K/2^s‖_F under 0.25 so the Taylor tail is < 1e-17
@@ -214,8 +237,10 @@ RealMatrix SOSCFStepper::exp_antisymmetric(const RealMatrix& K)
         U = U + term;
         double t_max = 0.0;
         for (std::size_t r = 0; r < m; ++r)
+        {
             for (std::size_t c = 0; c < m; ++c)
                 t_max = std::max(t_max, std::abs(term(r, c)));
+        }
         if (t_max < 1e-17)
             break;
     }
@@ -229,8 +254,10 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
     int max_iter)
 {
     if (g.size() != h_diag.size())
+    {
         throw std::invalid_argument("SOSCFStepper::augmented_hessian_root: g size " + std::to_string(g.size()) +
                                     " != h_diag size " + std::to_string(h_diag.size()));
+    }
     const int n = static_cast<int>(g.size());
     const int N = n + 1;
 
@@ -254,7 +281,8 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
     const double res_tol = 1e-11;   // ‖r‖₂ threshold [Hartree]
     const double theta_tol = 1e-14; // Ritz stagnation [Hartree]
 
-    std::vector<RealVector> V, W;
+    std::vector<RealVector> V;
+    std::vector<RealVector> W;
     RealVector b = xt::zeros<double>({static_cast<std::size_t>(N)});
     b(0) = 1.0; // deterministic seed: the scalar row of the AH matrix
     V.push_back(b);
@@ -269,6 +297,7 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
         const int m = static_cast<int>(V.size());
         RealMatrix Hs = xt::zeros<double>({static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
         for (int p = 0; p < m; ++p)
+        {
             for (int q = 0; q < m; ++q)
             {
                 double sacc = 0.0;
@@ -276,13 +305,16 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
                     sacc += V[static_cast<std::size_t>(p)](r) * W[static_cast<std::size_t>(q)](r);
                 Hs(p, q) = sacc;
             }
+        }
         for (int p = 0; p < m; ++p)
+        {
             for (int q = p + 1; q < m; ++q)
             {
                 const double sacc = 0.5 * (Hs(p, q) + Hs(q, p));
                 Hs(p, q) = sacc;
                 Hs(q, p) = sacc;
             }
+        }
         auto [w, Sv] = xt::linalg::eigh(Hs);
         theta = w(0);
 
@@ -342,6 +374,7 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
 
         // Two MGS passes against the subspace, then expand.
         for (int pass = 0; pass < 2; ++pass)
+        {
             for (const RealVector& v : V)
             {
                 double proj = 0.0;
@@ -350,6 +383,7 @@ SOSCFStepper::AugmentedRoot SOSCFStepper::augmented_hessian_root(
                 for (int r = 0; r < N; ++r)
                     t(r) -= proj * v(r);
             }
+        }
         double tn = 0.0;
         for (int r = 0; r < N; ++r)
             tn += t(r) * t(r);
@@ -455,14 +489,23 @@ void SOSCFStepper::step()
 
     // Storage that must outlive h_op (captured by reference semantics).
     std::shared_ptr<OrbitalHessian> hess;
-    xt::xtensor<double, 4> ovovAA, oovvAA, ovovBB, oovvBB, ovovAB;
-    RealVector eo_a, ev_a, eo_b, ev_b;
+    xt::xtensor<double, 4> ovovAA;
+    xt::xtensor<double, 4> oovvAA;
+    xt::xtensor<double, 4> ovovBB;
+    xt::xtensor<double, 4> oovvBB;
+    xt::xtensor<double, 4> ovovAB;
+    RealVector eo_a;
+    RealVector ev_a;
+    RealVector eo_b;
+    RealVector ev_b;
 
     if (restricted_)
     {
         for (int a = 0; a < nv_a; ++a)
+        {
             for (int i = 0; i < no_a; ++i)
                 g(a * no_a + i) = 4.0 * gblk_a(a, i);
+        }
         RealVector f = xt::zeros<double>({static_cast<std::size_t>(m)});
         for (int i = 0; i < no_a; ++i)
             f(i) = 1.0;
@@ -474,19 +517,25 @@ void SOSCFStepper::step()
     else
     {
         for (int a = 0; a < nv_a; ++a)
+        {
             for (int i = 0; i < no_a; ++i)
                 g(a * no_a + i) = 2.0 * gblk_a(a, i);
+        }
         for (int a = 0; a < nv_b; ++a)
+        {
             for (int i = 0; i < no_b; ++i)
                 g(rot_a + a * no_b + i) = 2.0 * gblk_b(a, i);
+        }
 
         // Occ/virt slices per spin (row-major copies for the transform).
         const int n = static_cast<int>(C_alpha_.shape()[0]);
         auto slice = [n](const RealMatrix& C, int lo, int cnt) {
             xt::xtensor<double, 2> out = xt::zeros<double>({n, cnt});
             for (int mu = 0; mu < n; ++mu)
+            {
                 for (int p = 0; p < cnt; ++p)
                     out(mu, p) = C(mu, lo + p);
+            }
             return out;
         };
         const auto Co_a = slice(C_alpha_, 0, no_a);
@@ -516,48 +565,76 @@ void SOSCFStepper::step()
             RealVector y = xt::zeros<double>({static_cast<std::size_t>(rot_a + rot_b)});
             // α rows
             for (int a = 0; a < nv_a; ++a)
+            {
                 for (int i = 0; i < no_a; ++i)
                 {
                     const int p = a * no_a + i;
                     double acc = (ev_a(a) - eo_a(i)) * v(p);
                     for (int b = 0; b < nv_a; ++b)
+                    {
                         for (int j = 0; j < no_a; ++j)
+                        {
                             acc +=
                                 (2.0 * ovovAA(a, i, b, j) - oovvAA(i, j, a, b) - ovovAA(a, j, b, i)) * v(b * no_a + j);
+                        }
+                    }
                     if (rot_b > 0)
+                    {
                         for (int b = 0; b < nv_b; ++b)
+                        {
                             for (int j = 0; j < no_b; ++j)
                                 acc += 2.0 * ovovAB(a, i, b, j) * v(rot_a + b * no_b + j);
+                        }
+                    }
                     y(p) = 2.0 * acc;
                 }
+            }
             // β rows
             for (int a = 0; a < nv_b; ++a)
+            {
                 for (int i = 0; i < no_b; ++i)
                 {
                     const int p = rot_a + a * no_b + i;
                     double acc = (ev_b(a) - eo_b(i)) * v(p);
                     for (int b = 0; b < nv_b; ++b)
+                    {
                         for (int j = 0; j < no_b; ++j)
+                        {
                             acc += (2.0 * ovovBB(a, i, b, j) - oovvBB(i, j, a, b) - ovovBB(a, j, b, i)) *
                                    v(rot_a + b * no_b + j);
+                        }
+                    }
                     if (rot_a > 0)
+                    {
                         for (int b = 0; b < nv_a; ++b)
+                        {
                             for (int j = 0; j < no_a; ++j)
                                 acc += 2.0 * ovovAB(b, j, a, i) * v(b * no_a + j);
+                        }
+                    }
                     y(p) = 2.0 * acc;
                 }
+            }
             return y;
         };
 
         h_diag = xt::zeros<double>({static_cast<std::size_t>(n_rot)});
         for (int a = 0; a < nv_a; ++a)
+        {
             for (int i = 0; i < no_a; ++i)
+            {
                 h_diag(a * no_a + i) =
                     2.0 * (ev_a(a) - eo_a(i) + (rot_a > 0 ? (ovovAA(a, i, a, i) - oovvAA(i, i, a, a)) : 0.0));
+            }
+        }
         for (int a = 0; a < nv_b; ++a)
+        {
             for (int i = 0; i < no_b; ++i)
+            {
                 h_diag(rot_a + a * no_b + i) =
                     2.0 * (ev_b(a) - eo_b(i) + (rot_b > 0 ? (ovovBB(a, i, a, i) - oovvBB(i, i, a, a)) : 0.0));
+            }
+        }
     }
 
     // ── CIAH: lowest root of the augmented Hessian, matrix-free ──────────

@@ -78,8 +78,10 @@ H2Reference make_h2_reference(double r_angstrom)
     C(1, 1) = -cu;
     RealMatrix P = xt::zeros<double>({2, 2});
     for (int mu = 0; mu < 2; ++mu)
+    {
         for (int nu = 0; nu < 2; ++nu)
             P(mu, nu) = 2.0 * C(mu, 0) * C(nu, 0);
+    }
     RealMatrix G = xt::zeros<double>({2, 2});
     pack.coulomb_exchange_fused(P, G);
     const RealMatrix F = pack.Hcore + G;
@@ -88,8 +90,10 @@ H2Reference make_h2_reference(double r_angstrom)
     {
         double e = 0.0;
         for (int mu = 0; mu < 2; ++mu)
+        {
             for (int nu = 0; nu < 2; ++nu)
                 e += C(mu, p) * F(mu, nu) * C(nu, p);
+        }
         eps(p) = e;
     }
     RealVector occ = xt::zeros<double>({2});
@@ -120,8 +124,10 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed)
     Lcg rng(seed);
     RealMatrix C = xt::zeros<double>({n, n});
     for (int r = 0; r < n; ++r)
+    {
         for (int c = 0; c < n; ++c)
             C(r, c) = rng.next() + (r == c ? 1.0 : 0.0);
+    }
     RealVector eps = xt::zeros<double>({static_cast<std::size_t>(n)});
     for (int p = 0; p < n; ++p)
         eps(p) = -1.0 + 0.3 * p;
@@ -130,18 +136,32 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed)
         occ(i) = 1.0;
     xt::xtensor<double, 4> raw = xt::zeros<double>({n, n, n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                     raw(i, j, k, l) = 0.1 * rng.next();
+            }
+        }
+    }
     xt::xtensor<double, 4> eri = xt::zeros<double>({n, n, n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
+                {
                     eri(i, j, k, l) = (raw(i, j, k, l) + raw(j, i, k, l) + raw(i, j, l, k) + raw(j, i, l, k) +
                                        raw(k, l, i, j) + raw(l, k, i, j) + raw(k, l, j, i) + raw(l, k, j, i)) /
                                       8.0;
+                }
+            }
+        }
+    }
     return {SlaterDeterminant{C, eps, occ, no}, eri};
 }
 

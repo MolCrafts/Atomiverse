@@ -42,7 +42,8 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
     // sphere-edge G-vectors — harmless-looking for small |k| but fatal
     // for Berry-phase strings sampled at fractional labels near 1.
     const Mat3& A = cell_bohr.cell(); // columns a_i [Bohr]
-    int lo[3], hi[3];
+    int lo[3];
+    int hi[3];
     for (int i = 0; i < 3; ++i)
     {
         const AccReal an = std::sqrt(A(0, i) * A(0, i) + A(1, i) * A(1, i) + A(2, i) * A(2, i));
@@ -80,7 +81,7 @@ GVectorList enumerate_g_vectors(const cpu::Box& cell_bohr, AccReal ecut, const V
         }
     }
 
-    std::sort(tmp.begin(), tmp.end(), [](const GV& a, const GV& b) { return a.v.norm_squared() < b.v.norm_squared(); });
+    std::ranges::sort(tmp, [](const GV& a, const GV& b) { return a.v.norm_squared() < b.v.norm_squared(); });
 
     GVectorList result;
     result.kvec = k;

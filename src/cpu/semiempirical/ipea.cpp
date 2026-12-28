@@ -57,9 +57,11 @@ constexpr double kHa2eV = units::kHartreeInEv;
 
 const IpeaElement& element_row(int z)
 {
-    for (std::size_t i = 0; i < kIpeaNElements; ++i)
-        if (kIpeaElements[i].z == z)
-            return kIpeaElements[i];
+    for (const auto& kIpeaElement : kIpeaElements)
+    {
+        if (kIpeaElement.z == z)
+            return kIpeaElement;
+    }
     throw std::runtime_error("IPEA: unsupported element Z=" + std::to_string(z) +
                              " (static organic tables cover H/C/N/O only; add a row to "
                              "basis_data/ipea_tables.h)");
@@ -130,10 +132,12 @@ void update_geometry(IpeaSystem& sys, const StorageReal* x, const StorageReal* y
 /// noise and the ~0.23 Eh a1–t2 gap) restores the occupations 1.6667.
 void occupations(const linalg::RealVector& eps, int n_ao, int n_elec, double kT_ha, std::vector<double>& n)
 {
-    std::fill(n.begin(), n.end(), 0.);
+    std::ranges::fill(n, 0.);
     if (n_elec < 0 || n_elec > 2 * n_ao)
+    {
         throw std::runtime_error("IPEA: n_elec out of range for the AO basis (n_elec=" + std::to_string(n_elec) +
                                  ", n_ao=" + std::to_string(n_ao) + ")");
+    }
     if (!(kT_ha > 1e-12))
     {
         const int nd = n_elec / 2;
@@ -216,15 +220,19 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
     mixer.reset(sys.n_sh, method.mix_beta);
     auto& q = out.q;
     if (electrons == sys.n_elec && !equilibrium_q.empty())
+    {
         q = equilibrium_q;
+    }
     else
-        std::fill(q.begin(), q.end(), 0.);
+    {
+        std::ranges::fill(q, 0.);
+    }
     auto& V = out.V;
     // x = population - reference = -q. Return the electrostatic energy and
     // retain its derivative for both H and the overlap force.
     auto electrostatic = [&](const std::vector<double>& x) {
         double energy = 0;
-        std::fill(q_at.begin(), q_at.end(), 0.);
+        std::ranges::fill(q_at, 0.);
         for (int i = 0; i < sys.n_sh; ++i)
             q_at[sys.sh[i].atom] += x[i];
         for (int i = 0; i < sys.n_sh; ++i)
@@ -257,8 +265,10 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
                     const Shell& sj = sys.sh[static_cast<std::size_t>(j)];
                     const double vij = 0.5 * (V[static_cast<std::size_t>(i)] + V[static_cast<std::size_t>(j)]);
                     for (int ia = 0; ia < si.nao; ++ia)
+                    {
                         for (int ja = 0; ja < sj.nao; ++ja)
                             C(si.ao0 + ia, sj.ao0 + ja) += vij * sys.S(si.ao0 + ia, sj.ao0 + ja);
+                    }
                 }
             }
         },
@@ -278,8 +288,10 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
             }
             linalg::internal::syrk_lower('N', n, occupied, 1., H.data(), n, 0., out.P.data(), n);
             for (int j = 0; j < n; ++j)
+            {
                 for (int i = j + 1; i < n; ++i)
                     out.P(j, i) = out.P(i, j);
+            }
         },
         [&] {
             for (int i = 0; i < sys.n_sh; ++i)
@@ -287,14 +299,18 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
                 const Shell& si = sys.sh[static_cast<std::size_t>(i)];
                 double pop = 0;
                 for (int ia = 0; ia < si.nao; ++ia)
+                {
                     for (int nu = 0; nu < sys.n_ao; ++nu)
                         pop += out.P(nu, si.ao0 + ia) * sys.S(nu, si.ao0 + ia);
+                }
                 q_out[static_cast<std::size_t>(i)] = pop - si.n0;
             }
             out.residual = 0;
             for (int i = 0; i < sys.n_sh; ++i)
+            {
                 out.residual = std::max(out.residual,
                                         std::fabs(q_out[static_cast<std::size_t>(i)] - q[static_cast<std::size_t>(i)]));
+            }
             out.energy_eh = electrostatic(q_out);
             for (std::size_t i = 0; i < out.P.size(); ++i)
                 out.energy_eh += out.P.data()[i] * sys.H0.data()[i];
@@ -305,15 +321,19 @@ double IPEA::Workspace::solve(const IPEA& method, int electrons, double kT_ha, b
         [&] { q = q_out; }, [&] { q = mixer.next(q, q_out); });
     out.iterations = outcome.iterations;
     if (!outcome.converged)
+    {
         throw std::runtime_error("IPEA: SCC did not converge in " + std::to_string(max_scc) + " iterations (residual " +
                                  std::to_string(out.residual) + " e, energy tolerance 1e-8 Eh, scc_tol " +
                                  std::to_string(scc_tol) + "); raise max_scc or lower mix_beta");
+    }
 
     if (want_grad)
     {
         for (int j = 0; j < occupied; ++j)
+        {
             for (int i = 0; i < n; ++i)
                 H(i, j) = C(i, j) * occ[j] * eps(j);
+        }
         linalg::internal::gemm('N', 'T', n, n, occupied, 1., H.data(), n, C.data(), n, 0., out.W.data(), n);
     }
     return out.energy_eh;
@@ -389,9 +409,11 @@ void IPEA::launch(const LaunchContext& ctx)
     if (!(mix_beta > 0.0) || mix_beta > 1.0)
         throw std::invalid_argument("IPEA: mix_beta must be in (0, 1]");
     if (multiplicity != 1)
+    {
         throw std::runtime_error("IPEA: open shell (multiplicity!=1) is not a product path; "
                                  "closed-shell only. VIP/VEA start from "
                                  "a closed-shell N-electron state (set compute_vip/compute_vea)");
+    }
     const auto type = f.span(kAtom_atomic_number);
     const StorageReal* x = f.span(kAtom_x);
     const StorageReal* y = f.span(kAtom_y);

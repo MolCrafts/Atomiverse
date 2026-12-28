@@ -67,9 +67,13 @@ TEST(GroundState, SolveGroundStateFreezesPotentialOfFinalDensity)
         {
             const double g2 = modes.g[ig].norm_squared();
             if (g2 < 1e-12)
+            {
                 EXPECT_NEAR(ws.rho_G[ig].real() * ws.omega, 2, 1e-10);
+            }
             else
+            {
                 EXPECT_NEAR(std::abs(ws.V_H_G[ig] - 4 * std::numbers::pi / g2 * ws.rho_G[ig]), 0, 1e-12);
+            }
             if (spin)
                 EXPECT_NEAR(std::abs(ws.rho_G[ig] - ws.rho_spin_G[0][ig] - ws.rho_spin_G[1][ig]), 0, 1e-14);
         }

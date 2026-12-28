@@ -92,8 +92,10 @@ void FixSettle::count_constraints_by_type(const cpu::Context& /*ctx*/, const cpu
     const auto tag = std::as_const(frame).span(kAtom_tag);
     const auto type = frame.span(kAtom_type);
     for (int i = 0; i < n_own; ++i)
+    {
         if (oxygens.contains(tag[i]))
             cpu::tally_constraints(by_type, static_cast<int>(type[i]), 3);
+    }
 }
 
 bool FixSettle::try_resolve_rows_(const Frame& f)
@@ -140,10 +142,12 @@ void FixSettle::resolve_rows_(Frame& f)
     {
         const TagIndex& tag_index = f.meta.get(kTagIndex);
         if (!tag_index.contains(w.o) || !tag_index.contains(w.h1) || !tag_index.contains(w.h2))
+        {
             throw std::runtime_error("FixSettle: water (" + std::to_string(static_cast<long long>(w.o)) + ", " +
                                      std::to_string(static_cast<long long>(w.h1)) + ", " +
                                      std::to_string(static_cast<long long>(w.h2)) +
                                      ") names a tag no row of this frame carries");
+        }
     }
     throw std::runtime_error("FixSettle: the Frame tag index does not resolve a registered water. "
                              "Every tag is present, so the index is stale — whatever renumbered the "
@@ -160,10 +164,16 @@ void FixSettle::build(const BuildContext& ctx)
         std::unordered_set<TagInt> seen;
         seen.reserve(3 * waters_.size());
         for (const auto& w : waters_)
+        {
             for (const TagInt t : {w.o, w.h1, w.h2})
+            {
                 if (!seen.insert(t).second)
+                {
                     throw std::invalid_argument("FixSettle: atom tag " + std::to_string(static_cast<long long>(t)) +
                                                 " belongs to more than one water");
+                }
+            }
+        }
     }
     rows_frame_ = nullptr;
     resolve_rows_(ctx.frame);
@@ -173,14 +183,17 @@ void FixSettle::build(const BuildContext& ctx)
     const auto mass = ctx.frame.span(kAtom_mass);
     for (const auto& w : waters_)
     {
-        const double ma = mass[w.ih1], mb = mass[w.ih2];
+        const double ma = mass[w.ih1];
+        const double mb = mass[w.ih2];
         if (!std::isfinite(ma) || !std::isfinite(mb) || !std::isfinite(mass[w.io]) || ma <= 0 || mb <= 0 ||
             mass[w.io] <= 0)
             throw std::runtime_error("FixSettle: water masses must be finite and positive");
         if (std::fabs(ma - mb) > 1e-12 * std::max(ma, mb))
+        {
             throw std::runtime_error("FixSettle: the two hydrogens of a water must have equal mass "
                                      "— SETTLE's closed form assumes an isosceles triangle. Use "
                                      "FixRattle for an asymmetric rigid triple.");
+        }
     }
     ref_.assign(waters_.size() * 6, 0.0);
 }
@@ -226,14 +239,17 @@ void FixSettle::settle_positions_(Frame& f) const
 
     // Waters are disjoint (checked at build), so each is solved by one
     // thread; failures are flagged and thrown after the region.
-    const std::ptrdiff_t n_waters = static_cast<std::ptrdiff_t>(waters_.size());
+    const auto n_waters = static_cast<std::ptrdiff_t>(waters_.size());
     int no_rotation = 0, degenerate = 0;
 #pragma omp parallel for schedule(static) reduction(max : no_rotation, degenerate)
     for (std::ptrdiff_t k = 0; k < n_waters; ++k)
     {
         const Water& w = waters_[static_cast<std::size_t>(k)];
-        const int o = w.io, a = w.ih1, b = w.ih2;
-        const double m_o = mass[o], m_h = mass[a];
+        const int o = w.io;
+        const int a = w.ih1;
+        const int b = w.ih2;
+        const double m_o = mass[o];
+        const double m_h = mass[a];
         const double m_total = m_o + 2.0 * m_h;
         const double ra = 2.0 * m_h * height / m_total;
         const double rb = height - ra;
@@ -265,11 +281,17 @@ void FixSettle::settle_positions_(Frame& f) const
 
         // Project. By construction a1·x′ = 0 and the reference bonds have no
         // z′ component, so only the entries the algebra needs are formed.
-        const double xb0d = dot(b0, ex), yb0d = dot(b0, ey);
-        const double xc0d = dot(c0, ex), yc0d = dot(c0, ey);
+        const double xb0d = dot(b0, ex);
+        const double yb0d = dot(b0, ey);
+        const double xc0d = dot(c0, ex);
+        const double yc0d = dot(c0, ey);
         const double za1d = dot(a1, ez);
-        const double xb1d = dot(b1, ex), yb1d = dot(b1, ey), zb1d = dot(b1, ez);
-        const double xc1d = dot(c1, ex), yc1d = dot(c1, ey), zc1d = dot(c1, ez);
+        const double xb1d = dot(b1, ex);
+        const double yb1d = dot(b1, ey);
+        const double zb1d = dot(b1, ez);
+        const double xc1d = dot(c1, ex);
+        const double yc1d = dot(c1, ey);
+        const double zc1d = dot(c1, ez);
 
         // Rotations φ (about x′) and ψ (about y′) — eq. A6/A7.
         const double sinphi = za1d / ra;
@@ -348,8 +370,10 @@ void FixSettle::settle_positions_(Frame& f) const
         place(xc3d, yc3d, zc3d, c1, b);
     }
     if (no_rotation)
+    {
         throw std::runtime_error("FixSettle: no rigid rotation satisfies the predicted motion. "
                                  "Reduce the timestep");
+    }
     if (degenerate)
         throw std::runtime_error("FixSettle: degenerate water geometry. Check the initial triangle");
 }
@@ -366,7 +390,7 @@ void FixSettle::settle_velocities_(Frame& f) const
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
     const auto mass = f.span(kAtom_mass);
-    const std::ptrdiff_t n_waters = static_cast<std::ptrdiff_t>(waters_.size());
+    const auto n_waters = static_cast<std::ptrdiff_t>(waters_.size());
     // The position stage subtracts two body-frame coordinates of order
     // d_oh and divides by dt. Allow for rounding in the two rotations
     // and the difference of the resulting site displacements.
@@ -380,14 +404,18 @@ void FixSettle::settle_velocities_(Frame& f) const
         const int atom[3] = {w.io, w.ih1, w.ih2};
         // Constraints as (plus, minus) local indices into atom[]: O–H1,
         // O–H2, H1–H2.
-        const int pc[3] = {0, 0, 1}, qc[3] = {1, 2, 2};
-        Vec3 r[3], v[3];
+        const int pc[3] = {0, 0, 1};
+        const int qc[3] = {1, 2, 2};
+        Vec3 r[3];
+        Vec3 v[3];
         double inertia = 0.0;
         Vec3 angular{};
-        double length_product = 1.0, mass_product = 1.0;
+        double length_product = 1.0;
+        double mass_product = 1.0;
         for (int c = 0; c < 3; ++c)
         {
-            const int i = atom[pc[c]], j = atom[qc[c]];
+            const int i = atom[pc[c]];
+            const int j = atom[qc[c]];
             r[c] = {x[i] - x[j], y[i] - y[j], z[i] - z[j]};
             f.box.min_image(r[c].x, r[c].y, r[c].z);
             v[c] = {vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]};
@@ -428,16 +456,20 @@ void FixSettle::settle_velocities_(Frame& f) const
         // Reconstruct coincident velocities together. Otherwise adding
         // translation rounds each component of a vanishing difference
         // independently, destroying its direction in the stored columns.
-        int edge = -1, unresolved = 0;
+        int edge = -1;
+        int unresolved = 0;
         for (int c = 0; c < 3; ++c)
+        {
             if (dot(tangent[c], tangent[c]) <= resolution * resolution)
             {
                 edge = c;
                 ++unresolved;
             }
+        }
         if (unresolved)
         {
-            const int i = atom[pc[edge]], j = atom[qc[edge]];
+            const int i = atom[pc[edge]];
+            const int j = atom[qc[edge]];
             const int moving = atom[3 - pc[edge] - qc[edge]];
             // The common axial velocity leaves one relative speed along
             // the plane normal. Project against the axial mass centre.
@@ -459,11 +491,13 @@ void FixSettle::settle_velocities_(Frame& f) const
                 // rounding can tilt a slow rotation out of the tangent space.
                 auto axis = &Vec3::x;
                 for (auto d : {&Vec3::y, &Vec3::z})
+                {
                     if (std::abs(drift.*d * (normal.*d)) > std::abs(drift.*axis * (normal.*axis)))
                         axis = d;
+                }
                 if (normal.*axis != 0.0)
                 {
-                    const StorageReal h = static_cast<StorageReal>(drift.*axis - speed * (normal.*axis));
+                    const auto h = static_cast<StorageReal>(drift.*axis - speed * (normal.*axis));
                     // A nearly vanishing normal component must not
                     // amplify one storage ulp into a change of motion.
                     const double rounded = (drift.*axis - h) / (normal.*axis);
@@ -499,7 +533,8 @@ void FixSettle::settle_velocities_(Frame& f) const
         // Check the actual Frame after reconstruction and storage rounding.
         for (int c = 0; c < 3; ++c)
         {
-            const int i = atom[pc[c]], j = atom[qc[c]];
+            const int i = atom[pc[c]];
+            const int j = atom[qc[c]];
             const Vec3 stored{vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]};
             const double along = dot(r[c], stored) / std::sqrt(dot(r[c], r[c]));
             const double ratio = std::fabs(along) / std::sqrt(dot(stored, stored) + 1e-300);
@@ -507,13 +542,17 @@ void FixSettle::settle_velocities_(Frame& f) const
         }
     }
     if (singular)
+    {
         throw std::runtime_error("FixSettle: singular velocity-constraint system (collinear "
                                  "water)");
+    }
     if (!(worst < 1e-8))
+    {
         throw std::runtime_error("FixSettle: the velocity stage left a bond-direction velocity of " +
                                  std::to_string(worst) +
                                  " of the relative speed; a constraint that does not hold is a "
                                  "corrupted molecule, not an approximation");
+    }
 }
 
 int FixSettle::pack_forward_comm(int n, const int* list, double* buf, int pbc_flag, const int* pbc)
@@ -528,7 +567,9 @@ int FixSettle::pack_forward_comm(int n, const int* list, double* buf, int pbc_fl
         const auto z = frame_->span(kAtom_z);
         // The image translation is the lattice combination H·pbc, which
         // has off-axis components in a tilted cell.
-        double dx = 0.0, dy = 0.0, dz = 0.0;
+        double dx = 0.0;
+        double dy = 0.0;
+        double dz = 0.0;
         if (pbc_flag != 0)
         {
             const ATV::Vec3 shift = frame_->box.to_cartesian(

@@ -135,8 +135,10 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
             // pair_coeff i j eps sigma [cut_lj]. A per-pair Coulomb cutoff
             // (lj/cut/coul/cut's sixth argument) has no ATV counterpart.
             if (toks.size() > 6)
+            {
                 die(path, where + ": 'pair_coeff' with a per-pair Coulomb "
                                   "cutoff is not supported");
+            }
             LJTypeCoeff row{ti, tj, to_num(path, toks[3], where), to_num(path, toks[4], where)};
             if (toks.size() == 6)
                 row.cutoff = to_num(path, toks[5], where);
@@ -146,8 +148,10 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
         {
             need(2);
             if (toks[1] != "harmonic")
+            {
                 throw std::invalid_argument("load_lammps_coeffs(" + path + "): " + where +
                                             ": unsupported bond_style '" + toks[1] + "' — only harmonic");
+            }
         }
         else if (cmd == "bond_coeff")
         {
@@ -162,8 +166,10 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
         {
             need(2);
             if (toks[1] != "harmonic")
+            {
                 throw std::invalid_argument("load_lammps_coeffs(" + path + "): " + where +
                                             ": unsupported angle_style '" + toks[1] + "' — only harmonic");
+            }
         }
         else if (cmd == "angle_coeff")
         {
@@ -183,9 +189,11 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
                 for (std::size_t i = 2; i < toks.size(); ++i)
                 {
                     if (!supported_dihedral(toks[i]))
+                    {
                         throw std::invalid_argument("load_lammps_coeffs(" + path + "): " + where +
                                                     ": unsupported hybrid dihedral member '" + toks[i] +
                                                     "' — only charmm, multi/harmonic, fourier");
+                    }
                 }
             }
             else if (supported_dihedral(toks[1]))
@@ -224,20 +232,26 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
                     die(path, where + ": dihedral_coeff fourier needs m");
                 const double m = to_num(path, toks[arg0], where);
                 if (m < 1 || m != static_cast<int>(m))
+                {
                     die(path, where + ": fourier term count m must be a "
                                       "positive integer");
-                const std::size_t nterm = static_cast<std::size_t>(m);
+                }
+                const auto nterm = static_cast<std::size_t>(m);
                 if (toks.size() != arg0 + 1 + 3 * nterm)
+                {
                     die(path, where + ": dihedral_coeff fourier needs exactly m "
                                       "triples K n d");
+                }
                 std::vector<TorsionTerm> terms;
                 for (std::size_t k = 0; k < nterm; ++k)
                 {
                     const std::size_t b = arg0 + 1 + 3 * k;
                     const double n = to_num(path, toks[b + 1], where);
                     if (n < 0 || n != static_cast<int>(n))
+                    {
                         die(path, where + ": fourier multiplicity must be a "
                                           "non-negative integer");
+                    }
                     terms.push_back(TorsionTerm{to_num(path, toks[b], where), static_cast<int>(n),
                                                 deg2rad(to_num(path, toks[b + 2], where))});
                 }
@@ -247,19 +261,25 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
             else if (style == "charmm")
             {
                 if (toks.size() < arg0 + 4)
+                {
                     die(path, where + ": dihedral_coeff charmm needs "
                                       "K n d weight");
+                }
                 const double K = to_num(path, toks[arg0], where);
                 const double n = to_num(path, toks[arg0 + 1], where);
                 const double d = to_num(path, toks[arg0 + 2], where);
                 const double w = to_num(path, toks[arg0 + 3], where);
                 if (w != 0.0)
+                {
                     throw std::invalid_argument("load_lammps_coeffs(" + path + "): " + where +
                                                 ": charmm 1-4 weight must be 0 (scaling lives on "
                                                 "special_bonds / the pair style)");
+                }
                 if (n < 1 || n != static_cast<int>(n))
+                {
                     die(path, where + ": charmm multiplicity must be a "
                                       "positive integer");
+                }
                 out.dihedral_charmm_K[t] = K;
                 out.dihedral_charmm_n[t] = static_cast<int>(n);
                 out.dihedral_charmm_delta[t] = deg2rad(d);
@@ -271,8 +291,10 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
                 for (std::size_t i = arg0; i < toks.size(); ++i)
                     Cn.push_back(to_num(path, toks[i], where));
                 if (Cn.empty())
+                {
                     die(path, where + ": dihedral_coeff multi/harmonic needs "
                                       "at least one An coefficient");
+                }
                 out.dihedral_multi_Cn[t] = std::move(Cn);
                 out.has_multi = true;
             }
@@ -286,8 +308,10 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
         {
             need(2);
             if (toks[1] != "cvff")
+            {
                 throw std::invalid_argument("load_lammps_coeffs(" + path + "): " + where +
                                             ": unsupported improper_style '" + toks[1] + "' — only cvff");
+            }
             out.has_improper_cvff = true;
         }
         else if (cmd == "improper_coeff")
@@ -352,8 +376,10 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
                     }
                 }
                 if (!any)
+                {
                     die(path, where + ": special_bonds needs lj/coul "
                                       "weight triples or 'amber'");
+                }
             }
         }
         else if (cmd == "kspace_style")
@@ -383,11 +409,13 @@ LammpsCoeffs load_lammps_coeffs(const std::string& path)
                 else if (key == "mix")
                 {
                     if (val != "arithmetic")
+                    {
                         throw std::invalid_argument("load_lammps_coeffs(" + path + "): " + where +
                                                     ": pair_modify mix " + val +
                                                     " — the LJ pair styles mix arithmetic "
                                                     "(Lorentz-Berthelot) only; give every i j "
                                                     "pair_coeff explicitly instead");
+                    }
                 }
                 else
                 {
@@ -428,14 +456,20 @@ cpu::LammpsCoeffs convert(cpu::LammpsCoeffs out, const PhysicalUnits& source, co
     for (auto& value : out.bond_r0)
         value = length(value);
     for (auto* values : {&out.angle_K, &out.dihedral_charmm_K, &out.improper_K})
+    {
         for (auto& value : *values)
             value = energy(value);
+    }
     for (auto& row : out.dihedral_multi_Cn)
+    {
         for (auto& value : row)
             value = energy(value);
+    }
     for (auto& row : out.dihedral_fourier)
+    {
         for (auto& term : row)
             term.K = energy(term.K);
+    }
     return out;
 }
 } // namespace ATV::units

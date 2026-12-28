@@ -19,7 +19,9 @@ template <class B>
 inline void Box::min_image_batch(B& bdx, B& bdy, B& bdz) const noexcept
 {
     assert(ortho_ && "min_image_batch is orthorhombic-only");
-    const B v_lx(cell_(0, 0)), v_ly(cell_(1, 1)), v_lz(cell_(2, 2));
+    const B v_lx(cell_(0, 0));
+    const B v_ly(cell_(1, 1));
+    const B v_lz(cell_(2, 2));
     if (periodic_[0])
         bdx -= v_lx * xsimd::nearbyint(bdx / v_lx);
     if (periodic_[1])

@@ -147,6 +147,7 @@ Voigt reference_virial(const ATV::cpu::Frame& f, double cutoff, FPair fp)
     Voigt w;
     const int n = f.nlocal();
     for (int i = 0; i < n; ++i)
+    {
         for (int j = i + 1; j < n; ++j)
         {
             double dx = f.span(kAtom_x)[i] - f.span(kAtom_x)[j];
@@ -164,6 +165,7 @@ Voigt reference_virial(const ATV::cpu::Frame& f, double cutoff, FPair fp)
             w.v[4] += c * dx * dz;
             w.v[5] += c * dy * dz;
         }
+    }
     return w;
 }
 
@@ -228,8 +230,12 @@ void fd_identity(Make make, MakeFrame make_frame, double& trace, double& minus_3
 {
     using namespace ATV;
     constexpr double h = 1e-6;
-    double e_p = 0, e_m = 0, e_0 = 0;
-    Voigt s_p, s_m, s_0;
+    double e_p = 0;
+    double e_m = 0;
+    double e_0 = 0;
+    Voigt s_p;
+    Voigt s_m;
+    Voigt s_0;
     cpu::Frame f_p = make_frame(1.0 + h);
     cpu::Frame f_m = make_frame(1.0 - h);
     cpu::Frame f_0 = make_frame(1.0);
@@ -266,7 +272,8 @@ void expect_virial_matches_pair_sum(Style& style, ATV::cpu::Frame& f, double cut
 template <class Make, class MakeFrame>
 void expect_virial_trace_is_minus_three_v_dedv(Make make, MakeFrame make_frame, double min_dedv)
 {
-    double trace = 0, dedv = 0;
+    double trace = 0;
+    double dedv = 0;
     fd_identity(make, make_frame, trace, dedv);
     EXPECT_NEAR(trace, dedv, 1e-6 * std::fabs(dedv));
     EXPECT_GT(std::fabs(dedv), min_dedv);
@@ -294,6 +301,7 @@ void expect_force_and_stress_requests_independent(Pair pair)
     const auto baseline = f;
     ASSERT_NE(f.meta.get(kEnergy), 0);
     for (bool force : {false, true})
+    {
         for (bool stress : {false, true})
         {
             for (int i = 0; i < f.nlocal(); ++i)
@@ -315,6 +323,7 @@ void expect_force_and_stress_requests_independent(Pair pair)
             for (int d = 0; d < 6; ++d)
                 EXPECT_NEAR(f.meta.get(kStress)[d], 17 + (stress ? baseline.meta.get(kStress)[d] : 0), 1e-8);
         }
+    }
     pair.destroy({runtime, f});
 }
 

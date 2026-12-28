@@ -53,8 +53,10 @@ std::vector<double> minimize_simplex(const std::vector<double>& g, const RealMat
         if (!std::isfinite(g[static_cast<std::size_t>(i)]))
             return fallback;
         for (int j = 0; j < m; ++j)
+        {
             if (!std::isfinite(Q(i, j)))
                 return fallback;
+        }
     }
 
     auto value = [&](const std::vector<double>& c) {
@@ -141,11 +143,13 @@ std::vector<double> minimize_simplex(const std::vector<double>& g, const RealMat
             int min_idx = -1;
             double min_val = -1e-12;
             for (int a = 0; a < k; ++a)
+            {
                 if (x(a) < min_val)
                 {
                     min_val = x(a);
                     min_idx = a;
                 }
+            }
             if (min_idx < 0)
             {
                 std::vector<double> c(static_cast<std::size_t>(m), 0.0);
@@ -155,8 +159,10 @@ std::vector<double> minimize_simplex(const std::vector<double>& g, const RealMat
                 for (double ci : c)
                     s += ci;
                 if (s > 0.0)
+                {
                     for (double& ci : c)
                         ci /= s;
+                }
                 consider(c, slack);
                 return;
             }
@@ -199,7 +205,8 @@ std::vector<double> minimize_simplex(const std::vector<double>& g, const RealMat
         for (int it = 0; it < 300; ++it)
         {
             grad_c(c, gc);
-            double s = 0.0, cg = 0.0;
+            double s = 0.0;
+            double cg = 0.0;
             for (int i = 0; i < m; ++i)
             {
                 s += t[static_cast<std::size_t>(i)] * t[static_cast<std::size_t>(i)];
@@ -218,8 +225,10 @@ std::vector<double> minimize_simplex(const std::vector<double>& g, const RealMat
             for (int h = 0; h < 40; ++h)
             {
                 for (int i = 0; i < m; ++i)
+                {
                     t_try[static_cast<std::size_t>(i)] =
                         t[static_cast<std::size_t>(i)] - eta * gt[static_cast<std::size_t>(i)];
+                }
                 to_c(t_try, c_try);
                 const double f_try = value(c_try);
                 if (std::isfinite(f_try) && f_try < f)
@@ -240,8 +249,10 @@ std::vector<double> minimize_simplex(const std::vector<double>& g, const RealMat
         // Exact polish of the support this start found (tie-preferred).
         std::vector<int> support;
         for (int i = 0; i < m; ++i)
+        {
             if (c[static_cast<std::size_t>(i)] > 1e-8)
                 support.push_back(i);
+        }
         if (!support.empty())
             kkt_polish(support, 1e-12 * (1.0 + std::fabs(best_f)));
     }
@@ -305,6 +316,7 @@ double EDIISMixer::objective(const std::vector<double>& c) const
     for (int i = 0; i < m; ++i)
         f += c[static_cast<std::size_t>(i)] * E_[static_cast<std::size_t>(i)];
     for (int i = 0; i < m; ++i)
+    {
         for (int j = 0; j < m; ++j)
         {
             const RealMatrix dD = Da_[static_cast<std::size_t>(i)] - Da_[static_cast<std::size_t>(j)];
@@ -315,6 +327,7 @@ double EDIISMixer::objective(const std::vector<double>& c) const
             b += trace_dot(dDb, dFb);
             f -= 0.5 * c[static_cast<std::size_t>(i)] * c[static_cast<std::size_t>(j)] * b;
         }
+    }
     return f;
 }
 
@@ -325,9 +338,13 @@ void EDIISMixer::solve_()
     // C_ji; f(c) = Eᵀc − ½ cᵀBc  ⇒  g = E, Q = −B.
     RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
     for (int i = 0; i < m; ++i)
+    {
         for (int j = 0; j < m; ++j)
+        {
             C(i, j) = trace_dot(Da_[static_cast<std::size_t>(i)], Fa_[static_cast<std::size_t>(j)]) +
                       trace_dot(Db_[static_cast<std::size_t>(i)], Fb_[static_cast<std::size_t>(j)]);
+        }
+    }
     RealMatrix Q = xt::zeros<double>({static_cast<std::size_t>(m), static_cast<std::size_t>(m)});
     std::vector<double> g(static_cast<std::size_t>(m));
     for (int i = 0; i < m; ++i)
@@ -389,7 +406,7 @@ void ADIISMixer::push_(const RealMatrix& Fa, const RealMatrix& Da, const RealMat
 double ADIISMixer::objective(const std::vector<double>& c) const
 {
     const int m = size();
-    const std::size_t n = static_cast<std::size_t>(m - 1); // latest
+    const auto n = static_cast<std::size_t>(m - 1); // latest
     double f = 0.0;
     for (int i = 0; i < m; ++i)
     {
@@ -410,7 +427,7 @@ double ADIISMixer::objective(const std::vector<double>& c) const
 void ADIISMixer::solve_()
 {
     const int m = size();
-    const std::size_t n = static_cast<std::size_t>(m - 1); // latest
+    const auto n = static_cast<std::size_t>(m - 1); // latest
     // f(c) = 2 gᵀc + cᵀHc with g_i = ⟨D_i−D_n|F_n⟩ and
     // H_ij = ⟨D_i−D_n|F_j−F_n⟩ ⇒ standard form lin = 2g, Q = H + Hᵀ.
     std::vector<double> lin(static_cast<std::size_t>(m));

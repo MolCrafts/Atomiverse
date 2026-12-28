@@ -49,7 +49,7 @@ inline void slab_corr_add_forces(const StorageReal* q, const StorageReal* z, int
     const double ffact = qqrd2e * (-4.0 * ATV::units::pi / volume);
     for (int i = 0; i < n; ++i)
     {
-        const double qi = static_cast<double>(q[i]);
+        const auto qi = static_cast<double>(q[i]);
         if (qi == 0.0)
             continue;
         fz[i] += ffact * qi * (mz - q_total * static_cast<double>(z[i]));
@@ -65,8 +65,8 @@ inline void slab_dipole_partial(const StorageReal* q, const StorageReal* z, int 
     mz_r2 = 0.0;
     for (int i = 0; i < n; ++i)
     {
-        const double qi = static_cast<double>(q[i]);
-        const double zi = static_cast<double>(z[i]);
+        const auto qi = static_cast<double>(q[i]);
+        const auto zi = static_cast<double>(z[i]);
         mz += qi * zi;
         q_sum += qi;
         mz_r2 += qi * zi * zi;

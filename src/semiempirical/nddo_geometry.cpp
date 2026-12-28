@@ -50,8 +50,10 @@ std::string format_contact(SemiEmpiricalMethod method, const int* z, const Conta
 double covalent_radius_angstrom(int z)
 {
     if (z < 1 || z > static_cast<int>(kCovalentRadiusAngstrom.size()))
+    {
         throw std::invalid_argument("no covalent radius tabulated for atomic number " + std::to_string(z) +
                                     " (table covers Z = 1..86)");
+    }
     return kCovalentRadiusAngstrom[static_cast<std::size_t>(z - 1)];
 }
 
@@ -62,8 +64,10 @@ void require_nddo_contacts(SemiEmpiricalMethod method, std::size_t n, const int*
     for (std::size_t i = 0; i < n; ++i)
     {
         if (!nddo_has_parameter(method, z[i]))
+        {
             throw std::invalid_argument(std::string(nddo_method_name(method)) +
                                         " has no parameters for atomic number " + std::to_string(z[i]));
+        }
         radius[i] = covalent_radius_angstrom(z[i]);
     }
     std::vector<Contact> contacts;
@@ -82,8 +86,8 @@ void require_nddo_contacts(SemiEmpiricalMethod method, std::size_t n, const int*
     }
     if (contacts.empty())
         return;
-    std::sort(contacts.begin(), contacts.end(),
-              [](const Contact& a, const Contact& b) { return a.distance / a.limit < b.distance / b.limit; });
+    std::ranges::sort(contacts,
+                      [](const Contact& a, const Contact& b) { return a.distance / a.limit < b.distance / b.limit; });
     char header[200];
     std::snprintf(header, sizeof header,
                   "%s: impossible geometry, refused before the SCF: %zu atom "

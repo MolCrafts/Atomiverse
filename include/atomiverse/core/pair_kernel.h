@@ -365,9 +365,13 @@ struct LJKernel
         // another interaction cancels this force at a stationary point.
         T radial;
         if constexpr (std::is_same_v<T, double>)
+        {
             radial = std::fma(2.0 * sr6, sr6, -sr6);
+        }
         else
+        {
             radial = T(2.0) * sr12 - sr6;
+        }
         const T fpair = T(24.0) * T(eps) * radial * inv_r2;
         const T energy = T(4.0) * T(eps) * (sr12 - sr6) - T(v_shift);
         return {fpair, energy};
@@ -443,7 +447,8 @@ struct SumKernel
     /// pre-skips beyond it; each term still masks its own cutoff internally).
     ATV_PAIR_HD [[nodiscard]] double cutoff() const
     {
-        const double ca = a.cutoff(), cb = b.cutoff();
+        const double ca = a.cutoff();
+        const double cb = b.cutoff();
         return ca > cb ? ca : cb;
     }
 

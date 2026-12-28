@@ -19,8 +19,10 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
     const int side = s.size(32);
     const BigInt steps = s.steps(100);
     if (side < 8 || side % 2 || side > 1290)
+    {
         throw UsageError("radial MD needs an even side in [8,1290] for "
                          "periodic dimers and 32-bit atom counts");
+    }
     const int n = side * side * side;
     const double spacing = std::cbrt(1.0 / 0.8);
     cpu::Frame frame(n);
@@ -49,23 +51,41 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
     };
     const auto style = s.variant();
     if (style == "wca" || style == "fene-wca")
+    {
         install(backend::PairWCA{1, 1});
+    }
     else if (style == "yukawa")
+    {
         install(backend::PairYukawa{2, 0.8, 3});
+    }
     else if (style == "buck")
+    {
         install(backend::PairBuck{100, 0.25, 1, 3});
+    }
     else if (style == "morse")
+    {
         install(backend::PairMorse{1.5, 2, 1.1, 3});
+    }
     else if (style == "lj-unshifted" || style == "lj-shifted")
+    {
         install(backend::PairLJCut{1, 1, 2.5}.set_energy_shift(style == "lj-shifted"));
+    }
     else if (style == "lj-soft")
+    {
         install(backend::PairLJSoft{1, 1, 3});
+    }
     else if (style == "coul-soft")
+    {
         install(backend::PairCoulSoft{3, 1});
+    }
     else if (style == "dsf")
+    {
         install(backend::PairCoulDSF{0.32, 3});
+    }
     else if (style == "wolf")
+    {
         install(backend::PairCoulWolf{0.32, 3});
+    }
     else if (style == "dpd")
     {
         dpd.emplace(25, 4.5, 1, 2.5, 1e-5, 37291);
@@ -73,7 +93,9 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
         md.set_evaluator_ref(*dpd);
     }
     else
+    {
         throw UsageError("unknown radial pair style");
+    }
     if (style == "fene-wca")
     {
         frame.rebuild_tag_index(0, n);

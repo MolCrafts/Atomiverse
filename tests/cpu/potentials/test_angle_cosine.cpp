@@ -85,7 +85,9 @@ TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndFiniteDifferenceForceAndVirial)
     {
         SCOPED_TRACE(degrees);
         const double theta = degrees * units::pi / 180.0;
-        const double K = 0.37, r1 = 1.1, r2 = 0.85;
+        const double K = 0.37;
+        const double r1 = 1.1;
+        const double r2 = 0.85;
         const Triple t = triple(theta, r1, r2);
         auto f = frame_of(t);
         cpu::Context ctx;
@@ -102,16 +104,21 @@ TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndFiniteDifferenceForceAndVirial)
         const double h = 1e-6;
         Vec force[3];
         for (int a = 0; a < 3; ++a)
+        {
             for (int d = 0; d < 3; ++d)
             {
-                Triple plus = t, minus = t;
+                Triple plus = t;
+                Triple minus = t;
                 Vec* p = a == 0 ? &plus.ri : a == 1 ? &plus.rj : &plus.rk;
                 Vec* m = a == 0 ? &minus.ri : a == 1 ? &minus.rj : &minus.rk;
                 (*p)[d] += h;
                 (*m)[d] -= h;
                 force[a][d] = -(energy_at(plus, K) - energy_at(minus, K)) / (2 * h);
             }
-        const auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
+        }
+        const auto fx = f.span(kAtom_fx);
+        const auto fy = f.span(kAtom_fy);
+        const auto fz = f.span(kAtom_fz);
         for (int a = 0; a < 3; ++a)
         {
             EXPECT_NEAR(fx[a], force[a][0], 1e-8) << "atom " << a;
@@ -125,7 +132,8 @@ TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndFiniteDifferenceForceAndVirial)
 
         // Virial (LAMMPS ev_tally): d1 ⊗ F1 + d2 ⊗ F3, Voigt xx yy zz xy xz yz,
         // here from the finite-difference forces.
-        Vec d1, d2;
+        Vec d1;
+        Vec d2;
         for (int d = 0; d < 3; ++d)
         {
             d1[d] = t.ri[d] - t.rj[d];
@@ -135,7 +143,8 @@ TEST(AngleCosine, LaunchMatchesAnalyticEnergyAndFiniteDifferenceForceAndVirial)
         const auto& stress = f.meta.get(kStress);
         for (int c = 0; c < 6; ++c)
         {
-            const int a = ab[c][0], b = ab[c][1];
+            const int a = ab[c][0];
+            const int b = ab[c][1];
             const double expected = d1[a] * force[0][b] + d2[a] * force[2][b];
             EXPECT_NEAR(stress[c], expected, 1e-8) << "component " << c;
         }

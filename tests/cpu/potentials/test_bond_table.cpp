@@ -29,7 +29,7 @@ class BondTable : public testing::Test
 TEST_F(BondTable, ConstructorRejectsInvalidSamples)
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
-    for (auto x : {std::vector<double>{1, 1}, {2, 1}, {-1, 1}, {1, nan}, {1}})
+    for (const auto& x : {std::vector<double>{1, 1}, {2, 1}, {-1, 1}, {1, nan}, {1}})
     {
         EXPECT_THROW(cpu::BondTable({x}, {{1, 2}}, {{1, 2}}, 3), std::invalid_argument);
     }

@@ -9,6 +9,7 @@
 
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 
+#include <algorithm>
 #include <limits>
 
 #include <stdexcept>
@@ -24,8 +25,7 @@ unsigned long long binomial(int n, int k)
 {
     if (k < 0 || k > n)
         return 0ULL;
-    if (k > n - k)
-        k = n - k;
+    k = std::min(k, n - k);
     unsigned long long r = 1ULL;
     for (int i = 1; i <= k; ++i)
     {
@@ -46,7 +46,7 @@ std::vector<double> kolafa_aspc_weights(int n_vectors)
     const int n = n_vectors;
     // One division per weight keeps exact rationals bit-identical (e.g. 792/252
     // == 22/7 for the six-vector row).
-    const double denom = static_cast<double>(binomial(2 * n - 2, n - 1));
+    const auto denom = static_cast<double>(binomial(2 * n - 2, n - 1));
     std::vector<double> w(static_cast<std::size_t>(n));
     for (int j = 1; j <= n; ++j)
     {
@@ -130,8 +130,10 @@ bool ASPCPredictorCplx::predict(linalg::CplxMatrix& P_predicted) const
     using Cplx = std::complex<double>;
     P_predicted = xt::zeros_like(history_.back());
     for (int j = 1; j <= n; ++j)
+    {
         P_predicted +=
             Cplx(omega_[static_cast<std::size_t>(j - 1)]) * history_[static_cast<std::size_t>(newest - (j - 1))];
+    }
     return true;
 }
 

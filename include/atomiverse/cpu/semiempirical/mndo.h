@@ -38,7 +38,7 @@ class MNDO : public NddoMethod, public cpu::QmEvaluator
     /// @param energy_tol Energy residual tolerance [eV].
     explicit MNDO(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
                   double energy_tol = 1.0e-10);
-    ~MNDO();
+    ~MNDO() override;
     MNDO(MNDO&& /*other*/);
     MNDO& operator=(MNDO&&) = delete;
     MNDO(const MNDO&) = delete;

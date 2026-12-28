@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/minimize/internal/escape_minimum.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 
+#include <algorithm>
 #include <utility>
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
@@ -40,7 +41,9 @@ Verdict internal::EscapeMinimum::verdict(const LoopState& state)
 
 internal::HoppingPolicy::Minimum::Minimum(const Frame& f) : energy(f.meta.get(kEnergy))
 {
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     positions.reserve(f.nlocal());
     for (int i = 0; i < f.nlocal(); ++i)
         positions.emplace_back(x[i] - x[0], y[i] - y[0], z[i] - z[0]);
@@ -50,20 +53,28 @@ bool internal::HoppingPolicy::Minimum::matches(const Minimum& other, double tol)
 {
     // Choose both anchor tags on the reference only, so symmetry ties
     // cannot select different axes on the trial. Rows are frozen throughout.
-    size_t a = 0, b = 0;
+    size_t a = 0;
+    size_t b = 0;
     for (size_t i = 1; i < positions.size(); ++i)
+    {
         if (positions[i].norm_squared() > positions[a].norm_squared())
             a = i;
+    }
     if (positions[a].norm() <= tol)
-        return std::all_of(other.positions.begin(), other.positions.end(),
-                           [tol](const auto& p) { return p.norm() <= tol; });
+    {
+        return std::ranges::all_of(other.positions, [tol](const auto& p) { return p.norm() <= tol; });
+    }
     if (other.positions[a].norm() == 0)
         return false;
-    auto x = positions[a].normalized(), u = other.positions[a].normalized();
+    auto x = positions[a].normalized();
+    auto u = other.positions[a].normalized();
     for (size_t i = 1; i < positions.size(); ++i)
+    {
         if (x.cross(positions[i]).norm_squared() > x.cross(positions[b]).norm_squared())
             b = i;
-    auto z = x.cross(positions[b]), w = u.cross(other.positions[b]);
+    }
+    auto z = x.cross(positions[b]);
+    auto w = u.cross(other.positions[b]);
     const bool linear = z.norm() <= tol;
     if (!linear)
     {
@@ -72,15 +83,21 @@ bool internal::HoppingPolicy::Minimum::matches(const Minimum& other, double tol)
         z = z.normalized();
         w = w.normalized();
     }
-    auto y = z.cross(x), v = w.cross(u);
+    auto y = z.cross(x);
+    auto v = w.cross(u);
     for (size_t i = 1; i < positions.size(); ++i)
     {
-        const auto &p = positions[i], &q = other.positions[i];
+        const auto& p = positions[i];
+        const auto& q = other.positions[i];
         auto mapped = x * q.dot(u);
         if (!linear)
+        {
             mapped = mapped + y * q.dot(v) + z * q.dot(w);
+        }
         else if (q.cross(u).norm() > tol)
+        {
             return false;
+        }
         if ((p - mapped).norm() > tol)
             return false;
     }
@@ -146,8 +163,10 @@ MinimaHopping::MinimaHopping(Minimize& local, double timestep, double escape_ene
                                                   energy_tol, distance_tol}))
 {
     for (double p : {timestep, escape_energy, threshold, beta1, beta2, beta3, alpha1, alpha2, energy_tol, distance_tol})
+    {
         if (!std::isfinite(p) || p <= 0)
             throw std::invalid_argument("MinimaHopping requires finite positive parameters");
+    }
     if (mdmin <= 0 || max_md_steps <= 0 || max_iter <= 0 || beta1 <= 1 || beta2 <= 1 || beta3 >= 1 || alpha1 >= 1 ||
         alpha2 <= 1)
         throw std::invalid_argument("Invalid MinimaHopping budgets or adaptation factors");
@@ -164,14 +183,20 @@ void MinimaHopping::validate_components() const
                 throw std::invalid_argument("MinimaHopping requires fixed-cell optimization");
         }
         else if (dynamic_cast<Potential*>(c) && c->trial_invariant() && c->provides_energy() && c->provides_force())
+        {
             source = true;
+        }
         else if (!c->neighbor_provider() && !dynamic_cast<Criterion*>(c) && !dynamic_cast<ZeroEnergy*>(c) &&
                  !dynamic_cast<ZeroForces*>(c) && !dynamic_cast<ZeroStress*>(c) && !dynamic_cast<md::mpi::Reduce*>(c))
+        {
             throw std::invalid_argument("Unsupported MinimaHopping component: " + c->name());
+        }
     }
     if (!source)
+    {
         throw std::invalid_argument("MinimaHopping requires a trial-invariant "
                                     "classical energy and force source");
+    }
 }
 
 BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> directions)
@@ -189,8 +214,10 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
     int n = frame.nlocal();
     if (n < 2 || frame.has("atoms", "fixed") ||
         (frame.box.volume() > 0 && std::ranges::any_of(frame.box.periodic(), [](bool p) { return p; })))
+    {
         throw std::invalid_argument("MinimaHopping requires at least two "
                                     "unconstrained nonperiodic atoms");
+    }
     local_.build();
     validate_components();
     Context context{};
@@ -304,8 +331,10 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
                     dynamics.set_neighbor_ref(*c);
             }
             for (const auto& op : force.ops)
+            {
                 if (auto* potential = dynamic_cast<Potential*>(op.component))
                     dynamics.set_evaluator_ref(*potential);
+            }
             dynamics.add_criterion_ref(stop);
             dynamics.build();
             last_steps_ = dynamics.run(trial, steps_);

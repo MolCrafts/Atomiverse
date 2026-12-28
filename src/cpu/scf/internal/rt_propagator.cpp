@@ -19,8 +19,11 @@ using Complex = std::complex<double>;
 void product(RTMatrix& out, const RTMatrix& a, const RTMatrix& b, char left = 'N', char right = 'N',
              Complex scale = 1.0)
 {
-    const int m = out.shape()[0], n = out.shape()[1], k = a.shape()[left == 'N' ? 1 : 0];
-    const int lda = a.shape()[0], ldb = b.shape()[0];
+    const int m = out.shape()[0];
+    const int n = out.shape()[1];
+    const int k = a.shape()[left == 'N' ? 1 : 0];
+    const int lda = a.shape()[0];
+    const int ldb = b.shape()[0];
     constexpr double zero[2] = {};
     zgemm_(&left, &right, &m, &n, &k, reinterpret_cast<const double*>(&scale),
            reinterpret_cast<const double*>(a.data()), &lda, reinterpret_cast<const double*>(b.data()), &ldb, zero,
@@ -107,7 +110,9 @@ void RTPropagator::fock()
                 // Reduction order may vary within the 1e-10 trajectory floor.
                 using V = xsimd::batch<double>;
                 using C = xsimd::batch<Complex>;
-                V direct(0.), real(0.), imag(0.);
+                V direct(0.);
+                V real(0.);
+                V imag(0.);
                 int l = 0;
                 constexpr int width = V::size;
                 for (; l <= n - width; l += width)
@@ -119,7 +124,8 @@ void RTPropagator::fock()
                     imag = xsimd::fma(integrals, exchange.imag(), imag);
                 }
                 coulomb += xsimd::reduce_add(direct);
-                double re = xsimd::reduce_add(real), im = xsimd::reduce_add(imag);
+                double re = xsimd::reduce_add(real);
+                double im = xsimd::reduce_add(imag);
                 for (; l < n; ++l)
                 {
                     coulomb += g[l] * p(l, k).real();
@@ -191,11 +197,13 @@ void RTPropagator::sample(ATV::scf::RTSample& out, const xt::xtensor<double, 2>&
             out.dipole[a] -= value.real() * position[a].data()[i].real();
     }
     for (std::size_t i = 0; i < p.shape()[0]; ++i)
+    {
         for (std::size_t j = 0; j < p.shape()[1]; ++j)
         {
             out.electrons += p(i, j).real() * overlap(j, i);
             out.hermiticity = std::max(out.hermiticity, std::abs(p(i, j) - std::conj(p(j, i))));
         }
+    }
     if (!std::isfinite(out.electrons) || !std::isfinite(out.dipole[0] + out.dipole[1] + out.dipole[2]))
         throw std::runtime_error("RTTDHF: nonfinite trajectory");
     if (!out.density.empty())

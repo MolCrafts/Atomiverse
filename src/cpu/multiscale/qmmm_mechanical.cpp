@@ -19,8 +19,10 @@ QmmmMechanical::QmmmMechanical(std::vector<LJTypeCoeff> cross_lj, double lj_cuto
 void QmmmMechanical::build(const BuildContext& ctx)
 {
     if (ctx.runtime.exec.runtime && ctx.runtime.exec.runtime->stress_consumed())
+    {
         throw std::runtime_error("QmmmMechanical provides no cell virial. Use a fixed cell without "
                                  "pressure or stress criteria.");
+    }
     sub_.image_molecule = true;
     sub_.build(ctx, cpu::multi_rank_dd(ctx.runtime) ? ctx.runtime.mpi_size : 1,
                /*require_embedding=*/false);

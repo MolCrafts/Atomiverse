@@ -89,7 +89,7 @@ inline Frame make_ch4()
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;
     f.span(kAtom_z)[0] = 0;
-    const double s = 1.09 / std::sqrt(3.0);
+    const double s = 1.09 / std::numbers::sqrt3;
     const double hpos[4][3] = {{s, s, s}, {s, -s, -s}, {-s, s, -s}, {-s, -s, s}};
     for (int i = 0; i < 4; ++i)
     {

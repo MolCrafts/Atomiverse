@@ -45,7 +45,8 @@ TEST(StringMethod, RunReparameterizesImagesToEqualArcLength)
     std::vector<double> s;
     for (int i = 1; i < sm.n_images; ++i)
     {
-        cpu::Frame a(1), b(1);
+        cpu::Frame a(1);
+        cpu::Frame b(1);
         sm.image(i - 1, a);
         sm.image(i, b);
         const double dx = b.span(kAtom_x)[0] - a.span(kAtom_x)[0];
@@ -187,7 +188,8 @@ TEST(StringMethod, RunRebuildsNeighborListAndKeepsContinuousCoordinates)
     {
         cpu::Frame image;
         sm.image(i, image);
-        const double r = image.span(kAtom_x)[1] - image.span(kAtom_x)[0], s6 = std::pow(r, -6);
+        const double r = image.span(kAtom_x)[1] - image.span(kAtom_x)[0];
+        const double s6 = std::pow(r, -6);
         EXPECT_NEAR(r, 1.2 + .4 * i, 1e-6);
         EXPECT_NEAR(sm.energy(i), 4 * s6 * (s6 - 1), 1e-12);
         EXPECT_NEAR(image.span(kAtom_fx)[1], 24 * s6 * (2 * s6 - 1) / r, 1e-12);

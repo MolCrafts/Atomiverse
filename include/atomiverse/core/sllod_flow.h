@@ -152,7 +152,9 @@ ATV_MD_HD inline void sllod_box_at(const double* h0, double rate, double dt, int
         h[i] = h0[i];
     const double t = rate * dt * static_cast<double>(step);
     if (dir < 3)
+    {
         h[dir] = h0[dir] * (1.0 + t);
+    }
     else
     {
         const int perp = dir == kFlowXY ? 1 : 2;
@@ -194,9 +196,13 @@ template <class T>
 ATV_MD_HD inline void sllod_velocity_half(const SllodFlow& flow, double scale, double x, double y, double z, T& vx,
                                           T& vy, T& vz)
 {
-    double bx, by, bz;
+    double bx;
+    double by;
+    double bz;
     sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
-    const double cx = vx - bx, cy = vy - by, cz = vz - bz;
+    const double cx = vx - bx;
+    const double cy = vy - by;
+    const double cz = vz - bz;
     const double half = flow.dir >= 3 ? .5 * flow.dt : 0.;
     const auto* g = flow.grad_u;
     vx = static_cast<T>(bx + (scale * cx - half * (g[5] * cy + g[4] * cz)));
@@ -278,7 +284,9 @@ ATV_MD_HD inline void sllod_drift(const SllodFlow& flow, double& x, double& y, d
         z += flow.dt * vz;
         return;
     }
-    double bx, by, bz;
+    double bx;
+    double by;
+    double bz;
     sllod_deform_bias(x, y, z, flow.h_inv, flow.h_rate, flow.h_ratelo, bx, by, bz);
     vx -= bx;
     vy -= by;

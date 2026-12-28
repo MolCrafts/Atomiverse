@@ -20,8 +20,10 @@ JointIsotropicRelax::JointIsotropicRelax(double P_target_ev_a3, double atom_step
     : P_target(P_target_ev_a3), atom_step(atom_step_a)
 {
     if (!(atom_step > 0.0) || !std::isfinite(atom_step) || !std::isfinite(P_target))
+    {
         throw std::invalid_argument("JointIsotropicRelax: finite target pressure and positive finite "
                                     "atom_step required");
+    }
 }
 
 double JointIsotropicRelax::pressure_from_frame_(const Frame& f)
@@ -54,16 +56,19 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx)
 
     // Public parameters may change after build. Validate before any state or
     // geometry writes, and reduce the error flag before throwing on any rank.
-    double invalid = !std::isfinite(P_target) || !(atom_step > 0.0) || !std::isfinite(atom_step) || !(alpha0 >= 0.0) ||
-                     !std::isfinite(alpha0) || !(max_scale >= 0.0 && max_scale < 1.0) || !(bulk > 0.0) ||
-                     !std::isfinite(bulk) || internal::invalid_cell_state(ctx);
+    double invalid =
+        static_cast<double>(!std::isfinite(P_target) || !(atom_step > 0.0) || !std::isfinite(atom_step) ||
+                            !(alpha0 >= 0.0) || !std::isfinite(alpha0) || !(max_scale >= 0.0 && max_scale < 1.0) ||
+                            !(bulk > 0.0) || !std::isfinite(bulk) || internal::invalid_cell_state(ctx));
     for (double stress : f.meta.get(kStress))
+    {
         if (!std::isfinite(stress))
             invalid = 1;
+    }
     // In the run's pressure unit (× nktv2p).
-    const double pressure = invalid ? 0.0 : pressure_from_frame_(f) * ctx.runtime.units.pressure.scale();
+    const double pressure = (invalid != 0.0) ? 0.0 : pressure_from_frame_(f) * ctx.runtime.units.pressure.scale();
     const double residual = pressure - P_target;
-    const double ds_unclamped = invalid ? 0.0 : alpha0 * residual / bulk;
+    const double ds_unclamped = (invalid != 0.0) ? 0.0 : alpha0 * residual / bulk;
     if (!std::isfinite(pressure) || !std::isfinite(residual) || !std::isfinite(ds_unclamped))
         invalid = 1;
     if (global_max(ctx, invalid) != 0)
@@ -139,7 +144,8 @@ void JointIsotropicRelax::launch(const LaunchContext& ctx)
     {
         pressure_ = pressure;
         p_residual_ = std::fabs(residual);
-        double sum_f2 = 0, max_f2 = 0;
+        double sum_f2 = 0;
+        double max_f2 = 0;
         force_norms_local<AccReal>(f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz), n, sum_f2, max_f2, nullptr);
         max_force_ = global_max(ctx, std::sqrt(max_f2));
         double sums[2] = {sum_f2, static_cast<double>(n)};

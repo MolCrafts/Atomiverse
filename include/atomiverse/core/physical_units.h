@@ -20,8 +20,10 @@ struct ReducedReference
     {
         if (identity.empty() || !std::isfinite(mass_kg) || mass_kg <= 0 || !std::isfinite(length_m) || length_m <= 0 ||
             !std::isfinite(energy_j) || energy_j <= 0)
+        {
             throw std::invalid_argument("units: LJ reference needs an identity and positive finite "
                                         "mass, length and energy");
+        }
     }
     bool operator==(const ReducedReference&) const = default;
 };
@@ -68,8 +70,10 @@ class PhysicalUnits
             return {1.e-9, 1.e-21, 1.e-9, 1.e-21, ev, 1., 1.e6, 1.e9};
         case Style::lj: {
             if (!reference)
+            {
                 throw std::invalid_argument("units: physical conversion of LJ "
                                             "requires an explicit reference");
+            }
             reference->validate();
             const auto& r = *reference;
             const double t = std::sqrt(r.mass_kg / r.energy_j) * r.length_m;
@@ -88,8 +92,10 @@ class PhysicalUnits
     static constexpr PhysicalUnits from_style(std::string_view profile, const ReducedReference* reference = nullptr)
     {
         if (profile == "electronic")
+        {
             return {1.e-10, 1.e-3 / avogadro, 1.e-15, elementary_charge_si, elementary_charge_si,
                     1.,     1.602176634e11,   1.e10};
+        }
         return from_style(parse_style(profile), reference);
     }
     static constexpr PhysicalUnits from_style(Style style, const std::optional<ReducedReference>& reference)

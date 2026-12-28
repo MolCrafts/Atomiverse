@@ -154,7 +154,9 @@ void short_range_attenuation(double a, double& attenuation, double& a_derivative
 void b88_short_range_exchange_spin(double rho_s, double sigma_ss, double mu, double& ex_s, double& vrho_s,
                                    double& vsigma_ss)
 {
-    double ex, vrho, vsigma;
+    double ex;
+    double vrho;
+    double vsigma;
     b88_exchange_spin(rho_s, sigma_ss, ex, vrho, vsigma);
     attenuate_b88_spin(rho_s, mu, ex, vrho, vsigma, ex_s, vrho_s, vsigma_ss);
 }
@@ -177,7 +179,9 @@ void attenuate_b88_spin(double rho_s, double mu, double ex, double vrho, double 
         return;
     }
     const double a = mu * std::sqrt(-ex / (18.0 * units::pi)) / rho_s;
-    double attenuation, a_derivative, g;
+    double attenuation;
+    double a_derivative;
+    double g;
     short_range_attenuation(a, attenuation, a_derivative, g);
     ex_s = ex * attenuation;
     // ln(a) = ln(-ex)/2 - ln(rho); all derivatives are analytic.
@@ -226,7 +230,10 @@ void lyp_correlation(double rho_a, double rho_b, double sigma_aa, double sigma_a
     // identities for the spin prefactors. `tzk0` is the energy density per
     // electron; `tvrho{0,1}` / `tvsigma{0,1,2}` are d(rho*exc)/d{rho,sigma}.
     const double physical_rho = rho_a + rho_b;
-    const double a = kLYP_a, b = kLYP_b, c = kLYP_c, d = kLYP_d;
+    const double a = kLYP_a;
+    const double b = kLYP_b;
+    const double c = kLYP_c;
+    const double d = kLYP_d;
     const double zeta_threshold = kZetaThreshold;
 
     // Density cutoff: below it, the result is zero.

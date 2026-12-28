@@ -44,7 +44,7 @@ void Brownian::launch(const cpu::LaunchContext& ctx)
     int invalid = 0;
 #pragma omp parallel for schedule(static) reduction(| : invalid) if (n >= 1024)
     for (int i = 0; i < n; ++i)
-        invalid |= !std::isfinite(fx[i]) || !std::isfinite(fy[i]) || !std::isfinite(fz[i]);
+        invalid |= static_cast<int>(!std::isfinite(fx[i]) || !std::isfinite(fy[i]) || !std::isfinite(fz[i]));
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))
         MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);

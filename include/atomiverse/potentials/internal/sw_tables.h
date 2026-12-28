@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 
 namespace ATV::potentials::internal
@@ -49,8 +50,11 @@ struct SWPair
                 *derivative = 0;
             return 0;
         }
-        const double inv = 1 / r, u = sigma * inv, u2 = u * u;
-        const double repulsion = b * u2 * u2, bracket = repulsion - 1;
+        const double inv = 1 / r;
+        const double u = sigma * inv;
+        const double u2 = u * u;
+        const double repulsion = b * u2 * u2;
+        const double bracket = repulsion - 1;
         const double h = 1 / (r - cutoff);
         const double scale = amplitude * std::exp(sigma * h);
         if (derivative)
@@ -108,15 +112,16 @@ struct SWTable
             throw "inconsistent SW mixed angles";
         const SWParameters rows[2][2] = {{aa, ab}, {ab, bb}};
         for (int i = 0; i < 2; ++i)
+        {
             for (int j = 0; j < 2; ++j)
             {
                 if (!(pair[i][j].cutoff > 0 && rows[i][j].eps > 0))
                     throw "missing SW leg";
-                if (pair[i][j].cutoff > cutoff)
-                    cutoff = pair[i][j].cutoff;
+                cutoff = std::max(pair[i][j].cutoff, cutoff);
                 for (int k = 0; k < 2; ++k)
                     angle[i][j][k] = {rows[i][j].lambda * (j == k ? rows[i][j].eps : mixed_eps), rows[i][j].cos_theta0};
             }
+        }
     }
 };
 

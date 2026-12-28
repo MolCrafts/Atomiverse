@@ -55,8 +55,8 @@ void CellList::init(const cpu::Frame& frame, double cutoff_skin)
     cutoff_skin_ = cutoff_skin;
     // Whole-cell Cartesian window; caller supplies explicit image rows.
     dd_ = nullptr;
-    for (int d = 0; d < 3; ++d)
-        bin_lo_[d] = 0;
+    for (int& d : bin_lo_)
+        d = 0;
     capacity_ = frame.capacity();
     compute_grid(frame);
     build_stencil();
@@ -73,8 +73,8 @@ void CellList::init_extended(const cpu::Frame& frame, double cutoff_skin, const 
     // plus a max(cutoff_skin, dd->ghost_shell_width) halo margin (extent +
     // integer bin offset derived from dd->sublo/subhi inside compute_grid).
     dd_ = dd;
-    for (int d = 0; d < 3; ++d)
-        bin_lo_[d] = 0;
+    for (int& d : bin_lo_)
+        d = 0;
     capacity_ = capacity;
     compute_grid(frame);
     build_stencil();
@@ -101,9 +101,11 @@ void CellList::compute_grid(const cpu::Frame& frame)
 {
     triclinic_ = !frame.box.is_orthorhombic();
     const auto bounds = frame.box.cartesian_bounds(Vec3{0, 0, 0}, Vec3{1, 1, 1});
-    Vec3 local_lo, local_hi;
+    Vec3 local_lo;
+    Vec3 local_hi;
     {
-        Vec3 lo, hi;
+        Vec3 lo;
+        Vec3 hi;
         for (int d = 0; d < 3; ++d)
         {
             const double reach = halo_pad_() / frame.box.face_height(d);
@@ -185,9 +187,13 @@ void CellList::compute_grid(const cpu::Frame& frame)
 bool CellList::grid_stale(const cpu::Frame& frame) const
 {
     for (int row = 0; row < 3; ++row)
+    {
         for (int col = 0; col < 3; ++col)
+        {
             if (frame.box.cell()(row, col) != box_at_last_build_(row, col))
                 return true;
+        }
+    }
     if (dd_ != nullptr)
     {
         for (int d = 0; d < 3; ++d)
@@ -327,7 +333,7 @@ void CellList::bin_atoms(const cpu::Frame& frame, int n_active)
     const double ly = bbox_extent_[1];
     const double lz = bbox_extent_[2];
     // Clear cell counts
-    std::fill(cell_count_.begin(), cell_count_.end(), 0);
+    std::ranges::fill(cell_count_, 0);
 
     // Hoisted once at the launch boundary — never resolve a span inside the
     // `#pragma omp parallel` region below (data race + the 13.7x rule).
@@ -510,7 +516,9 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
             int cj = ci + s.flat;
             if (!interior)
             {
-                const int cx = cx0 + s.di, cy = cy0 + s.dj, cz = cz0 + s.dk;
+                const int cx = cx0 + s.di;
+                const int cy = cy0 + s.dj;
+                const int cz = cz0 + s.dk;
                 if (cx < 0 || cx >= ncx_ || cy < 0 || cy >= ncy_ || cz < 0 || cz >= ncz_)
                     continue;
                 cj = (cx * ncy_ + cy) * ncz_ + cz;
@@ -549,7 +557,8 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
                 {
                     if (triclinic_)
                     {
-                        const TagInt itag = tag_ptr[i], jtag = tag_ptr[j];
+                        const TagInt itag = tag_ptr[i];
+                        const TagInt jtag = tag_ptr[j];
                         const bool odd = ((itag ^ jtag) & TagInt{1}) != 0;
                         if ((itag > jtag && !odd) || (itag < jtag && odd))
                             continue;
@@ -566,7 +575,9 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
                                     continue;
                             }
                             else if (x_ptr[j] < xi)
+                            {
                                 continue;
+                            }
                         }
                     }
                     else
@@ -675,7 +686,7 @@ void CellList::refresh_half(const cpu::Frame& frame, int n_active, PairList& res
             result.neighbors.resize(static_cast<std::size_t>(result.total_pairs));
         }
         const int offset = thread_offsets_[tid];
-        std::copy(my_neighbors.begin(), my_neighbors.end(), result.neighbors.begin() + offset);
+        std::ranges::copy(my_neighbors, result.neighbors.begin() + offset);
         for (int i = begin; i < end; ++i)
             result.firstneigh[i] += offset;
     }
@@ -696,8 +707,10 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
     const int n = (n_active < 0) ? frame.n_total() : n_active;
     const int centres = n_rows < 0 ? frame.nlocal() : n_rows;
     if (n_rows < -1 || centres > n)
+    {
         throw std::invalid_argument("CellList full-list centre count must be "
                                     "-1 or within active atoms");
+    }
     const double rc_sq = cutoff_skin_ * cutoff_skin_;
 
     // Hoisted ONCE at the launch boundary, dominating the `#pragma omp
@@ -769,7 +782,9 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
                 int cj = ci + s.flat;
                 if (!interior)
                 {
-                    const int cx = cx0 + s.di, cy = cy0 + s.dj, cz = cz0 + s.dk;
+                    const int cx = cx0 + s.di;
+                    const int cy = cy0 + s.dj;
+                    const int cz = cz0 + s.dk;
                     if (cx < 0 || cx >= ncx_ || cy < 0 || cy >= ncy_ || cz < 0 || cz >= ncz_)
                         continue;
                     cj = (cx * ncy_ + cy) * ncz_ + cz;
@@ -811,7 +826,7 @@ void CellList::refresh_full(const cpu::Frame& frame, int n_active, PairList& res
             result.neighbors.resize(static_cast<std::size_t>(result.total_pairs));
         }
         const int offset = thread_offsets_[tid];
-        std::copy(my_neighbors.begin(), my_neighbors.end(), result.neighbors.begin() + offset);
+        std::ranges::copy(my_neighbors, result.neighbors.begin() + offset);
         for (int i = begin; i < end; ++i)
             result.firstneigh[i] += offset;
     }
@@ -825,8 +840,10 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active, const PairList
     const int n = n_active < 0 ? frame.n_total() : n_active;
     const int owned = n_local < 0 ? frame.nlocal() : n_local;
     if (&full == &result || owned > n || full.inum < owned || full.n_rows < owned)
+    {
         throw std::invalid_argument("CellList half derivation requires a "
                                     "distinct full list covering owned rows");
+    }
     ensure_at_least(result.ilist, static_cast<std::size_t>(n));
     ensure_at_least(result.numneigh, static_cast<std::size_t>(n));
     ensure_at_least(result.firstneigh, static_cast<std::size_t>(n));
@@ -872,7 +889,9 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active, const PairList
                             continue;
                     }
                     else if (x[j] < x[i])
+                    {
                         continue;
+                    }
                 }
             }
             else
@@ -938,7 +957,7 @@ void CellList::derive_half(const cpu::Frame& frame, int n_active, const PairList
                 result.neighbors.resize(static_cast<std::size_t>(result.total_pairs));
             }
             const int offset = thread_offsets_[tid];
-            std::copy(neighbors.begin(), neighbors.end(), result.neighbors.begin() + offset);
+            std::ranges::copy(neighbors, result.neighbors.begin() + offset);
             for (int i = begin; i < end; ++i)
                 result.firstneigh[i] += offset;
         }

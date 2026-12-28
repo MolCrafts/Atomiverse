@@ -157,7 +157,7 @@ void bind_cuda_vib(nb::module_& m);
 /// @brief Register the vibrational-analysis surface on the `_atomiverse`
 ///        module.
 /// @param m The extension module under construction.
-void bind_vib(nb::module_& m)
+static void bind_vib(nb::module_& m)
 {
     bind_phonon(m);
     using cpu::vib::HessianResult;

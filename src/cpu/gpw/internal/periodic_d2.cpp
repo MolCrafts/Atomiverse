@@ -27,7 +27,8 @@ D2Geometry::D2Geometry(const Frame& frame, double cutoff_bohr, double epsilon)
     // Pad only the candidate search and bound the bin count in dilute cells.
     width = std::max(cutoff + 16 * epsilon * extent, extent / std::cbrt(8.0 * frame.nlocal()));
 
-    int bound[3], count = 1;
+    int bound[3];
+    int count = 1;
     for (int a = 0; a < 3; ++a)
     {
         const double m = std::ceil(cutoff / lengths[a]);
@@ -38,9 +39,13 @@ D2Geometry::D2Geometry(const Frame& frame, double cutoff_bohr, double epsilon)
     }
     shifts.reserve(count / 2 + 1);
     for (int x = 0; x <= bound[0]; ++x)
+    {
         for (int y = x ? -bound[1] : 0; y <= bound[1]; ++y)
+        {
             for (int z = x || y ? -bound[2] : 0; z <= bound[2]; ++z)
                 shifts.emplace_back(x * lengths[0], y * lengths[1], z * lengths[2]);
+        }
+    }
 }
 
 D2Images::D2Images(const Frame& frame, double cutoff)
@@ -50,7 +55,7 @@ D2Images::D2Images(const Frame& frame, double cutoff)
     const auto& [lengths, positions, shifts, reach] = geometry;
     // Central rows precede ghosts. Negative translations are obtained
     // by reversing the endpoints of a positive translation.
-    for (int s = 0; s < int(shifts.size()); ++s)
+    for (int s = 0; s < static_cast<int>(shifts.size()); ++s)
     {
         for (int j = 0; j < n; ++j)
         {
@@ -74,7 +79,7 @@ D2Images::D2Images(const Frame& frame, double cutoff)
     auto x = images.span(kAtom_x);
     auto y = images.span(kAtom_y);
     auto z = images.span(kAtom_z);
-    for (int k = 0; k < int(rows.size()); ++k)
+    for (int k = 0; k < static_cast<int>(rows.size()); ++k)
     {
         const auto [j, s] = rows[k];
         const auto p = positions[j] + shifts[s];
@@ -97,8 +102,8 @@ void validate_d2(const pw::internal::DispersionTerm& term)
             return std::isfinite(static_cast<AccReal>(x * units::kHartreePerBohrInEvPerAngstrom));
         });
     };
-    if (!finite_ev(term.energy_ha) || !std::all_of(term.virial_ha.begin(), term.virial_ha.end(), finite_ev) ||
-        !std::all_of(term.forces_ha_bohr.begin(), term.forces_ha_bohr.end(), finite_force))
+    if (!finite_ev(term.energy_ha) || !std::ranges::all_of(term.virial_ha, finite_ev) ||
+        !std::ranges::all_of(term.forces_ha_bohr, finite_force))
         throw std::runtime_error("GPW D2: nonfinite energy, force or virial");
 }
 
@@ -108,7 +113,7 @@ pw::internal::DispersionTerm periodic_d2(const Frame& frame, const ATV::pw::D2& 
     const pw::internal::D2Species tables(frame, model);
     pw::internal::DispersionTerm term;
     term.forces_ha_bohr.resize(n);
-    if (!model.scale || model.cutoff_bohr <= 0.001)
+    if ((model.scale == 0.0) || model.cutoff_bohr <= 0.001)
         return term;
 
     const D2Images images(frame, model.cutoff_bohr);
@@ -117,10 +122,12 @@ pw::internal::DispersionTerm periodic_d2(const Frame& frame, const ATV::pw::D2& 
     const auto& rows = images.rows;
     const auto& list = images.list;
     const double cutoff2 = model.cutoff_bohr * model.cutoff_bohr;
-    constexpr int row[] = {0, 1, 2, 0, 0, 1}, col[] = {0, 1, 2, 1, 2, 2};
+    constexpr int row[] = {0, 1, 2, 0, 0, 1};
+    constexpr int col[] = {0, 1, 2, 1, 2, 2};
     // Every atom of one species has the same self shell. Evaluate it
     // at one representative and multiply the energy and virial only.
-    std::vector<int> representative(tables.count), population(tables.count);
+    std::vector<int> representative(tables.count);
+    std::vector<int> population(tables.count);
     for (int i = 0; i < n; ++i)
     {
         representative[tables.species[i]] = i;
@@ -147,11 +154,13 @@ pw::internal::DispersionTerm periodic_d2(const Frame& frame, const ATV::pw::D2& 
             term.energy_ha += weight * kernel.energy;
             const auto f = d * (2.0 * weight * kernel.derivative);
             if (i != j)
+            {
                 for (int a = 0; a < 3; ++a)
                 {
                     force[a] += f[a];
                     term.forces_ha_bohr[j][a] -= f[a];
                 }
+            }
             for (int a = 0; a < 6; ++a)
                 term.virial_ha[a] -= f[row[a]] * d[col[a]];
         }

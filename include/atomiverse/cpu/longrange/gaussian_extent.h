@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 #include "atomiverse/core/precision.h"
@@ -45,8 +46,8 @@ inline AccReal erfc_inv(AccReal y)
     if (az <= static_cast<AccReal>(0.7))
     {
         // erf⁻¹ rational approx (Winitzki-like).
-        constexpr AccReal kPi = AccReal(3.14159265358979323846);
-        const AccReal a = static_cast<AccReal>(0.147);
+        constexpr auto kPi = std::numbers::pi;
+        const auto a = static_cast<AccReal>(0.147);
         const AccReal t =
             static_cast<AccReal>(2) / (kPi * a) + std::log(static_cast<AccReal>(1) - z * z) / static_cast<AccReal>(2);
         const AccReal u = std::log(static_cast<AccReal>(1) - z * z) / a;
@@ -55,7 +56,7 @@ inline AccReal erfc_inv(AccReal y)
     else
     {
         // Asymptotic: erfc(x) ~ exp(-x²)/(x√π) ⇒ x² ≈ -log(y · x · √π)
-        constexpr AccReal kPi = AccReal(3.14159265358979323846);
+        constexpr auto kPi = std::numbers::pi;
         AccReal yy = (y < static_cast<AccReal>(1)) ? y : (static_cast<AccReal>(2) - y);
         AccReal w = -std::log(yy);
         x = std::sqrt(w);
@@ -66,7 +67,7 @@ inline AccReal erfc_inv(AccReal y)
     }
 
     // Halley refinement on f(x) = erfc(x) - y.
-    constexpr AccReal kPi = AccReal(3.14159265358979323846);
+    constexpr auto kPi = std::numbers::pi;
     for (int it = 0; it < 6; ++it)
     {
         const AccReal err = std::erfc(x) - y;

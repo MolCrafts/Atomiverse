@@ -35,12 +35,16 @@ class Gfn1Predictor
             const int begin = sys.sh[sys.atom_sh0[a]].ao0;
             const int end = a + 1 == sys.n_at ? n : sys.sh[sys.atom_sh0[a + 1]].ao0;
             for (int j = begin; j < end; ++j)
+            {
                 for (int i = n - 1; i > last && i > j; --i)
+                {
                     if (std::abs(sys.S(i, j)) > 0.01)
                     {
                         last = i;
                         break;
                     }
+                }
+            }
             if (last < end)
                 cuts_.push_back(end);
         }
@@ -68,11 +72,14 @@ class Gfn1Predictor
     void density(const linalg::RealMatrix& overlap, linalg::RealMatrix& h, linalg::RealVector& energies,
                  Gfn1Filling& filling, linalg::RealMatrix& p, linalg::RealMatrix& scratch)
     {
-        const int n = static_cast<int>(energies.size()), type = 1;
-        const int lw = n * n, liw = static_cast<int>(work_.size());
+        const int n = static_cast<int>(energies.size());
+        const int type = 1;
+        const int lw = n * n;
+        const int liw = static_cast<int>(work_.size());
         for (std::size_t b = 1; b < cuts_.size(); ++b)
         {
-            const int first = cuts_[b - 1], m = cuts_[b] - first;
+            const int first = cuts_[b - 1];
+            const int m = cuts_[b] - first;
             for (int j = first; j < first + m; ++j)
                 std::copy_n(&overlap(first, j), m, &scratch(first, j));
             int info = 0;
@@ -82,10 +89,12 @@ class Gfn1Predictor
                 throw std::runtime_error("GFN1: predictor diagonalization failed");
         }
         for (double e : energies)
+        {
             if (!std::isfinite(e))
                 throw std::runtime_error("GFN1: nonfinite predictor spectrum");
+        }
         std::iota(order_.begin(), order_.end(), 0);
-        std::sort(order_.begin(), order_.end(), [&](int a, int b) { return energies[a] < energies[b]; });
+        std::ranges::sort(order_, [&](int a, int b) { return energies[a] < energies[b]; });
         for (int j = 0; j < n; ++j)
             sorted_[j] = energies[order_[j]];
         filling.fill(sorted_);
@@ -96,14 +105,19 @@ class Gfn1Predictor
         p.fill(0.);
         for (std::size_t b = 1; b < cuts_.size(); ++b)
         {
-            const int first = cuts_[b - 1], m = cuts_[b] - first;
+            const int first = cuts_[b - 1];
+            const int m = cuts_[b] - first;
             for (int j = first; j < first + m; ++j)
+            {
                 for (int i = first; i < first + m; ++i)
                     h(i, j) *= energies[j];
+            }
             linalg::internal::syrk_lower('N', m, m, 1., &h(first, first), n, 0., &p(first, first), n);
             for (int j = first; j < first + m; ++j)
+            {
                 for (int i = j + 1; i < first + m; ++i)
                     p(j, i) = p(i, j);
+            }
         }
     }
 

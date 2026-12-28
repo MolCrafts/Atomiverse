@@ -27,8 +27,10 @@ cpu::Frame silicon()
     Mat3 h;
     constexpr double columns[3][3] = {{.10, 2.70, 2.65}, {2.75, .05, 2.70}, {2.65, 2.75, .15}};
     for (int c = 0; c < 3; ++c)
+    {
         for (int r = 0; r < 3; ++r)
             h(r, c) = columns[c][r];
+    }
     frame.box.set_cell(h);
     constexpr double positions[2][3] = {{.2, .3, .4}, {1.57, 1.66, 1.75}};
     for (int i = 0; i < 2; ++i)
@@ -78,7 +80,7 @@ TEST(MinorityWeights, ObserveDistinguishesTinyTailsAndSignedCancellation)
 }
 TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
 {
-    const auto c = GetParam();
+    const auto& c = GetParam();
     const auto frame = silicon();
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::Si, "GTH-PBE-q4");
     cpu::pw::PW method{{potential}, 12, c.mesh, cpu::xc::XCType::LSDA};
@@ -112,7 +114,12 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     // These stale caches are audit sentinels, not initialized physical inputs.
     ws.rho_G_old.fill(Complex(.75, -.25));
     ws.V_eff_G.fill(Complex(1.25, -.5));
-    const auto rho = ws.rho_G, old = ws.rho_G_old, vh = ws.V_H_G, vxc = ws.V_xc_G, veff = ws.V_eff_G, coeff = ws.wfc;
+    const auto rho = ws.rho_G;
+    const auto old = ws.rho_G_old;
+    const auto vh = ws.V_H_G;
+    const auto vxc = ws.V_xc_G;
+    const auto veff = ws.V_eff_G;
+    const auto coeff = ws.wfc;
     const auto eigenvalues = ws.eigenvalues;
     const auto spin_rho = ws.rho_spin_G;
     const auto* binding = ws.gvec;
@@ -137,8 +144,10 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     EXPECT_EQ(state.reference_density_G, std::vector<Complex>(rho.begin(), rho.end()));
     ASSERT_EQ(state.reference_spin_density_G.size(), spin_rho.size());
     for (std::size_t spin = 0; spin < spin_rho.size(); ++spin)
+    {
         EXPECT_EQ(state.reference_spin_density_G[spin],
                   std::vector<Complex>(spin_rho[spin].begin(), spin_rho[spin].end()));
+    }
     EXPECT_EQ(ws.gvec, binding);
     EXPECT_EQ(ws.fft.get(), fft);
     EXPECT_EQ(ws.n_g, ng);
@@ -161,7 +170,9 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
     if (c.style)
         EXPECT_EQ(state.minority.empty(), empty_fixed);
     std::array<double, 2> electrons{};
-    double number = 0, magnetization = 0, min_f = 0;
+    double number = 0;
+    double magnetization = 0;
+    double min_f = 0;
     for (const auto& block : state.local_blocks)
     {
         ASSERT_GE(block.ik, 0);
@@ -188,9 +199,10 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
         ASSERT_EQ(block.coefficients.dimension(), 2);
         EXPECT_EQ(block.coefficients.shape(0), block.occupations.size());
         EXPECT_EQ(block.coefficients.shape(1), problem.mesh.gv_k[block.ik].g.size());
-        EXPECT_TRUE(std::is_sorted(block.epsilon_ha.begin(), block.epsilon_ha.end()));
+        EXPECT_TRUE(std::ranges::is_sorted(block.epsilon_ha));
         double orthogonality_error = 0;
         for (std::size_t a = 0; a < block.occupations.size(); ++a)
+        {
             for (std::size_t b = 0; b < block.occupations.size(); ++b)
             {
                 Complex overlap{};
@@ -198,6 +210,7 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
                     overlap += std::conj(block.coefficients(a, g)) * block.coefficients(b, g);
                 orthogonality_error = std::max(orthogonality_error, std::abs(overlap - (a == b ? 1. : 0.)));
             }
+        }
         EXPECT_LT(orthogonality_error, 1e-10);
         if (c.style == 1 && c.smearing == electronic::Smearing::fermi_dirac)
         {
@@ -223,8 +236,10 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
             min_f = std::min(min_f, f);
         }
         if (c.smearing == electronic::Smearing::none)
+        {
             for (std::size_t b = 0; b < block.occupations.size(); ++b)
                 EXPECT_DOUBLE_EQ(block.occupations[b], b < std::size_t(c.style == 2 ? 8 : 4) ? (c.style ? 1 : 2) : 0);
+        }
     }
     EXPECT_NEAR(number, 8, 1e-7);
     EXPECT_NEAR(state.auxiliary_electron_count, number, 1e-10);
@@ -241,12 +256,16 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
         EXPECT_NEAR(density_magnetization, magnetization, 1e-7);
         EXPECT_NEAR(density_magnetization, state.auxiliary_magnetization, 1e-7);
         if (c.smearing != electronic::Smearing::none)
+        {
             EXPECT_GT(std::abs(density_magnetization), 1e-4)
                 << "Shared mu must allow M to change from the fixed-filling "
                    "seed";
+        }
         if (empty_fixed)
+        {
             for (auto value : state.orbital_spin_density_G[1])
                 EXPECT_EQ(value, Complex{});
+        }
     }
     else
     {
@@ -273,8 +292,10 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
                 const auto& expected = seeds[block.spin * nk + block.ik];
                 EXPECT_EQ(block.coefficients.shape(), expected.shape());
                 for (int b = 0; b < 10; ++b)
+                {
                     EXPECT_NEAR(block.occupations[b], state.local_blocks[block.spin * nk + block.ik].occupations[b],
                                 1e-9);
+                }
             }
             seeds.back() = ws.wfc;
             EXPECT_THROW(solve(), std::invalid_argument);
@@ -283,10 +304,14 @@ TEST_P(PwFinalState, ExtractFinalBandsPreservesReferenceAndFillsOneFrozenSweep)
         }
         EXPECT_LT(min_f, -1e-8); // Detect forbidden positive-only filling.
         if (c.style == 2)
+        {
             EXPECT_GT(state.auxiliary_entropy, 0);
+        }
         else
+        {
             EXPECT_LT(state.auxiliary_entropy,
                       0); // Signed generalized entropy.
+        }
     }
     else if (c.smearing == electronic::Smearing::none)
     {
@@ -303,7 +328,9 @@ std::vector<Case> cases()
     std::vector<Case> result;
     const char* names[] = {"Fixed", "FD", "MP", "Gaussian"};
     for (int mesh : {1, 2})
+    {
         for (int style = 0; style < 3; ++style)
+        {
             for (auto smearing : {electronic::Smearing::none, electronic::Smearing::fermi_dirac,
                                   electronic::Smearing::gaussian, electronic::Smearing::methfessel_paxton})
             {
@@ -321,6 +348,8 @@ std::vector<Case> cases()
                     result.push_back(std::move(padded));
                 }
             }
+        }
+    }
     return result;
 }
 INSTANTIATE_TEST_SUITE_P(FrozenInput, PwFinalState, ::testing::ValuesIn(cases()),

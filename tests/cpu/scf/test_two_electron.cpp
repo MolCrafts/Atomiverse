@@ -18,6 +18,7 @@
 
 #ifdef ATV_HAS_HF
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <gtest/gtest.h>
@@ -81,11 +82,19 @@ xt::xtensor<double, 4> reference_eri(const cpu::scf::internal::IntegralWorkspace
     xt::xtensor<double, 4> ref = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n),
                                                     static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
+                {
                     ref(i, j, k, l) =
                         cpu::scf::native::eri(pack.shells[i], pack.shells[j], pack.shells[k], pack.shells[l]);
+                }
+            }
+        }
+    }
     return ref;
 }
 
@@ -95,14 +104,19 @@ double max_abs_diff(const xt::xtensor<double, 4>& a, const xt::xtensor<double, 4
     const int n = static_cast<int>(a.shape(0));
     double m = 0.0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     const double d = std::abs(a(i, j, k, l) - b(i, j, k, l));
-                    if (d > m)
-                        m = d;
+                    m = std::max(d, m);
                 }
+            }
+        }
+    }
     return m;
 }
 
@@ -172,7 +186,10 @@ TEST(TwoElectron, EriDenseHasEightFoldSymmetry)
     };
     for (const auto& t : tuples)
     {
-        const int i = t[0], j = t[1], k = t[2], l = t[3];
+        const int i = t[0];
+        const int j = t[1];
+        const int k = t[2];
+        const int l = t[3];
         const double v = E(i, j, k, l);
         // (ij|kl) == (kl|ij)
         EXPECT_NEAR(E(k, l, i, j), v, kEriEquivTol) << "(kl|ij) != (ij|kl) at " << i << j << k << l;

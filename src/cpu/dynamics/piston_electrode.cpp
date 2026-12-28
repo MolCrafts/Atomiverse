@@ -46,10 +46,12 @@ void PistonElectrode::snapshot_xy_offsets_(const cpu::Frame& f)
     const auto mass = f.span(kAtom_mass);
 
     double M = 0.0;
-    double cx = 0.0, cy = 0.0, cz = 0.0;
+    double cx = 0.0;
+    double cy = 0.0;
+    double cz = 0.0;
     for (int i : rows_)
     {
-        const double m = static_cast<double>(mass[i]);
+        const auto m = static_cast<double>(mass[i]);
         M += m;
         cx += m * static_cast<double>(x[i]);
         cy += m * static_cast<double>(y[i]);
@@ -95,7 +97,7 @@ void PistonElectrode::apply_forces_(cpu::Frame& f)
     double pz = 0.0;
     for (int i : rows_)
     {
-        const double m = static_cast<double>(mass[i]);
+        const auto m = static_cast<double>(mass[i]);
         M += m;
         F_atoms += static_cast<double>(fz[i]);
         cz += m * static_cast<double>(z[i]);
@@ -138,7 +140,7 @@ void PistonElectrode::apply_forces_(cpu::Frame& f)
 
     for (int i : rows_)
     {
-        const double m = static_cast<double>(mass[i]);
+        const auto m = static_cast<double>(mass[i]);
         const double fi = last_F_net_ * (m / M);
         fx[i] = static_cast<AccReal>(0);
         fy[i] = static_cast<AccReal>(0);
@@ -163,10 +165,11 @@ void PistonElectrode::enforce_rigid_(cpu::Frame& f, bool update_positions)
     double M = 0.0;
     double cz = 0.0;
     double pz = 0.0;
-    double cx = 0.0, cy = 0.0;
+    double cx = 0.0;
+    double cy = 0.0;
     for (int i : rows_)
     {
-        const double m = static_cast<double>(mass[i]);
+        const auto m = static_cast<double>(mass[i]);
         M += m;
         cz += m * static_cast<double>(z[i]);
         pz += m * static_cast<double>(vz[i]);

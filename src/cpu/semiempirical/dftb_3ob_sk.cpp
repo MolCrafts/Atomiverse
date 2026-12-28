@@ -71,8 +71,10 @@ double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b)
     const int n = static_cast<int>(a.shape(0));
     double t = 0;
     for (int mu = 0; mu < n; ++mu)
+    {
         for (int nu = 0; nu < n; ++nu)
             t += a(mu, nu) * b(mu, nu);
+    }
     return t;
 }
 
@@ -80,17 +82,21 @@ double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b)
 
 const Dftb3obElement& element_3ob(int z)
 {
-    for (std::size_t i = 0; i < kDftb3obNElements; ++i)
-        if (kDftb3obElements[i].z == z)
-            return kDftb3obElements[i];
+    for (const auto& kDftb3obElement : kDftb3obElements)
+    {
+        if (kDftb3obElement.z == z)
+            return kDftb3obElement;
+    }
     throw std::runtime_error("ThreeOb: unsupported element Z=" + std::to_string(z) + " (H/C/N/O only)");
 }
 
 const Dftb3obPair& pair_3ob(int za, int zb)
 {
-    for (std::size_t i = 0; i < kDftb3obNPairs; ++i)
-        if (kDftb3obPairs[i].z_a == za && kDftb3obPairs[i].z_b == zb)
-            return kDftb3obPairs[i];
+    for (const auto& kDftb3obPair : kDftb3obPairs)
+    {
+        if (kDftb3obPair.z_a == za && kDftb3obPair.z_b == zb)
+            return kDftb3obPair;
+    }
     throw std::runtime_error("ThreeOb: no SK table for pair Z=" + std::to_string(za) + "-" + std::to_string(zb));
 }
 
@@ -110,20 +116,25 @@ static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double*
         for (int i = 0; i < 8; ++i)
         {
             // Product rule without division by x-j, including exact knots.
-            double w = 1, dw = 0;
+            double w = 1;
+            double dw = 0;
             for (int j = 0; j < 8; ++j)
+            {
                 if (i != j)
                 {
                     dw = (dw * (x - j) + w) / (i - j);
                     w *= (x - j) / (i - j);
                 }
+            }
             const auto& t = p.sk[last - 8 + i];
             const double v[] = {t.h_ss, t.h_sp, t.h_pps, t.h_ppp, t.s_ss, t.s_sp, t.s_pps, t.s_ppp};
             for (int k = 0; k < 8; ++k)
                 y[k] += w * v[k];
             if (slope)
+            {
                 for (int k = 0; k < 8; ++k)
                     slope[k] += dw * v[k] / p.grid;
+            }
         }
     };
     if (r < end)
@@ -134,14 +145,17 @@ static void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double*
     // Quintic continuation to zero over the last Bohr, matching value,
     // slope and curvature at the final grid point.
     constexpr double h = 1e-5;
-    double l[8]{}, m[8]{}, u[8]{};
+    double l[8]{};
+    double m[8]{};
+    double u[8]{};
     sample(end - h, l);
     sample(end, m);
     sample(end + h, u);
     const double x = end + 1 - r;
     for (int k = 0; k < 8; ++k)
     {
-        const double d = (l[k] - u[k]) / (2 * h), dd = (l[k] + u[k] - 2 * m[k]) / (h * h);
+        const double d = (l[k] - u[k]) / (2 * h);
+        const double dd = (l[k] + u[k] - 2 * m[k]) / (h * h);
         const double a = 10 * m[k] - 4 * d + 0.5 * dd;
         const double b = -15 * m[k] + 7 * d - dd;
         const double c = 6 * m[k] - 3 * d + 0.5 * dd;
@@ -181,7 +195,7 @@ double rep_3ob(const Dftb3obPair& p, double r_bohr)
 }
 
 /// dE_rep/dR [Ha/Bohr] of the 3ob repulsive (exp + spline).
-double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
+static double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
 {
     if (r_bohr >= p.rep_cutoff)
         return 0.0;
@@ -224,10 +238,17 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int z
     const Dftb3obPair& p_ab = pair_3ob(za, zb);
     double ch[8];
     interp_3ob_sk(p_ab, r, ch);
-    double Hss = ch[0], Hsp = ch[1], Hpps = ch[2], Hppp = ch[3];
-    double Sss = ch[4], Ssp = ch[5], Spps = ch[6], Sppp = ch[7];
+    double Hss = ch[0];
+    double Hsp = ch[1];
+    double Hpps = ch[2];
+    double Hppp = ch[3];
+    double Sss = ch[4];
+    double Ssp = ch[5];
+    double Spps = ch[6];
+    double Sppp = ch[7];
     // A_p-B_s uses B_s-A_p with the bond direction reversed.
-    double Hps = Hsp, Sps = Ssp;
+    double Hps = Hsp;
+    double Sps = Ssp;
     if (ea.n_ao == 4 && za != zb)
     {
         const Dftb3obPair& p_ba = pair_3ob(zb, za);
@@ -283,19 +304,33 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
     const double dir[3] = {dx * inv_r, dy * inv_r, dz * inv_r};
 
     const Dftb3obPair& p_ab = pair_3ob(za, zb);
-    double ch[8], dch[8];
+    double ch[8];
+    double dch[8];
     interp_3ob_sk(p_ab, r, ch, dch);
-    double Hsp = ch[1], Hpps = ch[2], Hppp = ch[3];
-    double Ssp = ch[5], Spps = ch[6], Sppp = ch[7];
-    double dHss = dch[0], dHsp = dch[1], dHpps = dch[2], dHppp = dch[3];
-    double dSss = dch[4], dSsp = dch[5], dSpps = dch[6], dSppp = dch[7];
+    double Hsp = ch[1];
+    double Hpps = ch[2];
+    double Hppp = ch[3];
+    double Ssp = ch[5];
+    double Spps = ch[6];
+    double Sppp = ch[7];
+    double dHss = dch[0];
+    double dHsp = dch[1];
+    double dHpps = dch[2];
+    double dHppp = dch[3];
+    double dSss = dch[4];
+    double dSsp = dch[5];
+    double dSpps = dch[6];
+    double dSppp = dch[7];
     // A_p-B_s uses B_s-A_p with the bond direction reversed.
-    double Hps = Hsp, Sps = Ssp;
-    double dHps = dHsp, dSps = dSsp;
+    double Hps = Hsp;
+    double Sps = Ssp;
+    double dHps = dHsp;
+    double dSps = dSsp;
     if (ea.n_ao == 4 && za != zb)
     {
         const Dftb3obPair& p_ba = pair_3ob(zb, za);
-        double rev[8], drev[8];
+        double rev[8];
+        double drev[8];
         interp_3ob_sk(p_ba, r, rev, drev);
         Hps = rev[1];
         Sps = rev[5];
@@ -426,6 +461,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
                 {
                     double acc = 0;
                     for (int i = 0; i < na; ++i)
+                    {
                         for (int j = 0; j < nb; ++j)
                         {
                             const double p = P(ia + i, ib + j);
@@ -434,6 +470,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
                             const double ds = dS[k](i, j);
                             acc += p * (dh + shift * ds) - w * ds;
                         }
+                    }
                     dE_dbond[k] += 2.0 * acc;
                 }
             }
@@ -488,7 +525,9 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, int n_ao, int n_occ
         {
             for (int b = a + 1; b < n_at; ++b)
             {
-                double dx, dy, dz;
+                double dx;
+                double dy;
+                double dz;
                 const double r = dist(a, b, dx, dy, dz);
                 if (r >= 1e-12)
                     bond(b, dx, dy, dz, r);

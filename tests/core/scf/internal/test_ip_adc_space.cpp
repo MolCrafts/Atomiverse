@@ -19,7 +19,9 @@ TEST(IpAdcSpace, IndexRoundTripsBothHoleOrdersAndFullSpace)
         IpAdcSpace space(3, 2, c);
         int row = c;
         for (int a = 0; a < 2; ++a)
+        {
             for (int j = 0; j < 3; ++j)
+            {
                 for (int k = 0; k < 3; ++k)
                 {
                     if (j >= c && k >= c)
@@ -30,6 +32,8 @@ TEST(IpAdcSpace, IndexRoundTripsBothHoleOrdersAndFullSpace)
                     EXPECT_EQ(d.j, k);
                     EXPECT_EQ(d.k, j);
                 }
+            }
+        }
         EXPECT_EQ(row, space.dimension());
     }
 }

@@ -328,10 +328,12 @@ TEST(Evaluate, RunPreservesMolpyRowsAcrossSpatialSort)
     units.dtype = molrs::MetaType::String;
     units.string_value = "real";
     molrs::frame_set_meta(*frame, std::move(units));
-    const double box[]{30, 0, 0, 0, 30, 0, 0, 0, 30}, origin[3]{};
+    const double box[]{30, 0, 0, 0, 30, 0, 0, 0, 30};
+    const double origin[3]{};
     const bool periodic[]{true, true, true};
     molrs::frame_set_box(*frame, {box, 9}, {origin, 3}, {periodic, 3});
-    const double xyz[]{24, 2, 6}, q[]{0.1, -0.2, 0.3};
+    const double xyz[]{24, 2, 6};
+    const double q[]{0.1, -0.2, 0.3};
     const std::int32_t tags[]{17, 91, 4};
     const std::uint64_t types[]{1, 0, 1};
     for (const auto* axis : {"x", "y", "z"})

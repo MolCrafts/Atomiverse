@@ -9,7 +9,8 @@ TEST(MeanFieldEnergy, MeanFieldEnergyAtDensityRetainsSmallRestrictedKsTerms)
 {
     // The middle diagonal survives cancellation across blocks and the tail.
     RealMatrix P = xt::zeros<double>({9, 9});
-    RealMatrix H = P, J = P;
+    RealMatrix H = P;
+    RealMatrix J = P;
     P(0, 0) = P(4, 4) = P(8, 8) = 2;
     H(0, 0) = J(0, 0) = 0x1p54;
     H(4, 4) = 1;

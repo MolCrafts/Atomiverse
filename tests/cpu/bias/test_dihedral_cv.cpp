@@ -74,7 +74,9 @@ TEST(DihedralCV, EvaluateReturnsPiForPlanarTrans)
 TEST(DihedralCV, EvaluateDistinguishesAdjacentSidesOfTiltedTrans)
 {
     auto f = planar_dihedral(-1, 1);
-    auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    auto x = f.span(kAtom_x);
+    auto y = f.span(kAtom_y);
+    auto z = f.span(kAtom_z);
     x[0] = 1.125 + 10 * 0x1p-30;
     y[0] = 0.5;
     z[0] = 1.25;

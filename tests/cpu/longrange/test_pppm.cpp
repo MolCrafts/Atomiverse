@@ -86,8 +86,10 @@ void check_stencil_against_lammps(const double* cell, int order, double spacing,
     cpu::Frame f(kStencilAtoms);
     Mat3 h;
     for (int r = 0; r < 3; ++r)
+    {
         for (int c = 0; c < 3; ++c)
             h(r, c) = cell[3 * r + c];
+    }
     f.box = cpu::Box(h);
     const ColKey<StorageReal>* axis[3] = {&kAtom_x, &kAtom_y, &kAtom_z};
     double qsq = 0.0;
@@ -125,17 +127,21 @@ void check_stencil_against_lammps(const double* cell, int order, double spacing,
 
     namespace ref = ATV::test::lammps_pppm;
     const ref::Result lammps = ref::solve(cell, frac, q, K, kAlpha, order);
-    double fmax = 0.0, dfmax = 0.0;
+    double fmax = 0.0;
+    double dfmax = 0.0;
     for (int i = 0; i < kStencilAtoms; ++i)
+    {
         for (int r = 0; r < 3; ++r)
         {
             const AccReal* fr[3] = {f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)};
             fmax = std::max(fmax, std::abs(lammps.force[3 * i + r]));
             dfmax = std::max(dfmax, std::abs(fr[r][i] - lammps.force[3 * i + r]));
         }
+    }
     EXPECT_NEAR(e_atv, lammps.energy, 1e-12 * std::abs(lammps.energy));
     EXPECT_LT(dfmax, 1e-11 * fmax);
-    double wmax = 0.0, dwmax = 0.0;
+    double wmax = 0.0;
+    double dwmax = 0.0;
     for (int c = 0; c < 6; ++c)
     {
         wmax = std::max(wmax, std::abs(lammps.virial[c]));
@@ -150,9 +156,13 @@ void check_stencil_against_lammps(const double* cell, int order, double spacing,
     const ref::Result one_sided = ref::solve(cell, frac, q, K, kAlpha, order, 0.5 * order);
     const double de = std::abs(one_sided.energy - lammps.energy) / std::abs(lammps.energy);
     if (order % 2)
+    {
         EXPECT_GT(de, 1e-6);
+    }
     else
+    {
         EXPECT_LT(de, 1e-12);
+    }
 }
 
 #ifdef ATV_HAS_MPI

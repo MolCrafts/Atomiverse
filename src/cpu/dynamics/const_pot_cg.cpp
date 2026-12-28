@@ -10,7 +10,9 @@
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -20,12 +22,14 @@ namespace ATV::cpu::md
 namespace
 {
 
-constexpr double kSqrt2 = 1.41421356237309504880;
+constexpr double kSqrt2 = std::numbers::sqrt2;
 constexpr double kSqrt2OverPi = 0.79788456080286535588; // sqrt(2/π)
 
 double min_image_r(const cpu::Box& box, double dx, double dy, double dz)
 {
-    double rx = dx, ry = dy, rz = dz;
+    double rx = dx;
+    double ry = dy;
+    double rz = dz;
     box.min_image(rx, ry, rz);
     return std::sqrt(rx * rx + ry * ry + rz * rz);
 }
@@ -56,8 +60,10 @@ void ConstPotCG::build(const BuildContext& ctx)
     potential_units_ = ctx.runtime.units.electric_potential;
     field_units_ = ctx.runtime.units.electric_field;
     if (groups_.empty())
+    {
         throw std::runtime_error("ConstPotCG: add at least one electrode via "
                                  "add_electrode(type, Psi)");
+    }
     collect_electrodes_(ctx.frame);
     if (elec_atoms_.empty())
         throw std::runtime_error("ConstPotCG: no atoms match registered electrode types");
@@ -167,7 +173,7 @@ void ConstPotCG::build_matrix_(const cpu::Frame& frame)
     const double Ly = box.length(1);
     const int R = xy_image_range < 0 ? 0 : xy_image_range;
 
-    std::fill(A_.begin(), A_.end(), 0.0);
+    std::ranges::fill(A_, 0.0);
     for (int a = 0; a < m; ++a)
     {
         const int ia = elec_atoms_[static_cast<std::size_t>(a)];
@@ -241,7 +247,7 @@ void ConstPotCG::build_rhs_(const cpu::Frame& frame)
     for (int ia : elec_atoms_)
         is_elec[static_cast<std::size_t>(ia)] = 1;
 
-    std::fill(b_.begin(), b_.end(), 0.0);
+    std::ranges::fill(b_, 0.0);
     for (int a = 0; a < m; ++a)
     {
         const int ia = elec_atoms_[static_cast<std::size_t>(a)];
@@ -250,7 +256,7 @@ void ConstPotCG::build_rhs_(const cpu::Frame& frame)
         {
             if (is_elec[static_cast<std::size_t>(j)])
                 continue;
-            const double qj = static_cast<double>(q[j]);
+            const auto qj = static_cast<double>(q[j]);
             if (qj == 0.0)
                 continue;
             for (int nx = -R; nx <= R; ++nx)

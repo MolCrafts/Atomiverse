@@ -12,8 +12,10 @@ inline void validate_search(const auto& d)
 {
     const double values[] = {d.delta, d.dR, d.rot_tol, d.f_tol};
     for (double value : values)
+    {
         if (!(value > 0) || !std::isfinite(value))
             throw std::invalid_argument("Dimer: steps and tolerances must be positive and finite");
+    }
     if (d.max_rotations < 1)
         throw std::invalid_argument("Dimer: max_rotations must be ≥ 1");
 }

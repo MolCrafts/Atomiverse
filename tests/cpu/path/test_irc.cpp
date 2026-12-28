@@ -71,7 +71,8 @@ double path_error(double step, int steps)
     irc.run(two_masses(), mode);
     cpu::Frame f;
     irc.forward_image(0, f);
-    const double a = f.span(kAtom_x)[0], b = f.span(kAtom_x)[1];
+    const double a = f.span(kAtom_x)[0];
+    const double b = f.span(kAtom_x)[1];
     double worst = 0;
     for (int i = 1; i <= steps; ++i)
     {
@@ -86,7 +87,8 @@ double path_error(double step, int steps)
 
 TEST(Irc, RunFollowsMassWeightedDescentOfAllAtomsToSecondOrder)
 {
-    const double coarse = path_error(.05, 40), fine = path_error(.025, 80);
+    const double coarse = path_error(.05, 40);
+    const double fine = path_error(.025, 80);
     // x1 falls from 0.084 to about 0.035 on this path.
     EXPECT_LT(coarse, 1e-4);
     EXPECT_GT(coarse / fine, 3);
@@ -137,7 +139,8 @@ TEST(Irc, ForwardCoordinatesMeasurePathLengthFromSaddle)
 
 TEST(Irc, RunTakesImaginaryModeOfHessianResult)
 {
-    Irc given(.05, 5, 1e-3, .5), found(.05, 5, 1e-3, .5);
+    Irc given(.05, 5, 1e-3, .5);
+    Irc found(.05, 5, 1e-3, .5);
     given.set_evaluator(coupled_masses());
     found.set_evaluator(coupled_masses());
     given.run(two_masses(), std::array{1., 0., 0., 0., 0., 0.});
@@ -177,7 +180,8 @@ TEST(Irc, RunShortensStepPastMinimumWithoutRecordingIt)
     // A well of depth 1/2 at |x| = 1 and a cusp at the saddle.
     Irc irc(1, 40, 1e-6, .375);
     irc.set_evaluator(FrameFunction{[](cpu::Frame& f) {
-        const double x = f.span(kAtom_x)[0], d = std::abs(x) - 1;
+        const double x = f.span(kAtom_x)[0];
+        const double d = std::abs(x) - 1;
         f.meta.get(kEnergy) = .5 * d * d;
         f.span(kAtom_fx)[0] = x < 0 ? d : -d;
     }});
@@ -236,7 +240,8 @@ TEST(Irc, RunRetainsBothHistoriesAfterSecondBranchFails)
         f.span(kAtom_fx)[0] = 2 * x;
     }});
     irc.run(particle(), along_x);
-    const auto forward = irc.forward_energies(), backward = irc.backward_energies();
+    const auto forward = irc.forward_energies();
+    const auto backward = irc.backward_energies();
     fail = true;
     EXPECT_THROW(irc.run(particle(), along_x), std::runtime_error);
     EXPECT_EQ(irc.forward_energies(), forward);

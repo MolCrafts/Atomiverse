@@ -27,14 +27,18 @@ cpu::Frame molecule(const Positions& x, bool exchange)
 
 double energy(const Positions& x, const ImproperClass2Coeff& c, bool exchange)
 {
-    const auto a = x[exchange ? 3 : 0] - x[1], b = x[2] - x[1], d = x[exchange ? 0 : 3] - x[1];
+    const auto a = x[exchange ? 3 : 0] - x[1];
+    const auto b = x[2] - x[1];
+    const auto d = x[exchange ? 0 : 3] - x[1];
     // Independent angles from normal and in-plane components of the leg.
     auto signed_angle = [](const Vec3& leg, const Vec3& normal) {
         return std::atan2(leg.dot(normal), leg.cross(normal).norm());
     };
     const double chi = (signed_angle(a, b.cross(d)) + signed_angle(b, d.cross(a)) + signed_angle(d, a.cross(b))) / 3;
     auto angle = [](const Vec3& u, const Vec3& v) { return std::atan2(u.cross(v).norm(), u.dot(v)); };
-    const double abc = angle(a, b) - c.aa_theta1, abd = angle(a, d) - c.aa_theta2, cbd = angle(b, d) - c.aa_theta3;
+    const double abc = angle(a, b) - c.aa_theta1;
+    const double abd = angle(a, d) - c.aa_theta2;
+    const double cbd = angle(b, d) - c.aa_theta3;
     return c.k * std::pow(chi - c.chi0, 2) + c.aa_k1 * abc * cbd + c.aa_k2 * abc * abd + c.aa_k3 * abd * cbd;
 }
 

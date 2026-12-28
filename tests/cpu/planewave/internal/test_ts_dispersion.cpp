@@ -87,10 +87,14 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap)
     // has unit density out to its cutoff: count every image of both sites.
     const double cutoff = TsRadial(*setup.ions.species[0]).cutoff;
     const Mat3 cell = h * cpu::pw::rounded_units::angstrom_to_bohr;
-    double moment[2] = {}, images_in_reach = 0;
+    double moment[2] = {};
+    double images_in_reach = 0;
     for (int a = 0; a < 2; ++a)
+    {
         for (int x = -3; x <= 3; ++x)
+        {
             for (int y = -3; y <= 3; ++y)
+            {
                 for (int z = -3; z <= 3; ++z)
                 {
                     const double r =
@@ -103,6 +107,9 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap)
                         ++images_in_reach;
                     }
                 }
+            }
+        }
+    }
     for (int a = 0; a < 2; ++a)
         EXPECT_NEAR(result.ts_volumes[a], moment[a] / images_in_reach, 1e-11);
     EXPECT_LT(result.ts_energy_ha, 0);
@@ -160,23 +167,30 @@ Crystal crystal(int copies, int grid, double strain = 0)
     PWSetup setup;
     setup.ions.species.push_back(nc);
     for (int x = 0; x < copies; ++x)
+    {
         for (int y = 0; y < copies; ++y)
+        {
             for (int z = 0; z < copies; ++z)
+            {
                 for (const auto& site : basis)
                 {
                     setup.ions.positions.push_back(
                         h * (site + Vec3{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)}));
                     setup.ions.atom_species.push_back(0);
                 }
+            }
+        }
+    }
     cpu::Frame frame(static_cast<int>(setup.ions.positions.size()));
     frame.box.set_cell(h * (copies / bohr));
     const int n = grid * copies;
     setup.gv0.nx = setup.gv0.ny = setup.gv0.nz = n;
     setup.ions.vol_bohr = frame.box.volume() * bohr * bohr * bohr;
     std::vector<AccReal> density(n * n * n);
-    for (int g = 0; g < int(density.size()); ++g)
+    for (int g = 0; g < static_cast<int>(density.size()); ++g)
     {
-        const double x = double(g % n) / grid, y = double(g / n % n) / grid;
+        const double x = double(g % n) / grid;
+        const double y = double(g / n % n) / grid;
         density[g] =
             0.01 / (1 + strain) *
             (1.5 + std::cos(2 * std::numbers::pi * (x - 0.2)) + 0.3 * std::sin(2 * std::numbers::pi * (y + x)));
@@ -190,7 +204,8 @@ Crystal crystal(int copies, int grid, double strain = 0)
 
 TEST(TsDispersion, EnergyOfASmallCellEqualsThatOfItsSupercell)
 {
-    const auto one = crystal(1, 8), eight = crystal(2, 8);
+    const auto one = crystal(1, 8);
+    const auto eight = crystal(2, 8);
     EXPECT_NEAR(eight.energy, 8 * one.energy, 1e-5 * std::abs(one.energy) * 8);
     for (int k = 0; k < 3; ++k)
         EXPECT_NEAR(eight.forces[0][k], one.forces[0][k], 1e-5 * std::abs(one.energy));

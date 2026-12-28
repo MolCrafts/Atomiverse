@@ -20,12 +20,14 @@ void CpmdConserved::launch(const cpu::LaunchContext& ctx)
     for (const auto& key : {kEnergyElectronKinetic.key, kEnergyElectronThermostat.key})
     {
         if (!f.meta.contains(key))
+        {
             throw std::runtime_error("CpmdConserved: frame.meta has no '" + std::string(key) +
                                      "' — no CPMD-enabled evaluator ran this step (a GPW "
                                      "evaluator with cpmd=true publishes both electronic energy "
                                      "keys on every launch). Refusing to substitute 0: a CPMD "
                                      "conserved energy missing a fictitious-electron term looks "
                                      "conserved only because the drifting term was dropped.");
+        }
     }
 
     // E_cons = E_KS + T_nuclear + T_e + E_therm^e  [eV]. Replaced, not

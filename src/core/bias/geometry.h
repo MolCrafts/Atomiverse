@@ -23,12 +23,16 @@ struct Geometry
     // absolute terms to limit cancellation near planar torsions.
     ATV_CV_HD void virial(int count, double scale, double* v) const
     {
-        double transpose[3]{}, upper_norm[3]{}, lower_norm[3]{};
+        double transpose[3]{};
+        double upper_norm[3]{};
+        double lower_norm[3]{};
         for (int i = 0; i < count; ++i)
         {
             const auto* r = offset[i];
             const auto* g = gradient[i];
-            const double x = scale * g[0], y = scale * g[1], z = scale * g[2];
+            const double x = scale * g[0];
+            const double y = scale * g[1];
+            const double z = scale * g[2];
             v[0] += r[0] * x;
             v[1] += r[1] * y;
             v[2] += r[2] * z;
@@ -43,8 +47,10 @@ struct Geometry
             }
         }
         for (int j = 0; j < 3; ++j)
+        {
             if (lower_norm[j] < upper_norm[j])
                 v[3 + j] = transpose[j];
+        }
     }
 };
 
@@ -83,8 +89,10 @@ ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image, bool der
         const double last[] = {t.b3x, t.b3y, t.b3z};
         const double n1[] = {t.n1x, t.n1y, t.n1z};
         const double n2[] = {t.n2x, t.n2y, t.n2z};
-        const double l2 = dot(middle, middle), l = sqrt(l2);
-        const double p = dot(first, middle) / l2, q = dot(last, middle) / l2;
+        const double l2 = dot(middle, middle);
+        const double l = sqrt(l2);
+        const double p = dot(first, middle) / l2;
+        const double q = dot(last, middle) / l2;
         // Differentiate the signed angle directly, even at sin(phi)=0.
         for (int d = 0; d < 3; ++d)
         {
@@ -110,11 +118,13 @@ ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image, bool der
         {
             out.value = ra;
             if (derivatives)
+            {
                 for (int d = 0; d < 3; ++d)
                 {
                     g[0][d] = a[d] / ra;
                     g[1][d] = -g[0][d];
                 }
+            }
         }
         else
         {
@@ -138,7 +148,8 @@ ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image, bool der
                 // (a × n)/|a|² and (n × b)/|b|².
                 dihedral_geom::cross(a[0], a[1], a[2], n[0], n[1], n[2], g[0][0], g[0][1], g[0][2]);
                 dihedral_geom::cross(n[0], n[1], n[2], b[0], b[1], b[2], g[2][0], g[2][1], g[2][2]);
-                const double aa = dot(a, a), bb = dot(b, b);
+                const double aa = dot(a, a);
+                const double bb = dot(b, b);
                 for (int d = 0; d < 3; ++d)
                 {
                     g[0][d] /= aa;
@@ -156,7 +167,8 @@ ATV_CV_HD inline bool evaluate(const double (&r)[N][3], MinImage image, bool der
                 return true;
             for (int d = 0; d < 3; ++d)
             {
-                const double u = a[d] / ra, v = b[d] / rb;
+                const double u = a[d] / ra;
+                const double v = b[d] / rb;
                 g[0][d] = (c * u - v) / (ra * sine);
                 g[2][d] = (c * v - u) / (rb * sine);
                 g[1][d] = -g[0][d] - g[2][d];

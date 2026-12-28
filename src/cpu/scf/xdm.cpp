@@ -17,7 +17,9 @@ using Vec = std::array<double, 3>;
 
 double distance(const double* a, const double* b)
 {
-    const double x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    const double x = a[0] - b[0];
+    const double y = a[1] - b[1];
+    const double z = a[2] - b[2];
     return std::sqrt(x * x + y * y + z * z);
 }
 
@@ -36,7 +38,8 @@ void panels(const native::Shell& s, const Vec& point, double max_c, double* out)
     std::fill_n(out, 5, 0.);
     for (int p = 0; p < s.n_prim; ++p)
     {
-        const double u = 2 * s.alpha[p], g = s.coeff[p] * std::exp(-s.alpha[p] * r2);
+        const double u = 2 * s.alpha[p];
+        const double g = s.coeff[p] * std::exp(-s.alpha[p] * r2);
         auto add = [&](int i, double value) {
             if (std::abs(value) * max_c > 1e-15)
                 out[i] += value;
@@ -44,7 +47,7 @@ void panels(const native::Shell& s, const Vec& point, double max_c, double* out)
         add(0, poly * g);
         for (int k = 0; k < 3; ++k)
         {
-            const double dp = s.l && k == s.cart;
+            const double dp = (s.l != 0) && k == s.cart;
             const double v = u * d[k];
             add(k + 1, (dp - v * poly) * g);
             add(4, ((v * v - u) * poly - 2 * v * dp) * g);
@@ -74,19 +77,27 @@ XDM::XDM(BasisSet basis, double a1, double a2, std::vector<Reference> refs)
 void internal::validate_xdm(BasisSet basis, double a1, double a2, std::span<const XDM::Reference> references)
 {
     if (basis != BasisSet::STO3G || !std::isfinite(a1 + a2) || a1 < 0 || a2 <= 0 || references.empty())
+    {
         throw std::invalid_argument("XDM requires STO-3G, finite a1 >= 0, a2 > "
                                     "0 and neutral atom data");
+    }
     for (const auto& ref : references)
     {
         if ((ref.z != 1 && ref.z != 8) || ref.spline.empty() || !(ref.volume > 0 && ref.alpha > 0) ||
             !std::isfinite(ref.volume + ref.alpha) ||
             std::count_if(references.begin(), references.end(), [&](const auto& x) { return x.z == ref.z; }) != 1)
+        {
             throw std::invalid_argument("XDM requires one positive free volume "
                                         "and polarizability per H/O species");
+        }
         for (const auto& row : ref.spline)
+        {
             for (double c : row)
+            {
                 if (!std::isfinite(c))
                     throw std::invalid_argument("XDM nonfinite spline");
+            }
+        }
     }
 }
 
@@ -100,21 +111,24 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det, B
 {
     const int n = frame.nlocal();
     if (n < 1 || frame.nghost() || !det.restricted())
+    {
         throw std::invalid_argument("XDM requires a complete isolated molecule "
                                     "and restricted determinant");
+    }
     mol = AtomList(frame);
     const auto& centers = mol.atoms;
     for (int i = 0; i < n; ++i)
     {
         const auto& a = centers[i];
-        const auto it =
-            std::find_if(references.begin(), references.end(), [&](const auto& ref) { return ref.z == a.Z; });
+        const auto it = std::ranges::find_if(references, [&](const auto& ref) { return ref.z == a.Z; });
         if (it == references.end())
             throw std::invalid_argument("XDM missing neutral reference for Z=" + std::to_string(a.Z));
         refs.push_back(&*it);
         for (double v : a.pos)
+        {
             if (!std::isfinite(v))
                 throw std::invalid_argument("XDM nonfinite position");
+        }
     }
     shells = ShellList(mol, basis);
     const int nao = shells.n_basis;
@@ -122,7 +136,7 @@ internal::XDMInput::XDMInput(const Frame& frame, const SlaterDeterminant& det, B
     const auto& c = det.coefficients(spin);
     const auto& occ = det.occupations(spin);
     no = det.n_electrons(spin);
-    if (c.shape()[0] != std::size_t(nao) || no * 2 != mol.n_electrons)
+    if (c.shape()[0] != static_cast<std::size_t>(nao) || no * 2 != mol.n_electrons)
         throw std::invalid_argument("XDM requires matching neutral AO and electron counts");
     int col = 0;
     for (std::size_t j = 0; j < occ.size(); ++j)
@@ -141,7 +155,8 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
 {
     const auto& [mol, shells, refs, columns, no] = input;
     const auto& centers = mol.atoms;
-    const int n = centers.size(), nao = shells.n_basis;
+    const int n = centers.size();
+    const int nao = shells.n_basis;
     scale.resize(n);
     sep.resize(static_cast<std::size_t>(n) * n);
     for (int i = 0; i < n; ++i)
@@ -158,7 +173,8 @@ internal::XDMQuadrature::XDMQuadrature(const XDMInput& input, const SlaterDeterm
         const int nr = a.Z == 1 ? 40 : 60;
         for (int j = 1; j <= nr; ++j)
         {
-            const double q = double(j) / (nr + 1), r = scale[i] * q / (1 - q);
+            const double q = double(j) / (nr + 1);
+            const double r = scale[i] * q / (1 - q);
             nodes.push_back({i, r, 4 * std::numbers::pi * r * r * scale[i] / ((nr + 1) * (1 - q) * (1 - q))});
         }
     }
@@ -196,7 +212,8 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     const auto& max_c = quadrature.max_c;
     const auto& nodes = quadrature.nodes;
     const auto& centers = input.mol.atoms;
-    const int n = frame.nlocal(), nao = shells.n_basis;
+    const int n = frame.nlocal();
+    const int nao = shells.n_basis;
     // One radial shell per tile. Fixed tile ownership of sums makes the
     // final reduction independent of OpenMP scheduling and team size.
     // Bound partial moment storage independently of the number of shells.
@@ -204,10 +221,15 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
     std::vector<Atom> partial(groups * n);
 #pragma omp parallel
     {
-        std::vector<double> ao(angular * 5 * nao), mo(angular * 5 * no), r(n), partition(n), density(n);
+        std::vector<double> ao(angular * 5 * nao);
+        std::vector<double> mo(angular * 5 * no);
+        std::vector<double> r(n);
+        std::vector<double> partition(n);
+        std::vector<double> density(n);
         std::array<Vec, angular> points;
 #pragma omp for schedule(dynamic)
         for (std::size_t group = 0; group < groups; ++group)
+        {
             for (std::size_t tile = group; tile < nodes.size(); tile += groups)
             {
                 const auto [owner, radius, weight] = nodes[tile];
@@ -224,7 +246,8 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                 for (int g = 0; g < angular; ++g)
                 {
                     const double* psi = mo.data() + 5 * g * no;
-                    double rho = 0, lap = 0;
+                    double rho = 0;
+                    double lap = 0;
                     Vec half_grad{};
                     for (int j = 0; j < no; ++j)
                     {
@@ -286,6 +309,7 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                         math::accumulate(partial[group * n + i], w * density[i], r[i], b);
                 }
             }
+        }
     }
     std::vector<Atom> result(n);
     for (std::size_t k = 0; k < partial.size(); ++k)

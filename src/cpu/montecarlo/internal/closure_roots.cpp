@@ -37,11 +37,13 @@ struct Search
     {
         if (--budget < 0 || depth > 64 || h < 1e-12)
             return false;
-        std::array<Vec3, 3> p, v;
+        std::array<Vec3, 3> p;
+        std::array<Vec3, 3> v;
         for (int i = 0; i < 3; ++i)
         {
             const auto& c = circles[i];
-            double a = std::cos(mid[i]), b = std::sin(mid[i]);
+            double a = std::cos(mid[i]);
+            double b = std::sin(mid[i]);
             p[i] = c.center + c.e * a + c.f * b;
             v[i] = c.f * a - c.e * b;
         }
@@ -67,10 +69,15 @@ struct Search
         {
             std::array<Vec3, 3> adj{first, jac[2].cross(jac[0]), jac[0].cross(jac[1])};
             Triple next;
-            double displacement = 0, lipschitz = 0, uncertainty = 0, defect = 0;
+            double displacement = 0;
+            double lipschitz = 0;
+            double uncertainty = 0;
+            double defect = 0;
             for (int i = 0; i < 3; ++i)
             {
-                double step = 0, error = 0, bound = 0;
+                double step = 0;
+                double error = 0;
+                double bound = 0;
                 // Include the linear remainder I - A J as well as the
                 // quadratic Taylor bound for a rounded preconditioner A.
                 Vec3 row = Vec3::zeros();
@@ -120,8 +127,10 @@ struct Search
         {
             double distance = 0;
             for (int i = 0; i < 3; ++i)
+            {
                 distance =
                     std::max(distance, std::abs(std::remainder(angle[i] - isolated[k].angle[i], 2 * std::numbers::pi)));
+            }
             if (distance + error < isolated[k].radius || distance + isolated[k].error < radius)
                 return true;
             if (distance <= error + isolated[k].error)
@@ -156,7 +165,8 @@ ClosureRoots closure_roots(std::span<const Vec3> original, Vec3 driven)
     {
         // Resolve the two dot products in an orthonormal basis of the
         // driver and outgoing directions. The remaining sign is free.
-        auto u = start.normalized(), w = (p[4] - p[3]).normalized();
+        auto u = start.normalized();
+        auto w = (p[4] - p[3]).normalized();
         auto n = u.cross(w);
         if (!(n.norm() > 1e-10))
             return {};
@@ -191,8 +201,10 @@ ClosureRoots closure_roots(std::span<const Vec3> original, Vec3 driven)
     }
 
     Search search{};
-    const Vec3 left[] = {p[1], start, p[6]}, right[] = {start, p[6], p[7]};
-    const int a[] = {1, 2, 6}, b[] = {2, 6, 7};
+    const Vec3 left[] = {p[1], start, p[6]};
+    const Vec3 right[] = {start, p[6], p[7]};
+    const int a[] = {1, 2, 6};
+    const int b[] = {2, 6, 7};
     for (int i = 0; i < 3; ++i)
     {
         auto axis = right[i] - left[i];
@@ -227,8 +239,10 @@ ClosureRoots closure_roots(std::span<const Vec3> original, Vec3 driven)
     if (!search.visit({}, std::numbers::pi))
         return {};
     for (int k = 0; k < search.roots.count; ++k)
+    {
         for (auto& x : search.roots.points[k])
             x = original[1] + x * scale;
+    }
     search.roots.resolved = true;
     return search.roots;
 }

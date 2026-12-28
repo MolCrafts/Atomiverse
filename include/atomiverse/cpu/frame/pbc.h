@@ -45,7 +45,9 @@ inline void wrap_owned(cpu::Frame& frame, int n_owned)
 #pragma omp parallel for schedule(static) num_threads(team) if (team > 1)
     for (int i = 0; i < n_owned; ++i)
     {
-        double x = sp_x[i], y = sp_y[i], z = sp_z[i];
+        double x = sp_x[i];
+        double y = sp_y[i];
+        double z = sp_z[i];
         frame.box.wrap_into(x, y, z, image + 3 * static_cast<std::size_t>(i));
         sp_x[i] = x;
         sp_y[i] = y;

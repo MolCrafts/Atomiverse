@@ -20,11 +20,15 @@ SapGuess::SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T
     const int n_work = static_cast<int>(T.shape()[0]);
     const bool spherical = (c2s.size() > 0);
     if (spherical && (static_cast<int>(c2s.shape()[0]) != n_cart || static_cast<int>(c2s.shape()[1]) != n_work))
+    {
         throw std::invalid_argument("SapGuess: c2s dimensions do not bridge the Cartesian shell "
                                     "list to the working dimension of T");
+    }
     if (!spherical && n_work != n_cart)
+    {
         throw std::invalid_argument("SapGuess: T dimension does not match the Cartesian AO count "
                                     "(and no c2s transform was supplied)");
+    }
 
     // Table rows for every atom up front — throws on unsupported Z.
     std::vector<SapAtomicPotential> pots;
@@ -68,8 +72,10 @@ SapGuess::SapGuess(const std::vector<native::Shell>& shells, const RealMatrix& T
         }
     }
     for (int i = 0; i < n_cart; ++i)
+    {
         for (int j = 0; j < i; ++j)
             V_cart(i, j) = V_cart(j, i);
+    }
 
     V = spherical ? RealMatrix(xt::linalg::dot(xt::transpose(c2s), xt::linalg::dot(V_cart, c2s))) : std::move(V_cart);
     F = T + V;

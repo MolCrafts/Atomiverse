@@ -93,8 +93,10 @@ void NDDOSolver::set_scf_controls(int max_iter, double density_tol, double energ
 {
     if (max_iter <= 0 || !(density_tol > 0.0) || !std::isfinite(density_tol) || !(energy_tol > 0.0) ||
         !std::isfinite(energy_tol))
+    {
         throw std::invalid_argument("NDDO requires a positive iteration budget "
                                     "and positive finite SCF tolerances");
+    }
     config_.max_iter = max_iter;
     // The stage criterion and physical result must use the same threshold.
     config_.density_tol = ATV::semiempirical::internal::nddo_density_tolerance(density_tol, config_.multiplicity > 1);
@@ -198,8 +200,10 @@ void NDDOSolver::scf_prepare(const cpu::Frame& frame)
     scf_density_ = has_density_ ? density_ : state_.initial_packed_density;
     scf_spin_ = has_density_ ? spin_density_ : state_.initial_spin_density;
     if (unrestricted_)
+    {
         for (std::size_t k = 0; k < scf_density_.size(); ++k)
             beta_density_[k] = scf_density_[k] - scf_spin_[k];
+    }
     // Two-center blocks depend only on geometry: compute them once per solve
     // (unless they exceed the builder's memory budget) and reuse them in
     // every Fock build of this SCF.
@@ -291,8 +295,10 @@ void NDDOSolver::build_scf_focks_()
     fock_builder_.build_into_(system_, scf_x_, scf_y_, scf_z_, scf_hcore_, scf_density_, scf_spin_, scf_fock_,
                               one_center_);
     if (unrestricted_)
+    {
         fock_builder_.build_into_(system_, scf_x_, scf_y_, scf_z_, scf_hcore_, scf_density_, beta_density_, beta_fock_,
                                   one_center_);
+    }
 }
 
 double NDDOSolver::commutator_(const std::vector<double>& fock, const std::vector<double>& density, double* error)
@@ -305,14 +311,17 @@ double NDDOSolver::commutator_(const std::vector<double>& fock, const std::vecto
     const int n_threads = dense_thread_count_();
 #pragma omp parallel for schedule(static) num_threads(n_threads) if (n_threads > 1)
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j <= i; ++j)
         {
             const auto k = packed_index(i, j);
             diis_f_[i * dim + j] = diis_f_[j * dim + i] = fock[k];
             diis_p_[i * dim + j] = diis_p_[j * dim + i] = density[k];
         }
+    }
     const char no = 'N';
-    const double one = 1.0, zero = 0.0;
+    const double one = 1.0;
+    const double zero = 0.0;
     dgemm_(&no, &no, &n, &n, &n, &one, diis_f_.data(), &n, diis_p_.data(), &n, &zero, diis_fp_.data(), &n);
 
     double largest = 0.0;
@@ -378,8 +387,10 @@ void NDDOSolver::extrapolate_fock_()
         return;
     std::array<double, kDiisVectors * kDiisVectors> gram{};
     for (int a = 0; a < m; ++a)
+    {
         for (int b = 0; b < m; ++b)
             gram[a * m + b] = diis_gram_[a * kDiisVectors + b];
+    }
     std::array<double, kDiisVectors> coefficients{};
     if (!cpu::linalg::try_pulay_coefficients(gram.data(), m, coefficients.data()))
     {
@@ -394,8 +405,8 @@ void NDDOSolver::extrapolate_fock_()
         return;
     }
     if (unrestricted_)
-        std::fill(beta_trial_.begin(), beta_trial_.end(), 0.0);
-    std::fill(scf_fock_diis_.begin(), scf_fock_diis_.end(), 0.0);
+        std::ranges::fill(beta_trial_, 0.0);
+    std::ranges::fill(scf_fock_diis_, 0.0);
     for (int k = 0; k < m; ++k)
     {
         const auto& fock = diis_fock_[static_cast<std::size_t>(k)];
@@ -403,8 +414,10 @@ void NDDOSolver::extrapolate_fock_()
         for (std::size_t q = 0; q < fock.size(); ++q)
             scf_fock_diis_[q] += c * fock[q];
         if (unrestricted_)
+        {
             for (std::size_t q = 0; q < fock.size(); ++q)
                 beta_trial_[q] += c * beta_history_[k][q];
+        }
     }
 }
 
@@ -507,18 +520,22 @@ try
     {
         const int n = system_.n_orbitals;
         const NDDODensityInput input{n, n, system_.n_beta, 2., system_.n_beta};
-        std::vector<double> spin, fock;
+        std::vector<double> spin;
+        std::vector<double> fock;
         // In the s/p model the attraction to B is -Z_B (ij|ss_B).
         // Contract it with the Coulomb density before summing distant pairs.
         // Restore the on-site J[Z] once since build_cached uses P-Z there too.
         auto core = scf_hcore_;
-        std::vector<double> nuclear(packed_size), zero(packed_size);
+        std::vector<double> nuclear(packed_size);
+        std::vector<double> zero(packed_size);
         for (const auto& a : system_.atoms)
         {
             nuclear[packed_index(a.first_ao, a.first_ao)] = a.core_charge;
             for (int i = a.first_ao; i <= a.last_ao; ++i)
+            {
                 for (int j = a.first_ao; j <= i; ++j)
                     core[packed_index(i, j)] = i != j ? 0. : (i == a.first_ao ? a.params->uss : a.params->upp);
+            }
         }
         core = fock_builder_.add_one_center(system_, core, nuclear, zero);
         auto charge = scf_density_;
@@ -629,7 +646,9 @@ void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const Sto
                                         const std::vector<double>& projector, NDDOSystem& pair,
                                         std::vector<double>& forces) const
 {
-    std::array<double, 36> pair_density{}, pair_spin{}, pair_beta{};
+    std::array<double, 36> pair_density{};
+    std::array<double, 36> pair_spin{};
+    std::array<double, 36> pair_beta{};
     std::array<std::array<StorageReal, 2>, 3> positions{};
     const auto& ai = system_.atoms[i];
     const auto& aj = system_.atoms[j];
@@ -669,19 +688,24 @@ void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const Sto
     {
         double gradient = dh[d].nuclear_repulsion_ev;
         for (int mu = 0; mu < n; ++mu)
+        {
             for (int nu = 0; nu <= mu; ++nu)
             {
                 const auto k = packed_index(mu, nu);
                 gradient += (mu == nu ? 1.0 : 2.0) * pair_density[k] * dh[d].packed_hcore[k];
             }
+        }
         int ip = 0;
         for (int a = 0; a < ai.n_orbitals; ++a)
+        {
             for (int b = 0; b <= a; ++b, ++ip)
             {
-                const int aa = aj.n_orbitals + a, bb = aj.n_orbitals + b;
+                const int aa = aj.n_orbitals + a;
+                const int bb = aj.n_orbitals + b;
                 const double mi = a == b ? 1.0 : 2.0;
                 int jp = 0;
                 for (int c = 0; c < aj.n_orbitals; ++c)
+                {
                     for (int e = 0; e <= c; ++e, ++jp)
                     {
                         const double mj = c == e ? 1.0 : 2.0;
@@ -696,7 +720,9 @@ void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const Sto
                         gradient +=
                             mi * mj * (coulomb - exchange) * dw[d][ip * (aj.n_orbitals * (aj.n_orbitals + 1) / 2) + jp];
                     }
+                }
             }
+        }
         if (!std::isfinite(gradient))
             throw std::runtime_error("NDDO non-finite analytic force");
         forces[3 * i + d] -= gradient;
@@ -721,9 +747,13 @@ void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
         throw std::invalid_argument("NDDO requires at least one atom");
     const std::array coordinates{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
     for (int i = 0; i < frame.nlocal(); ++i)
+    {
         for (const auto& axis : coordinates)
+        {
             if (!std::isfinite(axis[i]))
                 throw std::invalid_argument("NDDO non-finite coordinate");
+        }
+    }
     const int* __restrict sp_type = frame.span(kAtom_atomic_number);
     for (int i = 0; i < frame.nlocal(); ++i)
     {

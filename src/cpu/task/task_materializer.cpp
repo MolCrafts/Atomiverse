@@ -370,52 +370,90 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
                     driver.on(entry.binding->phase).add(std::move(component), entry.binding->order);
                 };
                 if constexpr (std::is_same_v<P, PairLJCutParams>)
+                {
                     bind(internal::make_pair_lj_cut(p));
+                }
                 else if constexpr (std::is_same_v<P, NeighborListParams>)
+                {
                     bind(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                }
                 else if constexpr (std::is_same_v<P, BondHarmonicParams>)
+                {
                     bind(cpu::BondHarmonic{p.K, p.r0});
+                }
                 else if constexpr (std::is_same_v<P, AngleHarmonicParams>)
+                {
                     bind(cpu::AngleHarmonic{p.K, p.theta0});
+                }
                 else if constexpr (std::is_same_v<P, DihedralMultiHarmonicParams>)
+                {
                     bind(cpu::DihedralMultiHarmonic{p.Cn});
+                }
                 else if constexpr (std::is_same_v<P, PairMorseParams>)
+                {
                     bind(cpu::PairMorse{p.D, p.alpha, p.r0, p.cutoff});
+                }
                 else if constexpr (std::is_same_v<P, PairBuckParams>)
+                {
                     bind(cpu::PairBuck{p.A, p.rho, p.C, p.cutoff});
+                }
                 else if constexpr (std::is_same_v<P, PairBornParams>)
+                {
                     // Parallel vectors transposed back into the coefficient
                     // rows the C++ constructor takes; the multi-type
                     // constructor covers the single-type one as a one-row
                     // table.
                     bind(internal::make_pair_born(p));
+                }
                 else if constexpr (std::is_same_v<P, PairYukawaParams>)
+                {
                     bind(cpu::PairYukawa{p.A, p.kappa, p.cutoff});
+                }
                 else if constexpr (std::is_same_v<P, PairWcaParams>)
+                {
                     // No cutoff argument: WCA derives it as 2^(1/6)·sigma.
                     bind(cpu::PairWCA{p.epsilon, p.sigma});
+                }
                 else if constexpr (std::is_same_v<P, PairDpdParams>)
+                {
                     // The scalar-amplitude constructor; the multi-component
                     // `a_matrix` one has no wire mirror.
                     bind(cpu::PairDpd{p.a, p.gamma, p.temperature, p.cutoff, p.dt, p.seed});
+                }
                 else if constexpr (std::is_same_v<P, BondFeneParams>)
+                {
                     bind(cpu::BondFene{p.K, p.R0});
+                }
                 else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
+                {
                     bind(p.weights.empty() && p.lj14.empty()
                              ? cpu::DihedralCharmm{p.K, p.n, p.delta}
                              : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights, p.lj14});
+                }
                 else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
+                {
                     bind(cpu::ImproperHarmonic{p.K, p.chi0});
+                }
                 else if constexpr (std::is_same_v<P, AngleCosineParams>)
+                {
                     bind(cpu::AngleCosine{p.K});
+                }
                 else if constexpr (std::is_same_v<P, FixEfieldParams>)
+                {
                     bind(cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
+                }
                 else if constexpr (std::is_same_v<P, PairCoulCutParams>)
+                {
                     bind(internal::make_pair_coul_cut(p));
+                }
                 else if constexpr (std::is_same_v<P, CoulLongParams>)
+                {
                     bind(internal::make_coul_long(p));
+                }
                 else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
+                {
                     bind(internal::make_pair_lj_cut_coul_long(p));
+                }
                 else if constexpr (std::is_same_v<P, KSpacePmeParams>)
                 {
 #ifdef ATV_HAS_KSPACE
@@ -435,30 +473,54 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #endif
                 }
                 else if constexpr (std::is_same_v<P, VelocityVerletParams>)
+                {
                     bind(cpu::md::VelocityVerlet{p.dt});
+                }
                 else if constexpr (std::is_same_v<P, InitVelocityParams>)
+                {
                     bind(cpu::md::InitVelocity{p.temperature, p.seed});
+                }
                 else if constexpr (std::is_same_v<P, ZeroMomentumParams>)
+                {
                     bind(cpu::md::ZeroMomentum{p.every});
+                }
                 else if constexpr (std::is_same_v<P, FixShakeParams>)
+                {
                     bind(p.template component<cpu::md::FixShake>());
+                }
                 else if constexpr (std::is_same_v<P, FixRattleParams>)
+                {
                     bind(p.template component<cpu::md::FixRattle>());
+                }
                 else if constexpr (std::is_same_v<P, FixLincsParams>)
+                {
                     bind(p.template component<cpu::md::FixLincs>());
+                }
                 else if constexpr (std::is_same_v<P, NoseHooverParams>)
+                {
                     bind(cpu::md::NoseHoover{p.T_start, p.tau_T, p.dt});
+                }
                 else if constexpr (std::is_same_v<P, FixLangevinParams>)
+                {
                     bind(ramped_fix_langevin(p, n_steps));
+                }
                 else if constexpr (std::is_same_v<P, FixCsvrParams>)
+                {
                     bind(cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed, p.types, csvr_bias(p.bias)});
+                }
                 else if constexpr (std::is_same_v<P, NoseHooverNhParams>)
+                {
                     bind(ramped_nose_hoover_nh(p, n_steps));
+                }
                 else if constexpr (std::is_same_v<P, ParrinelloRahmanNptParams>)
+                {
                     // No temperature ramp on PR-NPT — no span to install.
                     bind(cpu::md::ParrinelloRahmanNPT{p.T_target, p.P_target, p.tau_T, p.tau_P, p.dt});
+                }
                 else if constexpr (std::is_same_v<P, BerendsenBarostatParams>)
+                {
                     bind(cpu::md::Barostat{p.P_target, p.tau_P, p.dt, p.bulk_modulus});
+                }
                 else if constexpr (std::is_same_v<P, AM1Params>)
                 {
 #ifdef ATV_HAS_SEMIEMPIRICAL
@@ -476,7 +538,9 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #endif
                 }
                 else if constexpr (std::is_same_v<P, ThermoParams>)
+                {
                     bind(cpu::Thermo{p.freq});
+                }
                 else if constexpr (std::is_same_v<P, XyzRecorderParams>)
                 {
 #ifdef ATV_HAS_IO
@@ -494,52 +558,92 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #endif
                 }
                 else
+                {
                     static_assert(detail::unsupported_component_v<P>);
+                }
                 return;
             }
             // Categorical path — no public Driver::add
             if constexpr (std::is_same_v<P, PairLJCutParams>)
+            {
                 driver.set_evaluator(internal::make_pair_lj_cut(p));
+            }
             else if constexpr (std::is_same_v<P, NeighborListParams>)
+            {
                 driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin});
+            }
             else if constexpr (std::is_same_v<P, BondHarmonicParams>)
+            {
                 driver.set_evaluator(cpu::BondHarmonic{p.K, p.r0});
+            }
             else if constexpr (std::is_same_v<P, AngleHarmonicParams>)
+            {
                 driver.set_evaluator(cpu::AngleHarmonic{p.K, p.theta0});
+            }
             else if constexpr (std::is_same_v<P, DihedralMultiHarmonicParams>)
+            {
                 driver.set_evaluator(cpu::DihedralMultiHarmonic{p.Cn});
+            }
             else if constexpr (std::is_same_v<P, PairMorseParams>)
+            {
                 driver.set_evaluator(cpu::PairMorse{p.D, p.alpha, p.r0, p.cutoff});
+            }
             else if constexpr (std::is_same_v<P, PairBuckParams>)
+            {
                 driver.set_evaluator(cpu::PairBuck{p.A, p.rho, p.C, p.cutoff});
+            }
             else if constexpr (std::is_same_v<P, PairBornParams>)
+            {
                 driver.set_evaluator(internal::make_pair_born(p));
+            }
             else if constexpr (std::is_same_v<P, PairYukawaParams>)
+            {
                 driver.set_evaluator(cpu::PairYukawa{p.A, p.kappa, p.cutoff});
+            }
             else if constexpr (std::is_same_v<P, PairWcaParams>)
+            {
                 driver.set_evaluator(cpu::PairWCA{p.epsilon, p.sigma});
+            }
             else if constexpr (std::is_same_v<P, PairDpdParams>)
+            {
                 driver.set_evaluator(cpu::PairDpd{p.a, p.gamma, p.temperature, p.cutoff, p.dt, p.seed});
+            }
             else if constexpr (std::is_same_v<P, BondFeneParams>)
+            {
                 driver.set_evaluator(cpu::BondFene{p.K, p.R0});
+            }
             else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
+            {
                 driver.set_evaluator(p.weights.empty() && p.lj14.empty()
                                          ? cpu::DihedralCharmm{p.K, p.n, p.delta}
                                          : cpu::DihedralCharmm{p.K, p.n, p.delta, p.weights, p.lj14});
+            }
             else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
+            {
                 driver.set_evaluator(cpu::ImproperHarmonic{p.K, p.chi0});
+            }
             else if constexpr (std::is_same_v<P, AngleCosineParams>)
+            {
                 driver.set_evaluator(cpu::AngleCosine{p.K});
+            }
             else if constexpr (std::is_same_v<P, FixEfieldParams>)
+            {
                 // A force source on the plural evaluator slot (force phase),
                 // as `cpu::md::FixEfield` documents for categorical use.
                 driver.set_evaluator(cpu::md::FixEfield{p.Ex, p.Ey, p.Ez});
+            }
             else if constexpr (std::is_same_v<P, PairCoulCutParams>)
+            {
                 driver.set_evaluator(internal::make_pair_coul_cut(p));
+            }
             else if constexpr (std::is_same_v<P, CoulLongParams>)
+            {
                 driver.set_evaluator(internal::make_coul_long(p));
+            }
             else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
+            {
                 driver.set_evaluator(internal::make_pair_lj_cut_coul_long(p));
+            }
             else if constexpr (std::is_same_v<P, KSpacePmeParams>)
             {
 #ifdef ATV_HAS_KSPACE
@@ -559,30 +663,54 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #endif
             }
             else if constexpr (std::is_same_v<P, VelocityVerletParams>)
+            {
                 driver.set_integrator(cpu::md::VelocityVerlet{p.dt});
+            }
             else if constexpr (std::is_same_v<P, InitVelocityParams>)
+            {
                 driver.set_observer(cpu::md::InitVelocity{p.temperature, p.seed});
+            }
             else if constexpr (std::is_same_v<P, ZeroMomentumParams>)
+            {
                 driver.set_observer(cpu::md::ZeroMomentum{p.every});
+            }
             else if constexpr (std::is_same_v<P, FixShakeParams>)
+            {
                 driver.set_observer(p.template component<cpu::md::FixShake>());
+            }
             else if constexpr (std::is_same_v<P, FixRattleParams>)
+            {
                 driver.set_observer(p.template component<cpu::md::FixRattle>());
+            }
             else if constexpr (std::is_same_v<P, FixLincsParams>)
+            {
                 driver.set_observer(p.template component<cpu::md::FixLincs>());
+            }
             else if constexpr (std::is_same_v<P, NoseHooverParams>)
+            {
                 driver.set_thermostat(cpu::md::NoseHoover{p.T_start, p.tau_T, p.dt});
+            }
             else if constexpr (std::is_same_v<P, FixLangevinParams>)
+            {
                 driver.set_thermostat(ramped_fix_langevin(p, n_steps));
+            }
             else if constexpr (std::is_same_v<P, FixCsvrParams>)
+            {
                 driver.set_thermostat(cpu::md::FixCSVR{p.T_start, p.tau, p.dt, p.seed, p.types, csvr_bias(p.bias)});
+            }
             else if constexpr (std::is_same_v<P, NoseHooverNhParams>)
+            {
                 driver.set_integrator(ramped_nose_hoover_nh(p, n_steps));
+            }
             else if constexpr (std::is_same_v<P, ParrinelloRahmanNptParams>)
+            {
                 // No temperature ramp on PR-NPT — no span to install.
                 driver.set_integrator(cpu::md::ParrinelloRahmanNPT{p.T_target, p.P_target, p.tau_T, p.tau_P, p.dt});
+            }
             else if constexpr (std::is_same_v<P, BerendsenBarostatParams>)
+            {
                 driver.set_barostat(cpu::md::Barostat{p.P_target, p.tau_P, p.dt, p.bulk_modulus});
+            }
             else if constexpr (std::is_same_v<P, AM1Params>)
             {
 #ifdef ATV_HAS_SEMIEMPIRICAL
@@ -600,7 +728,9 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #endif
             }
             else if constexpr (std::is_same_v<P, ThermoParams>)
+            {
                 driver.set_thermo(p.freq);
+            }
             else if constexpr (std::is_same_v<P, XyzRecorderParams>)
             {
 #ifdef ATV_HAS_IO
@@ -618,7 +748,9 @@ void register_md_entry(md::MD& driver, const MDComponentEntry& entry, std::int64
 #endif
             }
             else
+            {
                 static_assert(detail::unsupported_component_v<P>);
+            }
         },
         entry.params);
 }
@@ -644,47 +776,87 @@ void register_minimize_entry(minimizer::Minimize& driver, const MinimizeComponen
                     driver.on(entry.binding->phase).add(std::move(component), entry.binding->order);
                 };
                 if constexpr (std::is_same_v<P, PairLJCutParams>)
+                {
                     bind(internal::make_pair_lj_cut(p));
+                }
                 else if constexpr (std::is_same_v<P, NeighborListParams>)
+                {
                     bind(cpu::md::NeighborList<>{p.cutoff, p.skin});
+                }
                 else if constexpr (std::is_same_v<P, LBFGSParams>)
+                {
                     bind(cpu::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
+                }
                 else if constexpr (std::is_same_v<P, CGParams>)
+                {
                     bind(cpu::minimizer::CG{p.alpha0});
+                }
                 else if constexpr (std::is_same_v<P, FIREParams>)
+                {
                     bind(internal::tuned_fire(p));
+                }
                 else if constexpr (std::is_same_v<P, IsotropicCellRelaxParams>)
+                {
                     bind(internal::tuned_isotropic_cell_relax(p));
+                }
                 else if constexpr (std::is_same_v<P, AnisotropicCellRelaxParams>)
+                {
                     bind(internal::tuned_anisotropic_cell_relax(p));
+                }
                 else if constexpr (std::is_same_v<P, TriclinicCellRelaxParams>)
+                {
                     bind(internal::tuned_triclinic_cell_relax(p));
+                }
                 else if constexpr (std::is_same_v<P, JointIsotropicRelaxParams>)
+                {
                     bind(internal::tuned_joint_isotropic_relax(p));
+                }
                 else
+                {
                     static_assert(detail::unsupported_component_v<P>);
+                }
                 return;
             }
             if constexpr (std::is_same_v<P, PairLJCutParams>)
+            {
                 driver.set_evaluator(internal::make_pair_lj_cut(p));
+            }
             else if constexpr (std::is_same_v<P, NeighborListParams>)
+            {
                 driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin});
+            }
             else if constexpr (std::is_same_v<P, LBFGSParams>)
+            {
                 driver.set_optimizer(cpu::minimizer::LBFGS{p.memory, p.alpha0, p.max_ls});
+            }
             else if constexpr (std::is_same_v<P, CGParams>)
+            {
                 driver.set_optimizer(cpu::minimizer::CG{p.alpha0});
+            }
             else if constexpr (std::is_same_v<P, FIREParams>)
+            {
                 driver.set_optimizer(internal::tuned_fire(p));
+            }
             else if constexpr (std::is_same_v<P, IsotropicCellRelaxParams>)
+            {
                 driver.set_optimizer(internal::tuned_isotropic_cell_relax(p));
+            }
             else if constexpr (std::is_same_v<P, AnisotropicCellRelaxParams>)
+            {
                 driver.set_optimizer(internal::tuned_anisotropic_cell_relax(p));
+            }
             else if constexpr (std::is_same_v<P, TriclinicCellRelaxParams>)
+            {
                 driver.set_optimizer(internal::tuned_triclinic_cell_relax(p));
+            }
             else if constexpr (std::is_same_v<P, JointIsotropicRelaxParams>)
+            {
                 driver.set_optimizer(internal::tuned_joint_isotropic_relax(p));
+            }
             else
+            {
                 static_assert(detail::unsupported_component_v<P>);
+            }
         },
         entry.params);
 }

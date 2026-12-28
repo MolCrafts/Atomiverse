@@ -15,8 +15,10 @@ namespace ATV::cpu::md
 void FixMove::build(const BuildContext& ctx)
 {
     if (multi_rank_dd(ctx.runtime))
+    {
         throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
                                  "trajectory origins are not migrated");
+    }
     if (!std::isfinite(dt) || dt <= 0 || !std::isfinite(vx) || !std::isfinite(vy) || !std::isfinite(vz))
         throw std::invalid_argument("FixMove: velocity and timestep must be finite; dt > 0");
     origins_.clear();
@@ -44,17 +46,23 @@ void FixMove::launch(const LaunchContext& ctx)
     if (!origin_set_)
         return;
     if (multi_rank_dd(ctx.runtime))
+    {
         throw std::runtime_error("FixMove: spatial decomposition is unsupported; "
                                  "trajectory origins are not migrated");
+    }
     const int n = owned_count(ctx);
     const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     const auto type = ctx.frame.span(kAtom_type);
     // Resolve current rows by tag on every call: sorting cannot reassign an
     // existing origin to a different atom. New selected identities need build.
     for (int i = 0; i < n; ++i)
+    {
         if (static_cast<int>(type[i]) == type_id && !origins_.contains(tags[i]))
+        {
             throw std::runtime_error("FixMove: selected atom has no trajectory origin; rebuild "
                                      "after changing atom identities");
+        }
+    }
     // post_force: zero force so integrator does not fight the constraint.
     if (ctx.at(ATV::md::Phase::post_force))
     {
@@ -65,8 +73,10 @@ void FixMove::launch(const LaunchContext& ctx)
             auto fz = ctx.frame.span(kAtom_fz);
 
             for (int i = 0; i < n; ++i)
+            {
                 if (static_cast<int>(type[i]) == type_id)
                     fx[i] = fy[i] = fz[i] = 0;
+            }
         }
         return;
     }

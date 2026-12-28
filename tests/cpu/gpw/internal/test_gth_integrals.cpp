@@ -10,6 +10,7 @@
 /// against CP2K at GPW milestone M1; here we prove the integral bookkeeping.
 
 #include <cmath>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -23,7 +24,7 @@ using ATV::cpu::gpw::Prim;
 
 namespace
 {
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 const double kOrigin[3] = {0.0, 0.0, 0.0};
 
 Prim s_prim(double alpha, double x, double y, double z)
@@ -43,7 +44,10 @@ Prim s_prim(double alpha, double x, double y, double z)
 // gamma = alpha_a + alpha_b + 1/(2 rloc^2).
 TEST(GthIntegrals, GthLocalSrMatchesConstantTermClosedForm)
 {
-    const double aa = 0.8, ab = 1.3, rloc = 0.5, C1 = 0.7;
+    const double aa = 0.8;
+    const double ab = 1.3;
+    const double rloc = 0.5;
+    const double C1 = 0.7;
     const double beta = 1.0 / (2.0 * rloc * rloc);
     const double gamma = aa + ab + beta;
     const double expected = C1 * std::pow(kPi / gamma, 1.5);
@@ -56,7 +60,10 @@ TEST(GthIntegrals, GthLocalSrMatchesConstantTermClosedForm)
 // Closed form for same-center s-Gaussians: C2/rloc^2 * 3 (pi/gamma)^{3/2}/(2 gamma).
 TEST(GthIntegrals, GthLocalSrMatchesMomentTermClosedForm)
 {
-    const double aa = 0.8, ab = 1.3, rloc = 0.5, C2 = 0.9;
+    const double aa = 0.8;
+    const double ab = 1.3;
+    const double rloc = 0.5;
+    const double C2 = 0.9;
     const double beta = 1.0 / (2.0 * rloc * rloc);
     const double gamma = aa + ab + beta;
     const double expected = C2 / (rloc * rloc) * 3.0 * std::pow(kPi / gamma, 1.5) / (2.0 * gamma);
@@ -85,9 +92,10 @@ TEST(GthIntegrals, GthLocalSrIsSymmetric)
 // N = sqrt(2)/(r_l^{3/2} sqrt(Gamma(3/2))).
 TEST(GthIntegrals, GthProjectorOverlapMatchesL0ClosedForm)
 {
-    const double alpha = 1.4, r_l = 0.5;
+    const double alpha = 1.4;
+    const double r_l = 0.5;
     const double beta = 1.0 / (2.0 * r_l * r_l);
-    const double N = std::sqrt(2.0) / (std::pow(r_l, 1.5) * std::sqrt(std::tgamma(1.5)));
+    const double N = std::numbers::sqrt2 / (std::pow(r_l, 1.5) * std::sqrt(std::tgamma(1.5)));
     const double expected = N / std::sqrt(4.0 * kPi) * std::pow(kPi / (alpha + beta), 1.5);
 
     const double got = gth_projector_overlap(s_prim(alpha, 0, 0, 0), kOrigin, 0, 1, r_l, 0);

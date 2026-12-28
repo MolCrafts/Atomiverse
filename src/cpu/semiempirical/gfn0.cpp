@@ -65,13 +65,15 @@ double ao_overlap(const AO& u, const double Ru[3], const AO& v, const double Rv[
     {
         for (std::size_t j = 0; j < v.alp.size(); ++j)
         {
-            const double a = u.alp[i], b = v.alp[j];
+            const double a = u.alp[i];
+            const double b = v.alp[j];
             if (a * b * r2 > kOverlapExponent * (a + b))
                 continue;
             const double c = u.cont[i] * v.cont[j];
             if (derivative)
             {
-                double sp, dsp[3];
+                double sp;
+                double dsp[3];
                 primitive_overlap_grad(a, Ru, u.L, b, Rv, v.L, sp, dsp);
                 s += c * sp;
                 for (int k = 0; k < 3; ++k)
@@ -270,8 +272,10 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
     for (int iat = 0; iat < n_at; ++iat)
     {
         for (int k = 0; k < 3; ++k)
+        {
             djdr[static_cast<std::size_t>(iat * n_at + iat)][static_cast<std::size_t>(k)] +=
                 djdtr[static_cast<std::size_t>(iat)][static_cast<std::size_t>(k)];
+        }
     }
 }
 
@@ -422,8 +426,8 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     linalg::RealMatrix S = xt::zeros<double>({nao, nao});
     // R² > 80/min(a) + 80/min(b) excludes every primitive pair.
     const auto extent = work.extent.first(aos.size());
-    std::transform(aos.begin(), aos.end(), extent.begin(),
-                   [](const AO& ao) { return kOverlapExponent / *std::min_element(ao.alp.begin(), ao.alp.end()); });
+    std::ranges::transform(aos, extent.begin(),
+                           [](const AO& ao) { return kOverlapExponent / *std::ranges::min_element(ao.alp); });
     const auto distance_squared = [](const double* Ri, const double* Rj) {
         double r2 = 0;
         for (int k = 0; k < 3; ++k)
@@ -641,7 +645,9 @@ double energy_gfn0(std::vector<double>& qat, const StorageReal* x, const Storage
                                       /*s9=*/0.0);
     }
 
-    std::vector<std::array<double, 2>> se, dSEdcn, dSEdq;
+    std::vector<std::array<double, 2>> se;
+    std::vector<std::array<double, 2>> dSEdcn;
+    std::vector<std::array<double, 2>> dSEdq;
     self_energies(el, n_at, cn, qat, se, dSEdcn, dSEdq, want_grad);
     const double e_h0 = eht_energy(el, xyz, n_at, aos, se, n_occ, want_grad, dSEdcn, dSEdq, dcndr, work, g);
     return e_h0 + e_rep + e_ies + e_d4 + e_srb;
@@ -700,7 +706,7 @@ void GFN0::launch(const LaunchContext& ctx)
     const double e_ha =
         energy_gfn0(charges_, x, y, z, type, n_at, charge, do_f, grad,
                     {eeq_lu_, eeq_pivots_, residual_derivative_, extent_, gradient_, cn_gradient_, lambda_});
-    std::copy(charges_.begin(), charges_.end(), f.span(kAtom_charge).data());
+    std::ranges::copy(charges_, f.span(kAtom_charge).data());
     energy_ = e_ha * units::kHartreeInEv;
     accept_results_(f);
     f.meta.get(kEnergy) += energy_;

@@ -33,8 +33,10 @@ Style frame_style(const cpu::Frame& frame) { return parse_style(frame_profile(fr
 void require_frame_units(const cpu::Frame& frame, Style expected)
 {
     if (frame_profile(frame) != style_name(expected))
+    {
         throw std::invalid_argument("Frame units disagree with run units; use "
                                     "units::convert at the boundary");
+    }
 }
 void annotate(cpu::Frame& frame, std::string_view profile)
 {
@@ -43,9 +45,13 @@ void annotate(cpu::Frame& frame, std::string_view profile)
     const MetaKey<std::string> key{"units_style", true};
     const std::string name(profile);
     if (has_frame_units(frame))
+    {
         frame.meta.set(key, name);
+    }
     else
+    {
         frame.meta.insert(key, name);
+    }
 }
 using namespace ATV::cpu;
 
@@ -57,9 +63,13 @@ void annotate_reduced_reference(cpu::Frame& frame, const ReducedReference& refer
     auto put = [&frame]<class T>(const char* name, T value) {
         const MetaKey<T> key{name, true};
         if (frame.meta.contains(name))
+        {
             frame.meta.set(key, std::move(value));
+        }
         else
+        {
             frame.meta.insert(key, std::move(value));
+        }
     };
     put("units_lj_identity", reference.identity);
     put("units_lj_mass_kg", reference.mass_kg);
@@ -120,8 +130,10 @@ cpu::Frame convert(cpu::Frame frame, std::string_view target, const std::optiona
             }
 #endif
             if (block_name != "atoms" || wire_id == kDynamicFieldId)
+            {
                 throw std::invalid_argument("Frame unit conversion: no units for floating column '" + block_name + "." +
                                             std::string(col.key) + "'");
+            }
             const auto field = static_cast<AtomFieldId>(wire_id);
             const double ratio = units::convert(1., units::field_unit(field, from), units::field_unit(field, to));
             const std::size_t count = static_cast<std::size_t>(std::min(block.rows(), out.n_total())) * col.cols;
@@ -130,9 +142,13 @@ cpu::Frame convert(cpu::Frame frame, std::string_view target, const std::optiona
                     values[i] = static_cast<T>(values[i] * ratio);
             };
             if (col.dtype == ColDType::Storage)
+            {
                 scale(static_cast<StorageReal*>(col.write_data));
+            }
             else
+            {
                 scale(static_cast<AccReal*>(col.write_data));
+            }
         }
     }
     const double length_ratio = units::convert(1., from.length(), to.length());
@@ -140,8 +156,10 @@ cpu::Frame convert(cpu::Frame frame, std::string_view target, const std::optiona
     {
         Mat3 cell = out.box.cell();
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell(i, j) *= length_ratio;
+        }
         out.box.set_cell(cell);
     }
     for (const auto& [key, entry] : out.meta.entries())
@@ -160,10 +178,14 @@ cpu::Frame convert(cpu::Frame frame, std::string_view target, const std::optiona
                     const double ratio = units::convert(1., *from_unit, *to_unit);
                     T scaled = value;
                     if constexpr (scalar)
+                    {
                         scaled *= ratio;
+                    }
                     else
+                    {
                         for (auto& element : scaled)
                             element *= ratio;
+                    }
                     out.meta.set(MetaKey<T>{key.c_str(), entry.serializable}, scaled);
                 }
             },
@@ -203,9 +225,13 @@ void publish_electronic_results(const cpu::Frame& source, cpu::Frame& destinatio
                 {
                     const MetaKey<T> typed{key.c_str(), true};
                     if (destination.meta.contains(key))
+                    {
                         destination.meta.set(typed, value);
+                    }
                     else
+                    {
                         destination.meta.insert(typed, value);
+                    }
                 }
             },
             entry.value);

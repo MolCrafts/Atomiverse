@@ -12,8 +12,10 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionGroupsSpinsAndRepeatedParticles)
     xt::xtensor<double, 2> h = {{-1, 0.3}, {0.3, 2}};
     xt::xtensor<double, 4> g = xt::zeros<double>({2, 2, 2, 2});
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
             g(i, 1 - i, j, 1 - j) = 0.2;
+    }
     CiSolution ci{-2, {1.0}, {1}, {1}};
     // For i = 0 each b stores (00,10,11) in triangular order.
     const std::array<double, 6> packed{0, 0, 0, 0, 0.2, 0};
@@ -31,8 +33,10 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionUsesOneDyallGapPerSpatialPattern)
     xt::xtensor<double, 2> h = {{-1, 0, 0.3}, {0, 1, 0}, {0.3, 0, 4}};
     xt::xtensor<double, 4> g = xt::zeros<double>({3, 3, 3, 3});
     for (int i : {0, 1})
+    {
         for (int j : {0, 2})
             g(i, 1 - i, j, 2 - j) = g(j, 2 - j, i, 1 - i) = 0.2;
+    }
     CiSolution ci{-2, {1., 0., 0., 0.}, {1, 2}, {1, 2}};
     constexpr double norm = 2 * (0.09 + 0.04);
     constexpr double moment = 2 * (5 * 0.09 + 7 * 0.04);
@@ -47,8 +51,10 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionResolvesDegenerateVirtualsInAoOrder)
     xt::xtensor<double, 2> h = {{-1, 0, 0.3, 0}, {0, 1, 0, 0}, {0.3, 0, 4, 1e-13}, {0, 0, 1e-13, 4}};
     xt::xtensor<double, 4> g = xt::zeros<double>({4, 4, 4, 4});
     for (int i : {0, 1})
+    {
         for (int j : {0, 3})
             g(i, 1 - i, j, 3 - j) = g(j, 3 - j, i, 1 - i) = 0.2;
+    }
     CiSolution ci{-2, {1., 0., 0., 0.}, {1, 2}, {1, 2}};
     EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 0, 2, 0, xt::eye<double>(4)),
                 -2 * (0.09 / 5 + 0.04 / 7), 1e-13);
@@ -67,8 +73,10 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionIncludesCoreExchange)
     {
         int b = 7 - a;
         for (int i : {0, a})
+        {
             for (int j : {1, b})
                 g(i, a - i, j, 1 + b - j) = g(j, 1 + b - j, i, a - i) = a == 3 ? 0.3 : 0.1;
+        }
     }
     CiSolution ci{-10, {1.0}, {0}, {0}};
     EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 2, 1, 0, xt::eye<double>(5)),
@@ -84,10 +92,16 @@ TEST(Nevpt2Contractions, Nevpt2CorrectionCombinesThreeIndexSpinChannels)
     h(3, 3) = 4;
     xt::xtensor<double, 4> g = xt::zeros<double>({4, 4, 4, 4});
     for (int a : {2, 3})
+    {
         for (int b : {2, 3})
+        {
             for (int i : {0, a})
+            {
                 for (int j : {1, b})
                     g(i, a - i, j, 1 + b - j) = g(j, 1 + b - j, i, a - i) = a == b ? 0.2 : (a == 2 ? 0.3 : 0.1);
+            }
+        }
+    }
     CiSolution ci{-8, {1.0}, {1}, {1}};
     EXPECT_NEAR(internal::nevpt2_correction(h, g.storage(), ci, 1, 1, 0, xt::eye<double>(4)),
                 -2 * ((0.09 + 0.01 + 0.04) / 10 + 0.04 / 8 + 0.04 / 12), 1e-13);

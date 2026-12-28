@@ -156,12 +156,18 @@ struct Plan
         std::vector<Component*> objects;
         std::unordered_set<Component*> seen;
         for (const auto& slot : slots)
+        {
             for (const auto& op : slot.ops)
+            {
                 if (op.component && seen.insert(op.component).second)
                     objects.push_back(op.component);
+            }
+        }
         for (auto* c : lifecycle_only)
+        {
             if (c && seen.insert(c).second)
                 objects.push_back(c);
+        }
         return objects;
     }
 };

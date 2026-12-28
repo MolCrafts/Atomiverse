@@ -61,14 +61,22 @@ void expect_projected_step()
             optimizer.launch({ctx, f, slot_of(phase), 0});
         EXPECT_EQ(f.span(kAtom_fx)[0], 12);
         if (bits)
+        {
             EXPECT_EQ(f.span(kAtom_x)[0], 2);
+        }
         else
+        {
             EXPECT_GT(f.span(kAtom_x)[0], 2);
+        }
         const double dx = f.span(kAtom_x)[1] - 1;
         if (bits == 3)
+        {
             EXPECT_EQ(dx, 0);
+        }
         else
+        {
             EXPECT_GT(dx, 0);
+        }
         EXPECT_EQ(metrics.max_force, bits == 3 ? 0 : bits ? 3 : 12);
         EXPECT_DOUBLE_EQ(metrics.rms_force, std::sqrt(bits == 3 ? 0. : bits ? 3. : 153. / 6));
         if (bits)
@@ -338,11 +346,17 @@ class CountingWell : public ATV::cpu::Potential
         using namespace ATV;
         auto& f = ctx.frame;
         if (ctx.runtime.exec.initializing_forces)
+        {
             ++initial;
+        }
         else if (ctx.runtime.exec.trial_evaluation)
+        {
             ++trials;
+        }
         else
+        {
             ++committed;
+        }
         const StorageReal* x = f.span(kAtom_x);
         const StorageReal* y = f.span(kAtom_y);
         const StorageReal* z = f.span(kAtom_z);

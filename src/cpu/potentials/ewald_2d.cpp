@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/ewald_erfc.h"
 
+#include <algorithm>
 #include <utility>
 #ifdef _OPENMP
 #include <omp.h>
@@ -43,7 +44,7 @@ double occupied_span(const Frame& f, double* z)
     const auto image = std::as_const(f).span(kAtom_image);
     const auto wrapped = f.span(kAtom_z);
     for (int i = 0; i < f.nlocal(); ++i)
-        z[i] = (wrapped[i]) + f.box.cell()(2, 2) * image(i, 2);
+        z[i] = wrapped[i] + f.box.cell()(2, 2) * image(i, 2);
     return ATV::longrange::internal::occupied_span(f.nlocal(), f.span(kAtom_x), f.span(kAtom_y), z,
                                                    std::as_const(f).span(kAtom_charge));
 }
@@ -64,8 +65,10 @@ void Ewald2D::build(const BuildContext& ctx)
     if (ctx.runtime.mpi_size != 1)
         throw std::invalid_argument("Ewald2D: require one rank");
     if (!f.box.periodic()[0] || !f.box.periodic()[1])
+    {
         throw std::invalid_argument("Ewald2D: make x and y periodic and place "
                                     "reflecting walls only on z");
+    }
     ATV::longrange::internal::validate_slab(f.box.is_orthorhombic(), count_, lx_, ly_, h(2, 2), cutoff_);
     open_z_.resize(count_);
     span_ = occupied_span(f, open_z_.data()) + 1 / alpha_;
@@ -98,10 +101,14 @@ void Ewald2D::launch(const LaunchContext& ctx)
         throw std::runtime_error("Ewald2D: single-rank image owners required");
     if (!grid_ || f.nlocal() != count_ || !f.box.is_orthorhombic() || f.box.cell()(0, 0) != lx_ ||
         f.box.cell()(1, 1) != ly_ || occupied_span(f, open_z_.data()) > span_)
+    {
         throw std::runtime_error("Ewald2D: rebuild after changing the planar cell, atom count or "
                                  "increasing the occupied span");
+    }
     const double ke = ctx.runtime.units.coulomb_constant();
-    const StorageReal *x = f.span(kAtom_x), *y = f.span(kAtom_y), *q = std::as_const(f).span(kAtom_charge);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* q = std::as_const(f).span(kAtom_charge);
     const double* z = open_z_.data();
     const SlabReal kernel{q, z, owner, cutoff_ * cutoff_, alpha_, ke, f.box.cell()(2, 2)};
     auto totals = loop_.run(ctx, md::PairRows::of(*mdctx.pair_list), kernel);
@@ -118,8 +125,10 @@ void Ewald2D::launch(const LaunchContext& ctx)
 #pragma omp parallel for num_threads(blocks)
 #endif
     for (std::size_t j = 0; j < grid.nodes.size(); ++j)
+    {
         for (int i = 0; i < count_; ++i)
             normal_[j * count_ + i] = std::polar(1., grid.nodes[j].t * (z[i] - origin));
+    }
 
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(blocks)
@@ -128,7 +137,7 @@ void Ewald2D::launch(const LaunchContext& ctx)
     {
         auto& p = partials_[b];
         p.energy = p.xx = p.yy = p.xy = 0;
-        std::fill(p.force.begin(), p.force.end(), std::array<double, 3>{});
+        std::ranges::fill(p.force, std::array<double, 3>{});
         for (std::size_t m = b; m < grid.modes.size(); m += blocks)
         {
             const auto& g = grid.modes[m];
@@ -150,7 +159,9 @@ void Ewald2D::launch(const LaunchContext& ctx)
                         sum += Phase(-2 * q[i] * s * s, phase.imag());
                     }
                     else
+                    {
                         sum += phase;
+                    }
                 }
                 const double energy = scale * std::norm(sum);
                 p.energy += energy;
@@ -162,6 +173,7 @@ void Ewald2D::launch(const LaunchContext& ctx)
                     p.xy -= energy * g.x * g.y * factor;
                 }
                 if (ctx.forces_requested || ctx.stress_requested)
+                {
                     for (int i = 0; i < count_; ++i)
                     {
                         const double d = 2 * scale * std::imag(std::conj(sum) * p.phase[i]);
@@ -169,11 +181,14 @@ void Ewald2D::launch(const LaunchContext& ctx)
                         p.force[i][1] += d * g.y;
                         p.force[i][2] += d * t;
                     }
+                }
             }
         }
     }
     totals.energy += ATV::longrange::self_energy_prefactor(alpha_, ke) * q2;
-    AccReal *fx = f.span(kAtom_fx), *fy = f.span(kAtom_fy), *fz = f.span(kAtom_fz);
+    AccReal* fx = f.span(kAtom_fx);
+    AccReal* fy = f.span(kAtom_fy);
+    AccReal* fz = f.span(kAtom_fz);
     for (const auto& p : partials_)
     {
         totals.energy += p.energy;
@@ -192,12 +207,14 @@ void Ewald2D::launch(const LaunchContext& ctx)
             }
         }
         if (ctx.forces_requested)
+        {
             for (int i = 0; i < count_; ++i)
             {
                 fx[i] += p.force[i][0];
                 fy[i] += p.force[i][1];
                 fz[i] += p.force[i][2];
             }
+        }
     }
     totals.flush_to(ctx);
 }

@@ -76,12 +76,16 @@ struct PeriodicGpw
             throw std::invalid_argument("Supply at least one Kind");
         std::set<molrs::Element> elements;
         for (const auto& k : solver.kinds)
+        {
             if (!elements.insert(k.element).second)
                 throw std::invalid_argument("Duplicate Kind for the same atomic number");
+        }
         if (!std::isfinite(cutoff) || cutoff <= 0 || !std::isfinite(tol) || tol <= 0 || max_iter <= 0 || depth < 0 ||
             !(eps > 0 && eps < 1))
+        {
             throw std::invalid_argument("Require positive finite cutoff_ry, tol and max_iter, "
                                         "diis_depth >= 0 and 0 < eps_default < 1");
+        }
         if (!std::isfinite(residual) || residual <= 0)
             throw std::invalid_argument("Require positive finite residual_tol");
         solver.residual_tol = residual;
@@ -90,10 +94,12 @@ struct PeriodicGpw
         {
             if (std::any_of(mesh.begin(), mesh.end(), [](int n) { return n < 1; }) || points.size() != weights.size() ||
                 alpha < 0 || beta < 0 || !std::isfinite(width) || width < 0 || extra < 0 || !(mix > 0 && mix <= 1))
+            {
                 throw std::invalid_argument("Require positive mesh dimensions, one weight per point, "
                                             "nonnegative occupations, smearing and extra bands, and 0 "
                                             "< "
                                             "mix <= 1");
+            }
             if (static_cast<long long>(alpha) + beta > std::numeric_limits<int>::max())
                 throw std::invalid_argument("n_alpha + n_beta exceeds the supported electron count");
             std::copy(mesh.begin(), mesh.end(), solver.k_mesh);
@@ -133,8 +139,10 @@ struct PeriodicGpw
         {
             const int* z = work.span(ATV::kAtom_atomic_number);
             if (species.empty())
+            {
                 throw std::logic_error("Call build(frame) before calc_energy, calc_forces or "
                                        "calc_stress");
+            }
             if (!std::equal(species.begin(), species.end(), z, z + work.nlocal()))
                 throw std::invalid_argument("Atomic numbers changed, call build(frame) again");
         }
@@ -248,9 +256,11 @@ void bind_method(nb::module_& m, const char* name)
                         for (const auto& atom : internal::GpwDftAccess::atoms_from_frame(m, work))
                             electrons += static_cast<long long>(atom.z_val);
                         if (static_cast<long long>(m.n_alpha) + m.n_beta != electrons)
+                        {
                             throw std::invalid_argument("Set n_alpha + n_beta to the neutral valence "
                                                         "electron count (" +
                                                         std::to_string(electrons) + ")");
+                        }
                     }
                 }
                 self.solver.build(work);
@@ -287,8 +297,10 @@ void bind_method(nb::module_& m, const char* name)
                     auto& solver = self.solver;
                     if (solver.is_uks() || !solver.k_points.empty() || solver.k_mesh[0] != 1 || solver.k_mesh[1] != 1 ||
                         solver.k_mesh[2] != 1 || solver.smearing != ATV::electronic::Smearing::none)
+                    {
                         throw std::invalid_argument("GPW stress requires fixed-occupation Gamma RKS "
                                                     "with the default k mesh and no explicit k points");
+                    }
                 }
                 std::array<double, 6> sigma{};
                 {
@@ -333,7 +345,7 @@ void bind_method(nb::module_& m, const char* name)
 }
 } // namespace
 
-void bind_gpw(nb::module_& m)
+static void bind_gpw(nb::module_& m)
 {
     nb::class_<Kind>(m, "Kind", "One species with a named Gaussian basis and GTH potential.")
         .def(

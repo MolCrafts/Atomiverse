@@ -27,9 +27,12 @@ inline XcPointOutput signed_spin_gga(const XcPointInput& input, electronic::PbeP
 {
     using namespace electronic::internal;
     XcPointOutput out;
-    const double a = input.rho[0], b = input.rho[1], n = a + b;
+    const double a = input.rho[0];
+    const double b = input.rho[1];
+    const double n = a + b;
     const double magnitude = std::abs(n);
-    constexpr double small = 1e-10, threshold = 1e-6;
+    constexpr double small = 1e-10;
+    constexpr double threshold = 1e-6;
     if (magnitude <= small)
         return out;
     const double root = std::cbrt(magnitude);
@@ -55,10 +58,13 @@ inline XcPointOutput signed_spin_gga(const XcPointInput& input, electronic::PbeP
         double energy, potential[2], up, down;
     };
     const auto correlation = [=](double z) {
-        const double up = std::cbrt(1 + z), down = std::cbrt(1 - z);
-        double blend, derivative;
+        const double up = std::cbrt(1 + z);
+        const double down = std::cbrt(1 - z);
+        double blend;
+        double derivative;
         spin_interpolation(1 + z, 1 - z, up, down, blend, derivative);
-        const double z3 = z * z * z, z4 = z3 * z;
+        const double z3 = z * z * z;
+        const double z4 = z3 * z;
         const double alpha = -stiffness.energy / 1.709921;
         const double delta = f.energy - p.energy - alpha;
         const double e = p.energy + blend * (alpha + z4 * delta);
@@ -78,10 +84,13 @@ inline XcPointOutput signed_spin_gga(const XcPointInput& input, electronic::PbeP
         return out;
 
     // gcx_spin applies the enhancement to each original positive spin.
-    double sigma[2]{}, total[3], norm = 0;
+    double sigma[2]{};
+    double total[3];
+    double norm = 0;
     for (int d = 0; d < 3; ++d)
     {
-        const double x = input.gradient[0][d], y = input.gradient[1][d];
+        const double x = input.gradient[0][d];
+        const double y = input.gradient[1][d];
         sigma[0] += x * x;
         sigma[1] += y * y;
         total[d] = x + y;
@@ -93,7 +102,9 @@ inline XcPointOutput signed_spin_gga(const XcPointInput& input, electronic::PbeP
         if (rho <= small || std::sqrt(sigma[s]) <= small)
             continue;
         const double c = std::cbrt(rho);
-        double e, v, g;
+        double e;
+        double v;
+        double g;
         gga_exchange_spin(rho, c, sigma[s], e, v, g, params);
         const double slater = -kSlaterExchange * kCubeRootTwo * c;
         out.energy += e - rho * slater;
@@ -108,14 +119,18 @@ inline XcPointOutput signed_spin_gga(const XcPointInput& input, electronic::PbeP
         return out;
     const double capped = std::clamp(z, threshold - 1, 1 - threshold);
     const auto c = capped == z ? local : correlation(capped);
-    const double phi = .5 * (c.up * c.up + c.down * c.down), phi3 = phi * phi * phi;
+    const double phi = .5 * (c.up * c.up + c.down * c.down);
+    const double phi3 = phi * phi * phi;
     const double dphi = (1 / c.up - 1 / c.down) / 3;
     constexpr double gamma = .031091;
     const double ks2 = 1.128379167095513 * 1.128379167095513 * 1.919158292677513 / rs;
     const double t2 = norm / (4 * phi * phi * ks2 * n * n);
     const double expm = std::expm1(-c.energy / (gamma * phi3));
-    const double u = params.beta * t2 / gamma, y = u / expm, denom = 1 + y + y * y;
-    const double x = (1 + y) / denom, q = y * y * (2 + y) / (denom * denom);
+    const double u = params.beta * t2 / gamma;
+    const double y = u / expm;
+    const double denom = 1 + y + y * y;
+    const double x = (1 + y) / denom;
+    const double q = y * y * (2 + y) / (denom * denom);
     const double h = gamma * phi3 * std::log1p(u * x);
     const double scale = params.beta * t2 * phi3 / (1 + u * x);
     const double de = scale * q * (1 + expm) / (gamma * phi3 * expm);

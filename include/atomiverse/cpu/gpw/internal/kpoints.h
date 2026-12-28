@@ -66,8 +66,10 @@ void for_each_k(int first, int nk, int stride, Op op)
         }
     }
     for (const auto& error : errors)
+    {
         if (error)
             std::rethrow_exception(error);
+    }
 }
 
 /// Bloch density C diag(f) C† for the supplied occupied or fractional bands.

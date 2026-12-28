@@ -4,6 +4,7 @@
 #include "molpy_frame_bridge.h"
 #include "path_evaluator.h"
 #include "string_binding.h"
+#include <algorithm>
 #include <type_traits>
 
 #include <nanobind/ndarray.h>
@@ -95,13 +96,19 @@ cpu::Frame endpoint(nb::object obj)
         !molrs::frame_block_n_rows(*ref, "bonds"))
         throw std::invalid_argument("NEB requires atoms.tag and bonds");
     for (const auto* block : {"angles", "dihedrals", "impropers"})
+    {
         if (molrs::frame_has_block(*ref, block) && molrs::frame_block_n_rows(*ref, block))
             throw std::invalid_argument("NEB supports bond topology only");
+    }
     auto f = cpu::from_molpy(*ref);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
         for (int i = 0; i < f.nlocal(); ++i)
+        {
             if (!std::isfinite(f.span(key)[i]))
                 throw std::invalid_argument("NEB requires finite coordinates");
+        }
+    }
     return f;
 }
 
@@ -109,12 +116,15 @@ auto bonds(const cpu::Frame& f)
 {
     std::vector<std::array<TagInt, 3>> rows;
     for (int i = 0; i < f.nlocal(); ++i)
+    {
         for (int j = 0; j < f.span(kAtom_num_bond)[i]; ++j)
         {
-            const TagInt a = f.span(kAtom_tag)[i], b = f.span(kAtom_bond_atom)(i, j);
+            const TagInt a = f.span(kAtom_tag)[i];
+            const TagInt b = f.span(kAtom_bond_atom)(i, j);
             rows.push_back({std::min(a, b), std::max(a, b), f.span(kAtom_bond_type)(i, j)});
         }
-    std::sort(rows.begin(), rows.end());
+    }
+    std::ranges::sort(rows);
     return rows;
 }
 
@@ -155,9 +165,13 @@ struct PythonIrc : python::PathHandle<cpu::path::Irc>
     {
         cpu::Frame f;
         if (forward)
+        {
             idle().forward_image(i, f);
+        }
         else
+        {
             idle().backward_image(i, f);
+        }
         return export_frame(f);
     }
 };
@@ -183,11 +197,15 @@ struct NEB
           memory(m)
     {
         if (n < 3 || after < 0 || m < 1 || n > std::numeric_limits<int>::max() / 3 / final.nlocal())
+        {
             throw std::invalid_argument("NEB requires n_images >= 3 within band capacity, climb_after "
                                         ">= 0 and memory >= 1");
+        }
         for (double v : {k, tol, step})
+        {
             if (!std::isfinite(v) || v <= 0)
                 throw std::invalid_argument("spring_k, ftol and max_step must be finite and positive");
+        }
     }
 
     void set_evaluator(nb::object value)
@@ -225,7 +243,9 @@ struct NEB
         driver.on(Phase::force).add(cpu::ZeroStress{}, -998);
 #ifdef ATV_HAS_CLASS2
         if (nb::isinstance<cpu::BondClass2>(evaluator))
+        {
             driver.on(Phase::force).add(cpu::BondClass2(nb::cast<const cpu::BondClass2&>(evaluator).rows()));
+        }
         else
 #endif
         {
@@ -268,7 +288,7 @@ struct NEB
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 void bind_cuda_string(nb::module_& m);
 #endif
-void bind_path(nb::module_& m)
+static void bind_path(nb::module_& m)
 {
     bind_mecp(m);
     ATV::python::bind_eigenvector_following(m);

@@ -29,7 +29,8 @@ AccReal RestrictedBands::refine_mu(std::span<const AccReal> spectrum, std::span<
         throw std::invalid_argument("RestrictedBands: invalid FD weights or width");
     // A 1e-10 error in N can dominate small force components even after
     // the density converges. One Newton correction uses w dN/dmu.
-    AccReal residual = -electrons, slope = 0;
+    AccReal residual = -electrons;
+    AccReal slope = 0;
     for (std::size_t i = 0; i < spectrum.size(); ++i)
     {
         const auto f = electronic::smear_f_spinor(spectrum[i], mu, width, electronic::Smearing::fermi_dirac);
@@ -47,7 +48,8 @@ void RestrictedBands::fill(std::span<const AccReal> weights, int electrons, AccR
 {
     if (weights.size() != energies_.size())
         throw std::invalid_argument("RestrictedBands: one weight per k-point");
-    std::vector<AccReal> spectrum, band_weights;
+    std::vector<AccReal> spectrum;
+    std::vector<AccReal> band_weights;
     for (std::size_t k = 0; k < energies_.size(); ++k)
     {
         const auto& row = energies_[k];
@@ -73,8 +75,10 @@ std::span<const AccReal> RestrictedBands::occupation_row(std::size_t point) cons
 {
     const auto count = energies_.at(point).size();
     if (offsets_[point] + count > occupations_.size())
+    {
         throw std::logic_error("RestrictedBands: fill() before reading "
                                "occupations");
+    }
     return std::span<const AccReal>(occupations_).subspan(offsets_[point], count);
 }
 

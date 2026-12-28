@@ -158,8 +158,10 @@ Halo::HopNeed Halo::derive_hops(const md::mpi::DomainDecomposition& dd, const Bo
             if (cuts.front() != 0.0 || cuts.back() != 1.0)
                 throw std::invalid_argument("Halo: cuts must span fractional [0,1]");
             for (std::size_t i = 1; i < cuts.size(); ++i)
+            {
                 if (!std::isfinite(cuts[i]) || !(cuts[i] > cuts[i - 1]))
                     throw std::invalid_argument("Halo: cuts must be finite and increasing");
+            }
         }
 
         // Nonperiodic reach is capped at the number of ranks along the axis -
@@ -355,9 +357,13 @@ void Halo::expand(const md::mpi::DomainDecomposition& dd, const Box& box, double
                     // that neighbour crosses the global periodic boundary,
                     // whether it carries owners or forwarded ghosts.
                     if (hi && dd.coords[d] == dd.dims[d] - 1)
+                    {
                         swap.pbc[d] = -1; // partner wraps to the low side
+                    }
                     else if (!hi && dd.coords[d] == 0)
+                    {
                         swap.pbc[d] = +1; // partner sits at the far side
+                    }
                 }
 
                 if (round > 1)

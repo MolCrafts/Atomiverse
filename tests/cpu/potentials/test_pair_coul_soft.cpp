@@ -79,8 +79,9 @@ TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb)
 {
     // PairCoulCut is unshifted; λ=1 soft uses shifted hard Coulomb:
     // V = k qi qj (1/r − 1/rc), F_r = k |qi qj| / r²
-    const double r = 3.0, rc = 10.0;
-    const double qq = units::UnitSystem::lj().coulomb_constant() * (1.0) * (-1.0);
+    const double r = 3.0;
+    const double rc = 10.0;
+    const double qq = units::UnitSystem::lj().coulomb_constant() * 1.0 * (-1.0);
     const double E_ref = qq * (1.0 / r - 1.0 / rc);
     const double Fr_ref = std::fabs(qq) / (r * r);
 
@@ -103,7 +104,12 @@ TEST(PairCoulSoft, LaunchAtLambdaOneMatchesShiftedHardCoulomb)
 TEST(PairCoulSoft, LaunchAtIntermediateLambdaMatchesClosedForm)
 {
     // Goldens from Beutler map (python3, 2026-07-23).
-    const double r = 3.0, rc = 10.0, lam = 0.5, alpha = 0.5, p = 1.0, sc = 1.0;
+    const double r = 3.0;
+    const double rc = 10.0;
+    const double lam = 0.5;
+    const double alpha = 0.5;
+    const double p = 1.0;
+    const double sc = 1.0;
     // Beutler goldens were evaluated at qqr2e = units::coulomb. The engine
     // multiplies qqrd2e.
     const double scale = units::UnitSystem::lj().coulomb_constant() / 14.399645;

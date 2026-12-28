@@ -118,7 +118,10 @@ TEST(PairLJSoft, PairCutoffReturnsConstructorCutoff)
 
 TEST(PairLJSoft, LaunchAtLambdaOneMatchesPairLJCut)
 {
-    const double eps = 0.5, sigma = 3.0, rc = 8.0, r = sigma;
+    const double eps = 0.5;
+    const double sigma = 3.0;
+    const double rc = 8.0;
+    const double r = sigma;
     auto pairs = half_list();
 
     cpu::Frame f_hard = dimer(r);
@@ -147,8 +150,13 @@ TEST(PairLJSoft, LaunchAtLambdaOneMatchesPairLJCut)
 
 TEST(PairLJSoft, LaunchGivesFiniteClosedFormEnergyNearContact)
 {
-    const double eps = 0.5, sigma = 3.0, rc = 8.0;
-    const double r = 1e-8, lam = 0.5, alpha = 0.5, p = 1.0;
+    const double eps = 0.5;
+    const double sigma = 3.0;
+    const double rc = 8.0;
+    const double r = 1e-8;
+    const double lam = 0.5;
+    const double alpha = 0.5;
+    const double p = 1.0;
     auto pairs = half_list();
     auto f = dimer(r);
     zero_ef(f);
@@ -169,7 +177,10 @@ TEST(PairLJSoft, LaunchGivesFiniteClosedFormEnergyNearContact)
 
 TEST(PairLJSoft, LaunchAtLambdaZeroGivesZeroEnergyAndForce)
 {
-    const double eps = 0.5, sigma = 3.0, rc = 8.0, r = 3.0;
+    const double eps = 0.5;
+    const double sigma = 3.0;
+    const double rc = 8.0;
+    const double r = 3.0;
     auto pairs = half_list();
     auto f = dimer(r);
     zero_ef(f);
@@ -189,8 +200,13 @@ TEST(PairLJSoft, LaunchAtLambdaZeroGivesZeroEnergyAndForce)
 
 TEST(PairLJSoft, LaunchForceMatchesFiniteDifference)
 {
-    const double eps = 0.5, sigma = 3.0, rc = 8.0;
-    const double r0 = sigma, lam = 0.5, alpha = 0.5, p = 1.0;
+    const double eps = 0.5;
+    const double sigma = 3.0;
+    const double rc = 8.0;
+    const double r0 = sigma;
+    const double lam = 0.5;
+    const double alpha = 0.5;
+    const double p = 1.0;
     const double h = 1e-5;
     auto pairs = half_list();
 

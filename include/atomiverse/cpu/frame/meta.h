@@ -46,8 +46,10 @@ class MetaRef
     void validate() const
     {
         if (generation_ != nullptr && *generation_ != captured_)
+        {
             throw stale_handle_error("resolved Frame meta handle is stale "
                                      "after a structural mutation");
+        }
     }
 
     [[nodiscard]] bool stale() const noexcept { return generation_ != nullptr && *generation_ != captured_; }

@@ -118,7 +118,9 @@ TEST(ImproperHarmonic, LaunchForcesSumToZero)
     pot.launch({ctx, frame, 0, 0});
     pot.destroy({ctx, frame});
 
-    double fx = 0, fy = 0, fz = 0;
+    double fx = 0;
+    double fy = 0;
+    double fz = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         fx += frame.span(ATV::kAtom_fx)[i];
@@ -146,7 +148,8 @@ TEST(ImproperHarmonic, LaunchPreservesSignedTorqueAtAndAcrossPlanarity)
 {
     for (double chi : {-2.5, -1e-12, 0.0, 1e-12, 2.5})
     {
-        const double c = std::cos(chi), s = std::sin(chi);
+        const double c = std::cos(chi);
+        const double s = std::sin(chi);
         for (double target : {-1.0, 1.0})
         {
             for (int order : {0, 1, 2})
@@ -166,14 +169,21 @@ TEST(ImproperHarmonic, LaunchPreservesSignedTorqueAtAndAcrossPlanarity)
                 frame.clear_tag_index();
                 frame.rebuild_tag_index(0, 4);
                 if (order == 0)
+                {
                     frame.add_improper(0, 1, 2, 3, 1);
+                }
                 else if (order == 1)
+                {
                     frame.add_improper(3, 2, 1, 0, 1);
+                }
                 else
+                {
                     frame.add_improper(3, 1, 2, 0, 1);
+                }
                 // Only the endpoint exchange reverses the angle and its gradient.
                 const double sign = order == 2 ? -1 : 1;
-                const double delta = sign * chi - target, d = sign * 2 * delta;
+                const double delta = sign * chi - target;
+                const double d = sign * 2 * delta;
                 cpu::ImproperHarmonic style({0, 1}, {0, target});
                 EXPECT_NEAR(eval_energy(frame, style), delta * delta, 1e-13);
                 EXPECT_NEAR(frame.meta.get(kEnergyImproper), delta * delta, 1e-13);

@@ -24,12 +24,16 @@ DihedralMultiHarmonic::DihedralMultiHarmonic(std::vector<std::vector<double>> Cn
 {
     active_.resize(Cn_.size(), 0);
     for (std::size_t t = 0; t < Cn_.size(); ++t)
+    {
         for (const double c : Cn_[t])
+        {
             if (c != 0.0)
             {
                 active_[t] = 1;
                 break;
             }
+        }
+    }
 }
 
 void DihedralMultiHarmonic::build(const BuildContext& ctx)
@@ -175,7 +179,18 @@ void DihedralMultiHarmonic::compute(const LaunchContext& ctx)
             }
             energy_total += energy;
 
-            double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
+            double f1x;
+            double f1y;
+            double f1z;
+            double f2x;
+            double f2y;
+            double f2z;
+            double f3x;
+            double f3y;
+            double f3z;
+            double f4x;
+            double f4y;
+            double f4z;
             dihedral_geom::forces_from_dV_dcos(g, dV_dcos, f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z);
 
             if (ctx.forces_requested)

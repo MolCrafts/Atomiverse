@@ -19,7 +19,8 @@ namespace pot_test = atv_test::potentials;
 
 TEST(PairWCA, LaunchGivesZeroEnergyAndForceAtCutoff)
 {
-    const double eps = 1.0, sigma = 1.0;
+    const double eps = 1.0;
+    const double sigma = 1.0;
     const double rc = std::pow(2.0, 1.0 / 6.0) * sigma;
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
@@ -48,7 +49,9 @@ TEST(PairWCA, LaunchGivesZeroEnergyAndForceAtCutoff)
 
 TEST(PairWCA, LaunchIsRepulsiveInsideCutoff)
 {
-    const double eps = 1.0, sigma = 1.0, r = 0.95;
+    const double eps = 1.0;
+    const double sigma = 1.0;
+    const double r = 0.95;
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
     f.span(kAtom_y)[0] = 0;

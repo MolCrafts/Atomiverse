@@ -21,9 +21,11 @@ struct RpmdBead : python::PathHandle<cpu::Evaluate&>
     void set_local_evaluator(Evaluator& evaluator, const char* name)
     {
         if (shared)
+        {
             throw std::invalid_argument(std::string("Rpmd: ") + name +
                                         " keeps the state of its last geometry. Supply a list with "
                                         "one evaluator per bead");
+        }
         PathHandle::set_local_evaluator(evaluator, name);
     }
 };
@@ -58,9 +60,13 @@ struct RpmdHandle
             if (nb::len(value) != beads.size())
                 throw std::invalid_argument("Rpmd: supply one evaluator per bead");
             for (size_t i = 0; i < beads.size(); ++i)
+            {
                 for (size_t j = 0; j < i; ++j)
+                {
                     if (value[i].is(value[j]))
                         throw std::invalid_argument("Rpmd: supply distinct evaluators in a list");
+                }
+            }
         }
         for (size_t b = 0; b < beads.size(); ++b)
         {
@@ -99,9 +105,13 @@ struct RpmdHandle
         for (const auto& value : mounted)
             Py_VISIT(value.ptr());
         for (const auto* beads : {&fast, &slow})
+        {
             for (const auto& bead : *beads)
+            {
                 if (int stop = bead->traverse(visit, arg))
                     return stop;
+            }
+        }
         return 0;
     }
     void clear()
@@ -109,8 +119,10 @@ struct RpmdHandle
         owner.reset();
         bead_template.reset();
         for (auto* beads : {&fast, &slow})
+        {
             for (auto& bead : *beads)
                 bead->clear();
+        }
     }
     void initialize(nb::iterable beads)
     {
@@ -121,8 +133,10 @@ struct RpmdHandle
         for (auto bead : beads)
         {
             for (const auto& other : inputs)
+            {
                 if (other.is(bead))
                     throw std::invalid_argument("Rpmd: supply distinct bead Frames");
+            }
             auto ref = borrow_molpy_frame(inputs.emplace_back(nb::borrow<nb::object>(bead)));
             for (const auto* key : {"vx", "vy", "vz", "tag"})
                 supplied &= has_molpy_column(*ref, "atoms", key);
@@ -146,8 +160,10 @@ struct RpmdHandle
         if (!owner.is_valid() && incoming.box.periodic() != std::array<bool, 3>{})
         {
             for (const auto* key : {"vx", "vy", "vz", "tag"})
+            {
                 if (!complete || !has_molpy_column(*ref, "atoms", key))
                     throw std::invalid_argument("Rpmd: supply tags and complete velocities");
+            }
         }
         units::require_frame_units(incoming, style);
         if (owner.is_valid())
@@ -163,20 +179,22 @@ struct RpmdHandle
             work = std::move(incoming);
         }
         for (auto* beads : {&fast, &slow})
+        {
             for (auto& bead : *beads)
                 bead->prototype = bead_template;
+        }
         {
             RpmdBead::Running guard(running);
             nb::gil_scoped_release release;
             driver.run(work, steps);
         }
         cpu::to_molpy(work, *ref);
-        owner = frame;
+        owner = std::move(frame);
         written.capture(cpu::from_molpy(*ref), cpu::FrameInputSnapshot::state_input);
     }
 };
 } // namespace
-void bind_rpmd(nb::module_& m)
+static void bind_rpmd(nb::module_& m)
 {
     using H = RpmdHandle;
     nb::class_<RpmdBead> bead(m, "_RpmdBead");

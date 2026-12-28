@@ -12,7 +12,7 @@
 namespace core_derivatives_fixture
 {
 using Engine = ATV::cpu::scf::internal::CoreDerivatives;
-using Atom = ATV::cpu::scf::native::Atom;
+using ATV::cpu::scf::native::Atom;
 struct Shell
 {
     int l{}, atom{};
@@ -85,6 +85,7 @@ struct Errors
         {
             const int n = q.rows * q.cols;
             for (int c = 0; c < 14 + 3 * static_cast<int>(r.nuclei.size()); ++c)
+            {
                 for (int k = 0; k < n; ++k)
                 {
                     auto at = q.offset + c * n + k;
@@ -99,7 +100,9 @@ struct Errors
                             throw std::runtime_error("core CPU block tolerance " + r.name);
                     }
                 }
+            }
             for (int x = 0; x < 3; ++x)
+            {
                 for (int k = 0; k < n; ++k)
                 {
                     auto at = [&](int c) { return blocks[q.offset + c * n + k]; };
@@ -109,6 +112,7 @@ struct Errors
                         sum += at(14 + 3 * c + x);
                     translation = std::max(translation, std::abs(sum));
                 }
+            }
         }
         for (std::size_t k = 0; k < result.size(); ++k)
         {
@@ -133,9 +137,11 @@ struct Errors
         }
         if (value > 1e-8 || derivative > 3e-6 || energy > 1e-8 || response > 3e-6 || cpu > 3e-6 || cpu_energy > 1e-8 ||
             translation > 1e-10)
+        {
             throw std::runtime_error("core tolerance " + r.name + " value=" + std::to_string(value) + " derivative=" +
                                      std::to_string(derivative) + " response=" + std::to_string(response) +
                                      " translation=" + std::to_string(translation));
+        }
     }
 };
 } // namespace core_derivatives_fixture

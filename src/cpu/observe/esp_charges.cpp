@@ -43,7 +43,9 @@ using internal::EspSites;
 
 double dist(const std::array<double, 3>& a, const std::array<double, 3>& b)
 {
-    const double dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    const double dx = a[0] - b[0];
+    const double dy = a[1] - b[1];
+    const double dz = a[2] - b[2];
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
@@ -70,8 +72,10 @@ std::vector<double> constrained_fit(const std::vector<double>& V, const std::vec
                                     const EspSites& sites, double q_tot)
 {
     if (V.size() != grid_ang.size())
+    {
         throw std::invalid_argument("esp_charges: potential samples (" + std::to_string(V.size()) +
                                     ") != grid points (" + std::to_string(grid_ang.size()) + ")");
+    }
     const int natm = static_cast<int>(sites.z.size());
     const std::size_t npts = grid_ang.size();
 
@@ -82,8 +86,10 @@ std::vector<double> constrained_fit(const std::vector<double>& V, const std::vec
     RealMatrix rinv = RealMatrix::from_shape({npts, static_cast<std::size_t>(natm)});
 #pragma omp parallel for
     for (int A = 0; A < natm; ++A)
+    {
         for (std::size_t k = 0; k < npts; ++k)
             rinv(k, A) = 1.0 / (dist(grid_ang[k], sites.pos_ang[static_cast<std::size_t>(A)]) * units::kAngstromInBohr);
+    }
 
     // Normal equations + the multiplier row.
     const int n = natm + 1;
@@ -98,7 +104,8 @@ std::vector<double> constrained_fit(const std::vector<double>& V, const std::vec
         for (int b = 0; b < a; b += 2)
         {
             const double* y = rinv.data() + b * npts;
-            long double first = 0, second = 0;
+            long double first = 0;
+            long double second = 0;
             for (std::size_t k = 0; k < npts; ++k)
             {
                 first += x[k] * y[k];
@@ -157,8 +164,10 @@ std::vector<double> constrained_fit(const std::vector<double>& V, const std::vec
 double check_handle_q_tot(const MeanFieldOutputs& outputs, const EspSites& sites)
 {
     if (!outputs.result || !outputs.shells || !outputs.ready)
+    {
         throw std::invalid_argument("esp_charges: null MeanFieldOutputs (did you forget "
                                     "method.result_handle()?)");
+    }
     if (!*outputs.ready)
         throw std::invalid_argument("esp_charges: MeanFieldOutputs not ready — run the method first");
     using Spin = scf::SlaterDeterminant::Spin;
@@ -201,8 +210,10 @@ std::vector<double> fit_supplied(std::vector<double> values, std::vector<std::ar
     const units::Conversion length(grid_unit.value_or(source.length()), native.length());
     const units::Conversion charge(source.charge(), native.charge());
     for (auto& point : points)
+    {
         for (auto& value : point)
             value = length(value);
+    }
     auto result = constrained_fit(values, points, EspSites{frame}, charge(q_tot));
     for (auto& value : result)
         value = charge.inverse(value);
@@ -268,6 +279,7 @@ std::vector<std::array<double, 3>> ChelpgCharges::grid(const Frame& frame) const
     std::array<double, 3> lo = sites.pos_ang[0];
     std::array<double, 3> hi = sites.pos_ang[0];
     for (int a = 1; a < natm; ++a)
+    {
         for (int d = 0; d < 3; ++d)
         {
             lo[static_cast<std::size_t>(d)] =
@@ -277,6 +289,7 @@ std::vector<std::array<double, 3>> ChelpgCharges::grid(const Frame& frame) const
                 std::max(hi[static_cast<std::size_t>(d)],
                          sites.pos_ang[static_cast<std::size_t>(a)][static_cast<std::size_t>(d)]);
         }
+    }
 
     // Pre-resolve radii (throws before any point is emitted).
     std::vector<double> rvdw(static_cast<std::size_t>(natm));
@@ -299,7 +312,9 @@ std::vector<std::array<double, 3>> ChelpgCharges::grid(const Frame& frame) const
 
     std::vector<std::array<double, 3>> pts;
     for (const double x : axes[0])
+    {
         for (const double y : axes[1])
+        {
             for (const double z : axes[2])
             {
                 const std::array<double, 3> p = {x, y, z};
@@ -319,6 +334,8 @@ std::vector<std::array<double, 3>> ChelpgCharges::grid(const Frame& frame) const
                 if (outside_all && near_one)
                     pts.push_back(p);
             }
+        }
+    }
     internal::grid_to_frame_units(pts, frame);
     return pts;
 }

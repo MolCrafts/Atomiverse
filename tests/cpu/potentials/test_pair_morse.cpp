@@ -196,7 +196,8 @@ TEST(PairMorse, LaunchWithOneChunkPerThreadMatchesOneThread)
     // A partner far out in the ghost rows makes every chunk buffer span the
     // whole frame, so each of the four threads runs exactly one chunk (the
     // fixed chunk-per-thread path, not dynamic pickup).
-    const int n = pot_test::kThreadedAtoms, ghosts = pot_test::kThreadedGhosts;
+    const int n = pot_test::kThreadedAtoms;
+    const int ghosts = pot_test::kThreadedGhosts;
     auto pairs = pot_test::all_pairs_half_list(n);
     pairs.neighbors[static_cast<std::size_t>(pairs.firstneigh[0])] = n + ghosts - 1;
     ATV::cpu::md::PairRowPartition part;

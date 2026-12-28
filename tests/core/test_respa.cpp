@@ -92,12 +92,14 @@ TEST(Respa, StepEventsReachTheInnermostLevelLoopProductTimes)
 {
     // run_style respa 3 2 3: 2 * 3 = 6 innermost passes per step.
     using K = ATV::md::RespaEvent::Kind;
-    int inner = 0, middle = 0, neighbor = 0;
+    int inner = 0;
+    int middle = 0;
+    int neighbor = 0;
     for (const auto& e : Respa({3, 2}).step_events())
     {
-        inner += e.kind == K::integrate && e.level == 0;
-        middle += e.kind == K::integrate && e.level == 1;
-        neighbor += e.kind == K::neighbor;
+        inner += static_cast<int>(e.kind == K::integrate && e.level == 0);
+        middle += static_cast<int>(e.kind == K::integrate && e.level == 1);
+        neighbor += static_cast<int>(e.kind == K::neighbor);
     }
     EXPECT_EQ(inner, 6);
     EXPECT_EQ(middle, 2);

@@ -21,8 +21,10 @@ struct ElectrodeAttachments
         if (std::find(observers.begin(), observers.end(), &observer) != observers.end())
             throw std::invalid_argument("ElectrodeChargeObserver already registered");
         if (observer.every_ && capturing.contains(&observer))
+        {
             throw std::invalid_argument("ElectrodeChargeObserver already "
                                         "attached to another MD driver");
+        }
         observers.push_back(&observer);
         if (observer.every_)
             capturing.insert(&observer);

@@ -123,8 +123,10 @@ inline constexpr std::array<D2Element, kD2MaxElement> kD2Elements{{
 inline D2Element d2_element(int atomic_number)
 {
     if (atomic_number < 1 || atomic_number > kD2MaxElement)
+    {
         throw std::invalid_argument("D2: no Grimme 2006 parameters for atomic number " + std::to_string(atomic_number) +
                                     " (core/dispersion/dftd2_parameters.h covers Z = 1..86)");
+    }
     return kD2Elements[atomic_number - 1];
 }
 

@@ -17,8 +17,10 @@ namespace
 void free_atom(int Z, double& alpha, double& m1, double& m2, double& m3)
 {
     if (!xdm_supports_element(Z))
+    {
         throw std::runtime_error("GPW XDM: element Z=" + std::to_string(Z) +
                                  " is not in the in-tree free-atom table (no fallback)");
+    }
     const double* row = kXdmFreeAtom[Z - 1];
     alpha = row[0];
     m1 = row[1];
@@ -35,7 +37,10 @@ XdmResult xdm_pbe(const std::vector<int>& Z, const std::vector<std::array<double
     if (pos_bohr.size() != n)
         throw std::runtime_error("GPW XDM: Z and pos size mismatch");
 
-    std::vector<double> alpha(n), m1(n), m2(n), m3(n);
+    std::vector<double> alpha(n);
+    std::vector<double> m1(n);
+    std::vector<double> m2(n);
+    std::vector<double> m3(n);
     for (std::size_t i = 0; i < n; ++i)
         free_atom(Z[i], alpha[i], m1[i], m2[i], m3[i]);
 

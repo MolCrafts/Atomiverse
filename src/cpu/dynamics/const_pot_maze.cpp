@@ -126,8 +126,10 @@ void ConstPotMaZe::ensure_u_()
     while (inf_norm(r) > utol)
     {
         if (++it > max_maze_iters)
+        {
             throw std::runtime_error("ConstPotMaZe: neutrality-direction CG (A u = 1) failed to "
                                      "converge within max_maze_iters");
+        }
         matvec(bo_.A_, m, p, Ap);
         const double pAp = dot(p, Ap);
         if (!(pAp > 1e-300))
@@ -170,8 +172,10 @@ int ConstPotMaZe::shake_cg_(std::vector<double>& Q, const std::vector<double>& r
     for (;;)
     {
         if (++it > max_maze_iters)
+        {
             throw std::runtime_error("ConstPotMaZe: constraint CG failed to converge within "
                                      "max_maze_iters");
+        }
         matvec(bo_.A_, m, p, tmp);  // A p
         matvec(bo_.A_, m, tmp, Bp); // A² p
         const double pBp = dot(p, Bp);
@@ -213,8 +217,10 @@ void ConstPotMaZe::launch_symplectic_(const LaunchContext& ctx)
     const int m = static_cast<int>(bo_.elec_atoms_.size());
     std::vector<double> rhs(static_cast<std::size_t>(m));
     for (int i = 0; i < m; ++i)
+    {
         rhs[static_cast<std::size_t>(i)] =
             bo_.psi_vec_[static_cast<std::size_t>(i)] - bo_.b_[static_cast<std::size_t>(i)];
+    }
 
     if (bo_.electroneutrality)
         ensure_u_();
@@ -231,8 +237,10 @@ void ConstPotMaZe::launch_symplectic_(const LaunchContext& ctx)
     if (!(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation) && hist_count_ >= 2)
     {
         for (int i = 0; i < m; ++i)
+        {
             Q[static_cast<std::size_t>(i)] =
                 2.0 * Q_curr_[static_cast<std::size_t>(i)] - Q_prev_[static_cast<std::size_t>(i)];
+        }
     }
     else if (!(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation) && hist_count_ == 1)
     {
@@ -305,8 +313,10 @@ void ConstPotMaZe::launch_symplectic_(const LaunchContext& ctx)
     if (hist_count_ >= 1 && Q_before.size() == Q.size())
     {
         for (int i = 0; i < m; ++i)
+        {
             max_dQ_ =
                 std::max(max_dQ_, std::abs(Q[static_cast<std::size_t>(i)] - Q_before[static_cast<std::size_t>(i)]));
+        }
     }
     hist_count_ = std::min(hist_count_ + 1, 2);
 }

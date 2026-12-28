@@ -68,8 +68,10 @@ double max_abs_diff(const RealMatrix& A, const RealMatrix& B)
     double m = 0.0;
     const int n = static_cast<int>(A.shape(0));
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             m = std::max(m, std::abs(A(i, j) - B(i, j)));
+    }
     return m;
 }
 
@@ -105,7 +107,8 @@ TEST(CfmmJ, PrepareSplitsPairsIntoDisjointNearAndFarTables)
     cfmm.prepare();
     const int nd = cfmm.n_distributions();
     // Expected canonical pair count after Schwarz (upper bound).
-    std::set<std::pair<int, int>> near_set, far_set;
+    std::set<std::pair<int, int>> near_set;
+    std::set<std::pair<int, int>> far_set;
     for (const auto& p : cfmm.near_pairs())
     {
         EXPECT_GE(p.first, p.second);

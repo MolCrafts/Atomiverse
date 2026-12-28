@@ -24,7 +24,9 @@ std::vector<std::array<double, 3>> string_kpoints(int dir, int k_perp, int k_str
     std::vector<std::array<double, 3>> points;
     points.reserve(static_cast<std::size_t>(k_perp) * k_perp * k_string);
     for (int i1 = 0; i1 < k_perp; ++i1)
+    {
         for (int i2 = 0; i2 < k_perp; ++i2)
+        {
             for (int j = 0; j < k_string; ++j)
             {
                 auto& point = points.emplace_back();
@@ -32,6 +34,8 @@ std::vector<std::array<double, 3>> string_kpoints(int dir, int k_perp, int k_str
                 point[(dir + 2) % 3] = static_cast<double>(i2) / k_perp;
                 point[dir] = static_cast<double>(j) / k_string;
             }
+        }
+    }
     return points;
 }
 
@@ -45,8 +49,10 @@ std::complex<double> determinant(linalg::CplxMatrix a)
     {
         std::size_t pivot = col;
         for (std::size_t r = col + 1; r < n; ++r)
+        {
             if (std::abs(a(r, col)) > std::abs(a(pivot, col)))
                 pivot = r;
+        }
         if (a(pivot, col) == 0.0)
             return 0;
         if (pivot != col)
@@ -75,8 +81,10 @@ double phase_from_link_dets(std::span<const std::complex<double>> dets)
     {
         const double modulus = std::abs(det);
         if (!(modulus > 1e-12))
+        {
             throw std::invalid_argument("phase_from_link_dets: |det| <= 1e-12, so the string overlap "
                                         "vanishes (metallic occupation or broken string)");
+        }
         product *= det / modulus;
     }
     return std::arg(product);
@@ -98,10 +106,7 @@ double average_string_phase(std::span<const double> phases)
 
 double polarization_quantum(std::span<const double> valences, bool closed_shell)
 {
-    return closed_shell &&
-                   std::all_of(valences.begin(), valences.end(), [](double z) { return std::lround(z) % 2 == 0; })
-               ? 2.0
-               : 1.0;
+    return closed_shell && std::ranges::all_of(valences, [](double z) { return std::lround(z) % 2 == 0; }) ? 2.0 : 1.0;
 }
 
 double wrap_centered(double p, double quantum)

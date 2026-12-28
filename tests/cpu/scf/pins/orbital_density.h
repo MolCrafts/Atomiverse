@@ -22,13 +22,15 @@ using ATV::cpu::scf::SlaterDeterminant;
 inline RealMatrix matrix(const std::vector<double>& v, int n, int m)
 {
     RealMatrix c = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(m)});
-    std::copy(v.begin(), v.end(), c.data());
+    std::ranges::copy(v, c.data());
     return c;
 }
 inline SlaterDeterminant determinant(const Record& r)
 {
-    RealVector fa = RealVector::from_shape({std::size_t(r.ma)}), fb = RealVector::from_shape({std::size_t(r.mb)});
-    double na = 0, nb = 0;
+    RealVector fa = RealVector::from_shape({std::size_t(r.ma)});
+    RealVector fb = RealVector::from_shape({std::size_t(r.mb)});
+    double na = 0;
+    double nb = 0;
     for (int i = 0; i < r.ma; ++i)
     {
         fa(i) = r.fa[i];

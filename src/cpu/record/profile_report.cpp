@@ -58,8 +58,10 @@ Profile reduce_profile(const Profile& local, const Context& ctx)
 {
     std::vector<SiteId> components;
     for (std::size_t i = 0; i < local.size(); ++i)
+    {
         if (!local.is_scope(static_cast<SiteId>(i)))
             components.push_back(static_cast<SiteId>(i));
+    }
     const auto categories = local.by_category();
 
     // [component totals | category totals | loop | nlocal | nghost]
@@ -72,7 +74,9 @@ Profile reduce_profile(const Profile& local, const Context& ctx)
     values[n - 3] = local.loop_seconds();
     values[n - 2] = std::max<double>(local.nlocal(), 0.0);
     values[n - 1] = std::max<double>(local.nghost(), 0.0);
-    std::vector<double> vmin = values, vmax = values, vsum = values;
+    std::vector<double> vmin = values;
+    std::vector<double> vmax = values;
+    std::vector<double> vsum = values;
     int ranks = 1;
 #ifdef ATV_HAS_MPI
     if (const MPI_Comm comm = domain_comm(ctx); comm != MPI_COMM_NULL)
@@ -236,7 +240,9 @@ MemReport reduce_memory(const ComponentMemory& local, std::size_t peak_rss_kb, c
 
     double rss_mb = static_cast<double>(peak_rss_kb) / 1024.0;
     std::array<double, MemReport::kNumCat> csum = cat;
-    double rss_min = rss_mb, rss_max = rss_mb, rss_sum = rss_mb;
+    double rss_min = rss_mb;
+    double rss_max = rss_mb;
+    double rss_sum = rss_mb;
     int ranks = 1;
 #ifdef ATV_HAS_MPI
     if (const MPI_Comm comm = domain_comm(ctx); comm != MPI_COMM_NULL)
@@ -269,7 +275,7 @@ void emit_memory_table(const MemReport& rep, std::string_view stage)
 {
     const double gb = 1024.0 * 1024.0 * 1024.0;
     const double rss_sum_b = rep.rss_sum_mb * 1024.0 * 1024.0;
-    const double acc = static_cast<double>(rep.accounted_bytes);
+    const auto acc = static_cast<double>(rep.accounted_bytes);
     // "Allocated" = the capacity AV's data structures requested; the % column
     // is share of that AV total (NOT of RSS — allocated capacity includes
     // reserved-but-untouched slack, so it can exceed resident RSS).
@@ -278,7 +284,7 @@ void emit_memory_table(const MemReport& rep, std::string_view stage)
                     {{"Section", 14, report::Align::Left}, {"alloc(GB)"}, {"%AV"}});
     for (int c = 0; c < MemReport::kNumCat; ++c)
     {
-        const double b = static_cast<double>(rep.cat_bytes[static_cast<std::size_t>(c)]);
+        const auto b = static_cast<double>(rep.cat_bytes[static_cast<std::size_t>(c)]);
         t.row({std::string(MemReport::kNames[static_cast<std::size_t>(c)]), report::fmt(b / gb, 3),
                report::fmt(acc > 0 ? 100.0 * b / acc : 0.0, 1)});
     }

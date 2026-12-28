@@ -35,11 +35,14 @@ void check_faces(auto v, auto force_at, Coeff... coeff)
     const ColKey<StorageReal> pos[] = {kAtom_x, kAtom_y, kAtom_z};
     const ColKey<AccReal> force[] = {kAtom_fx, kAtom_fy, kAtom_fz};
     for (int axis : {0, 1, 2})
+    {
         for (int side : {-1, 1})
         {
             Wall wall(axis, side, 8, coeff..., 4);
             for (double d : {1.5, 2., 3., 5., 4., 2.5})
+            {
                 for (bool want_f : {false, true})
+                {
                     for (bool want_w : {false, true})
                     {
                         cpu::Frame f(2);
@@ -62,10 +65,13 @@ void check_faces(auto v, auto force_at, Coeff... coeff)
                         for (int k = 0; k < 6; ++k)
                             EXPECT_NEAR(w[k], 3 + (want_w && axis == k ? d * g : 0), 1e-12);
                     }
+                }
+            }
             cpu::Frame empty(0);
             wall.launch({ctx, empty, 0, 0});
             EXPECT_EQ(wall.last_reaction(), 0);
         }
+    }
 }
 
 template <class Wall>

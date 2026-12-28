@@ -73,7 +73,8 @@ TEST(Collocate, IntegratePotentialOfUnitPotentialRecoversOverlap)
 
     const double cA[3] = {5.0, 6.0, 6.0};
     const double cB[3] = {7.0, 6.0, 6.0};
-    const double aA = 0.8, aB = 1.2;
+    const double aA = 0.8;
+    const double aB = 1.2;
     std::vector<GridBasisFunction> basis = {s_function(aA, cA), s_function(aB, cB)};
 
     std::vector<double> V1(static_cast<std::size_t>(grid.npts()), 1.0);
@@ -118,7 +119,8 @@ TEST(Collocate, CollocateDensityIntegratesToTracePS)
 
     const double cA[3] = {5.0, 6.0, 6.0};
     const double cB[3] = {7.0, 6.0, 6.0};
-    const double aA = 0.8, aB = 1.2;
+    const double aA = 0.8;
+    const double aB = 1.2;
     std::vector<GridBasisFunction> basis = {s_function(aA, cA), s_function(aB, cB)};
 
     // Symmetric density matrix.
@@ -228,29 +230,37 @@ TEST(Collocate, BuildCompactBasisGridInBatchesPreservesPeriodizedValues)
     const auto grid = make_uniform_grid(cell, 24.0);
     std::vector<GridBasisFunction> derivatives;
     for (double center : {-0.3, 4.7})
+    {
         for (int axis = 0; axis < 3; ++axis)
         {
             GridPrimitive p{0.3, {center, 1.1, 2.2}, {0, 0, 0}, 0.6};
             p.l[axis] = 1; // center derivative of exp(-0.3 |r-R|^2)
             derivatives.push_back({p});
         }
+    }
     constexpr double eps = 1e-10;
     const auto full = build_compact_basis_grid(grid, derivatives, true, eps);
     std::vector<double> values(derivatives.size() * grid.npts(), 0.0);
     for (std::size_t a = 0; a < full.gidx.size(); ++a)
+    {
         for (std::size_t i = full.off[a]; i < full.off[a + 1]; ++i)
             values[full.fu[i] * grid.npts() + full.gidx[a]] = full.fv[i];
+    }
     for (int u = 0; u < 2; ++u)
     {
         const std::vector<GridBasisFunction> batch{derivatives[3 * u], derivatives[3 * u + 1], derivatives[3 * u + 2]};
         const auto streamed = build_compact_basis_grid(grid, batch, true, eps);
         std::vector<double> actual(3 * grid.npts(), 0.0);
         for (std::size_t a = 0; a < streamed.gidx.size(); ++a)
+        {
             for (std::size_t i = streamed.off[a]; i < streamed.off[a + 1]; ++i)
                 actual[streamed.fu[i] * grid.npts() + streamed.gidx[a]] = streamed.fv[i];
+        }
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (long g = 0; g < grid.npts(); ++g)
                 EXPECT_DOUBLE_EQ(actual[axis * grid.npts() + g], values[(3 * u + axis) * grid.npts() + g]);
+        }
     }
 }
 
@@ -358,6 +368,7 @@ TEST(Collocate, IntegratePotentialMatchesSignedGridAcrossColumnBlocks)
     const UniformGrid grid{{3, 3, 5}, {6, 6, 10}};
     constexpr int n = 103;
     std::vector<GridBasisFunction> basis;
+    basis.reserve(n);
     for (int j = 0; j < n; ++j)
         basis.push_back({{1.0 + 0.01 * j, {2, 2, 4}, {0, 0, 0}, 1}});
     std::vector<double> potential(grid.npts());
@@ -393,6 +404,7 @@ TEST(Collocate, PanelForcesRetainDerivativeOutsideScreenedOrbital)
     const auto panels = ATV::cpu::gpw::internal::periodic_basis_panels(grid, basis, eps);
     std::vector<std::array<GridBasisFunction, 3>> derivatives(2);
     for (int u = 0; u < 2; ++u)
+    {
         for (int d = 0; d < 3; ++d)
         {
             auto p = basis[u][0];
@@ -400,6 +412,7 @@ TEST(Collocate, PanelForcesRetainDerivativeOutsideScreenedOrbital)
             p.coeff = 2;
             derivatives[u][d] = {p};
         }
+    }
     std::vector<double> potential(grid.npts());
     potential[4] = 1;
     const auto forces =

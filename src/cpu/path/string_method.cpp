@@ -25,7 +25,8 @@ void interpolate(cpu::Frame& f, const cpu::Frame& a, const cpu::Frame& b, double
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
         auto out = f.span(key);
-        const auto left = a.span(key), right = b.span(key);
+        const auto left = a.span(key);
+        const auto right = b.span(key);
         for (int i = 0; i < n; ++i)
             out[i] = std::fma(1 - t, left[i], t * right[i]);
     }
@@ -56,8 +57,10 @@ void validate_endpoints(const Frame& start, const Frame& end)
         {
             const auto values = f->span(key);
             for (int a = 0; a < n; ++a)
+            {
                 if (!std::isfinite(values[a]))
                     throw std::invalid_argument("StringMethod requires finite coordinates");
+            }
         }
         if (cpu::minimizer::internal::mobile_count(*f, false))
             throw std::invalid_argument("StringMethod: atoms.fixed is not supported");
@@ -231,7 +234,7 @@ void StringMethod::evolve_once_()
         if (!std::isfinite(norm) || !std::isfinite(tnorm))
             invalid = true;
         max_fperp = std::max(max_fperp, norm);
-        below += norm < f_tol;
+        below += static_cast<int>(norm < f_tol);
         // Bound a steep step to half the local spacing (a quarter chord).
         const double scale = norm > 0 && tnorm > 0 ? std::min(step, 0.25 * tnorm / norm) : step;
         for (int a = 0; a < n; ++a)

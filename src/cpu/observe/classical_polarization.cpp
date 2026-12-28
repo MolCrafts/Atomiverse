@@ -33,7 +33,7 @@ void ClassicalPolarization::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for reduction(+ : mx, my, mz) schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        const double qi = static_cast<double>(q[i]);
+        const auto qi = static_cast<double>(q[i]);
         const auto shift = f.box.to_cartesian(
             {static_cast<double>(image(i, 0)), static_cast<double>(image(i, 1)), static_cast<double>(image(i, 2))});
         mx += qi * (x[i] + shift[0]);

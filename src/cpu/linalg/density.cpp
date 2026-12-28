@@ -15,8 +15,10 @@ RealMatrix build_density_matrix(const RealMatrix& C, int n_occ, int n, double fa
 {
     if (n < 0 || n_occ < 0 || C.shape()[0] != static_cast<std::size_t>(n) ||
         static_cast<std::size_t>(n_occ) > C.shape()[1] || !std::isfinite(factor))
+    {
         throw std::invalid_argument("build_density_matrix: inconsistent C/occupied/basis dimensions "
                                     "or nonfinite occupancy factor");
+    }
     if (n_occ == 0 || n == 0)
         return xt::zeros<double>({n, n});
 
@@ -28,10 +30,16 @@ RealMatrix build_density_matrix(const RealMatrix& C, int n_occ, int n, double fa
     {
         RealMatrix panel = RealMatrix::from_shape({static_cast<std::size_t>(n_occ), static_cast<std::size_t>(n)});
         for (int begin = 0; begin < n; begin += 16)
+        {
             for (int j = 0; j < n_occ; ++j)
+            {
                 for (int i = begin; i < std::min(n, begin + 16); ++i)
+                {
                     panel.data()[j + static_cast<std::size_t>(n_occ) * i] =
                         C.data()[i + static_cast<std::size_t>(n) * j];
+                }
+            }
+        }
         internal::density_product(n, n_occ, factor, panel.data(), panel.data(), density.data());
     }
     else

@@ -181,7 +181,7 @@ struct GaussianWindow
             }
             width[d] = hi[d] - lo[d] + 1;
         }
-        const auto [nx, ny, nz] = width;
+        const long nx = width[0], ny = width[1], nz = width[2];
         if (nx <= 0 || ny <= 0 || nz <= 0)
             return;
 
@@ -229,7 +229,7 @@ CompactBasisGrid build_compact_basis_grid(const UniformGrid& grid, const std::ve
         const auto& bf = basis[u];
         const GaussianWindow window(grid, bf, periodic, eps);
         const auto& [lo, width, axis] = window;
-        const auto [nx, ny, nz] = width;
+        const long nx = width[0], ny = width[1], nz = width[2];
         if (nx <= 0 || ny <= 0 || nz <= 0)
             continue;
         std::vector<double> row(nz);

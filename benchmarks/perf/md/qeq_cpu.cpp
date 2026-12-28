@@ -29,7 +29,8 @@ ATV_PERF_CASE(s, {"md.qeq-cpu",
     constexpr double mass[] = {12.011, 15.999, 1.008, 1.008};
     for (int i = 0; i < f.nlocal(); ++i)
     {
-        const int a = i % 4, cell = i / 4;
+        const int a = i % 4;
+        const int cell = i / 4;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = a < 2 ? a + 1 : 3;
         f.span(kAtom_mass)[i] = mass[a];

@@ -229,16 +229,22 @@ class Minimize : public Driver<ATV::minimizer::Phase>
         {
             internal::mobile_count(frame, false);
             const auto fixed = frame.span(internal::kAtomFixed);
-            const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+            const auto x = frame.span(kAtom_x);
+            const auto y = frame.span(kAtom_y);
+            const auto z = frame.span(kAtom_z);
             for (int i = 0; i < frame.nlocal(); ++i)
             {
                 if (!fixed[i])
                     continue;
-                double a = x[i], b = y[i], c = z[i];
+                double a = x[i];
+                double b = y[i];
+                double c = z[i];
                 frame.box.wrap_into(a, b, c, nullptr);
                 if (a != x[i] || b != y[i] || c != z[i])
+                {
                     throw std::invalid_argument("Neighbor rebuild would move atoms.fixed. Supply "
                                                 "anchors invariant under box wrapping.");
+                }
             }
         }
         setup_pass(frame);
@@ -280,9 +286,13 @@ class Minimize : public Driver<ATV::minimizer::Phase>
         DetachedRun result;
         result.iterations = iters;
         if (detach_dd)
+        {
             result.decomposition = teardown_pass_releasing_dd();
+        }
         else
+        {
             teardown_pass();
+        }
         return result;
     }
 

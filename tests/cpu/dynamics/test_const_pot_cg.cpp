@@ -46,8 +46,8 @@ cpu::Frame multi_site_plate(int nx, int ny)
     const int n_wall = nx * ny;
     const int n = 2 * n_wall + 2;
     cpu::Frame f(n);
-    const double Lx = static_cast<double>(nx);
-    const double Ly = static_cast<double>(ny);
+    const auto Lx = static_cast<double>(nx);
+    const auto Ly = static_cast<double>(ny);
     const double Lz = 20.0;
     const double z_bot = 8.0;
     const double z_top = 12.0;
@@ -184,7 +184,8 @@ TEST(ConstPotCG, LaunchMatchesDenseSolver)
     }
     // Two 3x3 plates.
     {
-        constexpr int nx = 3, ny = 3; // 18 electrode sites
+        constexpr int nx = 3;
+        constexpr int ny = 3; // 18 electrode sites
         auto f_cg = multi_site_plate(nx, ny);
         auto f_bo = multi_site_plate(nx, ny);
 

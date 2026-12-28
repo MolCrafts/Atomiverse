@@ -21,7 +21,8 @@ TEST(NoseHooverNH, LaunchMtkUsesAtomCountIndependentlyOfConstraintDof)
     {
         ATV::cpu::Frame frame(2);
         frame.box = ATV::cpu::Box::cubic(10);
-        constexpr double kinetic = 2, dt = 0.2;
+        constexpr double kinetic = 2;
+        constexpr double dt = 0.2;
         const double speed = std::sqrt(kinetic / ATV::units::UnitSystem::lj().kinetic_energy.scale());
         frame.span(ATV::kAtom_mass)[0] = frame.span(ATV::kAtom_mass)[1] = 1;
         frame.span(ATV::kAtom_vy)[0] = speed;
@@ -103,7 +104,8 @@ TEST(NoseHooverNH, LaunchScalesXyTiltWithYBarostat)
     }
     cpu::Context ctx;
     cpu::publish_global_dof(ctx, f, 0);
-    constexpr double dt = 0.1, kT = 2.0 / 3.0;
+    constexpr double dt = 0.1;
+    constexpr double kT = 2.0 / 3.0;
     cpu::md::NoseHooverNH npt{kT, 1, 0, 1, dt, 0, 1, 0, {false, true, false}};
     npt.build({ctx, f});
     npt.launch({ctx, f, slot_of(md::Phase::initial_integrate), 0});
@@ -142,7 +144,8 @@ TEST(NoseHooverNH, BuildTakesItsReferenceTemperatureFromTheStartAndKeepsIt)
     // LAMMPS fix nph: FixNH::setup sets t0 from the current temperature
     // once; the barostat masses use it and a later run keeps it.
     ATV::cpu::Context context;
-    constexpr double kinetic = 2, dt = 0.2;
+    constexpr double kinetic = 2;
+    constexpr double dt = 0.2;
     ATV::cpu::Frame frame = moving_pair(context, kinetic);
     const double T0 = 2 * kinetic / (context.md.n_dof_global * ATV::units::UnitSystem::lj().boltzmann_constant());
     ATV::cpu::md::NoseHooverNH nph(0, 0, 0, 1, dt, 0, 1, 1);
@@ -253,7 +256,8 @@ double conserved_drift(double dt, std::array<bool, 3> axes)
     ATV::cpu::Frame frame = moving_pair(context, 2);
     ATV::cpu::md::NoseHooverNH npt(1, 1, 0.01, 1, dt, 0, 3, 3, axes);
     npt.build({context, frame});
-    double first = 0, drift = 0;
+    double first = 0;
+    double drift = 0;
     const int steps = static_cast<int>(std::lround(2 / dt));
     for (int step = 0; step < steps; ++step)
     {

@@ -27,8 +27,10 @@ void krhf_fermi(const std::vector<std::vector<double>>& eps, int pairs, double s
     if (pairs <= 0 || static_cast<std::size_t>(pairs) > spectrum.size())
         throw std::invalid_argument("KRHF: invalid pair count for retained bands");
     for (double e : spectrum)
+    {
         if (!std::isfinite(e))
             throw std::runtime_error("KRHF: nonfinite band energy");
+    }
 
     auto fraction = [sigma](double e, double mu) {
         const double x = (e - mu) / sigma;
@@ -37,11 +39,12 @@ void krhf_fermi(const std::vector<std::vector<double>>& eps, int pairs, double s
     result.mu.reset();
     if (static_cast<std::size_t>(pairs) < spectrum.size())
     {
-        const auto [low, high] = std::minmax_element(spectrum.begin(), spectrum.end());
+        const auto [low, high] = std::ranges::minmax_element(spectrum);
         // At least a 10 Ha margin. For very hot spectra bound both tails by
         // 1/(2*nbands), even when almost all bands are occupied.
         const double margin = std::max(10.0, sigma * std::log(2.0 * spectrum.size()));
-        double lo = *low - margin, hi = *high + margin;
+        double lo = *low - margin;
+        double hi = *high + margin;
         if (!std::isfinite(lo) || !std::isfinite(hi))
             throw std::overflow_error("KRHF: chemical potential bracket overflow");
         auto residual = [&](double mu) {
@@ -67,9 +70,13 @@ void krhf_fermi(const std::vector<std::vector<double>>& eps, int pairs, double s
                 break;
             }
             if (error < 0)
+            {
                 lo = mid;
+            }
             else
+            {
                 hi = mid;
+            }
         }
     }
 

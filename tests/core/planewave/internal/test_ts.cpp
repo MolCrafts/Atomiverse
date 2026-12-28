@@ -8,7 +8,8 @@ TEST(Ts, ElementRejectsUntabulatedSpecies) { EXPECT_THROW(ts::element(19), std::
 
 TEST(Ts, MixedC6RespectsExchangeSymmetry)
 {
-    const auto si = ts::element(14), o = ts::element(8);
+    const auto si = ts::element(14);
+    const auto o = ts::element(8);
     EXPECT_DOUBLE_EQ(ts::mixed_c6(si, si), 305);
     EXPECT_DOUBLE_EQ(ts::mixed_c6(o, si), ts::mixed_c6(si, o));
 }

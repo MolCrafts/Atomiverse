@@ -14,7 +14,7 @@ TEST(GVector, EnumerateGVectorsBoundsKineticEnergyByCutoff)
 {
     AccReal a = static_cast<AccReal>(5.43) * cpu::pw::rounded_units::angstrom_to_bohr; // 10.26 Bohr
     auto box = cpu::Box::cubic(a);
-    AccReal ecut = static_cast<AccReal>(15); // 30 Ry = 15 Hartree
+    auto ecut = static_cast<AccReal>(15); // 30 Ry = 15 Hartree
     auto gv = enumerate_g_vectors(box, ecut, Vec3::zeros());
     EXPECT_GE(gv.count(), 1000); // ~3000 for cubic 10.26Bohr cell at 15Ht
     // All G vectors satisfy |G|^2/2 <= ecut
@@ -50,7 +50,9 @@ TEST(GVector, EnumerateGVectorsFillsCompleteCutoffSphereOfNonSymmetricCell)
     const Mat3 b = h.inverse().transpose() * static_cast<AccReal>(2 * units::pi);
     int expected = 0;
     for (int i = -12; i <= 12; ++i)
+    {
         for (int j = -12; j <= 12; ++j)
+        {
             for (int l = -12; l <= 12; ++l)
             {
                 const Vec3 g = b * Vec3{static_cast<AccReal>(i), static_cast<AccReal>(j), static_cast<AccReal>(l)};
@@ -60,14 +62,18 @@ TEST(GVector, EnumerateGVectorsFillsCompleteCutoffSphereOfNonSymmetricCell)
                 ++expected;
                 bool found = false;
                 for (int n = 0; n < gv.count(); ++n)
+                {
                     if (gv.h[n] == i && gv.k[n] == j && gv.l[n] == l)
                     {
                         found = true;
                         for (int d = 0; d < 3; ++d)
                             EXPECT_NEAR(gv.g[n][d], g[d], 1e-12);
                     }
+                }
                 EXPECT_TRUE(found) << i << "," << j << "," << l;
             }
+        }
+    }
     EXPECT_EQ(gv.count(), expected);
     for (int n = 0; n < gv.count(); ++n)
     {

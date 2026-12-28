@@ -112,13 +112,17 @@ inline void expect_samples(const ParsedCube& c, auto expected)
     ASSERT_EQ(c.values.size(), std::size_t(c.dims[0]) * c.dims[1] * c.dims[2]);
     std::size_t i = 0;
     for (int ix = 0; ix < c.dims[0]; ++ix)
+    {
         for (int iy = 0; iy < c.dims[1]; ++iy)
+        {
             for (int iz = 0; iz < c.dims[2]; ++iz, ++i)
             {
                 const double want = expected(c.origin[0] + ix * c.spacing[0], c.origin[1] + iy * c.spacing[1],
                                              c.origin[2] + iz * c.spacing[2]);
                 ASSERT_NEAR(c.values[i], want, 2e-5 * std::abs(want) + 1e-15) << ix << " " << iy << " " << iz;
             }
+        }
+    }
 }
 
 /// @brief Drive `writer` as a loop does: setup at step 0, `iterations`

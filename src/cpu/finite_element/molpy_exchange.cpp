@@ -21,8 +21,10 @@ int row_count(const molrs::FrameRef& src, const char* block)
         throw std::invalid_argument("fem::from_molpy: the frame has no '" + std::string(block) + "' block");
     const std::int64_t rows = molrs::frame_block_n_rows(src, block);
     if (rows <= 0 || static_cast<std::uint64_t>(rows) > kMaxInt)
+    {
         throw std::invalid_argument("fem::from_molpy: the block '" + std::string(block) + "' has " +
                                     std::to_string(rows) + " rows");
+    }
     return static_cast<int>(rows);
 }
 
@@ -32,8 +34,10 @@ void insert_column(Frame& dst, const ColKey<T>& key, const Values& values)
 {
     auto& block = dst.block(key.block);
     if (values.size() != static_cast<std::size_t>(block.rows()))
+    {
         throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.key) +
                                     "' needs one value per node");
+    }
     block.insert(key.key, {.dtype = key.dtype});
     std::copy(values.begin(), values.end(), dst.span(key).data());
 }
@@ -64,14 +68,18 @@ Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns)
     const auto element_nodes = dst.span(kElementNodes);
     std::size_t i = 0;
     for (int e = 0; e < elements.rows(); ++e)
+    {
         for (int a = 0; a < element_nodes.cols(); ++a)
         {
             const std::uint64_t node = nodes[i++];
             if (node > kMaxInt)
+            {
                 throw std::invalid_argument("fem::from_molpy: element " + std::to_string(e) + " names node " +
                                             std::to_string(node));
+            }
             element_nodes(e, a) = static_cast<int>(node);
         }
+    }
     return dst;
 }
 

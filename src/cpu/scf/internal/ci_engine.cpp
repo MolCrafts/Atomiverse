@@ -88,22 +88,30 @@ double diagonal_element(std::uint64_t a, std::uint64_t b, const xt::xtensor<doub
 
     // Same-spin alpha pairs: Coulomb minus exchange.
     for (std::size_t x = 0; x < occ_a.size(); ++x)
+    {
         for (std::size_t y = x + 1; y < occ_a.size(); ++y)
         {
-            const int i = occ_a[x], j = occ_a[y];
+            const int i = occ_a[x];
+            const int j = occ_a[y];
             e += g(i, i, j, j) - g(i, j, j, i);
         }
+    }
     // Same-spin beta pairs: Coulomb minus exchange.
     for (std::size_t x = 0; x < occ_b.size(); ++x)
+    {
         for (std::size_t y = x + 1; y < occ_b.size(); ++y)
         {
-            const int i = occ_b[x], j = occ_b[y];
+            const int i = occ_b[x];
+            const int j = occ_b[y];
             e += g(i, i, j, j) - g(i, j, j, i);
         }
+    }
     // Opposite-spin pairs (alpha,beta): Coulomb only (no exchange).
     for (int i : occ_a)
+    {
         for (int j : occ_b)
             e += g(i, i, j, j);
+    }
 
     return e;
 }
@@ -131,8 +139,10 @@ double same_spin_double_element(std::uint64_t s_from, std::uint64_t hole_mask, s
 {
     const auto holes = occ_list(hole_mask); // [p, q], p < q
     const auto parts = occ_list(part_mask); // [r, t], r < t
-    const int p = holes[0], q = holes[1];
-    const int r = parts[0], t = parts[1];
+    const int p = holes[0];
+    const int q = holes[1];
+    const int r = parts[0];
+    const int t = parts[1];
 
     const int sign1 = jw_single_sign(s_from, p, r);
     const std::uint64_t s_mid = (s_from & ~(static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << r);
@@ -260,7 +270,8 @@ void internal::DenseCiWorkspace::diagonalize()
     }
     // Symmetric input. LAPACK returns the lowest eigenvector in column
     // zero, contiguous in the overwritten matrix.
-    const int lw = static_cast<int>(work.size()), liw = static_cast<int>(iwork.size());
+    const int lw = static_cast<int>(work.size());
+    const int liw = static_cast<int>(iwork.size());
     int info = 0;
     dsyevd_("V", "L", &n, matrix.data(), &n, eigenvalues.data(), work.data(), &lw, iwork.data(), &liw, &info);
     if (info != 0)
@@ -287,7 +298,10 @@ CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h, const xt::xtensor<dou
         const auto nd = sol.c.size();
         const auto n_b = sol.betas.size();
         const auto hc = xt::linalg::dot(hci, sol.c);
-        double norm2 = 0, residual2 = 0, alpha = 0, beta = 0;
+        double norm2 = 0;
+        double residual2 = 0;
+        double alpha = 0;
+        double beta = 0;
         for (std::size_t i = 0; i < nd; ++i)
         {
             const int a = __builtin_popcountll(sol.alphas[i / n_b]);
@@ -310,7 +324,7 @@ CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h, const xt::xtensor<dou
 
 void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, xt::xtensor<double, 4>& rdm2)
 {
-    const std::size_t na = static_cast<std::size_t>(ncas);
+    const auto na = static_cast<std::size_t>(ncas);
     rdm1.resize({na, na});
     rdm2.resize({na, na, na, na});
     rdm1.fill(0.0);
@@ -321,7 +335,8 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
     // Dense CI caps the orbital count at 14 and the determinant count
     // at 2000. Index each spin string once for all single and double
     // excitations, initializing only the masks reachable in this space.
-    std::int16_t alpha_index[1 << 14], beta_index[1 << 14];
+    std::int16_t alpha_index[1 << 14];
+    std::int16_t beta_index[1 << 14];
     std::fill_n(alpha_index, 1 << ncas, -1);
     std::fill_n(beta_index, 1 << ncas, -1);
     for (std::size_t i = 0; i < n_a; ++i)
@@ -394,7 +409,8 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
                 {
                     if (x == y)
                         continue;
-                    const int p = oa[x], r = oa[y];
+                    const int p = oa[x];
+                    const int r = oa[y];
                     // ⟨a†_pα a†_rα a_rα a_pα⟩ = 1 on |I⟩ → Γ_pprr contrib...
                     // For identical det: Γ_pqrs with q=p, s=r: a†_p a†_r a_r a_p = 1
                     rdm2(p, p, r, r) += ci * ci;
@@ -408,7 +424,8 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
                 {
                     if (x == y)
                         continue;
-                    const int p = ob[x], r = ob[y];
+                    const int p = ob[x];
+                    const int r = ob[y];
                     rdm2(p, p, r, r) += ci * ci;
                     rdm2(p, r, r, p) -= ci * ci;
                 }
@@ -460,18 +477,22 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
             {
                 xt::svector<int, 64> va;
                 for (int q = 0; q < ncas; ++q)
+                {
                     if (!(Aa & (static_cast<std::uint64_t>(1) << q)))
                         va.push_back(q);
+                }
                 for (std::size_t ip = 0; ip < oa.size(); ++ip)
                 {
                     for (std::size_t ir = ip + 1; ir < oa.size(); ++ir)
                     {
-                        const int p = oa[ip], r = oa[ir];
+                        const int p = oa[ip];
+                        const int r = oa[ir];
                         for (std::size_t iq = 0; iq < va.size(); ++iq)
                         {
                             for (std::size_t is = iq + 1; is < va.size(); ++is)
                             {
-                                const int q = va[iq], s = va[is];
+                                const int q = va[iq];
+                                const int s = va[is];
                                 // phase p→q then r→s
                                 const int s1 = jw_single_sign(Aa, p, q);
                                 const std::uint64_t mid =
@@ -502,18 +523,22 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
             {
                 xt::svector<int, 64> vb;
                 for (int q = 0; q < ncas; ++q)
+                {
                     if (!(Bb & (static_cast<std::uint64_t>(1) << q)))
                         vb.push_back(q);
+                }
                 for (std::size_t ip = 0; ip < ob.size(); ++ip)
                 {
                     for (std::size_t ir = ip + 1; ir < ob.size(); ++ir)
                     {
-                        const int p = ob[ip], r = ob[ir];
+                        const int p = ob[ip];
+                        const int r = ob[ir];
                         for (std::size_t iq = 0; iq < vb.size(); ++iq)
                         {
                             for (std::size_t is = iq + 1; is < vb.size(); ++is)
                             {
-                                const int q = vb[iq], s = vb[is];
+                                const int q = vb[iq];
+                                const int s = vb[is];
                                 const int s1 = jw_single_sign(Bb, p, q);
                                 const std::uint64_t mid =
                                     (Bb ^ (static_cast<std::uint64_t>(1) << p)) | (static_cast<std::uint64_t>(1) << q);
@@ -626,12 +651,14 @@ void make_rdm12(const CiSolution& sol, int ncas, xt::xtensor<double, 2>& rdm1, x
 
     // Hermitize 1-RDM (real wavefunction).
     for (int p = 0; p < ncas; ++p)
+    {
         for (int q = p + 1; q < ncas; ++q)
         {
             const double avg = 0.5 * (rdm1(p, q) + rdm1(q, p));
             rdm1(p, q) = avg;
             rdm1(q, p) = avg;
         }
+    }
 }
 
 } // namespace ATV::cpu::scf

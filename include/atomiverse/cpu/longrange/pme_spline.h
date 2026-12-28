@@ -12,6 +12,7 @@
 #include <omp.h>
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <vector>
@@ -70,14 +71,16 @@ inline void bspline(double frac, int n, double* theta, double* dtheta)
 inline std::vector<double> spline_moduli(int K, int n)
 {
     // Spline values at integers: data[k] = M_n(k), k=0..n-1 (frac=0).
-    std::vector<double> data(static_cast<std::size_t>(n), 0.0), ddummy(static_cast<std::size_t>(n), 0.0);
+    std::vector<double> data(static_cast<std::size_t>(n), 0.0);
+    std::vector<double> ddummy(static_cast<std::size_t>(n), 0.0);
     bspline(0.0, n, data.data(), ddummy.data());
     // fill_bspline(0) returns [M_n(1), M_n(2), …, M_n(n-1), 0], so the spline
     // value M_n(k+1) used in the Euler modulus is data[k].
     std::vector<double> mod(static_cast<std::size_t>(K), 0.0);
     for (int i = 0; i < K; ++i)
     {
-        double sr = 0, si = 0;
+        double sr = 0;
+        double si = 0;
         for (int k = 0; k < n - 1; ++k)
         {
             const double arg = 2.0 * ATV::units::pi * i * k / K;
@@ -107,12 +110,13 @@ inline int good_fft_size(int n)
 {
     auto ok = [](int m) {
         for (int p : {2, 3, 5, 7})
+        {
             while (m % p == 0)
                 m /= p;
+        }
         return m == 1;
     };
-    if (n < 4)
-        n = 4;
+    n = std::max(n, 4);
     while (!ok(n))
         ++n;
     return n;
@@ -187,7 +191,9 @@ inline int pme_wrap(int g, int K)
 inline void pme_spread_charges(const StorageReal* q, int n_atoms, int order, const int K[3], const int* base,
                                const double* theta, std::complex<double>* grid)
 {
-    const int K0 = K[0], K1 = K[1], K2 = K[2];
+    const int K0 = K[0];
+    const int K1 = K[1];
+    const int K2 = K[2];
     const int n = order;
     const int nm1 = n - 1;
     // Threads own disjoint slabs of k0 planes and each walks every atom, so

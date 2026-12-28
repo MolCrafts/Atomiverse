@@ -144,7 +144,8 @@ Thermostatted configurational_reference(const cpu::Frame& start, double k, doubl
     const int n = start.nlocal();
     const StorageReal* pos[3] = {start.span(kAtom_x).data(), start.span(kAtom_y).data(), start.span(kAtom_z).data()};
     const StorageReal* vel[3] = {start.span(kAtom_vx).data(), start.span(kAtom_vy).data(), start.span(kAtom_vz).data()};
-    std::vector<std::array<double, 6>> zx(3 * n), zv(3 * n);
+    std::vector<std::array<double, 6>> zx(3 * n);
+    std::vector<std::array<double, 6>> zv(3 * n);
     std::array<double, 6> zxi{};
     std::vector<double> mass(n);
     for (int i = 0; i < n; ++i)
@@ -156,12 +157,14 @@ Thermostatted configurational_reference(const cpu::Frame& start, double k, doubl
         return (force_sq - kT0 * 3.0 * k * n) / q;
     };
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n; ++i)
         {
             const int r = d * n + i;
             zx[r] = {pos[d][i] - kCentre, h * vel[d][i], 0, 0, 0, 0};
             zv[r] = {vel[d][i], -h * c * k * zx[r][0] / mass[i], 0, 0, 0, 0};
         }
+    }
     const double rate0 = xi_rate([&](int r) { return zx[r][0]; });
     zxi[1] = h * rate0;
     for (int r = 0; r < 3 * n; ++r)
@@ -223,11 +226,13 @@ void expect_configurational_steps_match_reference(double k, int steps)
                                   frame.span(kAtom_z).data(),  frame.span(kAtom_vx).data(),
                                   frame.span(kAtom_vy).data(), frame.span(kAtom_vz).data()};
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n; ++i)
         {
             EXPECT_NEAR(cols[d][i] - kCentre, want.x[d * n + i], 1e-11) << "atom " << i << " axis " << d;
             EXPECT_NEAR(cols[3 + d][i], want.v[d * n + i], 1e-10) << "atom " << i << " axis " << d;
         }
+    }
     EXPECT_NEAR(gear.xi(), want.xi, 1e-11 * std::max(1.0, std::fabs(want.xi)));
 }
 
@@ -261,7 +266,8 @@ TEST(GearPC, LaunchIntegratesEquationsOfMotionWithCoreLaw)
         const double t = kSteps * kDt;
         for (int d = 0; d < 3; ++d)
         {
-            const double x0 = cols0[d][i] - kCentre, v0 = cols0[3 + d][i];
+            const double x0 = cols0[d][i] - kCentre;
+            const double v0 = cols0[3 + d][i];
             const auto want = reference(x0, v0, w2, kDt, kSteps);
             const double x = cols[d][i] - kCentre;
             EXPECT_NEAR(x, want[0], 1e-11) << "atom " << i << " axis " << d;

@@ -127,7 +127,7 @@ class Probe : public cpu::md::AsyncObserver
             s.x[snap.tag[i]] = snap.x[i];
             s.vx[snap.tag[i]] = snap.vx[i];
         }
-        std::lock_guard<std::mutex> lk(mtx);
+        std::scoped_lock lk(mtx);
         steps.push_back(snap.step);
         states.push_back(std::move(s));
     }

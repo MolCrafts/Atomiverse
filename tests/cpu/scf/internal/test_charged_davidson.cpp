@@ -17,8 +17,10 @@ TEST(ChargedDavidson, ChargedDavidsonPreservesSignedDegenerateRoots)
 TEST(ChargedDavidson, ChargedDavidsonRejectsInvalidRootCounts)
 {
     for (int roots : {-1, 0, 3})
+    {
         EXPECT_THROW(charged_davidson<EOMEACCSDResult>({1, 1}, roots, [](const Vector& x) { return x; }),
                      std::invalid_argument);
+    }
 }
 TEST(ChargedDavidson, ChargedDavidsonRejectsComplexPair)
 {

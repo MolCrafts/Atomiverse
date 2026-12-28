@@ -47,7 +47,8 @@ TEST_F(HoppingPolicy, AfterStagesSeparatesEqualEnergyShapesAndPriorVisits)
 }
 TEST_F(HoppingPolicy, AfterStagesRecognizesRotatedTranslatedReturn)
 {
-    auto x = frame.span(kAtom_x), y = frame.span(kAtom_y);
+    auto x = frame.span(kAtom_x);
+    auto y = frame.span(kAtom_y);
     x[0] = x[1] = 3;
     x[2] = 1;
     y[1] = 1;

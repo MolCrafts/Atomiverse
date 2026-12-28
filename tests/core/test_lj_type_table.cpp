@@ -214,8 +214,10 @@ TEST(LjTypeTable, R4AttractionMatchesTheDefiningFormula)
 TEST(LjTypeTable, R4AttractionForceIsMinusTheEnergyDerivative)
 {
     const double a = kS * std::pow(kSigR4, 4);
-    const double k5 = std::pow(kCutR4, -5), e0 = 5.0 * a / std::pow(kCutR4, 4);
-    const double r = 3.7, h = 1e-5;
+    const double k5 = std::pow(kCutR4, -5);
+    const double e0 = 5.0 * a / std::pow(kCutR4, 4);
+    const double r = 3.7;
+    const double h = 1e-5;
     auto u = [&](double x) { return r4_attraction<double>(x * x, a, k5, e0).energy; };
     const double fd = -(u(r + h) - u(r - h)) / (2 * h);
     EXPECT_NEAR(r4_attraction<double>(r * r, a, k5, e0).fpair * r, fd, 1e-9);
@@ -224,7 +226,8 @@ TEST(LjTypeTable, R4AttractionForceIsMinusTheEnergyDerivative)
 TEST(LjTypeTable, R4AttractionEnergyAndForceVanishAtTheCutoff)
 {
     const double a = kS * std::pow(kSigR4, 4);
-    const double k5 = std::pow(kCutR4, -5), e0 = 5.0 * a / std::pow(kCutR4, 4);
+    const double k5 = std::pow(kCutR4, -5);
+    const double e0 = 5.0 * a / std::pow(kCutR4, 4);
     const R4Term<double> at = r4_attraction<double>(kCutR4 * kCutR4, a, k5, e0);
     EXPECT_NEAR(at.energy, 0.0, 1e-15);
     EXPECT_NEAR(at.fpair, 0.0, 1e-15);

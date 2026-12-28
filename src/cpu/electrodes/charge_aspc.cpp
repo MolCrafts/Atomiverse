@@ -94,9 +94,11 @@ void ChargeASPC::record(const std::vector<double>& Q_scf)
             slot.resize(dim_);
     }
     else if (static_cast<int>(Q_scf.size()) != dim_)
+    {
         throw std::invalid_argument("ChargeASPC::record: charge vector length changed");
+    }
 
-    std::copy(Q_scf.begin(), Q_scf.end(), history_[next_].begin());
+    std::ranges::copy(Q_scf, history_[next_].begin());
     next_ = (next_ + 1) % (K_ + 2);
     count_ = std::min(count_ + 1, K_ + 2);
 }
@@ -108,7 +110,7 @@ bool ChargeASPC::predict(std::vector<double>& Q_predicted) const
 
     // Skip the spare slot to start at the oldest of the last K+1 samples.
     const int offset = next_ + 1;
-    const std::size_t n = static_cast<std::size_t>(dim_);
+    const auto n = static_cast<std::size_t>(dim_);
     Q_predicted.assign(n, 0.0);
     for (int k = 0; k <= K_; ++k)
     {

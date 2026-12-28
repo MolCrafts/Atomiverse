@@ -11,7 +11,8 @@ TEST(TsGrid, VolumesNormalizeTheStockholderAndScaleWithDensity)
     cpu::Frame single(1);
     single.span(kAtom_atomic_number)[0] = 1;
     internal::IntegralWorkspace one(single, BasisSet::STO3G, -1);
-    const double alpha = .5, coeff = 1.;
+    const double alpha = .5;
+    const double coeff = 1.;
     one.shells[0] = {1, &alpha, &coeff, {0, 0, 0}, 0, 0};
     RealMatrix unit = xt::ones<double>({1, 1});
     const auto isolated = internal::TsGrid(one, unit).volumes();

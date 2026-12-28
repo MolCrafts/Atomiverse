@@ -12,7 +12,8 @@ TEST(RemdExchange, ExchangeRoundUsesStrictDrawsAndAlternatesEdges)
     const double kb = units::from_style("metal").boltzmann_constant();
     cpu::IdentityReplication ladder({200, 600, 1800, 5400, 16200});
     cpu::ReplicaSet band(frame, ladder);
-    int attempts = 0, accepts = 0;
+    int attempts = 0;
+    int accepts = 0;
     std::vector<int> edges;
     const double boundary = exchange::exchange_probability(kb, 200, 600, 0, 0.03);
     for (double draw : {0.2, 0.5, boundary, 0.0})
@@ -57,7 +58,8 @@ TEST(RemdExchange, ExchangeRoundRejectsNonfiniteUnpairedEnergyBeforeDraws)
     cpu::IdentityReplication ladder({200, 600, 1800});
     cpu::ReplicaSet band(frame, ladder);
     band.frame(2).meta.get(kEnergy) = std::numeric_limits<double>::quiet_NaN();
-    int attempts = 0, accepts = 0;
+    int attempts = 0;
+    int accepts = 0;
     EXPECT_THROW(
         exchange::exchange_round(band, 1, true, [](int) { return 0.; }, attempts, accepts), std::runtime_error);
     EXPECT_EQ(attempts, 0);

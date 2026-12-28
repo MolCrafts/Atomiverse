@@ -34,18 +34,24 @@ cpu::Frame silicon(double a0, int n_cell, double jitter)
     cpu::Frame f(n);
     int idx = 0;
     for (int ix = 0; ix < n_cell; ++ix)
+    {
         for (int iy = 0; iy < n_cell; ++iy)
+        {
             for (int iz = 0; iz < n_cell; ++iz)
-                for (int k = 0; k < 8; ++k)
+            {
+                for (const auto& k : b)
                 {
                     const double j = jitter * std::sin(static_cast<double>(11 * idx + 5));
-                    f.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + b[k][0]) * a0 + j;
-                    f.span(ATV::kAtom_y)[idx] = (static_cast<double>(iy) + b[k][1]) * a0 - 0.6 * j;
-                    f.span(ATV::kAtom_z)[idx] = (static_cast<double>(iz) + b[k][2]) * a0 + 0.4 * j;
+                    f.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + k[0]) * a0 + j;
+                    f.span(ATV::kAtom_y)[idx] = (static_cast<double>(iy) + k[1]) * a0 - 0.6 * j;
+                    f.span(ATV::kAtom_z)[idx] = (static_cast<double>(iz) + k[2]) * a0 + 0.4 * j;
                     f.span(ATV::kAtom_mass)[idx] = 28.0855;
                     f.span(ATV::kAtom_type)[idx] = 14;
                     ++idx;
                 }
+            }
+        }
+    }
     f.box = ATV::cpu::Box::cubic(a0 * n_cell);
     return f;
 }
@@ -223,8 +229,10 @@ TEST(StillingerWeber, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers
     }
     EXPECT_NEAR(frame.meta.get(kEnergy), expected.meta.get(kEnergy), 1e-10);
     for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < frame.nlocal(); ++i)
             EXPECT_NEAR(frame.span(column)[i], expected.span(column)[i], 1e-10);
+    }
     for (int d = 0; d < 6; ++d)
         EXPECT_NEAR(frame.meta.get(kStress)[d], expected.meta.get(kStress)[d], 1e-9);
     const cpu::Frame before_energy = frame;
@@ -235,8 +243,10 @@ TEST(StillingerWeber, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers
     context.md.chunk_forces->flush();
     EXPECT_NEAR(frame.meta.get(kEnergy), expected.meta.get(kEnergy), 1e-10);
     for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < frame.nlocal(); ++i)
             EXPECT_DOUBLE_EQ(frame.span(column)[i], before_energy.span(column)[i]);
+    }
     for (int d = 0; d < 6; ++d)
         EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[d], before_energy.meta.get(kStress)[d]);
     // The angular derivatives are also needed for stress-only requests, while
@@ -246,20 +256,28 @@ TEST(StillingerWeber, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers
         frame = before_energy;
         frame.meta.get(kEnergy) = frame.meta.get(kEnergyPair) = 0.0;
         if (forces)
+        {
             for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
                 std::fill_n(frame.span(column).data() + frame.nlocal(), frame.nghost(), 0.0);
+        }
         potential.launch({context, frame, 0, 0, forces, !forces});
         context.md.chunk_forces->flush();
         if (forces)
             context.md.comm->reverse_comm({context, frame, 0, 0});
         EXPECT_NEAR(frame.meta.get(kEnergy), expected.meta.get(kEnergy), 1e-10);
         for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
             for (int i = 0; i < frame.nlocal(); ++i)
+            {
                 EXPECT_NEAR(frame.span(column)[i],
                             before_energy.span(column)[i] + (forces ? expected.span(column)[i] : 0.0), 1e-10);
+            }
+        }
         for (int d = 0; d < 6; ++d)
+        {
             EXPECT_NEAR(frame.meta.get(kStress)[d],
                         before_energy.meta.get(kStress)[d] + (forces ? 0.0 : expected.meta.get(kStress)[d]), 1e-9);
+        }
     }
     potential.destroy({context, frame});
     neighbors.destroy({context, frame});
@@ -281,7 +299,9 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages)
         std::vector<Vec3> legs;
         double energy = 0.0;
         for (int x = -2; x <= 2; ++x)
+        {
             for (int y = -2; y <= 2; ++y)
+            {
                 for (int z = -2; z <= 2; ++z)
                 {
                     if (x == 0 && y == 0 && z == 0)
@@ -293,14 +313,19 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages)
                     energy += 0.5 * potential.phi2(leg.norm());
                     legs.push_back(leg);
                 }
+            }
+        }
         for (std::size_t j = 0; j < legs.size(); ++j)
+        {
             for (std::size_t k = j + 1; k < legs.size(); ++k)
             {
-                const double rj = legs[j].norm(), rk = legs[k].norm();
+                const double rj = legs[j].norm();
+                const double rk = legs[k].norm();
                 const double cosine = legs[j].dot(legs[k]) / (rj * rk);
                 const double delta = cosine - potential.cos_theta0();
                 energy += potential.lambda_eps() * potential.g(rj) * potential.g(rk) * delta * delta;
             }
+        }
         return energy;
     };
     cpu::Frame frame(1);
@@ -331,7 +356,8 @@ TEST(StillingerWeber, LaunchKeepsAngularLegsAndVirialOfTriclinicSelfImages)
     constexpr double h = 1e-6;
     for (int k = 0; k < 6; ++k)
     {
-        Mat3 plus = cell, minus = cell;
+        Mat3 plus = cell;
+        Mat3 minus = cell;
         for (int col = 0; col < 3; ++col)
         {
             plus(first[k], col) += h * cell(second[k], col);

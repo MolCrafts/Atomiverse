@@ -34,9 +34,13 @@ struct FrameRestore
             {
                 auto& cached = std::get<TagIndex>(dst.value);
                 if (index->empty())
+                {
                     cached.clear();
+                }
                 else if (cached != *index)
+                {
                     throw std::invalid_argument("MECP: surface changed input tag index");
+                }
                 continue;
             }
             if (const auto* text = std::get_if<std::string>(&entry.value);
@@ -103,9 +107,13 @@ void evaluate(Frame& surface, const Frame& point, const std::function<void(Frame
                                             units::reduced_reference(point) != units::reduced_reference(surface)))))
         throw std::invalid_argument("MECP: surface changed geometry, identities or units");
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             if (point.box.cell()(i, j) != surface.box.cell()(i, j))
                 throw std::invalid_argument("MECP: surface changed cell");
+        }
+    }
     if (!std::isfinite(surface.meta.get(kEnergy)))
         throw std::invalid_argument("MECP: supply a finite energy");
     for (auto key : forces)
@@ -133,10 +141,14 @@ std::vector<size_t> free_axes(const Frame& f)
     {
         const auto& block = f.block("fixed_axes");
         for (const auto& key : internal::axis_columns)
+        {
             if (!f.has(key.block, key.key) || block.columns().at(key.key).cols() != 1 ||
                 block.columns().at(key.key).dtype() != key.dtype)
+            {
                 throw std::invalid_argument("Supply integer fixed_axes columns "
                                             "tag, fixed_x, fixed_y, fixed_z");
+            }
+        }
         std::unordered_set<int> seen;
         for (int i = 0; i < block.rows(); ++i)
         {
@@ -155,9 +167,13 @@ std::vector<size_t> free_axes(const Frame& f)
     }
     std::vector<size_t> axes;
     for (size_t i = 0; i < frozen.size(); ++i)
+    {
         for (size_t d = 0; d < 3; ++d)
+        {
             if (!frozen[i][d])
                 axes.push_back(3 * i + d);
+        }
+    }
     return axes;
 }
 struct Point
@@ -228,8 +244,10 @@ class CrossingStep final : public Optimizer
         for (int i = 0; i < frame.nlocal(); ++i)
         {
             for (auto key : positions)
+            {
                 if (!std::isfinite(frame.span(key)[i]))
                     throw std::invalid_argument("MECP: supply finite coordinates");
+            }
         }
     }
     [[nodiscard]] std::string name() const override { return "mecp"; }
@@ -250,9 +268,13 @@ class CrossingStep final : public Optimizer
             try
             {
                 if (advance())
+                {
                     project();
+                }
                 else
+                {
                     residuals.failure = "line_search_failed";
+                }
             }
             catch (...)
             {
@@ -281,7 +303,9 @@ class CrossingStep final : public Optimizer
         point.eb = b.meta.get(kEnergy);
         point.frame.meta.get(kEnergy) = std::midpoint(point.ea, point.eb);
         std::array<decltype(point.frame.span(kAtom_x).data()), 3> pos{};
-        std::array<decltype(point.frame.span(kAtom_fx).data()), 3> mean, fa, fb;
+        std::array<decltype(point.frame.span(kAtom_fx).data()), 3> mean;
+        std::array<decltype(point.frame.span(kAtom_fx).data()), 3> fa;
+        std::array<decltype(point.frame.span(kAtom_fx).data()), 3> fb;
         for (int k = 0; k < 3; ++k)
         {
             pos[k] = point.frame.span(positions[k]).data();
@@ -293,7 +317,8 @@ class CrossingStep final : public Optimizer
         }
         for (int j = 0; j < dim; ++j)
         {
-            const auto i = axes[j] / 3, k = axes[j] % 3;
+            const auto i = axes[j] / 3;
+            const auto k = axes[j] % 3;
             point.x[j] = pos[k][i];
             point.g[j] = -mean[k][i];
             point.n[j] = fb[k][i] - fa[k][i];
@@ -349,7 +374,8 @@ class CrossingStep final : public Optimizer
                 // exact for quadratics and second order for smooth gradients.
                 if (std::abs(change) <= noise && std::abs(alpha * slope) <= noise)
                 {
-                    double mean_change = 0, gap_change = 0;
+                    double mean_change = 0;
+                    double gap_change = 0;
                     for (int j = 0; j < dim; ++j)
                     {
                         const double dx = trial.x[j] - current.x[j];
@@ -392,8 +418,10 @@ MECP::MECP(double gap_tol, double force_tol, double max_step, int memory, int re
     if (retries < 0 || retries == std::numeric_limits<int>::max())
         throw std::invalid_argument("MECP: supply a representable nonnegative retry budget");
     for (double x : {gap_tol, force_tol, max_step})
+    {
         if (!std::isfinite(x) || x <= 0)
             throw std::invalid_argument("MECP: tolerances and max_step must be finite and positive");
+    }
     if (memory <= 0)
         throw std::invalid_argument("MECP: memory must be positive");
 }

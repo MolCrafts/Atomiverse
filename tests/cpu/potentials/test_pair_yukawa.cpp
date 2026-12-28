@@ -41,7 +41,10 @@ cpu::Frame dimer(double r)
 
 TEST(PairYukawa, LaunchMatchesAnalyticShiftedEnergyAndForce)
 {
-    const double A = 2.0, kappa = 0.5, rc = 10.0, r = 3.0;
+    const double A = 2.0;
+    const double kappa = 0.5;
+    const double rc = 10.0;
+    const double r = 3.0;
     const double U_un = A * std::exp(-kappa * r) / r;
     const double U_rc = A * std::exp(-kappa * rc) / rc;
     const double U = U_un - U_rc;

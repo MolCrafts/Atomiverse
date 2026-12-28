@@ -23,7 +23,7 @@ static void init_bias(Bias* self, const CV& cv, Params... params)
     new (self) Bias(std::make_unique<CV>(cv), params...);
 }
 
-void bind_bias(nb::module_& m)
+static void bind_bias(nb::module_& m)
 {
     using ATV::TagInt;
     using namespace nb::literals;

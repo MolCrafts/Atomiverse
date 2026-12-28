@@ -36,8 +36,10 @@ TEST(DynamicsMath, ShakeUpdateRetainsRadialIncrementAtLargeOrigin)
 {
     // Two equal masses share the excess length equally. Forming the
     // separation at the box origin loses part of the radial increment.
-    const double ref[] = {1, 0, 0}, u[] = {1.e-5, 0, 0};
-    double xi[] = {24 + u[0], 0, 0}, xj[] = {23, 0, 0};
+    const double ref[] = {1, 0, 0};
+    const double u[] = {1.e-5, 0, 0};
+    double xi[] = {24 + u[0], 0, 0};
+    double xj[] = {23, 0, 0};
     const double r[] = {xi[0] - xj[0], 0, 0};
     double lambda = 0;
     const double error = md::internal::shake_update(xi, xj, r, ref, 1., 1., 1., 1.e-10, true, lambda, u, 72.);
@@ -71,8 +73,12 @@ TEST(DynamicsMath, RampTargetUsesFullWidthClockAndClampsAtEndpoints)
 
 TEST(DynamicsMath, NhcHalfStepSingleLinkMatchesSymmetricThermostatEquations)
 {
-    double position = 0.2, velocity = 0.3, mass = 2, ke = 4;
-    constexpr double h = 0.1, target = 3;
+    double position = 0.2;
+    double velocity = 0.3;
+    double mass = 2;
+    double ke = 4;
+    constexpr double h = 0.1;
+    constexpr double target = 3;
     const double middle = velocity + (2 * ke - target) / mass * (h / 2);
     const double scale = std::exp(-middle * h);
     const double final_ke = ke * scale * scale;
@@ -88,10 +94,13 @@ TEST(DynamicsMath, NhcHalfStepPropagatesStoredAccelerationAcrossThreeLinks)
     // The physical reservoir is at target, so link zero stays stationary.
     // The outer link's incoming acceleration sets both exponential factors
     // on the middle link before the return sweep refreshes the accelerations.
-    double x[3]{}, v[3]{}, a[]{0., -1., -0.5};
+    double x[3]{};
+    double v[3]{};
+    double a[]{0., -1., -0.5};
     const double mass[]{3., 1., 1.};
     double kinetic = 1.5;
-    constexpr double h = 0.2, kick = h / 2;
+    constexpr double h = 0.2;
+    constexpr double kick = h / 2;
     const double outer = -0.5 * kick;
     const double factor = std::exp(-outer * h / 4);
     const double middle = -kick * factor;

@@ -64,7 +64,7 @@ void expect_isolated_self()
     pair.launch({ctx, f, 0, 0, true, true});
     const double b = .5 / std::sqrt(std::numbers::pi);
     const double h = std::erfc(1.) / 4;
-    const double e = std::is_same_v<Pair, cpu::PairCoulDSF> ? 2 * h + b / std::exp(1.) : h;
+    const double e = std::is_same_v<Pair, cpu::PairCoulDSF> ? 2 * h + b / std::numbers::e : h;
     EXPECT_NEAR(f.meta.get(kEnergy), -2 * (e + b), 1e-13);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 0);
     EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], 0);

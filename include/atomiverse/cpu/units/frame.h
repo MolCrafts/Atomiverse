@@ -42,9 +42,11 @@ inline bool needs_conversion(const cpu::Frame& frame, std::string_view target)
     // Electronic kernels consume geometry, masses, charges, energy, force
     // and extensive stress. Their nuclear clock is adapted independently.
     if (target == "electronic")
+    {
         return source.length().scale != destination.length().scale || source.mass().scale != destination.mass().scale ||
                source.charge().scale != destination.charge().scale ||
                source.energy().scale != destination.energy().scale;
+    }
     return true;
 }
 template <class Function>

@@ -252,13 +252,16 @@ TEST(FixSettle, LaunchPostIntegrateLeavesRigidBodyMotionUntouched)
     // Rigidly rotate about the centre of mass and translate.
     const double m[3] = {16.0, 1.0, 1.0};
     const double mass_total = m[0] + m[1] + m[2];
-    double cx = 0, cy = 0;
+    double cx = 0;
+    double cy = 0;
     for (int i = 0; i < 3; ++i)
     {
         cx += m[i] * f.span(kAtom_x)[i] / mass_total;
         cy += m[i] * f.span(kAtom_y)[i] / mass_total;
     }
-    const double th = 0.05, ct = std::cos(th), st = std::sin(th);
+    const double th = 0.05;
+    const double ct = std::cos(th);
+    const double st = std::sin(th);
     double moved[3][3];
     for (int i = 0; i < 3; ++i)
     {
@@ -336,7 +339,9 @@ TEST(FixSettle, LaunchFollowsTagsAcrossRowReorder)
     settle.launch({ctx, f, ATV::slot_of(md::Phase::post_integrate), 0});
 
     const auto& index = f.meta.get(cpu::kTagIndex);
-    const int o = index.at(1), h1 = index.at(2), h2 = index.at(3);
+    const int o = index.at(1);
+    const int h1 = index.at(2);
+    const int h2 = index.at(3);
     EXPECT_NEAR(dist(f, o, h1), kDOH, 1e-10);
     EXPECT_NEAR(dist(f, o, h2), kDOH, 1e-10);
     EXPECT_NEAR(dist(f, h1, h2), kDHH, 1e-10);
@@ -434,6 +439,7 @@ TEST(FixSettle, LaunchFinalIntegrateIsExactForEveryWaterOfBatch)
     const cpu::Frame one = tip3p_ideal();
     cpu::Frame f(3 * kWaters);
     for (int k = 0; k < kWaters; ++k)
+    {
         for (int a = 0; a < 3; ++a)
         {
             const int r = 3 * k + a;
@@ -446,6 +452,7 @@ TEST(FixSettle, LaunchFinalIntegrateIsExactForEveryWaterOfBatch)
             f.span(kAtom_vy)[r] = 0.02 * std::cos(0.7 * r);
             f.span(kAtom_vz)[r] = -0.015 * std::sin(2.1 * r + 0.4);
         }
+    }
     f.box = cpu::Box::cubic(20.0);
     f.rebuild_tag_index(0, f.nlocal());
     cpu::md::FixSettle settle(2.0, kDOH, kDHH);
@@ -463,7 +470,9 @@ TEST(FixSettle, LaunchFinalIntegrateIsExactForEveryWaterOfBatch)
     };
     for (int k = 0; k < kWaters; ++k)
     {
-        const int o = 3 * k, h1 = o + 1, h2 = o + 2;
+        const int o = 3 * k;
+        const int h1 = o + 1;
+        const int h2 = o + 2;
         EXPECT_NEAR(rv(o, h1), 0.0, 1e-15);
         EXPECT_NEAR(rv(o, h2), 0.0, 1e-15);
         EXPECT_NEAR(rv(h1, h2), 0.0, 1e-15);

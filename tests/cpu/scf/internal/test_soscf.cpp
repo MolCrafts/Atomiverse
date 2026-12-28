@@ -64,8 +64,10 @@ double max_abs(const RealMatrix& M)
 {
     double m = 0.0;
     for (std::size_t i = 0; i < M.shape()[0]; ++i)
+    {
         for (std::size_t j = 0; j < M.shape()[1]; ++j)
             m = std::max(m, std::abs(M(i, j)));
+    }
     return m;
 }
 
@@ -103,6 +105,7 @@ RealMatrix density2(const RealMatrix& C, int n_occ)
     const int n = static_cast<int>(C.shape()[0]);
     RealMatrix P = xt::zeros<double>({n, n});
     for (int mu = 0; mu < n; ++mu)
+    {
         for (int nu = 0; nu < n; ++nu)
         {
             double s = 0.0;
@@ -110,6 +113,7 @@ RealMatrix density2(const RealMatrix& C, int n_occ)
                 s += C(mu, i) * C(nu, i);
             P(mu, nu) = 2.0 * s;
         }
+    }
     return P;
 }
 
@@ -139,12 +143,14 @@ TEST(SOSCFStepper, ExpAntisymmetricIsOrthogonal)
     const double vals[6] = {0.31, -0.12, 0.05, 0.44, -0.27, 0.09};
     int k = 0;
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = i + 1; j < 4; ++j)
         {
             K(i, j) = vals[k];
             K(j, i) = -vals[k];
             ++k;
         }
+    }
     const RealMatrix U = SOSCFStepper::exp_antisymmetric(K);
     const RealMatrix UtU = xt::linalg::dot(RealMatrix(xt::transpose(U)), U);
     RealMatrix I = xt::eye<double>(4);
@@ -198,9 +204,12 @@ TEST(SOSCFStepper, GradientMatchesFiniteDifferenceOfRotationEnergy)
     RealMatrix F = fock_of(ints, P);
 
     // Wire a stepper on this single Fock build (lvalues for the refs).
-    int n_alpha = 1, n_beta = 1;
-    RealMatrix C = C0, C_b = C0;
-    RealVector eig = eig0, eig_b = eig0;
+    int n_alpha = 1;
+    int n_beta = 1;
+    RealMatrix C = C0;
+    RealMatrix C_b = C0;
+    RealVector eig = eig0;
+    RealVector eig_b = eig0;
     const double v_nuc = ints.V_nuc;
     SOSCFStepper stepper(/*restricted=*/true, ints, n_alpha, n_beta, pv.Hcore, v_nuc, F, F, P, P, C, C_b, eig, eig_b,
                          /*max_micro=*/12, /*trust_radius=*/0.4);
@@ -233,9 +242,12 @@ TEST(SOSCFStepper, CurrentEnergyMatchesHartreeFockEnergyBitwise)
     RealMatrix P = density2(C0, n_occ);
     RealMatrix F = fock_of(ints, P);
 
-    int n_alpha = 1, n_beta = 1;
-    RealMatrix C = C0, C_b = C0;
-    RealVector eig = eig0, eig_b = eig0;
+    int n_alpha = 1;
+    int n_beta = 1;
+    RealMatrix C = C0;
+    RealMatrix C_b = C0;
+    RealVector eig = eig0;
+    RealVector eig_b = eig0;
     const double v_nuc = ints.V_nuc;
     SOSCFStepper stepper(/*restricted=*/true, ints, n_alpha, n_beta, pv.Hcore, v_nuc, F, F, P, P, C, C_b, eig, eig_b,
                          /*max_micro=*/12, /*trust_radius=*/0.4);
@@ -295,7 +307,8 @@ TEST(SOSCFStepper, AugmentedHessianRootMatchesDenseAugmentedEigensolve)
 
     EXPECT_NEAR(root.lambda, lambda_ref, 1e-10);
 
-    double cosine = 0.0, nref = 0.0;
+    double cosine = 0.0;
+    double nref = 0.0;
     for (int r = 0; r <= n_rot; ++r)
     {
         cosine += root.x(r) * U_ref(r, 0);
@@ -317,11 +330,14 @@ TEST(SOSCFStepper, StepClipsNormToTrustRadius)
     auto [eig0, C0] = es.step(pv.Hcore, pv.S); // far from stationary
 
     const double trust = 1e-3; // far below the unclipped Newton step here
-    int n_alpha = 1, n_beta = 1;
+    int n_alpha = 1;
+    int n_beta = 1;
     RealMatrix P = density2(C0, 1);
     RealMatrix F = fock_of(ints, P);
-    RealMatrix C = C0, C_b = C0;
-    RealVector eig = eig0, eig_b = eig0;
+    RealMatrix C = C0;
+    RealMatrix C_b = C0;
+    RealVector eig = eig0;
+    RealVector eig_b = eig0;
     SOSCFStepper stepper(true, ints, n_alpha, n_beta, pv.Hcore, ints.V_nuc, F, F, P, P, C, C_b, eig, eig_b, 12, trust);
     stepper.step();
 
@@ -350,11 +366,14 @@ TEST(SOSCFStepper, StepIsNoOpAtStationaryIterate)
     EigenSolver es;
     auto [eig0, C0] = es.step(pv.Hcore, pv.S);
 
-    int n_alpha = 1, n_beta = 1;
+    int n_alpha = 1;
+    int n_beta = 1;
     RealMatrix P = density2(C0, 1);
     RealMatrix F = fock_of(ints, P);
-    RealMatrix C = C0, C_b = C0;
-    RealVector eig = eig0, eig_b = eig0;
+    RealMatrix C = C0;
+    RealMatrix C_b = C0;
+    RealVector eig = eig0;
+    RealVector eig_b = eig0;
     SOSCFStepper stepper(true, ints, n_alpha, n_beta, pv.Hcore, ints.V_nuc, F, F, P, P, C, C_b, eig, eig_b, 12, 0.4);
 
     const RealVector g = stepper.gradient();
@@ -372,13 +391,16 @@ TEST(SOSCFStepper, StepRejectsUhfAlphaBetaDimensionMismatch)
 {
     cpu::scf::internal::IntegralWorkspace ints; // untouched: validation throws first
     RealMatrix Hcore = xt::eye<double>(2);
-    RealMatrix F_a = xt::eye<double>(2), P_a = xt::eye<double>(2);
+    RealMatrix F_a = xt::eye<double>(2);
+    RealMatrix P_a = xt::eye<double>(2);
     RealMatrix C_a = xt::eye<double>(2);
-    RealMatrix F_b = xt::eye<double>(3), P_b = xt::eye<double>(3);
+    RealMatrix F_b = xt::eye<double>(3);
+    RealMatrix P_b = xt::eye<double>(3);
     RealMatrix C_b = xt::eye<double>(3); // wrong AO dimension
     RealVector eig_a = xt::zeros<double>({2});
     RealVector eig_b = xt::zeros<double>({3});
-    int n_alpha = 1, n_beta = 1;
+    int n_alpha = 1;
+    int n_beta = 1;
     double v_nuc = 0.0;
     SOSCFStepper stepper(/*restricted=*/false, ints, n_alpha, n_beta, Hcore, v_nuc, F_a, F_b, P_a, P_b, C_a, C_b, eig_a,
                          eig_b, 12, 0.4);
@@ -389,13 +411,16 @@ TEST(SOSCFStepper, GradientRejectsUhfAlphaBetaDimensionMismatch)
 {
     cpu::scf::internal::IntegralWorkspace ints; // untouched: validation throws first
     RealMatrix Hcore = xt::eye<double>(2);
-    RealMatrix F_a = xt::eye<double>(2), P_a = xt::eye<double>(2);
+    RealMatrix F_a = xt::eye<double>(2);
+    RealMatrix P_a = xt::eye<double>(2);
     RealMatrix C_a = xt::eye<double>(2);
-    RealMatrix F_b = xt::eye<double>(3), P_b = xt::eye<double>(3);
+    RealMatrix F_b = xt::eye<double>(3);
+    RealMatrix P_b = xt::eye<double>(3);
     RealMatrix C_b = xt::eye<double>(3); // wrong AO dimension
     RealVector eig_a = xt::zeros<double>({2});
     RealVector eig_b = xt::zeros<double>({3});
-    int n_alpha = 1, n_beta = 1;
+    int n_alpha = 1;
+    int n_beta = 1;
     double v_nuc = 0.0;
     SOSCFStepper stepper(/*restricted=*/false, ints, n_alpha, n_beta, Hcore, v_nuc, F_a, F_b, P_a, P_b, C_a, C_b, eig_a,
                          eig_b, 12, 0.4);
@@ -407,10 +432,13 @@ TEST(SOSCFStepper, ConstructorRejectsNonPositiveBudgets)
     cpu::scf::internal::IntegralWorkspace ints;
     RealMatrix M = xt::eye<double>(2);
     RealVector v = xt::zeros<double>({2});
-    int na = 1, nb = 1;
+    int na = 1;
+    int nb = 1;
     double vn = 0.0;
-    RealMatrix C = M, Cb = M;
-    RealVector e = v, eb = v;
+    RealMatrix C = M;
+    RealMatrix Cb = M;
+    RealVector e = v;
+    RealVector eb = v;
     EXPECT_THROW(SOSCFStepper(true, ints, na, nb, M, vn, M, M, M, M, C, Cb, e, eb, /*max_micro=*/0, 0.4),
                  std::invalid_argument);
     EXPECT_THROW(SOSCFStepper(true, ints, na, nb, M, vn, M, M, M, M, C, Cb, e, eb, 12, /*trust_radius=*/0.0),

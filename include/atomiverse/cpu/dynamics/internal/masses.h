@@ -36,12 +36,14 @@ inline void require_masses(const Frame& frame, int massless_sites, const std::st
         if (mass[i] == 0 && ++zero <= massless_sites)
             continue;
         if (mass[i] == 0 && massless_sites > 0)
+        {
             throw std::invalid_argument(who +
                                         ": more atoms have zero mass than VirtualSites has "
                                         "sites (" +
                                         std::to_string(massless_sites) +
                                         "). Set site masses to zero and every other mass to a "
                                         "positive value");
+        }
         throw std::invalid_argument(who + ": atom " + std::to_string(tag[i]) +
                                     (frame.block("atoms").unset("mass")
                                          ? " has no mass because the Frame has no 'mass' column"

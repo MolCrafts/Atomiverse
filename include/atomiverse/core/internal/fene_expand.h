@@ -22,9 +22,12 @@ inline void prepare_fene_expand(std::vector<FeneExpandCoeff>& rows, const std::v
     {
         if (!(K[t] > 0 && R0[t] > 0 && epsilon[t] >= 0 && sigma[t] > 0) || !std::isfinite(K[t]) ||
             !std::isfinite(R0[t]) || !std::isfinite(epsilon[t]) || !std::isfinite(sigma[t]) || !std::isfinite(delta[t]))
+        {
             throw std::invalid_argument("BondFeneExpand: require finite coefficients, K, R0, sigma > 0 "
                                         "and epsilon >= 0");
-        const double r02 = R0[t] * R0[t], sigma2 = sigma[t] * sigma[t];
+        }
+        const double r02 = R0[t] * R0[t];
+        const double sigma2 = sigma[t] * sigma[t];
         rows.push_back(
             {K[t], 1 / r02, -0.5 * K[t] * r02, sigma2, std::cbrt(2.0) * sigma2, 4 * epsilon[t], delta[t], 2 * R0[t]});
     }

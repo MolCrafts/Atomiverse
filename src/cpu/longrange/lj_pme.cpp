@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 #include "internal/periodicity.h"
+#include <algorithm>
 #include <complex>
 #include <string>
 #include <utility>
@@ -42,6 +43,7 @@ struct Stencil
     void each(int order, Visit visit) const
     {
         for (int x = 0; x < order; ++x)
+        {
             for (int y = 0; y < order; ++y)
             {
                 const int base = index[0][x] + index[1][y];
@@ -49,6 +51,7 @@ struct Stencil
                 for (int z = 0; z < order; ++z)
                     visit(base + index[2][z], w * weight[2][z]);
             }
+        }
     }
 };
 } // namespace
@@ -68,7 +71,7 @@ struct PairLJPME::State
     fftw_plan forward = nullptr, inverse = nullptr;
     ~State()
     {
-        std::lock_guard lock(device::fft_planner_mutex());
+        std::scoped_lock lock(device::fft_planner_mutex());
         if (forward)
             fftw_destroy_plan(forward);
         if (inverse)
@@ -85,7 +88,7 @@ struct PairLJPME::State
         field.resize(3 * batch * points);
         rho.resize(batch * modes);
         gradient.resize(3 * batch * modes);
-        std::lock_guard lock(device::fft_planner_mutex());
+        std::scoped_lock lock(device::fft_planner_mutex());
         device::ensure_fft_threads(points);
         forward = fftw_plan_many_dft_r2c(3, mesh.data(), channels, field.data(), nullptr, 1, points,
                                          reinterpret_cast<fftw_complex*>(rho.data()), nullptr, 1, modes, FFTW_ESTIMATE);
@@ -99,9 +102,11 @@ struct PairLJPME::State
     {
         const std::array<double, 3> next = {box.length(0), box.length(1), box.length(2)};
         if (!box.is_orthorhombic() || !(box.volume() > 0) || !std::isfinite(box.volume()) ||
-            *std::min_element(next.begin(), next.end()) <= 2 * pair.table_.cutoff())
+            *std::ranges::min_element(next) <= 2 * pair.table_.cutoff())
+        {
             throw std::invalid_argument("PairLJPME: use a periodic orthorhombic box with each length > "
                                         "twice the cutoff");
+        }
         if (next == lengths || !modes)
             return;
         lengths = next;
@@ -121,7 +126,9 @@ struct PairLJPME::State
     {
         const int channels = mixing.channels;
         const int stride[] = {mesh[1] * mesh[2], mesh[2], 1};
-        const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+        const auto x = f.span(kAtom_x);
+        const auto y = f.span(kAtom_y);
+        const auto z = f.span(kAtom_z);
         const auto type = f.span(kAtom_type);
         std::fill_n(field.begin(), static_cast<std::size_t>(channels) * points, 0.);
         for (int i = 0; i < f.nlocal(); ++i)
@@ -132,9 +139,12 @@ struct PairLJPME::State
             {
                 const double s = r[d] / lengths[d];
                 if (!std::isfinite(s))
+                {
                     throw std::invalid_argument("PairLJPME: supply a finite coordinate for atom " + std::to_string(i) +
                                                 " on axis " + "xyz"[d]);
-                double frac, derivative[7];
+                }
+                double frac;
+                double derivative[7];
                 const int base = longrange::pppm_particle_map((s - std::floor(s)) * mesh[d], order, frac) +
                                  longrange::pppm_stencil_lower(order);
                 longrange::bspline(frac, order, site.weight[d], derivative);
@@ -180,8 +190,10 @@ struct PairLJPME::State
                     else
                     {
                         for (int b = 0; b < channels; ++b)
+                        {
                             phi += mixing.coupling[static_cast<std::size_t>(a) * channels + b] *
                                    rho[static_cast<std::size_t>(b) * modes + j];
+                        }
                     }
                     const auto density = rho[static_cast<std::size_t>(a) * modes + j];
                     norm += std::real(std::conj(density) * phi);
@@ -196,18 +208,24 @@ struct PairLJPME::State
                 const double w = (z == 0 || 2 * z == nz ? .5 : 1.) * invV * norm;
                 sum[0] += w * mode.green;
                 if (ctx.stress_requested)
+                {
                     for (int d = 0; d < 6; ++d)
                         sum[1 + d] += w * mode.virial[d];
+                }
             }
             partial[block] = sum;
         }
         std::array<double, 7> sum{};
         for (const auto& values : partial)
+        {
             for (int d = 0; d < 7; ++d)
                 sum[d] += values[d];
+        }
         if (ctx.stress_requested)
+        {
             for (int d = 0; d < 6; ++d)
                 f.meta.get(kStress)[d] += sum[1 + d] + (d < 3 ? mixing.zero * invV : 0);
+        }
         if (ctx.forces_requested)
         {
             fftw_execute(inverse);
@@ -286,7 +304,7 @@ void PairLJPME::compute(const LaunchContext& ctx)
     auto& f = ctx.frame;
     s.refresh(f.box, *this);
     const int* type = f.span(kAtom_type);
-    std::fill(s.current.begin(), s.current.end(), 0);
+    std::ranges::fill(s.current, 0);
     for (int i = 0; i < f.nlocal(); ++i)
     {
         if (type[i] < 0 || type[i] >= table_.n_types())

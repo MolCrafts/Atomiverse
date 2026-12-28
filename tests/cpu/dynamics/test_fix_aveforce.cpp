@@ -19,7 +19,9 @@ TEST(FixAveForce, InitializeForcesAveragesEnabledAxesAcrossOwnedRows)
     cpu::Frame f(3);
     f.set_nlocal(2);
     f.set_nghost(1);
-    auto x = f.span(kAtom_fx), y = f.span(kAtom_fy), z = f.span(kAtom_fz);
+    auto x = f.span(kAtom_fx);
+    auto y = f.span(kAtom_fy);
+    auto z = f.span(kAtom_fz);
     for (int i = 0; i < 3; ++i)
     {
         x[i] = 2 * i;

@@ -98,8 +98,10 @@ struct ForceSnapshot
     bool operator==(const ForceSnapshot& o) const
     {
         for (int k = 0; k < 6; ++k)
+        {
             if (stress[k] != o.stress[k])
                 return false;
+        }
         return energy == o.energy && fx == o.fx && fy == o.fy && fz == o.fz;
     }
 };

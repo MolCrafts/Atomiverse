@@ -22,7 +22,8 @@ inline ATV::cpu::Frame cube(const ATV::cpu::fem::Element& element, std::span<con
 {
     using namespace ATV;
     using namespace ATV::cpu::fem;
-    const int order = element.order(), side = order * cells + 1;
+    const int order = element.order();
+    const int side = order * cells + 1;
     cpu::Frame frame;
     frame.blocks.emplace("nodes", cpu::Block(side * side * side));
     frame.blocks.emplace("elements", cpu::Block(6 * cells * cells * cells));
@@ -73,7 +74,7 @@ inline ATV::cpu::Frame cube(const ATV::cpu::fem::Element& element, std::span<con
                 element_nodes(e, a) = node;
             }
             ++e;
-        } while (std::next_permutation(axes.begin(), axes.end()));
+        } while (std::ranges::next_permutation(axes).found);
     }
     return frame;
 }
@@ -82,11 +83,13 @@ inline ATV::cpu::Frame cube(const ATV::cpu::fem::Element& element, std::span<con
 inline void hold(ATV::cpu::Frame& frame, const ATV::cpu::fem::Unknown& unknown, int axis, double value)
 {
     for (int n = 0; n < frame.block("nodes").rows(); ++n)
+    {
         if (frame.span(ATV::cpu::fem::kNodePosition[axis])[n] == 0)
         {
             frame.span(unknown.held)[n] = 1;
             frame.span(unknown.value)[n] = value;
         }
+    }
 }
 
 /// @brief Load an unknown with `flux` per area on the face x = 1.
@@ -98,11 +101,16 @@ inline void load(ATV::cpu::Frame& frame, const ATV::cpu::fem::Element& element, 
     const auto element_nodes = frame.span(kElementNodes);
     const double triangle = 0.5 / (cells * cells);
     for (int e = 0; e < frame.block("elements").rows(); ++e)
+    {
         for (const Face& face : element.faces())
-            if (std::all_of(face.begin(), face.end(),
-                            [&](const FaceNode& on) { return x[element_nodes(e, on.node)] == 1; }))
+        {
+            if (std::ranges::all_of(face, [&](const FaceNode& on) { return x[element_nodes(e, on.node)] == 1; }))
+            {
                 for (const auto& [node, share] : face)
                     frame.span(unknown.load)[element_nodes(e, node)] += flux * triangle * share;
+            }
+        }
+    }
 }
 
 } // namespace fem_test

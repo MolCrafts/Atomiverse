@@ -77,6 +77,7 @@ TEST(HueckelGuess, ConstructorFillsOffDiagonalByWolfsbergHelmholz)
 
     const double K = internal::kWolfsbergHelmholz;
     for (int i = 0; i < ints.n_basis; ++i)
+    {
         for (int j = 0; j < ints.n_basis; ++j)
         {
             if (i == j)
@@ -84,6 +85,7 @@ TEST(HueckelGuess, ConstructorFillsOffDiagonalByWolfsbergHelmholz)
             const double want = 0.5 * K * (hg.F(i, i) + hg.F(j, j)) * ints.S(i, j);
             EXPECT_NEAR(hg.F(i, j), want, 1e-14) << i << "," << j;
         }
+    }
     // Symmetry follows from the formula.
     EXPECT_NEAR(hg.F(0, 5), hg.F(5, 0), 0.0);
 }

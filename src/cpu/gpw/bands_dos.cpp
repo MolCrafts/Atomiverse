@@ -77,17 +77,25 @@ std::vector<KPoint> kpoints_from_frac(const std::vector<std::array<double, 3>>& 
 void reject_unsupported(const GpwDft& m)
 {
     if (m.nonperiodic)
+    {
         throw std::invalid_argument("gpw::Bands: nonperiodic (MT) cells are not supported "
                                     "(need a periodic orthorhombic cell)");
+    }
     if (m.ngrids > 1)
+    {
         throw std::invalid_argument("gpw::Bands: multigrid NSCF is not product yet "
                                     "(set ngrids=1)");
+    }
     if (!m.plus_u.empty())
+    {
         throw std::invalid_argument("gpw::Bands: DFT+U on the band path is not product yet "
                                     "(clear plus_u)");
+    }
     if (m.d3 || m.d3bj || m.d4 || m.ts || m.xdm || m.mbd || m.vdw_df || m.vdw_df2 || m.rvv10)
+    {
         throw std::invalid_argument("gpw::Bands: dispersion on the band path is not product yet "
                                     "(clear d3/d3bj/d4/ts/xdm/mbd/vdw_df/vdw_df2/rvv10)");
+    }
 }
 
 /// Write the edges [Ha]. A spectrum without empty states has no gap.
@@ -113,11 +121,15 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     if (!uks)
     {
         if (method.n_occ < 1)
+        {
             throw std::invalid_argument("gpw::Bands::compute: method.n_occ must be >= 1 "
                                         "(closed-shell RKS)");
+        }
         if (n_bands < method.n_occ)
+        {
             throw std::invalid_argument("gpw::Bands::compute: n_bands must be >= n_occ so the gap is "
                                         "defined");
+        }
     }
     else
     {
@@ -130,10 +142,16 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     reject_unsupported(method);
 
     for (std::size_t i = 0; i < kfrac.size(); ++i)
+    {
         for (double coordinate : kfrac[i])
+        {
             if (!std::isfinite(coordinate))
+            {
                 throw std::invalid_argument("gpw::Bands::compute: kfrac[" + std::to_string(i) +
                                             "] must have finite coordinates");
+            }
+        }
+    }
 
     Bands defaults;
     if (kfrac.empty())
@@ -156,8 +174,10 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     override_mesh.reset();
 
     if (scf.P_k.empty() || scf.k_frac.empty() || static_cast<int>(scf.P_k.size()) != scf.n_kpts)
+    {
         throw std::runtime_error("gpw::Bands::compute: SCF did not populate multi-k P_k "
                                  "(need k_mesh / k_points on the method for the density)");
+    }
     if (uks && (scf.P_k_beta.empty() || static_cast<int>(scf.P_k_beta.size()) != scf.n_kpts))
         throw std::runtime_error("gpw::Bands::compute: UKS SCF did not populate multi-k P_k_beta");
 
@@ -179,7 +199,8 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     std::vector<KPoint> path_kpts = kpoints_from_frac(path, path_w);
     const int nk = static_cast<int>(path_kpts.size());
 
-    std::vector<CplxMatrix> S_k, T_k;
+    std::vector<CplxMatrix> S_k;
+    std::vector<CplxMatrix> T_k;
     internal::build_overlap_kinetic_k(basis, radii, method.cell_bohr().data(), mimg, kBuildScreen, path_kpts, S_k, T_k,
                                       method.local_pp_on_grid ? 0 : method.eps_default);
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
@@ -192,7 +213,8 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
     internal::KpointBasisGrid kbg_path;
     std::vector<std::vector<Cplx>> phases;
     using Blocks = std::vector<std::vector<double>>;
-    Blocks alpha, beta;
+    Blocks alpha;
+    Blocks beta;
     if (products)
     {
         phases = internal::build_bloch_cell_phases(path_kpts, geometry.products.cells);
@@ -205,7 +227,9 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
             beta = integrate(veff_b);
     }
     else
+    {
         kbg_path = internal::build_kpoint_basis_grid(grid, basis, path_kpts, method.eps_default);
+    }
 
     BandsResult out;
     out.kfrac = path;
@@ -230,9 +254,11 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const
             const int m = static_cast<int>(eps.size());
             const int nrep = std::min(n_bands, m);
             if (nrep < n_occ_min)
+            {
                 throw std::runtime_error("gpw::Bands::compute: only " + std::to_string(m) +
                                          " independent directions at path k #" + std::to_string(ik) +
                                          " but need >= " + std::to_string(n_occ_min));
+            }
             row.assign(eps.begin(), eps.begin() + nrep);
         };
 
@@ -331,15 +357,19 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
     const bool has_explicit = !method.k_points.empty();
     const bool multi = has_explicit || method.k_mesh[0] != 1 || method.k_mesh[1] != 1 || method.k_mesh[2] != 1;
     if (!multi)
+    {
         throw std::invalid_argument("Dos::compute: multi-k mesh required (set Dos::k_mesh >= 2, or "
                                     "pass use_method_k_list with a non-Γ GpwDft::k_mesh / k_points). "
                                     "Example: dos.k_mesh = 2; dos.compute(method, frame);");
+    }
 
     const GpwResult& scf = method.calc_energy(frame);
 
     if (scf.eps_k.empty() || scf.k_weights.empty() || scf.n_kpts < 1)
+    {
         throw std::runtime_error("Dos::compute: multi-k SCF left empty eps_k / k_weights "
                                  "(internal multi-k payload missing)");
+    }
     if (static_cast<int>(scf.eps_k.size()) != scf.n_kpts || static_cast<int>(scf.k_weights.size()) != scf.n_kpts)
         throw std::runtime_error("Dos::compute: eps_k / k_weights length mismatch vs n_kpts");
 
@@ -368,22 +398,25 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
         if (method.n_occ < 1)
             throw std::invalid_argument("Dos::compute: RKS requires method.n_occ >= 1");
         if (n_use < method.n_occ)
+        {
             throw std::invalid_argument("Dos::compute: n_bands (" + std::to_string(n_use) + ") < n_occ (" +
                                         std::to_string(method.n_occ) + ")");
+        }
 
         electronic::BandEdges edges;
         edges.scan(evals, method.n_occ);
         publish(edges, out);
 
-        std::vector<double> flat_e, flat_w;
+        std::vector<double> flat_e;
+        std::vector<double> flat_w;
         flatten_spectrum(evals, scf.k_weights, n_use, flat_e, flat_w);
 
         double emin = e_min_ha;
         double emax = e_max_ha;
         if (!(emax > emin))
         {
-            emin = *std::min_element(flat_e.begin(), flat_e.end()) - 4.0 * sigma_ha;
-            emax = *std::max_element(flat_e.begin(), flat_e.end()) + 4.0 * sigma_ha;
+            emin = *std::ranges::min_element(flat_e) - 4.0 * sigma_ha;
+            emax = *std::ranges::max_element(flat_e) + 4.0 * sigma_ha;
         }
 
         electronic::gaussian_dos(flat_e, flat_w, emin, emax, n_bins, sigma_ha, out.energy_ha, out.dos,
@@ -411,7 +444,11 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
     edges.scan(evals_b, method.n_beta, 1);
     publish(edges, out);
 
-    std::vector<double> flat_a, flat_b, flat_w, flat_all, flat_w_all;
+    std::vector<double> flat_a;
+    std::vector<double> flat_b;
+    std::vector<double> flat_w;
+    std::vector<double> flat_all;
+    std::vector<double> flat_w_all;
     flatten_spectrum(evals, scf.k_weights, n_use, flat_a, flat_w);
     flatten_spectrum(evals_b, scf.k_weights, n_use, flat_b, flat_w);
     flat_all.reserve(flat_a.size() + flat_b.size());
@@ -428,8 +465,8 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const
     double emax = e_max_ha;
     if (!(emax > emin))
     {
-        emin = *std::min_element(flat_all.begin(), flat_all.end()) - 4.0 * sigma_ha;
-        emax = *std::max_element(flat_all.begin(), flat_all.end()) + 4.0 * sigma_ha;
+        emin = *std::ranges::min_element(flat_all) - 4.0 * sigma_ha;
+        emax = *std::ranges::max_element(flat_all) + 4.0 * sigma_ha;
     }
 
     electronic::gaussian_dos(flat_a, flat_w, emin, emax, n_bins, sigma_ha, out.energy_ha, out.dos_alpha,

@@ -24,12 +24,14 @@ AccReal direct_energy(const std::vector<Vec3>& pos, const std::vector<AccReal>& 
     AccReal e = 0.0;
     const std::size_t N = pos.size();
     for (std::size_t i = 0; i < N; ++i)
+    {
         for (std::size_t j = i + 1; j < N; ++j)
         {
             const AccReal r = (pos[i] - pos[j]).norm();
             if (r > 0.0)
                 e += q[i] * q[j] / r;
         }
+    }
     return e;
 }
 
@@ -38,6 +40,7 @@ void direct_potentials(const std::vector<Vec3>& pos, const std::vector<AccReal>&
     const std::size_t N = pos.size();
     phi.assign(N, 0.0);
     for (std::size_t i = 0; i < N; ++i)
+    {
         for (std::size_t j = 0; j < N; ++j)
         {
             if (i == j)
@@ -46,6 +49,7 @@ void direct_potentials(const std::vector<Vec3>& pos, const std::vector<AccReal>&
             if (r > 0.0)
                 phi[i] += q[j] / r;
         }
+    }
 }
 
 constexpr int kRandomOrder = 8; ///< expansion order of the random-cloud tests
@@ -141,7 +145,8 @@ TEST(FmmTree, PotentialsOfRandomChargesMatchDirectSum)
     const int N = static_cast<int>(pos.size());
 
     FmmTree tree(kRandomOrder, kRandomLeaf);
-    std::vector<AccReal> phi_fmm, phi_ref;
+    std::vector<AccReal> phi_fmm;
+    std::vector<AccReal> phi_ref;
     tree.potentials(pos, q, phi_fmm);
     direct_potentials(pos, q, phi_ref);
     AccReal max_abs = 0.0;
@@ -181,8 +186,8 @@ TEST(FmmTree, InteractionListPairsAreWellSeparated)
         const Vec3 cb = tree.node_center(b);
         const AccReal ha = tree.node_half_width(a);
         const AccReal hb = tree.node_half_width(b);
-        const AccReal ra = ha * std::sqrt(3.0);
-        const AccReal rb = hb * std::sqrt(3.0);
+        const AccReal ra = ha * std::numbers::sqrt3;
+        const AccReal rb = hb * std::numbers::sqrt3;
         const AccReal dist = (ca - cb).norm();
         const AccReal c_ratio = dist / (ra + rb);
         EXPECT_GE(c_ratio, 2.0 * (1.0 - 1e-12)) << "pair (" << a << "," << b << ") c=" << c_ratio;

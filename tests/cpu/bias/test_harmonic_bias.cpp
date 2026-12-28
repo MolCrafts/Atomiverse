@@ -39,7 +39,8 @@ TEST(HarmonicBias, LaunchAddsEnergyAndForce)
     f.meta.get(kEnergy) = 0;
 
     auto cv = std::make_unique<cpu::bias::DistanceCV>(1, 2);
-    const double k = 2.0, center = 3.0;
+    const double k = 2.0;
+    const double center = 3.0;
     cpu::bias::HarmonicBias bias(std::move(cv), k, center);
     cpu::Context ctx;
     bias.build({ctx, f});
@@ -121,6 +122,7 @@ TEST(HarmonicBias, LaunchGatesStressIndependentlyAndAccumulatesOnlyBias)
     bias.build({ctx, f});
     cpu::LaunchContext launch{ctx, f, 0, 0};
     for (bool force : {false, true})
+    {
         for (bool stress : {false, true})
         {
             launch.forces_requested = force;
@@ -136,6 +138,7 @@ TEST(HarmonicBias, LaunchGatesStressIndependentlyAndAccumulatesOnlyBias)
             EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[1], force ? 8 : 6);
             EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], stress ? 13 : 9);
         }
+    }
 }
 
 TEST(HarmonicBias, LaunchUsesOverriddenDenseGradientWithoutInferringStress)
@@ -246,6 +249,7 @@ TEST(HarmonicBias, LaunchAddsSelectedRmsdVirialIndependentlyOfForce)
     // F on tag 4 is (-1,2,-2).
     constexpr double w[] = {-2, -8, -8, 4, -4, 8};
     for (bool force : {false, true})
+    {
         for (bool stress : {false, true})
         {
             for (auto col : {f.span(kAtom_fx), f.span(kAtom_fy), f.span(kAtom_fz)})
@@ -261,4 +265,5 @@ TEST(HarmonicBias, LaunchAddsSelectedRmsdVirialIndependentlyOfForce)
             for (int i = 0; i < 6; ++i)
                 EXPECT_DOUBLE_EQ(v[i], 10 + (stress ? w[i] : 0));
         }
+    }
 }

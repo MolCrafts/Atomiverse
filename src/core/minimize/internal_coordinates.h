@@ -50,7 +50,8 @@ inline double norm(std::span<const double> x)
     const double squared = std::inner_product(x.begin(), x.end(), x.begin(), 0.);
     if (std::isnormal(squared))
         return std::sqrt(squared);
-    double scale = 0, sum = 0;
+    double scale = 0;
+    double sum = 0;
     for (double v : x)
     {
         double a = std::abs(v);
@@ -102,16 +103,19 @@ class WilsonMatrix
     bool factor(double cutoff, std::span<double> check)
     {
         const size_t n = null_.size();
-        std::fill(band_.begin(), band_.end(), 0.);
+        std::ranges::fill(band_, 0.);
         for (const auto& row : rows)
+        {
             for (int a = 0; a < row.count; ++a)
+            {
                 for (int b = 0; b < row.count; ++b)
                 {
                     if (row.atom[b] < row.atom[a])
                         continue;
                     // Each atom pair contributes a 3x3 outer product. In band
                     // storage successive Cartesian rows start width_ - 1 apart.
-                    const size_t i = 3 * row.atom[a], j = 3 * row.atom[b];
+                    const size_t i = 3 * row.atom[a];
+                    const size_t j = 3 * row.atom[b];
                     double* block = band_.data() + i * width_ + (j - i);
                     const auto& left = row.gradient[a];
                     const auto& right = row.gradient[b];
@@ -119,16 +123,22 @@ class WilsonMatrix
                     if (i == j)
                     {
                         for (int d = 0; d < 3; ++d)
+                        {
                             for (int e = d; e < 3; ++e)
                                 block[d * stride + e] += left[d] * right[e];
+                        }
                     }
                     else
                     {
                         for (int d = 0; d < 3; ++d)
+                        {
                             for (int e = 0; e < 3; ++e)
                                 block[d * stride + e] += left[d] * right[e];
+                        }
                     }
                 }
+            }
+        }
         size_t missing = n;
         for (size_t i = 0; i < n; ++i)
         {
@@ -158,7 +168,7 @@ class WilsonMatrix
                     next[k - j] -= row[j] * row[k];
             }
         }
-        std::fill(null_.begin(), null_.end(), 0.);
+        std::ranges::fill(null_, 0.);
         if (missing != n)
         {
             null_[missing] = 1;
@@ -182,24 +192,32 @@ class WilsonMatrix
     {
         offsets_.assign(fixed.size() + 1, 0);
         for (const auto& row : rows)
+        {
             for (int j = 0; j < row.count; ++j)
+            {
                 if (!fixed[row.atom[j]])
                     ++offsets_[row.atom[j] + 1];
+            }
+        }
         std::partial_sum(offsets_.begin(), offsets_.end(), offsets_.begin());
         incidence_.resize(offsets_.back());
         auto next = offsets_;
-        for (int i = 0; i < int(rows.size()); ++i)
+        for (int i = 0; i < static_cast<int>(rows.size()); ++i)
+        {
             for (int j = 0; j < rows[i].count; ++j)
             {
                 int a = rows[i].atom[j];
                 if (!fixed[a])
                     incidence_[next[a]++] = {i, j};
             }
+        }
         // Keep storage linear and avoid factoring structurally deficient systems.
         size_t mobile = 0;
         for (size_t a = 0; a < fixed.size(); ++a)
+        {
             if (offsets_[a] != offsets_[a + 1])
                 mobile += 3;
+        }
         width_ = 0;
         if (rows.size() + 1 >= mobile && mobile > 0)
         {
@@ -222,7 +240,7 @@ class WilsonMatrix
     {
         factored_ = false;
         scale_ = 0;
-        for (int i = 0; i < int(rows.size()); ++i)
+        for (int i = 0; i < static_cast<int>(rows.size()); ++i)
         {
             auto& row = rows[i];
             bool valid = row.count == 2   ? row.evaluate<2>(x.data(), image, q[i])
@@ -281,7 +299,7 @@ class WilsonMatrix
     // Explicit stationarity also handles incompatible right-hand sides.
     bool solve(bool transpose, const Vector& b, Vector& x)
     {
-        std::fill(x.begin(), x.end(), 0.);
+        std::ranges::fill(x, 0.);
         auto scratch = std::span(workspace_);
         auto u = scratch.first(b.size());
         auto r = scratch.subspan(b.size(), b.size());
@@ -294,7 +312,8 @@ class WilsonMatrix
             return false;
         if (beta == 0 || scale_ == 0)
             return true;
-        const double cutoff = 1e-12 * scale_, tolerance = cutoff * beta;
+        const double cutoff = 1e-12 * scale_;
+        const double tolerance = cutoff * beta;
         if (width_ && (factored_ || factor(cutoff, transpose ? v : u)))
         {
             factored_ = true;
@@ -331,7 +350,7 @@ class WilsonMatrix
             apply(!transpose, r, normal);
             if (norm(normal) <= tolerance)
                 return true;
-            std::fill(x.begin(), x.end(), 0.);
+            std::ranges::fill(x, 0.);
         }
         for (size_t i = 0; i < u.size(); ++i)
             u[i] = b[i] / beta;
@@ -341,7 +360,8 @@ class WilsonMatrix
             return true;
         for (size_t i = 0; i < v.size(); ++i)
             w[i] = v[i] /= alpha;
-        double phi = beta, rho = alpha;
+        double phi = beta;
+        double rho = alpha;
         constexpr int limit = 256;
         for (int k = 0; k < limit; ++k)
         {
@@ -350,8 +370,10 @@ class WilsonMatrix
                 apply(t, from, to, to, a);
                 double length = norm(to);
                 if (length > 0)
+                {
                     for (double& z : to)
                         z /= length;
+                }
                 return length;
             };
             beta = advance(transpose, v, u, alpha);
@@ -359,7 +381,8 @@ class WilsonMatrix
             double h = std::hypot(rho, beta);
             if (!(h > cutoff))
                 return false;
-            double c = rho / h, s = beta / h;
+            double c = rho / h;
+            double s = beta / h;
             rho = -c * alpha;
             for (size_t i = 0; i < x.size(); ++i)
             {

@@ -51,21 +51,27 @@ double string_phase_for_channel(const internal::PWKMesh& mesh, internal::PWWorks
         ws.bind(mesh.point(ik));
 
         if (ws.n_g <= n_occ)
+        {
             throw std::invalid_argument("BerryPolarization::compute: increase "
                                         "ecut_ry to resolve an empty band");
+        }
         davidson.step(ws);
         if (n_occ > 0)
             edges.valence = std::max(edges.valence, ws.eigenvalues[n_occ - 1]);
         edges.conduction = std::min(edges.conduction, ws.eigenvalues[n_occ]);
         if (edges.conduction - edges.valence <= 2 * residual)
+        {
             throw std::invalid_argument("BerryPolarization::compute: an insulator requires a positive "
                                         "band gap resolved on the sampled strings");
+        }
 
         auto& c = coef[ik];
         c.resize(static_cast<std::size_t>(n_occ * ws.n_g));
         for (int b = 0; b < n_occ; ++b)
+        {
             for (int ig = 0; ig < ws.n_g; ++ig)
                 c[static_cast<std::size_t>(b * ws.n_g + ig)] = ws.wfc(b, ig);
+        }
     }
     ws.bind(saved_point);
 
@@ -81,7 +87,7 @@ double string_phase_for_channel(const internal::PWKMesh& mesh, internal::PWWorks
             const auto bra = first + j;
             const auto ket = first + (j + 1) % k_string;
             std::array<int, 3> shift{};
-            shift[dir] = j == k_string - 1;
+            shift[dir] = static_cast<int>(j == k_string - 1);
             dets.push_back(cpu::electronic::determinant(
                 internal::occupied_overlap(mesh.gv_k[bra], coef[bra], mesh.gv_k[ket], coef[ket], n_occ, shift)));
         }
@@ -122,8 +128,10 @@ void assemble_totals(BerryPolarizationResult& out, const cpu::Frame& frame, doub
         out.p_frac[static_cast<std::size_t>(d)] = cpu::electronic::wrap_centered(
             out.p_ion_frac[static_cast<std::size_t>(d)] + out.p_el_frac[static_cast<std::size_t>(d)], quantum);
         for (int c = 0; c < 3; ++c)
+        {
             out.dipole_e_ang[static_cast<std::size_t>(c)] +=
                 out.p_frac[static_cast<std::size_t>(d)] * static_cast<double>(cell(c, d));
+        }
     }
 }
 
@@ -142,8 +150,10 @@ BerryPolarizationResult BerryPolarization::compute(const PW& method, const cpu::
         return compute(method, native);
     }
     if (method.smearing != ATV::electronic::Smearing::none)
+    {
         throw std::invalid_argument("BerryPolarization::compute: Berry-phase polarization requires "
                                     "an insulator (no metallic smearing)");
+    }
     if (k_perp < 1 || k_string < 2)
         throw std::invalid_argument("BerryPolarization::compute: need k_perp >= 1 and k_string >= 2");
 

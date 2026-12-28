@@ -36,8 +36,10 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det, const xt::xtensor<d
                                const ExactJK* lr, double beta, double mu)
 {
     if (!det.restricted())
+    {
         throw std::invalid_argument("OrbitalHessian: requires a restricted (closed-shell RHF) "
                                     "determinant — UHF-based stability is out of scope here");
+    }
 
     const RealMatrix& C = det.coefficients(SlaterDeterminant::Spin::alpha);
     const RealVector& eps = det.orbital_energies(SlaterDeterminant::Spin::alpha);
@@ -48,29 +50,38 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det, const xt::xtensor<d
     // Integer-occupation split into occupied / virtual column lists (the
     // orbital Hessian of a fractional-occupation state is not a single-
     // determinant Hessian — refuse, no fallback).
-    std::vector<int> occ, virt;
+    std::vector<int> occ;
+    std::vector<int> virt;
     occ.reserve(n_mo);
     virt.reserve(n_mo);
     for (int p = 0; p < n_mo; ++p)
     {
         const double fp = f(p);
         if (fp == 1.0)
+        {
             occ.push_back(p);
+        }
         else if (fp == 0.0)
+        {
             virt.push_back(p);
+        }
         else
+        {
             throw std::invalid_argument("OrbitalHessian: fractional occupation f[" + std::to_string(p) + "] = " +
                                         std::to_string(fp) + " — the A/B kernel is defined for integer occupations");
+        }
     }
     no_ = static_cast<int>(occ.size());
     nv_ = static_cast<int>(virt.size());
     if (no_ == 0)
         throw std::invalid_argument("OrbitalHessian: no occupied orbitals — empty determinant");
     if (nv_ == 0)
+    {
         throw std::invalid_argument("OrbitalHessian: no virtual orbitals (n_occ=" + std::to_string(no_) +
                                     ", n_virt=0) — there are no occ→virt rotations, the orbital "
                                     "Hessian is undefined (e.g. He/STO-3G: one basis function, "
                                     "one doubly occupied orbital)");
+    }
     if (cache)
     {
         const std::size_t pairs = static_cast<std::size_t>(n) * (n + 1) / 2;
@@ -79,10 +90,12 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det, const xt::xtensor<d
     }
     else if (static_cast<int>(eri_ao.shape()[0]) != n || static_cast<int>(eri_ao.shape()[1]) != n ||
              static_cast<int>(eri_ao.shape()[2]) != n || static_cast<int>(eri_ao.shape()[3]) != n)
+    {
         throw std::invalid_argument("OrbitalHessian: AO ERI dimension " + std::to_string(eri_ao.shape()[0]) +
                                     " != determinant AO " + "dimension " + std::to_string(n) +
                                     " (the dense ERI must be in the working AO dimension — "
                                     "spherical count for spherical-convention bases)");
+    }
 
     // Occupied / virtual coefficient blocks (row-major working copies for
     // the quarter transform) + the matching energies.
@@ -116,20 +129,27 @@ OrbitalHessian::OrbitalHessian(const SlaterDeterminant& det, const xt::xtensor<d
             // Pair symmetry gives (ij|ab)μ = [Cvᵀ Jμ(Co_i Co_jᵀ) Cv]ab.
             // Reuse each shell pass across all virtual pairs, with O(n²) scratch.
             lr_exchange_ = xt::empty<double>({no_, no_, nv_, nv_});
-            RealMatrix density = xt::empty<double>({n, n}), J = xt::empty<double>({n, n});
+            RealMatrix density = xt::empty<double>({n, n});
+            RealMatrix J = xt::empty<double>({n, n});
             const JKRequest request{&density, &J};
             for (int i = 0; i < no_; ++i)
+            {
                 for (int j = 0; j <= i; ++j)
                 {
                     for (int r = 0; r < n; ++r)
+                    {
                         for (int c = 0; c < n; ++c)
                             density(r, c) = 0.5 * (Co(r, i) * Co(c, j) + Co(r, j) * Co(c, i));
+                    }
                     lr->compute({&request, 1});
                     const RealMatrix projected = xt::linalg::dot(xt::transpose(Cv), xt::linalg::dot(J, Cv));
                     for (int a = 0; a < nv_; ++a)
+                    {
                         for (int b = 0; b < nv_; ++b)
                             lr_exchange_(i, j, a, b) = lr_exchange_(j, i, a, b) = projected(a, b);
+                    }
                 }
+            }
         }
         lr_exchange_ *= beta;
     }
@@ -179,8 +199,8 @@ xt::xtensor<double, 4> OrbitalHessian::transform_block_(const xt::xtensor<double
 void OrbitalHessian::sigma_A(const RealMatrix& V, RealMatrix& W, int first, int end, Channel ch, double alpha_hf) const
 {
     const int n = n_ov();
-    if (&V == &W || V.shape() != W.shape() || int(V.shape(0)) != n || first < 0 || first >= end ||
-        end > int(V.shape(1)))
+    if (&V == &W || V.shape() != W.shape() || static_cast<int>(V.shape(0)) != n || first < 0 || first >= end ||
+        end > static_cast<int>(V.shape(1)))
         throw std::invalid_argument("OrbitalHessian::sigma_A: invalid trial panels");
 
     // (aj|bi) cancels in [(A+B)+(A-B)]/2. Pack a strip of A transposed
@@ -195,14 +215,22 @@ void OrbitalHessian::sigma_A(const RealMatrix& V, RealMatrix& W, int first, int 
             const int count = std::min(rows, n - start);
             for (int r = 0; r < count; ++r)
             {
-                const int p = start + r, a = p / no_, i = p % no_;
+                const int p = start + r;
+                const int a = p / no_;
+                const int i = p % no_;
                 for (int j = 0; j < no_; ++j)
+                {
                     for (int b = 0; b < nv_; ++b)
+                    {
                         strip(b * no_ + j, r) =
                             -alpha_hf * oovv_(i, j, a, b) - (lr_exchange_.size() ? lr_exchange_(i, j, a, b) : 0.0);
+                    }
+                }
                 if (ch == Channel::singlet)
+                {
                     for (int q = 0; q < n; ++q)
                         strip(q, r) += 2.0 * ovov_.data()[static_cast<std::size_t>(p) * n + q];
+                }
                 strip(p, r) += eps_virt_(a) - eps_occ_(i);
             }
             linalg::internal::gemm('T', 'N', count, end - first, n, 1., strip.data(), n, &V(0, first), n, 0.,
@@ -216,7 +244,7 @@ void OrbitalHessian::sigma_pair(const RealMatrix& V, RealMatrix& plus, RealMatri
 {
     const int n = n_ov();
     if (&V == &plus || &V == &minus || &plus == &minus || V.shape() != plus.shape() || V.shape() != minus.shape() ||
-        int(V.shape(0)) != n || first < 0 || first >= end || end > int(V.shape(1)))
+        static_cast<int>(V.shape(0)) != n || first < 0 || first >= end || end > static_cast<int>(V.shape(1)))
         throw std::invalid_argument("OrbitalHessian::sigma_pair: invalid trial panels");
     const double cw = coulomb_weight(ch);
     constexpr int rows = 16;
@@ -229,15 +257,20 @@ void OrbitalHessian::sigma_pair(const RealMatrix& V, RealMatrix& plus, RealMatri
             const int count = std::min(rows, n - start);
             for (int r = 0; r < count; ++r)
             {
-                const int p = start + r, a = p / no_, i = p % no_;
+                const int p = start + r;
+                const int a = p / no_;
+                const int i = p % no_;
                 for (int b = 0; b < nv_; ++b)
+                {
                     for (int j = 0; j < no_; ++j)
                     {
                         const int q = b * no_ + j;
-                        const double D = oovv_(i, j, a, b), E = ovov_(a, j, b, i);
+                        const double D = oovv_(i, j, a, b);
+                        const double E = ovov_(a, j, b, i);
                         P(q, r) = cw * ovov_(a, i, b, j) - alpha_hf * (D + E);
                         Q(q, r) = alpha_hf * (E - D);
                     }
+                }
                 const double gap = eps_virt_(a) - eps_occ_(i);
                 P(p, r) += gap;
                 Q(p, r) += gap;
@@ -253,8 +286,10 @@ void OrbitalHessian::sigma_pair(const RealMatrix& V, RealMatrix& plus, RealMatri
 RealVector OrbitalHessian::sigma_plus(const RealVector& v, Channel ch, double alpha_hf) const
 {
     if (static_cast<int>(v.size()) != n_ov())
+    {
         throw std::invalid_argument("OrbitalHessian::sigma_plus: v.size() = " + std::to_string(v.size()) +
                                     " != n_ov = " + std::to_string(n_ov()));
+    }
     const double cw = coulomb_weight(ch);
     RealVector y = xt::zeros<double>({v.size()});
     // The stability precheck applies this operator repeatedly.
@@ -283,8 +318,10 @@ RealVector OrbitalHessian::sigma_minus(const RealVector& v, Channel ch, double a
 {
     (void)ch; // (A − B) is channel-independent for real closed-shell orbitals
     if (static_cast<int>(v.size()) != n_ov())
+    {
         throw std::invalid_argument("OrbitalHessian::sigma_minus: v.size() = " + std::to_string(v.size()) +
                                     " != n_ov = " + std::to_string(n_ov()));
+    }
     RealVector y = xt::zeros<double>({v.size()});
     for (int a = 0; a < nv_; ++a)
     {
@@ -355,11 +392,14 @@ RealMatrix OrbitalHessian::dense_A(Channel ch, double alpha_hf) const
     // Singlet A carries the Coulomb 2(ai|jb); triplet does not. Exact
     // exchange is scaled by alpha_hf on both channels (hyb = 1 → HF/CIS).
     const double coul = (ch == Channel::singlet) ? 2.0 : 0.0;
-    const std::size_t nov = static_cast<std::size_t>(n_ov());
+    const auto nov = static_cast<std::size_t>(n_ov());
     RealMatrix A = xt::zeros<double>({nov, nov});
     for (int a = 0; a < nv_; ++a)
+    {
         for (int i = 0; i < no_; ++i)
+        {
             for (int b = 0; b < nv_; ++b)
+            {
                 for (int j = 0; j < no_; ++j)
                 {
                     const int p = a * no_ + i;
@@ -371,6 +411,9 @@ RealMatrix OrbitalHessian::dense_A(Channel ch, double alpha_hf) const
                         val += eps_virt_(a) - eps_occ_(i);
                     A(p, q) = val;
                 }
+            }
+        }
+    }
     return A;
 }
 
@@ -379,11 +422,14 @@ RealMatrix OrbitalHessian::dense_B(Channel ch, double alpha_hf) const
     // Singlet B carries Coulomb 2(ai|bj); triplet does not. Exact exchange
     // −α (aj|bi) on both channels. No orbital-energy diagonal on B.
     const double coul = (ch == Channel::singlet) ? 2.0 : 0.0;
-    const std::size_t nov = static_cast<std::size_t>(n_ov());
+    const auto nov = static_cast<std::size_t>(n_ov());
     RealMatrix B = xt::zeros<double>({nov, nov});
     for (int a = 0; a < nv_; ++a)
+    {
         for (int i = 0; i < no_; ++i)
+        {
             for (int b = 0; b < nv_; ++b)
+            {
                 for (int j = 0; j < no_; ++j)
                 {
                     const int p = a * no_ + i;
@@ -391,6 +437,9 @@ RealMatrix OrbitalHessian::dense_B(Channel ch, double alpha_hf) const
                     // ovov_(a,i,b,j)=(ai|bj); ovov_(a,j,b,i)=(aj|bi).
                     B(p, q) = coul * ovov_(a, i, b, j) - alpha_hf * ovov_(a, j, b, i);
                 }
+            }
+        }
+    }
     return B;
 }
 
@@ -399,9 +448,13 @@ RealVector OrbitalHessian::diagonal_plus(Channel ch, double alpha_hf) const
     const double cw = coulomb_weight(ch);
     RealVector d = xt::zeros<double>({static_cast<std::size_t>(n_ov())});
     for (int a = 0; a < nv_; ++a)
+    {
         for (int i = 0; i < no_; ++i)
+        {
             d(a * no_ + i) =
                 eps_virt_(a) - eps_occ_(i) + (cw - alpha_hf) * ovov_(a, i, a, i) - alpha_hf * oovv_(i, i, a, a);
+        }
+    }
     return d;
 }
 
@@ -409,9 +462,13 @@ RealVector OrbitalHessian::tda_diagonal(Channel ch, double alpha_hf) const
 {
     auto d = diagonal_plus(ch, alpha_hf);
     if (lr_exchange_.size())
+    {
         for (int a = 0; a < nv_; ++a)
+        {
             for (int i = 0; i < no_; ++i)
                 d(a * no_ + i) -= lr_exchange_(i, i, a, a);
+        }
+    }
     return d;
 }
 
@@ -430,15 +487,21 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const
     // For direct response A-B is exactly the gap diagonal. Subtracting
     // the Coulomb terms can round a boundary gap above the stability floor.
     if (alpha_hf == 0.0)
+    {
         for (int a = 0; a < nv_; ++a)
+        {
             for (int i = 0; i < no_; ++i)
             {
                 const int p = a * no_ + i;
                 Mm(p, p) = eps_virt_(a) - eps_occ_(i);
             }
+        }
+    }
     for (std::size_t p = 0; p < Mp.size(); ++p)
+    {
         if (!std::isfinite(Mp.data()[p]) || !std::isfinite(Mm.data()[p]))
             throw std::runtime_error("OrbitalHessian::direct_rpa: nonfinite response");
+    }
 
     // Positive-definiteness guard preserved from the rpa.cpp / g0w0.cpp
     // file-local sym_power copies: they THREW when λ_min(A−B) ≤ kAmBFloor,
@@ -449,21 +512,25 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const
         auto [s, U] = xt::linalg::eigh(Mm);
         (void)U;
         if (!std::isfinite(s(0)) || s(0) <= kAmBFloor)
+        {
             throw std::runtime_error("OrbitalHessian::direct_rpa: (A - B) is not positive definite "
                                      "(lowest eigenvalue = " +
                                      std::to_string(s(0)) + " Ha) — dRPA reduction undefined (no fallback)");
+        }
     }
     const RealMatrix T = linalg::sym_power(Mm, 0.5, kAmBFloor, "OrbitalHessian::direct_rpa");
     const RealMatrix Ti = linalg::sym_power(Mm, -0.5, kAmBFloor, "OrbitalHessian::direct_rpa");
 
     RealMatrix M = xt::linalg::dot(T, RealMatrix(xt::linalg::dot(Mp, T)));
     for (std::size_t r = 0; r < n; ++r)
+    {
         for (std::size_t c = r + 1; c < n; ++c)
         {
             const double v = 0.5 * (M(r, c) + M(c, r));
             M(r, c) = v;
             M(c, r) = v;
         }
+    }
     auto [w2, Z] = xt::linalg::eigh(M);
 
     DirectRpaResult out;
@@ -475,20 +542,25 @@ DirectRpaResult OrbitalHessian::direct_rpa(Channel ch, double alpha_hf) const
     for (std::size_t s = 0; s < n; ++s)
     {
         if (w2(s) < -kOmega2Tol)
+        {
             throw std::runtime_error("OrbitalHessian::direct_rpa: dRPA omega^2 = " + std::to_string(w2(s)) +
                                      " Ha^2 (root " + std::to_string(s) +
                                      ") is negative — imaginary excitation (no fallback)");
+        }
         if (!std::isfinite(w2(s)) || w2(s) <= kOmega2Tol)
+        {
             throw std::runtime_error("OrbitalHessian::direct_rpa: dRPA omega^2 = " + std::to_string(w2(s)) +
                                      " Ha^2 (root " + std::to_string(s) +
                                      ") is nonfinite or numerically zero (no fallback)");
+        }
         const double w = std::sqrt(w2(s));
         out.omega(s) = w;
         sum_om += w;
         // (X+Y) = ω^{-1/2} T z, (X−Y) = ω^{1/2} T^{-1} z (g0w0.cpp math).
         for (std::size_t r = 0; r < n; ++r)
         {
-            double xpy = 0.0, xmy = 0.0;
+            double xpy = 0.0;
+            double xmy = 0.0;
             for (std::size_t c = 0; c < n; ++c)
             {
                 xpy += T(r, c) * Z(c, s);

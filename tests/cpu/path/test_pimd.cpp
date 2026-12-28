@@ -69,7 +69,8 @@ TEST(Pimd, ConstructorRejectsInvalidParameters)
 TEST(Pimd, RunRejectsInvalidMassOrChangedFrame)
 {
     cpu::path::Pimd pimd;
-    cpu::Frame empty, pair(2);
+    cpu::Frame empty;
+    cpu::Frame pair(2);
     EXPECT_THROW(pimd.run(empty, 1), std::invalid_argument);
     pair.span(kAtom_mass)[0] = 1;
     for (double mass : {0., -1., 2., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
@@ -112,7 +113,8 @@ TEST(Pimd, RunPreservesPileTrajectoryAcrossBlockBoundaries)
 {
     auto whole = free_particle();
     auto split = whole;
-    cpu::path::Pimd a(5, .75, .007, 3, 42), b(5, .75, .007, 1, 42);
+    cpu::path::Pimd a(5, .75, .007, 3, 42);
+    cpu::path::Pimd b(5, .75, .007, 1, 42);
     a.set_local_pile(.04);
     b.set_local_pile(.04);
     a.run(whole, 2);

@@ -93,7 +93,7 @@ TEST_F(BasinAcceptance, AfterStagesRejectsFailedQuenchEvenBelowMinimum)
 
 TEST_F(BasinAcceptance, AfterStagesRejectsUphillWithoutChangingCurrent)
 {
-    frame.meta.get(kEnergy) = std::log(2.);
+    frame.meta.get(kEnergy) = std::numbers::ln2;
     rule.rng.seed(2);
     EXPECT_EQ(rule.after_stages(state), Outcome::Rollback);
     EXPECT_DOUBLE_EQ(rule.probability, 0.5);
@@ -104,7 +104,7 @@ TEST_F(BasinAcceptance, AfterStagesRejectsUphillWithoutChangingCurrent)
 
 TEST_F(BasinAcceptance, AfterStagesScoresFromAcceptedUphillMinimum)
 {
-    frame.meta.get(kEnergy) = std::log(2.);
+    frame.meta.get(kEnergy) = std::numbers::ln2;
     rule.rng.seed(1);
     EXPECT_EQ(rule.after_stages(state), Outcome::Commit);
     EXPECT_EQ(rule.lowest, 0);

@@ -20,7 +20,9 @@ int wave_width(int n) { return std::min(n, 2 * ((n + 3) / 4)); }
 
 void WaveFFT::prepare(const PWWorkspace& ws)
 {
-    const int nx = ws.fft_nx, ny = ws.fft_ny, nz = ws.fft_nz;
+    const int nx = ws.fft_nx;
+    const int ny = ws.fft_ny;
+    const int nz = ws.fft_nz;
     if (pruned_ && pruned_->nx() == nx && pruned_->ny() == ny && pruned_->nz() == nz)
         return;
     if (nx <= 0 || ny <= 0 || nz <= 0 || nx * ny * nz != ws.nr)
@@ -36,9 +38,10 @@ void WaveFFT::bind(const PWWorkspace& ws)
     if (!pruned_ || ws.fft_nx != pruned_->nx() || ws.fft_ny != pruned_->ny() || ws.fft_nz != pruned_->nz() || !ws.n_g)
         return;
     const auto& g = *ws.gvec;
-    const auto [h0, h1] = std::minmax_element(g.h.begin(), g.h.end());
-    const auto [k0, k1] = std::minmax_element(g.k.begin(), g.k.end());
-    const int nx = pruned_->nx(), ny = pruned_->ny();
+    const auto [h0, h1] = std::ranges::minmax_element(g.h);
+    const auto [k0, k1] = std::ranges::minmax_element(g.k);
+    const int nx = pruned_->nx();
+    const int ny = pruned_->ny();
     if (*h1 - *h0 >= wave_width(nx) || *k1 - *k0 >= wave_width(ny))
         return;
     // Shift both sides of <G|V|G'> by the same reciprocal vector.
@@ -66,9 +69,13 @@ void WaveFFT::inverse(const PWWorkspace& ws, const std::complex<AccReal>* psi, f
         value[1] = psi[i].imag();
     }
     if (indices_.empty())
+    {
         ws.fft->c2c_bwd(grid);
+    }
     else
+    {
         pruned_->backward(grid);
+    }
 }
 
 void WaveFFT::apply_local(const PWWorkspace& ws, const std::complex<AccReal>* psi, std::complex<AccReal>* result,
@@ -82,9 +89,13 @@ void WaveFFT::apply_local(const PWWorkspace& ws, const std::complex<AccReal>* ps
         grid[i][1] *= ws.V_eff_r[i];
     }
     if (indices_.empty())
+    {
         ws.fft->c2c_fwd(grid);
+    }
     else
+    {
         pruned_->forward(grid);
+    }
     const AccReal inv_n = static_cast<AccReal>(1) / ws.nr;
     for (int i = 0; i < ws.n_g; ++i)
     {
@@ -104,11 +115,14 @@ std::vector<int> reflected_modes(const PWWorkspace& ws)
         const auto [lo, hi] = std::minmax_element(axis.begin(), axis.end());
         return *lo + *hi;
     };
-    const int h = bounds(g.h), k = bounds(g.k), l = bounds(g.l);
+    const int h = bounds(g.h);
+    const int k = bounds(g.k);
+    const int l = bounds(g.l);
     const auto index = [&](int x, int y, int z) {
         return fft_index(x, ws.fft_nx) + ws.fft_nx * (fft_index(y, ws.fft_ny) + ws.fft_ny * fft_index(z, ws.fft_nz));
     };
-    std::vector<int> lookup(ws.nr, -1), partner(ng);
+    std::vector<int> lookup(ws.nr, -1);
+    std::vector<int> partner(ng);
     for (int i = 0; i < ng; ++i)
     {
         auto& slot = lookup[index(g.h[i], g.k[i], g.l[i])];

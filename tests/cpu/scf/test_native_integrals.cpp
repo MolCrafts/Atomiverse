@@ -49,8 +49,10 @@ struct H2Setup
         const int n_prim = static_cast<int>(h1s.alpha.size());
         norm_coeff.resize(static_cast<std::size_t>(n_prim));
         for (int p = 0; p < n_prim; ++p)
+        {
             norm_coeff[static_cast<std::size_t>(p)] =
                 h1s.coeff[static_cast<std::size_t>(p)] * native::phys_norm(h1s.alpha[static_cast<std::size_t>(p)]);
+        }
         centers[0][0] = 0;
         centers[0][1] = 0;
         centers[0][2] = 0;
@@ -126,16 +128,20 @@ TEST(NativeIntegrals, BoysFnSatisfiesRecurrence)
         for (int n = 0; n < 4; ++n)
             Fn_recurrence[n + 1] = ((2 * n + 1) * Fn_recurrence[n] - ex) / (2.0 * x);
         for (int n = 0; n <= 4; ++n)
+        {
             EXPECT_NEAR(native::boys_fn(n, x), Fn_recurrence[n], 1e-10)
                 << "F_" << n << "(" << x << ") recurrence mismatch";
+        }
     }
 }
 
 TEST(NativeIntegrals, BoysFnMatchesZeroArgumentLimit)
 {
     for (int n = 0; n <= 6; ++n)
+    {
         EXPECT_NEAR(native::boys_fn(n, 0.0), 1.0 / (2.0 * n + 1.0), 1e-12)
             << "F_" << n << "(0) should be 1/" << (2 * n + 1);
+    }
 }
 
 // ── overlap_ss / kinetic_ss / nuclear_ss / eri_ssss (H2/STO-3G) ──────
@@ -256,7 +262,8 @@ TEST(NativeIntegrals, EriSsssMatchesLibcintForH2)
 TEST(NativeIntegrals, OverlapPrim3dMatchesAnalyticSsFormula)
 {
     // (000|000) must equal the s-type analytic formula.
-    int a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
+    int a[3] = {0, 0, 0};
+    int b[3] = {0, 0, 0};
     double val = overlap_prim_3d(a, b, kAlpha, kA, kBeta, kB);
     double gamma = kAlpha + kBeta;
     double mu = kAlpha * kBeta / gamma;
@@ -267,7 +274,8 @@ TEST(NativeIntegrals, OverlapPrim3dMatchesAnalyticSsFormula)
 
 TEST(NativeIntegrals, OverlapPrim3dIsSymmetric)
 {
-    int a[3] = {1, 0, 0}, b[3] = {0, 1, 0};
+    int a[3] = {1, 0, 0};
+    int b[3] = {0, 1, 0};
     double val_ab = overlap_prim_3d(a, b, kAlpha, kA, kBeta, kB);
     double val_ba = overlap_prim_3d(b, a, kBeta, kB, kAlpha, kA);
     EXPECT_NEAR(val_ab, val_ba, 1e-12) << "Overlap must be symmetric";
@@ -283,7 +291,8 @@ TEST(NativeIntegrals, OverlapPrim3dSelfOverlapIsPositive)
 TEST(NativeIntegrals, OverlapPrim3dSameCenterPxPyIsZero)
 {
     // <px|py> on same center = 0 by angular parity
-    int px[3] = {1, 0, 0}, py[3] = {0, 1, 0};
+    int px[3] = {1, 0, 0};
+    int py[3] = {0, 1, 0};
     double val = overlap_prim_3d(px, py, kAlpha, kA, kAlpha, kA);
     EXPECT_NEAR(val, 0.0, 1e-14) << "<px|py> on same center must be 0";
 }
@@ -292,7 +301,8 @@ TEST(NativeIntegrals, OverlapPrim3dSameCenterPxPyIsZero)
 
 TEST(NativeIntegrals, KineticPrim3dIsPositiveForSsPair)
 {
-    int a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
+    int a[3] = {0, 0, 0};
+    int b[3] = {0, 0, 0};
     double val = kinetic_prim_3d(a, b, kAlpha, kA, kAlpha, kA);
     EXPECT_GT(val, 0.0) << "Diagonal kinetic must be positive";
     // Off-center (A, B) pair of overlapping Gaussians.
@@ -302,7 +312,8 @@ TEST(NativeIntegrals, KineticPrim3dIsPositiveForSsPair)
 
 TEST(NativeIntegrals, KineticPrim3dIsSymmetric)
 {
-    int a[3] = {1, 0, 0}, b[3] = {0, 0, 0};
+    int a[3] = {1, 0, 0};
+    int b[3] = {0, 0, 0};
     double val_ab = kinetic_prim_3d(a, b, kAlpha, kA, kBeta, kB);
     double val_ba = kinetic_prim_3d(b, a, kBeta, kB, kAlpha, kA);
     EXPECT_NEAR(val_ab, val_ba, 1e-12) << "Kinetic must be symmetric";
@@ -313,7 +324,8 @@ TEST(NativeIntegrals, OverlapPrim3dCurvesDownAlongCenterSeparation)
     // Finite-difference second derivative of the ss overlap w.r.t. the x
     // coordinate of center B: the overlap of the two Gaussians falls off
     // concavely near this separation (rough sign check only).
-    int a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
+    int a[3] = {0, 0, 0};
+    int b[3] = {0, 0, 0};
     double h = 1e-4;
     auto S = [&](double dx) {
         double Bh[3] = {kB[0] + dx, kB[1], kB[2]};
@@ -328,9 +340,12 @@ TEST(NativeIntegrals, OverlapPrim3dCurvesDownAlongCenterSeparation)
 
 TEST(NativeIntegrals, NuclearPrimIsSymmetric)
 {
-    int a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
+    int a[3] = {0, 0, 0};
+    int b[3] = {0, 0, 0};
     double gamma = kAlpha + kBeta;
-    double PA[3], PB[3], PC[3];
+    double PA[3];
+    double PB[3];
+    double PC[3];
     double R2_AB = 0.0;
     for (int d = 0; d < 3; ++d)
     {
@@ -345,7 +360,8 @@ TEST(NativeIntegrals, NuclearPrimIsSymmetric)
 
     double V_ab = nuclear_prim(a, b, gamma, PA, PB, PC, K_AB);
     // Swap bra labels
-    double PA2[3], PB2[3];
+    double PA2[3];
+    double PB2[3];
     for (int d = 0; d < 3; ++d)
     {
         PA2[d] = PB[d]; // P - B
@@ -370,9 +386,12 @@ TEST(NativeIntegrals, NuclearPrimIsPositiveAtProductCenter)
 {
     // nuclear_prim returns the RAW Coulomb integral (without -Z factor).
     // With nucleus at Gaussian product center → maximum value → positive.
-    int a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
+    int a[3] = {0, 0, 0};
+    int b[3] = {0, 0, 0};
     double gamma = kAlpha + kAlpha;
-    double PA[3] = {0, 0, 0}, PB[3] = {0, 0, 0}, PC[3] = {0, 0, 0};
+    double PA[3] = {0, 0, 0};
+    double PB[3] = {0, 0, 0};
+    double PC[3] = {0, 0, 0};
     double K_AB = 1.0; // same center
     double V = nuclear_prim(a, b, gamma, PA, PB, PC, K_AB);
     EXPECT_GT(V, 0.0) << "Raw nuclear integral (without -Z) must be positive";
@@ -382,7 +401,9 @@ TEST(NativeIntegrals, NuclearBlockNearProductCenterMatchesNuclearAndCoincidentLi
 {
     // T=(alpha+beta)|P-C|^2=1.8e-12 is just above the old upward-only
     // threshold: cancellation in F_1 and F_2 corrupted the p-shell block.
-    const double alpha = 1.0, beta = 0.8, coefficient = 1.0;
+    const double alpha = 1.0;
+    const double beta = 0.8;
+    const double coefficient = 1.0;
     ShellBlock A{1, &alpha, &coefficient, {0, 0, 0}, 1, 3, 0};
     ShellBlock B{1, &beta, &coefficient, {0, 0, 0}, 1, 3, 3};
     const Atom nucleus{1, {1e-6, 0, 0}};
@@ -407,7 +428,8 @@ TEST(NativeIntegrals, NuclearBlockNearProductCenterMatchesNuclearAndCoincidentLi
 TEST(NativeIntegrals, ElectronicPotentialMatchesFullNuclearBlocksThroughG)
 {
     namespace scf = ATV::cpu::scf;
-    const double exponents[] = {1.1, 0.75}, coefficients[] = {0.7, -0.2};
+    const double exponents[] = {1.1, 0.75};
+    const double coefficients[] = {0.7, -0.2};
     std::vector<ShellBlock> shells;
     int n = 0;
     for (int l = 0; l <= scf::kMaxLOrbital; ++l)
@@ -417,8 +439,10 @@ TEST(NativeIntegrals, ElectronicPotentialMatchesFullNuclearBlocksThroughG)
     }
     scf::RealMatrix density = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             density(i, j) = 0.01 * (i - 2 * j);
+    }
     std::vector<std::array<double, 3>> probes(17);
     for (std::size_t i = 0; i < probes.size(); ++i)
         probes[i] = {0.24 * i, -0.12 * i, 0.07 * i};
@@ -433,14 +457,18 @@ TEST(NativeIntegrals, ElectronicPotentialMatchesFullNuclearBlocksThroughG)
             probe.pos[d] = probes[k][d] * ATV::units::kAngstromInBohr;
         double expected = 0;
         for (const auto& a : shells)
+        {
             for (const auto& b : shells)
             {
                 double buf[scf::kMaxNCart * scf::kMaxNCart]{};
                 nuclear_block(a, b, &probe, 1, buf);
                 for (int i = 0; i < a.n_cart; ++i)
+                {
                     for (int j = 0; j < b.n_cart; ++j)
                         expected += density(a.ao_start + i, b.ao_start + j) * buf[i * b.n_cart + j];
+                }
             }
+        }
         EXPECT_NEAR(actual[k], expected, 1e-12) << k;
     }
 }
@@ -448,7 +476,8 @@ TEST(NativeIntegrals, ElectronicPotentialMatchesFullNuclearBlocksThroughG)
 TEST(NativeIntegrals, ElectronicPotentialTransformsDensityBeforeContraction)
 {
     namespace scf = ATV::cpu::scf;
-    const double alpha = 1, coefficient = 1;
+    const double alpha = 1;
+    const double coefficient = 1;
     const ShellBlock shell{1, &alpha, &coefficient, {0, 0, 0}, 1, 3, 0};
     const xt::xtensor<double, 2> c2s = {{0.6}, {0.8}, {0.0}};
     const scf::RealMatrix density = {{2.0}};
@@ -464,9 +493,12 @@ TEST(NativeIntegrals, ElectronicPotentialTransformsDensityBeforeContraction)
 
 TEST(NativeIntegrals, EriPrimHasEightFoldSymmetry)
 {
-    int a[3] = {1, 0, 0}, b[3] = {0, 0, 0};
-    int c[3] = {0, 1, 0}, d[3] = {0, 0, 0};
-    double C[3] = {0.5, 0.8, 0.0}, D[3] = {-0.3, 0.2, 0.7};
+    int a[3] = {1, 0, 0};
+    int b[3] = {0, 0, 0};
+    int c[3] = {0, 1, 0};
+    int d[3] = {0, 0, 0};
+    double C[3] = {0.5, 0.8, 0.0};
+    double D[3] = {-0.3, 0.2, 0.7};
 
     double base = eri_prim(a, b, c, d, kAlpha, kA, kBeta, kB, kAlpha, C, kBeta, D);
     // Swap bra: (ba|cd)

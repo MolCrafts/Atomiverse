@@ -141,7 +141,8 @@ TEST(FixCSVR, LaunchComBiasKeepsGroupMomentumAndScalesPeculiarPart)
     th.build({ctx, f});
     launch(th, ctx, f, 42);
 
-    const GroupSums b = sums(before, 2), a = sums(f, 2);
+    const GroupSums b = sums(before, 2);
+    const GroupSums a = sums(f, 2);
     for (int d = 0; d < 3; ++d)
         EXPECT_NEAR(a.p[d], b.p[d], 1e-14);
     const auto z = ATV::md::csvr_noise(5u, 42, 3);
@@ -149,7 +150,8 @@ TEST(FixCSVR, LaunchComBiasKeepsGroupMomentumAndScalesPeculiarPart)
     const double a2 = ATV::md::csvr_alpha2(ke, 0.5 * 3 * 0.8, 3, 1.0, 2.0, z);
     EXPECT_NEAR(peculiar_mvv(a), a2 * peculiar_mvv(b), 1e-13);
     // Type 1 untouched.
-    const GroupSums o = sums(f, 1), ob = sums(before, 1);
+    const GroupSums o = sums(f, 1);
+    const GroupSums ob = sums(before, 1);
     EXPECT_EQ(o.mvv, ob.mvv);
 }
 

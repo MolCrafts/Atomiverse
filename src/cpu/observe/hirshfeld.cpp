@@ -43,19 +43,25 @@ internal::HirshfeldGrid::HirshfeldGrid(const Frame& frame, const DensityGrid& g,
             : native;
     const units::Conversion to_angstrom(source.length(), native.length());
     charge = units::Conversion(native.charge(), source.charge());
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     const auto species = frame.span(kAtom_atomic_number);
     if (frame.nlocal() <= 0 || frame.nlocal() > frame.block("atoms").rows() || x.cols() != 1 || y.cols() != 1 ||
         z.cols() != 1 || species.cols() != 1)
+    {
         throw std::invalid_argument("hirshfeld: expected one position and "
                                     "atomic number per local atom");
+    }
     atoms.reserve(frame.nlocal());
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int Z = species[i];
         if (Z < 1 || Z > 118 || static_cast<std::size_t>(Z) >= beta.size() || !(beta[Z] > 0) || !std::isfinite(beta[Z]))
+        {
             throw std::invalid_argument("hirshfeld: supply a positive finite "
                                         "beta for each atomic number");
+        }
         const double pos[] = {to_angstrom(x[i]) * units::kAngstromInBohr, to_angstrom(y[i]) * units::kAngstromInBohr,
                               to_angstrom(z[i]) * units::kAngstromInBohr};
         // Bound the exponent at the farthest corner before parallel evaluation.
@@ -78,8 +84,10 @@ void internal::HirshfeldGrid::validate_result(bool invalid_density, std::span<co
     if (invalid_density)
         throw std::invalid_argument("hirshfeld: supply finite nonnegative electron density");
     for (double q : charges)
+    {
         if (!std::isfinite(q))
             throw std::overflow_error("hirshfeld: nonfinite charge");
+    }
 }
 
 std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g, std::span<const double> beta)
@@ -90,7 +98,8 @@ std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g, s
     const auto& origin = grid.geometry.origin;
     const auto& step = grid.geometry.step;
     const double volume = grid.geometry.volume;
-    const int ny = grid.geometry.ny, nz = grid.geometry.nz;
+    const int ny = grid.geometry.ny;
+    const int nz = grid.geometry.nz;
     const auto n = atoms.size();
     const auto rows = g.rho.size() / nz;
     const int workers = static_cast<int>(std::min<std::size_t>(rows, omp_get_max_threads()));
@@ -108,7 +117,8 @@ std::vector<double> hirshfeld_charge(const Frame& frame, const DensityGrid& g, s
             for (std::size_t a = 0; a < n; ++a)
             {
                 const auto& atom = atoms[a];
-                const double dx = x - atom.x, dy = y - atom.y;
+                const double dx = x - atom.x;
+                const double dy = y - atom.y;
                 xy[a] = atom.log_norm - atom.beta * (dx * dx + dy * dy);
             }
             for (int k = 0; k < nz; ++k)

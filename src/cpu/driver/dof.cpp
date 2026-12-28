@@ -44,9 +44,11 @@ void publish_global_dof(Context& ctx, const Frame& frame, int n_constraints)
     // publish the honest count and let them, rather than refusing to run a driver
     // that has nothing to do with constraints.
     if (n_constraints > 0 && ndof <= 0)
+    {
         throw std::runtime_error("publish_global_dof: the constraints leave no degrees of freedom (" +
                                  std::to_string(ndof) + ") — " + std::to_string(n_constraints) + " constraints on " +
                                  std::to_string(n_global) + " atoms");
+    }
 
     ctx.md.n_dof_global = static_cast<int>(ndof > 0 ? ndof : 0);
 }

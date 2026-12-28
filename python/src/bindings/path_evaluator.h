@@ -43,7 +43,7 @@ class PythonEvaluator final : public cpu::Potential
             molrs::frame_set_column_f64(*ref, key.block, key.key, {missing.data(), n});
         copy.attr("meta")["energy"] = missing[0];
         (*function_)(copy);
-        const double energy = nb::cast<double>(copy.attr("meta")["energy"]);
+        const auto energy = nb::cast<double>(copy.attr("meta")["energy"]);
         if (std::isnan(energy))
             throw std::invalid_argument("The evaluator must set a finite meta['energy']");
         f.meta.get(kEnergy) += energy;

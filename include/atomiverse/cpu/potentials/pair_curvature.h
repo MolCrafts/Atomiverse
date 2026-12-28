@@ -159,8 +159,10 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
     {
         list = ctx.runtime.md.pair_list;
         if (list == nullptr)
+        {
             throw std::runtime_error(std::string(style) + ": curvature needs the published "
                                                           "neighbor list its forces walked");
+        }
     }
     else if (multi_rank_dd(ctx.runtime))
     {
@@ -208,14 +210,19 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
             if (k >= chunks)
                 return n;
             const std::int64_t target = total * k / chunks;
-            int lo = 0, hi = n;
+            int lo = 0;
+            int hi = n;
             while (lo < hi)
             {
                 const int mid = (lo + hi) / 2;
                 if (before(mid) < target)
+                {
                     lo = mid + 1;
+                }
                 else
+                {
                     hi = mid;
+                }
             }
             return lo;
         };
@@ -250,14 +257,25 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
                 const int i = list ? ilist[ii] : ii;
                 const auto ri = kernel.row(i);
                 if constexpr (has_skip_<Kernel>)
+                {
                     if (kernel.skip(ri))
                         continue;
+                }
                 const int jnum = list ? numneigh[i] : n - 1 - i;
                 const int off = list ? firstneigh[i] : i + 1;
-                const double xi = x[i], yi = y[i], zi = z[i];
-                const double uix = out.ux[i], uiy = out.uy[i], uiz = out.uz[i];
-                double hix = 0, hiy = 0, hiz = 0, lapi = 0;
-                double gix = 0, giy = 0, giz = 0;
+                const double xi = x[i];
+                const double yi = y[i];
+                const double zi = z[i];
+                const double uix = out.ux[i];
+                const double uiy = out.uy[i];
+                const double uiz = out.uz[i];
+                double hix = 0;
+                double hiy = 0;
+                double hiz = 0;
+                double lapi = 0;
+                double gix = 0;
+                double giy = 0;
+                double giz = 0;
                 for (int base = 0; base < jnum; base += kPairChunk)
                 {
                     const int nc = std::min(kPairChunk, jnum - base);
@@ -339,7 +357,9 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
                         // u is the same on a ghost and its owner.
                         const int jo = owner != nullptr ? owner[j] : j;
                         const double inv_r = chunk.inv_r[k];
-                        const double ex = dx * inv_r, ey = dy * inv_r, ez = dz * inv_r;
+                        const double ex = dx * inv_r;
+                        const double ey = dy * inv_r;
+                        const double ez = dz * inv_r;
                         const double ux = uix - out.ux[jo];
                         const double uy = uiy - out.uy[jo];
                         const double uz = uiz - out.uz[jo];
@@ -349,7 +369,9 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, bool
                         const double hy = radial * uy + along * ey;
                         const double hz = radial * uz + along * ez;
                         const double g = 2.0 * c.dlap;
-                        const double gx = g * ex, gy = g * ey, gz = g * ez;
+                        const double gx = g * ex;
+                        const double gy = g * ey;
+                        const double gz = g * ez;
                         double* __restrict aj = acc + static_cast<std::size_t>(jo) * kRow;
                         aj[0] -= hx;
                         aj[1] -= hy;

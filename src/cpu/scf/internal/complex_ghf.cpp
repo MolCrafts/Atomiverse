@@ -78,8 +78,10 @@ double frobenius_re(const CMat& A, const CMat& B)
     const int m = static_cast<int>(A.shape(1));
     double acc = 0.0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < m; ++j)
             acc += (std::conj(A(i, j)) * B(i, j)).real();
+    }
     return acc;
 }
 
@@ -141,7 +143,9 @@ void spnucsp_block(const native::ShellBlock& A, const native::ShellBlock& B, con
                               (A.center[2] - B.center[2]) * (A.center[2] - B.center[2]);
             const double K_AB = std::exp(-mu * R2);
             const double cpq = A.coeff[p] * B.coeff[q];
-            double PA[3], PB[3], P[3];
+            double PA[3];
+            double PB[3];
+            double P[3];
             for (int d = 0; d < 3; ++d)
             {
                 P[d] = (aa * A.center[d] + ab * B.center[d]) / gamma;
@@ -182,8 +186,10 @@ CMat block_of(const CMat& M, int row, int col, int n)
     const int r0 = row * n;
     const int c0 = col * n;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             B(i, j) = M(r0 + i, c0 + j);
+    }
     return B;
 }
 
@@ -192,8 +198,10 @@ void write_block(CMat& M, int row, int col, int n, const CMat& B)
     const int r0 = row * n;
     const int c0 = col * n;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             M(r0 + i, c0 + j) = B(i, j);
+    }
 }
 
 /// ghf.get_jk: J sees Paa+Pbb; K acts on each spin block.
@@ -210,8 +218,10 @@ CMat ghf_fock(const CMat& h, const xt::xtensor<double, 4>& eri, const CMat& P)
     const CMat Pbb = block_of(P, 1, 1, n);
     CMat Pc = zeros(n, n);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             Pc(i, j) = Paa(i, j) + Pbb(i, j);
+    }
 
     CMat J = zeros(n, n);
     CMat Kaa = zeros(n, n);
@@ -269,12 +279,14 @@ CMat make_rdm1(const GenEigen& sol, int n_elec)
 {
     const int n = static_cast<int>(sol.V.shape(0));
     if (n_elec < 0 || n_elec > n)
+    {
         throw std::invalid_argument("complex_ghf: n_electrons " + std::to_string(n_elec) +
                                     " is outside the spinor count " + std::to_string(n));
+    }
     std::vector<int> order(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i)
         order[static_cast<std::size_t>(i)] = i;
-    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+    std::ranges::stable_sort(order, [&](int a, int b) {
         const double ea = std::round(sol.w[static_cast<std::size_t>(a)] * 1e9) / 1e9;
         const double eb = std::round(sol.w[static_cast<std::size_t>(b)] * 1e9) / 1e9;
         return ea < eb;
@@ -304,8 +316,10 @@ CMat adjoint(const CMat& A)
     const int m = static_cast<int>(A.shape(1));
     CMat B = zeros(m, n);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < m; ++j)
             B(j, i) = std::conj(A(i, j));
+    }
     return B;
 }
 
@@ -351,8 +365,10 @@ double real_trace_ji(const CMat& H, const CMat& P)
     const int n = static_cast<int>(H.shape(0));
     Cplx acc{0.0, 0.0};
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             acc += H(i, j) * P(j, i);
+    }
     return acc.real();
 }
 
@@ -368,8 +384,10 @@ GenEigen eigh_generalized(const CMat& H_in, const CMat& M_in, double tol)
     linalg::eigh_hermitian(M, mw, MV);
     int nkeep = 0;
     for (double ev : mw)
+    {
         if (ev > tol)
             ++nkeep;
+    }
     if (nkeep != n)
     {
         double emin = mw.empty() ? 0.0 : mw.front();
@@ -418,8 +436,10 @@ CMat pulay(const std::vector<CMat>& F, const std::vector<CMat>& E)
     {
         const double c = rhs[static_cast<std::size_t>(i)];
         for (int p = 0; p < nr; ++p)
+        {
             for (int q = 0; q < nr; ++q)
                 out(p, q) += c * F[static_cast<std::size_t>(i)](p, q);
+        }
     }
     hermitize(out);
     return out;
@@ -431,6 +451,7 @@ RealMatrix sandwich(const RealMatrix& M, const RealMatrix& c2s)
     const int ns = static_cast<int>(c2s.shape(1));
     RealMatrix MC = xt::zeros<double>({nc, ns});
     for (int i = 0; i < nc; ++i)
+    {
         for (int a = 0; a < ns; ++a)
         {
             double s = 0.0;
@@ -438,8 +459,10 @@ RealMatrix sandwich(const RealMatrix& M, const RealMatrix& c2s)
                 s += M(i, p) * c2s(p, a);
             MC(i, a) = s;
         }
+    }
     RealMatrix out = xt::zeros<double>({ns, ns});
     for (int a = 0; a < ns; ++a)
+    {
         for (int b = 0; b < ns; ++b)
         {
             double s = 0.0;
@@ -447,6 +470,7 @@ RealMatrix sandwich(const RealMatrix& M, const RealMatrix& c2s)
                 s += c2s(i, a) * MC(i, b);
             out(a, b) = s;
         }
+    }
     return out;
 }
 
@@ -469,9 +493,11 @@ Spnucsp int1e_spnucsp(const ShellList& shells, const AtomList& atoms)
     for (const native::Shell& sh : shells.shells)
     {
         if (sh.l > kMaxLOrbital)
+        {
             throw std::runtime_error("complex_ghf: shell l=" + std::to_string(sh.l) +
                                      " exceeds the pVp buffer (missing kernel "
                                      "complex_ghf_ao_lgt3)");
+        }
     }
     const int n = shells.n_basis;
     const int natm = static_cast<int>(atoms.atoms.size());
@@ -586,8 +612,10 @@ ComplexMatrix x2c1e_get_hcore(const ComplexMatrix& t, const ComplexMatrix& v, co
         throw std::runtime_error("x2c1e_get_hcore: Dirac spectrum length is not 2 n_so");
     const double split = -c * c;
     if (!(dirac.w[static_cast<std::size_t>(nso - 1)] < split && dirac.w[static_cast<std::size_t>(nso)] > split))
+    {
         throw std::runtime_error("x2c1e_get_hcore: Dirac spectrum does not split into n_so "
                                  "negative and n_so positive states about -c^2");
+    }
     CMat cl = zeros(nso, nso);
     std::vector<double> epos(static_cast<std::size_t>(nso));
     for (int k = 0; k < nso; ++k)
@@ -606,8 +634,10 @@ ComplexMatrix x2c1e_get_hcore(const ComplexMatrix& t, const ComplexMatrix& v, co
     std::vector<int> kept;
     kept.reserve(static_cast<std::size_t>(nso));
     for (int k = 0; k < nso; ++k)
+    {
         if (gw[static_cast<std::size_t>(k)] > kW)
             kept.push_back(k);
+    }
     if (kept.empty())
         throw std::runtime_error("x2c1e_get_hcore: cl† S cl has no eigenvalue above 1e-14");
     const int nk = static_cast<int>(kept.size());
@@ -626,8 +656,10 @@ ComplexMatrix x2c1e_get_hcore(const ComplexMatrix& t, const ComplexMatrix& v, co
     const CMat r = mul(mul(Uscaled, Udag), mul(adjoint(cl), s));
     CMat scaled = zeros(nso, nso);
     for (int i = 0; i < nso; ++i)
+    {
         for (int j = 0; j < nso; ++j)
             scaled(i, j) = epos[static_cast<std::size_t>(i)] * r(i, j);
+    }
     CMat h1 = mul(adjoint(r), scaled);
     hermitize(h1);
     return h1;
@@ -656,8 +688,10 @@ struct ComplexGhfCycle
         n_elec = pack.n_electrons;
         const int nao = pack.n_basis;
         if (n_elec <= 0 || n_elec > 2 * nao)
+        {
             throw std::invalid_argument("complex_ghf: electron count " + std::to_string(n_elec) + " does not fit in " +
                                         std::to_string(2 * nao) + " spinors");
+        }
         if (x2c)
         {
             // GHF.x2c1e → SpinOrbitalX2CHelper.get_hcore / _x2c1e_get_hcore.
@@ -699,8 +733,10 @@ void complex_ghf_cycle_fock(ComplexGhfCycle& c)
     CMat vhf = c.F;
     const int n = static_cast<int>(c.h.shape(0));
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             vhf(i, j) -= c.h(i, j);
+    }
     const double e_elec = real_trace_ji(c.h, c.P) + 0.5 * real_trace_ji(vhf, c.P);
     c.energy = e_elec + c.pack.V_nuc;
 }

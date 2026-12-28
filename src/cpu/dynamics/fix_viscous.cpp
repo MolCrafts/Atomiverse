@@ -19,8 +19,10 @@ FixViscous::FixViscous(double gamma, const std::map<int, double>& scales) : gamm
     {
         const double coefficient = gamma * factor;
         if (type <= 0 || !std::isfinite(factor) || !std::isfinite(coefficient))
+        {
             throw std::invalid_argument("FixViscous: use positive type IDs, finite scales and finite "
                                         "scaled gamma");
+        }
         if (type < 4096)
         {
             dense_.resize(type + 1, gamma);
@@ -42,8 +44,10 @@ void FixViscous::build(const BuildContext& ctx)
         throw std::invalid_argument("FixViscous: supply atoms.vx, vy and vz in run units");
     const auto types = f.span(kAtom_type);
     for (int i = 0; i < owned_count(ctx); ++i)
+    {
         if (types[i] <= 0)
             throw std::invalid_argument("FixViscous: supply positive atoms.type_id values");
+    }
 }
 
 void FixViscous::launch(const LaunchContext& ctx)

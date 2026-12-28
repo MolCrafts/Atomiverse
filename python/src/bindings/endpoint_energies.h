@@ -30,9 +30,11 @@ void bind_endpoint_energies(nb::module_& m, nb::class_<Handle>& cls, const char*
             auto& work = workspace.work;
             const auto energies = [&] {
                 if (!frame)
+                {
                     frame.emplace(cpu::internal::materialize(*source, cpu::internal::EmptyHost::reject, {},
                                                              std::nullopt, {}, cpu::internal::FixedAtoms::reject,
                                                              cpu::internal::SpecialList::omit));
+                }
                 else if constexpr (requires { work.staging(); })
                 {
                     auto positions = work.staging();
@@ -40,7 +42,9 @@ void bind_endpoint_energies(nb::module_& m, nb::class_<Handle>& cls, const char*
                     return work.run(*frame, a.springs, b.springs, positions);
                 }
                 else
+                {
                     cpu::internal::refresh_geometry(*source, *frame);
+                }
                 return work.run(*frame, a.springs, b.springs);
             }();
             if constexpr (requires { a.ran; })

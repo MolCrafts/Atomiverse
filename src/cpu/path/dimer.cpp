@@ -46,7 +46,8 @@ DimerRotation::DimerRotation(std::span<const double> mode, std::span<double> dif
 void rotate_mode(std::span<double> result, std::span<const double> mode, std::span<const double> perpendicular,
                  double angle, double residual)
 {
-    const double c = std::cos(angle), s = std::sin(angle) / residual;
+    const double c = std::cos(angle);
+    const double s = std::sin(angle) / residual;
     for (std::size_t j = 0; j < mode.size(); ++j)
         result[j] = c * mode[j] + s * perpendicular[j];
     ATV::path::internal::normalize_mode(result);
@@ -105,16 +106,20 @@ void Dimer::end_force_difference_(const Frame& mid, Frame& end, std::span<const 
     {
         auto x = positions(end);
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (int i = 0; i < mid.nlocal(); ++i)
                 x[axis][i] = r[axis][i] + sign * delta * mode[3 * i + axis];
+        }
         evaluate(end);
         auto force = forces(end);
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (int i = 0; i < mid.nlocal(); ++i)
             {
                 auto& d = difference[3 * i + axis];
                 d = sign == 1 ? force[axis][i] : d - force[axis][i];
             }
+        }
     }
 }
 
@@ -127,16 +132,23 @@ int Dimer::run(Frame& frame, int max_iter)
     if (max_iter < 1 || n < 1)
         throw std::invalid_argument("Dimer: need atoms and a positive iteration budget");
     if (cpu::minimizer::internal::mobile_count(frame, false))
+    {
         throw std::invalid_argument("Dimer: atoms.fixed is not supported. Search with "
                                     "EigenvectorFollowing");
+    }
 
-    std::vector<double> mode(3ULL * n), perpendicular(mode.size()), trial(mode.size()), work(mode.size());
+    std::vector<double> mode(3ULL * n);
+    std::vector<double> perpendicular(mode.size());
+    std::vector<double> trial(mode.size());
+    std::vector<double> work(mode.size());
     ATV::path::internal::initial_mode(mode, seed, false);
     const auto modified_force = [&] {
         const auto force = forces(frame);
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (int i = 0; i < n; ++i)
                 work[3 * i + axis] = force[axis][i];
+        }
         return internal::reflect_force(work, mode);
     };
     Session session(*this, frame);
@@ -174,8 +186,10 @@ int Dimer::run(Frame& frame, int max_iter)
         const double step = ATV::path::internal::translation(dR, force);
         auto r = positions(frame);
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (int i = 0; i < n; ++i)
                 r[axis][i] += step / force * work[3 * i + axis];
+        }
         evaluate(frame);
         sample_->force = modified_force();
     }

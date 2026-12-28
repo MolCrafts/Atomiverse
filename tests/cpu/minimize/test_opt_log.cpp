@@ -48,7 +48,10 @@ TEST(OptLog, LaunchWritesTheStateAfterEachIterationOnce)
     {
         std::istringstream ss(line);
         long long step = 0;
-        double e = 0, fmax = 0, frms = 0, dx = 0;
+        double e = 0;
+        double fmax = 0;
+        double frms = 0;
+        double dx = 0;
         ASSERT_TRUE(static_cast<bool>(ss >> step >> e >> fmax >> frms >> dx)) << line;
         steps.push_back(step);
         const double want = mo::energy_after(static_cast<int>(step));

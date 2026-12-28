@@ -22,8 +22,10 @@ namespace
 void require_finite(std::span<const AccReal> values, const char* message)
 {
     for (const auto value : values)
+    {
         if (!std::isfinite(value))
             throw std::invalid_argument(message);
+    }
 }
 template <class Potentials, class Identity>
 NcComposition assign_species(const cpu::Frame& frame, const Potentials& potentials, Identity identity)
@@ -45,8 +47,10 @@ NcComposition assign_species(const cpu::Frame& frame, const Potentials& potentia
         if (z < 1 || z > 118 || valence < 1 || valence > z)
             throw std::invalid_argument("NC potential: invalid atomic number or valence");
         if (!explicit_slots && index[z] >= 0)
+        {
             throw std::invalid_argument("PW: duplicate NC potential for Z=" + std::to_string(z) +
                                         ". Supply atoms.pw_species");
+        }
         index[z] = static_cast<int>(i);
         valence_by_z[z] = valence;
     }
@@ -142,8 +146,10 @@ NcPotentialData::NcPotentialData(const ::ATV::electronic::NormConservingPotentia
 void NcPotentialData::validate() const
 {
     if (atomic_number < 1 || atomic_number > 118 || z_val < 1 || z_val > atomic_number)
+    {
         throw std::invalid_argument("NC potential: provide a valid atomic "
                                     "number and integral valence in [1,Z]");
+    }
     validate_radial_mesh();
     if (l_max < 0 || l_max > kMaxProjectorAngular)
         throw std::invalid_argument("NC potential: scalar angular momenta l<=3 are supported");
@@ -156,22 +162,28 @@ void NcPotentialData::validate() const
             throw std::invalid_argument("NC potential: unsupported projector angular momentum");
         if (projector.radial_points < 3 || projector.radial_points > projector.beta.size() ||
             projector.beta.size() > r.size())
+        {
             throw std::invalid_argument("NC potential: projector support must be an exact radial "
                                         "prefix with at least three samples");
+        }
         require_finite(projector.beta, "NC potential: projector samples must be finite");
     }
     if (d_ij.size() != kb.size() * kb.size())
         throw std::invalid_argument("NC potential: coupling matrix shape mismatch");
     for (std::size_t i = 0; i < kb.size(); ++i)
+    {
         for (std::size_t j = 0; j < kb.size(); ++j)
         {
             const auto value = d_ij[i * kb.size() + j];
             if (!std::isfinite(value) || value != d_ij[j * kb.size() + i])
+            {
                 throw std::invalid_argument("NC potential: couplings must be "
                                             "finite and real symmetric");
+            }
             if (kb[i].l != kb[j].l && value != 0)
                 throw std::invalid_argument("NC potential: different angular momenta cannot couple");
         }
+    }
     if (!rho_atom.empty() && rho_atom.size() != r.size())
         throw std::invalid_argument("NC potential: atomic density must match the radial mesh");
     require_finite(rho_atom, "NC potential: atomic density must be finite");
@@ -191,18 +203,24 @@ void NcPotentialData::validate() const
 void NcPotentialData::validate_radial_mesh() const
 {
     if (r.size() < 3 || rab.size() != r.size())
+    {
         throw std::invalid_argument("NC potential: provide matching radius and Jacobian "
                                     "arrays with at least three points");
+    }
     for (std::size_t i = 0; i < r.size(); ++i)
+    {
         if (!std::isfinite(r[i]) || r[i] < 0 || !std::isfinite(rab[i]) || rab[i] <= 0 || (i && r[i] <= r[i - 1]))
+        {
             throw std::invalid_argument("NC potential: radius must be finite, "
                                         "nonnegative and increasing; Jacobian "
                                         "must be finite and positive");
+        }
+    }
 }
 
 std::size_t NcPotentialData::cutoff_points() const
 {
-    const auto beyond = std::upper_bound(r.begin(), r.end(), kRadialCutoffRadius);
+    const auto beyond = std::ranges::upper_bound(r, kRadialCutoffRadius);
     auto points = std::min(r.size(), static_cast<std::size_t>(beyond - r.begin()) + 1);
     if (points % 2 == 0)
         --points;
@@ -216,19 +234,27 @@ AccReal NcPotentialData::integrate_radial(std::span<const AccReal> values) const
     validate_radial_mesh();
     const std::size_t n = values.size();
     if (n < 3 || n > r.size())
+    {
         throw std::invalid_argument("NC radial integral: provide at least "
                                     "three samples within the radial mesh");
+    }
     for (AccReal value : values)
+    {
         if (!std::isfinite(value))
             throw std::invalid_argument("NC radial integral: nonfinite sample");
+    }
     AccReal sum = 0;
     for (std::size_t i = 1; i + 1 < n; ++i)
         sum += (i % 2 ? static_cast<AccReal>(4) : static_cast<AccReal>(2)) * values[i] * rab[i];
     if (n % 2)
+    {
         sum += values[0] * rab[0] + values[n - 1] * rab[n - 1];
+    }
     else
+    {
         sum += values[0] * rab[0] - static_cast<AccReal>(0.25) * values[n - 3] * rab[n - 3] +
                values[n - 2] * rab[n - 2] + static_cast<AccReal>(1.25) * values[n - 1] * rab[n - 1];
+    }
     return sum / static_cast<AccReal>(3);
 }
 

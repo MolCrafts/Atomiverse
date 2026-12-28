@@ -22,7 +22,8 @@ TEST(RmsdCV, ConstructorRejectsInvalidReference)
 
 TEST(RmsdCV, BuildRequiresUniqueLocalMatches)
 {
-    cpu::Frame ref(1), f(2);
+    cpu::Frame ref(1);
+    cpu::Frame f(2);
     ref.span(kAtom_tag)[0] = 7;
     RmsdCV cv(ref);
     f.span(kAtom_tag)[0] = 2;
@@ -63,7 +64,9 @@ TEST(RmsdCV, EvaluateTracksReorderedSubsetAndZeroThreshold)
                 EXPECT_EQ(d, 0);
         }
         else
+        {
             EXPECT_NEAR(r, delta, 1e-15);
+        }
     }
     std::swap(f.span(kAtom_tag)[0], f.span(kAtom_tag)[2]);
     x[2] = -2;
@@ -82,7 +85,9 @@ TEST(RmsdCV, EvaluateDifferentiatesProperFitWithoutNetForceOrTorque)
     cpu::Frame f(4);
     for (int i = 0; i < 4; ++i)
         f.span(kAtom_tag)[i] = 10 * i + 1;
-    auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    auto x = f.span(kAtom_x);
+    auto y = f.span(kAtom_y);
+    auto z = f.span(kAtom_z);
     x[1] = 1;
     y[2] = 2;
     z[3] = 3;
@@ -93,7 +98,8 @@ TEST(RmsdCV, EvaluateDifferentiatesProperFitWithoutNetForceOrTorque)
     const double r = cv.evaluate(f, g);
     EXPECT_GT(r, 0);
     EXPECT_DOUBLE_EQ(r, cv.evaluate(f, nullptr));
-    double force[3]{}, torque[3]{};
+    double force[3]{};
+    double torque[3]{};
     constexpr double h = 1e-5;
     for (int i = 0; i < 4; ++i)
     {
@@ -101,7 +107,8 @@ TEST(RmsdCV, EvaluateDifferentiatesProperFitWithoutNetForceOrTorque)
         int j = 0;
         for (auto col : {x, y, z})
         {
-            const int a = (j + 1) % 3, b = (j + 2) % 3;
+            const int a = (j + 1) % 3;
+            const int b = (j + 2) % 3;
             force[j] += g[3 * i + j];
             torque[j] += p[a] * g[3 * i + b] - p[b] * g[3 * i + a];
             col[i] = p[j] + h;

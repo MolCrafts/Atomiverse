@@ -32,7 +32,7 @@ class D3Zero final : public cpu::Potential
     /// @brief Reversible trials need only geometry. @return true.
     [[nodiscard]] bool trial_invariant() const override { return true; }
     /// @brief Accept edits at setup. @param changes Edited fields. @return true.
-    [[nodiscard]] bool supports_input_changes(InputChange changes) const override { return true; }
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Prepare storage and conversions. @param ctx Parent setup.
     void build(const BuildContext& ctx) override;
     /// @brief Resize after edits. @param changes Edited fields. @param ctx Parent setup.

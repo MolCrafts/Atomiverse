@@ -9,15 +9,22 @@ ATV_PERF_CASE(s, {plate_backend == Backend::cpu ? "md.const-pot-bo-cpu" : "md.co
                   "Constrained Gaussian electrodes in a dense electrolyte",
                   {"plates", "moving"}})
 {
-    constexpr int side = 24, layers = 87, plate = side * side, n = plate * layers;
-    constexpr double spacing = 3.2, cutoff = 10, skin = 1;
+    constexpr int side = 24;
+    constexpr int layers = 87;
+    constexpr int plate = side * side;
+    constexpr int n = plate * layers;
+    constexpr double spacing = 3.2;
+    constexpr double cutoff = 10;
+    constexpr double skin = 1;
     const BigInt steps = s.steps(3);
     const bool moving = s.variant() == "moving";
     cpu::Frame f(n);
     f.box = cpu::Box::orthorhombic(side * spacing, side * spacing, (layers + 4) * spacing);
     for (int i = 0; i < n; ++i)
     {
-        const int x = i % side, y = i / side % side, z = i / plate;
+        const int x = i % side;
+        const int y = i / side % side;
+        const int z = i / plate;
         const int type = z == 0 ? 1 : (z == layers - 1 ? 2 : 3);
         const int sign = (x + y + z) % 2 ? 1 : -1;
         f.span(kAtom_tag)[i] = i + 1;

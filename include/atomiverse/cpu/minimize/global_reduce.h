@@ -94,7 +94,8 @@ inline void require_finite_forces(const cpu::LaunchContext& ctx, const AccReal* 
     const int n = owned_count(ctx);
 #pragma omp parallel for simd schedule(static) reduction(| : invalid) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
-        invalid |= !std::isfinite(fx[i]) | !std::isfinite(fy[i]) | !std::isfinite(fz[i]);
+        invalid |= static_cast<int>(!std::isfinite(fx[i])) | static_cast<int>(!std::isfinite(fy[i])) |
+                   static_cast<int>(!std::isfinite(fz[i]));
     if (global_max(ctx, invalid != 0 ? 1.0 : 0.0) != 0)
         throw std::runtime_error("Optimizer: nonfinite force on an owned atom");
 }

@@ -37,7 +37,7 @@ class EvaluationTransaction
     {
         if (!active_)
             throw std::logic_error("evaluation history requires an active transaction");
-        if (std::find(participants_.begin(), participants_.end(), &participant) == participants_.end())
+        if (std::ranges::find(participants_, &participant) == participants_.end())
             participants_.push_back(&participant);
     }
 
@@ -81,9 +81,13 @@ class EvaluationTransaction
         for (auto* participant : participants_)
         {
             if (accept)
+            {
                 participant->commit_evaluation();
+            }
             else
+            {
                 participant->discard_evaluation();
+            }
         }
         participants_.clear();
         active_ = false;

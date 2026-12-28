@@ -96,12 +96,14 @@ class PairGaussianCoul : public Pair
         if (eta_by_type_.empty())
             return 0.0;
         if (type < 0 || static_cast<std::size_t>(type) >= eta_by_type_.size())
+        {
             throw std::out_of_range("PairGaussianCoul: atom type " + std::to_string(type) +
                                     " has no Gaussian width. The table passed to the constructor "
                                     "covers types 0.." +
                                     std::to_string(eta_by_type_.size() - 1) +
                                     "; list every type (use eta <= 0 for a point charge), or "
                                     "pass an empty table to make every atom a point charge.");
+        }
         return eta_by_type_[static_cast<std::size_t>(type)];
     }
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)

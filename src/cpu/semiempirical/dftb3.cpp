@@ -42,9 +42,11 @@ using basis_data::kDftbNElements;
 
 const DftbElementRow& element_row(int z)
 {
-    for (std::size_t i = 0; i < kDftbNElements; ++i)
-        if (kDftbElements[i].z == z)
-            return kDftbElements[i];
+    for (const auto& kDftbElement : kDftbElements)
+    {
+        if (kDftbElement.z == z)
+            return kDftbElement;
+    }
     throw std::runtime_error("DFTB3: unsupported element Z=" + std::to_string(z) +
                              " (static mio-style tables cover H/C/N/O only)");
 }
@@ -76,7 +78,9 @@ std::vector<LatVec> enumerate_lattice(const Mat3& cell, double max_cut)
         nmax[d] = std::max(1, static_cast<int>(std::ceil(max_cut / geometry.face_height(d))) + 1);
     std::vector<LatVec> out;
     for (int n0 = -nmax[0]; n0 <= nmax[0]; ++n0)
+    {
         for (int n1 = -nmax[1]; n1 <= nmax[1]; ++n1)
+        {
             for (int n2 = -nmax[2]; n2 <= nmax[2]; ++n2)
             {
                 const double tx = n0 * static_cast<double>(cell(0, 0)) + n1 * static_cast<double>(cell(0, 1)) +
@@ -87,6 +91,8 @@ std::vector<LatVec> enumerate_lattice(const Mat3& cell, double max_cut)
                                   n2 * static_cast<double>(cell(2, 2));
                 out.push_back({tx, ty, tz});
             }
+        }
+    }
     return out;
 }
 
@@ -95,9 +101,8 @@ std::vector<LatVec> lattice_images_for(const cpu::Box& box, const std::vector<co
     double max_cut = 0;
     for (const auto* e : el)
         max_cut = std::max(max_cut, e->r_cut);
-    for (std::size_t i = 0; i < basis_data::kMioSkNPairs; ++i)
+    for (const auto& p : basis_data::kMioSkPairs)
     {
-        const auto& p = basis_data::kMioSkPairs[i];
         max_cut = std::max(max_cut, internal::MioSkTable{p.za, p.zb}.cutoff());
     }
     if (max_cut < 1e-12)
@@ -123,18 +128,17 @@ double gamma_charge1_dr(double r, double ua, double ub, double uda)
 
 /// Lattice-summed γ_AB [eV] (DFTB2-style, cut at SK rcut).
 double gamma_pair_lat(int a, int b, const std::vector<const DftbElementRow*>& el, const StorageReal* x,
-                      const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-                      const std::vector<LatVec>& images)
+                      const StorageReal* y, const StorageReal* z, const std::vector<LatVec>& images)
 {
     const double ua = el[static_cast<std::size_t>(a)]->hubbard_u;
     const double ub = el[static_cast<std::size_t>(b)]->hubbard_u;
     const double rcut = pair_rcut_A(*el[static_cast<std::size_t>(a)], *el[static_cast<std::size_t>(b)]);
-    const double xa = static_cast<double>(x[a]);
-    const double ya = static_cast<double>(y[a]);
-    const double za = static_cast<double>(z[a]);
-    const double xb = static_cast<double>(x[b]);
-    const double yb = static_cast<double>(y[b]);
-    const double zb = static_cast<double>(z[b]);
+    const auto xa = static_cast<double>(x[a]);
+    const auto ya = static_cast<double>(y[a]);
+    const auto za = static_cast<double>(z[a]);
+    const auto xb = static_cast<double>(x[b]);
+    const auto yb = static_cast<double>(y[b]);
+    const auto zb = static_cast<double>(z[b]);
     double g = 0;
     for (const auto& T : images)
     {
@@ -157,19 +161,19 @@ double gamma_pair_lat(int a, int b, const std::vector<const DftbElementRow*>& el
 
 double gamma_charge_pair_lat(int a, int b, const std::vector<const DftbElementRow*>& el,
                              const std::vector<double>& hubbard_du_ev, const StorageReal* x, const StorageReal* y,
-                             const StorageReal* z, const cpu::Box& box, const std::vector<LatVec>& images)
+                             const StorageReal* z, const std::vector<LatVec>& images)
 {
     // Γ_AB = ∂γ_AB/∂q_A lattice sum.
     const double ua = el[static_cast<std::size_t>(a)]->hubbard_u;
     const double ub = el[static_cast<std::size_t>(b)]->hubbard_u;
     const double uda = hubbard_du_ev[static_cast<std::size_t>(a)];
     const double rcut = pair_rcut_A(*el[static_cast<std::size_t>(a)], *el[static_cast<std::size_t>(b)]);
-    const double xa = static_cast<double>(x[a]);
-    const double ya = static_cast<double>(y[a]);
-    const double za = static_cast<double>(z[a]);
-    const double xb = static_cast<double>(x[b]);
-    const double yb = static_cast<double>(y[b]);
-    const double zb = static_cast<double>(z[b]);
+    const auto xa = static_cast<double>(x[a]);
+    const auto ya = static_cast<double>(y[a]);
+    const auto za = static_cast<double>(z[a]);
+    const auto xb = static_cast<double>(x[b]);
+    const auto yb = static_cast<double>(y[b]);
+    const auto zb = static_cast<double>(z[b]);
     double g = 0;
     for (const auto& T : images)
     {
@@ -222,7 +226,7 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
                       const std::vector<double>& hubbard_du_ev, const std::vector<int>& ao0, int n_at, int n_ao,
                       int n_occ, double scc_tol, int max_scc, double mix_beta, Runtime* host = nullptr)
 {
-    const std::size_t n = static_cast<std::size_t>(n_at);
+    const auto n = static_cast<std::size_t>(n_at);
     const auto images = lattice_images_for(f.box, el);
 
     linalg::RealMatrix H0 = xt::zeros<double>({n_ao, n_ao});
@@ -251,17 +255,17 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
     {
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
-        const double xa = static_cast<double>(x[a]);
-        const double ya = static_cast<double>(y[a]);
-        const double za = static_cast<double>(z[a]);
+        const auto xa = static_cast<double>(x[a]);
+        const auto ya = static_cast<double>(y[a]);
+        const auto za = static_cast<double>(z[a]);
         for (int b = 0; b < n_at; ++b)
         {
             const auto& eb = *el[static_cast<std::size_t>(b)];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const double rcut = pair_rcut_A(ea, eb);
-            const double xb = static_cast<double>(x[b]);
-            const double yb = static_cast<double>(y[b]);
-            const double zb = static_cast<double>(z[b]);
+            const auto xb = static_cast<double>(x[b]);
+            const auto yb = static_cast<double>(y[b]);
+            const auto zb = static_cast<double>(z[b]);
             double rmin = 1e300;
             for (const auto& T : images)
             {
@@ -284,7 +288,8 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
     std::vector<double> hubbard_u(n);
     std::vector<double> hubbard_du(n);
     // Precompute lattice-summed γ and Γ for the SCC kernel.
-    std::vector<double> G(n * n), Gd(n * n);
+    std::vector<double> G(n * n);
+    std::vector<double> Gd(n * n);
     for (int a = 0; a < n_at; ++a)
     {
         hubbard_u[static_cast<std::size_t>(a)] = el[static_cast<std::size_t>(a)]->hubbard_u;
@@ -292,9 +297,9 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
         for (int b = 0; b < n_at; ++b)
         {
             G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] =
-                gamma_pair_lat(a, b, el, x, y, z, f.box, images);
+                gamma_pair_lat(a, b, el, x, y, z, images);
             Gd[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] =
-                gamma_charge_pair_lat(a, b, el, hubbard_du_ev, x, y, z, f.box, images);
+                gamma_charge_pair_lat(a, b, el, hubbard_du_ev, x, y, z, images);
         }
     }
     // Dftb3Scc kept for pair_energy_distance_derivative API on min-image r
@@ -349,8 +354,10 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
                     const int nb = el[static_cast<std::size_t>(b)]->n_ao;
                     const double half = 0.5 * (dV[static_cast<std::size_t>(a)] + dV[static_cast<std::size_t>(b)]);
                     for (int i = 0; i < na; ++i)
+                    {
                         for (int j = 0; j < nb; ++j)
                             H(ia + i, ib + j) += half * S(ia + i, ib + j);
+                    }
                 }
             }
         },
@@ -361,9 +368,13 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
 
             P = xt::zeros<double>({n_ao, n_ao});
             for (int o = 0; o < n_occ; ++o)
+            {
                 for (int mu = 0; mu < n_ao; ++mu)
+                {
                     for (int nu = 0; nu < n_ao; ++nu)
                         P(mu, nu) += 2.0 * C(mu, o) * C(nu, o);
+                }
+            }
         },
         [&] {
             const linalg::RealMatrix PS = xt::linalg::dot(P, S);
@@ -386,15 +397,20 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
     out.iterations = outcome.iterations;
     out.residual = outcome.residual;
     if (!outcome.converged)
+    {
         throw std::runtime_error("DFTB3: SCC did not converge in " + std::to_string(max_scc) +
                                  " iterations (residual " + std::to_string(out.residual) + " e > scc_tol " +
                                  std::to_string(scc_tol) + "); raise max_scc or lower mix_beta");
+    }
 
     for (int mu = 0; mu < n_ao; ++mu)
+    {
         for (int nu = 0; nu < n_ao; ++nu)
             out.e_h0 += P(mu, nu) * H0(mu, nu);
+    }
     // E² / E³ with lattice-summed γ / Γ.
     for (int a = 0; a < n_at; ++a)
+    {
         for (int b = 0; b < n_at; ++b)
         {
             const double dqa = dq[static_cast<std::size_t>(a)];
@@ -402,17 +418,18 @@ SccSolution solve_scc(const cpu::Frame& f, const int* type, const StorageReal* x
             out.e2 += 0.5 * G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * dqa * dqb;
             out.e3 += (1.0 / 3.0) * Gd[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * dqa * dqa * dqb;
         }
+    }
     // Lattice-summed repulsive (unordered images, factor ½ for double count).
     for (int a = 0; a < n_at; ++a)
     {
-        const double xa = static_cast<double>(x[a]);
-        const double ya = static_cast<double>(y[a]);
-        const double za = static_cast<double>(z[a]);
+        const auto xa = static_cast<double>(x[a]);
+        const auto ya = static_cast<double>(y[a]);
+        const auto za = static_cast<double>(z[a]);
         for (int b = 0; b < n_at; ++b)
         {
-            const double xb = static_cast<double>(x[b]);
-            const double yb = static_cast<double>(y[b]);
-            const double zb = static_cast<double>(z[b]);
+            const auto xb = static_cast<double>(x[b]);
+            const auto yb = static_cast<double>(y[b]);
+            const auto zb = static_cast<double>(z[b]);
             for (const auto& T : images)
             {
                 const double dx = xb + T.tx - xa;
@@ -453,25 +470,30 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
                      const SccSolution& sol, AccReal* fx, AccReal* fy, AccReal* fz)
 {
     const auto images = lattice_images_for(box, el);
-    const std::size_t n = static_cast<std::size_t>(n_at);
+    const auto n = static_cast<std::size_t>(n_at);
 
     // Lattice-summed V for the Pulay shift (same kernel as the SCC solve).
-    std::vector<double> G(n * n), Gd(n * n);
+    std::vector<double> G(n * n);
+    std::vector<double> Gd(n * n);
     for (int a = 0; a < n_at; ++a)
+    {
         for (int b = 0; b < n_at; ++b)
         {
             G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] =
-                gamma_pair_lat(a, b, el, x, y, z, box, images);
+                gamma_pair_lat(a, b, el, x, y, z, images);
             Gd[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] =
-                gamma_charge_pair_lat(a, b, el, hubbard_du_ev, x, y, z, box, images);
+                gamma_charge_pair_lat(a, b, el, hubbard_du_ev, x, y, z, images);
         }
+    }
     std::vector<double> dV(n, 0.0);
     for (int a = 0; a < n_at; ++a)
     {
         double s2 = 0;
         for (int b = 0; b < n_at; ++b)
+        {
             s2 +=
                 G[static_cast<std::size_t>(a) * n + static_cast<std::size_t>(b)] * sol.dq[static_cast<std::size_t>(b)];
+        }
         const double dqa = sol.dq[static_cast<std::size_t>(a)];
         double s3 = 0;
         for (int b = 0; b < n_at; ++b)
@@ -486,12 +508,16 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
     linalg::RealMatrix P = xt::zeros<double>({n_ao, n_ao});
     linalg::RealMatrix W = xt::zeros<double>({n_ao, n_ao});
     for (int o = 0; o < sol.n_occ; ++o)
+    {
         for (int mu = 0; mu < n_ao; ++mu)
+        {
             for (int nu = 0; nu < n_ao; ++nu)
             {
                 P(mu, nu) += 2.0 * sol.C(mu, o) * sol.C(nu, o);
                 W(mu, nu) += 2.0 * sol.eps(o) * sol.C(mu, o) * sol.C(nu, o);
             }
+        }
+    }
 
     linalg::RealMatrix dH0[3] = {xt::zeros<double>({n_ao, n_ao}), xt::zeros<double>({n_ao, n_ao}),
                                  xt::zeros<double>({n_ao, n_ao})};
@@ -504,9 +530,9 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
         const int na = ea.n_ao;
-        const double xa = static_cast<double>(x[a]);
-        const double ya = static_cast<double>(y[a]);
-        const double za = static_cast<double>(z[a]);
+        const auto xa = static_cast<double>(x[a]);
+        const auto ya = static_cast<double>(y[a]);
+        const auto za = static_cast<double>(z[a]);
         const double ua = ea.hubbard_u;
         const double uda = hubbard_du_ev[static_cast<std::size_t>(a)];
         const double dqa = sol.dq[static_cast<std::size_t>(a)];
@@ -520,9 +546,9 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
             const double udb = hubbard_du_ev[static_cast<std::size_t>(b)];
             const double dqb = sol.dq[static_cast<std::size_t>(b)];
             const double rcut = pair_rcut_A(ea, eb);
-            const double xb = static_cast<double>(x[b]);
-            const double yb = static_cast<double>(y[b]);
-            const double zb = static_cast<double>(z[b]);
+            const auto xb = static_cast<double>(x[b]);
+            const auto yb = static_cast<double>(y[b]);
+            const auto zb = static_cast<double>(z[b]);
             const double shift = 0.5 * (dV[static_cast<std::size_t>(a)] + dV[static_cast<std::size_t>(b)]);
 
             for (const auto& T : images)
@@ -550,6 +576,7 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
                     {
                         double acc = 0;
                         for (int i = 0; i < na; ++i)
+                        {
                             for (int j = 0; j < nb; ++j)
                             {
                                 const double p = P(ia + i, ib + j);
@@ -557,6 +584,7 @@ void analytic_forces(int n_at, int n_ao, const std::vector<const DftbElementRow*
                                 acc += p * (dH0[k](ia + i, ib + j) + shift * dS[k](ia + i, ib + j)) -
                                        w * dS[k](ia + i, ib + j);
                             }
+                        }
                         // R = R_b+T−R_a ⇒ ∂/∂R_a = −∂/∂R ⇒ F_a = +acc.
                         F_a[k] += acc;
                     }
@@ -644,8 +672,10 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
         const int z = type[a];
         if (z < 0 || z >= static_cast<int>(hubbard_du_ha.size()) || hubbard_du_ha[static_cast<std::size_t>(z)] == 0.0 ||
             !std::isfinite(hubbard_du_ha[static_cast<std::size_t>(z)]))
+        {
             throw std::invalid_argument(std::string("DFTB3::launch: hubbard_du_ha is unset for Z=") +
                                         std::to_string(z) + " — " + kDftbHubbardDerivHowto);
+        }
     }
 
     auto publish_energy = [&](double value) {
@@ -715,8 +745,10 @@ void DFTB3::evaluate(Frame& f, bool want_forces, bool accumulate, Runtime* host)
         charge[a] = charges_[a] = -sol.dq[a];
     accept_results_(f);
     if (want_forces && !accumulate)
+    {
         for (auto* col : {fx, fy, fz})
             std::fill_n(col, n_at, 0.);
+    }
 
     if (want_forces)
         analytic_forces(n_at, n_ao, el, hubbard_du_ev, ao0, type.data(), x, y, z, f.box, sol, fx, fy, fz);

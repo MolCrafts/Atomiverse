@@ -31,9 +31,13 @@ void ChargeChargeAutocorr::launch(const LaunchContext& ctx)
     const auto capacity = history_.size();
     history_[(start_ + count_) % capacity] = conp_->total_charge(0);
     if (static_cast<std::size_t>(count_) == capacity)
+    {
         start_ = (start_ + 1) % capacity;
+    }
     else
+    {
         ++count_;
+    }
     mean_valid_ = false;
 }
 

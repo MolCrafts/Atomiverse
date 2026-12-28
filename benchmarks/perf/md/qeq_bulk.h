@@ -23,7 +23,9 @@ ATV_PERF_CASE(s, {qeq_backend == Backend::cpu ? "md.qeq-bulk-cpu" : "md.qeq-bulk
     f.box = cpu::Box::cubic(side * spacing);
     for (int i = 0; i < n; ++i)
     {
-        const int x = i % side, y = i / side % side, z = i / side / side;
+        const int x = i % side;
+        const int y = i / side % side;
+        const int z = i / side / side;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = 1 + (x + y + z) % 2;
         f.span(kAtom_mass)[i] = 1;

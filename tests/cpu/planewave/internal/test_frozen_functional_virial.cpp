@@ -128,10 +128,15 @@ Energies primal(const cpu::Frame& f, const PWSetup& ref, const FinalBandState& s
     }
     xc.prepare(w);
     if (spin)
+    {
         xc.step_spin(w, functional);
+    }
     else
+    {
         xc.step(w, functional);
-    double kinetic = 0, nonlocal = 0;
+    }
+    double kinetic = 0;
+    double nonlocal = 0;
     for (const auto& b : s.local_blocks)
     {
         FrozenBandView v{{b.coefficients.data(), b.coefficients.size()}, b.occupations, b.k_weight};
@@ -198,6 +203,7 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     const auto bands = extract_final_bands(p.grid(), p.ions, p.mesh, ws.density(), ws.wfc, m, reference, empty ? 8 : 6);
     require(bands.density_mismatch_l2 > 1e-6, "must distinguish rhoorb from rhoref");
     std::vector<Vec3> positions;
+    positions.reserve(f.nlocal());
     for (int i = 0; i < f.nlocal(); ++i)
         positions.emplace_back(f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i]);
     EwaldSummation ew(positions, std::vector<AccReal>(positions.size(), 4), f.box);
@@ -267,9 +273,13 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
         {
             bad = bands;
             if (missing)
+            {
                 bad.local_blocks.pop_back();
+            }
             else
+            {
                 bad.orbital_spin_density_G[1].back() = 1e-40;
+            }
             EXPECT_THROW(assemble_frozen_functional_virial(p.ions, p.gv0, p.mesh.gv_k, p.mesh.kg.weights, ws.density(),
                                                            bad, m.xc, ew, scratch),
                          std::invalid_argument);
@@ -302,9 +312,13 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
                 const double tolerance = 1e-8 + 1e-7 * std::abs(want);
                 EXPECT_NEAR(derivative, want, tolerance);
                 if (level == 0)
+                {
                     coarse[term] = derivative;
+                }
                 else
+                {
                     EXPECT_NEAR(derivative, coarse[term], tolerance);
+                }
                 maxerr = std::max(maxerr, std::abs(derivative - want));
             }
         }

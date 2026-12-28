@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/linalg/internal/diis_mixer.h"
 #include "cdiis_threads.h"
+#include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
 using ATV::cpu::linalg::RealMatrix;
@@ -31,7 +32,8 @@ TEST(DIISMixer, StepUsesOneCoefficientVectorForCoupledSpins)
 TEST(DIISMixer, StepRegularizesDependentResidualsByTheirOwnNorm)
 {
     DIISMixer mixer(2, 0.25);
-    RealMatrix a = {{0.125}}, b = {{0.25}};
+    RealMatrix a = {{0.125}};
+    RealMatrix b = {{0.25}};
     for (bool reset : {false, true})
     {
         SCOPED_TRACE(reset);
@@ -82,8 +84,10 @@ TEST(DIISMixer, DualChannel_BothExtracted)
 {
     const cdiis_test::Threads threads;
     DIISMixer diis(6, 0, 0);
-    RealMatrix Fa = {{1.0}}, Fb = {{2.0}};
-    RealMatrix ea = {{0.01}}, eb = {{0.02}};
+    RealMatrix Fa = {{1.0}};
+    RealMatrix Fb = {{2.0}};
+    RealMatrix ea = {{0.01}};
+    RealMatrix eb = {{0.02}};
     auto [ra, rb] = diis.step(Fa, ea, Fb, eb);
     EXPECT_NEAR(ra(0, 0), 1.0, 1e-12);
     EXPECT_NEAR(rb(0, 0), 2.0, 1e-12);
@@ -93,7 +97,8 @@ TEST(DIISMixer, ResetClearsHistory)
 {
     const cdiis_test::Threads threads;
     DIISMixer diis(6, 0, 0);
-    RealMatrix F = {{1.0}}, e = {{0.01}};
+    RealMatrix F = {{1.0}};
+    RealMatrix e = {{0.01}};
     diis.step(F, e);
     EXPECT_EQ(diis.size(), 1);
     diis.reset();
@@ -125,12 +130,14 @@ void check_group(const std::string& group)
     const auto records = gaussian_cdiis_fixture::load();
     unsigned checked = 0;
     for (const auto& r : records)
+    {
         if (r.group == group)
         {
             SCOPED_TRACE(r.name);
             EXPECT_NO_THROW(gaussian_cdiis_fixture::run(r));
             ++checked;
         }
+    }
     EXPECT_GT(checked, 0u);
 }
 } // namespace
@@ -214,9 +221,12 @@ TEST(DIISMixer, GaussianReuseAndGraph)
 TEST(DIISMixer, GaussianRejectsInvalidInputs)
 {
     const cdiis_test::Threads threads;
-    const RealMatrix f = {{1., .3}, {.3, 2.}}, p = {{1., 0.}, {0., 0.}}, s = {{1., 0.}, {0., 1.}};
+    const RealMatrix f = {{1., .3}, {.3, 2.}};
+    const RealMatrix p = {{1., 0.}, {0., 0.}};
+    const RealMatrix s = {{1., 0.}, {0., 1.}};
     const auto e = DIISMixer::error(f, p, s);
-    DIISMixer d(2, 0, 0), control(2, 0, 0);
+    DIISMixer d(2, 0, 0);
+    DIISMixer control(2, 0, 0);
     d.step(f, e);
     control.step(f, e);
     auto bad = f;
@@ -233,7 +243,8 @@ TEST(DIISMixer, GaussianRejectsInvalidInputs)
     auto huge = e;
     huge.fill(std::numeric_limits<double>::max());
     EXPECT_THROW(d.step(f, huge), std::invalid_argument);
-    const auto a = d.step(2 * f, e), b = control.step(2 * f, e);
+    const auto a = d.step(2 * f, e);
+    const auto b = control.step(2 * f, e);
     EXPECT_DOUBLE_EQ(gaussian_cdiis_fixture::difference(a, b), 0.);
     EXPECT_THROW(DIISMixer(2, 3, 0), std::invalid_argument);
     EXPECT_THROW(DIISMixer(2, -1, 0), std::invalid_argument);
@@ -247,8 +258,11 @@ TEST(DIISMixer, GaussianRejectsInvalidInputs)
 TEST(DIISMixer, GaussianGenericPolicyRemainsUnchanged)
 {
     const cdiis_test::Threads threads;
-    const RealMatrix zero = {{0.}}, first = {{1.}}, second = {{3.}};
-    DIISMixer generic(2), gaussian(2, 0, 0);
+    const RealMatrix zero = {{0.}};
+    const RealMatrix first = {{1.}};
+    const RealMatrix second = {{3.}};
+    DIISMixer generic(2);
+    DIISMixer gaussian(2, 0, 0);
     generic.step(first, zero);
     gaussian.step(first, zero);
     EXPECT_DOUBLE_EQ(generic.step(second, zero)(0, 0), 3.);
@@ -260,8 +274,7 @@ TEST(DIISMixer, GaussianPanelWorkspaceAndReuse)
     const cdiis_test::Threads threads;
     // Rectangular (5 AO x 3 orthonormal) source pins: first coupled step.
     const auto records = gaussian_cdiis_fixture::load();
-    const auto row =
-        std::find_if(records.begin(), records.end(), [](const auto& q) { return q.name == "rectangular"; });
+    const auto row = std::ranges::find_if(records, [](const auto& q) { return q.name == "rectangular"; });
     ASSERT_NE(row, records.end());
     const auto& r = *row;
     const auto& s = r.steps.front();
@@ -270,7 +283,8 @@ TEST(DIISMixer, GaussianPanelWorkspaceAndReuse)
     ASSERT_EQ(r.channels, 2u);
     DIISMixer d(8, 0, 0);
     d.prepare(r.s.shape(0), r.x.shape(1));
-    RealMatrix ea, eb;
+    RealMatrix ea;
+    RealMatrix eb;
     d.error_into(s.f[0], s.p[0], r.s, &r.x, ea);
     d.error_into(s.f[1], s.p[1], r.s, &r.x, eb);
     EXPECT_LE(gaussian_cdiis_fixture::difference(ea, s.errors[0]), 1e-8);
@@ -305,7 +319,7 @@ TEST(DIISMixer, GaussianPanelsInsideExistingTeam)
     // The same independent, rectangular source pins run from an existing
     // caller team. Each owner has distinct scratch, outputs and histories.
     const auto records = gaussian_cdiis_fixture::load();
-    auto row = std::find_if(records.begin(), records.end(), [](const auto& r) { return r.name == "rectangular"; });
+    auto row = std::ranges::find_if(records, [](const auto& r) { return r.name == "rectangular"; });
     ASSERT_NE(row, records.end());
     std::array<bool, 2> passed{false, false};
 #pragma omp parallel num_threads(2)

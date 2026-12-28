@@ -59,12 +59,14 @@ inline cpu::Frame cube_with_atoms()
     auto frame = fem_test::cube(element, cpu::fem::Elasticity::kUnknowns, 1);
     add_tied_atoms(frame, element, {{0.2, 0.3, 0.9}, {0.7, 0.55, 0.4}});
     for (int n = 0; n < frame.block("nodes").rows(); ++n)
+    {
         for (int d = 0; d < 3; ++d)
         {
             const auto& unknown = cpu::fem::Elasticity::kUnknowns[d];
             frame.span(unknown.value)[n] = 0.02 * std::sin(n + 2 * d);
             frame.span(unknown.load)[n] = 0.1 * std::cos(3 * n + d);
         }
+    }
     frame.span(kAtom_x)[0] += 0.03;
     frame.span(kAtom_y)[1] -= 0.05;
     return frame;

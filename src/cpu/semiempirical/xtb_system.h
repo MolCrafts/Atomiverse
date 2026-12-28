@@ -205,10 +205,16 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
     std::fill(sys.cn.begin(), sys.cn.end(), 0.);
     double d[3];
     for (int a = 0; a < sys.n_at; ++a)
+    {
         for (int b = 0; b < sys.n_at; ++b)
+        {
             if (a != b)
+            {
                 sys.cn[a] += pair_cn(distance(sys.xyz[a], sys.xyz[b], d),
                                      basis::d3_rcov_bohr(type[a]) + basis::d3_rcov_bohr(type[b]), terms.cn_steepness);
+            }
+        }
+    }
     for (int i = 0; i < sys.n_sh; ++i)
     {
         auto& sh = sys.sh[i];
@@ -235,13 +241,16 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
             }
             const ShellOverlap overlap(si, sj, delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]);
             for (int ia = 0; ia < si.nao; ++ia)
+            {
                 for (int ib = 0; ib < sj.nao; ++ib)
                 {
                     const double s = overlap.value(si.l ? ia : -1, sj.l ? ib : -1, delta);
-                    const int mu = si.ao0 + ia, nu = sj.ao0 + ib;
+                    const int mu = si.ao0 + ia;
+                    const int nu = sj.ao0 + ib;
                     sys.S(nu, mu) = sys.S(mu, nu) = s;
                     sys.H0(nu, mu) = sys.H0(mu, nu) = s * h;
                 }
+            }
         }
     }
 }
@@ -253,15 +262,18 @@ double repulsive_energy(const ShellSystem<Element>& sys, const PairTerms& terms)
     double energy = 0;
     double d[3];
     for (int a = 0; a < sys.n_at; ++a)
+    {
         for (int b = a + 1; b < sys.n_at; ++b)
         {
             const double r = distance(sys.xyz[a], sys.xyz[b], d);
             if (r < 1e-12 || r > terms.repulsion_range)
                 continue;
-            const Element &ea = *sys.el[a], &eb = *sys.el[b];
+            const Element& ea = *sys.el[a];
+            const Element& eb = *sys.el[b];
             energy += ea.zeff * eb.zeff / r *
                       std::exp(-std::sqrt(ea.alpha * eb.alpha) * std::pow(r, terms.repulsion_exponent));
         }
+    }
     return energy;
 }
 
@@ -277,7 +289,7 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
                       const std::vector<double>& V, const std::vector<double>& q, const int* type,
                       const PairTerms& terms, Scale hscale, std::vector<std::array<double, 3>>& g)
 {
-    std::fill(g.begin(), g.end(), std::array<double, 3>{});
+    std::ranges::fill(g, std::array<double, 3>{});
     // Pull atoms a and b along their unit vector.
     auto pull = [&g](int a, int b, const double d[3], double r, double slope) {
         for (int k = 0; k < 3; ++k)
@@ -304,8 +316,10 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
                 scale = pair_scale(sys, i, j, hscale) * poly.a * poly.b;
             }
             for (int ia = 0; ia < si.nao; ++ia)
+            {
                 for (int ja = 0; ja < sj.nao; ++ja)
                     dEdh += P(si.ao0 + ia, sj.ao0 + ja) * scale * sys.S(si.ao0 + ia, sj.ao0 + ja);
+            }
         }
         dEdcn[si.atom] -= dEdh * si.kcn;
     }
@@ -329,6 +343,7 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
             const double vij = 0.5 * (V[i] + V[j]);
             const ShellOverlap overlap(si, sj, d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             for (int ia = 0; ia < si.nao; ++ia)
+            {
                 for (int ib = 0; ib < sj.nao; ++ib)
                 {
                     double ds[3];
@@ -343,6 +358,7 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
                         g[b][k] -= t;
                     }
                 }
+            }
             const double e = terms.gamma_exponent;
             const double gamma = gamma_ko(r, si.hardness, sj.hardness, e);
             pull(a, b, d, r, -q[i] * q[j] * std::pow(r, e - 1.0) * std::pow(gamma, e + 1.0));
@@ -350,6 +366,7 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
     }
 
     for (int a = 0; a < sys.n_at; ++a)
+    {
         for (int b = a + 1; b < sys.n_at; ++b)
         {
             const double r = distance(sys.xyz[a], sys.xyz[b], d);
@@ -360,12 +377,14 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
             pull(a, b, d, r, (dEdcn[a] + dEdcn[b]) * f * (1.0 - f) * (-terms.cn_steepness * rcov / (r * r)));
             if (r > terms.repulsion_range)
                 continue;
-            const Element &ea = *sys.el[a], &eb = *sys.el[b];
+            const Element& ea = *sys.el[a];
+            const Element& eb = *sys.el[b];
             const double n = terms.repulsion_exponent;
             const double k = std::sqrt(ea.alpha * eb.alpha);
             pull(a, b, d, r,
                  ea.zeff * eb.zeff / r * std::exp(-k * std::pow(r, n)) * (-1.0 / r - n * k * std::pow(r, n - 1.0)));
         }
+    }
 }
 
 } // namespace ATV::cpu::semiempirical::internal

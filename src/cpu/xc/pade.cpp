@@ -84,7 +84,8 @@ PadePoint pade_lsd(double rho_a, double rho_b)
 
     // Spin-interpolation function f(x) and derivative, x = (rhoa-rhob)/rho.
     const double x = (rho_a - rho_b) / rhoab;
-    double fx1, fx2;
+    double fx1;
+    double fx2;
     spin_function(x, fx1, fx2);
 
     // Density-interpolated Padé coefficients.

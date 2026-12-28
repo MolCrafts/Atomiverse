@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include "atomiverse/cpu/planewave/internal/radial_table.h"
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 namespace ATV::cpu::pw::internal
@@ -10,7 +11,7 @@ namespace ATV::cpu::pw::internal
 namespace
 {
 using C = std::complex<AccReal>;
-constexpr AccReal pi = 3.14159265358979323846;
+constexpr AccReal pi = std::numbers::pi;
 void orbital_shape(const GVectorList& gv, FrozenBandView o)
 {
     if (o.coefficients.size() != o.occupations.size() * gv.count())
@@ -31,12 +32,16 @@ FrozenOperatorVirial kinetic_frozen_virial(const GVectorList& gv, FrozenBandView
         const auto weight = o.k_weight * population;
         out.energy_ha += .5 * weight * momentum.norm_squared();
         for (int row = 0; row < 3; ++row)
+        {
             for (int col = row; col < 3; ++col)
                 out.virial_ha[3 * row + col] += weight * momentum[row] * momentum[col];
+        }
     }
     for (int row = 1; row < 3; ++row)
+    {
         for (int col = 0; col < row; ++col)
             out.virial_ha[3 * row + col] = out.virial_ha[3 * col + row];
+    }
     return out;
 }
 FrozenOperatorVirial hartree_frozen_virial(const GVectorList& gv, std::span<const C> rho, AccReal omega)
@@ -52,8 +57,10 @@ FrozenOperatorVirial hartree_frozen_virial(const GVectorList& gv, std::span<cons
         const auto e = 2 * pi * omega * std::norm(rho[g]) / g2;
         out.energy_ha += e;
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 out.virial_ha[3 * a + b] += e * ((a == b ? 1. : 0.) - 2 * gv.g[g][a] * gv.g[g][b] / g2);
+        }
     }
     return out;
 }
@@ -74,9 +81,13 @@ FrozenOperatorVirial local_potential_frozen_virial(const NcPotentialData& data, 
         const auto scalar = omega * std::real(std::conj(rho[g]) * structure);
         out.energy_ha += scalar * jet.value;
         if (norm > 0)
+        {
             for (int a = 0; a < 3; ++a)
+            {
                 for (int b = 0; b < 3; ++b)
                     out.virial_ha[3 * a + b] += scalar * jet.slope * gv.g[g][a] * gv.g[g][b] / norm;
+            }
+        }
     }
     for (int a = 0; a < 3; ++a)
         out.virial_ha[4 * a] += out.energy_ha;
@@ -117,16 +128,21 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
     {
         RadialTable radial([&](AccReal radius) { return nc_projector_radial_jet(data, proj, radius); });
         for (int mode = 0; mode < modes; ++mode)
+        {
             jets[static_cast<std::size_t>(proj) * modes + mode] =
                 radial(momentum[mode].norm()).cartesian(data.kb[proj].l, momentum[mode]);
+        }
         const auto phase_l = minus_i_power(data.kb[proj].l);
         angular[proj] = C{phase_l.re, phase_l.im};
     }
     // One plane-wave x channel buffer holds the projectors, then the
     // back-projected coupled overlaps of the same atom.
-    std::vector<C> phase(modes), projectors(std::size_t(modes) * channels);
-    std::vector<C> overlaps(std::size_t(channels) * bands), coupled(overlaps.size());
-    const double one[] = {1, 0}, zero[] = {0, 0};
+    std::vector<C> phase(modes);
+    std::vector<C> projectors(std::size_t(modes) * channels);
+    std::vector<C> overlaps(std::size_t(channels) * bands);
+    std::vector<C> coupled(overlaps.size());
+    const double one[] = {1, 0};
+    const double zero[] = {0, 0};
     const auto* psi = reinterpret_cast<const double*>(o.coefficients.data());
     const auto prefactor = 4 * pi / std::sqrt(omega);
     for (std::size_t atom = 0; atom < atoms.size(); ++atom)
@@ -134,13 +150,17 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
         for (int mode = 0; mode < modes; ++mode)
             phase[mode] = std::polar(prefactor, -momentum[mode].dot(atoms[atom]));
         for (int proj = 0; proj < np; ++proj)
+        {
             for (int mode = 0; mode < modes; ++mode)
             {
                 const auto& jet = jets[static_cast<std::size_t>(proj) * modes + mode];
                 for (int mag = 0; mag <= 2 * data.kb[proj].l; ++mag)
+                {
                     projectors[static_cast<std::size_t>(offset[proj] + mag) * modes + mode] =
                         phase[mode] * angular[proj] * jet.value[mag];
+                }
             }
+        }
         zgemm_("C", "N", &channels, &bands, &modes, one, reinterpret_cast<const double*>(projectors.data()), &modes,
                psi, &modes, zero, reinterpret_cast<double*>(overlaps.data()), &channels);
         for (int band = 0; band < bands; ++band)
@@ -153,9 +173,13 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
                 {
                     C product{};
                     for (int source = 0; source < np; ++source)
+                    {
                         if (data.kb[source].l == ell)
+                        {
                             product += data.d_ij[source * np + target] *
                                        overlaps[static_cast<std::size_t>(band) * channels + offset[source] + mag];
+                        }
+                    }
                     const auto index = static_cast<std::size_t>(band) * channels + offset[target] + mag;
                     coupled[index] = weight * product;
                     out.energy_ha += std::real(std::conj(coupled[index]) * overlaps[index]);
@@ -165,6 +189,7 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
         zgemm_("N", "C", &modes, &channels, &bands, one, psi, &modes, reinterpret_cast<const double*>(coupled.data()),
                &channels, zero, reinterpret_cast<double*>(projectors.data()), &modes);
         for (int proj = 0; proj < np; ++proj)
+        {
             for (int mode = 0; mode < modes; ++mode)
             {
                 const auto factor = std::conj(phase[mode] * angular[proj]);
@@ -176,8 +201,10 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
                         factor * projectors[static_cast<std::size_t>(offset[proj] + mag) * modes + mode];
                     const auto scale = 2 * std::real(weighted);
                     for (int row = 0; row < 3; ++row)
+                    {
                         for (int col = 0; col < 3; ++col)
                             out.virial_ha[3 * row + col] += scale * q[row] * jet.gradient[mag][col];
+                    }
                     if (!kb_ha_bohr.empty())
                     {
                         const auto lift = 2 * std::imag(weighted) * jet.value[mag];
@@ -186,6 +213,7 @@ FrozenOperatorVirial nonlocal_frozen_virial(const NcPotentialData& data, const G
                     }
                 }
             }
+        }
     }
     for (int a = 0; a < 3; ++a)
         out.virial_ha[4 * a] += out.energy_ha;

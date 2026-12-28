@@ -17,7 +17,9 @@ RmsdCV::RmsdCV(const Frame& reference)
     if (!n)
         throw std::invalid_argument("RmsdCV: provide a nonempty reference Frame");
     const auto tags = std::as_const(reference).span(kAtom_tag);
-    const auto x = reference.span(kAtom_x), y = reference.span(kAtom_y), z = reference.span(kAtom_z);
+    const auto x = reference.span(kAtom_x);
+    const auto y = reference.span(kAtom_y);
+    const auto z = reference.span(kAtom_z);
     for (auto& axis : reference_)
         axis.resize(n);
     selection_.reserve(n);
@@ -37,11 +39,13 @@ RmsdCV::RmsdCV(const Frame& reference)
     for (double& v : center)
         v /= n;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < 3; ++j)
         {
             reference_[j][i] -= center[j];
             reference_norm2_ += reference_[j][i] * reference_[j][i];
         }
+    }
     if (!std::isfinite(reference_norm2_))
         throw std::invalid_argument("RmsdCV: provide finite reference positions");
 }
@@ -64,10 +68,10 @@ void RmsdCV::resolve_tags(std::span<const TagInt> tags) const
 {
     // A fresh Frame can have the same row order. Compare every owned tag
     // so a new duplicate outside the selection cannot go unnoticed.
-    if (std::equal(tags.begin(), tags.end(), resolved_tags_.begin(), resolved_tags_.end()) && !tags.empty())
+    if (std::ranges::equal(tags, resolved_tags_) && !tags.empty())
         return;
     resolved_tags_.clear();
-    std::fill(rows_.begin(), rows_.end(), -1);
+    std::ranges::fill(rows_, -1);
     const int n = static_cast<int>(tags.size());
     for (int i = 0; i < n; ++i)
     {
@@ -79,15 +83,17 @@ void RmsdCV::resolve_tags(std::span<const TagInt> tags) const
             throw std::invalid_argument("RmsdCV: selected tag occurs twice in current Frame");
         row = i;
     }
-    if (std::find(rows_.begin(), rows_.end(), -1) != rows_.end())
+    if (std::ranges::find(rows_, -1) != rows_.end())
         throw std::invalid_argument("RmsdCV: all reference tags must be locally owned");
     contiguous_ = true;
     for (std::size_t a = 1; a < rows_.size(); ++a)
+    {
         if (rows_[a] != rows_[a - 1] + 1)
         {
             contiguous_ = false;
             break;
         }
+    }
     // Only build may grow storage.
     if (tags.size() <= resolved_tags_.capacity())
         resolved_tags_.assign(tags.begin(), tags.end());
@@ -101,8 +107,10 @@ double RmsdCV::evaluate(const Frame& frame, double* grad) const
     {
         const double factor = rmsd == 0 ? 0 : 1 / (n * rmsd);
         for (int i : rows_)
+        {
             for (int j = 0; j < 3; ++j)
                 grad[3 * i + j] *= factor;
+        }
     }
     return rmsd;
 }
@@ -113,7 +121,9 @@ double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
         throw std::logic_error("RmsdCV: call build before evaluate");
     if (revision_ != frame.row_revision())
         resolve(frame);
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     const auto n = rows_.size();
     const int first = rows_.front();
     const double origin[] = {x[first], y[first], z[first]};
@@ -132,9 +142,13 @@ double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
     const auto end = contiguous_ ? n - n % B::size : 0;
     const auto load = [&]<class T>(const auto* data, std::size_t i) {
         if constexpr (std::is_same_v<T, double>)
+        {
             return double(data[i]);
+        }
         else
+        {
             return B::load_unaligned(data + i);
+        }
     };
     const auto centered = [&]<class T>(std::size_t a) {
         const auto i = rows_[a];
@@ -158,13 +172,17 @@ double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
         {
             B cov[3][3];
             for (auto& row : cov)
+            {
                 for (auto& v : row)
                     v = B(0.);
+            }
             for (std::size_t a = 0; a < end; a += B::size)
                 accumulate(cov, a);
             for (int k = 0; k < 3; ++k)
+            {
                 for (int j = 0; j < 3; ++j)
                     c[k][j] = xsimd::reduce_add(cov[k][j]);
+            }
         }
         for (auto a = end; a < n; ++a)
             accumulate(c, a);
@@ -189,9 +207,13 @@ double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
             if (!grad)
                 continue;
             if constexpr (std::is_same_v<T, double>)
+            {
                 grad[packed ? j * n + a : 3 * rows_[a] + j] = d;
+            }
             else
+            {
                 d.store_unaligned(grad + j * n + a);
+            }
         }
     };
     double sum = 0;

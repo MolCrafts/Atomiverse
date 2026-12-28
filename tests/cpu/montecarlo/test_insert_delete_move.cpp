@@ -157,9 +157,13 @@ TEST(InsertDeleteMove, LaunchDeletionFromEmptyFrameProposesNothing)
     {
         mv.launch(h.launch());
         if (h.txn.verb == Verb::None)
+        {
             ++none_seen; // the N = 0 deletion branch
+        }
         else
+        {
             h.txn.rollback(h.frame); // reject the insertion, stay at N = 0
+        }
     }
     EXPECT_GT(none_seen, 0);
     EXPECT_EQ(h.frame.nlocal(), 0);

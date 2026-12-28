@@ -33,6 +33,7 @@ class HarmonicEndpointWork
             const auto partners = frame.span(kAtom_bond_atom);
             const auto types = frame.span(kAtom_bond_type);
             for (int i = 0; i < frame.nlocal(); ++i)
+            {
                 for (int m = 0; m < counts[i]; ++m)
                 {
                     const int type = types(i, m);
@@ -41,13 +42,18 @@ class HarmonicEndpointWork
                     highest_ = std::max(highest_, type);
                     bonds_.push_back({i, rows.at(partners(i, m)), type});
                 }
+            }
         }
         if (bonds_.empty())
             return {};
         for (const auto* endpoint : {&a, &b})
+        {
             for (const auto& p : *endpoint)
+            {
                 if (p.K.size() <= static_cast<size_t>(highest_) || p.K.size() != p.r0.size())
                     throw std::invalid_argument("BondHarmonic needs K and r0 for every raw bond type");
+            }
+        }
 
         const auto* x = frame.span(kAtom_x).data();
         const auto* y = frame.span(kAtom_y).data();
@@ -56,10 +62,11 @@ class HarmonicEndpointWork
 #ifdef _OPENMP
 #pragma omp parallel for reduction(+ : ua, ub)
 #endif
-        for (size_t index = 0; index < bonds_.size(); ++index)
+        for (auto [i, j, type] : bonds_)
         {
-            const auto [i, j, type] = bonds_[index];
-            double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
+            double dx = x[i] - x[j];
+            double dy = y[i] - y[j];
+            double dz = z[i] - z[j];
             frame.box.min_image(dx, dy, dz);
             const double rr = dx * dx + dy * dy + dz * dz;
             double r = -1;
@@ -69,7 +76,9 @@ class HarmonicEndpointWork
                 {
                     const double rest = p.r0[type];
                     if (rest == 0)
+                    {
                         sum += p.K[type] * rr;
+                    }
                     else
                     {
                         if (r < 0)

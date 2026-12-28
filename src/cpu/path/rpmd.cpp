@@ -33,9 +33,13 @@ class RingIntegrator final : public Integrator, public TimestepProvider
     void launch(const LaunchContext& ctx) override
     {
         if (ctx.at(ATV::md::Phase::initial_integrate))
+        {
             modes_.advance(dt_ / 2);
+        }
         else
+        {
             modes_.kick(dt_ / 2);
+        }
     }
 
   private:
@@ -84,8 +88,10 @@ class RingForces final : public Potential
     {
         // After a failure the sessions only release their components.
         if (complete_)
+        {
             for (auto& session : sessions_)
                 session->close();
+        }
         sessions_.clear();
     }
 
@@ -162,14 +168,18 @@ Evaluate& Rpmd::slot(Passes& passes, int count, int index)
 {
     if (owner_)
         throw std::logic_error("Rpmd: mount evaluators before the first run");
-    if (trap_)
+    if (trap_ != 0.0)
+    {
         throw std::invalid_argument("Rpmd: a trapped ring moves by exact rotations. Construct it "
                                     "without a trap to use evaluators");
+    }
     if (index < 0 || index >= count)
         throw std::out_of_range("Rpmd: invalid bead");
     if (passes.empty())
+    {
         for (int i = 0; i < count; ++i)
             passes.push_back(std::make_unique<internal::StaticForces>());
+    }
     return *passes[index];
 }
 Evaluate& Rpmd::evaluators(int bead) { return slot(fast_, p_, bead); }
@@ -183,8 +193,10 @@ Evaluate& Rpmd::slow_evaluators(int bead, int contracted_beads)
 void Rpmd::assemble(const units::UnitSystem& system, double omega, double scale)
 {
     for (auto* passes : {&fast_, &slow_})
+    {
         for (auto& pass : *passes)
             pass->set_units(system.name());
+    }
     centroid_ = std::make_unique<Frame>(band_->frame(0));
     md_ = std::make_unique<md::MD>();
     md_->set_units(system.name());
@@ -243,8 +255,10 @@ void Rpmd::run(Frame& frame, BigInt steps)
         {
             auto values = f.span(key);
             for (int i = 0; i < n; ++i)
+            {
                 if (!std::isfinite(values[i]))
                     throw std::invalid_argument("Rpmd: nonfinite initial state");
+            }
         }
     };
     validate(frame);
@@ -266,14 +280,16 @@ void Rpmd::run(Frame& frame, BigInt steps)
         std::iota(ids.begin(), ids.end(), 0.);
         band_ = std::make_unique<ReplicaSet>(frame, IdentityReplication(std::move(ids)));
         if (!initial_.empty())
+        {
             for (int b = 0; b < p_; ++b)
                 band_->frame(b) = initial_[b];
+        }
     }
     // Only the force evaluator sees wrapped positions during propagation.
     // At run boundaries Frame images carry the exact lift, including long links.
     if (periodic)
     {
-        const bool infer = !owner_ && !initial_.empty() && infer_images_;
+        const bool infer = (owner_ == nullptr) && !initial_.empty() && infer_images_;
         for (int b = 0; b < p_; ++b)
         {
             auto& f = band_->frame(b);
@@ -294,8 +310,10 @@ void Rpmd::run(Frame& frame, BigInt steps)
                         double delta = std::remainder(q[i] - prev[i], length);
                         if (std::abs(delta) == length / 2 ||
                             (b == p_ - 1 && std::abs(prev[i] + delta - first[i]) >= length / 2))
+                        {
                             throw std::invalid_argument("Rpmd: ambiguous or winding ring requires "
                                                         "explicit images");
+                        }
                         q[i] = prev[i] + delta;
                     }
                     else
@@ -320,19 +338,25 @@ void Rpmd::run(Frame& frame, BigInt steps)
         failed_ = false;
     }
     else if (steps)
+    {
         internal::RpmdModes(*band_, std::sqrt(omega2), dt_ * steps, trap_, scale).advance(0);
+    }
     potential_ = spring_ = kinetic_ = 0;
     auto mass = frame.span(kAtom_mass);
     for (int d = 0; d < 3; ++d)
     {
-        auto x = frame.span(position[d]), v = frame.span(velocity[d]), g = frame.span(force[d]);
+        auto x = frame.span(position[d]);
+        auto v = frame.span(velocity[d]);
+        auto g = frame.span(force[d]);
         std::fill_n(x.data(), n, 0);
         std::fill_n(v.data(), n, 0);
         std::fill_n(g.data(), n, 0);
         for (int b = 0; b < p_; ++b)
         {
             auto& f = band_->frame(b);
-            auto q = f.span(position[d]), u = f.span(velocity[d]), a = f.span(force[d]);
+            auto q = f.span(position[d]);
+            auto u = f.span(velocity[d]);
+            auto a = f.span(force[d]);
             auto prev = band_->frame((b + p_ - 1) % p_).span(position[d]);
             auto& energy = f.meta.get(kEnergy);
             if (!interacting && d == 0)
@@ -362,12 +386,16 @@ void Rpmd::run(Frame& frame, BigInt steps)
         for (int b = 0; b <= p_; ++b)
         {
             auto& f = b == p_ ? frame : band_->frame(b);
-            auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+            auto x = f.span(kAtom_x);
+            auto y = f.span(kAtom_y);
+            auto z = f.span(kAtom_z);
             auto images = f.span(kAtom_image);
             std::fill_n(images.data(), 3 * n, 0);
             for (int i = 0; i < n; ++i)
             {
-                double px = x[i], py = y[i], pz = z[i];
+                double px = x[i];
+                double py = y[i];
+                double pz = z[i];
                 f.box.wrap_into(px, py, pz, images.data() + 3 * i);
                 x[i] = px;
                 y[i] = py;

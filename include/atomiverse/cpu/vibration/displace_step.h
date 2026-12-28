@@ -83,11 +83,17 @@ class DisplaceStep : public cpu::Component
         const double shift = sign * kHessianStepAngstrom;
 
         if (axis == 0)
+        {
             sp_x[atom] += shift;
+        }
         else if (axis == 1)
+        {
             sp_y[atom] += shift;
+        }
         else
+        {
             sp_z[atom] += shift;
+        }
     }
 
   private:

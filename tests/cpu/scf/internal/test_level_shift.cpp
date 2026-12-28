@@ -86,8 +86,10 @@ TEST(LevelShift, ApplyLevelShiftIsElementwiseIdentityAtSkipThreshold)
     auto fx = make_level_shift_fixture();
     RealMatrix F_out = ATV::cpu::scf::internal::apply_level_shift(fx.F, fx.S, fx.D_occ, 1e-4);
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(F_out(i, j), fx.F(i, j));
+    }
 }
 
 TEST(LevelShift, ApplyLevelShiftReusesCallerStorage)
@@ -110,6 +112,8 @@ TEST(LevelShift, ApplyLevelShiftRejectsAliasedOutput)
     auto fx = make_level_shift_fixture();
     RealMatrix product;
     for (auto* out : {&fx.F, &fx.S, &fx.D_occ, &product})
+    {
         EXPECT_THROW(internal::apply_level_shift(fx.F, fx.S, fx.D_occ, 0.5, false, &product, *out),
                      std::invalid_argument);
+    }
 }

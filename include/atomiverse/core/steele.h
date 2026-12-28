@@ -48,7 +48,7 @@ struct Steele
         // The rounded constants are part of the potential's definition.
         const double s = sigma;
         const double e = epsilon;
-        const double sqrt2 = std::sqrt(2.0);
+        const double sqrt2 = std::numbers::sqrt2;
         coeff1_ = kTwoPi * 2.0 / 5.0 * e * pow_pos(s, 10);
         coeff2_ = kTwoPi * e * pow_pos(s, 4);
         coeff3_ = kTwoPi * sqrt2 / 3.0 * e * pow_pos(s, 3);

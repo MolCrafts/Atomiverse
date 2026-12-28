@@ -52,7 +52,8 @@ double analytic_self_energy(double sigma) { return 1.0 / (2.0 * sigma * std::sqr
 
 TEST(MtPoisson, SolvePoissonMtMatchesAnalyticGaussianPotential)
 {
-    const double L = 16.0, sigma = 1.0;
+    const double L = 16.0;
+    const double sigma = 1.0;
     const double cell[3] = {L, L, L};
     // These cutoffs give 72 and 75 points per axis.
     for (double cutoff : {192.0, 200.0})
@@ -77,7 +78,7 @@ TEST(MtPoisson, SolvePoissonMtMatchesAnalyticGaussianPotential)
             if (r > 0.6 * 0.5 * L)
                 break;
             const double v_num = mt.v_r[static_cast<std::size_t>(idx)];
-            const double v_ana = std::erf(r / (std::sqrt(2.0) * sigma)) / r;
+            const double v_ana = std::erf(r / (std::numbers::sqrt2 * sigma)) / r;
             max_rel = std::max(max_rel, std::abs(v_num - v_ana) / std::abs(v_ana));
         }
         EXPECT_LT(max_rel, 5e-3) << "max rel potential error = " << max_rel;
@@ -93,7 +94,8 @@ TEST(MtPoisson, SolvePoissonMtIsBoxSizeIndependentUnlikePeriodic)
     const double sigma = 1.0;
     const double e_ana = analytic_self_energy(sigma);
 
-    double e_mt[2], e_per[2];
+    double e_mt[2];
+    double e_per[2];
     int k = 0;
     for (double L : {16.0, 24.0})
     {
@@ -121,7 +123,8 @@ TEST(MtPoisson, SolvePoissonMtRetainsInteractionBeyondInscribedSphere)
     const auto g = make_uniform_grid(cell, 100);
     // Width keeps pair-density tails negligible at half-cell separations;
     // MT, like CP2K, requires vacuum padding along each Cartesian axis.
-    const double sigma = 0.4, shift = 4.8;
+    const double sigma = 0.4;
+    const double shift = 4.8;
     auto rho = gaussian_density(g, sigma, {-shift, -shift, 0});
     const auto other = gaussian_density(g, sigma, {shift, shift, 0});
     for (std::size_t i = 0; i < rho.size(); ++i)
@@ -129,7 +132,7 @@ TEST(MtPoisson, SolvePoissonMtRetainsInteractionBeyondInscribedSphere)
     // Each Cartesian separation fits inside half the box, while the diagonal
     // separation exceeds its inscribed sphere. Isolated electrostatics must
     // retain the analytic interaction between the two normalized Gaussians.
-    const double distance = 2 * std::sqrt(2.0) * shift;
+    const double distance = 2 * std::numbers::sqrt2 * shift;
     const double expected = 2 * analytic_self_energy(sigma) + std::erf(distance / (2 * sigma)) / distance;
     EXPECT_NEAR(solve_poisson_mt(g, rho).e_hartree, expected, 1e-5);
 }

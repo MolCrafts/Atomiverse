@@ -15,7 +15,9 @@ TEST(Dftd4, FixedChargeDispersionUsesPairedReferencesAndNeutralTriples)
     const std::vector<int> z{6, 7, 8};
     const std::vector<std::array<double, 3>> xyz{{0, 0, 0}, {2.6, 0, 0}, {-1, 2, 0}};
     const std::vector<double> q{0.3, -0.1, -0.2};
-    std::vector<double> eeq, shift, full;
+    std::vector<double> eeq;
+    std::vector<double> shift;
+    std::vector<double> full;
     const auto original = cpu::scf::dftd4_fixed_charges(z, xyz, q, 1, 2.7, 0.52, 5, 0, eeq);
     const auto pair = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 0, shift);
     const auto atm = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 5, full);
@@ -32,7 +34,8 @@ TEST(Dftd4, FixedChargeDispersionSwitchesGfn2PairsAndChargeShifts)
     auto pair = [&](double r, double q, D4Reference model = D4Reference::GFN2) {
         return fixed_charge_dispersion(model, {6, 8}, {{0, 0, 0}, {r, 0, 0}}, {q, -0.2}, 1, 2.7, 0.52, 5, 0, shift);
     };
-    constexpr double h = 1e-5, q = 0.2;
+    constexpr double h = 1e-5;
+    constexpr double q = 0.2;
     for (double r : {49.95, 49.975, 50.0})
     {
         const auto result = pair(r, q);
@@ -84,7 +87,8 @@ TEST(Dftd4, FixedChargeDispersionRespondsToFluorineCharge)
                                        shift)
             .energy;
     };
-    constexpr double q = -0.3, h = 1e-5;
+    constexpr double q = -0.3;
+    constexpr double h = 1e-5;
     EXPECT_LT(energy(q), 0);
     ASSERT_EQ(shift.size(), 2u);
     const double dq = shift[0];
@@ -162,7 +166,8 @@ TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)
     x[2] = 1.3;
     f.span(kAtom_y)[2] = 3.5;
     f.span(kAtom_z)[2] = 0.7;
-    double pair[2], atm[2];
+    double pair[2];
+    double atm[2];
     for (int q : {0, 1})
     {
         D4 method{.charge = static_cast<double>(q)};
@@ -180,9 +185,13 @@ TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)
             x[1] = initial;
             EXPECT_NEAR(forces[1][0], (minus - plus) / (2 * h), 1e-10);
             if (s9)
+            {
                 atm[q] = forces[1][0] - pair[q];
+            }
             else
+            {
                 pair[q] = forces[1][0];
+            }
         }
     }
     EXPECT_GT(std::abs(pair[0] - pair[1]), 1e-7);
@@ -192,7 +201,8 @@ TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)
 
 TEST(D4, ForcesFollowTranslatedAndPermutedAtoms)
 {
-    cpu::Frame a(3), b(3);
+    cpu::Frame a(3);
+    cpu::Frame b(3);
     for (int i = 0; i < 3; ++i)
     {
         int j = (i + 1) % 3;
@@ -203,7 +213,8 @@ TEST(D4, ForcesFollowTranslatedAndPermutedAtoms)
         b.span(kAtom_y)[j] = i * i - 2;
     }
     const D4 method{.s9 = 1};
-    const auto fa = method.calc_forces(a), fb = method.calc_forces(b);
+    const auto fa = method.calc_forces(a);
+    const auto fb = method.calc_forces(b);
     ASSERT_EQ(fa.size(), 3u);
     ASSERT_EQ(fb.size(), 3u);
     for (int d = 0; d < 3; ++d)

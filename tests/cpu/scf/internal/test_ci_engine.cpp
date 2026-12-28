@@ -119,8 +119,10 @@ TEST(CiEngine, SingleElementAppliesJordanWignerSignFlip)
 //     (0 1|0 1) = g(0,1,0,1) = K01 = 0.1. Both JW signs are +1.
 TEST(CiEngine, CiElementDispatchesOppositeSpinDouble)
 {
-    const std::uint64_t ai = kOrb0, bi = kOrb0; // bra I
-    const std::uint64_t aj = kOrb1, bj = kOrb1; // ket J
+    const std::uint64_t ai = kOrb0;
+    const std::uint64_t bi = kOrb0; // bra I
+    const std::uint64_t aj = kOrb1;
+    const std::uint64_t bj = kOrb1; // ket J
 
     const double e = scf::ci_element(ai, bi, aj, bj, make_h2(), make_g2(), kVnuc);
     EXPECT_NEAR(e, 0.1, 1e-12);
@@ -130,8 +132,10 @@ TEST(CiEngine, CiElementDispatchesOppositeSpinDouble)
 // ordering.
 TEST(CiEngine, OppositeSpinDoubleElementUsesCanonicalIntegralOrder)
 {
-    const std::uint64_t ai = kOrb0, bi = kOrb0; // bra I
-    const std::uint64_t aj = kOrb1, bj = kOrb1; // ket J
+    const std::uint64_t ai = kOrb0;
+    const std::uint64_t bi = kOrb0; // bra I
+    const std::uint64_t aj = kOrb1;
+    const std::uint64_t bj = kOrb1; // ket J
 
     const double ed = scf::opposite_spin_double_element(ai, aj, bi, bj, make_g2());
     EXPECT_NEAR(ed, 0.1, 1e-12);
@@ -142,8 +146,10 @@ TEST(CiEngine, OppositeSpinDoubleElementUsesCanonicalIntegralOrder)
 //     v = h01 + (0 1|0 0)_opposite = 0.1 + 0.15 = 0.25; JW sign +1.
 TEST(CiEngine, CiElementDispatchesSingleExcitationWithoutSignFlip)
 {
-    const std::uint64_t ai = kOrb0, bi = kOrb0;
-    const std::uint64_t aj = kOrb1, bj = kOrb0;
+    const std::uint64_t ai = kOrb0;
+    const std::uint64_t bi = kOrb0;
+    const std::uint64_t aj = kOrb1;
+    const std::uint64_t bj = kOrb0;
 
     const double e = scf::ci_element(ai, bi, aj, bj, make_h2(), make_g2(), kVnuc);
     EXPECT_NEAR(e, 0.25, 1e-12);
@@ -220,10 +226,16 @@ TEST(CiEngine, CiElementAppliesDoubleParityAndRejectsTriples)
     h(0, 4) = h(4, 0) = 1;
     h(2, 3) = h(3, 2) = 4;
     for (int p = 0; p < 5; ++p)
+    {
         for (int q = 0; q < 5; ++q)
+        {
             for (int r = 0; r < 5; ++r)
+            {
                 for (int s = 0; s < 5; ++s)
                     g(p, q, r, s) = h(p, q) * h(r, s);
+            }
+        }
+    }
     // 0 -> 3 crosses two electrons, then 2 -> 4 crosses one.
     EXPECT_EQ(scf::ci_element(7, 4, 26, 4, h, g, 0), -(6 - 4));
     // Alpha 0 -> 3 crosses one, beta 2 -> 4 crosses none.

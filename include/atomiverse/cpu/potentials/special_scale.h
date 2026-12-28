@@ -82,7 +82,7 @@ struct SpecialScaleTable
 
             if (list.size() < 2)
                 continue;
-            std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            std::ranges::sort(list, [](const auto& a, const auto& b) { return a.first < b.first; });
             // Prefer nearer tier if duplicate partners.
             std::size_t w = 0;
             for (std::size_t r = 0; r < list.size(); ++r)
@@ -106,13 +106,13 @@ struct SpecialScaleTable
         if (list.size() <= 16)
         {
             for (const auto& p : list)
+            {
                 if (p.first == tj)
                     return p.second;
+            }
             return 1.0;
         }
-        auto lb =
-            std::lower_bound(list.begin(), list.end(), tj,
-                             [](const std::pair<std::int64_t, double>& p, std::int64_t t) { return p.first < t; });
+        auto lb = std::ranges::lower_bound(list, tj, {}, &std::pair<std::int64_t, double>::first);
         if (lb != list.end() && lb->first == tj)
             return lb->second;
         return 1.0;

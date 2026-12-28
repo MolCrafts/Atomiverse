@@ -89,8 +89,10 @@ void NvtSllod::build(const cpu::BuildContext& ctx)
     eta_dot_.assign(tchain_, 0.0);
     eta_mass_.assign(tchain_, 0.0);
     if (n_dof_ > 0)
+    {
         ATV::md::sllod_chain_masses(eta_mass_.data(), tchain_, static_cast<double>(n_dof_),
                                     ctx.runtime.units.boltzmann_constant() * T_, tau_);
+    }
     ke_current_ = 0;
     ke_valid_ = false;
 }
@@ -126,7 +128,9 @@ double NvtSllod::peculiar_ke_(const cpu::LaunchContext& ctx) const
 #pragma omp parallel for schedule(static) reduction(+ : ke_local)
     for (int i = 0; i < n; ++i)
     {
-        double bx, by, bz;
+        double bx;
+        double by;
+        double bz;
         ATV::md::sllod_deform_bias(x[i], y[i], z[i], flow_.h_inv, flow_.h_rate, flow_.h_ratelo, bx, by, bz);
         const double px = vx[i] - bx;
         const double py = vy[i] - by;
@@ -217,14 +221,20 @@ void NvtSllod::nve_x_(const cpu::LaunchContext& ctx)
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        double px = x[i], py = y[i], pz = z[i];
-        double ux = vx[i], uy = vy[i], uz = vz[i];
+        double px = x[i];
+        double py = y[i];
+        double pz = z[i];
+        double ux = vx[i];
+        double uy = vy[i];
+        double uz = vz[i];
         if (shear_flip)
         {
             // Only crossings outstanding before this drift need a velocity
             // jump. Translate in the old cell, preserving r + dt*v - H*n.
             // pre_exchange remaps new crossings without a second jump.
-            double dx = ux, dy = uy, dz = uz;
+            double dx = ux;
+            double dy = uy;
+            double dz = uz;
             int shift[3];
             ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv, flow_.h_rate, shift);
             for (int d = 0; d < 3; ++d)
@@ -272,8 +282,12 @@ void NvtSllod::pre_exchange_(const cpu::LaunchContext& ctx)
         int box[3] = {static_cast<int>(image(i, 0)), static_cast<int>(image(i, 1)), static_cast<int>(image(i, 2))};
         if (flip)
             ATV::md::sllod_image_flip(box[0], box[1], box[2], flips);
-        double px = x[i], py = y[i], pz = z[i];
-        double ux = vx[i], uy = vy[i], uz = vz[i];
+        double px = x[i];
+        double py = y[i];
+        double pz = z[i];
+        double ux = vx[i];
+        double uy = vy[i];
+        double uz = vz[i];
         int shift[3];
         ATV::md::sllod_pbc(px, py, pz, ux, uy, uz, flow_.h, flow_.h_inv, flip ? nullptr : flow_.h_rate, shift);
         for (int d = 0; d < 3; ++d)
@@ -350,7 +364,9 @@ void NvtSllod::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for schedule(static)
             for (int i = 0; i < n; ++i)
             {
-                double ux = vx[i], uy = vy[i], uz = vz[i];
+                double ux = vx[i];
+                double uy = vy[i];
+                double uz = vz[i];
                 ATV::md::sllod_apply_bias(ux, uy, uz, x[i], y[i], z[i], flow_.h, flow_.grad_u, 0.0);
                 vx[i] = ux;
                 vy[i] = uy;

@@ -83,7 +83,7 @@ void OptLog::row_(const cpu::LaunchContext& ctx, BigInt step)
     // Migration reshuffles local rows: the position reference is stale.
     {
         const auto* dd = ctx.runtime.md.dd;
-        const std::uint64_t gen = (cpu::multi_rank_dd(ctx.runtime)) ? dd->neighbor_generation : 0;
+        const std::uint64_t gen = cpu::multi_rank_dd(ctx.runtime) ? dd->neighbor_generation : 0;
         if (gen != last_generation_)
         {
             if (last_generation_ != ~std::uint64_t{0})

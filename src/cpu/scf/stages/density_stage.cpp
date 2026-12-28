@@ -62,12 +62,16 @@ void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ, Se
         return;
     }
     if (n_occ > n_mo)
+    {
         throw std::invalid_argument("DensityStage MOM: n_occ=" + std::to_string(n_occ) +
                                     " exceeds n_mo=" + std::to_string(n_mo));
+    }
     if (static_cast<int>(C_ref.shape()[0]) != n_basis || static_cast<int>(C_ref.shape()[1]) != n_occ)
+    {
         throw std::invalid_argument("DensityStage MOM: reference C_ref is " + std::to_string(C_ref.shape()[0]) + "x" +
                                     std::to_string(C_ref.shape()[1]) + " but expected " + std::to_string(n_basis) +
                                     "x" + std::to_string(n_occ));
+    }
     if (static_cast<int>(S_.shape()[0]) != n_basis || static_cast<int>(S_.shape()[1]) != n_basis)
         throw std::invalid_argument("DensityStage MOM: overlap S dimension mismatch");
 
@@ -86,9 +90,8 @@ void DensityStage::select_(const RealMatrix& C, RealMatrix& C_ref, int n_occ, Se
     }
     std::vector<int> order(static_cast<std::size_t>(n_mo));
     std::iota(order.begin(), order.end(), 0);
-    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
-        return score[static_cast<std::size_t>(a)] > score[static_cast<std::size_t>(b)];
-    });
+    std::ranges::stable_sort(
+        order, [&](int a, int b) { return score[static_cast<std::size_t>(a)] > score[static_cast<std::size_t>(b)]; });
 
     selected.occupied.resize({static_cast<std::size_t>(n_basis), static_cast<std::size_t>(n_occ)});
     for (int k = 0; k < n_occ; ++k)
@@ -138,7 +141,8 @@ void DensityStage::launch(const cpu::LaunchContext& ctx)
     const bool use_mom = (mom != MomStyle::Off);
 
     // 4. Build new density (Aufbau or MOM/IMOM projection scores).
-    RealMatrix P_alpha_new, P_beta_new;
+    RealMatrix P_alpha_new;
+    RealMatrix P_beta_new;
     if (use_mom)
     {
         select_(C_alpha_, mom_ref_C_alpha_, n_alpha_, alpha_);
@@ -176,9 +180,13 @@ void DensityStage::launch(const cpu::LaunchContext& ctx)
     // Publish: new density (old-in/new-out) and the branch energies.
     P_alpha_ = std::move(P_alpha_new);
     if (restricted)
+    {
         P_beta_ = P_alpha_;
+    }
     else
+    {
         P_beta_ = std::move(P_beta_new);
+    }
     e_total_ = e.total;
     e_one_ = e.one_electron;
     e_coulomb_ = e.coulomb;

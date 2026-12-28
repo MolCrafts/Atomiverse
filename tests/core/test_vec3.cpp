@@ -48,7 +48,8 @@ TEST(Vec3, ConstructorStoresComponentsInOrder)
 
 TEST(Vec3, OperatorPlusAddsComponentwise)
 {
-    Vec3 a{1, 2, 3}, b{4, 5, 6};
+    Vec3 a{1, 2, 3};
+    Vec3 b{4, 5, 6};
     auto c = a + b;
     EXPECT_EQ(c[0], AccReal(5));
     EXPECT_EQ(c[1], AccReal(7));
@@ -57,7 +58,8 @@ TEST(Vec3, OperatorPlusAddsComponentwise)
 
 TEST(Vec3, OperatorMinusSubtractsComponentwise)
 {
-    Vec3 a{10, 10, 10}, b{3, 4, 5};
+    Vec3 a{10, 10, 10};
+    Vec3 b{3, 4, 5};
     auto c = a - b;
     EXPECT_EQ(c[0], AccReal(7));
     EXPECT_EQ(c[1], AccReal(6));
@@ -84,7 +86,8 @@ TEST(Vec3, OperatorDivideScalarDividesComponents)
 
 TEST(Vec3, DotMatchesComponentSum)
 {
-    const Vec3 a{1, 2, 3}, b{4, -5, 6};
+    const Vec3 a{1, 2, 3};
+    const Vec3 b{4, -5, 6};
     AccReal expected = 1 * 4 + 2 * (-5) + 3 * 6; // = 12
     EXPECT_NEAR(a.dot(b), expected, kTol);
     std::mt19937 rng(42);

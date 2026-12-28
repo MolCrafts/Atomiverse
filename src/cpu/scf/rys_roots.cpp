@@ -51,7 +51,7 @@ void rys_roots(int nroots, double x, double* u, double* w)
         }
         return;
     }
-    else if (x >= 35 + nroots * 5)
+    if (x >= 35 + nroots * 5)
     {
         int off = nroots * (nroots - 1) / 2;
         double t = std::sqrt(PIE4 / x);
@@ -97,7 +97,8 @@ namespace
 // ── Closed-form Rys roots/weights for nroots=1..5 ─────────────────────
 int rys_root1(double X, double* roots, double* weights)
 {
-    double Y, F1;
+    double Y;
+    double F1;
 
     if (X > 33.)
     {
@@ -105,7 +106,7 @@ int rys_root1(double X, double* roots, double* weights)
         roots[0] = 0.5E+00 / (X - 0.5E+00);
         return 0;
     }
-    else if (X < 3.e-7)
+    if (X < 3.e-7)
     {
         weights[0] = 1.0E+00 - X / 3.0E+00;
         roots[0] = 0.5E+00 - X / 5.0E+00;
@@ -215,9 +216,16 @@ int rys_root1(double X, double* roots, double* weights)
 int rys_root2(double X, double* roots, double* weights)
 {
 
-    double R12, R22, W22;
-    double RT1, RT2, WW1, WW2;
-    double F1, E, Y;
+    double R12;
+    double R22;
+    double W22;
+    double RT1;
+    double RT2;
+    double WW1;
+    double WW2;
+    double F1;
+    double E;
+    double Y;
 
     R12 = 2.75255128608411E-01;
     R22 = 2.72474487139158E+00;
@@ -521,9 +529,26 @@ int rys_root2(double X, double* roots, double* weights)
 int rys_root3(double X, double* roots, double* weights)
 {
 
-    double R13, R23, W23, R33, W33;
-    double RT1, RT2, RT3, WW1, WW2, WW3;
-    double F1, F2, E, T1, T2, T3, A1, A2, Y;
+    double R13;
+    double R23;
+    double W23;
+    double R33;
+    double W33;
+    double RT1;
+    double RT2;
+    double RT3;
+    double WW1;
+    double WW2;
+    double WW3;
+    double F1;
+    double F2;
+    double E;
+    double T1;
+    double T2;
+    double T3;
+    double A1;
+    double A2;
+    double Y;
 
     R13 = 1.90163509193487E-01;
     R23 = 1.78449274854325E+00;
@@ -1012,9 +1037,23 @@ int rys_root3(double X, double* roots, double* weights)
 
 int rys_root4(double X, double* roots, double* weights)
 {
-    double R14, R24, W24, R34, W34, R44, W44;
-    double RT1, RT2, RT3, RT4, WW1, WW2, WW3, WW4;
-    double Y, E;
+    double R14;
+    double R24;
+    double W24;
+    double R34;
+    double W34;
+    double R44;
+    double W44;
+    double RT1;
+    double RT2;
+    double RT3;
+    double RT4;
+    double WW1;
+    double WW2;
+    double WW3;
+    double WW4;
+    double Y;
+    double E;
 
     R14 = 1.45303521503316E-01;
     R24 = 1.33909728812636E+00;
@@ -1791,6 +1830,7 @@ int rys_root4(double X, double* roots, double* weights)
                   E +
               R44 / (X - R44);
         if (X <= 25)
+        {
             WW4 = (((((((2.33766206773151E-07 * X - 3.81542906607063E-05) * X + 3.51416601267000E-03) * X -
                        1.66538571864728E-01) *
                           X +
@@ -1803,7 +1843,9 @@ int rys_root4(double X, double* roots, double* weights)
                    1.66000945117640E+04 / X - 6.14479071209961E+03) *
                       E +
                   W44 * WW1;
+        }
         else
+        {
             WW4 = ((((((5.74245945342286E-06 * X - 7.58735928102351E-05) * X + 2.35072857922892E-04) * X -
                       3.78812134013125E-03) *
                          X +
@@ -1814,6 +1856,7 @@ int rys_root4(double X, double* roots, double* weights)
                    5.55297573149528E+01) *
                       E +
                   W44 * WW1;
+        }
         WW3 = ((((((2.36392855180768E-04 * X - 9.16785337967013E-03) * X + 4.62186525041313E-01) * X -
                   1.96943786006540E+01) *
                      X +
@@ -1875,9 +1918,28 @@ int rys_root4(double X, double* roots, double* weights)
 
 int rys_root5(double X, double* roots, double* weights)
 {
-    double R15, R25, W25, R35, W35, R45, W45, R55, W55;
-    double RT1, RT2, RT3, RT4, RT5, WW1, WW2, WW3, WW4, WW5;
-    double Y, E, XXX;
+    double R15;
+    double R25;
+    double W25;
+    double R35;
+    double W35;
+    double R45;
+    double W45;
+    double R55;
+    double W55;
+    double RT1;
+    double RT2;
+    double RT3;
+    double RT4;
+    double RT5;
+    double WW1;
+    double WW2;
+    double WW3;
+    double WW4;
+    double WW5;
+    double Y;
+    double E;
+    double XXX;
 
     R15 = 1.17581320211778E-01;
     R25 = 1.07456201243690E+00;

@@ -28,9 +28,8 @@ ElectrodeChargeObserver::ElectrodeChargeObserver(std::vector<int> types, BigInt 
     lookup_.reserve(electrode_types_.size());
     for (std::size_t i = 0; i < electrode_types_.size(); ++i)
         lookup_.emplace_back(electrode_types_[i], i);
-    std::sort(lookup_.begin(), lookup_.end());
-    if (std::adjacent_find(lookup_.begin(), lookup_.end(), [](auto a, auto b) { return a.first == b.first; }) !=
-        lookup_.end())
+    std::ranges::sort(lookup_);
+    if (std::ranges::adjacent_find(lookup_, [](auto a, auto b) { return a.first == b.first; }) != lookup_.end())
         throw std::invalid_argument("ElectrodeChargeObserver requires distinct types");
 }
 
@@ -54,8 +53,8 @@ void ElectrodeChargeObserver::launch(const LaunchContext& ctx)
     {
         for (int i = 0; i < n; ++i)
         {
-            const auto it = std::lower_bound(lookup_.begin(), lookup_.end(), type[i],
-                                             [](const auto& entry, int id) { return entry.first < id; });
+            const auto it =
+                std::ranges::lower_bound(lookup_, type[i], {}, &std::pair<int, std::size_t>::first);
             if (it != lookup_.end() && it->first == type[i])
                 totals_[it->second] += static_cast<double>(q[i]);
         }
@@ -97,9 +96,13 @@ void ElectrodeChargeObserver::launch(const LaunchContext& ctx)
     for (std::size_t e = 0; e < ne && e < 3; ++e)
         pack[e] = totals_[e];
     if (!f.meta.contains(kElectrodeCharge.key))
+    {
         f.meta.insert(kElectrodeCharge, pack);
+    }
     else
+    {
         f.meta.get(kElectrodeCharge) = pack;
+    }
 }
 
 } // namespace ATV::cpu

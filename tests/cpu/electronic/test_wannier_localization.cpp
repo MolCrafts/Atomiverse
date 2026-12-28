@@ -28,8 +28,10 @@ Mat3 cell_of(const std::array<std::array<double, 3>, 3>& a)
 {
     Mat3 cell;
     for (int d = 0; d < 3; ++d)
+    {
         for (int c = 0; c < 3; ++c)
             cell(c, d) = a[d][c];
+    }
     return cell;
 }
 Mat3 fcc() { return cell_of({{{0, 2.7, 2.7}, {2.7, 0, 2.7}, {2.7, 2.7, 0}}}); }
@@ -39,9 +41,13 @@ std::vector<std::array<double, 3>> uniform_mesh(int n, double shift = 0)
 {
     std::vector<std::array<double, 3>> k;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int l = 0; l < n; ++l)
                 k.push_back({(i + shift) / n, (j + shift) / n, (l + shift) / n});
+        }
+    }
     return k;
 }
 
@@ -85,13 +91,14 @@ struct Orbitals
 
 TEST(WannierMesh, StarIsCompleteForEveryCell)
 {
-    const Mat3 cells[] = {fcc(), triclinic(), cell_of({{{3, 0, 0}, {-1.5, 1.5 * std::sqrt(3.0), 0}, {0, 0, 5}}}),
+    const Mat3 cells[] = {fcc(), triclinic(), cell_of({{{3, 0, 0}, {-1.5, 1.5 * std::numbers::sqrt3, 0}, {0, 0, 5}}}),
                           cell_of({{{3, 0, 0}, {8.9, 2, 0}, {0.1, 7, 4}}})};
     for (const auto& cell : cells)
     {
         const WannierMesh mesh(uniform_mesh(2), 2, cell);
         EXPECT_LE(mesh.star.size(), 6u);
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
             {
                 double sum = 0;
@@ -99,6 +106,7 @@ TEST(WannierMesh, StarIsCompleteForEveryCell)
                     sum += 2 * s.weight * s.b_cart[a] * s.b_cart[b];
                 EXPECT_NEAR(sum, a == b, 1e-12);
             }
+        }
         for (const auto& s : mesh.star)
             EXPECT_GT(s.weight, 0);
     }
@@ -123,9 +131,13 @@ TEST(WannierMesh, LinksReachNeighborModuloReciprocalVector)
         const WannierMesh mesh(k, 3, triclinic());
         EXPECT_EQ(mesh.links.size(), k.size() * mesh.star.size());
         for (const auto& link : mesh.links)
+        {
             for (int d = 0; d < 3; ++d)
+            {
                 EXPECT_NEAR(k[link.from][d] + mesh.star[link.star].step[d] / 3.0, k[link.to][d] + link.umklapp[d],
                             1e-14);
+            }
+        }
     }
 }
 
@@ -151,6 +163,7 @@ TEST(WannierLocalization, WannierSpreadRecoversPointOrbitals)
     const auto out = wannier_spread(mesh, orbitals.links);
     EXPECT_NEAR(out.total, 0, 1e-12);
     for (std::size_t n = 0; n < centers.size(); ++n)
+    {
         for (const auto& s : mesh.star)
         {
             const auto& r = out.centers[n];
@@ -158,6 +171,7 @@ TEST(WannierLocalization, WannierSpreadRecoversPointOrbitals)
                                  (2 * std::numbers::pi);
             EXPECT_NEAR(turns, std::round(turns), 1e-12);
         }
+    }
 }
 
 TEST(WannierLocalization, WannierSpreadCountsLostWeight)
@@ -180,8 +194,10 @@ TEST(WannierLocalization, WannierGradientIsTranslationInvariant)
     Orbitals orbitals(mesh, {{0.1, 0.2, -0.1}, {0.5, -0.3, 0.2}}, 1, false);
     std::normal_distribution<double> noise(0, 0.1);
     for (auto& m : orbitals.links)
+    {
         for (auto& z : m)
             z += Cplx(noise(engine), noise(engine));
+    }
     auto moved = orbitals.links;
     const std::array<double, 3> shift{0.3, 0.25, -0.2};
     for (std::size_t l = 0; l < moved.size(); ++l)
@@ -192,8 +208,10 @@ TEST(WannierLocalization, WannierGradientIsTranslationInvariant)
     const auto a = wannier_gradient(mesh, orbitals.links, here);
     const auto b = wannier_gradient(mesh, moved, there);
     for (std::size_t k = 0; k < a.size(); ++k)
+    {
         for (std::size_t i = 0; i < a[k].size(); ++i)
             EXPECT_NEAR(std::abs(a[k].data()[i] - b[k].data()[i]), 0, 1e-12);
+    }
 }
 
 TEST(WannierLocalization, WannierGradientIsSlopeOfSpread)
@@ -203,8 +221,10 @@ TEST(WannierLocalization, WannierGradientIsSlopeOfSpread)
     Orbitals orbitals(mesh, {{0.6, 0.2, -0.1}, {-0.5, 0.8, 0.4}}, 1, false);
     std::normal_distribution<double> noise(0, 0.15);
     for (auto& m : orbitals.links)
+    {
         for (auto& z : m)
             z += Cplx(noise(engine), noise(engine));
+    }
     const auto gradient = wannier_gradient(mesh, orbitals.links, wannier_spread(mesh, orbitals.links));
 
     // Rotate one k-point by exp(h W) with W = i σ_x and the real rotation.
@@ -271,8 +291,10 @@ TEST(WannierLocalization, LocalizeWannierUndoesMixing)
         EXPECT_NEAR(out.invariant, 0, 1e-12);
         EXPECT_NEAR(out.spread.total, 0, 1e-12);
         for (std::size_t n = 0; n < centers.size(); ++n)
+        {
             for (int c = 0; c < 3; ++c)
                 EXPECT_NEAR(out.spread.centers[n][c], centers[n][c], 1e-9);
+        }
 
         const auto fixed = localize_wannier(mesh, orbitals.links, start, 0, 1e-9, 0.5);
         EXPECT_TRUE(fixed.converged);

@@ -39,9 +39,13 @@ ATV_PERF_CASE(
             f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0;
         }
         if (m % 2)
+        {
             sites.add_weighted3(p + 3, p, p + 1, p + 2, .4);
+        }
         else
+        {
             sites.add_out_of_plane3(p + 3, p, p + 1, p + 2, .21, .32, .46);
+        }
     }
     cpu::md::VirtualSites::Place place(sites);
     cpu::md::MD sim;

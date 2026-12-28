@@ -103,21 +103,37 @@ Options parse_run(int argc, char** argv)
             return argv[++a];
         };
         if (arg == "--case")
+        {
             o.case_glob = value();
+        }
         else if (arg == "--variant")
+        {
             o.variant = value();
+        }
         else if (arg == "--size")
+        {
             o.size = parse_int<int>(arg, value(), 1);
+        }
         else if (arg == "--steps")
+        {
             o.steps = parse_int<BigInt>(arg, value(), 1);
+        }
         else if (arg == "--repeats")
+        {
             o.repeats = parse_int<int>(arg, value(), 1);
+        }
         else if (arg == "--warmup")
+        {
             o.warmup = parse_int<int>(arg, value(), 0);
+        }
         else if (arg == "--threads")
+        {
             o.threads = parse_int<int>(arg, value(), 1);
+        }
         else if (arg == "--device")
+        {
             o.device = parse_int<int>(arg, value(), 0);
+        }
         else if (arg == "--timing")
         {
             try
@@ -130,11 +146,17 @@ Options parse_run(int argc, char** argv)
             }
         }
         else if (arg == "--profile")
+        {
             o.profile = true;
+        }
         else if (arg == "--json")
+        {
             o.json_path = value();
+        }
         else if (arg == "--artifacts")
+        {
             o.artifacts_dir = value();
+        }
         else if (arg == "--param")
         {
             const std::string kv = value();
@@ -143,18 +165,24 @@ Options parse_run(int argc, char** argv)
                 throw UsageError("--param needs KEY=VALUE, got '" + kv + "'");
             const std::string key = kv.substr(0, eq);
             for (const auto& p : o.params)
+            {
                 if (p.first == key)
                     throw UsageError("--param " + key + " given twice");
+            }
             o.params.emplace_back(key, kv.substr(eq + 1));
         }
         else
+        {
             throw UsageError("unknown argument " + arg);
+        }
     }
     if (o.case_glob.empty())
         throw UsageError("run needs --case GLOB");
     if (o.profile && o.timing != ATV::ProfileLevel::off)
+    {
         throw UsageError("--profile records a capture window with --timing off; "
                          "profile and time in separate runs");
+    }
     return o;
 }
 
@@ -189,7 +217,7 @@ void apply_environment(const Options& o, char** argv, bool device_given)
     for (const auto& [k, v] : want)
     {
         const char* cur = std::getenv(k.c_str());
-        differs |= !cur || v != cur;
+        differs |= (cur == nullptr) || v != cur;
     }
     if (!differs)
         return;
@@ -266,7 +294,8 @@ int run(int argc, char** argv)
     for (const auto& job : jobs)
     {
         Session s(*job.entry, o, job.variant);
-        std::string status = "ok", reason;
+        std::string status = "ok";
+        std::string reason;
         try
         {
             job.entry->fn(s);
@@ -287,8 +316,10 @@ int run(int argc, char** argv)
             {
                 status = "wrong_answer";
                 for (const auto& c : s.checks())
+                {
                     if (!c.pass)
                         reason += (reason.empty() ? "" : "; ") + c.name;
+                }
                 reason = "check failed: " + reason;
             }
         }
@@ -308,14 +339,14 @@ int run(int argc, char** argv)
             std::vector<double> per;
             for (const auto& smp : s.samples())
                 per.push_back(smp.seconds / smp.units);
-            std::sort(per.begin(), per.end());
+            std::ranges::sort(per);
             const double mid =
                 per.size() % 2 ? per[per.size() / 2] : 0.5 * (per[per.size() / 2 - 1] + per[per.size() / 2]);
             human << "  median " << mid * 1e6 << " us/" << s.samples().front().unit << " (n=" << per.size() << ")";
         }
         std::size_t passed = 0;
         for (const auto& c : s.checks())
-            passed += c.pass;
+            passed += static_cast<std::size_t>(c.pass);
         human << "  checks " << passed << "/" << s.checks().size();
         if (!reason.empty())
             human << "  -- " << reason;
@@ -350,8 +381,10 @@ int main(int argc, char** argv)
         for (const auto& e : registry())
         {
             for (const auto& id : ids)
+            {
                 if (id == e.info.id)
                     throw std::logic_error(std::string("duplicate case id ") + id);
+            }
             ids.emplace_back(e.info.id);
         }
         const std::string cmd = argc > 1 ? argv[1] : "";

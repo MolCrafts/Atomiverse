@@ -185,8 +185,10 @@ class CartesianFinalize : public Driver<ATV::vib::Phase>
 HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtensor<double, 2> hessian_ev_ang2)
 {
     if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(
             frame, "electronic", [&](Frame& native) { return run_from_cartesian(native, std::move(hessian_ev_ang2)); });
+    }
     const int n = frame.nlocal();
     if (n < 1)
         throw std::invalid_argument("Hessian::run_from_cartesian: empty frame");

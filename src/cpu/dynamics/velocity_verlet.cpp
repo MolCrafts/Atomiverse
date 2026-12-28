@@ -43,7 +43,7 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
     const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
     const double dt = respa ? respa->step(level, dt_) : dt_;
     const double dtf = ctx.runtime.units.velocity_impulse(0.5 * dt);
-    const bool drift = !respa || level == 0;
+    const bool drift = (respa == nullptr) || level == 0;
     // The team only once two workers each get enough owned rows to
     // amortize its overhead (`device::team_for`).
     constexpr int kRowsPerThread = 4096;

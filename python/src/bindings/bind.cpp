@@ -59,6 +59,8 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/optional.h>
+
+#include <algorithm>
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -198,9 +200,13 @@ NB_MODULE(_atomiverse, m)
     // whether tracked files differed from it (None when unknown).
     m.attr("__git_commit__") = ATV_SOURCE_COMMIT;
     if (ATV_SOURCE_DIRTY < 0)
+    {
         m.attr("__git_dirty__") = nb::none();
+    }
     else
+    {
         m.attr("__git_dirty__") = nb::bool_(ATV_SOURCE_DIRTY == 1);
+    }
     nb::class_<ATV::cpu::Component>(m, "_Component");
 #ifdef ATV_HAS_PATH
     bind_bias(m);
@@ -208,8 +214,10 @@ NB_MODULE(_atomiverse, m)
     nb::class_<ATV::cpu::DriverNode>(m, "_DriverNode");
     m.def("_single_point_component", [](nb::object frame_obj, ATV::cpu::Component& evaluator) {
         if (ATV::cpu::task::LauncherGate{}.active())
+        {
             throw std::runtime_error("this evaluator has no MPI single-point task payload; "
                                      "run without the launcher");
+        }
         auto frame = borrow_molpy_frame(frame_obj);
         auto work = ATV::cpu::from_molpy(*frame);
         {
@@ -370,8 +378,10 @@ NB_MODULE(_atomiverse, m)
 #endif
 #endif
                 if (self.requires_charge && !has_molpy_column(*frame, "atoms", "charge"))
+                {
                     throw std::runtime_error("Coulomb evaluation requires a "
                                              "charge column in frame['atoms']");
+                }
                 // The capsule has already been checked. Keep molpy's NumPy
                 // views alive until their data has crossed into the Frame.
                 std::vector<nb::ndarray<nb::numpy, const double, nb::ndim<1>, nb::c_contig, nb::device::cpu>> real;
@@ -386,8 +396,10 @@ NB_MODULE(_atomiverse, m)
                 if (self.qm_mask)
                 {
                     for (const char* field : {"type_id", "atomic_number"})
+                    {
                         if (!has_molpy_column(*frame, "atoms", field))
                             throw std::runtime_error(std::string("QM/MM requires atoms.") + field);
+                    }
                 }
                 if (self.qm_mask || (molrs::frame_has_block(*frame, "atoms") &&
                                      obj.type().is(nb::module_::import_("molpy").attr("Frame"))))
@@ -416,9 +428,8 @@ NB_MODULE(_atomiverse, m)
                 using ATV::cpu::internal::SpecialList;
                 auto special = SpecialList::build;
                 const auto components = self.driver.plan().components();
-                views.defer_tag_index =
-                    std::none_of(components.begin(), components.end(),
-                                 [](const ATV::cpu::Component* c) { return c->requires_tag_index(); });
+                views.defer_tag_index = std::ranges::none_of(
+                    components, [](const ATV::cpu::Component* c) { return c->requires_tag_index(); });
 #if defined(ATV_HAS_POTENTIALS) || (defined(ATV_HAS_PATH) && !defined(ATV_HAS_MPI))
                 const auto standard_stage = [](const ATV::cpu::Component* c) {
                     using namespace ATV::cpu;
@@ -433,16 +444,16 @@ NB_MODULE(_atomiverse, m)
 #ifdef ATV_HAS_NEIGHBOR
                 // A single pass cannot amortize sorting and restoring molpy
                 // rows. OBC exposes its spatial order through radius_tags.
-                const bool spatial =
-                    std::any_of(components.begin(), components.end(), [](const ATV::cpu::Component* c) {
-                        return dynamic_cast<const ATV::cpu::GbObc1*>(c) || dynamic_cast<const ATV::cpu::GbObc2*>(c);
-                    });
+                const bool spatial = std::ranges::any_of(components, [](const ATV::cpu::Component* c) {
+                    return dynamic_cast<const ATV::cpu::GbObc1*>(c) || dynamic_cast<const ATV::cpu::GbObc2*>(c);
+                });
                 for (auto* c : components)
+                {
                     if (auto* list = dynamic_cast<ATV::cpu::md::NeighborList<>*>(c))
                         list->set_atom_sort(1, 0.0, spatial);
+                }
 #endif
-                if (!components.empty() &&
-                    std::all_of(components.begin(), components.end(), [&](const ATV::cpu::Component* c) {
+                if (!components.empty() && std::ranges::all_of(components, [&](const ATV::cpu::Component* c) {
                         using namespace ATV::cpu;
                         return dynamic_cast<const Bond*>(c) || dynamic_cast<const BondMorse*>(c) ||
                                dynamic_cast<const BondTable*>(c) || dynamic_cast<const Angle*>(c) ||
@@ -458,7 +469,7 @@ NB_MODULE(_atomiverse, m)
                 // Only built-in Python harmonic windows consume geometry
                 // and tags alone. Recheck the plan after each registration.
                 if (std::is_same_v<ATV::StorageReal, double> && !components.empty() &&
-                    std::all_of(components.begin(), components.end(), [&](const ATV::cpu::Component* c) {
+                    std::ranges::all_of(components, [&](const ATV::cpu::Component* c) {
                         using namespace ATV::cpu;
                         return dynamic_cast<const bias::HarmonicBias*>(c) || standard_stage(c);
                     }))

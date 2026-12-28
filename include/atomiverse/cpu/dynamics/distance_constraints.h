@@ -235,8 +235,10 @@ class DistanceConstraints : public cpu::Constraint,
         // Recheck the full-step velocity after end-of-step thermostats
         // and before VelocityVerlet fuses the next half-kick and drift.
         if (!velocity_projection_)
+        {
             return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                     ATV::make_binding(ATV::md::Phase::post_force, 120)};
+        }
         return {ATV::make_binding(ATV::md::Phase::initial_integrate, -500),
                 ATV::make_binding(ATV::md::Phase::post_integrate, 0),
                 ATV::make_binding(ATV::md::Phase::post_force, 120),

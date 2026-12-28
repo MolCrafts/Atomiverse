@@ -38,8 +38,9 @@ class QmSubsystem
     explicit QmSubsystem(ColKey<int> mask, bool subtract = false) : mask_(mask), sign_(subtract ? -1.0 : 1.0) {}
 
     /// @brief Own an embedding-capable engine (heap-stable address).
-    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    template <typename E>
     void set_evaluator(E&& e)
+        requires(!std::is_lvalue_reference_v<E>)
     {
         auto owned = std::make_unique<std::decay_t<E>>(std::forward<E>(e));
         engine_ = owned.get();

@@ -32,7 +32,8 @@ using Complex = std::complex<AccReal>;
 /// Fills `ws`/`modes` and returns the independent dense Hamiltonian.
 cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes)
 {
-    constexpr int ng = 16, nx = 32;
+    constexpr int ng = 16;
+    constexpr int nx = 32;
     ws.n_g = ng;
     ws.nr = ws.fft_nx = nx;
     ws.fft_ny = ws.fft_nz = 1;
@@ -93,7 +94,8 @@ TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair)
 
 TEST(DavidsonSolver, StepMatchesDenseSpectrumAndResidualAtTolerance)
 {
-    constexpr int ng = 16, bands = 2;
+    constexpr int ng = 16;
+    constexpr int bands = 2;
     GVectorList modes;
     PWWorkspace ws;
     const auto exact = cosine_problem(ws, modes);
@@ -192,7 +194,7 @@ TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns)
             Complex projector{};
             for (int band : {1, 2})
                 projector += ws.wfc(band, row) * std::conj(ws.wfc(band, col));
-            const double expected = row == col && std::abs(modes.h[row]) == 1;
+            const double expected = static_cast<const double>(row == col && std::abs(modes.h[row]) == 1);
             EXPECT_LT(std::abs(projector - expected), 1e-12);
         }
     }
@@ -200,7 +202,9 @@ TEST(DavidsonSolver, StepPreservesDegeneratePairWithDependentWarmColumns)
 
 TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports)
 {
-    constexpr int nx = 8, ny = 12, nz = 5;
+    constexpr int nx = 8;
+    constexpr int ny = 12;
+    constexpr int nz = 5;
     GVectorList modes;
     modes.h = {-2, 1};
     modes.l = {1, -1};
@@ -224,12 +228,16 @@ TEST(DavidsonSolver, StepRebindsTranslatedAndWideFourierSupports)
         modes.k = {-3, dy - 3};
         modes.g = {{-2, -3, 1}, {1, static_cast<double>(dy - 3), -1}};
         for (int z = 0; z < nz; ++z)
+        {
             for (int y = 0; y < ny; ++y)
+            {
                 for (int x = 0; x < nx; ++x)
                 {
                     const double phase = 3.0 * x / nx + static_cast<double>(dy * y) / ny - 2.0 * z / nz;
                     ws.V_eff_r[x + nx * (y + ny * z)] = std::sin(2 * std::acos(-1.) * phase);
                 }
+            }
+        }
         solver.step(ws);
         const double energy = 1.5 - std::sqrt(.5);
         EXPECT_NEAR(ws.eigenvalues[0], energy, 1e-12);
@@ -288,7 +296,7 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors)
             // Force multiple tiles for both real and complex columns.
             ProjectorPanel panel;
             panel.prepare(ws.point(), 1);
-            std::fill(panel.overlaps.begin(), panel.overlaps.end(), NAN);
+            std::ranges::fill(panel.overlaps, NAN);
             const auto* scratch = panel.overlaps.data();
             solver.step(ws, &seeds, false, &panel);
             EXPECT_EQ(panel.overlaps.data(), scratch);
@@ -448,7 +456,8 @@ TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent)
 {
     // A one-sweep budget returns its Ritz approximation without silently
     // doing the converged solve. The same independent H measures its residual.
-    constexpr int ng = 16, bands = 2;
+    constexpr int ng = 16;
+    constexpr int bands = 2;
     GVectorList modes;
     PWWorkspace ws;
     const auto exact = cosine_problem(ws, modes);
@@ -545,7 +554,8 @@ TEST(DavidsonSolver, StepResolvesClusterWithinFrozenSweepBudget)
 
 TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges)
 {
-    constexpr int ng = 3, nx = 8;
+    constexpr int ng = 3;
+    constexpr int nx = 8;
     GVectorList modes;
     PWWorkspace ws;
     ws.n_g = ng;
@@ -588,7 +598,8 @@ TEST(DavidsonSolver, StepReseedsOutsideWarmSubspaceWhenHamiltonianChanges)
 
 TEST(DavidsonSolver, StepExpandsToLastIndependentFourierDirection)
 {
-    constexpr int ng = 5, nx = 16;
+    constexpr int ng = 5;
+    constexpr int nx = 16;
     GVectorList modes;
     PWWorkspace ws;
     ws.n_g = ng;
@@ -649,7 +660,8 @@ TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian)
         auto data = original.upf;
         data.kb.resize(1);
         data.kb[0].l = l;
-        constexpr double alpha = 0.6, strength = -0.7;
+        constexpr double alpha = 0.6;
+        constexpr double strength = -0.7;
         for (std::size_t ir = 0; ir < data.r.size(); ++ir)
             data.kb[0].beta[ir] = std::pow(data.r[ir], l + 1) * std::exp(-alpha * data.r[ir] * data.r[ir]);
         data.d_ij = {strength};
@@ -703,10 +715,16 @@ TEST(Davidson, PwApplyHMatchesAnalyticGaussianKbHamiltonian)
                 {
                     Cx matrix_element = g == h ? Cx(modes.ekin[g], 0) : Cx{};
                     for (const auto& atom : ws.kb_proj)
+                    {
                         for (const auto& projector : atom)
+                        {
                             for (int m = 0; m < 2 * projector.l + 1; ++m)
+                            {
                                 matrix_element +=
                                     projector.d * projector.beta_G(m, g) * std::conj(projector.beta_G(m, h));
+                            }
+                        }
+                    }
                     dense_action += matrix_element * psi[h];
                 }
                 EXPECT_NEAR(result[g].real(), dense_action.real(), 1e-12);

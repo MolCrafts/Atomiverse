@@ -45,7 +45,8 @@ class ScaledSlater final : public ATV::electronic::XcFunctional
                     out.vrho_alpha[i] = out.vrho_beta[i] = 0;
                 continue;
             }
-            const double aa = std::cbrt(a), bb = std::cbrt(b);
+            const double aa = std::cbrt(a);
+            const double bb = std::cbrt(b);
             out.energy_density[i] = -c * (a * aa + b * bb);
             if (order == ATV::electronic::XcOrder::First)
             {

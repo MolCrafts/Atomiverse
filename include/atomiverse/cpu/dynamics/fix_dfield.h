@@ -61,7 +61,10 @@ class FixDfield : public cpu::Bias
 
     /// @brief Identify field changes before the first kick of a continued run.
     /// @return Revision of the displacement vector and feedback flag.
-    std::uint64_t force_revision() const override { return revision_.observe(Dx, Dy, Dz, polarization_feedback); }
+    std::uint64_t force_revision() const override
+    {
+        return revision_.observe(Dx, Dy, Dz, static_cast<int>(polarization_feedback));
+    }
 
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
     void launch(const cpu::LaunchContext& ctx) override;

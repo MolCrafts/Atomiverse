@@ -23,8 +23,10 @@ TEST(PeriodicD2, PeriodicD2GpwMatchesDirectSumForWrappedMixedImages)
     const auto actual = periodic_d2(frame, model);
     EXPECT_NEAR(actual.energy_ha, expected.energy_ha, 1e-14);
     for (int i = 0; i < 3; ++i)
+    {
         for (int a = 0; a < 3; ++a)
             EXPECT_NEAR(actual.forces_ha_bohr[i][a], expected.forces_ha_bohr[i][a], 1e-14);
+    }
     for (int a = 0; a < 6; ++a)
         EXPECT_NEAR(actual.virial_ha[a], expected.virial_ha[a], 1e-14);
 }

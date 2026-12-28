@@ -145,9 +145,11 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
         throw std::invalid_argument("PairLJCutCoulLong: type count exceeds the integer range");
     const bool switched = switch_inner_ > 0;
     if (switched && tail_)
+    {
         throw std::invalid_argument("PairLJCutCoulLong: the LJ tail correction "
                                     "assumes a hard cutoff; drop it or the "
                                     "force switch");
+    }
     // The switch polynomial zeroes the energy at the cutoff itself.
     table_.build(max_type + 1, energy_shift_ && !switched);
     internal::LJForceSwitch::build(table_, switch_inner_, switch_pairs_);

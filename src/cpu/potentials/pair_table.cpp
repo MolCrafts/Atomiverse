@@ -25,8 +25,10 @@ PairTable::PairTable(const std::map<std::pair<int, int>, Samples>& coeffs, int l
         throw std::invalid_argument("PairTable requires tables with at least two internal nodes");
     bins_ = length - 1;
     for (double w : special)
+    {
         if (!(w >= 0 && w <= 1))
             throw std::invalid_argument("PairTable special weights must be in [0,1]");
+    }
     for (const auto& [key, samples] : coeffs)
     {
         auto [i, j] = key;
@@ -54,18 +56,24 @@ PairTable::Grid PairTable::append(const Samples& samples)
     if (n < 2 || e.size() != n || f.size() != n)
         throw std::invalid_argument("PairTable needs equal columns with at least two samples");
     for (std::size_t i = 0; i < n; ++i)
+    {
         if (!(radii[i] > (i ? radii[i - 1] : 0)) || !std::isfinite(radii[i]) || !std::isfinite(e[i]) ||
             !std::isfinite(f[i]))
             throw std::invalid_argument("PairTable needs increasing positive radii and finite samples");
+    }
     if (slope && (!std::isfinite((*slope)[0]) || !std::isfinite((*slope)[1])))
         throw std::invalid_argument("PairTable requires finite endpoint slopes");
     const double rc = cut.value_or(radii.back());
-    const double lo = radii.front() * radii.front(), hi = rc * rc, end = radii.back() * radii.back();
+    const double lo = radii.front() * radii.front();
+    const double hi = rc * rc;
+    const double end = radii.back() * radii.back();
     const double step = (hi - lo) / bins_;
     if (!(rc > radii.front() && rc <= radii.back() && lo > 0 && std::isfinite(end) && lo + step > lo &&
           hi - step < hi && std::isfinite(1 / step)))
+    {
         throw std::invalid_argument("PairTable needs a representable grid with "
                                     "first radius < cutoff <= last radius");
+    }
     cutoff_ = std::max(cutoff_, rc);
     const Grid grid{lo, hi, step, 1 / step, intervals_.size()};
     const bool matched = rsq && n == static_cast<std::size_t>(length) && rc == radii.back();
@@ -76,8 +84,10 @@ PairTable::Grid PairTable::append(const Samples& samples)
     {
         x = radii;
         if (rsq)
+        {
             for (std::size_t i = 1; i + 1 < n; ++i)
                 x[i] = std::sqrt(lo + (end - lo) * (static_cast<double>(i) / (n - 1)));
+        }
         // Clamped cubic spline equations for second derivatives. Eliminate
         // the common tridiagonal matrix once for both right-hand sides.
         second.resize(n);
@@ -98,15 +108,21 @@ PairTable::Grid PairTable::append(const Samples& samples)
             left = right;
         }
         for (std::size_t i = n - 1; i > 0; --i)
+        {
             for (int c = 0; c < 2; ++c)
                 second[i - 1][c] -= upper[i - 1] * second[i][c];
+        }
     }
     std::size_t j = 0;
-    double prev_e = 0, prev_g = 0, prev_q = 0;
+    double prev_e = 0;
+    double prev_g = 0;
+    double prev_q = 0;
     for (int k = 0; k < length; ++k)
     {
-        const double q = lo + k * step, r = std::sqrt(q);
-        double energy, force;
+        const double q = lo + k * step;
+        const double r = std::sqrt(q);
+        double energy;
+        double force;
         if (matched)
         {
             energy = e[k];
@@ -116,7 +132,9 @@ PairTable::Grid PairTable::append(const Samples& samples)
         {
             while (j + 2 < n && x[j + 1] < r)
                 ++j;
-            const double h = x[j + 1] - x[j], a = (x[j + 1] - r) / h, b = (r - x[j]) / h;
+            const double h = x[j + 1] - x[j];
+            const double a = (x[j + 1] - r) / h;
+            const double b = (r - x[j]) / h;
             const auto sample = [&](const auto& y, int c) {
                 return a * y[j] + b * y[j + 1] +
                        ((a * a * a - a) * second[j][c] + (b * b * b - b) * second[j + 1][c]) * h * h / 6;
@@ -126,8 +144,10 @@ PairTable::Grid PairTable::append(const Samples& samples)
         }
         const double g = force / r;
         if (!(q > prev_q && std::isfinite(q) && std::isfinite(energy - prev_e) && std::isfinite(g - prev_g)))
+        {
             throw std::invalid_argument("PairTable cannot represent squared "
                                         "grid or interpolated values");
+        }
         if (k)
             intervals_.push_back({prev_e, energy - prev_e, prev_g, g - prev_g});
         prev_e = energy;
@@ -161,8 +181,10 @@ void PairTable::launch(const LaunchContext& ctx)
             throw std::invalid_argument("PairTable requires atoms.type_id for typed coefficients");
         types = f.span(kAtom_type).data();
         for (int i = 0; i < f.n_total(); ++i)
+        {
             if (static_cast<std::size_t>(types[i]) >= width_)
                 throw std::invalid_argument("PairTable needs coefficients for every atoms.type_id");
+        }
     }
     const double rc2 = cutoff_ * cutoff_;
     const auto* list = md::PairLoop::covering_list(ctx, rc2);

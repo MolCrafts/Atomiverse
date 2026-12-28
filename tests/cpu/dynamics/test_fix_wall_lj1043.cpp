@@ -27,7 +27,7 @@ struct Coeffs
 
 Coeffs make_coeffs(double eps, double sig, double rc)
 {
-    const double sqrt2 = std::sqrt(2.0);
+    const double sqrt2 = std::numbers::sqrt2;
     Coeffs c{};
     c.c1 = kTwoPi * 2.0 / 5.0 * eps * std::pow(sig, 10);
     c.c2 = kTwoPi * eps * std::pow(sig, 4);
@@ -77,7 +77,9 @@ cpu::Frame one_atom_z(double z)
 
 TEST(FixWallLJ1043, LaunchMatchesAnalyticEnergyAndForceAtSeveralR)
 {
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     auto c = make_coeffs(eps, sig, rc);
     cpu::Context ctx;
 
@@ -100,7 +102,9 @@ TEST(FixWallLJ1043, LaunchMatchesAnalyticEnergyAndForceAtSeveralR)
 // for that atom permanently (F = 0 => it can never re-enter).
 TEST(FixWallLJ1043, LaunchRejectsAtomOnWallSurface)
 {
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(0.0); // exactly on the lo wall => delta == 0
     cpu::md::FixWallLJ1043 wall(2, -1, 0.0, eps, sig, rc);
@@ -109,7 +113,9 @@ TEST(FixWallLJ1043, LaunchRejectsAtomOnWallSurface)
 
 TEST(FixWallLJ1043, LaunchRejectsAtomBehindLoWallNamingAxisAndCoord)
 {
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     cpu::Context ctx;
     cpu::Frame f(3);
     f.span(kAtom_z)[0] = 4.0;
@@ -138,7 +144,9 @@ TEST(FixWallLJ1043, LaunchRejectsAtomBehindLoWallNamingAxisAndCoord)
 
 TEST(FixWallLJ1043, LaunchRejectsAtomBehindHiWall)
 {
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(26.0);
     cpu::md::FixWallLJ1043 wall(2, +1, /*wall_pos=*/25.0, eps, sig, rc);
@@ -148,7 +156,9 @@ TEST(FixWallLJ1043, LaunchRejectsAtomBehindHiWall)
 // The boundary is r > 0 exactly, not "r beyond some tolerance".
 TEST(FixWallLJ1043, LaunchAcceptsStrictlyPositiveSeparation)
 {
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(1e-12);
     cpu::md::FixWallLJ1043 wall(2, -1, 0.0, eps, sig, rc);
@@ -158,7 +168,9 @@ TEST(FixWallLJ1043, LaunchAcceptsStrictlyPositiveSeparation)
 // A configuration with no defined wall energy must not deposit a partial one.
 TEST(FixWallLJ1043, LaunchLeavesFrameUntouchedWhenRejecting)
 {
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     cpu::Context ctx;
     auto f = one_atom_z(-0.5);
     cpu::md::FixWallLJ1043 wall(2, -1, 0.0, eps, sig, rc);
@@ -169,7 +181,9 @@ TEST(FixWallLJ1043, LaunchLeavesFrameUntouchedWhenRejecting)
 
 TEST(FixWallLJ1043, LaunchIsZeroBeyondCutoff)
 {
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     auto f = one_atom_z(rc + 0.1);
     cpu::Context ctx;
     cpu::md::FixWallLJ1043 wall(2, -1, 0.0, eps, sig, rc);
@@ -181,7 +195,9 @@ TEST(FixWallLJ1043, LaunchIsZeroBeyondCutoff)
 TEST(FixWallLJ1043, LaunchShiftsEnergyToZeroAtCutoff)
 {
     // Just inside cutoff: energy → 0 from the shift.
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     auto c = make_coeffs(eps, sig, rc);
     const double r = rc - 1e-4;
     auto f = one_atom_z(r);
@@ -194,7 +210,9 @@ TEST(FixWallLJ1043, LaunchShiftsEnergyToZeroAtCutoff)
 
 TEST(FixWallLJ1043, LaunchRetainsNormalForceAtExactCutoff)
 {
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     auto f = one_atom_z(rc);
     cpu::Context ctx;
     cpu::md::FixWallLJ1043 wall(2, -1, 0.0, eps, sig, rc);
@@ -206,7 +224,9 @@ TEST(FixWallLJ1043, LaunchRetainsNormalForceAtExactCutoff)
 TEST(FixWallLJ1043, LaunchMirrorsHiWall)
 {
     // Wall at z=30 (zhi), atom at z=26 → delta = 4. Same E as lo at r=4.
-    const double eps = 0.010338, sig = 3.40, rc = 12.0;
+    const double eps = 0.010338;
+    const double sig = 3.40;
+    const double rc = 12.0;
     auto c = make_coeffs(eps, sig, rc);
     auto f = one_atom_z(26.0);
     cpu::Context ctx;

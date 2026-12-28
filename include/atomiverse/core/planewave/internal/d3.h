@@ -121,8 +121,10 @@ ATV_D3_HD inline Coordination coordination(double covalent, double squared)
 /// @return C6 [Ha Bohr⁶] and its two derivatives.
 ATV_D3_HD inline Coefficient interpolate(const D3Pair& pair, double cn_left, double cn_right)
 {
-    double nearest = DBL_MAX, fallback = 0;
-    Coefficient total{}, weight{};
+    double nearest = DBL_MAX;
+    double fallback = 0;
+    Coefficient total{};
+    Coefficient weight{};
     for (int ref = 0; ref < pair.count; ++ref)
     {
         const double dx = cn_left - pair.left[ref];
@@ -162,7 +164,8 @@ ATV_D3_HD inline double cube(double value) { return value * value * value; }
 /// @return Energy [Ha / (Ha Bohr⁶)] and ∂/∂r² in `derivative[0]`.
 ATV_D3_HD inline Term pair(D3Damping damping, double squared, double radius, double ratio)
 {
-    const double sixth = cube(squared), eighth = sixth * squared;
+    const double sixth = cube(squared);
+    const double eighth = sixth * squared;
     if (damping == D3Damping::bj)
     {
         using P = BjDamping;

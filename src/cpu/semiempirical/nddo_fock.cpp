@@ -71,14 +71,25 @@ void accumulate_two_center_pair(const NDDOAtom& atom_i, const NDDOAtom& atom_j, 
                                 const std::vector<double>& total_density, const std::vector<double>& spin_density,
                                 std::vector<double>& fock)
 {
-    const int ni = atom_i.n_orbitals, nj = atom_j.n_orbitals;
-    const int fi = atom_i.first_ao, fj = atom_j.first_ao;
-    double p_ii[10], p_jj[10], s_ij[4][4];
-    double f_ii[10] = {}, f_jj[10] = {}, f_ij[4][4] = {};
-    double m_i[10], m_j[10];
-    int a_of[10], b_of[10], c_of[10], d_of[10];
+    const int ni = atom_i.n_orbitals;
+    const int nj = atom_j.n_orbitals;
+    const int fi = atom_i.first_ao;
+    const int fj = atom_j.first_ao;
+    double p_ii[10];
+    double p_jj[10];
+    double s_ij[4][4];
+    double f_ii[10] = {};
+    double f_jj[10] = {};
+    double f_ij[4][4] = {};
+    double m_i[10];
+    double m_j[10];
+    int a_of[10];
+    int b_of[10];
+    int c_of[10];
+    int d_of[10];
     int pi = 0;
     for (int a = 0; a < ni; ++a)
+    {
         for (int b = 0; b <= a; ++b, ++pi)
         {
             p_ii[pi] = total_density[packed_index(fi + a, fi + b)];
@@ -86,8 +97,10 @@ void accumulate_two_center_pair(const NDDOAtom& atom_i, const NDDOAtom& atom_j, 
             a_of[pi] = a;
             b_of[pi] = b;
         }
+    }
     int pj = 0;
     for (int c = 0; c < nj; ++c)
+    {
         for (int d = 0; d <= c; ++d, ++pj)
         {
             p_jj[pj] = total_density[packed_index(fj + c, fj + d)];
@@ -95,21 +108,27 @@ void accumulate_two_center_pair(const NDDOAtom& atom_i, const NDDOAtom& atom_j, 
             c_of[pj] = c;
             d_of[pj] = d;
         }
+    }
     for (int a = 0; a < ni; ++a)
+    {
         for (int c = 0; c < nj; ++c)
             s_ij[a][c] = spin_density[packed_index(fi + a, fj + c)];
-    const int npi = pi, npj = pj;
+    }
+    const int npi = pi;
+    const int npj = pj;
     for (pi = 0; pi < npi; ++pi)
     {
         const double* row = w + static_cast<std::size_t>(pi) * n_pairs_j;
-        const int a = a_of[pi], b = b_of[pi];
+        const int a = a_of[pi];
+        const int b = b_of[pi];
         double coulomb_i = 0.0;
         for (pj = 0; pj < npj; ++pj)
         {
             const double wij = row[pj];
             coulomb_i += m_j[pj] * p_jj[pj] * wij;
             f_jj[pj] += m_i[pi] * p_ii[pi] * wij;
-            const int c = c_of[pj], d = d_of[pj];
+            const int c = c_of[pj];
+            const int d = d_of[pj];
             const double exchange = 0.25 * m_i[pi] * m_j[pj] * wij;
             f_ij[a][c] -= exchange * s_ij[b][d];
             f_ij[a][d] -= exchange * s_ij[b][c];
@@ -225,9 +244,13 @@ void NDDOFockBuilder::build_into_(const NDDOSystem& system, const StorageReal* s
 {
     one_center_into_(system, packed_hcore, total_density, spin_density, fock, integrals);
     if (has_two_center_cache(system))
+    {
         accumulate_cached_(system, total_density, spin_density, fock);
+    }
     else
+    {
         accumulate_direct_(system, sp_x, sp_y, sp_z, total_density, spin_density, fock);
+    }
 }
 
 void NDDOFockBuilder::one_center_into_(const NDDOSystem& system, const std::vector<double>& packed_hcore,
@@ -327,13 +350,16 @@ bool NDDOFockBuilder::cache_two_center(const NDDOSystem& system, const StorageRe
     const int n_atoms = static_cast<int>(system.atoms.size());
     const std::size_t n_pairs = static_cast<std::size_t>(n_atoms) * (n_atoms > 0 ? n_atoms - 1 : 0) / 2;
     pair_offset_.resize(n_pairs + 1);
-    std::size_t total = 0, p = 0;
+    std::size_t total = 0;
+    std::size_t p = 0;
     for (int i = 1; i < n_atoms; ++i)
+    {
         for (int j = 0; j < i; ++j, ++p)
         {
             pair_offset_[p] = total;
             total += pair_block_size(system.atoms[i], system.atoms[j]);
         }
+    }
     pair_offset_[p] = total;
     if (total > kTwoCenterCacheBudget / sizeof(double))
     {

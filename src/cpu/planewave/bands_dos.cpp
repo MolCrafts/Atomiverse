@@ -95,7 +95,8 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
                     // target. Certify each Ritz pair before discarding the orbitals.
                     const auto* c = ws.wfc.data() + static_cast<std::size_t>(b) * ws.n_g;
                     pw_apply_h(ws, c, hpsi.data(), work.data());
-                    AccReal residual2 = 0, norm2 = 0;
+                    AccReal residual2 = 0;
+                    AccReal norm2 = 0;
                     for (int g = 0; g < ws.n_g; ++g)
                     {
                         residual2 += std::norm(hpsi[g] - ws.eigenvalues[b] * c[g]);
@@ -162,8 +163,10 @@ void nscf_evals_ry(const internal::PWKMesh& mesh, const internal::GroundState& g
         }
     }
     for (const auto& failure : failures)
+    {
         if (failure)
             std::rethrow_exception(failure);
+    }
 }
 
 } // namespace
@@ -183,8 +186,10 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const
 
     const bool use_smear = (method.smearing != ATV::electronic::Smearing::none);
     if (use_smear && !(method.degauss > 0.0))
+    {
         throw std::invalid_argument("Bands::compute: degauss must be > 0 [Ry] "
                                     "when smearing is enabled");
+    }
 
     BandsResult out;
     if (kfrac.empty())
@@ -204,7 +209,8 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const
         kvec.push_back(arr_to_vec(k));
 
     const int n_elec = internal::assign_nc_species(frame, method.potentials).n_elec;
-    int n_alpha = std::max((n_elec + 1) / 2, 1), n_beta = n_alpha;
+    int n_alpha = std::max((n_elec + 1) / 2, 1);
+    int n_beta = n_alpha;
     if (method.spin_polarized)
     {
         // Under smearing these counts only seed the SCF and define the gap.
@@ -217,8 +223,10 @@ BandsResult Bands::compute(const PW& method, const cpu::Frame& frame) const
         internal::require_closed_shell(n_elec, "Bands::compute");
     }
     if (n_bands < std::max(n_alpha, n_beta))
+    {
         throw std::invalid_argument("Bands::compute: n_bands must be >= " + std::to_string(std::max(n_alpha, n_beta)) +
                                     ", the occupied bands of one spin channel");
+    }
 
     const auto ground = internal::solve_ground_state(frame, method);
     if (method.spin_polarized)
@@ -301,7 +309,8 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const
     out.e_vbm_ry = spectrum.e_vbm_ry;
     out.e_cbm_ry = spectrum.e_cbm_ry;
 
-    std::vector<double> energies[2], weights;
+    std::vector<double> energies[2];
+    std::vector<double> weights;
     weights.reserve(kg.weights.size() * n_bands);
     for (const auto w : kg.weights)
         weights.insert(weights.end(), n_bands, w);
@@ -316,7 +325,7 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const
             channel.insert(channel.end(), row.begin(), row.end());
         if (!(e_max_ry > e_min_ry))
         {
-            const auto [lo, hi] = std::minmax_element(channel.begin(), channel.end());
+            const auto [lo, hi] = std::ranges::minmax_element(channel);
             emin = (spin ? std::min(emin, *lo) : *lo);
             emax = (spin ? std::max(emax, *hi) : *hi);
         }
@@ -341,7 +350,8 @@ DosResult Dos::compute(const PW& method, const cpu::Frame& frame) const
     if (use_smear)
     {
         // One chemical potential across all spin channels on this mesh.
-        std::vector<AccReal> all, w;
+        std::vector<AccReal> all;
+        std::vector<AccReal> w;
         all.reserve(out.nspin * weights.size());
         w.reserve(out.nspin * weights.size());
         for (int spin = 0; spin < out.nspin; ++spin)

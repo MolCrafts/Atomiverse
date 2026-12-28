@@ -26,12 +26,13 @@ void accumulate_range(const std::vector<double>& c, int mdim, int norbs, int fir
     if (k <= 0)
     {
         if (beta == 0.0)
-            std::fill(dense.begin(), dense.end(), 0.0);
+            std::ranges::fill(dense, 0.0);
         return;
     }
     // Direct Fortran BLAS: the cxxblas template overload resolves to its
     // generic scalar loop here, which costs more than the whole BLAS call.
-    const char upper = 'U', transpose = 'T';
+    const char upper = 'U';
+    const char transpose = 'T';
     dsyrk_(&upper, &transpose, &norbs, &k, &alpha, c.data() + first0, &mdim, &beta, dense.data(), &norbs);
 }
 

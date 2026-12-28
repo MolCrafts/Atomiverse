@@ -16,7 +16,7 @@ TEST(FixWallMorse, LaunchAddsRequestedOwnedContributions)
     // alpha = log(2), so the unshifted well is (1 - 2^(2-d))^2 - 1.
     atv_test::check_faces<FixWallMorse>(
         [](double d) { return std::pow(1 - std::exp2(2 - d), 2) - 1; },
-        [](double d) { return std::log(4.) * (std::exp2(4 - 2 * d) - std::exp2(2 - d)); }, 1., std::log(2.), 2.);
+        [](double d) { return std::log(4.) * (std::exp2(4 - 2 * d) - std::exp2(2 - d)); }, 1., std::numbers::ln2, 2.);
 }
 
 TEST(FixWallMorse, LaunchRejectsSlabBeforeWriting) { atv_test::rejected_slab<FixWallMorse>(2.); }

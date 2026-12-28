@@ -22,8 +22,11 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
     auto& a = blocks.a;
     auto& b = blocks.b;
     for (int k = 0; k < o; ++k)
+    {
         for (int l = 0; l < o; ++l)
+        {
             for (int i = 0; i < o; ++i)
+            {
                 for (int j = 0; j < o; ++j)
                 {
                     double z = e(k, i, l, j);
@@ -35,9 +38,15 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
                     }
                     w(k, l, i, j) = z;
                 }
+            }
+        }
+    }
     for (int k = 0; k < c; ++k)
+    {
         for (int m = 0; m < v; ++m)
+        {
             for (int i = 0; i < o; ++i)
+            {
                 for (int j = 0; j < o; ++j)
                 {
                     double z = e(j, o + m, i, k);
@@ -45,8 +54,10 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
                     {
                         z -= w(k, l, i, j) * s(l, m);
                         for (int d = 0; d < v; ++d)
+                        {
                             z += (2 * e(l, o + d, k, i) - e(k, o + d, l, i)) * t(l, j, d, m) -
                                  e(l, o + d, k, i) * t(j, l, d, m) - e(k, o + d, l, j) * t(l, i, m, d);
+                        }
                     }
                     for (int d = 0; d < v; ++d)
                     {
@@ -56,6 +67,9 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
                     }
                     q(k, m, i, j) = z;
                 }
+            }
+        }
+    }
 
     blocks.complete(e, s);
     loo = std::move(blocks.loo);
@@ -69,8 +83,8 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
         auto [d, i, j] = space.unpack(p);
         for (int r = 0; r < v; ++r)
             g(p - c, r) = ov(j, d, i, r);
-        diagonal[p] = lvv(d, d) - loo(i, i) - loo(j, j) + w(i, j, i, j) + (2 - (i == j)) * a(j, j, d, d) -
-                      b(j, j, d, d) - b(i, i, d, d);
+        diagonal[p] = lvv(d, d) - loo(i, i) - loo(j, j) + w(i, j, i, j) +
+                      (2 - static_cast<int>(i == j)) * a(j, j, d, d) - b(j, j, d, d) - b(i, i, d, d);
         for (int r = 0; r < v; ++r)
             diagonal[p] -= g(p - c, r) * t(i, j, r, d);
     }
@@ -93,13 +107,19 @@ CvsEomIp::CvsEomIp(const xt::xtensor<double, 4>& e, const xt::xtensor<double, 2>
     direct.resize({s.size(), s.size()});
     exchange.resize({s.size(), s.size()});
     for (int k = 0; k < o; ++k)
+    {
         for (int i = 0; i < o; ++i)
+        {
             for (int m = 0; m < v; ++m)
+            {
                 for (int d = 0; d < v; ++d)
                 {
                     direct(i * v + m, k * v + d) = a(k, i, m, d);
                     exchange(i * v + m, k * v + d) = b(k, i, m, d);
                 }
+            }
+        }
+    }
 }
 
 CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const
@@ -107,7 +127,8 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const
     int n = space.dimension();
     if (x.size() != static_cast<size_t>(n))
         throw std::invalid_argument("CVS vector dimension");
-    Vector y(n), u(v);
+    Vector y(n);
+    Vector u(v);
     linalg::internal::gemm('N', 'N', v, 1, n - c, 1, g.data(), v, x.data() + c, n - c, 0, u.data(), v);
     const int pairs = (n - c) / v;
     linalg::internal::gemm('N', 'N', pairs, v, v, 1, x.data() + c, pairs, lvv.data(), v, 0, y.data() + c, pairs);
@@ -116,7 +137,8 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const
     // Pack all spectator holes of the same partner width together. Each
     // column contains both orientations, followed by the exchange combination.
     const int width = o * v;
-    Vector panel(3 * (n - c)), out(2 * (n - c));
+    Vector panel(3 * (n - c));
+    Vector out(2 * (n - c));
     for (int first : {0, c})
     {
         const int count = first == 0 ? c : o - c;
@@ -126,8 +148,11 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const
         const int block = size * count;
         for (int p = 0; p < block; ++p)
         {
-            int i = first + p / size, k = (p % size) / v, d = p % v;
-            double r = x[space.index(d, i, k)], rev = x[space.index(d, k, i)];
+            int i = first + p / size;
+            int k = (p % size) / v;
+            int d = p % v;
+            double r = x[space.index(d, i, k)];
+            double rev = x[space.index(d, k, i)];
             panel[p] = r;
             panel[block + p] = rev;
             panel[2 * block + p] = 2 * r - rev;
@@ -138,14 +163,18 @@ CvsEomIp::Vector CvsEomIp::apply(const Vector& x) const
                                out.data(), size);
         for (int p = 0; p < block; ++p)
         {
-            int i = first + p / size, k = (p % size) / v, d = p % v;
+            int i = first + p / size;
+            int k = (p % size) / v;
+            int d = p % v;
             y[space.index(d, i, k)] += out[p];
             y[space.index(d, k, i)] += out[block + p];
         }
     }
     for (int i = 0; i < c; ++i)
+    {
         for (int k = 0; k < c; ++k)
             y[i] -= loo(k, i) * x[k];
+    }
     for (int p = c; p < n; ++p)
     {
         auto [m, i, j] = space.unpack(p);

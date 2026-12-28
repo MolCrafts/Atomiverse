@@ -93,7 +93,8 @@ cpu::Frame make_frame(double q)
 int main()
 {
     const double q = std::numbers::pi / (2 * (kAtoms + 1));
-    const double omega = 2 * std::sin(q / 2), dt = 0.1;
+    const double omega = 2 * std::sin(q / 2);
+    const double dt = 0.1;
     const double verlet = 2 / dt * std::asin(omega * dt / 2);
     cpu::Frame frame = make_frame(q);
 
@@ -112,7 +113,8 @@ int main()
     sim.enable_profiling(ProfileLevel::off);
     sim.build();
 
-    constexpr int kSteps = 100, kSamples = 20;
+    constexpr int kSteps = 100;
+    constexpr int kSamples = 20;
     double error = 0;
     for (int sample = 1; sample <= kSamples; ++sample)
     {

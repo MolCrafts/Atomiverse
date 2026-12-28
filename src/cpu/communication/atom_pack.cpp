@@ -98,7 +98,7 @@ void hash_fields(std::uint64_t& hash, const std::vector<ColumnRef>& fields)
 {
     if (fields.size() > std::numeric_limits<std::uint32_t>::max())
         throw std::overflow_error("Frame pack schema has too many columns");
-    const std::uint32_t count = static_cast<std::uint32_t>(fields.size());
+    const auto count = static_cast<std::uint32_t>(fields.size());
     hash_value(hash, count);
     for (const ColumnRef& field : fields)
     {
@@ -171,12 +171,16 @@ PackPlan make_plan(FrameT& frame, PackKind kind, const GhostContract& contract)
     plan.frame_owner = &frame;
     plan.owner = &block;
     for (const GhostField& field : contract)
+    {
         if (on_pass(field, kind))
             plan.fields.push_back(block.resolve_column(field));
+    }
     if (plan.fields.empty())
+    {
         throw column_error(std::string("the ") + pack_kind_name(kind) +
                            " schema named no fields for this wire; a wire with nothing on "
                            "it is a build-time mistake, not a run-time state");
+    }
     plan.writable =
         std::all_of(plan.fields.begin(), plan.fields.end(), [](const ColumnRef& field) { return field.writable; });
     plan.fingerprint = fingerprint(kind, plan.fields);
@@ -230,8 +234,10 @@ std::size_t payload_bytes_per_item(const PackPlan& plan, ColGroup group)
 {
     std::size_t bytes = 0;
     for (const ColumnRef& col : plan.fields)
+    {
         if (col.group == group && !(col.flags & kColCount))
             bytes = checked_add(bytes, checked_mul(static_cast<std::size_t>(col.entries_per_item), col.element_size));
+    }
     return bytes;
 }
 
@@ -328,11 +334,15 @@ static std::size_t max_exchange_bytes(const Frame& frame, const PackPlan& plan)
         throw std::invalid_argument("max_exchange_bytes needs Exchange plan");
     std::size_t bytes = 0;
     for (const ColumnRef& col : plan.fields)
+    {
         if (col.group == ColGroup::Core || (col.flags & kColCount))
             bytes = checked_add(bytes, col.row_bytes());
+    }
     for (ColGroup group : kGroups)
+    {
         bytes = checked_add(bytes, checked_mul(static_cast<std::size_t>(frame.group_capacity(group)),
                                                payload_bytes_per_item(plan, group)));
+    }
     return bytes;
 }
 
@@ -349,8 +359,10 @@ inline bool plan_is_all_scalar(const PackPlan& plan)
     if (plan.fields.empty())
         return false;
     for (const ColumnRef& col : plan.fields)
+    {
         if (col.cols != 1)
             return false;
+    }
     return true;
 }
 
@@ -425,8 +437,10 @@ void pack_scalar_field_major(const Frame& frame, const PackPlan& plan, const int
         else
         {
             for (int k = 0; k < n; ++k)
+            {
                 std::memcpy(out + static_cast<std::size_t>(k) * elem, src + static_cast<std::size_t>(rows[k]) * elem,
                             elem);
+            }
         }
     }
 }
@@ -450,7 +464,8 @@ void unpack_scalar_field_major(const PackPlan& plan, int n, int first, const std
 
 } // namespace
 
-std::size_t pack_exchange_wire(const Frame& frame, const PackPlan& plan, int row, std::byte* out, std::size_t capacity)
+static std::size_t pack_exchange_wire(const Frame& frame, const PackPlan& plan, int row, std::byte* out,
+                                      std::size_t capacity)
 {
     plan.validate(frame);
     if (plan.kind != PackKind::Exchange)
@@ -458,8 +473,10 @@ std::size_t pack_exchange_wire(const Frame& frame, const PackPlan& plan, int row
     validate_row(frame, row);
     Writer writer(out, capacity);
     for (const ColumnRef& col : plan.fields)
+    {
         if (col.group == ColGroup::Core)
             writer.append(row_ptr(col, row), col.row_bytes());
+    }
     for (ColGroup group : kGroups)
     {
         int count = -1;
@@ -486,7 +503,7 @@ std::size_t pack_exchange_wire(const Frame& frame, const PackPlan& plan, int row
     return writer.size();
 }
 
-std::size_t unpack_exchange_wire(Frame& frame, PackPlan& plan, int row, const std::byte* data, std::size_t size)
+static std::size_t unpack_exchange_wire(Frame& frame, PackPlan& plan, int row, const std::byte* data, std::size_t size)
 {
     plan.validate(frame);
     if (plan.kind != PackKind::Exchange)
@@ -497,8 +514,10 @@ std::size_t unpack_exchange_wire(Frame& frame, PackPlan& plan, int row, const st
     // then the generation-bound plan is rebuilt before a pointer is touched.
     Reader scan(data, size);
     for (const ColumnRef& col : plan.fields)
+    {
         if (col.group == ColGroup::Core)
             scan.skip(col.row_bytes());
+    }
     // Must match kGroups.size() (Bond, Angle, Dihedral, Improper, Special).
     // A too-short array was a silent OOB when Improper was added — arm64
     // stack layout sometimes papered over it; Linux x86_64 did not.
@@ -580,17 +599,19 @@ std::size_t unpack_exchange_wire(Frame& frame, PackPlan& plan, int row, const st
 /// @brief True when the plan is the standard force wire: exactly the three
 /// scalar `AccReal` columns fx, fy, fz. What the reverse pass resolves
 /// to on every current Frame; anything else falls back to the generic loops.
-bool plan_is_fxyz_reverse(const PackPlan& plan)
+static bool plan_is_fxyz_reverse(const PackPlan& plan)
 {
     if (plan.fields.size() != 3)
         return false;
     for (const ColumnRef& col : plan.fields)
+    {
         if (col.dtype != ColDType::Acc || col.cols != 1)
             return false;
+    }
     return true;
 }
 
-void pack_reverse_wire(const PackPlan& plan, int first, int count, std::vector<std::byte>& buffer)
+static void pack_reverse_wire(const PackPlan& plan, int first, int count, std::vector<std::byte>& buffer)
 {
     buffer.resize(plan.bytes(count));
     if (!plan_is_fxyz_reverse(plan))
@@ -605,8 +626,10 @@ void pack_reverse_wire(const PackPlan& plan, int first, int count, std::vector<s
             {
                 const std::size_t bytes = field.row_bytes();
                 if (bytes != 0)
+                {
                     std::memcpy(buffer.data() + offset, field.bytes() + static_cast<std::size_t>(first + k) * bytes,
                                 bytes);
+                }
                 offset += bytes;
             }
         }
@@ -649,24 +672,31 @@ void accumulate_column(const ColumnRef& field, const std::vector<int>& rows, con
 
 } // namespace
 
-void accumulate_reverse_wire(const PackPlan& plan, const std::vector<int>& rows, const std::vector<std::byte>& buffer)
+static void accumulate_reverse_wire(const PackPlan& plan, const std::vector<int>& rows,
+                                    const std::vector<std::byte>& buffer)
 {
     if (rows.empty())
     {
         if (!buffer.empty())
+        {
             throw std::runtime_error("accumulate_reverse_rows: no owner rows but the payload is "
                                      "not empty; sender and receiver disagree on the row count.");
+        }
         return;
     }
     if (!plan.writable)
+    {
         throw column_error("accumulate_reverse_rows needs a writable plan; this one was "
                            "compiled from a const Frame. Rebuild it with "
                            "make_wire_plan(Frame&, kind, schema).");
+    }
     const std::size_t expected = plan.bytes(static_cast<int>(rows.size()));
     if (buffer.size() != expected)
+    {
         throw std::length_error("accumulate_reverse_rows: payload is " + std::to_string(buffer.size()) + " B but " +
                                 std::to_string(rows.size()) + " owner rows need " + std::to_string(expected) +
                                 " B; sender and receiver disagree on the row count.");
+    }
 
     if (!plan_is_fxyz_reverse(plan))
     {
@@ -731,8 +761,10 @@ std::size_t PackPlan::row_bytes() const
 std::size_t PackPlan::bytes(int n) const
 {
     if (kind == PackKind::Exchange)
+    {
         throw std::invalid_argument("PackPlan::bytes: an exchange row is variable length; size it with "
                                     "max_row_bytes() and pack one row at a time.");
+    }
     if (n < 0)
         throw std::invalid_argument("PackPlan::bytes: negative row count");
     return checked_mul(static_cast<std::size_t>(n), row_bytes());
@@ -741,8 +773,10 @@ std::size_t PackPlan::bytes(int n) const
 std::size_t PackPlan::max_row_bytes() const
 {
     if (frame_owner == nullptr)
+    {
         throw std::runtime_error("PackPlan::max_row_bytes: this plan has no owning Frame; it was "
                                  "default-constructed or its Frame was destroyed.");
+    }
     return max_exchange_bytes(*frame_owner, *this);
 }
 
@@ -758,8 +792,10 @@ std::size_t PackPlan::pack(const Frame& frame, const int* rows, int n, const dou
                            std::size_t capacity) const
 {
     if (kind != PackKind::Comm && kind != PackKind::Border)
+    {
         throw std::invalid_argument("PackPlan::pack drives the fixed-stride comm and border wires; a "
                                     "reverse plan uses pack_rows and an exchange plan uses pack_row.");
+    }
     validate(frame);
     const auto size = bytes(n);
     if (size > capacity)
@@ -790,17 +826,21 @@ std::size_t PackPlan::pack(const Frame& frame, const int* rows, int n, const dou
 void PackPlan::unpack(Frame& frame, int n, int first, const std::byte* data, std::size_t size) const
 {
     if (kind != PackKind::Comm && kind != PackKind::Border)
+    {
         throw std::invalid_argument("PackPlan::unpack drives the fixed-stride comm and border wires; a "
                                     "reverse plan uses accumulate and an exchange plan uses "
                                     "unpack_row.");
+    }
     validate(frame);
     if (n < 0 || first < 0 || first > frame.capacity() - n)
         throw std::invalid_argument("PackPlan::unpack: invalid destination range");
     if (size != bytes(n))
         throw std::length_error("PackPlan::unpack: payload size mismatch");
     if (!writable)
+    {
         throw column_error("PackPlan::unpack needs a writable plan. Rebuild it with "
                            "make_wire_plan(Frame&, kind, contract).");
+    }
     if (n == 0)
         return;
     if (plan_is_all_scalar(*this))
@@ -826,16 +866,20 @@ void PackPlan::unpack(Frame& frame, int n, int first, const std::byte* data, std
 bool PackPlan::copy_rows(Frame& frame, const int* rows, int n, int first, const double shift[3]) const
 {
     if (kind != PackKind::Comm && kind != PackKind::Border)
+    {
         throw std::invalid_argument("PackPlan::copy_rows drives the fixed-stride comm and border "
                                     "wires.");
+    }
     if (!plan_is_all_scalar(*this))
         return false;
     validate(frame);
     if (n < 0 || first < 0 || first > frame.capacity() - n)
         throw std::invalid_argument("PackPlan::copy_rows: invalid destination range");
     if (!writable)
+    {
         throw column_error("PackPlan::copy_rows needs a writable plan. Rebuild it with "
                            "make_wire_plan(Frame&, kind, contract).");
+    }
     if (n == 0)
         return true;
     // The ghost rows a swap creates are never among the rows it sends.
@@ -859,8 +903,10 @@ bool PackPlan::fold_rows(int first, const std::vector<int>& rows) const
     if (!plan_is_fxyz_reverse(*this))
         return false;
     if (!writable)
+    {
         throw column_error("PackPlan::fold_rows needs a writable plan. Rebuild it with "
                            "make_wire_plan(Frame&, kind, schema).");
+    }
     // `+=` in row order, as `accumulate` does from the wire; a swap's ghost
     // rows are never among the owner rows it folds onto. A zero ghost row
     // adds nothing and is skipped: in a single-process halo the force
@@ -875,8 +921,10 @@ bool PackPlan::fold_rows(int first, const std::vector<int>& rows) const
         auto* __restrict dst = static_cast<AccReal*>(field.write_data);
         const AccReal* __restrict ghost = dst + first;
         for (std::size_t k = 0; k < n; ++k)
+        {
             if (ghost[k] != 0)
                 dst[rowp[k]] += ghost[k];
+        }
     }
     return true;
 }

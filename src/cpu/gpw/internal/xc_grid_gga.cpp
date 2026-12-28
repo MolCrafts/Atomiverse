@@ -58,8 +58,10 @@ XcOnGrid xc_grid_gga(const UniformGrid& grid, const std::vector<double>& rho_r, 
     // flux = (vsigma_aa + 1/2 vsigma_ab) grad rho — filled without zero pass.
     std::array<std::vector<double>, 3> flux;
     if (potential)
+    {
         for (int d = 0; d < 3; ++d)
             flux[d].resize(static_cast<std::size_t>(ng));
+    }
 
     const device::ChunkedRange range(ng, kXcChunks);
     std::vector<double> part(static_cast<std::size_t>(range.chunks()), 0.0);
@@ -77,11 +79,14 @@ XcOnGrid xc_grid_gga(const UniformGrid& grid, const std::vector<double>& rho_r, 
         for (long g = range.begin(c); g < range.end(c); ++g)
         {
             const double rho = rho_r[static_cast<std::size_t>(g)];
-            const double gx = gx_p[g], gy = gy_p[g], gz = gz_p[g];
+            const double gx = gx_p[g];
+            const double gy = gy_p[g];
+            const double gz = gz_p[g];
             const double sigma = gx * gx + gy * gy + gz * gz;
             // Spin-unpolarized: rho_a=rho_b=rho/2, grad rho_a=grad rho/2 =>
             // sigma_aa = sigma_ab = sigma_bb = sigma/4.
-            double ra = 0.5 * rho, rb = 0.5 * rho;
+            double ra = 0.5 * rho;
+            double rb = 0.5 * rho;
             if (pbe)
                 electronic::prepare_gpw_pbe_spin_density(ra, rb);
             const double s = 0.25 * sigma;
@@ -176,11 +181,13 @@ XcOnGridSpin xc_grid_gga_spin(const UniformGrid& grid, const std::vector<double>
     std::array<std::vector<double>, 3> flux_a;
     std::array<std::vector<double>, 3> flux_b;
     if (potential)
+    {
         for (int d = 0; d < 3; ++d)
         {
             flux_a[d].resize(static_cast<std::size_t>(ng));
             flux_b[d].resize(static_cast<std::size_t>(ng));
         }
+    }
 
     const device::ChunkedRange range(ng, kXcChunks);
     std::vector<double> part(static_cast<std::size_t>(range.chunks()), 0.0);
@@ -194,8 +201,12 @@ XcOnGridSpin xc_grid_gga_spin(const UniformGrid& grid, const std::vector<double>
             double rb = rho_b[static_cast<std::size_t>(g)];
             if (pbe)
                 electronic::prepare_gpw_pbe_spin_density(ra, rb);
-            const double gax = ga[0][g], gay = ga[1][g], gaz = ga[2][g];
-            const double gbx = gb[0][g], gby = gb[1][g], gbz = gb[2][g];
+            const double gax = ga[0][g];
+            const double gay = ga[1][g];
+            const double gaz = ga[2][g];
+            const double gbx = gb[0][g];
+            const double gby = gb[1][g];
+            const double gbz = gb[2][g];
             const double saa = gax * gax + gay * gay + gaz * gaz;
             const double sbb = gbx * gbx + gby * gby + gbz * gbz;
             const double sab = gax * gbx + gay * gby + gaz * gbz;

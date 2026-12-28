@@ -56,7 +56,9 @@ void add_atoms(cpu::Frame& frame)
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, frame.nlocal());
     for (int k = 0; k < kSide; ++k)
+    {
         for (int j = 0; j < kSide; ++j)
+        {
             for (int i = 0; i < kSide; ++i)
             {
                 const int n = row(i, j, k);
@@ -67,16 +69,28 @@ void add_atoms(cpu::Frame& frame)
                 frame.span(kAtom_mass)[n] = 1;
                 frame.span(kAtom_type)[n] = 0;
             }
+        }
+    }
     constexpr std::array<std::array<int, 3>, 9> kNeighbour{
         {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {1, 1, 0}, {1, -1, 0}, {1, 0, 1}, {1, 0, -1}, {0, 1, 1}, {0, 1, -1}}};
     const auto inside = [](int a) { return a >= 0 && a < kSide; };
     for (int k = 0; k < kSide; ++k)
+    {
         for (int j = 0; j < kSide; ++j)
+        {
             for (int i = 0; i < kSide; ++i)
+            {
                 for (const auto& [a, b, c] : kNeighbour)
+                {
                     if (inside(i + a) && inside(j + b) && inside(k + c))
+                    {
                         frame.add_bond(row(i, j, k), row(i + a, j + b, k + c),
                                        std::abs(a) + std::abs(b) + std::abs(c) - 1);
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A cube of kCells³ cells, each cut into six tetrahedra, held at its base.
@@ -95,7 +109,7 @@ void add_block(cpu::Frame& frame)
         for (int d = 0; d < 3; ++d)
         {
             frame.span(fem::kNodePosition[d])[n] = kCorner + grid[d] * kBlock / kCells;
-            frame.span(fem::Elasticity::kUnknowns[d].held)[n] = grid[2] == 0;
+            frame.span(fem::Elasticity::kUnknowns[d].held)[n] = static_cast<int>(grid[2] == 0);
         }
     }
     frame.blocks.emplace("elements", cpu::Block(6 * kCells * kCells * kCells));
@@ -119,7 +133,7 @@ void add_block(cpu::Frame& frame)
             for (int a = 0; a < 4; ++a)
                 element(e, a) = node[a];
             ++e;
-        } while (std::next_permutation(axes.begin(), axes.end()));
+        } while (std::ranges::next_permutation(axes));
     }
 }
 
@@ -157,7 +171,7 @@ Result strike(double dt)
 
     cpu::md::MD sim;
     sim.set_units("lj");
-    sim.set_evaluator(cpu::BondHarmonic{{25, 12.5}, {1, std::sqrt(2.0)}}); // K (r - r0)²
+    sim.set_evaluator(cpu::BondHarmonic{{25, 12.5}, {1, std::numbers::sqrt2}}); // K (r - r0)²
     sim.set_integrator(cpu::md::VelocityVerlet{dt});
     sim.set_observer_ref(solid);
     sim.set_observer_ref(tie);
@@ -183,7 +197,8 @@ Result strike(double dt)
 
 int main()
 {
-    const Result coarse = strike(0.01), fine = strike(0.005);
+    const Result coarse = strike(0.01);
+    const Result fine = strike(0.005);
     const double order = std::log2(coarse.drift / fine.drift);
     std::cout << "order of the energy error: " << order << '\n';
     const bool passed = std::abs(order - 2) < 0.1 && fine.taken > 0.01 * 0.18;

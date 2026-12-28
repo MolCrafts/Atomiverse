@@ -66,8 +66,10 @@ void Remd::ensure_built_(cpu::Frame& frame)
     // InitVelocity draws a Maxwell velocity proportional to 1/sqrt(m).
     const auto mass = frame.span(kAtom_mass);
     for (int i = 0; i < frame.nlocal(); ++i)
+    {
         if (!std::isfinite(mass[i]) || mass[i] <= 0)
             throw std::invalid_argument("Remd: supply finite positive atoms.mass for every atom");
+    }
 
     band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
     const int n = band_->size();
@@ -123,7 +125,8 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj)
     const int n = left.nlocal();
     if (n != right.nlocal())
         throw std::runtime_error("Remd: different atom counts");
-    const auto a = std::as_const(left).span(kAtom_tag), b = std::as_const(right).span(kAtom_tag);
+    const auto a = std::as_const(left).span(kAtom_tag);
+    const auto b = std::as_const(right).span(kAtom_tag);
     // Independent neighbor sorts can permute the same atoms differently.
     const bool aligned = std::equal(a.data(), a.data() + n, b.data());
     std::unordered_map<TagInt, int> rows;
@@ -133,11 +136,20 @@ void swap_replicas(Frame& left, Frame& right, double ti, double tj)
         for (int i = 0; i < n; ++i)
             rows.emplace(b[i], i);
     }
-    const double si = std::sqrt(ti / tj), sj = std::sqrt(tj / ti);
-    auto xi = left.span(kAtom_x), yi = left.span(kAtom_y), zi = left.span(kAtom_z);
-    auto xj = right.span(kAtom_x), yj = right.span(kAtom_y), zj = right.span(kAtom_z);
-    auto vxi = left.span(kAtom_vx), vyi = left.span(kAtom_vy), vzi = left.span(kAtom_vz);
-    auto vxj = right.span(kAtom_vx), vyj = right.span(kAtom_vy), vzj = right.span(kAtom_vz);
+    const double si = std::sqrt(ti / tj);
+    const double sj = std::sqrt(tj / ti);
+    auto xi = left.span(kAtom_x);
+    auto yi = left.span(kAtom_y);
+    auto zi = left.span(kAtom_z);
+    auto xj = right.span(kAtom_x);
+    auto yj = right.span(kAtom_y);
+    auto zj = right.span(kAtom_z);
+    auto vxi = left.span(kAtom_vx);
+    auto vyi = left.span(kAtom_vy);
+    auto vzi = left.span(kAtom_vz);
+    auto vxj = right.span(kAtom_vx);
+    auto vyj = right.span(kAtom_vy);
+    auto vzj = right.span(kAtom_vz);
     for (int i = 0; i < n; ++i)
     {
         int j = i;

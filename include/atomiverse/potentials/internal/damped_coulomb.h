@@ -29,8 +29,10 @@ struct DampedCoulomb
     static void validate_weights(double s12, double s13, double s14)
     {
         for (double s : {s12, s13, s14})
+        {
             if (!(s >= 0 && s <= 1))
                 throw std::invalid_argument("Coulomb shell weights must be in [0,1]");
+        }
     }
 
     void set_constant(double k)

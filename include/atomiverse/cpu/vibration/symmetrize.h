@@ -61,12 +61,14 @@ class Symmetrize : public cpu::Component
         if (ctx.step < 2 * dim)
             return; // not the finalize pass yet.
         for (int i = 0; i < dim; ++i)
+        {
             for (int j = i + 1; j < dim; ++j)
             {
                 const double avg = 0.5 * (ws_->hessian(i, j) + ws_->hessian(j, i));
                 ws_->hessian(i, j) = avg;
                 ws_->hessian(j, i) = avg;
             }
+        }
     }
 
   private:

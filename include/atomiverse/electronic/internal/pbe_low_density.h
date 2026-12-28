@@ -144,11 +144,16 @@ struct Pw92Value
 ATV_PBE_HD inline Pw92Value pw92_log1p(double r, double root, PW92Params p)
 {
     const double a = 2 * p.A_mod;
-    const double x = p.beta1 * root, y = p.beta2 * r, z = p.beta3 * (r * root), w = p.beta4 * (r * r);
+    const double x = p.beta1 * root;
+    const double y = p.beta2 * r;
+    const double z = p.beta3 * (r * root);
+    const double w = p.beta4 * (r * r);
     const double sum =
         p.A_mod == kPW92_P.A_mod ? w + z + y + x : (p.A_mod == kPW92_F.A_mod ? w + x + z + y : w + z + x + y);
-    const double q = a * sum, dq = a * (0.5 * x + y + 1.5 * z + 2 * w);
-    const double l = endpoint_log1p((1 / a) / sum), t = p.alpha1 * r;
+    const double q = a * sum;
+    const double dq = a * (0.5 * x + y + 1.5 * z + 2 * w);
+    const double l = endpoint_log1p((1 / a) / sum);
+    const double t = p.alpha1 * r;
     return {(-a * p.alpha1 * r - a) * l, -a * (t * l - (1 + t) * dq / (q * (1 + q)))};
 }
 
@@ -162,13 +167,15 @@ ATV_PBE_HD inline SpinExchange pbe722_exchange(double r, double sigma)
 {
     if (r <= kSpinDensityFloor)
         return {};
-    constexpr double mu = kPbeParameters.mu, k = kPbeParameters.kappa;
+    constexpr double mu = kPbeParameters.mu;
+    constexpr double k = kPbeParameters.kappa;
     constexpr double gradient = 0.016455307846020557507;
     const double root = endpoint_cbrt(r);
     const double rs = 0.62035049089940001667 * (1 / root);
     const double lda = -0.57725209733868987435 / rs;
     const double t = (root / (r * r * r)) * sigma;
-    const double x = mu * (gradient * t), den = k + x;
+    const double x = mu * (gradient * t);
+    const double den = k + x;
     const double fx = 1 + x * k / den;
     const double slope = lda * (gradient * ((k * k * mu) * (1 / (den * den))));
     return {lda * fx * r, (4. / 3) * lda * fx - (8. / 3) * t * slope, (root / (r * r)) * slope};
@@ -184,7 +191,8 @@ struct PbeSpinValue
 ATV_PBE_HD inline PbeSpinValue pbe_low_density(double a, double b, double aa, double ab, double bb,
                                                PbeSpinValue* exchange = nullptr)
 {
-    constexpr double d = kSpinDensityFloor, s = 1.0000000000000027e-20;
+    constexpr double d = kSpinDensityFloor;
+    constexpr double s = 1.0000000000000027e-20;
     if (a + b < d)
     {
         if (exchange)
@@ -209,18 +217,26 @@ ATV_PBE_HD inline PbeSpinValue pbe_low_density(double a, double b, double aa, do
         *exchange = {ex, va, vb, sa, 0, sb};
 
     // Keep the two spin fractions independent of z to retain minority bits.
-    const double inv_n = 1 / n, z = (a - b) * inv_n, p = (2 * inv_n) * a, q = (2 * inv_n) * b;
-    const double u = std::fmax(p, DBL_EPSILON), v = std::fmax(q, DBL_EPSILON);
-    const double U = endpoint_cbrt(u), V = endpoint_cbrt(v);
+    const double inv_n = 1 / n;
+    const double z = (a - b) * inv_n;
+    const double p = (2 * inv_n) * a;
+    const double q = (2 * inv_n) * b;
+    const double u = std::fmax(p, DBL_EPSILON);
+    const double v = std::fmax(q, DBL_EPSILON);
+    const double U = endpoint_cbrt(u);
+    const double V = endpoint_cbrt(v);
     const double phi = (u / U + v / V) * 0.5;
-    const double du = p > DBL_EPSILON ? (2. / 3) * (1 / U) : 0, dv = q > DBL_EPSILON ? (2. / 3) * (1 / V) : 0;
+    const double du = p > DBL_EPSILON ? (2. / 3) * (1 / U) : 0;
+    const double dv = q > DBL_EPSILON ? (2. / 3) * (1 / V) : 0;
     // f(zeta) uses log1p on the majority branch to avoid losing the quadratic
     // spin correction around the unpolarized limit.
-    constexpr double power = 4. / 3, norm = 1.92366105093153631976;
+    constexpr double power = 4. / 3;
+    constexpr double norm = 1.92366105093153631976;
     const double up = power * (p < .5 ? std::log(u) : endpoint_log1p(z));
     const double down = power * (q < .5 ? std::log(v) : endpoint_log1p(-z));
     // The same cancellation also amplifies rounding in f through PW92.
-    const auto up_exp = pbe_exponential(up), down_exp = pbe_exponential(down);
+    const auto up_exp = pbe_exponential(up);
+    const auto down_exp = pbe_exponential(down);
     const double f = norm * (up_exp.minus_one + down_exp.minus_one);
     // Differentiate the same log1p expression on the majority branch.
     // Replacing exp(up)/(1+z) by cbrt(p) loses bits in the PBE cancellation.
@@ -231,12 +247,14 @@ ATV_PBE_HD inline PbeSpinValue pbe_low_density(double a, double b, double aa, do
     const double minority =
         norm * ((p < .5 && p > DBL_EPSILON ? power * U : 0) - (q < .5 && q > DBL_EPSILON ? power * V : 0));
     const double n13 = endpoint_cbrt(n);
-    const double rs = 0.62035049089940001667 * (1 / n13), root = std::sqrt(rs);
+    const double rs = 0.62035049089940001667 * (1 / n13);
+    const double root = std::sqrt(rs);
     const auto P = pw92_log1p(rs, root, kPW92_P);
     const auto F = pw92_log1p(rs, root, kPW92_F);
     const auto A = pw92_log1p(rs, root, kPW92_A);
     constexpr double stiffness = 0.58482236226346462073;
-    const double z4 = z * z * z * z, offset = stiffness * A.g;
+    const double z4 = z * z * z * z;
+    const double offset = stiffness * A.g;
     const double gap = -P.g + F.g + offset;
     const double ec = P.g - f * offset + f * (z4 * gap);
     const double radial = P.radial + f * ((F.radial - P.radial) * z4 - stiffness * A.radial * (1 - z4));
@@ -245,20 +263,29 @@ ATV_PBE_HD inline PbeSpinValue pbe_low_density(double a, double b, double aa, do
 
     // PBE correlation combines PW92 and H inside a single logarithm. Keep the
     // two phi derivatives separate through the product rule.
-    constexpr double gamma = 0.031090690869654895034, beta = kPbeParameters.beta;
-    const double phi2 = phi * phi, phi3 = phi2 * phi, scale = phi3 * gamma;
-    const double inverse = (1 / gamma) * (1 / phi3), y = ec * inverse;
-    const auto forward = pbe_exponential(y), backward = pbe_exponential(-y);
-    const double e = backward.minus_one, ratio = -forward.minus_one;
+    constexpr double gamma = 0.031090690869654895034;
+    constexpr double beta = kPbeParameters.beta;
+    const double phi2 = phi * phi;
+    const double phi3 = phi2 * phi;
+    const double scale = phi3 * gamma;
+    const double inverse = (1 / gamma) * (1 / phi3);
+    const double y = ec * inverse;
+    const auto forward = pbe_exponential(y);
+    const auto backward = pbe_exponential(-y);
+    const double e = backward.minus_one;
+    const double ratio = -forward.minus_one;
     const double coefficient = (beta * (1 / gamma)) / e;
     const double reduced = (1 / rs) * (0.0393725328092147864 * (1 / phi2));
     const double xt2 = (n13 / (n * n * n)) * (aa + 2 * ab + bb);
     const double t = reduced * xt2;
     const double polynomial = t + coefficient * (t * t);
     const double denom = 1 + coefficient * polynomial;
-    const double inv = 1 / denom, inv2 = 1 / (denom * denom);
-    const double arg = ratio * inv, logterm = endpoint_log1p(-arg);
-    const double corr = scale * logterm, weight = scale * (1 / (1 - arg));
+    const double inv = 1 / denom;
+    const double inv2 = 1 / (denom * denom);
+    const double arg = ratio * inv;
+    const double logterm = endpoint_log1p(-arg);
+    const double corr = scale * logterm;
+    const double weight = scale * (1 / (1 - arg));
     const double slope = (1 + 2 * coefficient * t) * (coefficient * inv2);
     const double ht = slope * (ratio * weight);
     const double expy = forward.value;

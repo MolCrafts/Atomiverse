@@ -89,11 +89,14 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& q
     const StorageReal* charge = coulomb == 0 ? nullptr : std::as_const(frame).span(kAtom_charge).data();
     const bool image =
         !frame.box.is_orthorhombic() || frame.box.length(0) > 0 || frame.box.length(1) > 0 || frame.box.length(2) > 0;
-    double lj = 0, electrostatic = 0;
+    double lj = 0;
+    double electrostatic = 0;
     for (int iq : qm_rows)
     {
         const int ti = type[iq];
-        const auto xi = x[iq], yi = y[iq], zi = z[iq];
+        const auto xi = x[iq];
+        const auto yi = y[iq];
+        const auto zi = z[iq];
         const double qi = charge ? coulomb * charge[iq] : 0;
         // Many MM forces can cancel on one QM site. Neumaier summation
         // retains the low bits lost before the opposite terms arrive.
@@ -131,14 +134,16 @@ std::pair<double, double> QmMmVdw::cross(Frame& frame, const std::vector<int>& q
                 if (r2 == 0.0)
                 {
                     if (p.eps != 0 || (qi != 0 && charge[j] != 0))
+                    {
                         throw std::invalid_argument("QmMmVdw: coincident interacting sites at QM row " +
                                                     std::to_string(iq) + " and MM row " + std::to_string(j));
+                    }
                     continue;
                 }
                 const double inv2 = 1 / r2;
-                const double s2 = p.eps ? p.sigma2 * inv2 : 0;
+                const double s2 = (p.eps != 0.0) ? p.sigma2 * inv2 : 0;
                 const double s = s2 * s2 * s2;
-                const double ec = qi ? qi * charge[j] * std::sqrt(inv2) : 0;
+                const double ec = (qi != 0.0) ? qi * charge[j] * std::sqrt(inv2) : 0;
                 electrostatic += ec;
                 lj += 4 * p.eps * (s * s - s) - p.shift;
                 if (fx)

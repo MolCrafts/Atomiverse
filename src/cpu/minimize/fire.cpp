@@ -60,7 +60,7 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
     // Migration reshuffles local rows → inertial state is invalid.
     {
         const auto* dd = ctx.runtime.md.dd;
-        const std::uint64_t gen = (cpu::multi_rank_dd(ctx.runtime)) ? dd->neighbor_generation : 0;
+        const std::uint64_t gen = cpu::multi_rank_dd(ctx.runtime) ? dd->neighbor_generation : 0;
         if (gen != last_generation_)
         {
             if (last_generation_ != ~std::uint64_t{0})
@@ -84,12 +84,14 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
     // ── Convergence check ──────────────────────────────────────────────
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
-        double sum_f2 = 0, max_f2 = 0;
+        double sum_f2 = 0;
+        double max_f2 = 0;
         force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2, fixed);
         const double local_max_force = std::sqrt(max_f2);
 
         const bool disp_valid = step_ > 0 && x_prev_valid_;
-        double local_max_disp = 0, sum_d2 = 0;
+        double local_max_disp = 0;
+        double sum_d2 = 0;
         if (disp_valid)
             displacement_norms_local(sp_x, sp_y, sp_z, x_prev_.data(), n, sum_d2, local_max_disp, fixed);
 
@@ -152,7 +154,9 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
     x_prev_valid_ = true;
 
     // P = F·v, |v|² and |F|² (global) in one pass, one collective.
-    double p_local = 0, v2 = 0, f2 = 0;
+    double p_local = 0;
+    double v2 = 0;
+    double f2 = 0;
     const double* __restrict v = v_.data();
 #pragma omp parallel for simd schedule(static) reduction(+ : p_local, v2, f2) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)

@@ -65,15 +65,19 @@ void KSpaceEwald::ensure_kvectors(const cpu::Frame& frame, bool initial_build)
     if (have_kvectors_ && !initial_build)
     {
         if (capacity_grows)
+        {
             note_capacity_rebuild();
+        }
         else
+        {
             note_cell_refresh();
+        }
     }
 
     sr_.resize(nk);
     si_.resize(nk);
-    std::fill(sr_.begin(), sr_.end(), 0.0);
-    std::fill(si_.begin(), si_.end(), 0.0);
+    std::ranges::fill(sr_, 0.0);
+    std::ranges::fill(si_, 0.0);
     box_identity_ = &box;
     cell_revision_ = box.revision();
     cached_slab_factor_ = slab_factor;
@@ -130,7 +134,8 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
         sum_.add_forces(phases_, q, n_local, vol, sr_.data(), si_.data(), sp_fx, sp_fy, sp_fz);
 
     // ── Self energy (partitions across ranks: owned atoms only) ────────
-    double qsq_local = 0.0, q_local = 0.0;
+    double qsq_local = 0.0;
+    double q_local = 0.0;
     for (int i = 0; i < n_local; ++i)
     {
         qsq_local += q[i] * q[i];
@@ -141,7 +146,8 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
     f.meta.get(kEnergyPair) += e_self;
 
     // ── Slab dipole partials (always computed when slab is on) ─────────
-    double mz_local = 0.0, mz_r2_local = 0.0;
+    double mz_local = 0.0;
+    double mz_r2_local = 0.0;
     if (slab_active())
     {
         longrange::slab_dipole_partial(q, z, n_local, mz_local, q_local, mz_r2_local);
@@ -183,8 +189,10 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
             // apply on rank 0's owned atoms; other ranks apply after the
             // collective that mirrors q_total/mz (see else branch).
             if (ctx.forces_requested)
+            {
                 longrange::slab_corr_add_forces(q, z, n_local, mz, q_total, vol, ctx.runtime.units.coulomb_constant(),
                                                 sp_fz);
+            }
         }
 
         f.meta.get(kEnergy) += e_recip + e_net + e_slab;
@@ -223,11 +231,15 @@ void KSpaceEwald::compute(const LaunchContext& ctx)
 void KSpaceEwald::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows)
 {
     if (cpu::multi_rank_dd(ctx.runtime))
+    {
         throw std::runtime_error("KSpaceEwald: curvature under spatial decomposition is not "
                                  "supported");
+    }
     if (slab_active())
+    {
         throw std::runtime_error("KSpaceEwald: curvature with the slab correction is not "
                                  "supported");
+    }
     sum_.set_qqrd2e(ctx.runtime.units.coulomb_constant());
     const Frame& f = ctx.frame;
     ensure_kvectors(f, false);

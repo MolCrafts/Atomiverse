@@ -47,13 +47,19 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum, bool
         for (std::size_t j = 0; j < m; ++j)
             h(i + 1, j + 1) = gram(i, j);
     }
-    RealMatrix a = h, v = xt::zeros<double>({m + 1, m + 1});
+    RealMatrix a = h;
+    RealMatrix v = xt::zeros<double>({m + 1, m + 1});
     RealVector w = xt::zeros<double>({m + 1});
     std::vector<int> support(2 * n);
-    const char job = 'V', range = 'A', lower = 'L';
+    const char job = 'V';
+    const char range = 'A';
+    const char lower = 'L';
     const double zero = 0.;
-    const int izero = 0, query = -1;
-    int found = 0, info = 0, iw = 0;
+    const int izero = 0;
+    const int query = -1;
+    int found = 0;
+    int info = 0;
+    int iw = 0;
     double worksize = 0.;
     dsyevr_(&job, &range, &lower, &n, a.data(), &n, &zero, &zero, &izero, &izero, &zero, &found, w.data(), v.data(), &n,
             support.data(), &worksize, &query, &iw, &query, &info);
@@ -68,7 +74,7 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum, bool
         throw std::runtime_error("CDIIS: invalid DSYEVR argument " + std::to_string(-info));
     const auto valid = [&] {
         const auto ok = [](double x) { return std::isfinite(x); };
-        return w.size() == m + 1 && v.shape() == h.shape() && std::all_of(w.begin(), w.end(), ok) &&
+        return w.size() == m + 1 && v.shape() == h.shape() && std::ranges::all_of(w, ok) &&
                std::all_of(v.data(), v.data() + v.size(), ok);
     };
     if (info || found != n || !valid())
@@ -87,7 +93,7 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum, bool
                                      "; DSYEVD: " + error.what());
         }
     }
-    const bool dependent = std::any_of(w.begin(), w.end(), [](double x) { return std::abs(x) < 1e-14; });
+    const bool dependent = std::ranges::any_of(w, [](double x) { return std::abs(x) < 1e-14; });
     RealMatrix rhs = xt::zeros<double>({m + 1, std::size_t{1}});
     rhs(0, 0) = 1.;
     RealMatrix c;
@@ -95,9 +101,13 @@ RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* spectrum, bool
     {
         c = xt::zeros<double>({m + 1, std::size_t{1}});
         for (int k = 0; k < n; ++k)
+        {
             if (std::abs(w(k)) > 1e-14)
+            {
                 for (int i = 0; i < n; ++i)
                     c(i, 0) += (v(i, k) / w(k)) * v(0, k);
+            }
+        }
     }
     else
     {
@@ -151,7 +161,8 @@ RealMatrix DIISMixer::error(const RealMatrix& f, const RealMatrix& p, const Real
 void DIISMixer::error_into(const RealMatrix& f, const RealMatrix& p, const RealMatrix& s, const RealMatrix* x,
                            RealMatrix& e)
 {
-    const auto n = f.shape(0), r = x ? x->shape(1) : n;
+    const auto n = f.shape(0);
+    const auto r = x ? x->shape(1) : n;
     square(f, n);
     square(p, n);
     square(s, n);
@@ -162,7 +173,8 @@ void DIISMixer::error_into(const RealMatrix& f, const RealMatrix& p, const RealM
         finite(*x);
     }
     prepare(n, r);
-    const int ni = static_cast<int>(n), ri = static_cast<int>(r);
+    const int ni = static_cast<int>(n);
+    const int ri = static_cast<int>(r);
     if (x)
     {
         // Xᵀ S P F X, multiplied from the left. Explicit column-major strides
@@ -180,20 +192,24 @@ void DIISMixer::error_into(const RealMatrix& f, const RealMatrix& p, const RealM
     finite(work_square_);
     e.resize({r, r});
     for (std::size_t j = 0; j < r; ++j)
+    {
         for (std::size_t i = 0; i < r; ++i)
             e.data()[i + r * j] = work_square_.data()[j + r * i] - work_square_.data()[i + r * j];
+    }
     finite(e);
 }
 
 RealMatrix DIISMixer::working_fock(const RealMatrix& f, const RealMatrix& x)
 {
-    const auto n = f.shape(0), r = x.shape(1);
+    const auto n = f.shape(0);
+    const auto r = x.shape(1);
     square(f, n);
     if (x.shape(0) != n || !r || r > n)
         throw std::invalid_argument("CDIIS: invalid X shape");
     finite(x);
     prepare(n, r);
-    const int ni = static_cast<int>(n), ri = static_cast<int>(r);
+    const int ni = static_cast<int>(n);
+    const int ri = static_cast<int>(r);
     cdiis_product('T', 'N', ri, ni, ni, x.data(), ni, f.data(), ni, work_left_.data(), ri);
     RealMatrix out = RealMatrix::from_shape({r, r});
     cdiis_product('N', 'N', ri, ri, ni, work_left_.data(), ri, x.data(), ni, out.data(), ri);
@@ -236,15 +252,20 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
             return {legacy_fa_.back(), legacy_fb_.back()};
         RealMatrix gram = xt::zeros<double>({m, m});
         for (int i = 0; i < m; ++i)
+        {
             for (int j = 0; j <= i; ++j)
+            {
                 gram(i, j) = gram(j, i) =
                     xt::sum(legacy_ea_[i] * legacy_ea_[j])() + xt::sum(legacy_eb_[i] * legacy_eb_[j])();
+            }
+        }
         for (int i = 0; i < m; ++i)
             gram(i, i) *= 1. + relative_shift_;
         try
         {
             auto c = pulay_coefficients(gram);
-            RealMatrix a = xt::zeros<double>(f.shape()), beta = xt::zeros<double>(f.shape());
+            RealMatrix a = xt::zeros<double>(f.shape());
+            RealMatrix beta = xt::zeros<double>(f.shape());
             for (int i = 0; i < m; ++i)
             {
                 a += c(i) * legacy_fa_[i];
@@ -275,7 +296,8 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
         square(*prevb, f.shape(0));
     if (b && bool(prev) != bool(prevb))
         throw std::invalid_argument("CDIIS: both previous spins required");
-    RealMatrix fa = f, fb;
+    RealMatrix fa = f;
+    RealMatrix fb;
     if (b)
         fb = *b;
     if (prev && std::abs(damp_) >= 1e-6)
@@ -291,9 +313,13 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
     const int count = rollback_ ? slot + 1 : std::min(count_ + 1, max_vectors_);
     RealMatrix gram = xt::zeros<double>({count, count});
     for (int i = 0; i < count; ++i)
+    {
         for (int j = 0; j < count; ++j)
+        {
             if (i != slot && j != slot)
                 gram(i, j) = gram_(i, j);
+        }
+    }
     for (int i = 0; i < count; ++i)
     {
         const double g = inner(e, i == slot ? e : ea_[i]) + (b ? inner(*eb, i == slot ? *eb : eb_[i]) : 0.);
@@ -304,7 +330,8 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
     RealVector eig;
     bool projected = false;
     auto c = cdiis_coefficients(gram, &eig, &projected);
-    RealMatrix out = xt::zeros<double>(f.shape()), outb;
+    RealMatrix out = xt::zeros<double>(f.shape());
+    RealMatrix outb;
     if (b)
         outb = xt::zeros<double>(b->shape());
     for (int i = 0; i < count; ++i)

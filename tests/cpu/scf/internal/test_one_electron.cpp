@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <numbers>
 
 #include "atomiverse/cpu/scf/internal/one_electron.h"
 
@@ -15,7 +16,7 @@ using ATV::cpu::scf::native::Shell;
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 /// Two single-primitive shells with raw (unnormalized) coefficients.
 struct TwoShells
@@ -38,7 +39,9 @@ struct TwoShells
 /// ⟨s_A|(x−Cx)|s_B⟩ = S_AB · (Px − Cx) for single-primitive s functions.
 TEST(MultipoleIntegrals, DipoleMatchesClosedFormOfTwoSGaussians)
 {
-    const double a = 1.0, b = 2.0, bx = 1.0;
+    const double a = 1.0;
+    const double b = 2.0;
+    const double bx = 1.0;
     TwoShells ts{a, b, bx};
     const double origin[3] = {0.3, 0.0, 0.0};
     const MultipoleIntegrals m{ts.sh, 2, origin};
@@ -55,7 +58,9 @@ TEST(MultipoleIntegrals, DipoleMatchesClosedFormOfTwoSGaussians)
 /// s|s overlap as the S reference.
 TEST(MultipoleIntegrals, DipoleObeysOriginTranslationIdentity)
 {
-    const double a = 0.7, b = 1.3, bx = 0.9;
+    const double a = 0.7;
+    const double b = 1.3;
+    const double bx = 0.9;
     TwoShells ts{a, b, bx};
     const double c1[3] = {0.0, 0.0, 0.0};
     const double c2[3] = {0.5, -0.2, 0.1};
@@ -103,7 +108,8 @@ TEST(MultipoleIntegrals, SecondIsSymmetric)
 /// (3/16)√(π/2)·(π/2) = (3/16)(π/2)^{3/2}.
 TEST(MultipoleIntegrals, SecondMatchesAnalyticPShellMoment)
 {
-    double alpha[1] = {1.0}, coeff[1] = {1.0};
+    double alpha[1] = {1.0};
+    double coeff[1] = {1.0};
     Shell px{1, alpha, coeff, {0.0, 0.0, 0.0}, /*l=*/1, /*cart=*/0};
     const double origin[3] = {0.0, 0.0, 0.0};
     const MultipoleIntegrals m{&px, 1, origin};

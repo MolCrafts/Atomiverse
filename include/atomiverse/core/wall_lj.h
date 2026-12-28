@@ -62,7 +62,9 @@ struct WallLJ
 #endif
         [[nodiscard]] Point evaluate(double d) const
     {
-        const double t = 1 / d, t2 = t * t, t6 = t2 * t2 * t2;
+        const double t = 1 / d;
+        const double t2 = t * t;
+        const double t6 = t2 * t2 * t2;
         const double tq = P == 9 ? t2 * t : t6;
         return {tq * (a * t6 - b) - offset, t * tq * (pa * t6 - qb)};
     }

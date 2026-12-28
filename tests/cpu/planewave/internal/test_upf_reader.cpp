@@ -275,11 +275,11 @@ TEST(UpfReader, ReadUpfV1RejectsMalformedPositionalRecords)
 TEST(UpfReader, ReadUpfV1RejectsUnknownIdentityAndNonIntegralValence)
 {
     for (const auto& header :
-         {"element=\"Si\" z_valence=\"4\"", "element=\"Si\" pseudo_type=\"US\" z_valence=\"4\"",
-          "element=\"Si\" pseudo_type=\"PAW\" z_valence=\"4\"",
-          "element=\"NoSuchElement\" pseudo_type=\"NC\" z_valence=\"4\"", "pseudo_type=\"NC\" z_valence=\"4\"",
-          "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4.5\"", "element=\"Si\" pseudo_type=\"NC\" z_valence=\"15\"",
-          "element=\"Si\" pseudo_type=\"NC\" z_valence=\"nan\""})
+         {R"(element="Si" z_valence="4")", R"(element="Si" pseudo_type="US" z_valence="4")",
+          R"(element="Si" pseudo_type="PAW" z_valence="4")",
+          R"(element="NoSuchElement" pseudo_type="NC" z_valence="4")", R"(pseudo_type="NC" z_valence="4")",
+          R"(element="Si" pseudo_type="NC" z_valence="4.5")", R"(element="Si" pseudo_type="NC" z_valence="15")",
+          R"(element="Si" pseudo_type="NC" z_valence="nan")"})
     {
         SCOPED_TRACE(header);
         write_nc_fixture(header);
@@ -321,7 +321,7 @@ TEST(UpfReader, ReadUpfV1RejectsInconsistentCoreDensity)
 
 TEST(UpfReader, ReadUpfV1RejectsUnsupportedPhysicalChannels)
 {
-    const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\" ";
+    const std::string nc = R"(element="Si" pseudo_type="NC" z_valence="4" )";
     for (const auto& flag : {"is_ultrasoft=\"T\"", "is_paw=\"true\"", "has_so=\"T\"", "core_correction=\"true\"",
                              "relativistic=\"full\"", "is_coulomb=\"T\""})
     {
@@ -343,7 +343,7 @@ TEST(UpfReader, ReadUpfV1RejectsUnsupportedPhysicalChannels)
 
 TEST(UpfReader, ReadUpfV1RejectsFractionalOrPartialProjectorCutoff)
 {
-    const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\"";
+    const std::string nc = R"(element="Si" pseudo_type="NC" z_valence="4")";
     for (const auto& cutoff : {"3.5", "3junk", "-1", "2", "4", "nan"})
     {
         SCOPED_TRACE(cutoff);
@@ -359,7 +359,7 @@ TEST(UpfReader, ReadUpfV1RejectsFractionalOrPartialProjectorCutoff)
 
 TEST(UpfReader, ReadUpfV1RejectsInvalidTokensAfterCompleteNumericRows)
 {
-    const std::string nc = "element=\"Si\" pseudo_type=\"NC\" z_valence=\"4\"";
+    const std::string nc = R"(element="Si" pseudo_type="NC" z_valence="4")";
     for (const auto& row : {"-2 -2 -2 garbage", "-2 -2 -2 1e999", "-2 -2 -2 nan"})
     {
         SCOPED_TRACE(row);

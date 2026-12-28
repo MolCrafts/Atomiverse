@@ -46,19 +46,32 @@ TEST(PmeInfluence, PmeInterpolateForcesAppliesInverseTransposeInSkewCell)
     const Mat3 identity = Mat3::diagonal(1.0, 1.0, 1.0);
     const Vec3 s{0.23, 0.37, 0.41};
     const Vec3 r = h * s;
-    const StorageReal x[] = {r[0]}, y[] = {r[1]}, z[] = {r[2]};
-    const StorageReal sx[] = {s[0]}, sy[] = {s[1]}, sz[] = {s[2]};
+    const StorageReal x[] = {r[0]};
+    const StorageReal y[] = {r[1]};
+    const StorageReal z[] = {r[2]};
+    const StorageReal sx[] = {s[0]};
+    const StorageReal sy[] = {s[1]};
+    const StorageReal sz[] = {s[2]};
     const int K[3] = {8, 10, 12};
     constexpr int order = 4;
-    int base[3], base_ref[3];
-    double theta[12], dtheta[12], theta_ref[12], dtheta_ref[12];
+    int base[3];
+    int base_ref[3];
+    double theta[12];
+    double dtheta[12];
+    double theta_ref[12];
+    double dtheta_ref[12];
     longrange::pme_fill_atom_splines(x, y, z, 1, inv, K, order, base, theta, dtheta);
     longrange::pme_fill_atom_splines(sx, sy, sz, 1, identity, K, order, base_ref, theta_ref, dtheta_ref);
     std::vector<std::complex<double>> grid(K[0] * K[1] * K[2]);
     for (std::size_t i = 0; i < grid.size(); ++i)
         grid[i] = std::sin(0.37 * static_cast<double>(i));
     const StorageReal q[] = {0.7};
-    AccReal fx[1]{}, fy[1]{}, fz[1]{}, sxforce[1]{}, syforce[1]{}, szforce[1]{};
+    AccReal fx[1]{};
+    AccReal fy[1]{};
+    AccReal fz[1]{};
+    AccReal sxforce[1]{};
+    AccReal syforce[1]{};
+    AccReal szforce[1]{};
     longrange::pme_interpolate_forces(q, 1, order, K, inv, 1.0, 1.0, base, theta, dtheta, grid.data(), fx, fy, fz);
     longrange::pme_interpolate_forces(q, 1, order, K, identity, 1.0, 1.0, base_ref, theta_ref, dtheta_ref, grid.data(),
                                       sxforce, syforce, szforce);

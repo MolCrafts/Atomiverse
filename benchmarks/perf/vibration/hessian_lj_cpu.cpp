@@ -33,7 +33,8 @@ void measure_lj(Session& s, auto& hessian)
     if (side < 6 || side > std::cbrt(std::numeric_limits<int>::max() / (dense ? 3 : 1)))
         throw std::invalid_argument("LJ lattice side must fit the cutoff and local atom count");
     const int n = side * side * side;
-    constexpr double sigma = 3.4, cutoff = 2.5 * sigma;
+    constexpr double sigma = 3.4;
+    constexpr double cutoff = 2.5 * sigma;
     const double spacing = sigma / std::cbrt(0.8);
     cpu::Frame frame(n);
     frame.box = cpu::Box::cubic(side * spacing);

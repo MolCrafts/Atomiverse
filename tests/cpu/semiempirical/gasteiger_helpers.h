@@ -30,7 +30,8 @@ void check_gasteiger_reorder()
             f.add_bond(tags[0], tags[j], 0);
         f.add_bond(tags[1], tags[swap ? 4 : 5], 0);
     };
-    cpu::Frame frame(6), reference(6);
+    cpu::Frame frame(6);
+    cpu::Frame reference(6);
     populate(frame, {0, 1, 2, 3, 4, 5}, false);
     Driver driver;
     driver.set_evaluator(Method{});

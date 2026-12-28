@@ -47,7 +47,8 @@ TEST(Brownian, LaunchNoiseFollowsTagsAcrossPermutationAndChunks)
 {
     cpu::md::Brownian bd(0.5, 0.01, 300.0, 42);
     cpu::Context context;
-    cpu::Frame ordered(3), permuted(3);
+    cpu::Frame ordered(3);
+    cpu::Frame permuted(3);
     ordered.box = permuted.box = cpu::Box::cubic(1e6);
     const int permutation[3] = {2, 0, 1};
     for (int i = 0; i < 3; ++i)
@@ -95,7 +96,8 @@ TEST(Brownian, LaunchAddsForceDriftOnlyDuringInitialIntegration)
 {
     cpu::md::Brownian bd(0.01, 0.125, 1.25);
     cpu::Context ctx;
-    cpu::Frame free(1), forced(1);
+    cpu::Frame free(1);
+    cpu::Frame forced(1);
     forced.span(kAtom_tag)[0] = free.span(kAtom_tag)[0] = 17;
     forced.span(kAtom_fx)[0] = 0.5;
     for (auto* frame : {&free, &forced})

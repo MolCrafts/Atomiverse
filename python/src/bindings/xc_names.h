@@ -111,8 +111,10 @@ inline ATV::cpu::xc::XCType xc_from_name(const std::string& name, XCScope scope 
 inline std::string xc_name(ATV::cpu::xc::XCType xc, XCScope scope = XCScope::Shared)
 {
     for (const auto& entry : kXCNames)
+    {
         if (xc == entry.type && entry.available_in(scope))
             return entry.name;
+    }
     throw std::invalid_argument("exchange-correlation functional enumerator " + std::to_string(static_cast<int>(xc)) +
                                 " has no name in the Python binding table (xc_names.h)");
 }

@@ -39,7 +39,7 @@ inline std::vector<int> lj_type_counts(const LJTypeTable& table, std::span<const
     std::vector<int> counts(table.n_types());
     for (int t : types)
     {
-        if (t < 0 || t >= table.n_types() || !table(t, t).cut_lj)
+        if (t < 0 || t >= table.n_types() || (table(t, t).cut_lj == 0.0))
             throw std::invalid_argument("PairLJPME: supply a diagonal LJ row for each Frame type");
         ++counts[t];
     }
@@ -62,8 +62,10 @@ inline bool resolve_lj_table(LJTypeTable& table, const std::vector<LJTypeCoeff>&
         size *= n;
     }
     for (double w : special)
+    {
         if (!(w >= 0 && w <= 1))
             throw std::invalid_argument("PairLJPME: special weights must be in [0,1]");
+    }
     for (const auto& r : rows)
     {
         if (r.cutoff && *r.cutoff != cutoff)
@@ -74,16 +76,20 @@ inline bool resolve_lj_table(LJTypeTable& table, const std::vector<LJTypeCoeff>&
     if (mix == longrange::LJMix::geometric)
     {
         for (int i = 0; i < table.n_types(); ++i)
+        {
             for (int j = 0; j < i; ++j)
             {
                 const auto& a = table(i, i);
                 const auto& b = table(j, j);
-                if (a.cut_lj && b.cut_lj)
+                if ((a.cut_lj != 0.0) && (b.cut_lj != 0.0))
                     table.set_coeff({i, j, std::sqrt(a.epsilon * b.epsilon), std::sqrt(a.sigma * b.sigma)});
             }
+        }
         for (const auto& r : rows)
+        {
             if (r.type_i != r.type_j)
                 table.set_coeff(r);
+        }
         table.build(0, false);
     }
     return cross;
@@ -100,12 +106,15 @@ __host__ __device__
 #endif
     inline LJScreened lj_screened(double r2, double alpha, double scale, const Coeff& c)
 {
-    const double inv = 1 / r2, r6 = inv * inv * inv, x = alpha * alpha * r2;
+    const double inv = 1 / r2;
+    const double r6 = inv * inv * inv;
+    const double x = alpha * alpha * r2;
     const double e = ::exp(-x);
     // Subtract the unscaled bare attraction already present in the mesh.
     const double d2 = e * (1 + x * (1 + .5 * x)) - (1 - scale);
     const double d3 = d2 + e * x * x * x / 6;
-    const double rep = scale * c.lj3 * r6 * r6, att = c.lj4 * r6;
+    const double rep = scale * c.lj3 * r6 * r6;
+    const double att = c.lj4 * r6;
     return {(12 * rep - 6 * att * d3) * inv, rep - att * d2};
 }
 
@@ -140,8 +149,10 @@ struct LJChannels
         const int nt = table.n_types();
         std::vector<int> types;
         for (int t = 0; t < nt; ++t)
+        {
             if (counts[t])
                 types.push_back(t);
+        }
         coupling.clear();
         const bool geometric = !cross && mix == longrange::LJMix::geometric;
         const bool binomial = !cross && !geometric && types.size() >= 7;
@@ -149,7 +160,8 @@ struct LJChannels
         channels = n;
         weights.resize(static_cast<std::size_t>(nt) * n);
 
-        double S = 0, T = 0;
+        double S = 0;
+        double T = 0;
         for (int t : types)
         {
             const auto& diag = table(t, t);
@@ -157,16 +169,20 @@ struct LJChannels
             for (int u : types)
                 T += counts[t] * table(t, u).lj4 * counts[u];
             for (int a = 0; a < n; ++a)
+            {
                 weights[static_cast<std::size_t>(t) * n + a] = geometric  ? std::sqrt(diag.lj4)
                                                                : binomial ? lj_binomial_weight(diag, a)
                                                                           : static_cast<double>(t == types[a]);
+            }
         }
         if (!geometric && !binomial)
         {
             coupling.resize(static_cast<std::size_t>(n) * n);
             for (int a = 0; a < n; ++a)
+            {
                 for (int b = 0; b < n; ++b)
                     coupling[static_cast<std::size_t>(a) * n + b] = table(types[a], types[b]).lj4;
+            }
         }
         self = lj_self(alpha, S);
         zero = lj_zero_prefactor(alpha) * T;
@@ -182,7 +198,10 @@ __host__ __device__
     inline PppmHalfMode lj_half_mode(const int m[3], const int mesh[3], const double lengths[3], double alpha,
                                      int order, const double* gf)
 {
-    double k[3], s[3], sq = 0, window = 1;
+    double k[3];
+    double s[3];
+    double sq = 0;
+    double window = 1;
     bool ny[3];
     for (int d = 0; d < 3; ++d)
     {
@@ -198,7 +217,8 @@ __host__ __device__
     PppmHalfMode mode;
     if (sq == 0)
         return mode;
-    const double b = ::sqrt(sq) / (2 * alpha), e = ::exp(-b * b);
+    const double b = ::sqrt(sq) / (2 * alpha);
+    const double e = ::exp(-b * b);
     const double nom = 2 * b * b * (b * ::sqrt(units::pi) * ::erfc(b) - e);
     const double H = nom + e;
     const double D = pppm_gf_denom_scalar(gf, order, s[0], s[1], s[2]);
@@ -211,8 +231,10 @@ __host__ __device__
     }
     int c = 3;
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = i + 1; j < 3; ++j)
             mode.virial[c++] = ny[i] == ny[j] ? mode.green * v * k[i] * k[j] : 0;
+    }
     return mode;
 }
 } // namespace internal

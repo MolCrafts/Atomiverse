@@ -75,11 +75,15 @@ struct RTImpulse
     {
         if (!(dt > 0) || steps <= 0 || steps > std::numeric_limits<BigInt>::max() - 2 || !std::isfinite(dt * steps) ||
             stride <= 0)
+        {
             throw std::invalid_argument("RTTDHF requires finite positive time, "
                                         "step count and snapshot stride");
+        }
         for (double value : kick)
+        {
             if (!std::isfinite(value))
                 throw std::invalid_argument("RTTDHF requires a finite impulse");
+        }
     }
 };
 } // namespace internal

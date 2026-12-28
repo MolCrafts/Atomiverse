@@ -62,7 +62,9 @@ cpu::Frame scrambled_box(int side, double spacing)
     cpu::Frame f(n);
     int row = 0;
     for (int k = 0; k < side; ++k)
+    {
         for (int j = 0; j < side; ++j)
+        {
             for (int i = 0; i < side; ++i)
             {
                 // Interleave the two halves of the z stack.
@@ -75,6 +77,8 @@ cpu::Frame scrambled_box(int side, double spacing)
                 f.span(kAtom_tag)[row] = row + 1;
                 ++row;
             }
+        }
+    }
     f.box = cpu::Box::cubic(side * spacing);
     f.rebuild_tag_index(0, n);
     return f;

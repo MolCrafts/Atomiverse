@@ -94,6 +94,7 @@ TEST(PeriodicD2, PeriodicD2ForcesAreNegativeEnergyGradient)
     constexpr double step = 1e-4; // Å
     const auto columns = std::array{kAtom_x, kAtom_y, kAtom_z};
     for (int atom = 0; atom < 3; ++atom)
+    {
         for (int axis = 0; axis < 3; ++axis)
         {
             auto& r = frame.span(columns[axis])[atom];
@@ -105,6 +106,7 @@ TEST(PeriodicD2, PeriodicD2ForcesAreNegativeEnergyGradient)
             const double gradient = (upper - lower) / (2 * step * units::kAngstromInBohr);
             EXPECT_NEAR(term.forces_ha_bohr[atom][axis], -gradient, 1e-9);
         }
+    }
 }
 
 TEST(PeriodicD2, PeriodicD2VirialIsStrainDerivative)
@@ -139,13 +141,17 @@ TEST(PeriodicD2, PeriodicD2SumsSelfImagesOnceAndIsTranslationInvariant)
     double expected = 0;
     const double a = 3 * units::kAngstromInBohr;
     for (int x = -6; x <= 6; ++x)
+    {
         for (int y = -6; y <= 6; ++y)
+        {
             for (int z = -6; z <= 6; ++z)
             {
                 const double squared = a * a * (x * x + y * y + z * z);
                 if (squared > 0 && squared <= kModel.cutoff_bohr * kModel.cutoff_bohr)
                     expected += 0.5 * ATV::pw::internal::d2::pair(pair, squared).energy;
             }
+        }
+    }
     EXPECT_NEAR(lone.energy_ha, expected, 1e-14);
     EXPECT_EQ(lone.forces_ha_bohr[0], (std::array<double, 3>{}));
     frame.span(kAtom_x)[0] += 3;

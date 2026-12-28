@@ -67,7 +67,8 @@ TEST(PeriodicHf, ExchangeLatticeIsConvergedBeforeExtraImageShell)
     internal::LatticeSpec s3 = s2;
     s3.m[0] = s3.m[1] = s3.m[2] = 3;
 
-    RealMatrix K2, K3;
+    RealMatrix K2;
+    RealMatrix K3;
     // erfc(ωr)/r decays; bare 1/r does not (needs Ewald).
     constexpr double kOmega = 1.0;
     internal::exchange_lattice(blocks, P, s2, K2, kOmega);
@@ -75,8 +76,10 @@ TEST(PeriodicHf, ExchangeLatticeIsConvergedBeforeExtraImageShell)
 
     double worst = 0.0;
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
             worst = std::max(worst, std::abs(K2(i, j) - K3(i, j)));
+    }
     EXPECT_LT(worst, 1e-8) << "K2(0,0)=" << K2(0, 0) << " K3(0,0)=" << K3(0, 0) << " K2(0,1)=" << K2(0, 1)
                            << " K3(0,1)=" << K3(0, 1);
 }

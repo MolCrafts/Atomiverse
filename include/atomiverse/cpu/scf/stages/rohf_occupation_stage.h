@@ -62,7 +62,9 @@ class RohfOccupationStage final : public Component
         }
         // Resolve equal scores by effective energy order, then preserve that
         // order within each space.
-        auto begin = indices_.begin(), open_end = begin + (alpha_ - beta_), end = begin + count;
+        auto begin = indices_.begin();
+        auto open_end = begin + (alpha_ - beta_);
+        auto end = begin + count;
         std::iota(begin, end, 0);
         std::nth_element(begin, open_end, end,
                          [&](int i, int j) { return scores_[i] == scores_[j] ? i < j : scores_[i] < scores_[j]; });

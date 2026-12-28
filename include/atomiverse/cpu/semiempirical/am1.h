@@ -55,7 +55,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     /// overlaps.
     explicit AM1(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
                  double energy_tol = 1.0e-10, bool sto6g = false);
-    ~AM1();
+    ~AM1() override;
     AM1(AM1&& /*other*/);
     AM1& operator=(AM1&&) = delete;
     /// @brief Copy parameters only (does not copy SCF engine state).

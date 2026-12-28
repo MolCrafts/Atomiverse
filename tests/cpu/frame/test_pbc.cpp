@@ -42,8 +42,10 @@ TEST(Pbc, WrapOwnedCountsOrthorhombicImages)
     f.span(kAtom_image)(2, 0) = 4; // untouched row
     double before[3][3];
     for (int i = 0; i < 3; ++i)
+    {
         for (int a = 0; a < 3; ++a)
             before[i][a] = unwrapped(f, i, a);
+    }
     cpu::md::wrap_owned(f, 3);
 
     EXPECT_NEAR(f.span(kAtom_x)[0], 0.5, 1e-12);
@@ -53,8 +55,10 @@ TEST(Pbc, WrapOwnedCountsOrthorhombicImages)
     EXPECT_EQ(f.span(kAtom_image)(1, 1), 2);
     EXPECT_EQ(f.span(kAtom_image)(2, 0), 4);
     for (int i = 0; i < 3; ++i)
+    {
         for (int a = 0; a < 3; ++a)
             EXPECT_NEAR(unwrapped(f, i, a), before[i][a], 1e-12) << "row " << i << " axis " << a;
+    }
 }
 
 TEST(Pbc, WrapOwnedKeepsTriclinicUnwrappedPosition)
@@ -74,8 +78,10 @@ TEST(Pbc, WrapOwnedKeepsTriclinicUnwrappedPosition)
     f.span(kAtom_z)[1] = -0.5;
     double before[2][3];
     for (int i = 0; i < 2; ++i)
+    {
         for (int a = 0; a < 3; ++a)
             before[i][a] = unwrapped(f, i, a);
+    }
     cpu::md::wrap_owned(f, 2);
     EXPECT_EQ(f.span(kAtom_image)(0, 1), 1);
     EXPECT_EQ(f.span(kAtom_image)(1, 2), -1);

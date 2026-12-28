@@ -18,7 +18,8 @@ cpu::Frame lj_frame(int side)
     f.box = cpu::Box::cubic(side * kFccA);
     for (int i = 0; i < n; ++i)
     {
-        const int cell = i / 4, b = i % 4;
+        const int cell = i / 4;
+        const int b = i % 4;
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_type)[i] = 1;
         f.span(kAtom_mass)[i] = 1.0;
@@ -41,6 +42,7 @@ BigInt measure_cell(atv_perf::Session& s, RunCell run)
         run(frame);
     });
     std::vector<cpu::Frame> frames;
+    frames.reserve(s.repeats());
     for (int k = 0; k < s.repeats(); ++k)
         frames.push_back(lj_frame(side));
     std::size_t next = 0;

@@ -18,6 +18,7 @@
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace ATV::cpu::scf
@@ -72,15 +73,13 @@ namespace detail
         return static_cast<double>(n[i]) * (n[i] - 1) * pow_int(d[0], nn[0]) * pow_int(d[1], nn[1]) *
                pow_int(d[2], nn[2]);
     }
-    else
-    {
-        if (n[i] == 0 || n[j] == 0)
-            return 0.0;
-        int nn[3] = {nx, ny, nz};
-        nn[i] -= 1;
-        nn[j] -= 1;
-        return static_cast<double>(n[i]) * n[j] * pow_int(d[0], nn[0]) * pow_int(d[1], nn[1]) * pow_int(d[2], nn[2]);
-    }
+
+    if (n[i] == 0 || n[j] == 0)
+        return 0.0;
+    int nn[3] = {nx, ny, nz};
+    nn[i] -= 1;
+    nn[j] -= 1;
+    return static_cast<double>(n[i]) * n[j] * pow_int(d[0], nn[0]) * pow_int(d[1], nn[1]) * pow_int(d[2], nn[2]);
 }
 
 /// @brief Decode sh.cart -> (nx, ny, nz) via the canonical order of `cart.h`.
@@ -109,8 +108,9 @@ inline double eval_basis(const native::Shell& sh, double rx, double ry, double r
     double r2 = dx * dx + dy * dy + dz * dz;
     double min_alpha = 1e30;
     for (int k = 0; k < sh.n_prim; ++k)
-        if (sh.alpha[k] < min_alpha)
-            min_alpha = sh.alpha[k];
+    {
+        min_alpha = std::min(sh.alpha[k], min_alpha);
+    }
     if (min_alpha * r2 > 36.0)
         return 0.0;
     double radial = 0;
@@ -138,12 +138,16 @@ inline void eval_basis_grad(const native::Shell& sh, double rx, double ry, doubl
     gx = gy = gz = 0;
     double min_alpha = 1e30;
     for (int k = 0; k < sh.n_prim; ++k)
-        if (sh.alpha[k] < min_alpha)
-            min_alpha = sh.alpha[k];
+    {
+        min_alpha = std::min(sh.alpha[k], min_alpha);
+    }
     if (min_alpha * r2 > 36.0)
         return;
     // Radial f and df/dr_i.
-    double f = 0, dfx = 0, dfy = 0, dfz = 0;
+    double f = 0;
+    double dfx = 0;
+    double dfy = 0;
+    double dfz = 0;
     for (int k = 0; k < sh.n_prim; ++k)
     {
         double e = sh.coeff[k] * std::exp(-sh.alpha[k] * r2);
@@ -184,8 +188,9 @@ inline void eval_basis_all(const native::Shell& sh, double rx, double ry, double
     hxx = hxy = hxz = hyy = hyz = hzz = 0;
     double min_alpha = 1e30;
     for (int k = 0; k < sh.n_prim; ++k)
-        if (sh.alpha[k] < min_alpha)
-            min_alpha = sh.alpha[k];
+    {
+        min_alpha = std::min(sh.alpha[k], min_alpha);
+    }
     if (min_alpha * r2 > 36.0)
         return;
     // Radial part and derivatives.
@@ -261,11 +266,15 @@ inline void eval_basis_val_grad(const native::Shell& sh, double rx, double ry, d
     val = gx = gy = gz = 0;
     double min_alpha = 1e30;
     for (int k = 0; k < sh.n_prim; ++k)
-        if (sh.alpha[k] < min_alpha)
-            min_alpha = sh.alpha[k];
+    {
+        min_alpha = std::min(sh.alpha[k], min_alpha);
+    }
     if (min_alpha * r2 > 36.0)
         return;
-    double f = 0, dfx = 0, dfy = 0, dfz = 0;
+    double f = 0;
+    double dfx = 0;
+    double dfy = 0;
+    double dfz = 0;
     for (int k = 0; k < sh.n_prim; ++k)
     {
         double a = sh.alpha[k];

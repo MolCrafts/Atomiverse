@@ -49,7 +49,8 @@ std::vector<Cplx> make_orbitals(const UniformGrid& g, int ik)
         {
             double r[3];
             g.point(i, r);
-            double d2 = 0.0, phase = 0.0;
+            double d2 = 0.0;
+            double phase = 0.0;
             for (int a = 0; a < 3; ++a)
             {
                 d2 += (r[a] - c[a]) * (r[a] - c[a]);
@@ -118,8 +119,14 @@ void expect_same(const std::vector<std::vector<double>>& a, const std::vector<st
 TEST(Mp2Kernels, SpectralG0w0RhfKpointsIsInvariantUnderOrbitalPhases)
 {
     Fixture f;
-    std::vector<std::vector<double>> qp0, sx0, vx0, qp1, sx1, vx1;
-    bool ok0 = false, ok1 = false;
+    std::vector<std::vector<double>> qp0;
+    std::vector<std::vector<double>> sx0;
+    std::vector<std::vector<double>> vx0;
+    std::vector<std::vector<double>> qp1;
+    std::vector<std::vector<double>> sx1;
+    std::vector<std::vector<double>> vx1;
+    bool ok0 = false;
+    bool ok1 = false;
     ATV::cpu::gpw::internal::spectral_g0w0_rhf_kpoints(f.grid, f.psi, f.eps, f.k_frac, f.k_w, kNocc, kNvirt, f.vxc, qp0,
                                                        sx0, vx0, ok0);
     f.rephase_all();
@@ -131,16 +138,24 @@ TEST(Mp2Kernels, SpectralG0w0RhfKpointsIsInvariantUnderOrbitalPhases)
     expect_same(qp0, qp1, "qp");
     // Exchange with a positive Coulomb form never raises an orbital.
     for (const auto& sk : sx0)
+    {
         for (const double s : sk)
             EXPECT_LE(s, 0.0);
+    }
 }
 
 TEST(Mp2Kernels, SpectralG0w0UhfKpointsIsInvariantUnderOrbitalPhases)
 {
     Fixture f;
     std::vector<std::vector<Cplx>> psi_b = f.psi;
-    std::vector<std::vector<double>> qp0, sx0, vx0, qp1, sx1, vx1;
-    bool ok0 = false, ok1 = false;
+    std::vector<std::vector<double>> qp0;
+    std::vector<std::vector<double>> sx0;
+    std::vector<std::vector<double>> vx0;
+    std::vector<std::vector<double>> qp1;
+    std::vector<std::vector<double>> sx1;
+    std::vector<std::vector<double>> vx1;
+    bool ok0 = false;
+    bool ok1 = false;
     ATV::cpu::gpw::internal::spectral_g0w0_uhf_kpoints(f.grid, f.psi, psi_b, f.eps, f.eps, f.k_frac, f.k_w, kNocc,
                                                        kNvirt, kNocc, kNvirt, f.vxc, qp0, sx0, vx0, ok0);
     f.rephase_all();
@@ -158,8 +173,14 @@ TEST(Mp2Kernels, SpectralG0w0UhfKpointsIsInvariantUnderOrbitalPhases)
 TEST(Mp2Kernels, SpectralG0w0UhfKpointsEqualsRhfForEqualSpins)
 {
     Fixture f;
-    std::vector<std::vector<double>> qpr, sxr, vxr, qpu, sxu, vxu;
-    bool okr = false, oku = false;
+    std::vector<std::vector<double>> qpr;
+    std::vector<std::vector<double>> sxr;
+    std::vector<std::vector<double>> vxr;
+    std::vector<std::vector<double>> qpu;
+    std::vector<std::vector<double>> sxu;
+    std::vector<std::vector<double>> vxu;
+    bool okr = false;
+    bool oku = false;
     ATV::cpu::gpw::internal::spectral_g0w0_rhf_kpoints(f.grid, f.psi, f.eps, f.k_frac, f.k_w, kNocc, kNvirt, f.vxc, qpr,
                                                        sxr, vxr, okr);
     std::vector<std::vector<Cplx>> psi_b = f.psi;
@@ -175,7 +196,8 @@ TEST(Mp2Kernels, SpectralG0w0UhfKpointsEqualsRhfForEqualSpins)
 TEST(Mp2Kernels, DirectRpaRhfEnergyMatchesPlasmonRoots)
 {
     using ATV::cpu::gpw::internal::direct_rpa_rhf_energy;
-    double energy, trace;
+    double energy;
+    double trace;
     std::vector<double> roots;
     direct_rpa_rhf_energy({0.75}, {-0.5}, {0.5}, energy, trace, roots);
     ASSERT_EQ(roots.size(), 1u);
@@ -197,7 +219,8 @@ TEST(Mp2Kernels, MoEriOvovRiMatchesPoissonAcrossPanels)
     using namespace ATV::cpu::gpw::internal;
     const double cell[3] = {5, 5, 5};
     const auto grid = make_uniform_grid(cell, 12.);
-    std::vector<double> occ(grid.npts(), 0.1), virt(35 * grid.npts());
+    std::vector<double> occ(grid.npts(), 0.1);
+    std::vector<double> virt(35 * grid.npts());
     for (std::size_t i = 0; i < virt.size(); ++i)
         virt[i] = 0.1 * std::sin(i * 0.123);
     auto ri = mo_eri_ovov_ri(grid, occ, 1, virt, 35);

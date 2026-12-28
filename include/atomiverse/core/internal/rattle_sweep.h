@@ -44,16 +44,20 @@ ATV_RATTLE_HD inline double rattle_sweep(int begin, int end, bool coupled, doubl
     constexpr double failure = std::numeric_limits<double>::infinity();
     if (coupled && end - begin == 2)
     {
-        const int p = begin, q = p + 1;
-        const auto a = equation(p), b = equation(q);
+        const int p = begin;
+        const int q = p + 1;
+        const auto a = equation(p);
+        const auto b = equation(q);
         if (!std::isfinite(a.error) || !std::isfinite(b.error))
             return failure;
         const double worst = a.error > b.error ? a.error : b.error;
         if (worst <= tol)
             return worst;
         const double shared = shared_mass(p, q);
-        const double aa = shared_mass(p, p) * a.coefficient(a), bb = shared_mass(q, q) * b.coefficient(b);
-        const double ab = shared * a.coefficient(b), ba = shared * b.coefficient(a);
+        const double aa = shared_mass(p, p) * a.coefficient(a);
+        const double bb = shared_mass(q, q) * b.coefficient(b);
+        const double ab = shared * a.coefficient(b);
+        const double ba = shared * b.coefficient(a);
         const double det = aa * bb - ab * ba;
         if (fabs(det) > 1e-12 * (fabs(aa * bb) + fabs(ab * ba)))
         {
@@ -64,8 +68,12 @@ ATV_RATTLE_HD inline double rattle_sweep(int begin, int end, bool coupled, doubl
     }
     if (coupled && end - begin == 3)
     {
-        const int p = begin, q = p + 1, t = p + 2;
-        const auto a = equation(p), b = equation(q), c = equation(t);
+        const int p = begin;
+        const int q = p + 1;
+        const int t = p + 2;
+        const auto a = equation(p);
+        const auto b = equation(q);
+        const auto c = equation(t);
         if (!std::isfinite(a.error) || !std::isfinite(b.error) || !std::isfinite(c.error))
             return failure;
         const double ab_error = a.error > b.error ? a.error : b.error;
@@ -73,12 +81,18 @@ ATV_RATTLE_HD inline double rattle_sweep(int begin, int end, bool coupled, doubl
         if (worst <= tol)
             return worst;
 
-        const double pq = shared_mass(p, q), pt = shared_mass(p, t), qt = shared_mass(q, t);
-        const double aa = shared_mass(p, p) * a.coefficient(a), bb = shared_mass(q, q) * b.coefficient(b),
-                     cc = shared_mass(t, t) * c.coefficient(c);
-        const double ab = pq * a.coefficient(b), ba = pq * b.coefficient(a);
-        const double ac = pt * a.coefficient(c), ca = pt * c.coefficient(a);
-        const double bc = qt * b.coefficient(c), cb = qt * c.coefficient(b);
+        const double pq = shared_mass(p, q);
+        const double pt = shared_mass(p, t);
+        const double qt = shared_mass(q, t);
+        const double aa = shared_mass(p, p) * a.coefficient(a);
+        const double bb = shared_mass(q, q) * b.coefficient(b);
+        const double cc = shared_mass(t, t) * c.coefficient(c);
+        const double ab = pq * a.coefficient(b);
+        const double ba = pq * b.coefficient(a);
+        const double ac = pt * a.coefficient(c);
+        const double ca = pt * c.coefficient(a);
+        const double bc = qt * b.coefficient(c);
+        const double cb = qt * c.coefficient(b);
 
         // Expand along the first row. Scale the singularity check by
         // all six determinant terms so cancellation inside a minor counts.

@@ -82,7 +82,10 @@ TEST(PairGaussianCoul, LaunchAcceptsHalfRowPointingToLowerLocalIndex)
 
 TEST(PairGaussianCoul, LaunchMatchesAnalyticGaussianDimer)
 {
-    const double r = 3.0, eta = 1.0, q0 = 1.0, q1 = 1.0;
+    const double r = 3.0;
+    const double eta = 1.0;
+    const double q0 = 1.0;
+    const double q1 = 1.0;
     const double K = ATV::units::UnitSystem::lj().coulomb_constant();
     const double G = cpu::GaussianChargeKernel::greens(r, eta, eta);
     const double dG = cpu::GaussianChargeKernel::dgreens_dr(r, eta, eta);
@@ -111,7 +114,9 @@ TEST(PairGaussianCoul, LaunchMatchesAnalyticGaussianDimer)
 
 TEST(PairGaussianCoul, LaunchRecoversCoulombForPointCharges)
 {
-    const double r = 4.0, q0 = 0.5, q1 = -1.0;
+    const double r = 4.0;
+    const double q0 = 0.5;
+    const double q1 = -1.0;
     const double K = ATV::units::UnitSystem::lj().coulomb_constant();
     const double U = K * q0 * q1 / r;
     const double F0x = K * q0 * q1 * (-1.0 / (r * r)); // dG/dr = -1/r²
@@ -134,7 +139,10 @@ TEST(PairGaussianCoul, LaunchRecoversCoulombForPointCharges)
 
 TEST(PairGaussianCoul, LaunchMatchesGaussianPointCrossEnergy)
 {
-    const double r = 5.0, eta = 1.0, qg = 0.3, qp = 1.0;
+    const double r = 5.0;
+    const double eta = 1.0;
+    const double qg = 0.3;
+    const double qp = 1.0;
     const double K = ATV::units::UnitSystem::lj().coulomb_constant();
     const double G = cpu::GaussianChargeKernel::greens(r, eta, 0.0);
     const double U = K * qg * qp * G + cpu::GaussianChargeKernel::self_energy(K, qg, eta);
@@ -173,7 +181,9 @@ TEST(PairGaussianCoul, LaunchThrowsOnTypeOutsideWidthTable)
 /// type index.
 TEST(PairGaussianCoul, LaunchTreatsEmptyWidthTableAsPointCharges)
 {
-    const double r = 4.0, q0 = 0.5, q1 = -1.0;
+    const double r = 4.0;
+    const double q0 = 0.5;
+    const double q1 = -1.0;
     const double U = ATV::units::UnitSystem::lj().coulomb_constant() * q0 * q1 / r;
     auto f = dimer(r, q0, q1, /*t0=*/7, /*t1=*/9);
     f.meta.get(kEnergy) = 0;

@@ -34,7 +34,7 @@ UniformGrid tiny_grid()
 TEST(KsGridBuild, KsGridBuildRksProducesVeffOnUniformDensity)
 {
     const UniformGrid grid = tiny_grid();
-    const std::size_t n = static_cast<std::size_t>(grid.npts());
+    const auto n = static_cast<std::size_t>(grid.npts());
     std::vector<double> rho(n, 0.02);
     std::vector<double> n_ion(n, 0.02); // neutral
     std::vector<double> v_loc;
@@ -55,7 +55,7 @@ TEST(KsGridBuild, KsGridBuildRksProducesVeffOnUniformDensity)
 TEST(KsGridBuild, KsGridBuildUksReturnsSpinVeffOfGridLength)
 {
     const UniformGrid grid = tiny_grid();
-    const std::size_t n = static_cast<std::size_t>(grid.npts());
+    const auto n = static_cast<std::size_t>(grid.npts());
     std::vector<double> rho_a(n, 0.012);
     std::vector<double> rho_b(n, 0.008);
     std::vector<double> n_ion(n, 0.02);
@@ -83,7 +83,10 @@ TEST(KsGridBuild, KsGridBuildUksLocalEnergyHasFixedReductionOrder)
         grid.L[d] = 8;
     }
     const auto n = static_cast<std::size_t>(grid.npts());
-    std::vector<double> ra(n), rb(n), ion(n), vloc(n);
+    std::vector<double> ra(n);
+    std::vector<double> rb(n);
+    std::vector<double> ion(n);
+    std::vector<double> vloc(n);
     long double expected = 0;
     for (std::size_t g = 0; g < n; ++g)
     {

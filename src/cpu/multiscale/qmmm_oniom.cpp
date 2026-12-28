@@ -27,8 +27,10 @@ bool QmmmOniom::Middle::same_method() const
             i->aux_basis != s->aux_basis || i->coulomb != s->coulomb || i->periodic || s->periodic ||
             !s->ghost_atoms.empty() || !i->ghost_atoms.empty() || i->external_field != s->external_field ||
             i->mom != s->mom)
+        {
             throw std::invalid_argument("ONIOM requires matching molecular "
                                         "middle Hamiltonians without ghosts");
+        }
         // Only plain, history-independent RHF has a known cancellation rule.
         const auto settings = [](const scf::RHF& r) {
             return std::tie(r.charge, r.lindep_threshold, r.cfmm_order, r.cfmm_threshold, r.tol, r.conv_tol_grad,
@@ -63,8 +65,10 @@ void QmmmOniom::build(const BuildContext& ctx)
         for (std::size_t i = 0; i < ctx.frame.nlocal(); ++i)
         {
             if ((s[i] != 0 && s[i] != 1) || (region[i] != 0 && region[i] != 1) || s[i] > region[i])
+            {
                 throw std::invalid_argument("Use binary masks with atoms.qm "
                                             "nested in atoms.qm_intermediate");
+            }
             any |= s[i] == 1;
             m.cancel &= s[i] == region[i];
         }

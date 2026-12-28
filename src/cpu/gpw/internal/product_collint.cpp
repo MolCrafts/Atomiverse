@@ -108,7 +108,8 @@ inline int expand_axis(int la, int lb, double pc, double ra, double rb, double a
         alpha[i] = 0.0;
     const double da = pc - ra;
     const double db = pc - rb;
-    double da_pow[kMaxL + 1], db_pow[kMaxL + 1];
+    double da_pow[kMaxL + 1];
+    double db_pow[kMaxL + 1];
     da_pow[0] = 1.0;
     for (int i = 1; i <= la; ++i)
         da_pow[i] = da_pow[i - 1] * da;
@@ -116,8 +117,10 @@ inline int expand_axis(int la, int lb, double pc, double ra, double rb, double a
     for (int i = 1; i <= lb; ++i)
         db_pow[i] = db_pow[i - 1] * db;
     for (int k = 0; k <= la; ++k)
+    {
         for (int m = 0; m <= lb; ++m)
             alpha[k + m] += static_cast<double>(binom(la, k) * binom(lb, m)) * da_pow[la - k] * db_pow[lb - m];
+    }
     return lp;
 }
 
@@ -174,7 +177,9 @@ SphereCache& sphere_cache()
 
 int single_sphere_bounds(double disr_radius, double di, double dj, double dk, int* bounds)
 {
-    const double di_inv = 1.0 / di, dj_inv = 1.0 / dj, dk_inv = 1.0 / dk;
+    const double di_inv = 1.0 / di;
+    const double dj_inv = 1.0 / dj;
+    const double dk_inv = 1.0 / dk;
     int ibound = 0;
     const int kgmin = static_cast<int>(std::ceil(-1e-8 - disr_radius * dk_inv));
     if (bounds)
@@ -254,7 +259,7 @@ const int* sphere_bounds_lookup(double radius, double di, double dj, double dk, 
     }
 
     SphereCache& cache = sphere_cache();
-    std::lock_guard<std::mutex> lock(cache.mu);
+    std::scoped_lock lock(cache.mu);
     SphereEntry* ent = nullptr;
     if (cache.prev >= 0 && cache.prev < static_cast<int>(cache.entries.size()))
     {
@@ -300,11 +305,14 @@ const int* sphere_bounds_lookup(double radius, double di, double dj, double dk, 
         const int off = ent->offsets[static_cast<std::size_t>(r - 1)];
         int n = 0;
         if (r < ent->max_imr)
+        {
             n = ent->offsets[static_cast<std::size_t>(r)] - off;
+        }
         else
+        {
             n = static_cast<int>(ent->storage.size()) - off;
-        if (n < 1)
-            n = 1;
+        }
+        n = std::max(n, 1);
         slot.resize(static_cast<std::size_t>(n));
         std::memcpy(slot.data(), ent->storage.data() + off, static_cast<std::size_t>(n) * sizeof(int));
     }
@@ -324,16 +332,20 @@ void group_angular_max(const GridProduct* prods, int n, int& lpx, int& lpy, int&
     }
 }
 
-void add_product_to_cxyz(const GridProduct& prod, double weight, int lpx, int lpy, int lpz, double* cxyz)
+void add_product_to_cxyz(const GridProduct& prod, double weight, int lpy, int lpz, double* cxyz)
 {
     if (weight == 0.0)
         return;
-    double ax[kMaxL + 1], ay[kMaxL + 1], az[kMaxL + 1];
+    double ax[kMaxL + 1];
+    double ay[kMaxL + 1];
+    double az[kMaxL + 1];
     const int lpx_p = expand_axis(prod.la[0], prod.lb[0], prod.pc[0], prod.ra[0], prod.rb[0], ax);
     const int lpy_p = expand_axis(prod.la[1], prod.lb[1], prod.pc[1], prod.ra[1], prod.rb[1], ay);
     const int lpz_p = expand_axis(prod.la[2], prod.lb[2], prod.pc[2], prod.ra[2], prod.rb[2], az);
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     for (int lx = 0; lx <= lpx_p; ++lx)
+    {
         for (int ly = 0; ly <= lpy_p; ++ly)
         {
             const double axy = weight * ax[lx] * ay[ly];
@@ -343,6 +355,7 @@ void add_product_to_cxyz(const GridProduct& prod, double weight, int lpx, int lp
             for (int lz = 0; lz <= lpz_p; ++lz)
                 row[lz] += axy * az[lz];
         }
+    }
 }
 
 /// Smallest group size for which building the shared-alpha cab table beats
@@ -359,10 +372,11 @@ void add_group_to_cxyz(const GridProduct* prods, const double* weights, int n, i
     if (n < kCabGroupMin)
     {
         for (int i = 0; i < n; ++i)
-            add_product_to_cxyz(prods[i], weights[i], lpx, lpy, lpz, cxyz);
+            add_product_to_cxyz(prods[i], weights[i], lpy, lpz, cxyz);
         return;
     }
-    int max_la[3] = {0, 0, 0}, max_lb[3] = {0, 0, 0};
+    int max_la[3] = {0, 0, 0};
+    int max_lb[3] = {0, 0, 0};
     for (int i = 0; i < n; ++i)
     {
         for (int d = 0; d < 3; ++d)
@@ -379,7 +393,7 @@ void add_group_to_cxyz(const GridProduct* prods, const double* weights, int n, i
     if (mla > kMaxL || mlb > kMaxL || mlp > kMaxL)
     {
         for (int i = 0; i < n; ++i)
-            add_product_to_cxyz(prods[i], weights[i], lpx, lpy, lpz, cxyz);
+            add_product_to_cxyz(prods[i], weights[i], lpy, lpz, cxyz);
         return;
     }
     thread_local std::vector<double> alpha_buf;
@@ -388,9 +402,13 @@ void add_group_to_cxyz(const GridProduct* prods, const double* weights, int n, i
     const int stride_lb = (mlb + 1) * stride_la;
     const int need = 3 * stride_lb;
     if (static_cast<int>(alpha_buf.size()) < need)
+    {
         alpha_buf.assign(static_cast<std::size_t>(need), 0.0);
+    }
     else
+    {
         std::memset(alpha_buf.data(), 0, static_cast<std::size_t>(need) * sizeof(double));
+    }
     const double* pc = prods[0].pc;
     const double* ra = prods[0].ra;
     const double* rb = prods[0].rb;
@@ -425,19 +443,26 @@ void add_group_to_cxyz(const GridProduct* prods, const double* weights, int n, i
     const double* ax = alpha_buf.data();
     const double* ay = alpha_buf.data() + stride_lb;
     const double* az = alpha_buf.data() + 2 * stride_lb;
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     for (int i = 0; i < n; ++i)
     {
         const double w = weights[i];
         if (w == 0.0)
             continue;
         const auto& p = prods[i];
-        const int lax = p.la[0], lay = p.la[1], laz = p.la[2];
-        const int lbx = p.lb[0], lby = p.lb[1], lbz = p.lb[2];
+        const int lax = p.la[0];
+        const int lay = p.la[1];
+        const int laz = p.la[2];
+        const int lbx = p.lb[0];
+        const int lby = p.lb[1];
+        const int lbz = p.lb[2];
         const double* ax_row = ax + (lbx * (mla + 1) + lax) * stride_ls;
         const double* ay_row = ay + (lby * (mla + 1) + lay) * stride_ls;
         const double* az_row = az + (lbz * (mla + 1) + laz) * stride_ls;
-        const int lpx_p = lax + lbx, lpy_p = lay + lby, lpz_p = laz + lbz;
+        const int lpx_p = lax + lbx;
+        const int lpy_p = lay + lby;
+        const int lpz_p = laz + lbz;
         for (int lx = 0; lx <= lpx_p; ++lx)
         {
             if (ax_row[lx] == 0.0)
@@ -455,15 +480,19 @@ void add_group_to_cxyz(const GridProduct* prods, const double* weights, int n, i
     }
 }
 
-double contract_product_from_I(const GridProduct& prod, int lpx, int lpy, int lpz, const double* I)
+double contract_product_from_I(const GridProduct& prod, int lpy, int lpz, const double* I)
 {
-    double ax[kMaxL + 1], ay[kMaxL + 1], az[kMaxL + 1];
+    double ax[kMaxL + 1];
+    double ay[kMaxL + 1];
+    double az[kMaxL + 1];
     const int lpx_p = expand_axis(prod.la[0], prod.lb[0], prod.pc[0], prod.ra[0], prod.rb[0], ax);
     const int lpy_p = expand_axis(prod.la[1], prod.lb[1], prod.pc[1], prod.ra[1], prod.rb[1], ay);
     const int lpz_p = expand_axis(prod.la[2], prod.lb[2], prod.pc[2], prod.ra[2], prod.rb[2], az);
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     double s = 0.0;
     for (int lx = 0; lx <= lpx_p; ++lx)
+    {
         for (int ly = 0; ly <= lpy_p; ++ly)
         {
             const double axy = ax[lx] * ay[ly];
@@ -473,6 +502,7 @@ double contract_product_from_I(const GridProduct& prod, int lpx, int lpy, int lp
             for (int lz = 0; lz <= lpz_p; ++lz)
                 s += row[lz] * axy * az[lz];
         }
+    }
     return s;
 }
 
@@ -486,10 +516,11 @@ void contract_group_from_I(const GridProduct* prods, int n, int lpx, int lpy, in
     if (n < kCabGroupMin)
     {
         for (int i = 0; i < n; ++i)
-            out_acc[i] = contract_product_from_I(prods[i], lpx, lpy, lpz, I);
+            out_acc[i] = contract_product_from_I(prods[i], lpy, lpz, I);
         return;
     }
-    int max_la[3] = {0, 0, 0}, max_lb[3] = {0, 0, 0};
+    int max_la[3] = {0, 0, 0};
+    int max_lb[3] = {0, 0, 0};
     for (int i = 0; i < n; ++i)
     {
         for (int d = 0; d < 3; ++d)
@@ -504,7 +535,7 @@ void contract_group_from_I(const GridProduct* prods, int n, int lpx, int lpy, in
     if (mla > kMaxL || mlb > kMaxL || mlp > kMaxL)
     {
         for (int i = 0; i < n; ++i)
-            out_acc[i] = contract_product_from_I(prods[i], lpx, lpy, lpz, I);
+            out_acc[i] = contract_product_from_I(prods[i], lpy, lpz, I);
         return;
     }
     thread_local std::vector<double> alpha_buf;
@@ -513,9 +544,13 @@ void contract_group_from_I(const GridProduct* prods, int n, int lpx, int lpy, in
     const int stride_lb = (mlb + 1) * stride_la;
     const int need = 3 * stride_lb;
     if (static_cast<int>(alpha_buf.size()) < need)
+    {
         alpha_buf.assign(static_cast<std::size_t>(need), 0.0);
+    }
     else
+    {
         std::memset(alpha_buf.data(), 0, static_cast<std::size_t>(need) * sizeof(double));
+    }
     const double* pc = prods[0].pc;
     const double* ra = prods[0].ra;
     const double* rb = prods[0].rb;
@@ -550,16 +585,23 @@ void contract_group_from_I(const GridProduct* prods, int n, int lpx, int lpy, in
     const double* ax = alpha_buf.data();
     const double* ay = alpha_buf.data() + stride_lb;
     const double* az = alpha_buf.data() + 2 * stride_lb;
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     for (int i = 0; i < n; ++i)
     {
         const auto& p = prods[i];
-        const int lax = p.la[0], lay = p.la[1], laz = p.la[2];
-        const int lbx = p.lb[0], lby = p.lb[1], lbz = p.lb[2];
+        const int lax = p.la[0];
+        const int lay = p.la[1];
+        const int laz = p.la[2];
+        const int lbx = p.lb[0];
+        const int lby = p.lb[1];
+        const int lbz = p.lb[2];
         const double* ax_row = ax + (lbx * (mla + 1) + lax) * stride_ls;
         const double* ay_row = ay + (lby * (mla + 1) + lay) * stride_ls;
         const double* az_row = az + (lbz * (mla + 1) + laz) * stride_ls;
-        const int lpx_p = lax + lbx, lpy_p = lay + lby, lpz_p = laz + lbz;
+        const int lpx_p = lax + lbx;
+        const int lpy_p = lay + lby;
+        const int lpz_p = laz + lbz;
         double s = 0.0;
         for (int lx = 0; lx <= lpx_p; ++lx)
         {
@@ -684,7 +726,10 @@ inline void collocate_cx_4wide_dyn_run(int& i, int istop, int lp_z, int cmax, in
         for (; i + 3 <= istop; i += 4)
         {
             const int ig = i + cube2grid;
-            batch4_t r0(0.0), r1(0.0), r2(0.0), r3(0.0);
+            batch4_t r0(0.0);
+            batch4_t r1(0.0);
+            batch4_t r2(0.0);
+            batch4_t r3(0.0);
             for (int lz = 0; lz <= lp_z; ++lz)
             {
                 const batch4_t p = batch4_t::load_unaligned(pol_i + lz * pol_len + (i + cmax));
@@ -730,7 +775,10 @@ inline void collocate_cx_to_grid_dyn(int lp_z, int lb, int ub, int cmax, int pol
         for (; i + Wd - 1 <= istop; i += Wd)
         {
             const int ig = i + cube2grid;
-            batch_t r0(0.0), r1(0.0), r2(0.0), r3(0.0);
+            batch_t r0(0.0);
+            batch_t r1(0.0);
+            batch_t r2(0.0);
+            batch_t r3(0.0);
             for (int lz = 0; lz <= lp_z; ++lz)
             {
                 const batch_t p = batch_t::load_unaligned(pol_i + lz * pol_len + (i + cmax));
@@ -749,7 +797,10 @@ inline void collocate_cx_to_grid_dyn(int lp_z, int lb, int ub, int cmax, int pol
         for (; i <= istop; ++i)
         {
             const int ig = i + cube2grid;
-            double reg0 = 0.0, reg1 = 0.0, reg2 = 0.0, reg3 = 0.0;
+            double reg0 = 0.0;
+            double reg1 = 0.0;
+            double reg2 = 0.0;
+            double reg3 = 0.0;
             for (int lz = 0; lz <= lp_z; ++lz)
             {
                 const double p = pol_i[lz * pol_len + (i + cmax)];
@@ -998,7 +1049,10 @@ inline void integrate_cx_4wide_dyn_run(int& i, int istop, int lp_z, int cmax, in
     {
         using batch4_t = xsimd::make_sized_batch_t<double, 4>;
         constexpr int kDynMax = 24;
-        batch4_t b0[kDynMax + 1], b1[kDynMax + 1], b2[kDynMax + 1], b3[kDynMax + 1];
+        batch4_t b0[kDynMax + 1];
+        batch4_t b1[kDynMax + 1];
+        batch4_t b2[kDynMax + 1];
+        batch4_t b3[kDynMax + 1];
         for (int lz = 0; lz <= lp_z; ++lz)
         {
             b0[lz] = batch4_t(0.0);
@@ -1090,7 +1144,10 @@ inline void integrate_cx_from_grid_dyn(int lp_z, int lb, int ub, int cmax, int p
         }
         if (lp_z <= kDynMax)
         {
-            batch_t a0[kDynMax + 1], a1[kDynMax + 1], a2[kDynMax + 1], a3[kDynMax + 1];
+            batch_t a0[kDynMax + 1];
+            batch_t a1[kDynMax + 1];
+            batch_t a2[kDynMax + 1];
+            batch_t a3[kDynMax + 1];
             for (int lz = 0; lz <= lp_z; ++lz)
             {
                 a0[lz] = batch_t(0.0);
@@ -1227,7 +1284,8 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
     double disr_radius = 0.0;
     const int* sphere = sphere_bounds_lookup(radius, di, dj, dk, &disr_radius);
 
-    int lb_cube[3], ub_cube[3];
+    int lb_cube[3];
+    int ub_cube[3];
     lb_cube[0] = static_cast<int>(std::ceil(-1e-8 - disr_radius / di));
     lb_cube[1] = static_cast<int>(std::ceil(-1e-8 - disr_radius / dj));
     lb_cube[2] = static_cast<int>(std::ceil(-1e-8 - disr_radius / dk));
@@ -1237,7 +1295,9 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
     if (cmax <= 0)
         return;
 
-    const int lp_x = lpx, lp_y = lpy, lp_z = lpz;
+    const int lp_x = lpx;
+    const int lp_y = lpy;
+    const int lp_z = lpz;
     const int pol_len = 2 * cmax + 1;
     const int pol_lp[3] = {lp_z, lp_y, lp_x};
     int pol_off[3];
@@ -1247,7 +1307,8 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
         pol_off[d] = po;
         po += (pol_lp[d] + 1) * pol_len;
     }
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     const int cxy_n = sy * sz * 2;
     const int cx_n = sz * 4;
     ensure_buf(static_cast<std::size_t>(po + cxy_n + cx_n));
@@ -1311,16 +1372,21 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
         for (int kg = 2 * cmax; kg >= 0; --kg)
         {
             if (kg == 2 * cmax || maps[d][kg] != maps[d][kg + 1] - 1)
+            {
                 secs[d][kg] = 0;
+            }
             else
+            {
                 secs[d][kg] = secs[d][kg + 1] + 1;
+            }
         }
     }
 
     const double* pol_i = pol_base + pol_off[0];
     const double* pol_j = pol_base + pol_off[1];
     const double* pol_k = pol_base + pol_off[2];
-    const long ny = grid.n[1], nz = grid.n[2];
+    const long ny = grid.n[1];
+    const long nz = grid.n[2];
     const int* sb = sphere;
     const int kstart = *sb++;
 
@@ -1372,7 +1438,10 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
                 // Each z coefficient is written once, in the same y order.
                 for (int lz = 0; lz <= lp_z; ++lz)
                 {
-                    double r0 = 0.0, r1 = 0.0, r2 = 0.0, r3 = 0.0;
+                    double r0 = 0.0;
+                    double r1 = 0.0;
+                    double r2 = 0.0;
+                    double r3 = 0.0;
                     const int ly_max = imin(lp_y, Lcap - lz);
                     for (int ly = 0; ly <= ly_max; ++ly)
                     {
@@ -1426,9 +1495,13 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
                         {
                             const double p = pol_i[lz * pol_len + i + cmax];
                             if constexpr (Collocate)
+                            {
                                 value += cx[4 * lz + lane] * p;
+                            }
                             else
+                            {
                                 cx[4 * lz + lane] += value * p;
+                            }
                         }
                     }
                 }
@@ -1436,14 +1509,18 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
             if constexpr (Collocate)
             {
                 if (!clipped)
+                {
                     dispatch_collocate_cx(lp_z, lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2,
                                           base3, grid_io);
+                }
             }
             else
             {
                 if (!clipped)
+                {
                     dispatch_integrate_cx(lp_z, lb, ub, cmax, pol_len, pol_i, cx, map0, sec0, base0, base1, base2,
                                           base3, grid_io);
+                }
                 // Reverse cxy ← cx: skip zero pol (collocate already does).
                 for (int ly = 0; ly <= lp_y; ++ly)
                 {
@@ -1508,9 +1585,13 @@ double gaussian_tail_radius(double c, double alpha, int l, double eps)
     {
         const double mid = (lo + hi) / 2;
         if (live(mid))
+        {
             lo = mid;
+        }
         else
+        {
             hi = mid;
+        }
     }
     return hi;
 }
@@ -1520,15 +1601,19 @@ double shell_product_radius(const GridProduct& p, int la, int lb, double eps)
     if (la + lb > kMaxL)
         throw std::invalid_argument("GPW product exceeds supported angular momentum");
     auto distance = [&](const double* r) { return std::hypot(p.pc[0] - r[0], p.pc[1] - r[1], p.pc[2] - r[2]); };
-    const double a = distance(p.ra), b = distance(p.rb);
-    double envelope[kMaxL + 1] = {}, coeff[kMaxL + 1];
+    const double a = distance(p.ra);
+    const double b = distance(p.rb);
+    double envelope[kMaxL + 1] = {};
+    double coeff[kMaxL + 1];
     for (int i = 0; i <= la; ++i)
+    {
         for (int j = 0; j <= lb; ++j)
         {
             expand_axis(i, j, 0, -a, -b, coeff);
             for (int l = 0; l <= i + j; ++l)
                 envelope[l] = std::max(envelope[l], coeff[l]);
         }
+    }
     double radius = 0;
     for (int l = 0; l <= la + lb; ++l)
         radius = std::max(radius, gaussian_tail_radius(p.k * envelope[l], p.p, l, eps));
@@ -1555,7 +1640,10 @@ void collint_collocate_group(const UniformGrid& grid, const GridProduct* prods, 
 {
     if (n <= 0 || !(mag > 0.0))
         return;
-    int lpx, lpy, lpz, Ltot;
+    int lpx;
+    int lpy;
+    int lpz;
+    int Ltot;
     group_angular_max(prods, n, lpx, lpy, lpz, Ltot);
     if (lpx > kMaxL || lpy > kMaxL || lpz > kMaxL)
         return;
@@ -1564,7 +1652,8 @@ void collint_collocate_group(const UniformGrid& grid, const GridProduct* prods, 
     const double r_mag = fixed_radius >= 0 ? fixed_radius : shape_radius(mag, prods[0].p, Ltot, eps);
     if (!(r_mag > 0.0))
         return;
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     const int cxyz_n = (lpx + 1) * sy * sz;
     ensure_I(static_cast<std::size_t>(cxyz_n));
     double* cxyz = g_I.data();
@@ -1580,7 +1669,10 @@ void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* pro
     if (n <= 0 || !(mag > 0.0))
         return;
     // Angular max + cxyz from indexed monoms (no GridProduct copy).
-    int lpx = 0, lpy = 0, lpz = 0, Ltot = 0;
+    int lpx = 0;
+    int lpy = 0;
+    int lpz = 0;
+    int Ltot = 0;
     for (int i = 0; i < n; ++i)
     {
         const auto& p = prods_base[idx[i]];
@@ -1595,7 +1687,8 @@ void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* pro
     const double r_mag = shape_radius(mag, g0.p, Ltot, eps);
     if (!(r_mag > 0.0))
         return;
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     const int cxyz_n = (lpx + 1) * sy * sz;
     ensure_I(static_cast<std::size_t>(cxyz_n));
     double* cxyz = g_I.data();
@@ -1603,7 +1696,8 @@ void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* pro
     // Geometry-shared cab expand without packing GridProduct (MAIN avg_g ~85).
     if (n >= kCabGroupMin)
     {
-        int max_la[3] = {0, 0, 0}, max_lb[3] = {0, 0, 0};
+        int max_la[3] = {0, 0, 0};
+        int max_lb[3] = {0, 0, 0};
         for (int i = 0; i < n; ++i)
         {
             const auto& p = prods_base[idx[i]];
@@ -1624,9 +1718,13 @@ void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* pro
             const int stride_lb = (mlb + 1) * stride_la;
             const int need = 3 * stride_lb;
             if (static_cast<int>(alpha_buf.size()) < need)
+            {
                 alpha_buf.assign(static_cast<std::size_t>(need), 0.0);
+            }
             else
+            {
                 std::memset(alpha_buf.data(), 0, static_cast<std::size_t>(need) * sizeof(double));
+            }
             const double* pc = g0.pc;
             const double* ra = g0.ra;
             const double* rb = g0.rb;
@@ -1667,12 +1765,18 @@ void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* pro
                 if (w == 0.0)
                     continue;
                 const auto& p = prods_base[idx[i]];
-                const int lax = p.la[0], lay = p.la[1], laz = p.la[2];
-                const int lbx = p.lb[0], lby = p.lb[1], lbz = p.lb[2];
+                const int lax = p.la[0];
+                const int lay = p.la[1];
+                const int laz = p.la[2];
+                const int lbx = p.lb[0];
+                const int lby = p.lb[1];
+                const int lbz = p.lb[2];
                 const double* ax_row = ax + (lbx * (mla + 1) + lax) * stride_ls;
                 const double* ay_row = ay + (lby * (mla + 1) + lay) * stride_ls;
                 const double* az_row = az + (lbz * (mla + 1) + laz) * stride_ls;
-                const int lpx_p = lax + lbx, lpy_p = lay + lby, lpz_p = laz + lbz;
+                const int lpx_p = lax + lbx;
+                const int lpy_p = lay + lby;
+                const int lpz_p = laz + lbz;
                 for (int lx = 0; lx <= lpx_p; ++lx)
                 {
                     if (ax_row[lx] == 0.0)
@@ -1692,13 +1796,13 @@ void collint_collocate_group_idx(const UniformGrid& grid, const GridProduct* pro
         else
         {
             for (int i = 0; i < n; ++i)
-                add_product_to_cxyz(prods_base[idx[i]], weights[i], lpx, lpy, lpz, cxyz);
+                add_product_to_cxyz(prods_base[idx[i]], weights[i], lpy, lpz, cxyz);
         }
     }
     else
     {
         for (int i = 0; i < n; ++i)
-            add_product_to_cxyz(prods_base[idx[i]], weights[i], lpx, lpy, lpz, cxyz);
+            add_product_to_cxyz(prods_base[idx[i]], weights[i], lpy, lpz, cxyz);
     }
     const double radius = refine_radius(r_mag, cxyz, cxyz_n, g0.p, Ltot, eps);
     ortho_cxyz_to_grid<true>(grid, g0.periodic, g0.pc, g0.p, radius, lpx, lpy, lpz, Ltot, cxyz, rho);
@@ -1711,14 +1815,18 @@ void collint_integrate_group(const UniformGrid& grid, const GridProduct* prods, 
         out_acc[i] = 0.0;
     if (n <= 0 || !(mag > 0.0))
         return;
-    int lpx, lpy, lpz, Ltot;
+    int lpx;
+    int lpy;
+    int lpz;
+    int Ltot;
     group_angular_max(prods, n, lpx, lpy, lpz, Ltot);
     if (lpx > kMaxL || lpy > kMaxL || lpz > kMaxL)
         return;
     const double radius = fixed_radius >= 0 ? fixed_radius : shape_radius(mag, prods[0].p, Ltot, eps);
     if (!(radius > 0.0))
         return;
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     const int cxyz_n = (lpx + 1) * sy * sz;
     ensure_I(static_cast<std::size_t>(cxyz_n));
     double* I = g_I.data();
@@ -1737,7 +1845,10 @@ void collint_integrate_group_idx(const UniformGrid& grid, const GridProduct* pro
         return;
     // Contiguous-path preferred for shell tasks; idx path packs a temp group
     // only when the caller still needs sparse selection.
-    int lpx = 0, lpy = 0, lpz = 0, Ltot = 0;
+    int lpx = 0;
+    int lpy = 0;
+    int lpz = 0;
+    int Ltot = 0;
     for (int i = 0; i < n; ++i)
     {
         const auto& p = prods_base[idx[i]];
@@ -1752,7 +1863,8 @@ void collint_integrate_group_idx(const UniformGrid& grid, const GridProduct* pro
     const double radius = shape_radius(mag, g0.p, Ltot, eps);
     if (!(radius > 0.0))
         return;
-    const int sy = lpy + 1, sz = lpz + 1;
+    const int sy = lpy + 1;
+    const int sz = lpz + 1;
     const int cxyz_n = (lpx + 1) * sy * sz;
     ensure_I(static_cast<std::size_t>(cxyz_n));
     double* I = g_I.data();

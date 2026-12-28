@@ -84,9 +84,11 @@ std::array<double, kD4NFreq> trapzd_weights()
     std::array<double, kD4NFreq> w{};
     w[0] = 0.5 * (kFreq[1] - kFreq[0]);
     for (int i = 1; i < kD4NFreq - 1; ++i)
+    {
         w[static_cast<std::size_t>(i)] =
             0.5 * ((kFreq[static_cast<std::size_t>(i)] - kFreq[static_cast<std::size_t>(i - 1)]) +
                    (kFreq[static_cast<std::size_t>(i + 1)] - kFreq[static_cast<std::size_t>(i)]));
+    }
     w[kD4NFreq - 1] = 0.5 * (kFreq[kD4NFreq - 1] - kFreq[kD4NFreq - 2]);
     return w;
 }
@@ -205,8 +207,10 @@ void solve_eeq(std::vector<double>& matrix, std::vector<double>& rhs, std::vecto
     if (cxxlapack::gesv(n, 1, matrix.data(), n, pivots.data(), rhs.data(), n) != 0)
         throw std::runtime_error("D4: singular EEQ matrix");
     for (std::size_t i = 0; i < rhs.size(); ++i)
+    {
         if (std::abs(matrix[i * (rhs.size() + 1)]) < 1.0e-18)
             throw std::runtime_error("D4: singular EEQ matrix");
+    }
     rhs.pop_back(); // Keep the charges and discard the Lagrange multiplier.
 }
 
@@ -220,8 +224,10 @@ double derf_over_r(double r, double b)
 void require_z(int z)
 {
     if (z < 1 || z > kD4MaxElem || kD4NRef[static_cast<std::size_t>(z)] <= 0)
+    {
         throw std::runtime_error("D4: element Z=" + std::to_string(z) +
                                  " is not in the in-tree D4 table (no fallback)");
+    }
 }
 
 int nref_of(int z) { return kD4NRef[static_cast<std::size_t>(z)]; }
@@ -358,9 +364,13 @@ void lattice_points(const double cell[3], double rthr, bool periodic, std::vecto
     const int ry = static_cast<int>(std::ceil(rthr / cell[1]));
     const int rz = static_cast<int>(std::ceil(rthr / cell[2]));
     for (int ix = -rx; ix <= rx; ++ix)
+    {
         for (int iy = -ry; iy <= ry; ++iy)
+        {
             for (int iz = -rz; iz <= rz; ++iz)
                 trans.push_back({ix * cell[0], iy * cell[1], iz * cell[2]});
+        }
+    }
 }
 
 // Fixed small real/reciprocal shells for Ewald A-matrix (rep = 2).
@@ -368,9 +378,13 @@ void ewald_dir_trans(const double cell[3], std::vector<std::array<double, 3>>& t
 {
     trans.clear();
     for (int ix = -2; ix <= 2; ++ix)
+    {
         for (int iy = -2; iy <= 2; ++iy)
+        {
             for (int iz = -2; iz <= 2; ++iz)
                 trans.push_back({ix * cell[0], iy * cell[1], iz * cell[2]});
+        }
+    }
 }
 
 void ewald_rec_trans(const double cell[3], std::vector<std::array<double, 3>>& gtrans)
@@ -380,13 +394,17 @@ void ewald_rec_trans(const double cell[3], std::vector<std::array<double, 3>>& g
     const double g1 = 2.0 * units::pi / cell[1];
     const double g2 = 2.0 * units::pi / cell[2];
     for (int ix = -2; ix <= 2; ++ix)
+    {
         for (int iy = -2; iy <= 2; ++iy)
+        {
             for (int iz = -2; iz <= 2; ++iz)
             {
                 if (ix == 0 && iy == 0 && iz == 0)
                     continue;
                 gtrans.push_back({ix * g0, iy * g1, iz * g2});
             }
+        }
+    }
 }
 
 // Helpers for the optimal Ewald α.
@@ -434,9 +452,13 @@ double ewald_alpha(const double cell[3])
         if (std::abs(diff) <= tol)
             break;
         if (diff < 0.0)
+        {
             alpl = alpha;
+        }
         else
+        {
             alpr = alpha;
+        }
         alpha = 0.5 * (alpl + alpr);
     }
     return alpha;
@@ -631,7 +653,8 @@ void build_eeq_system(const std::vector<int>& Z, const std::vector<std::array<do
     }
     else
     {
-        std::vector<std::array<double, 3>> dtrans, gtrans;
+        std::vector<std::array<double, 3>> dtrans;
+        std::vector<std::array<double, 3>> gtrans;
         ewald_dir_trans(cell, dtrans);
         ewald_rec_trans(cell, gtrans);
         const double alp = ewald_alpha(cell);
@@ -681,7 +704,8 @@ void build_eeq_system(const std::vector<int>& Z, const std::vector<std::array<do
 void eeq_charges(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
                  bool periodic, double charge, std::vector<double>& q)
 {
-    std::vector<double> A, cn;
+    std::vector<double> A;
+    std::vector<double> cn;
     std::vector<int> pivots;
     build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn);
     solve_eeq(A, q, pivots);
@@ -706,7 +730,8 @@ struct ReferenceStates
                 continue;
             Multiplicity ngw{};
             get_ngw(z, ngw);
-            const double zeff = kD4Zeff[z], gamma = kD4Hardness[z] * gc;
+            const double zeff = kD4Zeff[z];
+            const double gamma = kD4Hardness[z] * gc;
             for (int r = 1; r <= nref_of(z); ++r)
             {
                 const auto key = d4_idx2(r, z);
@@ -718,8 +743,10 @@ struct ReferenceStates
         }
         std::vector<std::array<double, kD4NFreq>> states(stride);
         for (int z = 1; z <= kD4MaxElem; ++z)
+        {
             if (offset[z] >= 0)
                 set_refalpha(model, z, ga, gc, std::span(states).subspan(offset[z], nref_of(z)));
+        }
         coefficients.resize(stride * stride);
         for (int i = 0; i < stride; ++i)
         {
@@ -781,9 +808,13 @@ void weight_refs(const ReferenceStates& refs, const std::vector<int>& Z, const s
             }
         }
         if (std::abs(norm) > eps_norm)
+        {
             norm = 1.0 / norm;
+        }
         else
+        {
             norm = 0.0;
+        }
 
         for (int ir = 1; ir <= nref; ++ir)
         {
@@ -861,9 +892,13 @@ double disp2(const std::vector<int>& Z, const std::vector<std::array<double, 3>>
                 // Total energy contribution for this (pair, T): i!=j: full
                 // -c6*edisp; i==j: half (0.5 partition).
                 if (i != j)
+                {
                     e += -c6ij * edisp;
+                }
                 else
+                {
                     e += -0.5 * c6ij * edisp;
+                }
             }
         }
     }
@@ -1011,14 +1046,20 @@ double disp3_atm(const std::vector<int>& Z, const std::vector<std::array<double,
                             // (C9 = −s9 √(C6ij C6ik C6jk); C6 > 0).
                             constexpr double c6_tiny = 1.0e-300;
                             if (std::abs(c6ij) > c6_tiny)
+                            {
                                 (*dEdc6)[static_cast<std::size_t>(iat)][static_cast<std::size_t>(jat)] +=
                                     0.5 * e_t / c6ij;
+                            }
                             if (std::abs(c6ik) > c6_tiny)
+                            {
                                 (*dEdc6)[static_cast<std::size_t>(iat)][static_cast<std::size_t>(kat)] +=
                                     0.5 * e_t / c6ik;
+                            }
                             if (std::abs(c6jk) > c6_tiny)
+                            {
                                 (*dEdc6)[static_cast<std::size_t>(jat)][static_cast<std::size_t>(kat)] +=
                                     0.5 * e_t / c6jk;
+                            }
                         }
                         if (forces)
                         {
@@ -1082,7 +1123,8 @@ internal::D4Basis::D4Basis(const std::vector<int>& numbers, double ga, double gc
         if (index[z] < 0)
         {
             index[z] = static_cast<int>(elements.size());
-            const double zeff = kD4Zeff[z], gamma = kD4Hardness[z] * gc;
+            const double zeff = kD4Zeff[z];
+            const double gamma = kD4Hardness[z] * gc;
             elements.push_back({kD4Rcov[z], kD4En[z], kD4EeqRad[z], kD4EeqEta[z], kD4EeqChi[z], kD4EeqKcn[z],
                                 kD4R4r2[z], zeff, gamma, refs.offset[z], nref_of(z)});
         }
@@ -1106,13 +1148,15 @@ double dftd4_energy(const std::vector<int>& Z, const std::vector<std::array<doub
 
     const double cell[3] = {cell_bohr[0], cell_bohr[1], cell_bohr[2]};
 
-    std::vector<double> cn_d, q;
+    std::vector<double> cn_d;
+    std::vector<double> q;
     cn_d4(Z, pos_bohr, cell, periodic, cn_cut, cn_d);
     eeq_charges(Z, pos_bohr, cell, periodic, charge, q);
 
     const ReferenceStates refs(Z, ga, gc);
     // Two-body: EEQ-charged C6 (default).
-    std::vector<std::vector<double>> gw, gw0;
+    std::vector<std::vector<double>> gw;
+    std::vector<std::vector<double>> gw0;
     const bool atm = std::abs(s9) > 1.0e-30;
     weight_refs(refs, Z, cn_d, q, ga, gc, wf, gw, atm ? &gw0 : nullptr);
     std::vector<std::vector<double>> c6;
@@ -1157,7 +1201,8 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, &dcn_d4);
 
     // ---- EEQ charges + matrix for adjoint (or the caller's charges) ----
-    std::vector<double> A, cn_eeq_v;
+    std::vector<double> A;
+    std::vector<double> cn_eeq_v;
     std::vector<std::vector<DCN>> dcn_eeq;
     std::vector<int> pivots;
     std::vector<double> q;
@@ -1346,11 +1391,15 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
 
             // dE/dgw through this pair's c6
             for (int ir = 1; ir <= nrefi; ++ir)
+            {
                 dEdgw[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] +=
                     pair_dedc6 * dc6_dgwi[static_cast<std::size_t>(ir)];
+            }
             for (int jr = 1; jr <= nrefj; ++jr)
+            {
                 dEdgw[static_cast<std::size_t>(j)][static_cast<std::size_t>(jr)] +=
                     pair_dedc6 * dc6_dgwj[static_cast<std::size_t>(jr)];
+            }
         }
     }
 
@@ -1380,8 +1429,10 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
         std::vector<std::vector<double>> gw0(static_cast<std::size_t>(n),
                                              std::vector<double>(static_cast<std::size_t>(mref + 1), 0.0));
         for (int i = 0; i < n; ++i)
+        {
             for (int ir = 1; ir <= nref_of(Z[i]); ++ir)
                 gw0[i][ir] = gwk[i][ir] * refs.reference(Z[i], ir).neutral;
+        }
 
         std::vector<std::vector<double>> c6a;
         atomic_c6(refs, Z, gw0, c6a);
@@ -1428,10 +1479,12 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
         {
             const int nref = nref_of(Z[static_cast<std::size_t>(i)]);
             for (int ir = 1; ir <= nref; ++ir)
+            {
                 dEdCN_d4[static_cast<std::size_t>(i)] +=
                     dEdgw0[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)] *
                     refs.reference(Z[i], ir).neutral *
                     dgwk_dcn[static_cast<std::size_t>(i)][static_cast<std::size_t>(ir)];
+            }
         }
     }
 
@@ -1440,7 +1493,7 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     if (q_fixed)
     {
         if (dEdq_out)
-            *dEdq_out = dEdq;
+            *dEdq_out = std::move(dEdq);
         return;
     }
 
@@ -1512,7 +1565,8 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     }
     else
     {
-        std::vector<std::array<double, 3>> dtrans, gtrans;
+        std::vector<std::array<double, 3>> dtrans;
+        std::vector<std::array<double, 3>> gtrans;
         ewald_dir_trans(cell, dtrans);
         ewald_rec_trans(cell, gtrans);
         const double alp = ewald_alpha(cell);
@@ -1534,7 +1588,9 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
                 const double r0z = pos[static_cast<std::size_t>(i)][2] - pos[static_cast<std::size_t>(j)][2];
 
                 // ∇_i A from real-space images of erf(gam r)/r − erf(alp r)/r
-                double gAx = 0.0, gAy = 0.0, gAz = 0.0;
+                double gAx = 0.0;
+                double gAy = 0.0;
+                double gAz = 0.0;
                 constexpr double eps = 1.0e-12;
                 for (const auto& t : dtrans)
                 {
@@ -1616,7 +1672,9 @@ D4Result internal::fixed_charge_dispersion(D4Reference model, const std::vector<
                                            const std::vector<double>& q, double s6, double s8, double a1, double a2,
                                            double s9, std::vector<double>& dEdq)
 {
-    constexpr double kGa = 3.0, kGc = 2.0, kWf = 6.0;
+    constexpr double kGa = 3.0;
+    constexpr double kGc = 2.0;
+    constexpr double kWf = 6.0;
     const bool gfn2 = model == D4Reference::GFN2;
     const int n = static_cast<int>(Z.size());
     D4Result res;

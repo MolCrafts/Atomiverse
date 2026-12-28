@@ -103,9 +103,15 @@ class Box
             return cell_(0, 0) * cell_(1, 1) * cell_(2, 2);
         }
         // Triclinic: |det(cell)| via expansion along row 0.
-        const double a = cell_(0, 0), b = cell_(0, 1), c = cell_(0, 2);
-        const double d = cell_(1, 0), e = cell_(1, 1), f = cell_(1, 2);
-        const double g = cell_(2, 0), h = cell_(2, 1), i = cell_(2, 2);
+        const double a = cell_(0, 0);
+        const double b = cell_(0, 1);
+        const double c = cell_(0, 2);
+        const double d = cell_(1, 0);
+        const double e = cell_(1, 1);
+        const double f = cell_(1, 2);
+        const double g = cell_(2, 0);
+        const double h = cell_(2, 1);
+        const double i = cell_(2, 2);
         const double det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
         return det < 0.0 ? -det : det;
     }
@@ -222,7 +228,9 @@ class Box
     ///        row without its image corrupts every unwrapped consumer.
     [[gnu::always_inline]] void wrap_into(double& x, double& y, double& z, ImageInt* image) const noexcept
     {
-        const double x0 = x, y0 = y, z0 = z;
+        const double x0 = x;
+        const double y0 = y;
+        const double z0 = z;
         if (ortho_)
         {
             x = wrap_axis(x, 0);
@@ -233,8 +241,10 @@ class Box
                 const double moved[3] = {x0 - x, y0 - y, z0 - z};
                 const double inv[3] = {inv_lx_, inv_ly_, inv_lz_};
                 for (int d = 0; d < 3; ++d)
+                {
                     if (cell_(d, d) > 0.0)
                         image[d] = static_cast<ImageInt>(image[d] + std::lround(moved[d] * inv[d]));
+                }
             }
             return;
         }
@@ -251,8 +261,10 @@ class Box
         y = r[1];
         z = r[2];
         if (image != nullptr)
+        {
             for (int d = 0; d < 3; ++d)
                 image[d] = static_cast<ImageInt>(image[d] + std::lround(s0[d] - s[d]));
+        }
     }
 
     /// @brief SIMD-batched orthorhombic minimum-image. **Defined in

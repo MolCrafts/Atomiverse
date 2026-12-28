@@ -21,6 +21,7 @@
 /// backtracking Alg. 3.1, bracketing Alg. 3.5 + zoom Alg. 3.6.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -98,8 +99,7 @@ LineSearchResult armijo_backtrack(Phi&& phi, double phi0, double dphi0, double a
             return r;
         }
         alpha *= rho;
-        if (alpha < alpha_min)
-            alpha = alpha_min;
+        alpha = std::max(alpha, alpha_min);
     }
     r.alpha = alpha;
     return r;

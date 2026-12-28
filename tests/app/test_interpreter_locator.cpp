@@ -31,6 +31,7 @@
 
 #include <cstdio>
 #include <fstream>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -59,10 +60,10 @@ class InterpreterLocator : public ::testing::Test
 
     void TearDown() override
     {
-        for (auto it = files_.rbegin(); it != files_.rend(); ++it)
-            std::remove(it->c_str());
-        for (auto it = dirs_.rbegin(); it != dirs_.rend(); ++it)
-            ::rmdir(it->c_str());
+        for (auto& file : std::views::reverse(files_))
+            std::remove(file.c_str());
+        for (auto& dir : std::views::reverse(dirs_))
+            ::rmdir(dir.c_str());
     }
 
     /// @brief Create (and track) a subdirectory of the fixture root.

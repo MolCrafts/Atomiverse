@@ -70,7 +70,8 @@ TEST(RestrictedBands, RefineMuRemovesPopulationErrorAndPreservesGapPlateau)
 TEST(RestrictedBands, FillConservesElectronsAndWeightsBandEnergyOnce)
 {
     const auto bands = filled_bands();
-    AccReal electrons = 0, band_energy = 0;
+    AccReal electrons = 0;
+    AccReal band_energy = 0;
     for (std::size_t point = 0; point < 2; ++point)
     {
         const auto occupation = bands.occupation_row(point);

@@ -38,8 +38,10 @@ struct DFTB3::Molecular
               for (int a = 0; a < n; ++a)
                   std::fill(ao_shift.begin() + offset[a], ao_shift.begin() + offset[a + 1], 0.5 * v[a]);
               for (int j = 0; j < m; ++j)
+              {
                   for (int i = 0; i < m; ++i)
                       h(i, j) = h0(i, j) + s(i, j) * (ao_shift[i] + ao_shift[j]);
+              }
           }},
          {scc::Phase::diagonalize, "scc_diagonalize",
           [this] {
@@ -143,7 +145,7 @@ struct DFTB3::Molecular
             throw std::invalid_argument("DFTB3: rebuild after changing basis size or occupancy");
         h0.fill(0.);
         s.fill(0.);
-        std::fill(q.begin(), q.end(), 0.);
+        std::ranges::fill(q, 0.);
         mixer.reset(n, method.mix_beta);
         tolerance = method.scc_tol;
         const auto source_x = f.span(kAtom_x);
@@ -174,7 +176,9 @@ struct DFTB3::Molecular
         {
             for (int b = a + 1; b < n; ++b)
             {
-                const double dx = x[b] - x[a], dy = y[b] - y[a], dz = bz[b] - bz[a];
+                const double dx = x[b] - x[a];
+                const double dy = y[b] - y[a];
+                const double dz = bz[b] - bz[a];
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
                 dist[a * species.size() + b] = dist[b * species.size() + a] = r;
                 if (!std::isfinite(r))
@@ -194,7 +198,7 @@ struct DFTB3::Molecular
         if (want_forces)
         {
             for (auto& axis : forces)
-                std::fill(axis.begin(), axis.end(), 0.);
+                std::ranges::fill(axis, 0.);
             internal::analytic_forces_3ob(*force, n, m, occ, el, offset, species, x, y, bz, q, eigen->eigenvectors(),
                                           eigen->eigenvalues(), forces[0].data(), forces[1].data(), forces[2].data(),
                                           true, nullptr, 0, &kernel, v, p, lattice ? &*lattice : nullptr);
@@ -232,9 +236,13 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
 {
     std::optional<Molecular> local;
     if (!accumulate)
+    {
         local.emplace(f, nullptr, mix_beta, boundary);
+    }
     else if (!workspace_)
+    {
         throw std::logic_error("DFTB3: build before molecular launch");
+    }
     auto& w = local ? *local : *workspace_;
     const double rep = w.prepare_geometry(f, *this);
     scc_iterations_ = w.driver.run_nested(w.host->context(), w.host->frame(), max_scc);
@@ -245,7 +253,7 @@ double DFTB3::molecular(Frame& f, bool want_forces, bool accumulate)
     e3_ = w.kernel.third_order_energy(w.q) * units::kHartreeInEv;
     energy_ = (internal::trace_product(w.p, w.h0) + rep) * units::kHartreeInEv + e2_ + e3_;
     charges_.resize(w.q.size());
-    std::transform(w.q.begin(), w.q.end(), charges_.begin(), std::negate{});
+    std::ranges::transform(w.q, charges_.begin(), std::negate{});
     w.publish(f, want_forces, accumulate);
     return energy_ * w.from_ev;
 }

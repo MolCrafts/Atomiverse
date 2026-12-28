@@ -24,8 +24,8 @@ std::vector<int> working_owners(const IntegralView& pack)
 {
     if (pack.shell_atom.size() != pack.shells.size() ||
         pack.shells.size() != static_cast<std::size_t>(pack.n_ao_cart()) ||
-        std::any_of(pack.shell_atom.begin(), pack.shell_atom.end(),
-                    [&](int atom) { return atom < 0 || static_cast<std::size_t>(atom) >= pack.atoms.size(); }))
+        std::ranges::any_of(pack.shell_atom,
+                            [&](int atom) { return atom < 0 || static_cast<std::size_t>(atom) >= pack.atoms.size(); }))
         throw std::invalid_argument("Mulliken: invalid Cartesian AO ownership");
     if (!pack.spherical())
         return pack.shell_atom;
@@ -56,7 +56,8 @@ auto populations(const IntegralView& pack, const Matrix& alpha, const Matrix& be
         beta.shape() != pack.S.shape())
         throw std::invalid_argument("Mulliken: incompatible density or overlap dimensions");
     const auto owners = working_owners(pack);
-    std::vector<double> a(pack.atoms.size()), b(paired ? pack.atoms.size() : 0);
+    std::vector<double> a(pack.atoms.size());
+    std::vector<double> b(paired ? pack.atoms.size() : 0);
     for (std::size_t mu = 0; mu < n; ++mu)
     {
         double pa = 0, pb = 0;
@@ -141,8 +142,10 @@ std::vector<double> internal::mulliken_ao(const IntegralView& pack, const scf::S
             const double* overlap = pack.S.data() + static_cast<std::size_t>(row) * n + col;
             bool nonzero = false;
             for (int i = 0; i < height && !nonzero; ++i)
+            {
                 for (int j = 0; j < width; ++j)
                     nonzero |= overlap[i * n + j] != 0.0;
+            }
             if (!nonzero)
                 continue;
             double beta = 0;

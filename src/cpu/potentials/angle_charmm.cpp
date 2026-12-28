@@ -56,8 +56,10 @@ void AngleCharmm::launch(const LaunchContext& ctx)
             {
                 const int type = angle_type(j, m);
                 if (type < 0 || static_cast<std::size_t>(type) >= K_.size())
+                {
                     throw std::runtime_error("AngleCharmm: angle type " + std::to_string(type) +
                                              " outside coefficient tables");
+                }
                 const int i = rv.resolve(angle_atom(j, 2 * m + 0));
                 const int k = rv.resolve(angle_atom(j, 2 * m + 1));
                 if (i < 0 || k < 0)
@@ -66,8 +68,10 @@ void AngleCharmm::launch(const LaunchContext& ctx)
                     continue;
                 }
                 if (cache_.flat.size() + 4 > cache_.flat.capacity())
+                {
                     throw std::runtime_error("AngleCharmm: topology outgrew reserved storage, "
                                              "start a new run after expanding the Frame");
+                }
                 cache_.flat.insert(cache_.flat.end(), {i, j, k, type});
             }
         }
@@ -110,7 +114,8 @@ void AngleCharmm::launch(const LaunchContext& ctx)
                                 static_cast<double>(z_ptr[k]) - static_cast<double>(z_ptr[j])};
                 f.box.min_image(d2[0], d2[1], d2[2]);
 
-                double fi[3] = {}, fk[3] = {};
+                double fi[3] = {};
+                double fk[3] = {};
                 if constexpr (Bend)
                 {
                     const double aa = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
@@ -123,7 +128,9 @@ void AngleCharmm::launch(const LaunchContext& ctx)
                     if (need_gradient)
                     {
                         const double a = -2 * kd / std::max(0.001, std::sqrt(1 - cosine * cosine));
-                        const double a11 = a * cosine / aa, a22 = a * cosine / bb, a12 = -a / ab;
+                        const double a11 = a * cosine / aa;
+                        const double a22 = a * cosine / bb;
+                        const double a12 = -a / ab;
                         for (int l = 0; l < 3; ++l)
                         {
                             fi[l] = a11 * d1[l] + a12 * d2[l];
@@ -136,7 +143,8 @@ void AngleCharmm::launch(const LaunchContext& ctx)
                     // Keep the same molecular image even beyond half a box.
                     const double d[] = {d2[0] - d1[0], d2[1] - d1[1], d2[2] - d1[2]};
                     const double r = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-                    const double dr = r - r0_[type], kd = Kub_[type] * dr;
+                    const double dr = r - r0_[type];
+                    const double kd = Kub_[type] * dr;
                     energy_total += kd * dr;
                     if (need_gradient)
                     {
@@ -170,13 +178,21 @@ void AngleCharmm::launch(const LaunchContext& ctx)
         });
     };
     if (bend_ && ub_)
+    {
         evaluate.operator()<true, true>();
+    }
     else if (bend_)
+    {
         evaluate.operator()<true, false>();
+    }
     else if (ub_)
+    {
         evaluate.operator()<false, true>();
+    }
     else
+    {
         return;
+    }
     const double energy_total = forces.energy();
 
     f.meta.get(kEnergy) += energy_total;

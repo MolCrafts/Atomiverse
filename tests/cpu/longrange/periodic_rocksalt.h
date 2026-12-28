@@ -34,7 +34,9 @@ inline cpu::Frame make_rocksalt(double d, int n)
     cpu::Frame frame(N);
     int idx = 0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
             {
                 frame.span(ATV::kAtom_x)[idx] = i * d;
@@ -46,6 +48,8 @@ inline cpu::Frame make_rocksalt(double d, int n)
                 frame.span(ATV::kAtom_tag)[idx] = idx + 1;
                 ++idx;
             }
+        }
+    }
     frame.box = ATV::cpu::Box::cubic(n * d);
     return frame;
 }

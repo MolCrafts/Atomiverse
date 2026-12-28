@@ -292,7 +292,8 @@ void write(Writer& w, const FixLincsParams& p)
 template <class Params, class... Extra>
 Params read_constraint(Reader& r, Extra... extra)
 {
-    const double dt = r.f64(), tolerance = r.f64();
+    const double dt = r.f64();
+    const double tolerance = r.f64();
     const int max_iter = r.i32();
     Params p(dt, tolerance, max_iter, extra...);
     for (int kind = 0; kind < 2; ++kind)
@@ -305,9 +306,13 @@ Params read_constraint(Reader& r, Extra... extra)
             const int type = r.i32();
             const double length = r.f64();
             if (kind == 0)
+            {
                 p.constrain_bond(type, length);
+            }
             else
+            {
                 p.constrain_angle(type, length);
+            }
         }
     }
     return p;
@@ -790,13 +795,19 @@ bool is_minimize_only(ComponentId id) noexcept
 {
     const char* source = "MD";
     if (is_minimize_only(id))
+    {
         source = "Minimize";
+    }
     else if (id == ComponentId::AM1)
+    {
         // Two legal homes: the whole of a SinglePoint task, and an evaluator
         // entry of an MD task (semiempirical Born-Oppenheimer dynamics).
         source = "MD/SinglePoint";
+    }
     else if (id == ComponentId::PairLJCut || id == ComponentId::NeighborList)
+    {
         source = "MD/Minimize";
+    }
     throw std::runtime_error(std::string("task_codec: component ") + component_name(id) + " belongs to " + source +
                              ", not " + task_kind_name(target));
 }
@@ -1159,7 +1170,7 @@ TaskSpec unpack(const std::byte* data, std::size_t size)
     const std::uint8_t raw_kind = r.u8();
     if (raw_kind > static_cast<std::uint8_t>(TaskKind::Minimize))
         throw std::runtime_error("task_codec: unknown task_kind " + std::to_string(raw_kind));
-    const TaskKind kind = static_cast<TaskKind>(raw_kind);
+    const auto kind = static_cast<TaskKind>(raw_kind);
 
     if (kind == TaskKind::MD)
     {

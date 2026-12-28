@@ -66,9 +66,11 @@ inline bool same_rows(const std::vector<LJTypeCoeff>& a, const std::vector<LJTyp
     if (a.size() != b.size())
         return false;
     for (std::size_t k = 0; k < a.size(); ++k)
+    {
         if (a[k].type_i != b[k].type_i || a[k].type_j != b[k].type_j || a[k].epsilon != b[k].epsilon ||
             a[k].sigma != b[k].sigma || a[k].cutoff != b[k].cutoff)
             return false;
+    }
     return true;
 }
 /// @brief Field-exact equality of two r⁻⁴ row lists (roundtrip checks).
@@ -77,9 +79,11 @@ inline bool same_rows(const std::vector<R4TypeCoeff>& a, const std::vector<R4Typ
     if (a.size() != b.size())
         return false;
     for (std::size_t k = 0; k < a.size(); ++k)
+    {
         if (a[k].type_i != b[k].type_i || a[k].type_j != b[k].type_j || a[k].strength != b[k].strength ||
             a[k].sigma != b[k].sigma || a[k].cutoff != b[k].cutoff)
             return false;
+    }
     return true;
 }
 } // namespace detail
@@ -120,12 +124,16 @@ struct PairLJCutParams
     [[nodiscard]] bool typed() const
     {
         if (!coeffs.empty() && (epsilon != 0.0 || sigma != 0.0))
+        {
             throw std::invalid_argument("PairLJCut: a per-type coefficient table and a system-wide "
                                         "epsilon/sigma were both given; with a table, epsilon and "
                                         "sigma must be 0");
+        }
         if (coeffs.empty() && !r4.empty())
+        {
             throw std::invalid_argument("PairLJCut: r^-4 attraction rows need a per-type coefficient "
                                         "table");
+        }
         return !coeffs.empty();
     }
 };
@@ -1014,7 +1022,7 @@ struct DihedralCharmmParams
     std::vector<LJTypeCoeff> lj14{}; ///< Cutoff-free LJ rows.
     [[nodiscard]] bool weighted() const
     {
-        return std::any_of(weights.begin(), weights.end(), [](double w) { return w > 0; });
+        return std::ranges::any_of(weights, [](double w) { return w > 0; });
     }
 };
 inline bool operator==(const DihedralCharmmParams& a, const DihedralCharmmParams& b)
@@ -1599,11 +1607,17 @@ inline MinimizeCriterionId criterion_id(const MinimizeCriterionParams& criterion
         [](const auto& c) -> MinimizeCriterionId {
             using C = std::decay_t<decltype(c)>;
             if constexpr (std::is_same_v<C, ForceConvergedParams>)
+            {
                 return MinimizeCriterionId::ForceConverged;
+            }
             else if constexpr (std::is_same_v<C, PressureConvergedParams>)
+            {
                 return MinimizeCriterionId::PressureConverged;
+            }
             else
+            {
                 return MinimizeCriterionId::StressConverged;
+            }
         },
         criterion);
 }
@@ -1651,83 +1665,161 @@ inline ComponentId component_id(const MDComponentParams& params) noexcept
         [](const auto& p) -> ComponentId {
             using P = std::decay_t<decltype(p)>;
             if constexpr (std::is_same_v<P, PairLJCutParams>)
+            {
                 return ComponentId::PairLJCut;
+            }
             else if constexpr (std::is_same_v<P, NeighborListParams>)
+            {
                 return ComponentId::NeighborList;
+            }
             else if constexpr (std::is_same_v<P, BondHarmonicParams>)
+            {
                 return ComponentId::BondHarmonic;
+            }
             else if constexpr (std::is_same_v<P, AngleHarmonicParams>)
+            {
                 return ComponentId::AngleHarmonic;
+            }
             else if constexpr (std::is_same_v<P, DihedralMultiHarmonicParams>)
+            {
                 return ComponentId::DihedralMultiHarmonic;
+            }
             else if constexpr (std::is_same_v<P, VelocityVerletParams>)
+            {
                 return ComponentId::VelocityVerlet;
+            }
             else if constexpr (std::is_same_v<P, InitVelocityParams>)
+            {
                 return ComponentId::InitVelocity;
+            }
             else if constexpr (std::is_same_v<P, FixShakeParams>)
+            {
                 return ComponentId::FixShake;
+            }
             else if constexpr (std::is_same_v<P, FixRattleParams>)
+            {
                 return ComponentId::FixRattle;
+            }
             else if constexpr (std::is_same_v<P, FixLincsParams>)
+            {
                 return ComponentId::FixLincs;
+            }
             else if constexpr (std::is_same_v<P, ZeroMomentumParams>)
+            {
                 return ComponentId::ZeroMomentum;
+            }
             else if constexpr (std::is_same_v<P, KSpacePppmParams>)
+            {
                 return ComponentId::KSpacePPPM;
+            }
             else if constexpr (std::is_same_v<P, NoseHooverParams>)
+            {
                 return ComponentId::NoseHoover;
+            }
             else if constexpr (std::is_same_v<P, ThermoParams>)
+            {
                 return ComponentId::Thermo;
+            }
             else if constexpr (std::is_same_v<P, AM1Params>)
+            {
                 return ComponentId::AM1;
+            }
             else if constexpr (std::is_same_v<P, FixLangevinParams>)
+            {
                 return ComponentId::FixLangevin;
+            }
             else if constexpr (std::is_same_v<P, FixCsvrParams>)
+            {
                 return ComponentId::FixCSVR;
+            }
             else if constexpr (std::is_same_v<P, NoseHooverNhParams>)
+            {
                 return ComponentId::NoseHooverNH;
+            }
             else if constexpr (std::is_same_v<P, ParrinelloRahmanNptParams>)
+            {
                 return ComponentId::ParrinelloRahmanNPT;
+            }
             else if constexpr (std::is_same_v<P, BerendsenBarostatParams>)
+            {
                 return ComponentId::BerendsenBarostat;
+            }
             else if constexpr (std::is_same_v<P, PairCoulCutParams>)
+            {
                 return ComponentId::PairCoulCut;
+            }
             else if constexpr (std::is_same_v<P, CoulLongParams>)
+            {
                 return ComponentId::CoulLong;
+            }
             else if constexpr (std::is_same_v<P, KSpacePmeParams>)
+            {
                 return ComponentId::KSpacePME;
+            }
             else if constexpr (std::is_same_v<P, XyzRecorderParams>)
+            {
                 return ComponentId::XyzRecorder;
+            }
             else if constexpr (std::is_same_v<P, PWParams>)
+            {
                 return ComponentId::PW;
+            }
             else if constexpr (std::is_same_v<P, PairMorseParams>)
+            {
                 return ComponentId::PairMorse;
+            }
             else if constexpr (std::is_same_v<P, PairBuckParams>)
+            {
                 return ComponentId::PairBuck;
+            }
             else if constexpr (std::is_same_v<P, PairBornParams>)
+            {
                 return ComponentId::PairBorn;
+            }
             else if constexpr (std::is_same_v<P, PairYukawaParams>)
+            {
                 return ComponentId::PairYukawa;
+            }
             else if constexpr (std::is_same_v<P, PairWcaParams>)
+            {
                 return ComponentId::PairWCA;
+            }
             else if constexpr (std::is_same_v<P, PairDpdParams>)
+            {
                 return ComponentId::PairDpd;
+            }
             else if constexpr (std::is_same_v<P, BondFeneParams>)
+            {
                 return ComponentId::BondFene;
+            }
             else if constexpr (std::is_same_v<P, DihedralCharmmParams>)
+            {
                 return ComponentId::DihedralCharmm;
+            }
             else if constexpr (std::is_same_v<P, ImproperHarmonicParams>)
+            {
                 return ComponentId::ImproperHarmonic;
+            }
             else if constexpr (std::is_same_v<P, PairLJCutCoulLongParams>)
+            {
                 return ComponentId::PairLJCutCoulLong;
+            }
             else if constexpr (std::is_same_v<P, AngleCosineParams>)
+            {
                 return ComponentId::AngleCosine;
+            }
             else if constexpr (std::is_same_v<P, FixEfieldParams>)
+            {
                 return ComponentId::FixEfield;
+            }
             else if constexpr (std::is_same_v<P, MrecRecorderParams>)
+            {
                 return ComponentId::MrecRecorder;
+            }
             else
+            {
                 static_assert(detail::unsupported_component_v<P>);
+            }
         },
         params);
 }
@@ -1738,25 +1830,45 @@ inline ComponentId component_id(const MinimizeComponentParams& params) noexcept
         [](const auto& p) -> ComponentId {
             using P = std::decay_t<decltype(p)>;
             if constexpr (std::is_same_v<P, PairLJCutParams>)
+            {
                 return ComponentId::PairLJCut;
+            }
             else if constexpr (std::is_same_v<P, NeighborListParams>)
+            {
                 return ComponentId::NeighborList;
+            }
             else if constexpr (std::is_same_v<P, LBFGSParams>)
+            {
                 return ComponentId::LBFGS;
+            }
             else if constexpr (std::is_same_v<P, CGParams>)
+            {
                 return ComponentId::CG;
+            }
             else if constexpr (std::is_same_v<P, FIREParams>)
+            {
                 return ComponentId::FIRE;
+            }
             else if constexpr (std::is_same_v<P, IsotropicCellRelaxParams>)
+            {
                 return ComponentId::IsotropicCellRelax;
+            }
             else if constexpr (std::is_same_v<P, AnisotropicCellRelaxParams>)
+            {
                 return ComponentId::AnisotropicCellRelax;
+            }
             else if constexpr (std::is_same_v<P, TriclinicCellRelaxParams>)
+            {
                 return ComponentId::TriclinicCellRelax;
+            }
             else if constexpr (std::is_same_v<P, JointIsotropicRelaxParams>)
+            {
                 return ComponentId::JointIsotropicRelax;
+            }
             else
+            {
                 static_assert(detail::unsupported_component_v<P>);
+            }
         },
         params);
 }

@@ -37,10 +37,12 @@ void measure_distance(auto& s, auto& opt)
         return tree ? i - i % 4 + order[i % 4] : i;
     };
     for (int i = 1; i < n; ++i)
+    {
         if (i % length)
             initial.add_bond(site(i - 1) + 1, site(i) + 1, 1);
+    }
     initial.build_special_list();
-    const double distance = kFccA / std::sqrt(2.);
+    const double distance = kFccA / std::numbers::sqrt2;
     opt.set_units("lj");
     opt.set_optimizer(Gradient({{1, distance}}, 0.002));
     opt.add_criterion(Criterion{1e-10});
@@ -58,14 +60,19 @@ void measure_distance(auto& s, auto& opt)
     size_t next = 0;
     s.measure(steps, "iteration", [&] { run(frames[next++]); });
     const auto& f = frames.back();
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     double residual = 0;
     for (int k = 1; k < n; ++k)
     {
         if (!(k % length))
             continue;
-        int i = site(k - 1), j = site(k);
-        double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
+        int i = site(k - 1);
+        int j = site(k);
+        double dx = x[i] - x[j];
+        double dy = y[i] - y[j];
+        double dz = z[i] - z[j];
         f.box.min_image(dx, dy, dz);
         residual = std::max(residual, std::abs(std::hypot(dx, dy, dz) / distance - 1));
     }

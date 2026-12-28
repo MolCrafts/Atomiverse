@@ -58,7 +58,9 @@ inline void pme_build_influence_tables(const int K[3], const double* bsp_mod0, c
                                        const double* bsp_mod2, const Mat3& inv_cell, double alpha,
                                        PmeInfluenceTables& tab)
 {
-    const int K0 = K[0], K1 = K[1], K2 = K[2];
+    const int K0 = K[0];
+    const int K1 = K[1];
+    const int K2 = K[2];
     const int ntot = K0 * K1 * K2;
     tab.H.assign(static_cast<std::size_t>(ntot), 0.0);
     tab.mx.assign(static_cast<std::size_t>(ntot), 0.0);
@@ -80,7 +82,9 @@ inline void pme_build_influence_tables(const int K[3], const double* bsp_mod0, c
                 if (m0 == 0 && m1 == 0 && m2 == 0)
                     continue;
                 const int h2 = (m2 <= K2 / 2) ? m2 : m2 - K2;
-                double mx = 0, my = 0, mz = 0;
+                double mx = 0;
+                double my = 0;
+                double mz = 0;
                 const int hh[3] = {h0, h1, h2};
                 for (int d = 0; d < 3; ++d)
                 {
@@ -180,7 +184,9 @@ inline void pme_interpolate_forces(const StorageReal* q, int n_atoms, int order,
                                    const double* dtheta, const std::complex<double>* grid, AccReal* fx, AccReal* fy,
                                    AccReal* fz)
 {
-    const int K0 = K[0], K1 = K[1], K2 = K[2];
+    const int K0 = K[0];
+    const int K1 = K[1];
+    const int K2 = K[2];
     const int n = order;
     const int nm1 = n - 1;
     const double fscale = qqrd2e / (ATV::units::pi * volume);
@@ -231,7 +237,9 @@ inline void pme_interpolate_forces(const StorageReal* q, int n_atoms, int order,
             }
         }
         // Chain rule: ∂E/∂r_a = fscale·q_i·Σ_d g_d·K_d·ic(d,a). Force = −∂E/∂r.
-        double fxi = 0, fyi = 0, fzi = 0;
+        double fxi = 0;
+        double fyi = 0;
+        double fzi = 0;
         for (int d = 0; d < 3; ++d)
         {
             const double gk = g_d[d] * K[d];

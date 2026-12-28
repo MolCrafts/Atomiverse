@@ -46,8 +46,10 @@ void PairMieCut::compute(const LaunchContext& ctx)
             throw std::invalid_argument("mie/cut requires atoms.type_id for typed coefficients");
         types = f.span(kAtom_type).data();
         for (int i = 0; i < f.n_total(); ++i)
+        {
             if (static_cast<std::size_t>(types[i]) >= table_.width)
                 throw std::invalid_argument("mie/cut needs coefficients for every atoms.type_id");
+        }
     }
     const double rc2 = cutoff_ * cutoff_;
     const auto* list = md::PairLoop::covering_list(ctx, rc2);
@@ -95,13 +97,15 @@ void PairMieCut::compute(const LaunchContext& ctx)
                 if (p.r2 >= e.rc2 || p.r2 == 0)
                     return {};
                 const double q = 1 / p.r2;
-                const double s = LJ ? q * q * q : c.b[p.k], r = LJ ? s * s : c.a[p.k];
+                const double s = LJ ? q * q * q : c.b[p.k];
+                const double r = LJ ? s * s : c.a[p.k];
                 const double w = scales ? scales[p.entry] : 1;
                 if (!e.separated || !std::isnormal(r) || !std::isnormal(s))
                     return e.radial(std::sqrt(p.r2), w);
                 // Even well-separated exponents can produce nearly equal
                 // powers near sigma or when both exponents are tiny.
-                const double rep = e.a * r, attr = e.b * s;
+                const double rep = e.a * r;
+                const double attr = e.b * s;
                 const double energy = rep - attr;
                 if (std::abs(energy) < 0.001 * attr)
                     return e.radial(std::sqrt(p.r2), w);
@@ -119,13 +123,21 @@ void PairMieCut::compute(const LaunchContext& ctx)
         };
         const Kernel kernel{table_.entries.data(), table_.width, types, rc2, view.scales};
         if (view.direct)
+        {
             loop_.run(ctx, view.rows, internal::SpecialPairRows::Direct{kernel, special_.topology(f)}).flush_to(ctx);
+        }
         else
+        {
             loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+        }
     };
     if (table_.lj)
+    {
         walk.template operator()<true>();
+    }
     else
+    {
         walk.template operator()<false>();
+    }
 }
 } // namespace ATV::cpu

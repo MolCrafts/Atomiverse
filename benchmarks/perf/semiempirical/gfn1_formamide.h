@@ -37,7 +37,9 @@ void gfn1_formamide(Session& s)
     s.metric("scc_iterations", model.last_scc_iterations(), "count");
     s.check_invariant("shell_residual", model.last_scc_residual(), model.scc_tol, "e", "Maximum shell SCC residual");
     if (copies == 1)
+    {
         s.check_oracle("free_energy", f.meta.get(kEnergy), -11.633278534325209 * units::kHartreeInEv, 1e-4, 0., "eV",
                        "xtb 6.8.0 GFN1 formamide, thermal-pins.jsonl, 10000 K");
+    }
 }
 } // namespace atv_perf

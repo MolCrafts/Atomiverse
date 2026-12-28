@@ -21,7 +21,9 @@ void for_each_move_origin(Frame& frame, int n, int type_id, Store store)
     const auto type = frame.span(kAtom_type);
     const auto tags = std::as_const(frame).span(kAtom_tag);
     const auto image = std::as_const(frame).span(kAtom_image);
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     for (int i = 0; i < n; ++i)
     {
         if (type[i] != type_id)

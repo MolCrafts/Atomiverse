@@ -60,8 +60,10 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
 
     const auto count = static_cast<std::size_t>(n);
     if (count > alpha_.size())
+    {
         throw std::runtime_error("PimInducedDipole: rebuild after growing the "
                                  "Frame beyond the SCC workspace");
+    }
     const double a3 = thole_a * thole_a * thole_a;
     bool any_pol = false;
     for (int i = 0; i < n; ++i)
@@ -229,7 +231,9 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     {
         const double qi = charge[i];
         const double* mui = last_mu_.data() + 3 * i;
-        double fix = 0, fiy = 0, fiz = 0;
+        double fix = 0;
+        double fiy = 0;
+        double fiz = 0;
 
         for (int j = 0; j < n; ++j)
         {

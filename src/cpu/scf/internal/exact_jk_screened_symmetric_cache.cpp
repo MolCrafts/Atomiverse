@@ -45,8 +45,10 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
         }
     }
     for (std::size_t ab = 0; ab < bounds.size(); ++ab)
-        if (!bounds[ab])
+    {
+        if (bounds[ab] == 0.0)
             skipped += ab + 1;
+    }
     p.resize(bounds.size());
     exchange.resize(nao * nao);
     panel.resize(nao * nao);
@@ -56,9 +58,13 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
     active_pairs.reserve(bounds.size() - std::count(bounds.begin(), bounds.end(), 0.));
     std::size_t row = 0;
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b <= a; ++b, ++row)
-            if (bounds[row])
+        {
+            if (bounds[row] != 0.0)
                 active_pairs.push_back({a, b, row, 0});
+        }
+    }
 
     // Consecutive active partners of c give unit-stride reads of both
     // the packed ERIs and the two density columns.
@@ -87,7 +93,8 @@ void ExactJK::ScreenedCache::prepare(const ShellBlockPairList& pairs, int n)
         // A gap in this traversal is guaranteed zero in the S8 cache.
         // Borrow just enough of a gap to replace a scalar tail with one
         // SIMD batch. Never cross the diagonal or visit a slot twice.
-        int previous = -1, occupied = 0;
+        int previous = -1;
+        int occupied = 0;
         for (std::size_t i = 0; i < runs.size(); ++i)
         {
             auto& run = runs[i];
@@ -113,9 +120,13 @@ bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std:
                                                 std::vector<std::vector<double>>& ks)
 {
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < a; ++b)
+        {
             if (pk[a + b * n] != pk[b + a * n])
                 return false;
+        }
+    }
 
     const auto nn = static_cast<std::size_t>(n) * n;
     const auto np = static_cast<std::size_t>(n) * (n + 1) / 2;
@@ -164,14 +175,16 @@ bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std:
                     if (base + first >= ab)
                         break;
                     const int stop = c == a ? std::min(last, b) : last;
-                    double ac = 0., bc = 0.;
+                    double ac = 0.;
+                    double bc = 0.;
                     // Accumulate one pair ordering. The transpose is folded
                     // once per thread below. A diagonal cd has only one ordering.
                     int d = first;
                     const int end_d = std::min(stop, c);
                     if (end_d - d >= width)
                     {
-                        Vec vac(0.), vbc(0.);
+                        Vec vac(0.);
+                        Vec vbc(0.);
                         for (; d + width <= end_d; d += width)
                         {
                             const auto cd = base + d;
@@ -221,9 +234,13 @@ bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std:
                 j_ab += xsimd::reduce_add(vj);
             };
             if (a == b)
+            {
                 contract.template operator()<false>();
+            }
             else
+            {
                 contract.template operator()<true>();
+            }
             const double diagonal = row[ab];
             if (diagonal != 0.0)
                 j_ab += diagonal * p_ab;
@@ -231,8 +248,10 @@ bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std:
         }
 
         for (int a = 0; a < n; ++a)
+        {
             for (int b = 0; b <= a; ++b)
                 k[a + b * n] += k[b + a * n];
+        }
 
         // Equal pairs have no distinct transpose partner. Assign them
         // to the same worker as their row in the first pass.
@@ -251,14 +270,18 @@ bool ExactJK::ScreenedCache::contract_symmetric(int n, int rank, int ranks, std:
         // Each destination is at or above its packed source index.
         std::size_t ab = np;
         for (int a = n - 1; a >= 0; --a)
+        {
             for (int b = a; b >= 0; --b)
                 j[b + a * n] = j[--ab];
+        }
         for (int a = 0; a < n; ++a)
+        {
             for (int b = 0; b < a; ++b)
             {
                 j[a + b * n] = j[b + a * n];
                 k[b + a * n] = k[a + b * n];
             }
+        }
     }
     return true;
 }

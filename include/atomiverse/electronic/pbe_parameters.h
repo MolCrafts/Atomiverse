@@ -3,6 +3,7 @@
 #pragma once
 
 #include <cmath>
+#include <numbers>
 
 namespace ATV::electronic
 {
@@ -71,7 +72,7 @@ __host__ __device__
         energy = vrho = vsigma = 0.0;
         return;
     }
-    constexpr double pi = 3.14159265358979323846;
+    constexpr double pi = std::numbers::pi;
     const double cx = std::pow(2.0, 1.0 / 3.0) * kSlaterExchange;
     const double lda = -cx * (rho * rho13);
     const double kf = std::pow(6.0 * pi * pi, 1.0 / 3.0) * rho13;
@@ -79,8 +80,10 @@ __host__ __device__
     const double dt_dsigma = 1.0 / (scale * scale);
     const double t = (sigma < 0.0 ? 0.0 : sigma) * dt_dsigma;
 
-    double value, derivative;
-    const double mu = params.mu, kappa = params.kappa;
+    double value;
+    double derivative;
+    const double mu = params.mu;
+    const double kappa = params.kappa;
     if (params.enhancement == ExchangeEnhancement::PW86)
     {
         // PW86: at low density or gradient, mask only the gradient correction,

@@ -59,7 +59,9 @@ Cdouble gaussian_ao_overlap_k(const GridBasisFunction& bf, const double tau_bohr
     const double reach2 = reach * reach;
     Cdouble s{0, 0};
     for (int tx = -m[0]; tx <= m[0]; ++tx)
+    {
         for (int ty = -m[1]; ty <= m[1]; ++ty)
+        {
             for (int tz = -m[2]; tz <= m[2]; ++tz)
             {
                 const double T[3] = {tx * L[0], ty * L[1], tz * L[2]};
@@ -82,6 +84,8 @@ Cdouble gaussian_ao_overlap_k(const GridBasisFunction& bf, const double tau_bohr
                                     k_frac[2] * static_cast<double>(tz));
                 s += Cdouble{std::cos(arg), std::sin(arg)} * local;
             }
+        }
+    }
     return s;
 }
 
@@ -105,8 +109,10 @@ std::vector<CplxMatrix> projection_gauge(const internal::GpwGeometry& geometry,
         {
             const double center[3] = {trials[w][0] / a0, trials[w][1] / a0, trials[w][2] / a0};
             for (std::size_t mu = 0; mu < basis.size(); ++mu)
+            {
                 trial(mu, w) = gaussian_ao_overlap_k(basis[mu], center, alpha_ang * a0 * a0, geometry.cell.data(),
                                                      images, k_frac[ik]);
+            }
         }
         gauge.push_back(electronic::unitary_from_projection(
             linalg::c_dagger_mul(internal::occupied_columns(orbitals[ik], static_cast<int>(n)), trial)));
@@ -126,9 +132,11 @@ std::vector<std::array<double, 3>> resolve_trials(const std::vector<std::array<d
         return {mids.begin(), mids.end()};
     }
     if (static_cast<int>(trial_centers.size()) != n_wann)
+    {
         throw std::invalid_argument("PeriodicWannier::compute: give one trial centre per Wannier "
                                     "function of each spin channel in trial_centers, or set "
                                     "use_projection = false");
+    }
     return trial_centers;
 }
 
@@ -140,7 +148,7 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
 {
     if (!(a_ang > 0.0))
         throw std::invalid_argument("diamond_bct_bond_midpoints: a_ang must be > 0");
-    const double at = a_ang / std::sqrt(2.0);
+    const double at = a_ang / std::numbers::sqrt2;
     // Atoms [Å]
     const std::array<std::array<double, 3>, 4> atoms = {{
         {{0.0, 0.0, 0.0}},
@@ -149,7 +157,7 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
         {{0.0, 0.5 * at, 0.75 * a_ang}},
     }};
     const double L[3] = {at, at, a_ang};
-    const double bond = a_ang * std::sqrt(3.0) / 4.0;
+    const double bond = a_ang * std::numbers::sqrt3 / 4.0;
     const double bond2_lo = (bond * 0.98) * (bond * 0.98);
     const double bond2_hi = (bond * 1.02) * (bond * 1.02);
 
@@ -166,7 +174,9 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
         for (int j = i; j < 4; ++j)
         {
             for (int tx = -1; tx <= 1; ++tx)
+            {
                 for (int ty = -1; ty <= 1; ++ty)
+                {
                     for (int tz = -1; tz <= 1; ++tz)
                     {
                         if (i == j && tx == 0 && ty == 0 && tz == 0)
@@ -217,11 +227,15 @@ std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang)
                         if (!dupe)
                             mids.push_back(mid);
                     }
+                }
+            }
         }
     }
     if (mids.size() != 8)
+    {
         throw std::runtime_error("diamond_bct_bond_midpoints: expected 8 unique bonds, got " +
                                  std::to_string(mids.size()));
+    }
     std::array<std::array<double, 3>, 8> out{};
     for (int i = 0; i < 8; ++i)
         out[static_cast<std::size_t>(i)] = mids[static_cast<std::size_t>(i)];
@@ -235,8 +249,10 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return compute(method, native); });
     if (method.smearing != ATV::electronic::Smearing::none)
+    {
         throw std::invalid_argument("PeriodicWannier::compute: requires an insulator (no metallic "
                                     "smearing)");
+    }
     const bool uks = method.is_uks();
     if (!uks && method.n_occ < 1)
         throw std::invalid_argument("PeriodicWannier::compute: n_occ must be >= 1");
@@ -273,11 +289,15 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
                  "last orbitals");
     }
     if (res.n_kpts < 1 || res.k_frac.empty())
+    {
         throw std::runtime_error("PeriodicWannier::compute: multi-k payload missing after run "
                                  "(need k_mesh > 1 or explicit k list)");
+    }
     if (res.n_kpts != N * N * N)
+    {
         throw std::runtime_error("PeriodicWannier::compute: expected N³ k-points with TR off, got " +
                                  std::to_string(res.n_kpts));
+    }
 
     const int n_up = uks ? method.n_alpha : method.n_occ;
     const int n_dn = uks ? method.n_beta : 0;
@@ -312,8 +332,10 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
         const auto& orbitals = s == 0 ? res.C_k : res.C_k_beta;
         auto gauge = std::vector<CplxMatrix>(res.n_kpts, CplxMatrix(xt::eye<Cdouble>(n)));
         if (use_projection)
+        {
             gauge = projection_gauge(geometry, res.k_frac, orbitals, resolve_trials(trial_centers, n, geometry),
                                      proj_alpha_ang);
+        }
         const auto channel =
             electronic::localize_wannier(mesh, links.overlaps(orbitals, n), std::move(gauge), max_iter, tol, step);
         for (int w = 0; w < n; ++w)

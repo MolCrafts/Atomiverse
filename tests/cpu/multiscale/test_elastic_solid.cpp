@@ -51,7 +51,9 @@ TEST(ElasticSolid, SettersRejectUnusableParts)
 TEST(ElasticSolid, LaunchKicksNodesAlongMinusEnergyGradient)
 {
     auto frame = cube_with_atoms();
-    constexpr double dt = 1e-3, h = 1e-4, pull = 0.7;
+    constexpr double dt = 1e-3;
+    constexpr double h = 1e-4;
+    constexpr double pull = 0.7;
     ElasticSolid solid(kDensity);
     solid.set_element(std::make_shared<cpu::fem::QuadraticTetrahedron>());
     solid.set_weak_form(std::make_shared<cpu::fem::Elasticity>(10, 0.25));
@@ -65,6 +67,7 @@ TEST(ElasticSolid, LaunchKicksNodesAlongMinusEnergyGradient)
     // The mass is that of a mesh without atoms, checked in test_assembly.
     const auto mass = cpu::fem::lumped_mass(frame, cpu::fem::QuadraticTetrahedron{}, kDensity);
     for (const int n : {0, 5, 13, 26})
+    {
         for (int d = 0; d < 3; ++d)
         {
             auto& u = frame.span(cpu::fem::Elasticity::kUnknowns[d].value)[n];
@@ -78,6 +81,7 @@ TEST(ElasticSolid, LaunchKicksNodesAlongMinusEnergyGradient)
             EXPECT_NEAR(frame.span(cpu::kNodeVelocity[d])[n] * mass[n] / (0.5 * dt), tied - (up - down) / (2 * h),
                         1e-8);
         }
+    }
 }
 
 TEST(ElasticSolid, LaunchTakesOneVerletStepOfABar)
@@ -92,7 +96,8 @@ TEST(ElasticSolid, LaunchTakesOneVerletStepOfABar)
     solid->build({context, frame});
     EXPECT_EQ(energy(*solid, context, frame), 0);
     launch(*solid, context, frame, Phase::initial_integrate);
-    const double v = 0.05 * (0.3 + 0.5) / 2, u = dt * v;
+    const double v = 0.05 * (0.3 + 0.5) / 2;
+    const double u = dt * v;
     const auto velocity = frame.span(cpu::kNodeVelocity[0]);
     const auto value = frame.span(cpu::fem::AxialBar::kUnknowns[0].value);
     EXPECT_NEAR(velocity[0], v, 1e-15);
@@ -112,8 +117,10 @@ TEST(ElasticSolid, LaunchStressIsMinusTheStrainDerivative)
     auto start = cube_with_atoms();
     start.span(cpu::fem::Elasticity::kUnknowns[0].held)[3] = 1;
     for (int n = 0; n < start.block("nodes").rows(); ++n)
+    {
         for (int d = 0; d < 3; ++d)
             start.span(cpu::kNodeVelocity[d])[n] = 0.3 * std::cos(n - d);
+    }
     const auto mass = cpu::fem::lumped_mass(start, cpu::fem::QuadraticTetrahedron{}, kDensity);
     cpu::Context context;
     context.exec.initializing_forces = true;
@@ -126,12 +133,14 @@ TEST(ElasticSolid, LaunchStressIsMinusTheStrainDerivative)
         frame.box.set_cell(map * frame.box.cell());
         double total = energy(solid, context, frame);
         for (std::size_t n = 0; n < mass.size(); ++n)
+        {
             for (int d = 0; d < 3; ++d)
             {
                 const auto& unknown = cpu::fem::Elasticity::kUnknowns[d];
                 const double v = frame.span(cpu::kNodeVelocity[d])[n];
                 total += 0.5 * mass[n] * v * v + frame.span(unknown.load)[n] * frame.span(unknown.value)[n];
             }
+        }
         return total;
     };
     auto frame = start;
@@ -140,7 +149,8 @@ TEST(ElasticSolid, LaunchStressIsMinusTheStrainDerivative)
     constexpr double h = 1e-5;
     for (int k = 0; k < 6; ++k)
     {
-        auto up = start, down = start;
+        auto up = start;
+        auto down = start;
         EXPECT_NEAR(stress[k], -(energy_after(strain(k, h), up) - energy_after(strain(k, -h), down)) / (2 * h), 1e-7)
             << k;
     }
@@ -160,8 +170,10 @@ TEST(ElasticSolid, LaunchIsReversibleWhileTheBoxMoves)
     const auto start = frame;
     const auto reverse = [&] {
         for (int d = 0; d < 3; ++d)
+        {
             for (int n = 0; n < frame.block("nodes").rows(); ++n)
                 frame.span(cpu::kNodeVelocity[d])[n] *= -1;
+        }
     };
     const Mat3 cell = start.box.cell();
     for (const Mat3& next : {strain(3, 0.1) * cell, cell})
@@ -226,7 +238,7 @@ TEST(ElasticSolid, BuildRequiresEveryPart)
 TEST(ElasticSolid, BuildRejectsUnstableTimestep)
 {
     // The free node oscillates with ω² = 4 / 2, so the limit is 2 / ω.
-    const double limit = std::sqrt(2.0);
+    const double limit = std::numbers::sqrt2;
     expect_rejects<std::invalid_argument>("unstable", *bar(1.001 * limit), bar_with_atom());
     auto frame = bar_with_atom();
     cpu::Context context;

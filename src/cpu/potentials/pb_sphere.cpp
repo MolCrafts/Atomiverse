@@ -15,14 +15,20 @@ PbSphere::PbSphere(std::array<double, 3> center, double radius, double solute_di
       order_(order)
 {
     for (double c : center)
+    {
         if (!std::isfinite(c))
             throw std::invalid_argument("PbSphere: supply a finite center");
+    }
     for (double v : {radius_, inside_, outside_})
+    {
         if (!(v > 0 && std::isfinite(v)))
             throw std::invalid_argument("PbSphere: supply finite positive radius and permittivities");
+    }
     if (!(kappa >= 0 && std::isfinite(kappa * radius)) || order < 0)
+    {
         throw std::invalid_argument("PbSphere: supply nonnegative order and "
                                     "finite nonnegative kappa times radius");
+    }
 }
 
 void PbSphere::build(const BuildContext& ctx)
@@ -46,7 +52,9 @@ void PbSphere::build(const BuildContext& ctx)
         arena->reserve(threads, ctx.frame.nlocal());
 
     // x k'_l(x)/k_l(x) = -(l+1)-t_l for the decaying exterior solution.
-    const long double x = kappa_ * radius_, ei = inside_, eo = outside_;
+    const long double x = kappa_ * radius_;
+    const long double ei = inside_;
+    const long double eo = outside_;
     long double t = x;
     std::vector<double> b(side);
     for (int l = 0; l <= order_; ++l)
@@ -78,7 +86,9 @@ void PbSphere::launch(const LaunchContext& ctx)
     auto& f = ctx.frame;
     const int n = f.nlocal();
     const auto q = std::as_const(f).span(kAtom_charge);
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     // Normalizing first can round a boundary point into the interior.
     const long double radius = radius_;
     for (int i = 0; i < n; ++i)
@@ -87,8 +97,10 @@ void PbSphere::launch(const LaunchContext& ctx)
         const long double dy = static_cast<long double>(y[i]) - center_[1];
         const long double dz = static_cast<long double>(z[i]) - center_[2];
         if (!std::isfinite(q[i]) || !(dx * dx + dy * dy + dz * dz < radius * radius))
+        {
             throw std::invalid_argument("PbSphere: supply finite charges and "
                                         "positions strictly inside the sphere");
+        }
     }
 
     md::ForcePass pass(ctx);
@@ -134,7 +146,8 @@ void PbSphere::launch(const LaunchContext& ctx)
                         diagonal[2] += Complex(0, s) * prev;
                     }
                 }
-                Harmonic older{}, last = diagonal;
+                Harmonic older{};
+                Harmonic last = diagonal;
                 for (int l = m; l <= order_; ++l, ++k)
                 {
                     if (l > m)
@@ -158,7 +171,9 @@ void PbSphere::launch(const LaunchContext& ctx)
                             force[d] += std::real(moments_[k] * last[d + 1]);
                     }
                     else
-                        local[k] += (q[i]) * last[0];
+                    {
+                        local[k] += q[i] * last[0];
+                    }
                 }
             }
             for (auto& v : force)

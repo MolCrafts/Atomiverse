@@ -72,8 +72,10 @@ void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge, int m
         throw std::invalid_argument("GFN1: multiplicity must be positive");
     sys.unpaired = multiplicity - 1;
     if (sys.unpaired > n_elec || (n_elec - sys.unpaired) % 2 != 0 || sys.unpaired > capacity - n_elec)
+    {
         throw std::invalid_argument("GFN1: multiplicity incompatible with "
                                     "electron count or orbital capacity");
+    }
     sys.n_occ = static_cast<int>((n_elec - sys.unpaired) / 2);
 
     place_shells(sys);
@@ -136,22 +138,26 @@ struct ThermalScc
         out.q.resize(sys.n_sh);
         mixer.emplace(0.4, internal::gfn1_history_depth(sys.n_sh));
         mixer->reset(sys.n_sh, 0.4);
-        using Phase = ATV::scc::Phase;
+        using ATV::scc::Phase;
         using internal::SccStep;
         scc.on(Phase::shift)
             .add(SccStep{Phase::shift, "scc_shift", [this] {
                              auto& q = out.q;
-                             std::fill(q_at.begin(), q_at.end(), 0.);
+                             std::ranges::fill(q_at, 0.);
                              for (int i = 0; i < sys.n_sh; ++i)
+                             {
                                  q_at[static_cast<std::size_t>(sys.sh[static_cast<std::size_t>(i)].atom)] +=
                                      q[static_cast<std::size_t>(i)];
+                             }
                              auto& V = out.V;
                              for (int i = 0; i < sys.n_sh; ++i)
                              {
                                  double v = 0;
                                  for (int j = 0; j < sys.n_sh; ++j)
+                                 {
                                      v += sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] *
                                           q[static_cast<std::size_t>(j)];
+                                 }
                                  const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
                                  v += sys.sh[static_cast<std::size_t>(i)].gam3 * q_at[static_cast<std::size_t>(ia)] *
                                       q_at[static_cast<std::size_t>(ia)];
@@ -164,8 +170,10 @@ struct ThermalScc
                                  std::fill_n(ao_shift.data() + sh.ao0, sh.nao, V[i]);
                              }
                              for (int j = 0; j < sys.n_ao; ++j)
+                             {
                                  for (int i = 0; i < sys.n_ao; ++i)
                                      H(i, j) = sys.H0(i, j) + 0.5 * (ao_shift[i] + ao_shift[j]) * sys.S(i, j);
+                             }
                          }});
         scc.on(Phase::diagonalize).add(SccStep{Phase::diagonalize, "scc_diagonalize", [this] {
                                                    // A predictor iteration can never satisfy SccResidual.
@@ -254,7 +262,7 @@ struct ThermalScc
         relaxation = mix_beta;
         predictor.start(sys, max_scc);
         auto& q = out.q;
-        std::fill(q.begin(), q.end(), 0.);
+        std::ranges::fill(q, 0.);
         mixer->reset(sys.n_sh, mix_beta);
         shell_boost = 1 - mix_beta; // Neutral relaxation 1 - (1 - β)².
         // S = L L^T is independent of the SCC charge shifts.
@@ -262,20 +270,26 @@ struct ThermalScc
         // Measure exact support once. Wide panels cost more than dense SYRK.
         overlap_band = 0;
         for (int j = 0; j < sys.n_ao; ++j)
+        {
             for (int i = sys.n_ao - 1; i > j + overlap_band; --i)
+            {
                 if (sys.S(i, j) != 0.)
                 {
                     overlap_band = i - j;
                     break;
                 }
+            }
+        }
         if (overlap_band + 128 >= sys.n_ao / 2)
             overlap_band = sys.n_ao - 1;
         out.residual = 0;
         out.iterations = scc.run_nested(host.context(), host.frame(), max_scc);
         if (!scc.converged())
+        {
             throw std::runtime_error(fmt::format("GFN1: SCC did not converge in {} iterations (residual {:.12e} "
                                                  "e >= scc_tol {:.12e}); raise max_scc or lower mix_beta",
                                                  max_scc, out.residual, scc_tol));
+        }
 
         // H0 and its derivatives can extend beyond nonzero overlaps.
         if (overlap_band < sys.n_ao - 1)
@@ -287,14 +301,20 @@ struct ThermalScc
 
         double e_h0 = 0;
         for (int mu = 0; mu < sys.n_ao; ++mu)
+        {
             for (int nu = 0; nu < sys.n_ao; ++nu)
                 e_h0 += out.P(mu, nu) * sys.H0(mu, nu);
+        }
         double e2 = 0;
         for (int i = 0; i < sys.n_sh; ++i)
+        {
             for (int j = 0; j < sys.n_sh; ++j)
+            {
                 e2 += 0.5 * q[static_cast<std::size_t>(i)] * sys.gamma[static_cast<std::size_t>(i * sys.n_sh + j)] *
                       q[static_cast<std::size_t>(j)];
-        std::fill(q_at.begin(), q_at.end(), 0.);
+            }
+        }
+        std::ranges::fill(q_at, 0.);
         for (int i = 0; i < sys.n_sh; ++i)
             q_at[static_cast<std::size_t>(sys.sh[static_cast<std::size_t>(i)].atom)] += q[static_cast<std::size_t>(i)];
         double e3 = 0;
@@ -347,8 +367,8 @@ struct GFN1::Workspace
             internal::Gfn1Symmetry symmetry{};
             for (int k = 0; k < 3; ++k)
             {
-                auto [lo, hi] = std::minmax_element(sys.xyz.begin(), sys.xyz.end(),
-                                                    [k](const auto& a, const auto& b) { return a[k] < b[k]; });
+                auto [lo, hi] =
+                    std::ranges::minmax_element(sys.xyz, [k](const auto& a, const auto& b) { return a[k] < b[k]; });
                 symmetry.center[k] = 0.5 * ((*lo)[k] + (*hi)[k]);
             }
             unsigned group = 0xff;
@@ -356,13 +376,17 @@ struct GFN1::Workspace
             {
                 unsigned row = 0;
                 for (int j = 0; j < n_at; ++j)
+                {
                     if (type[i] == type[j])
                         row |= symmetry.matches(sys.xyz[i].data(), sys.xyz[j].data());
+                }
                 group &= row;
             }
             for (int a = 0; a < n_at; ++a)
+            {
                 for (int k = 0; k < 3; ++k)
                     grad_ha_bohr[a][k] -= forces[a][k];
+            }
             for (int a = 0; a < n_at; ++a)
                 symmetry.project(group, sys.xyz[a].data(), grad_ha_bohr[a].data());
         }

@@ -56,9 +56,11 @@ void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j
         std::fill_n(coulomb, dim[2] * dim[3], 0.);
     std::size_t index = 0;
     for (int a = 0; a < dim[0]; ++a)
+    {
         for (int b = 0; b < dim[1]; ++b)
         {
-            double sum_ab = 0., density_ab = 0.;
+            double sum_ab = 0.;
+            double density_ab = 0.;
             if constexpr (MJ == 1 && Mirror)
                 density_ab = *pj[0][1].at(a, b, 1) + (AB ? *pj[1][0].at(b, a, 1) : 0.);
             for (int c = 0; c < dim[2]; ++c)
@@ -125,11 +127,13 @@ void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j
                         double* dynamic_k[] = {k[0][3].at(a, d, MK), k[1][3].at(b, d, MK), k[3][0].at(d, a, MK),
                                                k[3][1].at(d, b, MK)};
                         for (int t = 0; t < MK; ++t)
+                        {
                             for (int x = 0; x < 4; ++x)
                             {
                                 sum_k[x][t] += v * dynamic_p[x][t];
                                 dynamic_k[x][t] += v * fixed_p[x][t];
                             }
+                        }
                     }
                     else if (mk)
                     {
@@ -159,9 +163,13 @@ void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j
                     }
                 }
                 if constexpr (reduce_k)
+                {
                     for (int x = 0; x < 4; ++x)
+                    {
                         for (int t = 0; t < MK; ++t)
                             fixed_k[x][t] += sum_k[x][t];
+                    }
+                }
             }
             if constexpr (MJ == 1)
             {
@@ -170,14 +178,19 @@ void digest(const double* eri, const std::array<int, 4>& dim, const TileView (&j
                     *j[1][0].at(b, a, 1) += sum_ab;
             }
         }
+    }
     if constexpr (MJ == 1 && Mirror)
+    {
         for (int c = 0; c < dim[2]; ++c)
+        {
             for (int d = 0; d < dim[3]; ++d)
             {
                 *j[2][3].at(c, d, 1) += coulomb[c * dim[3] + d];
                 if constexpr (CD)
                     *j[3][2].at(d, c, 1) += coulomb[c * dim[3] + d];
             }
+        }
+    }
 }
 template <int MJ, int MK>
 void digest_shell(const double* eri, const std::array<int, 4>& dim, const std::array<int, 4>& sh,
@@ -222,13 +235,21 @@ void ExactJK::Tiles::flush(std::vector<double>& output, const std::vector<int>& 
     {
         for (int key : keys)
         {
-            const int x = key / nb, y = key % nb, width = ao[y + 1] - ao[y];
+            const int x = key / nb;
+            const int y = key % nb;
+            const int width = ao[y + 1] - ao[y];
             const auto* tile = data.data() + offsets[key];
             for (int i = ao[x]; i < ao[x + 1]; ++i)
+            {
                 for (int j = ao[y]; j < ao[y + 1]; ++j)
+                {
                     for (int t = 0; t < channels; ++t)
+                    {
                         output[(static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * n) * channels + t] +=
                             tile[((i - ao[x]) * width + j - ao[y]) * channels + t];
+                    }
+                }
+            }
             offsets[key] = -1;
         }
     }
@@ -247,21 +268,26 @@ void ExactJK::Tiles::locate(std::span<const int> needed, std::vector<double>& ou
         return;
     int missing = 0;
     for (std::size_t i = 0; i < needed.size(); ++i)
+    {
         if (offsets[needed[i]] < 0 && std::find(needed.begin(), needed.begin() + i, needed[i]) == needed.begin() + i)
             ++missing;
+    }
     if (keys.size() + missing > tile_limit)
         flush(output, ao, n, profile);
     const int nb = ao.size() - 1;
     for (int key : needed)
+    {
         if (offsets[key] < 0)
         {
-            const int x = key / nb, y = key % nb;
+            const int x = key / nb;
+            const int y = key % nb;
             const auto size = static_cast<std::size_t>(ao[x + 1] - ao[x]) * (ao[y + 1] - ao[y]) * channels;
             offsets[key] = static_cast<int>(used);
             std::fill_n(data.data() + used, size, 0.);
             used += size;
             keys.push_back(key);
         }
+    }
 }
 
 void ExactJK::prepare_direct(double available_bytes)
@@ -288,20 +314,23 @@ void ExactJK::prepare_direct(double available_bytes)
     density_offsets_.resize(static_cast<std::size_t>(ns) * ns);
     std::size_t offset = 0;
     for (int a = 0; a < ns; ++a)
+    {
         for (int b = 0; b < ns; ++b)
         {
             density_offsets_[a * ns + b] = offset;
             offset += pairs_.blocks[a].n_cart * pairs_.blocks[b].n_cart;
         }
+    }
     // Global order also sorts each bucket. Keep only whole rows that fit
     // after accounting for the ready flags and row descriptors. No quartet
     // is evaluated until it passes the normal density-dependent screen.
-    std::stable_sort(pairs_.pairs.begin(), pairs_.pairs.end(),
-                     [](const auto& a, const auto& b) { return a.schwarz > b.schwarz; });
+    std::ranges::stable_sort(pairs_.pairs, [](const auto& a, const auto& b) { return a.schwarz > b.schwarz; });
     const auto width_of = [&](const ShellBlockPair& p) -> std::size_t {
         return pairs_.blocks[p.si].n_cart * pairs_.blocks[p.sj].n_cart;
     };
-    std::size_t prefix = 0, flags = 0, rows = 0;
+    std::size_t prefix = 0;
+    std::size_t flags = 0;
+    std::size_t rows = 0;
     for (const auto& pair : pairs_.pairs)
     {
         const auto width = width_of(pair);
@@ -328,16 +357,17 @@ void ExactJK::prepare_direct(double available_bytes)
     }
     quartet_ready_.resize(flags);
 #pragma omp parallel for schedule(dynamic) if (!quartet_rows_.empty())
-    for (std::size_t i = 0; i < quartet_rows_.size(); ++i)
+    for (auto& row : quartet_rows_)
     {
-        auto& row = quartet_rows_[i];
         row.values.resize(row.width * (row.prefix + row.width));
     }
     std::vector<int> bucket_ids(nb * nb, -1);
     for (int i = 0; i < static_cast<int>(pairs_.pairs.size()); ++i)
     {
         const auto& p = pairs_.pairs[i];
-        const int a = shell_block_[p.si], b = shell_block_[p.sj], key = tile(p);
+        const int a = shell_block_[p.si];
+        const int b = shell_block_[p.sj];
+        const int key = tile(p);
         if (bucket_ids[key] < 0)
         {
             bucket_ids[key] = pair_buckets_.size();
@@ -354,8 +384,10 @@ void ExactJK::prepare_direct(double available_bytes)
 void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vector<const double*>& pj,
                              const std::vector<const double*>& pk, Profile* profile) const
 {
-    const int ns = pairs_.blocks.size(), nb = block_ao_.size() - 1;
-    const int mj = pj.size(), mk = pk.size();
+    const int ns = pairs_.blocks.size();
+    const int nb = block_ao_.size() - 1;
+    const int mj = pj.size();
+    const int mk = pk.size();
     if (!mj && !mk)
         return;
     // A density update contributes along every AO row of the energy
@@ -365,31 +397,40 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     const double cutoff = pairs_.threshold / n_;
     std::vector<double> scales;
     for (const auto& q : requests)
+    {
         if (q.K)
             scales.push_back(q.k_scale);
+    }
     auto start = LogClock::now();
     // Both orientations are bounded, even for signed/nonsymmetric densities.
     const auto bounds = [&](const auto& densities, auto& shell, auto& block, bool exchange) {
         shell.assign(static_cast<std::size_t>(ns) * ns, 0.);
         block.assign(static_cast<std::size_t>(nb) * nb, 0.);
         for (int a = 0; a < ns; ++a)
+        {
             for (int b = 0; b <= a; ++b)
             {
                 const auto& A = pairs_.blocks[a];
                 const auto& B = pairs_.blocks[b];
                 double value = 0.;
                 for (std::size_t t = 0; t < densities.size(); ++t)
+                {
                     for (int i = A.ao_start; i < A.ao_start + A.n_cart; ++i)
+                    {
                         for (int j = B.ao_start; j < B.ao_start + B.n_cart; ++j)
                         {
                             const auto* p = densities[t];
                             const double scale = exchange ? std::max(1., std::abs(scales[t])) : 1.;
                             value = std::max(value, scale * std::max(std::abs(p[i + j * n_]), std::abs(p[j + i * n_])));
                         }
+                    }
+                }
                 shell[a * ns + b] = shell[b * ns + a] = value;
-                const int x = shell_block_[a], y = shell_block_[b];
+                const int x = shell_block_[a];
+                const int y = shell_block_[b];
                 block[x * nb + y] = block[y * nb + x] = std::max(block[x * nb + y], value);
             }
+        }
     };
     bounds(pj, shell_dj_, block_dj_, false);
     bounds(pk, shell_dk_, block_dk_, true);
@@ -400,24 +441,35 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         const int m = densities.size();
         output.resize(static_cast<std::size_t>(n_) * n_ * m);
         for (int a = 0; a < ns; ++a)
+        {
             for (int b = 0; b < ns; ++b)
             {
                 const auto& A = pairs_.blocks[a];
                 const auto& B = pairs_.blocks[b];
                 auto offset = density_offsets_[a * ns + b] * m;
                 for (int i = 0; i < A.n_cart; ++i)
+                {
                     for (int j = 0; j < B.n_cart; ++j)
+                    {
                         for (int t = 0; t < m; ++t)
+                        {
                             output[offset++] =
                                 densities[t][A.ao_start + i + (B.ao_start + j) * n_] * (exchange ? scales[t] : 1.);
+                        }
+                    }
+                }
             }
+        }
     };
     pack(pj, tiled_pj_, false);
     pack(pk, tiled_pk_, true);
     if (profile)
         profile->reorder_s = elapsed_ms(start) * .001;
     const auto bound = [&](const auto& bra, const auto& ket, const auto& dj, const auto& dk, int n) {
-        const int a = bra.a, b = bra.b, c = ket.a, d = ket.b;
+        const int a = bra.a;
+        const int b = bra.b;
+        const int c = ket.a;
+        const int d = ket.b;
         double value = mj ? std::max(dj[a * n + b], dj[c * n + d]) : 0.;
         if (mk)
             value = std::max({value, dk[a * n + c], dk[a * n + d], dk[b * n + c], dk[b * n + d]});
@@ -427,6 +479,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
     direct_tasks_.clear();
     const int buckets = pair_buckets_.size();
     for (int a = 0; a < buckets; ++a)
+    {
         for (int b = 0; b <= a; ++b)
         {
             if (profile)
@@ -436,6 +489,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             if (!(bra.schwarz * ket.schwarz * bound(bra, ket, block_dj_, block_dk_, nb) < cutoff))
                 direct_tasks_.push_back({a, b});
         }
+    }
     if (profile)
     {
         profile->block_accepted = direct_tasks_.size();
@@ -482,7 +536,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             // Resolve only the operator's output orientations. Tile bases and
             // widths do not change within a macroblock task; do not rediscover
             // them for every quartet.
-            TileView j_base[4][4], k_base[4][4];
+            TileView j_base[4][4];
+            TileView k_base[4][4];
             const auto bases = [&](auto& views, auto& tiles, auto& output, const auto& orientations) {
                 if (!tiles.channels)
                     return;
@@ -541,19 +596,25 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                         auto& row = quartet_rows_[hi];
                         integral = row.values.data() + row.width * quartet_rows_[lo].prefix;
                         auto& ready = quartet_ready_[exact_jk_detail::pair_index(hi, lo)];
-                        reuse = ready;
+                        reuse = (ready != 0u);
                         if (!reuse)
                             ready = 1;
                     }
                     if (!reuse)
                     {
                         std::fill_n(integral, dim[0] * dim[1] * dim[2] * dim[3], 0.);
-                        const auto &A = pairs_.blocks[sh[0]], &B = pairs_.blocks[sh[1]], &C = pairs_.blocks[sh[2]],
-                                   &D = pairs_.blocks[sh[3]];
+                        const auto& A = pairs_.blocks[sh[0]];
+                        const auto& B = pairs_.blocks[sh[1]];
+                        const auto& C = pairs_.blocks[sh[2]];
+                        const auto& D = pairs_.blocks[sh[3]];
                         if (omega_ > 0.)
+                        {
                             native::rys_eri_erf_block(A, B, C, D, omega_, integral);
+                        }
                         else
+                        {
                             products[bra_bucket.pairs[left]].accumulate(products[ket_bucket.pairs[right]], integral);
+                        }
                     }
                     else if (stats)
                     {
@@ -562,8 +623,10 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
                     if (stats)
                         stats->integral_worker_s += elapsed_ms(integral_start) * .001;
                     const auto digest_start = profile ? LogClock::now() : LogClock::time_point{};
-                    TileView j[4][4], k_out[4][4];
-                    DensityView p_j[4][4], p_k[4][4];
+                    TileView j[4][4];
+                    TileView k_out[4][4];
+                    DensityView p_j[4][4];
+                    DensityView p_k[4][4];
                     int local[4];
                     for (int x = 0; x < 4; ++x)
                         local[x] = pairs_.blocks[sh[x]].ao_start - block_ao_[groups[x]];
@@ -617,6 +680,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             stats->worker_s = elapsed_ms(worker_start) * .001;
     }
     if (profile)
+    {
         for (const auto& s : statistics)
         {
             profile->candidates += s.candidates;
@@ -630,6 +694,7 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
             profile->flushes += s.flushes;
             profile->threads = std::max(profile->threads, s.threads);
         }
+    }
     const auto emit = [&](auto& data, int m, int t, RealMatrix* output) {
         const auto reduction_start = LogClock::now();
         RealMatrix matrix = RealMatrix::from_shape({static_cast<std::size_t>(n_), static_cast<std::size_t>(n_)});
@@ -654,7 +719,8 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests, const std::vec
         if (profile)
             profile->output_s += elapsed_ms(output_start) * .001;
     };
-    int j = 0, k = 0;
+    int j = 0;
+    int k = 0;
     for (const auto& q : requests)
     {
         if (q.J)

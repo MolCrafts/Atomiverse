@@ -77,7 +77,9 @@ TEST(Gfn1Filling, DensityUsesSignedFractionalWeights)
     Gfn1Filling f(2, 1, 10000);
     const double e = ATV::units::kB_ev_per_k * 10000 * ATV::units::kEvInHartree * std::log(3.);
     f.fill({-e, e});
-    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8}, {0.8, -0.6}}, P, W;
+    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8}, {0.8, -0.6}};
+    ATV::cpu::linalg::RealMatrix P;
+    ATV::cpu::linalg::RealMatrix W;
     f.density(C, P, false);
     f.density(C, W, true);
     EXPECT_EQ(P(1, 0), P(0, 1));
@@ -91,7 +93,8 @@ TEST(Gfn1Filling, DensityOverwritesBothTrianglesWithNoOccupiedColumns)
 {
     Gfn1Filling empty(2, 0, 0);
     empty.fill({-1., 1.});
-    ATV::cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}}, P = C;
+    ATV::cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}};
+    ATV::cpu::linalg::RealMatrix P = C;
     P.fill(3.);
     empty.density(C, P, false);
     for (double value : P)
@@ -104,7 +107,9 @@ TEST(Gfn1Filling, DensityWeightsSinglesInBothContractions)
     f.fill({-1., 0.5, 1.});
     EXPECT_EQ(f.active_columns(), 2);
     EXPECT_EQ(f.entropy, 0.);
-    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8, 0.}, {0.8, -0.6, 0.}, {0., 0., 1.}}, P, W;
+    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8, 0.}, {0.8, -0.6, 0.}, {0., 0., 1.}};
+    ATV::cpu::linalg::RealMatrix P;
+    ATV::cpu::linalg::RealMatrix W;
     f.density(C, P, false);
     f.density(C, W, true);
     EXPECT_NEAR(P(0, 0), 1.36, 1e-14);
@@ -139,7 +144,9 @@ TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary)
     levels.resize({n});
     std::iota(levels.begin(), levels.end(), 0.);
     f.fill(levels);
-    ATV::cpu::linalg::RealMatrix C, full, band;
+    ATV::cpu::linalg::RealMatrix C;
+    ATV::cpu::linalg::RealMatrix full;
+    ATV::cpu::linalg::RealMatrix band;
     C.resize({n, n});
     C.fill(0.);
     for (int i = 0; i < n; ++i)
@@ -150,6 +157,8 @@ TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary)
     f.density(C, full, false);
     f.density(C, band, false, 4);
     for (int j = 0; j < n; ++j)
+    {
         for (int i = std::max(0, j - 4); i < std::min(n, j + 5); ++i)
             EXPECT_NEAR(full(i, j), band(i, j), 1e-14);
+    }
 }

@@ -21,10 +21,12 @@ inline void density_product(int n, int k, double factor, const double* a, const 
     {
 #pragma omp parallel
         {
-            const int team = omp_get_num_threads(), id = omp_get_thread_num();
-            const int rest = n % team, block = n / team;
+            const int team = omp_get_num_threads();
+            const int id = omp_get_thread_num();
+            const int rest = n % team;
+            const int block = n / team;
             const int begin = block * id + std::min(id, rest);
-            const int end = begin + block + (id < rest);
+            const int end = begin + block + static_cast<int>(id < rest);
             for (int column = begin; column < end; column += 16)
             {
                 const int width = std::min(16, end - column);

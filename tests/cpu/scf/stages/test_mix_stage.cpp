@@ -91,8 +91,10 @@ double max_abs(const RealMatrix& M)
 {
     double m = 0.0;
     for (std::size_t i = 0; i < M.shape()[0]; ++i)
+    {
         for (std::size_t j = 0; j < M.shape()[1]; ++j)
             m = std::max(m, std::abs(M(i, j)));
+    }
     return m;
 }
 
@@ -101,7 +103,8 @@ double max_abs(const RealMatrix& M)
 TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationRestricted)
 {
     const cdiis_test::Threads threads;
-    RealMatrix S = sample_S(), X = sample_X();
+    RealMatrix S = sample_S();
+    RealMatrix X = sample_X();
     RealMatrix P = sym2(1.0, 0.3, 0.8);
 
     // A sequence of distinct Fock matrices — one "built" F per iteration.
@@ -114,7 +117,10 @@ TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationRestricted)
     {
         int iter = 0;
         double e_tot = 0.0;
-        RealMatrix F_a, F_b, err_a, err_b;
+        RealMatrix F_a;
+        RealMatrix F_b;
+        RealMatrix err_a;
+        RealMatrix err_b;
         cpu::scf::MixStage mix(/*restricted=*/true, /*use_diis=*/true, start, depth,
                                /*level_shift=*/0.0, cpu::scf::MixerKind::CDIIS,
                                /*mixer_switch_tol=*/1e-2, /*soscf=*/false,
@@ -145,14 +151,19 @@ TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationRestricted)
 TEST(MixStage, LaunchReproducesDiisErrorAndExtrapolationUnrestricted)
 {
     const cdiis_test::Threads threads;
-    RealMatrix S = sample_S(), X = sample_X();
-    RealMatrix Pa = sym2(0.9, 0.2, 0.7), Pb = sym2(0.6, 0.1, 0.5);
+    RealMatrix S = sample_S();
+    RealMatrix X = sample_X();
+    RealMatrix Pa = sym2(0.9, 0.2, 0.7);
+    RealMatrix Pb = sym2(0.6, 0.1, 0.5);
     RealMatrix Fa_seq[2] = {sym2(-1.0, 0.4, -0.6), sym2(-1.05, 0.38, -0.58)};
     RealMatrix Fb_seq[2] = {sym2(-0.8, 0.2, -0.5), sym2(-0.82, 0.19, -0.49)};
 
     int iter = 0;
     double e_tot = 0.0;
-    RealMatrix F_a, F_b, err_a, err_b;
+    RealMatrix F_a;
+    RealMatrix F_b;
+    RealMatrix err_a;
+    RealMatrix err_b;
     cpu::scf::MixStage mix(/*restricted=*/false, /*use_diis=*/true,
                            /*diis_start_iter=*/0, /*diis_max_vectors=*/6,
                            /*level_shift=*/0.0, cpu::scf::MixerKind::CDIIS,
@@ -199,32 +210,41 @@ TEST(MixStage, LaunchMatchesRestrictedPyScfCoreGuessUpdate)
          {std::pair{0., F}, std::pair{0.5, sym2(-1.5322061679379433, -0.9778065432479488, -0.4115688609662003)},
           std::pair{2., sym2(-1.5305284162380683, -1.019790197622692, 0.639019992431342)}})
     {
-        RealMatrix a = F, b = F, err, unused;
+        RealMatrix a = F;
+        RealMatrix b = F;
+        RealMatrix err;
+        RealMatrix unused;
         cpu::scf::MixStage mix(true, true, 1, 8, lambda, cpu::scf::MixerKind::CDIIS, 1e-2, false, 0.25, S, X, P, P,
                                iter, energy, a, b, err, unused, soscf_latch);
         mix.build(bc);
         auto lc = at_stage(rt, fr, scf::Phase::mix, iter);
         mix.launch(lc);
         for (int i = 0; i < 2; ++i)
+        {
             for (int j = 0; j < 2; ++j)
             {
                 EXPECT_NEAR(a(i, j), expected(i, j), 1e-10);
                 EXPECT_NEAR(b(i, j), expected(i, j), 1e-10);
                 EXPECT_NEAR(err(i, j), (j - i) * 0.2616912987157092, 1e-10);
             }
+        }
     }
 }
 
 TEST(MixStage, LaunchAppliesLevelShiftAboveThreshold)
 {
     const cdiis_test::Threads threads;
-    RealMatrix S = sample_S(), X = sample_X();
+    RealMatrix S = sample_S();
+    RealMatrix X = sample_X();
     RealMatrix P = sym2(1.0, 0.3, 0.8);
     RealMatrix F_in = sym2(-1.0, 0.4, -0.6);
 
     int iter = 0;
     double e_tot = 0.0;
-    RealMatrix F_a = F_in, F_b = F_in, err_a, err_b;
+    RealMatrix F_a = F_in;
+    RealMatrix F_b = F_in;
+    RealMatrix err_a;
+    RealMatrix err_b;
     const double lambda = 0.5;
     cpu::scf::MixStage mix(/*restricted=*/true, /*use_diis=*/false,
                            /*diis_start_iter=*/0, /*diis_max_vectors=*/6,
@@ -254,8 +274,10 @@ TEST(MixStage, LaunchAppliesLevelShiftAboveThreshold)
 TEST(MixStage, LaunchCoupledSpinShiftUsesJointThreshold)
 {
     const cdiis_test::Threads threads;
-    const RealMatrix S = {{1., 0.}, {0., 1.}}, X = S;
-    const RealMatrix Pa = {{1., 0.}, {0., 0.}}, Pb = {{0., 0.}, {0., 0.}};
+    const RealMatrix S = {{1., 0.}, {0., 1.}};
+    const RealMatrix X = S;
+    const RealMatrix Pa = {{1., 0.}, {0., 0.}};
+    const RealMatrix Pb = {{0., 0.}, {0., 0.}};
     const RealMatrix physical_a = {{-1., .4}, {.4, -.6}};
     const RealMatrix physical_b = {{-.8, .2}, {.2, -.5}};
     const RealMatrix error_a = {{0., -.4}, {.4, 0.}};
@@ -264,7 +286,10 @@ TEST(MixStage, LaunchCoupledSpinShiftUsesJointThreshold)
         int iter = 0;
         double energy = 0.;
         bool active = false;
-        RealMatrix a = physical_a, b = physical_b, ea, eb;
+        RealMatrix a = physical_a;
+        RealMatrix b = physical_b;
+        RealMatrix ea;
+        RealMatrix eb;
         cpu::scf::MixStage mix(false, false, 0, 2, shift, cpu::scf::MixerKind::CDIIS, 1e-2, false, .25, S, X, Pa, Pb,
                                iter, energy, a, b, ea, eb, active);
         cpu::Context rt;
@@ -287,13 +312,17 @@ TEST(MixStage, LaunchCoupledSpinShiftUsesJointThreshold)
 TEST(MixStage, LaunchSkipsLevelShiftAtOrBelowThreshold)
 {
     const cdiis_test::Threads threads;
-    RealMatrix S = sample_S(), X = sample_X();
+    RealMatrix S = sample_S();
+    RealMatrix X = sample_X();
     RealMatrix P = sym2(1.0, 0.3, 0.8);
     RealMatrix F_in = sym2(-1.0, 0.4, -0.6);
 
     int iter = 0;
     double e_tot = 0.0;
-    RealMatrix F_a = F_in, F_b = F_in, err_a, err_b;
+    RealMatrix F_a = F_in;
+    RealMatrix F_b = F_in;
+    RealMatrix err_a;
+    RealMatrix err_b;
     cpu::scf::MixStage mix(true, /*use_diis=*/false, 0, 6,
                            /*level_shift=*/1e-5, cpu::scf::MixerKind::CDIIS,
                            /*mixer_switch_tol=*/1e-2, /*soscf=*/false,
@@ -312,7 +341,8 @@ TEST(MixStage, LaunchSkipsLevelShiftAtOrBelowThreshold)
 TEST(MixStage, ResetClearsDiisHistory)
 {
     const cdiis_test::Threads threads;
-    RealMatrix S = sample_S(), X = sample_X();
+    RealMatrix S = sample_S();
+    RealMatrix X = sample_X();
     RealMatrix P = sym2(1.0, 0.3, 0.8);
     RealMatrix F0 = sym2(-1.0, 0.4, -0.6);
     RealMatrix F1 = sym2(-1.1, 0.35, -0.55);
@@ -324,7 +354,10 @@ TEST(MixStage, ResetClearsDiisHistory)
     // Fresh mixer, single step on F0.
     int iterA = 0;
     double e_totA = 0.0;
-    RealMatrix Fa_A = F0, Fb_A = F0, ea_A, eb_A;
+    RealMatrix Fa_A = F0;
+    RealMatrix Fb_A = F0;
+    RealMatrix ea_A;
+    RealMatrix eb_A;
     cpu::scf::MixStage fresh(true, true, 0, 6, 0.0, cpu::scf::MixerKind::CDIIS, 1e-2, false, 0.25, S, X, P, P, iterA,
                              e_totA, Fa_A, Fb_A, ea_A, eb_A, soscf_latch);
     cpu::BuildContext bcA{rt, fr};
@@ -337,7 +370,10 @@ TEST(MixStage, ResetClearsDiisHistory)
     // Grown mixer: two steps (history size 2), reset(), then the same F0 step.
     int iterB = 0;
     double e_totB = 0.0;
-    RealMatrix Fa_B, Fb_B, ea_B, eb_B;
+    RealMatrix Fa_B;
+    RealMatrix Fb_B;
+    RealMatrix ea_B;
+    RealMatrix eb_B;
     cpu::scf::MixStage grown(true, true, 0, 6, 0.0, cpu::scf::MixerKind::CDIIS, 1e-2, false, 0.25, S, X, P, P, iterB,
                              e_totB, Fa_B, Fb_B, ea_B, eb_B, soscf_latch);
     cpu::BuildContext bcB{rt, fr};
@@ -361,7 +397,8 @@ TEST(MixStage, ResetClearsDiisHistory)
 TEST(MixStage, LaunchActivatesSoscfAtFirstEligibleIterationWhenStartNonPositive)
 {
     const cdiis_test::Threads threads;
-    RealMatrix S = xt::eye<double>(2), X = xt::eye<double>(2);
+    RealMatrix S = xt::eye<double>(2);
+    RealMatrix X = xt::eye<double>(2);
     RealMatrix P = xt::eye<double>(2);
     RealMatrix F_in = xt::zeros<double>({2, 2});
     F_in(0, 0) = -1.0;
@@ -372,7 +409,10 @@ TEST(MixStage, LaunchActivatesSoscfAtFirstEligibleIterationWhenStartNonPositive)
     int iter = 0;
     double e_tot = 0.0;
     bool latch = false;
-    RealMatrix F_a = F_in, F_b = F_in, err_a, err_b;
+    RealMatrix F_a = F_in;
+    RealMatrix F_b = F_in;
+    RealMatrix err_a;
+    RealMatrix err_b;
     cpu::scf::MixStage mix(/*restricted=*/true, /*use_diis=*/true,
                            /*diis_start_iter=*/0, /*diis_max_vectors=*/6,
                            /*level_shift=*/0.5, cpu::scf::MixerKind::CDIIS,
@@ -404,7 +444,8 @@ TEST(MixStage, LaunchActivatesSoscfAtFirstEligibleIterationWhenStartNonPositive)
 TEST(MixStage, LaunchLatchesSoscfOnlyBelowStartThreshold)
 {
     const cdiis_test::Threads threads;
-    RealMatrix S = xt::eye<double>(2), X = xt::eye<double>(2);
+    RealMatrix S = xt::eye<double>(2);
+    RealMatrix X = xt::eye<double>(2);
     // Non-commuting F, P ⇒ a large DIIS error above the threshold.
     RealMatrix P = xt::zeros<double>({2, 2});
     P(0, 0) = 2.0;
@@ -417,7 +458,10 @@ TEST(MixStage, LaunchLatchesSoscfOnlyBelowStartThreshold)
     int iter = 1; // >= 1: past the guess-synchronization gate
     double e_tot = 0.0;
     bool latch = false;
-    RealMatrix F_a = F_big, F_b = F_big, err_a, err_b;
+    RealMatrix F_a = F_big;
+    RealMatrix F_b = F_big;
+    RealMatrix err_a;
+    RealMatrix err_b;
     cpu::scf::MixStage mix(true, /*use_diis=*/false, 0, 6, 0.0, cpu::scf::MixerKind::CDIIS, 1e-2, /*soscf=*/true,
                            /*soscf_start=*/0.25, S, X, P, P, iter, e_tot, F_a, F_b, err_a, err_b, latch);
     cpu::Context rt;

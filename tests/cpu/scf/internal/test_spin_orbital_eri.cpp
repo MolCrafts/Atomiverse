@@ -39,10 +39,16 @@ xt::xtensor<double, 4> make_chem_eri()
 {
     xt::xtensor<double, 4> g = xt::zeros<double>({2, 2, 2, 2});
     for (int a = 0; a < 2; ++a)
+    {
         for (int b = 0; b < 2; ++b)
+        {
             for (int c = 0; c < 2; ++c)
+            {
                 for (int d = 0; d < 2; ++d)
                     g(a, b, c, d) = 1.0 + 8.0 * a + 4.0 * b + 2.0 * c + d;
+            }
+        }
+    }
     return g;
 }
 

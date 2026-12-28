@@ -43,8 +43,7 @@ inline constexpr GasTable gas = {{
 
 inline int gas_type(const std::string& label)
 {
-    const auto* row =
-        std::find_if(std::begin(gas.rows), std::end(gas.rows), [&](const GasRow& r) { return label == r.name; });
+    const auto* row = std::ranges::find_if(gas.rows, [&](const GasRow& r) { return label == r.name; });
     if (row == std::end(gas.rows))
         throw std::invalid_argument("No GAS parameters for atom type " + label);
     return static_cast<int>(row - gas.rows);
@@ -89,7 +88,7 @@ struct GasGraph
 
         // A single RMS stopping criterion is valid only for one molecule.
         // Reuse the scatter cursor to mark neighbors seen in each row.
-        std::fill(cursor.begin(), cursor.end(), n);
+        std::ranges::fill(cursor, n);
         std::vector<std::size_t> queue{0};
         std::vector<bool> visited(n);
         visited[0] = true;

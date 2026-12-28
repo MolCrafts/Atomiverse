@@ -30,9 +30,13 @@ void require_finite_inputs(const Frame& frame)
     {
         const auto values = frame.span(key);
         for (LocalInt row = 0; row < n; ++row)
+        {
             if (!std::isfinite(values[row]))
+            {
                 throw std::invalid_argument("QmSubsystem: atoms." + std::string(key.key) + " must be finite at row " +
                                             std::to_string(row));
+            }
+        }
     }
 }
 
@@ -73,11 +77,15 @@ void QmSubsystem::resolve_mask_(const Frame& frame)
     for (int i = 0; i < n; ++i)
     {
         if (qm[i] == 1)
+        {
             qm_rows_.push_back(i);
+        }
         else if (qm[i] != 0)
+        {
             throw std::invalid_argument("QmSubsystem: atoms." + std::string(mask_.key) +
                                         " values must be 0 (MM) or 1 (QM); row " + std::to_string(i) + " is " +
                                         std::to_string(qm[i]));
+        }
     }
     if (qm_rows_.empty())
     {
@@ -90,10 +98,12 @@ void QmSubsystem::resolve_mask_(const Frame& frame)
     for (const int i : qm_rows_)
     {
         if (species[i] <= 0)
+        {
             throw std::invalid_argument("QmSubsystem: QM atom row " + std::to_string(i) + " has atomic number " +
                                         std::to_string(species[i]) +
                                         "; a QM atom needs a real element (Z > 0) in "
                                         "kAtom_atomic_number");
+        }
         qm_z_.push_back(species[i]);
     }
     n_qm_real_ = static_cast<int>(qm_rows_.size());
@@ -127,8 +137,10 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
         force_from_qm_ = units::Conversion(target.force(), source.force());
     }
     if (mpi_size > 1)
+    {
         throw std::runtime_error("QmSubsystem: MPI (mpi_size > 1) is not supported in v1 "
                                  "(serial replicated-frame only)");
+    }
     if (!engine_)
         throw std::runtime_error("QmSubsystem: no engine — call set_evaluator(...) before build()");
     embedding_ = require_embedding ? engine_->as_embedding() : nullptr;
@@ -157,9 +169,8 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
         // Exclusion invariant: QM charges must be 0 for electrostatic paths.
         std::ostringstream bad;
         bool any_bad = false;
-        for (std::size_t k = 0; k < qm_rows_.size(); ++k)
+        for (int i : qm_rows_)
         {
-            const int i = qm_rows_[k];
             if (std::abs(static_cast<double>(charge[i])) > 1e-14)
             {
                 if (any_bad)
@@ -169,10 +180,12 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
             }
         }
         if (any_bad)
+        {
             throw std::runtime_error("QmSubsystem: QM atoms must have kAtom_charge == 0 "
                                      "(Coulomb styles exclude them by construction). Offending "
                                      "tags: " +
                                      bad.str());
+        }
     }
 
     // Derive covalent QM/MM cuts from mask × bond topology (no user links()).
@@ -282,8 +295,10 @@ void QmSubsystem::refresh_(Frame& frame)
     {
         const int row = resolve(qm_rows_[k], qm_tags_[k]);
         if (!mask[row] || species[row] != qm_z_[k])
+        {
             throw std::runtime_error("QmSubsystem: atoms." + std::string(mask_.key) +
                                      " membership or species changed mid-run");
+        }
         qm_rows_[k] = row;
     }
     for (auto& link : resolved_links_)
@@ -313,7 +328,9 @@ void QmSubsystem::refresh_(Frame& frame)
     const auto image = [&](int i, const Position& origin) -> Position {
         if (!periodic)
             return {x[i], y[i], z[i]};
-        double dx = x[i] - origin[0], dy = y[i] - origin[1], dz = z[i] - origin[2];
+        double dx = x[i] - origin[0];
+        double dy = y[i] - origin[1];
+        double dz = z[i] - origin[2];
         frame.box.min_image(dx, dy, dz);
         return {origin[0] + dx, origin[1] + dy, origin[2] + dz};
     };
@@ -333,7 +350,9 @@ void QmSubsystem::refresh_(Frame& frame)
     for (const auto& rl : resolved_links_)
     {
         const int h = rl.fqm_h_row;
-        double hx, hy, hz;
+        double hx;
+        double hy;
+        double hz;
         const auto q = image(rl.qm_row, anchor);
         // Reconstructing the host around the anchor can round its coordinates.
         // Measure the bond between the original rows before translating it.
@@ -343,8 +362,10 @@ void QmSubsystem::refresh_(Frame& frame)
         if (periodic)
             frame.box.min_image(dx, dy, dz);
         if (dx == 0. && dy == 0. && dz == 0.)
+        {
             throw std::invalid_argument("QmSubsystem: zero-length link bond at QM row " + std::to_string(rl.qm_row) +
                                         " and MM row " + std::to_string(rl.mm_row));
+        }
         const Position m =
             periodic ? Position{q[0] + dx, q[1] + dy, q[2] + dz} : Position{x[rl.mm_row], y[rl.mm_row], z[rl.mm_row]};
         place_link_hydrogen(q[0], q[1], q[2], m[0], m[1], m[2], link_scale, hx, hy, hz);
@@ -367,8 +388,10 @@ void QmSubsystem::refresh_(Frame& frame)
     {
         auto cell = frame.box.cell();
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell(i, j) = length_to_qm_(cell(i, j));
+        }
         qm_frame_->box.set_cell(cell);
     }
     units::annotate(*qm_frame_, "electronic");

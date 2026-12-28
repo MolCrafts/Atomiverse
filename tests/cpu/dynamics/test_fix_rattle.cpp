@@ -41,7 +41,7 @@ constexpr double kOH = 0.96;
 cpu::Frame make_clusters()
 {
     cpu::Frame f(10);
-    const double t = kCH / std::sqrt(3.0);
+    const double t = kCH / std::numbers::sqrt3;
     const double xyz[10][3] = {{5.0, 5.0, 5.0},
                                {5.0 + t, 5.0 + t, 5.0 + t},
                                {5.0 + t, 5.0 - t, 5.0 - t},
@@ -65,8 +65,10 @@ cpu::Frame make_clusters()
     f.clear_tag_index();
     f.rebuild_tag_index(0, 10);
     for (int c : {0, 4})
+    {
         for (int h = 1; h <= 3; ++h)
             f.add_bond(c, c + h, 0);
+    }
     f.add_bond(8, 9, 1);
     return f;
 }
@@ -78,8 +80,10 @@ double bond(const cpu::Frame& f, int i, int j, double* r = nullptr)
     for (double& v : d)
         v -= kBox * std::nearbyint(v / kBox);
     if (r)
+    {
         for (int k = 0; k < 3; ++k)
             r[k] = d[k];
+    }
     return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
@@ -144,7 +148,9 @@ TEST(FixRattle, BuildRejectsSharedAtomAcrossObservers)
     f.add_bond(3, 8, 2);
     cpu::Context ctx;
     ctx.md.setup_only = true;
-    cpu::md::FixRattle methyl(2.0), hydroxyl(2.0), bridge(2.0);
+    cpu::md::FixRattle methyl(2.0);
+    cpu::md::FixRattle hydroxyl(2.0);
+    cpu::md::FixRattle bridge(2.0);
     methyl.constrain_bond(0, kCH);
     hydroxyl.constrain_bond(1, kOH);
     bridge.constrain_bond(2, bond(f, 3, 8));
@@ -255,7 +261,8 @@ TEST(FixRattle, LaunchFinalIntegrateProjectsShuffledPeriodicPath)
     }
     fix.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
     EXPECT_EQ(fix.last_velocity_iters(), 1);
-    double px = 0, py = 0;
+    double px = 0;
+    double py = 0;
     for (int i = 0; i < n; ++i)
     {
         EXPECT_NEAR(f.span(kAtom_vx)[i], 0.125, 1e-12);

@@ -128,7 +128,8 @@ TEST(CaptureBuffer, CaptureBlocksBehindSlowConsumerWithTwoFrameBudgetButLosesNot
 // each receives exactly its own steps.
 TEST(CaptureBuffer, CaptureSharesCoincidentStepsOfDifferentCadences)
 {
-    Probe two{"two", 2}, three{"three", 3};
+    Probe two{"two", 2};
+    Probe three{"three", 3};
     CaptureStats st;
     {
         cpu::Frame f = make_frame();

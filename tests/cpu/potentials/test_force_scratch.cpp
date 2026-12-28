@@ -123,7 +123,8 @@ TEST(ChunkForces, ReserveCoversGrowingSlotWindowsAndSums)
 
 TEST(ChunkForces, ClearReusesFlushedRowsAndDropsInterruptedWrites)
 {
-    cpu::Frame first(8), next(8);
+    cpu::Frame first(8);
+    cpu::Frame next(8);
     cpu::md::ChunkForces arena;
     arena.reserve(2, first.capacity());
     arena.bind(first, true);

@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 #include "atomiverse/core/respa.h"
@@ -117,7 +118,9 @@ TEST(DihedralCharmm, LaunchForcesSumToZero)
     pot.launch({ctx, frame, 0, 0});
     pot.destroy({ctx, frame});
 
-    double fx = 0, fy = 0, fz = 0;
+    double fx = 0;
+    double fy = 0;
+    double fz = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         fx += frame.span(ATV::kAtom_fx)[i];
@@ -136,7 +139,7 @@ TEST(DihedralCharmm, LaunchForceMatchesEnergyGradient)
     atv_test::potentials::expect_force_matches_energy_gradient(
         "cpu::DihedralCharmm", [] { return cpu::DihedralCharmm({0.2}, {2}, {0.0}); }, 1e-6);
     atv_test::potentials::expect_force_matches_energy_gradient(
-        "cpu::DihedralCharmm phase=pi", [] { return cpu::DihedralCharmm({0.15}, {1}, {3.141592653589793}); }, 1e-6);
+        "cpu::DihedralCharmm phase=pi", [] { return cpu::DihedralCharmm({0.15}, {1}, {std::numbers::pi}); }, 1e-6);
 }
 
 TEST(DihedralCharmm, ProfileCategoryIsBond)

@@ -251,8 +251,10 @@ TEST(XyzRecorder, LaunchWritesFrameWithLatticeStepAndFiniteCoordinates)
         SCOPED_TRACE("atom " + std::to_string(i));
         EXPECT_EQ(f.species[static_cast<std::size_t>(i)], "Ar");
         for (int d = 0; d < 3; ++d)
+        {
             EXPECT_TRUE(std::isfinite(f.pos[static_cast<std::size_t>(i)][d]))
                 << "coordinate " << d << " is not a finite number";
+        }
     }
 
     std::error_code ec;
@@ -367,7 +369,8 @@ TEST(XyzRecorder, LaunchWritesStateAfterEachCompletedCadenceStep)
     const long long want[] = {0, 3, 6};
     // The oracle separates consecutive steps by far more than 1e-9 Å.
     {
-        const cpu::Frame a = state_after(3), b = state_after(4);
+        const cpu::Frame a = state_after(3);
+        const cpu::Frame b = state_after(4);
         double d = 0.0;
         for (int j = 0; j < kN; ++j)
             d = std::max(d, std::abs(a.span(ATV::kAtom_x)[j] - b.span(ATV::kAtom_x)[j]));

@@ -25,8 +25,10 @@ struct DisplacementField
         // once with the same field scale as D to avoid compounding rounding
         // in the squared enthalpy through separate energy and charge units.
         if (units.style == units::Style::real || units.style == units::Style::metal)
+        {
             four_pi_k =
                 4.0 * units::pi * units::coulomb_si * units::elementary_charge_si * 1.e10 * scale / units.dielectric;
+        }
     }
 
 #if defined(__CUDACC__) || defined(__HIPCC__)

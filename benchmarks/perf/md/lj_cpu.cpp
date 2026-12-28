@@ -93,15 +93,19 @@ Model model_of(std::string_view v)
 {
     const double kb_300 = 300.0 * 8.617333262145e-5;
     if (v == "lj")
+    {
         return {"lj", 1,   std::cbrt(1.0 / 0.8),
                 1.0,  1.0, 0.005 * std::sqrt(units::UnitSystem::lj().kinetic_energy.scale()),
                 2.5};
+    }
 #ifdef ATV_HAS_MOLPY
     if (v == "eam")
         return {"eam", 4, 3.61, 63.546, kb_300, 1.0, 5.5};
     if (v == "sw-lj")
+    {
         return {
             "sw-lj", 8, 5.43, 28.0855, kb_300, 0.5, cpu::SWPotential(molrs::Element::Si, "stillinger-weber").cutoff()};
+    }
 #endif
     throw UsageError("md.lj-cpu variant " + std::string(v) + " needs ATV_BUILD_MOLPY=ON");
 }
@@ -155,7 +159,8 @@ cpu::Frame make_crystal(const Model& m, int side, const std::array<double, 3>& t
         frame.span(kAtom_tag)[i] = i + 1;
         frame.span(kAtom_type)[i] = 1;
         frame.span(kAtom_mass)[i] = m.mass;
-        const int c = i / m.basis_size, b = i % m.basis_size;
+        const int c = i / m.basis_size;
+        const int b = i % m.basis_size;
         const double offset = lj ? 0.5 : 0.05;
         const double distortion = lj ? 0.01 : 0.001;
         // Small deterministic distortions make the force checks meaningful.
@@ -190,13 +195,17 @@ void write_data(std::ostream& data, const cpu::Frame& frame, const Model& m, dou
         data << tilt[0] << ' ' << tilt[1] << ' ' << tilt[2] << " xy xz yz\n";
     data << "\nMasses\n\n1 " << m.mass << "\n\nAtoms # atomic\n\n";
     for (int i = 0; i < n; ++i)
+    {
         data << frame.span(kAtom_tag)[i] << " 1 " << frame.span(kAtom_x)[i] << ' ' << frame.span(kAtom_y)[i] << ' '
              << frame.span(kAtom_z)[i] << '\n';
+    }
     // ATV velocities are Å/fs here; LAMMPS metal reads Å/ps.
     data << "\nVelocities\n\n";
     for (int i = 0; i < n; ++i)
+    {
         data << frame.span(kAtom_tag)[i] << ' ' << frame.span(kAtom_vx)[i] * 1000 << ' '
              << frame.span(kAtom_vy)[i] * 1000 << ' ' << frame.span(kAtom_vz)[i] * 1000 << '\n';
+    }
 }
 
 template <class D, class Phase>
@@ -231,7 +240,9 @@ std::vector<double> direct_lj_forces(const cpu::Frame& f, const Mat3& cell, doub
         width = std::min(width, cell(d, d));
     const double skew = std::abs(cell(0, 1)) + std::abs(cell(0, 2)) + std::abs(cell(1, 2));
     const int m = static_cast<int>(std::ceil(rc / std::max(width - skew, 1e-3))) + 1;
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     std::vector<double> out;
     out.reserve(3 * rows.size());
     for (const int i : rows)
@@ -242,7 +253,9 @@ std::vector<double> direct_lj_forces(const cpu::Frame& f, const Mat3& cell, doub
         {
             const double xj[3] = {x[j], y[j], z[j]};
             for (int a = -m; a <= m; ++a)
+            {
                 for (int b = -m; b <= m; ++b)
+                {
                     for (int c = -m; c <= m; ++c)
                     {
                         if (j == i && a == 0 && b == 0 && c == 0)
@@ -258,6 +271,8 @@ std::vector<double> direct_lj_forces(const cpu::Frame& f, const Mat3& cell, doub
                         for (int k = 0; k < 3; ++k)
                             fi[k] += g * d[k];
                     }
+                }
+            }
         }
         out.insert(out.end(), fi, fi + 3);
     }
@@ -271,8 +286,10 @@ void check_worst(Session& s, std::string_view name, const std::vector<double>& v
 {
     std::size_t worst = 0;
     for (std::size_t k = 0; k < v.size(); ++k)
+    {
         if (!(std::abs(v[k] - ref[k]) <= std::abs(v[worst] - ref[worst])))
             worst = k;
+    }
     s.check_cpu_twin(name, v[worst], ref[worst], atol, 0.0, unit, why);
 }
 
@@ -323,12 +340,16 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     s.artifact("data", [&](std::ostream& out) { write_data(out, frame, m, length, tilt); });
 #ifdef ATV_HAS_MOLPY
     if (m.name == "eam")
+    {
         s.artifact("eam", [&](std::ostream& table) {
             // The analytic potential as a LAMMPS setfl table; fine grids bound
             // the interpolation error; only the unused r < 1 Å is regularized.
             const cpu::EAMPotential potential(molrs::Element::Cu, "sutton-chen");
-            constexpr double cutoff = 5.5, dr = 0.0001, drho = 0.005;
-            constexpr int nr = 55001, nrho = 200001;
+            constexpr double cutoff = 5.5;
+            constexpr double dr = 0.0001;
+            constexpr double drho = 0.005;
+            constexpr int nr = 55001;
+            constexpr int nrho = 200001;
             table << std::setprecision(17) << "Sutton-Chen Cu; DOI 10.1080/09500839008206493\n"
                   << "Analytic ATV parameters sampled for LAMMPS eam/alloy\n"
                   << "r<1 A regularized; benchmark never enters that interval\n"
@@ -342,7 +363,9 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
             for (int i = 0; i < nr; ++i)
                 table << i * dr * (potential.phi(std::max(1.0, i * dr)) - potential.phi(cutoff)) << '\n';
         });
+    }
     if (m.name == "sw-lj")
+    {
         s.artifact("sw", [&](std::ostream& table) {
             const auto& p = potentials::internal::si;
             table << std::setprecision(17) << "# Original Si SW; DOI 10.1103/PhysRevB.31.5262\nSi Si Si " << p.eps
@@ -350,6 +373,7 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
                   << p.A << ' ' << p.B << ' ' << ATV::potentials::internal::SWParameters::p << ' '
                   << ATV::potentials::internal::SWParameters::q << " 0.0\n";
         });
+    }
 #endif
     const std::string suffix = ".rank" + std::to_string(rank) + ".csv";
     auto snapshot = [&](const cpu::Frame& state, const char* stage) {
@@ -362,7 +386,8 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
     sim.set_integrator(cpu::md::VelocityVerlet{m.dt});
     if (s.threads() > 0)
         sim.set_threads(s.threads());
-    std::vector<double> direct, initial;
+    std::vector<double> direct;
+    std::vector<double> initial;
     auto initial_checks = [&](const cpu::Frame& state) {
         snapshot(state, "initial");
         if (m.name != "lj" || !one_rank)
@@ -372,7 +397,9 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
         for (int i = 0; i < state.nlocal(); i += stride)
             rows.push_back(i);
         direct = direct_lj_forces(state, cell, m.cutoff, rows);
-        const auto fx = state.span(kAtom_fx), fy = state.span(kAtom_fy), fz = state.span(kAtom_fz);
+        const auto fx = state.span(kAtom_fx);
+        const auto fy = state.span(kAtom_fy);
+        const auto fz = state.span(kAtom_fz);
         for (const int i : rows)
         {
             initial.push_back(fx[i]);
@@ -439,10 +466,12 @@ ATV_PERF_CASE(s, {"md.lj-cpu",
                             "included); a force that is not the energy's gradient drifts "
                             "far above 0.2% of E_kin over these runs");
     if (!direct.empty())
+    {
         check_worst(s, "initial_direct_force", initial, direct, 1e-9, "eV/A",
                     "independent direct sum over every atom and periodic "
                     "image (no neighbor list, no pair kernel); equal up to "
                     "summation order");
+    }
     cpu::Frame fresh = frame;
     cpu::Evaluate eval;
     add_model(eval, m, evaluate::Phase::evaluate);

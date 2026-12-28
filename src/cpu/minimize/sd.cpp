@@ -35,7 +35,7 @@ void SteepestDescent::build(const BuildContext& ctx)
         }
     }
     const LaunchContext reduction{ctx.runtime, ctx.frame, 0, 0};
-    if (global_max(reduction, invalid) != 0)
+    if (global_max(reduction, static_cast<double>(invalid)) != 0)
         throw std::invalid_argument("Set finite positive atoms.mass for every mobile atom");
     measured_ = false;
     metrics_ = {};
@@ -53,7 +53,8 @@ void SteepestDescent::launch(const LaunchContext& ctx)
 
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
-        double sum2 = 0, max2 = 0;
+        double sum2 = 0;
+        double max2 = 0;
         force_norms_local(fx, fy, fz, n, sum2, max2, fixed);
         double sums[] = {sum2, static_cast<double>(mobile_.value_or(n))};
         global_sum(ctx, sums, 2);
@@ -83,7 +84,9 @@ void SteepestDescent::launch(const LaunchContext& ctx)
         if (fixed && fixed[i])
             continue;
         double scale = impulse / mass[i];
-        double dx = fx[i], dy = fy[i], dz = fz[i];
+        double dx = fx[i];
+        double dy = fy[i];
+        double dz = fz[i];
         if (limit > 0)
         {
             // Bound the largest component before forming the displacement.
@@ -91,7 +94,9 @@ void SteepestDescent::launch(const LaunchContext& ctx)
             const double peak = std::max({std::abs(dx), std::abs(dy), std::abs(dz)});
             if (peak > 0)
             {
-                const double u = dx / peak, v = dy / peak, w = dz / peak;
+                const double u = dx / peak;
+                const double v = dy / peak;
+                const double w = dz / peak;
                 const double cap = limit / std::sqrt(u * u + v * v + w * w);
                 if (scale > cap / peak)
                 {
@@ -106,7 +111,9 @@ void SteepestDescent::launch(const LaunchContext& ctx)
                 scale = 0;
             }
         }
-        double px = x[i] + scale * dx, py = y[i] + scale * dy, pz = z[i] + scale * dz;
+        double px = x[i] + scale * dx;
+        double py = y[i] + scale * dy;
+        double pz = z[i] + scale * dz;
         f.box.wrap_into(px, py, pz, image + 3 * i);
         x[i] = px;
         y[i] = py;

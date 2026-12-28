@@ -17,11 +17,15 @@ namespace ATV::cpu::scf::internal
 std::vector<double> CcAmplitudeDiis::step(const std::vector<double>& amp, const std::vector<double>& err)
 {
     if (amp.size() != err.size() || (!amp_hist_.empty() && amp.size() != amp_hist_.back().size()))
+    {
         throw std::invalid_argument("CcAmplitudeDiis: amplitude and residual "
                                     "dimensions must match the history");
+    }
     for (std::size_t i = 0; i < amp.size(); ++i)
+    {
         if (!std::isfinite(amp[i]) || !std::isfinite(err[i]))
             throw std::invalid_argument("CcAmplitudeDiis: amplitudes and residuals must be finite");
+    }
     amp_hist_.push_back(amp);
     err_hist_.push_back(err);
     while (static_cast<int>(amp_hist_.size()) > max_vectors_)
@@ -42,7 +46,7 @@ std::vector<double> CcAmplitudeDiis::step(const std::vector<double>& amp, const 
     while (amp_hist_.size() >= 2)
     {
         const int m = static_cast<int>(amp_hist_.size());
-        const std::size_t dim = static_cast<std::size_t>(m);
+        const auto dim = static_cast<std::size_t>(m);
 
         // Residual Gram matrix over the flattened error vectors. The shared
         // solver adds the unit-sum constraint; history truncation stays here.

@@ -30,8 +30,10 @@ ATV_PERF_CASE(
     frame.clear_tag_index();
     frame.rebuild_tag_index(0, 4);
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = i + 1; j < 4; ++j)
             frame.add_bond(i, j, 0);
+    }
     frame.build_special_list();
 
     cpu::vib::Hessian driver(298.15, 1.01325, 1, 1, "", "");

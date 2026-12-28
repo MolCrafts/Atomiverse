@@ -139,8 +139,10 @@ void reject_unsupported(const std::string& line)
         return;
     for (const char* tag : {"PP_ADDINFO", "PP_PAW", "PP_COULOMB", "PP_QIJ", "PP_QIJL", "PP_AUGMENTATION", "PP_SPIN_ORB",
                             "PP_Q", "PP_RELBETA", "PP_RELWFC"})
+    {
         if (tag_open(line, tag, true))
             throw std::invalid_argument(std::string("UPF: unsupported ") + tag);
+    }
 }
 
 // UPF v2 writers (ONCVPSP, pslibrary) put one attribute per line in the
@@ -426,8 +428,10 @@ NcPotentialData read_upf_v1(const std::string& path)
             if (trim(line) == "<PP_INFO/>")
                 continue;
             while (line.find("</PP_INFO>") == std::string::npos)
+            {
                 if (!std::getline(f, line))
                     throw std::invalid_argument("UPF: unterminated PP_INFO");
+            }
             line.erase(0, line.find("</PP_INFO>") + std::strlen("</PP_INFO>"));
             if (trim(line).empty())
                 continue;
@@ -529,14 +533,18 @@ NcPotentialData read_upf_v1(const std::string& path)
                     const int cutoff_points =
                         cutoff.empty() ? 0 : integral_attribute(line, "cutoff_radius_index", true);
                     if (!cutoff.empty() && cutoff_points < 3)
+                    {
                         throw std::invalid_argument("UPF: projector cutoff must be an integral index "
                                                     ">= 3");
+                    }
                     // No compact domain declaration means the supplied table
                     // itself declares the full integration domain.
                     kb.radial_points = cutoff.empty() ? kb.beta.size() : static_cast<std::size_t>(cutoff_points);
                     if (kb.radial_points < 3 || kb.radial_points > kb.beta.size())
+                    {
                         throw std::invalid_argument("UPF: PP_BETA cutoff_radius_index must describe at "
                                                     "least three supplied samples");
+                    }
                     kb.beta.resize(kb.radial_points);
                     upf.kb.push_back(std::move(kb));
                 }
@@ -558,7 +566,7 @@ NcPotentialData read_upf_v1(const std::string& path)
         {
             line = join_open_tag(f, line);
             const int l_chi = integral_attribute(line, "l", true);
-            const AccReal occ = static_cast<AccReal>(number_attribute(line, "occupation"));
+            const auto occ = static_cast<AccReal>(number_attribute(line, "occupation"));
             auto chi_vals = parse_values(f, "PP_CHI");
             upf.chi.push_back(std::move(chi_vals));
             upf.lchi.push_back(l_chi);

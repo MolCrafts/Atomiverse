@@ -48,7 +48,8 @@ void shortest_translations(const cpu::Box& super, const Vec3& delta, Translation
     const double r = nearest.norm();
     const double tol = 64 * std::numeric_limits<double>::epsilon() * std::max(r, delta.norm());
     const auto frac = super.to_fractional(delta);
-    Translation lo, hi;
+    Translation lo;
+    Translation hi;
     for (int d = 0; d < 3; ++d)
     {
         const double bound = (r + tol) / super.face_height(d);
@@ -57,7 +58,9 @@ void shortest_translations(const cpu::Box& super, const Vec3& delta, Translation
     }
     images.clear();
     for (int a = lo[0]; a <= hi[0]; ++a)
+    {
         for (int b = lo[1]; b <= hi[1]; ++b)
+        {
             for (int c = lo[2]; c <= hi[2]; ++c)
             {
                 const auto shift =
@@ -65,6 +68,8 @@ void shortest_translations(const cpu::Box& super, const Vec3& delta, Translation
                 if ((delta + shift).norm() <= r + tol)
                     images.push_back({cell[0] + a * repeats[0], cell[1] + b * repeats[1], cell[2] + c * repeats[2]});
             }
+        }
+    }
     if (images.empty())
         throw std::runtime_error("PhononDispersion: no shortest lattice image found");
 }
@@ -87,23 +92,32 @@ struct FourierSum
         const Translation repeats{na, nb, nc};
         auto lattice = unit.box.cell();
         for (int d = 0; d < 3; ++d)
+        {
             for (int k = 0; k < 3; ++k)
                 lattice(k, d) *= repeats[d];
+        }
         cpu::Box super;
         super.set_cell(lattice);
         if (!(super.volume() > 0))
+        {
             throw std::invalid_argument("PhononDispersion: interpolation "
                                         "requires a periodic unit cell");
+        }
         const int n = unit.nlocal();
-        const auto x = unit.span(kAtom_x), y = unit.span(kAtom_y), z = unit.span(kAtom_z);
+        const auto x = unit.span(kAtom_x);
+        const auto y = unit.span(kAtom_y);
+        const auto z = unit.span(kAtom_z);
         std::vector<Translation> images;
         for (int a = 0; a < na; ++a)
+        {
             for (int b = 0; b < nb; ++b)
+            {
                 for (int c = 0; c < nc; ++c)
                 {
                     const auto offset =
                         unit.box.to_cartesian({static_cast<double>(a), static_cast<double>(b), static_cast<double>(c)});
                     for (int i = 0; i < n; ++i)
+                    {
                         for (int j = 0; j < n; ++j)
                         {
                             const Vec3 delta{x[j] - x[i], y[j] - y[i], z[j] - z[i]};
@@ -112,7 +126,10 @@ struct FourierSum
                             for (const auto& t : images)
                                 groups[t].push_back({i, j, partner, 1.0 / images.size()});
                         }
+                    }
                 }
+            }
+        }
     }
 
     Matrix at(const QPoint& q)
@@ -122,8 +139,10 @@ struct FourierSum
         auto phase = [&](int a, int b, int c) { return std::polar(1.0, kTwoPi * (q[0] * a + q[1] * b + q[2] * c)); };
         auto add = [&](int i, int j, int partner, std::complex<double> w) {
             for (int a = 0; a < 3; ++a)
+            {
                 for (int b = 0; b < 3; ++b)
                     C(3 * i + a, 3 * j + b) += hessian(3 * i + a, 3 * partner + b) * w;
+            }
         };
         // All periodic images have identical phases on the supercell grid.
         // Preserve the raw sum and accumulation order for DFPT callers.
@@ -131,14 +150,20 @@ struct FourierSum
             q[2] * nc == std::round(q[2] * nc))
         {
             for (int a = 0; a < na; ++a)
+            {
                 for (int b = 0; b < nb; ++b)
+                {
                     for (int c = 0; c < nc; ++c)
                     {
                         const auto w = phase(a, b, c);
                         for (int i = 0; i < n; ++i)
+                        {
                             for (int j = 0; j < n; ++j)
                                 add(i, j, encode_sc(a, b, c, j, n, nb, nc), w);
+                        }
                     }
+                }
+            }
         }
         else
         {
@@ -160,10 +185,14 @@ Matrix dynamical_matrix_q(Matrix D, const std::vector<double>& mass)
 {
     const int dim = static_cast<int>(D.shape(0));
     for (int i = 0; i < dim; ++i)
+    {
         for (int j = 0; j < dim; ++j)
+        {
             D(i, j) *= nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2 *
                        (1.0 / std::sqrt(mass[static_cast<std::size_t>(i / 3)])) *
                        (1.0 / std::sqrt(mass[static_cast<std::size_t>(j / 3)]));
+        }
+    }
 
     // Enforce Hermiticity (numerical FD noise).
     for (int p = 0; p < dim; ++p)
@@ -228,11 +257,15 @@ std::vector<double> lambdas_to_cm(const std::vector<double>& lambdas)
     {
         const double lambda = lambdas[k];
         if (lambda < 0.0)
+        {
             w[k] = -std::sqrt(-lambda) * au2cm;
+        }
         else
+        {
             w[k] = std::sqrt(lambda) * au2cm;
+        }
     }
-    std::sort(w.begin(), w.end());
+    std::ranges::sort(w);
     return w;
 }
 
@@ -275,8 +308,7 @@ std::vector<std::array<double, 3>> lerp_segment(const std::array<double, 3>& a, 
                                                 int n_seg, bool include_start)
 {
     std::vector<std::array<double, 3>> pts;
-    if (n_seg < 2)
-        n_seg = 2;
+    n_seg = std::max(n_seg, 2);
     const int start = include_start ? 0 : 1;
     for (int i = start; i < n_seg; ++i)
     {
@@ -301,8 +333,10 @@ xt::xtensor<std::complex<double>, 2> PhononDispersion::force_constants_at_q(cons
     {
         double asymmetry = 0;
         for (int i = 0; i < dim; ++i)
+        {
             for (int j = i; j < dim; ++j)
                 asymmetry = std::max(asymmetry, 0.5 * std::abs(C(i, j) - std::conj(C(j, i))));
+        }
         *max_asymmetry = asymmetry;
     }
     return C;

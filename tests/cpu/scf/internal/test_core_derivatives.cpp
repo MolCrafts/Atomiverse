@@ -1,6 +1,7 @@
 // Frozen function/method units only. All oracle computation is offline.
 #include "../pins/core_derivatives.h"
 #include "atomiverse/cpu/scf/internal/core_derivatives.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <gtest/gtest.h>
@@ -38,8 +39,10 @@ const std::vector<Record>& pins()
 const Record& pin(const std::string& name)
 {
     for (const auto& r : pins())
+    {
         if (r.name == name)
             return r;
+    }
     throw std::runtime_error("missing case");
 }
 void near(const std::vector<double>& a, const std::vector<double>& b, double tol)
@@ -82,7 +85,8 @@ void check(const Record& r)
     near_response(response, r.response);
     for (const auto& q : e.pairs())
     {
-        const int n = q.rows * q.cols, ncomp = 14 + 3 * r.nuclei.size();
+        const int n = q.rows * q.cols;
+        const int ncomp = 14 + 3 * r.nuclei.size();
         for (int c = 0; c < ncomp; ++c)
         {
             double worst = 0;
@@ -94,6 +98,7 @@ void check(const Record& r)
             EXPECT_LE(worst, c < 2 ? 1e-8 : 3e-6) << q.bra << "," << q.ket << " component " << c;
         }
         for (int x = 0; x < 3; ++x)
+        {
             for (int k = 0; k < n; ++k)
             {
                 EXPECT_NEAR(out[q.offset + (2 + x) * n + k] + out[q.offset + (5 + x) * n + k], 0., 1e-10);
@@ -102,6 +107,7 @@ void check(const Record& r)
                     v += out[q.offset + (14 + 3 * c + x) * n + k];
                 EXPECT_NEAR(v, 0., 1e-10);
             }
+        }
     }
     for (int x = 0; x < 3; ++x)
     {
@@ -115,7 +121,8 @@ void check(const Record& r)
 // center derivatives have the opposite sign from ipkin and ipnuc.
 TEST_F(GaussianCoreDerivatives, InspectContractedGPair)
 {
-    const double alpha[] = {.9, .4}, coeff[] = {.7470751769771943, .03442592325631634};
+    const double alpha[] = {.9, .4};
+    const double coeff[] = {.7470751769771943, .03442592325631634};
     Engine engine({{2, alpha, coeff, {0, 0, 0}, 4, 15, 0}, {2, alpha, coeff, {.2, -.6, .8}, 4, 15, 15}},
                   {{1, {0, 0, 0}}, {1, {.2, -.6, .8}}, {1, {-.7, .3, .1}}, {1, {.1, .5, .7}}}, false);
     const auto block = engine.inspect(0, 1);
@@ -136,21 +143,34 @@ TEST_F(GaussianCoreDerivatives, CartesianThroughF)
     Engine e(r.shells(), r.nuclei, false);
     int classes[4][4] = {};
     for (int a = 0; a < 4; ++a)
+    {
         for (int b = 0; b < 4; ++b)
         {
-            auto ab = e.inspect(a, b), ba = e.inspect(b, a);
-            const int nr = (a + 1) * (a + 2) / 2, nc = (b + 1) * (b + 2) / 2, n = nr * nc;
+            auto ab = e.inspect(a, b);
+            auto ba = e.inspect(b, a);
+            const int nr = (a + 1) * (a + 2) / 2;
+            const int nc = (b + 1) * (b + 2) / 2;
+            const int n = nr * nc;
             const int swap[] = {0, 1, 5, 6, 7, 2, 3, 4, 11, 12, 13, 8, 9, 10};
             for (int c = 0; c < 26; ++c)
+            {
                 for (int i = 0; i < nr; ++i)
+                {
                     for (int j = 0; j < nc; ++j)
+                    {
                         EXPECT_NEAR(ab[c * n + i * nc + j], ba[(c < 14 ? swap[c] : c) * n + j * nr + i],
                                     c < 2 ? 1e-8 : 3e-6);
+                    }
+                }
+            }
             ++classes[a][b];
         }
+    }
     for (const auto& row : classes)
+    {
         for (int n : row)
             EXPECT_EQ(n, 1);
+    }
 }
 TEST_F(GaussianCoreDerivatives, SphericalThroughF)
 {
@@ -171,13 +191,20 @@ TEST_F(GaussianCoreDerivatives, FrozenCoreContraction)
          core_derivatives_fixture::flatten(stored.evaluate(r.density.data())), 1e-12);
     // Independently check the density dual: transformed fixed-P energies
     // equal Cartesian contractions of C P C^T with both angular spaces.
-    const int nc = r.shells().back().ao_start + r.shells().back().n_cart, ns = r.nao;
+    const int nc = r.shells().back().ao_start + r.shells().back().n_cart;
+    const int ns = r.nao;
     std::vector<double> pc(nc * nc, 0.);
     for (int i = 0; i < nc; ++i)
+    {
         for (int j = 0; j < nc; ++j)
+        {
             for (int a = 0; a < ns; ++a)
+            {
                 for (int b = 0; b < ns; ++b)
                     pc[i * nc + j] += c[i * ns + a] * r.density[a * ns + b] * c[j * ns + b];
+            }
+        }
+    }
     Engine cart(r.shells(), r.nuclei, false);
     const auto& cr = cart.evaluate(pc.data());
     EXPECT_NEAR(cr.kinetic_energy, e.response().kinetic_energy, 1e-10);
@@ -194,18 +221,21 @@ TEST_F(GaussianCoreDerivatives, DistinctShellAndNuclearCenters)
     const auto& v = e.evaluate(r.density.data());
     EXPECT_GT(std::abs(v.kinetic_basis[0] - v.kinetic_basis[3]), 1e-5);
     for (int c = 0; c < 4; ++c)
+    {
         for (int x = 0; x < 3; ++x)
         {
             EXPECT_EQ(v.attraction_operator[3 * c + x], 0.);
             EXPECT_EQ(v.nuclear[3 * c + x], 0.);
         }
+    }
 }
 TEST_F(GaussianCoreDerivatives, ReuseAndReset)
 {
     const auto& r = pin("through_f_sph");
     Engine e(r.shells(), r.nuclei, r.spherical, 64u << 20, 1);
     const auto old = core_derivatives_fixture::flatten(e.evaluate(r.density.data()));
-    std::vector<double> zero(r.density.size(), 0.), out(e.output_size(), 7.);
+    std::vector<double> zero(r.density.size(), 0.);
+    std::vector<double> out(e.output_size(), 7.);
     const auto& z = e.evaluate(zero.data(), out.data());
     EXPECT_EQ(z.kinetic_energy, 0.);
     EXPECT_EQ(z.attraction_energy, 0.);
@@ -215,7 +245,7 @@ TEST_F(GaussianCoreDerivatives, ReuseAndReset)
     auto changed_density = r.density;
     e.evaluate(changed_density.data());
     const auto& signed_pin = pin("signed");
-    std::copy(signed_pin.density.begin(), signed_pin.density.end(), changed_density.begin());
+    std::ranges::copy(signed_pin.density, changed_density.begin());
     near_response(core_derivatives_fixture::flatten(e.evaluate(changed_density.data())), signed_pin.response);
     near(core_derivatives_fixture::flatten(e.evaluate(r.density.data())), old, 1e-10);
     const auto& moved = pin("operator_motion");

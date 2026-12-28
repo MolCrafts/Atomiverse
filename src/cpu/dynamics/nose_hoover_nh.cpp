@@ -58,16 +58,22 @@ NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target, doubl
     if (mtchain_ < 1 || mpchain_ < 0)
         throw std::invalid_argument("NPT requires tchain >= 1 and pchain >= 0");
     if (tau_T_ < 0.0)
+    {
         throw std::invalid_argument("NoseHooverNH: tau_T must be positive (fix npt, fix nvt) or 0 "
                                     "(fix nph)");
+    }
     if (tau_P_ < 0.0)
+    {
         throw std::invalid_argument("NoseHooverNH: tau_P must be positive (fix npt, fix nph) or 0 "
                                     "(fix nvt)");
+    }
     if (!thermostat_ && !barostat_)
         throw std::invalid_argument("NoseHooverNH: tau_T = tau_P = 0 is fix nve; use VelocityVerlet");
     if (!thermostat_ && T_stop >= 0.0)
+    {
         throw std::invalid_argument("NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
                                     "(tau_T > 0)");
+    }
     T_live_ = T_target_;
 }
 
@@ -102,8 +108,10 @@ void NoseHooverNH::build(const cpu::BuildContext& ctx)
             t0_ = 2.0 * compute_global_KE(ctx.runtime, ctx.frame, owned_count(ctx)) /
                   (static_cast<double>(n_dof_) * boltz_);
             if (!(t0_ >= 1e-6))
+            {
                 throw std::runtime_error("NoseHooverNH: current temperature too close to zero; "
                                          "give T_target as the barostat reference temperature");
+            }
         }
     }
     kT_ = boltz_ * (thermostat_ ? T_target_ : t0_);
@@ -258,14 +266,18 @@ void NoseHooverNH::nhc_baro_half(double half_dt)
         return;
     double kinetic = 0;
     for (int axis = 0; axis < 3; ++axis)
+    {
         if (couple_axis_[axis])
             kinetic += axis_mass_ * eps_dot_[axis] * eps_dot_[axis];
+    }
     kinetic *= 0.5;
     const double scale = ATV::md::nhc_half_step(eta_b_.data(), eta_b_dot_.data(), Q_b_.data(), mpchain_, kinetic,
                                                 strain_dof() * kT_, kT_, half_dt, pdrag_factor_, eta_b_dotdot_.data());
     for (int axis = 0; axis < 3; ++axis)
+    {
         if (couple_axis_[axis])
             eps_dot_[axis] *= scale;
+    }
 }
 
 /// Half step of the per-axis barostat momentum `ε̇_α`.
@@ -345,8 +357,10 @@ void NoseHooverNH::update_eps_dot(const cpu::LaunchContext& ctx, double half_dt)
 
     double mtk_active_ke = 0.0;
     for (int a = 0; a < 3; ++a)
+    {
         if (couple_axis_[a])
             mtk_active_ke += ke_axis[a];
+    }
     const BigInt N_atoms = n_atoms_global_;
     const double mtk_term = (pdim_ > 0) ? 2.0 * mtk_active_ke / (static_cast<double>(pdim_) * N_atoms) : 0.0;
 
@@ -398,8 +412,10 @@ void NoseHooverNH::scale_v_by_baro(const cpu::LaunchContext& ctx, double half_dt
     //   mtk_term2 = Σ_{α active} ε̇_α / (pdim·N).
     double sum_eps_dot = 0.0;
     for (int a = 0; a < 3; ++a)
+    {
         if (couple_axis_[a])
             sum_eps_dot += eps_dot_[a];
+    }
     const BigInt N_atoms = n_atoms_global_;
     const double mtk_term2 = (pdim_ > 0) ? sum_eps_dot / (static_cast<double>(pdim_) * N_atoms) : 0.0;
 
@@ -508,7 +524,8 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx, double dt)
     if (f.box.is_orthorhombic() || (eps_dot_[0] == eps_dot_[1] && eps_dot_[1] == eps_dot_[2]))
     {
         using ATV::md::internal::nh_drift;
-        double strain[3], drift[3];
+        double strain[3];
+        double drift[3];
         for (int j = 0; j < 3; ++j)
         {
             strain[j] = std::expm1(dt * eps_dot_[j]);
@@ -541,14 +558,18 @@ void NoseHooverNH::propagate_x_and_box(const cpu::LaunchContext& ctx, double dt)
         // xy scales with y, and xz/yz with z. Frame stores lattice vectors in
         // columns, so each column gets its own factor.
         for (int j = 0; j < 3; ++j)
+        {
             for (int i = 0; i < 3; ++i)
                 cell(i, j) *= half[j];
+        }
         // Both half-remaps preserve fractional coordinates. Since H changes
         // to H D, their Cartesian transform is the same H D H^-1.
         const Mat3 remap = cell * f.box.inv_cell();
         for (int j = 0; j < 3; ++j)
+        {
             for (int i = 0; i < 3; ++i)
                 cell(i, j) *= half[j];
+        }
         DistanceConstraints::ShakeChain::apply(ctx.runtime.md.shake, ctx,
                                                DistanceConstraints::TriclinicDrift{cell, remap, dt});
 #pragma omp parallel for schedule(static)
@@ -599,8 +620,10 @@ double NoseHooverNH::extended_hamiltonian(const cpu::LaunchContext& ctx) const
     // Atom kinetic + potential energy.
     double H = f.meta.get(kKinetic) + f.meta.get(kEnergy);
     for (int a = 0; a < 3; ++a)
+    {
         if (couple_axis_[a])
             H += 0.5 * axis_mass_ * eps_dot_[a] * eps_dot_[a];
+    }
     // Nosé-Hoover chain kinetic energies Σ ½·Q·η̇².
     for (int k = 0; k < mtchain_; ++k)
     {
@@ -651,14 +674,14 @@ void NoseHooverNH::launch(const cpu::LaunchContext& ctx)
     // both.
     const int level = ctx.runtime.md.respa_level;
     const auto* respa = level >= 0 ? ctx.runtime.md.respa : nullptr;
-    const bool outermost = !respa || level == respa->outermost();
-    const bool innermost = !respa || level == 0;
+    const bool outermost = (respa == nullptr) || level == respa->outermost();
+    const bool innermost = (respa == nullptr) || level == 0;
     const double step = respa ? respa->step(level, dt_) : dt_;
     // Without a barostat the drift follows the kick with no remap, so one sweep
     // does both and the box revision stays put (nothing keyed to the cell, such
     // as the PPPM influence function, is rebuilt every step). SHAKE needs the
     // kicked velocities before committing any positions.
-    const bool separate_drift = innermost && (barostat_ || ctx.runtime.md.shake);
+    const bool separate_drift = innermost && (barostat_ || (ctx.runtime.md.shake != nullptr));
     const double drift = innermost && !separate_drift ? step : 0.0;
 
     if (ctx.at(ATV::md::Phase::initial_integrate) && !outermost)

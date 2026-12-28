@@ -38,7 +38,7 @@ void DomainDecomposition::bind(const Frame& frame)
         // directly, without hashing or allocating a node per atom. Distinct
         // keys matching n in-range rows necessarily cover every row once.
         if (tag_to_local.size() == static_cast<std::size_t>(n) &&
-            std::all_of(tag_to_local.begin(), tag_to_local.end(), [&](const auto& entry) {
+            std::ranges::all_of(tag_to_local, [&](const auto& entry) {
                 const auto [tag, row] = entry;
                 return row >= 0 && row < n && sp_tag[row] == tag;
             }))

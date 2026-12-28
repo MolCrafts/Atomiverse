@@ -35,7 +35,12 @@ TEST(PairDpd, LaunchMatchesGrootWarrenConservativeEnergyAndForce)
     // for a long time without any gate noticing, because every DPD test and
     // regression in the tree used r_c = 1 Å, where the bug is invisible.
     // a is a force amplitude [eV/Å], so U must carry one power of length.
-    const double a = 25.0, gamma = 0.0, T = 1.0, rc = 2.5, dt = 0.01, r = 1.25;
+    const double a = 25.0;
+    const double gamma = 0.0;
+    const double T = 1.0;
+    const double rc = 2.5;
+    const double dt = 0.01;
+    const double r = 1.25;
     // γ=0 → no D/R; w = 1 − r/rc = 0.5 → U = 0.5*25*2.5*0.25 = 7.8125 eV
     cpu::Frame f(2);
     f.span(kAtom_x)[0] = 0;
@@ -294,8 +299,10 @@ TEST(PairDpd, LaunchVirialExcludesDissipativeAndRandomForces)
     cpu::Frame f_dr = moving_cluster(1.0);
     cpu::PairDpd conservative{kDpdA, /*gamma=*/0.0, kDpdT, kDpdRc, kDpdDt, 1};
     cpu::PairDpd thermostatted{kDpdA, /*gamma=*/2.0, kDpdT, kDpdRc, kDpdDt, 1};
-    double e_c = 0, e_dr = 0;
-    pot_test::Voigt s_c, s_dr;
+    double e_c = 0;
+    double e_dr = 0;
+    pot_test::Voigt s_c;
+    pot_test::Voigt s_dr;
     pot_test::run_style(conservative, f_c, e_c, s_c);
     pot_test::run_style(thermostatted, f_dr, e_dr, s_dr);
 

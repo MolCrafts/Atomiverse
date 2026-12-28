@@ -39,8 +39,10 @@ void copy_column(Dst* dst, const Src* src, std::size_t n)
 void require_column(const Frame& frame, const char* key, const char* what)
 {
     if (!frame.has("atoms", key))
+    {
         throw std::invalid_argument(std::string("cpu::CaptureBuffer: an asynchronous consumer reads ") + what +
                                     " but the frame has no atoms." + key + " column");
+    }
 }
 
 } // namespace
@@ -112,8 +114,10 @@ void CaptureBuffer::unsubscribe(AsyncConsumer& consumer)
 bool CaptureBuffer::has_consumers() const
 {
     for (auto* s : ledger_.sinks())
+    {
         if (s)
             return true;
+    }
     return false;
 }
 
@@ -144,8 +148,10 @@ void CaptureBuffer::ensure(const Frame& frame)
     const int n = frame.nlocal();
     CaptureColumns columns{};
     for (auto* s : ledger_.sinks())
+    {
         if (s)
-            columns = columns | static_cast<AsyncConsumer*>(s)->capture_columns();
+            columns = columns | dynamic_cast<AsyncConsumer*>(s)->capture_columns();
+    }
     if (columns.positions)
         require_column(frame, kAtom_x.key, "positions");
     if (columns.velocities)
@@ -198,17 +204,21 @@ void CaptureBuffer::capture(AsyncConsumer& consumer, const Frame& frame, BigInt 
         return; // this step is already captured: read the same copy
     const int n = frame.nlocal();
     if (n > n_atoms_)
+    {
         throw std::runtime_error("cpu::CaptureBuffer: the frame holds " + std::to_string(n) +
                                  " atoms but the capture buffer was laid out for " + std::to_string(n_atoms_) +
                                  " at the start of the run; asynchronous consumers need a "
                                  "population that does not grow within one run");
+    }
     unsigned char* base = slot_(join.ticket.slot);
     // Header: the cell and the atom count (the population may shrink).
     double cell[9];
     const Mat3& m = frame.box.cell();
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             cell[3 * i + j] = static_cast<double>(m(i, j));
+    }
     std::memcpy(base + layout_.cell, cell, sizeof(cell));
     const auto count = static_cast<std::int64_t>(n);
     std::memcpy(base + layout_.cell + sizeof(cell), &count, sizeof(count));
@@ -240,11 +250,15 @@ void CaptureBuffer::capture(AsyncConsumer& consumer, const Frame& frame, BigInt 
     if (columns_.types)
         copy_column(reinterpret_cast<int*>(base + layout_.types), frame.span(kAtom_type).data(), un);
     if (columns_.tags)
+    {
         copy_column(reinterpret_cast<std::int64_t*>(base + layout_.tags), std::as_const(frame).span(kAtom_tag).data(),
                     un);
+    }
     if (columns_.images)
+    {
         copy_column(reinterpret_cast<ImageInt*>(base + layout_.images), std::as_const(frame).span(kAtom_image).data(),
                     3 * un);
+    }
     published_.store(join.ticket.index + 1, std::memory_order_release);
     ledger_.notify_published();
 }
@@ -270,8 +284,10 @@ FrameSnapshot CaptureBuffer::view(const CaptureTicket& ticket) const
     {
         Mat3 m;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 m(i, j) = static_cast<AccReal>(cell[3 * i + j]);
+        }
         s.box = cpu::Box(m);
     }
     auto f64 = [&](std::size_t off, std::size_t k) {

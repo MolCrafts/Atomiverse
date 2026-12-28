@@ -27,8 +27,10 @@ std::vector<XDM::Reference> read_atoms(const std::string& path)
             throw std::invalid_argument("unexpected size of the density spline");
         ref.spline.resize(count);
         for (auto& row : ref.spline)
+        {
             for (double& v : row)
                 input >> v;
+        }
     }
     return refs;
 }
@@ -37,8 +39,10 @@ void measure_xdm(Session& s)
 {
     const auto file = s.param("atoms", "");
     if (file.empty())
+    {
         throw UsageError("supply --param atoms=PATH, the free-atom densities "
                          "(format: read_atoms in xdm_cpu.cpp)");
+    }
     const int waters = s.size(4);
     if (waters < 1 || waters > 65535 / 7)
         throw UsageError("--size must be positive with at most 65535 AOs");

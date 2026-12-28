@@ -69,7 +69,8 @@ struct PythonMECP
                 }
             }
             slot(copy);
-            nb::object atoms = copy["atoms"], meta = copy.attr("meta");
+            nb::object atoms = copy["atoms"];
+            nb::object meta = copy.attr("meta");
             auto changed = [] { throw std::invalid_argument("MECP: surface changed geometry, identities or units"); };
             for (const auto* key :
                  {"units_style", "units_lj_identity", "units_lj_mass_kg", "units_lj_length_m", "units_lj_energy_j"})
@@ -89,8 +90,10 @@ struct PythonMECP
                     if (box.origin[i] != 0 || box.pbc[i] != point.box.periodic()[i])
                         changed();
                     for (int j = 0; j < 3; ++j)
+                    {
                         if (box.h[3 * i + j] != point.box.cell()(i, j))
                             changed();
+                    }
                 }
             }
             const auto column = [&]<class T>(const char* name) {
@@ -107,8 +110,10 @@ struct PythonMECP
                     auto values = column.template operator()<T>(name);
                     const auto* expected = point.span(key).data();
                     for (size_t i = 0; i < values.size(); ++i)
+                    {
                         if (values(i) != static_cast<T>(expected[i]))
                             changed();
+                    }
                 }
             };
             identity.template operator()<std::int32_t>(kAtom_tag, "tag", tagged);
@@ -153,9 +158,13 @@ struct PythonMECP
         Snapshot surfaces[]{Snapshot(frame), Snapshot(frame)};
         const std::vector<double> initial(point.nlocal());
         for (auto& surface : surfaces)
+        {
             for (auto key : columns)
+            {
                 molrs::frame_set_column_f64(*surface.ref, key.block, key.key,
                                             ::rust::Slice<const double>(initial.data(), initial.size()));
+            }
+        }
         tagged = has_molpy_column(*ref, "atoms", "tag");
         boxed = molrs::frame_has_box(*ref);
         input_meta = frame.attr("meta");

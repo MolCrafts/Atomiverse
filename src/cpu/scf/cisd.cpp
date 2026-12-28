@@ -38,7 +38,8 @@ double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo, const RealVector
 {
     const int n_vir_sp = n_mo - n_occ_sp;
     // Spin-orbitals: α-occ, β-occ, α-vir, β-vir
-    std::vector<SpinOrbital> occ, vir;
+    std::vector<SpinOrbital> occ;
+    std::vector<SpinOrbital> vir;
     occ.reserve(static_cast<std::size_t>(2 * n_occ_sp));
     vir.reserve(static_cast<std::size_t>(2 * n_vir_sp));
     for (int i = 0; i < n_occ_sp; ++i)
@@ -55,7 +56,7 @@ double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo, const RealVector
     // Spatial CIS X (unit-norm) → spin-orbital b: b_α = b_β = X/√2
     // Composite spatial index matches OrbitalHessian: a·n_occ + i
     std::vector<double> b(static_cast<std::size_t>(no * nv), 0.0);
-    const double inv_sqrt2 = 1.0 / std::sqrt(2.0);
+    const double inv_sqrt2 = 1.0 / std::numbers::sqrt2;
     for (int i = 0; i < n_occ_sp; ++i)
     {
         for (int a = 0; a < n_vir_sp; ++a)
@@ -88,8 +89,10 @@ double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo, const RealVector
                         eps_so(vir[static_cast<std::size_t>(aa)]) + eps_so(vir[static_cast<std::size_t>(bb)]) -
                         eps_so(occ[static_cast<std::size_t>(ii)]) - eps_so(occ[static_cast<std::size_t>(jj)]);
                     if (std::abs(denom) < 1e-12)
+                    {
                         throw std::runtime_error("CISD::solve: near-zero MP2 doubles denominator "
                                                  "(degenerate or non-aufbau reference)");
+                    }
                     const double abij =
                         antisym_eri(eri_mo, vir[static_cast<std::size_t>(aa)], vir[static_cast<std::size_t>(bb)],
                                     occ[static_cast<std::size_t>(ii)], occ[static_cast<std::size_t>(jj)]);
@@ -138,8 +141,10 @@ double cisd_correction_ha(const xt::xtensor<double, 4>& eri_mo, const RealVector
                                          eps_so(occ[static_cast<std::size_t>(ii)]) -
                                          eps_so(occ[static_cast<std::size_t>(jj)]) - omega_ha;
                     if (std::abs(denom) < 1e-12)
+                    {
                         throw std::runtime_error("CISD::solve: near-zero CIS(D) doubles denominator "
                                                  "(Δ − ω)");
+                    }
                     V += s * s / denom;
                 }
             }
@@ -210,8 +215,10 @@ CISDResult CISD<Method>::solve(int n_states) const
     const int n_mo = static_cast<int>(C.shape()[1]);
     int n_occ = 0;
     for (int p = 0; p < n_mo; ++p)
+    {
         if (f(static_cast<std::size_t>(p)) > 0.0)
             ++n_occ;
+    }
     if (n_occ == 0 || n_occ >= n_mo)
         throw std::invalid_argument("CISD::solve: no virtual orbitals (e.g. He/STO-3G — no fallback)");
 

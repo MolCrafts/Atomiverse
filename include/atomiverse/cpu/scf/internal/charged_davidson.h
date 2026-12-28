@@ -16,16 +16,19 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
     if (roots < 1 || roots > n)
         throw std::invalid_argument("Invalid charged EOM root count");
     const int limit = std::min<long long>(n, std::max(48LL, 8LL * roots));
-    std::vector<Vector> basis, images;
+    std::vector<Vector> basis;
+    std::vector<Vector> images;
     auto dot = [](const Vector& x, const Vector& y) { return std::inner_product(x.begin(), x.end(), y.begin(), 0.); };
     auto append = [&](Vector x) {
         for (int pass = 0; pass < 2; ++pass)
+        {
             for (const auto& col : basis)
             {
                 double scale = dot(x, col);
                 for (int i = 0; i < n; ++i)
                     x[i] -= scale * col[i];
             }
+        }
         double norm = std::sqrt(dot(x, x));
         if (norm < 1e-12)
             return;
@@ -49,36 +52,46 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
     for (int step = 0; step < 150; ++step)
     {
         int m = basis.size();
-        linalg::RealMatrix matrix = xt::zeros<double>({m, m}), right;
+        linalg::RealMatrix matrix = xt::zeros<double>({m, m});
+        linalg::RealMatrix right;
         for (int i = 0; i < m; ++i)
+        {
             for (int j = 0; j < m; ++j)
             {
                 if (i >= cached || j >= cached)
                     projected(i, j) = dot(basis[i], images[j]);
                 matrix(i, j) = projected(i, j);
             }
+        }
         cached = m;
-        linalg::RealVector wr, wi;
+        linalg::RealVector wr;
+        linalg::RealVector wi;
         linalg::eig_nonsymmetric(matrix, wr, wi, &right, "charged EOM");
         std::vector<int> real;
         for (int k = 0; k < m; ++k)
+        {
             if (wi(k) == 0)
                 real.push_back(k);
+        }
         std::sort(real.begin(), real.end(), [&](int i, int j) { return wr(i) < wr(j); });
         if (static_cast<int>(real.size()) < roots)
             throw std::runtime_error("Insufficient real charged EOM roots");
         Result result;
-        std::vector<Vector> keep, corrections;
+        std::vector<Vector> keep;
+        std::vector<Vector> corrections;
         for (int r = 0; r < roots; ++r)
         {
             int k = real[r];
-            Vector x(n), res(n);
+            Vector x(n);
+            Vector res(n);
             for (int j = 0; j < m; ++j)
+            {
                 for (int i = 0; i < n; ++i)
                 {
                     x[i] += right(j, k) * basis[j][i];
                     res[i] += right(j, k) * images[j][i];
                 }
+            }
             for (int i = 0; i < n; ++i)
                 res[i] -= wr(k) * x[i];
             double norm = std::sqrt(dot(res, res));

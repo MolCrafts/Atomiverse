@@ -23,7 +23,8 @@ TEST(GthPseudopotential, LocalRMatchesAnalyticOriginTailAndDerivative)
 {
     cpu::pw::GthPseudopotential potential(molrs::Element::Si, "GTH-PBE-q4");
     const std::array<AccReal, 6> r{0, 1e-8, 0.13, 0.44, 1.2, 20};
-    std::array<AccReal, 6> v, dv;
+    std::array<AccReal, 6> v;
+    std::array<AccReal, 6> dv;
     potential.local_r(r, v, dv);
     // Krack's GTH-PBE Si parameters: rloc=.44, C1=-6.26928833.
     EXPECT_NEAR(v[0], -4 * std::sqrt(2 / M_PI) / .44 - 6.26928833, 1e-12);
@@ -33,7 +34,8 @@ TEST(GthPseudopotential, LocalRMatchesAnalyticOriginTailAndDerivative)
     for (std::size_t i = 2; i + 1 < r.size(); ++i)
     {
         const std::array<AccReal, 2> displaced{r[i] - 1e-6, r[i] + 1e-6};
-        std::array<AccReal, 2> vp, dp;
+        std::array<AccReal, 2> vp;
+        std::array<AccReal, 2> dp;
         potential.local_r(displaced, vp, dp);
         EXPECT_NEAR(dv[i], (vp[1] - vp[0]) / 2e-6, 2e-8);
     }
@@ -56,18 +58,21 @@ TEST(UpfPseudopotential, LocalRInterpolatesTableWithMatchingDerivativeAndTail)
     for (AccReal r : {static_cast<AccReal>(.31), static_cast<AccReal>(.75), static_cast<AccReal>(1.15)})
     {
         const std::array<AccReal, 3> points{r - 1e-7, r, r + 1e-7};
-        std::array<AccReal, 3> vp, dp;
+        std::array<AccReal, 3> vp;
+        std::array<AccReal, 3> dp;
         potential.local_r(points, vp, dp);
         EXPECT_NEAR(dp[1], (vp[2] - vp[0]) / 2e-7, 2e-7);
     }
     const AccReal r = view.radius.back();
     const std::array<AccReal, 3> boundary{r - 1e-7, r, r + 1e-7};
-    std::array<AccReal, 3> vb, db;
+    std::array<AccReal, 3> vb;
+    std::array<AccReal, 3> db;
     potential.local_r(boundary, vb, db);
     EXPECT_NEAR(db[1], (vb[2] - vb[0]) / 2e-7, 2e-7);
     const AccReal h = r - view.radius[view.radius.size() - 2];
     const std::array<AccReal, 1> tail{r + 2 * h};
-    std::array<AccReal, 1> vt, dt;
+    std::array<AccReal, 1> vt;
+    std::array<AccReal, 1> dt;
     potential.local_r(tail, vt, dt);
     EXPECT_DOUBLE_EQ(vt[0], -AccReal(potential.valence()) / tail[0]);
 }

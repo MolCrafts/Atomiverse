@@ -80,8 +80,10 @@ H2Reference make_h2_reference(double r_angstrom)
     // One Fock build over the symmetry-determined (self-consistent) density.
     RealMatrix P = xt::zeros<double>({2, 2});
     for (int mu = 0; mu < 2; ++mu)
+    {
         for (int nu = 0; nu < 2; ++nu)
             P(mu, nu) = 2.0 * C(mu, 0) * C(nu, 0);
+    }
     RealMatrix G = xt::zeros<double>({2, 2});
     pack.coulomb_exchange_fused(P, G);
     const RealMatrix F = pack.Hcore + G;
@@ -91,8 +93,10 @@ H2Reference make_h2_reference(double r_angstrom)
     {
         double e = 0.0;
         for (int mu = 0; mu < 2; ++mu)
+        {
             for (int nu = 0; nu < 2; ++nu)
                 e += C(mu, p) * F(mu, nu) * C(nu, p);
+        }
         eps(p) = e; // c_p is unit-normalized in the S metric by construction
     }
 
@@ -127,8 +131,10 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed)
     Lcg rng(seed);
     RealMatrix C = xt::zeros<double>({n, n});
     for (int r = 0; r < n; ++r)
+    {
         for (int c = 0; c < n; ++c)
             C(r, c) = rng.next() + (r == c ? 1.0 : 0.0);
+    }
     RealVector eps = xt::zeros<double>({static_cast<std::size_t>(n)});
     for (int p = 0; p < n; ++p)
         eps(p) = -1.0 + 0.3 * p;
@@ -138,19 +144,33 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed)
 
     xt::xtensor<double, 4> raw = xt::zeros<double>({n, n, n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                     raw(i, j, k, l) = 0.1 * rng.next();
+            }
+        }
+    }
     // Impose the real-orbital 8-fold permutational symmetry of (ij|kl).
     xt::xtensor<double, 4> eri = xt::zeros<double>({n, n, n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
+                {
                     eri(i, j, k, l) = (raw(i, j, k, l) + raw(j, i, k, l) + raw(i, j, l, k) + raw(j, i, l, k) +
                                        raw(k, l, i, j) + raw(l, k, i, j) + raw(k, l, j, i) + raw(l, k, j, i)) /
                                       8.0;
+                }
+            }
+        }
+    }
     return {SlaterDeterminant{C, eps, occ, no}, eri};
 }
 
@@ -213,7 +233,8 @@ TEST(OrbitalHessian, SigmaASubtractsErfExchangeInBothChannels)
 {
     auto ref = make_h2_reference(0.735);
     IntegralWorkspace pack{make_h2(0.735), cpu::scf::BasisSet::STO3G, 0, false};
-    cpu::scf::internal::ExactJK lr, direct;
+    cpu::scf::internal::ExactJK lr;
+    cpu::scf::internal::ExactJK direct;
     lr.prepare(pack.view(), 4000, false, 0.33);
     direct.prepare(pack.view(), 0, false, 0.33);
     ASSERT_TRUE(lr.cached());
@@ -221,7 +242,8 @@ TEST(OrbitalHessian, SigmaASubtractsErfExchangeInBothChannels)
     const OrbitalHessian bare{ref.det, ref.eri, nullptr, &lr, 0, 0.33};
     const OrbitalHessian cam{ref.det, ref.eri, nullptr, &lr, 0.46, 0.33};
     const OrbitalHessian streamed{ref.det, ref.eri, nullptr, &direct, 0.46, 0.33};
-    RealMatrix v = xt::ones<double>({1, 1}), w = xt::zeros<double>({1, 1});
+    RealMatrix v = xt::ones<double>({1, 1});
+    RealMatrix w = xt::zeros<double>({1, 1});
     for (auto ch : {Channel::singlet, Channel::triplet})
     {
         const double shift = cam.dense_A(ch, 0)(0, 0) - bare.dense_A(ch, 0)(0, 0);
@@ -257,10 +279,16 @@ TEST(OrbitalHessian, DensePlusAndMinusGiveSingletAFormulaOnH2)
     auto mo = [&](int p, int q, int r, int s) {
         double acc = 0.0;
         for (int u = 0; u < 2; ++u)
+        {
             for (int v = 0; v < 2; ++v)
+            {
                 for (int l = 0; l < 2; ++l)
+                {
                     for (int m = 0; m < 2; ++m)
                         acc += C(u, p) * C(v, q) * C(l, r) * C(m, s) * ref.eri(u, v, l, m);
+                }
+            }
+        }
         return acc;
     };
     const double v_aijb = mo(1, 0, 0, 1); // (ai|jb), a=MO1, i=j=MO0, b=MO1
@@ -284,10 +312,16 @@ TEST(OrbitalHessian, DensePlusAndMinusGiveTripletABFormulaOnH2)
     auto mo = [&](int p, int q, int r, int s) {
         double acc = 0.0;
         for (int u = 0; u < 2; ++u)
+        {
             for (int v = 0; v < 2; ++v)
+            {
                 for (int l = 0; l < 2; ++l)
+                {
                     for (int m = 0; m < 2; ++m)
                         acc += C(u, p) * C(v, q) * C(l, r) * C(m, s) * ref.eri(u, v, l, m);
+                }
+            }
+        }
         return acc;
     };
     const double v_ijab = mo(0, 0, 1, 1);
@@ -302,10 +336,12 @@ TEST(OrbitalHessian, SigmaAMatchesDenseA)
 {
     auto syn = make_synthetic(13, 5, 7);
     OrbitalHessian h{syn.det, syn.eri};
-    RealMatrix V = xt::zeros<double>({h.n_ov(), 5}), W = V;
+    RealMatrix V = xt::zeros<double>({h.n_ov(), 5});
+    RealMatrix W = V;
     for (int j = 1; j < 5; ++j)
         xt::view(V, xt::all(), j) = random_vector(h.n_ov(), 42 + j);
     for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         for (double alpha : {0.0, 0.25, 1.0})
         {
             const RealMatrix A = h.dense_A(ch, alpha);
@@ -314,23 +350,29 @@ TEST(OrbitalHessian, SigmaAMatchesDenseA)
                 W.fill(3.);
                 h.sigma_A(V, W, 1, end, ch, alpha);
                 for (int j = 1; j < end; ++j)
+                {
                     EXPECT_LE(max_abs_diff(dense_times(A, xt::view(V, xt::all(), j)), xt::view(W, xt::all(), j)),
                               1e-12);
+                }
                 EXPECT_EQ(W(0, 0), 3.);
                 if (end < 5)
                     EXPECT_EQ(W(0, end), 3.);
             }
         }
+    }
 }
 
 TEST(OrbitalHessian, SigmaPairMatchesSeparateActions)
 {
     auto syn = make_synthetic(13, 5, 7);
     OrbitalHessian h{syn.det, syn.eri};
-    RealMatrix V = xt::zeros<double>({h.n_ov(), 5}), P = V, Q = V;
+    RealMatrix V = xt::zeros<double>({h.n_ov(), 5});
+    RealMatrix P = V;
+    RealMatrix Q = V;
     for (int j = 1; j < 4; ++j)
         xt::view(V, xt::all(), j) = random_vector(h.n_ov(), 42 + j);
     for (Channel ch : {Channel::singlet, Channel::triplet})
+    {
         for (double alpha : {0., 0.25, 1.})
         {
             h.sigma_pair(V, P, Q, 1, 4, ch, alpha);
@@ -346,13 +388,15 @@ TEST(OrbitalHessian, SigmaPairMatchesSeparateActions)
                 EXPECT_EQ(Q(0, j), 0.);
             }
         }
+    }
 }
 
 TEST(OrbitalHessian, SigmaPairRejectsAliasing)
 {
     auto syn = make_synthetic(6, 2, 7);
     OrbitalHessian h{syn.det, syn.eri};
-    RealMatrix V = xt::zeros<double>({h.n_ov(), 2}), W = V;
+    RealMatrix V = xt::zeros<double>({h.n_ov(), 2});
+    RealMatrix W = V;
     EXPECT_THROW(h.sigma_pair(V, W, W, 0, 1, Channel::singlet, 1.), std::invalid_argument);
 }
 
@@ -360,7 +404,8 @@ TEST(OrbitalHessian, SigmaARejectsWrongSize)
 {
     auto syn = make_synthetic(8, 3, 7);
     OrbitalHessian h{syn.det, syn.eri};
-    RealMatrix V = xt::zeros<double>({h.n_ov() - 1, 1}), W = V;
+    RealMatrix V = xt::zeros<double>({h.n_ov() - 1, 1});
+    RealMatrix W = V;
     EXPECT_THROW(h.sigma_A(V, W, 0, 1, Channel::singlet, 1.), std::invalid_argument);
 }
 
@@ -412,8 +457,10 @@ TEST(OrbitalHessian, DensePlusIsSymmetric)
     {
         const RealMatrix M = h.dense_plus(ch);
         for (int p = 0; p < h.n_ov(); ++p)
+        {
             for (int q = 0; q < p; ++q)
                 EXPECT_NEAR(M(p, q), M(q, p), 1e-13);
+        }
     }
 }
 
@@ -527,8 +574,10 @@ TEST(OrbitalHessian, DirectRpaRejectsUnstableOrNonfiniteResponse)
         const SlaterDeterminant det{c, RealVector{0., gap}, occ, 1};
         xt::xtensor<double, 4> eri = xt::zeros<double>({2, 2, 2, 2});
         for (int i = 0; i < 2; ++i)
+        {
             for (int j = 0; j < 2; ++j)
                 eri(i, 1 - i, j, 1 - j) = k;
+        }
         return OrbitalHessian{det, eri}.direct_rpa(Channel::singlet, 0.0);
     };
     for (double gap : {-1., 0., 1e-10})

@@ -106,6 +106,7 @@ inline CplxMatrix herm_function(const CplxMatrix& G, F f)
     const int n = static_cast<int>(theta.size());
     CplxMatrix out = xt::zeros<std::complex<double>>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
         {
             std::complex<double> s(0, 0);
@@ -116,6 +117,7 @@ inline CplxMatrix herm_function(const CplxMatrix& G, F f)
             }
             out(i, j) = s;
         }
+    }
     return out;
 }
 

@@ -53,8 +53,10 @@ struct Registry
     spdlog::level::level_enum level_for(const std::string& name) const
     {
         for (const auto& [cat, lvl] : cfg.categories)
+        {
             if (cat == name)
                 return lvl;
+        }
         return cfg.level;
     }
 
@@ -117,8 +119,10 @@ struct Registry
         {
             report_sinks.push_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
             if (!cfg.metrics_file.empty())
+            {
                 metrics_sinks.push_back(
                     std::make_shared<spdlog::sinks::basic_file_sink_mt>(cfg.metrics_file, /*truncate=*/true));
+            }
         }
     }
 
@@ -179,7 +183,7 @@ void apply_env(LogConfig& cfg)
 spdlog::logger& logger()
 {
     Registry& r = Registry::get();
-    std::lock_guard<std::mutex> lk(r.mtx);
+    std::scoped_lock lk(r.mtx);
     r.ensure_lazy_default();
     return *r.default_logger;
 }
@@ -187,7 +191,7 @@ spdlog::logger& logger()
 spdlog::logger& report_logger()
 {
     Registry& r = Registry::get();
-    std::lock_guard<std::mutex> lk(r.mtx);
+    std::scoped_lock lk(r.mtx);
     r.ensure_lazy_default();
     return *r.report_logger;
 }
@@ -195,7 +199,7 @@ spdlog::logger& report_logger()
 spdlog::logger& metrics_logger()
 {
     Registry& r = Registry::get();
-    std::lock_guard<std::mutex> lk(r.mtx);
+    std::scoped_lock lk(r.mtx);
     r.ensure_lazy_default();
     return *r.metrics_logger;
 }
@@ -203,7 +207,7 @@ spdlog::logger& metrics_logger()
 spdlog::logger* cat_logger(const char* name)
 {
     Registry& r = Registry::get();
-    std::lock_guard<std::mutex> lk(r.mtx);
+    std::scoped_lock lk(r.mtx);
     r.ensure_lazy_default();
     auto it = r.categories.find(name);
     if (it != r.categories.end())
@@ -218,7 +222,7 @@ spdlog::logger* cat_logger(const char* name)
 void log_init(const LogConfig& cfg_in)
 {
     Registry& r = Registry::get();
-    std::lock_guard<std::mutex> lk(r.mtx);
+    std::scoped_lock lk(r.mtx);
     r.cfg = cfg_in;
     apply_env(r.cfg);
     r.rebuild_sinks();
@@ -234,8 +238,10 @@ void log_init(const LogConfig& cfg_in)
     r.apply_to(*r.report_logger, "atv.report", Registry::Kind::Report);
 
     if (!r.metrics_logger)
+    {
         r.metrics_logger =
             std::make_shared<spdlog::logger>("atv.metrics", r.metrics_sinks.begin(), r.metrics_sinks.end());
+    }
     r.apply_to(*r.metrics_logger, "atv.metrics", Registry::Kind::Metrics);
 
     for (auto& [name, lg] : r.categories)
@@ -247,7 +253,7 @@ void log_init(const LogConfig& cfg_in)
 bool log_initialized()
 {
     Registry& r = Registry::get();
-    std::lock_guard<std::mutex> lk(r.mtx);
+    std::scoped_lock lk(r.mtx);
     return r.initialized;
 }
 

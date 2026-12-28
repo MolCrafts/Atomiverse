@@ -75,8 +75,12 @@ DensityRun run_density(bool restricted, bool is_hf, double damping, bool diis_ac
     r.e_total = r.e_one = r.e_coulomb = 0.0;
 
     bool diis_flag = diis_active;
-    int na = n_alpha, nb = n_beta, nbf = n_basis;
-    double exc = e_xc_grid, exx = e_exact_exchange, vnuc = v_nuc;
+    int na = n_alpha;
+    int nb = n_beta;
+    int nbf = n_basis;
+    double exc = e_xc_grid;
+    double exx = e_exact_exchange;
+    double vnuc = v_nuc;
 
     cpu::scf::DensityStage dens(restricted, is_hf, damping, Ca, Cb, Fa, Fb, Hcore, J, na, nb, nbf, diis_flag, exc, exx,
                                 vnuc, r.Pa_out, r.Pb_out, r.e_total, r.e_one, r.e_coulomb);
@@ -98,7 +102,8 @@ TEST(DensityStage, LaunchUsesOldDensityEnergyAndDampingForRestrictedHf)
     RealMatrix F = sym2(-1.0, 0.4, -0.6);
     RealMatrix J = xt::zeros<double>({2, 2});
     RealMatrix P_old = sym2(1.0, 0.25, 0.7);
-    const double damping = 0.4, v_nuc = 0.7;
+    const double damping = 0.4;
+    const double v_nuc = 0.7;
 
     DensityRun got = run_density(/*restricted=*/true, /*is_hf=*/true, damping,
                                  /*diis_active=*/false, C, C, F, F, Hcore, J,
@@ -141,7 +146,9 @@ TEST(DensityStage, LaunchUsesInputDensityEnergyForRestrictedKs)
     RealMatrix F = sym2(-1.0, 0.4, -0.6); // unused by KS energy
     RealMatrix J = sym2(0.9, 0.2, 0.7);
     RealMatrix P_old = sym2(1.0, 0.25, 0.7);
-    const double e_xc = -0.55, e_exact = 0.0, v_nuc = 0.7;
+    const double e_xc = -0.55;
+    const double e_exact = 0.0;
+    const double v_nuc = 0.7;
 
     DensityRun got = run_density(/*restricted=*/true, /*is_hf=*/false,
                                  /*damping=*/0.0, /*diis_active=*/false, C, C, F, F, Hcore, J, 1, 1, 2, e_xc, e_exact,
@@ -200,7 +207,9 @@ TEST(DensityStage, LaunchUsesInputDensityEnergyForUnrestrictedKs)
     RealMatrix J = sym2(0.9, 0.2, 0.7);
     RealMatrix Pa_old = sym2(1.0, 0.25, 0.7);
     RealMatrix Pb_old = sym2(0.6, 0.15, 0.4);
-    const double e_xc = -0.6, e_exact = 0.05, v_nuc = 0.7;
+    const double e_xc = -0.6;
+    const double e_exact = 0.05;
+    const double v_nuc = 0.7;
 
     DensityRun got =
         run_density(/*restricted=*/false, /*is_hf=*/false, /*damping=*/0.0,
@@ -226,16 +235,23 @@ TEST(DensityStage, LaunchTracksOnlyLiveReferenceAcrossTwoRotations)
     using cpu::scf::MomStyle;
     // S^(1/2) C rotates by ~37 then ~74 degrees. Only live MOM follows
     // column zero through the second rotation. Beta has no electrons.
-    const RealMatrix S = sym2(4, 0, 1), zero = sym2(0, 0, 0);
-    const int na = 1, nb = 0, n = 2;
+    const RealMatrix S = sym2(4, 0, 1);
+    const RealMatrix zero = sym2(0, 0, 0);
+    const int na = 1;
+    const int nb = 0;
+    const int n = 2;
     const bool diis = true;
     const double z = 0;
     for (auto style : {MomStyle::MOM, MomStyle::IMOM})
     {
         RealMatrix C = {{0.4, -0.3}, {0.6, 0.8}};
-        RealMatrix ref = {{0.5}, {0.0}}, empty;
-        RealMatrix Pa = zero, Pb = zero;
-        double total, one, coulomb;
+        RealMatrix ref = {{0.5}, {0.0}};
+        RealMatrix empty;
+        RealMatrix Pa = zero;
+        RealMatrix Pb = zero;
+        double total;
+        double one;
+        double coulomb;
         cpu::scf::DensityStage stage(false, true, z, C, C, zero, zero, zero, zero, na, nb, n, diis, z, z, z, Pa, Pb,
                                      total, one, coulomb, false, z, z, S, style, ref, empty);
         cpu::Context rt;

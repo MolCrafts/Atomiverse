@@ -35,12 +35,14 @@ struct PimdHandle
         auto incoming = cpu::from_molpy_for_run(*ref, style);
         if (owner.is_valid() &&
             (!owner.is(frame) || written.changes(incoming, cpu::FrameInputSnapshot::state_input) != InputChange::None))
+        {
             throw std::invalid_argument("Pimd: continue on the same unchanged "
                                         "Frame or start a new Pimd");
+        }
         work = std::move(incoming);
         driver.run(work, blocks);
         cpu::to_molpy(work, *ref);
-        owner = frame;
+        owner = std::move(frame);
         written.capture(cpu::from_molpy_for_run(*ref, style), cpu::FrameInputSnapshot::state_input);
     }
 };
@@ -77,6 +79,7 @@ void register_pimd(nb::module_& m, const char* name)
             "Free finite-P expectation for the run mass in squared length "
             "units.");
     if constexpr (std::is_same_v<Driver, cpu::path::Pimd>)
+    {
         cls.def(
             "set_local_pile", [](Handle& h, double tau) { h.driver.set_local_pile(tau); }, nb::arg("tau_centroid"),
             "Enable local PILE before the first run. Supply a finite positive "
@@ -84,9 +87,10 @@ void register_pimd(nb::module_& m, const char* name)
             "twice "
             "their free frequency as friction. The random stream continues "
             "across runs.");
+    }
 }
 } // namespace
-void bind_pimd(nb::module_& m)
+static void bind_pimd(nb::module_& m)
 {
     register_pimd<cpu::path::Pimd>(m, "Pimd");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)

@@ -64,8 +64,10 @@ rust::Box<molrs::Msd> molpy_msd(int max_lag, MsdOrigins origins, int stride)
         throw std::invalid_argument(std::string(who) + ": max_lag must be >= 1, got " + std::to_string(max_lag));
     // molpy refuses this pairing only at compute; name it at construction.
     if (origins == MsdOrigins::First && stride != 1)
+    {
         throw std::invalid_argument(std::string(who) + ": a single first origin takes no "
                                                        "origin stride (stride must be 1)");
+    }
     auto msd = molrs::msd_new(static_cast<std::uint64_t>(max_lag));
     molpy_call<std::invalid_argument>(who, [&] {
         msd->set_origins(origins == MsdOrigins::All ? "all" : "first");

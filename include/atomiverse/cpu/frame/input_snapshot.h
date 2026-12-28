@@ -22,7 +22,7 @@ class FrameInputSnapshot
   public:
     static bool state_input(std::string_view block, const ColumnRef& column)
     {
-        return (column.flags & kColMigrate) &&
+        return ((column.flags & kColMigrate) != 0u) &&
                !(block == "atoms" && (column.key == "fx" || column.key == "fy" || column.key == "fz"));
     }
 
@@ -46,8 +46,10 @@ class FrameInputSnapshot
                 if (!select(block_name, column))
                     continue;
                 if (block_name == "atoms")
+                {
                     for (std::size_t i = 0; i < topology_columns_.size(); ++i)
                         topology_selected_[i] = topology_selected_[i] || column.key == topology_columns_[i];
+                }
                 if (index == columns_.size())
                     columns_.emplace_back();
                 auto& saved = columns_[index++];
@@ -64,8 +66,10 @@ class FrameInputSnapshot
         columns_.resize(index);
         periodic_ = frame.box.periodic();
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell_[3 * i + j] = frame.box.cell()(i, j);
+        }
         valid_ = true;
     }
 
@@ -87,9 +91,13 @@ class FrameInputSnapshot
                 result |= InputChange::Identity;
         }
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
+            {
                 if (cell_[3 * i + j] != frame.box.cell()(i, j))
                     result |= InputChange::Cell;
+            }
+        }
         std::size_t index = 0;
         for (const auto& [block_name, block] : frame.blocks)
         {
@@ -107,7 +115,7 @@ class FrameInputSnapshot
                 {
                     result |= InputChange::Identity;
                 }
-                else if (bytes && std::memcmp(saved.bytes.data(), column.bytes(), bytes))
+                else if (bytes && std::memcmp(saved.bytes.data(), column.bytes(), bytes) != 0)
                 {
                     result |= kind_(block_name, column.key);
                 }

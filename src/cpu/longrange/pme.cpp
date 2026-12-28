@@ -85,14 +85,18 @@ void KSpacePME::ensure_grid(const cpu::Frame& frame, bool initial_build)
     if (have_grid_ && !initial_build)
     {
         if (shape_changed)
+        {
             note_capacity_rebuild();
+        }
         else
+        {
             note_cell_refresh();
+        }
     }
 
     if (shape_changed)
     {
-        std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
+        std::scoped_lock planner(device::fft_planner_mutex());
         if (plan_fwd_)
             fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
         if (plan_bwd_)
@@ -125,7 +129,7 @@ void KSpacePME::ensure_grid(const cpu::Frame& frame, bool initial_build)
             throw std::runtime_error("KSpacePME: FFT plan creation failed");
         }
         // MEASURE dirties the grid — clear for the first spread.
-        std::fill(grid_.begin(), grid_.end(), std::complex<double>(0, 0));
+        std::ranges::fill(grid_, std::complex<double>(0, 0));
     }
 
     // Influence depends on inv_cell (and α, mesh). Rebuild whenever the cell
@@ -223,12 +227,15 @@ void KSpacePME::compute(const LaunchContext& ctx)
 
     // ── Interpolate reciprocal forces onto owned atoms ─────────────────
     if (ctx.forces_requested)
+    {
         longrange::pme_interpolate_forces(q, n_local, order_, K_, ic, vol, ctx.runtime.units.coulomb_constant(),
                                           base_.data(), theta_.data(), dtheta_.data(), grid_.data(), sp_fx, sp_fy,
                                           sp_fz);
+    }
 
     // ── Self energy (per-rank owned) + net-charge (rank 0) ─────────────
-    double qsq_local = 0, q_local = 0;
+    double qsq_local = 0;
+    double q_local = 0;
     for (int i = 0; i < n_local; ++i)
     {
         qsq_local += q[i] * q[i];
@@ -263,7 +270,7 @@ void KSpacePME::compute(const LaunchContext& ctx)
 void KSpacePME::release_storage() noexcept
 {
     {
-        std::lock_guard<std::mutex> planner(device::fft_planner_mutex());
+        std::scoped_lock planner(device::fft_planner_mutex());
         if (plan_fwd_)
             fftw_destroy_plan(static_cast<fftw_plan>(plan_fwd_));
         if (plan_bwd_)

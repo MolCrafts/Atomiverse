@@ -40,8 +40,10 @@ struct UnitSystem
     [[nodiscard]] const PhysicalUnits& physical() const
     {
         if (!physical_)
+        {
             throw std::invalid_argument("units: LJ needs a physical reference "
                                         "for coupling to physical models");
+        }
         return *physical_;
     }
     [[nodiscard]] const std::optional<ReducedReference>& reference() const { return reference_; }

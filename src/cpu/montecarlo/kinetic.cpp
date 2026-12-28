@@ -14,8 +14,10 @@ StateTransitions::StateTransitions(const std::vector<Edge>& edges, const std::ve
     for (const auto& [from, to, rate] : edges)
     {
         if (!std::isfinite(rate) || rate < 0.0 || from == to)
+        {
             throw std::invalid_argument("StateTransitions requires distinct states and finite, "
                                         "nonnegative rates");
+        }
         states_.insert(from);
         states_.insert(to);
         outgoing_[from].push_back({id++, to, rate});

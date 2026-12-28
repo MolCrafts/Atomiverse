@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/spin_orbital_eri.h"
+#include <algorithm>
 #include <cblas.h>
 #include <cmath>
 #include <numeric>
@@ -60,8 +61,10 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     for (auto spin : {Spin::alpha, Spin::beta})
     {
         for (int i = 0; i < n_mo; ++i)
+        {
             if (det.occupations(spin)(i) != (i < det.n_electrons(spin) ? 1. : 0.))
                 throw std::invalid_argument("UCCSD: expected integer occupied-first orbitals");
+        }
     }
     // A fully polarized determinant can still have spin-flip excitations.
     // EOM needs its Fock and ERI blocks even when T1 and T2 vanish.
@@ -118,8 +121,8 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         return v;
     };
 
-    const std::size_t No = static_cast<std::size_t>(no);
-    const std::size_t Nv = static_cast<std::size_t>(nv);
+    const auto No = static_cast<std::size_t>(no);
+    const auto Nv = static_cast<std::size_t>(nv);
     xt::xtensor<double, 4> oooo = xt::zeros<double>({No, No, No, No});
     xt::xtensor<double, 4> ooov = xt::zeros<double>({No, No, No, Nv});
     xt::xtensor<double, 4> oovv = xt::zeros<double>({No, No, Nv, Nv});
@@ -139,8 +142,10 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
                     ooov(p, q, r, s) = g(p, q, r, no + s);
             }
             for (int r = 0; r < nv; ++r)
+            {
                 for (int s = 0; s < nv; ++s)
                     oovv(p, q, r, s) = g(p, q, no + r, no + s);
+            }
         }
     }
     for (int p = 0; p < no; ++p)
@@ -148,18 +153,28 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
         for (int q = 0; q < nv; ++q)
         {
             for (int r = 0; r < no; ++r)
+            {
                 for (int s = 0; s < nv; ++s)
                     ovov(p, q, r, s) = g(p, no + q, r, no + s);
+            }
             for (int r = 0; r < nv; ++r)
+            {
                 for (int s = 0; s < nv; ++s)
                     ovvv(p, q, r, s) = g(p, no + q, no + r, no + s);
+            }
         }
     }
     for (int p = 0; p < nv; ++p)
+    {
         for (int q = 0; q < nv; ++q)
+        {
             for (int r = 0; r < nv; ++r)
+            {
                 for (int s = 0; s < nv; ++s)
                     vvvv(p, q, r, s) = g(no + p, no + q, no + r, no + s);
+            }
+        }
+    }
 
     // Use the physical Fock at the accepted density. A converged DIIS
     // extrapolate can have different eigenvalues even for the identical
@@ -200,21 +215,38 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     };
     for (int spin = 0; spin < 2; ++spin)
     {
-        int oi = spin ? na : 0, oe = spin ? na + nb : na, vi = spin ? nva : 0, ve = spin ? nva + nvb : nva;
+        int oi = spin ? na : 0;
+        int oe = spin ? na + nb : na;
+        int vi = spin ? nva : 0;
+        int ve = spin ? nva + nvb : nva;
         for (int i = oi; i < oe; ++i)
+        {
             for (int a = vi; a < ve; ++a)
                 excitations.push_back({i, -1, a, -1, gap(i, a)});
+        }
         for (int i = oi; i < oe; ++i)
+        {
             for (int j = oi; j < i; ++j)
+            {
                 for (int a = vi; a < ve; ++a)
+                {
                     for (int b = vi; b < a; ++b)
                         excitations.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
+                }
+            }
+        }
     }
     for (int i = 0; i < na; ++i)
+    {
         for (int j = na; j < na + nb; ++j)
+        {
             for (int a = 0; a < nva; ++a)
+            {
                 for (int b = nva; b < nva + nvb; ++b)
                     excitations.push_back({i, j, a, b, gap(i, a) + gap(j, b)});
+            }
+        }
+    }
     for (int k = 0; k < (diis ? depth : 1); ++k)
     {
         amplitudes[k].resize(excitations.size());
@@ -232,10 +264,16 @@ UccsdCycle::UccsdCycle(const IntegralView& ints, const SlaterDeterminant& det, d
     for (auto* block : {&left, &right, &ring, &interaction})
         block->resize(ovov.shape());
     for (int m = 0; m < no; ++m)
+    {
         for (int e = 0; e < nv; ++e)
+        {
             for (int n = 0; n < no; ++n)
+            {
                 for (int f = 0; f < nv; ++f)
                     interaction(m, e, n, f) = oovv(m, n, e, f);
+            }
+        }
+    }
     for (size_t k = 0; k < excitations.size(); ++k)
     {
         auto [i, j, a, b, d] = excitations[k];
@@ -259,7 +297,8 @@ void UccsdCycle::update()
 {
     if (trivial)
         return;
-    const int no = solution.no, nv = solution.nv;
+    const int no = solution.no;
+    const int nv = solution.nv;
     const auto& t1 = solution.t1;
     const auto& t2 = solution.t2;
     const auto& oooo = solution.oooo;
@@ -274,14 +313,20 @@ void UccsdCycle::update()
     const auto& eps_so = solution.eps_so;
 
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     double v = t1(i, a) * t1(j, b) - t1(i, b) * t1(j, a);
                     tau(i, j, a, b) = t2(i, j, a, b) + v;
                     tau_h(i, j, a, b) = t2(i, j, a, b) + 0.5 * v;
                 }
+            }
+        }
+    }
     // ── F intermediates ──────────────────────────────────────────
 
     for (int a = 0; a < nv; ++a)
@@ -294,12 +339,18 @@ void UccsdCycle::update()
             // Fae += einsum('mf,amef->ae', t1, ovvv.T(1,0,3,2))
             // amef = ovvv(m,a,f,e)
             for (int m = 0; m < no; ++m)
+            {
                 for (int f = 0; f < nv; ++f)
                     s += t1(m, f) * ovvv(m, a, f, e);
+            }
             for (int m = 0; m < no; ++m)
+            {
                 for (int n = 0; n < no; ++n)
+                {
                     for (int f = 0; f < nv; ++f)
                         s -= 0.5 * tau_h(m, n, a, f) * oovv(m, n, e, f);
+                }
+            }
             Fvv(a, e) = s;
         }
     }
@@ -312,31 +363,44 @@ void UccsdCycle::update()
             for (int e = 0; e < nv; ++e)
                 s += 0.5 * fov(m, e) * t1(i, e);
             for (int n = 0; n < no; ++n)
+            {
                 for (int e = 0; e < nv; ++e)
                     s += t1(n, e) * ooov(m, n, i, e);
+            }
             for (int n = 0; n < no; ++n)
+            {
                 for (int e = 0; e < nv; ++e)
+                {
                     for (int f = 0; f < nv; ++f)
                         s += 0.5 * tau_h(i, n, e, f) * oovv(m, n, e, f);
+                }
+            }
             Foo(m, i) = s;
         }
     }
 
     for (int m = 0; m < no; ++m)
+    {
         for (int e = 0; e < nv; ++e)
         {
             double s = fov(m, e);
             for (int n = 0; n < no; ++n)
+            {
                 for (int f = 0; f < nv; ++f)
                     s += t1(n, f) * oovv(m, n, e, f);
+            }
             Fme(m, e) = s;
         }
+    }
 
     // ── W intermediates ──────────────────────────────────────────
 
     for (int m = 0; m < no; ++m)
+    {
         for (int n = 0; n < no; ++n)
+        {
             for (int i = 0; i < no; ++i)
+            {
                 for (int j = 0; j < no; ++j)
                 {
                     double s = oooo(m, n, i, j);
@@ -347,10 +411,16 @@ void UccsdCycle::update()
                     }
                     Wmnij(m, n, i, j) = s;
                 }
+            }
+        }
+    }
 
     for (int a = 0; a < nv; ++a)
+    {
         for (int b = 0; b < nv; ++b)
+        {
             for (int e = 0; e < nv; ++e)
+            {
                 for (int f = 0; f < nv; ++f)
                 {
                     double s = vvvv(a, b, e, f);
@@ -366,11 +436,17 @@ void UccsdCycle::update()
                     s += -tmp_baef + tmp_abef;
                     Wabef(a, b, e, f) = s;
                 }
+            }
+        }
+    }
 
     // Wmbej: eris_ovvo(m,b,e,j) = -ovov(m,b,j,e)
     for (int m = 0; m < no; ++m)
+    {
         for (int b = 0; b < nv; ++b)
+        {
             for (int e = 0; e < nv; ++e)
+            {
                 for (int j = 0; j < no; ++j)
                 {
                     double s = -ovov(m, b, j, e);
@@ -383,7 +459,12 @@ void UccsdCycle::update()
 
                     right(m, e, j, b) = s;
                 }
-    const int oo = no * no, vv = nv * nv, ov = no * nv;
+            }
+        }
+    }
+    const int oo = no * no;
+    const int vv = nv * nv;
+    const int ov = no * nv;
     // Call BLAS directly: the generic cxxblas path decomposes GEMM into GEMVs.
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, oo, oo, vv, 0.25, oovv.data(), vv, tau.data(), vv, 1.,
                 Wmnij.data(), oo);
@@ -395,27 +476,45 @@ void UccsdCycle::update()
                 ladder.data(), vv);
     // W[me,jb] -= <mn||ef> (t2[jn,fb]/2 + t1[jf] t1[nb]).
     for (int j = 0; j < no; ++j)
+    {
         for (int b = 0; b < nv; ++b)
+        {
             for (int n = 0; n < no; ++n)
+            {
                 for (int f = 0; f < nv; ++f)
                     left(j, b, n, f) = 0.5 * t2(j, n, f, b) + t1(j, f) * t1(n, b);
+            }
+        }
+    }
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasTrans, ov, ov, ov, -1., interaction.data(), ov, left.data(), ov, 1.,
                 right.data(), ov);
     for (int i = 0; i < no; ++i)
+    {
         for (int a = 0; a < nv; ++a)
+        {
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
                     left(i, a, m, e) = t2(i, m, a, e);
+            }
+        }
+    }
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 0.,
                 ring.data(), ov);
     for (int i = 0; i < no; ++i)
+    {
         for (int a = 0; a < nv; ++a)
+        {
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
                 {
                     left(i, a, m, e) = t1(i, e) * t1(m, a);
                     right(i, a, m, e) = ovov(i, e, m, a);
                 }
+            }
+        }
+    }
     cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., left.data(), ov, right.data(), ov, 1.,
                 ring.data(), ov);
     for (int a = 0; a < nv; ++a)
@@ -436,19 +535,31 @@ void UccsdCycle::update()
             for (int m = 0; m < no; ++m)
                 s -= t1(m, a) * Foo(m, i);
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
                     s += t2(i, m, a, e) * Fme(m, e);
+            }
             for (int n = 0; n < no; ++n)
+            {
                 for (int f = 0; f < nv; ++f)
                     s -= t1(n, f) * ovov(n, a, i, f);
+            }
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
+                {
                     for (int f = 0; f < nv; ++f)
                         s -= 0.5 * t2(i, m, e, f) * ovvv(m, a, e, f);
+                }
+            }
             for (int m = 0; m < no; ++m)
+            {
                 for (int n = 0; n < no; ++n)
+                {
                     for (int e = 0; e < nv; ++e)
                         s -= 0.5 * t2(m, n, a, e) * ooov(m, n, i, e);
+                }
+            }
         }
         else
         {
@@ -481,7 +592,8 @@ void UccsdCycle::update()
             s += ring(i, a, j, b) - ring(j, a, i, b) - ring(i, b, j, a) + ring(j, b, i, a);
 
             // + P(ij) einsum('ie,jeba->ijab', t1, ovvv)
-            double v1 = 0.0, v2 = 0.0;
+            double v1 = 0.0;
+            double v2 = 0.0;
             for (int e = 0; e < nv; ++e)
             {
                 v1 += t1(i, e) * ovvv(j, e, b, a);
@@ -490,7 +602,8 @@ void UccsdCycle::update()
             s += v1 - v2;
 
             // − P(ab) einsum('ma,ijmb->ijab', t1, ooov)
-            double o1 = 0.0, o2 = 0.0;
+            double o1 = 0.0;
+            double o2 = 0.0;
             for (int m = 0; m < no; ++m)
             {
                 o1 += t1(m, a) * ooov(i, j, m, b);
@@ -515,16 +628,20 @@ void UccsdCycle::mix()
     if (trivial)
         return;
     auto drop = [&] {
-        std::rotate(amplitudes.begin(), amplitudes.begin() + 1, amplitudes.end());
-        std::rotate(errors.begin(), errors.begin() + 1, errors.end());
+        std::ranges::rotate(amplitudes, amplitudes.begin() + 1);
+        std::ranges::rotate(errors, errors.begin() + 1);
         --count;
         for (int i = 0; i < count; ++i)
+        {
             for (int j = 0; j < count; ++j)
                 gram[i][j] = gram[i + 1][j + 1];
+        }
     };
     for (int i = 0; i <= count; ++i)
+    {
         gram[i][count] = gram[count][i] =
             std::inner_product(errors[i].begin(), errors[i].end(), errors[count].begin(), 0.);
+    }
     ++count;
     // Same bordered equations as linalg::pulay_coefficients. Call its LAPACK
     // primitive directly with bounded column-major scratch and pivot storage.
@@ -557,7 +674,9 @@ void UccsdCycle::mix()
         for (int h = 0; h < count; ++h)
             value += rhs[h] * amplitudes[h][k];
         if (j < 0)
+        {
             solution.t1(i, a) = value;
+        }
         else
         {
             t2(i, j, a, b) = t2(j, i, b, a) = value;
@@ -565,9 +684,13 @@ void UccsdCycle::mix()
         }
     }
     if (!use_diis)
+    {
         count = 0;
+    }
     else if (count == depth)
+    {
         drop();
+    }
 }
 
 void UccsdCycle::energy()
@@ -575,10 +698,16 @@ void UccsdCycle::energy()
     double e = 0;
     const auto& t1 = solution.t1;
     for (auto [i, j, a, b, d] : excitations)
+    {
         if (j < 0)
+        {
             e += solution.fov(i, a) * t1(i, a);
+        }
         else
+        {
             e += solution.oovv(i, j, a, b) * (solution.t2(i, j, a, b) + t1(i, a) * t1(j, b) - t1(i, b) * t1(j, a));
+        }
+    }
     if (!std::isfinite(e))
         throw std::runtime_error("UCCSD: nonfinite energy");
     energy_change = std::abs(e - e_corr);

@@ -22,10 +22,12 @@ RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap, d
     const int width = trapped_ ? n_ : 1;
     rows_.resize(static_cast<size_t>(p_) * width);
     for (int i = 0; i < width; ++i)
+    {
         for (int j = 0; j < p_; ++j)
         {
             double w = std::hypot(omega * PimdModes::link(j, p_), std::sqrt(trap * inverse_mass_[i]));
-            double c = std::cos(w * time), s = std::sin(w * time);
+            double c = std::cos(w * time);
+            double s = std::sin(w * time);
             if (!std::isfinite(c))
                 throw std::invalid_argument("Rpmd: invalid phase");
             for (int b = 0; b < p_; ++b)
@@ -33,19 +35,19 @@ RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap, d
                 double weight = PimdModes::basis(0, j, p_) * PimdModes::basis(b, j, p_);
                 auto& row = rows_[static_cast<size_t>(b) * width + i];
                 row.c += weight * c;
-                row.d += weight * (w ? s / w : time);
+                row.d += weight * ((w != 0.0) ? s / w : time);
                 row.k -= weight * w * s;
             }
         }
+    }
 }
 void RpmdModes::kick(double half_dt)
 {
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) if (q_.size() >= 16384)
 #endif
-    for (size_t a = 0; a < axes_.size(); ++a)
+    for (auto x : axes_)
     {
-        const auto x = axes_[a];
         for (int i = 0; i < n_; ++i)
             x.v[i] += half_dt * inverse_mass_[i] * x.f[i];
     }

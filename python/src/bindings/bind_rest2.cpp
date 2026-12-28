@@ -14,7 +14,7 @@ cpu::Frame read_replica(const molrs::FrameRef& ref)
                        {}, {}, &cpu::path::kAtomSolute);
 }
 } // namespace
-void bind_rest2(nb::module_& m)
+static void bind_rest2(nb::module_& m)
 {
     using D = Rest2::Decision;
     nb::class_<D>(m, "Rest2Decision")
@@ -57,8 +57,10 @@ void bind_rest2(nb::module_& m)
                  }
                  nb::list decisions;
                  for (size_t i = 0; i < slots.size(); i += 2)
+                 {
                      decisions.append(h.attempt(staged[i].second, staged[i + 1].second, nb::cast<double>(lambdas[i]),
                                                 nb::cast<double>(lambdas[i + 1]), nb::cast<double>(draws[i / 2])));
+                 }
                  for (auto& [ref, frame] : staged)
                      cpu::to_molpy(frame, *ref, false);
                  return decisions;
@@ -68,8 +70,10 @@ void bind_rest2(nb::module_& m)
             [](const Rest2& h, nb::object x, nb::object y, double li, double lj, double u) {
                 if (x.is(y))
                     throw std::invalid_argument("Rest2 requires distinct frames");
-                auto a = borrow_molpy_frame(x), b = borrow_molpy_frame(y);
-                auto f = read_replica(*a), g = read_replica(*b);
+                auto a = borrow_molpy_frame(x);
+                auto b = borrow_molpy_frame(y);
+                auto f = read_replica(*a);
+                auto g = read_replica(*b);
                 auto result = h.attempt(f, g, li, lj, u);
                 cpu::to_molpy(f, *a, false);
                 cpu::to_molpy(g, *b, false);

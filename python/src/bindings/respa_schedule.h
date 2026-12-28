@@ -30,11 +30,12 @@ inline ATV::md::Respa respa_schedule(std::vector<int> loop, const std::map<std::
     ATV::md::Respa schedule(std::move(loop));
     for (const auto& [name, level] : levels)
     {
-        const auto* term =
-            std::find_if(std::begin(kTerms), std::end(kTerms), [&](const auto& t) { return name == t.first; });
+        const auto* term = std::ranges::find_if(kTerms, [&](const auto& t) { return name == t.first; });
         if (term == std::end(kTerms))
+        {
             throw std::invalid_argument("set_respa: unknown term '" + name +
                                         "' (bond, angle, dihedral, improper, pair, kspace)");
+        }
         schedule.set_level(term->second, level);
     }
     schedule.check();

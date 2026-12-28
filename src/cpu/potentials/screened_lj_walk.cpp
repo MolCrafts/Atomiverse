@@ -55,6 +55,7 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f, const md::PairList& p
         const int end[3] = {nspecial(i, 0), nspecial(i, 1), nspecial(i, 2)};
         int s = 0;
         for (int tier = 1; tier <= 3; ++tier)
+        {
             for (; s < end[tier - 1]; ++s)
             {
                 if (!list_every_special_ && tier_lj_[tier] == 1.0 && tier_coul_[tier] == 1.0)
@@ -65,6 +66,7 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f, const md::PairList& p
                 special_tag_.push_back(tj);
                 special_tier_.push_back(static_cast<std::uint8_t>(tier));
             }
+        }
         special_off_[static_cast<std::size_t>(i) + 1] = static_cast<int>(special_tag_.size());
     }
 
@@ -79,7 +81,8 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f, const md::PairList& p
 #pragma omp parallel for schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        const int s0 = soff[i], s1 = soff[i + 1];
+        const int s0 = soff[i];
+        const int s1 = soff[i + 1];
         if (s0 == s1)
             continue; // already 0
         const int off = firstneigh[i];
@@ -87,11 +90,13 @@ void ScreenedLJWalk::rebuild_filtered_list(const Frame& f, const md::PairList& p
         {
             const TagInt tj = tag[neighbors[off + jj]];
             for (int s = s0; s < s1; ++s)
+            {
                 if (stag[s] == tj)
                 {
                     out[off + jj] = stier[s];
                     break;
                 }
+            }
         }
     }
 }

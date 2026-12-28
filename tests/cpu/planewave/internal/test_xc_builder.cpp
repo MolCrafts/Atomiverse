@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -70,16 +71,21 @@ double quadrature_energy(const PWWorkspace& ws, cpu::xc::XCType type, bool predi
     const auto pad = [type, predictor](int n) {
         return cpu::xc::is_gga(type) && !predictor ? 3 * n : 2 * ((3 * n + 3) / 4);
     };
-    const int nx = pad(ws.fft_nx), ny = pad(ws.fft_ny), nz = pad(ws.fft_nz);
+    const int nx = pad(ws.fft_nx);
+    const int ny = pad(ws.fft_ny);
+    const int nz = pad(ws.fft_nz);
     const auto& gv = *ws.gvec;
     double energy = 0;
     for (int z = 0; z < nz; ++z)
+    {
         for (int y = 0; y < ny; ++y)
+        {
             for (int x = 0; x < nx; ++x)
             {
                 double rho[2] = {0, 0};
                 double grad[2][3]{};
                 for (int spin = 0; spin < 2; ++spin)
+                {
                     for (int g = 0; g < ws.n_g; ++g)
                     {
                         const auto coefficient = ws.nspin == 2 ? ws.rho_spin_G[spin][g] : .5 * ws.rho_G[g];
@@ -92,7 +98,10 @@ double quadrature_energy(const PWWorkspace& ws, cpu::xc::XCType type, bool predi
                         for (int axis = 0; axis < 3; ++axis)
                             grad[spin][axis] += (Complex(0, gv.g[g][axis]) * value).real();
                     }
-                double aa = 0, ab = 0, bb = 0;
+                }
+                double aa = 0;
+                double ab = 0;
+                double bb = 0;
                 for (int axis = 0; axis < 3; ++axis)
                 {
                     aa += grad[0][axis] * grad[0][axis];
@@ -108,6 +117,8 @@ double quadrature_energy(const PWWorkspace& ws, cpu::xc::XCType type, bool predi
                 if (type == cpu::xc::XCType::LSDA || type == cpu::xc::XCType::PZ81)
                     energy += (rho[0] - alpha) * point.vrho_alpha + (rho[1] - beta) * point.vrho_beta;
             }
+        }
+    }
     return energy * ws.omega / (nx * ny * nz);
 }
 
@@ -117,7 +128,9 @@ void expect_base_interpolation(const PWWorkspace& ws, const xt::xarray<Complex>&
     ASSERT_EQ(actual.size(), static_cast<std::size_t>(ws.nr));
     const auto& gv = *ws.gvec;
     for (int z = 0; z < ws.fft_nz; ++z)
+    {
         for (int y = 0; y < ws.fft_ny; ++y)
+        {
             for (int x = 0; x < ws.fft_nx; ++x)
             {
                 Complex value{};
@@ -132,6 +145,8 @@ void expect_base_interpolation(const PWWorkspace& ws, const xt::xarray<Complex>&
                 const int at = x + ws.fft_nx * (y + ws.fft_ny * z);
                 EXPECT_NEAR(actual[at], value.real(), 2e-12);
             }
+        }
+    }
 }
 
 void expect_energy_adjoint(PWWorkspace& ws, XCBuilder& builder, cpu::xc::XCType type = cpu::xc::XCType::PBE)
@@ -147,22 +162,31 @@ void expect_energy_adjoint(PWWorkspace& ws, XCBuilder& builder, cpu::xc::XCType 
     const auto base = ws.rho_G;
     const auto spins = ws.rho_spin_G;
     if (ws.nspin == 2)
+    {
         builder.step_spin(ws, type);
+    }
     else
+    {
         builder.step(ws, type);
+    }
     EXPECT_NEAR(ws.E_xc, quadrature_energy(ws, type), 2e-11);
-    double expected = 0, spin_integral = 0;
+    double expected = 0;
+    double spin_integral = 0;
     for (int g = 0; g < ws.n_g; ++g)
     {
         if (ws.nspin == 1)
+        {
             expected += (std::conj(direction[g]) * ws.V_xc_G[g]).real();
+        }
         else
+        {
             for (int spin = 0; spin < 2; ++spin)
             {
                 const double weight = spin == 0 ? .7 : -.3;
                 expected += weight * (std::conj(direction[g]) * ws.V_xc_spin_G[spin][g]).real();
                 spin_integral += (std::conj(spins[spin][g]) * ws.V_xc_spin_G[spin][g]).real();
             }
+        }
     }
     if (ws.nspin == 2)
     {
@@ -171,7 +195,9 @@ void expect_energy_adjoint(PWWorkspace& ws, XCBuilder& builder, cpu::xc::XCType 
             expect_base_interpolation(ws, ws.V_xc_spin_G[spin], ws.V_xc_spin_r[spin]);
     }
     else
+    {
         expect_base_interpolation(ws, ws.V_xc_G, ws.V_xc_r);
+    }
     constexpr double h = 1e-6;
     double energies[2];
     for (int sign = 0; sign < 2; ++sign)
@@ -202,7 +228,8 @@ void expect_fused_response(PWWorkspace& ws, XCBuilder& response, cpu::xc::XCType
     const int channels = ws.nspin;
     const auto total = ws.rho_G;
     const auto spin = ws.rho_spin_G;
-    std::array<std::vector<Complex>, 2> reference, variation;
+    std::array<std::vector<Complex>, 2> reference;
+    std::array<std::vector<Complex>, 2> variation;
     for (int s = 0; s < channels; ++s)
     {
         const auto& rho = channels == 1 ? total : spin[s];
@@ -230,7 +257,9 @@ void expect_fused_response(PWWorkspace& ws, XCBuilder& response, cpu::xc::XCType
                 rho[g] = reference[s][g] + displacement * variation[s][g];
         }
         if (channels == 1)
+        {
             full.step(ws, type);
+        }
         else
         {
             ws.rho_G = ws.rho_spin_G[0] + ws.rho_spin_G[1];
@@ -245,14 +274,19 @@ void expect_fused_response(PWWorkspace& ws, XCBuilder& response, cpu::xc::XCType
     ws.rho_G = total;
     ws.rho_spin_G = spin;
     if (channels == 1)
+    {
         full.step(ws, type);
+    }
     else
+    {
         full.step_spin(ws, type);
+    }
     const auto potential = ws.V_xc_G;
     const auto spin_potential = ws.V_xc_spin_G;
     const auto coarse_potential = ws.V_xc_r;
     auto* const coarse_spin_potential = ws.V_xc_spin_r;
-    const auto energy = ws.E_xc, double_counting = ws.e_xc_int_spin;
+    const auto energy = ws.E_xc;
+    const auto double_counting = ws.e_xc_int_spin;
     std::array<std::vector<AccReal>, 2> actual;
     std::array<XCBuilder::ResponseChannel, 2> fields;
     for (int s = 0; s < channels; ++s)
@@ -262,8 +296,10 @@ void expect_fused_response(PWWorkspace& ws, XCBuilder& response, cpu::xc::XCType
     }
     response.response(ws, type, std::span<const XCBuilder::ResponseChannel>(fields).first(channels), epsilon);
     for (int s = 0; s < channels; ++s)
+    {
         for (int i = 0; i < ws.nr; ++i)
             EXPECT_NEAR(actual[s][i], (complete[0][s][i] - complete[1][s][i]) / (2 * epsilon), 5e-10);
+    }
     EXPECT_DOUBLE_EQ(ws.E_xc, energy);
     EXPECT_DOUBLE_EQ(ws.e_xc_int_spin, double_counting);
     EXPECT_TRUE(std::equal(total.begin(), total.end(), ws.rho_G.begin()));
@@ -327,9 +363,13 @@ void expect_uniform_single_point(cpu::xc::XCType xc, bool spin)
     XCBuilder builder;
     builder.prepare(ws); // Retain its existing automatic padded quadrature.
     if (spin)
+    {
         builder.step_spin(ws, xc);
+    }
     else
+    {
         builder.step(ws, xc);
+    }
     ASSERT_TRUE(std::isfinite(ws.E_xc));
     EXPECT_LE(std::abs(ws.E_xc - exact_integral), bound)
         << "actual=" << ws.E_xc << " single-point integral=" << exact_integral;
@@ -357,7 +397,7 @@ void expect_uniform_single_point(cpu::xc::XCType xc, bool spin)
 }
 
 // ---- Triclinic 6^3 grid with nine modes (virial).
-constexpr double pi = 3.1415926535897932384626433832795;
+constexpr double pi = std::numbers::pi;
 constexpr int kVoigtRow[6] = {0, 1, 2, 0, 0, 1}, kVoigtCol[6] = {0, 1, 2, 1, 2, 2};
 Mat3 cell()
 {
@@ -382,8 +422,10 @@ void configure_triclinic(PWWorkspace& ws, GVectorList& modes, int spin, bool cli
     constexpr int miller[5][3] = {{0, 0, 0}, {1, 1, 0}, {0, 1, 1}, {1, 0, 1}, {2, -1, 1}};
     constexpr Complex alpha[5] = {{.04, 0}, {.006, .002}, {-.004, .001}, {.002, -.001}, {.0015, .0007}};
     constexpr Complex beta[5] = {{.03, 0}, {-.004, -.002}, {.003, -.001}, {.002, .001}, {-.001, .0005}};
-    std::vector<Complex> ca, cb;
+    std::vector<Complex> ca;
+    std::vector<Complex> cb;
     for (int m = 0; m < 5; ++m)
+    {
         for (int sign : {1, -1})
         {
             if (m == 0 && sign < 0)
@@ -403,6 +445,7 @@ void configure_triclinic(PWWorkspace& ws, GVectorList& modes, int spin, bool cli
                 ca.back() = cb.back() = 0;
             }
         }
+    }
     ws.n_g = static_cast<int>(ca.size());
     ws.gvec = &modes;
     ws.rho_G = xt::zeros<Complex>({ca.size()});
@@ -424,9 +467,13 @@ void configure_triclinic(PWWorkspace& ws, GVectorList& modes, int spin, bool cli
 void evaluate_step(PWWorkspace& ws, XCBuilder& builder, cpu::xc::XCType xc)
 {
     if (ws.nspin == 2)
+    {
         builder.step_spin(ws, xc);
+    }
     else
+    {
         builder.step(ws, xc);
+    }
 }
 struct Oracle
 {
@@ -438,17 +485,21 @@ struct Oracle
 Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc)
 {
     const bool gga = cpu::xc::is_gga(xc);
-    const int nx = xc_quadrature_dimension(ws.fft_nx, gga, *ws.gvec),
-              ny = xc_quadrature_dimension(ws.fft_ny, gga, *ws.gvec),
-              nz = xc_quadrature_dimension(ws.fft_nz, gga, *ws.gvec);
+    const int nx = xc_quadrature_dimension(ws.fft_nx, gga, *ws.gvec);
+    const int ny = xc_quadrature_dimension(ws.fft_ny, gga, *ws.gvec);
+    const int nz = xc_quadrature_dimension(ws.fft_nz, gga, *ws.gvec);
     Oracle out;
     const auto& gv = *ws.gvec;
     for (int z = 0; z < nz; ++z)
+    {
         for (int y = 0; y < ny; ++y)
+        {
             for (int x = 0; x < nx; ++x)
             {
-                double rho[2]{}, grad[2][3]{};
+                double rho[2]{};
+                double grad[2][3]{};
                 for (int s = 0; s < 2; ++s)
+                {
                     for (int g = 0; g < ws.n_g; ++g)
                     {
                         const auto c = ws.nspin == 2 ? ws.rho_spin_G[s][g] : .5 * ws.rho_G[g];
@@ -459,9 +510,12 @@ Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc)
                         const auto value = c * std::exp(Complex(0, phase));
                         rho[s] += value.real();
                         if (gga)
+                        {
                             for (int d = 0; d < 3; ++d)
                                 grad[s][d] += (Complex(0, gv.g[g][d]) * value).real();
+                        }
                     }
+                }
                 double sigma[3]{};
                 for (int d = 0; d < 3; ++d)
                 {
@@ -470,7 +524,8 @@ Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc)
                     sigma[2] += grad[1][d] * grad[1][d];
                 }
                 out.min_cross = std::min(out.min_cross, sigma[1]);
-                const double ra = std::max(rho[0], 0.), rb = std::max(rho[1], 0.);
+                const double ra = std::max(rho[0], 0.);
+                const double rb = std::max(rho[1], 0.);
                 if (ra + rb < 1e-12)
                     continue;
                 const auto point = cpu::xc::evaluate_xc(xc, ra, rb, sigma[0], sigma[1], sigma[2]);
@@ -489,6 +544,8 @@ Oracle direct_quadrature(const PWWorkspace& ws, cpu::xc::XCType xc)
                     out.max_clipped_flux = std::max(out.max_clipped_flux, std::sqrt(norm));
                 }
             }
+        }
+    }
     out.energy *= ws.omega / (nx * ny * nz);
     return out;
 }
@@ -517,8 +574,10 @@ struct FrozenDensity
             modes.g[g] = inverse * metric[g];
         ws.rho_G = rho / j;
         if (ws.nspin == 2)
+        {
             for (int s = 0; s < 2; ++s)
                 ws.rho_spin_G[s] = spins[s] / j;
+        }
     }
 };
 // All six strain derivatives of the existing discrete energy.
@@ -555,6 +614,7 @@ void expect_virial_matches_affine_derivatives(cpu::xc::XCType xc, int spin, bool
     const FrozenDensity reference(ws);
     double largest = 0;
     for (double h : {1e-3, 3e-4, 1e-4})
+    {
         for (int lane = 0; lane < 6; ++lane)
         {
             double energies[4];
@@ -570,6 +630,7 @@ void expect_virial_matches_affine_derivatives(cpu::xc::XCType xc, int spin, bool
             largest = std::max(largest, std::abs(fd - virial[lane]));
             EXPECT_NEAR(fd, virial[lane], 1e-8) << "h=" << h << " lane=" << lane;
         }
+    }
     reference.apply(ws, modes, 0, 0);
     evaluate_step(ws, builder, xc);
     for (int k = 0; k < 6; ++k)
@@ -722,6 +783,7 @@ TEST(XCBuilder, StepSpinTranslatesPotentialAndPreservesVirial)
     const auto virial = builder.virial_ha();
     auto expected = ws.V_xc_spin_G;
     for (int spin = 0; spin < 2; ++spin)
+    {
         for (int mode = 0; mode < ws.n_g; ++mode)
         {
             const int shift = modes.h[mode] + modes.k[mode];
@@ -729,10 +791,13 @@ TEST(XCBuilder, StepSpinTranslatesPotentialAndPreservesVirial)
             ws.rho_spin_G[spin][mode] *= phase;
             expected[spin][mode] *= phase;
         }
+    }
     builder.step_spin(ws, cpu::xc::XCType::PBEsol);
     for (int spin = 0; spin < 2; ++spin)
+    {
         for (int mode = 0; mode < ws.n_g; ++mode)
             EXPECT_LT(std::abs(ws.V_xc_spin_G[spin][mode] - expected[spin][mode]), 1e-12);
+    }
     for (int lane = 0; lane < 6; ++lane)
         EXPECT_NEAR(builder.virial_ha()[lane], virial[lane], 1e-11);
 }
@@ -797,6 +862,7 @@ TEST(XCBuilder, StepSpinContinuesLocalFunctionalsThroughEitherEmptyChannel)
     XCBuilder builder;
     builder.prepare(ws);
     for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PZ81})
+    {
         for (int spin : {0, 1})
         {
             const auto sample = [&](double majority, double minority) {
@@ -822,7 +888,9 @@ TEST(XCBuilder, StepSpinContinuesLocalFunctionalsThroughEitherEmptyChannel)
                     EXPECT_NEAR(ws.V_xc_spin_G[1 - spin][0].real(), ref.vrho_beta, 1e-12);
                     const double potential = ws.V_xc_spin_G[spin][0].real();
                     if (fraction >= 0)
+                    {
                         EXPECT_NEAR(potential, ref.vrho_alpha, 1e-12);
+                    }
                     else
                     {
                         const double step = majority * 1e-5;
@@ -833,6 +901,7 @@ TEST(XCBuilder, StepSpinContinuesLocalFunctionalsThroughEitherEmptyChannel)
                 }
             }
         }
+    }
 }
 
 TEST(XCBuilder, StepSpinUsesSignedTotalAndClippedPolarizationForLsdaMp1)
@@ -1002,11 +1071,13 @@ TEST(XCBuilder, StepSpinVirialMatchesAffineDerivativeOfEnergy)
         {"Clipped_LSDA", "Clipped_PBE", "Clipped_PBEsol", "Clipped_revPBE", "Clipped_RPBE", "Clipped_PW86PBE",
          "Clipped_PZ81"}};
     for (int clipped = 0; clipped < 2; ++clipped)
+    {
         for (std::size_t x = 0; x < std::size(kFunctionals); ++x)
         {
             SCOPED_TRACE(names[clipped][x]);
             expect_virial_matches_affine_derivatives(kFunctionals[x], 2, clipped == 1, names[clipped][x]);
         }
+    }
 }
 
 TEST(XCBuilder, StepSpinVirialFollowsConstantZeroBetaTangent)
@@ -1037,14 +1108,17 @@ TEST(XCBuilder, StepSpinMatchesStepForUnpolarizedUniformDensity)
     for (auto xc : kFunctionals)
     {
         SCOPED_TRACE(static_cast<int>(xc));
-        GVectorList modes_r, modes_s;
-        PWWorkspace r, s;
+        GVectorList modes_r;
+        GVectorList modes_s;
+        PWWorkspace r;
+        PWWorkspace s;
         configure_triclinic(r, modes_r, 1, false, true);
         configure_triclinic(s, modes_s, 2, false, true);
         s.rho_spin_G[0] = .5 * r.rho_G;
         s.rho_spin_G[1] = .5 * r.rho_G;
         s.rho_G = r.rho_G;
-        XCBuilder br, bs;
+        XCBuilder br;
+        XCBuilder bs;
         br.prepare(r);
         bs.prepare(s);
         evaluate_step(r, br, xc);
@@ -1103,6 +1177,7 @@ TEST(XCBuilder, StepSpinPreservesCompletedVirialOnRejectedOrIncompleteInput)
 TEST(XCBuilder, ResponseMatchesFiniteDifferenceForRestrictedAndUnequalSpins)
 {
     for (int spin : {1, 2})
+    {
         for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
                           cpu::xc::XCType::RPBE})
         {
@@ -1118,10 +1193,13 @@ TEST(XCBuilder, ResponseMatchesFiniteDifferenceForRestrictedAndUnequalSpins)
             for (auto& rho : ws.rho_spin_G)
                 rho *= 1.03;
             for (auto& g : modes.g)
+            {
                 for (int d = 0; d < 3; ++d)
                     g[d] *= 1.1;
+            }
             expect_fused_response(ws, response, type);
         }
+    }
 }
 
 TEST(XCBuilder, ResponseMatchesFiniteDifferenceAcrossClippingAndLowDensityCutoffs)

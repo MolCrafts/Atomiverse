@@ -27,6 +27,7 @@ void contract_screened_rows(int n, int rank, int ranks, const double* eri, const
         const double* row = eri + ab * (ab + 1) / 2;
         std::size_t cd = 0;
         for (int c = 0; c <= a; ++c)
+        {
             for (int d = 0; d <= (c == a ? b : c); ++d, ++cd)
             {
                 const double v = row[cd];
@@ -35,6 +36,7 @@ void contract_screened_rows(int n, int rank, int ranks, const double* eri, const
                 contract_j_n<1>(n, 1, pj, jt, a, b, c, d, v);
                 contract_k_n<K>(n, K, pk, kt, sk, a, b, c, d, v);
             }
+        }
     }
 }
 

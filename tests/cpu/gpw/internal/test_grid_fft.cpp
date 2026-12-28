@@ -73,9 +73,12 @@ TEST(GridFft, GradientOfHighestModesInStrainedCellIsExact)
     grid.L[1] = 11;
     grid.L[2] = 10;
     // Two odd-axis modes and the even y-axis Nyquist mode at fractional points.
-    std::vector<double> f(grid.npts()), cosine(grid.npts());
+    std::vector<double> f(grid.npts());
+    std::vector<double> cosine(grid.npts());
     for (int x = 0; x < grid.n[0]; ++x)
+    {
         for (int y = 0; y < grid.n[1]; ++y)
+        {
             for (int z = 0; z < grid.n[2]; ++z)
             {
                 const int i = (x * grid.n[1] + y) * grid.n[2] + z;
@@ -83,6 +86,8 @@ TEST(GridFft, GradientOfHighestModesInStrainedCellIsExact)
                 f[i] = std::sin(phase) + (y % 2 ? -1.0 : 1.0);
                 cosine[i] = std::cos(phase);
             }
+        }
+    }
 
     for (double length : {12.0, 12.024, 11.976})
     {

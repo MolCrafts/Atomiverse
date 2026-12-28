@@ -83,7 +83,7 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x, const 
     if (!(accuracy > 0.0 && accuracy < 1.0))
         throw std::invalid_argument("GammaLattice: accuracy must be in (0, 1)");
 
-    const std::size_t n = static_cast<std::size_t>(n_at);
+    const auto n = static_cast<std::size_t>(n_at);
     u_.assign(u_eV, u_eV + n);
     real_cutoff_ = real_cutoff;
 
@@ -145,8 +145,10 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
 
     bool changed = volume_ != volume;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             changed |= cell_(i, j) != box.cell()(i, j);
+    }
     if (changed)
     {
         if (volume_ != 0.)
@@ -181,10 +183,12 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
 #endif
     for (int ai = 0; ai < nat; ++ai)
     {
-        const std::size_t a = static_cast<std::size_t>(ai);
+        const auto a = static_cast<std::size_t>(ai);
         double* row = g_.data() + a * n;
         for (int n0 = -nmax_[0]; n0 <= nmax_[0]; ++n0)
+        {
             for (int n1 = -nmax_[1]; n1 <= nmax_[1]; ++n1)
+            {
                 for (int n2 = -nmax_[2]; n2 <= nmax_[2]; ++n2)
                 {
                     const double tx = n0 * cell(0, 0) + n1 * cell(0, 1) + n2 * cell(0, 2) - x[a];
@@ -207,6 +211,8 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
                         row[b] += g;
                     }
                 }
+            }
+        }
     }
 
     // Reciprocal space. E_recip = C(4π/V) Σ_k w_k |S(k)|² over the positive
@@ -237,12 +243,13 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
 #endif
             for (int ai = 0; ai < ni; ++ai)
             {
-                const std::size_t a = static_cast<std::size_t>(ai);
+                const auto a = static_cast<std::size_t>(ai);
                 for (std::size_t j = 0; j < kb; ++j)
                 {
                     const std::size_t k = k0 + j;
                     const double ph = kx[k] * x[a] + ky[k] * y[a] + kz[k] * z[a];
-                    const double c = std::cos(ph), sv = std::sin(ph);
+                    const double c = std::cos(ph);
+                    const double sv = std::sin(ph);
                     cs[a * kb + j] = c;
                     sn[a * kb + j] = sv;
                     csw[a * kb + j] = recip_pref * kw[k] * c;
@@ -269,7 +276,7 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
 
 void GammaLattice::potential(const double* dq, double* out) const
 {
-    const std::size_t n = static_cast<std::size_t>(n_);
+    const auto n = static_cast<std::size_t>(n_);
     for (std::size_t a = 0; a < n; ++a)
     {
         const double* ga = g_.data() + a * n;
@@ -282,7 +289,7 @@ void GammaLattice::potential(const double* dq, double* out) const
 
 double GammaLattice::energy(const double* dq) const
 {
-    const std::size_t n = static_cast<std::size_t>(n_);
+    const auto n = static_cast<std::size_t>(n_);
     double e = 0.0;
     for (std::size_t a = 0; a < n; ++a)
     {
@@ -297,7 +304,7 @@ double GammaLattice::energy(const double* dq) const
 
 void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const
 {
-    const std::size_t n = static_cast<std::size_t>(n_);
+    const auto n = static_cast<std::size_t>(n_);
     const bool want_f = fx != nullptr && fy != nullptr && fz != nullptr;
     if (!want_f && dE_de == nullptr)
         return;
@@ -333,6 +340,7 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
     if (!periodic_)
     {
         for (std::size_t a = 0; a < n; ++a)
+        {
             for (std::size_t b = a + 1; b < n; ++b)
             {
                 const double d[3] = {x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]};
@@ -341,6 +349,7 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
                     continue;
                 accumulate(a, b, d, r, dftb_gamma::dgamma_dr_eV(r, u_[a], u_[b]), 1.0);
             }
+        }
         return;
     }
 
@@ -363,10 +372,12 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
 #endif
     for (int ai = 0; ai < nat; ++ai)
     {
-        const std::size_t a = static_cast<std::size_t>(ai);
+        const auto a = static_cast<std::size_t>(ai);
         double fa[3] = {0, 0, 0};
         for (int n0 = -nmax_[0]; n0 <= nmax_[0]; ++n0)
+        {
             for (int n1 = -nmax_[1]; n1 <= nmax_[1]; ++n1)
+            {
                 for (int n2 = -nmax_[2]; n2 <= nmax_[2]; ++n2)
                 {
                     const double tx = n0 * cell_(0, 0) + n1 * cell_(0, 1) + n2 * cell_(0, 2) - x_[a];
@@ -381,8 +392,10 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
                         const double r = std::sqrt(r2);
                         double dgdr = 0.0;
                         if (r2 <= real_cut2)
+                        {
                             dgdr -= C * (std::erfc(alpha_ * r) / r2 +
                                          two_alpha_over_sqrtpi * std::exp(-alpha_ * alpha_ * r2) / r);
+                        }
                         if (r2 <= short_cut2)
                             dgdr -= d_short_range_dr_eV(r, u_[a], u_[b]);
                         const double s = dq[a] * dq[b] * dgdr / r;
@@ -398,6 +411,8 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
                         v5 += 0.5 * (f[1] * d[2] + f[2] * d[1]);
                     }
                 }
+            }
+        }
         if (want_f)
         {
             fx[a] += fa[0];
@@ -425,7 +440,8 @@ void GammaLattice::add_gradient(const double* dq, double* fx, double* fy, double
     const double e_pref = C * 4.0 * units::pi / volume_;
     for (std::size_t k = 0; k < nk; ++k)
     {
-        double sr = 0.0, si = 0.0;
+        double sr = 0.0;
+        double si = 0.0;
         for (std::size_t a = 0; a < n; ++a)
         {
             const double ph = kx[k] * x_[a] + ky[k] * y_[a] + kz[k] * z_[a];

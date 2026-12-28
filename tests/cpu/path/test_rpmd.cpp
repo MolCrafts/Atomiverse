@@ -18,18 +18,21 @@ atv_test::FrameFunction trap()
         constexpr std::array x{ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z};
         constexpr std::array g{ATV::kAtom_fx, ATV::kAtom_fy, ATV::kAtom_fz};
         for (int d = 0; d < 3; ++d)
+        {
             for (int i = 0; i < f.nlocal(); ++i)
             {
                 const double q = f.span(x[d])[i];
                 f.meta.get(ATV::kEnergy) += q * q;
                 f.span(g[d])[i] -= 2 * q;
             }
+        }
     }};
 }
 std::vector<ATV::cpu::Frame> spread_beads()
 {
     std::vector<ATV::cpu::Frame> beads(4, ATV::cpu::Frame(2));
     for (int b = 0; b < 4; ++b)
+    {
         for (int i = 0; i < 2; ++i)
         {
             beads[b].span(ATV::kAtom_tag)[i] = i + 1;
@@ -37,6 +40,7 @@ std::vector<ATV::cpu::Frame> spread_beads()
             beads[b].span(ATV::kAtom_x)[i] = .3 + .1 * b * (i + 1);
             beads[b].span(ATV::kAtom_vy)[i] = .2 - .1 * b;
         }
+    }
     return beads;
 }
 } // namespace
@@ -110,8 +114,10 @@ TEST(Rpmd, RunWithAnyEvaluatorConvergesToExactTrapToSecondOrder)
         ring.run(f, steps);
         std::vector<double> x;
         for (int b = 0; b < 4; ++b)
+        {
             for (int i = 0; i < 2; ++i)
                 x.push_back(ring.bead(b).span(kAtom_x)[i]);
+        }
         return x;
     };
     Rpmd exact(4, 1, .8, 2);
@@ -119,9 +125,13 @@ TEST(Rpmd, RunWithAnyEvaluatorConvergesToExactTrapToSecondOrder)
     auto error = [&](int steps, int contracted) {
         Rpmd ring(4, 1, .8 / steps);
         if (contracted)
+        {
             ring.set_slow_evaluator(trap(), contracted);
+        }
         else
+        {
             ring.set_evaluator(trap());
+        }
         const auto x = final_beads(ring, steps);
         double worst = 0;
         for (size_t i = 0; i < x.size(); ++i)
@@ -131,7 +141,8 @@ TEST(Rpmd, RunWithAnyEvaluatorConvergesToExactTrapToSecondOrder)
     // P projected beads leave the forces as they are.
     for (int contracted : {0, 4})
     {
-        const double coarse = error(100, contracted), fine = error(200, contracted);
+        const double coarse = error(100, contracted);
+        const double fine = error(200, contracted);
         EXPECT_LT(coarse, 1e-3);
         EXPECT_GT(coarse / fine, 3.5);
         EXPECT_LT(coarse / fine, 4.5);

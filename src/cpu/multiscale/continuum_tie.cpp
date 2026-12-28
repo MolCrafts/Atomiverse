@@ -32,17 +32,22 @@ constexpr int kVoigt[6][2]{{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
 bool near(std::span<const Vec3> position, const Vec3& point)
 {
     constexpr double kMargin = 0.25;
-    Vec3 low = position[0], high = position[0];
+    Vec3 low = position[0];
+    Vec3 high = position[0];
     for (const Vec3& at : position)
+    {
         for (int d = 0; d < 3; ++d)
         {
             low[d] = std::min(low[d], at[d]);
             high[d] = std::max(high[d], at[d]);
         }
+    }
     const double margin = kMargin * (high - low).norm();
     for (int d = 0; d < 3; ++d)
+    {
         if (point[d] < low[d] - margin || point[d] > high[d] + margin)
             return false;
+    }
     return true;
 }
 
@@ -127,12 +132,14 @@ void ContinuumTie::build(const BuildContext& ctx)
     const Frame& frame = ctx.frame;
     axis_.clear();
     for (int d = 0; d < 3; ++d)
+    {
         if (frame.has("nodes", fem::Elasticity::kUnknowns[d].value.key))
         {
             axis_.push_back(d);
             // Resolved here so that a missing column fails before a step.
             (void)frame.span(kNodeTieForce[d]);
         }
+    }
     const auto atom = frame.span(kTieAtom);
     const auto node = frame.span(kTieNodes);
     const auto weight = frame.span(kTieWeights);
@@ -146,7 +153,7 @@ void ContinuumTie::build(const BuildContext& ctx)
     const std::unordered_set<TagInt> owned(tag, tag + frame.nlocal());
     std::vector<int> exists(ties);
     for (int t = 0; t < ties; ++t)
-        exists[t] = owned.contains(atom[t]);
+        exists[t] = static_cast<int>(owned.contains(atom[t]));
     over_ranks(ctx.runtime, std::span(exists), /*sum=*/false);
     for (int t = 0; t < ties; ++t)
     {
@@ -174,7 +181,8 @@ void ContinuumTie::launch(const LaunchContext& ctx)
                                               frame.span(kAtom_z).data()};
     const std::array<AccReal*, 3> f{frame.span(kAtom_fx).data(), frame.span(kAtom_fy).data(),
                                     frame.span(kAtom_fz).data()};
-    std::array<const AccReal*, 3> node_x{}, node_u{};
+    std::array<const AccReal*, 3> node_x{};
+    std::array<const AccReal*, 3> node_u{};
     std::array<AccReal*, 3> node_f{};
     for (int d = 0; d < 3; ++d)
         node_x[d] = frame.span(fem::kNodePosition[d]).data();
@@ -213,19 +221,25 @@ void ContinuumTie::launch(const LaunchContext& ctx)
         frame.box.min_image(gap[0], gap[1], gap[2]);
         energy += 0.5 * stiffness_ * gap.norm_squared();
         if (ctx.forces_requested)
+        {
             for (int d = 0; d < 3; ++d)
                 f[d][row] -= stiffness_ * gap[d];
+        }
         for (int v = 0; v < 6; ++v)
             virial[v] -= stiffness_ * gap[kVoigt[v][0]] * gap[kVoigt[v][1]];
         for (int a = 0; a < nodes.cols(); ++a)
+        {
             for (const int d : axis_)
                 node_f[d][nodes(t, a)] += weights(t, a) * stiffness_ * gap[d];
+        }
     }
     // The driver sums the energy and the stress over the ranks itself.
     frame.meta.get(kEnergy) += energy;
     if (ctx.stress_requested)
+    {
         for (int v = 0; v < 6; ++v)
             frame.meta.get(kStress)[v] += virial[v];
+    }
     energy_ = energy;
     const std::size_t count = frame.block("nodes").rows();
     double* out = wire_.data();
@@ -242,8 +256,10 @@ void ContinuumTie::launch(const LaunchContext& ctx)
     }
     energy_ = in[0];
     if (in[1] != ties)
+    {
         throw std::runtime_error("ContinuumTie: the ranks evaluated " + std::to_string(std::lround(in[1])) +
                                  " ties instead of " + std::to_string(ties) + "; an atom was lost or is owned twice");
+    }
 }
 
 } // namespace ATV::cpu

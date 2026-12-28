@@ -41,7 +41,9 @@ cpu::Frame make_argon(int n_side, double density_per_A3)
     cpu::Frame frame(n);
     int idx = 0;
     for (int ix = 0; ix < n_side; ++ix)
+    {
         for (int iy = 0; iy < n_side; ++iy)
+        {
             for (int iz = 0; iz < n_side; ++iz)
             {
                 frame.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + 0.5) * spacing;
@@ -51,10 +53,14 @@ cpu::Frame make_argon(int n_side, double density_per_A3)
                 frame.span(ATV::kAtom_type)[idx] = 0;
                 ++idx;
             }
+        }
+    }
     frame.box = ATV::cpu::Box::cubic(box_len);
 
     std::srand(42);
-    double mvx = 0, mvy = 0, mvz = 0;
+    double mvx = 0;
+    double mvy = 0;
+    double mvz = 0;
     for (int i = 0; i < n; ++i)
     {
         frame.span(ATV::kAtom_vx)[i] = 2.0 * (static_cast<double>(std::rand()) / RAND_MAX - 0.5);
@@ -83,7 +89,11 @@ double total_energy(const cpu::Frame& f)
 int main()
 {
     // Argon LJ: epsilon = 0.0104 eV, sigma = 3.4 Å, cutoff = 8.5 Å.
-    const double eps = 0.0104, sigma = 3.4, cutoff = 8.5, skin = 0.5, dt = 0.001;
+    const double eps = 0.0104;
+    const double sigma = 3.4;
+    const double cutoff = 8.5;
+    const double skin = 0.5;
+    const double dt = 0.001;
 
     cpu::Frame frame = make_argon(/*n_side=*/6, /*density=*/0.0177); // 216 atoms
     std::cout << "=== CPU NVE MD: " << frame.nlocal() << " LJ argon atoms ===\n";

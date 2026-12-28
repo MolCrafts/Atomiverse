@@ -19,8 +19,10 @@ namespace
 void require_budget(const char* task, const char* field, std::int64_t value)
 {
     if (value < 0)
+    {
         throw std::invalid_argument(std::string("task_spec: ") + task + " " + field + " must be >= 0, got " +
                                     std::to_string(value));
+    }
 }
 
 template <typename Phase>
@@ -28,8 +30,10 @@ void require_phase(const char* task, Phase phase)
 {
     const int slot = ATV::slot_of(phase);
     if (slot < 0 || slot >= ATV::slot_count<Phase>())
+    {
         throw std::invalid_argument(std::string("task_spec: ") + task + " binding phase slot " + std::to_string(slot) +
                                     " is outside its typed phase domain");
+    }
 }
 
 void require_positive_finite(const char* task, const char* field, double value)
@@ -45,8 +49,10 @@ TaskSpec::TaskSpec(MDTask task) : payload_(std::move(task))
     const auto& md_task = md();
     require_budget("MD", "n_steps", md_task.n_steps);
     for (const auto& entry : md_task.entries)
+    {
         if (entry.binding)
             require_phase("MD", entry.binding->phase);
+    }
 }
 
 TaskSpec::TaskSpec(SinglePointTask task) : payload_(std::move(task))
@@ -107,8 +113,10 @@ TaskSpec::TaskSpec(MinimizeTask task) : payload_(std::move(task))
                 if (c.stol != units::kStyleDefault)
                     require_positive_finite("Minimize", "StressConverged stol", c.stol);
                 if (!c.check_x && !c.check_y && !c.check_z)
+                {
                     throw std::invalid_argument("task_spec: Minimize StressConverged has every axis "
                                                 "masked — it would judge nothing and declare victory");
+                }
             }
         },
         min_task.convergence);

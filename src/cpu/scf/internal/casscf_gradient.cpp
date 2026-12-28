@@ -29,7 +29,7 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     using linalg::internal::gemm;
     const auto& pack = c.ints;
     if (pack.spherical() || pack.has_ecp || !pack.embed_charges.empty() || pack.solvent_eps > 0 ||
-        std::any_of(pack.external_field.begin(), pack.external_field.end(), [](double x) { return x != 0; }))
+        std::ranges::any_of(pack.external_field, [](double x) { return x != 0; }))
         throw std::invalid_argument("CASSCF forces require isolated Cartesian all-electron integrals");
     if (c.rejected || !(c.residual() <= 1e-8) || !std::isfinite(c.e_cas))
         throw std::invalid_argument("CASSCF forces require orbital stationarity within 1e-8 Ha");
@@ -53,7 +53,11 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     if (!(std::abs(norm - 1) < 1e-12 && err <= 1e-20))
         throw std::invalid_argument("CASSCF forces require a normalized stationary CI root");
 
-    const int n = pack.n_basis, m = c.n_mo, b = c.ncore, a = c.ncas, o = b + a;
+    const int n = pack.n_basis;
+    const int m = c.n_mo;
+    const int b = c.ncore;
+    const int a = c.ncas;
+    const int o = b + a;
     const auto& C = c.C;
     const int width = casscf_row_width(a);
     c.integrals.resize(m * width);
@@ -61,7 +65,9 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     c.fock.resize(c.mo->inactive.shape());
     casscf_fock(*c.mo, c.active_density, c.active_pair_density, b, c.integrals, c.packed_density, c.fock, true);
     // W = O sym(F) O^T. The overlap derivative is symmetric.
-    Matrix tmp = xt::zeros<double>({n, o}), W = xt::zeros<double>({n, n}), P = xt::zeros<double>({n, n});
+    Matrix tmp = xt::zeros<double>({n, o});
+    Matrix W = xt::zeros<double>({n, n});
+    Matrix P = xt::zeros<double>({n, n});
     gemm('N', 'N', o, n, o, 1, c.fock.data(), m, C.data(), m, 0, tmp.data(), o);
     gemm('T', 'N', n, n, o, 1, C.data(), m, tmp.data(), o, 0, W.data(), n);
     if (b)
@@ -69,14 +75,24 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
 
     // Transform the ket once. Symmetric AO products project out both
     // antisymmetric parts of Gamma. Keep only one bra shell pair per worker.
-    const int pairs = n * (n + 1) / 2, aa = a * a;
-    Matrix products = xt::zeros<double>({pairs, aa}), half = xt::zeros<double>({pairs, aa});
+    const int pairs = n * (n + 1) / 2;
+    const int aa = a * a;
+    Matrix products = xt::zeros<double>({pairs, aa});
+    Matrix half = xt::zeros<double>({pairs, aa});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j <= i; ++j)
+        {
             for (int u = 0; u < a; ++u)
+            {
                 for (int v = 0; v < a; ++v)
+                {
                     products(pair_index(i, j), u * a + v) =
                         0.5 * (C(i, b + u) * C(j, b + v) + C(j, b + u) * C(i, b + v));
+                }
+            }
+        }
+    }
     gemm('T', 'N', aa, pairs, aa, 1, c.active_pair_density.data(), aa, products.data(), aa, 0, half.data(), aa);
 
     IntegralDerivPack d{pack};
@@ -87,10 +103,16 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
     for (int atom = 0; atom < atoms; ++atom)
     {
         for (int ax = 0; ax < 3; ++ax)
+        {
             for (int i = 0; i < n; ++i)
+            {
                 for (int j = 0; j < n; ++j)
+                {
                     de(atom, ax) +=
                         D(i, j) * (d.dT(atom, ax, i, j) + d.dV(atom, ax, i, j)) - W(i, j) * d.dS(atom, ax, i, j);
+                }
+            }
+        }
     }
     // Visit each shell quartet once. Translation fixes the fourth centre.
     double* grad = de.data();
@@ -102,14 +124,16 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
         for (int left = 0; left < blocks; ++left)
         {
             const auto& bra = list.pairs[left];
-            const int bi = bra.si, bj = bra.sj;
+            const int bi = bra.si;
+            const int bj = bra.sj;
             const auto& A = list.blocks[bi];
             const auto& B = list.blocks[bj];
             const int count = A.n_cart * B.n_cart;
             rows.resize(count * pairs);
             for (int ij = 0; ij < count; ++ij)
             {
-                int p = A.ao_start + ij / B.n_cart, q = B.ao_start + ij % B.n_cart;
+                int p = A.ao_start + ij / B.n_cart;
+                int q = B.ao_start + ij % B.n_cart;
                 gemm('T', 'N', pairs, 1, aa, 1, half.data(), aa, &products(pair_index(p, q), 0), aa, 0,
                      rows.data() + ij * pairs, pairs);
             }
@@ -119,8 +143,10 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
                 const auto& R = list.blocks[ket.si];
                 const auto& S = list.blocks[ket.sj];
                 const int stride = count * R.n_cart * S.n_cart;
-                const int ia = pack.shell_atom[A.ao_start], ib = pack.shell_atom[B.ao_start],
-                          ir = pack.shell_atom[R.ao_start], is = pack.shell_atom[S.ao_start];
+                const int ia = pack.shell_atom[A.ao_start];
+                const int ib = pack.shell_atom[B.ao_start];
+                const int ir = pack.shell_atom[R.ao_start];
+                const int is = pack.shell_atom[S.ao_start];
                 if (ia == ib && ia == ir && ia == is)
                     continue;
                 deriv.assign(9 * stride, 0.);
@@ -131,11 +157,14 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
                 const double scale = (bi == bj ? 1 : 2) * (ket.si == ket.sj ? 1 : 2) * (left == right ? 1 : 2) / 8.;
                 for (int ij = 0; ij < count; ++ij)
                 {
-                    int p = A.ao_start + ij / B.n_cart, q = B.ao_start + ij % B.n_cart;
+                    int p = A.ao_start + ij / B.n_cart;
+                    int q = B.ao_start + ij % B.n_cart;
                     for (int k = 0; k < R.n_cart; ++k)
+                    {
                         for (int l = 0; l < S.n_cart; ++l)
                         {
-                            int r = R.ao_start + k, s = S.ao_start + l;
+                            int r = R.ao_start + k;
+                            int s = S.ao_start + l;
                             double active = rows[ij * pairs + pair_index(r, s)];
                             const double w = scale * (casscf_weight(P, D, p, q, r, s, active) +
                                                       casscf_weight(P, D, p, q, s, r, active));
@@ -143,14 +172,16 @@ GradientResult casscf_gradient(CasscfCycle& c, const Matrix& D)
                             for (int ax = 0; ax < 3; ++ax)
                             {
                                 const int h = ax * stride + index;
-                                const double da = w * deriv[h], db = w * deriv[h + 3 * stride],
-                                             dr = w * deriv[h + 6 * stride];
+                                const double da = w * deriv[h];
+                                const double db = w * deriv[h + 3 * stride];
+                                const double dr = w * deriv[h + 6 * stride];
                                 grad[3 * ia + ax] += da;
                                 grad[3 * ib + ax] += db;
                                 grad[3 * ir + ax] += dr;
                                 grad[3 * is + ax] -= da + db + dr;
                             }
                         }
+                    }
                 }
             }
         }

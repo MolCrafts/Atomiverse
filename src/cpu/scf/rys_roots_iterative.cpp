@@ -319,8 +319,10 @@ void wheeler_recursion(int n, const double* alpha, const double* beta, const dou
 int tql2(int n, double* d, double* e, double* z)
 {
     for (int i = 0; i < n; i++)
+    {
         for (int k = 0; k < n; k++)
             z[i * n + k] = (i == k) ? 1.0 : 0.0;
+    }
 
     if (n == 1)
         return 0;
@@ -353,7 +355,9 @@ int tql2(int n, double* d, double* e, double* z)
                 double r = std::hypot(g, 1.0);
                 double sign_r = (g >= 0.0) ? std::fabs(r) : -std::fabs(r);
                 g = d[m] - d[l] + ee[l] / (g + sign_r);
-                double s = 1.0, c = 1.0, p = 0.0;
+                double s = 1.0;
+                double c = 1.0;
+                double p = 0.0;
                 for (int i = m - 1; i >= l; i--)
                 {
                     double f = s * ee[i];
@@ -598,7 +602,8 @@ int R_dnode(const double* a, double* roots, int order)
             std::fprintf(stderr, "ATV::rys_roots_iterative: root %d not bracketed (order %d)\n", m, order);
             return 1;
         }
-        double x1, p1;
+        double x1;
+        double p1;
         if (x0 <= x1init)
         {
             x1 = x1init;
@@ -617,7 +622,7 @@ int R_dnode(const double* a, double* roots, int order)
             roots[m] = x1;
             continue;
         }
-        else if (p0 == 0)
+        if (p0 == 0)
         {
             roots[m] = x0;
             continue;
@@ -637,7 +642,9 @@ int R_dnode(const double* a, double* roots, int order)
             }
             double pi = poly_value1(a, order, xi);
             if (pi == 0)
+            {
                 break;
+            }
             else if (p0 * pi <= 0)
             {
                 x1 = xi;
@@ -652,7 +659,9 @@ int R_dnode(const double* a, double* roots, int order)
             }
             pi = poly_value1(a, order, xi);
             if (pi == 0)
+            {
                 break;
+            }
             else if (p0 * pi <= 0)
             {
                 x1 = xi;
@@ -822,7 +831,7 @@ int cint_polynomial_roots(double* roots, const double* cs, int nroots)
         roots[0] = -cs[2] / cs[3];
         return 0;
     }
-    else if (nroots == 2)
+    if (nroots == 2)
     {
         double dum = std::sqrt(cs[2 * 3 + 1] * cs[2 * 3 + 1] - 4 * cs[2 * 3 + 0] * cs[2 * 3 + 2]);
         roots[0] = (-cs[2 * 3 + 1] - dum) / cs[2 * 3 + 2] / 2;

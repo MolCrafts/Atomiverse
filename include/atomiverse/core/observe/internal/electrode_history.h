@@ -17,7 +17,7 @@ inline std::size_t reserve_electrode_history(std::vector<BigInt>& labels, std::v
         throw std::invalid_argument("negative MD step budget");
     const auto retained = continued ? labels.size() : 0;
     const auto limit = std::min(labels.max_size(), data.max_size() / groups);
-    const auto extra = steps / stride + (steps % stride != 0);
+    const auto extra = steps / stride + static_cast<BigInt>(steps % stride != 0);
     if (std::cmp_greater(extra, limit - retained))
         throw std::length_error("electrode history exceeds storage limit");
     const auto rows = retained + extra;

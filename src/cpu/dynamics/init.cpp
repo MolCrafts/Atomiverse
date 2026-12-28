@@ -33,7 +33,12 @@ void KineticEnergy::launch(const cpu::LaunchContext& ctx)
 {
     auto& f = ctx.frame;
     const int n = owned_count(ctx); // owned only -- ghosts duplicate owners' KE
-    double s_xx = 0, s_yy = 0, s_zz = 0, s_xy = 0, s_xz = 0, s_yz = 0;
+    double s_xx = 0;
+    double s_yy = 0;
+    double s_zz = 0;
+    double s_xy = 0;
+    double s_xz = 0;
+    double s_yz = 0;
 
     const StorageReal* __restrict sp_mass = f.span(kAtom_mass);
     const StorageReal* __restrict sp_vx = f.span(kAtom_vx);
@@ -49,7 +54,9 @@ void KineticEnergy::launch(const cpu::LaunchContext& ctx)
     for (int i = 0; i < n; ++i)
     {
         const double m = sp_mass[i];
-        const double vx = sp_vx[i], vy = sp_vy[i], vz = sp_vz[i];
+        const double vx = sp_vx[i];
+        const double vy = sp_vy[i];
+        const double vz = sp_vz[i];
         s_xx += m * vx * vx;
         s_yy += m * vy * vy;
         s_zz += m * vz * vz;
@@ -178,7 +185,10 @@ void InitVelocity::build(const cpu::BuildContext& ctx)
     }
 
     // ── 2. global COM velocity removal (the default) ─────
-    double vcm_x = 0, vcm_y = 0, vcm_z = 0, mtot = 0;
+    double vcm_x = 0;
+    double vcm_y = 0;
+    double vcm_z = 0;
+    double mtot = 0;
     for (int i = 0; i < n; ++i)
     {
         vcm_x += sp_mass[i] * sp_vx[i];

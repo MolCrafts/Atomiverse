@@ -59,8 +59,10 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces)
     work.meta.get(kEnergyElectronic) = 0;
     const auto columns = {kAtom_fx, kAtom_fy, kAtom_fz};
     if (forces)
+    {
         for (auto key : columns)
             std::fill_n(work.span(key).data(), work.nlocal(), 0.);
+    }
 
     Context context;
     context.exec.forces_requested = forces;
@@ -88,8 +90,10 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces)
     frame.meta.get(kEnergyElectronic) = work.meta.get(kEnergyElectronic);
     std::copy_n(work.span(kAtom_charge).data(), frame.nlocal(), frame.span(kAtom_charge).data());
     if (forces)
+    {
         for (auto key : columns)
             std::copy_n(work.span(key).data(), frame.nlocal(), frame.span(key).data());
+    }
 }
 
 } // namespace ATV::cpu

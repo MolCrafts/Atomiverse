@@ -67,7 +67,8 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
                     for (int c = 0; c <= a; ++c)
                     {
                         const int end = c == a ? b : c;
-                        V ac(0.), bc(0.);
+                        V ac(0.);
+                        V bc(0.);
                         int d = 0;
                         for (; d + V::size <= static_cast<std::size_t>(end); d += V::size, cd += V::size)
                         {
@@ -110,15 +111,20 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
                     j[ab] += j_ab;
                 };
                 if (a == b)
+                {
                     contract.template operator()<false>();
+                }
                 else
+                {
                     contract.template operator()<true>();
+                }
             }
             else
             {
                 double j_ab = 0.0;
                 std::size_t cd = 0;
                 for (int c = 0; c <= a; ++c)
+                {
                     for (int d = 0; d < (c == a ? b : c + 1); ++d, ++cd)
                     {
                         const double v = row[cd];
@@ -128,6 +134,7 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
                         j[cd] += v * p_ab;
                         contract_k_n<M>(n, mk, pk, k, sk, a, b, c, d, v);
                     }
+                }
                 const double diagonal = row[ab];
                 if (diagonal != 0.0)
                 {
@@ -142,15 +149,19 @@ void contract_dense(int n, int rank, int ranks, std::span<const double> eri, int
         // Each destination is at or above its packed source index.
         std::size_t ab = np;
         for (int a = n - 1; a >= 0; --a)
+        {
             for (int b = a; b >= 0; --b)
                 j[b + a * n] = j[--ab];
+        }
         for (int a = 0; a < n; ++a)
+        {
             for (int b = 0; b <= a; ++b)
             {
                 j[a + b * n] = j[b + a * n];
                 if constexpr (M == 1)
                     k[b + a * n] = k[a + b * n] = k[b + a * n] + k[a + b * n];
             }
+        }
     }
 }
 } // namespace
@@ -165,10 +176,16 @@ bool try_contract_dense_cache(int n, int rank, int ranks, std::span<const double
     // Only the single symmetric exchange folds K with its transpose. Multiple
     // densities share the folded J but retain both orientations of each K.
     if (mk == 1)
+    {
         for (int a = 0; a < n; ++a)
+        {
             for (int b = 0; b < a; ++b)
+            {
                 if (pk[a + b * n] != pk[b + a * n])
                     return false;
+            }
+        }
+    }
 
     const auto worker = mk == 1   ? contract_dense<1>
                         : mk == 2 ? contract_dense<2>

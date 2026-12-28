@@ -25,9 +25,9 @@ struct MergeWidomWeights
     double kT;
     ATV_WIDOM_HD WidomWeights operator()(WidomWeights a, WidomWeights b) const
     {
-        if (!a.sum)
+        if (a.sum == 0.0)
             return b;
-        if (!b.sum)
+        if (b.sum == 0.0)
             return a;
         if (a.minimum == b.minimum)
             return {a.minimum, a.sum + b.sum};

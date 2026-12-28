@@ -148,8 +148,10 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals)
     const int n_cart = integrals.n_ao_cart();
     const auto& target_shells = integrals.shells;
     if (static_cast<int>(target_shells.size()) != n_cart)
+    {
         throw std::runtime_error("MINAO: target shell count != n_ao_cart "
                                  "(expected one Shell per AO)");
+    }
 
     // ── 3. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
     // Share primitive recurrences across all Cartesian components of a
@@ -164,17 +166,18 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals)
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
-    for (int j = 0; j < static_cast<int>(blocks.size()); ++j)
+    for (const auto& b : blocks)
     {
-        const auto& b = blocks[j];
         double buf[kMaxNCart * kMaxNCart];
         for (const auto& a : target)
         {
             std::fill_n(buf, a.n_cart * b.n_cart, 0.0);
             native::overlap_block(a, b, buf);
             for (int ib = 0; ib < b.n_cart; ++ib)
+            {
                 for (int ia = 0; ia < a.n_cart; ++ia)
                     S_cross(a.ao_start + ia, b.ao_start + ib) = buf[ia * b.n_cart + ib];
+            }
         }
     }
 
@@ -191,8 +194,10 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals)
     //        Rewrite as (mo * occ) · mo^T for a single DGEMM.
     RealMatrix mo_scaled = xt::zeros<double>({n_target, n_minao});
     for (int i = 0; i < n_target; ++i)
+    {
         for (int j = 0; j < n_minao; ++j)
             mo_scaled(i, j) = mo(i, j) * minao_aos[j].occupation;
+    }
     RealMatrix P = xt::linalg::dot(mo_scaled, xt::transpose(mo));
 
     // Symmetrize (guard against round-off asymmetry).

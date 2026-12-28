@@ -65,7 +65,8 @@ Exact exact(double r2, double alpha)
 {
     const long double r = sqrtl(static_cast<long double>(r2));
     const long double x = alpha * r;
-    const long double er = erfcl(x), em = expl(-x * x);
+    const long double er = erfcl(x);
+    const long double em = expl(-x * x);
     return {er, em, er / r, (er + 1.1283791670955125738961589031L * x * em) / (r * r * r)};
 }
 
@@ -101,7 +102,8 @@ TEST(PairLJCutCoulLong, LaunchRealSpaceCoulombMatchesAnalyticErfc)
 {
     // Two charges, ε = 0: the pair energy and force are exactly
     // k_e q_i q_j erfc(αr)/r and its derivative (no table, no polynomial).
-    const double alpha = 0.35, cutoff = 9.0;
+    const double alpha = 0.35;
+    const double cutoff = 9.0;
     for (double r : {0.9, 2.2, 3.6, 5.0, 8.2, 8.99})
     {
         cpu::Frame frame(2);
@@ -188,18 +190,23 @@ TEST(PairLJCutCoulLong, LaunchPreservesPublishedSpecialEntriesAcrossRebuilds)
     pairs.total_pairs = 3;
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
-    const double lj[] = {0.25, 0.5, 0.75}, coul[] = {0.875, 0.625, 0.375};
+    const double lj[] = {0.25, 0.5, 0.75};
+    const double coul[] = {0.875, 0.625, 0.375};
     cpu::PairLJCutCoulLong pair({{0, 0, 1, 1}}, kAlpha, 8);
     pair.set_special_bonds(lj[0], lj[1], lj[2], coul[0], coul[1], coul[2]).set_energy_shift(false);
     pair.build({ctx, f});
 
     // For the chain's first atom, partner index equals bond distance.
-    double energy = 0, force[4][3]{}, virial[6]{};
+    double energy = 0;
+    double force[4][3]{};
+    double virial[6]{};
     for (int j = 1; j < 4; ++j)
     {
         const auto& [x, y, z] = xyz[j];
-        const double r2 = x * x + y * y + z * z, r = std::sqrt(r2);
-        const double u6 = 1 / (r2 * r2 * r2), qq = q[0] * q[j];
+        const double r2 = x * x + y * y + z * z;
+        const double r = std::sqrt(r2);
+        const double u6 = 1 / (r2 * r2 * r2);
+        const double qq = q[0] * q[j];
         const Exact ref = exact(r2, kAlpha);
         const double correction = (1 - coul[j - 1]) / r;
         energy += 4 * lj[j - 1] * u6 * (u6 - 1) + qq * (ref.e - correction);
@@ -276,7 +283,8 @@ TEST(PairLJCutCoulLong, LaunchIgnoresZeroEpsilonRowCutoffForCoulombAndLJ)
     // reported (neighbor) cutoff but must not move the Coulomb cutoff or an
     // interacting LJ pair's cutoff: the table is still Lorentz-Berthelot at
     // the global cutoff (the CUDA per-atom tile path).
-    const double r = 9.5, q = 0.5;
+    const double r = 9.5;
+    const double q = 0.5;
     const std::vector<LJTypeCoeff> wide = {{0, 0, 0.0, 1.0, 10.0}, {1, 1, kEps0, kSig0}};
     const std::vector<LJTypeCoeff> plain = {{0, 0, 0.0, 1.0}, {1, 1, kEps0, kSig0}};
     cpu::PairLJCutCoulLong probe{wide, kAlpha, kCutoff};
@@ -298,11 +306,13 @@ TEST(PairLJCutCoulLong, LaunchAddsNothingForBondedPairBeyondCutoffs)
     // LAMMPS lj/cut/coul/long: an excluded (Amber 1-2) pair beyond the LJ
     // and Coulomb cutoffs gets no LJ and no -(1 - factor_coul) qq/r term, so
     // the bonded and unbonded runs agree (k-space only).
-    const double r = 9.5, q = 0.5;
+    const double r = 9.5;
+    const double q = 0.5;
     auto run = [&](bool bonded) {
         return coul_long(pot_test::typed_dimer(0, 0, r, bonded, q, -q), {diagonal_rows(), kAlpha, kCutoff});
     };
-    const pot_test::TypedResult bonded = run(true), free = run(false);
+    const pot_test::TypedResult bonded = run(true);
+    const pot_test::TypedResult free = run(false);
     ASSERT_NE(free.energy, 0.0);
     EXPECT_NEAR(bonded.energy, free.energy, kTol);
     EXPECT_NEAR(bonded.fx[1], free.fx[1], kTol);
@@ -380,7 +390,8 @@ TEST(PairLJCutCoulLong, SetForceSwitchKeepsForceBelowInnerAndEnergyIntegral)
     EXPECT_NEAR(at4.fx[1], lj_force(kEps01, kSig01, kCut01, 4.0), kTol);
     EXPECT_NEAR(at4.energy - lj(kEps01, kSig01, 4.0), at45.energy - lj(kEps01, kSig01, 4.5), kTol);
     // Inside the switch the force is -dU/dr of the switched energy.
-    const double r = 7.0, h = 1e-4;
+    const double r = 7.0;
+    const double h = 1e-4;
     const auto mid = coul_long(pot_test::typed_dimer(0, 1, r), switched_coul_long());
     const double up = coul_long(pot_test::typed_dimer(0, 1, r + h), switched_coul_long()).energy;
     const double down = coul_long(pot_test::typed_dimer(0, 1, r - h), switched_coul_long()).energy;
@@ -501,7 +512,8 @@ TEST(PairLJCutCoulLong, SetSpecialBondsCoulombWeightRemovesPlainShare)
 {
     // E(c12 = 1) − E(c12 = 0) of a bonded pair is the plain q_i q_j / r
     // (reciprocal part identical in both runs).
-    const double r = 3.0, q = 0.5;
+    const double r = 3.0;
+    const double q = 0.5;
     auto make = [](double c12) {
         return cpu::PairLJCutCoulLong{{{0, 0, 0.0, 1.0}}, kAlpha, kCutoff}.set_special_bonds(1, 1, 1, c12, 1, 1);
     };

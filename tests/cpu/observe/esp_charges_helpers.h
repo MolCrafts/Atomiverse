@@ -165,8 +165,10 @@ void check_units(const Model& model)
         auto native_grid = grid;
         const units::Conversion length(source.length(), e.length());
         for (auto& point : native_grid)
+        {
             for (auto& value : point)
                 value = length(value);
+        }
         auto values = point_charge_potential(native, kTrueQ, native_grid);
         const auto native_values = values;
         const units::Conversion potential(atomic_potential, source.potential());

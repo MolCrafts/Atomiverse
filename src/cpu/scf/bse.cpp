@@ -46,10 +46,12 @@ RealMatrix checked_sym_power(const RealMatrix& M, double p, const char* what)
     auto [s, U] = xt::linalg::eigh(M);
     (void)U;
     if (s(0) <= kAmBFloor)
+    {
         throw std::runtime_error(std::string(what) +
                                  ": (A - B) is not positive definite "
                                  "(lowest eigenvalue = " +
                                  std::to_string(s(0)) + " Ha) — BSE RPA reduction undefined (no fallback)");
+    }
     return linalg::sym_power(M, p, kAmBFloor, what);
 }
 
@@ -58,12 +60,14 @@ void symmetrize(RealMatrix& M)
 {
     const std::size_t n = M.shape()[0];
     for (std::size_t r = 0; r < n; ++r)
+    {
         for (std::size_t c = r + 1; c < n; ++c)
         {
             const double v = 0.5 * (M(r, c) + M(c, r));
             M(r, c) = v;
             M(c, r) = v;
         }
+    }
 }
 
 } // namespace
@@ -98,15 +102,19 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
     const int n_occ = gw.n_occ;
     const int n_vir = n_mo - n_occ;
     if (n_occ < 1 || n_vir < 1)
+    {
         throw std::invalid_argument("BSE::solve: need at least one occupied and one virtual orbital "
                                     "(no fallback)");
+    }
     if (static_cast<int>(gw.qp_energy_ha.size()) != n_mo)
         throw std::runtime_error("BSE::solve: QP energy dimension mismatch");
 
     const int n_ov = n_occ * n_vir;
     if (n_states < 1 || n_states > n_ov)
+    {
         throw std::invalid_argument("BSE::solve: n_states = " + std::to_string(n_states) +
                                     " outside [1, n_ov = " + std::to_string(n_ov) + "]");
+    }
 
     const xt::xtensor<double, 4> eri = ao2mo_full(eri_ao, C, n_mo);
 
@@ -214,8 +222,10 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
         for (int s = 0; s < n_states; ++s)
         {
             if (!(w(static_cast<std::size_t>(s)) > 0.0))
+            {
                 throw std::runtime_error("BSE::solve: TDA root " + std::to_string(s) + " is non-positive (" +
                                          std::to_string(w(static_cast<std::size_t>(s))) + " Ha) — no fallback");
+            }
             out.energy_ev[static_cast<std::size_t>(s)] = w(static_cast<std::size_t>(s)) * units::kHartreeInEv;
         }
         return out;
@@ -235,11 +245,15 @@ BSEResult BSE<Method>::solve(int n_states, bool tda) const
     {
         const double w2s = w2(static_cast<std::size_t>(s));
         if (w2s < -kOmega2Tol)
+        {
             throw std::runtime_error("BSE::solve: omega^2 = " + std::to_string(w2s) + " Ha^2 (root " +
                                      std::to_string(s) + ") is negative — imaginary excitation (no fallback)");
+        }
         if (w2s <= kOmega2Tol)
+        {
             throw std::runtime_error("BSE::solve: omega^2 = " + std::to_string(w2s) + " Ha^2 (root " +
                                      std::to_string(s) + ") is numerically zero (no fallback)");
+        }
         out.energy_ev[static_cast<std::size_t>(s)] = std::sqrt(w2s) * units::kHartreeInEv;
     }
     return out;

@@ -55,8 +55,10 @@ void PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
         {
             const int t = type(i2, m);
             if (t < 0 || t >= ntypes)
+            {
                 throw std::runtime_error(std::string(style_) + ": topology type " + std::to_string(t) +
                                          " has no coefficients (" + std::to_string(ntypes) + " types given)");
+            }
             const int i1 = rv.resolve(atom(i2, 3 * m + 0));
             const int i3 = rv.resolve(atom(i2, 3 * m + 1));
             const int i4 = rv.resolve(atom(i2, 3 * m + 2));
@@ -65,7 +67,8 @@ void PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx)
                 ++cache_.dropped_at_build;
                 continue;
             }
-            if (!table_.active[static_cast<std::size_t>(t)] && (endpoint_.weight.empty() || !endpoint_.weight[t]))
+            if (!table_.active[static_cast<std::size_t>(t)] &&
+                (endpoint_.weight.empty() || (endpoint_.weight[t] == 0.0)))
                 continue; // all-zero type: exactly no energy or force
             cache_.flat.insert(cache_.flat.end(), {i1, i2, i3, i4, t});
         }
@@ -108,7 +111,8 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
         }
         ForcePass forces(ctx);
         forces.for_each_chunk(n_tuples, [&](int c, int q_begin, int q_end, ForceRows tf) {
-            double energy_total = 0.0, pair = 0;
+            double energy_total = 0.0;
+            double pair = 0;
             Voigt6 vir_local;
 
             for (int q = q_begin; q < q_end; ++q)
@@ -146,7 +150,18 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
                 if (!angle)
                     continue;
 
-                double f1x, f1y, f1z, f2x, f2y, f2z, f3x, f3y, f3z, f4x, f4y, f4z;
+                double f1x;
+                double f1y;
+                double f1z;
+                double f2x;
+                double f2y;
+                double f2z;
+                double f3x;
+                double f3y;
+                double f3z;
+                double f4x;
+                double f4y;
+                double f4z;
                 if (topology_ == Topology::Improper)
                 {
                     energy_total += ATV::internal::torsion_force(ATV::internal::CvffView{table}, t, g, f1x, f1y, f1z,
@@ -195,9 +210,13 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
             vir.flush_to(f.meta.get(kStress));
     };
     if (endpoint_.weight.empty())
+    {
         walk.template operator()<false>();
+    }
     else
+    {
         walk.template operator()<true>();
+    }
 }
 
 void PeriodicTorsionSet::destroy() { cache_.clear(); }

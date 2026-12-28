@@ -80,14 +80,20 @@ G0W0Result G0W0<Method>::run() const
     {
         const double f = det.occupations(Spin::alpha)(static_cast<std::size_t>(p));
         if (f == 1.0)
+        {
             ++n_occ;
+        }
         else if (f != 0.0)
+        {
             throw std::invalid_argument("G0W0::run: fractional occupation — integer occupations only");
+        }
     }
     const int n_vir = n_mo - n_occ;
     if (n_occ < 1 || n_vir < 1)
+    {
         throw std::invalid_argument("G0W0::run: need at least one occupied and one virtual orbital "
                                     "(no fallback)");
+    }
 
     // Coulomb-only singlet Casida reduction. A-B = D is diagonal. Reuse the
     // full MO integrals needed below for sqrt(D) [D + 4(ia|jb)] sqrt(D),
@@ -140,7 +146,8 @@ G0W0Result G0W0<Method>::run() const
     {
         for (int u = 0; u < nov; ++u)
         {
-            const int i = u / n_vir, a = n_occ + u % n_vir;
+            const int i = u / n_vir;
+            const int a = n_occ + u % n_vir;
             for (int m = 0; m < p; ++m)
                 tdm(m, u) = eri(i, a, p, m);
             for (int m = p; m < n_mo; ++m)
@@ -149,8 +156,10 @@ G0W0Result G0W0<Method>::run() const
         linalg::internal::gemm('N', 'N', n_mo - p, nov, nov, 1.0, pairs.data() + p, n_mo, modes.data(), nov, 0.0,
                                tdm.data() + p, n_mo);
         for (int s = 0; s < nov; ++s)
+        {
             for (int m = p + 1; m < n_mo; ++m)
                 eri(s / n_vir, n_occ + s % n_vir, m, p) = tdm(m, s);
+        }
         const auto sigma_c = [&](double w) { return sigma_c_diag(w, n_occ, eps_raw, Om, tdm); };
         // The exact exchange cancels against that of the mean field.
         if (!internal::solve_quasiparticle(eps_raw(p), 0.0, sigma_c, out.qp_energy_ha[static_cast<std::size_t>(p)]))

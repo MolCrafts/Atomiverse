@@ -243,7 +243,7 @@ ATV::cpu::Frame two_atoms()
     return f;
 }
 
-using Evaluate = ATV::cpu::Evaluate;
+using ATV::cpu::Evaluate;
 
 } // namespace
 
@@ -377,8 +377,10 @@ TEST(PhaseBuilder, AddRefRejectsMutationOfCachedBuilderDuringDispatch)
 {
     using P = ATV::sampling::Phase;
     ATV::cpu::Frame frame(1);
-    LifecycleProbe mutator("mutator"), added("added");
-    LiveLoop child, parent;
+    LifecycleProbe mutator("mutator");
+    LifecycleProbe added("added");
+    LiveLoop child;
+    LiveLoop parent;
     auto cached = child.on(P::energy);
     cached.add_ref(mutator);
     mutator.action = [&] { cached.add_ref(added); };

@@ -73,7 +73,7 @@ KlopmanOhnoTerms ko_terms(const ATV::semiempirical::AM1Parameter& p)
     out.po7 = out.po1;
     out.po9 = out.po1;
     out.ddp2 = p.dd;
-    out.ddp3 = p.qq * sqrt(2.0);
+    out.ddp3 = p.qq * std::numbers::sqrt2;
     if (p.atomic_number == 1)
     {
         out.po2 = 0.0;
@@ -138,7 +138,7 @@ CoreTerms<Scalar> sp_core_terms(const ATV::semiempirical::AM1Parameter& pi, cons
     {
         const Scalar ppj = (kj.po9 + ki.po7) * (kj.po9 + ki.po7);
         const Scalar da = ki.ddp2;
-        const Scalar qa = ki.ddp3 / sqrt(2.0);
+        const Scalar qa = ki.ddp3 / std::numbers::sqrt2;
         const Scalar twoqa = qa + qa;
         const Scalar adj = (ki.po2 + kj.po9) * (ki.po2 + kj.po9);
         const Scalar aqj = (ki.po3 + kj.po9) * (ki.po3 + kj.po9);
@@ -161,7 +161,7 @@ CoreTerms<Scalar> sp_core_terms(const ATV::semiempirical::AM1Parameter& pi, cons
     {
         const Scalar ppi = (ki.po9 + kj.po7) * (ki.po9 + kj.po7);
         const Scalar db = kj.ddp2;
-        const Scalar qb = kj.ddp3 / sqrt(2.0);
+        const Scalar qb = kj.ddp3 / std::numbers::sqrt2;
         const Scalar twoqb = qb + qb;
         const Scalar adi = (kj.po2 + ki.po9) * (kj.po2 + ki.po9);
         const Scalar aqi = (kj.po3 + ki.po9) * (kj.po3 + ki.po9);
@@ -439,7 +439,8 @@ std::array<internal::NDDOPairHCoreDerivative, 3> internal::hcore_pair_derivative
     const auto& pi = *ai.params;
     const auto& pj = *aj.params;
     const auto h1 = one_electron_two_center_derivative(pi, pj, xi_value, xj_value);
-    std::array<NDDODerivative, 3> xi, xj;
+    std::array<NDDODerivative, 3> xi;
+    std::array<NDDODerivative, 3> xj;
     for (int d = 0; d < 3; ++d)
     {
         xi[d] = xi_value[d];
@@ -459,15 +460,21 @@ std::array<internal::NDDOPairHCoreDerivative, 3> internal::hcore_pair_derivative
         auto& h = out[d];
         h.nuclear_repulsion_ev = enuc.gradient[d];
         for (int mu = 0; mu < ai.n_orbitals; ++mu)
+        {
             for (int nu = 0; nu < aj.n_orbitals; ++nu)
                 h.packed_hcore[packed_index(ai.first_ao + mu, aj.first_ao + nu)] = h1[d].at(mu, nu);
+        }
         for (int side = 0; side < 2; ++side)
         {
             const auto& atom = side == 0 ? ai : aj;
             for (int mu = 0; mu < atom.n_orbitals; ++mu)
+            {
                 for (int nu = 0; nu <= mu; ++nu)
+                {
                     h.packed_hcore[packed_index(atom.first_ao + mu, atom.first_ao + nu)] =
                         electron_nuclear_value(core, rot, side, mu, nu).gradient[d];
+                }
+            }
         }
     }
     return out;

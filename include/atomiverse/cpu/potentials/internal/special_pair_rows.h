@@ -30,7 +30,7 @@ class SpecialPairRows
             {
                 if (partners(i, k) == tag)
                 {
-                    const int tier = (k >= counts(i, 0)) + (k >= counts(i, 1));
+                    const int tier = static_cast<int>(k >= counts(i, 0)) + static_cast<int>(k >= counts(i, 1));
                     if (weights[tier] != 1)
                         return weights[tier];
                 }
@@ -83,12 +83,14 @@ class SpecialPairRows
         const auto slots = owners * md::kPairChunk;
         neighbors_.reserve(slots);
         for (double weight : weights_)
+        {
             if (weight != 0 && weight != 1)
             {
                 fractional_ = true;
                 scale_.reserve(slots);
                 break;
             }
+        }
     }
 
     // A list rebuild can introduce fractional survivors even when the

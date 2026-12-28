@@ -67,20 +67,34 @@ cpu::Frame make_frame(int n)
 void expect_frames_identical(const cpu::Frame& f, const cpu::Frame& ref)
 {
     ASSERT_EQ(f.nlocal(), ref.nlocal());
-    const auto ax = f.span(kAtom_x), bx = ref.span(kAtom_x);
-    const auto ay = f.span(kAtom_y), by = ref.span(kAtom_y);
-    const auto az = f.span(kAtom_z), bz = ref.span(kAtom_z);
-    const auto avx = f.span(kAtom_vx), bvx = ref.span(kAtom_vx);
-    const auto avy = f.span(kAtom_vy), bvy = ref.span(kAtom_vy);
-    const auto avz = f.span(kAtom_vz), bvz = ref.span(kAtom_vz);
-    const auto afx = f.span(kAtom_fx), bfx = ref.span(kAtom_fx);
-    const auto afy = f.span(kAtom_fy), bfy = ref.span(kAtom_fy);
-    const auto afz = f.span(kAtom_fz), bfz = ref.span(kAtom_fz);
-    const auto amass = f.span(kAtom_mass), bmass = ref.span(kAtom_mass);
-    const auto aq = f.span(kAtom_charge), bq = ref.span(kAtom_charge);
-    const auto atype = f.span(kAtom_type), btype = ref.span(kAtom_type);
-    const auto atag = f.span(kAtom_tag), btag = ref.span(kAtom_tag);
-    const auto aimage = f.span(kAtom_image), bimage = ref.span(kAtom_image);
+    const auto ax = f.span(kAtom_x);
+    const auto bx = ref.span(kAtom_x);
+    const auto ay = f.span(kAtom_y);
+    const auto by = ref.span(kAtom_y);
+    const auto az = f.span(kAtom_z);
+    const auto bz = ref.span(kAtom_z);
+    const auto avx = f.span(kAtom_vx);
+    const auto bvx = ref.span(kAtom_vx);
+    const auto avy = f.span(kAtom_vy);
+    const auto bvy = ref.span(kAtom_vy);
+    const auto avz = f.span(kAtom_vz);
+    const auto bvz = ref.span(kAtom_vz);
+    const auto afx = f.span(kAtom_fx);
+    const auto bfx = ref.span(kAtom_fx);
+    const auto afy = f.span(kAtom_fy);
+    const auto bfy = ref.span(kAtom_fy);
+    const auto afz = f.span(kAtom_fz);
+    const auto bfz = ref.span(kAtom_fz);
+    const auto amass = f.span(kAtom_mass);
+    const auto bmass = ref.span(kAtom_mass);
+    const auto aq = f.span(kAtom_charge);
+    const auto bq = ref.span(kAtom_charge);
+    const auto atype = f.span(kAtom_type);
+    const auto btype = ref.span(kAtom_type);
+    const auto atag = f.span(kAtom_tag);
+    const auto btag = ref.span(kAtom_tag);
+    const auto aimage = f.span(kAtom_image);
+    const auto bimage = ref.span(kAtom_image);
     const auto anbond = f.span(kAtom_num_bond);
     const auto bnbond = ref.span(kAtom_num_bond);
     const auto abond_atom = f.span(kAtom_bond_atom);
@@ -133,8 +147,10 @@ void expect_frames_identical(const cpu::Frame& f, const cpu::Frame& ref)
             EXPECT_EQ(aspecial(i, s), bspecial(i, s));
     }
     for (int r = 0; r < 3; ++r)
+    {
         for (int c = 0; c < 3; ++c)
             EXPECT_EQ(f.box.cell()(r, c), ref.box.cell()(r, c));
+    }
 }
 
 } // namespace

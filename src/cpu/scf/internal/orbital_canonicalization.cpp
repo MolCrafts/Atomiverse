@@ -10,8 +10,10 @@ RealMatrix semicanonicalize(const RealMatrix& F, RealMatrix& C, RealVector& eig,
     const int n = static_cast<int>(C.shape()[0]);
     const int m = static_cast<int>(C.shape()[1]);
     if (F.shape()[0] != C.shape()[0] || F.shape()[1] != C.shape()[0] || n_occ < 0 || n_occ > m)
+    {
         throw std::invalid_argument("semicanonicalize: incompatible Fock/coefficient shapes or "
                                     "occupation count");
+    }
     const int nv = m - n_occ;
     const RealMatrix Fmo = xt::linalg::dot(xt::transpose(C), RealMatrix(xt::linalg::dot(F, C)));
 
@@ -24,13 +26,16 @@ RealMatrix semicanonicalize(const RealMatrix& F, RealMatrix& C, RealVector& eig,
     {
         RealMatrix Foo = xt::zeros<double>({n_occ, n_occ});
         for (int i = 0; i < n_occ; ++i)
+        {
             for (int j = 0; j < n_occ; ++j)
                 Foo(i, j) = Fmo(i, j);
+        }
         auto [eo, U] = xt::linalg::eigh(Foo);
         Uo = U;
         for (int i = 0; i < n_occ; ++i)
             eig(i) = eo(i);
         for (int mu = 0; mu < n; ++mu)
+        {
             for (int i = 0; i < n_occ; ++i)
             {
                 double s = 0.0;
@@ -38,6 +43,7 @@ RealMatrix semicanonicalize(const RealMatrix& F, RealMatrix& C, RealVector& eig,
                     s += C(mu, j) * Uo(j, i);
                 C_new(mu, i) = s;
             }
+        }
     }
 
     // Virtual block: C_virt ← C_virt · U_v.
@@ -46,13 +52,16 @@ RealMatrix semicanonicalize(const RealMatrix& F, RealMatrix& C, RealVector& eig,
     {
         RealMatrix Fvv = xt::zeros<double>({nv, nv});
         for (int a = 0; a < nv; ++a)
+        {
             for (int b = 0; b < nv; ++b)
                 Fvv(a, b) = Fmo(n_occ + a, n_occ + b);
+        }
         auto [ev, U] = xt::linalg::eigh(Fvv);
         Uv = U;
         for (int a = 0; a < nv; ++a)
             eig(n_occ + a) = ev(a);
         for (int mu = 0; mu < n; ++mu)
+        {
             for (int a = 0; a < nv; ++a)
             {
                 double s = 0.0;
@@ -60,6 +69,7 @@ RealMatrix semicanonicalize(const RealMatrix& F, RealMatrix& C, RealVector& eig,
                     s += C(mu, n_occ + b) * Uv(b, a);
                 C_new(mu, n_occ + a) = s;
             }
+        }
     }
     C = C_new;
 

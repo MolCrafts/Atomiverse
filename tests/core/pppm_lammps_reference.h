@@ -116,7 +116,9 @@ inline std::vector<double> gf_b(int order)
 /// @brief `gf_denom` (pppm.h).
 inline double gf_denom(const std::vector<double>& b, double x, double y, double z)
 {
-    double sx = 0.0, sy = 0.0, sz = 0.0;
+    double sx = 0.0;
+    double sy = 0.0;
+    double sz = 0.0;
     for (int l = static_cast<int>(b.size()) - 1; l >= 0; l--)
     {
         sx = b[l] + sx * x;
@@ -177,8 +179,12 @@ inline double green_ik(int kper, int lper, int mper, const double* cell, const i
     const double snz = std::pow(std::sin(pi * mper / K[2]), 2);
     if (ortho)
     {
-        const double xprd = cell[0], yprd = cell[4], zprd = cell[8];
-        const double unitkx = 2 * pi / xprd, unitky = 2 * pi / yprd, unitkz = 2 * pi / zprd;
+        const double xprd = cell[0];
+        const double yprd = cell[4];
+        const double zprd = cell[8];
+        const double unitkx = 2 * pi / xprd;
+        const double unitky = 2 * pi / yprd;
+        const double unitkz = 2 * pi / zprd;
         const int nbx = static_cast<int>((g_ewald * xprd / (pi * K[0])) * std::pow(-std::log(kEpsHoc), 0.25));
         const int nby = static_cast<int>((g_ewald * yprd / (pi * K[1])) * std::pow(-std::log(kEpsHoc), 0.25));
         const int nbz = static_cast<int>((g_ewald * zprd / (pi * K[2])) * std::pow(-std::log(kEpsHoc), 0.25));
@@ -309,19 +315,28 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
             start[3 * i + d] = nx + lo;
         }
         for (int a = 0; a < order; ++a)
+        {
             for (int b = 0; b < order; ++b)
+            {
                 for (int c = 0; c < order; ++c)
+                {
                     rho[idx(start[3 * i] + a, start[3 * i + 1] + b, start[3 * i + 2] + c)] +=
                         q[i] * w[(3 * i + 0) * order + a] * w[(3 * i + 1) * order + b] * w[(3 * i + 2) * order + c];
+                }
+            }
+        }
     }
     // Separable DFT along each axis; sign −1 forward, +1 backward.
     auto dft = [&](std::vector<std::complex<double>>& v, double sign) {
         for (int axis = 0; axis < 3; ++axis)
         {
             const int L = K[axis];
-            std::vector<std::complex<double>> line(L), out(L);
+            std::vector<std::complex<double>> line(L);
+            std::vector<std::complex<double>> out(L);
             for (int a = 0; a < K[0]; ++a)
+            {
                 for (int b = 0; b < K[1]; ++b)
+                {
                     for (int c = 0; c < K[2]; ++c)
                     {
                         const int pos[3] = {a, b, c};
@@ -347,6 +362,8 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
                             v[(p[0] * K[1] + p[1]) * K[2] + p[2]] = out[t];
                         }
                     }
+                }
+            }
         }
     };
     std::vector<std::complex<double>> rhat(rho.begin(), rho.end());
@@ -364,7 +381,9 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
     double esum = 0.0;
     double vsum[6] = {};
     for (int m0 = 0; m0 < K[0]; ++m0)
+    {
         for (int m1 = 0; m1 < K[1]; ++m1)
+        {
             for (int m2 = 0; m2 < K[2]; ++m2)
             {
                 const int h[3] = {signed_mode(m0, K[0]), signed_mode(m1, K[1]), signed_mode(m2, K[2])};
@@ -391,6 +410,8 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
                 for (int a = 0; a < 3; ++a)
                     field[a][u] = std::complex<double>(0.0, 2 * pi * k[a]) * (G / volume) * rhat[u];
             }
+        }
+    }
     r.energy = ATV::units::UnitSystem::lj().coulomb_constant() / (2.0 * volume) * esum;
     for (int c = 0; c < 6; ++c)
         r.virial[c] = ATV::units::UnitSystem::lj().coulomb_constant() / (2.0 * volume) * vsum[c];
@@ -398,17 +419,25 @@ inline Result solve(const double* cell, const std::vector<double>& frac, const s
         dft(f, +1.0);
     // fieldforce_ik: F = −k_e q Σ W · Re(field).
     for (int i = 0; i < n; ++i)
+    {
         for (int a = 0; a < order; ++a)
+        {
             for (int b = 0; b < order; ++b)
+            {
                 for (int c = 0; c < order; ++c)
                 {
                     const int g = idx(start[3 * i] + a, start[3 * i + 1] + b, start[3 * i + 2] + c);
                     const double wt =
                         w[(3 * i + 0) * order + a] * w[(3 * i + 1) * order + b] * w[(3 * i + 2) * order + c];
                     for (int d = 0; d < 3; ++d)
+                    {
                         r.force[3 * i + d] -=
                             ATV::units::UnitSystem::lj().coulomb_constant() * q[i] * wt * field[d][g].real();
+                    }
                 }
+            }
+        }
+    }
     return r;
 }
 

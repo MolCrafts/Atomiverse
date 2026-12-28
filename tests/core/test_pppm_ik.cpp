@@ -67,11 +67,14 @@ TEST(PppmIk, PppmParticleMapPlacementAndWeightsMatchLammpsRho1d)
     for (int order = 3; order <= 12; ++order)
     {
         const std::vector<double> coeff = ref::rho_coeff(order);
-        double theta[12], dtheta[12], lammps[12];
+        double theta[12];
+        double dtheta[12];
+        double lammps[12];
         for (int trial = 0; trial < 400; ++trial)
         {
             const double u = trial < 3 ? 5.0 + 0.5 * trial : uni(rng);
-            double frac = 0.0, dx = 0.0;
+            double frac = 0.0;
+            double dx = 0.0;
             const int nx = longrange::pppm_particle_map(u, order, frac);
             ASSERT_EQ(nx, ref::particle_map(u, order, dx)) << "order " << order << " u " << u;
             ASSERT_GE(frac, 0.0);
@@ -99,7 +102,10 @@ TEST(PppmIk, PppmParticleMapOddOrderIsHalfACellFromSmoothPmeStencil)
     for (int order : {5, 6, 7})
     {
         const double u = 10.3;
-        double frac = 0.0, theta_c[12], theta_o[12], d[12];
+        double frac = 0.0;
+        double theta_c[12];
+        double theta_o[12];
+        double d[12];
         const int nx = longrange::pppm_particle_map(u, order, frac);
         longrange::bspline(frac, order, theta_c, d);
         const int u0 = static_cast<int>(std::floor(u));
@@ -140,8 +146,10 @@ TEST(PppmIk, PppmGfDenomScalarMatchesComputeGfDenom)
         longrange::pppm_gf_b_fill(order, b);
         const std::vector<double> lammps = ref::gf_b(order);
         for (double x : {0.0, 0.13, 0.5, 0.97})
+        {
             EXPECT_NEAR(longrange::pppm_gf_denom_scalar(b, order, x, 0.3, 0.8), ref::gf_denom(lammps, x, 0.3, 0.8),
                         1e-15 * ref::gf_denom(lammps, x, 0.3, 0.8));
+        }
     }
 }
 
@@ -155,9 +163,12 @@ void expect_green_matches(const double* cell, const int K[3], double alpha, int 
     longrange::pppm_gf_b_fill(order, gf_b);
     // LAMMPS writes 4π as 12.5663706; compare with that factor divided out.
     const double scale = ref::kLammpsFourPi / (4.0 * ATV::units::pi);
-    double worst = 0.0, gmax = 0.0;
+    double worst = 0.0;
+    double gmax = 0.0;
     for (int m0 = 0; m0 < K[0]; ++m0)
+    {
         for (int m1 = 0; m1 < K[1]; ++m1)
+        {
             for (int m2 = 0; m2 < K[2]; ++m2)
             {
                 const int h0 = longrange::pppm_signed_mode(m0, K[0]);
@@ -168,6 +179,8 @@ void expect_green_matches(const double* cell, const int K[3], double alpha, int 
                 worst = std::max(worst, std::abs(g * scale - l));
                 gmax = std::max(gmax, std::abs(l));
             }
+        }
+    }
     EXPECT_GT(gmax, 0.0);
     EXPECT_LT(worst, 1e-13 * gmax) << "order " << order;
 }

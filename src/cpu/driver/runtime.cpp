@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <unordered_set>
@@ -71,8 +72,10 @@ inline void timed(Profile& profile, SiteId site, Fn&& fn)
     const auto t1 = std::chrono::steady_clock::now();
     profile.record(site, std::chrono::duration<double>(t1 - t0).count());
     if (profile.level() >= ProfileLevel::trace)
+    {
         profile.trace(site, profile.step(), steady_ns(t0) - profile.trace_origin_ns(),
                       steady_ns(t1) - profile.trace_origin_ns());
+    }
 }
 
 /// The reneighbour decision is collective, because the displacement trigger is
@@ -185,15 +188,19 @@ void Runtime::set_frame(cpu::Frame& frame)
         for (const auto* component : plan_->components())
         {
             if (multi_rank_dd(context_) && component->requires_full_frame())
+            {
                 throw std::runtime_error(component->name() + ": requires a complete Frame; use "
                                                              "set_serial_on_replica() "
                                                              "before build, or run without spatial decomposition");
+            }
             needs_tag_index |= component->requires_tag_index();
         }
     }
     if (plan_ && plan_->requires_full_frame && multi_rank_dd(context_))
+    {
         throw std::runtime_error("driver requires a complete Frame; use "
                                  "set_serial_on_replica() before build");
+    }
     domain_.bind_frame(frame, context_, needs_tag_index);
     frame_ = &frame;
     input_snapshot_.clear();
@@ -242,10 +249,14 @@ InputChange Runtime::refresh_external_inputs()
     {
         components = plan_->components();
         for (const auto* component : components)
+        {
             if (!component->supports_input_changes(changes))
+            {
                 throw std::runtime_error(component->name() + ": cannot refresh changed input "
                                                              "identity/topology; end this "
                                                              "run before replacing its inputs");
+            }
+        }
     }
     catch (...)
     {
@@ -332,9 +343,13 @@ void Runtime::build_components()
     catch (...)
     {
         if (driver_owned_)
+        {
             unwind_failed_run();
+        }
         else
+        {
             destroy_plan(*plan_);
+        }
         throw;
     }
 }
@@ -363,10 +378,12 @@ void Runtime::refresh_plan_(BigInt step_idx)
         const auto& slot = plan_->slots[s];
         op_handle_[s].reserve(slot.ops.size());
         for (const auto& op : slot.ops)
+        {
             op_handle_[s].push_back(
                 profile.register_site(ProfileKey{node, plan_->phase_name(slot.phase), op.component->profile_category(),
                                                  op.component->name(), ""},
                                       op.component));
+        }
     }
     ATV_INFO("all components built");
     // Runtime-driven communication is the Comm section: without its own sites
@@ -460,7 +477,7 @@ void Runtime::walk_slot_(int phase, BigInt step_idx, bool skip_engine, int respa
 {
     if (plan_ == nullptr || phase < 0 || static_cast<std::size_t>(phase) >= plan_->slots.size())
         return;
-    const std::size_t s = static_cast<std::size_t>(phase);
+    const auto s = static_cast<std::size_t>(phase);
     const auto& slot = plan_->slots[s];
     for (std::size_t o = 0; o < slot.ops.size(); ++o)
     {
@@ -551,10 +568,14 @@ void Runtime::cache_verlet_comm_()
             child->kind == PhaseKind::Minimizer || child->kind == PhaseKind::Sampling || child->kind == PhaseKind::Vib)
             continue;
         for (auto* component : child->components())
+        {
             if (seen.insert(component).second)
                 active_components.push_back(component);
+        }
     }
-    bool want_half = false, want_full = false, want_ghost_rows = false;
+    bool want_half = false;
+    bool want_full = false;
+    bool want_ghost_rows = false;
     for (const auto* c : active_components)
     {
         if (const auto* consumer = c->as_neighbor_consumer())
@@ -569,8 +590,10 @@ void Runtime::cache_verlet_comm_()
         }
     }
     for (auto* c : active_components)
+    {
         if (auto* provider = c->neighbor_provider())
             provider->configure_lists(want_half || !want_full, want_full, want_ghost_rows);
+    }
     // Preserve Plan order; pointers serve only to deduplicate identities.
     for (const auto* c : active_components)
     {
@@ -655,12 +678,13 @@ void Runtime::decide_neighbor_()
     // energy phase always rebuilds, independent of the MD delay/every cadence.
     // A minimization ignores delay/every/check; only an MD plan runs the
     // cadence.
-    const bool md_cadence = plan_ && plan_->kind == PhaseKind::MD;
+    const bool md_cadence = (plan_ != nullptr) && plan_->kind == PhaseKind::MD;
     // A component's own reneighbor request is honoured before the
     // delay/every/check cadence.
     const bool requested = context_.md.reneighbor_requested;
     context_.md.reneighbor_requested = false;
-    context_.md.reneighbor = requested || !verlet_.neighbor || (plan_ && plan_->kind == PhaseKind::Sampling) ||
+    context_.md.reneighbor = requested || (verlet_.neighbor == nullptr) ||
+                             ((plan_ != nullptr) && plan_->kind == PhaseKind::Sampling) ||
                              verlet_.neighbor->decide_reneighbor(context_, *frame_, md_cadence);
     sync_reneighbor_flag(context_);
 }
@@ -976,9 +1000,13 @@ void Runtime::prepare_run(BigInt step_idx)
             } restore_window{*frame_, window};
             frame_->begin_resolution_window(kResolveBudgetPerLaunch);
             if (phase == slot_of(ATV::md::Phase::force))
+            {
                 op.component->launch(ctx);
+            }
             else
+            {
                 op.component->initialize_forces(ctx);
+            }
             end_window_(op.component);
         }
         flush_chunk_forces_();
@@ -1058,9 +1086,13 @@ void Runtime::output_pass_(BigInt step_idx, bool final)
         } restore_window{*frame_, window};
         frame_->begin_resolution_window(kResolveBudgetPerLaunch);
         if (final)
+        {
             component->final_output(ctx);
+        }
         else
+        {
             component->setup_output(ctx);
+        }
         end_window_(component);
     }
     flush_chunk_forces_();
@@ -1069,7 +1101,7 @@ void Runtime::output_pass_(BigInt step_idx, bool final)
 bool single_pass_output(const LaunchContext& ctx)
 {
     const Runtime* runtime = ctx.runtime.exec.runtime;
-    return runtime && runtime->active_kind() == PhaseKind::Evaluate;
+    return (runtime != nullptr) && runtime->active_kind() == PhaseKind::Evaluate;
 }
 
 void Runtime::setup_output(BigInt step_idx)
@@ -1102,11 +1134,17 @@ void Runtime::step(BigInt step_idx)
     const bool timing = profile.level() >= ProfileLevel::components;
     const auto step_t0 = timing ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     if (plan_ && plan_->kind == PhaseKind::MD && context_.md.respa)
+    {
         step_respa_(step_idx);
+    }
     else if (plan_ && plan_->kind == PhaseKind::MD)
+    {
         step_verlet_(step_idx);
+    }
     else
+    {
         step_linear_(step_idx);
+    }
     if (timing)
     {
         const auto step_t1 = std::chrono::steady_clock::now();
@@ -1139,8 +1177,10 @@ void Runtime::step_stage(int slot, BigInt step_idx)
         comm_after_force_(slot, step_idx);
     const bool last = static_cast<std::size_t>(slot + 1) == plan_->slots.size();
     if (timing)
+    {
         profile.set_loop(std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(), last ? 1 : 0,
                          static_cast<LocalInt>(frame_->nlocal()), static_cast<LocalInt>(frame_->nghost()));
+    }
 }
 
 // ── Nested plans ─────────────────────────────────────────────────────────────
@@ -1197,12 +1237,16 @@ void Runtime::build_plan(const Plan<cpu::Component>& plan)
             if (&plan != plan_ || plan.kind != PhaseKind::MD)
             {
                 if (const auto* bias = dynamic_cast<const Bias*>(c); bias && bias->requires_md_history())
+                {
                     throw std::invalid_argument(c->name() + ": use MD as the top-level driver to reserve hill "
                                                             "history");
+                }
             }
             if (multi_rank_dd(context_) && c->requires_full_frame())
+            {
                 throw std::runtime_error(c->name() + ": requires a complete Frame and cannot be mounted on a "
                                                      "spatial partition");
+            }
             auto [it, inserted] = component_users_.emplace(c, ComponentUse{0, c->lifetime_.token(), c->nested_node()});
             if (!inserted && it->second.users == 0)
                 throw std::logic_error("cyclic component lifecycle: " + c->name());
@@ -1243,11 +1287,11 @@ void Runtime::build_plan(const Plan<cpu::Component>& plan)
     }
     catch (...)
     {
-        for (auto it = acquired.rbegin(); it != acquired.rend(); ++it)
+        for (auto& it : std::views::reverse(acquired))
         {
             try
             {
-                release_component_(*it);
+                release_component_(it);
             }
             catch (...)
             {
@@ -1269,9 +1313,11 @@ Runtime::ScopedPlan::ScopedPlan(Runtime& rt, const Plan<cpu::Component>& plan, B
     // frame state; land them before the child pass starts its own.
     rt.flush_chunk_forces_();
     if (physical_ && rt.physical_pipeline_active_)
+    {
         throw std::runtime_error("a nested physical driver cannot replace geometry/accumulators "
                                  "during its parent's force/integration pipeline; mount it in an "
                                  "outer workflow or at MD end_of_step");
+    }
     if (physical_)
         saved_verlet_ = std::move(rt.verlet_);
     saved_handles_ = std::move(rt.op_handle_);
@@ -1333,8 +1379,10 @@ Runtime::NestedSites& Runtime::nested_sites_for_(const Plan<cpu::Component>& pla
 {
     NestedSites* sites = nullptr;
     for (auto& known : nested_sites_)
+    {
         if (known->plan == &plan)
             sites = known.get();
+    }
     if (sites == nullptr)
     {
         nested_sites_.push_back(std::make_unique<NestedSites>());
@@ -1375,9 +1423,13 @@ void Runtime::step_plan(const Plan<cpu::Component>& plan, BigInt step_idx)
         history.emplace(evaluation_history_);
     prepare_run(step_idx);
     if (plan.kind == PhaseKind::MD)
+    {
         step_verlet_(step_idx);
+    }
     else
+    {
         step_linear_(step_idx);
+    }
     if (history)
         history->accept();
 }
@@ -1387,11 +1439,11 @@ void Runtime::destroy_plan(const Plan<cpu::Component>& plan)
     std::erase_if(nested_sites_, [&](const auto& sites) { return sites->plan == &plan; });
     const auto objects = plan.components();
     std::exception_ptr failure;
-    for (auto it = objects.rbegin(); it != objects.rend(); ++it)
+    for (auto object : std::views::reverse(objects))
     {
         try
         {
-            release_component_(*it);
+            release_component_(object);
         }
         catch (...)
         {
@@ -1412,8 +1464,7 @@ void Runtime::release_component_(cpu::Component* component)
         return;
     const ComponentUse use = it->second;
     component_users_.erase(it);
-    component_order_.erase(std::remove(component_order_.begin(), component_order_.end(), component),
-                           component_order_.end());
+    component_order_.erase(std::ranges::remove(component_order_, component).begin(), component_order_.end());
     // A borrowed object that died before this driver owns no resources any
     // more: its own destructor released them. Calling into it would be a
     // use-after-free, so only the bookkeeping is dropped.
@@ -1530,8 +1581,10 @@ ComponentMemory Runtime::collect_component_memory() const
 {
     ComponentMemory out;
     if (plan_)
+    {
         for (const auto* c : plan_->components())
             out.by_category[static_cast<std::size_t>(c->profile_category())] += c->memory_bytes();
+    }
     // Per-atom SoA + topology + tag map (the dominant "Atoms" bucket).
     if (frame_)
         out.atoms = frame_->block("atoms").memory_bytes();
@@ -1626,8 +1679,10 @@ bool Runtime::respa_columns_ready_() const
     if (!frame_)
         return false;
     for (const auto& key : respa_force_keys_)
+    {
         if (!frame_->block("atoms").contains(key))
             return false;
+    }
     return true;
 }
 
@@ -1636,8 +1691,10 @@ void Runtime::respa_add_columns_()
     // Per-atom level forces that travel with the atom.
     auto& atoms = frame_->block("atoms");
     for (const auto& key : respa_force_keys_)
+    {
         if (!atoms.contains(key))
             atoms.insert(key, ColumnSpec{ColDType::Acc, 3, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
+    }
 }
 
 namespace

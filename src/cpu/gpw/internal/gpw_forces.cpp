@@ -71,8 +71,10 @@ bool uses_kpath(const GpwDft& cfg)
 void require_fixed_volumes(const GpwDft& cfg)
 {
     if (cfg.hirshfeld && (cfg.ts || cfg.mbd))
+    {
         throw std::invalid_argument("GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn "
                                     "hirshfeld off for forces");
+    }
 }
 
 // Solver-side (Z, ℓ, U_ha) tables + per-AO shell tags for cfg.plus_u.
@@ -181,7 +183,7 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const 
     const double* ac = a[0].center;
     const double* bc = b[0].center;
     const double reach2 = reach * reach;
-    const bool per = m[0] || m[1] || m[2];
+    const bool per = (m[0] != 0) || (m[1] != 0) || (m[2] != 0);
     double v = 0.0;
     for (const auto& p : a)
     {
@@ -193,7 +195,9 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const 
                 continue;
             const double aa = p.alpha;
             for (int tx = -m[0]; tx <= m[0]; ++tx)
+            {
                 for (int ty = -m[1]; ty <= m[1]; ++ty)
+                {
                     for (int tz = -m[2]; tz <= m[2]; ++tz)
                     {
                         const double sx = ac[0] - bc[0] - tx * L[0];
@@ -205,7 +209,8 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const 
                         q.center[0] += tx * L[0];
                         q.center[1] += ty * L[1];
                         q.center[2] += tz * L[2];
-                        const double bb = q.alpha, g = aa + bb;
+                        const double bb = q.alpha;
+                        const double g = aa + bb;
                         double P[3];
                         for (int d = 0; d < 3; ++d)
                             P[d] = (aa * p.center[d] + bb * q.center[d]) / g;
@@ -228,6 +233,8 @@ double vpp_images(const GridBasisFunction& a, const GridBasisFunction& b, const 
                                 v += cc * gth_nonlocal(pp, qq, apos, ch);
                         }
                     }
+                }
+            }
         }
     }
     return v;
@@ -274,8 +281,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
         atom_off[a + 1] = atom_off[a] + static_cast<int>(atoms[a].basis.size());
     std::vector<int> owner(nb, 0);
     for (int a = 0; a < na; ++a)
+    {
         for (int u = atom_off[a]; u < atom_off[a + 1]; ++u)
             owner[u] = a;
+    }
 
     const auto& radii = geometry.ao.radii;
     const double rmax = geometry.ao.rmax;
@@ -285,12 +294,14 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
     std::vector<std::array<double, 3>> drad(nb);
     double drmax = 0.0;
     for (int u = 0; u < nb; ++u)
+    {
         for (int k = 0; k < 3; ++k)
         {
             dphi[u][k] = deriv_bf(basis[u], k);
             drad[u][k] = basis_function_radius(dphi[u][k], eps);
             drmax = std::max(drmax, drad[u][k]);
         }
+    }
 
     // Image extent must cover the LARGEST pair reach any loop below asks for.
     // The Pulay and GTH operator-center loops ask for `drad[mu][k] + radii[nu]`,
@@ -311,17 +322,20 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
     const RealMatrix* W_use = &W;
     {
         std::vector<internal::AoShellTag> tags;
-        std::vector<int> z_of_atom, z_keys;
+        std::vector<int> z_of_atom;
+        std::vector<int> z_keys;
         std::vector<internal::PlusUHa> slots;
         if (pack_plus_u_tables(atoms, cfg, nb, tags, z_of_atom, slots, z_keys))
         {
             RealMatrix S = xt::zeros<double>({nb, nb});
             for (int mu = 0; mu < nb; ++mu)
+            {
                 for (int nu = 0; nu < nb; ++nu)
                 {
                     const double reach = radii[static_cast<std::size_t>(mu)] + radii[static_cast<std::size_t>(nu)];
                     S(mu, nu) = overlap(basis[mu], basis[nu], geometry.cell.data(), mimg, reach);
                 }
+            }
             W_fold = W;
             if (uks)
             {
@@ -359,13 +373,18 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
     auto mat_to_vec = [&](const RealMatrix& M) {
         std::vector<double> v(static_cast<std::size_t>(nb) * nb);
         for (int i = 0; i < nb; ++i)
+        {
             for (int j = 0; j < nb; ++j)
                 v[static_cast<std::size_t>(i) * nb + j] = M(i, j);
+        }
         return v;
     };
     const std::vector<double> Ptot_vec = mat_to_vec(Ptot);
-    std::vector<double> Pa_vec, Pb_vec;
-    std::vector<double> rho, rho_a, rho_b;
+    std::vector<double> Pa_vec;
+    std::vector<double> Pb_vec;
+    std::vector<double> rho;
+    std::vector<double> rho_a;
+    std::vector<double> rho_b;
     if (uks)
     {
         Pa_vec = mat_to_vec(P);
@@ -385,7 +404,7 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
     // An independent shadow density has no accepted potentials to borrow.
     const bool analytic_loc = !cfg.local_pp_on_grid;
     const auto npts = static_cast<std::size_t>(ng);
-    const bool reuse = scf_potentials && scf_potentials->v_es.size() == npts &&
+    const bool reuse = (scf_potentials != nullptr) && scf_potentials->v_es.size() == npts &&
                        (uks ? scf_potentials->veff_a.size() == npts && scf_potentials->veff_b.size() == npts
                             : scf_potentials->veff.size() == npts);
     if (product_grid && scf_potentials && !reuse)
@@ -407,9 +426,11 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
             if (cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE && cfg.xc != xc::XCType::PBEsol &&
                 cfg.xc != xc::XCType::RevPBE && cfg.xc != xc::XCType::RPBE && cfg.xc != xc::XCType::BLYP &&
                 cfg.xc != xc::XCType::OptB88VdW)
+            {
                 throw std::runtime_error("GPW UKS forces: xc::XCType must be "
                                          "PADE, PBE, PBEsol, RevPBE, "
                                          "RPBE, BLYP, or OptB88VdW");
+            }
             const XcOnGridSpin xc = cfg.xc == xc::XCType::PBE
                                         ? xc_grid_pbe_spin(grid, rho_a, rho_b)
                                         : (cfg.xc == xc::XCType::PBEsol
@@ -493,9 +514,13 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
                              /*screen=*/1e-12, forces);
     std::vector<const GpwAtom*> all;
     if (analytic_loc)
+    {
         for (const auto& atom : atoms)
+        {
             if (!atom.cloc.empty())
                 all.push_back(&atom);
+        }
+    }
     // Each task owns one force component. Keep its integral accumulation
     // order fixed; integral scratch is local or thread-local.
 #pragma omp parallel for collapse(2) schedule(static, 1)
@@ -512,13 +537,16 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
                 for (int nu = 0; nu < nb; ++nu)
                 {
                     const double reach = rdmu + radii[static_cast<std::size_t>(nu)];
-                    double s = 0.0, t = 0.0;
+                    double s = 0.0;
+                    double t = 0.0;
                     contracted_ST_periodic(dmu, basis[nu], geometry.cell.data(), mimg, reach, s, t);
                     f += 2.0 * (*W_use)(mu, nu) * s; // + W dS (+U fold inside)
                     f -= 2.0 * Ptot(mu, nu) * t;     // - P dT
                     if (analytic_loc)
+                    {
                         f -= 2.0 * Ptot(mu, nu) *
                              vpp_images(dmu, basis[nu], all, geometry.cell.data(), mimg, reach, true, false);
+                    }
                 }
             }
             // Translating a local potential reverses the two AO derivatives.
@@ -549,15 +577,19 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
         if (uks)
             gb = internal::multigrid_density_center_gradient(mg, products, nb, Pb_vec, veff_b, owner, na, eps);
         for (int atom = 0; atom < na; ++atom)
+        {
             for (int axis = 0; axis < 3; ++axis)
                 forces[atom][axis] -= ga[atom][axis] + (uks ? gb[atom][axis] : 0);
+        }
     }
     else if (!cbg.tiles.empty())
     {
         const auto ao_forces = panel_forces(grid, cbg, dphi, Ptot_vec, veff, eps);
         for (int u = 0; u < nb; ++u)
+        {
             for (int d = 0; d < 3; ++d)
                 forces[owner[u]][d] += ao_forces[u][d];
+        }
     }
     else
     {
@@ -591,7 +623,8 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
                     continue; // All chi_nu are zero here, so P*chi is zero.
                 const std::size_t cs = cbg.off[static_cast<std::size_t>(a)];
                 const std::size_t ce = cbg.off[static_cast<std::size_t>(a) + 1];
-                double pchi_a = 0.0, pchi_b = 0.0;
+                double pchi_a = 0.0;
+                double pchi_b = 0.0;
                 for (std::size_t ib = cs; ib < ce; ++ib)
                 {
                     pchi_a += Pa[cbg.fu[ib]] * cbg.fv[ib];
@@ -613,11 +646,14 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
         }
         // Fixed AO order makes the fold independent of OpenMP scheduling.
         for (int u = 0; u < nb; ++u)
+        {
             for (int axis = 0; axis < 3; ++axis)
                 forces[owner[u]][axis] += ao_grid[u][axis];
+        }
         if (profile)
         {
-            double build_ms = 0.0, contract_ms = 0.0;
+            double build_ms = 0.0;
+            double contract_ms = 0.0;
             for (const auto& times : profile_ao)
             {
                 build_ms += times[0];
@@ -645,8 +681,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
                        (cfg.mbd ? 1 : 0);
     require_fixed_volumes(cfg);
     if (n_disp > 1)
+    {
         throw std::runtime_error("GPW forces: d3, d3bj, d4, ts, xdm, and mbd "
                                  "are mutually exclusive");
+    }
     if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd)
     {
         std::vector<int> Z(static_cast<std::size_t>(na));
@@ -667,24 +705,30 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
             const MbdResult mbd =
                 mbd_rsscs_pbe(Z, pos, geometry.cell.data(), mbd_per, 0.83, 6.0, {}, mbd_per ? cfg.mbd_k_mesh : nullptr);
             for (int i = 0; i < na; ++i)
+            {
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += mbd.forces[static_cast<std::size_t>(i)][k];
+            }
         }
         else if (cfg.xdm)
         {
             constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
             const XdmResult xdm = xdm_pbe(Z, pos, geometry.cell.data(), periodic, kRcutXdm);
             for (int i = 0; i < na; ++i)
+            {
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += xdm.forces[static_cast<std::size_t>(i)][k];
+            }
         }
         else if (cfg.ts)
         {
             constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
             const TsResult ts = ts_pbe(Z, pos, geometry.cell.data(), periodic, kRcutTs, 0.94, 20.0);
             for (int i = 0; i < na; ++i)
+            {
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += ts.forces[static_cast<std::size_t>(i)][k];
+            }
         }
         else if (cfg.d4)
         {
@@ -695,8 +739,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
                                                           /*wf=*/6.0, /*charge=*/0.0, /*cn_cut=*/30.0,
                                                           /*disp2_cut=*/60.0, s9);
             for (int i = 0; i < na; ++i)
+            {
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += d4.forces[static_cast<std::size_t>(i)][k];
+            }
         }
         else
         {
@@ -706,8 +752,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces(const GpwGeometry& geomet
                                                       cfg.d3_rcut_bohr, 1.0, 0.7875, 0.4289, 4.4407,
                                                       /*tanh_cn=*/true, cfg.d3_atm);
             for (int i = 0; i < na; ++i)
+            {
                 for (int k = 0; k < 3; ++k)
                     forces[i][k] += d3.forces[static_cast<std::size_t>(i)][k];
+            }
         }
     }
     if (profile)
@@ -747,7 +795,9 @@ void pair_ST_k(const GridBasisFunction& a, const GridBasisFunction& b, const dou
     const double* ac = a[0].center;
     const double* bc = b[0].center;
     for (int tx = -m[0]; tx <= m[0]; ++tx)
+    {
         for (int ty = -m[1]; ty <= m[1]; ++ty)
+        {
             for (int tz = -m[2]; tz <= m[2]; ++tz)
             {
                 const double T[3] = {tx * L[0], ty * L[1], tz * L[2]};
@@ -756,8 +806,10 @@ void pair_ST_k(const GridBasisFunction& a, const GridBasisFunction& b, const dou
                 const double dz = ac[2] - bc[2] - T[2];
                 if (dx * dx + dy * dy + dz * dz > reach2)
                     continue;
-                double s_im = 0.0, t_im = 0.0;
+                double s_im = 0.0;
+                double t_im = 0.0;
                 for (const auto& pa : a)
+                {
                     for (const auto& pb : b)
                     {
                         if (!support.radii.empty())
@@ -770,11 +822,13 @@ void pair_ST_k(const GridBasisFunction& a, const GridBasisFunction& b, const dou
                         q.center[0] += T[0];
                         q.center[1] += T[1];
                         q.center[2] += T[2];
-                        double s_p = 0.0, t_p = 0.0;
+                        double s_p = 0.0;
+                        double t_p = 0.0;
                         prim_ST(pa, q, s_p, t_p);
                         s_im += s_p;
                         t_im += t_p;
                     }
+                }
                 for (int ik = 0; ik < nk; ++ik)
                 {
                     const auto& kp = kpts[static_cast<std::size_t>(ik)];
@@ -784,6 +838,8 @@ void pair_ST_k(const GridBasisFunction& a, const GridBasisFunction& b, const dou
                     t_out[static_cast<std::size_t>(ik)] += phase * t_im;
                 }
             }
+        }
+    }
 }
 
 /// Build spin-channel P/W from occupied Bloch MOs (uniform occupancy `occ`).
@@ -856,34 +912,44 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
     const auto& kpts = geometry.kpoints;
     const int nk = static_cast<int>(kpts.size());
     if (nk < 1 || scf.n_kpts != nk || static_cast<int>(scf.eps_k.size()) != nk)
+    {
         throw std::runtime_error("GPW k-point forces require the assembled "
                                  "sampling and SCF energies");
+    }
     if (metallic)
     {
         if (static_cast<int>(scf.C_k.size()) != nk || static_cast<int>(scf.f_k.size()) != nk)
+        {
             throw std::runtime_error("gpw_forces kpoints: metallic free-energy forces need C_k and "
                                      "f_k from store_k_payload (fractional occupations)");
+        }
         if (uks && (static_cast<int>(scf.C_k_beta.size()) != nk || static_cast<int>(scf.f_k_beta.size()) != nk ||
                     static_cast<int>(scf.eps_k_beta.size()) != nk))
+        {
             throw std::runtime_error("gpw_forces kpoints: UKS metallic forces need C_k_beta / "
                                      "f_k_beta / eps_k_beta");
+        }
     }
     else
     {
         if (static_cast<int>(scf.C_occ_k.size()) != nk)
             throw std::runtime_error("gpw_forces kpoints: missing C_occ_k payload from SCF");
         if (uks && (static_cast<int>(scf.C_occ_k_beta.size()) != nk || static_cast<int>(scf.eps_k_beta.size()) != nk))
+        {
             throw std::runtime_error("gpw_forces kpoints: missing C_occ_k_beta "
                                      "/ eps_k_beta for UKS");
+        }
     }
     if (cfg.nonperiodic)
         throw std::runtime_error("gpw_forces kpoints: nonperiodic not supported on k-path");
     if (uks && cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE && cfg.xc != xc::XCType::PBEsol &&
         cfg.xc != xc::XCType::RevPBE && cfg.xc != xc::XCType::RPBE && cfg.xc != xc::XCType::BLYP &&
         cfg.xc != xc::XCType::OptB88VdW)
+    {
         throw std::runtime_error("gpw_forces kpoints UKS: xc::XCType must be "
                                  "PADE, PBE, PBEsol, RevPBE, "
                                  "RPBE, BLYP, or OptB88VdW");
+    }
 
     const auto& mg = geometry.product_grid;
     const auto& products = geometry.products;
@@ -907,7 +973,8 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
         rebuilt_P_k.resize(static_cast<std::size_t>(nk));
     const auto& P_k = borrow_density ? accepted_P_k : rebuilt_P_k;
     std::vector<CplxMatrix> W_k(static_cast<std::size_t>(nk));
-    std::vector<CplxMatrix> rebuilt_Pa_k, rebuilt_Pb_k;
+    std::vector<CplxMatrix> rebuilt_Pa_k;
+    std::vector<CplxMatrix> rebuilt_Pb_k;
     if (uks && !borrow_spin)
     {
         rebuilt_Pa_k.resize(static_cast<std::size_t>(nk));
@@ -973,8 +1040,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
             add_occ_PW(scf.C_occ_k[static_cast<std::size_t>(ik)], scf.eps_k[static_cast<std::size_t>(ik)], nb, n_occ_a,
                        1.0, Pa, Wa);
             if (n_occ_b > 0)
+            {
                 add_occ_PW(scf.C_occ_k_beta[static_cast<std::size_t>(ik)], scf.eps_k_beta[static_cast<std::size_t>(ik)],
                            nb, n_occ_b, 1.0, Pb, Wb);
+            }
             P = Pa + Pb;
             W = Wa + Wb;
             rebuilt_Pa_k[static_cast<std::size_t>(ik)] = std::move(Pa);
@@ -994,8 +1063,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
         atom_off[a + 1] = atom_off[a] + static_cast<int>(atoms[a].basis.size());
     std::vector<int> owner(nb, 0);
     for (int a = 0; a < na; ++a)
+    {
         for (int u = atom_off[a]; u < atom_off[a + 1]; ++u)
             owner[u] = a;
+    }
 
     const double eps = cfg.eps_default;
     const auto& radii = geometry.ao.radii;
@@ -1004,12 +1075,14 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
     std::vector<std::array<double, 3>> drad(nb);
     double drmax = 0.0;
     for (int u = 0; u < nb; ++u)
+    {
         for (int k = 0; k < 3; ++k)
         {
             dphi[u][k] = deriv_bf(basis[u], k);
             drad[u][k] = basis_function_radius(dphi[u][k], eps);
             drmax = std::max(drmax, drad[u][k]);
         }
+    }
     int mimg[3];
     pair_image_counts(geometry.cell.data(), /*periodic=*/true, std::max(2.0 * rmax, drmax + rmax), mimg);
 
@@ -1019,12 +1092,14 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
     // k-summed W·dS_k Pulay term carries dE_U/dR (same Γ device, Bloch-phased).
     {
         std::vector<internal::AoShellTag> tags;
-        std::vector<int> z_of_atom, z_keys;
+        std::vector<int> z_of_atom;
+        std::vector<int> z_keys;
         std::vector<internal::PlusUHa> slots;
         if (pack_plus_u_tables(atoms, cfg, nb, tags, z_of_atom, slots, z_keys))
         {
             constexpr double kBuildScreen = 1e-12; // matches the SCF S_k build
-            std::vector<CplxMatrix> S_k, T_k;
+            std::vector<CplxMatrix> S_k;
+            std::vector<CplxMatrix> T_k;
             internal::build_overlap_kinetic_k(basis, radii, geometry.cell.data(), mimg, kBuildScreen, kpts, S_k, T_k,
                                               cfg.local_pp_on_grid ? 0 : eps);
             std::vector<double> weights(static_cast<std::size_t>(nk));
@@ -1068,8 +1143,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
         return rho;
     };
     std::vector<double> rho;
-    std::vector<double> rho_a, rho_b;
-    std::vector<std::vector<double>> D, D_beta;
+    std::vector<double> rho_a;
+    std::vector<double> rho_b;
+    std::vector<std::vector<double>> D;
+    std::vector<std::vector<double>> D_beta;
     if (uks)
     {
         rho_a = collocate(Pa_k, D);
@@ -1183,7 +1260,8 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
     {
 #pragma omp parallel
         {
-            std::vector<Cplx> s_k, t_k;
+            std::vector<Cplx> s_k;
+            std::vector<Cplx> t_k;
             std::vector<double> f_loc(static_cast<std::size_t>(na), 0.0);
             // Bra-center Pulay: ∂/∂R_A on basis functions owned by A.
 #pragma omp for schedule(dynamic) nowait
@@ -1226,8 +1304,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
             const auto gradient =
                 internal::multigrid_density_center_gradient_cells(mg, products, nb, cells, potential, owner, na, eps);
             for (int a = 0; a < na; ++a)
+            {
                 for (int d = 0; d < 3; ++d)
                     forces[a][d] -= gradient[a][d];
+            }
         };
         subtract_gradient(D, uks ? veff_a : veff);
         if (uks)
@@ -1238,8 +1318,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
         // Derivative basis on grid (flat u*3+k), local to this force call.
         std::vector<GridBasisFunction> dflat(static_cast<std::size_t>(nb) * 3);
         for (int u = 0; u < nb; ++u)
+        {
             for (int k = 0; k < 3; ++k)
                 dflat[static_cast<std::size_t>(u) * 3 + k] = dphi[u][k];
+        }
         const auto kbgd = internal::build_kpoint_basis_grid(grid, dflat, kpts, eps);
 
         // ── Grid term ──────────────────────────────────────────────────────────
@@ -1257,7 +1339,8 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
             {
                 std::vector<std::array<double, 3>> f_loc(na, {0.0, 0.0, 0.0});
                 std::vector<Cplx> y(static_cast<std::size_t>(nb));
-                std::vector<Cplx> ya, yb;
+                std::vector<Cplx> ya;
+                std::vector<Cplx> yb;
                 if (uks)
                 {
                     ya.resize(static_cast<std::size_t>(nb));
@@ -1274,7 +1357,8 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                         const CplxMatrix& Pbk = Pb_k[static_cast<std::size_t>(ik)];
                         for (int mu = 0; mu < nb; ++mu)
                         {
-                            Cplx sa(0, 0), sb(0, 0);
+                            Cplx sa(0, 0);
+                            Cplx sb(0, 0);
                             for (int nu = 0; nu < nb; ++nu)
                             {
                                 sa += Pak(mu, nu) * std::conj(v[nu]);
@@ -1286,6 +1370,7 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                         const double va = veff_a[static_cast<std::size_t>(g)] * wgt;
                         const double vb = veff_b[static_cast<std::size_t>(g)] * wgt;
                         for (int u = 0; u < nb; ++u)
+                        {
                             for (int kk = 0; kk < 3; ++kk)
                             {
                                 const Cplx dval = dv[static_cast<std::size_t>(u) * 3 + static_cast<std::size_t>(kk)];
@@ -1293,6 +1378,7 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                                                        (va * std::real(dval * ya[static_cast<std::size_t>(u)]) +
                                                         vb * std::real(dval * yb[static_cast<std::size_t>(u)]));
                             }
+                        }
                     }
                     else
                     {
@@ -1308,18 +1394,22 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                             y[static_cast<std::size_t>(mu)] = s;
                         }
                         for (int u = 0; u < nb; ++u)
+                        {
                             for (int kk = 0; kk < 3; ++kk)
                             {
                                 const Cplx dval = dv[static_cast<std::size_t>(u) * 3 + static_cast<std::size_t>(kk)];
                                 f_loc[owner[u]][kk] -= 2.0 * wk * vw * std::real(dval * y[static_cast<std::size_t>(u)]);
                             }
+                        }
                     }
                 }
 #pragma omp critical
                 {
                     for (int a = 0; a < na; ++a)
+                    {
                         for (int kk = 0; kk < 3; ++kk)
                             forces[a][kk] += f_loc[a][kk];
+                    }
                 }
             }
         }
@@ -1340,8 +1430,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                            (cfg.xdm ? 1 : 0) + (cfg.mbd ? 1 : 0);
         require_fixed_volumes(cfg);
         if (n_disp > 1)
+        {
             throw std::runtime_error("GPW k-forces: d3, d3bj, d4, ts, xdm, and mbd are mutually "
                                      "exclusive");
+        }
         if (cfg.d3 || cfg.d3bj || cfg.d4 || cfg.ts || cfg.xdm || cfg.mbd)
         {
             std::vector<int> Z(static_cast<std::size_t>(na));
@@ -1358,29 +1450,37 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                 // Same isolated / periodic switch as Γ + fold_dispersion.
                 const bool mbd_per = cfg.mbd_k_mesh[0] > 0 || cfg.mbd_k_mesh[1] > 0 || cfg.mbd_k_mesh[2] > 0;
                 if (mbd_per && cfg.nonperiodic)
+                {
                     throw std::runtime_error("GPW k-forces MBD: mbd_k_mesh "
                                              "requires a periodic cell");
+                }
                 const MbdResult mbd = mbd_rsscs_pbe(Z, pos, geometry.cell.data(), mbd_per, 0.83, 6.0, {},
                                                     mbd_per ? cfg.mbd_k_mesh : nullptr);
                 for (int i = 0; i < na; ++i)
+                {
                     for (int k = 0; k < 3; ++k)
                         forces[i][k] += mbd.forces[static_cast<std::size_t>(i)][k];
+                }
             }
             else if (cfg.xdm)
             {
                 constexpr double kRcutXdm = 50.0 * kDispersionAngstromInBohr;
                 const XdmResult xdm = xdm_pbe(Z, pos, geometry.cell.data(), periodic, kRcutXdm);
                 for (int i = 0; i < na; ++i)
+                {
                     for (int k = 0; k < 3; ++k)
                         forces[i][k] += xdm.forces[static_cast<std::size_t>(i)][k];
+                }
             }
             else if (cfg.ts)
             {
                 constexpr double kRcutTs = 50.0 * kDispersionAngstromInBohr;
                 const TsResult ts = ts_pbe(Z, pos, geometry.cell.data(), periodic, kRcutTs, 0.94, 20.0);
                 for (int i = 0; i < na; ++i)
+                {
                     for (int k = 0; k < 3; ++k)
                         forces[i][k] += ts.forces[static_cast<std::size_t>(i)][k];
+                }
             }
             else if (cfg.d4)
             {
@@ -1390,8 +1490,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                                                               /*ga=*/3.0, /*gc=*/2.0, /*wf=*/6.0, /*charge=*/0.0,
                                                               /*cn_cut=*/30.0, /*disp2_cut=*/60.0, s9);
                 for (int i = 0; i < na; ++i)
+                {
                     for (int k = 0; k < 3; ++k)
                         forces[i][k] += d4.forces[static_cast<std::size_t>(i)][k];
+                }
             }
             else
             {
@@ -1402,8 +1504,10 @@ std::vector<std::array<double, 3>> assemble_gpw_forces_kpoints(const GpwGeometry
                                                        cfg.d3_rcut_bohr, 1.0, 0.7875, 0.4289, 4.4407,
                                                        /*tanh_cn=*/true, cfg.d3_atm);
                 for (int i = 0; i < na; ++i)
+                {
                     for (int k = 0; k < 3; ++k)
                         forces[i][k] += d3.forces[static_cast<std::size_t>(i)][k];
+                }
             }
         }
     }
@@ -1424,8 +1528,10 @@ std::vector<const GpwAtom*> vpp_centers(const std::vector<GpwAtom>& atoms, bool 
     std::vector<const GpwAtom*> centers;
     centers.reserve(atoms.size());
     for (const auto& atom : atoms)
+    {
         if (has_vpp_operator(atom, analytic_loc))
             centers.push_back(&atom);
+    }
     return centers;
 }
 
@@ -1469,8 +1575,10 @@ std::vector<std::array<double, 3>> gpw_forces_from_scf(const GpwGeometry& geomet
         if (cfg.n_beta > 0)
         {
             if (scf.C_beta.size() == 0 || scf.eps_beta.empty() || scf.P_beta.size() == 0)
+            {
                 throw std::runtime_error("gpw_forces_from_scf: UKS result "
                                          "missing β orbitals/density");
+            }
             W += energy_weighted_gamma(scf.C_beta, scf.eps_beta, cfg.n_beta, 1.0);
         }
         return assemble_gpw_forces(geometry, cfg, scf.P, W, &scf.P_beta, &workspace);
@@ -1488,8 +1596,10 @@ std::vector<std::array<double, 3>> gpw_forces_at_density(const GpwGeometry& geom
                                                          const GpwWorkspace* workspace)
 {
     if (cfg.is_uks())
+    {
         throw std::invalid_argument("gpw_forces_at_density: UKS requires the dual-spin overload "
                                     "(P_a, C_a, H_a, P_b, C_b, H_b)");
+    }
     const int nb = static_cast<int>(P.shape(0));
     const int no = static_cast<int>(C_occ.shape(1));
     if (static_cast<int>(C_occ.shape(0)) != nb)
@@ -1531,8 +1641,10 @@ std::vector<std::array<double, 3>> gpw_forces_at_density(const GpwGeometry& geom
                                                          const GpwWorkspace* workspace)
 {
     if (!cfg.is_uks())
+    {
         throw std::invalid_argument("gpw_forces_at_density (UKS): cfg is not UKS — use the RKS "
                                     "overload");
+    }
     const int nb = static_cast<int>(P_a.shape(0));
     if (static_cast<int>(P_a.shape(1)) != nb || static_cast<int>(P_b.shape(0)) != nb ||
         static_cast<int>(P_b.shape(1)) != nb)

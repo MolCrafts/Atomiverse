@@ -131,9 +131,11 @@ int main(int argc, char** argv)
               << "E_total:      " << frame.meta.get(ATV::kEnergy) << " eV\n";
 
     if (upf_path.empty())
+    {
         std::cout << "\nNote: re-run against a UPF file to compare "
                      "pseudopotentials, e.g.\n"
                      "  ./09_pw tests/data/pw/Si_lda_nc.upf\n";
+    }
 
     std::cout << "\n=== Done ===\n";
     return 0;

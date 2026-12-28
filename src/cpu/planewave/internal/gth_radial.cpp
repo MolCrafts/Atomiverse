@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/planewave/internal/gth_radial.h"
 
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace ATV::cpu::pw::internal
@@ -18,7 +19,7 @@ namespace
 AccReal gth_proj_r(AccReal r, int l, int i, AccReal rl)
 {
     const AccReal nu = static_cast<AccReal>(l) + static_cast<AccReal>(4 * i - 1) / static_cast<AccReal>(2);
-    const AccReal norm = std::sqrt(AccReal(2)) / (std::pow(rl, nu) * std::sqrt(std::tgamma(nu)));
+    const AccReal norm = std::numbers::sqrt2 / (std::pow(rl, nu) * std::sqrt(std::tgamma(nu)));
     return norm * std::pow(r, l + 2 * (i - 1)) * std::exp(-r * r / (static_cast<AccReal>(2) * rl * rl));
 }
 
@@ -27,19 +28,24 @@ AccReal gth_proj_r(AccReal r, int l, int i, AccReal rl)
 void gth_local_r(const gpw::GthPotential& p, std::span<const AccReal> radius, std::span<AccReal> value,
                  std::span<AccReal> derivative)
 {
-    const AccReal a = p.rloc, z = p.zion;
-    const AccReal root = std::sqrt(static_cast<AccReal>(2) / AccReal(M_PI));
+    const AccReal a = p.rloc;
+    const AccReal z = p.zion;
+    const AccReal root = std::sqrt(static_cast<AccReal>(2) / std::numbers::pi);
     for (std::size_t i = 0; i < radius.size(); ++i)
     {
-        const AccReal r = radius[i], x = r / a, x2 = x * x;
+        const AccReal r = radius[i];
+        const AccReal x = r / a;
+        const AccReal x2 = x * x;
         const AccReal e = std::exp(-x2 / 2);
-        AccReal poly = 0, dpdx = 0;
+        AccReal poly = 0;
+        AccReal dpdx = 0;
         for (std::size_t j = p.cloc.size(); j-- > 0;)
         {
             dpdx = dpdx * x2 + 2 * x * poly;
             poly = poly * x2 + p.cloc[j];
         }
-        AccReal vc, dvc;
+        AccReal vc;
+        AccReal dvc;
         if (x < static_cast<AccReal>(1e-4))
         {
             vc = -z * root / a * (1 - x2 / 6 + x2 * x2 / 40 - x2 * x2 * x2 / 336);
@@ -47,7 +53,7 @@ void gth_local_r(const gpw::GthPotential& p, std::span<const AccReal> radius, st
         }
         else
         {
-            const AccReal erf = std::erf(x / std::sqrt(AccReal(2)));
+            const AccReal erf = std::erf(x / std::numbers::sqrt2);
             vc = -z * erf / r;
             dvc = z * (erf / (r * r) - root * e / (a * r));
         }
@@ -67,28 +73,40 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
     upf.atomic_number = static_cast<int>(pot.element);
     upf.z_val = pot.zion;
     if (pot.cloc.size() > 4)
+    {
         throw std::invalid_argument("sample_gth: GTH local polynomial supports "
                                     "at most four coefficients");
+    }
     for (const auto value : pot.cloc)
+    {
         if (!std::isfinite(value))
             throw std::invalid_argument("sample_gth: GTH coefficients must be finite");
+    }
     for (const auto& ch : pot.channels)
     {
         if (ch.l < 0 || ch.l > 2 || ch.nproj < 0 || ch.h.size() != static_cast<std::size_t>(ch.nproj) * ch.nproj)
             throw std::invalid_argument("sample_gth: invalid GTH channel shape or angular momentum");
         if (ch.nproj && (!std::isfinite(ch.r) || ch.r <= 0))
+        {
             throw std::invalid_argument("sample_gth: GTH projector radius "
                                         "must be finite and positive");
+        }
         for (int i = 0; i < ch.nproj; ++i)
+        {
             for (int j = 0; j < ch.nproj; ++j)
+            {
                 if (!std::isfinite(ch.hij(i, j)) || ch.hij(i, j) != ch.hij(j, i))
+                {
                     throw std::invalid_argument("sample_gth: GTH coupling "
                                                 "must be finite and symmetric");
+                }
+            }
+        }
     }
 
     // Log mesh, the UPF convention. r_min is small enough that the r -> 0
     // limits above are never the integrand's dominant contribution.
-    const AccReal r_min = static_cast<AccReal>(1e-5);
+    const auto r_min = static_cast<AccReal>(1e-5);
     const AccReal dx = std::log(r_max / r_min) / static_cast<AccReal>(n_r - 1);
     upf.r.resize(static_cast<std::size_t>(n_r));
     upf.rab.resize(static_cast<std::size_t>(n_r));
@@ -140,8 +158,10 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
             if (ch.nproj <= 0)
                 continue;
             for (int a = 0; a < ch.nproj; ++a)
+            {
                 for (int b = 0; b < ch.nproj; ++b)
                     upf.d_ij[static_cast<std::size_t>(off + a) * n_proj + off + b] = ch.hij(a, b);
+            }
             off += ch.nproj;
         }
     }
@@ -153,8 +173,8 @@ NcPotentialData sample_gth(const gpw::GthPotential& pot, AccReal r_max, int n_r)
 
 AccReal gth_vloc_gspace(const gpw::GthPotential& pot, AccReal g, AccReal omega)
 {
-    const AccReal rl = static_cast<AccReal>(pot.rloc);
-    const AccReal z = static_cast<AccReal>(pot.zion);
+    const auto rl = static_cast<AccReal>(pot.rloc);
+    const auto z = static_cast<AccReal>(pot.zion);
     const AccReal gr = g * rl;
     const AccReal gr2 = gr * gr;
     const AccReal env = std::exp(static_cast<AccReal>(-0.5) * gr2);
@@ -167,16 +187,17 @@ AccReal gth_vloc_gspace(const gpw::GthPotential& pot, AccReal g, AccReal omega)
                          c(2) * (static_cast<AccReal>(15) - static_cast<AccReal>(10) * gr2 + gr2 * gr2) +
                          c(3) * (static_cast<AccReal>(105) - static_cast<AccReal>(105) * gr2 +
                                  static_cast<AccReal>(21) * gr2 * gr2 - gr2 * gr2 * gr2);
-    const AccReal sqrt_8pi3 = std::sqrt(static_cast<AccReal>(8) * AccReal(M_PI) * AccReal(M_PI) * AccReal(M_PI));
+    const AccReal sqrt_8pi3 =
+        std::sqrt(static_cast<AccReal>(8) * std::numbers::pi * std::numbers::pi * std::numbers::pi);
     const AccReal gauss = sqrt_8pi3 * rl * rl * rl / omega * env * poly;
 
     if (g * g < static_cast<AccReal>(1e-16))
     {
         // G = 0: the divergent -4 pi Z/(Omega G^2) piece is cancelled against
         // the Ewald / Hartree conventions, leaving the finite remainder.
-        return static_cast<AccReal>(2) * AccReal(M_PI) * z * rl * rl / omega + gauss;
+        return static_cast<AccReal>(2) * std::numbers::pi * z * rl * rl / omega + gauss;
     }
-    return -static_cast<AccReal>(4) * AccReal(M_PI) * z / (omega * g * g) * env + gauss;
+    return -static_cast<AccReal>(4) * std::numbers::pi * z / (omega * g * g) * env + gauss;
 }
 
 } // namespace ATV::cpu::pw::internal

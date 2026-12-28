@@ -70,19 +70,23 @@ class GcmcMetropolis : public OutcomePolicy
     {
         const mc::Transaction* txn = s.runtime.mc.proposal;
         if (txn == nullptr)
+        {
             throw std::runtime_error("GcmcMetropolis: ctx.mc.proposal not published — must run "
                                      "under an MC preset");
+        }
         const AccReal e_trial = s.frame.meta.get(kEnergy);
         const double beta = 1.0 / (s.runtime.units.boltzmann_constant() * static_cast<double>(temperature_));
-        const double dE = static_cast<double>(e_trial - e_cur_);
-        const double mu = static_cast<double>(mu_);
+        const auto dE = static_cast<double>(e_trial - e_cur_);
+        const auto mu = static_cast<double>(mu_);
         const double v = s.frame.box.volume();
 
         if (txn->verb == Transaction::Verb::Insert || txn->verb == Transaction::Verb::Delete)
         {
             if (!txn->exchange_mass || *txn->exchange_mass != mass_)
+            {
                 throw std::invalid_argument("GCMC mover and acceptance policy "
                                             "must use the same exchange mass");
+            }
             if (!std::isfinite(v) || v <= 0.0)
                 throw std::invalid_argument("GCMC requires a positive finite box volume");
         }
@@ -100,14 +104,14 @@ class GcmcMetropolis : public OutcomePolicy
             break;
         case Transaction::Verb::Insert: {
             // The trial frame already holds N+1 atoms.
-            const double n_new = static_cast<double>(s.frame.nlocal());
+            const auto n_new = static_cast<double>(s.frame.nlocal());
             arg = beta * (dE - mu) - std::log(v / (lambda3_ * n_new));
             break;
         }
         case Transaction::Verb::Delete: {
             // The trial frame holds N−1 atoms; the rule's N is the pre-delete
             // count.
-            const double n_old = static_cast<double>(s.frame.nlocal() + 1);
+            const auto n_old = static_cast<double>(s.frame.nlocal() + 1);
             arg = beta * (dE + mu) - std::log(lambda3_ * n_old / v);
             break;
         }

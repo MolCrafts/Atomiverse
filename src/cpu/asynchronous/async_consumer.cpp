@@ -20,9 +20,11 @@ void AsyncConsumer::build(const BuildContext& ctx)
 {
     buffer_ = ctx.runtime.capture.buffer;
     if (!buffer_)
+    {
         throw std::logic_error(capture_name() + ": an asynchronous consumer needs its driver's capture buffer; "
                                                 "build it through a driver (cpu::md::MD, cpu::minimizer::"
                                                 "Minimize, …), not standalone");
+    }
     buffer_->subscribe(*this);
     last_step_ = -1;
 }

@@ -17,7 +17,8 @@ using ATV::cpu::pw::internal::ResponseMixer;
 
 TEST(ResponseMixer, MixStartsWithLinearUpdateForRealChannel)
 {
-    std::array<Real, 3> density{.2, -.3, .7}, output{.8, .1, -.2};
+    std::array<Real, 3> density{.2, -.3, .7};
+    std::array<Real, 3> output{.8, .1, -.2};
     const auto initial = density;
     ResponseMixer mixer(density.size(), 1, .4, 5);
     mixer.mix<Real>({{density, output}});
@@ -41,7 +42,10 @@ TEST(ResponseMixer, MixKeepsOppositeSpinResidualsAsIndependentInformation)
 {
     // The total-density residual vanishes at every step. The joint residual
     // must still solve the nonzero magnetic response instead of cancelling it.
-    std::array<Real, 1> up{0}, down{0}, new_up{1}, new_down{-1};
+    std::array<Real, 1> up{0};
+    std::array<Real, 1> down{0};
+    std::array<Real, 1> new_up{1};
+    std::array<Real, 1> new_down{-1};
     ResponseMixer mixer(1, 2, .5, 5);
     mixer.mix<Real>({{up, new_up}, {down, new_down}});
     EXPECT_DOUBLE_EQ(up[0], .5);
@@ -62,7 +66,8 @@ TEST(ResponseMixer, MixSolvesStronglyCoupledRealLinearMapByPulay)
         return std::array<Real, 2>{target[0] + .85 * (x[0] - target[0]) + .12 * (x[1] - target[1]),
                                    target[1] + .12 * (x[0] - target[0]) + .85 * (x[1] - target[1])};
     };
-    std::array<Real, 2> density{0, 0}, linear{0, 0};
+    std::array<Real, 2> density{0, 0};
+    std::array<Real, 2> linear{0, 0};
     ResponseMixer mixer(2, 1, .5, 5);
     int iterations = 0;
     for (; iterations < 8; ++iterations)
@@ -86,8 +91,10 @@ TEST(ResponseMixer, MixSolvesStronglyCoupledRealLinearMapByPulay)
 
 TEST(ResponseMixer, MixPreservesChargeAndImaginaryResponseOfComplexSpinPair)
 {
-    const Cx charge_up(1, .2), charge_down(-.5, .3);
-    const Cx target_up(.7, .2), target_down(-.3, .8);
+    const Cx charge_up(1, .2);
+    const Cx charge_down(-.5, .3);
+    const Cx target_up(.7, .2);
+    const Cx target_down(-.3, .8);
     std::array<Cx, 2> up{charge_up, charge_up};
     std::array<Cx, 2> down{charge_down, charge_down};
     ResponseMixer mixer(2, 2, .5, 5);
@@ -113,8 +120,10 @@ TEST(ResponseMixer, MixPreservesChargeAndImaginaryResponseOfComplexSpinPair)
 
 TEST(ResponseMixer, ResetStartsIndependentPerturbationHistory)
 {
-    ResponseMixer reused(2, 1, .4, 5), fresh(2, 1, .4, 5);
-    std::array<Real, 2> density{0, 0}, output{1, -1};
+    ResponseMixer reused(2, 1, .4, 5);
+    ResponseMixer fresh(2, 1, .4, 5);
+    std::array<Real, 2> density{0, 0};
+    std::array<Real, 2> output{1, -1};
     reused.mix<Real>({{density, output}});
     output = {1.2, -.9};
     reused.mix<Real>({{density, output}});

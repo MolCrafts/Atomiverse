@@ -195,8 +195,10 @@ TEST(MrecRecorder, LaunchWritesCoordinatesSpeciesMassAndBox)
         const auto k = static_cast<std::size_t>(i);
         int ref = -1;
         for (int j = 0; j < kN; ++j)
+        {
             if (rtag[j] == tag[k])
                 ref = j;
+        }
         ASSERT_GE(ref, 0) << "tag " << tag[k] << " missing from the reference";
         EXPECT_TRUE(std::isfinite(x[k]) && std::isfinite(y[k]) && std::isfinite(z[k]));
         EXPECT_NEAR(x[k], rx[ref], 1e-9);
@@ -327,8 +329,10 @@ void expect_store_frame_is(const std::string& path, std::uint64_t index, const c
         {
             int r = -1;
             for (int j = 0; j < kN; ++j)
+            {
                 if (rtag[j] == tag[static_cast<std::size_t>(i)])
                     r = j;
+            }
             ASSERT_GE(r, 0);
             EXPECT_NEAR(got[static_cast<std::size_t>(i)], want[r], 1e-10)
                 << name << " of tag " << tag[static_cast<std::size_t>(i)];
@@ -342,9 +346,13 @@ double max_dx(const cpu::Frame& a, const cpu::Frame& b)
 {
     double d = 0.0;
     for (int i = 0; i < kN; ++i)
+    {
         for (int j = 0; j < kN; ++j)
+        {
             if (a.span(ATV::kAtom_tag)[i] == b.span(ATV::kAtom_tag)[j])
                 d = std::max(d, std::abs(a.span(ATV::kAtom_x)[i] - b.span(ATV::kAtom_x)[j]));
+        }
+    }
     return d;
 }
 

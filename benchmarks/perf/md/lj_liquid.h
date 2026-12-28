@@ -33,7 +33,9 @@ inline cpu::Frame make_liquid(int n_side, double density, bool charged)
     double p[3] = {};
     int i = 0;
     for (int ix = 0; ix < n_side; ++ix)
+    {
         for (int iy = 0; iy < n_side; ++iy)
+        {
             for (int iz = 0; iz < n_side; ++iz, ++i)
             {
                 frame.span(kAtom_x)[i] = (ix + 0.5) * spacing;
@@ -50,6 +52,8 @@ inline cpu::Frame make_liquid(int n_side, double density, bool charged)
                 for (int d = 0; d < 3; ++d)
                     p[d] += v[d];
             }
+        }
+    }
     for (int k = 0; k < n; ++k)
     { // equal masses: remove the COM velocity
         frame.span(kAtom_vx)[k] -= p[0] / n;
@@ -87,8 +91,10 @@ void measure_lbfgs(Session& s, int side, Run&& run)
     auto measure = [&](BigInt budget) {
         const auto moves = run(budget);
         if (moves != budget)
+        {
             throw std::runtime_error("L-BFGS stopped after " + std::to_string(moves) + " of " + std::to_string(budget) +
                                      " iterations (lower --steps)");
+        }
     };
     s.measure_difference(
         static_cast<double>(steps), "iteration", [&] { measure(kShort); }, [&] { measure(kShort + steps); });

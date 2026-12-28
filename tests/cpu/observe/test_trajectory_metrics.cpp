@@ -51,8 +51,11 @@ ATV::cpu::compute::TimeCorrelation ballistic_curve(const MSD& msd, double a, dou
 // two frames has MSD(1) = 1 Å² at lag times 0 and dt.
 TEST(MSD, AccumulatorMeasuresBallisticDisplacementForEveryOriginMode)
 {
-    const double a = 1.0, b = 2.0, dt = 0.5;
-    const int n_frames = 4, max_lag = n_frames - 1;
+    const double a = 1.0;
+    const double b = 2.0;
+    const double dt = 0.5;
+    const int n_frames = 4;
+    const int max_lag = n_frames - 1;
 
     for (const MsdOrigins origins : {MsdOrigins::First, MsdOrigins::All})
     {
@@ -102,11 +105,14 @@ TEST(VACF, AccumulatorComputesUnbiasedMeanSubtractedAutocorrelation)
     //   dof 2 stays zero                 -> contributes 0
     // so C(k) = (1 + 1 + 0)/3 · (-1)^k = (2/3)(-1)^k at every lag.
     {
-        const int n_frames = 8, max_lag = 4;
+        const int n_frames = 8;
+        const int max_lag = 4;
         auto acc = VACF{max_lag}.accumulator();
         for (int t = 0; t < n_frames; ++t)
+        {
             acc.push({(t % 2 == 0) ? 1.0 : -1.0, (t % 2 == 0) ? 2.0 : 0.0, 0.0},
                      /*dt=*/1.0);
+        }
         EXPECT_EQ(acc.n_frames(), n_frames);
         const auto curve = acc.finish();
         const std::vector<double> vacf = curve.values();
@@ -194,8 +200,11 @@ TEST(CorrelatorAccumulator, PushRejectsChangedWidthOrIntervalAndKeepsState)
 TEST(LinearFit, ComputeFitsLineOverRequestedWindow)
 {
     {
-        const double a = 1.0, b = 2.0, dt = 2.0;
-        const int n_frames = 11, max_lag = 10;
+        const double a = 1.0;
+        const double b = 2.0;
+        const double dt = 2.0;
+        const int n_frames = 11;
+        const int max_lag = 10;
         const double c = (a * a + b * b) / 2.0;
         const auto fit = LinearFit{0.2, 0.8}.compute(ballistic_curve(MSD{max_lag}, a, b, n_frames, dt));
         EXPECT_EQ(fit.fit_start, 2);

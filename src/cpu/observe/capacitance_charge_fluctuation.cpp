@@ -69,16 +69,24 @@ void CapacitanceChargeFluctuation::launch(const LaunchContext& ctx)
     }
 
     if (!f.meta.contains(kCapacitanceDiff.key))
+    {
         f.meta.insert(kCapacitanceDiff, last_c_diff_);
+    }
     else
+    {
         f.meta.get(kCapacitanceDiff) = last_c_diff_;
+    }
 
     if (delta_psi_V_ != 0.0)
     {
         if (!f.meta.contains(kCapacitanceIntegral.key))
+        {
             f.meta.insert(kCapacitanceIntegral, last_c_int_);
+        }
         else
+        {
             f.meta.get(kCapacitanceIntegral) = last_c_int_;
+        }
     }
 
     // Keep electrode charge meta in sync for thermo (first ≤3 electrodes).
@@ -86,9 +94,13 @@ void CapacitanceChargeFluctuation::launch(const LaunchContext& ctx)
     for (std::size_t e = 0; e < ne && e < 3; ++e)
         pack[e] = last_totals_[e];
     if (!f.meta.contains(kElectrodeCharge.key))
+    {
         f.meta.insert(kElectrodeCharge, pack);
+    }
     else
+    {
         f.meta.get(kElectrodeCharge) = pack;
+    }
 }
 
 } // namespace ATV::cpu

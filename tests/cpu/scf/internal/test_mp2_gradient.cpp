@@ -13,18 +13,32 @@ TEST(Mp2Gradient, Mp2PairDensityMatchesDirectSpinContraction)
         t.data()[k] = (k * k % 17 - 8) * 0.01;
     const auto gamma = internal::mp2_pair_density(t, Co, Cv);
     for (int p = 0; p < 5; ++p)
+    {
         for (int q = 0; q < 5; ++q)
+        {
             for (int r = 0; r < 5; ++r)
+            {
                 for (int s = 0; s < 5; ++s)
                 {
                     double expected = 0;
                     for (int i = 0; i < 2; ++i)
+                    {
                         for (int j = 0; j < 2; ++j)
+                        {
                             for (int a = 0; a < 3; ++a)
+                            {
                                 for (int b = 0; b < 3; ++b)
+                                {
                                     expected += (2 * t(i, j, a, b) - t(i, j, b, a)) *
                                                 (Co(p, i) * Cv(q, a) + Co(q, i) * Cv(p, a)) *
                                                 (Co(s, j) * Cv(r, b) + Co(r, j) * Cv(s, b));
+                                }
+                            }
+                        }
+                    }
                     EXPECT_NEAR(gamma(p, q, r, s), expected, 1e-14);
                 }
+            }
+        }
+    }
 }

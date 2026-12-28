@@ -69,9 +69,13 @@ TEST(RpmdContraction, ExpandAppliesScaledAdjointAndCombinesForcesOnce)
                 const double force = ring.frame(b).span(kAtom_fz)[512];
                 const double slow = force - (add ? 2. : 0.);
                 if (add)
+                {
                     combined[b] = force;
+                }
                 else
+                {
                     EXPECT_NEAR(combined[b], slow + 2., 1e-12);
+                }
                 expanded += slow * b * b;
             }
             EXPECT_NEAR(expanded, 8. * work / m, 1e-12);

@@ -42,7 +42,9 @@ void ProjectedGradient::build(const BuildContext& ctx)
     revision_ = f.box.revision();
     internal::distance_components(f, targets_, tol_, mobile_, x_, edges_, ends_, fixed_residual_);
     const int n = f.nlocal();
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     origin_.resize(n);
     force_.resize(n);
     step_.resize(n);
@@ -84,8 +86,8 @@ bool ProjectedGradient::solve(std::span<Edge> edges)
             for (int j = 0; j <= i; ++j)
             {
                 auto& b = edges[j];
-                const int sign =
-                    mobile_[a.i] * ((a.i == b.i) - (a.i == b.j)) + mobile_[a.j] * ((a.j == b.j) - (a.j == b.i));
+                const int sign = mobile_[a.i] * (static_cast<int>(a.i == b.i) - static_cast<int>(a.i == b.j)) +
+                                 mobile_[a.j] * (static_cast<int>(a.j == b.j) - static_cast<int>(a.j == b.i));
                 double v = sign * dot(a.r, b.r);
                 for (int k = 0; k < j; ++k)
                     v = std::fma(-L[i][k], L[j][k], v);
@@ -160,9 +162,13 @@ bool ProjectedGradient::project(const Box& box, bool tangent)
     if constexpr (sizeof(StorageReal) < sizeof(double))
     {
         if (!tangent)
+        {
             for (auto& v : x_)
+            {
                 for (int a = 0; a < 3; ++a)
                     v[a] = static_cast<StorageReal>(v[a]);
+            }
+        }
     }
     int start = 0;
     for (int end : ends_)
@@ -177,7 +183,8 @@ bool ProjectedGradient::project(const Box& box, bool tangent)
                 auto& r = e.r;
                 r = x_[e.i] - x_[e.j];
                 box.min_image(r[0], r[1], r[2]);
-                const double q = dot(r, r), d2 = e.target * e.target;
+                const double q = dot(r, r);
+                const double d2 = e.target * e.target;
                 e.diag = (mobile_[e.i] + mobile_[e.j]) * q;
                 if (!positive(e.diag))
                     throw std::domain_error("Singular distance constraint direction");
@@ -217,18 +224,24 @@ bool ProjectedGradient::project(const Box& box, bool tangent)
                 }
             }
             for (const auto& e : group)
+            {
                 for (int i : {e.i, e.j})
                 {
                     if (mobile_[i])
                         x_[i] = x_[i] - work_[i];
                     work_[i] = {0, 0, 0};
                 }
+            }
             if constexpr (sizeof(StorageReal) < sizeof(double))
             {
                 for (const auto& e : group)
+                {
                     for (int i : {e.i, e.j})
+                    {
                         for (int a = 0; a < 3; ++a)
                             x_[i][a] = static_cast<StorageReal>(x_[i][a]);
+                    }
+                }
             }
         }
     }
@@ -255,14 +268,20 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
     auto& f = ctx.frame;
     if (!ctx.stress_requested || !ctx.forces_requested)
         throw std::invalid_argument("Request forces and stress for ProjectedGradient");
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
-    const auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
-    const auto reaction = f.span(kDistanceReaction), gradient = f.span(kProjectedGradient);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
+    const auto fx = f.span(kAtom_fx);
+    const auto fy = f.span(kAtom_fy);
+    const auto fz = f.span(kAtom_fz);
+    const auto reaction = f.span(kDistanceReaction);
+    const auto gradient = f.span(kProjectedGradient);
     const double energy = f.meta.get(kEnergy);
     if (!std::isfinite(energy))
         throw std::runtime_error("Nonfinite constrained energy");
     const auto image = std::as_const(f).span(kAtom_image);
-    double sum_d2 = 0, max_d = 0;
+    double sum_d2 = 0;
+    double max_d = 0;
     int mobile = 0;
     for (int i = 0; i < f.nlocal(); ++i)
     {
@@ -276,8 +295,10 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
             {
                 const double shift = static_cast<double>(image(i, j)) - images_[i][j];
                 if (shift != 0)
+                {
                     for (int a = 0; a < 3; ++a)
                         delta[a] += f.box.cell()(a, j) * shift;
+                }
             }
             sum_d2 += delta.norm_squared();
             for (int a = 0; a < 3; ++a)
@@ -337,7 +358,7 @@ void ProjectedGradient::setup_output(const LaunchContext& ctx)
 
 void ProjectedGradient::search(const LaunchContext& ctx)
 {
-    if (!max_force_)
+    if (max_force_ == 0.0)
         return;
     auto& f = ctx.frame;
     auto& opt = ctx.runtime.opt;
@@ -346,7 +367,9 @@ void ProjectedGradient::search(const LaunchContext& ctx)
     const double base = f.meta.get(kEnergy);
     const auto stress = f.meta.get(kStress);
     auto place = [&](const std::vector<Vec3>& coords) {
-        const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+        const auto x = f.span(kAtom_x);
+        const auto y = f.span(kAtom_y);
+        const auto z = f.span(kAtom_z);
         const auto im = f.span(kAtom_image);
         for (int i = 0; i < f.nlocal(); ++i)
         {
@@ -359,7 +382,9 @@ void ProjectedGradient::search(const LaunchContext& ctx)
     };
     auto restore = [&] {
         place(origin_);
-        const auto fx = f.span(kAtom_fx), fy = f.span(kAtom_fy), fz = f.span(kAtom_fz);
+        const auto fx = f.span(kAtom_fx);
+        const auto fy = f.span(kAtom_fy);
+        const auto fz = f.span(kAtom_fz);
         for (int i = 0; i < f.nlocal(); ++i)
         {
             fx[i] = force_[i][0];
@@ -379,8 +404,10 @@ void ProjectedGradient::search(const LaunchContext& ctx)
     line.active = evaluation.active = true;
     const auto trial = [&](double alpha, bool) -> LsSample {
         for (int i = 0; i < f.nlocal(); ++i)
+        {
             for (int a = 0; a < 3; ++a)
                 x_[i][a] = std::fma(step_[i][a], alpha, origin_[i][a]);
+        }
         try
         {
             if (!project(f.box, false))

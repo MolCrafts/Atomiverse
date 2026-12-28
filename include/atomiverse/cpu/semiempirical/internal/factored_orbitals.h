@@ -36,8 +36,10 @@ class FactoredOrbitals
         if (overlap.shape() != lower_.shape())
             throw std::invalid_argument("FactoredOrbitals: overlap size mismatch");
         for (std::size_t i = 0; i < overlap.size(); ++i)
+        {
             if (!std::isfinite(overlap.data()[i]))
                 throw std::invalid_argument("FactoredOrbitals: nonfinite overlap");
+        }
         std::copy_n(overlap.data(), overlap.size(), lower_.data());
         int info = 0;
         dpotrf_("L", &n_, lower_.data(), &n_, &info);
@@ -67,9 +69,13 @@ class FactoredOrbitals
         if (h.shape() != lower_.shape() || energies.size() != static_cast<std::size_t>(n_))
             throw std::invalid_argument("FactoredOrbitals: eigensystem size mismatch");
         for (std::size_t i = 0; i < h.size(); ++i)
+        {
             if (!std::isfinite(h.data()[i]))
                 throw std::invalid_argument("FactoredOrbitals: nonfinite Hamiltonian");
-        const int type = 1, lw = static_cast<int>(work_.size()), liw = static_cast<int>(iwork_.size());
+        }
+        const int type = 1;
+        const int lw = static_cast<int>(work_.size());
+        const int liw = static_cast<int>(iwork_.size());
         int info = 0;
         // S = L L^T. Solve (L^-1 H L^-T) U = U eps.
         if (dense_)
@@ -83,16 +89,20 @@ class FactoredOrbitals
             constexpr double one = 1.;
             // Only the lower triangle of H is authoritative.
             for (int j = 0; j < n_; ++j)
+            {
                 for (int i = 0; i < j; ++i)
                     h(i, j) = h(j, i);
+            }
             for (int first = 0; first < n_; first += block)
             {
                 const int rows = std::min(block, n_ - first);
                 const int prev = previous_[first / block];
                 double* rhs = &h(first, 0);
                 if (prev)
+                {
                     linalg::internal::gemm('N', 'N', rows, n_, prev, -one, &lower_(first, first - prev), n_, rhs - prev,
                                            n_, one, rhs, n_);
+                }
                 dtrsm_("L", "L", "N", "N", &rows, &n_, &one, &lower_(first, first), &n_, rhs, &n_);
             }
             for (int first = 0; first < n_; first += block)
@@ -101,8 +111,10 @@ class FactoredOrbitals
                 const int prev = previous_[first / block];
                 double* rhs = &h(0, first);
                 if (prev)
+                {
                     linalg::internal::gemm('N', 'T', n_, cols, prev, -one, &h(0, first - prev), n_,
                                            &lower_(first, first - prev), n_, one, rhs, n_);
+                }
                 dtrsm_("R", "L", "T", "N", &n_, &cols, &one, &lower_(first, first), &n_, rhs, &n_);
             }
         }
@@ -126,8 +138,10 @@ class FactoredOrbitals
             if (info)
                 throw std::runtime_error("FactoredOrbitals: tridiagonal solve failed");
             for (double value : energies)
+            {
                 if (!std::isfinite(value))
                     throw std::runtime_error("FactoredOrbitals: nonfinite orbital energy");
+            }
             const int count = select(energies);
             if (count < 0 || count > n_)
                 throw std::invalid_argument("FactoredOrbitals: invalid orbital count");
@@ -140,8 +154,10 @@ class FactoredOrbitals
         if (info)
             throw std::runtime_error("FactoredOrbitals: diagonalization failed");
         for (double e : energies)
+        {
             if (!std::isfinite(e))
                 throw std::runtime_error("FactoredOrbitals: nonfinite orbital energy");
+        }
     }
 
     // Call once per diagonalization. Only columns [0,count) become C = L^-T U.
@@ -160,8 +176,10 @@ class FactoredOrbitals
             double* rhs = h.data() + first;
             dtrsm_("L", "L", "T", "N", &rows, &count, &one, &lower_(first, first), &n_, rhs, &n_);
             if (prev)
+            {
                 linalg::internal::gemm('T', 'N', prev, count, rows, -one, &lower_(first, first - prev), n_, rhs, n_,
                                        one, rhs - prev, n_);
+            }
             end = first;
         }
     }

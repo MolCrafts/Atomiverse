@@ -42,7 +42,8 @@ rust::Box<molrs::FrameRef> solid()
     set(*frame, "nodes", "ux", {7, 8});
     set(*frame, "nodes", "ux_load", {9, 10});
     set(*frame, "nodes", "vx", {11, 12});
-    const std::vector<std::int32_t> held{0, 1}, atom{6, 5};
+    const std::vector<std::int32_t> held{0, 1};
+    const std::vector<std::int32_t> atom{6, 5};
     molrs::frame_set_column_i32(*frame, "nodes", "ux_held", {held.data(), held.size()});
     const std::vector<std::uint64_t> element{0, 1};
     molrs::frame_set_column_u64(*frame, "elements", "nodes", {element.data(), element.size()});

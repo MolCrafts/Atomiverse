@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <vector>
 
 #include "atomiverse/core/units.h"
@@ -27,7 +28,7 @@ using cpu::scf::native::Shell;
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 /// One normalized single-primitive s AO per given center [Bohr].
 struct SyntheticSystem
@@ -78,7 +79,8 @@ struct PromotedOccupation
     {
         cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}};
         cpu::linalg::RealVector eps = {-1., 1.};
-        cpu::linalg::RealVector alpha = {0., 1.}, beta = {1., 0.};
+        cpu::linalg::RealVector alpha = {0., 1.};
+        cpu::linalg::RealVector beta = {1., 0.};
         sys.det = std::make_shared<SlaterDeterminant>(C, eps, alpha, 1, C, eps, beta, 1);
     }
 };

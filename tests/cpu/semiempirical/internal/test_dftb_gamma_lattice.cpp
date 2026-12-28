@@ -31,7 +31,9 @@ struct RotatedPair
 
     static GammaLattice make(const Mat3& h, const Vec3& p0, const Vec3& p1)
     {
-        const double x[] = {p0[0], p1[0]}, y[] = {p0[1], p1[1]}, z[] = {p0[2], p1[2]};
+        const double x[] = {p0[0], p1[0]};
+        const double y[] = {p0[1], p1[1]};
+        const double z[] = {p0[2], p1[2]};
         const double u[] = {20, 25};
         return GammaLattice(2, u, x, y, z, cpu::Box(h), true, 5, 1e-7);
     }
@@ -45,7 +47,8 @@ struct RotatedPair
     static Mat3 rot()
     {
         Mat3 r = Mat3::diagonal(1.0, 1.0, 1.0);
-        const double c = std::cos(0.37), s = std::sin(0.37);
+        const double c = std::cos(0.37);
+        const double s = std::sin(0.37);
         r(0, 0) = c;
         r(0, 1) = -s;
         r(1, 0) = s;
@@ -78,8 +81,10 @@ TEST(GammaLattice, PairIsIndependentOfEwaldSplitOnSkewCell)
     const GammaLattice short_split(n, u, x, y, z, box, true, 6.0, 1e-10);
     const GammaLattice long_split(n, u, x, y, z, box, true, 11.0, 1e-10);
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < n; ++b)
             EXPECT_NEAR(short_split.pair(a, b), long_split.pair(a, b), 1e-7) << "gamma(" << a << "," << b << ")";
+    }
 }
 
 TEST(GammaLattice, EnergyIsInvariantUnderCellRotation)
@@ -91,7 +96,12 @@ TEST(GammaLattice, EnergyIsInvariantUnderCellRotation)
 TEST(GammaLattice, AddGradientRotatesWithCell)
 {
     const RotatedPair p;
-    double fx[2]{}, fy[2]{}, fz[2]{}, gx[2]{}, gy[2]{}, gz[2]{};
+    double fx[2]{};
+    double fy[2]{};
+    double fz[2]{};
+    double gx[2]{};
+    double gy[2]{};
+    double gz[2]{};
     p.a.add_gradient(p.dq, fx, fy, fz, nullptr);
     p.b.add_gradient(p.dq, gx, gy, gz, nullptr);
     for (int i = 0; i < 2; ++i)

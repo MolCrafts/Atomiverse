@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/planewave/internal/pw_radial_derivatives.h"
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -8,7 +9,7 @@ namespace ATV::cpu::pw::internal
 {
 namespace
 {
-constexpr AccReal pi = AccReal(3.141592653589793238462643383279502884);
+constexpr AccReal pi = std::numbers::pi;
 void require_nonnegative_finite(AccReal value)
 {
     if (!(value >= 0) || !std::isfinite(value))
@@ -87,7 +88,7 @@ void require_volume(AccReal omega)
 LocalFourierJet local_zero(const NcPotentialData& data, AccReal omega)
 {
     std::vector<AccReal> value(data.cutoff_points());
-    const AccReal z = static_cast<AccReal>(data.z_val);
+    const auto z = static_cast<AccReal>(data.z_val);
     for (std::size_t ir = 0; ir < value.size(); ++ir)
     {
         const AccReal r = data.r[ir];
@@ -130,7 +131,8 @@ ProjectorRadialJet projector_radial_transform(const NcPotentialData& data, std::
     if (p.l < 0 || p.l > kMaxProjectorAngular || p.radial_points < 3 || p.radial_points > p.beta.size() ||
         p.beta.size() > data.r.size())
         throw std::invalid_argument("NC reciprocal jet: invalid radial prefix");
-    std::vector<AccReal> value(p.radial_points), derivative(NeedDerivative ? p.radial_points : 0);
+    std::vector<AccReal> value(p.radial_points);
+    std::vector<AccReal> derivative(NeedDerivative ? p.radial_points : 0);
     for (std::size_t ir = 0; ir < p.radial_points; ++ir)
     {
         const AccReal r = data.r[ir];
@@ -152,8 +154,9 @@ LocalFourierJet nc_vloc_short_range_jet(const NcPotentialData& data, AccReal g, 
     require_nonnegative_finite(g);
     require_local(data);
     const std::size_t points = data.cutoff_points(); // radial prefix
-    std::vector<AccReal> value(points), derivative(slope ? points : 0);
-    const AccReal z = static_cast<AccReal>(data.z_val);
+    std::vector<AccReal> value(points);
+    std::vector<AccReal> derivative(slope ? points : 0);
+    const auto z = static_cast<AccReal>(data.z_val);
     for (std::size_t ir = 0; ir < points; ++ir)
     {
         const AccReal r = data.r[ir];
@@ -200,8 +203,10 @@ AccReal nc_projector_reduced_value(const NcPotentialData& data, std::size_t proj
 ProjectorCartesianJet nc_projector_cartesian_jet(const NcPotentialData& data, std::size_t projector, const Vec3& q)
 {
     for (int k = 0; k < 3; ++k)
+    {
         if (!std::isfinite(q[k]))
             throw std::invalid_argument("NC reciprocal jet: nonfinite q");
+    }
     const AccReal norm = std::sqrt(q.norm_squared());
     const auto radial = nc_projector_radial_jet(data, projector, norm);
     return radial.cartesian(data.kb[projector].l, q);

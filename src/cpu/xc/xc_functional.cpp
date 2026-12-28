@@ -173,9 +173,15 @@ static void pw92_epsilon(double rs, const SpinPowers& spin, double& epsilon, dou
     // parameters used by PBE.
     constexpr double curvature = Original ? 1.709921 : kFppZero;
     const double zeta = spin.zeta;
-    double ecP, ecF, ac, decP_drs, decF_drs, dac_drs;
+    double ecP;
+    double ecF;
+    double ac;
+    double decP_drs;
+    double decF_drs;
+    double dac_drs;
     pw92_G<Original>(rs, kPW92_P, ecP, decP_drs, rounded_pw92);
-    double fz, dfz;
+    double fz;
+    double dfz;
     spin.interpolation(fz, dfz);
     // Zero spin-interpolation weights remove both polarized channels and
     // their first variations exactly; do not evaluate inactive logarithms.
@@ -215,7 +221,9 @@ static void pw92_correlation(double rho_a, double rho_b, double& fc, double& vc_
     double rho = rho_a + rho_b;
     double rs = std::pow(3.0 / (4.0 * units::pi * rho), 1.0 / 3.0);
     double zeta = (rho_a - rho_b) / rho;
-    double epsilon, dec_drs, dec_dz;
+    double epsilon;
+    double dec_drs;
+    double dec_dz;
     // Computing 1 - |zeta| by subtraction loses significant digits in
     // the minority cube root. Form both fractions from the same floored
     // densities for molecular LDA_C_PW.
@@ -274,7 +282,8 @@ void vwn_rpa_correlation(double rho_a, double rho_b, double& fc, double& vc_a, d
     // RPA paramagnetic / ferromagnetic Pade channels.
     double F_P = kVWN_RPA_P.energy(x);
     double F_F = kVWN_RPA_F.energy(x);
-    double fz, dfz;
+    double fz;
+    double dfz;
     SpinPowers(zeta).interpolation(fz, dfz);
     const double epsilon = F_P * (1.0 - fz) + F_F * fz; // eps_c = F_P(1-f) + F_F f
 
@@ -323,14 +332,17 @@ static void pbe_correlation(const DensityPowers& density, double sigma_aa, doubl
 {
     // The LDA formula uses the same spin floor as standalone PW92; its
     // epsilon stays local until the final physical-density multiplication.
-    const double rho_a = density.alpha, rho_b = density.beta;
+    const double rho_a = density.alpha;
+    const double rho_b = density.beta;
     const double lda_a = std::max(rho_a, kSpinDensMin);
     const double lda_b = std::max(rho_b, kSpinDensMin);
     const double lda_rho = lda_a + lda_b;
     const double lda_rs = std::cbrt(3.0 / (4.0 * units::pi * lda_rho));
     const double lda_zeta = (lda_a - lda_b) / lda_rho;
     const SpinPowers lda_spin(lda_zeta);
-    double ec_lda, dec_drs, dec_dz;
+    double ec_lda;
+    double dec_drs;
+    double dec_dz;
     pw92_epsilon(lda_rs, lda_spin, ec_lda, dec_drs, dec_dz, rounded_pw92);
     const double rs3_dec = (lda_rs / 3.0) * dec_drs;
     const double vc_lda_a = ec_lda - rs3_dec - (lda_zeta - 1.0) * dec_dz;
@@ -341,9 +353,12 @@ static void pbe_correlation(const DensityPowers& density, double sigma_aa, doubl
     zeta = std::max(-1.0 + 1e-14, std::min(1.0 - 1e-14, zeta));
 
     const SpinPowers spin = zeta == lda_spin.zeta ? lda_spin : SpinPowers(zeta);
-    const double za = spin.za, zb = spin.zb;
-    const double za13 = spin.a13, zb13 = spin.b13;
-    const double za23 = za13 * za13, zb23 = zb13 * zb13;
+    const double za = spin.za;
+    const double zb = spin.zb;
+    const double za13 = spin.a13;
+    const double zb13 = spin.b13;
+    const double za23 = za13 * za13;
+    const double zb23 = zb13 * zb13;
     const double phi = 0.5 * (za23 + zb23);
     double phi3 = phi * phi * phi;
 
@@ -445,7 +460,8 @@ static void pbe_correlation(const DensityPowers& density, double sigma_aa, doubl
     // Note: the zb^{-1/3} * zb = zb^{2/3} form is safe even as zb -> 0, but the
     // threshold is still applied.
 
-    double dphi_drho_a, dphi_drho_b;
+    double dphi_drho_a;
+    double dphi_drho_b;
     {
         double term_a_da = (za > kZetaThreshold) ? (1.0 / 3.0) * (1.0 / za13) * zb / rho : 0.0;
         double term_b_da = (zb > kZetaThreshold) ? -(1.0 / 3.0) * zb23 / rho : 0.0;
@@ -540,7 +556,8 @@ int restricted_pbe_batches(int n, const double* rho, const double* const grad[3]
         const B vx = ex * ((4.0 / 3.0) * fx - (8.0 / 3.0) * s2 * dfx);
 
         const B rs = rs_scale / root;
-        B ec, dec;
+        B ec;
+        B dec;
         pw92_G(rs, kPW92_P, ec, dec, rounded_pw92);
         const B scaled_dec = (-1.0 / 3.0) * rs * dec; // rho d(ec)/d(rho)
         const B dt = (units::pi / 16.0) / (kf * r * r);
@@ -724,13 +741,22 @@ void blyp_pure(double ra, double rb, double sigma_aa, double sigma_ab, double si
     double sab = std::min(std::max(sigma_ab, -s_ave), +s_ave);
 
     // Full B88 exchange (per-spin, per-volume energy + potentials).
-    double exb_a, vrho_b_a, vsig_b_aa;
-    double exb_b, vrho_b_b, vsig_b_bb;
+    double exb_a;
+    double vrho_b_a;
+    double vsig_b_aa;
+    double exb_b;
+    double vrho_b_b;
+    double vsig_b_bb;
     b88_exchange_spin(ra, sa, exb_a, vrho_b_a, vsig_b_aa);
     b88_exchange_spin(rb, sb, exb_b, vrho_b_b, vsig_b_bb);
 
     // Full LYP GGA correlation (per-volume f + potentials).
-    double fc_lyp, vc_lyp_a, vc_lyp_b, vsig_l_aa, vsig_l_ab, vsig_l_bb;
+    double fc_lyp;
+    double vc_lyp_a;
+    double vc_lyp_b;
+    double vsig_l_aa;
+    double vsig_l_ab;
+    double vsig_l_bb;
     lyp_correlation(ra, rb, sa, sab, sb, fc_lyp, vc_lyp_a, vc_lyp_b, vsig_l_aa, vsig_l_ab, vsig_l_bb);
 
     out.energy_density = exb_a + exb_b + fc_lyp;
@@ -747,25 +773,38 @@ void blyp_pure(double ra, double rb, double sigma_aa, double sigma_ab, double si
 void b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab, double sigma_bb, XCOutput& out)
 {
     // 0.08 * Slater exchange (per-volume f + potentials).
-    double ex_s, vx_s_a, vx_s_b;
+    double ex_s;
+    double vx_s_a;
+    double vx_s_b;
     slater_exchange(ra, rb, ex_s, vx_s_a, vx_s_b);
 
     // 0.72 * B88 exchange (per-spin, per-volume energy + potentials).
     double sa = std::max(sigma_aa, 0.0);
     double sb = std::max(sigma_bb, 0.0);
-    double exb_a, vrho_b_a, vsig_b_aa;
-    double exb_b, vrho_b_b, vsig_b_bb;
+    double exb_a;
+    double vrho_b_a;
+    double vsig_b_aa;
+    double exb_b;
+    double vrho_b_b;
+    double vsig_b_bb;
     b88_exchange_spin(ra, sa, exb_a, vrho_b_a, vsig_b_aa);
     b88_exchange_spin(rb, sb, exb_b, vrho_b_b, vsig_b_bb);
 
     // 0.19 * VWN-RPA LDA correlation (per-volume f + potentials).
-    double fc_vwn, vc_vwn_a, vc_vwn_b;
+    double fc_vwn;
+    double vc_vwn_a;
+    double vc_vwn_b;
     vwn_rpa_correlation(ra, rb, fc_vwn, vc_vwn_a, vc_vwn_b);
 
     // 0.81 * LYP GGA correlation (per-volume f + potentials).
     double s_ave = 0.5 * (sa + sb);
     double sab = std::min(std::max(sigma_ab, -s_ave), +s_ave);
-    double fc_lyp, vc_lyp_a, vc_lyp_b, vsig_l_aa, vsig_l_ab, vsig_l_bb;
+    double fc_lyp;
+    double vc_lyp_a;
+    double vc_lyp_b;
+    double vsig_l_aa;
+    double vsig_l_ab;
+    double vsig_l_bb;
     lyp_correlation(ra, rb, sa, sab, sb, fc_lyp, vc_lyp_a, vc_lyp_b, vsig_l_aa, vsig_l_ab, vsig_l_bb);
 
     out.energy_density =
@@ -789,15 +828,31 @@ void cam_b3lyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab,
     const double sb = std::max(sigma_bb, 0.0);
     const double s_ave = 0.5 * (sa + sb);
     const double sab = std::clamp(sigma_ab, -s_ave, s_ave);
-    double ex_a, vx_a, vs_a, ex_b, vx_b, vs_b;
-    double sr_a, vr_a, vss_a, sr_b, vr_b, vss_b;
+    double ex_a;
+    double vx_a;
+    double vs_a;
+    double ex_b;
+    double vx_b;
+    double vs_b;
+    double sr_a;
+    double vr_a;
+    double vss_a;
+    double sr_b;
+    double vr_b;
+    double vss_b;
     b88_exchange_spin(ra, sa, ex_a, vx_a, vs_a);
     b88_exchange_spin(rb, sb, ex_b, vx_b, vs_b);
     attenuate_b88_spin(ra, cam.mu, ex_a, vx_a, vs_a, sr_a, vr_a, vss_a);
     attenuate_b88_spin(rb, cam.mu, ex_b, vx_b, vs_b, sr_b, vr_b, vss_b);
-    double vwn_a, vwn_b;
+    double vwn_a;
+    double vwn_b;
     const double vwn = (ra + rb) * VwnSpin::correlation<false>(ra, rb, vwn_a, vwn_b);
-    double lyp, lyp_a, lyp_b, lyp_aa, lyp_ab, lyp_bb;
+    double lyp;
+    double lyp_a;
+    double lyp_b;
+    double lyp_aa;
+    double lyp_ab;
+    double lyp_bb;
     lyp_correlation(ra, rb, sa, sab, sb, lyp, lyp_a, lyp_b, lyp_aa, lyp_ab, lyp_bb);
     const double exchange = full * (ex_a + ex_b) + cam.beta * (sr_a + sr_b);
     out.energy_density = b88_energy_density(ra, rb, exchange) + 0.19 * vwn + 0.81 * lyp;
@@ -818,12 +873,21 @@ void b2plyp_semilocal(double ra, double rb, double sigma_aa, double sigma_ab, do
     double s_ave = 0.5 * (sa + sb);
     double sab = std::min(std::max(sigma_ab, -s_ave), +s_ave);
 
-    double exb_a, vrho_b_a, vsig_b_aa;
-    double exb_b, vrho_b_b, vsig_b_bb;
+    double exb_a;
+    double vrho_b_a;
+    double vsig_b_aa;
+    double exb_b;
+    double vrho_b_b;
+    double vsig_b_bb;
     b88_exchange_spin(ra, sa, exb_a, vrho_b_a, vsig_b_aa);
     b88_exchange_spin(rb, sb, exb_b, vrho_b_b, vsig_b_bb);
 
-    double fc_lyp, vc_lyp_a, vc_lyp_b, vsig_l_aa, vsig_l_ab, vsig_l_bb;
+    double fc_lyp;
+    double vc_lyp_a;
+    double vc_lyp_b;
+    double vsig_l_aa;
+    double vsig_l_ab;
+    double vsig_l_bb;
     lyp_correlation(ra, rb, sa, sab, sb, fc_lyp, vc_lyp_a, vc_lyp_b, vsig_l_aa, vsig_l_ab, vsig_l_bb);
 
     out.energy_density = kB2PLYP_cB88 * (exb_a + exb_b) + kB2PLYP_cLYP * fc_lyp;
@@ -843,8 +907,12 @@ void optb88_vdw_semilocal(double ra, double rb, double sigma_aa, double sigma_bb
 {
     constexpr double beta = Molecular ? 0.00336865923905927 : 0.003368671161034469;
     constexpr double gamma = Molecular ? 6.98131700797731 : 6.981317007977318;
-    double exb_a, vrho_x_a, vsig_x_aa;
-    double exb_b, vrho_x_b, vsig_x_bb;
+    double exb_a;
+    double vrho_x_a;
+    double vsig_x_aa;
+    double exb_b;
+    double vrho_x_b;
+    double vsig_x_bb;
     b88_exchange_spin(ra, std::max(sigma_aa, 0.0), exb_a, vrho_x_a, vsig_x_aa, beta, gamma);
     if (ra == rb && sigma_aa == sigma_bb)
     {
@@ -857,7 +925,9 @@ void optb88_vdw_semilocal(double ra, double rb, double sigma_aa, double sigma_bb
         b88_exchange_spin(rb, std::max(sigma_bb, 0.0), exb_b, vrho_x_b, vsig_x_bb, beta, gamma);
     }
 
-    double fc, vc_a, vc_b;
+    double fc;
+    double vc_a;
+    double vc_b;
     pw92_correlation<Molecular>(ra, rb, fc, vc_a, vc_b);
 
     out.energy_density = exb_a + exb_b + fc;
@@ -880,13 +950,22 @@ void pbe0_semilocal(double ra, double rb, double sigma_aa, double sigma_ab, doub
 
     const DensityPowers density(ra, rb);
     // PBE exchange (per-spin, per-volume).
-    double ex_pbe_a, vrho_x_a, vsig_x_aa;
-    double ex_pbe_b, vrho_x_b, vsig_x_bb;
+    double ex_pbe_a;
+    double vrho_x_a;
+    double vsig_x_aa;
+    double ex_pbe_b;
+    double vrho_x_b;
+    double vsig_x_bb;
     gga_exchange_spin(ra, density.alpha13, sa, ex_pbe_a, vrho_x_a, vsig_x_aa, ATV::electronic::kPbeParameters);
     gga_exchange_spin(rb, density.beta13, sb, ex_pbe_b, vrho_x_b, vsig_x_bb, ATV::electronic::kPbeParameters);
 
     // PBE correlation: PW92 LDA base + gradient correction.
-    double fc_pbe, vc_pbe_a, vc_pbe_b, vsig_c_aa, vsig_c_ab, vsig_c_bb;
+    double fc_pbe;
+    double vc_pbe_a;
+    double vc_pbe_b;
+    double vsig_c_aa;
+    double vsig_c_ab;
+    double vsig_c_bb;
     pbe_correlation(density, sa, sab, sb, fc_pbe, vc_pbe_a, vc_pbe_b, vsig_c_aa, vsig_c_ab, vsig_c_bb);
 
     // 0.75 * PBE-X + 1.00 * PBE-C.
@@ -936,10 +1015,13 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double s
 
     if (type == XCType::LSDA)
     {
-        double ex, vx_a, vx_b;
+        double ex;
+        double vx_a;
+        double vx_b;
         slater_exchange(ra, rb, ex, vx_a, vx_b);
 
-        double vc_a, vc_b;
+        double vc_a;
+        double vc_b;
         const double fc = (ra + rb) * VwnSpin::correlation<true>(ra, rb, vc_a, vc_b);
 
         out.energy_density = ex + fc;
@@ -979,8 +1061,12 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double s
         sab = std::min(sab, +s_ave);
 
         const DensityPowers density(ra_pbe, rb_pbe);
-        double ex_pbe_a, vrho_x_a, vsig_x_aa;
-        double ex_pbe_b, vrho_x_b, vsig_x_bb;
+        double ex_pbe_a;
+        double vrho_x_a;
+        double vsig_x_aa;
+        double ex_pbe_b;
+        double vrho_x_b;
+        double vsig_x_bb;
         gga_exchange_spin<periodic>(ra_pbe, density.alpha13, sa, ex_pbe_a, vrho_x_a, vsig_x_aa, params);
         if (rb_pbe == ra_pbe && sb == sa)
         {
@@ -995,8 +1081,12 @@ static XCOutput evaluate_point(XCType type, double rho_a, double rho_b, double s
             gga_exchange_spin<periodic>(rb_pbe, density.beta13, sb, ex_pbe_b, vrho_x_b, vsig_x_bb, params);
         }
 
-        double fc_pbe, vc_pbe_a, vc_pbe_b;
-        double vsig_c_aa, vsig_c_ab, vsig_c_bb;
+        double fc_pbe;
+        double vc_pbe_a;
+        double vc_pbe_b;
+        double vsig_c_aa;
+        double vsig_c_ab;
+        double vsig_c_bb;
         pbe_correlation(density, sa, sab, sb, fc_pbe, vc_pbe_a, vc_pbe_b, vsig_c_aa, vsig_c_ab, vsig_c_bb, params.beta,
                         rounded_pw92);
 
@@ -1107,11 +1197,13 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electron
         for (std::size_t i = 0; i < in.rho_alpha.size(); ++i)
         {
             const double rho = in.rho_alpha[i] + in.rho_beta[i];
-            double energy = 0, potential = 0;
+            double energy = 0;
+            double potential = 0;
             if (rho >= kSpinDensMin)
             {
                 const double rs = std::cbrt(3 / (4 * units::pi * rho));
-                double ec, radial;
+                double ec;
+                double radial;
                 pw92_G<true>(rs, kPW92_P, ec, radial);
                 energy = rho * ec;
                 potential = ec - rs * radial / 3;
@@ -1132,7 +1224,8 @@ void BuiltinXc::evaluate_batch(const ATV::electronic::XcBatch& in, ATV::electron
         for (std::size_t i = 0; i < in.rho_alpha.size(); ++i)
         {
             const double rho = in.rho_alpha[i] + in.rho_beta[i];
-            double energy = 0, potential = 0;
+            double energy = 0;
+            double potential = 0;
             if (rho >= kSpinDensMin)
             {
                 const double root = std::cbrt(rho);

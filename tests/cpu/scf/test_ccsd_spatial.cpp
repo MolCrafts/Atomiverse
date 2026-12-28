@@ -29,10 +29,16 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles)
     const RealMatrix m = {{2, 1, 3, 0, 4}, {1, 3, 0, 2, 1}, {3, 0, 1, 2, 0}, {0, 2, 2, 4, 3}, {4, 1, 0, 3, 5}};
     ints.ERI.resize({5, 5, 5, 5});
     for (int p = 0; p < 5; ++p)
+    {
         for (int q = 0; q < 5; ++q)
+        {
             for (int r = 0; r < 5; ++r)
+            {
                 for (int s = 0; s < 5; ++s)
                     ints.ERI(p, q, r, s) = m(p, q) * m(r, s);
+            }
+        }
+    }
     SlaterDeterminant det(xt::eye<double>(5), {-2, -1, 1, 2, 3}, {1, 1, 0, 0, 0}, 2);
     CcsdSpatialCycle cycle(ints.view(), det, 0., false, true);
     cycle.t1 = {{0.25, 0., -0.5}, {0., 0.5, 0.25}};
@@ -40,10 +46,16 @@ TEST(CcsdSpatialCycle, UpdateContractsCC2SinglesAndDoubles)
     const RealMatrix x = {{3.0625, -1.25, 1.75}, {0.5, 2.625, 3.6875}};
     cycle.update();
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
+        {
             for (int a = 0; a < 3; ++a)
+            {
                 for (int b = 0; b < 3; ++b)
                     EXPECT_DOUBLE_EQ(cycle.t2new(i, j, a, b), x(i, a) * x(j, b) / cycle.eijab(i, j, a, b));
+            }
+        }
+    }
     // Only tau_0000 survives. The two Fock terms contribute -18,
     // Fov adds 9, OVVO and OOVV give 18 - 2, OVVV and OVOO give 3 - 6.
     cycle.t2.fill(0.);

@@ -23,8 +23,10 @@ TEST(KrhfFermi, KrhfFermiFillsRetainedBandsAcrossMesh)
     ASSERT_EQ(result.occupations[0].size(), 1u);
     ASSERT_EQ(result.occupations[1].size(), 2u);
     for (const auto& block : result.occupations)
+    {
         for (double occ : block)
             EXPECT_NEAR(occ, 2. / 3, 1e-14);
+    }
     EXPECT_NEAR(result.electrons, 1, 1e-14);
 
     krhf_fermi({{-1, 1}}, 1, 0.001, spectrum, result);

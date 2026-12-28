@@ -36,6 +36,7 @@ void resolve_class2(const LaunchContext& ctx, md::BondedTupleCache& cache, const
         cache.rows = 0;
         const md::ResolveView view(ctx);
         for (int owner = 0; owner < view.n_local(); ++owner)
+        {
             for (int m = 0; m < counts[owner]; ++m)
             {
                 const auto atoms = endpoints(view, owner, m);
@@ -55,6 +56,7 @@ void resolve_class2(const LaunchContext& ctx, md::BondedTupleCache& cache, const
                 cache.rows = std::max(cache.rows, *std::ranges::max_element(atoms) + 1);
                 cache.flat.push_back(static_cast<int>(row - rows.begin()));
             }
+        }
     }
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))
@@ -63,8 +65,10 @@ void resolve_class2(const LaunchContext& ctx, md::BondedTupleCache& cache, const
     if (error[0] || error[1] != valid)
         cache.clear(); // A failed rebuild must invalidate the previous Frame identity.
     if (error[0])
+    {
         throw std::runtime_error("class2 bonded endpoint missing: check atom "
                                  "tags and communication halo");
+    }
     if (error[1] != valid)
         throw std::invalid_argument("class2: supply coefficients for topology type " + std::to_string(error[1]));
     if (stale)

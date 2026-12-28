@@ -93,8 +93,10 @@ TEST(SapGuess, ConstructorSetsFockToKineticPlusPotential)
 
     // F = T + V exactly.
     for (int i = 0; i < ints.n_basis; ++i)
+    {
         for (int j = 0; j < ints.n_basis; ++j)
             EXPECT_DOUBLE_EQ(sg.F(i, j), ints.T(i, j) + sg.V(i, j));
+    }
 }
 
 TEST(SapGuess, ConstructorMatchesHandQuadratureForHydrogenAtom)
@@ -118,6 +120,7 @@ TEST(SapGuess, ConstructorMatchesHandQuadratureForHydrogenAtom)
     const double two_pi = 2.0 * M_PI;
     double v_ref = 0.0;
     for (int p = 0; p < sh.n_prim; ++p)
+    {
         for (int q = 0; q < sh.n_prim; ++q)
         {
             const double gamma = sh.alpha[p] + sh.alpha[q];
@@ -127,6 +130,7 @@ TEST(SapGuess, ConstructorMatchesHandQuadratureForHydrogenAtom)
                 term -= pot.coeff[k] * (two_pi / gamma) * std::sqrt(pot.alpha[k] / (pot.alpha[k] + gamma));
             v_ref += dd * term;
         }
+    }
     EXPECT_NEAR(sg.V(0, 0), v_ref, 1e-6);
 }
 

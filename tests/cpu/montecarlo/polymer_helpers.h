@@ -28,14 +28,18 @@ void check_closure(bool singular, bool complete = false)
     std::iota(path.begin(), path.end(), 11);
     for (double s : {0.125, -0.125})
     {
-        const Vec3 x = Vec3::unit_x(), y = Vec3::unit_y(), z = Vec3::unit_z();
+        const Vec3 x = Vec3::unit_x();
+        const Vec3 y = Vec3::unit_y();
+        const Vec3 z = Vec3::unit_z();
         std::vector<Vec3> bonds = parallel ? std::vector<Vec3>{x, {0, 1, s}, x, y + z, z, x}
                                            : std::vector<Vec3>{x, {0, 1, s}, {1, 0, -s}, y, z, x, y};
         if (singular)
+        {
             for (std::size_t i = 0; i < bonds.size(); ++i)
                 bonds[i] = i % 2 ? y : x;
+        }
         std::vector<Vec3> points{{4, 4, 4}};
-        for (auto b : bonds)
+        for (const auto& b : bonds)
             points.push_back(points.back() + b);
         atv_test::montecarlo::MoverHarness h(points.size());
         initialize_polymer(h.frame, points);
@@ -96,8 +100,10 @@ void check_closure(bool singular, bool complete = false)
             auto b = polymer_point(h.frame, i) - polymer_point(h.frame, i - 1);
             EXPECT_NEAR(b.norm(), bonds[i - 1].norm(), tol);
             if (i > 1)
+            {
                 EXPECT_NEAR(previous.normalized().dot(b.normalized()),
                             bonds[i - 2].normalized().dot(bonds[i - 1].normalized()), tol);
+            }
             previous = b;
         }
     }

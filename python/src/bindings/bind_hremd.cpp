@@ -29,11 +29,15 @@ struct HRemdHandle
     {
         if (!(center >= 0 && std::isfinite(center) && dt > 0 && std::isfinite(dt) && tau > 0 && std::isfinite(tau) &&
               std::isfinite(temperature)))
+        {
             throw std::invalid_argument("HRemd: require finite nonnegative center and finite positive "
                                         "temperature, dt and thermostat_tau");
+        }
         for (double k : driver.lambdas)
+        {
             if (!(k > 0 && std::isfinite(k)))
                 throw std::invalid_argument("HRemd: require finite positive stiffnesses");
+        }
         driver.units = units::from_style(python::resolve_units(style));
         driver.thermostat_tau = tau;
         driver.set_program_builder(
@@ -64,8 +68,10 @@ struct HRemdHandle
             (!owner.is(frame) || (units::has_frame_units(work) && units::frame_profile(work) != source) ||
              units::reduced_reference(work) != units::reduced_reference(incoming) ||
              written.changes(incoming, cpu::FrameInputSnapshot::state_input) != InputChange::None))
+        {
             throw std::invalid_argument("HRemd: continue on the same unchanged "
                                         "Frame or start a new HRemd");
+        }
         // Checkpoint exactly the values exported in the caller's units.
         // Mass is immutable at the molpy boundary, so keep its original bits.
         if (source != style)
@@ -83,12 +89,12 @@ struct HRemdHandle
         }
         cpu::to_molpy(work, *ref, false);
         written.capture(work, cpu::FrameInputSnapshot::state_input);
-        owner = frame;
+        owner = std::move(frame);
     }
 };
 } // namespace
 
-void bind_hremd(nb::module_& m)
+static void bind_hremd(nb::module_& m)
 {
     nb::class_<HRemdHandle>(m, "HRemd",
                             "Fixed-temperature exchange of harmonic distance springs between two "

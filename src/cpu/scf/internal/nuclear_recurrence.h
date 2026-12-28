@@ -27,8 +27,10 @@ struct Recurrence
             for (int i = 1; i < order; ++i)
                 v[i + 1][0] = i * variance * v[i - 1][0] + (p[x] - a[x]) * v[i][0];
             for (int j = 1; j <= lj; ++j)
+            {
                 for (int i = 0; i <= order - j; ++i)
                     v[i][j] = v[i + 1][j - 1] + (a[x] - b[x]) * v[i][j - 1];
+            }
         }
     }
 };
@@ -70,7 +72,8 @@ inline void integrate(int lj, int order, double z, const double* p, const double
     double x = 0;
     for (int t = 0; t < 3; ++t)
         x += (c[t] - p[t]) * (c[t] - p[t]);
-    double u[kMaxLOrbital + 2], w[kMaxLOrbital + 2];
+    double u[kMaxLOrbital + 2];
+    double w[kMaxLOrbital + 2];
     native::rys_roots(nr, z * x, u, w);
     Recurrence g; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     for (int r = 0; r < nr; ++r)

@@ -43,6 +43,7 @@ namespace
 std::vector<std::string_view> keys_of(const cpu::comm::PackPlan& plan)
 {
     std::vector<std::string_view> out;
+    out.reserve(plan.fields.size());
     for (const cpu::ColumnRef& f : plan.fields)
         out.push_back(f.key);
     return out;
@@ -596,7 +597,7 @@ TEST(PackPlan, AccumulateRecoversPackedGhostForces)
     for (int i = 0; i < 3; ++i)
     {
         SCOPED_TRACE("owner " + std::to_string(i));
-        const AccReal src = static_cast<AccReal>(i + 4); // ghost row i+3
+        const auto src = static_cast<AccReal>(i + 4); // ghost row i+3
         EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[i], src);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[i], 10.0 * src);
         EXPECT_DOUBLE_EQ(f.span(kAtom_fz)[i], 100.0 * src);

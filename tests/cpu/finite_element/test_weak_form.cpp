@@ -43,9 +43,13 @@ TEST(Elasticity, AddMatchesWorkOfUniformStrain)
     // u = A x and v = B x: vᵀ K u = V (λ tr A tr B + 2 μ sym A : sym B).
     const Tensor a{{{1, 2, -1}, {0, 3, 4}, {5, -2, 2}}};
     const Tensor b{{{-2, 1, 0}, {3, 1, -1}, {2, 2, 4}}};
-    const double e = 10, nu = 0.25;
-    const double lambda = 4, mu = 4; // E ν / ((1+ν)(1−2ν)) and E / (2 (1+ν))
-    double trace_a = 0, trace_b = 0, contraction = 0;
+    const double e = 10;
+    const double nu = 0.25;
+    const double lambda = 4;
+    const double mu = 4; // E ν / ((1+ν)(1−2ν)) and E / (2 (1+ν))
+    double trace_a = 0;
+    double trace_b = 0;
+    double contraction = 0;
     for (int i = 0; i < 3; ++i)
     {
         trace_a += a[i][i];
@@ -66,8 +70,10 @@ TEST(Elasticity, AddMatchesWorkOfUniformStrain)
     };
     double work = 0;
     for (int r = 0; r < 12; ++r)
+    {
         for (int c = 0; c < 12; ++c)
             work += displacement(b, r) * matrix[r * 12 + c] * displacement(a, c);
+    }
     EXPECT_NEAR(work, kVolume * (lambda * trace_a * trace_b + 2 * mu * contraction), 1e-12);
 }
 
@@ -83,7 +89,9 @@ TEST(AxialBar, AddMatchesWorkOfUniformStretch)
     const std::array<Vec3, 2> gradient{Vec3(-0.5, 3, 0), Vec3(0.5, -3, 0)};
     std::vector<double> matrix(2 * 2);
     AxialBar(5).add(gradient, 2.0, matrix);
-    const double a = 3, b = 7, end = 2;
+    const double a = 3;
+    const double b = 7;
+    const double end = 2;
     EXPECT_NEAR(b * end * matrix[3] * a * end, 2 * 5 * a * b, 1e-12);
     EXPECT_EQ(matrix[1], -matrix[3]);
 }
@@ -97,14 +105,17 @@ TEST(Conduction, ConstructorRejectsNonPositiveConductivity)
 TEST(Conduction, AddMatchesUniformGradients)
 {
     // T = g · x and S = h · x: Sᵀ K T = V k g · h.
-    const Vec3 g(1, -2, 3), h(4, 1, 5);
+    const Vec3 g(1, -2, 3);
+    const Vec3 h(4, 1, 5);
     std::vector<double> matrix(4 * 4);
     Conduction(2.5).add(gradients(), kVolume, matrix);
     const LinearTetrahedron element;
     const auto nodes = element.nodes();
     double sum = 0;
     for (int r = 0; r < 4; ++r)
+    {
         for (int c = 0; c < 4; ++c)
             sum += h.dot(nodes[r]) * matrix[r * 4 + c] * g.dot(nodes[c]);
+    }
     EXPECT_NEAR(sum, kVolume * 2.5 * g.dot(h), 1e-13);
 }

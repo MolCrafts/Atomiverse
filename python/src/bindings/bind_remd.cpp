@@ -48,26 +48,36 @@ struct RemdHandle
         {
             const auto& rows = work.meta.get(cpu::kTagIndex);
             const auto partners = work.span(kAtom_bond_atom);
-            const auto x = work.span(kAtom_x), y = work.span(kAtom_y), z = work.span(kAtom_z);
+            const auto x = work.span(kAtom_x);
+            const auto y = work.span(kAtom_y);
+            const auto z = work.span(kAtom_z);
             const auto count = work.span(kAtom_num_bond);
             const auto types = work.span(kAtom_bond_type);
             for (int i = 0; i < work.nlocal(); ++i)
+            {
                 for (int j = 0; j < count[i]; ++j)
                 {
                     const auto t = static_cast<std::size_t>(types(i, j));
                     if (t >= spring->K.size() || t >= spring->r0.size() || !std::isfinite(spring->K[t]) ||
                         spring->K[t] <= 0 || !std::isfinite(spring->r0[t]) || spring->r0[t] <= 0)
+                    {
                         throw std::invalid_argument("Remd: provide finite positive K and r0 for every "
                                                     "bond type_id");
+                    }
                     const int other = rows.at(partners(i, j));
-                    double dx = x[i] - x[other], dy = y[i] - y[other], dz = z[i] - z[other];
+                    double dx = x[i] - x[other];
+                    double dy = y[i] - y[other];
+                    double dz = z[i] - z[other];
                     work.box.min_image(dx, dy, dz);
                     const double r2 = dx * dx + dy * dy + dz * dz;
                     if (!std::isfinite(r2) || r2 == 0)
+                    {
                         throw std::invalid_argument("Remd: separate bonded atoms by a finite nonzero "
                                                     "minimum-image distance");
+                    }
                     found = true;
                 }
+            }
         }
         if (!found)
             throw std::invalid_argument("Remd: supply a nonempty Frame bonds block");
@@ -94,7 +104,7 @@ struct RemdHandle
 };
 } // namespace
 
-void bind_remd(nb::module_& m)
+static void bind_remd(nb::module_& m)
 {
     nb::class_<RemdHandle>(m, "Remd",
                            "Temperature replica exchange with independent "

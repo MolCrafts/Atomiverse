@@ -60,20 +60,24 @@ InterpreterLocator::InterpreterLocator(const char* atv_python_override, const ch
     if (executable_.empty())
         executable_ = search_path(path, "python");
     if (executable_.empty())
+    {
         throw std::runtime_error("no Python interpreter found (search order: "
                                  "ATV_PYTHON override, then python3 on PATH, then python on "
                                  "PATH). Activate the environment the wheel was installed "
                                  "into, or set ATV_PYTHON to its interpreter.");
+    }
 }
 
 void InterpreterLocator::check_abi(const std::string& probed_major_minor, const std::string& built_major_minor)
 {
     if (probed_major_minor != built_major_minor)
+    {
         throw std::runtime_error("interpreter Python " + probed_major_minor + " does not match the libpython " +
                                  built_major_minor +
                                  " this launcher was built against (same minor version "
                                  "required). Point ATV_PYTHON at a Python " +
                                  built_major_minor + " interpreter.");
+    }
 }
 
 } // namespace ATV::app

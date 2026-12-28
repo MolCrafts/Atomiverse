@@ -179,7 +179,7 @@ struct InputForce : cpu::Potential
     void launch(const cpu::LaunchContext& ctx) override
     {
         EXPECT_EQ(ctx.runtime.exec.runtime, runtime);
-        initial_calls += ctx.runtime.exec.initializing_forces;
+        initial_calls += static_cast<int>(ctx.runtime.exec.initializing_forces);
         for (int i = 0; i < ctx.frame.nlocal(); ++i)
             ctx.frame.span(kAtom_fx)[i] = -ctx.frame.span(kAtom_x)[i];
     }
@@ -607,7 +607,8 @@ TEST(Runtime, BuildPlanChecksWeightedEndpointOwnership)
 
 TEST(Runtime, BuildPlanReleasesEarlierObjectsOnFailure)
 {
-    RuntimeLifecycleProbe first, failing;
+    RuntimeLifecycleProbe first;
+    RuntimeLifecycleProbe failing;
     failing.fail_build = true;
     PlanBuilder<cpu::Component> builder;
     builder.add({0, 0, &first});
@@ -703,9 +704,12 @@ TEST(Runtime, DestroyComponentsSkipsBorrowedComponentDestroyedFirst)
 
 TEST(Runtime, LoadRefoldsGhostContractOfLivePlan)
 {
-    LiveProbe first, added;
+    LiveProbe first;
+    LiveProbe added;
     added.charges = true;
-    PlanBuilder<cpu::Component> original, addition, combined;
+    PlanBuilder<cpu::Component> original;
+    PlanBuilder<cpu::Component> addition;
+    PlanBuilder<cpu::Component> combined;
     original.add({0, 0, &first});
     addition.add({0, 0, &added});
     combined.add({0, 0, &first});
@@ -734,9 +738,12 @@ TEST(Runtime, LoadRefoldsGhostContractOfLivePlan)
 
 TEST(Runtime, StepRejectsPlanWhoseLoadRefreshFailed)
 {
-    LiveProbe first, added;
+    LiveProbe first;
+    LiveProbe added;
     added.missing = true;
-    PlanBuilder<cpu::Component> original, addition, combined;
+    PlanBuilder<cpu::Component> original;
+    PlanBuilder<cpu::Component> addition;
+    PlanBuilder<cpu::Component> combined;
     original.add({0, 0, &first});
     addition.add({0, 0, &added});
     combined.add({0, 0, &first});
@@ -764,10 +771,12 @@ TEST(Runtime, ScopedPlanIsolatesSiblingContracts)
 {
     using P = sampling::Phase;
     cpu::Frame frame(1);
-    LiveProbe valid, invalid;
+    LiveProbe valid;
+    LiveProbe invalid;
     valid.charges = true;
     invalid.missing = true;
-    cpu::Evaluate first, second;
+    cpu::Evaluate first;
+    cpu::Evaluate second;
     first.set_evaluator_ref(valid);
     second.set_evaluator_ref(invalid);
     LiveLoop parent;
@@ -1000,7 +1009,8 @@ TEST(Runtime, BuildComponentsExchangesAndBuildsNeighborsUnderMpi)
 TEST(Runtime, BuildComponentsRejectsTwoNeighborProviders)
 {
     auto frame = one_atom();
-    SpyNeighbor first, second;
+    SpyNeighbor first;
+    SpyNeighbor second;
     Hook hook;
     auto plan = md_plan(first, hook);
     add_op(plan, md::Phase::neighbor, second);
@@ -1036,7 +1046,9 @@ TEST(Runtime, BuildComponentsValidatesInteractionCutoffNotEnumerationReach)
             EXPECT_NEAR(comm.ghost_cutoff, 5.3, 1e-14);
         }
         else
+        {
             EXPECT_THROW(runtime.build_components(), std::runtime_error);
+        }
         runtime.destroy_components();
     }
 }
@@ -1150,7 +1162,11 @@ TEST(Runtime, PrepareRunSeedsForcesOnceWithoutOtherPhases)
         auto frame = one_atom();
         SpyComm comm;
         SpyNeighbor neigh;
-        Hook observer, integrate, pre, force, post;
+        Hook observer;
+        Hook integrate;
+        Hook pre;
+        Hook force;
+        Hook post;
         std::vector<std::string> log;
         comm.log = &log;
         pre.label = "pre";
@@ -1193,7 +1209,9 @@ TEST(Runtime, PrepareRunSeedsForcesOnceWithoutOtherPhases)
     }
     {
         SCOPED_TRACE("Minimizer plan: only the force slot");
-        PreparationProbe force, direction, output;
+        PreparationProbe force;
+        PreparationProbe direction;
+        PreparationProbe output;
         Plan<cpu::Component> plan;
         plan.kind = PhaseKind::Minimizer;
         for (int i = 0; i < slot_count<minimizer::Phase>(); ++i)
@@ -1225,7 +1243,11 @@ TEST(Runtime, PrepareRunKeepsForcesWhenOnlyAnObserverWasAdded)
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neighbor;
-    Hook observer, added_observer, history, force, added_force;
+    Hook observer;
+    Hook added_observer;
+    Hook history;
+    Hook force;
+    Hook added_force;
     history.initialize = true;
     auto plan = md_plan(neighbor, observer);
     add_op(plan, md::Phase::pre_force, history);
@@ -1271,7 +1293,8 @@ TEST(Runtime, PrepareRunRefreshesSlabsAfterExternalCellChange)
     SpyComm comm;
     SpyNeighbor neighbor;
     neighbor.delay = 1;
-    Hook hook, force;
+    Hook hook;
+    Hook force;
     auto plan = md_plan(neighbor, hook);
     add_op(plan, md::Phase::force, force);
     cpu::Runtime rt;
@@ -1374,7 +1397,8 @@ TEST(Runtime, PrepareRunLeavesInitialForcesOutOfProfile)
     auto frame = one_atom();
     SpyComm comm;
     SpyNeighbor neighbor;
-    Hook observer, force;
+    Hook observer;
+    Hook force;
     auto plan = md_plan(neighbor, observer);
     add_op(plan, md::Phase::force, force);
     cpu::Runtime runtime;
@@ -1395,7 +1419,8 @@ TEST(Runtime, PrepareRunLeavesInitialForcesOutOfProfile)
     EXPECT_EQ(profile.steps(), 0);
     runtime.step(0);
     EXPECT_EQ(profile.steps(), 1);
-    std::uint64_t forwards = 0, reverses = 0;
+    std::uint64_t forwards = 0;
+    std::uint64_t reverses = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
     {
         const ProfileKey key = profile.key(static_cast<SiteId>(i));
@@ -1670,7 +1695,8 @@ TEST(Runtime, StepDecidesReneighborAfterLineSearchMovement)
                 return seen > 2.0;
             }
         } neighbor;
-        Hook move, force;
+        Hook move;
+        Hook force;
         move.action = [](const cpu::LaunchContext& ctx) { ctx.frame.span(kAtom_x)[0] = 3.0; };
         SpyComm comm;
         Plan<cpu::Component> plan;
@@ -1699,7 +1725,9 @@ TEST(Runtime, StepDecidesReneighborAfterLineSearchMovement)
                 runtime.step_stage(slot, 0);
         }
         else
+        {
             runtime.step(0);
+        }
         EXPECT_EQ(neighbor.n_decide, 1);
         EXPECT_DOUBLE_EQ(neighbor.seen, 3.0);
         EXPECT_EQ(comm.n_exchange, 1);
@@ -1841,8 +1869,10 @@ TEST(Runtime, StepPlanRecordsNestedElectronicSites)
     outer.one_step(1);
     outer.finish();
     const Profile& profile = outer.profile();
-    std::uint64_t nested = 0, inner = 0;
-    double nested_s = 0, inner_s = 0;
+    std::uint64_t nested = 0;
+    std::uint64_t inner = 0;
+    double nested_s = 0;
+    double inner_s = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
     {
         const auto id = static_cast<SiteId>(i);
@@ -1896,11 +1926,16 @@ TEST(Runtime, StepPlanRunsNestedMdWithVerletCommAndRestoresParent)
 {
     auto frame = one_atom();
     SpyComm comm;
-    SpyNeighbor parent_neighbor, child_neighbor;
-    cpu::md::PairList parent_pairs, child_pairs;
+    SpyNeighbor parent_neighbor;
+    SpyNeighbor child_neighbor;
+    cpu::md::PairList parent_pairs;
+    cpu::md::PairList child_pairs;
     parent_neighbor.published = &parent_pairs;
     child_neighbor.published = &child_pairs;
-    Hook parent_observer, child_observer, parent_force, child_force;
+    Hook parent_observer;
+    Hook child_observer;
+    Hook parent_force;
+    Hook child_force;
     std::vector<std::string> log;
     comm.log = &log;
     parent_force.label = "parent_force";
@@ -1948,11 +1983,16 @@ TEST(Runtime, StepPlanRestoresParentAfterNestedForceFailure)
 {
     auto frame = one_atom();
     SpyComm comm;
-    SpyNeighbor parent_neighbor, child_neighbor;
-    cpu::md::PairList parent_pairs, child_pairs;
+    SpyNeighbor parent_neighbor;
+    SpyNeighbor child_neighbor;
+    cpu::md::PairList parent_pairs;
+    cpu::md::PairList child_pairs;
     parent_neighbor.published = &parent_pairs;
     child_neighbor.published = &child_pairs;
-    Hook parent_observer, child_observer, parent_force, child_force;
+    Hook parent_observer;
+    Hook child_observer;
+    Hook parent_force;
+    Hook child_force;
     child_force.fail = true;
     auto parent = md_plan(parent_neighbor, parent_observer);
     auto child = md_plan(child_neighbor, child_observer);
@@ -1995,8 +2035,13 @@ TEST(Runtime, StepPlanRejectsPhysicalChildInsideActiveForcePipeline)
             SCOPED_TRACE(through_scf ? "through SCF" : "direct");
             auto frame = one_atom();
             SpyComm comm;
-            SpyNeighbor parent_neighbor, child_neighbor;
-            Hook parent_observer, child_observer, parent_force, child_force, bridge;
+            SpyNeighbor parent_neighbor;
+            SpyNeighbor child_neighbor;
+            Hook parent_observer;
+            Hook child_observer;
+            Hook parent_force;
+            Hook child_force;
+            Hook bridge;
             auto parent = md_plan(parent_neighbor, parent_observer);
             add_op(parent, md::Phase::force, parent_force);
             Plan<cpu::Component> child;

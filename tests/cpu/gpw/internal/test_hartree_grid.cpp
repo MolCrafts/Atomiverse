@@ -48,8 +48,10 @@ TEST(HartreeGrid, HartreeGridEnergyEqualsHalfTracePJ)
     // Tr(P J) = sum_uv P_uv J_uv.
     double trpj = 0.0;
     for (int u = 0; u < 2; ++u)
+    {
         for (int v = 0; v < 2; ++v)
             trpj += P[u * 2 + v] * h.j_matrix[u * 2 + v];
+    }
 
     EXPECT_NEAR(h.e_hartree, 0.5 * trpj, 1e-10 * std::max(1.0, std::abs(h.e_hartree)));
     EXPECT_GT(h.e_hartree, 0.0); // Hartree self-repulsion is positive

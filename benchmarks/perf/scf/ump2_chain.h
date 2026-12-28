@@ -22,7 +22,8 @@ inline auto cation(Session& s)
     const int waters = s.size(4);
     if (waters < 1 || waters > 32 || planned_bytes(7 * waters) > 4.0 * (1ULL << 30))
         throw UsageError("water chain outside 4 GiB dense workspace budget");
-    const int alpha = 5 * waters, beta = alpha - 1;
+    const int alpha = 5 * waters;
+    const int beta = alpha - 1;
     constexpr auto basis = cpu::scf::BasisSet::STO3G;
     auto frame = make(waters);
     // Align the chain with the molecular dipoles to distinguish its ends.
@@ -39,8 +40,10 @@ inline auto cation(Session& s)
         {
             density->resize({n, n});
             for (double& value : *density)
+            {
                 if (!(std::cin >> value) || !std::isfinite(value))
                     throw UsageError("expected two finite spin density matrices on stdin");
+            }
         }
         guess.has_alpha = guess.has_beta = true;
         return std::pair{std::move(frame), std::move(guess)};

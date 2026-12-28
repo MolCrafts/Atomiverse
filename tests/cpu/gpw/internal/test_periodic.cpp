@@ -72,8 +72,10 @@ RealMatrix gamma_overlap_h(double L_ang, const std::vector<std::array<double, 3>
     }
     std::vector<GridBasisFunction> basis;
     for (const auto& a : atoms)
+    {
         for (const auto& bf : a.basis)
             basis.push_back(bf);
+    }
     const int nb = static_cast<int>(basis.size());
 
     const double cell[3] = {cellL, cellL, cellL};
@@ -89,11 +91,13 @@ RealMatrix gamma_overlap_h(double L_ang, const std::vector<std::array<double, 3>
 
     RealMatrix S = xt::zeros<double>({nb, nb});
     for (int i = 0; i < nb; ++i)
+    {
         for (int j = 0; j < nb; ++j)
         {
             const double reach = radii[static_cast<std::size_t>(i)] + radii[static_cast<std::size_t>(j)];
             S(i, j) = overlap(basis[i], basis[j], cell, mimg, reach);
         }
+    }
     return S;
 }
 
@@ -140,8 +144,10 @@ TEST(Periodic, PairImageCountsGammaOverlapMatchesSingleHydrogenReferenceSpectrum
         for (int i = 0; i < n; ++i)
             d[static_cast<std::size_t>(i)] = 1.0 / std::sqrt(S(i, i));
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
                 S(i, j) *= d[static_cast<std::size_t>(i)] * d[static_cast<std::size_t>(j)];
+        }
 
         const auto w = std::get<0>(xt::linalg::eigh(S));
         EXPECT_NEAR(w(0), r.s_min, 1e-5) << "s_min(S~) at L=" << r.L;
@@ -183,8 +189,10 @@ TEST(Periodic, PairImageCountsGammaOverlapMatchesDenseHydrogenGridReference)
     {
         std::vector<std::array<double, 3>> frac;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 frac.push_back({{0.5 + i * r.d / r.L, 0.5 + j * r.d / r.L, 0.5}});
+        }
 
         RealMatrix S = gamma_overlap_h(r.L, frac);
         const int n = static_cast<int>(S.shape(0));
@@ -193,8 +201,10 @@ TEST(Periodic, PairImageCountsGammaOverlapMatchesDenseHydrogenGridReference)
         for (int i = 0; i < n; ++i)
             dg[static_cast<std::size_t>(i)] = 1.0 / std::sqrt(S(i, i));
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
                 S(i, j) *= dg[static_cast<std::size_t>(i)] * dg[static_cast<std::size_t>(j)];
+        }
 
         const double s_min = std::get<0>(xt::linalg::eigh(S))(0);
         EXPECT_GT(s_min, 0.0) << "L=" << r.L << " d=" << r.d;

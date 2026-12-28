@@ -11,7 +11,9 @@ using namespace ATV;
 
 TEST(LinkAtom, PlaceLinkHydrogenFollowsPlacementFormula)
 {
-    double hx, hy, hz;
+    double hx;
+    double hy;
+    double hz;
     cpu::place_link_hydrogen(0, 0, 0, 2, 0, 0, 0.5, hx, hy, hz);
     EXPECT_NEAR(hx, 1.0, 1e-14);
     EXPECT_NEAR(hy, 0.0, 1e-14);
@@ -24,10 +26,16 @@ TEST(LinkAtom, PlaceLinkHydrogenFollowsPlacementFormula)
 
 TEST(LinkAtom, ProjectLinkForcePartitionsForceBetweenQmAndMm)
 {
-    double fqx = 0, fqy = 0, fqz = 0;
-    double fmx = 0, fmy = 0, fmz = 0;
+    double fqx = 0;
+    double fqy = 0;
+    double fqz = 0;
+    double fmx = 0;
+    double fmy = 0;
+    double fmz = 0;
     const double g = 0.7;
-    const double fhx = 10.0, fhy = -4.0, fhz = 2.0;
+    const double fhx = 10.0;
+    const double fhy = -4.0;
+    const double fhz = 2.0;
     cpu::project_link_force(g, fhx, fhy, fhz, fqx, fqy, fqz, fmx, fmy, fmz);
     EXPECT_NEAR(fqx, (1.0 - g) * fhx, 1e-14);
     EXPECT_NEAR(fqy, (1.0 - g) * fhy, 1e-14);

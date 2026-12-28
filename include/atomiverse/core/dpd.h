@@ -39,12 +39,18 @@ inline void validate_dpd_matrix(const std::vector<std::vector<double>>& matrix)
         throw std::invalid_argument("PairDpd: empty a_matrix");
     const std::size_t n = matrix.size();
     for (const auto& row : matrix)
+    {
         if (row.size() != n)
             throw std::invalid_argument("PairDpd: a_matrix must be square");
+    }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j < n; ++j)
+        {
             if (!std::isfinite(matrix[i][j]) || matrix[i][j] != matrix[j][i])
                 throw std::invalid_argument("PairDpd: a_matrix must be finite and symmetric");
+        }
+    }
 }
 
 /// Signed tag order is independent of the row order and the pair owner.

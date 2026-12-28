@@ -12,7 +12,8 @@ TEST(PlanarMode, StrainFactorDifferentiatesGaussianOverSquare)
 TEST(SlabQuadrature, ConstructorIntegratesNeutralZeroMode)
 {
     // Two charges +/-1 at separation d, subtract the diagonal constant.
-    constexpr double a = 1.25, d = 3;
+    constexpr double a = 1.25;
+    constexpr double d = 3;
     const SlabQuadrature grid(12, 10, d, a, 1e-17);
     double integral = 0;
     for (auto [t, w] : grid.nodes)

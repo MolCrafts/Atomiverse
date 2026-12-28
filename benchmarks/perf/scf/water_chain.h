@@ -35,6 +35,7 @@ inline ATV::cpu::Frame make(int count)
     constexpr double y[3] = {0, 0.7572, -0.7572};
     constexpr double z[3] = {0.1173, -0.4692, -0.4692};
     for (int water = 0; water < count; ++water)
+    {
         for (int atom = 0; atom < 3; ++atom)
         {
             const int i = 3 * water + atom;
@@ -44,6 +45,7 @@ inline ATV::cpu::Frame make(int count)
             frame.span(kAtom_y)[i] = y[atom];
             frame.span(kAtom_z)[i] = z[atom];
         }
+    }
     frame.box = cpu::Box::cubic(std::max(40.0, 4.0 * count + 20.0));
     return frame;
 }

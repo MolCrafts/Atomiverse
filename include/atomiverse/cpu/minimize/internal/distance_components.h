@@ -18,11 +18,15 @@ inline void validate_distance_parameters(const std::map<int, double>& targets, d
 {
     if (targets.empty() || !positive(scale) || !positive(max_step) || !positive(tolerance) || tolerance >= 1 ||
         projections < 1 || trials < 1)
+    {
         throw std::invalid_argument("Supply distance targets, positive step bounds, fractional "
                                     "tolerance and iteration budgets");
+    }
     for (auto [type, d] : targets)
+    {
         if (type < 0 || !positive(d) || !positive(d * d))
             throw std::invalid_argument("Use nonnegative bond types and finite positive distances");
+    }
 }
 
 // Resolve Frame tags once, in the same component and edge order for both solvers.
@@ -37,10 +41,13 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
     auto* const fixed = mobile_count(f, false) ? f.span(kAtomFixed).data() : nullptr;
     mobile.resize(n);
     coords.resize(n);
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     const auto tags = std::as_const(f).span(kAtom_tag);
     const auto& index = f.meta.get(kTagIndex);
-    const auto nb = f.span(kAtom_num_bond), type = f.span(kAtom_bond_type);
+    const auto nb = f.span(kAtom_num_bond);
+    const auto type = f.span(kAtom_bond_type);
     const auto partner = f.span(kAtom_bond_atom);
     std::vector<std::map<int, double>> adj(n);
     auto unused = targets;
@@ -65,8 +72,10 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
                 throw std::invalid_argument("Missing distance constraint partner tag");
             const int j = it->second;
             if (i == j || adj[i].contains(j))
+            {
                 throw std::invalid_argument("Distance bonds require distinct endpoints and one target "
                                             "per pair");
+            }
             adj[i][j] = adj[j][i] = rule->second;
         }
     }
@@ -123,25 +132,27 @@ void distance_components(Frame& f, const std::map<int, double>& targets, double 
         // Trees rooted at at most one fixed atom have independent rows by leaf
         // elimination. Other graphs need an explicit numerical rank check.
         if (count > dense_limit && (anchors > 1 || count + 1 != static_cast<int>(queue.size())))
+        {
             throw std::invalid_argument("Large distance components require a "
                                         "tree with at most one fixed atom");
+        }
         if (count)
             ends.push_back(edges.size());
     }
     for (auto key : {kDistanceReaction, kProjectedGradient})
     {
-        if (f.has(key.block, key.key))
-        {
-            if (f.span(key).cols() != 3)
-                throw std::invalid_argument("Use three-component distance output columns");
-        }
+        if ((f.has(key.block, key.key)) && (f.span(key).cols() != 3))
+
+            throw std::invalid_argument("Use three-component distance output columns");
     }
 }
 
 inline void declare_distance_outputs(Frame& f)
 {
     for (auto key : {kDistanceReaction, kProjectedGradient})
+    {
         if (!f.has(key.block, key.key))
             f.block(key.block).insert(key.key, {ColDType::Acc, 3, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    }
 }
 } // namespace ATV::cpu::minimizer::internal

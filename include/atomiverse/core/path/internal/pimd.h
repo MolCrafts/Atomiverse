@@ -11,8 +11,10 @@ inline double pimd_mass(const auto& masses, int nlocal)
         throw std::invalid_argument("Pimd: supply at least one atom");
     const double mass = masses[0];
     for (int i = 0; i < nlocal; ++i)
+    {
         if (!(mass > 0) || !std::isfinite(mass) || masses[i] != mass)
             throw std::invalid_argument("Pimd: supply equal finite positive atom masses");
+    }
     return mass;
 }
 
@@ -50,7 +52,7 @@ inline double free_rg2(int n_beads, double temperature, double mass_amu_, const 
     const double kT = units.boltzmann_constant() * temperature;
     const double beta = 1.0 / kT;
     const double m_eff = units.kinetic_energy.scale() * mass_amu_;
-    const double P = static_cast<double>(n_beads);
+    const auto P = static_cast<double>(n_beads);
     return (hbar * hbar * beta / (4.0 * m_eff)) * (1.0 - 1.0 / (P * P));
 }
 

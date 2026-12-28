@@ -38,7 +38,8 @@ struct DampedKernel
             const B r = xsimd::sqrt(rr);
             const B inv = B(1) / r;
             const B x = alpha * r;
-            B screened, gaussian;
+            B screened;
+            B gaussian;
             if constexpr (DSF)
             {
                 gaussian = xsimd::exp(-x * x);
@@ -56,7 +57,8 @@ struct DampedKernel
     md::PairTerm operator()(const Row& row, const md::PairSite& p, const md::PairChunk& chunk) const
     {
         const double qq = row.kqi * q[p.j];
-        double energy = qq * chunk.a[p.k], force = qq * chunk.b[p.k];
+        double energy = qq * chunk.a[p.k];
+        double force = qq * chunk.b[p.k];
         if constexpr (Special)
         {
             for (int a = 0; a < counts(row.i, 2); ++a)
@@ -99,9 +101,13 @@ void DampedPair<DSF>::build(const BuildContext& ctx)
         const auto bonds = frame.span(kAtom_num_bond);
         const auto counts = frame.span(kAtom_nspecial);
         for (int i = 0; i < owned_count(ctx); ++i)
+        {
             if (bonds[i] && !counts(i, 0))
+            {
                 throw std::invalid_argument("Coulomb shell weights require Frame::build_special_list() "
                                             "after adding bonds");
+            }
+        }
     }
     loop_.build(ctx);
 }

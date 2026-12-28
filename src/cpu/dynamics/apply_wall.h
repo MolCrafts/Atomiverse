@@ -21,8 +21,10 @@ double apply_wall(const LaunchContext& ctx, const Wall& wall)
     int bad = n;
 #pragma omp parallel for schedule(static) if (n >= 1024) reduction(min : bad)
     for (int i = 0; i < n; ++i)
+    {
         if (!(wall.side * (wall.plane - x[i]) > 0))
             bad = std::min(bad, i);
+    }
     if (bad < n)
         wall.throw_contact(bad, x[bad]);
 

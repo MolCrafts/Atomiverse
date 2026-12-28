@@ -30,8 +30,10 @@ RealMatrix density(const moment_reference::Case& c)
     RealMatrix p = xt::zeros<double>({c.nao, c.nao});
     const int n = c.nao * c.nao;
     for (int i = 0; i < c.nao; ++i)
+    {
         for (int j = 0; j < c.nao; ++j)
             p(i, j) = c.density[i * c.nao + j] + (c.spin ? c.density[n + i * c.nao + j] : 0.0);
+    }
     return p;
 }
 } // namespace
@@ -92,8 +94,10 @@ TEST(ScfMoments, FrozenTotalDensityRawMomentsAndEffectiveCharges)
         const RealMatrix p = density(c);
         double count = 0;
         for (int i = 0; i < c.nao; ++i)
+        {
             for (int j = 0; j < c.nao; ++j)
                 count += overlap(i, j) * p(j, i);
+        }
         EXPECT_NEAR(count, atoms.n_electrons, 1e-8);
         const internal::ScfMoments m(atoms.atoms, shells.shells, p, c2s);
         const RealMatrix cart = xt::linalg::dot(c2s, RealMatrix(xt::linalg::dot(p, xt::transpose(c2s))));
@@ -127,20 +131,28 @@ TEST(ScfMoments, TranslationLawAndGhostNucleus)
         const internal::ScfMoments m(atoms.atoms, shells.shells, p, c2s);
         auto moved = shells;
         for (auto& a : atoms.atoms)
+        {
             for (int d = 0; d < 3; ++d)
                 a.pos[d] += t[d];
+        }
         for (auto& s : moved.shells)
+        {
             for (int d = 0; d < 3; ++d)
                 s.center[d] += t[d];
+        }
         const internal::ScfMoments n(atoms.atoms, moved.shells, p, c2s);
         for (int d = 0; d < 3; ++d)
             EXPECT_NEAR(n.dipole[d], m.dipole[d] + c.charge * t[d], 1e-9);
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
+            {
                 EXPECT_NEAR(n.quadrupole_raw[3 * a + b],
                             m.quadrupole_raw[3 * a + b] + t[a] * m.dipole[b] + m.dipole[a] * t[b] +
                                 c.charge * t[a] * t[b],
                             1e-8);
+            }
+        }
     }
     const auto f = frame_of(moment_reference::cases()[0]);
     AtomList atoms(f, 0, {1});
@@ -174,8 +186,10 @@ TEST(ScfMoments, IndependentFrameKeysInsertOverwriteAndUnits)
         for (int d = 0; d < 3; ++d)
             EXPECT_NEAR(f.meta.get(kScfDipole)[d], c.mu[d] * units::kBohrInAngstrom, 1e-9);
         for (int k = 0; k < 9; ++k)
+        {
             EXPECT_NEAR(f.meta.get(kScfQuadrupoleRaw)[k], c.q[k] * units::kBohrInAngstrom * units::kBohrInAngstrom,
                         1e-8);
+        }
         EXPECT_EQ(f.meta.get(kDipole), (MetaF64x3{42, 43, 44}));
         EXPECT_EQ(f.meta.get(kQuadrupole), (MetaF64x6{1, 2, 3, 4, 5, 6}));
     }

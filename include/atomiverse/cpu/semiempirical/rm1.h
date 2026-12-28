@@ -36,7 +36,7 @@ class RM1 : public NddoMethod, public cpu::QmEvaluator
     /// @param energy_tol Energy residual tolerance [eV].
     explicit RM1(int charge = 0, int multiplicity = 1, int max_iter = 200, double density_tol = 1.0e-8,
                  double energy_tol = 1.0e-10);
-    ~RM1();
+    ~RM1() override;
     RM1(RM1&& /*other*/);
     RM1& operator=(RM1&&) = delete;
     RM1(const RM1&) = delete;

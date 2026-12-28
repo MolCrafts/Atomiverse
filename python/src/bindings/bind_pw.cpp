@@ -126,8 +126,10 @@ ATV::electronic::Smearing smearing_from_name(const std::string& name)
 std::string smearing_name(ATV::electronic::Smearing smearing)
 {
     for (const auto& [key, value] : kSmearingNames)
+    {
         if (smearing == value)
             return key;
+    }
     throw std::invalid_argument("smearing enumerator " + std::to_string(static_cast<int>(smearing)) +
                                 " has no name in the Python binding table (bind_pw.cpp)");
 }
@@ -153,10 +155,12 @@ ATV::cpu::Frame periodic_frame(const molrs::FrameRef& src)
 {
     ATV::cpu::Frame work = ATV::cpu::from_molpy(src);
     if (!(work.box.volume() > 0.0))
+    {
         throw std::runtime_error("plane-wave DFT requires a periodic cell, but this molpy.Frame "
                                  "has no box (or one of zero volume). Set frame.box before "
                                  "build()/run()/forces()/stress(), e.g. "
                                  "frame.box = molpy.Box.cube(10.0).");
+    }
     return work;
 }
 
@@ -288,7 +292,9 @@ void bind_method(nb::module_& m, const char* name)
     const auto dispersion_model = [](nb::object dispersion) {
         ATV::pw::Dispersion model;
         if (nb::isinstance<ATV::pw::TS>(dispersion))
+        {
             model = nb::cast<ATV::pw::TS>(dispersion);
+        }
         else if (!dispersion.is_none())
         {
             if (!nb::isinstance<D2>(dispersion))
@@ -347,8 +353,10 @@ void bind_method(nb::module_& m, const char* name)
                              "SCF. PBE-family Fermi-Dirac stress supports both restricted and "
                              "spin-polarized calculations.\n\n";
     if constexpr (cpu)
+    {
         stress_doc += "BLYP uses analytic stress only with Fermi-Dirac smearing "
                       "for restricted and spin-polarized calculations.\n\n";
+    }
     stress_doc += "Collinear LSDA with first-order Methfessel-Paxton smearing "
                   "uses the analytic tensor with signed occupations. Other "
                   "settings may require strained diagonalizations.\n\n"
@@ -511,7 +519,7 @@ void bind_method(nb::module_& m, const char* name)
 ///        other build the module carries no `PW` attribute — which is what
 ///        `atomiverse.pw` probes for before populating its `__all__`.
 /// @param m The extension module under construction.
-void bind_pw(nb::module_& m)
+static void bind_pw(nb::module_& m)
 {
 
 #ifdef ATV_HAS_PW
@@ -824,8 +832,10 @@ void bind_pw(nb::module_& m)
             [](const DfptPhonon& phonon, const PW& method, nb::object frame_obj) {
                 if (method.smearing == Smearing::fermi_dirac ||
                     (method.spin_polarized && method.smearing != Smearing::none))
+                {
                     throw std::invalid_argument("Python Gamma DFPT requires fixed occupations or "
                                                 "restricted Gaussian or Methfessel-Paxton order 1");
+                }
                 auto fref = borrow_molpy_frame(frame_obj);
                 const auto work = periodic_frame(*fref);
                 nb::gil_scoped_release release;

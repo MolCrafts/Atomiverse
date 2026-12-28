@@ -100,10 +100,12 @@ TEST(TranslateMove, LaunchCountsWrapIntoImageAndRollbackRestoresIt)
     cpu::mc::TranslateMove mv{kDelta};
     cpu::LaunchContext lctx{ctx, frame, /*stage=*/0, /*step=*/0};
 
-    int crossed = 0, restored = 0;
+    int crossed = 0;
+    int restored = 0;
     for (int trial = 0; trial < 64; ++trial)
     {
-        double u0[3], r0[3];
+        double u0[3];
+        double r0[3];
         ATV::ImageInt n0[3];
         for (int a = 0; a < 3; ++a)
         {

@@ -78,8 +78,10 @@ RealMatrix occupied_overlap(const RealMatrix& s, const SlaterDeterminant& det, S
         return occupied;
     int col = 0;
     for (size_t j = 0; j < f.size(); ++j)
+    {
         if (f(j) > 0)
             xt::view(occupied, xt::all(), col++) = std::sqrt(f(j)) * xt::view(c, xt::all(), j);
+    }
     return dot(s, occupied);
 }
 
@@ -103,14 +105,15 @@ RealMatrix orthogonalize(const RealMatrix& x, const RealMatrix& s)
 NpaGroup& NpaBasis::group(GroupIndex& index, int atom, int l)
 {
     const int z = species.at(atom);
-    if (l < 0 || l > kMaxLOrbital || l >= int(counts[0].core.size()) || z < 1 || z > counts[std::size(counts) - 1].last)
+    if (l < 0 || l > kMaxLOrbital || l >= static_cast<int>(counts[0].core.size()) || z < 1 ||
+        z > counts[std::size(counts) - 1].last)
         throw std::invalid_argument("NPA: unsupported element or angular momentum");
     // One-based indices survive reallocation and leave zero for unseen groups.
     auto& id = index.at(atom)[l];
     if (id)
         return groups[id - 1];
-    const auto* row = std::lower_bound(std::begin(counts), std::end(counts), z,
-                                       [](const ShellCounts& r, int value) { return r.last < value; });
+    const auto* row =
+        std::ranges::lower_bound(counts, z, {}, &ShellCounts::last);
     groups.push_back({atom, l, row->core[l], row->minimal[l], {}});
     id = static_cast<int>(groups.size());
     return groups.back();
@@ -181,17 +184,21 @@ std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, co
         const int r = static_cast<int>(radial.size());
         const int d = spherical ? 2 * l + 1 : n_cart_of(l);
         const auto& weights = angular_weights(l);
-        RealMatrix p = xt::zeros<double>({r, r}), metric = p;
+        RealMatrix p = xt::zeros<double>({r, r});
+        RealMatrix metric = p;
         for (int i = 0; i < r; ++i)
+        {
             for (int j = 0; j <= i; ++j)
             {
                 for (int m = 0; m < d; ++m)
+                {
                     for (int k = 0; k < d; ++k)
                     {
                         const double w = (spherical ? static_cast<double>(m == k) : weights(m, k)) / (2 * l + 1);
-                        if (!w)
+                        if (w == 0.0)
                             continue;
-                        const int a = radial[i][m], b = radial[j][k];
+                        const int a = radial[i][m];
+                        const int b = radial[j][k];
                         const auto entry = [&](const RealMatrix& sf) {
                             double value = 0;
                             for (size_t t = 0; t < sf.shape(1); ++t)
@@ -201,13 +208,17 @@ std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, co
                         p(i, j) += w * (det.restricted() ? 2 * entry(alpha) : entry(alpha) + entry(beta));
                         metric(i, j) += w * s(a, b);
                     }
+                }
                 p(j, i) = p(i, j);
                 metric(j, i) = metric(i, j);
             }
+        }
         auto [occ, v] = linalg::diagonalize_fock_generalized(p, metric);
         for (int cut : {core, minimal})
+        {
             if (cut > 0 && cut < r && occ(r - cut) - occ(r - cut - 1) <= occupation_tolerance)
                 throw std::runtime_error("NPA: ambiguous occupation at shell partition");
+        }
         for (int j = 0; j < r; ++j)
         {
             const int space = group.space(j);
@@ -263,8 +274,10 @@ std::vector<std::array<double, 2>> NpaBasis::populations(const RealMatrix& s, co
             continue;
         const RealMatrix y = dot(xt::transpose(c), sf);
         for (size_t j = 0; j < y.shape(1); ++j)
+        {
             for (int i = 0; i < n; ++i)
                 result[atoms[i]][spin] += y(i, j) * y(i, j);
+        }
     }
     return result;
 }
@@ -276,8 +289,10 @@ void NPA<Method>::run(Frame& frame)
     if (!method_.ghost_atoms.empty() || !method_.ecp.empty())
         throw std::invalid_argument("NPA: use an all-electron basis without ghosts");
     if constexpr (std::is_same_v<Method, RHF>)
+    {
         if (method_.periodic)
             throw std::invalid_argument("NPA: molecular RHF required");
+    }
     internal::NpaBasis::validate_columns(frame);
     method_.calc_energy(frame);
     if (!method_.has_result())
@@ -293,8 +308,10 @@ void NPA<Method>::run(Frame& frame)
 void internal::NpaBasis::validate_columns(Frame& frame)
 {
     for (auto key : npa_columns)
+    {
         if (frame.has(key.block, key.key) && frame.span(key).cols() != 1)
             throw std::invalid_argument("NPA: output columns must be scalar");
+    }
 }
 void internal::NpaBasis::publish(Frame& frame, const std::vector<int>& species,
                                  const std::vector<std::array<double, 2>>& values, int expected, int net,
@@ -302,7 +319,9 @@ void internal::NpaBasis::publish(Frame& frame, const std::vector<int>& species,
 {
     if (values.size() != static_cast<size_t>(frame.nlocal()))
         throw std::runtime_error("NPA: atom count mismatch");
-    double electrons = 0, charge = 0, spin = 0;
+    double electrons = 0;
+    double charge = 0;
+    double spin = 0;
     for (size_t i = 0; i < values.size(); ++i)
     {
         const auto [a, b] = values[i];
@@ -320,9 +339,13 @@ void internal::NpaBasis::publish(Frame& frame, const std::vector<int>& species,
             : native;
     const units::Conversion convert(native.charge(), target.charge());
     for (auto key : npa_columns)
+    {
         if (!frame.has(key.block, key.key))
             frame.block(key.block).insert(key.key, {key.dtype, 1, ColGroup::Core, 0, kColWriteBack, kDynamicFieldId});
-    auto pop = frame.span(kNpaPopulation), q = frame.span(kNpaCharge), m = frame.span(kNpaSpin);
+    }
+    auto pop = frame.span(kNpaPopulation);
+    auto q = frame.span(kNpaCharge);
+    auto m = frame.span(kNpaSpin);
     for (size_t i = 0; i < values.size(); ++i)
     {
         const auto [a, b] = values[i];

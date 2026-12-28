@@ -150,8 +150,10 @@ void write_cube(const std::string& filename, const std::string& title1, const st
     if (density.rho.size() != points || points > static_cast<std::size_t>(std::numeric_limits<long>::max()))
         throw std::invalid_argument("write_cube: DensityGrid value count mismatch");
     for (double value : density.rho)
+    {
         if (!std::isfinite(value))
             throw std::invalid_argument("write_cube: non-finite DensityGrid value");
+    }
     write_cube(filename, title1, title2, frame, grid, density.rho);
 }
 

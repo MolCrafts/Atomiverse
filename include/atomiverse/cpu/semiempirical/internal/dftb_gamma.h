@@ -161,8 +161,10 @@ inline double dgamma_dUa_au(double r_bohr, double ua_ha, double ub_ha)
     if (r_bohr < kTolSameDist)
         return 1.0; // γ_AA = U_A
     if (std::abs(ua_ha - ub_ha) < kMinHubDiff)
+    {
         // Symmetric equal-U surface: each argument owns half the slope.
         return 0.5 * dgamma_same_dU_au(r_bohr, 0.5 * (ua_ha + ub_ha));
+    }
     const double h = hubbard_fd_step_ha(ua_ha);
     const double gp = gamma_au(r_bohr, ua_ha + h, ub_ha);
     const double gm = gamma_au(r_bohr, ua_ha - h, ub_ha);

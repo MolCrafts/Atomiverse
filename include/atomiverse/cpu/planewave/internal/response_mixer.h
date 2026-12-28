@@ -52,8 +52,10 @@ class ResponseMixer
         if (channels.size() != channels_)
             throw std::invalid_argument("PW response mix: channel mismatch");
         for (const auto& channel : channels)
+        {
             if (channel.density.size() != grid_points_ || channel.unmixed.size() != grid_points_)
                 throw std::invalid_argument("PW response mix: grid mismatch");
+        }
 
         std::size_t offset = 0;
         for (const auto& channel : channels)
@@ -72,9 +74,13 @@ class ResponseMixer
             for (std::size_t i = 0; i < grid_points_; ++i)
             {
                 if constexpr (std::is_same_v<Scalar, AccReal>)
+                {
                     channel.density[i] = output_[offset + i].real();
+                }
                 else
+                {
                     channel.density[i] = output_[offset + i];
+                }
             }
             offset += grid_points_;
         }

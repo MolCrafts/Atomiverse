@@ -26,8 +26,10 @@ bool nddo_has_parameter(SemiEmpiricalMethod method, int z) noexcept { return ndd
 double nddo_atomic_heat_kcal_mol(SemiEmpiricalMethod method, int z)
 {
     if (!nddo_parameter(method, z))
+    {
         throw std::invalid_argument(std::string(nddo_method_name(method)) + " has no parameters for atomic number " +
                                     std::to_string(z));
+    }
     // Experimental atomic heats are independent of the fitted Hamiltonian.
     return am1_atomic_heat_kcal_mol(z);
 }

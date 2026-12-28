@@ -66,7 +66,8 @@ inline Errors run(const Record& r)
         const auto& s = r.steps[i];
         if (s.event == 1)
             d.reset();
-        std::vector<RealMatrix> errors, mixed = s.f;
+        std::vector<RealMatrix> errors;
+        std::vector<RealMatrix> mixed = s.f;
         for (unsigned k = 0; k < r.channels; ++k)
         {
             errors.emplace_back();
@@ -77,7 +78,9 @@ inline Errors run(const Record& r)
         {
             const RealMatrix* prev = i ? r.steps[i - 1].f.data() : nullptr;
             if (r.channels == 1)
+            {
                 mixed[0] = d.step(s.f[0], errors[0], prev);
+            }
             else
             {
                 auto pair = d.step(s.f[0], errors[0], s.f[1], errors[1], prev, i ? &r.steps[i - 1].f[1] : nullptr);
@@ -107,19 +110,24 @@ inline Errors run(const Record& r)
         }
         if (static_cast<unsigned>(d.head()) != s.head || static_cast<unsigned>(d.size()) != s.count ||
             d.projected() != static_cast<bool>(s.projected))
+        {
             throw std::runtime_error("CDIIS source head/count/branch mismatch: " + r.name + " step " +
                                      std::to_string(i));
+        }
         if (std::vector<unsigned>(d.slots().begin(), d.slots().end()) != s.slots)
             throw std::runtime_error("CDIIS physical-slot bookkeeping mismatch: " + r.name);
         if (s.count)
         {
             maximum.gram = std::max(maximum.gram, difference(d.gram(), s.gram));
             for (unsigned k = 0; k < s.count; ++k)
+            {
                 maximum.coefficients =
                     std::max(maximum.coefficients, std::abs(d.coefficients()(k) - s.coefficients(k, 0)));
+            }
             for (unsigned k = 0; k <= s.count; ++k)
                 maximum.spectrum = std::max(maximum.spectrum, std::abs(d.eigenvalues()(k) - s.eigenvalues(k, 0)));
-            double reference_sum = 0, sum = 0;
+            double reference_sum = 0;
+            double sum = 0;
             for (unsigned k = 0; k < s.count; ++k)
             {
                 reference_sum += s.coefficients(k, 0);
@@ -131,9 +139,11 @@ inline Errors run(const Record& r)
     }
     if (maximum.physical > 1e-8 || maximum.fock > 1e-8 ||
         (r.group != "singular" && (maximum.gram > 1e-10 || maximum.coefficients > 1e-10)))
+    {
         throw std::runtime_error("CDIIS pin gate: " + r.name + " physical=" + std::to_string(maximum.physical) +
                                  " fock=" + std::to_string(maximum.fock) +
                                  " coefficients=" + std::to_string(maximum.coefficients));
+    }
     d.reset();
     if (d.size() || d.head() || !d.slots().empty() || d.gram().size() || d.coefficients().size())
         throw std::runtime_error("CDIIS reset did not release history");

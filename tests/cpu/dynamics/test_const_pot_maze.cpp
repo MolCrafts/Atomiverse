@@ -27,14 +27,15 @@ cpu::Frame plate_frame(int nx, int ny)
     const int n_wall = nx * ny;
     const int n = 2 * n_wall + 2;
     cpu::Frame f(n);
-    const double Lx = static_cast<double>(nx);
-    const double Ly = static_cast<double>(ny);
+    const auto Lx = static_cast<double>(nx);
+    const auto Ly = static_cast<double>(ny);
     int a = 0;
     for (int wall = 0; wall < 2; ++wall)
     {
         const double z = (wall == 0) ? 6.0 : 14.0;
         const int typ = (wall == 0) ? 1 : 2;
         for (int iy = 0; iy < ny; ++iy)
+        {
             for (int ix = 0; ix < nx; ++ix)
             {
                 f.span(kAtom_x)[a] = (ix + 0.5) * (Lx / nx);
@@ -46,6 +47,7 @@ cpu::Frame plate_frame(int nx, int ny)
                 f.span(kAtom_tag)[a] = a + 1;
                 ++a;
             }
+        }
     }
     for (int i = 0; i < 2; ++i)
     {

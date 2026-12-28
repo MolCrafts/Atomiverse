@@ -63,8 +63,11 @@ double dihedral_phi(const cpu::Frame& f)
         return std::vector<double>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
     };
     auto dot = [](auto a, auto b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
-    const auto b1 = sub(p(1), p(0)), b2 = sub(p(2), p(1)), b3 = sub(p(3), p(2));
-    const auto n1 = cross(b1, b2), n2 = cross(b2, b3);
+    const auto b1 = sub(p(1), p(0));
+    const auto b2 = sub(p(2), p(1));
+    const auto b3 = sub(p(3), p(2));
+    const auto n1 = cross(b1, b2);
+    const auto n2 = cross(b2, b3);
     const auto m = cross(n1, n2);
     const double b2n = std::sqrt(dot(b2, b2));
     return std::atan2(dot(m, b2) / b2n, dot(n1, n2));

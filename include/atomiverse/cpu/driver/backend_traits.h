@@ -61,7 +61,8 @@ struct backend_traits<cpu::device_tag>
         }
         else
         {
-            bool energy = false, force = false;
+            bool energy = false;
+            bool force = false;
             if constexpr (requires { node.provides_energy(); })
                 energy = node.provides_energy();
             if constexpr (requires { node.provides_force(); })
@@ -76,9 +77,13 @@ struct backend_traits<cpu::device_tag>
     {
         cpu::TimestepConsumer* step = nullptr;
         if constexpr (std::is_base_of_v<cpu::TimestepConsumer, Node>)
+        {
             step = static_cast<cpu::TimestepConsumer*>(node);
+        }
         else if constexpr (requires { node->timestep_consumer(); })
+        {
             step = node->timestep_consumer();
+        }
 
         struct Slot : component_type
         {

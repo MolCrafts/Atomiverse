@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <limits>
 #include <new>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -105,13 +106,17 @@ cpu::Frame multi_site_plates()
         ++n;
     };
     for (double x : {0.0, 1.0})
+    {
         for (double y : {0.0, 1.0})
             put(x, y, 8.0, 1, 0.0); // bottom plate
+    }
     for (double x : {0.0, 1.0})
+    {
         for (double y : {0.0, 1.0})
             put(x, y, 12.0, 2, 0.0); // top plate
-    put(0.3, 0.2, 9.5, 3, 0.4);      // asymmetric electrolyte +
-    put(0.7, 1.1, 10.5, 3, -0.4);    // asymmetric electrolyte −
+    }
+    put(0.3, 0.2, 9.5, 3, 0.4);   // asymmetric electrolyte +
+    put(0.7, 1.1, 10.5, 3, -0.4); // asymmetric electrolyte −
     f.box = cpu::Box::orthorhombic(2.0, 2.0, 20.0);
     return f;
 }
@@ -211,6 +216,7 @@ cpu::Frame multi_site_walls(int n_side)
         const double z = (wall == 0) ? 4.0 : 16.0;
         const int typ = (wall == 0) ? 1 : 2;
         for (int ix = 0; ix < n_side; ++ix)
+        {
             for (int iy = 0; iy < n_side; ++iy)
             {
                 f.span(kAtom_x)[idx] = (ix + 0.5) * (Lxy / n_side);
@@ -222,6 +228,7 @@ cpu::Frame multi_site_walls(int n_side)
                 f.span(kAtom_tag)[idx] = idx + 1;
                 ++idx;
             }
+        }
     }
     for (int i = 0; i < n_ions; ++i)
     {
@@ -500,7 +507,10 @@ TEST(ConstPotBO, LaunchMatchesAnalyticMixedEtaPairCharge)
     // Q = ΔΨ / (A11 + A22 − 2 A12), A_ii = k√(2/π)η_i,
     // A12 = k erf(η12 d)/d, η12 = η1η2/√(η1²+η2²)
     // (Reed–Lanning–Madden JCP 126, 084704 (2007); Scalfi et al. 2020).
-    const double eta1 = 1.979, eta2 = 0.955, d = 4.0, dpsi = 1.0;
+    const double eta1 = 1.979;
+    const double eta2 = 0.955;
+    const double d = 4.0;
+    const double dpsi = 1.0;
     auto f = vacuum_pair();
     cpu::md::ConstPotBO conp(2.0);
     conp.add_electrode(1, 0.0, eta1);
@@ -527,7 +537,9 @@ TEST(ConstPotBO, LaunchUsesGroupEtaInElectrolyteRhs)
 {
     // Ψ = 0, no neutrality: A Q = −b ⇒ Q = −q erf(η_g r)/r / (√(2/π) η_g).
     // Shared member η deliberately different — the group width must win.
-    const double eta_g = 0.955, qj = 0.5, r = 3.0;
+    const double eta_g = 0.955;
+    const double qj = 0.5;
+    const double r = 3.0;
     auto f = single_site_plus_ion();
     cpu::md::ConstPotBO conp(3.0); // shared ≠ group
     conp.add_electrode(1, 0.0, eta_g);
@@ -543,7 +555,9 @@ TEST(ConstPotBO, LaunchWritesElectrodeForceFromRhsKernelGradient)
 {
     // F_z = Q E_z with E = −∇[k q erf(η_g r)/r] — the gradient of the SAME
     // kernel the RHS used (pins the α = η/√2 → η_i fix).
-    const double eta_g = 0.955, qj = 0.5, r = 3.0;
+    const double eta_g = 0.955;
+    const double qj = 0.5;
+    const double r = 3.0;
     auto f = single_site_plus_ion();
     cpu::md::ConstPotBO conp(3.0);
     conp.add_electrode(1, 0.0, eta_g);
@@ -623,9 +637,9 @@ TEST(ConstPotBO, LaunchMatchesAnalyticThomasFermiTwoSiteCharge)
     constexpr double kD = 0.1;
     constexpr double kSep = 5.0; // Å along z
     const double ke = units::UnitSystem::lj().coulomb_constant();
-    const double a0 = ke * kEta * std::sqrt(2.0 / 3.14159265358979323846);
-    const double a01 = ke * std::erf(kEta / std::sqrt(2.0) * kSep) / kSep;
-    const double h = 4.0 * 3.14159265358979323846 * ke * kLtf * kLtf * kD;
+    const double a0 = ke * kEta * std::sqrt(2.0 / std::numbers::pi);
+    const double a01 = ke * std::erf(kEta / std::numbers::sqrt2 * kSep) / kSep;
+    const double h = 4.0 * std::numbers::pi * ke * kLtf * kLtf * kD;
     // A Q = psi - lambda * e  with e^T Q = 0.
     // For 2 sites: Q = (q, -q). From (a0+h)q - a01 q = 0 - lambda
     // and -a01 q + (a0+h)(-q wait): second eq with psi=1:
@@ -747,8 +761,8 @@ TEST(ConstPotBO, LaunchSolvesAnalyticTwoSiteConstChargePotential)
     constexpr double kSep = 5.0;
     constexpr double kQ = 0.25;
     const double ke = units::UnitSystem::lj().coulomb_constant();
-    const double a_self = ke * kEta * std::sqrt(2.0 / 3.14159265358979323846);
-    const double a01 = ke * std::erf(kEta / std::sqrt(2.0) * kSep) / kSep;
+    const double a_self = ke * kEta * std::sqrt(2.0 / std::numbers::pi);
+    const double a01 = ke * std::erf(kEta / std::numbers::sqrt2 * kSep) / kSep;
     const double psi_bot = a_self * (-kQ) + a01 * kQ;
     const double psi_top = a01 * (-kQ) + a_self * kQ;
 
@@ -801,8 +815,10 @@ TEST(ConstPotBO, LaunchConstChargeReproducesConstPotentialDistribution)
     EXPECT_NEAR(conq.total_charge(0), q_bot, 1e-10);
     EXPECT_NEAR(conq.total_charge(1), q_top, 1e-10);
     for (int i = 0; i < 8; ++i)
+    {
         EXPECT_NEAR(static_cast<double>(fq.span(kAtom_charge)[i]), static_cast<double>(fp.span(kAtom_charge)[i]), 1e-8)
             << "site " << i;
+    }
     EXPECT_NEAR(conq.delta_psi(), 1.0, 1e-8);
 }
 
@@ -814,7 +830,8 @@ TEST(ConstPotBO, LaunchDistributesConstChargeNonuniformlyForAsymmetricElectrolyt
     conq.add_electrode_charge(2, 0.3);
     run_once(conq, f);
     // Off-center electrolyte ⇒ per-site charges on a plate differ.
-    double qmin = 1e300, qmax = -1e300;
+    double qmin = 1e300;
+    double qmax = -1e300;
     for (int i = 0; i < 4; ++i)
     {
         const double qi = static_cast<double>(f.span(kAtom_charge)[i]);
@@ -939,7 +956,8 @@ TEST(ConstPotBO, LaunchWarmStartReducesCgIterations)
     const int n = f_cold.nlocal();
     const int ion0 = n - 4;
 
-    long sum_cold = 0, sum_warm = 0;
+    long sum_cold = 0;
+    long sum_warm = 0;
     int n_post = 0;
     constexpr int n_steps = 16;
     for (int s = 0; s < n_steps; ++s)
@@ -1141,9 +1159,13 @@ TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested)
         cpu::md::ConstPotBO bo(1);
         bo.add_electrode(1, 1);
         if (prescribed)
+        {
             bo.add_electrode_charge(2, -0.25);
+        }
         else
+        {
             bo.add_electrode(2, -1);
+        }
         bo.rebuild_matrix_every_step = true;
         bo.predictor_order = 2;
         bo.build({ctx, f});
@@ -1164,7 +1186,7 @@ TEST(ConstPotBO, LaunchRefactorsAfterElectrodeMotionWhenRequested)
             const auto count = allocations - before;
             EXPECT_EQ(count, 0u);
             EXPECT_EQ(bo.last_used_predictor(), step >= 3 && step < 11 && step != 6 && step != 7);
-            const double c = std::erf(r / std::sqrt(2.)) / r;
+            const double c = std::erf(r / std::numbers::sqrt2) / r;
             const double q = prescribed ? (1 + c * .25) / kSqrt2OverPi : 1 / (kSqrt2OverPi - c);
             EXPECT_NEAR(bo.total_charge(0), q, 1e-12);
             EXPECT_NEAR(f.span(kAtom_charge)[step == 0 ? 0 : 1], q, 1e-12);

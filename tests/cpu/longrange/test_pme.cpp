@@ -60,19 +60,33 @@ void apply_uniaxial_strain(cpu::Frame& f, int axis, double eps)
     for (int i = 0; i < f.nlocal(); ++i)
     {
         if (axis == 0)
+        {
             x[i] *= s;
+        }
         else if (axis == 1)
+        {
             y[i] *= s;
+        }
         else
+        {
             z[i] *= s;
+        }
     }
-    double sx = 1.0, sy = 1.0, sz = 1.0;
+    double sx = 1.0;
+    double sy = 1.0;
+    double sz = 1.0;
     if (axis == 0)
+    {
         sx = s;
+    }
     else if (axis == 1)
+    {
         sy = s;
+    }
     else
+    {
         sz = s;
+    }
     f.box.scale_diagonal(sx, sy, sz);
 }
 

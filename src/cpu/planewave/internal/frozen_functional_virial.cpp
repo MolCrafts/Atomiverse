@@ -35,7 +35,7 @@ Layout layout()
 #endif
     return out;
 }
-void synchronize_error(const Layout& mpi, std::exception_ptr error)
+void synchronize_error(std::exception_ptr error)
 {
     int failed = error ? 1 : 0;
 #ifdef ATV_HAS_MPI
@@ -45,15 +45,18 @@ void synchronize_error(const Layout& mpi, std::exception_ptr error)
     if (error)
         std::rethrow_exception(error);
     if (failed)
+    {
         throw std::invalid_argument("PW frozen functional: another rank "
                                     "rejected the input or evaluation");
+    }
 }
 // One existing admission MAX also checks typed declaration agreement,
 // including a Gamma rank with no local blocks; no extra collective is added.
-void synchronize_admission(const Layout& mpi, std::exception_ptr error,
-                           const std::optional<FixedSpinOccupations>& fixed)
+void synchronize_admission(std::exception_ptr error, const std::optional<FixedSpinOccupations>& fixed)
 {
-    const long long kind = fixed ? 1 : 0, na = fixed ? fixed->n_alpha : -1, nb = fixed ? fixed->n_beta : -1;
+    const long long kind = fixed ? 1 : 0;
+    const long long na = fixed ? fixed->n_alpha : -1;
+    const long long nb = fixed ? fixed->n_beta : -1;
     std::array<long long, 7> fields{error ? 1LL : 0LL, kind, -kind, na, -na, nb, -nb};
 #ifdef ATV_HAS_MPI
     if (mpi.size > 1)
@@ -62,8 +65,10 @@ void synchronize_admission(const Layout& mpi, std::exception_ptr error,
     if (error)
         std::rethrow_exception(error);
     if (fields[0] || fields[1] != -fields[2] || fields[3] != -fields[4] || fields[5] != -fields[6])
+    {
         throw std::invalid_argument("PW frozen functional: collective fixed "
                                     "declaration/input rejection");
+    }
 }
 void require(bool good, const char* message)
 {
@@ -113,6 +118,7 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
                 bands.reference_spin_density_G.size() == (spin ? 2u : 0u) && density.spin.size() == (spin ? 2u : 0u),
             "general functional: spin channels");
     if (spin)
+    {
         for (int channel = 0; channel < 2; ++channel)
         {
             require(bands.orbital_spin_density_G[channel].size() == ng &&
@@ -122,6 +128,7 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
                                bands.reference_spin_density_G[channel].end(), density.spin[channel].begin()),
                     "general functional: reference spin identity");
         }
+    }
     require(ng > 0 && density_modes.h.size() == ng && density_modes.k.size() == ng && density_modes.l.size() == ng &&
                 density.total.size() == ng && bands.reference_density_G.size() == ng &&
                 bands.orbital_density_G.size() == ng,
@@ -146,8 +153,10 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
     {
         std::size_t g0 = ng;
         for (std::size_t g = 0; g < ng; ++g)
+        {
             if (density_modes.h[g] == 0 && density_modes.k[g] == 0 && density_modes.l[g] == 0)
                 g0 = g;
+        }
         require(g0 < ng, "PW frozen functional: spin density G0 missing");
         for (int channel = 0; channel < 2; ++channel)
         {
@@ -157,12 +166,16 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
                     "PW frozen functional: spin orbital density count");
         }
         if (fixed && fixed->n_beta == 0)
+        {
             for (std::size_t g = 0; g < ng; ++g)
+            {
                 require(density.spin[1][g] == std::complex<AccReal>{} &&
                             bands.reference_spin_density_G[1][g] == std::complex<AccReal>{} &&
                             bands.orbital_spin_density_G[1][g] == std::complex<AccReal>{},
                         "PW frozen functional: nonzero payload in fixed empty "
                         "beta density");
+            }
+        }
     }
     const int nk = static_cast<int>(modes.size());
     const int ns = spin ? 2 : 1;
@@ -180,7 +193,7 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
                 "PW frozen functional: invalid distributed band block shape");
         if (nb == 0)
         {
-            require(fixed && fixed->n_beta == 0 && b.spin == 1,
+            require((fixed != nullptr) && fixed->n_beta == 0 && b.spin == 1,
                     "PW frozen functional: undeclared empty/missing band block");
         }
         if (fixed)
@@ -188,12 +201,16 @@ void validate(const PWIons& ions, const GVectorList& density_modes, std::span<co
             const int occupied = b.spin ? fixed->n_beta : fixed->n_alpha;
             require(nb >= static_cast<std::size_t>(occupied), "PW frozen functional: fixed occupied rows missing");
             if (occupied == 0)
+            {
                 require(nb == 0, "PW frozen functional: fixed beta must use "
                                  "canonical zero rows");
+            }
             for (std::size_t band = 0; band < nb; ++band)
+            {
                 require(b.occupations[band] == (band < static_cast<std::size_t>(occupied) ? static_cast<AccReal>(1)
                                                                                           : static_cast<AccReal>(0)),
                         "PW frozen functional: noncanonical fixed occupations");
+            }
         }
         require(!seen[b.spin * nk + b.ik], "PW frozen functional: duplicate spin block");
         seen[b.spin * nk + b.ik] = true;
@@ -236,7 +253,8 @@ void add(FrozenOperatorVirial& out, const FrozenOperatorVirial& term)
 }
 void unpack(const std::array<AccReal, 6>& v, FrozenOperatorVirial& out)
 {
-    constexpr int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
+    constexpr int a[6] = {0, 1, 2, 0, 0, 1};
+    constexpr int b[6] = {0, 1, 2, 1, 2, 2};
     for (int k = 0; k < 6; ++k)
     {
         out.virial_ha[3 * a[k] + b[k]] = v[k];
@@ -261,7 +279,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, con
     {
         error = std::current_exception();
     }
-    synchronize_admission(mpi, error, bands.fixed_spin_occupations);
+    synchronize_admission(error, bands.fixed_spin_occupations);
     FrozenFunctionalVirial out;
     out.density_mismatch_l2 = bands.density_mismatch_l2;
     AccReal electrons = 0;
@@ -309,7 +327,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, con
     {
         error = std::current_exception();
     }
-    synchronize_error(mpi, error);
+    synchronize_error(error);
     sum_band_terms(out.kinetic, out.nonlocal, electrons, mpi);
     require(std::isfinite(electrons) && std::abs(electrons - ions.n_elec) < 1e-8,
             "PW frozen functional: collective occupations disagree with reference");
@@ -335,7 +353,7 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, con
         scratch.nr = scratch.fft->nr();
         scratch.nc = scratch.fft->nc();
         scratch.rho_G.resize({bands.orbital_density_G.size()});
-        std::copy(bands.orbital_density_G.begin(), bands.orbital_density_G.end(), scratch.rho_G.begin());
+        std::ranges::copy(bands.orbital_density_G, scratch.rho_G.begin());
         scratch.nspin = density.channels;
         if (scratch.nspin == 2)
         {
@@ -349,9 +367,13 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, con
         }
         xc_scratch.prepare(scratch);
         if (scratch.nspin == 2)
+        {
             xc_scratch.step_spin(scratch, functional);
+        }
         else
+        {
             xc_scratch.step(scratch, functional);
+        }
         out.xc.energy_ha = scratch.E_xc;
         // NLCC: the augmented point virial holds the core volume term; add
         // the radial core strain term with the same final potential.
@@ -365,13 +387,17 @@ FrozenFunctionalVirial assemble_frozen_functional_virial(const PWIons& ions, con
     {
         error = std::current_exception();
     }
-    synchronize_error(mpi, error);
+    synchronize_error(error);
     for (const auto* term : {&out.kinetic, &out.hartree, &out.local, &out.nonlocal, &out.xc, &out.ionic})
         add(out.total, *term);
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
+        {
             out.max_antisymmetric_ha = std::max(
                 out.max_antisymmetric_ha, std::abs(out.total.virial_ha[3 * a + b] - out.total.virial_ha[3 * b + a]));
+        }
+    }
     return out;
 }
 } // namespace ATV::cpu::pw::internal

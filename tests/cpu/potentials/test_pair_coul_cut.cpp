@@ -189,7 +189,7 @@ TEST(PairCoulCut, LaunchMatchesCoulombEnergyAndAttractiveForce)
     coul.destroy({ctx, f});
 
     const double r = 2.0;
-    const double e_ref = units::UnitSystem::lj().coulomb_constant() * (1.0) * (-1.0) / r;
+    const double e_ref = units::UnitSystem::lj().coulomb_constant() * 1.0 * (-1.0) / r;
     EXPECT_NEAR(f.meta.get(kEnergy), e_ref, 1e-12);
     // Attractive: atom 0 pulled toward +x (positive force).
     EXPECT_GT(f.span(kAtom_fx)[0], 0.0);
@@ -355,7 +355,8 @@ TEST(PairCoulCut, DeclareGhostsReadsChargeAtStableFreshness)
 #ifdef _OPENMP
 TEST(PairCoulCut, LaunchWithSpecialsOnFourThreadsMatchesOneThread)
 {
-    const int n = pot_test::kThreadedAtoms, ghosts = pot_test::kThreadedGhosts;
+    const int n = pot_test::kThreadedAtoms;
+    const int ghosts = pot_test::kThreadedGhosts;
     const auto pairs = pot_test::all_pairs_half_list(n);
     for (bool specials : {false, true})
     {

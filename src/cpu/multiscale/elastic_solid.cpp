@@ -32,8 +32,10 @@ int displacement_axis(const fem::Unknown& unknown)
 {
     const auto& displacement = fem::Elasticity::kUnknowns;
     for (int d = 0; d < 3; ++d)
+    {
         if (std::string_view(unknown.value.key) == displacement[d].value.key)
             return d;
+    }
     throw std::invalid_argument(std::string("ElasticSolid: the weak form solves for '") + unknown.value.key +
                                 "', which is not a displacement");
 }
@@ -119,15 +121,19 @@ void ElasticSolid::check_timestep_(const units::UnitSystem& units) const
     // so a step beyond this limit is certain to be unstable.
     double highest = 0;
     for (int r = 0; r < k_->size(); ++r)
+    {
         k_->for_row(r, [&](int c, double entry) {
             if (c == r)
                 highest = std::max(highest, entry / mass_[r / axis_.size()]);
         });
+    }
     const double limit = 2 / std::sqrt(units.velocity_impulse(highest));
     if (dt_ >= limit)
+    {
         throw std::invalid_argument("ElasticSolid: the timestep " + std::to_string(dt_) +
                                     " is unstable; it must stay below " + std::to_string(limit) +
                                     ". Use a shorter step or larger elements");
+    }
 }
 
 void ElasticSolid::launch(const LaunchContext& ctx)
@@ -163,11 +169,9 @@ void ElasticSolid::launch(const LaunchContext& ctx)
         kick_(ctx);
         add_momentum_flux_(ctx);
     }
-    else if (ctx.at(ATV::md::Phase::end_of_step))
-    {
-        if (box_moved_(ctx.frame.box))
-            carry_to_(ctx.frame.box, ctx.frame);
-    }
+    else if ((ctx.at(ATV::md::Phase::end_of_step)) && (box_moved_(ctx.frame.box)))
+
+        carry_to_(ctx.frame.box, ctx.frame);
 }
 
 bool ElasticSolid::box_moved_(const Box& box)
@@ -176,9 +180,13 @@ bool ElasticSolid::box_moved_(const Box& box)
         return false;
     revision_ = box.revision();
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             if (box.cell()(i, j) != box_.cell()(i, j))
                 return true;
+        }
+    }
     return false;
 }
 
@@ -189,7 +197,9 @@ void ElasticSolid::carry_to_(const Box& box, Frame& frame)
     const Mat3 map = box.cell() * box_.inv_cell();
     const Mat3 back = (box_.cell() * box.inv_cell()).transpose();
     box_ = box;
-    std::array<AccReal*, 3> x{}, u{}, v{};
+    std::array<AccReal*, 3> x{};
+    std::array<AccReal*, 3> u{};
+    std::array<AccReal*, 3> v{};
     for (int d = 0; d < 3; ++d)
         x[d] = frame.span(fem::kNodePosition[d]).data();
     for (std::size_t i = 0; i < axis_.size(); ++i)
@@ -199,7 +209,8 @@ void ElasticSolid::carry_to_(const Box& box, Frame& frame)
     }
     for (std::size_t n = 0; n < mass_.size(); ++n)
     {
-        Vec3 at, velocity;
+        Vec3 at;
+        Vec3 velocity;
         for (int d = 0; d < 3; ++d)
         {
             at[d] = x[d][n] + (u[d] ? u[d][n] : 0);

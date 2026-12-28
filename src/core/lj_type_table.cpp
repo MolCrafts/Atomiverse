@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -22,13 +23,17 @@ void check_lj_row(const LJTypeCoeff& c)
     if (c.type_i < 0 || c.type_j < 0)
         throw std::invalid_argument("LJ type table: types must be >= 0, got " + row_text(c.type_i, c.type_j));
     if (!std::isfinite(c.epsilon) || c.epsilon < 0.0)
+    {
         throw std::invalid_argument("LJ type table: epsilon must be finite and >= 0 for " +
                                     row_text(c.type_i, c.type_j));
+    }
     if (!std::isfinite(c.sigma) || c.sigma <= 0.0)
         throw std::invalid_argument("LJ type table: sigma must be finite and > 0 for " + row_text(c.type_i, c.type_j));
     if (c.cutoff && (!std::isfinite(*c.cutoff) || *c.cutoff <= 0.0))
+    {
         throw std::invalid_argument("LJ type table: a per-pair cutoff must be finite and > 0 for " +
                                     row_text(c.type_i, c.type_j));
+    }
 }
 
 bool same(double a, double b) { return std::fabs(a - b) <= 1e-12 * std::max(std::fabs(a), std::fabs(b)); }
@@ -40,8 +45,10 @@ LJTypeTable::LJTypeTable(std::vector<LJTypeCoeff> coeffs, double cutoff) : cutof
     if (!std::isfinite(cutoff) || cutoff <= 0.0)
         throw std::invalid_argument("LJ type table: the global cutoff must be finite and > 0");
     if (coeffs.empty())
+    {
         throw std::invalid_argument("LJ type table: at least one coefficient row is required; there "
                                     "is no system-wide epsilon/sigma to fall back on");
+    }
     for (const LJTypeCoeff& c : coeffs)
         check_lj_row(c);
     rows_ = std::move(coeffs);
@@ -62,11 +69,15 @@ void LJTypeTable::set_r4(std::vector<R4TypeCoeff> rows)
         if (!std::isfinite(r.strength))
             throw std::invalid_argument("r^-4 attraction: strength must be finite for " + row_text(r.type_i, r.type_j));
         if (!std::isfinite(r.sigma) || r.sigma <= 0.0)
+        {
             throw std::invalid_argument("r^-4 attraction: sigma must be finite and > 0 for " +
                                         row_text(r.type_i, r.type_j));
+        }
         if (!std::isfinite(r.cutoff) || r.cutoff <= 0.0)
+        {
             throw std::invalid_argument("r^-4 attraction: cutoff must be finite and > 0 for " +
                                         row_text(r.type_i, r.type_j));
+        }
     }
     r4_ = std::move(rows);
 }
@@ -131,14 +142,15 @@ void LJTypeTable::resolve(int n_types, bool shift, Mix mix, Finish finish)
         pairs_[at(c.type_i, c.type_j)] = pairs_[at(c.type_j, c.type_i)] = p;
     }
     for (int a = 0; a < n; ++a)
+    {
         for (int b = a; b < n; ++b)
         {
             auto& p = pairs_[at(a, b)];
-            if (!p.cut_lj)
+            if (p.cut_lj == 0.0)
             {
                 const auto& aa = pairs_[at(a, a)];
                 const auto& bb = pairs_[at(b, b)];
-                if (!aa.cut_lj || !bb.cut_lj)
+                if ((aa.cut_lj == 0.0) || (bb.cut_lj == 0.0))
                     continue;
                 mix(aa, bb, p);
             }
@@ -146,6 +158,7 @@ void LJTypeTable::resolve(int n_types, bool shift, Mix mix, Finish finish)
             finish(p, shift);
             pairs_[at(b, a)] = p;
         }
+    }
 
     for (const R4TypeCoeff& r : r4_)
     {
@@ -169,6 +182,7 @@ bool LJTypeTable::lorentz_berthelot_uniform() const
     if (has_r4())
         return false;
     for (int a = 0; a < n_types_; ++a)
+    {
         for (int b = 0; b < n_types_; ++b)
         {
             const LJPairCoeff& p = (*this)(a, b);
@@ -180,6 +194,7 @@ bool LJTypeTable::lorentz_berthelot_uniform() const
                 !same(p.cut_lj, cutoff_))
                 return false;
         }
+    }
     return true;
 }
 
@@ -188,7 +203,7 @@ LJTail lj_tail_pair(double epsilon, double sigma, double cut_lj, double n_i, dou
 {
     if (!(epsilon > 0.0) || !(cut_lj > 0.0))
         return {};
-    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kPi = std::numbers::pi;
     const double sig2 = sigma * sigma;
     const double sig6 = sig2 * sig2 * sig2;
     const double rc3 = cut_lj * cut_lj * cut_lj;
@@ -208,6 +223,7 @@ LJTail LJTypeTable::sum_tail(const std::vector<double>& counts, Tail term) const
     // ordered pairs.
     LJTail total;
     for (int a = 0; a < n_types_; ++a)
+    {
         for (int b = 0; b < n_types_; ++b)
         {
             const LJPairCoeff& c = (*this)(a, b);
@@ -216,6 +232,7 @@ LJTail LJTypeTable::sum_tail(const std::vector<double>& counts, Tail term) const
             total.energy += t.energy;
             total.virial += t.virial;
         }
+    }
     return total;
 }
 

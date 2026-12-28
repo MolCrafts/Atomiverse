@@ -100,7 +100,9 @@ inline int fft_index(int mode, int n) { return (mode % n + n) % n; }
 /// @return Flat index in [0, (nx/2+1)·ny·nz).
 inline int half_complex_index(int h, int k, int l, int nx, int ny, int nz, bool& conj)
 {
-    int x = fft_index(h, nx), y = fft_index(k, ny), z = fft_index(l, nz);
+    int x = fft_index(h, nx);
+    int y = fft_index(k, ny);
+    int z = fft_index(l, nz);
     conj = x > nx / 2;
     if (conj)
     {

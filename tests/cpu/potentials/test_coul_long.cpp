@@ -115,7 +115,7 @@ TEST(CoulLong, LaunchKeepsEwaldCompensationForExcludedBondedPair)
     coul.destroy({ctx, f});
     // Excluded (f=0) bonded pair still owes the Ewald compensation:
     // e = pref·erfc - pref = -pref·erf(αr), pref = C·q1·q2/r.
-    const double pref = ATV::units::UnitSystem::lj().coulomb_constant() * (1.0) * (-1.0) / 1.5;
+    const double pref = ATV::units::UnitSystem::lj().coulomb_constant() * 1.0 * (-1.0) / 1.5;
     const double e_ref = -pref * std::erf(0.3 * 1.5);
     EXPECT_NEAR(f.meta.get(kEnergy), e_ref, 1e-10 * std::abs(e_ref));
 }
@@ -128,6 +128,7 @@ TEST(CoulLong, LaunchMatchesAnalyticErfcWithScaledOneFourPair)
     // minus (1-f)·qq/r and its force. Reference in long double; the bound
     // is relative to the larger term, since the two cancel near x ≈ 1.
     for (double alpha : {0.05, 0.1, 0.3, 0.6, 1.2})
+    {
         for (double s14 : {1.0, 0.5})
         {
             auto f = two_charge_14();
@@ -135,20 +136,21 @@ TEST(CoulLong, LaunchMatchesAnalyticErfcWithScaledOneFourPair)
             const long double r = f.span(kAtom_x)[3] - static_cast<long double>(f.span(kAtom_x)[0]);
             const double e = run_coul(f, pairs, s14, alpha);
             const long double x = static_cast<long double>(alpha) * r;
-            const long double qq = ATV::units::UnitSystem::lj().coulomb_constant() * (1.0) * (-1.0);
+            const long double qq = ATV::units::UnitSystem::lj().coulomb_constant() * 1.0 * (-1.0);
             const long double e_erfc = qq * erfcl(x) / r;
             const long double e_plain = (1.0L - s14) * qq / r;
             // Force on atom 0 is fpair·(x₀ − x₃) = −fpair·r.
             const long double f_erfc = -qq * (erfcl(x) + 1.1283791670955125738961589031L * x * expl(-x * x)) / (r * r);
             const long double f_plain = -e_plain / r;
-            const double e_ref = static_cast<double>(e_erfc - e_plain);
-            const double f_ref = static_cast<double>(f_erfc - f_plain);
+            const auto e_ref = static_cast<double>(e_erfc - e_plain);
+            const auto f_ref = static_cast<double>(f_erfc - f_plain);
             const double e_tol = 4e-15 * static_cast<double>(fabsl(e_erfc) + fabsl(e_plain));
             const double f_tol = 4e-15 * static_cast<double>(fabsl(f_erfc) + fabsl(f_plain));
             EXPECT_NEAR(e, e_ref, e_tol) << "alpha=" << alpha << " s14=" << s14;
             EXPECT_NEAR(f.span(kAtom_fx)[0], f_ref, f_tol) << "alpha=" << alpha << " s14=" << s14;
             EXPECT_NEAR(f.span(kAtom_fx)[3], -f_ref, f_tol) << "alpha=" << alpha << " s14=" << s14;
         }
+    }
 }
 
 /// Real-space Coulomb reads the neighbour charge — but a fixed charge does
@@ -202,8 +204,15 @@ TEST(CoulLong, AddCurvatureSubtractsBareHessianWithoutChangingLaplacian)
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
     const double r = f.span(kAtom_x)[3];
-    double ux[4]{1}, zero[4]{};
-    double hx[4]{}, hy[4]{}, hz[4]{}, lap[4]{}, gx[4]{}, gy[4]{}, gz[4]{};
+    double ux[4]{1};
+    double zero[4]{};
+    double hx[4]{};
+    double hy[4]{};
+    double hz[4]{};
+    double lap[4]{};
+    double gx[4]{};
+    double gy[4]{};
+    double gz[4]{};
     const cpu::CurvatureRows rows{4, ux, zero, zero, hx, hy, hz, lap, gx, gy, gz};
     for (double weight : {1.0, 0.25})
     {

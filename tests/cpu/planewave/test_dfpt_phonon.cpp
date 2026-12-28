@@ -36,6 +36,7 @@ TEST(DfptPhonon, ComputeRejectsMethfesselPaxtonBeforeScfOrSupercellWork)
     const std::array<std::array<double, 3>, 3> q{{{0., 0., 0.}, {.5, 0., 0.}, {.3141592653589793, 0., 0.}}};
     // Restricted and spin-polarized, at Gamma, a zone-boundary and a general q.
     for (bool spin : {false, true})
+    {
         for (std::size_t path = 0; path < q.size(); ++path)
         {
             SCOPED_TRACE(::testing::Message() << "spin=" << spin << " q path=" << path);
@@ -66,4 +67,5 @@ TEST(DfptPhonon, ComputeRejectsMethfesselPaxtonBeforeScfOrSupercellWork)
                           std::string::npos);
             }
         }
+    }
 }

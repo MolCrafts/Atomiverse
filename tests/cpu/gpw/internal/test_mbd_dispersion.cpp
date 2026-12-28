@@ -35,8 +35,10 @@ std::vector<std::array<double, 3>> water_dimer_bohr()
     };
     std::vector<std::array<double, 3>> pos(6);
     for (int i = 0; i < 6; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             pos[static_cast<std::size_t>(i)][d] = ang[i][d] * kAngToBohr;
+    }
     return pos;
 }
 

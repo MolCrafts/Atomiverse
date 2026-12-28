@@ -69,9 +69,13 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0, const Coef
         {
             table_[i * width_ + j] = table_[j * width_ + i] = e;
             if (power_ == off)
+            {
                 power_ = power;
+            }
             else if (power_ != power)
+            {
                 power_ = mixed;
+            }
         }
     }
 }
@@ -152,17 +156,21 @@ void AngleSDK::launch(const LaunchContext& ctx)
     if (power_ != off)
     {
         if (!f.has("atoms", kAtom_type.key))
+        {
             invalid = "supply atoms.type_id for endpoint repulsion";
+        }
         else
         {
             types = f.span(kAtom_type).data();
             const int n_total = f.n_total();
             for (int i = 0; i < n_total; ++i)
+            {
                 if (static_cast<std::size_t>(types[i]) >= width_)
                 {
                     invalid = "supply coefficients for every atoms.type_id";
                     break;
                 }
+            }
         }
     }
     cache_.require_complete(ctx, "AngleSDK", invalid);
@@ -181,7 +189,8 @@ void AngleSDK::launch(const LaunchContext& ctx)
 
     // Each chunk keeps its own energy and virial and stores them once;
     // ForcePass sums the chunks in order (deterministic per thread count).
-    std::atomic<bool> zero_leg{false}, coincident_endpoints{false};
+    std::atomic<bool> zero_leg{false};
+    std::atomic<bool> coincident_endpoints{false};
     auto evaluate = [&]<Power Mode> {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
             double energy_total = 0;
@@ -203,7 +212,8 @@ void AngleSDK::launch(const LaunchContext& ctx)
                                 static_cast<double>(z_ptr[k]) - static_cast<double>(z_ptr[j])};
                 f.box.min_image(d2[0], d2[1], d2[2]);
 
-                double fi[3] = {}, fk[3] = {};
+                double fi[3] = {};
+                double fk[3] = {};
                 if (K_[type] != 0)
                 {
                     const double aa = d1[0] * d1[0] + d1[1] * d1[1] + d1[2] * d1[2];
@@ -221,7 +231,9 @@ void AngleSDK::launch(const LaunchContext& ctx)
                     if (need_gradient)
                     {
                         const double a = -2 * kd / std::max(0.001, std::sqrt(1 - cosine * cosine));
-                        const double a11 = a * cosine / aa, a22 = a * cosine / bb, a12 = -a / ab;
+                        const double a11 = a * cosine / aa;
+                        const double a22 = a * cosine / bb;
+                        const double a12 = -a / ab;
                         for (int l = 0; l < 3; ++l)
                         {
                             fi[l] = a11 * d1[l] + a12 * d2[l];
@@ -234,8 +246,10 @@ void AngleSDK::launch(const LaunchContext& ctx)
                 // Keep the centre force independent of endpoint cancellation.
                 double fj[3] = {};
                 if (do_force)
+                {
                     for (int l = 0; l < 3; ++l)
                         fj[l] = -fi[l] - fk[l];
+                }
                 if constexpr (Mode != off)
                 {
                     const auto& e = table_[types[i] * width_ + types[k]];
@@ -248,7 +262,9 @@ void AngleSDK::launch(const LaunchContext& ctx)
                             coincident_endpoints.store(true, std::memory_order_relaxed);
                             continue;
                         }
-                        const double q = 1 / r2, q2 = q * q, q3 = q2 * q;
+                        const double q = 1 / r2;
+                        const double q2 = q * q;
+                        const double q3 = q2 * q;
                         const Power power = Mode == mixed ? e.power : Mode;
                         const double rn = power == lj96 ? q3 * q * std::sqrt(q) : q3 * q3;
                         const double rm = power == lj124 ? q2 : power == lj125 ? q2 * std::sqrt(q) : q3;
@@ -308,8 +324,10 @@ void AngleSDK::launch(const LaunchContext& ctx)
         break;
     }
     if (zero_leg.load(std::memory_order_relaxed))
+    {
         throw std::runtime_error("AngleSDK: zero-length minimum-image angle "
                                  "leg with nonzero stiffness");
+    }
     if (coincident_endpoints.load(std::memory_order_relaxed))
         throw std::runtime_error("AngleSDK: coincident endpoints with active repulsion");
     const double energy_total = forces.energy();

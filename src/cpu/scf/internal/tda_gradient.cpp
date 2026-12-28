@@ -28,9 +28,13 @@ RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs)
     const auto apply = [&](const RealVector& v) { return oh.sigma_plus(v, ch); };
     RealVector z;
     if (oh.n_ov() <= 256)
+    {
         z = xt::linalg::solve(oh.dense_plus(ch), rhs);
+    }
     else
+    {
         z = linalg::solve_pcg(apply, oh.diagonal_plus(ch), rhs, 1e-10, 200);
+    }
     const RealVector residual = apply(z) - rhs;
     if (!(xt::linalg::norm(residual) <= 1e-10 * std::max(1.0, norm)))
         throw std::runtime_error("CIS orbital response did not converge");
@@ -39,9 +43,12 @@ RealVector cis_adjoint(const OrbitalHessian& oh, const RealVector& rhs)
 
 RealMatrix cis_difference(const RealMatrix& u)
 {
-    const int nv = u.shape()[0], no = u.shape()[1], n = no + nv;
+    const int nv = u.shape()[0];
+    const int no = u.shape()[1];
+    const int n = no + nv;
     RealMatrix dm = xt::zeros<double>({n, n});
-    auto o = xt::range(0, no), v = xt::range(no, n);
+    auto o = xt::range(0, no);
+    auto v = xt::range(no, n);
     xt::view(dm, o, o) = -dot(xt::transpose(u), u);
     xt::view(dm, v, v) = dot(u, xt::transpose(u));
     return dm;
@@ -54,12 +61,15 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK&
     if (state < 0 || state >= oh.n_ov())
         throw std::invalid_argument("TDA::calc_forces: state out of range");
     const auto roots = TDHFPack{oh, Channel::singlet}.tda(state + 1);
-    const int no = oh.n_occ(), nv = oh.n_virt(), nm = no + nv;
+    const int no = oh.n_occ();
+    const int nv = oh.n_virt();
+    const int nm = no + nv;
     const auto spin = SlaterDeterminant::Spin::alpha;
     const auto& c = det.coefficients(spin);
     const auto& eps = det.orbital_energies(spin);
     const int n = c.shape()[0];
-    auto o = xt::range(0, no), v = xt::range(no, nm);
+    auto o = xt::range(0, no);
+    auto v = xt::range(no, nm);
     const RealMatrix co = xt::view(c, xt::all(), o);
     const RealMatrix cv = xt::view(c, xt::all(), v);
     const RealMatrix u = xt::reshape_view(xt::view(roots.X, state, xt::all()), {nv, no});
@@ -69,13 +79,18 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK&
 
     // U = sqrt(2) X. Combining the two exchange channels before the
     // contraction gives 2J(T)-K(T), where T must remain nonsymmetric.
-    RealMatrix jd, gd, jt, gt;
+    RealMatrix jd;
+    RealMatrix gd;
+    RealMatrix jt;
+    RealMatrix gt;
     const JKRequest requests[] = {{&diff, &jd, &gd, -1.0}, {&t, &jt, &gt, -1.0}};
     jk.compute(requests);
     gd += 2.0 * jd;
     gt += 2.0 * jt;
     const RealMatrix g = dot(xt::transpose(c), dot(gt, c));
-    const RealMatrix goo = xt::view(g, o, o), gvv = xt::view(g, v, v), gvo = xt::view(g, v, o);
+    const RealMatrix goo = xt::view(g, o, o);
+    const RealMatrix gvv = xt::view(g, v, v);
+    const RealMatrix gvo = xt::view(g, v, o);
     const RealMatrix uoo = dot(u, xt::transpose(goo));
     const RealMatrix rhs = 2.0 * (uoo - dot(xt::transpose(gvv), u)) - 2.0 * dot(xt::transpose(cv), dot(gd, co));
     const RealVector solution = cis_adjoint(oh, xt::reshape_view(rhs, {oh.n_ov()}));
@@ -85,7 +100,8 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK&
     const CisDerivative cis{diff + zs, t};
 
     // Add the relaxed response to the occupied overlap multiplier.
-    RealMatrix jz, kz;
+    RealMatrix jz;
+    RealMatrix kz;
     jk.compute(zs, jz, kz);
     gd += 2.0 * jz - kz;
     RealMatrix im = xt::zeros<double>({nm, nm});
@@ -96,19 +112,29 @@ std::vector<double> tda_analytic_forces(const IntegralView& pack, const ExactJK&
     for (int i = 0; i < no; ++i)
         dm(i, i) += 2;
     for (int i = 0; i < nm; ++i)
+    {
         for (int j = 0; j < nm; ++j)
             im(i, j) += dm(i, j) * (i >= no && j < no ? eps(j) : 0.5 * (eps(i) + eps(j)));
+    }
     const RealMatrix weighted = dot(c, dot(im, xt::transpose(c)));
     const RealMatrix ground = 2.0 * dot(co, xt::transpose(co));
     const RealMatrix total = ground + cis.relaxed;
     const IntegralDerivPack deriv{pack};
     xt::xtensor<double, 2> grad = deriv.dV_nuc;
     for (std::size_t a = 0; a < grad.shape()[0]; ++a)
+    {
         for (int d = 0; d < 3; ++d)
+        {
             for (int i = 0; i < n; ++i)
+            {
                 for (int j = 0; j < n; ++j)
+                {
                     grad(a, d) += total(i, j) * (deriv.dT(a, d, i, j) + deriv.dV(a, d, i, j)) -
                                   weighted(i, j) * deriv.dS(a, d, i, j);
+                }
+            }
+        }
+    }
     accumulate_two_electron_gradient(grad, pack, ground, {}, {}, MeanFieldType::HF, SpinType::Restricted, {}, &cis);
     std::vector<double> forces;
     forces.reserve(grad.size());

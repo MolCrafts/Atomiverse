@@ -41,8 +41,8 @@ bool FmmTree::well_separated(int a, int b) const
         return false;
     const auto& A = nodes_[static_cast<std::size_t>(a)];
     const auto& B = nodes_[static_cast<std::size_t>(b)];
-    const AccReal ra = A.half * std::sqrt(AccReal(3));
-    const AccReal rb = B.half * std::sqrt(AccReal(3));
+    const AccReal ra = A.half * std::numbers::sqrt3;
+    const AccReal rb = B.half * std::numbers::sqrt3;
     const AccReal dist = (A.center - B.center).norm();
     return dist >= static_cast<AccReal>(2) * (ra + rb);
 }
@@ -82,8 +82,10 @@ void FmmTree::subdivide(int node_id, const std::vector<Vec3>& positions)
     if (!(h2 > 0.0))
         return;
     for (int d = 0; d < 3; ++d)
+    {
         if (c[d] + h2 == c[d] || c[d] - h2 == c[d])
             return;
+    }
     // Create 8 children.
     int child_ids[8];
     for (int oct = 0; oct < 8; ++oct)
@@ -116,8 +118,8 @@ void FmmTree::subdivide(int node_id, const std::vector<Vec3>& positions)
         nodes_[static_cast<std::size_t>(child_ids[oct])].particles.push_back(pi);
     }
 
-    for (int oct = 0; oct < 8; ++oct)
-        subdivide(child_ids[oct], positions);
+    for (int child_id : child_ids)
+        subdivide(child_id, positions);
 }
 
 void FmmTree::build(const std::vector<Vec3>& positions, const std::vector<AccReal>& charges)
@@ -182,9 +184,8 @@ void FmmTree::upward(const std::vector<Vec3>& positions, const std::vector<AccRe
         }
         else
         {
-            for (int oct = 0; oct < 8; ++oct)
+            for (int c : node.child)
             {
-                const int c = node.child[oct];
                 if (c < 0)
                     continue;
                 m2m_.apply(nodes_[static_cast<std::size_t>(c)].multipole, node.multipole);
@@ -211,12 +212,16 @@ void FmmTree::dual_tree(int a, int b)
             return;
         int ch[8];
         int nch = 0;
-        for (int oct = 0; oct < 8; ++oct)
-            if (A.child[oct] >= 0)
-                ch[nch++] = A.child[oct];
+        for (int oct : A.child)
+        {
+            if (oct >= 0)
+                ch[nch++] = oct;
+        }
         for (int i = 0; i < nch; ++i)
+        {
             for (int j = i; j < nch; ++j)
                 dual_tree(ch[i], ch[j]);
+        }
         return;
     }
 
@@ -236,9 +241,8 @@ void FmmTree::dual_tree(int a, int b)
 
     if (A.leaf && !B.leaf)
     {
-        for (int oct = 0; oct < 8; ++oct)
+        for (int c : B.child)
         {
-            const int c = B.child[oct];
             if (c >= 0)
                 dual_tree(a, c);
         }
@@ -246,9 +250,8 @@ void FmmTree::dual_tree(int a, int b)
     }
     if (B.leaf && !A.leaf)
     {
-        for (int oct = 0; oct < 8; ++oct)
+        for (int c : A.child)
         {
-            const int c = A.child[oct];
             if (c >= 0)
                 dual_tree(c, b);
         }
@@ -257,18 +260,16 @@ void FmmTree::dual_tree(int a, int b)
     // Both internal: split the larger cell; on tie split A.
     if (A.half >= B.half)
     {
-        for (int oct = 0; oct < 8; ++oct)
+        for (int c : A.child)
         {
-            const int c = A.child[oct];
             if (c >= 0)
                 dual_tree(c, b);
         }
     }
     else
     {
-        for (int oct = 0; oct < 8; ++oct)
+        for (int c : B.child)
         {
-            const int c = B.child[oct];
             if (c >= 0)
                 dual_tree(a, c);
         }
@@ -278,14 +279,12 @@ void FmmTree::dual_tree(int a, int b)
 void FmmTree::downward()
 {
     // Pre-order: parent local → children via L2L, then children process.
-    for (std::size_t i = 0; i < nodes_.size(); ++i)
+    for (auto& node : nodes_)
     {
-        auto& node = nodes_[i];
         if (node.leaf)
             continue;
-        for (int oct = 0; oct < 8; ++oct)
+        for (int c : node.child)
         {
-            const int c = node.child[oct];
             if (c < 0)
                 continue;
             l2l_.apply(node.local, nodes_[static_cast<std::size_t>(c)].local);
@@ -302,8 +301,10 @@ void FmmTree::evaluate_leaves(const std::vector<Vec3>& positions, const std::vec
     // Non-empty leaves only (empty cubes from octree splits are skipped).
     std::vector<int> leaves;
     for (std::size_t i = 0; i < nodes_.size(); ++i)
+    {
         if (nodes_[i].leaf && !nodes_[i].particles.empty())
             leaves.push_back(static_cast<int>(i));
+    }
 
     // Far field: L2P at every particle.
     for (int li : leaves)

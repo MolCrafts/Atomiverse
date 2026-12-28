@@ -42,8 +42,10 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
     if (coulomb_ == Coulomb::RI && ri == RI::None)
         ri = RI::J;
     if (coulomb_ == Coulomb::CFMM && ri != RI::None)
+    {
         throw std::runtime_error("HamiltonianBuilder: Coulomb::CFMM is mutually exclusive with "
                                  "RI::J/JK — pick one J route (CFMM multipole or density fitting).");
+    }
 
     ri_ = ri;
     // RI-J fits only Coulomb. RI-JK also fits bare exchange, but neither
@@ -62,8 +64,10 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
     if (ri_ != RI::None)
     {
         if (integrals.shells.empty())
+        {
             throw std::runtime_error("HamiltonianBuilder: RI requested but the integral pack "
                                      "carries no shell workspace.");
+        }
         const auto t_df = LogClock::now();
         df_ = std::make_unique<DensityFitting>(integrals.shells, integrals.atoms, aux_basis);
         ATV_INFO("[scf] density-fitting workspace built n_ao={} n_aux={} "
@@ -78,8 +82,10 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
     if (coulomb_ == Coulomb::CFMM)
     {
         if (integrals.shells.empty())
+        {
             throw std::runtime_error("HamiltonianBuilder: Coulomb::CFMM requested but the integral "
                                      "pack carries no shell workspace.");
+        }
         const auto t_cfmm = LogClock::now();
         cfmm_ = std::make_unique<CfmmJ>(integrals.shells, cfmm_order, cfmm_threshold);
         cfmm_->prepare();
@@ -145,7 +151,9 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     // ── One exact pass: J of the total density and every scaled exchange.
     // Restricted: K_s = (alpha/2) K[P_total] so F = H + J - K_s and
     // E_K = -1/2 Tr[P_total K_s]. Unrestricted: K_s = alpha K[P_sigma].
-    RealMatrix J, K_alpha, K_beta;
+    RealMatrix J;
+    RealMatrix K_alpha;
+    RealMatrix K_beta;
     std::vector<JKRequest> requests;
     // Equal spin densities have identical exchange. Keep the original
     // alpha channel so its incremental history remains usable after a split.
@@ -202,7 +210,8 @@ FockResult HamiltonianBuilder::step(const internal::IntegralView& integrals, boo
     }
 
     // ── Range-separated exchange: beta*K[erf(mu r)/r], same conventions.
-    RealMatrix Klr_alpha, Klr_beta;
+    RealMatrix Klr_alpha;
+    RealMatrix Klr_beta;
     if (exchange_.beta != static_cast<double>(0))
     {
         std::vector<JKRequest> lr;

@@ -11,8 +11,10 @@ namespace ATV::cpu::path::internal
 void RpmdContraction::validate(int physical, int contracted)
 {
     if (physical < 2 || contracted < 1 || contracted > physical || (contracted != physical && contracted % 2 == 0))
+    {
         throw std::invalid_argument("Rpmd: use an odd positive contracted count below the bead count "
                                     "or the full count");
+    }
 }
 
 RpmdContraction::RpmdContraction(ReplicaSet& ring, int contracted)
@@ -29,6 +31,7 @@ RpmdContraction::RpmdContraction(ReplicaSet& ring, int contracted)
     projection_.resize(static_cast<size_t>(m_) * p_);
     expansion_.resize(projection_.size());
     for (int a = 0; a < m_; ++a)
+    {
         for (int b = 0; b < p_; ++b)
         {
             const double phase = 2 * std::numbers::pi * (static_cast<double>(a) / m_ - static_cast<double>(b) / p_);
@@ -38,6 +41,7 @@ RpmdContraction::RpmdContraction(ReplicaSet& ring, int contracted)
             projection_[static_cast<size_t>(a) * p_ + b] = weight / p_;
             expansion_[static_cast<size_t>(b) * m_ + a] = weight / m_;
         }
+    }
 }
 
 void RpmdContraction::project()
@@ -53,7 +57,9 @@ void RpmdContraction::project()
     constexpr int tile = 512;
 #pragma omp parallel for collapse(3) if (static_cast<size_t>(n_) * m_ > 16384)
     for (int a = 0; a < m_; ++a)
+    {
         for (int d = 0; d < 3; ++d)
+        {
             for (int start = 0; start < n_; start += tile)
             {
                 auto* dst = contracted_q_[a][d] + start;
@@ -72,6 +78,8 @@ void RpmdContraction::project()
                         dst[i] += weight * src[i];
                 }
             }
+        }
+    }
 }
 
 void RpmdContraction::expand(bool add_fast)
@@ -87,7 +95,9 @@ void RpmdContraction::expand(bool add_fast)
     constexpr int tile = 512;
 #pragma omp parallel for collapse(3) if (static_cast<size_t>(n_) * p_ > 16384)
     for (int b = 0; b < p_; ++b)
+    {
         for (int d = 0; d < 3; ++d)
+        {
             for (int start = 0; start < n_; start += tile)
             {
                 auto* combined = physical_f_[b][d] + start;
@@ -117,6 +127,8 @@ void RpmdContraction::expand(bool add_fast)
                         combined[i] += dst[i];
                 }
             }
+        }
+    }
 }
 
 } // namespace ATV::cpu::path::internal

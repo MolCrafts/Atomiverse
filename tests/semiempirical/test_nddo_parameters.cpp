@@ -34,7 +34,7 @@ TEST(NddoParameters, NddoParameterGivesMndoAndPm3TheirOwnChnoRows)
             EXPECT_EQ(p->core_charge, p->ios + p->iop + p->iod);
             int gaussians = 0;
             for (double term : p->guess1)
-                gaussians += term != 0;
+                gaussians += static_cast<int>(term != 0);
             EXPECT_EQ(gaussians, method == SemiEmpiricalMethod::MNDO ? 0 : 2);
         }
         EXPECT_EQ(rows, 4);

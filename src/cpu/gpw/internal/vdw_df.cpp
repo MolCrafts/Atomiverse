@@ -5,12 +5,14 @@
 
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <complex>
 #include <cstdio>
 #include <cstdlib>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
@@ -28,7 +30,7 @@ namespace
 {
 
 // Perdew–Wang LDA constants used inside q₀.
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 constexpr double kKfPref = 3.0936677262801355; // (3 π²)^{1/3}
 constexpr double kRsPref = 0.6203504908994001; // (3/(4π))^{1/3}
 constexpr double kLdaA = 0.031091;
@@ -93,10 +95,10 @@ void palpha_and_deriv(double q, double* p_out, double* dp_out)
     for (int beta = 0; beta < kNAlpha; ++beta)
     {
         const float* poly = spl + (beta * kNRegions + alpha) * kNPCoef;
-        const double c0 = static_cast<double>(poly[0]);
-        const double c1 = static_cast<double>(poly[1]);
-        const double c2 = static_cast<double>(poly[2]);
-        const double c3 = static_cast<double>(poly[3]);
+        const auto c0 = static_cast<double>(poly[0]);
+        const auto c1 = static_cast<double>(poly[1]);
+        const auto c2 = static_cast<double>(poly[2]);
+        const auto c3 = static_cast<double>(poly[3]);
         p_out[beta] = c0 + dq * (c1 + dq * (c2 + dq * c3));
         if (dp_out)
             dp_out[beta] = c1 + dq * (2.0 * c2 + dq * 3.0 * c3);
@@ -172,10 +174,10 @@ VdwDfResult vdw_df_rps(const UniformGrid& grid, const std::vector<double>& rho,
         const double LDA_1 = 8.0 * kPi / 3.0 * (kLdaA * (1.0 + kLdaA1 * rs));
         const double LDA_2 = 2.0 * kLdaA * (kLdaB1 * rs_root2 + kLdaB2 * rs + kLdaB3 * rs * rs_root2 + kLdaB4 * rs_sqr);
         const double q = kF + LDA_1 * std::log(1.0 + 1.0 / LDA_2) + gradient_correction;
-        double q0g = 0.0, dq0_dq = 0.0;
+        double q0g = 0.0;
+        double dq0_dq = 0.0;
         soft_saturate(q, qcut, q0g, dq0_dq);
-        if (q0g < kQMin)
-            q0g = kQMin;
+        q0g = std::max(q0g, kQMin);
         q0[static_cast<std::size_t>(g)] = q0g;
         if (!want_potential)
             continue;
@@ -246,7 +248,9 @@ VdwDfResult vdw_df_rps(const UniformGrid& grid, const std::vector<double>& rho,
             const int i0 = static_cast<int>(kindex / (static_cast<long>(n1) * n2c));
             const int m0 = (i0 <= n0 / 2) ? i0 : i0 - n0;
             const int m1 = (i1 <= n1 / 2) ? i1 : i1 - n1;
-            const double gx = m0 * gx_unit, gy = m1 * gy_unit, gz = i2 * gz_unit;
+            const double gx = m0 * gx_unit;
+            const double gy = m1 * gy_unit;
+            const double gz = i2 * gz_unit;
             const int weight = (i2 == 0 || (n2 % 2 == 0 && i2 == n2c - 1)) ? 1 : 2;
             const double k = std::sqrt(gx * gx + gy * gy + gz * gz);
             interpolate_kernel(k, kernel_aa.data());
@@ -390,10 +394,10 @@ void vdw_df_q0(const std::vector<double>& rho, const std::vector<double>& sigma,
         const double LDA_1 = 8.0 * kPi / 3.0 * (kLdaA * (1.0 + kLdaA1 * rs));
         const double LDA_2 = 2.0 * kLdaA * (kLdaB1 * rs_root2 + kLdaB2 * rs + kLdaB3 * rs * rs_root2 + kLdaB4 * rs_sqr);
         const double q = kF + LDA_1 * std::log(1.0 + 1.0 / LDA_2) + gradient_correction;
-        double q0g = 0.0, dq0_dq = 0.0;
+        double q0g = 0.0;
+        double dq0_dq = 0.0;
         soft_saturate(q, qcut, q0g, dq0_dq);
-        if (q0g < kQMin)
-            q0g = kQMin;
+        q0g = std::max(q0g, kQMin);
         q0[i] = q0g;
     }
 }

@@ -98,11 +98,13 @@ class LogCapture
     {
         auto& sinks = ATV::logger().sinks();
         for (auto it = sinks.begin(); it != sinks.end(); ++it)
+        {
             if (*it == sink_)
             {
                 sinks.erase(it);
                 break;
             }
+        }
     }
     std::string text()
     {
@@ -186,13 +188,15 @@ TEST(Thermo, LaunchPrintsStateAfterEachCompletedCadenceStep)
     // precision, so the checks below pin which step each line reports.
     for (int s = 0; s < 6; ++s)
     {
-        const auto a = energies_after(s), b = energies_after(s + 1);
+        const auto a = energies_after(s);
+        const auto b = energies_after(s + 1);
         EXPECT_GT(std::abs(a.second - b.second), 1e-5 * std::abs(a.second)) << "ke at steps " << s << " and " << s + 1;
     }
 
     int headers = 0;
     const auto lines = thermo_lines(2, {6}, headers);
     std::vector<long long> steps;
+    steps.reserve(lines.size());
     for (const auto& l : lines)
         steps.push_back(l.step);
     EXPECT_EQ(steps, (std::vector<long long>{0, 2, 4, 6}));
@@ -207,6 +211,7 @@ TEST(Thermo, FinalOutputPrintsLastStepOffCadence)
     int headers = 0;
     const auto lines = thermo_lines(2, {5}, headers);
     std::vector<long long> steps;
+    steps.reserve(lines.size());
     for (const auto& l : lines)
         steps.push_back(l.step);
     EXPECT_EQ(steps, (std::vector<long long>{0, 2, 4, 5}));
@@ -221,6 +226,7 @@ TEST(Thermo, SetupOutputPrintsHeaderAndCurrentStateOnEachRun)
     int headers = 0;
     const auto lines = thermo_lines(2, {4, 4}, headers);
     std::vector<long long> steps;
+    steps.reserve(lines.size());
     for (const auto& l : lines)
         steps.push_back(l.step);
     EXPECT_EQ(steps, (std::vector<long long>{0, 2, 4, 4, 6, 8}));
@@ -235,6 +241,7 @@ TEST(Thermo, LaunchWithZeroFrequencyPrintsOnlyFirstAndLastStepOfEachRun)
     int headers = 0;
     auto lines = thermo_lines(0, {6}, headers);
     std::vector<long long> steps;
+    steps.reserve(lines.size());
     for (const auto& l : lines)
         steps.push_back(l.step);
     EXPECT_EQ(steps, (std::vector<long long>{0, 6}));

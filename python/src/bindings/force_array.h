@@ -54,9 +54,11 @@ using ForceArray = nb::ndarray<nb::numpy, double, nb::shape<-1, 3>>;
 inline ForceArray to_force_array(std::span<const double> forces_ev_a)
 {
     if (forces_ev_a.size() % 3u != 0u)
+    {
         throw std::invalid_argument("force buffer length " + std::to_string(forces_ev_a.size()) +
                                     " is not a multiple of 3; expected 3 Cartesian components "
                                     "[eV/Å] per atom");
+    }
     const std::size_t n_atoms = forces_ev_a.size() / 3u;
     return to_owned_array<ForceArray>(forces_ev_a, {n_atoms, std::size_t{3}});
 }

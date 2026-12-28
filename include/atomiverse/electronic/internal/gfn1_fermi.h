@@ -12,8 +12,10 @@ struct Gfn1Fermi
     static double width(double kelvin)
     {
         if (!std::isfinite(kelvin) || kelvin < 0)
+        {
             throw std::invalid_argument("GFN1: electronic temperature must be "
                                         "finite and nonnegative [K]");
+        }
         return kelvin > 0.1 ? kelvin * units::kB_ev_per_k * units::kEvInHartree : 0.;
     }
 

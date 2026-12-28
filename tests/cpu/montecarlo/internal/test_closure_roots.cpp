@@ -27,11 +27,13 @@ TEST(ClosureRoots, ClosureRootsSeparatesRepeatedProjectionsAtCircleSeams)
                                   {6, 7},
                                   {6.007661450995101, 6.009940611292452}};
     for (const auto& pin : pins)
+    {
         EXPECT_EQ(std::count_if(roots.points.begin(), roots.points.begin() + roots.count,
                                 [&](const auto& r) {
                                     return std::abs(r[0].x() - pin[0]) < 1e-9 && std::abs(r[2].x() - pin[1]) < 1e-9;
                                 }),
                   1);
+    }
 }
 
 TEST(ClosureRoots, ClosureRootsDistinguishesEmptyAndSingularParallelSets)

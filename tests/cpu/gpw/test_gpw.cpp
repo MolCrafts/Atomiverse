@@ -136,8 +136,10 @@ CplxMatrix to_cplx(const RealMatrix& A)
 {
     CplxMatrix M = xt::zeros<std::complex<double>>({A.shape(0), A.shape(1)});
     for (std::size_t i = 0; i < A.shape(0); ++i)
+    {
         for (std::size_t j = 0; j < A.shape(1); ++j)
             M(i, j) = A(i, j);
+    }
     return M;
 }
 
@@ -145,8 +147,10 @@ double max_abs_diff_rc(const RealMatrix& A, const CplxMatrix& B)
 {
     double m = 0.0;
     for (std::size_t i = 0; i < A.shape(0); ++i)
+    {
         for (std::size_t j = 0; j < A.shape(1); ++j)
             m = std::max(m, std::abs(A(i, j) - B(i, j).real()));
+    }
     return m;
 }
 
@@ -154,8 +158,10 @@ double max_im(const CplxMatrix& B)
 {
     double m = 0.0;
     for (std::size_t i = 0; i < B.shape(0); ++i)
+    {
         for (std::size_t j = 0; j < B.shape(1); ++j)
             m = std::max(m, std::abs(B(i, j).imag()));
+    }
     return m;
 }
 
@@ -211,12 +217,15 @@ TEST(GpwDft, RunPublishesNetMullikenBlocksAfterOneUnconvergedStep)
     {
         // Two s contractions per H in DZV.
         for (int a = 0; a < 2; ++a)
+        {
             for (int b = 0; b < 2; ++b)
             {
-                const int i = 2 * q.atom + a, j = 2 * q.atom + b;
+                const int i = 2 * q.atom + a;
+                const int j = 2 * q.atom + b;
                 EXPECT_DOUBLE_EQ(q.alpha(a, b), result.P(i, j) * result.S(i, j));
                 EXPECT_DOUBLE_EQ(q.beta(a, b), result.P_beta(i, j) * result.S(i, j));
             }
+        }
     }
 }
 

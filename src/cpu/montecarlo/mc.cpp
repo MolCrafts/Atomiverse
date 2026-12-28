@@ -12,7 +12,7 @@
 namespace ATV::cpu::mc
 {
 
-using Phase = ATV::sampling::Phase;
+using ATV::sampling::Phase;
 
 MC::MC(std::uint64_t seed, EmptyPlan /*unused*/) : rng_(seed) {}
 
@@ -140,8 +140,10 @@ void MC::validate_components() const
     }
     this->require_energy();
     if (!this->outcome_)
+    {
         throw std::runtime_error("MC requires an equilibrium outcome policy (set_nvt, set_npt, "
                                  "set_gcmc or set_outcome)");
+    }
 }
 
 bool MC::phase_wants_forces(Phase phase) const { return phase != Phase::energy; }

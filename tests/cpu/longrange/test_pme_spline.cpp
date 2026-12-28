@@ -46,7 +46,8 @@ TEST(PmeSpline, BsplineIsPartitionOfUnity)
     {
         for (double frac : {0.0, 0.1, 0.33, 0.5, 0.75, 0.999})
         {
-            std::vector<double> th(static_cast<std::size_t>(n)), dth(static_cast<std::size_t>(n));
+            std::vector<double> th(static_cast<std::size_t>(n));
+            std::vector<double> dth(static_cast<std::size_t>(n));
             bspline(frac, n, th.data(), dth.data());
             double s = 0;
             for (int k = 0; k < n; ++k)
@@ -61,7 +62,8 @@ TEST(PmeSpline, BsplineOfOrderFourMatchesEssmannAppendix)
     // Order-4 cardinal B-spline at frac=0: fill_bspline returns
     // [M_4(1), M_4(2), M_4(3), 0] = [1/6, 4/6, 1/6, 0] (Essmann appendix /
     // pre-refactor pin).
-    double th[4], dth[4];
+    double th[4];
+    double dth[4];
     bspline(0.0, 4, th, dth);
     EXPECT_NEAR(th[0], 1.0 / 6.0, 1e-14);
     EXPECT_NEAR(th[1], 4.0 / 6.0, 1e-14);
@@ -88,7 +90,8 @@ TEST(PmeSpline, SplineModuliZeroModeIsInverseSquaredSplineSum)
     // M_6 values at integers → sr = Σ data[k], si=0 → mod[0] = 1/sr².
     auto mod = spline_moduli(/*K=*/16, /*n=*/6);
     ASSERT_EQ(mod.size(), 16u);
-    double th[6], dth[6];
+    double th[6];
+    double dth[6];
     bspline(0.0, 6, th, dth);
     double sr = 0;
     for (int k = 0; k < 5; ++k)
@@ -108,12 +111,20 @@ TEST(PmeSpline, PmeFillAtomSplinesUsesFractionalCoordinatesInSkewCell)
     const Mat3 identity = Mat3::diagonal(1.0, 1.0, 1.0);
     const Vec3 s{0.23, 0.37, 0.41};
     const Vec3 r = h * s;
-    const StorageReal x[] = {r[0]}, y[] = {r[1]}, z[] = {r[2]};
-    const StorageReal sx[] = {s[0]}, sy[] = {s[1]}, sz[] = {s[2]};
+    const StorageReal x[] = {r[0]};
+    const StorageReal y[] = {r[1]};
+    const StorageReal z[] = {r[2]};
+    const StorageReal sx[] = {s[0]};
+    const StorageReal sy[] = {s[1]};
+    const StorageReal sz[] = {s[2]};
     const int K[3] = {8, 10, 12};
     constexpr int order = 4;
-    int base[3], base_ref[3];
-    double theta[12], dtheta[12], theta_ref[12], dtheta_ref[12];
+    int base[3];
+    int base_ref[3];
+    double theta[12];
+    double dtheta[12];
+    double theta_ref[12];
+    double dtheta_ref[12];
     longrange::pme_fill_atom_splines(x, y, z, 1, inv, K, order, base, theta, dtheta);
     longrange::pme_fill_atom_splines(sx, sy, sz, 1, identity, K, order, base_ref, theta_ref, dtheta_ref);
     for (int d = 0; d < 3; ++d)

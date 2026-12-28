@@ -6,6 +6,7 @@
 /// No SCF. H2/STO-3G and a degenerate model Hamiltonian.
 /// The analytic tensor follows pyscf.x2c.sfx2c1e_grad.gen_sf_hfw.
 
+#include <algorithm>
 #include <cmath>
 
 #include <gtest/gtest.h>
@@ -82,8 +83,7 @@ TEST(X2c, X2cHcoreGradientMatchesCentralDifferenceOnH2)
         {
             const double fd = (wp.hcore()(i, j) - wm.hcore()(i, j)) / (2.0 * delta_bohr);
             const double err = std::abs(fd - dh(1, 2, i, j));
-            if (err > max_err)
-                max_err = err;
+            max_err = std::max(err, max_err);
         }
     }
     EXPECT_LT(max_err, 5e-6) << "max |analytic − FD| on dh^X2C/dZ_H";
@@ -100,11 +100,13 @@ TEST(X2c, X2cHcoreGradientIsTranslationallyInvariant)
     ASSERT_EQ(static_cast<int>(dh.shape(0)), 2);
     ASSERT_EQ(static_cast<int>(dh.shape(2)), n);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
         {
             const double net = dh(0, 2, i, j) + dh(1, 2, i, j);
             EXPECT_LT(std::abs(net), 1e-8) << "i=" << i << " j=" << j;
         }
+    }
 }
 
 // With S=T=I and V=W=0 the two electronic levels are degenerate.

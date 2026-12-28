@@ -54,7 +54,7 @@ TEST_F(Hirshfeld, HirshfeldChargeUsesHalfOpenZFastGridAndFrameUnits)
     beta[2] = 1;
     grid = {1, 2, 2, 0, 0, 0, 2 * b, 2 * b, 2 * b, {0, 1, 0, 0}};
     const auto q = hirshfeld_charge(frame, grid, beta);
-    const double h = 2 / (1 + 2 * std::exp(1.));
+    const double h = 2 / (1 + 2 * std::numbers::e);
     EXPECT_NEAR(q[0] / units::elementary_charge_si, 1 - h, 1e-12);
     EXPECT_NEAR(q[1] / units::elementary_charge_si, h, 1e-12);
 }

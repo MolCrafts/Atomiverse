@@ -172,8 +172,8 @@ Column::Column(ColumnSpec spec, int rows) : spec_(spec)
 {
     if (rows < 0 || spec.cols < 0)
         throw std::invalid_argument("Column dimensions must be non-negative");
-    const std::size_t n = static_cast<std::size_t>(rows);
-    const std::size_t c = static_cast<std::size_t>(spec.cols);
+    const auto n = static_cast<std::size_t>(rows);
+    const auto c = static_cast<std::size_t>(spec.cols);
     switch (spec.dtype)
     {
     case ColDType::Storage:
@@ -260,9 +260,11 @@ void Column::restride(int rows, int new_cols)
             for (int row = 0; row < rows; ++row)
             {
                 if (keep_cols != 0)
+                {
                     std::memcpy(fresh.data() + static_cast<std::size_t>(row) * new_cols,
                                 values.data() + static_cast<std::size_t>(row) * old_cols,
                                 static_cast<std::size_t>(keep_cols) * sizeof(T));
+                }
             }
             values = std::move(fresh);
         },
@@ -413,15 +415,19 @@ void Block::copy_row_from(const Block& source, int dst, int src)
             continue;
         const auto it = source.columns_.find(key);
         if (it == source.columns_.end())
+        {
             throw column_error("Block::copy_row_from: the source Block has no column '" + key +
                                "'. Both Blocks must carry the same migrating columns; "
                                "build the destination with Frame::clone_structure().");
+        }
         const Column& from = it->second;
         if (from.dtype() != column.dtype() || from.cols() != column.cols())
+        {
             throw column_error("Block::copy_row_from: column '" + key +
                                "' has a different dtype or stride in the source Block. "
                                "Rebuild the destination with Frame::clone_structure() "
                                "after the source's schema or topology width changed.");
+        }
         column.copy_row_from(from, dst, src);
     }
 }
@@ -465,12 +471,14 @@ ColumnRef Block::resolve_column(const GhostField& field)
     note_resolution_();
     const auto it = columns_.find(field.name);
     if (it == columns_.end())
+    {
         throw column_error("the wire needs column '" + std::string(field.name) + "' (required by " +
                            std::string(field.required_by) +
                            ") but this Frame's atoms Block does not carry it. The "
                            "Driver validates the Frame against the ghost contract at "
                            "build(); reaching here means the Frame changed shape "
                            "afterwards.");
+    }
     Column& column = it->second;
     return ColumnRef{it->first,      column.dtype(),        column.group(), column.entries_per_item(),
                      column.flags(), column.wire_id(),      column.data(),  column.data(),
@@ -483,8 +491,10 @@ ColumnRef Block::resolve_column(const GhostField& field) const
     note_resolution_();
     const auto it = columns_.find(field.name);
     if (it == columns_.end())
+    {
         throw column_error("the wire needs column '" + std::string(field.name) + "' (required by " +
                            std::string(field.required_by) + ") but this Frame's atoms Block does not carry it.");
+    }
     const Column& column = it->second;
     return ColumnRef{it->first,      column.dtype(),        column.group(), column.entries_per_item(),
                      column.flags(), column.wire_id(),      column.data(),  nullptr,
@@ -505,7 +515,7 @@ std::vector<ColumnRef> Block::resolve_columns(unsigned required_flags)
                                  column.wire_id(), column.data(), column.data(), column.cols(), column.element_size(),
                                  true, &generation_, generation_});
     }
-    std::sort(refs.begin(), refs.end(), ref_order);
+    std::ranges::sort(refs, ref_order);
     return refs;
 }
 
@@ -522,7 +532,7 @@ std::vector<ColumnRef> Block::resolve_columns(unsigned required_flags) const
                                  column.wire_id(), column.data(), nullptr, column.cols(), column.element_size(), false,
                                  &generation_, generation_});
     }
-    std::sort(refs.begin(), refs.end(), ref_order);
+    std::ranges::sort(refs, ref_order);
     return refs;
 }
 
@@ -628,8 +638,10 @@ Frame::Frame(int n_atoms)
             }
         }
         for (const auto& error : errors)
+        {
             if (error)
                 std::rethrow_exception(error);
+        }
         atoms.rows_ = n_atoms;
     }
     bind_resolution_state_();
@@ -958,8 +970,10 @@ int bonded_row(const TagIndex& index, TagInt tag)
 {
     const auto it = index.find(tag);
     if (it == index.end())
+    {
         throw std::runtime_error("Frame: unresolved bonded atom tag " + std::to_string(tag) +
                                  "; provide every endpoint and rebuild the tag index");
+    }
     return it->second;
 }
 } // namespace
@@ -1062,10 +1076,12 @@ void Frame::build_special_list()
         {
             auto it = index.find(bonds(row, b));
             if (it == index.end() || it->second >= n)
+            {
                 throw std::runtime_error("Frame::build_special_list: missing owned bond endpoint " +
                                          std::to_string(bonds(row, b)) +
                                          "; build shells on the complete graph before "
                                          "distribution");
+            }
             partners.push_back(it->second);
             ++offsets[row];
             ++offsets[it->second];
@@ -1157,8 +1173,10 @@ void Frame::build_special_list()
         }
     }
     for (const auto& error : errors)
+    {
         if (error)
             std::rethrow_exception(error);
+    }
 
     grow_maxspecial(widest);
     const TagInt* tags = std::as_const(*this).span(kAtom_tag).data();
@@ -1216,8 +1234,10 @@ void Frame::reshuffle_topology_to_tags()
         const std::size_t width = snap.ref.row_bytes();
         auto* dst = snap.ref.mutable_bytes();
         for (int row = 0; row < n; ++row)
+        {
             std::memcpy(dst + static_cast<std::size_t>(row) * width,
                         snap.bytes.data() + static_cast<std::size_t>(source[row]) * width, width);
+        }
     }
 }
 
@@ -1333,10 +1353,16 @@ Frame Frame::clone_structure(int rows) const
     // did not provide) stays out of the clone too.
     // (Read through columns(): a structural clone resolves no column plan.)
     for (const FieldSpec& field : kAtomFieldSpecs)
+    {
         if (!source_atoms.columns().contains(field.key))
+        {
             target_atoms.erase(field.key);
+        }
         else if (source_atoms.unset(field.key))
+        {
             target_atoms.mark_unset(field.key);
+        }
+    }
     for (const auto& [key, source_block] : blocks)
     {
         if (key == "atoms")
@@ -1372,14 +1398,18 @@ std::vector<SchemaError> validate_ghosts(const GhostContract& required, const Fr
             continue; // has() said otherwise; nothing to compare against
         const Column& col = it->second;
         if (col.dtype() != f.dtype)
+        {
             errors.push_back(SchemaError{f.name, f.required_by,
                                          "declared as " + std::string(GhostContract::dtype_name(f.dtype)) +
                                              " but the Frame carries " +
                                              std::string(GhostContract::dtype_name(col.dtype()))});
+        }
         else if (col.cols() != f.cols)
+        {
             errors.push_back(SchemaError{f.name, f.required_by,
                                          "declared with " + std::to_string(f.cols) +
                                              " component(s) but the Frame carries " + std::to_string(col.cols())});
+        }
     }
     return errors;
 }

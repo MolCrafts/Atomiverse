@@ -99,7 +99,11 @@ TEST(QEq, LaunchMatchesTwoAtomClosedFormCharges)
 {
     // Minimize χ₁q + χ₂(−q) + ½(η₁+η₂)q² − (1/r)q² with q₁=q, q₂=−q:
     //   q = (χ₂−χ₁)/(η₁+η₂−2/r)  — bare-1/r LAMMPS qeq/point kernel.
-    const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0, r = 1.5;
+    const double chi1 = 4.0;
+    const double eta1 = 12.0;
+    const double chi2 = 7.0;
+    const double eta2 = 14.0;
+    const double r = 1.5;
     auto f = diatomic(r);
     cpu::md::QEq qeq(10.0);
     qeq.set_type(1, chi1, eta1).set_type(2, chi2, eta2);
@@ -133,7 +137,10 @@ TEST(QEq, LaunchDecouplesAtomsBeyondCutoff)
 {
     // r > cutoff ⇒ J = 0 ⇒ q_i = (λ − χ_i)/η_i with Σq = 0:
     //   q₁ = (χ₂−χ₁)/(η₁+η₂) on atom 1.
-    const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0;
+    const double chi1 = 4.0;
+    const double eta1 = 12.0;
+    const double chi2 = 7.0;
+    const double eta2 = 14.0;
     auto f = diatomic(8.0);
     cpu::md::QEq qeq(5.0);
     qeq.set_type(1, chi1, eta1).set_type(2, chi2, eta2);
@@ -144,7 +151,11 @@ TEST(QEq, LaunchDecouplesAtomsBeyondCutoff)
 
 TEST(QEq, QeqEnergyMatchesTwoAtomClosedForm)
 {
-    const double chi1 = 4.0, eta1 = 12.0, chi2 = 7.0, eta2 = 14.0, r = 1.5;
+    const double chi1 = 4.0;
+    const double eta1 = 12.0;
+    const double chi2 = 7.0;
+    const double eta2 = 14.0;
+    const double r = 1.5;
     auto f = diatomic(r);
     cpu::md::QEq qeq(10.0);
     qeq.set_type(1, chi1, eta1).set_type(2, chi2, eta2);
@@ -242,7 +253,9 @@ TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs)
             f.span(kAtom_z)[0] = 39;
         }
         else
+        {
             f.box = cpu::Box{};
+        }
         cpu::md::PairList list;
         list.cutoff = 2;
         list.inum = 2;
@@ -253,7 +266,8 @@ TEST(QEq, LaunchRefreshesHalfListWeightsAcrossPeriodicAndOpenCutoffs)
         list.total_pairs = 1;
         cpu::Context ctx;
         ctx.md.pair_list = &list;
-        cpu::md::QEq sparse(2), dense(2);
+        cpu::md::QEq sparse(2);
+        cpu::md::QEq dense(2);
         for (auto* solver : {&sparse, &dense})
         {
             solver->qtot = .25;

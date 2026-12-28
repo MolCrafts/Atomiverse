@@ -41,7 +41,7 @@ void DistanceConstraints::build_lincs_coupling_()
         incidence.emplace_back(local_i_[k], static_cast<int>(k));
         incidence.emplace_back(local_j_[k], static_cast<int>(k));
     }
-    std::sort(incidence.begin(), incidence.end());
+    std::ranges::sort(incidence);
 
     // A_kn = -S_k S_n c_k c_n / m_shared * (B_k.B_n), c = +1 on the i end of
     // a constraint and -1 on its j end.
@@ -53,10 +53,11 @@ void DistanceConstraints::build_lincs_coupling_()
             ++b;
         const int row = incidence[a].first;
         for (std::size_t p = a; p < b; ++p)
+        {
             for (std::size_t q = a; q < b; ++q)
             {
-                const std::size_t k = static_cast<std::size_t>(incidence[p].second);
-                const std::size_t m = static_cast<std::size_t>(incidence[q].second);
+                const auto k = static_cast<std::size_t>(incidence[p].second);
+                const auto m = static_cast<std::size_t>(incidence[q].second);
                 if (k == m)
                     continue;
                 const bool k_is_i = local_i_[k] == row;
@@ -66,18 +67,20 @@ void DistanceConstraints::build_lincs_coupling_()
                 entries.emplace_back(static_cast<int>(k), static_cast<int>(m),
                                      sign * lincs_s_[k] * lincs_s_[m] * inv_mass);
             }
+        }
         a = b;
     }
     // Ordered by (constraint, neighbour): the order inside a cluster is the
     // global table's, so every rank holding the cluster sums in one order.
-    std::sort(entries.begin(), entries.end(), [](const auto& l, const auto& r) {
+    std::ranges::sort(entries, [](const auto& l, const auto& r) {
         return std::pair{std::get<0>(l), std::get<1>(l)} < std::pair{std::get<0>(r), std::get<1>(r)};
     });
 
     lincs_offset_.assign(n + 1, 0);
     lincs_neighbor_.clear();
     lincs_static_.clear();
-    int last_k = -1, last_m = -1;
+    int last_k = -1;
+    int last_m = -1;
     for (const auto& [k, m, value] : entries)
     {
         if (k == last_k && m == last_m)
@@ -139,7 +142,12 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
     // The same half-step impulse convention as the RATTLE position stage.
     const double virial_factor = 2.0 / ctx.runtime.units.velocity_impulse(dt_ * dt_);
     const int n_owned = f.nlocal();
-    double w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0;
+    double w0 = 0;
+    double w1 = 0;
+    double w2 = 0;
+    double w3 = 0;
+    double w4 = 0;
+    double w5 = 0;
     int most_iters = 0;
     int degenerate = 0;
     double failed_residual = 0.0;
@@ -155,7 +163,7 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
         bool coincident = false;
         for (int k = k0; k < k1; ++k)
         {
-            const std::size_t q = static_cast<std::size_t>(k);
+            const auto q = static_cast<std::size_t>(k);
             const double len = std::sqrt(ref_sx_[q] * ref_sx_[q] + ref_sy_[q] * ref_sy_[q] + ref_sz_[q] * ref_sz_[q]);
             if (!(len > 0.0))
             {
@@ -174,11 +182,11 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
         }
         for (int k = k0; k < k1; ++k)
         {
-            const std::size_t q = static_cast<std::size_t>(k);
+            const auto q = static_cast<std::size_t>(k);
             for (int e = lincs_offset_[q]; e < lincs_offset_[q + 1]; ++e)
             {
-                const std::size_t ee = static_cast<std::size_t>(e);
-                const std::size_t m = static_cast<std::size_t>(lincs_neighbor_[ee]);
+                const auto ee = static_cast<std::size_t>(e);
+                const auto m = static_cast<std::size_t>(lincs_neighbor_[ee]);
                 lincs_coef_[ee] = lincs_static_[ee] * (lincs_bx_[q] * lincs_bx_[m] + lincs_by_[q] * lincs_by_[m] +
                                                        lincs_bz_[q] * lincs_bz_[m]);
             }
@@ -188,11 +196,13 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
         const auto apply = [&](int a, int b) {
             for (int k = a; k < b; ++k)
             {
-                const std::size_t q = static_cast<std::size_t>(k);
-                const int i = local_i_[q], j = local_j_[q];
+                const auto q = static_cast<std::size_t>(k);
+                const int i = local_i_[q];
+                const int j = local_j_[q];
                 const double mu = lincs_s_[q] * lincs_sol_[q];
                 lincs_lambda_[q] += mu;
-                const double gi = mu * local_imi_[q], gj = mu * local_imj_[q];
+                const double gi = mu * local_imi_[q];
+                const double gj = mu * local_imj_[q];
                 x[i] -= gi * lincs_bx_[q];
                 y[i] -= gi * lincs_by_[q];
                 z[i] -= gi * lincs_bz_[q];
@@ -211,9 +221,12 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
         // Projection: the new bonds' components along B become d.
         for (int k = k0; k < k1; ++k)
         {
-            const std::size_t q = static_cast<std::size_t>(k);
-            const int i = local_i_[q], j = local_j_[q];
-            double rx = x[i] - x[j], ry = y[i] - y[j], rz = z[i] - z[j];
+            const auto q = static_cast<std::size_t>(k);
+            const int i = local_i_[q];
+            const int j = local_j_[q];
+            double rx = x[i] - x[j];
+            double ry = y[i] - y[j];
+            double rz = z[i] - z[j];
             box.min_image(rx, ry, rz);
             lincs_rhs_[q] =
                 lincs_s_[q] * (lincs_bx_[q] * rx + lincs_by_[q] * ry + lincs_bz_[q] * rz - std::sqrt(local_d2_[q]));
@@ -230,9 +243,12 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
             double worst = 0.0;
             for (int k = k0; k < k1; ++k)
             {
-                const std::size_t q = static_cast<std::size_t>(k);
-                const int i = local_i_[q], j = local_j_[q];
-                double rx = x[i] - x[j], ry = y[i] - y[j], rz = z[i] - z[j];
+                const auto q = static_cast<std::size_t>(k);
+                const int i = local_i_[q];
+                const int j = local_j_[q];
+                double rx = x[i] - x[j];
+                double ry = y[i] - y[j];
+                double rz = z[i] - z[j];
                 box.min_image(rx, ry, rz);
                 const double l2 = rx * rx + ry * ry + rz * rz;
                 worst = std::max(worst, std::fabs(l2 - local_d2_[q]) / local_d2_[q]);
@@ -255,8 +271,10 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
 
         for (int k = k0; k < k1; ++k)
         {
-            const std::size_t q = static_cast<std::size_t>(k);
-            const double sx = ref_sx_[q], sy = ref_sy_[q], sz = ref_sz_[q];
+            const auto q = static_cast<std::size_t>(k);
+            const double sx = ref_sx_[q];
+            const double sy = ref_sy_[q];
+            const double sz = ref_sz_[q];
             const double len = std::sqrt(sx * sx + sy * sy + sz * sz);
             const double owner_weight =
                 0.5 * (static_cast<int>(local_i_[q] < n_owned) + static_cast<int>(local_j_[q] < n_owned));
@@ -274,12 +292,14 @@ void DistanceConstraints::solve_lincs_positions_(const cpu::LaunchContext& ctx)
     if (degenerate)
         throw std::runtime_error("LINCS: coincident constrained atoms in the reference geometry");
     if (failed_residual > 0.0)
+    {
         throw std::runtime_error("LINCS: the position stage did not converge in " + std::to_string(max_iter_) +
                                  " correction sweeps (last relative residual " + std::to_string(failed_residual) +
                                  "). The matrix expansion diverges for strongly coupled "
                                  "constraints (coupled angle constraints, rigid triangles); use "
                                  "FixRattle or FixSettle for those, or raise the expansion "
                                  "order.");
+    }
     constraint_virial_ = {w0, w1, w2, w3, w4, w5};
     last_pos_iters_ = most_iters;
 }
@@ -312,9 +332,12 @@ void DistanceConstraints::solve_lincs_velocities_(const cpu::LaunchContext& ctx)
         bool coincident = false;
         for (int k = k0; k < k1; ++k)
         {
-            const std::size_t q = static_cast<std::size_t>(k);
-            const int i = local_i_[q], j = local_j_[q];
-            double rx = x[i] - x[j], ry = y[i] - y[j], rz = z[i] - z[j];
+            const auto q = static_cast<std::size_t>(k);
+            const int i = local_i_[q];
+            const int j = local_j_[q];
+            double rx = x[i] - x[j];
+            double ry = y[i] - y[j];
+            double rz = z[i] - z[j];
             box.min_image(rx, ry, rz);
             const double len = std::sqrt(rx * rx + ry * ry + rz * rz);
             if (!(len > 0.0))
@@ -334,11 +357,11 @@ void DistanceConstraints::solve_lincs_velocities_(const cpu::LaunchContext& ctx)
         }
         for (int k = k0; k < k1; ++k)
         {
-            const std::size_t q = static_cast<std::size_t>(k);
+            const auto q = static_cast<std::size_t>(k);
             for (int e = lincs_offset_[q]; e < lincs_offset_[q + 1]; ++e)
             {
-                const std::size_t ee = static_cast<std::size_t>(e);
-                const std::size_t m = static_cast<std::size_t>(lincs_neighbor_[ee]);
+                const auto ee = static_cast<std::size_t>(e);
+                const auto m = static_cast<std::size_t>(lincs_neighbor_[ee]);
                 lincs_coef_[ee] = lincs_static_[ee] * (lincs_bx_[q] * lincs_bx_[m] + lincs_by_[q] * lincs_by_[m] +
                                                        lincs_bz_[q] * lincs_bz_[m]);
             }
@@ -352,8 +375,9 @@ void DistanceConstraints::solve_lincs_velocities_(const cpu::LaunchContext& ctx)
             double worst = 0.0;
             for (int k = k0; k < k1; ++k)
             {
-                const std::size_t q = static_cast<std::size_t>(k);
-                const int i = local_i_[q], j = local_j_[q];
+                const auto q = static_cast<std::size_t>(k);
+                const int i = local_i_[q];
+                const int j = local_j_[q];
                 const double bv =
                     lincs_bx_[q] * (vx[i] - vx[j]) + lincs_by_[q] * (vy[i] - vy[j]) + lincs_bz_[q] * (vz[i] - vz[j]);
                 worst = std::max(worst, std::fabs(bv) * lincs_lambda_[q] / local_d2_[q]);
@@ -370,10 +394,12 @@ void DistanceConstraints::solve_lincs_velocities_(const cpu::LaunchContext& ctx)
             lincs_expand_(k0, k1);
             for (int k = k0; k < k1; ++k)
             {
-                const std::size_t q = static_cast<std::size_t>(k);
-                const int i = local_i_[q], j = local_j_[q];
+                const auto q = static_cast<std::size_t>(k);
+                const int i = local_i_[q];
+                const int j = local_j_[q];
                 const double mu = lincs_s_[q] * lincs_sol_[q];
-                const double gi = mu * local_imi_[q], gj = mu * local_imj_[q];
+                const double gi = mu * local_imi_[q];
+                const double gj = mu * local_imj_[q];
                 vx[i] -= gi * lincs_bx_[q];
                 vy[i] -= gi * lincs_by_[q];
                 vz[i] -= gi * lincs_bz_[q];
@@ -387,11 +413,13 @@ void DistanceConstraints::solve_lincs_velocities_(const cpu::LaunchContext& ctx)
     if (degenerate)
         throw std::runtime_error("LINCS: coincident constrained atoms");
     if (failed_residual > 0.0)
+    {
         throw std::runtime_error("LINCS: the velocity stage did not converge in " + std::to_string(max_iter_) +
                                  " sweeps (last relative residual " + std::to_string(failed_residual) +
                                  "). The matrix expansion diverges for strongly coupled "
                                  "constraints; use FixRattle or FixSettle for those, or raise "
                                  "the expansion order.");
+    }
     last_vel_iters_ = most_iters;
 }
 

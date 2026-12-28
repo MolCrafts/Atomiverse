@@ -137,8 +137,11 @@ xt::xtensor<double, 4> build_eri_via_rys(const ShellBlockPairList& sp)
                     // those quartets are otherwise skipped by the
                     // li<lj / lk<ll guards above.
                     for (int ia = 0; ia < na; ++ia)
+                    {
                         for (int ib = 0; ib < nb_c; ++ib)
+                        {
                             for (int ic = 0; ic < nc; ++ic)
+                            {
                                 for (int id = 0; id < nd; ++id)
                                 {
                                     const double v = buf[((ia * nb_c + ib) * nc + ic) * nd + id];
@@ -151,6 +154,9 @@ xt::xtensor<double, 4> build_eri_via_rys(const ShellBlockPairList& sp)
                                     ERI(ai, aj, al, ak) = v;
                                     ERI(aj, ai, al, ak) = v;
                                 }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -166,11 +172,17 @@ void compare_tensors(const xt::xtensor<double, 4>& a, const xt::xtensor<double, 
     const int n = static_cast<int>(a.shape()[0]);
     int bad = 0;
     double worst = 0.0;
-    int wi = -1, wj = -1, wk = -1, wl = -1;
+    int wi = -1;
+    int wj = -1;
+    int wk = -1;
+    int wl = -1;
 
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     double diff = std::abs(eri_at(a, i, j, k, l) - eri_at(b, i, j, k, l));
@@ -185,6 +197,9 @@ void compare_tensors(const xt::xtensor<double, 4>& a, const xt::xtensor<double, 
                     if (diff > tol)
                         ++bad;
                 }
+            }
+        }
+    }
     EXPECT_EQ(bad, 0) << label << " — " << bad << " ERI elements exceed " << tol << " (worst=" << worst << " at (" << wi
                       << "," << wj << "," << wk << "," << wl << "): a=" << eri_at(a, wi, wj, wk, wl)
                       << " b=" << eri_at(b, wi, wj, wk, wl) << ")";
@@ -298,7 +313,8 @@ std::vector<double> fd_deriv_block(PrimShell A, PrimShell B, PrimShell C, PrimSh
                                         size_t n_block, double tol)
 {
     double max_diff = 0.0;
-    int worst_axis = -1, worst_idx = -1;
+    int worst_axis = -1;
+    int worst_idx = -1;
     for (int axis = 0; axis < 3; ++axis)
     {
         const std::vector<double>& fd = (axis == 0) ? fd_x : (axis == 1) ? fd_y : fd_z;
@@ -480,7 +496,8 @@ TEST(RysEri, RysEriBlockIsBitwiseIdenticalAcrossThreads)
 
     // Highest-l block (the d-shell) and lowest-l block, so the canonical
     // kernel constraints li>=lj and lk>=ll hold for (A B | A B).
-    int hi = 0, lo = 0;
+    int hi = 0;
+    int lo = 0;
     for (int b = 1; b < nb; ++b)
     {
         if (sp.blocks[b].l > sp.blocks[hi].l)
@@ -520,10 +537,14 @@ TEST(RysEri, RysEriBlockIsBitwiseIdenticalAcrossThreads)
     }
 
     for (int t = 0; t < nT; ++t)
+    {
         for (int e = 0; e < sz; ++e)
+        {
             EXPECT_EQ(par[t][e], serial[e]) << "thread " << t << " element " << e
                                             << " differs from the serial rys_eri_block value "
                                                "(thread_local scratch bleed)";
+        }
+    }
 }
 
 // The scalar MD path is independent of the production Rys block dispatcher.
@@ -543,12 +564,17 @@ TEST(RysEri, RysEriBlockMatchesScalarEriForWidelySeparatedQuartets)
     frame.box = cpu::Box::cubic(100.0);
     cpu::scf::internal::IntegralWorkspace pack{frame, BasisSet::STO3G, 0, false};
     const auto dense = build_eri_via_rys(ShellBlockPairList{pack, 1e-14});
-    double worst = 0.0, got = 0.0, want = 0.0;
+    double worst = 0.0;
+    double got = 0.0;
+    double want = 0.0;
     int at[4]{};
     const int n = pack.n_basis;
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < n; ++b)
+        {
             for (int c = 0; c < n; ++c)
+            {
                 for (int d = 0; d < n; ++d)
                 {
                     const double ref = native::eri(pack.shells[a], pack.shells[b], pack.shells[c], pack.shells[d]);
@@ -564,6 +590,9 @@ TEST(RysEri, RysEriBlockMatchesScalarEriForWidelySeparatedQuartets)
                         at[3] = d;
                     }
                 }
+            }
+        }
+    }
     EXPECT_LT(worst, 2e-11) << "quartet=" << at[0] << ',' << at[1] << ',' << at[2] << ',' << at[3] << " Rys=" << got
                             << " MD=" << want;
 }
@@ -580,9 +609,13 @@ TEST(RysEri, RysEriBlockAccumulatesSinglePInAllShellOrders)
     for (const auto& block : pairs.blocks)
     {
         if (block.l == 0)
+        {
             s.push_back(&block);
+        }
         else if (block.l == 1)
+        {
             p = &block;
+        }
     }
     ASSERT_NE(p, nullptr);
     ASSERT_GE(s.size(), 3u);
@@ -617,7 +650,7 @@ TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders)
     const internal::IntegralWorkspace pack{frame, BasisSet::Def2SVP, 0, false};
     const ShellBlockPairList pairs{pack, 1e-14};
     const auto find_shell = [&](int l, int side) {
-        return std::find_if(pairs.blocks.begin(), pairs.blocks.end(), [=](const native::ShellBlock& block) {
+        return std::ranges::find_if(pairs.blocks, [=](const native::ShellBlock& block) {
             const double x = block.center[0];
             return block.l == l && ((x > 0) - (x < 0)) == side;
         });
@@ -651,15 +684,26 @@ TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders)
         const auto& C = *shells[2];
         const auto& D = *shells[3];
         SCOPED_TRACE(testing::Message() << A.l << B.l << '|' << C.l << D.l);
-        const int na = A.n_cart, nb = B.n_cart, nc = C.n_cart, nd = D.n_cart;
+        const int na = A.n_cart;
+        const int nb = B.n_cart;
+        const int nc = C.n_cart;
+        const int nd = D.n_cart;
         std::vector<double> reference;
         reference.reserve(na * nb * nc * nd);
         for (int a = 0; a < na; ++a)
+        {
             for (int b = 0; b < nb; ++b)
+            {
                 for (int c = 0; c < nc; ++c)
+                {
                     for (int d = 0; d < nd; ++d)
+                    {
                         reference.push_back(native::eri(pack.shells[A.ao_start + a], pack.shells[B.ao_start + b],
                                                         pack.shells[C.ao_start + c], pack.shells[D.ao_start + d]));
+                    }
+                }
+            }
+        }
 
         for (bool swap_ab : {false, true})
         {
@@ -678,8 +722,11 @@ TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders)
                     native::rys_eri_block(swap_ab ? B : A, swap_ab ? A : B, swap_cd ? D : C, swap_cd ? C : D,
                                           result.data());
                     for (int a = 0; a < na; ++a)
+                    {
                         for (int b = 0; b < nb; ++b)
+                        {
                             for (int c = 0; c < nc; ++c)
+                            {
                                 for (int d = 0; d < nd; ++d)
                                 {
                                     const int ref = ((a * nb + b) * nc + c) * nd + d;
@@ -690,6 +737,9 @@ TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders)
                                     const int out = ((i * out_nb + j) * out_nc + k) * out_nd + l;
                                     EXPECT_NEAR(result[out], 0.25 + out / 1024.0 + count * reference[ref], 2e-11);
                                 }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -721,18 +771,27 @@ TEST(RysEri, RysEriBlockMatchesScalarEriForUncachedHighAngularOffsets)
         const auto& A = *bra[0];
         const auto& B = *bra[1];
         SCOPED_TRACE(testing::Message() << A.l << B.l << "|33");
-        const int na = A.n_cart, nb = B.n_cart, nc = fc.n_cart, nd = fd.n_cart;
+        const int na = A.n_cart;
+        const int nb = B.n_cart;
+        const int nc = fc.n_cart;
+        const int nd = fd.n_cart;
         std::vector<double> out(na * nb * nc * nd, 0.125);
         native::rys_eri_block(A, B, fc, fd, out.data());
         for (int a : {0, na / 2, na - 1})
+        {
             for (int b : {0, nb / 2, nb - 1})
+            {
                 for (int c : {0, nc / 2, nc - 1})
+                {
                     for (int d : {0, nd / 2, nd - 1})
                     {
                         const auto ref =
                             native::eri(component(A, a), component(B, b), component(fc, c), component(fd, d));
                         EXPECT_NEAR(out[((a * nb + b) * nc + c) * nd + d], 0.125 + ref, 2e-11);
                     }
+                }
+            }
+        }
     }
 }
 
@@ -797,7 +856,9 @@ TEST(RysEri, RysEriBlockMatchesPyscfThreeCenterGShell)
     Dummy d;
 
     // (s1 s1 | g), (s1 s2 | g), (s2 s2 | g): 1×1×15 buffers each.
-    std::vector<double> b11(15, 0.0), b12(15, 0.0), b22(15, 0.0);
+    std::vector<double> b11(15, 0.0);
+    std::vector<double> b12(15, 0.0);
+    std::vector<double> b22(15, 0.0);
     native::rys_eri_block(s1.blk, s1.blk, g.blk, d.at(c0), b11.data());
     native::rys_eri_block(s1.blk, s2.blk, g.blk, d.at(c0), b12.data());
     native::rys_eri_block(s2.blk, s2.blk, g.blk, d.at(c0), b22.data());
@@ -809,7 +870,8 @@ TEST(RysEri, RysEriBlockMatchesPyscfThreeCenterGShell)
     expect_pin(b12[9], 0.0, "(s1 s2|g xzzz) odd-x zero");
 
     // Aux s shell column: (s1 s1 | s_aux), (s1 s2 | s_aux).
-    std::vector<double> a11(1, 0.0), a12(1, 0.0);
+    std::vector<double> a11(1, 0.0);
+    std::vector<double> a12(1, 0.0);
     native::rys_eri_block(s1.blk, s1.blk, saux.blk, d.at(c1), a11.data());
     native::rys_eri_block(s1.blk, s2.blk, saux.blk, d.at(c1), a12.data());
     expect_pin(a11[0], 4.0019356243055375, "(s1 s1|s_aux)");
@@ -844,7 +906,8 @@ TEST(RysEri, RysEriBlockDerivContractedGQuartet)
 {
     // Shells 4,10,16,22. PySCF ip1 has the opposite sign.
     const double centers[][3] = {{0, 0, 0}, {0.2, -0.6, 0.8}, {-0.7, 0.3, 0.1}, {0.1, 0.5, 0.7}};
-    double alpha[] = {0.9, 0.4}, coeff[] = {0.7470751769771943, 0.03442592325631634};
+    double alpha[] = {0.9, 0.4};
+    double coeff[] = {0.7470751769771943, 0.03442592325631634};
     native::ShellBlock g[4]{};
     for (int i = 0; i < 4; ++i)
     {
@@ -860,8 +923,9 @@ TEST(RysEri, RysEriBlockDerivContractedGQuartet)
     const double want[] = {0.07774615076484326, -0.13415158478216016, 0.25124194513411824};
     for (int swap = 0; swap < 8; ++swap)
     {
-        std::fill(buf.begin(), buf.end(), 0.);
-        int a = (swap & 1), c = 2 + ((swap >> 1) & 1);
+        std::ranges::fill(buf, 0.);
+        int a = (swap & 1);
+        int c = 2 + ((swap >> 1) & 1);
         if (swap & 4)
             std::swap(a, c);
         native::rys_eri_block_deriv(g[a], g[a ^ 1], g[c], g[c ^ 1], (swap & 4 ? 2 : 0) + (swap & 1), buf.data());
@@ -882,7 +946,7 @@ TEST(RysEri, RysEriBlockDerivContractedGQuartet)
     constexpr int offset = ((7 * 15 + 7) * 15 + 7) * 10 + 5;
     for (int center = 0; center < 4; ++center)
     {
-        std::fill(buf.begin(), buf.end(), 0.);
+        std::ranges::fill(buf, 0.);
         native::rys_eri_block_deriv(g[0], g[1], g[2], g[3], center, buf.data());
         for (int axis = 0; axis < 3; ++axis)
             EXPECT_NEAR(buf[axis * size + offset], -ip1[center][axis], 1e-12);
@@ -993,7 +1057,8 @@ TEST(RysEri, RysEriErfBlockMatchesPyscfPins)
     // PySCF 2.14.0 / libcint, four off-center normalized s primitives
     // (alpha=1), mol.with_range_coulomb(0.33).
     {
-        const double alpha = 1.0, coeff = native::phys_norm(alpha);
+        const double alpha = 1.0;
+        const double coeff = native::phys_norm(alpha);
         const double xyz[4][3] = {{0.1, -0.2, 0.3}, {0.8, 0.1, -0.4}, {-0.2, 0.6, 0.5}, {0.3, -0.5, 0.9}};
         const auto A = s_shell(&alpha, &coeff, xyz[0]);
         const auto B = s_shell(&alpha, &coeff, xyz[1]);
@@ -1022,7 +1087,8 @@ TEST(RysEri, RysEriErfBlockRejectsNegativeOmega)
 // derivative on A.
 TEST(RysEri, RysEriErfBlockDerivMatchesPyscfPin)
 {
-    const double alpha = 1.0, coeff = native::phys_norm(alpha);
+    const double alpha = 1.0;
+    const double coeff = native::phys_norm(alpha);
     const double xyz[4][3] = {{0.1, -0.2, 0.3}, {0.8, 0.1, -0.4}, {-0.2, 0.6, 0.5}, {0.3, -0.5, 0.9}};
     const auto A = s_shell(&alpha, &coeff, xyz[0]);
     const auto B = s_shell(&alpha, &coeff, xyz[1]);
@@ -1039,13 +1105,16 @@ TEST(RysEri, RysEriErfBlockDerivMatchesBareDerivAtZeroAndLargeOmega)
 {
     const double alpha = 0.8;
     const double coeff = native::phys_norm(alpha);
-    const double a[3] = {0.1, -0.3, 0.2}, b[3] = {0.7, 0.2, -0.4};
+    const double a[3] = {0.1, -0.3, 0.2};
+    const double b[3] = {0.7, 0.2, -0.4};
     const auto A = s_shell(&alpha, &coeff, a);
     const auto B = p_shell(&alpha, &coeff, b);
     const int n = 3 * A.n_cart * B.n_cart * B.n_cart * A.n_cart;
     for (int center = 0; center < 4; ++center)
     {
-        std::vector<double> bare(n), zero(n), large(n);
+        std::vector<double> bare(n);
+        std::vector<double> zero(n);
+        std::vector<double> large(n);
         native::rys_eri_block_deriv(A, B, B, A, center, bare.data());
         native::rys_eri_erf_block_deriv(A, B, B, A, center, 0.0, zero.data());
         native::rys_eri_erf_block_deriv(A, B, B, A, center, 1e6, large.data());
@@ -1062,7 +1131,8 @@ TEST(RysEri, RysEriErfBlockDerivMatchesFiniteDifference)
     // Independent finite differences of the value kernel exercise both
     // canonicalization swaps, angular raising/lowering, all nuclear centers
     // and contracted primitives.
-    const double alpha[2] = {0.4, 1.2}, coeff[2] = {0.7, 0.3};
+    const double alpha[2] = {0.4, 1.2};
+    const double coeff[2] = {0.7, 0.3};
     const double xyz[4][3] = {{0.1, -0.2, 0.3}, {0.8, 0.1, -0.4}, {-0.2, 0.6, 0.5}, {0.3, -0.5, 0.9}};
     for (const auto angular : {std::array{0, 1, 1, 2}, std::array{2, 1, 0, 1}, std::array{1, 0, 3, 1}})
     {
@@ -1088,11 +1158,13 @@ TEST(RysEri, RysEriErfBlockDerivMatchesFiniteDifference)
                     sum[i] += deriv[i];
                 for (int axis = 0; axis < 3; ++axis)
                 {
-                    auto plus = shells, minus = shells;
+                    auto plus = shells;
+                    auto minus = shells;
                     constexpr double h = 1e-5;
                     plus[center].center[axis] += h;
                     minus[center].center[axis] -= h;
-                    std::vector<double> vp(n), vm(n);
+                    std::vector<double> vp(n);
+                    std::vector<double> vm(n);
                     native::rys_eri_erf_block(plus[0], plus[1], plus[2], plus[3], omega, vp.data());
                     native::rys_eri_erf_block(minus[0], minus[1], minus[2], minus[3], omega, vm.data());
                     for (int i = 0; i < n; ++i)
@@ -1107,7 +1179,9 @@ TEST(RysEri, RysEriErfBlockDerivMatchesFiniteDifference)
 
 TEST(RysEri, RysEriErfBlockDerivRejectsInvalidParameters)
 {
-    const double alpha = 1.0, coeff = 1.0, xyz[3] = {};
+    const double alpha = 1.0;
+    const double coeff = 1.0;
+    const double xyz[3] = {};
     const auto S = s_shell(&alpha, &coeff, xyz);
     double result[3] = {};
     for (double omega : {-0.1, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
@@ -1130,7 +1204,7 @@ namespace erf_pins_test
 {
 using namespace ATV::cpu::scf;
 
-void check(bool spherical)
+static void check(bool spherical)
 {
     const internal::CartToSph transform;
     int counts[2][2] = {};
@@ -1160,7 +1234,8 @@ void check(bool spherical)
             for (int axis = 0; axis < 4; ++axis)
             {
                 const auto& t = transform.matrix(sh[axis].l);
-                int before = 1, after = 1;
+                int before = 1;
+                int after = 1;
                 for (int i = 0; i < axis; ++i)
                     before *= dims[i];
                 for (int i = axis + 1; i < 4; ++i)
@@ -1168,10 +1243,16 @@ void check(bool spherical)
                 const int ns = 2 * sh[axis].l + 1;
                 std::vector<double> next(before * ns * after, 0.);
                 for (int b = 0; b < before; ++b)
+                {
                     for (int s = 0; s < ns; ++s)
+                    {
                         for (int c = 0; c < dims[axis]; ++c)
+                        {
                             for (int k = 0; k < after; ++k)
                                 next[(b * ns + s) * after + k] += t(c, s) * block[(b * dims[axis] + c) * after + k];
+                        }
+                    }
+                }
                 block = std::move(next);
                 dims[axis] = ns;
             }
@@ -1220,7 +1301,7 @@ namespace erf_deriv_test
 {
 using namespace ATV::cpu::scf;
 using namespace ATV::cpu::scf::native;
-const std::vector<eri_derivative_fixture::Case>& derivative_cases()
+static const std::vector<eri_derivative_fixture::Case>& derivative_cases()
 {
     static const auto cases = eri_derivative_fixture::load("eri_derivatives");
     return cases;
@@ -1259,26 +1340,34 @@ TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint)
         std::vector<double> reused(size);
         native::rys_eri_erf_block(shells[0], shells[1], shells[2], shells[3], pin.omega == 0.0 ? 0.3 : 0.0,
                                   reused.data());
-        std::fill(reused.begin(), reused.end(), 0.0);
+        std::ranges::fill(reused, 0.0);
         native::rys_eri_erf_block(shells[0], shells[1], shells[2], shells[3], pin.omega, reused.data());
         for (int i = 0; i < size; ++i)
             EXPECT_DOUBLE_EQ(values[i], reused[i]);
         // Contract one tensor axis at a time: bounded shell-local workspace.
         for (int axis = 0; axis < 4; ++axis)
         {
-            int before = 1, after = 1;
+            int before = 1;
+            int after = 1;
             for (int k = 0; k < axis; ++k)
                 before *= dims[k];
             for (int k = axis + 1; k < 4; ++k)
                 after *= dims[k];
-            const int nc = dims[axis], ns = 2 * shells[axis].l + 1;
+            const int nc = dims[axis];
+            const int ns = 2 * shells[axis].l + 1;
             const auto& matrix = transform.matrix(shells[axis].l);
             std::vector<double> next(before * ns * after, 0.0);
             for (int i = 0; i < before; ++i)
+            {
                 for (int s = 0; s < ns; ++s)
+                {
                     for (int j = 0; j < after; ++j)
+                    {
                         for (int c = 0; c < nc; ++c)
                             next[(i * ns + s) * after + j] += matrix(c, s) * values[(i * nc + c) * after + j];
+                    }
+                }
+            }
             values = std::move(next);
             dims[axis] = ns;
         }
@@ -1301,16 +1390,18 @@ TEST(RysEri, ErfBlockDerivMatchesLibcintAllCenters)
 {
     using namespace erf_deriv_test;
     for (const auto& c : derivative_cases())
+    {
         for (const auto& pin : c.blocks)
         {
             SCOPED_TRACE(c.name);
             auto s = c.descriptors();
             const auto& q = pin.ids;
             const size_t n = pin.values.size() / 12;
-            std::vector<double> sum(3 * n), out(3 * n);
+            std::vector<double> sum(3 * n);
+            std::vector<double> out(3 * n);
             for (int dc = 0; dc < 4; ++dc)
             {
-                std::fill(out.begin(), out.end(), 0.);
+                std::ranges::fill(out, 0.);
                 rys_eri_erf_block_deriv(s[q[0]], s[q[1]], s[q[2]], s[q[3]], dc, pin.omega, out.data());
                 for (size_t i = 0; i < out.size(); ++i)
                 {
@@ -1326,6 +1417,7 @@ TEST(RysEri, ErfBlockDerivMatchesLibcintAllCenters)
             for (double v : sum)
                 EXPECT_NEAR(v, 0., 1e-10);
         }
+    }
 }
 
 TEST(RysEri, ErfBlockDerivLongContractionsVsLibcint)

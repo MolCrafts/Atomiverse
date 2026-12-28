@@ -59,8 +59,12 @@ struct BallisticFrame
 // test_trajectory_metrics.cpp).
 TEST(MSD, FinalizeComputesCurveAndEinsteinDiffusionFromSnapshots)
 {
-    const double a = 1.0, b = 2.0, dt = 2.0, c = (a * a + b * b) / 2.0;
-    const int window = 4, n_frames = 7;
+    const double a = 1.0;
+    const double b = 2.0;
+    const double dt = 2.0;
+    const double c = (a * a + b * b) / 2.0;
+    const int window = 4;
+    const int n_frames = 7;
 
     ATV::MSD msd{dt, /*freq=*/0, window};
     for (int t = 0; t < n_frames; ++t)

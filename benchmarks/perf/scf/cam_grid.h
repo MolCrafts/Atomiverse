@@ -28,8 +28,10 @@ struct Grid
         for (int i = 0; i < n; ++i)
         {
             const double r = 5.0 * i / n;
-            const double a = 0.5 * std::exp(-r * r), b = 0.4 * std::exp(-1.5 * r * r);
-            const double da = -2 * r * a, db = -3 * r * b;
+            const double a = 0.5 * std::exp(-r * r);
+            const double b = 0.4 * std::exp(-1.5 * r * r);
+            const double da = -2 * r * a;
+            const double db = -3 * r * b;
             const Input point = i < 3 ? probes[i] : Input{a, b, da * da, da * db, db * db};
             for (size_t k = 0; k < point.size(); ++k)
                 data[k * n + i] = point[k];

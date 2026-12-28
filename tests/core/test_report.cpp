@@ -42,7 +42,8 @@ TEST(Csv, RowWritesThroughMetricsFileSink)
 
     std::ifstream in(path);
     ASSERT_TRUE(in.good());
-    std::string header, row;
+    std::string header;
+    std::string row;
     std::getline(in, header);
     std::getline(in, row);
     EXPECT_EQ(header, "stage,ranks,steps,loop_s");

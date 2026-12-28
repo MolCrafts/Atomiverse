@@ -101,8 +101,10 @@ double ClassicalNonbonded::launch(Frame& frame, const std::vector<int>& rows, bo
             if (p.eps == 0.0 && !coulomb)
                 continue;
             if (r2 == 0.0)
+            {
                 throw std::invalid_argument("ClassicalNonbonded: coincident interacting sites at rows " +
                                             std::to_string(i) + " and " + std::to_string(j));
+            }
 
             double fpair = 0.0;
             if (p.eps > 0.0)

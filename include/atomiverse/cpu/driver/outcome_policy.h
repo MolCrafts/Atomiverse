@@ -128,8 +128,10 @@ class Metropolis : public OutcomePolicy
     {
         const mc::Transaction* txn = s.runtime.mc.proposal;
         if (txn == nullptr)
+        {
             throw std::runtime_error("Metropolis: ctx.mc.proposal not published — must run under an "
                                      "MC preset");
+        }
         switch (txn->verb)
         {
         case mc::Transaction::Verb::None:

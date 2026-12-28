@@ -64,7 +64,7 @@ class SccResidual : public cpu::Criterion
     {
         if (!std::isfinite(residual_) || residual_ < 0.0)
             throw std::runtime_error("SCC: invalid or unpublished charge residual");
-        return residual_ < tol_ && (!energy_change_ || *energy_change_ < energy_tol_);
+        return residual_ < tol_ && ((energy_change_ == nullptr) || *energy_change_ < energy_tol_);
     }
 
   private:

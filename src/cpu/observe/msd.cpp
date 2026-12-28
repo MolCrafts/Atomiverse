@@ -72,9 +72,11 @@ void MSD::finalize()
         return;
     }
     if (gate_.rejected() > 0)
+    {
         ATV_WARN("[msd] rejected {} snapshot(s) with a changed atom count "
                  "(constant count required)",
                  gate_.rejected());
+    }
     if (rejected_.count() > 0)
         ATV_WARN("[msd] molpy refused {} snapshot(s); first: {}", rejected_.count(), rejected_.first_reason());
     if (n_frames_ <= window_)

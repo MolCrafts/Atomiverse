@@ -61,8 +61,10 @@ TEST(Mp2Pack, Romp2EnergyUsesSpinFockDiagonalsWithPackedIntegrals)
     ints.n_basis = 3;
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
     for (int p : {0, 2})
+    {
         for (int q : {0, 2})
             ints.ERI(p, 2 - p, q, 2 - q) = 3;
+    }
     internal::ExactJK cache;
     cache.prepare(ints.view());
     ints.ERI = {};
@@ -87,8 +89,10 @@ TEST(Mp2Pack, Ump2EnergyScalesRectangularSpinBlocksAfterExchange)
     {
         const int b = 5 - a;
         for (int p : {0, a})
+        {
             for (int r : {1, b})
                 ints.ERI(p, a - p, r, 1 + b - r) = ints.ERI(r, 1 + b - r, p, a - p) = a == 2 ? 3 : 1;
+        }
     }
     RealMatrix alpha = xt::eye<double>(4);
     RealMatrix beta = {{0, 0, 0, 1}, {0, 0, 1, 0}, {0, 1, 0, 0}, {1, 0, 0, 0}};
@@ -145,11 +149,15 @@ TEST(Mp2Pack, Ump2EnergyIncludesLastOccupiedColumnAcrossPanels)
     // The last occupied alpha orbital couples to the only occupied beta
     // orbital. Both same-spin blocks vanish for this single integral.
     for (int p : {16, 18})
+    {
         for (int r : {0, 1})
             ints.ERI(p, 34 - p, r, 1 - r) = ints.ERI(r, 1 - r, p, 34 - p) = 2.;
+    }
     RealMatrix c = xt::eye<double>(19);
-    RealVector ea = xt::ones<double>({19}), eb = ea;
-    RealVector fa = xt::zeros<double>({19}), fb = fa;
+    RealVector ea = xt::ones<double>({19});
+    RealVector eb = ea;
+    RealVector fa = xt::zeros<double>({19});
+    RealVector fb = fa;
     for (int i = 0; i < 17; ++i)
     {
         ea(i) = -1.;

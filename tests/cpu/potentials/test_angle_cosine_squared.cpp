@@ -61,7 +61,8 @@ TEST_F(AngleCosineSquared, LaunchUsesPeriodicArmsAndSecondCoefficientPair)
     angle.launch({ctx, f, 0, 0, true, true});
     EXPECT_EQ(f.meta.get(kEnergy), 2.);
     EXPECT_EQ(f.meta.get(kEnergyAngle), 2.);
-    const double fx[] = {0, 2, -2}, fy[] = {4, -4, 0};
+    const double fx[] = {0, 2, -2};
+    const double fy[] = {4, -4, 0};
     for (int i = 0; i < 3; ++i)
     {
         EXPECT_EQ(f.span(kAtom_fx)[i], fx[i]);

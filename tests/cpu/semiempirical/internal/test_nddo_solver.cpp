@@ -288,7 +288,8 @@ TEST(NDDOSolver, BuildSeedsSeparateSpinTraces)
     NDDOSolver solver{NDDOConfig{.multiplicity = 2}};
     solver.build(frame);
     const auto& state = solver.state();
-    double alpha = 0, beta = 0;
+    double alpha = 0;
+    double beta = 0;
     for (int i = 0; i < solver.system().n_orbitals; ++i)
     {
         const auto k = packed_index(i, i);

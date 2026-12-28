@@ -36,7 +36,9 @@ struct LammpsNhc
     /// factor_eta^2`). @return `factor_eta`.
     double integrate(double& kinetic)
     {
-        const double dthalf = 0.5 * dt, dt4 = 0.25 * dt, dt8 = 0.125 * dt;
+        const double dthalf = 0.5 * dt;
+        const double dt4 = 0.25 * dt;
+        const double dt8 = 0.125 * dt;
         const double ke_target = tdof * kT;
         double kecurrent = 2.0 * kinetic;
         eta_dotdot[0] = (kecurrent - ke_target) / eta_mass[0];

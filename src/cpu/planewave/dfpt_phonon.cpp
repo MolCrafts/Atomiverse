@@ -67,21 +67,25 @@ void diagonalize_complex_C(const std::vector<std::complex<AccReal>>& C, int n, i
         inv_sqrt_m[static_cast<std::size_t>(i)] = 1.0 / std::sqrt(vib::mass_amu(types[i]));
 
     for (int i = 0; i < dim; ++i)
+    {
         for (int j = 0; j < dim; ++j)
         {
             const auto& cij = C[static_cast<std::size_t>(i) * dim + j];
             result.force_constants(i, j) = cij.real() * to_ev_ang2;
             result.force_constants_imag(i, j) = cij.imag() * to_ev_ang2;
         }
+    }
 
     std::vector<std::complex<AccReal>> dmat(static_cast<std::size_t>(dim) * dim);
     for (int i = 0; i < dim; ++i)
+    {
         for (int j = 0; j < dim; ++j)
         {
-            const AccReal scale = static_cast<AccReal>(inv_sqrt_m[static_cast<std::size_t>(i / 3)] *
-                                                       inv_sqrt_m[static_cast<std::size_t>(j / 3)]);
+            const auto scale = static_cast<AccReal>(inv_sqrt_m[static_cast<std::size_t>(i / 3)] *
+                                                    inv_sqrt_m[static_cast<std::size_t>(j / 3)]);
             dmat[static_cast<std::size_t>(i) * dim + j] = C[static_cast<std::size_t>(i) * dim + j] * scale;
         }
+    }
 
     std::vector<AccReal> eig(static_cast<std::size_t>(dim));
     std::vector<std::complex<AccReal>> vecs(static_cast<std::size_t>(dim) * dim);
@@ -91,7 +95,7 @@ void diagonalize_complex_C(const std::vector<std::complex<AccReal>>& C, int n, i
     result.frequencies = xt::zeros<double>({static_cast<std::size_t>(dim)});
     for (int k = 0; k < dim; ++k)
     {
-        const double lambda = static_cast<double>(eig[static_cast<std::size_t>(k)]);
+        const auto lambda = static_cast<double>(eig[static_cast<std::size_t>(k)]);
         result.frequencies(k) = (lambda < 0.0) ? -std::sqrt(-lambda) * au2cm : std::sqrt(lambda) * au2cm;
     }
 }
@@ -108,13 +112,19 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     internal::require_secondary_scf(method);
     if (method.smearing == ATV::electronic::Smearing::methfessel_paxton &&
         (method.spin_polarized || method.mp_order != 1 || !is_gamma(q_frac)))
+    {
         throw std::invalid_argument("DfptPhonon::compute: signed Methfessel-Paxton response is not "
                                     "implemented outside restricted Gamma with mp_order=1");
+    }
     // The response kernel and dynamical matrix carry no core-charge terms.
     for (const auto& potential : method.potentials)
+    {
         if (potential && !potential->projectors().core_density.empty())
+        {
             throw std::invalid_argument("DfptPhonon::compute: nonlinear core correction response is "
                                         "not implemented");
+        }
+    }
     const int n = frame.nlocal();
     const int dim = 3 * n;
     const double to_ev_ang2 = 1.0 / vib::nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
@@ -139,11 +149,13 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
             C_c[static_cast<std::size_t>(i)] = out.force_constants[static_cast<std::size_t>(i)];
 
         for (int i = 0; i < dim; ++i)
+        {
             for (int j = 0; j < dim; ++j)
             {
                 result.force_constants(i, j) =
                     static_cast<double>(out.force_constants[static_cast<std::size_t>(i) * dim + j]) * to_ev_ang2;
             }
+        }
 
         const int* types = frame.span(kAtom_atomic_number);
         std::vector<double> inv_sqrt_m(static_cast<std::size_t>(n));
@@ -152,11 +164,15 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
 
         std::vector<AccReal> dmat(static_cast<std::size_t>(dim) * dim);
         for (int i = 0; i < dim; ++i)
+        {
             for (int j = 0; j < dim; ++j)
+            {
                 dmat[static_cast<std::size_t>(i) * dim + j] =
                     out.force_constants[static_cast<std::size_t>(i) * dim + j] *
                     static_cast<AccReal>(inv_sqrt_m[static_cast<std::size_t>(i / 3)]) *
                     static_cast<AccReal>(inv_sqrt_m[static_cast<std::size_t>(j / 3)]);
+            }
+        }
 
         std::vector<AccReal> eig(static_cast<std::size_t>(dim));
         std::vector<AccReal> vecs(static_cast<std::size_t>(dim) * dim);
@@ -166,7 +182,7 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
         result.frequencies = xt::zeros<double>({static_cast<std::size_t>(dim)});
         for (int k = 0; k < dim; ++k)
         {
-            const double lambda = static_cast<double>(eig[static_cast<std::size_t>(k)]);
+            const auto lambda = static_cast<double>(eig[static_cast<std::size_t>(k)]);
             result.frequencies(k) = (lambda < 0.0) ? -std::sqrt(-lambda) * au2cm : std::sqrt(lambda) * au2cm;
         }
         return result;
@@ -200,9 +216,13 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
             xt::xtensor<double, 2> hess_sc =
                 xt::zeros<double>({static_cast<std::size_t>(dim_sc), static_cast<std::size_t>(dim_sc)});
             for (int i = 0; i < dim_sc; ++i)
+            {
                 for (int j = 0; j < dim_sc; ++j)
+                {
                     hess_sc(i, j) =
                         static_cast<double>(out.force_constants[static_cast<std::size_t>(i) * dim_sc + j]) * to_ev_ang2;
+                }
+            }
 
             vib::PhononDispersion path;
             const std::vector<double> freqs = path.frequencies_at_q(hess_sc, frame, na, nb, nc, q_frac);
@@ -214,11 +234,13 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
             const auto Cq = path.force_constants_at_q(hess_sc, frame, na, nb, nc, q_frac, &fourier_asymmetry);
             result.max_asymmetry = std::max(result.max_asymmetry, fourier_asymmetry);
             for (int i = 0; i < dim; ++i)
+            {
                 for (int j = 0; j < dim; ++j)
                 {
                     result.force_constants(i, j) = Cq(i, j).real();
                     result.force_constants_imag(i, j) = Cq(i, j).imag();
                 }
+            }
 
             return result;
         }

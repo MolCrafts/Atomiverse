@@ -35,7 +35,9 @@ TEST(AtomSort, SortOwnedAtomsReordersBySpatialBinKeepingRowData)
     f.box = cpu::Box::cubic(10.0);
 
     // Snapshot tag→position
-    std::vector<double> xref(n), yref(n), zref(n);
+    std::vector<double> xref(n);
+    std::vector<double> yref(n);
+    std::vector<double> zref(n);
     std::vector<int> typeref(n);
     for (int i = 0; i < n; ++i)
     {

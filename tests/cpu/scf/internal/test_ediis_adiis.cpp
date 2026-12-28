@@ -30,9 +30,13 @@ RealMatrix diag2(double a, double b) { return {{a, 0.0}, {0.0, b}}; }
 bool all_finite(const RealMatrix& M)
 {
     for (std::size_t i = 0; i < M.shape()[0]; ++i)
+    {
         for (std::size_t j = 0; j < M.shape()[1]; ++j)
+        {
             if (!std::isfinite(M(i, j)))
                 return false;
+        }
+    }
     return true;
 }
 
@@ -43,7 +47,8 @@ bool all_finite(const RealMatrix& M)
 TEST(EDIISMixer, StepReturnsInputUnchangedAtDepthOne)
 {
     EDIISMixer ediis(6);
-    RealMatrix F = diag2(0.5, 0.1), D = diag2(0.2, 0.1);
+    RealMatrix F = diag2(0.5, 0.1);
+    RealMatrix D = diag2(0.2, 0.1);
     RealMatrix out = ediis.step(F, D, -1.0);
     EXPECT_DOUBLE_EQ(out(0, 0), 0.5);
     EXPECT_DOUBLE_EQ(out(1, 1), 0.1);
@@ -57,8 +62,10 @@ TEST(EDIISMixer, StepFindsTwoPointInteriorMinimum)
     //   ⇒ b = 0.1·0.5 − 0.1·0.3 = 0.02
     // E1 = −1.00, E2 = −0.99 ⇒ x* = (0.02 − 0.01)/0.04 = 0.25.
     EDIISMixer ediis(6);
-    RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
-    RealMatrix F2 = diag2(0.0, -0.2), D2 = diag2(0.1, 0.2);
+    RealMatrix F1 = diag2(0.5, 0.1);
+    RealMatrix D1 = diag2(0.2, 0.1);
+    RealMatrix F2 = diag2(0.0, -0.2);
+    RealMatrix D2 = diag2(0.1, 0.2);
     ediis.step(F1, D1, -1.00);
     RealMatrix out = ediis.step(F2, D2, -0.99);
 
@@ -80,8 +87,10 @@ TEST(EDIISMixer, StepPicksVertexWhenLowerEnergyDominates)
     // Same b = 0.02, but E2 − E1 = −1 ⇒ x* = (0.02+1)/0.04 ≫ 1 ⇒ vertex
     // c = (0, 1): all weight on the (much) lower-energy iterate.
     EDIISMixer ediis(6);
-    RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
-    RealMatrix F2 = diag2(0.0, -0.2), D2 = diag2(0.1, 0.2);
+    RealMatrix F1 = diag2(0.5, 0.1);
+    RealMatrix D1 = diag2(0.2, 0.1);
+    RealMatrix F2 = diag2(0.0, -0.2);
+    RealMatrix D2 = diag2(0.1, 0.2);
     ediis.step(F1, D1, -1.0);
     RealMatrix out = ediis.step(F2, D2, -2.0);
 
@@ -95,8 +104,10 @@ TEST(EDIISMixer, StepPicksVertexWhenLowerEnergyDominates)
 TEST(EDIISMixer, ObjectiveMatchesHandFormula)
 {
     EDIISMixer ediis(6);
-    RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
-    RealMatrix F2 = diag2(0.0, -0.2), D2 = diag2(0.1, 0.2);
+    RealMatrix F1 = diag2(0.5, 0.1);
+    RealMatrix D1 = diag2(0.2, 0.1);
+    RealMatrix F2 = diag2(0.0, -0.2);
+    RealMatrix D2 = diag2(0.1, 0.2);
     ediis.step(F1, D1, -1.00);
     ediis.step(F2, D2, -0.99);
     // f(c) = c1·E1 + c2·E2 − c1·c2·b with b = 0.02.
@@ -107,7 +118,8 @@ TEST(EDIISMixer, ObjectiveMatchesHandFormula)
 TEST(EDIISMixer, StepReturnsLatestForDuplicateHistory)
 {
     EDIISMixer ediis(6);
-    RealMatrix F = diag2(0.4, -0.3), D = diag2(0.3, 0.1);
+    RealMatrix F = diag2(0.4, -0.3);
+    RealMatrix D = diag2(0.3, 0.1);
     ediis.step(F, D, -1.0);
     ediis.step(F, D, -1.0);
     RealMatrix out = ediis.step(F, D, -1.0);
@@ -134,8 +146,10 @@ TEST(EDIISMixer, StepSharesCoefficientsAcrossSpinChannels)
 {
     // Unrestricted step: the β channel is combined with the SAME c as α.
     EDIISMixer ediis(6);
-    RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
-    RealMatrix F2 = diag2(0.0, -0.2), D2 = diag2(0.1, 0.2);
+    RealMatrix F1 = diag2(0.5, 0.1);
+    RealMatrix D1 = diag2(0.2, 0.1);
+    RealMatrix F2 = diag2(0.0, -0.2);
+    RealMatrix D2 = diag2(0.1, 0.2);
     RealMatrix Z = diag2(0.0, 0.0);
     // β channel carries zero matrices: metric reduces to the α-only case.
     ediis.step(F1, D1, Z, Z, -1.00);
@@ -151,7 +165,8 @@ TEST(EDIISMixer, StepSharesCoefficientsAcrossSpinChannels)
 TEST(ADIISMixer, StepReturnsInputUnchangedAtDepthOne)
 {
     ADIISMixer adiis(6);
-    RealMatrix F = diag2(0.5, 0.1), D = diag2(0.2, 0.1);
+    RealMatrix F = diag2(0.5, 0.1);
+    RealMatrix D = diag2(0.2, 0.1);
     RealMatrix out = adiis.step(F, D);
     EXPECT_DOUBLE_EQ(out(0, 0), 0.5);
     ASSERT_EQ(adiis.coefficients().size(), 1u);
@@ -165,8 +180,10 @@ TEST(ADIISMixer, StepFindsTwoPointInteriorMinimum)
     // F1−F2 = diag(0.5, −0.1) ⇒ b = 0.05 + 0.01 = 0.06
     //   ⇒ y* = −a/b = 1/3 ⇒ c = (1/3, 2/3).
     ADIISMixer adiis(6);
-    RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
-    RealMatrix F2 = diag2(0.0, 0.2), D2 = diag2(0.1, 0.2);
+    RealMatrix F1 = diag2(0.5, 0.1);
+    RealMatrix D1 = diag2(0.2, 0.1);
+    RealMatrix F2 = diag2(0.0, 0.2);
+    RealMatrix D2 = diag2(0.1, 0.2);
     adiis.step(F1, D1);
     RealMatrix out = adiis.step(F2, D2);
 
@@ -185,8 +202,10 @@ TEST(ADIISMixer, StepFindsTwoPointInteriorMinimum)
 TEST(ADIISMixer, ObjectiveMatchesHandFormula)
 {
     ADIISMixer adiis(6);
-    RealMatrix F1 = diag2(0.5, 0.1), D1 = diag2(0.2, 0.1);
-    RealMatrix F2 = diag2(0.0, 0.2), D2 = diag2(0.1, 0.2);
+    RealMatrix F1 = diag2(0.5, 0.1);
+    RealMatrix D1 = diag2(0.2, 0.1);
+    RealMatrix F2 = diag2(0.0, 0.2);
+    RealMatrix D2 = diag2(0.1, 0.2);
     adiis.step(F1, D1);
     adiis.step(F2, D2);
     // f(c) = 2c1·a + c1²·b with a = −0.02, b = 0.06:
@@ -199,7 +218,8 @@ TEST(ADIISMixer, ObjectiveMatchesHandFormula)
 TEST(ADIISMixer, StepReturnsLatestForDuplicateHistory)
 {
     ADIISMixer adiis(6);
-    RealMatrix F = diag2(0.4, -0.3), D = diag2(0.3, 0.1);
+    RealMatrix F = diag2(0.4, -0.3);
+    RealMatrix D = diag2(0.3, 0.1);
     adiis.step(F, D);
     adiis.step(F, D);
     RealMatrix out = adiis.step(F, D);

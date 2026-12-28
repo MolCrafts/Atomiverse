@@ -17,22 +17,28 @@ inline void validate_split(double alpha, double cutoff, double accuracy)
 {
     if (!(alpha > 0 && std::isfinite(alpha) && cutoff > 0 && std::isfinite(cutoff * cutoff) && accuracy > 0 &&
           accuracy < 1))
+    {
         throw std::invalid_argument("Ewald2D: require positive finite alpha "
                                     "and cutoff, 0 < accuracy < 1");
+    }
 }
 
 inline void validate_slab(bool orthorhombic, int count, double lx, double ly, double lz, double cutoff)
 {
     if (!orthorhombic || count <= 0 || !(lx > 2 * cutoff && ly > 2 * cutoff && lz > 0 && std::isfinite(lx + ly + lz)))
+    {
         throw std::invalid_argument("Ewald2D: require occupied orthorhombic cell and planar periods "
                                     "> 2*cutoff");
+    }
 }
 
 template <class Position, class Normal, class Charge>
 double occupied_span(int n, Position x, Position y, Normal z, Charge q)
 {
-    double low = std::numeric_limits<double>::infinity(), high = -low;
-    long double net = 0, magnitude = 0;
+    double low = std::numeric_limits<double>::infinity();
+    double high = -low;
+    long double net = 0;
+    long double magnitude = 0;
     for (int i = 0; i < n; ++i)
     {
         if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i]) || !std::isfinite(q[i]))
@@ -81,19 +87,25 @@ struct SlabQuadrature
     SlabQuadrature(double lx, double ly, double span, double alpha, double accuracy) : beta(0.25 / alpha / alpha)
     {
         const double limit = 2 * alpha * std::sqrt(-std::log(accuracy));
-        const double gx = 2 * units::pi / lx, gy = 2 * units::pi / ly;
+        const double gx = 2 * units::pi / lx;
+        const double gy = 2 * units::pi / ly;
         if (!(std::isfinite(limit) && limit > 0 && std::isfinite(beta) && beta > 0 && gx > 0 && gy > 0 &&
               std::isfinite(gx + gy) && std::isfinite(span) && span >= 0 &&
               limit / std::min(gx, gy) < std::numeric_limits<int>::max()))
             throw std::invalid_argument("Ewald2D: invalid reciprocal grid");
-        const int nx = limit / gx, ny = limit / gy;
+        const int nx = limit / gx;
+        const int ny = limit / gy;
         for (int h = -nx; h <= nx; ++h)
+        {
             for (int k = -ny; k <= ny; ++k)
             {
-                const double x = h * gx, y = k * gy, g2 = x * x + y * y;
+                const double x = h * gx;
+                const double y = k * gy;
+                const double g2 = x * x + y * y;
                 if (g2 <= limit * limit)
                     modes.push_back({x, y, g2, std::exp(-beta * g2)});
             }
+        }
 
         // Positive roots of P16 and their Gauss-Legendre weights, reflected
         // about the midpoint of each panel. Only t>0 is needed for the full
@@ -109,11 +121,13 @@ struct SlabQuadrature
             if (!(hi > lo))
                 throw std::invalid_argument("Ewald2D: unresolved normal interval");
             for (int j = 0; j < 8; ++j)
+            {
                 for (int sign : {-1, 1})
                 {
                     const double t = lo + 0.5 * (hi - lo) * (1 + sign * roots[j]);
                     nodes.push_back({t, (hi - lo) * weights[j] * std::exp(-beta * t * t) / (lx * ly)});
                 }
+            }
             lo = hi;
         }
     }

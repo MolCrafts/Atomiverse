@@ -8,6 +8,7 @@
 #include <exception>
 #include <memory>
 #include <random>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -101,8 +102,10 @@ class MoveSelector : public cpu::Mover
     void build(const cpu::BuildContext& ctx) override
     {
         if (children_.empty())
+        {
             throw std::runtime_error("MoveSelector: no child movers — add(mover, weight) at least "
                                      "one");
+        }
         if (active_)
             throw std::logic_error("MoveSelector: already active in a run");
         std::unordered_set<const Mover*> seen;
@@ -165,11 +168,11 @@ class MoveSelector : public cpu::Mover
     void destroy(const cpu::DestroyContext& ctx) override
     {
         std::exception_ptr failure;
-        for (auto it = children_.rbegin(); it != children_.rend(); ++it)
+        for (auto& it : std::views::reverse(children_))
         {
             try
             {
-                it->second->destroy(ctx);
+                it.second->destroy(ctx);
             }
             catch (...)
             {
@@ -204,13 +207,17 @@ class MoveSelector : public cpu::Mover
             throw std::logic_error("MoveSelector: cannot add movers during a run");
         if (!child || contains_(child.get()) ||
             (dynamic_cast<const MoveSelector*>(child.get()) != nullptr &&
-             static_cast<const MoveSelector&>(*child).contains_(this)))
+             dynamic_cast<const MoveSelector&>(*child).contains_(this)))
+        {
             throw std::invalid_argument("MoveSelector: a mover must be non-null and may not be "
                                         "repeated or create a cycle");
+        }
         const double total = total_weight_ + weight;
         if (!std::isfinite(total) || !(total > total_weight_))
+        {
             throw std::invalid_argument("MoveSelector: weight must be finite, positive and "
                                         "representable in the sum");
+        }
         children_.emplace_back(total, std::move(child));
         total_weight_ = total;
         return *this;
@@ -225,9 +232,13 @@ class MoveSelector : public cpu::Mover
         {
             const auto* child = entry.second.get();
             if (const auto* selector = dynamic_cast<const MoveSelector*>(child))
+            {
                 selector->validate_tree_(seen);
+            }
             else if (!seen.insert(child).second)
+            {
                 throw std::invalid_argument("MoveSelector: repeated mover instance");
+            }
         }
     }
 

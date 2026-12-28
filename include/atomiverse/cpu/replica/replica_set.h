@@ -89,8 +89,10 @@ class ReplicaSet
             return 0.0;
         int n = 0;
         for (const bool c : converged_)
+        {
             if (c)
                 ++n;
+        }
         return static_cast<double>(n) / static_cast<double>(converged_.size());
     }
 

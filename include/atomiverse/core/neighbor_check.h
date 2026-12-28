@@ -43,7 +43,8 @@ ATV_MD_HD inline double skin_trigger_sq(const double* ref, const double* now, do
         if (k != 0 && k != 4 && k != 8)
             triclinic |= now[k] != 0.0 || ref[k] != 0.0;
     }
-    double delta1 = 0.0, delta2 = 0.0;
+    double delta1 = 0.0;
+    double delta2 = 0.0;
     if (!triclinic)
     {
         // bboxlo is the fixed origin; bboxhi moves by the edge changes.
@@ -62,9 +63,13 @@ ATV_MD_HD inline double skin_trigger_sq(const double* ref, const double* now, do
             const double delz = dh[6] * l0 + dh[7] * l1 + dh[8] * l2;
             const double delta = sqrt(delx * delx + dely * dely + delz * delz);
             if (delta > delta1)
+            {
                 delta1 = delta;
+            }
             else if (delta > delta2)
+            {
                 delta2 = delta;
+            }
         }
     }
     if (delta1 + delta2 >= skin && (delta1 + delta2) > 0.0)

@@ -28,14 +28,18 @@ struct GpwWorkspace
     {
         const double volume = cell[0] * cell[1] * cell[2];
         for (int a = 0; a < 3; ++a)
+        {
             if (axes[a])
                 stress[a] += d2_virial[a] / volume;
+        }
     }
     void add_d2_forces(std::vector<std::array<double, 3>>& forces) const
     {
         for (std::size_t i = 0; i < d2_forces.size(); ++i)
+        {
             for (int axis = 0; axis < 3; ++axis)
                 forces[i][axis] += d2_forces[i][axis];
+        }
     }
 
     std::vector<double> veff;   ///< Restricted fine-grid potential [Ha].

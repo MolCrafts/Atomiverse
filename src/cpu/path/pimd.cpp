@@ -49,8 +49,10 @@ void Pimd::ensure_built_(cpu::Frame& frame)
             (pile_ && (dt != pile_->dt || seed != pile_->seed || thermal_energy != pile_->thermal_energy ||
                        modal_mass != pile_->mass)) ||
             !std::equal(tags, tags + n, mode_tags_.data()))
+        {
             throw std::invalid_argument("Pimd: continue with the same Frame, "
                                         "atom order and parameters");
+        }
         return;
     }
     owner_ = &frame;
@@ -60,9 +62,11 @@ void Pimd::ensure_built_(cpu::Frame& frame)
     mode_tags_.assign(tags, tags + n);
     modes_ =
         std::make_unique<internal::PimdModes>(frame, n_beads, modal_mass, thermal_energy, spring, k_external, seed);
-    if (tau_centroid_)
+    if (tau_centroid_ != 0.0)
+    {
         pile_ = std::make_unique<internal::LocalPile>(n_beads, 3ULL * n, modal_mass, thermal_energy, spring, dt,
                                                       tau_centroid_, seed);
+    }
     built_ = true;
 }
 
@@ -118,7 +122,9 @@ void Pimd::run(cpu::Frame& frame, int n_blocks)
         }
     }
     else
+    {
         modes_->advance(dt * steps_per_block * n_blocks);
+    }
     collapse_centroid_(frame);
 }
 

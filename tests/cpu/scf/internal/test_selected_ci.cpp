@@ -63,8 +63,10 @@ TEST_F(SelectedSpace, ApplyGivesH2ReferenceResidual)
     eri(0, 0, 1, 1) = eri(1, 1, 0, 0) = 0.6637114013508135;
     eri(1, 1, 1, 1) = 0.6976515044904629;
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
             eri(i, 1 - i, j, 1 - j) = 0.18121046201519705;
+    }
     internal::SelectedSpace space(method, core, eri, 1);
     space.enlarge();
     ASSERT_EQ(space.coefficients.size(), 4u);
@@ -112,19 +114,24 @@ TEST_F(SelectedSpace, EnlargeThrowsWhenCapacityExhausted)
 TEST_F(SelectedSpace, ApplyMatchesHermitianSpinSymmetricSlaterCondonColumns)
 {
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = 0; j < 4; ++j)
         {
             h(i, j) = 0.05 * (i + j + 1);
             for (int k = 0; k < 4; ++k)
+            {
                 for (int l = 0; l < 4; ++l)
                     g(i, j, k, l) = 0.01 * (1 + (i + j) * (k + l));
+            }
         }
+    }
     internal::SelectedSpace space(method, h, g, 2);
     space.enlarge();
     const auto strings = enumerate_strings(4, 2);
     ASSERT_EQ(space.alphas(), strings);
     ASSERT_EQ(space.betas(), strings);
-    double x[36] = {}, y[36];
+    double x[36] = {};
+    double y[36];
     for (int j = 0; j < 36; ++j)
     {
         x[j] = 1;
@@ -132,7 +139,10 @@ TEST_F(SelectedSpace, ApplyMatchesHermitianSpinSymmetricSlaterCondonColumns)
         x[j] = 0;
         for (int i = 0; i < 36; ++i)
         {
-            auto a = strings[i / 6], b = strings[i % 6], c = strings[j / 6], d = strings[j % 6];
+            auto a = strings[i / 6];
+            auto b = strings[i % 6];
+            auto c = strings[j / 6];
+            auto d = strings[j % 6];
             EXPECT_NEAR(y[i], ci_element(a, b, c, d, h, g, 0), 1e-13);
             EXPECT_NEAR(y[i], ci_element(d, c, b, a, h, g, 0), 1e-13);
         }

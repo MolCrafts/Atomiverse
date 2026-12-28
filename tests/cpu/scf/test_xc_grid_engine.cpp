@@ -95,7 +95,7 @@ void check_cache_equivalence(ATV::cpu::xc::XCType xc, bool is_gga, const char* l
                        /*n_angular=*/50);
 
     auto Pa = make_density(static_cast<std::size_t>(N));
-    auto Pb = Pa;
+    const auto& Pb = Pa;
 
     const ATV::cpu::xc::BuiltinXc functional(xc);
     // Rebuild Phi/dPhi inside this call.
@@ -169,9 +169,13 @@ xt::xtensor<double, 2> spin_density(std::size_t n, double phase)
 {
     xt::xtensor<double, 2> P = xt::zeros<double>({n, n});
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t j = 0; j < n; ++j)
+        {
             P(i, j) = 0.04 * std::cos(0.3 * (static_cast<double>(i) - static_cast<double>(j)) + phase) +
                       (i == j ? 0.15 : 0.0);
+        }
+    }
     return xt::xtensor<double, 2>(0.5 * (P + xt::transpose(P)));
 }
 
@@ -186,29 +190,43 @@ XCGridResult pointwise(const MolecularGrid& grid, const std::vector<native::Shel
     r.Vxc_alpha = xt::zeros<double>({n, n});
     r.Vxc_beta = xt::zeros<double>({n, n});
     r.E_xc = r.n_alpha_integrated = r.n_beta_integrated = 0;
-    std::vector<double> v(n), g[3] = {std::vector<double>(n), std::vector<double>(n), std::vector<double>(n)};
+    std::vector<double> v(n);
+    std::vector<double> g[3] = {std::vector<double>(n), std::vector<double>(n), std::vector<double>(n)};
     for (const auto& pt : grid.points)
     {
         for (std::size_t mu = 0; mu < n; ++mu)
         {
             if (gga)
+            {
                 eval_basis_val_grad(shells[mu], pt.x, pt.y, pt.z, v[mu], g[0][mu], g[1][mu], g[2][mu]);
+            }
             else
+            {
                 v[mu] = eval_basis(shells[mu], pt.x, pt.y, pt.z);
+            }
         }
-        double rho[2] = {0, 0}, grad[2][3] = {};
+        double rho[2] = {0, 0};
+        double grad[2][3] = {};
         const xt::xtensor<double, 2>* P[2] = {&Pa, &Pb};
         for (int s = 0; s < 2; ++s)
+        {
             for (std::size_t mu = 0; mu < n; ++mu)
+            {
                 for (std::size_t nu = 0; nu < n; ++nu)
                 {
                     const double p = (*P[s])(mu, nu);
                     rho[s] += p * v[mu] * v[nu];
                     if (gga)
+                    {
                         for (int d = 0; d < 3; ++d)
                             grad[s][d] += 2.0 * p * v[nu] * g[d][mu];
+                    }
                 }
-        double saa = 0, sab = 0, sbb = 0;
+            }
+        }
+        double saa = 0;
+        double sab = 0;
+        double sbb = 0;
         for (int d = 0; d < 3; ++d)
         {
             saa += grad[0][d] * grad[0][d];
@@ -220,27 +238,32 @@ XCGridResult pointwise(const MolecularGrid& grid, const std::vector<native::Shel
         r.E_xc += w * x.energy_density;
         r.n_alpha_integrated += w * rho[0];
         r.n_beta_integrated += w * rho[1];
-        double ca[3] = {}, cb[3] = {};
+        double ca[3] = {};
+        double cb[3] = {};
         for (int d = 0; d < 3; ++d)
         {
             ca[d] = 2 * x.vsigma_aa * grad[0][d] + x.vsigma_ab * grad[1][d];
             cb[d] = 2 * x.vsigma_bb * grad[1][d] + x.vsigma_ab * grad[0][d];
         }
         for (std::size_t mu = 0; mu < n; ++mu)
+        {
             for (std::size_t nu = 0; nu < n; ++nu)
             {
                 double a = x.vrho_alpha * v[mu] * v[nu];
                 double b = x.vrho_beta * v[mu] * v[nu];
                 if (gga)
+                {
                     for (int d = 0; d < 3; ++d)
                     {
                         const double pq = v[mu] * g[d][nu] + g[d][mu] * v[nu];
                         a += ca[d] * pq;
                         b += cb[d] * pq;
                     }
+                }
                 r.Vxc_alpha(mu, nu) += w * a;
                 r.Vxc_beta(mu, nu) += w * b;
             }
+        }
     }
     return r;
 }
@@ -262,7 +285,8 @@ TEST(XcGridEngine, EvaluateXcBatchedMatchesPointwiseQuadrature)
     MolecularGrid grid(pack.atoms.data(), static_cast<int>(pack.atoms.size()), GridLevel::SG0, 30, 50);
     ASSERT_GT(grid.points.size(),
               std::size_t(2 * XCGridBasis::kBlockSize)); // several blocks
-    const auto Pa = spin_density(N, 0.0), Pb = spin_density(N, 0.8);
+    const auto Pa = spin_density(N, 0.0);
+    const auto Pb = spin_density(N, 0.8);
     for (auto [type, gga] : {std::pair{ATV::cpu::xc::XCType::LSDA, false}, std::pair{ATV::cpu::xc::XCType::PBE, true}})
     {
         const ATV::cpu::xc::BuiltinXc functional(type);
@@ -357,7 +381,9 @@ class RawDensityCapture final : public electronic::XcFunctional
                 EXPECT_EQ(in.sigma_ab[g], 0.0);
                 EXPECT_EQ(in.sigma_bb[g], 0.0);
             }
-            double aa = 0, ab = 0, bb = 0;
+            double aa = 0;
+            double ab = 0;
+            double bb = 0;
             for (int d = 1; d <= 3; ++d)
             {
                 aa += a[d * density_ng + g] * a[d * density_ng + g];
@@ -370,7 +396,7 @@ class RawDensityCapture final : public electronic::XcFunctional
         }
         for (auto values : {out.energy_density, out.vrho_alpha, out.vrho_beta, out.vsigma_aa, out.vsigma_ab,
                             out.vsigma_bb, out.vtau_alpha, out.vtau_beta})
-            std::fill(values.begin(), values.end(), 0.0);
+            std::ranges::fill(values, 0.0);
     }
 };
 
@@ -383,7 +409,8 @@ TEST(TestXcGridEngine, RawSymmetricMggaMatchesPySCF)
         const bool empty_beta = pin.name.ends_with("empty_beta");
         const double* dao[] = {pin.ao.data() + n * density_ng, pin.ao.data() + 2 * n * density_ng,
                                pin.ao.data() + 3 * n * density_ng};
-        std::vector<double> scratch(n * density_ng), raw(5 * density_ng);
+        std::vector<double> scratch(n * density_ng);
+        std::vector<double> raw(5 * density_ng);
         for (int spin = 0; spin < 2; ++spin)
         {
             internal::contract_xc_density(density_ng, n, pin.ao.data(), dao, pin.dm.data() + spin * n * n,
@@ -416,8 +443,10 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary)
     const internal::IntegralWorkspace ints(frame, BasisSet::Def2TZVPPD);
     MolecularGrid grid;
     for (int g = 0; g < density_ng; ++g)
+    {
         grid.points.push_back(
             {pins::table().coords[3 * g], pins::table().coords[3 * g + 1], pins::table().coords[3 * g + 2], 1.0, 0});
+    }
     XCGridBasis cart;
     cart.build(grid, ints.shells, ints.n_ao_cart(), true);
     ASSERT_EQ(cart.blocks.size(), 1u);
@@ -439,30 +468,42 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary)
         *dest[d] = RealMatrix::from_shape({static_cast<std::size_t>(density_ng), static_cast<std::size_t>(n)});
         std::fill_n(dest[d]->data(), n * density_ng, 0.0);
         for (int i = 0; i < n; ++i)
+        {
             for (std::size_t k = 0; k < cb.ao.size(); ++k)
+            {
                 for (int g = 0; g < density_ng; ++g)
+                {
                     dest[d]->data()[i * density_ng + g] +=
                         source[d]->data()[k * density_ng + g] * ints.c2s(cb.ao[k], i);
+                }
+            }
+        }
         for (int i = 0; i < n * density_ng; ++i)
+        {
             EXPECT_NEAR(dest[d]->data()[i], pins::table().cases[0].ao[d * n * density_ng + i], 1e-8)
                 << "AO direction " << d << " AO/grid " << i;
+        }
     }
     for (const auto& pin : pins::table().cases)
     {
         SCOPED_TRACE(pin.name);
         ASSERT_EQ(pin.nao, n);
-        xt::xtensor<double, 2> pa = xt::zeros<double>({n, n}), pb = pa;
+        xt::xtensor<double, 2> pa = xt::zeros<double>({n, n});
+        xt::xtensor<double, 2> pb = pa;
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
             {
                 pa(i, j) = pin.dm[i * n + j];
                 pb(i, j) = pin.dm[n * n + i * n + j];
             }
+        }
         RawDensityCapture capture(pin);
         const auto result = evaluate_xc_batched(sph, grid, pa, pb, capture);
         EXPECT_EQ(capture.calls, 1);
         EXPECT_EQ(result.E_xc, 0.0);
-        double na = 0.0, nb = 0.0;
+        double na = 0.0;
+        double nb = 0.0;
         for (int g = 0; g < density_ng; ++g)
         {
             na += pin.rho[g];

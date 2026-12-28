@@ -205,6 +205,7 @@ inline void expect_positions_are(const std::vector<std::array<double, 3>>& pos, 
 inline std::vector<long long> steps_of(const std::vector<XyzFrame>& frames)
 {
     std::vector<long long> s;
+    s.reserve(frames.size());
     for (const auto& f : frames)
         s.push_back(f.step);
     return s;
@@ -224,7 +225,7 @@ class LogCapture
     ~LogCapture()
     {
         auto& sinks = ATV::logger().sinks();
-        sinks.erase(std::remove(sinks.begin(), sinks.end(), sink_), sinks.end());
+        sinks.erase(std::ranges::remove(sinks, sink_).begin(), sinks.end());
     }
     std::string text()
     {

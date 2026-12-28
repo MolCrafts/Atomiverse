@@ -115,8 +115,10 @@ void Widom::validate_snapshot_(const Frame& frame) const
         const double inverse = 1 / length;
         const auto column = frame.span(key);
         for (int i = 0; i < frame.nlocal(); ++i)
+        {
             if (!std::isfinite(column[i] * inverse))
                 throw std::invalid_argument("Widom: coordinates must be finite");
+        }
     }
 }
 
@@ -150,9 +152,12 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
     // when the stencil covers the entire box or there is only one trial.
     const observe::internal::WidomGrid grid(snapshot ? n : 0, reach, Lx, Ly, Lz);
     const auto& [gx, gy, gz] = grid;
-    const int nx = std::min(3, gx.cells), ny = std::min(3, gy.cells), nz = std::min(3, gz.cells);
+    const int nx = std::min(3, gx.cells);
+    const int ny = std::min(3, gy.cells);
+    const int nz = std::min(3, gz.cells);
     const int cells = gx.cells * gy.cells * gz.cells;
-    std::vector<int> head, next;
+    std::vector<int> head;
+    std::vector<int> next;
     if (n_trials > 1 && cells > nx * ny * nz)
     {
         head.assign(cells, -1);
@@ -168,7 +173,9 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
     auto delta_u = [&](double tx, double ty, double tz) {
         double du = 0;
         auto visit = [&](int i) {
-            double dx = tx - x[i], dy = ty - y[i], dz = tz - z[i];
+            double dx = tx - x[i];
+            double dy = ty - y[i];
+            double dz = tz - z[i];
             frame.box.min_image(dx, dy, dz);
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (hard)
@@ -180,20 +187,30 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
         if (head.empty())
         {
             for (int i = 0; i < n; ++i)
+            {
                 if (visit(i))
                     return excluded;
+            }
             return du;
         }
-        const int bx = gx.bin(tx), by = gy.bin(ty), bz = gz.bin(tz);
+        const int bx = gx.bin(tx);
+        const int by = gy.bin(ty);
+        const int bz = gz.bin(tz);
         for (int k = 0; k < nz; ++k)
+        {
             for (int j = 0; j < ny; ++j)
+            {
                 for (int l = 0; l < nx; ++l)
                 {
                     const int cell = grid.index(gx.neighbor(bx, l), gy.neighbor(by, j), gz.neighbor(bz, k));
                     for (int i = head[cell]; i >= 0; i = next[i])
+                    {
                         if (visit(i))
                             return excluded;
+                    }
                 }
+            }
+        }
         return du;
     };
 

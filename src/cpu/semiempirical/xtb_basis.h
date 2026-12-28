@@ -4,13 +4,14 @@
 #pragma once
 #include "atomiverse/core/unit_constants.h"
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 namespace ATV::cpu::semiempirical::internal::basis
 {
-inline constexpr double kPi = 3.14159265358979323846;
+inline constexpr double kPi = std::numbers::pi;
 inline constexpr double kA2Bohr = units::kAngstromInBohr;
 
 /// One least-squares Gaussian expansion of a Slater orbital at zeta = 1.
@@ -128,11 +129,13 @@ inline double ss_overlap(const std::vector<Prim>& a, const std::vector<Prim>& b)
 {
     double s = 0;
     for (const auto& p : a)
+    {
         for (const auto& q : b)
         {
             const double axis = std::sqrt(kPi / (p.a + q.a));
             s += p.c * q.c * (axis * axis * axis);
         }
+    }
     return s;
 }
 
@@ -146,7 +149,8 @@ template <class Element>
 void fill_shell_prims(Shell& sh, const Element& el, int ish, const Shell* ortho_against)
 {
     const int ng = el.nprim[ish];
-    double alpha[6], coeff[6];
+    double alpha[6];
+    double coeff[6];
     sto_ng(ng, el.pqn[ish], el.ang[ish], el.zeta[ish], alpha, coeff);
     sh.prim.resize(static_cast<std::size_t>(ng));
     for (int i = 0; i < ng; ++i)

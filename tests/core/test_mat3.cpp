@@ -20,8 +20,10 @@ TEST(Mat3, ZerosFillsEveryEntryWithZero)
 {
     auto m = Mat3::zeros();
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(m(i, j), AccReal(0));
+    }
 }
 
 TEST(Mat3, IdentityHasOnesOnDiagonalOnly)
@@ -32,9 +34,13 @@ TEST(Mat3, IdentityHasOnesOnDiagonalOnly)
         for (int j = 0; j < 3; ++j)
         {
             if (i == j)
+            {
                 EXPECT_EQ(m(i, j), AccReal(1));
+            }
             else
+            {
                 EXPECT_EQ(m(i, j), AccReal(0));
+            }
         }
     }
 }
@@ -106,8 +112,10 @@ TEST(Mat3, DetMatchesCofactorExpansion)
     {
         Mat3 m;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 m(i, j) = dist(rng);
+        }
         // cofactor expansion
         AccReal ref = m(0, 0) * (m(1, 1) * m(2, 2) - m(1, 2) * m(2, 1)) -
                       m(0, 1) * (m(1, 0) * m(2, 2) - m(1, 2) * m(2, 0)) +
@@ -188,8 +196,10 @@ TEST(Mat3, OperatorTimesVec3MatchesRowDotProducts)
     {
         Mat3 m;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 m(i, j) = dist(rng);
+        }
         Vec3 v{dist(rng), dist(rng), dist(rng)};
         auto r = m * v;
         for (int i = 0; i < 3; ++i)
@@ -211,6 +221,8 @@ TEST(Mat3, ConstructorDefaultsToZero)
 {
     Mat3 m;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             EXPECT_EQ(m(i, j), AccReal(0));
+    }
 }

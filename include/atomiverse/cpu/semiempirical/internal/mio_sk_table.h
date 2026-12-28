@@ -120,9 +120,13 @@ class MioSkTable
         {
             const std::size_t mid = (lo + hi) / 2;
             if (data_->x_start_bohr[mid] <= rr)
+            {
                 lo = mid;
+            }
             else
+            {
                 hi = mid;
+            }
         }
         const std::size_t i_match = lo;
         const double dr = rr - data_->x_start_bohr[i_match];
@@ -165,9 +169,13 @@ class MioSkTable
             {
                 const std::size_t mid = (lo + hi) / 2;
                 if (data_->x_start_bohr[mid] <= rr)
+                {
                     lo = mid;
+                }
                 else
+                {
                     hi = mid;
+                }
             }
             const std::size_t i_match = lo;
             const double dr = rr - data_->x_start_bohr[i_match];
@@ -191,10 +199,10 @@ class MioSkTable
 
     static const basis_data::MioSkPairData& lookup(int za, int zb)
     {
-        for (std::size_t i = 0; i < basis_data::kMioSkNPairs; ++i)
+        for (const auto& kMioSkPair : basis_data::kMioSkPairs)
         {
-            if (basis_data::kMioSkPairs[i].za == za && basis_data::kMioSkPairs[i].zb == zb)
-                return basis_data::kMioSkPairs[i];
+            if (kMioSkPair.za == za && kMioSkPair.zb == zb)
+                return kMioSkPair;
         }
         throw std::runtime_error("MioSkTable: no mio-1-1 table for pair Z=" + std::to_string(za) + "-" +
                                  std::to_string(zb));
@@ -220,10 +228,8 @@ class MioSkTable
             D[static_cast<std::size_t>(i)] = yp[i - 1];
         }
         int iCl = static_cast<int>(std::ceil((xx - X[1]) / std::abs(X[2] - X[1])));
-        if (iCl < 1)
-            iCl = 1;
-        if (iCl > nn)
-            iCl = nn;
+        iCl = std::max(iCl, 1);
+        iCl = std::min(iCl, nn);
         double yy = yp[iCl - 1];
         iCl = iCl - 1;
         for (int mm = 1; mm <= nn - 1; ++mm)

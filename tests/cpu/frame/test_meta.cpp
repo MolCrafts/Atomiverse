@@ -35,7 +35,8 @@ TEST(MetaMap, InsertAddsOwnedEntry)
 
 TEST(MetaMap, MergeMissingTransfersNodesAndInvalidatesBothMapsOnChange)
 {
-    cpu::MetaMap prepared, destination;
+    cpu::MetaMap prepared;
+    cpu::MetaMap destination;
     prepared.insert(kEnergy, 2.);
     destination.insert(kEnergy, 1.);
     prepared.insert(kDipole, {});

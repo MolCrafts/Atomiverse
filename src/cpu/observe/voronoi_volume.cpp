@@ -40,8 +40,14 @@ Vec3 cross3(const Vec3& a, const Vec3& b)
 /// Axis-aligned cuboid [-h0,h0]x[-h1,h1]x[-h2,h2] centred at the origin.
 Cell box_cuboid(double h0, double h1, double h2)
 {
-    const Vec3 v000{-h0, -h1, -h2}, v100{h0, -h1, -h2}, v010{-h0, h1, -h2}, v110{h0, h1, -h2}, v001{-h0, -h1, h2},
-        v101{h0, -h1, h2}, v011{-h0, h1, h2}, v111{h0, h1, h2};
+    const Vec3 v000{-h0, -h1, -h2};
+    const Vec3 v100{h0, -h1, -h2};
+    const Vec3 v010{-h0, h1, -h2};
+    const Vec3 v110{h0, h1, -h2};
+    const Vec3 v001{-h0, -h1, h2};
+    const Vec3 v101{h0, -h1, h2};
+    const Vec3 v011{-h0, h1, h2};
+    const Vec3 v111{h0, h1, h2};
     return {
         {v000, v010, v110, v100}, // z = -h2
         {v001, v101, v111, v011}, // z = +h2
@@ -56,8 +62,10 @@ double max_vertex_norm(const Cell& cell)
 {
     double r2 = 0.0;
     for (const Polygon& poly : cell)
+    {
         for (const Vec3& p : poly)
             r2 = std::max(r2, dot3(p, p));
+    }
     return std::sqrt(r2);
 }
 
@@ -143,8 +151,10 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
     {
         Vec3 c{0.0, 0.0, 0.0};
         for (const Vec3& p : uniq)
+        {
             for (int d = 0; d < 3; ++d)
                 c[d] += p[d] / static_cast<double>(uniq.size());
+        }
         // In-plane basis (u, v) orthogonal to the cut normal.
         Vec3 ref{1.0, 0.0, 0.0};
         if (std::abs(nrm[0]) > 0.9)
@@ -154,7 +164,7 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
         for (int d = 0; d < 3; ++d)
             u[d] /= un;
         const Vec3 v = cross3(nrm, u);
-        std::sort(uniq.begin(), uniq.end(), [&](const Vec3& a, const Vec3& b) {
+        std::ranges::sort(uniq, [&](const Vec3& a, const Vec3& b) {
             const Vec3 pa{a[0] - c[0], a[1] - c[1], a[2] - c[2]};
             const Vec3 pb{b[0] - c[0], b[1] - c[1], b[2] - c[2]};
             return std::atan2(dot3(pa, v), dot3(pa, u)) < std::atan2(dot3(pb, v), dot3(pb, u));
@@ -191,9 +201,11 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
     if (!box.is_orthorhombic())
         throw std::invalid_argument("VoronoiVolume: orthorhombic boxes only (triclinic unsupported)");
     const double L[3] = {box.length(0), box.length(1), box.length(2)};
-    for (int d = 0; d < 3; ++d)
-        if (!(L[d] > 0.0))
+    for (double d : L)
+    {
+        if (!(d > 0.0))
             throw std::invalid_argument("VoronoiVolume: box edges must be > 0 [Å]");
+    }
 
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
@@ -242,14 +254,16 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
                         if (r >= diag)
                             continue;
                         if (r < kCoincident)
+                        {
                             throw std::runtime_error("VoronoiVolume: coincident sites (rows " + std::to_string(i) +
                                                      ", " + std::to_string(j) + ")");
+                        }
                         planes.push_back({0.5 * r, {dr[0] / r, dr[1] / r, dr[2] / r}});
                     }
                 }
             }
         }
-        std::sort(planes.begin(), planes.end(), [](const Plane& a, const Plane& b) { return a.dist < b.dist; });
+        std::ranges::sort(planes, [](const Plane& a, const Plane& b) { return a.dist < b.dist; });
 
         Cell cell = box_cuboid(0.5 * L[0], 0.5 * L[1], 0.5 * L[2]);
         double rmax = max_vertex_norm(cell);

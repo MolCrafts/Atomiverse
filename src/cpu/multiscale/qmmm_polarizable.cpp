@@ -36,7 +36,9 @@ void accumulate_T_mu(int n, const double* pos, const double* alpha, const double
                 continue;
             const double* rj = pos + 3 * j;
             const double* muj = mu + 3 * j;
-            double dx = ri[0] - rj[0], dy = ri[1] - rj[1], dz = ri[2] - rj[2];
+            double dx = ri[0] - rj[0];
+            double dy = ri[1] - rj[1];
+            double dz = ri[2] - rj[2];
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (!(r2 > 0.0))
                 continue;
@@ -88,7 +90,7 @@ double solve_induced_dipoles(int n, const double* pos, const double* alpha, cons
     bool ok = false;
     for (; it < max_iter; ++it)
     {
-        std::fill(e_tot.begin(), e_tot.end(), 0.0);
+        std::ranges::fill(e_tot, 0.0);
         for (int k = 0; k < 3 * n; ++k)
             e_tot[static_cast<std::size_t>(k)] = e_perm[static_cast<std::size_t>(k)];
         accumulate_T_mu(n, pos, alpha, mu.data(), thole_a, e_tot.data());
@@ -162,15 +164,19 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
     for (std::size_t k = 0; k < qm_rows.size(); ++k)
         qmax = std::max(qmax, std::abs(static_cast<double>(q_qm[k])));
     if (qmax < 1e-14)
+    {
         throw std::runtime_error("QmmmPolarizable: engine left private kAtom_charge all-zero — "
                                  "permanent field requires density-derived charges");
+    }
 
     const int n = f.nlocal();
     std::unordered_set<int> qm_set(qm_rows.begin(), qm_rows.end());
     std::vector<int> mm_rows;
     for (int i = 0; i < n; ++i)
+    {
         if (!qm_set.contains(i))
             mm_rows.push_back(i);
+    }
 
     const StorageReal* x = f.span(kAtom_x);
     const StorageReal* y = f.span(kAtom_y);
@@ -193,7 +199,9 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
     }
     for (int a = 0; a < n_mm; ++a)
     {
-        double ex = 0, ey = 0, ez = 0;
+        double ex = 0;
+        double ey = 0;
+        double ez = 0;
         const double xi = pos[static_cast<std::size_t>(3 * a + 0)];
         const double yi = pos[static_cast<std::size_t>(3 * a + 1)];
         const double zi = pos[static_cast<std::size_t>(3 * a + 2)];
@@ -201,8 +209,9 @@ void QmmmPolarizable::launch(const LaunchContext& ctx)
         for (std::size_t k = 0; k < qm_rows.size(); ++k)
         {
             const double q = sub_.native_charge_to_run(static_cast<double>(q_qm[k]));
-            double dx = xi - sub_.native_position_to_run(qx[k]), dy = yi - sub_.native_position_to_run(qy[k]),
-                   dz = zi - sub_.native_position_to_run(qz[k]);
+            double dx = xi - sub_.native_position_to_run(qx[k]);
+            double dy = yi - sub_.native_position_to_run(qy[k]);
+            double dz = zi - sub_.native_position_to_run(qz[k]);
             f.box.min_image(dx, dy, dz);
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (!(r2 > 0.0))

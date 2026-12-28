@@ -80,8 +80,10 @@ struct HessianHandle
     [[nodiscard]] cpu::vib::HessianResult last_result() const
     {
         if (!ran_)
+        {
             throw std::runtime_error("last_result(): no vibrational analysis has run yet on this "
                                      "Hessian. Run an analysis first.");
+        }
         return driver.last_result();
     }
 
@@ -96,10 +98,12 @@ struct HessianHandle
     void require_configurable_(const char* setter) const
     {
         if (built_)
+        {
             throw std::runtime_error(std::string(setter) + ": this Hessian has already run and the execution plan is "
                                                            "compiled once, so the change would silently do nothing. "
                                                            "Configure the driver fully before the first run(); a "
                                                            "different configuration means a new Hessian object.");
+        }
     }
 
   private:

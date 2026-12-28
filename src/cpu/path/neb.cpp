@@ -109,7 +109,8 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
         // kinks wherever the band is stiff, and the kinks then get amplified by the
         // spring force. The improved estimate simply picks the neighbour that is UPHILL
         // in energy, so the tangent always leans toward the barrier.
-        double w_next = 1.0, w_prev = 1.0;
+        double w_next = 1.0;
+        double w_prev = 1.0;
         if (v_next > v_cur && v_cur > v_prev)
         {
             w_prev = 0.0;
@@ -132,12 +133,17 @@ void NebCoupling::launch(const cpu::LaunchContext& ctx)
             }
             const double ratio = std::min(dv_next, dv_prev) / dv_max;
             if (v_next > v_prev)
+            {
                 w_prev = ratio;
+            }
             else
+            {
                 w_next = ratio;
+            }
         }
 
-        double d_next = 0.0, d_prev = 0.0;
+        double d_next = 0.0;
+        double d_prev = 0.0;
         for (int i = 0; i < n; ++i)
         {
             const double ax = next_x[i] - cur_x[i];

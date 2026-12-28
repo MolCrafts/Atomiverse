@@ -67,7 +67,9 @@ TEST(Berendsen, LaunchScalesVelocitiesByBerendsenFactor)
 
 TEST(Berendsen, LaunchMovesTemperatureTowardSetpointFromBothSides)
 {
-    constexpr double dt = 1.0, tau = 50.0, T0 = 0.5; // lj units
+    constexpr double dt = 1.0;
+    constexpr double tau = 50.0;
+    constexpr double T0 = 0.5; // lj units
     constexpr int n_dof = 6;
 
     // Hot start cools (T = 4/3), cold start warms (T = 1/12).

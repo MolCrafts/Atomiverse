@@ -43,10 +43,13 @@ inline SurfaceSample muller_brown(double x, double y)
     constexpr double kCc[4] = {-10.0, -10.0, -6.5, 0.7};
     constexpr double kX0[4] = {1.0, 0.0, -0.5, -1.0};
     constexpr double kY0[4] = {0.0, 0.5, 1.5, 1.0};
-    double v = 0, dvdx = 0, dvdy = 0;
+    double v = 0;
+    double dvdx = 0;
+    double dvdy = 0;
     for (int k = 0; k < 4; ++k)
     {
-        const double dx = x - kX0[k], dy = y - kY0[k];
+        const double dx = x - kX0[k];
+        const double dy = y - kY0[k];
         const double e = kA[k] * std::exp(kAa[k] * dx * dx + kBb[k] * dx * dy + kCc[k] * dy * dy);
         v += e;
         dvdx += e * (2 * kAa[k] * dx + kBb[k] * dy);
@@ -71,8 +74,10 @@ class FrameFunction : public ATV::cpu::Potential
 inline FrameFunction muller_brown_surface()
 {
     return FrameFunction{[](ATV::cpu::Frame& f) {
-        const auto x = f.span(ATV::kAtom_x), y = f.span(ATV::kAtom_y);
-        const auto fx = f.span(ATV::kAtom_fx), fy = f.span(ATV::kAtom_fy);
+        const auto x = f.span(ATV::kAtom_x);
+        const auto y = f.span(ATV::kAtom_y);
+        const auto fx = f.span(ATV::kAtom_fx);
+        const auto fy = f.span(ATV::kAtom_fy);
         double energy = 0;
         for (int i = 0; i < f.nlocal(); ++i)
         {
@@ -89,8 +94,12 @@ inline FrameFunction muller_brown_surface()
 inline FrameFunction double_well_surface()
 {
     return FrameFunction{[](ATV::cpu::Frame& f) {
-        const auto x = f.span(ATV::kAtom_x), y = f.span(ATV::kAtom_y), z = f.span(ATV::kAtom_z);
-        const auto fx = f.span(ATV::kAtom_fx), fy = f.span(ATV::kAtom_fy), fz = f.span(ATV::kAtom_fz);
+        const auto x = f.span(ATV::kAtom_x);
+        const auto y = f.span(ATV::kAtom_y);
+        const auto z = f.span(ATV::kAtom_z);
+        const auto fx = f.span(ATV::kAtom_fx);
+        const auto fy = f.span(ATV::kAtom_fy);
+        const auto fz = f.span(ATV::kAtom_fz);
         double energy = 0;
         for (int i = 0; i < f.nlocal(); ++i)
         {

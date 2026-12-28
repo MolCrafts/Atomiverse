@@ -31,10 +31,15 @@ TEST(OrbitalCanonicalization, SemicanonicalizePreservesMetricDensityAndPhysicalP
     const RealMatrix mo = xt::linalg::dot(xt::transpose(C), RealMatrix(xt::linalg::dot(F, C)));
     RealMatrix from_orbitals = xt::zeros<double>({4, 4});
     for (int i = 0; i < 2; ++i)
+    {
         for (int a = 0; a < 4; ++a)
+        {
             for (int b = 0; b < 4; ++b)
                 from_orbitals(a, b) += energies(i) * C(a, i) * C(b, i);
+        }
+    }
     for (int a = 0; a < 4; ++a)
+    {
         for (int b = 0; b < 4; ++b)
         {
             EXPECT_NEAR(after(a, b), P(a, b), 1e-12);
@@ -43,11 +48,14 @@ TEST(OrbitalCanonicalization, SemicanonicalizePreservesMetricDensityAndPhysicalP
             if (a != b && (a < 2) == (b < 2))
                 EXPECT_NEAR(mo(a, b), 0, 1e-12);
         }
+    }
     for (int a = 0; a < 4; ++a)
         EXPECT_NEAR(energies(a), mo(a, a), 1e-12);
     for (int a = 0; a < 2; ++a)
+    {
         for (int i = 0; i < 2; ++i)
             EXPECT_NEAR(ai(a, i), mo(a + 2, i), 1e-12);
+    }
 }
 
 TEST(OrbitalCanonicalization, SemicanonicalizeAcceptsEmptyOccupiedOrVirtualSpace)

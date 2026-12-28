@@ -38,7 +38,8 @@ ATV::cpu::Frame chains(int side)
     start.box = cpu::Box::cubic(side * a);
     for (int i = 0; i < n; ++i)
     {
-        int cell = i / 4, b = i % 4;
+        int cell = i / 4;
+        int b = i % 4;
         start.span(kAtom_tag)[i] = i + 1;
         start.span(kAtom_mass)[i] = 12;
         start.span(kAtom_type)[i] = 0;
@@ -80,6 +81,7 @@ void measure_chains(atv_perf::Session& s, Args... args)
         run.driver.run(run.frame, steps);
     });
     std::vector<std::unique_ptr<Run>> runs;
+    runs.reserve(s.repeats());
     for (int i = 0; i < s.repeats(); ++i)
         runs.push_back(std::make_unique<Run>(start, args...));
     int next = 0;
@@ -91,9 +93,13 @@ void measure_chains(atv_perf::Session& s, Args... args)
     auto& last = *runs.back();
     s.metric("atoms", n, "count");
     if constexpr (requires { last.count.calls; })
+    {
         s.metric("force_evaluations", last.count.calls, "count");
+    }
     else
+    {
         s.metric("moves", steps, "count");
+    }
     s.metric("inner_iterations", last.optimizer.inner_iterations(), "count");
     cpu::Evaluate eval;
     interactions(eval);
@@ -102,11 +108,13 @@ void measure_chains(atv_perf::Session& s, Args... args)
     s.metric("initial_energy", start.meta.get(kEnergy), "eV");
     double squared = 0;
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < n; ++i)
         {
             double f = start.span(key)[i];
             squared += f * f;
         }
+    }
     s.metric("initial_force_norm", std::sqrt(squared), "eV/A");
     eval.run(last.frame);
     s.check_cpu_twin("energy", final, last.frame.meta.get(kEnergy), 1e-10 * std::max(1., std::abs(final)), 0., "eV",

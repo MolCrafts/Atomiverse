@@ -76,7 +76,8 @@ class Reference
         }
         else if constexpr (requires { x.shape(1); })
         {
-            const std::size_t rows = count(), cols = count();
+            const std::size_t rows = count();
+            const std::size_t cols = count();
             x.resize({rows, cols});
             std::copy_n(take(rows * cols), rows * cols, x.data());
         }

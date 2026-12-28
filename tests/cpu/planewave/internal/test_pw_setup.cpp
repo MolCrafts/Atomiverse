@@ -35,7 +35,8 @@ namespace pwt = atv_test::planewave;
 
 TEST(PwSetup, SeedStrainedSpinDensityMatchesMillerIndicesAndScalesVolume)
 {
-    PWSetup reference, strained;
+    PWSetup reference;
+    PWSetup strained;
     reference.ions.vol_bohr = 8;
     strained.ions.vol_bohr = 16;
     reference.gv0.g.resize(2);
@@ -45,7 +46,8 @@ TEST(PwSetup, SeedStrainedSpinDensityMatchesMillerIndicesAndScalesVolume)
     strained.gv0.h = {1, 0, 1};
     strained.gv0.k = {0, 0, 1};
     strained.gv0.l = {0, 0, 0};
-    PWWorkspace initial, sample;
+    PWWorkspace initial;
+    PWWorkspace sample;
     using C = std::complex<AccReal>;
     initial.nspin = 2;
     initial.rho_spin_G = {xt::xarray<C>{C(.25), C(0, .1)}, xt::xarray<C>{C(-.01), C(0, -.02)}};
@@ -111,9 +113,11 @@ TEST(PwSetup, NcVlocToGspaceInterpolatesFourierJetValue)
             {.3, 0, 0}, {.7, 0, 0},  {1.3, 0, 0},  {3.1, 0, 0}};
     const auto normal = nc_vloc_to_gspace(data, gv, omega);
     for (int g = 0; g < gv.count(); ++g)
+    {
         // QE-style table (radial_table.h): 4-point Lagrange at dq = .01,
         // error O(dq⁴ f⁗) ~ 1e-10 Ha for this smooth potential; G = 0 exact.
         EXPECT_NEAR(normal[g], nc_vloc_fourier_jet(data, gv.g[g].norm(), omega).value, g == 0 ? 1e-13 : 1e-8);
+    }
 }
 
 TEST(PwSetup, SetupKbProjectorsPreservesRotatedGaussianOperator)
@@ -129,10 +133,16 @@ TEST(PwSetup, SetupKbProjectorsPreservesRotatedGaussianOperator)
     {
         SCOPED_TRACE(diagonal);
         if (diagonal)
+        {
             for (int i = 0; i < 5; ++i)
+            {
                 for (int j = 0; j < 5; ++j)
+                {
                     if (i != j)
                         data.upf.d_ij[5 * i + j] = 0;
+                }
+            }
+        }
         std::vector<std::vector<KBProjector>> result;
         setup_kb_projectors(result, gv, data.upf, positions, omega);
         ASSERT_EQ(result.size(), 1u);
@@ -144,31 +154,44 @@ TEST(PwSetup, SetupKbProjectorsPreservesRotatedGaussianOperator)
         }
         double largest_error = 0;
         for (int g = 0; g < gv.count(); ++g)
+        {
             for (int h = 0; h < gv.count(); ++h)
             {
-                const Vec3 q = gv.g[g] + gv.kvec, p = gv.g[h] + gv.kvec;
-                const double qn = q.norm(), pn = p.norm();
+                const Vec3 q = gv.g[g] + gv.kvec;
+                const Vec3 p = gv.g[h] + gv.kvec;
+                const double qn = q.norm();
+                const double pn = p.norm();
                 double cosine = 0;
                 for (int axis = 0; axis < 3; ++axis)
                     cosine += q[axis] * p[axis] / (qn * pn);
-                double got = 0, want = 0;
+                double got = 0;
+                double want = 0;
                 for (int l = 0; l <= 1; ++l)
                 {
                     // Addition theorem sums all m analytically. At atom R=0,
                     // (-i)^l phase cancels its conjugate in the KB operator.
                     const double factor = 4 * M_PI / omega * (2 * l + 1) * (l == 0 ? 1.0 : cosine);
                     for (const auto& projector : result[0])
+                    {
                         if (projector.l == l)
                             got += factor * projector.d * projector.f_G[g] * projector.f_G[h];
+                    }
                     for (int i = 0; i < 5; ++i)
+                    {
                         for (int j = 0; j < 5; ++j)
+                        {
                             if (data.upf.kb[i].l == l && data.upf.kb[j].l == l)
+                            {
                                 want += factor * data.upf.d_ij[5 * i + j] * pwt::gaussian_radial(l, data.alpha[i], qn) *
                                         pwt::gaussian_radial(l, data.alpha[j], pn);
+                            }
+                        }
+                    }
                 }
                 ASSERT_TRUE(std::isfinite(got));
                 largest_error = std::max(largest_error, std::abs(got - want));
             }
+        }
         EXPECT_LT(largest_error, tolerance);
     }
 }
@@ -248,7 +271,7 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling)
     gv.g.assign(modes.begin(), modes.end());
     const std::vector<Vec3> positions(atoms.begin(), atoms.end());
     constexpr double pref = 4 * pwt::kPi / 8;
-    for (const Vec3 k : {Vec3{0, 0, 0}, Vec3{.17, .05, -.08}})
+    for (const Vec3& k : {Vec3{0, 0, 0}, Vec3{.17, .05, -.08}})
     {
         gv.kvec = k;
         std::vector<std::vector<KBProjector>> normal;
@@ -271,13 +294,18 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling)
                 }
             }
             for (int g = 0; g < 5; ++g)
+            {
                 for (int h = 0; h < 5; ++h)
                 {
-                    C got{}, want{};
+                    C got{};
+                    C want{};
                     for (const auto& projector : normal[a])
+                    {
                         for (int m = 0; m < 2 * projector.l + 1; ++m)
                             got += projector.d * projector.beta_G(m, g) * std::conj(projector.beta_G(m, h));
+                    }
                     for (int i = 0; i < 8; ++i)
+                    {
                         for (int j = 0; j < 8; ++j)
                         {
                             if (data.kb[i].l != data.kb[j].l)
@@ -285,10 +313,12 @@ TEST(PwSetup, SetupKbProjectorsMatchesCartesianJetsWithFullCoupling)
                             for (int m = 0; m < 2 * data.kb[i].l + 1; ++m)
                                 want += raw[i][m][g] * data.d_ij[8 * i + j] * std::conj(raw[j][m][h]);
                         }
+                    }
                     // Exact jets vs the interpolated radial table
                     // (dq⁴ error, ~1e-9 for these Gaussians).
                     EXPECT_NEAR(std::abs(got - want), 0, 1e-7);
                 }
+            }
         }
     }
 }
@@ -302,8 +332,12 @@ TEST(PwSetup, SetupPwProblemExpandsOnlyDensitySphere)
     auto cell = cpu::Box::cubic(4).cell();
     cell(0, 1) = 0.4;
     frame.box = cpu::Box(cell);
-    PWSetup base, same, dense;
-    PWWorkspace ws, same_ws, dense_ws;
+    PWSetup base;
+    PWSetup same;
+    PWSetup dense;
+    PWWorkspace ws;
+    PWWorkspace same_ws;
+    PWWorkspace dense_ws;
     const auto providers = std::span{&provider, 1};
     setup_pw_problem(frame, providers, 5, 2, base, ws);
     setup_pw_problem(frame, providers, 5, 2, same, same_ws, {}, 20);
@@ -369,7 +403,8 @@ TEST(PwSetup, PrepareBandWorkspacePreservesExplicitQuadrature)
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
     frame.box = cpu::Box::cubic(4);
     PWSetup setup;
-    PWWorkspace full, compact;
+    PWWorkspace full;
+    PWWorkspace compact;
     setup_pw_problem(frame, std::span{&provider, 1}, 5, 2, setup, full, {24, 28, 30});
     auto& bands = prepare_band_workspace(full, compact, setup.mesh.gv_k);
     EXPECT_EQ(&bands, &compact);
@@ -387,8 +422,10 @@ TEST(PwSetup, SetupPwProblemAppliesExplicitGrid)
     frame.span(kAtom_atomic_number)[0] = 2;
     frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
     frame.box = cpu::Box::cubic(4);
-    PWSetup automatic, explicit_grid;
-    PWWorkspace automatic_ws, explicit_ws;
+    PWSetup automatic;
+    PWSetup explicit_grid;
+    PWWorkspace automatic_ws;
+    PWWorkspace explicit_ws;
     setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, automatic, automatic_ws);
     EXPECT_FALSE(automatic.gv0.explicit_fft_grid);
     setup_pw_problem(frame, std::span{&provider, 1}, 5, 1, explicit_grid, explicit_ws, {16, 18, 20});
@@ -449,8 +486,10 @@ TEST(PwSetup, SetupPwProblemFixedBasisReusesAdmittedRadialData)
     // the finite-G form factors follow the new |G|.
     const auto zero = [](const PWSetup& setup) {
         for (std::size_t mode = 0; mode < setup.gv0.g.size(); ++mode)
+        {
             if (setup.gv0.g[mode].norm() == 0)
                 return mode;
+        }
         throw std::logic_error("no G = 0 mode");
     };
     for (const auto& [setup, state] : {std::pair{&reference, &reference_ws}, std::pair{&sample, &sample_ws}})

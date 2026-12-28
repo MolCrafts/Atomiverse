@@ -105,15 +105,19 @@ TEST(IntegralDerivatives, AccumulateTwoElectronGradientRepeatsSphericalSum)
     const int n = ints.n_basis;
     xt::xtensor<double, 2> p = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             p(i, j) = std::sin(i + j + 0.2);
+    }
     xt::xtensor<double, 2> first = xt::zeros<double>({3, 3});
     auto second = first;
     const int previous = omp_get_max_threads();
     omp_set_num_threads(4);
     for (auto* g : {&first, &second})
+    {
         accumulate_two_electron_gradient(*g, ints.view(), p, {}, {}, MeanFieldType::HF, SpinType::Restricted,
                                          cpu::xc::XCType::LSDA);
+    }
     omp_set_num_threads(previous);
     EXPECT_TRUE(std::equal(first.begin(), first.end(), second.begin()));
 }
@@ -129,7 +133,8 @@ TEST(IntegralDerivPack, ConstructorDifferentiatesMovingAttractionCenters)
         f.span(kAtom_z)[1] += dz * units::kBohrInAngstrom;
         return internal::IntegralWorkspace(f, BasisSet::Def2SVP).V;
     };
-    const auto plus = potential(h), minus = potential(-h);
+    const auto plus = potential(h);
+    const auto minus = potential(-h);
     const auto analytic = xt::view(pack.dV, 1, 2, xt::all(), xt::all());
     EXPECT_LT(xt::amax(xt::abs(analytic - (plus - minus) / (2 * h)))(), 1e-8);
 }
@@ -159,8 +164,10 @@ TEST(IntegralDerivatives, AccumulateTwoElectronGradientMatchesDenseContraction)
     const int n = ints.n_basis;
     xt::xtensor<double, 2> p = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             p(i, j) = std::cos(i + j + 0.3);
+    }
     auto energy = [&](double dy) {
         auto f = water();
         f.span(kAtom_y)[1] += dy * units::kBohrInAngstrom;
@@ -168,10 +175,16 @@ TEST(IntegralDerivatives, AccumulateTwoElectronGradientMatchesDenseContraction)
         const auto& eri = displaced.ERI;
         double e = 0.;
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
+            {
                 for (int k = 0; k < n; ++k)
+                {
                     for (int l = 0; l < n; ++l)
                         e += 0.5 * p(i, j) * p(k, l) * (eri(i, j, k, l) - 0.5 * eri(i, k, j, l));
+                }
+            }
+        }
         return e;
     };
     constexpr double h = 1e-4;
@@ -241,18 +254,27 @@ TEST(IntegralDerivatives, AccumulateTwoElectronGradientMatchesOrderedSpinorSum)
         f.span(kAtom_y)[1] += step * units::kBohrInAngstrom;
         return internal::IntegralWorkspace(f, BasisSet::Def2SVP, 0, true).ERI;
     };
-    const auto plus = displaced(h), minus = displaced(-h);
+    const auto plus = displaced(h);
+    const auto minus = displaced(-h);
     double expected = 0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     double w = d(i, j) * d(k, l);
                     for (int a : {0, n})
+                    {
                         for (int b : {0, n})
                             w -= p(a + j, b + k) * p(b + l, a + i);
+                    }
                     expected += w * (plus(i, j, k, l) - minus(i, j, k, l)) / (4 * h);
                 }
+            }
+        }
+    }
     EXPECT_NEAR(grad(1, 1), expected, 1e-8);
 }

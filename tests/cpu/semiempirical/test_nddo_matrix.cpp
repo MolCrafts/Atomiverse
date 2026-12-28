@@ -35,11 +35,15 @@ TEST(NDDODiagonalizer, DiagonalizePackedReusesOutputForSuccessiveMatrices)
         {
             // Analytic eigenvalues and A*C=C*e fix the column/row layout.
             for (int row = 0; row < 2; ++row)
+            {
                 EXPECT_NEAR(2.0 * coefficients[2 * row + col] + coupling * coefficients[2 * (1 - row) + col],
                             eigenvalues[col] * coefficients[2 * row + col], 1.e-13);
+            }
             for (int other = 0; other < 2; ++other)
+            {
                 EXPECT_NEAR(coefficients[col] * coefficients[other] + coefficients[2 + col] * coefficients[2 + other],
                             col == other ? 1.0 : 0.0, 1.e-13);
+            }
         }
     }
 }
@@ -57,8 +61,10 @@ TEST(NDDODiagonalizer, DiagonalizePackedFollowsRebuiltDimensionWithSortedColumns
         solver.diagonalize_packed(packed, coefficients);
         ASSERT_EQ(coefficients.size(), static_cast<std::size_t>(n) * n);
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
                 EXPECT_NEAR(std::abs(coefficients[i * n + j]), i == j ? 1.0 : 0.0, 1.e-14);
+        }
     }
 }
 
@@ -128,20 +134,25 @@ TEST(NDDODiagonalizer, PseudoDiagonalizePackedKeepsEigenvectorsAndOrthonormality
     auto coupling = [&](const std::vector<double>& cr) {
         double largest = 0.0;
         for (int i = 0; i < 2; ++i)
+        {
             for (int a = 2; a < 4; ++a)
             {
                 double f = 0.0;
                 for (int mu = 0; mu < n; ++mu)
+                {
                     for (int nu = 0; nu < n; ++nu)
                         f += cr[mu * n + i] * perturbed[packed_index(mu, nu)] * cr[nu * n + a];
+                }
                 largest = std::max(largest, std::abs(f));
             }
+        }
         return largest;
     };
     const double before = coupling(exact);
     ASSERT_TRUE(solver.pseudo_diagonalize_packed(perturbed, 2, 0.5, rotated));
     EXPECT_LT(coupling(rotated), 0.2 * before);
     for (int p = 0; p < n; ++p)
+    {
         for (int q = 0; q < n; ++q)
         {
             double s = 0.0;
@@ -149,4 +160,5 @@ TEST(NDDODiagonalizer, PseudoDiagonalizePackedKeepsEigenvectorsAndOrthonormality
                 s += rotated[mu * n + p] * rotated[mu * n + q];
             EXPECT_NEAR(s, p == q ? 1.0 : 0.0, 1e-12);
         }
+    }
 }

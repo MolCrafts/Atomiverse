@@ -24,8 +24,10 @@ constexpr double kBohr2ToAng2 = units::kBohrInAngstrom * units::kBohrInAngstrom;
 std::vector<int> occupied_columns(const SlaterDeterminant& det)
 {
     if (!det.restricted() || det.generalized())
+    {
         throw std::invalid_argument("WannierCenters: Foster–Boys foothold requires a restricted "
                                     "(closed-shell) non-generalized determinant");
+    }
     const auto& f = det.occupations(SlaterDeterminant::Spin::alpha);
     std::vector<int> cols;
     cols.reserve(static_cast<std::size_t>(f.size()));
@@ -140,8 +142,10 @@ WannierResult WannierCenters::compute(const MeanFieldOutputs& outs, const cpu::F
     if (!(tol > 0.0))
         throw std::invalid_argument("WannierCenters: tol must be > 0");
     if (!outs.ready || !*outs.ready)
+    {
         throw std::invalid_argument("WannierCenters: mean-field result is not "
                                     "ready — calc_energy() first");
+    }
     if (!outs.result || !outs.shells)
         throw std::invalid_argument("WannierCenters: empty MeanFieldOutputs handles");
 
@@ -192,11 +196,11 @@ WannierResult WannierCenters::compute(const MeanFieldOutputs& outs, const cpu::F
             {
                 double A = 0.0;
                 double B = 0.0;
-                for (int a = 0; a < 3; ++a)
+                for (auto& a : R)
                 {
-                    const double dii = R[a](i, i);
-                    const double djj = R[a](j, j);
-                    const double dij = R[a](i, j);
+                    const double dii = a(i, i);
+                    const double djj = a(j, j);
+                    const double dij = a(i, j);
                     const double Aa = dii - djj;
                     const double Ba = 2.0 * dij;
                     A += Aa * Aa - Ba * Ba;

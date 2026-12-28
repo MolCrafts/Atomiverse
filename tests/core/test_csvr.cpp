@@ -30,7 +30,10 @@ TEST(Csvr, CsvrNoiseMomentsMatchNormalAndChiSquared)
     {
         SCOPED_TRACE(n_dof);
         const double k = n_dof - 1;
-        double s1 = 0, s2 = 0, q1 = 0, q2 = 0;
+        double s1 = 0;
+        double s2 = 0;
+        double q1 = 0;
+        double q2 = 0;
         for (int step = 0; step < kDraws; ++step)
         {
             const auto z = ATV::md::csvr_noise(1234u, step, n_dof);
@@ -39,8 +42,10 @@ TEST(Csvr, CsvrNoiseMomentsMatchNormalAndChiSquared)
             q1 += z.sum_sq;
             q2 += z.sum_sq * z.sum_sq;
         }
-        const double mean_r = s1 / kDraws, var_r = s2 / kDraws - mean_r * mean_r;
-        const double mean_q = q1 / kDraws, var_q = q2 / kDraws - mean_q * mean_q;
+        const double mean_r = s1 / kDraws;
+        const double var_r = s2 / kDraws - mean_r * mean_r;
+        const double mean_q = q1 / kDraws;
+        const double var_q = q2 / kDraws - mean_q * mean_q;
         // 5σ bands of the sample mean / variance.
         EXPECT_NEAR(mean_r, 0.0, 5.0 / std::sqrt(kDraws));
         EXPECT_NEAR(var_r, 1.0, 5.0 * std::sqrt(2.0 / kDraws));

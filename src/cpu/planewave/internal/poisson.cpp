@@ -1,4 +1,6 @@
 /// @file cpu/planewave/internal/poisson.cpp
+#include <numbers>
+
 #include "atomiverse/cpu/planewave/internal/poisson.h"
 
 namespace ATV::cpu::pw::internal
@@ -15,7 +17,7 @@ void PoissonSolver::step(PWWorkspace& ws)
         }
         else
         {
-            ws.V_H_G[i] = static_cast<AccReal>(4.0 * 3.141592653589793) * ws.rho_G[i] / g2;
+            ws.V_H_G[i] = static_cast<AccReal>(4.0 * std::numbers::pi) * ws.rho_G[i] / g2;
         }
     }
 }

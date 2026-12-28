@@ -24,12 +24,16 @@ class Advance final : public Component
         if (impulse_.frozen)
         {
             for (std::size_t j = 0; j < rt_.q.shape()[1]; ++j)
+            {
                 for (std::size_t i = 0; i < rt_.q.shape()[0]; ++i)
                     rt_.q(i, j) *= rt_.h(i, i);
+            }
             rt_.density(rt_.q);
         }
         else
+        {
             rt_.midpoint(impulse_.dt);
+        }
     }
 };
 
@@ -92,9 +96,11 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
     if (reference_.level_shift != 0 || reference_.periodic || reference_.ri != RI::None ||
         reference_.coulomb != Coulomb::Direct || reference_.x2c || !reference_.ghost_atoms.empty() ||
         reference_.external_field != std::array<double, 3>{})
+    {
         throw std::invalid_argument("RTTDHF requires unshifted, field-free, "
                                     "nonrelativistic molecular RHF with "
                                     "exact J/K and no ghost atoms");
+    }
     {
         // A residual orbital gradient drives motion even without a kick.
         struct RestoreGradient
@@ -121,8 +127,10 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
         no > static_cast<int>(occ.size()) || 2 * no != ints.n_electrons)
         throw std::invalid_argument("RTTDHF requires an all-electron closed shell in vacuum");
     for (std::size_t i = 0; i < occ.size(); ++i)
+    {
         if (occ(i) != (i < static_cast<std::size_t>(no) ? 1. : 0.))
             throw std::invalid_argument("RTTDHF requires integral Aufbau occupations");
+    }
 
     const auto* cache = impulse_.frozen ? nullptr : reference_.post_hf_coulomb_cache_();
     const double cart = ints.n_ao_cart();

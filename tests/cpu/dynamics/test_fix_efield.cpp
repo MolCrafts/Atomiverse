@@ -46,7 +46,9 @@ cpu::Frame two_ions()
 TEST(FixEfield, LaunchForceIsQTimesE)
 {
     auto f = two_ions();
-    const double Ex = 0.25, Ey = -0.1, Ez = 0.5;
+    const double Ex = 0.25;
+    const double Ey = -0.1;
+    const double Ez = 0.5;
     cpu::Context ctx;
     cpu::md::FixEfield field(Ex, Ey, Ez);
     field.launch({ctx, f, /*stage=*/0, /*step=*/0});
@@ -62,7 +64,9 @@ TEST(FixEfield, LaunchForceIsQTimesE)
 TEST(FixEfield, LaunchEnergyIsMinusQDotE)
 {
     auto f = two_ions();
-    const double Ex = 0.1, Ey = 0.0, Ez = 0.0;
+    const double Ex = 0.1;
+    const double Ey = 0.0;
+    const double Ez = 0.0;
     // U = -q0*E*x0 - q1*E*x1 = -1*0.1*1 - (-1)*0.1*3 = -0.1 + 0.3 = 0.2
     cpu::Context ctx;
     cpu::md::FixEfield field(Ex, Ey, Ez);
@@ -109,7 +113,9 @@ TEST(FixEfield, LaunchTriclinicUnwrapUsesEveryLatticeVector)
     //   = (1 + 3 - 2, 0 + 18 + 1.5, 0 + 0 - 16) = (2, 19.5, -16).
     f.span(kAtom_image)(0, 1) = static_cast<ATV::ImageInt>(1);
     f.span(kAtom_image)(0, 2) = static_cast<ATV::ImageInt>(-1);
-    const double Ex = 0.1, Ey = -0.2, Ez = 0.05;
+    const double Ex = 0.1;
+    const double Ey = -0.2;
+    const double Ez = 0.05;
     cpu::Context ctx;
     cpu::md::FixEfield field(Ex, Ey, Ez);
     field.launch({ctx, f, 0, 0});

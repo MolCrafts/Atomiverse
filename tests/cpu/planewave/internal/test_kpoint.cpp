@@ -33,7 +33,7 @@ TEST(Kpoint, GenerateMpMeshAppliesHalfShift)
     {
         for (int i = 0; i < 3; ++i)
         {
-            double v = static_cast<double>(k[i]);
+            auto v = static_cast<double>(k[i]);
             bool ok = std::abs(v - 0.25) < 1e-12 || std::abs(v - 0.75) < 1e-12;
             EXPECT_TRUE(ok) << "k[" << i << "]=" << v << " not 0.25 or 0.75";
         }

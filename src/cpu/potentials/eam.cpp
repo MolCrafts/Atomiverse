@@ -22,9 +22,8 @@ namespace ATV::cpu
 EAMPotential::EAMPotential(molrs::Element element, std::string_view name)
 {
     const int z = static_cast<int>(element);
-    for (unsigned long k = 0; k < eam_data::kSuttonChenCount; ++k)
+    for (const auto& row : eam_data::kSuttonChen)
     {
-        const eam_data::SuttonChenRow& row = eam_data::kSuttonChen[k];
         if (row.z == z && name == row.name)
         {
             n_ = row.n;
@@ -52,7 +51,7 @@ EAM::EAM(EAMPotential potential, double cutoff) : pot_(potential), cutoff_(cutof
 
 void EAM::build(const cpu::BuildContext& ctx)
 {
-    const std::size_t n = static_cast<std::size_t>(ctx.frame.nlocal());
+    const auto n = static_cast<std::size_t>(ctx.frame.nlocal());
     rho_.assign(n, 0.0);
     dF_.assign(n, 0.0);
     int threads = 1;
@@ -91,8 +90,8 @@ void EAM::launch(const cpu::LaunchContext& ctx)
     const cpu::md::PairList* pl = ctx.runtime.md.pair_list;
     if (pl == nullptr)
         throw std::runtime_error("EAM: no half neighbor list published");
-    const bool distributed =
-        cpu::multi_rank_dd(ctx.runtime) || (ctx.runtime.md.dd && ctx.runtime.md.comm && f.nghost() > 0);
+    const bool distributed = cpu::multi_rank_dd(ctx.runtime) ||
+                             ((ctx.runtime.md.dd != nullptr) && (ctx.runtime.md.comm != nullptr) && f.nghost() > 0);
     if (distributed && ctx.runtime.md.comm == nullptr)
         throw std::runtime_error("EAM: spatial decomposition requires a communicator");
     const int n_active = cpu::force_count(ctx);

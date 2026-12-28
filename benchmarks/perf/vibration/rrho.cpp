@@ -41,12 +41,16 @@ void measure(Session& s, Driver& driver)
     frame.rebuild_tag_index(0, n);
     int bonds = 0;
     for (int i = 0; i < n; ++i)
+    {
         for (int stride : {1, side, side * side})
+        {
             if ((i / stride) % side != 0)
             {
                 frame.add_bond(i + 1, i + 1 - stride, 0);
                 ++bonds;
             }
+        }
+    }
     frame.build_special_list();
     driver.build();
     s.instrument(driver);

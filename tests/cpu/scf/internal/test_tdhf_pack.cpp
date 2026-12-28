@@ -84,8 +84,10 @@ H2Reference make_h2_reference(double r_angstrom)
 
     RealMatrix P = xt::zeros<double>({2, 2});
     for (int mu = 0; mu < 2; ++mu)
+    {
         for (int nu = 0; nu < 2; ++nu)
             P(mu, nu) = 2.0 * C(mu, 0) * C(nu, 0);
+    }
     RealMatrix G = xt::zeros<double>({2, 2});
     pack.coulomb_exchange_fused(P, G);
     const RealMatrix F = pack.Hcore + G;
@@ -95,8 +97,10 @@ H2Reference make_h2_reference(double r_angstrom)
     {
         double e = 0.0;
         for (int mu = 0; mu < 2; ++mu)
+        {
             for (int nu = 0; nu < 2; ++nu)
                 e += C(mu, p) * F(mu, nu) * C(nu, p);
+        }
         eps(p) = e;
     }
 
@@ -132,8 +136,10 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed, double scale)
     Lcg rng(seed);
     RealMatrix C = xt::zeros<double>({n, n});
     for (int r = 0; r < n; ++r)
+    {
         for (int c = 0; c < n; ++c)
             C(r, c) = rng.next() + (r == c ? 1.0 : 0.0);
+    }
     RealVector eps = xt::zeros<double>({static_cast<std::size_t>(n)});
     for (int p = 0; p < n; ++p)
         eps(p) = -1.0 + 0.3 * p;
@@ -143,24 +149,39 @@ Synthetic make_synthetic(int n, int no, std::uint64_t seed, double scale)
 
     xt::xtensor<double, 4> raw = xt::zeros<double>({n, n, n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                     raw(i, j, k, l) = scale * rng.next();
+            }
+        }
+    }
     xt::xtensor<double, 4> eri = xt::zeros<double>({n, n, n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
+                {
                     eri(i, j, k, l) = (raw(i, j, k, l) + raw(j, i, k, l) + raw(i, j, l, k) + raw(j, i, l, k) +
                                        raw(k, l, i, j) + raw(l, k, i, j) + raw(k, l, j, i) + raw(l, k, j, i)) /
                                       8.0;
+                }
+            }
+        }
+    }
     return {SlaterDeterminant{C, eps, occ, no}, eri};
 }
 
 Synthetic chain_ladder(int size, bool coupled)
 {
-    RealVector energies = xt::zeros<double>({size}), occupations = energies;
+    RealVector energies = xt::zeros<double>({size});
+    RealVector occupations = energies;
     xt::xtensor<double, 4> links = xt::zeros<double>({size, size, size, size});
     for (int i = 0; i < 8; ++i)
     {
@@ -170,9 +191,13 @@ Synthetic chain_ladder(int size, bool coupled)
             links(i, i, a, a + 1) = links(i, i, a + 1, a) = links(a, a + 1, i, i) = links(a + 1, a, i, i) = 0.02;
     }
     if (coupled)
+    {
         for (int i = 0; i < 8; ++i)
+        {
             for (int a = 8; a < size; ++a)
                 links(i, a, i, a) = links(a, i, i, a) = links(i, a, a, i) = links(a, i, a, i) = 0.0001 * (a - 8);
+        }
+    }
     for (int a = 8; a < size; ++a)
         energies(a) = 0.002 * (a - 8);
     SlaterDeterminant ladder{RealMatrix(xt::eye<double>(size)), energies, occupations, 8};
@@ -190,6 +215,7 @@ std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch)
     const RealMatrix B = 0.5 * (Mp - Mm);
     xt::xtensor<double, 2> S = xt::zeros<double>({2 * n, 2 * n});
     for (std::size_t r = 0; r < n; ++r)
+    {
         for (std::size_t c = 0; c < n; ++c)
         {
             S(r, c) = A(r, c);
@@ -197,6 +223,7 @@ std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch)
             S(n + r, c) = -B(r, c);
             S(n + r, n + c) = -A(r, c);
         }
+    }
     auto [w, V] = xt::linalg::eig(S); // complex spectrum ±ω
     std::vector<double> pos;
     for (std::size_t i = 0; i < 2 * n; ++i)
@@ -205,7 +232,7 @@ std::vector<double> full_rpa_spectrum(const OrbitalHessian& h, Channel ch)
         if (w(i).real() > 0.0)
             pos.push_back(w(i).real());
     }
-    std::sort(pos.begin(), pos.end());
+    std::ranges::sort(pos);
     EXPECT_EQ(pos.size(), n);
     return pos;
 }
@@ -345,8 +372,10 @@ TEST(TDHFPack, RpaMatchesFullNonsymmetricSpectrum)
         TDHFPack pack{h, ch};
         const auto roots = pack.rpa(h.n_ov());
         for (int s = 0; s < h.n_ov(); ++s)
+        {
             EXPECT_NEAR(roots.omega(s), want[static_cast<std::size_t>(s)], 1e-10)
                 << "channel " << (ch == Channel::singlet ? "singlet" : "triplet") << " root " << s;
+        }
     }
 }
 
@@ -356,7 +385,8 @@ TEST(TDHFPack, RpaNormalizesAndSatisfiesBothCoupledEquations)
     OrbitalHessian h{syn.det, syn.eri};
     for (Channel ch : {Channel::singlet, Channel::triplet})
     {
-        const auto plus = h.dense_plus(ch), minus = h.dense_minus(ch);
+        const auto plus = h.dense_plus(ch);
+        const auto minus = h.dense_minus(ch);
         for (int threshold : {0, h.n_ov()})
         {
             TDHFPack pack{h, ch};
@@ -367,7 +397,8 @@ TEST(TDHFPack, RpaNormalizesAndSatisfiesBothCoupledEquations)
                 SCOPED_TRACE(::testing::Message() << "threshold " << threshold << " root " << s);
                 const RealVector x = xt::view(roots.X, s, xt::all());
                 const RealVector y = xt::view(roots.Y, s, xt::all());
-                const RealVector p = x + y, q = x - y;
+                const RealVector p = x + y;
+                const RealVector q = x - y;
                 EXPECT_GT(xt::linalg::norm(y), 1e-6);
                 EXPECT_NEAR(xt::linalg::dot(p, q)(), 1.0, 1e-10);
                 const RealVector rp = xt::linalg::dot(plus, p) - roots.omega(s) * q;
@@ -420,11 +451,13 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
     SlaterDeterminant det{C, RealVector{-1., 0., 0., 0.}, RealVector{1., 0., 0., 0.}, 1};
     xt::xtensor<double, 4> eri = xt::zeros<double>({4, 4, 4, 4});
     for (int a : {1, 2, 3})
+    {
         for (int b : {1, 2, 3})
         {
             const double v = a == b ? 0.1 : (a > 1 && b > 1 ? 0.05 : 0.);
             eri(a, 0, b, 0) = eri(0, a, b, 0) = eri(a, 0, 0, b) = eri(0, a, 0, b) = v;
         }
+    }
     OrbitalHessian frontier{det, eri};
     TDHFPack one{frontier, Channel::singlet, 0.0};
     one.dense_threshold = 0;
@@ -462,7 +495,8 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
     TDHFPack direct{large, Channel::singlet};
     TDHFPack iterative{large, Channel::singlet};
     iterative.dense_threshold = 0;
-    const auto exact = direct.tda(4), restarted = iterative.tda(4);
+    const auto exact = direct.tda(4);
+    const auto restarted = iterative.tda(4);
     for (int s = 0; s < 4; ++s)
         EXPECT_NEAR(restarted.omega(s), exact.omega(s), 1e-8);
 
@@ -473,9 +507,11 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
     OrbitalHessian cluster{ladder.det, ladder.eri};
     for (Channel ch : {Channel::singlet, Channel::triplet})
     {
-        TDHFPack reference{cluster, ch}, solver{cluster, ch};
+        TDHFPack reference{cluster, ch};
+        TDHFPack solver{cluster, ch};
         solver.dense_threshold = 0;
-        const auto exact = reference.tda(8), restarted = solver.tda(8);
+        const auto exact = reference.tda(8);
+        const auto restarted = solver.tda(8);
         const RealMatrix A = cluster.dense_A(ch, 1.);
         for (int s = 0; s < 8; ++s)
         {
@@ -507,7 +543,8 @@ TEST(TDHFPack, TdaDavidsonMatchesDense)
         const TDHFPack dense{w.hessian, ch, 0.2, &K};
         TDHFPack davidson{w.hessian, ch, 0.2, &K};
         davidson.dense_threshold = 0;
-        const auto a = dense.tda(3), b = davidson.tda(3);
+        const auto a = dense.tda(3);
+        const auto b = davidson.tda(3);
         for (int s = 0; s < 3; ++s)
             EXPECT_NEAR(a.omega(s), b.omega(s), 1e-7);
     }
@@ -549,21 +586,27 @@ TEST(TDHFPack, RpaDavidsonMatchesDense)
         const auto ladder = chain_ladder(40, coupled);
         OrbitalHessian cluster{ladder.det, ladder.eri};
         const auto ch = Channel::singlet;
-        TDHFPack reference{cluster, ch}, solver{cluster, ch};
+        TDHFPack reference{cluster, ch};
+        TDHFPack solver{cluster, ch};
         solver.dense_threshold = 0;
-        const auto exact = reference.rpa(8), roots = solver.rpa(8);
+        const auto exact = reference.rpa(8);
+        const auto roots = solver.rpa(8);
         for (int s = 0; s < 8; ++s)
         {
             EXPECT_NEAR(roots.omega(s), exact.omega(s), 1e-9);
-            RealVector x = xt::view(roots.X, s, xt::all()), y = xt::view(roots.Y, s, xt::all());
-            RealVector p = x + y, q = x - y;
+            RealVector x = xt::view(roots.X, s, xt::all());
+            RealVector y = xt::view(roots.Y, s, xt::all());
+            RealVector p = x + y;
+            RealVector q = x - y;
             RealVector rp = cluster.sigma_plus(p, ch) - roots.omega(s) * q;
             RealVector rq = cluster.sigma_minus(q, ch) - roots.omega(s) * p;
             EXPECT_LT(std::sqrt(xt::sum(rp * rp)()), 1e-9);
             EXPECT_LT(std::sqrt(xt::sum(rq * rq)()), 1e-9);
             for (int t = 0; t <= s; ++t)
+            {
                 EXPECT_NEAR(xt::sum(x * xt::view(roots.X, t, xt::all()) - y * xt::view(roots.Y, t, xt::all()))(),
                             s == t ? 1. : 0., 1e-10);
+            }
         }
     }
     const Water& w = water();
@@ -573,7 +616,8 @@ TEST(TDHFPack, RpaDavidsonMatchesDense)
         const TDHFPack dense{w.hessian, ch, 0.2, &K};
         TDHFPack davidson{w.hessian, ch, 0.2, &K};
         davidson.dense_threshold = 0;
-        const auto c = dense.rpa(3), d = davidson.rpa(3);
+        const auto c = dense.rpa(3);
+        const auto d = davidson.rpa(3);
         for (int s = 0; s < 3; ++s)
             EXPECT_NEAR(c.omega(s), d.omega(s), 1e-7);
     }

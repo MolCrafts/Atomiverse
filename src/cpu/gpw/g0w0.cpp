@@ -34,7 +34,7 @@ double sigma_c_diag(double omega, int p, int n_occ, int n_mo, const std::vector<
                     const std::vector<double>& Om, const std::vector<double>& tdm)
 {
     const int n_exc = static_cast<int>(Om.size());
-    const std::size_t nmo = static_cast<std::size_t>(n_mo);
+    const auto nmo = static_cast<std::size_t>(n_mo);
     double re = 0.0;
     for (int s = 0; s < n_exc; ++s)
     {
@@ -112,9 +112,11 @@ XcOnGridSpin eval_xc_grid_spin(xc::XCType xc, const UniformGrid& grid, const std
 int cap_virt_gw_(int n_mo, int n_occ, int mp2_n_virt, const std::vector<double>& eps, const char* channel)
 {
     if (n_mo <= n_occ)
+    {
         throw std::invalid_argument(std::string("GpwDft::g0w0: no virtual orbitals in the ") + channel +
                                     " channel (n_mo = " + std::to_string(n_mo) + ", n_occ = " + std::to_string(n_occ) +
                                     ")");
+    }
     int n_virt = n_mo - n_occ;
     if (mp2_n_virt > 0)
         n_virt = std::min(n_virt, mp2_n_virt);
@@ -123,8 +125,10 @@ int cap_virt_gw_(int n_mo, int n_occ, int mp2_n_virt, const std::vector<double>&
     constexpr double kMinGapHa = 1e-6;
     const double gap = eps[static_cast<std::size_t>(n_occ)] - eps[static_cast<std::size_t>(n_occ - 1)];
     if (gap < kMinGapHa)
+    {
         throw std::invalid_argument(std::string("GpwDft::g0w0: vanishing ") + channel + " HOMO-LUMO gap (" +
                                     std::to_string(gap) + " Ha < 1e-6) — dRPA (A−B) is singular");
+    }
     return n_virt;
 }
 
@@ -134,23 +138,31 @@ const G0W0Result& GpwDft::g0w0()
 {
     const std::vector<GpwAtom>& atoms = internal::GpwDftAccess::geometry(*this).atoms;
     if (!built_)
+    {
         throw std::logic_error("GpwDft::g0w0 called before build() — validate the "
                                "configuration first (no silent auto-build)");
+    }
     if (use_ot)
+    {
         throw std::invalid_argument("GpwDft::g0w0: OT stores occupied orbitals only — canonical "
                                     "virtuals/eigenvalues require the diagonalization path "
                                     "(use_ot = false)");
+    }
     if (!result_.converged)
+    {
         throw std::logic_error("GpwDft::g0w0 needs a converged calc_energy() "
                                "first (no correlation "
                                "on an unconverged reference)");
+    }
 
     const bool multi_k =
         result_.n_kpts >= 1 && !result_.C_k.empty() && static_cast<int>(result_.C_k.size()) == result_.n_kpts;
 
     if (result_.n_kpts > 0 && !multi_k)
+    {
         throw std::invalid_argument("GpwDft::g0w0: multi-k SCF result is missing Bloch C_k "
                                     "(re-run with a current multi-k path that stores orbitals)");
+    }
 
     // ── Unrestricted UGW (spin-conserving spectral G0W0@UKS) ──────────
     if (is_uks())
@@ -159,18 +171,24 @@ const G0W0Result& GpwDft::g0w0()
         if (multi_k || result_.n_kpts > 0)
         {
             if (!multi_k)
+            {
                 throw std::invalid_argument("GpwDft::g0w0: multi-k UKS SCF result is missing Bloch "
                                             "C_k (re-run with a current multi-k path that stores "
                                             "full α/β orbitals)");
+            }
             if (nonperiodic)
                 throw std::invalid_argument("GpwDft::g0w0: multi-k UGW requires a periodic cell");
             if (!mp2_ri)
+            {
                 throw std::invalid_argument("GpwDft::g0w0: multi-k UGW requires mp2_ri = true "
                                             "(Poisson multi-k foothold is not offered)");
+            }
             if (static_cast<int>(result_.C_k_beta.size()) != result_.n_kpts ||
                 static_cast<int>(result_.eps_k_beta.size()) != result_.n_kpts)
+            {
                 throw std::invalid_argument("GpwDft::g0w0: multi-k UKS result is missing C_k_beta / "
                                             "eps_k_beta (full β Bloch MOs required for UGW)");
+            }
 
             const int nk = result_.n_kpts;
             const int nb_atoms = [&] {
@@ -181,10 +199,12 @@ const G0W0Result& GpwDft::g0w0()
             }();
             const int nb = static_cast<int>(result_.C_k[0].shape(0));
             if (nb_atoms != nb)
+            {
                 throw std::invalid_argument("GpwDft::g0w0: atom basis count (" + std::to_string(nb_atoms) +
                                             ") does not match the converged orbitals (" + std::to_string(nb) +
                                             ") — same geometry/basis as the last calc_energy() "
                                             "required");
+            }
 
             int n_mo_a_min = static_cast<int>(result_.C_k[0].shape(1));
             int n_mo_b_min = static_cast<int>(result_.C_k_beta[0].shape(1));
@@ -205,8 +225,10 @@ const G0W0Result& GpwDft::g0w0()
             const int n_va = cap_virt_gw_(n_mo_a_min, n_oa, mp2_n_virt, eps_a0, "α");
             const int n_vb = cap_virt_gw_(n_mo_b_min, n_ob, mp2_n_virt, eps_b0, "β");
             if (n_oa < 1 || n_va < 1)
+            {
                 throw std::invalid_argument("GpwDft::g0w0: multi-k UGW needs n_α >= 1 and "
                                             "n_virt_α >= 1 (primary report is the α channel)");
+            }
 
             auto min_eps_gap = [&](const std::vector<std::vector<double>>& ek, int n_occ) {
                 double g = 1e300;
@@ -227,8 +249,10 @@ const G0W0Result& GpwDft::g0w0()
             std::vector<GridBasisFunction> basis;
             basis.reserve(static_cast<std::size_t>(nb));
             for (const auto& a : atoms)
+            {
                 for (const auto& bf : a.basis)
                     basis.push_back(bf);
+            }
 
             std::vector<internal::KPoint> kpts(static_cast<std::size_t>(nk));
             for (int ik = 0; ik < nk; ++ik)
@@ -280,7 +304,9 @@ const G0W0Result& GpwDft::g0w0()
             }
             const XcOnGridSpin xc_spin = eval_xc_grid_spin(this->xc, grid, rho_a, rho_b);
 
-            std::vector<std::vector<double>> qp_k, sx_k, vxc_k;
+            std::vector<std::vector<double>> qp_k;
+            std::vector<std::vector<double>> sx_k;
+            std::vector<std::vector<double>> vxc_k;
             bool ok = false;
             internal::spectral_g0w0_uhf_kpoints(grid, psi_a_k, psi_b_k, eps_a_full, eps_b_full, result_.k_frac,
                                                 result_.k_weights, n_oa, n_va, n_ob, n_vb, xc_spin.vxc_a, qp_k, sx_k,
@@ -339,12 +365,16 @@ const G0W0Result& GpwDft::g0w0()
         const int n_mo_a = static_cast<int>(result_.C.shape(1));
         const int n_mo_b = static_cast<int>(result_.C_beta.shape(1));
         if (nb_atoms != nb)
+        {
             throw std::invalid_argument("GpwDft::g0w0: atom basis count (" + std::to_string(nb_atoms) +
                                         ") does not match the converged orbitals (" + std::to_string(nb) +
                                         ") — same geometry/basis as the last calc_energy() required");
+        }
         if (static_cast<int>(result_.eps.size()) != n_mo_a || static_cast<int>(result_.eps_beta.size()) != n_mo_b)
+        {
             throw std::logic_error("GpwDft::g0w0: UKS eps/C shape mismatch in the converged "
                                    "result");
+        }
         if (static_cast<int>(result_.C_beta.shape(0)) != nb)
             throw std::logic_error("GpwDft::g0w0: UKS α/β basis dimension mismatch");
 
@@ -353,16 +383,20 @@ const G0W0Result& GpwDft::g0w0()
         const int n_va = cap_virt_gw_(n_mo_a, n_oa, mp2_n_virt, result_.eps, "α");
         const int n_vb = cap_virt_gw_(n_mo_b, n_ob, mp2_n_virt, result_.eps_beta, "β");
         if (n_oa < 1 || n_va < 1)
+        {
             throw std::invalid_argument("GpwDft::g0w0: UGW needs n_α >= 1 and n_virt_α >= 1 "
                                         "(primary report is the α channel)");
+        }
 
         const bool periodic = !nonperiodic;
         const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
         std::vector<GridBasisFunction> basis;
         basis.reserve(static_cast<std::size_t>(nb));
         for (const auto& a : atoms)
+        {
             for (const auto& bf : a.basis)
                 basis.push_back(bf);
+        }
         const CompactBasisGrid cbg = build_compact_basis_grid(grid, basis, periodic, eps_default);
 
         const std::vector<double> psi_all_a = internal::mo_on_grid(cbg, result_.C, 0, n_mo_a);
@@ -375,38 +409,62 @@ const G0W0Result& GpwDft::g0w0()
         std::vector<double> psi_ob(static_cast<std::size_t>(n_ob) * static_cast<std::size_t>(npts));
         std::vector<double> psi_vb(static_cast<std::size_t>(n_vb) * static_cast<std::size_t>(npts));
         for (int i = 0; i < n_oa; ++i)
+        {
             for (long g = 0; g < npts; ++g)
+            {
                 psi_oa[static_cast<std::size_t>(i) * static_cast<std::size_t>(npts) + static_cast<std::size_t>(g)] =
                     psi_all_a[static_cast<std::size_t>(i) * static_cast<std::size_t>(npts) +
                               static_cast<std::size_t>(g)];
+            }
+        }
         for (int a = 0; a < n_va; ++a)
+        {
             for (long g = 0; g < npts; ++g)
+            {
                 psi_va[static_cast<std::size_t>(a) * static_cast<std::size_t>(npts) + static_cast<std::size_t>(g)] =
                     psi_all_a[static_cast<std::size_t>(n_oa + a) * static_cast<std::size_t>(npts) +
                               static_cast<std::size_t>(g)];
+            }
+        }
         for (int i = 0; i < n_ob; ++i)
+        {
             for (long g = 0; g < npts; ++g)
+            {
                 psi_ob[static_cast<std::size_t>(i) * static_cast<std::size_t>(npts) + static_cast<std::size_t>(g)] =
                     psi_all_b[static_cast<std::size_t>(i) * static_cast<std::size_t>(npts) +
                               static_cast<std::size_t>(g)];
+            }
+        }
         for (int a = 0; a < n_vb; ++a)
+        {
             for (long g = 0; g < npts; ++g)
+            {
                 psi_vb[static_cast<std::size_t>(a) * static_cast<std::size_t>(npts) + static_cast<std::size_t>(g)] =
                     psi_all_b[static_cast<std::size_t>(n_ob + a) * static_cast<std::size_t>(npts) +
                               static_cast<std::size_t>(g)];
+            }
+        }
 
         const bool use_ri = mp2_ri && periodic;
-        std::vector<double> v_aa, v_bb, v_ab;
+        std::vector<double> v_aa;
+        std::vector<double> v_bb;
+        std::vector<double> v_ab;
         if (n_oa > 0 && n_va > 0)
+        {
             v_aa = use_ri ? internal::mo_eri_ovov_ri(grid, psi_oa, n_oa, psi_va, n_va)
                           : internal::mo_eri_ovov(grid, psi_oa, n_oa, psi_va, n_va, nonperiodic);
+        }
         if (n_ob > 0 && n_vb > 0)
+        {
             v_bb = use_ri ? internal::mo_eri_ovov_ri(grid, psi_ob, n_ob, psi_vb, n_vb)
                           : internal::mo_eri_ovov(grid, psi_ob, n_ob, psi_vb, n_vb, nonperiodic);
+        }
         if (n_oa > 0 && n_va > 0 && n_ob > 0 && n_vb > 0)
+        {
             v_ab = use_ri ? internal::mo_eri_ovov_ab_ri(grid, psi_oa, n_oa, psi_va, n_va, psi_ob, n_ob, psi_vb, n_vb)
                           : internal::mo_eri_ovov_ab(grid, psi_oa, n_oa, psi_va, n_va, psi_ob, n_ob, psi_vb, n_vb,
                                                      nonperiodic);
+        }
 
         const std::vector<double> eps_oa(result_.eps.begin(), result_.eps.begin() + n_oa);
         const std::vector<double> eps_va(result_.eps.begin() + n_oa, result_.eps.begin() + n_oa + n_va);
@@ -435,7 +493,7 @@ const G0W0Result& GpwDft::g0w0()
         std::vector<double> Ws(static_cast<std::size_t>(npts));
         for (int s = 0; s < n_exc; ++s)
         {
-            std::fill(Ws.begin(), Ws.end(), 0.0);
+            std::ranges::fill(Ws, 0.0);
             for (int ia = 0; ia < nov_a; ++ia)
             {
                 const double z =
@@ -549,8 +607,10 @@ const G0W0Result& GpwDft::g0w0()
         if (nonperiodic)
             throw std::invalid_argument("GpwDft::g0w0: multi-k G0W0 requires a periodic cell");
         if (!mp2_ri)
+        {
             throw std::invalid_argument("GpwDft::g0w0: multi-k path requires mp2_ri = true "
                                         "(Poisson multi-k foothold is not offered)");
+        }
 
         const int nk = result_.n_kpts;
         const int nb_atoms = [&] {
@@ -561,9 +621,11 @@ const G0W0Result& GpwDft::g0w0()
         }();
         const int nb = static_cast<int>(result_.C_k[0].shape(0));
         if (nb_atoms != nb)
+        {
             throw std::invalid_argument("GpwDft::g0w0: atom basis count (" + std::to_string(nb_atoms) +
                                         ") does not match the converged orbitals (" + std::to_string(nb) +
                                         ") — same geometry/basis as the last calc_energy() required");
+        }
 
         int n_mo_min = static_cast<int>(result_.C_k[0].shape(1));
         for (int ik = 0; ik < nk; ++ik)
@@ -573,9 +635,11 @@ const G0W0Result& GpwDft::g0w0()
                 throw std::logic_error("GpwDft::g0w0: eps_k/C_k shape mismatch at a k-point");
         }
         if (n_mo_min <= n_occ)
+        {
             throw std::invalid_argument("GpwDft::g0w0: no virtual orbitals in the multi-k "
                                         "result (n_mo_min = " +
                                         std::to_string(n_mo_min) + ", n_occ = " + std::to_string(n_occ) + ")");
+        }
 
         int n_virt = n_mo_min - n_occ;
         if (mp2_n_virt > 0)
@@ -590,15 +654,19 @@ const G0W0Result& GpwDft::g0w0()
             min_gap = std::min(min_gap, gap);
         }
         if (min_gap < kMinGapHa)
+        {
             throw std::invalid_argument("GpwDft::g0w0: vanishing HOMO-LUMO gap on the k-mesh (" +
                                         std::to_string(min_gap) + " Ha < 1e-6) — dRPA (A−B) is singular");
+        }
 
         const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
         std::vector<GridBasisFunction> basis;
         basis.reserve(static_cast<std::size_t>(nb));
         for (const auto& a : atoms)
+        {
             for (const auto& bf : a.basis)
                 basis.push_back(bf);
+        }
 
         std::vector<internal::KPoint> kpts(static_cast<std::size_t>(nk));
         for (int ik = 0; ik < nk; ++ik)
@@ -638,7 +706,9 @@ const G0W0Result& GpwDft::g0w0()
         }
         const XcOnGrid xc_grid = eval_xc_grid(this->xc, grid, rho);
 
-        std::vector<std::vector<double>> qp_k, sx_k, vxc_k;
+        std::vector<std::vector<double>> qp_k;
+        std::vector<std::vector<double>> sx_k;
+        std::vector<std::vector<double>> vxc_k;
         bool ok = false;
         internal::spectral_g0w0_rhf_kpoints(grid, psi_mo_k, eps_k_full, result_.k_frac, result_.k_weights, n_occ,
                                             n_virt, xc_grid.vxc_r, qp_k, sx_k, vxc_k, ok);
@@ -693,15 +763,19 @@ const G0W0Result& GpwDft::g0w0()
     const int nb = static_cast<int>(result_.C.shape(0));
     const int n_mo = static_cast<int>(result_.C.shape(1));
     if (nb_atoms != nb)
+    {
         throw std::invalid_argument("GpwDft::g0w0: atom basis count (" + std::to_string(nb_atoms) +
                                     ") does not match the converged orbitals (" + std::to_string(nb) +
                                     ") — same geometry/basis as the last calc_energy() required");
+    }
     if (static_cast<int>(result_.eps.size()) != n_mo)
         throw std::logic_error("GpwDft::g0w0: eps/C shape mismatch in the converged result");
     if (n_mo <= n_occ)
+    {
         throw std::invalid_argument("GpwDft::g0w0: no virtual orbitals in the converged result "
                                     "(n_mo = " +
                                     std::to_string(n_mo) + ", n_occ = " + std::to_string(n_occ) + ")");
+    }
 
     int n_virt = n_mo - n_occ;
     if (mp2_n_virt > 0)
@@ -710,16 +784,20 @@ const G0W0Result& GpwDft::g0w0()
     constexpr double kMinGapHa = 1e-6;
     const double gap = result_.eps[static_cast<std::size_t>(n_occ)] - result_.eps[static_cast<std::size_t>(n_occ - 1)];
     if (gap < kMinGapHa)
+    {
         throw std::invalid_argument("GpwDft::g0w0: vanishing HOMO-LUMO gap (" + std::to_string(gap) +
                                     " Ha < 1e-6) — dRPA (A−B) is singular");
+    }
 
     const bool periodic = !nonperiodic;
     const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
     std::vector<GridBasisFunction> basis;
     basis.reserve(static_cast<std::size_t>(nb));
     for (const auto& a : atoms)
+    {
         for (const auto& bf : a.basis)
             basis.push_back(bf);
+    }
     const CompactBasisGrid cbg = build_compact_basis_grid(grid, basis, periodic, eps_default);
 
     // All MOs on the density grid (screening virtuals are a prefix of the
@@ -731,14 +809,22 @@ const G0W0Result& GpwDft::g0w0()
     std::vector<double> psi_occ(static_cast<std::size_t>(n_occ) * static_cast<std::size_t>(npts));
     std::vector<double> psi_virt(static_cast<std::size_t>(n_virt) * static_cast<std::size_t>(npts));
     for (int i = 0; i < n_occ; ++i)
+    {
         for (long g = 0; g < npts; ++g)
+        {
             psi_occ[static_cast<std::size_t>(i) * static_cast<std::size_t>(npts) + static_cast<std::size_t>(g)] =
                 psi_all[static_cast<std::size_t>(i) * static_cast<std::size_t>(npts) + static_cast<std::size_t>(g)];
+        }
+    }
     for (int a = 0; a < n_virt; ++a)
+    {
         for (long g = 0; g < npts; ++g)
+        {
             psi_virt[static_cast<std::size_t>(a) * static_cast<std::size_t>(npts) + static_cast<std::size_t>(g)] =
                 psi_all[static_cast<std::size_t>(n_occ + a) * static_cast<std::size_t>(npts) +
                         static_cast<std::size_t>(g)];
+        }
+    }
 
     const bool use_ri = mp2_ri && periodic;
     const std::vector<double> v_ovov = use_ri
@@ -760,13 +846,13 @@ const G0W0Result& GpwDft::g0w0()
     // Layout: [s][m][p] row-major, strides (n_mo*n_mo, n_mo, 1).
     // For each s form W_s(g) = Σ_ia √2 (X+Y)_ia^s V_ia(g), then
     // tdm[s,m,p] = w Σ_g W_s(g) ψ_m(g) ψ_p(g).
-    const double sqrt2 = std::sqrt(2.0);
+    const double sqrt2 = std::numbers::sqrt2;
     std::vector<double> tdm(
         static_cast<std::size_t>(n_exc) * static_cast<std::size_t>(n_mo) * static_cast<std::size_t>(n_mo), 0.0);
     std::vector<double> Ws(static_cast<std::size_t>(npts));
     for (int s = 0; s < n_exc; ++s)
     {
-        std::fill(Ws.begin(), Ws.end(), 0.0);
+        std::ranges::fill(Ws, 0.0);
         for (int ia = 0; ia < nov; ++ia)
         {
             const double z =

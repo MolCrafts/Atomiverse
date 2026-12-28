@@ -33,7 +33,9 @@ std::array<double, 3> atom_xyz(const StorageReal* x, const StorageReal* y, const
 template <class Scalar>
 Scalar distance(const std::array<Scalar, 3>& a, const std::array<Scalar, 3>& b)
 {
-    const Scalar dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+    const Scalar dx = a[0] - b[0];
+    const Scalar dy = a[1] - b[1];
+    const Scalar dz = a[2] - b[2];
     return sqrt(dx * dx + dy * dy + dz * dz);
 }
 template <class Scalar>
@@ -551,8 +553,10 @@ std::array<std::array<double, 100>, 3> internal::two_center_integral_derivative(
 {
     if (i < 0 || j < 0 || i >= static_cast<int>(system.atoms.size()) || j >= static_cast<int>(system.atoms.size()))
         throw std::runtime_error("NDDO two-center atom index out of range");
-    const auto ai = atom_xyz(x, y, z, i), aj = atom_xyz(x, y, z, j);
-    std::array<NDDODerivative, 3> xi, xj;
+    const auto ai = atom_xyz(x, y, z, i);
+    const auto aj = atom_xyz(x, y, z, j);
+    std::array<NDDODerivative, 3> xi;
+    std::array<NDDODerivative, 3> xj;
     for (int d = 0; d < 3; ++d)
     {
         xi[d] = ai[d];
@@ -564,8 +568,10 @@ std::array<std::array<double, 100>, 3> internal::two_center_integral_derivative(
     std::array<std::array<double, 100>, 3> out{};
     const int count = block.n_pairs_i * block.n_pairs_j;
     for (int d = 0; d < 3; ++d)
+    {
         for (int k = 0; k < count; ++k)
             out[d][k] = block.values[k].gradient[d];
+    }
     return out;
 }
 

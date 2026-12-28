@@ -30,7 +30,9 @@ cpu::Frame lj_block(int side, double spacing)
     cpu::Frame f(n);
     int row = 0;
     for (int i = 0; i < side; ++i)
+    {
         for (int j = 0; j < side; ++j)
+        {
             for (int k = 0; k < side; ++k)
             {
                 f.span(kAtom_x)[row] = (i + 0.5) * spacing;
@@ -41,6 +43,8 @@ cpu::Frame lj_block(int side, double spacing)
                 f.span(kAtom_tag)[row] = row + 1;
                 ++row;
             }
+        }
+    }
     f.box = cpu::Box::cubic(side * spacing);
     f.rebuild_tag_index(0, n);
     return f;
@@ -101,7 +105,8 @@ TEST(Remd, ExchangeProbabilityMatchesSugitaOkamotoPins)
 
 TEST(Remd, SwapReplicasPairsByTagAndRescalesVelocities)
 {
-    auto a = lj_block(2, 4), b = a;
+    auto a = lj_block(2, 4);
+    auto b = a;
     std::swap(b.span(kAtom_tag)[0], b.span(kAtom_tag)[1]);
     a.span(kAtom_x)[0] = 3;
     b.span(kAtom_x)[1] = 11;

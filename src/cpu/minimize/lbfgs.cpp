@@ -140,7 +140,7 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
     // `Comm::exchange`, so this reset stays rank-uniform.
     {
         const auto* dd = ctx.runtime.md.dd;
-        const std::uint64_t gen = (cpu::multi_rank_dd(ctx.runtime)) ? dd->neighbor_generation : 0;
+        const std::uint64_t gen = cpu::multi_rank_dd(ctx.runtime) ? dd->neighbor_generation : 0;
         if (gen != last_generation_)
         {
             if (last_generation_ != ~std::uint64_t{0})
@@ -158,7 +158,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
     // ── Convergence check phase ──────────────────────────────────────
     if (ctx.at(ATV::minimizer::Phase::convergence_check))
     {
-        double sum_f2 = 0, max_f2 = 0;
+        double sum_f2 = 0;
+        double max_f2 = 0;
         force_norms_local(sp_fx, sp_fy, sp_fz, n, sum_f2, max_f2, fixed);
         const double local_max_force = std::sqrt(max_f2);
 
@@ -292,8 +293,10 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
             const double alpha_max = std::max(cap_now, ls_min_alpha_);
             const double alpha_init = std::min(1.0, alpha_max);
             if (ls_mode_ == LineSearchMode::StrongWolfe)
+            {
                 return detail::optimizer_wolfe(phi, mobile_.value_or(n) < n, ls_phi0_, ls_gd0_, alpha_init, ls_c1_,
                                                ls_c2_, max_ls_, alpha_max);
+            }
             return armijo_backtrack(phi, ls_phi0_, ls_gd0_, alpha_init, ls_c1_, ls_contract_, max_ls_, ls_min_alpha_);
         };
         // Trials never own the accepted geometry: put back the origin,
@@ -332,7 +335,8 @@ void LBFGS::launch(const cpu::LaunchContext& ctx)
                 restore_origin();
                 hist_->reset();
                 ++ls_recoveries_;
-                double gg = 0, dir_max = 0;
+                double gg = 0;
+                double dir_max = 0;
                 steepest_descent_(dim, gg, dir_max);
                 ls_gd0_ = -global_sum(ctx, gg);
                 ls_dir_max_ = global_max(ctx, dir_max);

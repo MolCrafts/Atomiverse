@@ -75,7 +75,8 @@ TEST(EvaluationTransaction, ScopeAcceptOfNestedScopeLeavesCommitToOwner)
 TEST(EvaluationTransaction, ScopeDestructorDiscardsEveryUnacceptedParticipantAndAllowsRetry)
 {
     ATV::EvaluationTransaction transaction;
-    History first, second;
+    History first;
+    History second;
     {
         ATV::EvaluationTransaction::Scope outer(transaction);
         transaction.enlist(first);

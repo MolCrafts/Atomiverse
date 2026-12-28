@@ -98,14 +98,18 @@ class NormConservingPotential
         if (overlaps(radius, value) || overlaps(radius, derivative) || overlaps(value, derivative))
             throw std::invalid_argument("NC potential: local input and outputs must not overlap");
         for (AccReal r : radius)
+        {
             if (!std::isfinite(r) || r < 0)
                 throw std::invalid_argument("NC potential: radius must be finite and nonnegative");
-        std::fill(value.begin(), value.end(), std::numeric_limits<AccReal>::quiet_NaN());
-        std::fill(derivative.begin(), derivative.end(), std::numeric_limits<AccReal>::quiet_NaN());
+        }
+        std::ranges::fill(value, std::numeric_limits<AccReal>::quiet_NaN());
+        std::ranges::fill(derivative, std::numeric_limits<AccReal>::quiet_NaN());
         evaluate_local(radius, value, derivative);
         for (std::size_t i = 0; i < radius.size(); ++i)
+        {
             if (!std::isfinite(value[i]) || !std::isfinite(derivative[i]))
                 throw std::runtime_error("NC potential: incomplete or nonfinite local output");
+        }
     }
 
   protected:

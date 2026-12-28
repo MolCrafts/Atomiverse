@@ -44,8 +44,11 @@ inline double value_nl(const ATV::cpu::pw::internal::NcPotentialData& d, const A
     ATV::cpu::pw::internal::setup_kb_projectors(proj, g, d, atoms, volume);
     double e = 0;
     for (std::size_t b = 0; b < o.occupations.size(); ++b)
+    {
         for (const auto& site : proj)
+        {
             for (const auto& p : site)
+            {
                 for (int m = 0; m < 2 * p.l + 1; ++m)
                 {
                     FrozenC overlap{};
@@ -53,6 +56,9 @@ inline double value_nl(const ATV::cpu::pw::internal::NcPotentialData& d, const A
                         overlap += std::conj(p.beta_G(m, i)) * o.coefficients[b * g.count() + i];
                     e += o.k_weight * o.occupations[b] * p.d * std::norm(overlap);
                 }
+            }
+        }
+    }
     return e;
 }
 
@@ -63,7 +69,7 @@ inline double value_h(const ATV::cpu::pw::internal::GVectorList& g, std::span<co
     ws.n_g = g.count();
     ws.rho_G.resize({rho.size()});
     ws.V_H_G.resize({rho.size()});
-    std::copy(rho.begin(), rho.end(), ws.rho_G.begin());
+    std::ranges::copy(rho, ws.rho_G.begin());
     ATV::cpu::pw::internal::PoissonSolver poisson;
     poisson.step(ws);
     double e = 0;
@@ -76,9 +82,13 @@ inline double value_t(const ATV::cpu::pw::internal::GVectorList& g, ATV::cpu::pw
 {
     double e = 0;
     for (std::size_t b = 0; b < o.occupations.size(); ++b)
+    {
         for (int i = 0; i < g.count(); ++i)
+        {
             e += o.k_weight * o.occupations[b] * std::norm(o.coefficients[b * g.count() + i]) * .5 *
                  (g.g[i] + g.kvec).norm_squared();
+        }
+    }
     return e;
 }
 

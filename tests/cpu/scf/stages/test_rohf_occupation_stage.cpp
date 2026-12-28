@@ -9,13 +9,17 @@ using namespace ATV::cpu::scf;
 
 TEST(RohfOccupationStage, LaunchProtectsCoreAndPermutesCommonEigenpairsAtCrossing)
 {
-    const int n = 6, alpha = 3, beta = 1;
+    const int n = 6;
+    const int alpha = 3;
+    const int beta = 1;
     RealMatrix f = xt::eye<double>(n);
     f(0, 0) = 10;
     f(1, 1) = 3;
     f(4, 4) = -1;
-    RealMatrix ca = xt::eye<double>({6, 5}), cb = ca;
-    RealVector ea = {0, 1, 2, 3, 4}, eb = ea;
+    RealMatrix ca = xt::eye<double>({6, 5});
+    RealMatrix cb = ca;
+    RealVector ea = {0, 1, 2, 3, 4};
+    RealVector eb = ea;
     RohfOccupationStage stage(n, alpha, beta, f, ca, cb, ea, eb);
     cpu::Context rt;
     cpu::Frame fr = atv_test::make_trivial_frame();

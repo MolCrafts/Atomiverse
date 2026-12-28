@@ -192,9 +192,11 @@ struct McHandle
         // would be one of them, not their average.
         const cpu::task::LauncherGate gate;
         if (gate.active())
+        {
             throw std::runtime_error("Monte Carlo is single-rank by design (no MC task exists in "
                                      "the launcher protocol); run this script outside "
                                      "atomiverse-launcher / on one rank.");
+        }
         if (!built_)
         {
             driver->build();
@@ -259,11 +261,13 @@ struct McHandle
     void require_configurable_(const char* setter) const
     {
         if (built_)
+        {
             throw std::runtime_error(std::string(setter) + ": the sampler has already run and the execution plan is "
                                                            "compiled once, so this would silently do nothing. "
                                                            "Configure the sampler fully before the first run(); a "
                                                            "different configuration means a new sampler object, which "
                                                            "is also what starts a fresh chain.");
+        }
     }
 
   protected:
@@ -313,8 +317,10 @@ struct McHandle
                 const nb::object values = np.attr("asarray")(topology[key]);
                 if (nb::len(values) > 1 &&
                     !nb::cast<bool>(np.attr("all")(np.attr("equal")(values, values[0])).attr("item")()))
+                {
                     throw std::invalid_argument("Connectivity-changing MC requires "
                                                 "uniform topology annotations");
+                }
             }
         }
     }
@@ -344,12 +350,14 @@ struct McHandle
         to.clear();
         std::vector<std::uint32_t> centers;
         for (int row = 0; row < work_.nlocal(); ++row)
+        {
             for (int col = 0; col < angles[row]; ++col)
             {
                 from.push_back(index.at(ends(row, 2 * col)));
                 centers.push_back(row);
                 to.push_back(index.at(ends(row, 2 * col + 1)));
             }
+        }
         if (centers.empty())
             return;
         auto block = frame_obj["angles"].attr("copy")();
@@ -444,13 +452,13 @@ struct KmcHandle : McHandle
     void set_event(std::shared_ptr<cpu::mc::Event> event)
     {
         require_configurable_("set_event");
-        static_cast<cpu::mc::KMC&>(*driver).set_event(std::move(event));
+        dynamic_cast<cpu::mc::KMC&>(*driver).set_event(std::move(event));
     }
 
     void set_selector(std::shared_ptr<cpu::mc::EventSelector> selector)
     {
         require_configurable_("set_selector");
-        static_cast<cpu::mc::KMC&>(*driver).set_selector(std::move(selector));
+        dynamic_cast<cpu::mc::KMC&>(*driver).set_selector(std::move(selector));
     }
 };
 
@@ -539,7 +547,7 @@ void bind_widom(nb::module_& m, const char* name)
 
 /// @brief Register the Monte Carlo surface on the `_atomiverse` module.
 /// @param m The extension module under construction.
-void bind_mc(nb::module_& m)
+static void bind_mc(nb::module_& m)
 {
     nb::enum_<cpu::WidomPotential>(m, "WidomPotential", "Ghost interaction model.")
         .value("lj_cut", cpu::WidomPotential::lj_cut)

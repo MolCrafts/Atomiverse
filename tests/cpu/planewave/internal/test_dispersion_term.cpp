@@ -44,7 +44,8 @@ TEST(DispersionGeometry, ConstructorCentresOddTranslationGrids)
 {
     const auto frame = skew_water();
     const DispersionGeometry geometry(frame, std::sqrt(9000.), 40);
-    int images = 1, capacity = 1;
+    int images = 1;
+    int capacity = 1;
     for (int axis = 0; axis < 3; ++axis)
     {
         EXPECT_EQ(geometry.pair_extent[axis] % 2, 1);
@@ -75,22 +76,30 @@ TEST(DispersionGeometry, ConstructorCoversEveryImageWithinTheCutoff)
     const auto cell = frame.box.cell();
     const auto& sites = geometry.positions;
     for (int left = 0; left < 3; ++left)
+    {
         for (int right = 0; right < 3; ++right)
         {
-            int inside = 0, brute = 0;
+            int inside = 0;
+            int brute = 0;
             for (const auto& shift : geometry.shifts)
-                inside += (sites[right] - sites[left] + shift).norm_squared() <= cutoff * cutoff;
+                inside += static_cast<int>((sites[right] - sites[left] + shift).norm_squared() <= cutoff * cutoff);
             for (int a = -12; a <= 12; ++a)
+            {
                 for (int b = -12; b <= 12; ++b)
+                {
                     for (int c = -12; c <= 12; ++c)
                     {
                         const Vec3 shift =
                             cell * Vec3{static_cast<double>(a), static_cast<double>(b), static_cast<double>(c)} *
                             units::kAngstromInBohr;
-                        brute += (sites[right] - sites[left] + shift).norm_squared() <= cutoff * cutoff;
+                        brute +=
+                            static_cast<int>((sites[right] - sites[left] + shift).norm_squared() <= cutoff * cutoff);
                     }
+                }
+            }
             EXPECT_EQ(inside, brute) << left << ' ' << right;
         }
+    }
 }
 
 TEST(DispersionGeometry, ConstructorRejectsCellWithoutVolumeOrCutoff)

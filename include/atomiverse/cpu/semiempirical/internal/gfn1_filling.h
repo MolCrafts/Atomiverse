@@ -102,8 +102,10 @@ class Gfn1Filling
                 const auto* panel = scaled_.data() + j;
                 linalg::internal::gemm('N', 'T', rows, width, active, 1., panel, n, panel, n, 0., &result(j, j), n);
                 for (int k = j; k < j + width; ++k)
+                {
                     for (int i = k + 1; i < std::min(n, k + half_band + 1); ++i)
                         result(k, i) = result(i, k);
+                }
             }
             return;
         }
@@ -111,8 +113,10 @@ class Gfn1Filling
         {
             linalg::internal::syrk_lower('N', n, active, 1., scaled_.data(), n, 0., result.data(), n);
             for (int j = 0; j < n; ++j)
+            {
                 for (int i = j + 1; i < n; ++i)
                     result(j, i) = result(i, j);
+            }
             return;
         }
         linalg::internal::gemm('N', 'T', n, n, active, 1., scaled_.data(), n, C.data(), n, 0., result.data(), n);
@@ -127,7 +131,7 @@ class Gfn1Filling
     {
         if (count == 0 || count == static_cast<int>(out.size()))
         {
-            std::fill(out.begin(), out.end(), count ? degeneracy : 0);
+            std::ranges::fill(out, count ? degeneracy : 0);
             return 0;
         }
         constexpr auto fd = electronic::Smearing::fermi_dirac;

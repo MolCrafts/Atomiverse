@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/record/orbital_cube_writer.h"
 
+#include <algorithm>
 #include <stdexcept>
 
 #include "atomiverse/cpu/scf/basis_eval.h"
@@ -108,10 +109,8 @@ void OrbitalCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
     double v_max = values[0];
     for (double v : values)
     {
-        if (v < v_min)
-            v_min = v;
-        if (v > v_max)
-            v_max = v;
+        v_min = std::min(v, v_min);
+        v_max = std::max(v, v_max);
     }
     if (-v_min > v_max)
     {

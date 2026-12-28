@@ -19,19 +19,27 @@ BondTable::BondTable(const std::vector<std::vector<double>>& radii, const std::v
 {
     if (points < 3 || radii.empty() || energies.size() != radii.size() || forces.size() != radii.size() ||
         (!fp.empty() && fp.size() != radii.size()))
+    {
         throw std::invalid_argument("BondTable: supply matching tables per "
                                     "type and at least three lookup points");
+    }
     for (std::size_t t = 0; t < radii.size(); ++t)
     {
-        const auto &x = radii[t], &e = energies[t], &f = forces[t];
+        const auto& x = radii[t];
+        const auto& e = energies[t];
+        const auto& f = forces[t];
         const auto n = x.size();
         if (n < 2 || e.size() != n || f.size() != n)
             throw std::invalid_argument("BondTable: supply at least two matching samples");
         for (std::size_t i = 0; i < n; ++i)
+        {
             if (!std::isfinite(x[i]) || x[i] < 0 || (i && x[i] <= x[i - 1]) || !std::isfinite(e[i]) ||
                 !std::isfinite(f[i]))
+            {
                 throw std::invalid_argument("BondTable: use finite samples and strictly increasing "
                                             "nonnegative radii");
+            }
+        }
         double step = (x.back() - x.front()) / (points - 1);
         if (!(step > 0) || !std::isfinite(1 / step) || x.front() + step == x.front())
             throw std::invalid_argument("BondTable: invalid grid spacing");
@@ -40,8 +48,8 @@ BondTable::BondTable(const std::vector<std::vector<double>>& radii, const std::v
                                                               (f.back() - f[n - 2]) / (x.back() - x[n - 2])};
         if (!std::isfinite(slopes[0]) || !std::isfinite(slopes[1]))
             throw std::invalid_argument("BondTable: use finite endpoint derivatives");
-        auto de = internal::curvature(x, e, -f.front(), -f.back()),
-             df = internal::curvature(x, f, slopes[0], slopes[1]);
+        auto de = internal::curvature(x, e, -f.front(), -f.back());
+        auto df = internal::curvature(x, f, slopes[0], slopes[1]);
         Grid grid{x.front(), step, 1 / step, std::max(0., x.front() - step), x.back() + step, {}};
         auto& v = grid.entries;
         v.resize(points);
@@ -59,8 +67,10 @@ BondTable::BondTable(const std::vector<std::vector<double>>& radii, const std::v
         v.back().de = 2 * v[points - 2].de - v[points - 3].de;
         v.back().df = 2 * v[points - 2].df - v[points - 3].df;
         for (const auto& p : v)
+        {
             if (!std::isfinite(p.de) || !std::isfinite(p.df))
                 throw std::invalid_argument("BondTable: resampling overflow");
+        }
         grids_.push_back(std::move(grid));
     }
 }
@@ -154,7 +164,8 @@ void BondTable::launch(const LaunchContext& ctx)
             // across a chunk boundary or in the ghost shell.
             if (begin == end || !ctx.forces_requested)
                 return std::pair{0, 0};
-            int lo = tup[3 * begin], hi = tup[3 * (end - 1)];
+            int lo = tup[3 * begin];
+            int hi = tup[3 * (end - 1)];
             for (int t = begin; t < end; ++t)
             {
                 lo = std::min(lo, tup[3 * t + 1]);
@@ -219,7 +230,7 @@ void BondTable::launch(const LaunchContext& ctx)
             }
             forces.store(c, energy_total, vir_local);
         });
-    int bad = invalid.load(std::memory_order_relaxed);
+    int bad = static_cast<int>(invalid.load(std::memory_order_relaxed));
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))
         MPI_Allreduce(MPI_IN_PLACE, &bad, 1, MPI_INT, MPI_MAX, ctx.runtime.md.dd->cart_comm);

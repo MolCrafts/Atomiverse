@@ -175,9 +175,13 @@ inline bool sto3g_sp_uniform(BasisSet basis, const int* Z, int natm)
             return false;
         const int np = basis_data::sp_sto3g_n_prim(Z[i]);
         if (n_prim0 < 0)
+        {
             n_prim0 = np;
+        }
         else if (np != n_prim0)
+        {
             return false;
+        }
     }
     return true;
 }
@@ -203,9 +207,11 @@ inline CudaRhfRoute classify_cuda_rhf(BasisSet basis, const int* Z, int natm)
         for (int a = 0; a < natm; ++a)
         {
             if (ecp_row(table, Z[a]))
+            {
                 throw std::invalid_argument("cuda::scf::RHF: def2-TZVPPD on Z=" + std::to_string(Z[a]) +
                                             " requires def2-ECP; device ECP "
                                             "integrals are unavailable.");
+            }
         }
     }
     // Spherical shells use the same device tiles with local transforms.

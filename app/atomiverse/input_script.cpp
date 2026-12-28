@@ -15,6 +15,7 @@
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <ranges>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -63,11 +64,15 @@ T number(const std::string& token, const char* cmd)
     const char* end = token.data() + token.size();
     const auto [stop, error] = std::from_chars(token.data(), end, value);
     if (error != std::errc{} || stop != end)
+    {
         refuse(std::string(cmd) + ": '" + token + "' is not " +
                (std::is_integral_v<T> ? "an integer in range" : "a finite number"));
+    }
     if constexpr (std::is_floating_point_v<T>)
+    {
         if (!std::isfinite(value))
             refuse(std::string(cmd) + ": '" + token + "' is not a finite number");
+    }
     return value;
 }
 
@@ -106,9 +111,11 @@ InputDeck parse_input_script(std::istream& in)
         try
         {
             if (d.have_run)
+            {
                 refuse("'" + c +
                        "' after 'run': a script has one 'run', and "
                        "it is the last command");
+            }
             if (c == "units")
             {
                 usage(t.size() == 2, "units <style>");
@@ -166,8 +173,10 @@ InputDeck parse_input_script(std::istream& in)
             {
                 usage(t.size() == 3 && t[2] == "box", "create_atoms <type> box");
                 if (d.created_atoms)
+                {
                     refuse("create_atoms: only one lattice of atoms is "
                            "supported");
+                }
                 if (!(d.lattice_a > 0))
                     refuse("create_atoms: put lattice first");
                 d.type_id = atom_type(d, t[1], "create_atoms", false);
@@ -177,7 +186,7 @@ InputDeck parse_input_script(std::istream& in)
             {
                 usage(t.size() == 3, "mass <type or *> <mass>");
                 const int type = atom_type(d, t[1], "mass");
-                const double mass = number<double>(t[2], "mass");
+                const auto mass = number<double>(t[2], "mass");
                 if (!(mass > 0))
                     refuse("mass: must be > 0");
                 d.masses.emplace_back(type, mass);
@@ -260,17 +269,21 @@ InputDeck parse_input_script(std::istream& in)
 double InputDeck::type_mass() const
 {
     // The last line that names the type wins.
-    for (auto it = masses.rbegin(); it != masses.rend(); ++it)
-        if (it->first == 0 || it->first == type_id)
-            return it->second;
+    for (const auto& masse : std::views::reverse(masses))
+    {
+        if (masse.first == 0 || masse.first == type_id)
+            return masse.second;
+    }
     throw std::invalid_argument("input: missing 'mass' of type " + std::to_string(type_id));
 }
 
 const InputDeck::PairCoeff& InputDeck::type_pair() const
 {
-    for (auto it = pairs.rbegin(); it != pairs.rend(); ++it)
-        if ((it->i == 0 || it->i == type_id) && (it->j == 0 || it->j == type_id))
-            return *it;
+    for (const auto& pair : std::views::reverse(pairs))
+    {
+        if ((pair.i == 0 || pair.i == type_id) && (pair.j == 0 || pair.j == type_id))
+            return pair;
+    }
     const std::string type = std::to_string(type_id);
     throw std::invalid_argument("input: missing pair_style/'pair_coeff' of "
                                 "types " +
@@ -305,7 +318,9 @@ void run_input_deck(const InputDeck& d, std::ostream& log)
     auto mass = frame.span(ATV::kAtom_mass);
     int i = 0;
     for (int ix = 0; ix < nx; ++ix)
+    {
         for (int iy = 0; iy < ny; ++iy)
+        {
             for (int iz = 0; iz < nz; ++iz)
             {
                 x[i] = d.xlo + (ix + 0.5) * d.lattice_a;
@@ -315,6 +330,8 @@ void run_input_deck(const InputDeck& d, std::ostream& log)
                 mass[i] = atom_mass;
                 ++i;
             }
+        }
+    }
     frame.box = ATV::cpu::Box::orthorhombic(Lx, Ly, Lz);
 
     ATV::cpu::md::MD sim;

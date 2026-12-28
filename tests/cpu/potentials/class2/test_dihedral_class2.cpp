@@ -29,11 +29,15 @@ cpu::Frame molecule(const Positions& x)
 // Differentiate this energy, not the kernel's clamped acos/force expressions.
 double energy(const DihedralClass2Coeff& c, const Positions& x)
 {
-    const auto a = x[0] - x[1], b = x[2] - x[1], d = x[3] - x[2];
+    const auto a = x[0] - x[1];
+    const auto b = x[2] - x[1];
+    const auto d = x[3] - x[2];
     const auto axis = b.normalized();
-    const auto left = a - axis * a.dot(axis), right = d - axis * d.dot(axis);
+    const auto left = a - axis * a.dot(axis);
+    const auto right = d - axis * d.dot(axis);
     const double phi = std::atan2(axis.dot(left.cross(right)), left.dot(right));
-    const double theta1 = std::acos(a.normalized().dot(axis)), theta2 = std::acos(-axis.dot(d.normalized()));
+    const double theta1 = std::acos(a.normalized().dot(axis));
+    const double theta2 = std::acos(-axis.dot(d.normalized()));
     double e = c.aat_m * (theta1 - c.aat_theta1) * (theta2 - c.aat_theta2) * std::cos(phi) +
                c.bb13_n * (a.norm() - c.bb13_r1) * (d.norm() - c.bb13_r3);
     for (int j = 0; j < 3; ++j)

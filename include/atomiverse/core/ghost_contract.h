@@ -212,7 +212,7 @@ class GhostContract
     /// @return Pointer into the field list; invalidated by further declares.
     [[nodiscard]] const GhostField* find(std::string_view name) const
     {
-        auto it = std::find_if(fields_.begin(), fields_.end(), [&](const GhostField& f) { return f.name == name; });
+        auto it = std::ranges::find_if(fields_, [&](const GhostField& f) { return f.name == name; });
         return it == fields_.end() ? nullptr : &*it;
     }
 

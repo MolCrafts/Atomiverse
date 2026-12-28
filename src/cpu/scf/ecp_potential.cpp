@@ -28,8 +28,10 @@ constexpr int kMaxSymbolZ = sizeof(kSymbols) / sizeof(kSymbols[0]) - 1;
 std::string EcpPotential::element_symbol(int Z)
 {
     if (Z < 1 || Z > kMaxSymbolZ)
+    {
         throw std::runtime_error("EcpPotential::element_symbol: unsupported atomic number Z=" + std::to_string(Z) +
                                  " (table covers Z=1.." + std::to_string(kMaxSymbolZ) + ")");
+    }
     return kSymbols[Z];
 }
 

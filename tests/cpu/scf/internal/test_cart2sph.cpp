@@ -73,8 +73,10 @@ TEST(CartToSph, MatrixIsIdentityForSAndP)
     {
         const auto& m = t.matrix(l);
         for (std::size_t i = 0; i < m.shape(0); ++i)
+        {
             for (std::size_t j = 0; j < m.shape(1); ++j)
                 EXPECT_NEAR(m(i, j), i == j ? 1.0 : 0.0, 1e-15);
+        }
     }
 }
 
@@ -84,8 +86,10 @@ TEST(CartToSph, MatrixMatchesPinnedPyscfCoefficients)
     const CartToSph t;
     const auto& d = t.matrix(2);
     for (int i = 0; i < 6; ++i)
+    {
         for (int j = 0; j < 5; ++j)
             EXPECT_NEAR(d(i, j), kD[i][j], 1e-12) << "d(" << i << "," << j << ")";
+    }
     // PySCF 2.15.1, normalized="sp".
     constexpr double kG[15][9] = {
         {0.0, 0.0, 0.0, 0.0, 0.31735664074561293, 0.0, -0.47308734787878, 0.0, 0.6258357354491761},
@@ -105,12 +109,16 @@ TEST(CartToSph, MatrixMatchesPinnedPyscfCoefficients)
         {0.0, 0.0, 0.0, 0.0, 0.8462843753216345, 0.0, 0.0, 0.0, 0.0}};
     const auto& g = t.matrix(4);
     for (int i = 0; i < 15; ++i)
+    {
         for (int j = 0; j < 9; ++j)
             EXPECT_NEAR(g(i, j), kG[i][j], 1e-12) << i << "," << j;
+    }
     const auto& f = t.matrix(3);
     for (int i = 0; i < 10; ++i)
+    {
         for (int j = 0; j < 7; ++j)
             EXPECT_NEAR(f(i, j), kF[i][j], 1e-12) << "f(" << i << "," << j << ")";
+    }
 }
 
 /// THE double-factorial pitfall: in the engine's per-component
@@ -134,8 +142,10 @@ TEST(CartToSph, BlockSandwichesUnitNormalizedDShellOverlapToIdentity)
         {
             double acc = 0.0;
             for (int i = 0; i < 6; ++i)
+            {
                 for (int j = 0; j < 6; ++j)
                     acc += b(i, m) * s[i][j] * b(j, n);
+            }
             EXPECT_NEAR(acc, m == n ? 1.0 : 0.0, 1e-12) << "sandwich(" << m << "," << n << ")";
         }
     }

@@ -38,8 +38,10 @@ __host__ __device__
 #endif
     inline double local_polynomial(const double* coefficients, std::size_t count, double t)
 {
-    double poly = 0.0, dpoly = 0.0;
-    double power = 1.0, previous = 0.0;
+    double poly = 0.0;
+    double dpoly = 0.0;
+    double power = 1.0;
+    double previous = 0.0;
     for (std::size_t k = 0; k < count; ++k)
     {
         poly += coefficients[k] * power;

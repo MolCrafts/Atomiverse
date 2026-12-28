@@ -78,9 +78,13 @@ void PairDpd::compute(const LaunchContext& ctx)
     // The per-type amplitude table throws on a type outside it; surface that
     // here, serially, rather than inside the threaded walk.
     if (type)
+    {
         for (int i = 0; i < f.n_total(); ++i)
+        {
             if (type[i] < 0 || static_cast<std::size_t>(type[i]) >= a_mat_.size())
                 throw std::runtime_error("PairDpd: atom type out of a_matrix range");
+        }
+    }
 
     // F^R draws from a pair-seeded stream (seed, step, the two tags), never
     // from thread order, so a threaded run is as reproducible as the rest

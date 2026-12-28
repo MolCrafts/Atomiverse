@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/semiempirical/gasteiger.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include <algorithm>
 #include <cmath>
 
 namespace ATV::cpu::semiempirical
@@ -14,13 +15,16 @@ void GasteigerCharges::build(const BuildContext& ctx)
     const auto count = f.span(kAtom_num_bond);
     const auto partners = f.span(kAtom_bond_atom);
     const auto& index = f.meta.get(kTagIndex);
-    std::vector<int> first, second;
+    std::vector<int> first;
+    std::vector<int> second;
     for (int i = 0; i < f.nlocal(); ++i)
+    {
         for (int k = 0; k < count[i]; ++k)
         {
             first.push_back(i);
             second.push_back(index.at(partners(i, k)));
         }
+    }
     graph_ = ATV::semiempirical::internal::GasGraph(std::vector<int>(types.data(), types.data() + f.nlocal()), first,
                                                     second);
     q_.resize(f.nlocal());
@@ -59,6 +63,6 @@ void GasteigerCharges::launch(const LaunchContext& ctx)
         if (std::sqrt(squared / n) <= 1e-5)
             break;
     }
-    std::transform(q_.begin(), q_.end(), ctx.frame.span(kAtom_charge).data(), ctx.runtime.units.charge_from_electron);
+    std::ranges::transform(q_, ctx.frame.span(kAtom_charge).data(), ctx.runtime.units.charge_from_electron);
 }
 } // namespace ATV::cpu::semiempirical

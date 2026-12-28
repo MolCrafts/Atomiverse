@@ -25,8 +25,10 @@ PairSDK::PairSDK(const std::map<std::pair<int, int>, std::vector<double>>& coeff
     if (!(cutoff > 0 && std::isfinite(cutoff)) || coeffs.empty())
         throw std::invalid_argument("lj/spica requires a positive finite cutoff and coefficients");
     for (double w : special)
+    {
         if (!(w >= 0 && w <= 1))
             throw std::invalid_argument("lj/spica requires special weights in [0,1]");
+    }
     for (const auto& [key, v] : coeffs)
     {
         auto [i, j] = key;
@@ -36,13 +38,17 @@ PairSDK::PairSDK(const std::map<std::pair<int, int>, std::vector<double>>& coeff
 
         if ((v.size() != 2 && v.size() != 3) || !(v[0] >= 0 && v[1] > 0) || (v.size() == 3 && !(v[2] > 0)) ||
             !std::ranges::all_of(v, [](double x) { return std::isfinite(x); }))
+        {
             throw std::invalid_argument("lj/spica needs finite epsilon >= 0, "
                                         "sigma > 0 and optional cutoff > 0");
+        }
     }
     // Unique unordered keys fill the triangle exactly iff every pair is present.
     if (coeffs.size() != width_ * (width_ + 1) / 2)
+    {
         throw std::invalid_argument("lj/spica requires every type pair from "
                                     "zero, including cross coefficients");
+    }
     table_.resize(width_ * width_);
     for (const auto& [key, v] : coeffs)
     {
@@ -87,8 +93,10 @@ void PairSDK::launch(const LaunchContext& ctx)
             throw std::invalid_argument("lj/spica requires atoms.type_id for typed coefficients");
         types = f.span(kAtom_type).data();
         for (int i = 0; i < f.n_total(); ++i)
+        {
             if (static_cast<std::size_t>(types[i]) >= width_)
                 throw std::invalid_argument("lj/spica needs coefficients for every atoms.type_id");
+        }
     }
     const double rc2 = cutoff_ * cutoff_;
     const auto* list = md::PairLoop::covering_list(ctx, rc2);
@@ -134,9 +142,13 @@ void PairSDK::launch(const LaunchContext& ctx)
     };
     const Kernel kernel{table_.data(), width_, types, rc2, view.scales};
     if (view.direct)
+    {
         loop_.run(ctx, view.rows, internal::SpecialPairRows::Direct{kernel, special_.topology(f)}).flush_to(ctx);
+    }
     else if (ctx.stress_requested || !ctx.forces_requested || view.scales)
+    {
         loop_.run(ctx, view.rows, kernel).flush_to(ctx);
+    }
     else
     {
         // Fuse the ordinary MD half-list walk. Avoid compacting displacements
@@ -158,7 +170,9 @@ void PairSDK::launch(const LaunchContext& ctx)
                     {
                         const int i = rows.ilist[ii];
                         const auto* ri = row(i);
-                        const double xi = x[i], yi = y[i], zi = z[i];
+                        const double xi = x[i];
+                        const double yi = y[i];
+                        const double zi = z[i];
                         const int off = rows.firstneigh[i];
                         const int last = off + rows.numneigh[i];
                         int k = off;
@@ -168,15 +182,22 @@ void PairSDK::launch(const LaunchContext& ctx)
                         // force-request test, 1e-8 relative on the liquid).
                         using B = xsimd::batch<double>;
                         constexpr int lanes = B::size;
-                        double ax = 0, ay = 0, az = 0;
+                        double ax = 0;
+                        double ay = 0;
+                        double az = 0;
                         if constexpr (Uniform)
                         {
                             if (ri->a == 0)
                                 continue;
-                            B sx(0.), sy(0.), sz(0.);
+                            B sx(0.);
+                            B sy(0.);
+                            B sz(0.);
                             for (; last - k >= lanes; k += lanes)
                             {
-                                alignas(B) double u[lanes], v[lanes], w[lanes], en[lanes];
+                                alignas(B) double u[lanes];
+                                alignas(B) double v[lanes];
+                                alignas(B) double w[lanes];
+                                alignas(B) double en[lanes];
                                 // Reuse one index batch across the three Frame
                                 // columns. Scatter remains ordered for repeated
                                 // destinations (including periodic images).
@@ -220,7 +241,9 @@ void PairSDK::launch(const LaunchContext& ctx)
                         for (; k < last; ++k)
                         {
                             const int j = rows.neighbors[k];
-                            const double dx = xi - x[j], dy = yi - y[j], dz = zi - z[j];
+                            const double dx = xi - x[j];
+                            const double dy = yi - y[j];
+                            const double dz = zi - z[j];
                             const double r2 = dx * dx + dy * dy + dz * dz;
                             const auto& e = coeff(ri, j);
                             if (r2 >= e.rc2 || e.a == 0)
@@ -233,7 +256,9 @@ void PairSDK::launch(const LaunchContext& ctx)
                             }
                             const double q = 1 / r2;
                             const auto value = e.radial(q, q * std::sqrt(q), 1);
-                            const double u = dx * value.fpair, v = dy * value.fpair, w = dz * value.fpair;
+                            const double u = dx * value.fpair;
+                            const double v = dy * value.fpair;
+                            const double w = dz * value.fpair;
                             ax += u;
                             ay += v;
                             az += w;

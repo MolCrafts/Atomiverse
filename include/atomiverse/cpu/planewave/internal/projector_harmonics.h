@@ -78,7 +78,9 @@ ATV_PW_HOST_DEVICE inline SolidHarmonic real_solid_harmonic(int l, int m, double
         reject_projector_angular();
         return {0, {0, 0, 0}};
     }
-    const double xx = x * x, yy = y * y, zz = z * z;
+    const double xx = x * x;
+    const double yy = y * y;
+    const double zz = z * z;
     switch (l * 8 + m)
     {
     case 0: // s
@@ -130,7 +132,8 @@ ATV_PW_HOST_DEVICE inline double real_spherical_harmonic(int l, int m, double x,
         return h;
     if (!(r > 1e-16))
         return 0;
-    double scale = 1 / r, inverse = scale;
+    double scale = 1 / r;
+    double inverse = scale;
     for (int k = 1; k < l; ++k)
         scale *= inverse;
     return h * scale;

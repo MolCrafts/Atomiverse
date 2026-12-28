@@ -38,6 +38,7 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients)
             trace += bare(i, i);
         EXPECT_NEAR(mo.bare_core_trace, trace, 1e-12);
         for (int p = 0; p < 4; ++p)
+        {
             for (int q = 0; q < 4; ++q)
             {
                 double expected = bare(p, q);
@@ -45,12 +46,15 @@ TEST(CasscfIntegrals, TransformMatchesFullRotationWithRectangularCoefficients)
                     expected += 2 * full(p, q, i, i) - full(p, i, q, i);
                 EXPECT_NEAR(mo.inactive(p, q), expected, 1e-12);
                 for (int u = 0; u < 2; ++u)
+                {
                     for (int v = 0; v < 2; ++v)
                     {
                         EXPECT_NEAR(mo.coulomb(p, q, u, v), full(p, q, core + u, core + v), 1e-12);
                         EXPECT_NEAR(mo.exchange(p, q, u, v), full(p, core + u, q, core + v), 1e-12);
                     }
+                }
             }
+        }
     }
 }
 
@@ -60,11 +64,13 @@ TEST(CasscfIntegrals, ConstructorExpandsCachedPairsInBothOrders)
     ints.n_basis = 3;
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
         {
             ints.ERI(i, 1 - i, j, 1 - j) = 0.75;
             ints.ERI(i, 1 - i, 2, 2) = ints.ERI(2, 2, i, 1 - i) = 0.25;
         }
+    }
     internal::ExactJK cache;
     cache.prepare(ints.view());
     internal::CasscfIntegrals dense(ints.ERI, 3, 2);
@@ -184,8 +190,10 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction)
     CiSolution active;
     active.alphas = active.betas = {1, 2};
     active.c = {0.8, 0.2, 0.2, -std::sqrt(0.28)};
-    xt::xtensor<double, 2> one, full_one;
-    xt::xtensor<double, 4> two, full_two;
+    xt::xtensor<double, 2> one;
+    xt::xtensor<double, 2> full_one;
+    xt::xtensor<double, 4> two;
+    xt::xtensor<double, 4> full_two;
     make_rdm12(active, 2, one, two);
     for (int core : {0, 2})
     {
@@ -208,7 +216,8 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction)
             auto F = xt::xtensor<double, 2>::from_shape({m, m});
             F.fill(1.0);
             constexpr auto width = internal::casscf_row_width(2);
-            std::vector<double> integrals(m * width), density(2 * width);
+            std::vector<double> integrals(m * width);
+            std::vector<double> density(2 * width);
             internal::CasscfIntegrals mo(g, n, 2);
             mo.transform(h, xt::eye<double>(n), core);
             internal::casscf_fock(mo, one, two, core, integrals, density, F);
@@ -216,6 +225,7 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction)
             internal::casscf_fock(mo, one, two, core, integrals, density, complete, true);
             auto space = [core](int p) { return (p >= core) + (p >= core + 2); };
             for (int p = 0; p < n; ++p)
+            {
                 for (int q = 0; q < n; ++q)
                 {
                     double expected = 0;
@@ -223,14 +233,17 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction)
                     {
                         expected += h(p, r) * full_one(r, q);
                         for (int s = 0; s < n; ++s)
+                        {
                             for (int t = 0; t < n; ++t)
                                 expected += g(p, r, s, t) * full_two(r, q, s, t);
+                        }
                     }
                     EXPECT_NEAR(complete(p, q), expected, 1e-12);
                     if (p != q && space(p) == space(q))
                         continue;
                     EXPECT_NEAR(F(p, q), expected, 1e-12) << p << ", " << q;
                 }
+            }
         }
     }
 }
@@ -246,14 +259,21 @@ TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative)
     xt::xtensor<double, 2> h = xt::eye<double>(4);
     auto g = xt::xtensor<double, 4>::from_shape({4, 4, 4, 4});
     for (int p = 0; p < 4; ++p)
+    {
         for (int q = 0; q < 4; ++q)
+        {
             for (int r = 0; r < 4; ++r)
+            {
                 for (int t = 0; t < 4; ++t)
                     g(p, q, r, t) = std::cos((p + 1) * (q + 1) + (r + 1) * (t + 1));
+            }
+        }
+    }
     auto F = xt::xtensor<double, 2>::from_shape({4, 4});
     auto curvature = xt::xtensor<double, 2>::from_shape({1, 3});
     constexpr auto width = internal::casscf_row_width(3);
-    std::vector<double> integrals(4 * width), density(3 * width);
+    std::vector<double> integrals(4 * width);
+    std::vector<double> density(3 * width);
     internal::CasscfIntegrals mo(g, 4, 3);
     mo.transform(h, xt::eye<double>(4), 1);
     internal::casscf_fock(mo, one, two, 1, integrals, density, F);
@@ -281,10 +301,16 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals)
     ints.ERI = xt::zeros<double>({3, 3, 3, 3});
     // Symmetric pair products, distinct under non-Coulomb permutations.
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             for (int k = 0; k < 3; ++k)
+            {
                 for (int l = 0; l < 3; ++l)
                     ints.ERI(i, j, k, l) = (1 + i + j) * (1 + k + l) * 0.01;
+            }
+        }
+    }
     RealMatrix c = {{0.8, 0, -0.6}, {0, 1, 0}, {0.6, 0, 0.8}};
     SlaterDeterminant det(c, {-2, -1, 1}, {1, 1, 0}, 2);
     CasscfCycle cycle(ints.view(), det, 0, 1, 2, CasscfCycle::Nevpt2Reference{{}, 1e-12});
@@ -300,19 +326,31 @@ TEST(CasscfCycle, CasciRetainsAllGradientIntegrals)
     EXPECT_NEAR(cycle.h_mo(0, 0), 1, 1e-14);
     std::vector<double> packed;
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
+        {
             for (int r = 0; r < 3; ++r)
+            {
                 for (int s = 0; s <= r; ++s)
                     packed.push_back(ints.ERI(a, b, r, s));
+            }
+        }
+    }
     CasscfCycle compact(ints.view(), det, 0, 1, 2, CasscfCycle::Nevpt2Reference{packed, 1e-12});
     compact.casci();
     EXPECT_LT(xt::amax(xt::abs(cycle.ijkp - compact.ijkp))(), 1e-14);
     auto full = ao2mo_full(ints.ERI, c, 3);
     for (int p = 0; p < 3; ++p)
+    {
         for (int q = 0; q < 2; ++q)
+        {
             for (int r = 0; r < 2; ++r)
+            {
                 for (int s = 0; s < 2; ++s)
                     EXPECT_NEAR(cycle.ijkp(r, s, q, p), full(p, q, r, s), 1e-14);
+            }
+        }
+    }
 }
 
 // Two noninteracting electrons in orbital 0, coupled only to orbital 2.
@@ -479,8 +517,10 @@ TEST(CasscfCycle, RotateLowersEnergyInPlace)
     // With zero ERIs the closed-shell energy is exactly 2 c0^T H c0.
     double energy = 0.;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             energy += 2 * cycle.C(i, 0) * input.ints.Hcore(i, j) * cycle.C(j, 0);
+    }
     EXPECT_LT(energy, -4.);
 }
 } // namespace

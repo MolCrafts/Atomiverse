@@ -11,7 +11,8 @@ TEST(TsAtom, ScaledUsesDifferentVolumePowers)
 }
 TEST(TsAtom, CombineCommutesWithVolumeScaling)
 {
-    TsAtom a{4.5, 6.5, 3.1}, b{5.4, 15.6, 3.19};
+    TsAtom a{4.5, 6.5, 3.1};
+    TsAtom b{5.4, 15.6, 3.19};
     EXPECT_NEAR(a.scaled(.4).combine(b.scaled(.7)), .28 * a.combine(b), 1e-14);
 }
 TEST(TsPair, EvaluateMatchesDistanceAndVolumeDerivatives)
@@ -20,7 +21,10 @@ TEST(TsPair, EvaluateMatchesDistanceAndVolumeDerivatives)
     auto term = [&](double r, double a, double b) {
         return pair.evaluate(r, a, b, 3.1 * std::cbrt(a), 3.19 * std::cbrt(b));
     };
-    double r = 4.6, a = .7, b = .3, h = 1e-5;
+    double r = 4.6;
+    double a = .7;
+    double b = .3;
+    double h = 1e-5;
     auto t = term(r, a, b);
     EXPECT_LT(t.energy, 0);
     EXPECT_NEAR(t.dr, (term(r + h, a, b).energy - term(r - h, a, b).energy) / (2 * h), 1e-11);

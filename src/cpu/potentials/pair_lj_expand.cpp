@@ -46,8 +46,10 @@ PairLJExpand::PairLJExpand(double epsilon, double sigma, double delta, double cu
 {
     if (!(epsilon > 0 && sigma > 0 && cutoff > 0 && cutoff_ > 0) || !std::isfinite(epsilon) ||
         !std::isfinite(lj_.sigma_sq) || !std::isfinite(cutoff) || !std::isfinite(lj_.cutoff_sq))
+    {
         throw std::invalid_argument("PairLJExpand requires finite positive epsilon, sigma, cutoff and "
                                     "cutoff + delta");
+    }
     if (energy_shift)
     {
         // The tail correction uses the physical radius.

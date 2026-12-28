@@ -46,8 +46,10 @@ void BandEdges::scan(const std::vector<std::vector<double>>& eigenvalues, int n_
 double BandEdges::gap() const
 {
     if (valence.k < 0 || conduction.k < 0)
+    {
         throw std::invalid_argument("BandEdges: a gap needs occupied and empty states. Raise n_bands "
                                     "above the number of occupied bands");
+    }
     return conduction.energy - valence.energy;
 }
 
@@ -98,8 +100,10 @@ double integrate_dos_to(const std::vector<double>& energy, const std::vector<dou
     for (std::size_t i = 0; i < energy.size(); ++i)
     {
         if (!std::isfinite(energy[i]) || (i && energy[i] <= energy[i - 1]))
+        {
             throw std::invalid_argument("integrate_dos_to: expected finite, "
                                         "strictly increasing energies");
+        }
         if (!std::isfinite(dos[i]))
             throw std::invalid_argument("integrate_dos_to: expected finite DOS");
     }
@@ -133,6 +137,7 @@ std::vector<std::array<double, 3>> fcc_band_path(int n_seg)
     }};
     std::vector<std::array<double, 3>> path{corners[0]};
     for (std::size_t s = 0; s + 1 < corners.size(); ++s)
+    {
         for (int i = 1; i < n_seg; ++i)
         {
             const double t = static_cast<double>(i) / (n_seg - 1);
@@ -140,6 +145,7 @@ std::vector<std::array<double, 3>> fcc_band_path(int n_seg)
             for (int d = 0; d < 3; ++d)
                 point[d] = corners[s][d] + t * (corners[s + 1][d] - corners[s][d]);
         }
+    }
     return path;
 }
 

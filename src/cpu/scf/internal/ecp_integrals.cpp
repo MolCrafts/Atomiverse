@@ -55,7 +55,8 @@ struct GaussLegendre
             double pp = 0.0;
             for (int it = 0; it < 100; ++it)
             {
-                double p0 = 1.0, p1 = 0.0;
+                double p0 = 1.0;
+                double p1 = 0.0;
                 for (int j = 0; j < n; ++j)
                 {
                     const double p2 = p1;
@@ -196,8 +197,10 @@ std::vector<Mono> product_monos(const std::vector<Mono>& a, const std::vector<Mo
     std::vector<Mono> out;
     out.reserve(a.size() * b.size());
     for (const auto& ma : a)
+    {
         for (const auto& mb : b)
             out.push_back(Mono{ma.i + mb.i, ma.j + mb.j, ma.k + mb.k, ma.c * mb.c});
+    }
     return out;
 }
 
@@ -237,8 +240,10 @@ EcpIntegrals::EcpIntegrals(const std::vector<native::Shell>& shells, std::vector
     for (const auto& c : centers_)
     {
         if (c.ecp == nullptr || c.ecp->channels.empty())
+        {
             throw std::invalid_argument("EcpIntegrals: every EcpCenter must carry a non-empty "
                                         "AtomEcp (all-electron atoms are not ECP centers)");
+        }
         const auto& ch = c.ecp->channels;
         for (std::size_t k = 0; k + 1 < ch.size(); ++k)
             lmax_proj = std::max(lmax_proj, ch[k].l);
@@ -272,7 +277,8 @@ const std::vector<double>& EcpIntegrals::omega2(int l, int lam, int i, int j, in
     auto it = omega2_.find(key);
     if (it != omega2_.end())
         return it->second;
-    const int nm = 2 * l + 1, nmu = 2 * lam + 1;
+    const int nm = 2 * l + 1;
+    const int nmu = 2 * lam + 1;
     std::vector<double> vals(static_cast<std::size_t>(nm * nmu), 0.0);
     for (int m = 0; m < nm; ++m)
     {
@@ -280,9 +286,13 @@ const std::vector<double>& EcpIntegrals::omega2(int l, int lam, int i, int j, in
         {
             double s = 0.0;
             for (const auto& ta : harm_[static_cast<std::size_t>(l)][static_cast<std::size_t>(m)])
+            {
                 for (const auto& tb : harm_[static_cast<std::size_t>(lam)][static_cast<std::size_t>(mu)])
+                {
                     s += ta.coeff * tb.coeff *
                          sphere_monomial_integral(ta.lx + tb.lx + i, ta.ly + tb.ly + j, ta.lz + tb.lz + k);
+                }
+            }
             vals[static_cast<std::size_t>(m * nmu + mu)] = s;
         }
     }
@@ -311,7 +321,8 @@ struct EcpIntegrals::BlockRadials
 double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b, const EcpCenter& center,
                                  BlockRadials& radial)
 {
-    double Ap[3], Bp[3];
+    double Ap[3];
+    double Bp[3];
     for (int d = 0; d < 3; ++d)
     {
         Ap[d] = a.center[d] - center.pos[d];
@@ -319,13 +330,18 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
     }
     const double aA = std::sqrt(Ap[0] * Ap[0] + Ap[1] * Ap[1] + Ap[2] * Ap[2]);
     const double aB = std::sqrt(Bp[0] * Bp[0] + Bp[1] * Bp[1] + Bp[2] * Bp[2]);
-    double Ah[3] = {0.0, 0.0, 1.0}, Bh[3] = {0.0, 0.0, 1.0};
+    double Ah[3] = {0.0, 0.0, 1.0};
+    double Bh[3] = {0.0, 0.0, 1.0};
     if (aA > 1e-14)
+    {
         for (int d = 0; d < 3; ++d)
             Ah[d] = Ap[d] / aA;
+    }
     if (aB > 1e-14)
+    {
         for (int d = 0; d < 3; ++d)
             Bh[d] = Bp[d] / aB;
+    }
 
     if (radial.poly_a.empty())
     {
@@ -402,8 +418,10 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                     {
                         double s = 0.0;
                         for (int mu = 0; mu < nmu; ++mu)
+                        {
                             s += Yh[static_cast<std::size_t>(lam)][static_cast<std::size_t>(mu)] *
                                  O2[static_cast<std::size_t>(m * nmu + mu)];
+                        }
                         F[static_cast<std::size_t>((m * (lam_max + 1) + lam) * (l_ao + 1) + N)] += mo.c * s;
                     }
                 }
@@ -436,8 +454,10 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                         const int N0 = std::max(0, NN - b.l);
                         const int N1 = std::min(a.l, NN);
                         for (int N = N0; N <= N1; ++N)
+                        {
                             g += FA[static_cast<std::size_t>((m * (lamA_max + 1) + lamA) * (a.l + 1) + N)] *
                                  FB[static_cast<std::size_t>((m * (lamB_max + 1) + lamB) * (b.l + 1) + (NN - N))];
+                        }
                     }
                     if (std::abs(g) > 1e-16)
                         trips.push_back(Trip{lamA, lamB, NN, g});
@@ -458,7 +478,9 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
             std::vector<std::array<int, 3>> moments;
             auto allowed = [l](int lam, int n) { return n >= std::abs(l - lam) && (l + lam + n) % 2 == 0; };
             for (int la = 0; la <= lamA_max; ++la)
+            {
                 for (int lb = 0; lb <= lamB_max; ++lb)
+                {
                     for (int n = 0; n < n_degree; ++n)
                     {
                         for (int na = std::max(0, n - b.l); na <= std::min(a.l, n); ++na)
@@ -471,20 +493,27 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                             }
                         }
                     }
+                }
+            }
 
             std::vector<double> acc(moments.size());
-            double MA[16], MB[16], rpow[16];
+            double MA[16];
+            double MB[16];
+            double rpow[16];
             for (int p = 0; p < a.n_prim; ++p)
             {
                 for (int q = 0; q < b.n_prim; ++q)
                 {
-                    const double alpha = a.alpha[p], ca = a.coeff[p];
-                    const double beta = b.alpha[q], cb = b.coeff[q];
-                    const double kA = 2.0 * alpha * aA, kB = 2.0 * beta * aB;
+                    const double alpha = a.alpha[p];
+                    const double ca = a.coeff[p];
+                    const double beta = b.alpha[q];
+                    const double cb = b.coeff[q];
+                    const double kA = 2.0 * alpha * aA;
+                    const double kB = 2.0 * beta * aB;
                     const double base = -alpha * aA * aA - beta * aB * aB;
                     for (const auto& term : terms)
                     {
-                        std::fill(acc.begin(), acc.end(), 0.0);
+                        std::ranges::fill(acc, 0.0);
                         const bool active = radial_quadrature(base, kA + kB, alpha + beta + term.alpha,
                                                               [&](double r, double w, double envelope) {
                                                                   const double pref = w * envelope;
@@ -522,13 +551,16 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
     const bool build_local = radial.local.empty();
     if (build_local)
         radial.local.resize(a.n_prim * b.n_prim);
-    double M1[16], rpow1[16];
+    double M1[16];
+    double rpow1[16];
     for (int p = 0; p < a.n_prim; ++p)
     {
         for (int q = 0; q < b.n_prim; ++q)
         {
-            const double alpha = a.alpha[p], ca = a.coeff[p];
-            const double beta = b.alpha[q], cb = b.coeff[q];
+            const double alpha = a.alpha[p];
+            const double ca = a.coeff[p];
+            const double beta = b.alpha[q];
+            const double cb = b.coeff[q];
             auto& entry = radial.local[p * b.n_prim + q];
             auto& RadL = entry.r;
             auto& Yk = entry.y;
@@ -540,8 +572,10 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                 const double kn = std::sqrt(kvec[0] * kvec[0] + kvec[1] * kvec[1] + kvec[2] * kvec[2]);
                 double khat[3] = {0.0, 0.0, 1.0};
                 if (kn > 1e-14)
+                {
                     for (int d = 0; d < 3; ++d)
                         khat[d] = kvec[d] / kn;
+                }
                 const double base = -alpha * aA * aA - beta * aB * aB;
 
                 for (const auto& term : local)
@@ -562,9 +596,13 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
                                                       });
                 }
                 if (entry.active)
+                {
                     for (int lam = 0; lam <= NABmax; ++lam)
+                    {
                         for (int mu = 0; mu < 2 * lam + 1; ++mu)
                             Yk[lam][mu] = eval_harm(harm_[lam][mu], khat);
+                    }
+                }
             }
             if (!entry.active)
                 continue;
@@ -632,7 +670,9 @@ xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id)
             };
             std::vector<std::vector<Lane>> lanes(n_cart_of(raised.l));
             for (int c = 0; c < n_cart_of(raised.l); ++c)
+            {
                 for (int ia = 0; ia < A.n_cart; ++ia)
+                {
                     for (int d = 0; d < 3; ++d)
                     {
                         bool match = true;
@@ -641,6 +681,8 @@ xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id)
                         if (match)
                             lanes[c].push_back({ia, d, shift == 1 ? 1.0 : static_cast<double>(powers[ia][d])});
                     }
+                }
+            }
             for (const auto& B : blocks)
             {
                 BlockRadials radial;
@@ -668,11 +710,15 @@ xt::xtensor<double, 4> EcpIntegrals::nuclear_derivative(int natm, const std::vec
     if (atom_of.size() != shells_.size())
         throw std::invalid_argument("EcpIntegrals: AO ownership size mismatch");
     for (int a : atom_of)
+    {
         if (a < 0 || a >= natm)
             throw std::invalid_argument("EcpIntegrals: missing AO atom ownership");
+    }
     for (const auto& c : centers_)
+    {
         if (c.atom < 0 || c.atom >= natm)
             throw std::invalid_argument("EcpIntegrals: missing ECP atom ownership");
+    }
     xt::xtensor<double, 4> du = xt::zeros<double>({natm, 3, n, n});
     // Minus the bra derivative on owned bra rows, plus the derivative of the
     // operator for the ECP atom, then add the ket transpose. This includes
@@ -682,13 +728,17 @@ xt::xtensor<double, 4> EcpIntegrals::nuclear_derivative(int natm, const std::vec
         const auto ip = bra_derivative(c);
         const int owner = centers_[c].atom;
         for (int d = 0; d < 3; ++d)
+        {
             for (int i = 0; i < n; ++i)
+            {
                 for (int j = 0; j < n; ++j)
                 {
                     du(atom_of[i], d, i, j) -= ip(d, i, j);
                     du(atom_of[j], d, i, j) -= ip(d, j, i);
                     du(owner, d, i, j) += ip(d, i, j) + ip(d, j, i);
                 }
+            }
+        }
     }
     return du;
 }
@@ -724,8 +774,10 @@ xt::xtensor<double, 2> EcpIntegrals::matrix()
         }
     }
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < i; ++j)
             U(j, i) = U(i, j);
+    }
     return U;
 }
 

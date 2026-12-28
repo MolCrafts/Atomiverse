@@ -28,7 +28,8 @@ void hremd_exchange_round(ReplicaSet& band, double beta, bool even, HRemd::Energ
         ++attempts;
         auto& fi = band.frame(i);
         auto& fj = band.frame(i + 1);
-        const double li = band.parameter(i), lj = band.parameter(i + 1);
+        const double li = band.parameter(i);
+        const double lj = band.parameter(i + 1);
         const double Ui_xi = energy(fi, li, user);
         const double Uj_xj = energy(fj, lj, user);
         const double Ui_xj = energy(fj, li, user);

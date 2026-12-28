@@ -25,7 +25,9 @@ ATV_PERF_CASE(s, {"multiscale.qmmm-mechanical",
     const int start = (side - 4) / 2;
     for (int i = 0; i < n; ++i)
     {
-        int x = i % side, y = i / side % side, z = i / side / side;
+        int x = i % side;
+        int y = i / side % side;
+        int z = i / side / side;
         frame.span(kAtom_x)[i] = 3.1 * x;
         frame.span(kAtom_y)[i] = 3.1 * y;
         frame.span(kAtom_z)[i] = 3.1 * z;

@@ -76,11 +76,16 @@ TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder)
     const auto sc = expand_supercell(unit, 2, 3, 4);
     ASSERT_EQ(sc.nlocal(), 48);
     for (int d = 0; d < 3; ++d)
+    {
         for (int k = 0; k < 3; ++k)
             EXPECT_DOUBLE_EQ(sc.box.cell()(k, d), h(k, d) * (d + 2));
+    }
     for (int a = 0; a < 2; ++a)
+    {
         for (int b = 0; b < 3; ++b)
+        {
             for (int c = 0; c < 4; ++c)
+            {
                 for (int i = 0; i < 2; ++i)
                 {
                     const int row = ((a * 3 + b) * 4 + c) * 2 + i;
@@ -92,6 +97,9 @@ TEST(Supercell, ExpandSupercellAssignsConsecutiveTagsInImageAndBasisOrder)
                     EXPECT_EQ(sc.span(kAtom_y)[row], 5 * b - 0.5 * c + i);
                     EXPECT_EQ(sc.span(kAtom_z)[row], 6 * c + 2 * i);
                 }
+            }
+        }
+    }
     EXPECT_EQ(unit.span(kAtom_tag)[0], 37);
     EXPECT_EQ(unit.span(kAtom_tag)[1], 7);
 }

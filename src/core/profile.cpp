@@ -136,8 +136,10 @@ std::string_view metric_name(Metric metric) noexcept
 ProfileLevel parse_profile_level(std::string_view name)
 {
     for (std::size_t i = 0; i < kLevelNames.size(); ++i)
+    {
         if (kLevelNames[i] == name)
             return static_cast<ProfileLevel>(i);
+    }
     throw std::invalid_argument("unknown profile level '" + std::string(name) +
                                 "'; use one of: off, components, scopes, trace");
 }
@@ -156,7 +158,7 @@ std::string ProfileKey::path() const
 ProfileSite::ProfileSite(const char* literal)
 {
     auto& reg = scopes();
-    std::lock_guard<std::mutex> lock(reg.mutex);
+    std::scoped_lock lock(reg.mutex);
     for (std::size_t i = 0; i < reg.count; ++i)
     {
         if (std::strcmp(reg.names[i], literal) == 0)
@@ -166,8 +168,10 @@ ProfileSite::ProfileSite(const char* literal)
         }
     }
     if (reg.count == kMaxScopes)
+    {
         throw std::length_error("ProfileSite: more than " + std::to_string(kMaxScopes) +
                                 " distinct profile scope literals");
+    }
     reg.names[reg.count] = literal;
     id_ = static_cast<std::uint16_t>(reg.count++);
 }
@@ -175,7 +179,7 @@ ProfileSite::ProfileSite(const char* literal)
 std::string_view ProfileSite::name(std::uint16_t id) noexcept
 {
     auto& reg = scopes();
-    std::lock_guard<std::mutex> lock(reg.mutex);
+    std::scoped_lock lock(reg.mutex);
     return id < reg.count ? std::string_view(reg.names[id]) : std::string_view();
 }
 
@@ -195,8 +199,10 @@ void Profile::set_level(ProfileLevel level)
 SiteId Profile::register_site(ProfileKey key, const void* instance)
 {
     if (!key.scope.empty())
+    {
         throw std::invalid_argument("Profile::register_site: '" + key.path() +
                                     "' carries a scope; scopes are recorded with ATV_PROFILE_SCOPE");
+    }
     // Sites of other instances under the same key carry "#<ordinal>"; the
     // first instance keeps the bare name.
     std::uint16_t instances = 0;
@@ -501,15 +507,23 @@ std::string Profile::json() const
     out += '{';
     append_field(out, "nlocal");
     if (nlocal_ < 0)
+    {
         out += "null";
+    }
     else
+    {
         append_integer(out, nlocal_);
+    }
     out += ',';
     append_field(out, "nghost");
     if (nghost_ < 0)
+    {
         out += "null";
+    }
     else
+    {
         append_integer(out, nghost_);
+    }
     out += "},";
     append_field(out, "trace");
     out += '[';

@@ -5,13 +5,16 @@ using namespace ATV::cpu::semiempirical::internal;
 
 TEST(DampedGamma, ConstructorMatchesDirectedAndMixedDerivatives)
 {
-    constexpr double r = 2.3, h = 1e-4;
+    constexpr double r = 2.3;
+    constexpr double h = 1e-4;
     for (bool damp : {false, true})
     {
         for (double a : {0.4195, 0.4954})
         {
             const double b = 0.4954;
-            const DampedGamma g(r, a, b, damp), plus(r + h, a, b, damp), minus(r - h, a, b, damp);
+            const DampedGamma g(r, a, b, damp);
+            const DampedGamma plus(r + h, a, b, damp);
+            const DampedGamma minus(r - h, a, b, damp);
             EXPECT_NEAR(g.radial, (plus.value - minus.value) / (2 * h), 1e-8);
             EXPECT_NEAR(g.ur, (plus.u - minus.u) / (2 * h), 1e-8);
             if (a != b)
@@ -26,9 +29,13 @@ TEST(DampedGamma, ConstructorMatchesDirectedAndMixedDerivatives)
                             1e-7);
             }
             if (damp)
+            {
                 EXPECT_GT(g.value, dftb_gamma::gamma_au(r, a, b));
+            }
             else
+            {
                 EXPECT_DOUBLE_EQ(g.value, dftb_gamma::gamma_au(r, a, b));
+            }
         }
     }
 }

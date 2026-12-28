@@ -59,7 +59,7 @@ void write_ties(const cpu::Frame& mesh, nb::object& frame)
 
 } // namespace
 
-void bind_continuum(nb::module_& m)
+static void bind_continuum(nb::module_& m)
 {
     nb::class_<cpu::ContinuumTie, cpu::Component>(
         m, "ContinuumTie",
@@ -88,6 +88,7 @@ void bind_continuum(nb::module_& m)
             if (nb::cast<bool>(frame.attr("__contains__")("ties")))
                 throw std::invalid_argument("add_ties: the frame already has ties");
             std::vector<ATV::Vec3> at;
+            at.reserve(points.size());
             for (const auto& [x, y, z] : points)
                 at.emplace_back(x, y, z);
             cpu::add_ties(mesh, element, atoms, at);

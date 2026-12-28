@@ -61,7 +61,10 @@ void quartet_grad(const native::Shell& A, const int aa[3], const native::Shell& 
                     {
                         for (int dy = 0; dy < 3; ++dy)
                         {
-                            int ap[3], am[3], bp[3], bm[3];
+                            int ap[3];
+                            int am[3];
+                            int bp[3];
+                            int bm[3];
                             for (int t = 0; t < 3; ++t)
                             {
                                 ap[t] = aa[t];
@@ -98,10 +101,15 @@ void quartet_grad(const native::Shell& A, const int aa[3], const native::Shell& 
 void sandwich4(std::vector<double>& T, int n, const RealMatrix& c2s)
 {
     auto idx = [n](int a, int b, int c, int d) { return at4(n, a, b, c, d); };
-    std::vector<double> A(T.size()), B(T.size()), Cbuf(T.size());
+    std::vector<double> A(T.size());
+    std::vector<double> B(T.size());
+    std::vector<double> Cbuf(T.size());
     for (int a = 0; a < n; ++a)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     double s = 0.0;
@@ -109,9 +117,15 @@ void sandwich4(std::vector<double>& T, int n, const RealMatrix& c2s)
                         s += c2s(i, a) * T[static_cast<std::size_t>(idx(i, j, k, l))];
                     A[static_cast<std::size_t>(idx(a, j, k, l))] = s;
                 }
+            }
+        }
+    }
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < n; ++b)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     double s = 0.0;
@@ -119,9 +133,15 @@ void sandwich4(std::vector<double>& T, int n, const RealMatrix& c2s)
                         s += c2s(j, b) * A[static_cast<std::size_t>(idx(a, j, k, l))];
                     B[static_cast<std::size_t>(idx(a, b, k, l))] = s;
                 }
+            }
+        }
+    }
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < n; ++b)
+        {
             for (int c = 0; c < n; ++c)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     double s = 0.0;
@@ -129,9 +149,15 @@ void sandwich4(std::vector<double>& T, int n, const RealMatrix& c2s)
                         s += c2s(k, c) * B[static_cast<std::size_t>(idx(a, b, k, l))];
                     Cbuf[static_cast<std::size_t>(idx(a, b, c, l))] = s;
                 }
+            }
+        }
+    }
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < n; ++b)
+        {
             for (int c = 0; c < n; ++c)
+            {
                 for (int d = 0; d < n; ++d)
                 {
                     double s = 0.0;
@@ -139,6 +165,9 @@ void sandwich4(std::vector<double>& T, int n, const RealMatrix& c2s)
                         s += c2s(l, d) * Cbuf[static_cast<std::size_t>(idx(a, b, c, l))];
                     T[static_cast<std::size_t>(idx(a, b, c, d))] = s;
                 }
+            }
+        }
+    }
 }
 
 CMat spinor_real(const RealMatrix& M, const CMat& ca, const CMat& cb)
@@ -148,6 +177,7 @@ CMat spinor_real(const RealMatrix& M, const CMat& ca, const CMat& cb)
     auto half = [&](const CMat& U) {
         CMat MU = zeros(nao, n2);
         for (int a = 0; a < nao; ++a)
+        {
             for (int q = 0; q < n2; ++q)
             {
                 Cplx s{0.0, 0.0};
@@ -155,8 +185,10 @@ CMat spinor_real(const RealMatrix& M, const CMat& ca, const CMat& cb)
                     s += M(a, b) * U(b, q);
                 MU(a, q) = s;
             }
+        }
         CMat R = zeros(n2, n2);
         for (int p = 0; p < n2; ++p)
+        {
             for (int q = 0; q < n2; ++q)
             {
                 Cplx s{0.0, 0.0};
@@ -164,13 +196,16 @@ CMat spinor_real(const RealMatrix& M, const CMat& ca, const CMat& cb)
                     s += std::conj(U(a, p)) * MU(a, q);
                 R(p, q) = s;
             }
+        }
         return R;
     };
     CMat R = half(ca);
     CMat Rb = half(cb);
     for (int p = 0; p < n2; ++p)
+    {
         for (int q = 0; q < n2; ++q)
             R(p, q) += Rb(p, q);
+    }
     hermitize(R);
     return R;
 }
@@ -206,18 +241,20 @@ CMat spinor_so(const CMat& W, const CMat& ca, const CMat& cb)
 
 void fill_l1(Cplx ua[3][6], Cplx ub[3][6])
 {
-    const double s3 = 1.0 / std::sqrt(3.0);
+    const double s3 = std::numbers::inv_sqrt3;
     const double s6 = 1.0 / std::sqrt(6.0);
-    const double s2 = 1.0 / std::sqrt(2.0);
+    const double s2 = 1.0 / std::numbers::sqrt2;
     const double s23 = std::sqrt(2.0 / 3.0);
     const Cplx I{0.0, 1.0};
     const Cplx z{0.0, 0.0};
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 6; ++j)
         {
             ua[i][j] = z;
             ub[i][j] = z;
         }
+    }
     ua[0][0] = -s3;
     ua[0][3] = s6;
     ua[0][5] = -s2;
@@ -246,14 +283,17 @@ void place_spinor(CMat& ca, CMat& cb, int row, int col, int l)
         cb(row, col + 1) = Cplx{0.0, 0.0};
         return;
     }
-    Cplx ua[3][6], ub[3][6];
+    Cplx ua[3][6];
+    Cplx ub[3][6];
     fill_l1(ua, ub);
     for (int i = 0; i < 3; ++i)
+    {
         for (int k = 0; k < 6; ++k)
         {
             ca(row + i, col + k) = ua[i][k];
             cb(row + i, col + k) = ub[i][k];
         }
+    }
 }
 
 std::vector<double> occupy(const std::vector<double>& eps, int n_elec, double c)
@@ -265,20 +305,26 @@ std::vector<double> occupy(const std::vector<double>& eps, int n_elec, double c)
     if (eps[static_cast<std::size_t>(n2)] > cut)
     {
         if (n2 + n_elec > n4)
+        {
             throw std::runtime_error("DHF::calc_energy: electron count does "
                                      "not fit in the positive-energy "
                                      "spinors");
+        }
         for (int i = 0; i < n_elec; ++i)
             occ[static_cast<std::size_t>(n2 + i)] = 1.0;
         return occ;
     }
     std::vector<int> pos;
     for (int i = 0; i < n4; ++i)
+    {
         if (eps[static_cast<std::size_t>(i)] > cut)
             pos.push_back(i);
+    }
     if (static_cast<int>(pos.size()) <= n_elec)
+    {
         throw std::runtime_error("DHF::calc_energy: variational collapse left too few "
                                  "positive-energy states");
+    }
     const double lumo = eps[static_cast<std::size_t>(pos[static_cast<std::size_t>(n_elec)])];
     for (int i = 0; i < n4; ++i)
     {
@@ -316,37 +362,63 @@ std::vector<Cplx> eri_llll(const xt::xtensor<double, 4>& eri, const CMat& ca, co
     std::vector<Cplx> G(static_cast<std::size_t>(nao * nao * n2 * n2));
     auto gat = [&](int a, int b, int p, int q) { return ((a * nao + b) * n2 + p) * n2 + q; };
     for (int a = 0; a < nao; ++a)
+    {
         for (int b = 0; b < nao; ++b)
+        {
             for (int p = 0; p < n2; ++p)
+            {
                 for (int q = 0; q < n2; ++q)
+                {
                     G[static_cast<std::size_t>(gat(a, b, p, q))] =
                         std::conj(ca(a, p)) * ca(b, q) + std::conj(cb(a, p)) * cb(b, q);
+                }
+            }
+        }
+    }
     std::vector<Cplx> tmp(static_cast<std::size_t>(n2 * n2 * nao * nao));
     auto tat = [&](int p, int q, int c, int d) { return ((p * n2 + q) * nao + c) * nao + d; };
     for (int p = 0; p < n2; ++p)
+    {
         for (int q = 0; q < n2; ++q)
+        {
             for (int c = 0; c < nao; ++c)
+            {
                 for (int d = 0; d < nao; ++d)
                 {
                     Cplx s{0.0, 0.0};
                     for (int a = 0; a < nao; ++a)
+                    {
                         for (int b = 0; b < nao; ++b)
                             s += G[static_cast<std::size_t>(gat(a, b, p, q))] * eri(a, b, c, d);
+                    }
                     tmp[static_cast<std::size_t>(tat(p, q, c, d))] = s;
                 }
+            }
+        }
+    }
     std::vector<Cplx> out(static_cast<std::size_t>(n2 * n2 * n2 * n2));
     for (int p = 0; p < n2; ++p)
+    {
         for (int q = 0; q < n2; ++q)
+        {
             for (int r = 0; r < n2; ++r)
+            {
                 for (int s = 0; s < n2; ++s)
                 {
                     Cplx acc{0.0, 0.0};
                     for (int c = 0; c < nao; ++c)
+                    {
                         for (int d = 0; d < nao; ++d)
+                        {
                             acc += tmp[static_cast<std::size_t>(tat(p, q, c, d))] *
                                    G[static_cast<std::size_t>(gat(c, d, r, s))];
+                        }
+                    }
                     out[static_cast<std::size_t>(at4(n2, p, q, r, s))] = acc;
                 }
+            }
+        }
+    }
     return out;
 }
 
@@ -357,16 +429,27 @@ std::vector<Cplx> eri_ssll(const std::vector<double> comp[9], int nao, const CMa
     std::vector<Cplx> Gc(static_cast<std::size_t>(nao * nao * n2 * n2));
     auto gat = [&](int a, int b, int p, int q) { return ((a * nao + b) * n2 + p) * n2 + q; };
     for (int a = 0; a < nao; ++a)
+    {
         for (int b = 0; b < nao; ++b)
+        {
             for (int p = 0; p < n2; ++p)
+            {
                 for (int q = 0; q < n2; ++q)
+                {
                     Gc[static_cast<std::size_t>(gat(a, b, p, q))] =
                         std::conj(ca(a, p)) * ca(b, q) + std::conj(cb(a, p)) * cb(b, q);
+                }
+            }
+        }
+    }
     std::vector<Cplx> B(static_cast<std::size_t>(n2 * n2 * nao * nao));
     auto bat = [&](int p, int q, int c, int d) { return ((p * n2 + q) * nao + c) * nao + d; };
     for (int p = 0; p < n2; ++p)
+    {
         for (int q = 0; q < n2; ++q)
+        {
             for (int c = 0; c < nao; ++c)
+            {
                 for (int d = 0; d < nao; ++d)
                 {
                     Cplx acc{0.0, 0.0};
@@ -390,19 +473,32 @@ std::vector<Cplx> eri_ssll(const std::vector<double> comp[9], int nao, const CMa
                     }
                     B[static_cast<std::size_t>(bat(p, q, c, d))] = acc;
                 }
+            }
+        }
+    }
     std::vector<Cplx> out(static_cast<std::size_t>(n2 * n2 * n2 * n2));
     for (int p = 0; p < n2; ++p)
+    {
         for (int q = 0; q < n2; ++q)
+        {
             for (int r = 0; r < n2; ++r)
+            {
                 for (int s = 0; s < n2; ++s)
                 {
                     Cplx acc{0.0, 0.0};
                     for (int c = 0; c < nao; ++c)
+                    {
                         for (int d = 0; d < nao; ++d)
+                        {
                             acc += B[static_cast<std::size_t>(bat(p, q, c, d))] *
                                    Gc[static_cast<std::size_t>(gat(c, d, r, s))];
+                        }
+                    }
                     out[static_cast<std::size_t>(at4(n2, p, q, r, s))] = acc;
                 }
+            }
+        }
+    }
     return out;
 }
 
@@ -412,17 +508,26 @@ CMat veff(const std::vector<Cplx>& ll, const std::vector<Cplx>& ss, const CMat& 
     CMat J = zeros(n4, n4);
     CMat K = zeros(n4, n4);
     for (int i = 0; i < n2; ++i)
+    {
         for (int j = 0; j < n2; ++j)
+        {
             for (int k = 0; k < n2; ++k)
+            {
                 for (int l = 0; l < n2; ++l)
                 {
                     const Cplx g = ll[static_cast<std::size_t>(at4(n2, i, j, k, l))];
                     J(i, j) += g * P(l, k);
                     K(i, l) += g * P(j, k);
                 }
+            }
+        }
+    }
     for (int i = 0; i < n2; ++i)
+    {
         for (int j = 0; j < n2; ++j)
+        {
             for (int k = 0; k < n2; ++k)
+            {
                 for (int l = 0; l < n2; ++l)
                 {
                     const Cplx g = ss[static_cast<std::size_t>(at4(n2, i, j, k, l))] * scale;
@@ -430,15 +535,22 @@ CMat veff(const std::vector<Cplx>& ll, const std::vector<Cplx>& ss, const CMat& 
                     J(k, l) += g * P(n2 + j, n2 + i);
                     K(n2 + i, l) += g * P(n2 + j, k);
                 }
+            }
+        }
+    }
     for (int i = 0; i < n2; ++i)
+    {
         for (int l = 0; l < n2; ++l)
             K(l, n2 + i) = std::conj(K(n2 + i, l));
+    }
     hermitize(J);
     hermitize(K);
     CMat V = zeros(n4, n4);
     for (int i = 0; i < n4; ++i)
+    {
         for (int j = 0; j < n4; ++j)
             V(i, j) = J(i, j) - K(i, j);
+    }
     hermitize(V);
     return V;
 }
@@ -451,14 +563,18 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
     for (const native::Shell& sh : pack.shells)
     {
         if (sh.l > 1)
+        {
             throw std::runtime_error("DHF::calc_energy: angular momentum l=" + std::to_string(sh.l) +
                                      " is not implemented (missing kernel dhf_ao_lgt1)");
+        }
     }
     const int nao = pack.n_basis;
     const int ncart = static_cast<int>(pack.shells.size());
     if (pack.spherical() && nao != ncart)
+    {
         throw std::runtime_error("DHF::calc_energy: spherical AO count differs from Cartesian "
                                  "(missing kernel dhf_ao_lgt1)");
+    }
     if (nao != ncart)
         throw std::runtime_error("DHF::calc_energy: shell count does not match the AO basis");
 
@@ -518,8 +634,8 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
         shell_ang(pack.shells[static_cast<std::size_t>(i)], &aang[static_cast<std::size_t>(i * 3)]);
     const int n4ao = nao * nao * nao * nao;
     std::vector<double> comp[9];
-    for (int c9 = 0; c9 < 9; ++c9)
-        comp[c9].assign(static_cast<std::size_t>(n4ao), 0.0);
+    for (auto& c9 : comp)
+        c9.assign(static_cast<std::size_t>(n4ao), 0.0);
     for (int i = 0; i < nao; ++i)
     {
         for (int j = 0; j < nao; ++j)
@@ -543,10 +659,12 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
     if (pack.spherical())
     {
         if (static_cast<int>(pack.c2s.shape(0)) != nao || static_cast<int>(pack.c2s.shape(1)) != nao)
+        {
             throw std::runtime_error("DHF::calc_energy: CartToSph is not square "
                                      "(missing kernel dhf_ao_lgt1)");
-        for (int c9 = 0; c9 < 9; ++c9)
-            sandwich4(comp[c9], nao, pack.c2s);
+        }
+        for (auto& c9 : comp)
+            sandwich4(c9, nao, pack.c2s);
     }
 
     const std::vector<Cplx> ell = eri_llll(pack.ERI, ca, cb);
@@ -580,8 +698,10 @@ void DhfCycle::fock()
     F = zeros(static_cast<int>(H.shape(0)), static_cast<int>(H.shape(0)));
     const int n4 = static_cast<int>(H.shape(0));
     for (int i = 0; i < n4; ++i)
+    {
         for (int j = 0; j < n4; ++j)
             F(i, j) = H(i, j) + V(i, j);
+    }
     hermitize(F);
 }
 

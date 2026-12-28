@@ -17,7 +17,8 @@ struct CompensatedSum
     ATV_ARC_HD void operator+=(double value) { *this = *this + CompensatedSum{value, 0}; }
     ATV_ARC_HD CompensatedSum operator+(CompensatedSum other) const
     {
-        double s = high + other.high, b = s - high;
+        double s = high + other.high;
+        double b = s - high;
         double error = ((high - (s - b)) + (other.high - b)) + (low + other.low);
         double h = s + error;
         return {h, error - (h - s)};

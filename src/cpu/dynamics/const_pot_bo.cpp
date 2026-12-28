@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -32,7 +33,7 @@ double gaussian_green(double r, double eta_i, double eta_j)
     if (!std::isfinite(r))
         throw std::runtime_error("ConstPotBO: nonfinite separation");
     if (r == 0.0)
-        return GaussianChargeKernel::self_greens(std::sqrt(2.0) * GaussianChargeKernel::eta_eff(eta_i, eta_j));
+        return GaussianChargeKernel::self_greens(std::numbers::sqrt2 * GaussianChargeKernel::eta_eff(eta_i, eta_j));
     return GaussianChargeKernel::greens(r, eta_i, eta_j);
 }
 
@@ -51,8 +52,10 @@ void cholesky_factor(int n, std::vector<double>& A)
             {
                 const double scale = A[static_cast<std::size_t>(i) * n + i];
                 if (!std::isfinite(s) || s <= n * std::numeric_limits<double>::epsilon() * scale)
+                {
                     throw std::runtime_error("ConstPotBO: singular or "
                                              "nonfinite SPD system (Cholesky)");
+                }
                 A[static_cast<std::size_t>(i) * n + j] = std::sqrt(s);
             }
             else
@@ -175,20 +178,28 @@ void ConstPotBO::build(const BuildContext& ctx)
     potential_units_ = ctx.runtime.units.electric_potential;
     field_units_ = ctx.runtime.units.electric_field;
     if (groups_.empty())
+    {
         throw std::runtime_error("ConstPotBO: add at least one electrode via add_electrode(type, "
                                  "Psi) or add_electrode_charge(type, Q)");
+    }
     if (!(eta > 0.0) || !std::isfinite(eta))
         throw std::invalid_argument("ConstPotBO: eta must be > 0 [1/Å]");
     if (l_tf < 0.0)
         throw std::invalid_argument("ConstPotBO: l_tf must be >= 0 [Å]");
     if (l_tf > 0.0 && (site_density > 0.0) == !site_volume.empty())
+    {
         throw std::invalid_argument("ConstPotBO: exactly one of site_density [1/Å³] or per-site "
                                     "site_volume [Å³] must be set when l_tf > 0");
+    }
     collect_electrodes_(ctx.frame);
-    if (alpha_)
+    if (alpha_ != 0.0)
+    {
         prepare_slab_(ctx.frame);
+    }
     else
+    {
         build_matrix_(ctx.frame);
+    }
     matrix_ready_ = true;
     total_Q_.assign(groups_.size(), 0.0);
     aspc_.prepare_(static_cast<int>(elec_atoms_.size()));
@@ -200,7 +211,7 @@ void ConstPotBO::build(const BuildContext& ctx)
 void ConstPotBO::launch(const LaunchContext& ctx)
 {
     sites_.refresh(ctx, elec_atoms_, "ConstPotBO");
-    if (alpha_)
+    if (alpha_ != 0.0)
     {
         launch_slab_(ctx);
         return;
@@ -234,7 +245,7 @@ void ConstPotBO::destroy(const DestroyContext& /*ctx*/)
     responses_.clear();
     schur_.clear();
     schur_.shrink_to_fit();
-    if (!alpha_)
+    if (alpha_ == 0.0)
     {
         A_.clear();
         A_.shrink_to_fit();
@@ -263,7 +274,7 @@ double ConstPotBO::delta_psi() const
 
 double ConstPotBO::neutrality_residual() const
 {
-    double s = alpha_ ? -neutrality_target_ : 0.0;
+    double s = (alpha_ != 0.0) ? -neutrality_target_ : 0.0;
     for (double q : Q_)
         s += q;
     return std::abs(s);
@@ -324,7 +335,7 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
     const double Ly = box.length(1);
     const int R = xy_image_range < 0 ? 0 : xy_image_range;
 
-    std::fill(A_.begin(), A_.end(), 0.0);
+    std::ranges::fill(A_, 0.0);
     for (int a = 0; a < m; ++a)
     {
         const int ia = elec_atoms_[static_cast<std::size_t>(a)];
@@ -384,19 +395,23 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
     // volumes supply per-site v_i.
     if (l_tf > 0.0)
     {
-        constexpr double kPi = 3.14159265358979323846;
+        constexpr double kPi = std::numbers::pi;
         const double pref = 4.0 * kPi * qqrd2e_ * l_tf * l_tf;
         if (!site_volume.empty())
         {
             if (site_volume.size() != static_cast<std::size_t>(frame.nlocal()))
+            {
                 throw std::invalid_argument("ConstPotBO: site_volume size must equal the frame's "
                                             "nlocal (per-site volumes are indexed by frame row)");
+            }
             for (int a = 0; a < m; ++a)
             {
                 const double v = site_volume[static_cast<std::size_t>(elec_atoms_[static_cast<std::size_t>(a)])];
                 if (!(v > 0.0))
+                {
                     throw std::invalid_argument("ConstPotBO: site_volume must be > 0 [Å³] on every "
                                                 "electrode row");
+                }
                 A_[static_cast<std::size_t>(a) * m + a] += pref / v;
             }
         }
@@ -419,7 +434,7 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
     // Cache U = A^-1 D and the factor of S = D^T U for this geometry.
     const int n = constrained_.empty() ? static_cast<int>(electroneutrality) : static_cast<int>(constrained_.size());
     if (constrained_.empty())
-        std::fill(column_.begin(), column_.end(), electroneutrality ? 0 : -1);
+        std::ranges::fill(column_, electroneutrality ? 0 : -1);
     schur_.assign(static_cast<std::size_t>(n) * n, 0.0);
     multipliers_.resize(n);
     for (int e = 0; e < n; ++e)
@@ -430,7 +445,7 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
             indicator[i] = column_[i] == e ? 1.0 : 0.0;
         if (use_cg)
         {
-            std::fill(u.begin(), u.end(), 0.0);
+            std::ranges::fill(u, 0.0);
             cg_solve_(A_, m, indicator, u);
         }
         else
@@ -438,8 +453,10 @@ void ConstPotBO::build_matrix_(const cpu::Frame& frame)
             cholesky_solve(m, A_work_, u);
         }
         for (int i = 0; i < m; ++i)
+        {
             if (column_[i] >= 0)
                 schur_[static_cast<std::size_t>(column_[i]) * n + e] += u[i];
+        }
     }
     cholesky_factor(n, schur_);
 }
@@ -482,7 +499,7 @@ void ConstPotBO::build_rhs_(const cpu::Frame& frame)
     const double ey = field_units_(Ey);
     const double ez = field_units_(Ez);
 
-    std::fill(b_.begin(), b_.end(), 0.0);
+    std::ranges::fill(b_, 0.0);
     for (int a = 0; a < m; ++a)
     {
         const int ia = elec_atoms_[static_cast<std::size_t>(a)];
@@ -494,7 +511,7 @@ void ConstPotBO::build_rhs_(const cpu::Frame& frame)
         {
             if (is_elec_[static_cast<std::size_t>(j)])
                 continue;
-            const double qj = static_cast<double>(q[j]);
+            const auto qj = static_cast<double>(q[j]);
             if (qj == 0.0)
                 continue;
             for (int nx = -R; nx <= R; ++nx)
@@ -585,9 +602,13 @@ void ConstPotBO::solve_(bool use_history)
     {
         auto& guess = cg_guess_;
         if (use_history && predictor_order > 0 && aspc_.predict(guess) && static_cast<int>(guess.size()) == m)
+        {
             last_used_predictor_ = true;
+        }
         else
+        {
             guess.assign(m, 0.0);
+        }
         last_iters_ = cg_solve_(A_, m, Q_, guess);
         Q_.swap(guess);
     }
@@ -605,8 +626,10 @@ void ConstPotBO::solve_(bool use_history)
     for (int e = 0; e < n; ++e)
         multipliers_[e] = constrained_.empty() ? neutrality_target_ : groups_[constrained_[e]].q_target;
     for (int i = 0; i < m; ++i)
+    {
         if (column_[i] >= 0)
             multipliers_[column_[i]] -= Q_[i];
+    }
     cholesky_solve(n, schur_, multipliers_);
     for (int e = 0; e < n; ++e)
     {
@@ -662,7 +685,8 @@ double ConstPotBO::matrix_condition() const
     if (m <= 0 || A_.empty())
         return 0.0;
     // Diagonal scale ratio, independent of the Cholesky workspace.
-    double amin = A_[0], amax = A_[0];
+    double amin = A_[0];
+    double amax = A_[0];
     for (int i = 0; i < m; ++i)
     {
         const double aii = A_[static_cast<std::size_t>(i) * m + i];

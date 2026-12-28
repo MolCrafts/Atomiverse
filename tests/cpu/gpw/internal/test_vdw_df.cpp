@@ -66,7 +66,8 @@ TEST(VdwDf, NonlocalVdwOnGridPotentialIsEnergyDirectionalDerivative)
         grid.n[d] = 6;
         grid.L[d] = 6.0;
     }
-    std::vector<double> rho(grid.npts()), direction(grid.npts());
+    std::vector<double> rho(grid.npts());
+    std::vector<double> direction(grid.npts());
     constexpr double h = 1e-6;
     for (long g = 0; g < grid.npts(); ++g)
     {
@@ -75,7 +76,8 @@ TEST(VdwDf, NonlocalVdwOnGridPotentialIsEnergyDirectionalDerivative)
         rho[g] = 0.07 + 0.005 * std::cos(2 * M_PI * r[0] / 6.0) + 0.003 * std::sin(2 * M_PI * r[1] / 6.0);
         direction[g] = 0.1 + 0.3 * std::cos(2 * M_PI * r[0] / 6.0) + 0.2 * std::sin(2 * M_PI * r[2] / 6.0);
     }
-    auto plus = rho, minus = rho;
+    auto plus = rho;
+    auto minus = rho;
     for (std::size_t g = 0; g < rho.size(); ++g)
     {
         plus[g] += h * direction[g];

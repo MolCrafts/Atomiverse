@@ -64,7 +64,9 @@ struct LJCoulLongKernel
 
     md::PairTerm operator()(const Row& ri, const md::PairSite& p, const md::PairChunk& c) const
     {
-        const int j = p.j, entry = p.entry, k = p.k;
+        const int j = p.j;
+        const int entry = p.entry;
+        const int k = p.k;
         const double r2 = p.r2;
         double fpair = 0.0;
         double epair = 0.0;
@@ -89,7 +91,8 @@ struct LJCoulLongKernel
                     epair += sw.energy_offset;
                     if (r2 > switch_inner * switch_inner)
                     {
-                        const double r = std::sqrt(r2), x = r - switch_inner;
+                        const double r = std::sqrt(r2);
+                        const double x = r - switch_inner;
                         fpair += x * x * (sw.quadratic_force + x * sw.cubic_force) / r;
                         epair -= x * x * x * (sw.quadratic_force / 3 + x * sw.cubic_force / 4);
                     }
@@ -153,11 +156,15 @@ void ScreenedLJWalk::compute(const LaunchContext& ctx, const Table& table, doubl
     {
         const int* type = f.span(kAtom_type);
         for (int i = 0; i < n_force; ++i)
+        {
             if (type[i] < 0 || type[i] >= table.n_types())
+            {
                 throw std::runtime_error("Screened LJ pair: atom type " + std::to_string(type[i]) +
                                          " is outside the coefficient table (types 0.." +
                                          std::to_string(table.n_types() - 1) +
                                          "); name it in a coefficient before build()");
+            }
+        }
         types_source_ = &pairs;
         types_version_ = pairs.version;
     }

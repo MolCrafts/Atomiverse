@@ -23,11 +23,15 @@ void CurvatureAssembly::set_terms(std::vector<CurvatureSource*> sources, std::ve
 ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx)
 {
     if (multi_rank_dd(ctx.runtime))
+    {
         throw std::runtime_error("configurational temperature: spatial decomposition is not "
                                  "supported");
+    }
     if (sources_.empty())
+    {
         throw std::runtime_error("configurational temperature: the run has no CurvatureSource "
                                  "(no interaction potential)");
+    }
     const Frame& f = ctx.frame;
     const int n = owned_count(ctx);
     const int nt = force_count(ctx);
@@ -41,8 +45,10 @@ ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx)
     // Interaction force on the owned rows: the frame force minus the drives.
     const AccReal* fcol[3] = {f.span(kAtom_fx).data(), f.span(kAtom_fy).data(), f.span(kAtom_fz).data()};
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n; ++i)
             wu_[d * nt + i] = fcol[d][i];
+    }
     for (const ExternalDrive* drive : drives_)
         drive->subtract_drive_force(ctx, n, wu_.data(), wu_.data() + nt, wu_.data() + 2 * nt);
 
@@ -50,8 +56,10 @@ ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx)
     if (ghosts)
     {
         if (ctx.runtime.md.comm == nullptr)
+        {
             throw std::runtime_error("configurational temperature: ghost rows without a "
                                      "communicator");
+        }
         ctx.runtime.md.comm->forward_comm(static_cast<ForwardPacker&>(*this));
     }
 
@@ -76,8 +84,10 @@ ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx)
     h_.assign(static_cast<std::size_t>(3) * n, 0.0);
     g_.assign(static_cast<std::size_t>(3) * n, 0.0);
     lap_.assign(wlap_.begin(), wlap_.begin() + n);
-    double force_sq = 0.0, laplacian = 0.0;
+    double force_sq = 0.0;
+    double laplacian = 0.0;
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n; ++i)
         {
             u_[d * n + i] = wu_[d * nt + i];
@@ -85,6 +95,7 @@ ConfigurationalSample CurvatureAssembly::evaluate(const LaunchContext& ctx)
             g_[d * n + i] = wg_[d * nt + i];
             force_sq += u_[d * n + i] * u_[d * n + i];
         }
+    }
     for (int i = 0; i < n; ++i)
         laplacian += lap_[i];
     last_.force_sq = force_sq;
@@ -182,7 +193,7 @@ void ConfigurationalTemperature::launch(const LaunchContext& ctx)
     sum_force_sq_ += last_.force_sq;
     sum_laplacian_ += last_.laplacian;
     ++samples_;
-    const double n = static_cast<double>(samples_);
+    const auto n = static_cast<double>(samples_);
     mean_.force_sq = sum_force_sq_ / n;
     mean_.laplacian = sum_laplacian_ / n;
     mean_.temperature = mean_.force_sq / (ctx.runtime.units.boltzmann_constant() * mean_.laplacian);

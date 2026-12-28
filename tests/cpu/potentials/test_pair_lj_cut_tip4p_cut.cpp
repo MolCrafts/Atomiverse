@@ -65,7 +65,8 @@ cpu::PairLJCutTip4pCut make_tip4p()
 cpu::Frame tip4p_dimer()
 {
     const double half = 0.5 * theta_rad();
-    const double s = std::sin(half), c = std::cos(half);
+    const double s = std::sin(half);
+    const double c = std::cos(half);
     // water1 at origin; water2 O at 2.8 Å, rotated π about z
     const double ox2 = 2.8;
     cpu::Frame f(6);
@@ -143,8 +144,11 @@ TEST(PairLJCutTip4pCut, ComputeNewsitePlacesMSiteAtQdist)
     auto p = make_tip4p();
     const double half = 0.5 * theta_rad();
     // Symmetric water: M at (0,0,qdist) when O at origin, H's at ±x, +z
-    double xM, yM, zM;
-    const double s = std::sin(half), c = std::cos(half);
+    double xM;
+    double yM;
+    double zM;
+    const double s = std::sin(half);
+    const double c = std::cos(half);
     p.compute_newsite(0, 0, 0, kROH * s, 0, kROH * c, -kROH * s, 0, kROH * c, xM, yM, zM);
     EXPECT_NEAR(xM, 0.0, 1e-12);
     EXPECT_NEAR(yM, 0.0, 1e-12);
@@ -256,7 +260,9 @@ TEST(PairLJCutTip4pCut, LaunchThroughNeighborListMatchesLammpsPin)
         EXPECT_NEAR(f.span(kAtom_fz)[i], kPinFz[atom], 1e-6) << "tag " << atom + 1;
     }
     // Newton III (total force)
-    double fx = 0, fy = 0, fz = 0;
+    double fx = 0;
+    double fy = 0;
+    double fz = 0;
     for (int i = 0; i < 6; ++i)
     {
         fx += f.span(kAtom_fx)[i];
@@ -311,7 +317,8 @@ constexpr int kNWater = 4;
 cpu::Frame water_cluster(double lambda)
 {
     const double half = 0.5 * kVirThetaHOH;
-    const double sh = std::sin(half), ch = std::cos(half);
+    const double sh = std::sin(half);
+    const double ch = std::cos(half);
     cpu::Frame f(3 * kNWater);
     for (int m = 0; m < kNWater; ++m)
     {
@@ -319,7 +326,8 @@ cpu::Frame water_cluster(double lambda)
         const double ox = 0.45 * (4.6 * std::sin(a) + 1.2 * std::cos(2.3 * a));
         const double oy = 0.45 * (4.6 * std::cos(1.7 * a) + 0.8 * std::sin(3.1 * a));
         const double oz = 0.45 * (4.6 * std::sin(2.3 * a + 0.7) + 1.1 * std::cos(a));
-        const double phi = 0.83 * m + 0.21, psi = 0.57 * m + 1.13;
+        const double phi = 0.83 * m + 0.21;
+        const double psi = 0.57 * m + 1.13;
         auto rot = [&](double vx, double vy, double vz, double& rx, double& ry, double& rz) {
             const double x1 = std::cos(phi) * vx - std::sin(phi) * vy;
             const double y1 = std::sin(phi) * vx + std::cos(phi) * vy;
@@ -327,7 +335,12 @@ cpu::Frame water_cluster(double lambda)
             ry = std::cos(psi) * y1 - std::sin(psi) * vz;
             rz = std::sin(psi) * y1 + std::cos(psi) * vz;
         };
-        double h1x, h1y, h1z, h2x, h2y, h2z;
+        double h1x;
+        double h1y;
+        double h1z;
+        double h2x;
+        double h2y;
+        double h2z;
         rot(kROH * sh, 0.0, kROH * ch, h1x, h1y, h1z);
         rot(-kROH * sh, 0.0, kROH * ch, h2x, h2y, h2z);
 
@@ -380,7 +393,9 @@ TEST(PairLJCutTip4pCut, LaunchVirialMatchesRedistributedAtomicSum)
     pot_test::run_style(tip4p, f, e, got);
 
     // Σ x ⊗ f is origin-independent only when the total force vanishes.
-    double sfx = 0, sfy = 0, sfz = 0;
+    double sfx = 0;
+    double sfy = 0;
+    double sfz = 0;
     for (int i = 0; i < 3 * kNWater; ++i)
     {
         sfx += f.span(kAtom_fx)[i];

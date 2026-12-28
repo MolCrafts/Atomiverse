@@ -79,7 +79,9 @@ TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice)
     std::vector<std::array<double, 3>> pos;
     int k = 0;
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
+        {
             for (int l = 0; l < 2; ++l)
             {
                 const double dx = 0.3 * std::sin(1.7 * ++k);
@@ -87,6 +89,8 @@ TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice)
                 const double dz = 0.3 * std::sin(3.1 * k + 0.5);
                 pos.push_back({i * a + dx, j * a + dy, l * a + dz});
             }
+        }
+    }
     auto f = frame_at(pos, 2.0 * a, 2.0 * a, 2.0 * a);
     const auto v = cpu::VoronoiVolume{}.volumes(f);
     double sum = 0.0;

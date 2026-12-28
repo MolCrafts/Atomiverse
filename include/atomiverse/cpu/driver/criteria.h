@@ -158,8 +158,10 @@ class PressureConverged : public Criterion
         : P_target_(P_target), ptol_(ptol)
     {
         if (!std::isfinite(P_target) || !std::isfinite(ptol) || !(ptol > 0.0 || ptol == units::kStyleDefault))
+        {
             throw std::invalid_argument("PressureConverged: finite target and "
                                         "positive finite ptol required");
+        }
     }
 
     /// @brief Identifier reported as the stop reason.
@@ -241,8 +243,10 @@ class StressConverged : public Criterion
         : sigma_target_(sigma_target), stol_(stol), check_{check_x, check_y, check_z}
     {
         if (!std::isfinite(sigma_target) || !std::isfinite(stol) || !(stol > 0.0 || stol == units::kStyleDefault))
+        {
             throw std::invalid_argument("StressConverged: finite target and "
                                         "positive finite stol required");
+        }
         if (!check_x && !check_y && !check_z)
             throw std::invalid_argument("StressConverged: every axis masked");
     }
@@ -272,6 +276,7 @@ class StressConverged : public Criterion
         const auto& st = s.frame.meta.get(kStress);
         double r = 0.0;
         for (std::size_t d = 0; d < 3; ++d)
+        {
             if (check_[d])
             {
                 const double residual = std::fabs(st[d] / V * s.runtime.units.pressure.scale() - sigma_target_);
@@ -279,6 +284,7 @@ class StressConverged : public Criterion
                     return Verdict::Stop;
                 r = std::max(r, residual);
             }
+        }
         const double stol = units::resolve_style_default(stol_, 1e-4 * s.runtime.units.ev_per_cubic_angstrom());
         return (r < stol) ? Verdict::Converged : Verdict::Continue;
     }

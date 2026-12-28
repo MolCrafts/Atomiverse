@@ -62,8 +62,10 @@ void HRemd::ensure_built_(cpu::Frame& frame)
     // InitVelocity samples velocities proportional to 1/sqrt(mass).
     const auto mass = frame.span(kAtom_mass);
     for (int i = 0; i < frame.nlocal(); ++i)
+    {
         if (!std::isfinite(mass[i]) || mass[i] <= 0)
             throw std::invalid_argument("HRemd: supply finite positive atoms.mass for every atom");
+    }
 
     programs_.clear();
     band_ = std::make_unique<ReplicaSet>(frame, *expansion_);
@@ -109,9 +111,11 @@ void internal::swap_configurations(Frame& fi, Frame& fj)
 {
     const int nloc = fi.nlocal();
     if (fj.nlocal() != nloc)
+    {
         throw std::runtime_error("HRemd: replicas hold different atom counts — an exchange "
                                  "swaps one configuration for another, so the two must be "
                                  "the same system");
+    }
     // Pair the atoms by TAG, not by row. Each replica runs its own MD program
     // with its own neighbour list, and the atom sort spatially reorders owned
     // rows at its own cadence in each — so two replicas that started identical
@@ -134,13 +138,16 @@ void internal::swap_configurations(Frame& fi, Frame& fj, const TagIndex& row_of_
         return std::array{f.span(kAtom_x),  f.span(kAtom_y),  f.span(kAtom_z),
                           f.span(kAtom_vx), f.span(kAtom_vy), f.span(kAtom_vz)};
     };
-    auto left = columns(fi), right = columns(fj);
+    auto left = columns(fi);
+    auto right = columns(fj);
     for (int a = 0; a < nloc; ++a)
     {
         const auto it = row_of_j.find(tag_i[a]);
         if (it == row_of_j.end())
+        {
             throw std::runtime_error("HRemd: replicas do not carry the same tags — an "
                                      "exchange is a swap between two copies of ONE system");
+        }
         const int b = it->second;
         for (std::size_t c = 0; c < left.size(); ++c)
             std::swap(left[c][a], right[c][b]);
@@ -186,9 +193,13 @@ void HRemd::run(cpu::Frame& frame, int n_exchanges)
     }
     auto ordered = internal::ordered_output(*band_, frame);
     if (ordered.empty())
+    {
         band_->collapse_into(frame, *expansion_);
+    }
     else
+    {
         expansion_->collapse(ordered, frame);
+    }
 }
 
 } // namespace ATV::cpu::path

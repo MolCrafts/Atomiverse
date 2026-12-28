@@ -38,9 +38,13 @@ SccOutcome SccDriver::solve(cpu::Runtime* host, int max_iter, double tol, Step s
     auto mix_step = std::make_unique<SccStep>(ATV::scc::Phase::mix, "scc_mix",
                                               [&criterion, accept = std::move(accept), mix = std::move(mix)] {
                                                   if (criterion.accepts())
+                                                  {
                                                       accept();
+                                                  }
                                                   else
+                                                  {
                                                       mix();
+                                                  }
                                               });
     auto check_step = std::make_unique<SccStep>(ATV::scc::Phase::check, "scc_check", Step{});
 

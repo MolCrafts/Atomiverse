@@ -89,7 +89,7 @@ void PairBorn::prepare_tail_(const Frame& frame)
     BornTail sum;
     if (!multi_)
     {
-        const double count = static_cast<double>(n);
+        const auto count = static_cast<double>(n);
         sum = born_tail(A_, inv_rho_, sigma_, C_, D_, rc, count, count);
     }
     else
@@ -103,6 +103,7 @@ void PairBorn::prepare_tail_(const Frame& frame)
                 count[static_cast<std::size_t>(t)] += 1.0;
         }
         for (int ti = 0; ti < n_types_; ++ti)
+        {
             for (int tj = 0; tj < n_types_; ++tj)
             {
                 const Entry& e = entry_for_(ti, tj);
@@ -113,6 +114,7 @@ void PairBorn::prepare_tail_(const Frame& frame)
                 sum.energy += t.energy;
                 sum.virial += t.virial;
             }
+        }
     }
     etail_pref_ = sum.energy;
     ptail_pref_ = sum.virial;
@@ -290,8 +292,10 @@ void PairBorn::compute(const LaunchContext& ctx)
         f.meta.get(kEnergy) += etail_pref_ / vol;
         f.meta.get(kEnergyPair) += etail_pref_ / vol;
         if (ctx.stress_requested)
+        {
             for (int d = 0; d < 3; ++d)
                 f.meta.get(kStress)[d] += ptail_pref_ / vol;
+        }
     }
 }
 

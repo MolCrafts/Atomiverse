@@ -28,12 +28,16 @@ HueckelGuess::HueckelGuess(const std::vector<native::Shell>& shells, const RealM
         }
     }
     if (static_cast<int>(shells.size()) != n_cart_total)
+    {
         throw std::invalid_argument("HueckelGuess: shell list is not grouped into contiguous "
                                     "Cartesian shell blocks");
+    }
     const bool spherical = (n_work == n_sph_total && n_work != n_cart_total);
     if (n_work != n_cart_total && n_work != n_sph_total)
+    {
         throw std::invalid_argument("HueckelGuess: S dimension matches neither the Cartesian nor "
                                     "the spherical AO count of the shell list");
+    }
 
     std::vector<double> diag;
     diag.reserve(static_cast<std::size_t>(n_work));

@@ -14,9 +14,13 @@ void dftb0_water(Session& s)
     DFTB0 method;
     auto evaluate = [&](DFTB0& active) {
         if (forces)
+        {
             active.calc_forces(frame);
+        }
         else
+        {
             active.calc_energy(frame);
+        }
     };
     auto call = [&] {
         if (cold)

@@ -23,8 +23,10 @@ struct LJForceSwitch
     static double checked_inner(double inner)
     {
         if (!std::isfinite(inner) || inner < 0)
+        {
             throw std::invalid_argument("PairLJCutCoulLong: force-switch "
                                         "radius must be finite and >= 0");
+        }
         return inner;
     }
 
@@ -46,10 +48,13 @@ struct LJForceSwitch
     {
         if (row.epsilon == 0 || row.cut_lj <= 0)
             return;
-        const double rc = row.cut_lj, w = rc - r1;
+        const double rc = row.cut_lj;
+        const double w = rc - r1;
         if (!(w > 0))
+        {
             throw std::invalid_argument("PairLJCutCoulLong: force-switch radius must lie "
                                         "below every active LJ cutoff");
+        }
         for (const int p : {12, 6})
         {
             const double c = p == 12 ? row.lj3 : -row.lj4;

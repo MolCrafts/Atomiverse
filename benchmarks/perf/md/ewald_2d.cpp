@@ -18,8 +18,12 @@ using namespace atv_perf;
 template <class Solver, class Neighbor, class Driver>
 void planes(Session& s, Driver& eval)
 {
-    constexpr int side = 8, layer = side * side, n = 2 * layer;
-    constexpr double alpha = .8, cutoff = 7.5, accuracy = 1e-16;
+    constexpr int side = 8;
+    constexpr int layer = side * side;
+    constexpr int n = 2 * layer;
+    constexpr double alpha = .8;
+    constexpr double cutoff = 7.5;
+    constexpr double accuracy = 1e-16;
     cpu::Frame frame(n);
     frame.box = cpu::Box::orthorhombic(16, 16, 20);
     for (int i = 0; i < n; ++i)

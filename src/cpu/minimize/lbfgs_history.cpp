@@ -20,12 +20,14 @@ LbfgsHistory::LbfgsHistory(int memory, int max_dim, Reducer sum)
     if (max_dim < 1)
         throw std::invalid_argument("LbfgsHistory: max_dim must be >= 1");
     if (!sum_)
+    {
         throw std::invalid_argument("LbfgsHistory: no Reducer — pass the identity for a "
                                     "serial/complete vector, "
                                     "or an all-reduce under domain decomposition. It is not defaulted "
                                     "because a "
                                     "silently-serial reduction gives every rank a different search "
                                     "direction.");
+    }
 
     s_history_.assign(memory_, std::vector<double>(max_dim_, 0.0));
     y_history_.assign(memory_, std::vector<double>(max_dim_, 0.0));
@@ -98,9 +100,13 @@ void LbfgsHistory::push(const double* x, const double* g, int dim)
         rho_history_[idx] = 1.0 / ys;
         yy_history_[idx] = yy;
         if (n_stored_ < memory_)
+        {
             ++n_stored_;
+        }
         else
+        {
             oldest_ = (oldest_ + 1) % memory_;
+        }
     }
 }
 

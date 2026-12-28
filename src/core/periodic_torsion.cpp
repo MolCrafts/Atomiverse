@@ -36,11 +36,15 @@ TorsionTable::TorsionTable(const std::vector<std::vector<TorsionTerm>>& terms, c
         for (const TorsionTerm& term : terms[t])
         {
             if (!std::isfinite(term.K) || !std::isfinite(term.delta))
+            {
                 throw std::invalid_argument(std::string(style) + ": non-finite K or phase at type " +
                                             std::to_string(t));
+            }
             if (term.n < 0 || term.n > kMaxTorsionMultiplicity)
+            {
                 throw std::invalid_argument(std::string(style) + ": multiplicity " + std::to_string(term.n) +
                                             " at type " + std::to_string(t) + " is outside [0, 6]");
+            }
             K.push_back(term.K);
             n.push_back(term.n);
             cos_delta.push_back(std::cos(term.delta));
@@ -76,9 +80,11 @@ std::vector<std::vector<TorsionTerm>> cvff_torsion_terms(const std::vector<doubl
     for (std::size_t t = 0; t < K.size(); ++t)
     {
         if (d[t] != 1 && d[t] != -1)
+        {
             throw std::invalid_argument("ImproperCvff: d must be +1 or -1 "
                                         "(type " +
                                         std::to_string(t) + ")");
+        }
         terms[t].push_back(TorsionTerm{K[t], n[t], d[t] == 1 ? 0.0 : M_PI});
     }
     return terms;

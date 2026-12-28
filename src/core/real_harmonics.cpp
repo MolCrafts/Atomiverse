@@ -12,6 +12,7 @@
 #include <cmath>
 #include <complex>
 #include <map>
+#include <numbers>
 
 namespace ATV
 {
@@ -19,7 +20,7 @@ namespace ATV
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 double factorial(int n)
 {
@@ -73,7 +74,8 @@ std::map<Key, std::complex<double>> complex_solid(int l, int mabs)
     for (int j = 0; j <= mabs; ++j)
     {
         const std::complex<double> base = std::complex<double>(binom(mabs, j), 0.0) * i_pow(j);
-        const int bx = mabs - j, by = j;
+        const int bx = mabs - j;
+        const int by = j;
         for (int k = 0; k <= sigma; ++k)
         {
             const int zpow = l - mabs - 2 * k;
@@ -138,8 +140,10 @@ std::vector<RealHarmonic> real_spherical_harmonics_normalized(int l)
         // ||X/r^l||^2_{L2(S^2)} = sum_{t,t'} c_t c_t' int (mono_t mono_t')/r^{2l} dOmega.
         double n2 = 0.0;
         for (const auto& a : harm)
+        {
             for (const auto& b : harm)
                 n2 += a.coeff * b.coeff * sphere_monomial_integral(a.lx + b.lx, a.ly + b.ly, a.lz + b.lz);
+        }
         const double inv = 1.0 / std::sqrt(n2);
         for (auto& t : harm)
             t.coeff *= inv;

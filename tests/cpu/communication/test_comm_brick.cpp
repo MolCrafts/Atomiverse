@@ -32,7 +32,9 @@ cpu::Frame make_8_atom_cube()
     cpu::Frame frame(8);
     int idx = 0;
     for (int ix = 0; ix < 2; ++ix)
+    {
         for (int iy = 0; iy < 2; ++iy)
+        {
             for (int iz = 0; iz < 2; ++iz)
             {
                 frame.span(kAtom_x)[idx] = (static_cast<double>(ix) + 0.5) * 10.0;
@@ -41,6 +43,8 @@ cpu::Frame make_8_atom_cube()
                 frame.span(kAtom_mass)[idx] = 1.0;
                 ++idx;
             }
+        }
+    }
     frame.box = cpu::Box::cubic(20.0);
     return frame;
 }

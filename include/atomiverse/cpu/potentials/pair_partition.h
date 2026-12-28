@@ -137,7 +137,7 @@ class PairRowPartition
         if (t >= team)
             return inum;
         const std::int64_t target = total() * t / team;
-        const auto it = std::lower_bound(prefix_.begin(), prefix_.end(), target);
+        const auto it = std::ranges::lower_bound(prefix_, target);
         return static_cast<int>(it - prefix_.begin());
     }
 

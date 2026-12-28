@@ -52,7 +52,9 @@ inline std::vector<ATV::cpu::gpw::GridBasisFunction> lattice_basis()
 {
     std::vector<ATV::cpu::gpw::GridBasisFunction> basis;
     for (int i = 0; i < 4; ++i)
+    {
         for (int j = 0; j < 4; ++j)
+        {
             for (int k = 0; k < 4; ++k)
             {
                 ATV::cpu::gpw::GridPrimitive p;
@@ -64,6 +66,8 @@ inline std::vector<ATV::cpu::gpw::GridBasisFunction> lattice_basis()
                 p.center[2] = 1.25 + 2.5 * k;
                 basis.push_back(ATV::cpu::gpw::GridBasisFunction{p});
             }
+        }
+    }
     return basis;
 }
 
@@ -83,8 +87,10 @@ inline std::vector<double> pseudo_density(int nb)
 {
     std::vector<double> P(static_cast<std::size_t>(nb) * nb);
     for (int u = 0; u < nb; ++u)
+    {
         for (int v = 0; v < nb; ++v)
             P[static_cast<std::size_t>(u) * nb + v] = std::sin(0.7 * u + 1.3 * v) / (1.0 + 0.1 * (u + v));
+    }
     return P;
 }
 
@@ -94,8 +100,10 @@ inline std::vector<double> pseudo_field(const ATV::cpu::gpw::UniformGrid& g)
     const long ng = g.npts();
     std::vector<double> v(static_cast<std::size_t>(ng));
     for (long i = 0; i < ng; ++i)
+    {
         v[static_cast<std::size_t>(i)] =
             0.05 * std::sin(0.013 * static_cast<double>(i)) + 0.02 * std::cos(0.0031 * static_cast<double>(i));
+    }
     return v;
 }
 

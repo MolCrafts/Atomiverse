@@ -37,7 +37,9 @@ static inline void contract_j_n(int n, int m, const double* p, double* j, int a,
     double* jba = j + at(b, a);
     double* jcd = j + at(c, d);
     double* jdc = j + at(d, c);
-    const bool cd_off = c != d, ab_off = a != b, mirror = a != c || b != d;
+    const bool cd_off = c != d;
+    const bool ab_off = a != b;
+    const bool mirror = a != c || b != d;
     for (int t = 0; t < m; ++t)
     {
         const double x = v * (pcd[t] + (cd_off ? pdc[t] : 0));

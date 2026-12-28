@@ -58,7 +58,8 @@ TEST(PairMieCut, DeclareGhostsRequiresTypeOnlyForTable)
 
 TEST(PairMieCut, LaunchNormalizesFractionalWellAndShiftsOnlyEnergy)
 {
-    constexpr double n = 13.5, m = 5.25;
+    constexpr double n = 13.5;
+    constexpr double m = 5.25;
     for (bool shift : {false, true})
     {
         cpu::Frame f(2);
@@ -87,7 +88,7 @@ TEST(PairMieCut, LaunchPreservesWellForAdjacentExponents)
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         // As n approaches m, U(r) tends to -m e log(r) / r^m.
-        const double offset = -6 * std::exp(1.) * std::log(3.) / 729;
+        const double offset = -6 * std::numbers::e * std::log(3.) / 729;
         EXPECT_NEAR(energy, -1 - (shift ? offset : 0), 1e-13);
         EXPECT_NEAR(f.span(kAtom_fx)[0], 0, 1e-12);
     }
@@ -239,7 +240,7 @@ TEST(PairMieCut, LaunchResolvesTinyPowers)
         pt::Voigt stress;
         pt::run_style(pair, f, energy, stress);
         // For n = 2m the normalization is exactly four.
-        const double z = -m * std::log(2.);
+        const double z = -m * std::numbers::ln2;
         EXPECT_NEAR(energy, 4 * std::exp(z) * std::expm1(z) / m, 1e-13);
         EXPECT_NEAR(f.span(kAtom_fx)[0], -2 * (2 * std::exp(2 * z) - std::exp(z)), 1e-13);
     }
@@ -267,7 +268,7 @@ TEST(PairMieCut, LaunchRejectsOnlyInteractingCoincidentSites)
                 PairMieCut pair({{{0, 0}, {1, 1, 12, 6}}, {{1, 1}, {1, 1, 12, 6}}, {{0, 1}, {depth, 1, n, m}}}, 5,
                                 "geometric", false, {0, 0, weight});
                 pair.build({ctx, f});
-                if (depth && weight)
+                if ((depth != 0.0) && (weight != 0.0))
                 {
                     EXPECT_THROW(pair.launch({ctx, f, 0, 0}), std::runtime_error);
                 }
@@ -366,7 +367,8 @@ TEST(PairMieCut, LaunchRejectsUnresolvedFrameType)
 
 TEST(PairMieCut, LaunchMatchesScalarPowersForCloseExponents)
 {
-    constexpr double n = 6.01, m = 6;
+    constexpr double n = 6.01;
+    constexpr double m = 6;
     const double scale = n / (n - m) * std::pow(n / m, m / (n - m));
     auto f = pt::cluster(1);
     PairMieCut pair(1, 1, n, m, pt::kVirialCutoff);

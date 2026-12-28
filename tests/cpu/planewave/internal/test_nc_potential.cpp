@@ -51,7 +51,8 @@ TEST(NcPotentialData, ConstructorSamplesUpfLocalPotentialOnItsOwnMesh)
                       "data/pw/Si_lda_nc.upf";
     cpu::pw::UpfPseudopotential potential(path.string());
     const auto view = potential.projectors();
-    std::vector<AccReal> v(view.radius.size()), dv(v.size());
+    std::vector<AccReal> v(view.radius.size());
+    std::vector<AccReal> dv(v.size());
     potential.local_r(view.radius, v, dv);
     // Snapshot is in physical Ha units and owns its data independently.
     const NcPotentialData snapshot(potential);
@@ -127,7 +128,7 @@ TEST(NcPotentialData, IntegrateRadialIsFourthOrderOnLogMesh)
         upf.r.resize(n);
         upf.rab.resize(n);
         std::vector<AccReal> values(n);
-        const double dt = std::log(2.0) / (n - 1);
+        const double dt = std::numbers::ln2 / (n - 1);
         for (int i = 0; i < n; ++i)
         {
             const double r = std::exp(i * dt);
@@ -189,7 +190,8 @@ TEST(NcPotential, AssignNcSpeciesAssignsChargesByAtomicNumberInFrameOrder)
 
 TEST(NcPotential, AssignNcSpeciesUsesSelectedValenceForLiveAndCachedProviders)
 {
-    auto a = std::make_shared<SampledNc>(), b = std::make_shared<SampledNc>();
+    auto a = std::make_shared<SampledNc>();
+    auto b = std::make_shared<SampledNc>();
     b->val = 1;
     const std::vector<std::shared_ptr<const electronic::NormConservingPotential>> live{a, b};
     const std::vector<std::shared_ptr<const NcPotentialData>> cached{std::make_shared<NcPotentialData>(*a),

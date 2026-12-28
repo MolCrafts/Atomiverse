@@ -27,6 +27,7 @@ D2Species::D2Species(const Frame& frame, const ATV::pw::D2& model)
     const double scale = std::frexp(model.scale, &scale_exponent);
     pairs.resize(static_cast<std::size_t>(count) * count);
     for (int left = 0; left < count; ++left)
+    {
         for (int right = 0; right < count; ++right)
         {
             const auto& a = elements[left];
@@ -34,7 +35,8 @@ D2Species::D2Species(const Frame& frame, const ATV::pw::D2& model)
             // Keep the geometric mean normalized until scaling, even
             // when both C6 inputs are subnormal. Split off an even
             // power of two before taking the square root.
-            int ea, eb;
+            int ea;
+            int eb;
             const double fa = std::frexp(a.c6_ry_bohr6, &ea);
             const double fb = std::frexp(b.c6_ry_bohr6, &eb);
             const int sum = ea + eb;
@@ -42,10 +44,11 @@ D2Species::D2Species(const Frame& frame, const ATV::pw::D2& model)
             const double c6 =
                 std::ldexp(scale * fraction * rounded_units::rydberg_to_hartree, scale_exponent + sum / 2);
             const double radius = a.radius_bohr + b.radius_bohr;
-            if (!std::isfinite(c6) || (c6 == 0 && scale && fraction) || !std::isfinite(radius))
+            if (!std::isfinite(c6) || (c6 == 0 && (scale != 0.0) && (fraction != 0.0)) || !std::isfinite(radius))
                 throw std::invalid_argument("D2: unrepresentable pair coefficient or radius");
             pairs[left * count + right] = {c6, radius};
         }
+    }
 }
 
 DispersionTerm periodic_d2(const Frame& frame, const ATV::pw::D2& model)
@@ -58,15 +61,18 @@ DispersionTerm periodic_d2(const Frame& frame, const ATV::pw::D2& model)
     const auto& shifts = geometry.shifts;
     DispersionTerm term;
     term.forces_ha_bohr.assign(count, {0, 0, 0});
-    constexpr int row[] = {0, 1, 2, 0, 0, 1}, col[] = {0, 1, 2, 1, 2, 2};
+    constexpr int row[] = {0, 1, 2, 0, 0, 1};
+    constexpr int col[] = {0, 1, 2, 1, 2, 2};
     for (int left = 0; left < count; ++left)
+    {
         for (int right = left; right < count; ++right)
         {
             const auto& pair = tables.pairs[tables.species[left] * tables.count + tables.species[right]];
             if (pair.c6 == 0)
                 continue;
             const Vec3 offset = positions[right] - positions[left];
-            double force[3] = {0, 0, 0}, virial[6] = {0, 0, 0, 0, 0, 0};
+            double force[3] = {0, 0, 0};
+            double virial[6] = {0, 0, 0, 0, 0, 0};
             // Self pairs: the positive half of the odd, centred grid.
             for (auto image = left == right ? shifts.size() / 2 + 1 : 0; image < shifts.size(); ++image)
             {
@@ -87,14 +93,17 @@ DispersionTerm periodic_d2(const Frame& frame, const ATV::pw::D2& model)
                     virial[lane] -= radial * delta[row[lane]] * delta[col[lane]];
             }
             if (left != right)
+            {
                 for (int axis = 0; axis < 3; ++axis)
                 {
                     term.forces_ha_bohr[left][axis] += force[axis];
                     term.forces_ha_bohr[right][axis] -= force[axis];
                 }
+            }
             for (int lane = 0; lane < 6; ++lane)
                 term.virial_ha[lane] += virial[lane];
         }
+    }
     return term;
 }
 

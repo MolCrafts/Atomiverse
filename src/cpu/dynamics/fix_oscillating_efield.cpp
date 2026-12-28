@@ -18,7 +18,7 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
     const int n = owned_count(ctx);
 
     const bool advanced = ATV::md::internal::field_after_drift(ctx.stage, ctx.runtime.exec.initializing_forces);
-    const double oscillation = std::cos(omega_t(ctx.step + advanced));
+    const double oscillation = std::cos(omega_t(ctx.step + static_cast<BigInt>(advanced)));
     last_Ex_ = Ex0 * oscillation;
     last_Ey_ = Ey0 * oscillation;
     last_Ez_ = Ez0 * oscillation;
@@ -52,7 +52,7 @@ void FixOscillatingEfield::launch(const cpu::LaunchContext& ctx)
 #pragma omp parallel for reduction(+ : u) schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        const double qi = static_cast<double>(q[i]);
+        const auto qi = static_cast<double>(q[i]);
         const double fxi = qi * force_ex;
         const double fyi = qi * force_ey;
         const double fzi = qi * force_ez;

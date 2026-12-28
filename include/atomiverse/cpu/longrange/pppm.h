@@ -142,14 +142,18 @@ enum class PppmMeshArm
 inline PppmMeshArm pppm_select_mesh_arm(int planes_k0, int nprocs, int fft_ranks)
 {
     if (planes_k0 <= 0 || nprocs <= 0 || fft_ranks <= 0)
+    {
         throw std::invalid_argument("pppm_select_mesh_arm: planes_k0, nprocs and fft_ranks must all "
                                     "be > 0 (got planes_k0=" +
                                     std::to_string(planes_k0) + ", nprocs=" + std::to_string(nprocs) +
                                     ", fft_ranks=" + std::to_string(fft_ranks) + ")");
+    }
     if (fft_ranks > nprocs)
+    {
         throw std::invalid_argument("pppm_select_mesh_arm: fft_ranks=" + std::to_string(fft_ranks) +
                                     " exceeds nprocs=" + std::to_string(nprocs) +
                                     "; the FFT group is a subset of the parent communicator");
+    }
     if (nprocs <= 1)
         return PppmMeshArm::Replicated;
     if (fft_ranks == nprocs)

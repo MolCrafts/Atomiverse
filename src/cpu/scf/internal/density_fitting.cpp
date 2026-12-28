@@ -68,9 +68,13 @@ double intra_block_overlap(const native::ShellBlock& b, const int ang_i[3], cons
 {
     double s = 0.0;
     for (int p = 0; p < b.n_prim; ++p)
+    {
         for (int q = 0; q < b.n_prim; ++q)
+        {
             s += b.coeff[p] * b.coeff[q] *
                  native::overlap_prim_3d(ang_i, ang_k, b.alpha[p], b.center, b.alpha[q], b.center);
+        }
+    }
     return s;
 }
 
@@ -81,8 +85,10 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     : lindep_threshold_(lindep_threshold)
 {
     if (orbital_shells.empty() || atoms.empty())
+    {
         throw std::runtime_error("internal::DensityFitting: empty orbital shell list or atom "
                                  "list.");
+    }
 
     // ── Auxiliary shells (throws for elements without a JKFIT row) ────
     AtomList aux_atoms;
@@ -117,12 +123,14 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             fill_cart_comps(b.l, ang);
             RealMatrix S_blk = xt::zeros<double>({static_cast<std::size_t>(nc), static_cast<std::size_t>(nc)});
             for (int i = 0; i < nc; ++i)
+            {
                 for (int k = 0; k <= i; ++k)
                 {
                     const double v = intra_block_overlap(b, ang[i], ang[k]);
                     S_blk(i, k) = v;
                     S_blk(k, i) = v;
                 }
+            }
             RealMatrix C = xt::zeros<double>({static_cast<std::size_t>(nc), static_cast<std::size_t>(ns)});
             for (int j = 0; j < ns; ++j)
             {
@@ -131,8 +139,10 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                     v[static_cast<std::size_t>(i)] = m(i, j) / std::sqrt(S_blk(i, i));
                 double nrm2 = 0.0;
                 for (int i = 0; i < nc; ++i)
+                {
                     for (int k = 0; k < nc; ++k)
                         nrm2 += v[static_cast<std::size_t>(i)] * S_blk(i, k) * v[static_cast<std::size_t>(k)];
+                }
                 const double inv = 1.0 / std::sqrt(nrm2);
                 for (int i = 0; i < nc; ++i)
                     C(i, j) = v[static_cast<std::size_t>(i)] * inv;
@@ -167,11 +177,13 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             const int np = 2 * P.l + 1;
             const int nq = 2 * Q.l + 1;
             for (int a = 0; a < np; ++a)
+            {
                 for (int c = 0; c < nq; ++c)
                 {
                     V_(aux_sph_start[ip] + a, aux_sph_start[iq] + c) = sph(a, c);
                     V_(aux_sph_start[iq] + c, aux_sph_start[ip] + a) = sph(a, c);
                 }
+            }
         }
     }
 
@@ -193,12 +205,15 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
                                  e.what());
     }
     {
-        double dmin = L(0, 0), dmax = L(0, 0);
+        double dmin = L(0, 0);
+        double dmax = L(0, 0);
         for (int i = 0; i < n_aux_; ++i)
         {
             const double d = L(i, i);
             if (!std::isfinite(d) || d <= 0.0)
+            {
                 dmin = 0.0;
+            }
             else
             {
                 dmin = std::min(dmin, d);
@@ -206,10 +221,12 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             }
         }
         if (dmin * dmin < lindep_threshold_ * dmax * dmax)
+        {
             throw std::runtime_error("internal::DensityFitting: auxiliary Coulomb metric is "
                                      "near-singular (Cholesky pivot ratio " +
                                      std::to_string(dmin * dmin / (dmax * dmax)) + " below lindep_threshold " +
                                      std::to_string(lindep_threshold_) + ") — linearly dependent auxiliary functions.");
+        }
     }
     W_ = xt::linalg::solve(L, RealMatrix(xt::eye<double>(static_cast<std::size_t>(n_aux_))));
     ATV_DEBUG("[df] cholesky+whiten ms={:.1f}", elapsed_ms(t_chol));
@@ -226,8 +243,10 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
     const int n_orb_blocks = static_cast<int>(orb_blocks.size());
     pairs.reserve(static_cast<std::size_t>(n_orb_blocks) * static_cast<std::size_t>(n_orb_blocks + 1) / 2);
     for (int bi = 0; bi < n_orb_blocks; ++bi)
+    {
         for (int bj = 0; bj <= bi; ++bj)
             pairs.emplace_back(bi, bj);
+    }
 
     // Cauchy-Schwarz prescreen: |(μν|P)| ≤ Q_AB·Q_P with
     // Q_AB = √max|(AB|AB)| and Q_P = √max(P|P). Exponentially decaying
@@ -280,12 +299,15 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
         const auto& a = orb_blocks[bi];
         const auto& b = orb_blocks[bj];
         for (int ia = 0; ia < a.n_cart; ++ia)
+        {
             for (int ib = 0; ib < b.n_cart; ++ib)
             {
-                const int mu = a.ao_start + ia, nu = b.ao_start + ib;
+                const int mu = a.ao_start + ia;
+                const int nu = b.ao_start + ib;
                 const int mn = mu * n_ao_ + nu;
                 indices.emplace_back(mn, bi == bj ? mn : nu * n_ao_ + mu);
             }
+        }
     }
     RealMatrix M3 = xt::zeros<double>({indices.size(), static_cast<std::size_t>(n_aux_)});
 
@@ -355,8 +377,7 @@ DensityFitting::DensityFitting(const std::vector<native::Shell>& orbital_shells,
             span.end = std::max(span.end, nu + 1);
         }
     }
-    if (std::all_of(support_.begin(), support_.end(),
-                    [&](Support span) { return span.begin == 0 && span.end == n_ao_; }))
+    if (std::ranges::all_of(support_, [&](Support span) { return span.begin == 0 && span.end == n_ao_; }))
         support_.clear();
 
     // Restore contiguous symmetric slices for exchange and RI-MP2.
@@ -386,7 +407,8 @@ RealMatrix DensityFitting::j_fitted(const RealMatrix& P_total) const
     const int rows = n_ao_ * n_ao_;
     RealVector gamma = RealVector::from_shape({static_cast<std::size_t>(n_aux_)});
     const int inc = 1;
-    const double one = 1.0, zero = 0.0;
+    const double one = 1.0;
+    const double zero = 0.0;
     dgemv_("T", &rows, &n_aux_, &one, B_.data(), &rows, pairs.data(), &inc, &zero, gamma.data(), &inc);
     dgemv_("N", &rows, &n_aux_, &one, B_.data(), &rows, gamma.data(), &inc, &zero, pairs.data(), &inc);
     return xt::transpose(pairs);
@@ -399,8 +421,8 @@ RealMatrix DensityFitting::k_fitted(const RealMatrix& C_occ) const
 
 RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const
 {
-    const std::size_t n = static_cast<std::size_t>(n_ao_);
-    const std::size_t naux = static_cast<std::size_t>(n_aux_);
+    const auto n = static_cast<std::size_t>(n_ao_);
+    const auto naux = static_cast<std::size_t>(n_aux_);
     const std::size_t ncol = C.shape()[1];
     RealMatrix K = xt::zeros<double>({n, n});
     if (ncol == 0 || naux == 0)
@@ -417,7 +439,8 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const
     // Keep the half-transform near cache size for immediate reuse by SYRK.
     constexpr std::size_t kBufferDoubles = static_cast<std::size_t>(1) << 18;
     const std::size_t nb_block = std::min(naux, std::max<std::size_t>(1, kBufferDoubles / (n * ncol)));
-    const int in = static_cast<int>(n), ic = static_cast<int>(ncol);
+    const int in = static_cast<int>(n);
+    const int ic = static_cast<int>(ncol);
     const int n_neg = ic - n_pos;
     int workers = 1;
     workers = std::min(omp_get_max_threads(), static_cast<int>((naux + nb_block - 1) / nb_block));
@@ -445,6 +468,7 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const
             else
             {
                 for (int p = 0; p < nb; ++p)
+                {
                     for (int mu = 0; mu < in; mu += kTile)
                     {
                         const auto [first, last] = support_[mu / kTile];
@@ -459,25 +483,30 @@ RealMatrix DensityFitting::k_signed_(const RealMatrix& C, int n_pos) const
                         linalg::internal::gemm('T', 'N', width, ic, last - first, 1.0, B + row * n + first, in,
                                                C.data() + first, in, 0.0, S + row, rows);
                     }
+                }
             }
             if (n_pos > 0)
                 linalg::internal::syrk_lower('N', in, nb * n_pos, 1.0, S, in, 1.0, sum.data(), in);
             if (n_neg > 0)
+            {
                 linalg::internal::syrk_lower('N', in, nb * n_neg, -1.0, S + static_cast<std::size_t>(rows) * n_pos, in,
                                              1.0, sum.data(), in);
+            }
         }
     }
     for (const auto& sum : partial)
         K += sum;
     for (std::size_t mu = 0; mu < n; ++mu)
+    {
         for (std::size_t nu = mu + 1; nu < n; ++nu)
             K(mu, nu) = K(nu, mu);
+    }
     return K;
 }
 
 RealMatrix DensityFitting::k_fitted_from_density(const RealMatrix& P) const
 {
-    const std::size_t n = static_cast<std::size_t>(n_ao_);
+    const auto n = static_cast<std::size_t>(n_ao_);
     auto ew = xt::linalg::eigh(P);
     const auto& lam = std::get<0>(ew);
     const auto& U = std::get<1>(ew);
@@ -488,14 +517,18 @@ RealMatrix DensityFitting::k_fitted_from_density(const RealMatrix& P) const
     std::vector<std::size_t> cols;
     int n_pos = 0;
     for (std::size_t i = 0; i < n; ++i)
+    {
         if (lam(i) > eps)
         {
             cols.push_back(i);
             ++n_pos;
         }
+    }
     for (std::size_t i = 0; i < n; ++i)
+    {
         if (lam(i) < -eps)
             cols.push_back(i);
+    }
     // One pass over B: K = K[C+] − K[C−] with C± = √|λ±| v±.
     RealMatrix C = xt::zeros<double>({n, cols.size()});
     for (std::size_t c = 0; c < cols.size(); ++c)

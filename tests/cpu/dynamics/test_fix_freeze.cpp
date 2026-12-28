@@ -164,16 +164,20 @@ TEST(FixFreeze, DefaultBindingsProjectAfterThermostats)
     for (const auto expected : {make_binding(md::Phase::post_force, 1000), make_binding(md::Phase::post_integrate, 0),
                                 make_binding(md::Phase::final_integrate, 200)})
     {
-        const auto it = std::find_if(bindings.begin(), bindings.end(),
-                                     [&](auto b) { return b.kind == expected.kind && b.phase == expected.phase; });
+        const auto it = std::ranges::find_if(
+            bindings, [&](auto b) { return b.kind == expected.kind && b.phase == expected.phase; });
         ASSERT_NE(it, bindings.end());
         EXPECT_EQ(it->order, expected.order);
         for (auto b : langevin)
+        {
             if (b.phase == it->phase)
                 EXPECT_LT(b.order, it->order);
+        }
         for (auto b : nh)
+        {
             if (b.phase == it->phase)
                 EXPECT_LT(b.order, it->order);
+        }
     }
 }
 

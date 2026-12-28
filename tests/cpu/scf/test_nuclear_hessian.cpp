@@ -135,8 +135,10 @@ TEST(NuclearHessian, CentralDifferenceNuclearHessianRecoversSymmetrizedQuadratic
     ASSERT_EQ(H.hessian.shape()[0], 6u);
     ASSERT_EQ(H.hessian.shape()[1], 6u);
     for (int i = 0; i < 6; ++i)
+    {
         for (int j = 0; j < 6; ++j)
             EXPECT_NEAR(H.hessian(i, j), 0.5 * (K(i, j) + K(j, i)), 1e-8) << "mismatch at (" << i << "," << j << ")";
+    }
 }
 
 // Edge: geometry is restored to the reference r0 exactly at exit.
@@ -180,8 +182,10 @@ TEST(NuclearHessian, CentralDifferenceNuclearHessianReturnsSymmetricStiffnessFor
     EXPECT_EQ(H.n_atoms, 1);
     ASSERT_EQ(H.hessian.shape()[0], 3u);
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             EXPECT_NEAR(H.hessian(i, j), K(i, j), 1e-8);
+    }
 }
 
 } // namespace

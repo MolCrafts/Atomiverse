@@ -18,7 +18,8 @@ struct DampedGamma
         u = ur = 0;
         const double g = dftb_gamma::exp_gamma_au(r, a, b);
         const double gr = dftb_gamma::exp_gamma_prime_au(r, a, b);
-        double gu = 0, gur = 0;
+        double gu = 0;
+        double gur = 0;
         const double mean = (a + b) * 0.5;
         if (std::abs(a - b) < dftb_gamma::kMinHubDiff)
         {
@@ -34,11 +35,16 @@ struct DampedGamma
             // Each exponential has form exp(-t r)(A+B/r).
             // Differentiate its two coefficients before differentiating R.
             auto term = [&](double t, double s, double dt, double ds) {
-                const double x = t * t, y = s * s, dx = 2 * t * dt, dy = 2 * s * ds;
-                const double d = x - y, dd = dx - dy;
+                const double x = t * t;
+                const double y = s * s;
+                const double dx = 2 * t * dt;
+                const double dy = 2 * s * ds;
+                const double d = x - y;
+                const double dd = dx - dy;
                 const double c = y * y / (d * d);
                 const double dc = 2 * c * (dy / y - dd / d);
-                const double A = 0.5 * c * t, B = c * (3 * x - y) / d;
+                const double A = 0.5 * c * t;
+                const double B = c * (3 * x - y) / d;
                 const double da = 0.5 * (dc * t + c * dt);
                 const double db = (dc * (3 * x - y) + c * (3 * dx - dy) - B * dd) / d;
                 const double f = da + db * inv - dt * (r * A + B);

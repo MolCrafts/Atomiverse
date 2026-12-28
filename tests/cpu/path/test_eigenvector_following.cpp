@@ -23,7 +23,8 @@ TEST(EigenvectorFollowing, TrackModePreservesSignedProjectionAcrossCrossing)
 }
 TEST(EigenvectorFollowing, ModalStepClimbsWithinEuclideanRadius)
 {
-    Vector p(2), numerator(2);
+    Vector p(2);
+    Vector numerator(2);
     modal_step({-2., 2.}, {3., 4.}, {1., 0.}, 1e-8, .1, numerator, p);
     EXPECT_NEAR(p[0], .06, 1e-14);
     EXPECT_NEAR(p[1], -.08, 1e-14);
@@ -46,7 +47,8 @@ TEST(EigenvectorFollowing, RunSymmetrizesRichardsonHessianAtInitialPoint)
         f.span(key)[0] = 0;
     EigenvectorFollowing search(.125);
     search.set_force_fn([](cpu::Frame& image) {
-        double x = image.span(kAtom_x)[0], y = image.span(kAtom_y)[0];
+        double x = image.span(kAtom_x)[0];
+        double y = image.span(kAtom_y)[0];
         image.meta.get(kEnergy) = 1;
         // Asymmetric cross derivatives average to 3. The xy block
         // [-4,3;3,4] then has eigenvalues +/-5.

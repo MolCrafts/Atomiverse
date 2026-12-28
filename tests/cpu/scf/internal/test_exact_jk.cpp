@@ -60,37 +60,48 @@ cpu::Frame separated_water(double stretch = 30.)
 // and, unlike symmetric-only comparisons, detect transposed GHF exchange.
 void check(BasisSet basis, bool nonsymmetric, double stretch = 0.)
 {
-    const auto f = stretch ? separated_water(stretch) : water();
+    const auto f = (stretch != 0.0) ? separated_water(stretch) : water();
     internal::IntegralWorkspace ints(f, basis, 0, true);
     const int n = ints.n_basis;
     RealMatrix P = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             P(i, j) = std::sin(nonsymmetric ? i + 2.1 * j : i + j + 0.2);
+    }
     RealMatrix Jref = xt::zeros<double>({n, n});
     RealMatrix Kref = Jref;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     Jref(i, j) += ints.ERI(i, j, k, l) * P(l, k);
                     Kref(i, k) += ints.ERI(i, j, k, l) * P(j, l);
                 }
+            }
+        }
+    }
     // Removing the dense reference forces real shell construction / screening.
     ints.ERI = {};
     internal::ExactJK engine;
     for (double mb : {4000.0, 0.0, 4000.0})
     {
         engine.prepare(ints.view(), mb);
-        RealMatrix J, K;
+        RealMatrix J;
+        RealMatrix K;
         engine.compute(P, J, K);
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
             {
                 EXPECT_NEAR(J(i, j), Jref(i, j), 2e-10);
                 EXPECT_NEAR(K(i, j), Kref(i, j), 2e-10);
             }
+        }
     }
 }
 
@@ -101,21 +112,29 @@ void literal_jk(const xt::xtensor<double, 4>& eri, const RealMatrix& P, RealMatr
     J = xt::zeros<double>({n, n});
     K = J;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     J(i, j) += eri(i, j, k, l) * P(l, k);
                     K(i, k) += eri(i, j, k, l) * P(j, l);
                 }
+            }
+        }
+    }
 }
 
 RealMatrix test_density(int n, double phase)
 {
     RealMatrix P = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             P(i, j) = std::sin(i + 2.1 * j + phase);
+    }
     return P;
 }
 
@@ -144,10 +163,16 @@ TEST(ExactJK, ExpandUnscreenedCoulombRestoresWorkingBasis)
         ASSERT_TRUE(engine.expand_unscreened_coulomb(packed, false));
         ASSERT_EQ(packed.shape(), (std::array{n, n, n * (n + 1) / 2}));
         for (std::size_t a = 0; a < n; ++a)
+        {
             for (std::size_t b = 0; b < n; ++b)
+            {
                 for (std::size_t c = 0; c < n; ++c)
+                {
                     for (std::size_t d = 0; d <= c; ++d)
                         EXPECT_NEAR(packed(a, b, c * (c + 1) / 2 + d), reference(a, b, c, d), 1e-12);
+                }
+            }
+        }
     }
 }
 
@@ -176,7 +201,8 @@ TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
     const int n = ints.n_basis;
     // The two outer H functions have a nonzero self interaction below
     // the SCF Schwarz cutoff. Refinement must recover it.
-    const int a = n - 1, b = n - 2;
+    const int a = n - 1;
+    const int b = n - 2;
     const auto pair = a * (a + 1) / 2 + b;
     std::vector<double> row(n * n);
     original.unpack_coulomb_cache_row(pair, row.data());
@@ -194,6 +220,7 @@ TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
 TEST(ExactJK, PrepareSizesCacheFromMemoryBudget)
 {
     for (BasisSet basis : {BasisSet::STO3G, BasisSet::Def2SVP})
+    {
         for (bool separated : {false, true})
         {
             const auto f = separated ? separated_water() : water();
@@ -215,6 +242,7 @@ TEST(ExactJK, PrepareSizesCacheFromMemoryBudget)
                 }
             }
         }
+    }
 }
 
 TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs)
@@ -241,13 +269,15 @@ TEST(ExactJK, PrepareReusesOnlyStationaryQuartets)
         {
             f.span(kAtom_y)[1] += 0.002;
             internal::IntegralWorkspace moved(f, basis, 0, false);
-            internal::ExactJK fresh, reused;
+            internal::ExactJK fresh;
+            internal::ExactJK reused;
             auto view = moved.view();
             fresh.prepare(view);
             view.central_jk = &reference;
             reused.prepare(view);
             const std::size_t n = view.n_basis;
-            std::vector<double> expected(n * n), actual(n * n);
+            std::vector<double> expected(n * n);
+            std::vector<double> actual(n * n);
             for (std::size_t i = 0; i < n * (n + 1) / 2; ++i)
             {
                 fresh.unpack_coulomb_cache_row(i, expected.data());
@@ -319,9 +349,14 @@ TEST(ExactJK, ComputeRepeatsSymmetricContractionExactly)
         const int n = ints.n_basis;
         RealMatrix p = xt::zeros<double>({n, n});
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
                 p(i, j) = std::sin(i + j + 0.2);
-        RealMatrix j, k, repeated_j, repeated_k;
+        }
+        RealMatrix j;
+        RealMatrix k;
+        RealMatrix repeated_j;
+        RealMatrix repeated_k;
         const int previous = omp_get_max_threads();
         omp_set_num_threads(4);
         engine.compute(p, j, k);
@@ -353,8 +388,15 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
     auto f = water();
     internal::IntegralWorkspace ints(f, BasisSet::Def2SVP, 0, true);
     const int n = ints.n_basis;
-    const RealMatrix P0 = test_density(n, 0.0), P1 = test_density(n, 0.7), P2 = test_density(n, 1.9);
-    RealMatrix J0, K0, J1, K1, J2, K2;
+    const RealMatrix P0 = test_density(n, 0.0);
+    const RealMatrix P1 = test_density(n, 0.7);
+    const RealMatrix P2 = test_density(n, 1.9);
+    RealMatrix J0;
+    RealMatrix K0;
+    RealMatrix J1;
+    RealMatrix K1;
+    RealMatrix J2;
+    RealMatrix K2;
     literal_jk(ints.ERI, P0, J0, K0);
     literal_jk(ints.ERI, P1, J1, K1);
     literal_jk(ints.ERI, P2, J2, K2);
@@ -363,7 +405,10 @@ TEST(ExactJK, ComputeServesJOnlyScaledKOnlyAndJKRequests)
     for (double mb : {4000.0, 0.0})
     {
         engine.prepare(ints.view(), mb);
-        RealMatrix Ja, Kb, Jc, Kc;
+        RealMatrix Ja;
+        RealMatrix Kb;
+        RealMatrix Jc;
+        RealMatrix Kc;
         const internal::JKRequest requests[] = {
             {&P0, &Ja, nullptr, 1.0, 0}, {&P1, nullptr, &Kb, -0.3, 1}, {&P2, &Jc, &Kc, 0.5, 2}};
         engine.compute(requests);
@@ -381,7 +426,10 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache)
     const RealMatrix PJ = test_density(ints.n_basis, 0.7);
     const RealMatrix PK = PJ + xt::transpose(PJ);
     const RealMatrix PB = test_density(ints.n_basis, 1.9);
-    RealMatrix Jref, Kref, KBref, unused;
+    RealMatrix Jref;
+    RealMatrix Kref;
+    RealMatrix KBref;
+    RealMatrix unused;
     literal_jk(ints.ERI, PB, unused, KBref);
     literal_jk(ints.ERI, PJ, Jref, unused);
     literal_jk(ints.ERI, PK, unused, Kref);
@@ -390,7 +438,8 @@ TEST(ExactJK, ComputeServesSeparateDensitiesFromCache)
     internal::ExactJK engine;
     engine.prepare(ints.view(), 4000.0);
     ASSERT_TRUE(engine.cached());
-    RealMatrix J, K;
+    RealMatrix J;
+    RealMatrix K;
     const internal::JKRequest requests[] = {{&PJ, &J, nullptr, 1.0, 0}, {&PK, nullptr, &K, -0.3, 1}};
     engine.compute(requests);
     expect_close(J, Jref, 2e-10);
@@ -414,12 +463,14 @@ TEST(ExactJK, ComputeKeepsQuartetsTouchedByLocalizedDensity)
     RealMatrix P = xt::zeros<double>({n, n});
     P(5, 2) = 1e-3;
     P(2, 5) = 2e-3;
-    RealMatrix Jref, Kref;
+    RealMatrix Jref;
+    RealMatrix Kref;
     literal_jk(ints.ERI, P, Jref, Kref);
     ints.ERI = {};
     internal::ExactJK engine;
     engine.prepare(ints.view(), 0.0);
-    RealMatrix J, K;
+    RealMatrix J;
+    RealMatrix K;
     engine.compute(P, J, K);
     expect_close(J, Jref, 1e-13);
     expect_close(K, Kref, 1e-13);
@@ -437,24 +488,40 @@ TEST(ExactJK, ComputeMatchesLiteralErfAttenuatedExchange)
     xt::xtensor<double, 4> eri = xt::zeros<double>({n, n, n, n});
     std::vector<double> block;
     for (const auto& A : pairs.blocks)
+    {
         for (const auto& B : pairs.blocks)
+        {
             for (const auto& C : pairs.blocks)
+            {
                 for (const auto& D : pairs.blocks)
                 {
                     block.assign(static_cast<std::size_t>(A.n_cart) * B.n_cart * C.n_cart * D.n_cart, 0.0);
                     native::rys_eri_erf_block(A, B, C, D, omega, block.data());
                     std::size_t q = 0;
                     for (int a = 0; a < A.n_cart; ++a)
+                    {
                         for (int b = 0; b < B.n_cart; ++b)
+                        {
                             for (int c = 0; c < C.n_cart; ++c)
+                            {
                                 for (int d = 0; d < D.n_cart; ++d)
                                     eri(A.ao_start + a, B.ao_start + b, C.ao_start + c, D.ao_start + d) = block[q++];
+                            }
+                        }
+                    }
                 }
+            }
+        }
+    }
     const RealMatrix P = test_density(n, 0.4);
-    RealMatrix Jref, Kref, Jc, Kc;
+    RealMatrix Jref;
+    RealMatrix Kref;
+    RealMatrix Jc;
+    RealMatrix Kc;
     literal_jk(eri, P, Jref, Kref);
     literal_jk(ints.ERI, P, Jc, Kc);
-    internal::ExactJK lr, coulomb;
+    internal::ExactJK lr;
+    internal::ExactJK coulomb;
     for (double mb : {4000.0, 0.0})
     {
         lr.prepare(ints.view(), mb, false, omega);
@@ -463,7 +530,8 @@ TEST(ExactJK, ComputeMatchesLiteralErfAttenuatedExchange)
         lr.compute(std::span<const internal::JKRequest>(&request, 1));
         expect_close(K, Kref, 1e-11);
         coulomb.prepare(ints.view(), mb, false, 0.0);
-        RealMatrix J0, K0;
+        RealMatrix J0;
+        RealMatrix K0;
         coulomb.compute(P, J0, K0);
         expect_close(K0, Kc, 2e-10);
     }
@@ -495,13 +563,19 @@ TEST(ExactJK, StepMatchesComputePerChannelAcrossGeometryReset)
             engine.prepare(ints.view(), 0);
         }
         for (int iteration = 0; iteration < 3; ++iteration)
+        {
             for (int channel = 0; channel < 4; ++channel)
             {
                 RealMatrix P = xt::zeros<double>({n, n});
                 for (int i = 0; i < n; ++i)
+                {
                     for (int j = 0; j < n; ++j)
                         P(i, j) = std::sin(i + 1.2 * j + channel) + iteration * 1e-3 * std::cos(i + j);
-                RealMatrix J, K, Jref, Kref;
+                }
+                RealMatrix J;
+                RealMatrix K;
+                RealMatrix Jref;
+                RealMatrix Kref;
                 engine.step(P, J, K, channel);
                 engine.compute(P, Jref, Kref);
                 for (std::size_t i = 0; i < J.size(); ++i)
@@ -510,6 +584,7 @@ TEST(ExactJK, StepMatchesComputePerChannelAcrossGeometryReset)
                     EXPECT_NEAR(K.data()[i], Kref.data()[i], 2e-10);
                 }
             }
+        }
     }
 }
 
@@ -520,7 +595,8 @@ TEST(ExactJK, StepRetainsSmallCoreDensityIncrement)
     const int n = ints.n_basis;
     RealMatrix delta = xt::zeros<double>({n, n});
     delta(0, 0) = 1e-14;
-    RealMatrix Jref, Kref;
+    RealMatrix Jref;
+    RealMatrix Kref;
     literal_jk(ints.ERI, delta, Jref, Kref);
     // The oxygen core contribution lies below the whole trace budget
     // but above its per-row share.
@@ -530,7 +606,8 @@ TEST(ExactJK, StepRetainsSmallCoreDensityIncrement)
     internal::ExactJK engine;
     engine.prepare(ints.view(), 0.0);
     RealMatrix P = xt::zeros<double>({n, n});
-    RealMatrix J, K;
+    RealMatrix J;
+    RealMatrix K;
     engine.step(P, J, K);
     engine.step(delta, J, K);
     EXPECT_NEAR(J(0, 0), Jref(0, 0), 1e-26);
@@ -548,9 +625,15 @@ TEST(ExactJK, StepRestartsChannelHistoryOnScaleChange)
     const int n = ints.n_basis;
     for (int it = 0; it < 3; ++it)
     {
-        const RealMatrix Pt = test_density(n, 0.1 * it), Pa = test_density(n, 1.0 + 0.1 * it);
+        const RealMatrix Pt = test_density(n, 0.1 * it);
+        const RealMatrix Pa = test_density(n, 1.0 + 0.1 * it);
         const double scale = it == 2 ? 0.25 : 0.5;
-        RealMatrix J, K, Jref, Kref, Jdummy, Kref_a;
+        RealMatrix J;
+        RealMatrix K;
+        RealMatrix Jref;
+        RealMatrix Kref;
+        RealMatrix Jdummy;
+        RealMatrix Kref_a;
         const internal::JKRequest step[] = {{&Pt, &J, nullptr, 1.0, 0}, {&Pa, nullptr, &K, scale, 1}};
         engine.step(step);
         engine.compute(Pt, Jref, Kref);
@@ -566,7 +649,8 @@ TEST(ExactJK, StepRejectsChannelRequestedTwice)
     internal::IntegralWorkspace ints(f, BasisSet::STO3G);
     internal::ExactJK engine;
     engine.prepare(ints.view(), 0);
-    RealMatrix J, K;
+    RealMatrix J;
+    RealMatrix K;
     const RealMatrix P = test_density(ints.n_basis, 0.0);
     const internal::JKRequest twice[] = {{&P, &J, nullptr, 1.0, 0}, {&P, nullptr, &K, 1.0, 0}};
     EXPECT_THROW(engine.step(twice), std::invalid_argument);
@@ -634,7 +718,8 @@ void spin_pins(double budget, const Pins& pins, std::size_t begin = 0, std::size
         f.span(kAtom_y)[i] = units::convert(xyz[i][1], units::Length::Bohr, units::Length::Angstrom);
         f.span(kAtom_z)[i] = units::convert(xyz[i][2], units::Length::Bohr, units::Length::Angstrom);
     }
-    internal::ExactJK full, lr;
+    internal::ExactJK full;
+    internal::ExactJK lr;
     for (std::size_t index = begin; index < std::min(end, pins.size()); ++index)
     {
         const auto& pin = pins[index];
@@ -656,13 +741,19 @@ void spin_pins(double budget, const Pins& pins, std::size_t begin = 0, std::size
         std::copy(pin.pa.begin(), pin.pa.end(), pa.data());
         std::copy(pin.pb.begin(), pin.pb.end(), pb.data());
         RealMatrix total = pa + pb;
-        RealMatrix j, ka, kb, la, lb;
+        RealMatrix j;
+        RealMatrix ka;
+        RealMatrix kb;
+        RealMatrix la;
+        RealMatrix lb;
         // Repeated, changed and restored densities exercise delta history and
         // scale changes; every output retains an independent oracle target.
         const std::vector<double> factors = history ? std::vector<double>{1.0, .8, 1.0} : std::vector<double>{1.0};
         for (double factor : factors)
         {
-            RealMatrix pta = factor * pa, ptb = factor * pb, pt = factor * total;
+            RealMatrix pta = factor * pa;
+            RealMatrix ptb = factor * pb;
+            RealMatrix pt = factor * total;
             const internal::JKRequest q[] = {
                 {&pt, &j, nullptr, 1, 0}, {&pta, nullptr, &ka, -.3, 1}, {&ptb, nullptr, &kb, .5, 2}};
             const internal::JKRequest l[] = {{&pta, nullptr, &la, factor, 1}, {&ptb, nullptr, &lb, 1, 2}};
@@ -726,7 +817,9 @@ TEST(GaussianJKSpinPins, BoundedFullAndErfGeometryChange)
 TEST(GaussianJKSpinPins, InvalidWorkspaceAndRequests)
 {
     internal::ExactJK engine;
-    RealMatrix p = xt::zeros<double>({2, 2}), j, k;
+    RealMatrix p = xt::zeros<double>({2, 2});
+    RealMatrix j;
+    RealMatrix k;
     EXPECT_THROW(engine.compute(p, j, k), std::logic_error);
     auto f = water();
     internal::IntegralWorkspace ints(f, BasisSet::STO3G);
@@ -767,7 +860,10 @@ void check_wb97m_energy_exchange(bool restricted)
         const auto& ref = omega == 0 ? pin.full_k : pin.erf_k;
         internal::ExactJK engine;
         engine.prepare(ints.view(), 0, false, omega);
-        RealMatrix pa = RealMatrix::from_shape({std::size_t(n), std::size_t(n)}), pb = pa, ka, kb;
+        RealMatrix pa = RealMatrix::from_shape({std::size_t(n), std::size_t(n)});
+        RealMatrix pb = pa;
+        RealMatrix ka;
+        RealMatrix kb;
         std::copy_n(density, n * n, pa.data());
         std::copy_n(density + n * n, n * n, pb.data());
         const internal::JKRequest requests[] = {{&pa, nullptr, &ka, 1, 0}, {&pb, nullptr, &kb, 1, 1}};
@@ -804,7 +900,8 @@ TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator)
     f.box = cpu::Box::cubic(800.);
     internal::IntegralWorkspace ints(f, BasisSet::Def2SVP);
     const int n = ints.n_basis;
-    internal::ExactJK engine, streamed;
+    internal::ExactJK engine;
+    internal::ExactJK streamed;
     for (double omega : {0., .3})
     {
         engine.prepare(ints.view(), 1024., false, omega);
@@ -814,7 +911,10 @@ TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator)
         streamed.prepare(ints.view(), 0., false, omega);
         RealMatrix p = xt::zeros<double>({n, n});
         p(0, 0) = 1.;
-        RealMatrix j, k, jref, kref;
+        RealMatrix j;
+        RealMatrix k;
+        RealMatrix jref;
+        RealMatrix kref;
         internal::JKRequest request{&p, &j, &k};
         internal::ExactJK::Profile stats;
         engine.compute({&request, 1}, &stats);
@@ -822,8 +922,10 @@ TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator)
         const auto first = stats.accepted;
         EXPECT_GT(first, 0u);
         for (int a = 0; a < n; ++a)
+        {
             for (int b = 0; b < n; ++b)
                 p(a, b) = std::sin(a + 2.1 * b + .2);
+        }
         engine.compute({&request, 1}, &stats);
         EXPECT_EQ(stats.reused, first);
         EXPECT_GT(stats.accepted, first);
@@ -856,13 +958,19 @@ TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests)
     const int n = ints.n_basis;
     RealMatrix p = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             p(i, j) = std::sin(i + 2.1 * j);
-    RealMatrix jref, kref, j, k;
+    }
+    RealMatrix jref;
+    RealMatrix kref;
+    RealMatrix j;
+    RealMatrix k;
     engine.compute(p, jref, kref);
     for (int mask : {1, 2, 3, 1, 3, 2, 3})
     {
-        const RealMatrix previous_j = j, previous_k = k;
+        const RealMatrix previous_j = j;
+        const RealMatrix previous_k = k;
         internal::JKRequest q{&p, mask & 1 ? &j : nullptr, mask & 2 ? &k : nullptr, -.7, 4};
         engine.step(std::span<const internal::JKRequest>(&q, 1));
         if (mask & 1)
@@ -884,8 +992,13 @@ TEST(ExactJK, BlockedDirectOutputTransitionsAndEmptyRequests)
     }
     // Arbitrary channel counts use the dynamic digestion path, including
     // multiple J outputs, signed densities and exchange scales above one.
-    RealMatrix p2 = -.4 * p, p3 = 1.3 * p;
-    RealMatrix j0, j1, k0, k1, k2;
+    RealMatrix p2 = -.4 * p;
+    RealMatrix p3 = 1.3 * p;
+    RealMatrix j0;
+    RealMatrix j1;
+    RealMatrix k0;
+    RealMatrix k1;
+    RealMatrix k2;
     const internal::JKRequest many[] = {{&p, &j0, &k0, -2.1, 0}, {&p2, &j1, &k1, .3, 1}, {&p3, nullptr, &k2, .9, 2}};
     engine.compute(many);
     EXPECT_LT(xt::amax(xt::abs(j0 - jref))(), 1e-10);

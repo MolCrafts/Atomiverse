@@ -61,9 +61,13 @@ thread_local Outputs out{};
 void HarmonicBias::launch(const LaunchContext& ctx)
 {
     if (compact_)
+    {
         (this->*compact_)(ctx);
+    }
     else
+    {
         launch_impl<CollectiveVariable>(ctx);
+    }
 }
 
 // Keep the tuple extent visible through the virial and force contractions.
@@ -123,7 +127,9 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
             // nonzero restraint center.
             const auto& rows = rmsd_->rows_;
             const double factor = last_cv_ == 0 ? 0 : scale / (rows.size() * last_cv_);
-            const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+            const auto x = f.span(kAtom_x);
+            const auto y = f.span(kAtom_y);
+            const auto z = f.span(kAtom_z);
             const int first = rows.front();
             auto contract = [&]<bool Force, bool Stress> {
                 md::Voigt6 virial;
@@ -134,8 +140,10 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
                 {
                     B sums[6];
                     if constexpr (Stress)
+                    {
                         for (auto& v : sums)
                             v = B(0.);
+                    }
                     for (; a + B::size <= n; a += B::size)
                     {
                         const auto i = first + a;
@@ -162,13 +170,17 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
                         }
                     }
                     if constexpr (Stress)
+                    {
                         for (int j = 0; j < 6; ++j)
                             virial.v[j] = xsimd::reduce_add(sums[j]);
+                    }
                 }
                 for (; a < n; ++a)
                 {
                     const int i = rows[a];
-                    const double fx = factor * grad_[a], fy = factor * grad_[n + a], fz = factor * grad_[2 * n + a];
+                    const double fx = factor * grad_[a];
+                    const double fy = factor * grad_[n + a];
+                    const double fz = factor * grad_[2 * n + a];
                     if constexpr (Stress)
                         virial.add_pair(x[i] - x[first], y[i] - y[first], z[i] - z[first], fx, fy, fz);
                     if constexpr (Force)
@@ -182,11 +194,17 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
                     virial.flush_to(out.stress.get());
             };
             if (!stress)
+            {
                 contract.template operator()<true, false>();
+            }
             else if (force)
+            {
                 contract.template operator()<true, true>();
+            }
             else
+            {
                 contract.template operator()<false, true>();
+            }
             return;
         }
     }
@@ -203,9 +221,13 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx)
     auto* fz = out.fz;
     int n = 0;
     if constexpr (dense)
+    {
         n = f.nlocal();
+    }
     else
+    {
         n = internal::BuiltinCV::count<CV>;
+    }
     for (int i = 0; i < n; ++i)
     {
         const auto* g = !dense ? tuple.geometry.gradient[i] : grad_.data() + 3 * i;

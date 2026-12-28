@@ -35,7 +35,8 @@ __host__ __device__
 {
     const double r2 = pair.displacement[0] * pair.displacement[0] + pair.displacement[1] * pair.displacement[1] +
                       pair.displacement[2] * pair.displacement[2];
-    const double r = ::sqrt(r2), x = pair.gamma * r;
+    const double r = ::sqrt(r2);
+    const double x = pair.gamma * r;
     const double energy = pair.charge_product * ::erfc(x) / r;
     constexpr double two_over_root_pi = 1.12837916709551257390;
     return {energy, (energy + two_over_root_pi * pair.charge_product * pair.gamma * ::exp(-x * x)) / r2};
@@ -68,7 +69,9 @@ inline TailBounds image_tail(double gamma, double q, const std::array<double, 3>
                              const std::array<int, 3>& images)
 {
     constexpr double root_pi = 1.77245385090551602730;
-    double total[3], tail[3], nearest = std::numeric_limits<double>::infinity();
+    double total[3];
+    double tail[3];
+    double nearest = std::numeric_limits<double>::infinity();
     for (int k = 0; k < 3; ++k)
     {
         const double y = gamma * cell[k];
@@ -102,21 +105,28 @@ inline Model make_model(const std::vector<Site>& sites, const std::array<double,
     if (sites.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         throw std::overflow_error("Gaussian-core site count overflow");
     if (periodic)
+    {
         for (double length : cell)
+        {
             if (!(length > 0) || !std::isfinite(length))
                 throw std::invalid_argument("Gaussian-core invalid periodic cell");
+        }
+    }
     for (const auto& site : sites)
     {
         if (!(site.sigma > 0) || !std::isfinite(site.sigma) || !(site.charge >= 0) || !std::isfinite(site.charge))
             throw std::invalid_argument("Gaussian-core invalid charge/width");
         for (double x : site.position)
+        {
             if (!std::isfinite(x))
                 throw std::invalid_argument("Gaussian-core nonfinite position");
+        }
     }
     Model model;
-    const double n = static_cast<double>(sites.size());
+    const auto n = static_cast<double>(sites.size());
     const double pair_budget_count = std::max(1.0, n * (n + 1) / 2);
     for (std::size_t a = 0; a < sites.size(); ++a)
+    {
         for (std::size_t b = a; b < sites.size(); ++b)
         {
             if ((!periodic && a == b) || sites[a].charge == 0 || sites[b].charge == 0)
@@ -125,7 +135,7 @@ inline Model make_model(const std::vector<Site>& sites, const std::array<double,
                       static_cast<int>(b),
                       {},
                       sites[a].charge * sites[b].charge,
-                      1 / (std::sqrt(2.0) * std::hypot(sites[a].sigma, sites[b].sigma))};
+                      1 / (std::numbers::sqrt2 * std::hypot(sites[a].sigma, sites[b].sigma))};
             if (!(base.gamma > 0) || !std::isfinite(base.gamma) || !std::isfinite(base.charge_product))
                 throw std::overflow_error("Gaussian-core parameter overflow");
             for (int k = 0; k < 3; ++k)
@@ -170,7 +180,9 @@ inline Model make_model(const std::vector<Site>& sites, const std::array<double,
                 model.tail_.virial += omitted.virial;
             }
             for (int x = -images[0]; x <= images[0]; ++x)
+            {
                 for (int y = -images[1]; y <= images[1]; ++y)
+                {
                     for (int z = -images[2]; z <= images[2]; ++z)
                     {
                         if (a == b && !detail::positive_half(x, y, z))
@@ -178,8 +190,10 @@ inline Model make_model(const std::vector<Site>& sites, const std::array<double,
                         const int image[3] = {x, y, z};
                         Pair pair = base;
                         for (int k = 0; k < 3; ++k)
+                        {
                             if (periodic)
                                 pair.displacement[k] -= cell[k] * image[k];
+                        }
                         double r2 = 0;
                         for (double d : pair.displacement)
                             r2 += d * d;
@@ -195,7 +209,10 @@ inline Model make_model(const std::vector<Site>& sites, const std::array<double,
                             throw std::overflow_error("Gaussian-core pair outside numeric range");
                         model.pairs_.push_back(pair);
                     }
+                }
+            }
         }
+    }
     return model;
 }
 } // namespace ATV::gaussian_core

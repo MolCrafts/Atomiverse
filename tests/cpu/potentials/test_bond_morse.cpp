@@ -14,7 +14,7 @@ class BondMorse : public testing::Test
   protected:
     cpu::Frame f{3};
     cpu::Context ctx;
-    cpu::BondMorse bond{{2, 3}, {std::log(2.), std::log(2.)}, {2, 2}};
+    cpu::BondMorse bond{{2, 3}, {std::numbers::ln2, std::numbers::ln2}, {2, 2}};
 
     void SetUp() override
     {
@@ -55,9 +55,10 @@ TEST_F(BondMorse, LaunchImagesObliqueBondAndHonoursIndependentRequests)
     f.span(kAtom_x)[0] = 1;
     f.span(kAtom_y)[0] = 14;
     f.span(kAtom_z)[0] = 2;
-    const double scale = -std::log(2.) / 3;
+    const double scale = -std::numbers::ln2 / 3;
     const double products[] = {1, 4, 4, -2, 2, -4};
     for (bool forces : {false, true})
+    {
         for (bool stress : {false, true})
         {
             f.meta.get(kStress).fill(0);
@@ -78,6 +79,7 @@ TEST_F(BondMorse, LaunchImagesObliqueBondAndHonoursIndependentRequests)
             for (int k = 0; k < 6; ++k)
                 EXPECT_DOUBLE_EQ(f.meta.get(kStress)[k], stress ? scale * products[k] : 0);
         }
+    }
 }
 
 TEST_F(BondMorse, LaunchRetainsOverlapEnergyAndVanishesAtEquilibrium)
@@ -168,7 +170,7 @@ TEST_F(BondMorse, LaunchRechecksCountsAfterFullAndEmptyRows)
 TEST_F(BondMorse, LaunchRejectsGrowthBeyondReservedTuples)
 {
     auto chain = atv_test::potentials::jittered_chain(4, 1., 16.);
-    cpu::BondMorse term{{2}, {std::log(2.)}, {2}};
+    cpu::BondMorse term{{2}, {std::numbers::ln2}, {2}};
     term.build({ctx, chain});
     chain.add_bond(3, 0, 0);
     term.launch({ctx, chain, 0, 0});
@@ -192,7 +194,7 @@ TEST_F(BondMorse, LaunchMasksOverlapWithinBatchesAndIncludesRemainder)
         if (i % 2)
             pairs.add_bond(i - 1, i, 0);
     }
-    cpu::BondMorse term{{2}, {std::log(2.)}, {2}};
+    cpu::BondMorse term{{2}, {std::numbers::ln2}, {2}};
     term.build({ctx, pairs});
     term.launch({ctx, pairs, 0, 0, true, true});
     // One overlap contributes 18 and eight stretched bonds contribute 1/2 each.
@@ -200,7 +202,7 @@ TEST_F(BondMorse, LaunchMasksOverlapWithinBatchesAndIncludesRemainder)
     EXPECT_NEAR(pairs.meta.get(kStress)[0], -24 * std::log(2.), 1e-12);
     for (int i = 0; i < 18; ++i)
     {
-        const double expected = i < 2 ? 0. : (i % 2 ? -1. : 1.) * std::log(2.);
+        const double expected = i < 2 ? 0. : (i % 2 ? -1. : 1.) * std::numbers::ln2;
         EXPECT_NEAR(pairs.span(kAtom_fx)[i], expected, 1e-14);
     }
     term.destroy({ctx, pairs});

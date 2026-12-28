@@ -29,7 +29,9 @@ linalg::CplxMatrix occupied_overlap(const GVectorList& bra, const std::vector<st
                                     const GVectorList& ket, const std::vector<std::complex<AccReal>>& ket_coefficients,
                                     int n_occ, const std::array<int, 3>& shift)
 {
-    const std::size_t n = n_occ, ng = bra.count(), ng_ket = ket.count();
+    const std::size_t n = n_occ;
+    const std::size_t ng = bra.count();
+    const std::size_t ng_ket = ket.count();
     if (n_occ < 1 || bra_coefficients.size() != n * ng || ket_coefficients.size() != n * ng_ket)
         throw std::invalid_argument("PW overlap: coefficients do not match the G-sphere");
     std::unordered_map<std::int64_t, std::size_t> position;
@@ -46,8 +48,10 @@ linalg::CplxMatrix occupied_overlap(const GVectorList& bra, const std::vector<st
             left(g, b) = bra_coefficients[b * ng + g];
         const auto found = position.find(key(bra.h[g] + shift[0], bra.k[g] + shift[1], bra.l[g] + shift[2]));
         if (found != position.end())
+        {
             for (std::size_t b = 0; b < n; ++b)
                 right(g, b) = ket_coefficients[b * ng_ket + found->second];
+        }
     }
     return linalg::c_dagger_mul(left, right);
 }

@@ -167,7 +167,8 @@ TEST(PwForces, PwForcesFromBandsKeepsTinySignedOccupationsLinear)
         state.orbital_density_G.assign(rho.begin(), rho.end());
         return pw_forces_from_bands(frame, p.ions, p.gv0, p.mesh.gv_k, p.mesh.kb_proj_k, state);
     };
-    const auto zero = evaluate(0), full = evaluate(1);
+    const auto zero = evaluate(0);
+    const auto full = evaluate(1);
     double scale = 0;
     for (int axis = 0; axis < 3; ++axis)
         scale = std::max(scale, std::abs(full[0][axis] - zero[0][axis]));
@@ -177,7 +178,9 @@ TEST(PwForces, PwForcesFromBandsKeepsTinySignedOccupationsLinear)
         SCOPED_TRACE(::testing::Message() << "occupation=" << occupation);
         const auto tail = evaluate(occupation);
         for (int axis = 0; axis < 3; ++axis)
+        {
             EXPECT_NEAR((tail[0][axis] - zero[0][axis]) / occupation, full[0][axis] - zero[0][axis],
                         1e-8 + 1e-7 * scale);
+        }
     }
 }

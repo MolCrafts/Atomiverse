@@ -66,7 +66,10 @@ void fill_element_tables(D3Params& p)
 /// Insert one CN-resolved C6 reference record, symmetrized over (a,b).
 void add_c6_record(D3Params& p, double c6, double fiat, double fjat, double cna, double cnb)
 {
-    int za = 0, ra = 0, zb = 0, rb = 0;
+    int za = 0;
+    int ra = 0;
+    int zb = 0;
+    int rb = 0;
     decode_index(static_cast<int>(std::lround(fiat)), za, ra);
     decode_index(static_cast<int>(std::lround(fjat)), zb, rb);
     if (za < 1 || zb < 1 || za > kMaxElem || zb > kMaxElem)
@@ -81,9 +84,8 @@ void add_c6_record(D3Params& p, double c6, double fiat, double fjat, double cna,
 D3Params::D3Params()
 {
     fill_element_tables(*this);
-    for (int i = 0; i < tables::kNC6RefSupported; ++i)
+    for (auto r : tables::kC6RefSupported)
     {
-        const double* r = tables::kC6RefSupported[i];
         add_c6_record(*this, r[0], r[1], r[2], r[3], r[4]);
     }
 }
@@ -91,8 +93,10 @@ D3Params::D3Params()
 bool D3Params::supports_element(int z)
 {
     for (int s : tables::kD3SupportedZ)
+    {
         if (s == z)
             return true;
+    }
     return false;
 }
 

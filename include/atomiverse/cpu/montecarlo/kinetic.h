@@ -44,9 +44,13 @@ inline double initial_clock(const cpu::Frame& frame)
     constexpr MetaKey<double> previous{"kmc_time", true};
     double time = 0.0;
     if (frame.meta.contains(kKineticTime.key))
+    {
         time = frame.meta.get(kKineticTime);
+    }
     else if (frame.meta.contains(previous.key))
+    {
         time = frame.meta.get(previous);
+    }
     if (!std::isfinite(time) || time < 0.0)
         throw std::invalid_argument("KMC time must be finite and nonnegative");
     return time;

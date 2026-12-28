@@ -25,16 +25,19 @@ void check_derivatives(cpu::Frame& f, Potential& potential, Key parent, const st
         const Vec3 force{f.span(kAtom_fx)[i], f.span(kAtom_fy)[i], f.span(kAtom_fz)[i]};
         for (int axis = 0; axis < 3; ++axis)
         {
-            auto plus = points, minus = points;
+            auto plus = points;
+            auto minus = points;
             plus[i][axis] += h;
             minus[i][axis] -= h;
             EXPECT_NEAR(force[axis], (energy(minus) - energy(plus)) / (2 * h), 3e-8);
         }
     }
-    const int first[]{0, 1, 2, 0, 0, 1}, second[]{0, 1, 2, 1, 2, 2};
+    const int first[]{0, 1, 2, 0, 0, 1};
+    const int second[]{0, 1, 2, 1, 2, 2};
     for (int v = 0; v < 6; ++v)
     {
-        auto plus = points, minus = points;
+        auto plus = points;
+        auto minus = points;
         for (std::size_t i = 0; i < N; ++i)
         {
             plus[i][second[v]] += h * points[i][first[v]];

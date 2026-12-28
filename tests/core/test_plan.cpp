@@ -39,7 +39,8 @@ ATV::Plan<LifecycleProbe> lifecycle_plan(std::initializer_list<LifecycleProbe*> 
 
 TEST(ComponentLifecycle, BuildBuildsEachSharedInstanceOnce)
 {
-    LifecycleProbe a{1}, b{2};
+    LifecycleProbe a{1};
+    LifecycleProbe b{2};
     auto plan = lifecycle_plan({&a, &b, &a});
     ATV::detail::ComponentLifecycle<LifecycleProbe> lifecycle;
     std::vector<int> events;
@@ -51,7 +52,8 @@ TEST(ComponentLifecycle, BuildBuildsEachSharedInstanceOnce)
 
 TEST(ComponentLifecycle, DestroyAllReleasesEachInstanceOnceInReverseOrder)
 {
-    LifecycleProbe a{1}, b{2};
+    LifecycleProbe a{1};
+    LifecycleProbe b{2};
     auto plan = lifecycle_plan({&a, &b, &a});
     ATV::detail::ComponentLifecycle<LifecycleProbe> lifecycle;
     std::vector<int> events;
@@ -65,7 +67,8 @@ TEST(ComponentLifecycle, DestroyAllReleasesEachInstanceOnceInReverseOrder)
 
 TEST(ComponentLifecycle, BuildRollsBackFailedBuildAndAllowsRetry)
 {
-    LifecycleProbe a{1}, b{2};
+    LifecycleProbe a{1};
+    LifecycleProbe b{2};
     auto plan = lifecycle_plan({&a, &b, &a});
     ATV::detail::ComponentLifecycle<LifecycleProbe> lifecycle;
     std::vector<int> events;
@@ -87,7 +90,8 @@ TEST(ComponentLifecycle, BuildRollsBackFailedBuildAndAllowsRetry)
 
 TEST(ComponentLifecycle, DestroyReleasesSharedInstanceWithItsLastPlan)
 {
-    LifecycleProbe a{1}, b{2};
+    LifecycleProbe a{1};
+    LifecycleProbe b{2};
     auto outer = lifecycle_plan({&a});
     auto inner = lifecycle_plan({&a, &b, &b});
     ATV::detail::ComponentLifecycle<LifecycleProbe> lifecycle;
@@ -108,12 +112,13 @@ TEST(Plan, PrepareForcesRunsPlacementBeforeNeighborsWithoutIntegration)
     ATV::Plan<LifecycleProbe> plan;
     plan.kind = ATV::PhaseKind::MD;
     plan.slots.resize(ATV::slot_count<ATV::md::Phase>());
-    for (int p = 0; p < int(plan.slots.size()); ++p)
+    for (int p = 0; p < static_cast<int>(plan.slots.size()); ++p)
     {
         plan.slots[p].phase = p;
         plan.slots[p].ops.push_back({&probe});
     }
-    std::vector<int> phases, normal_launches;
+    std::vector<int> phases;
+    std::vector<int> normal_launches;
     plan.prepare_forces([](int) {},
                         [&](const auto& slot, const auto&, bool normal) {
                             phases.push_back(slot.phase);

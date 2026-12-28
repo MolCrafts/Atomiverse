@@ -24,10 +24,13 @@ void VeffBuilder::step(PWWorkspace& ws, PWWorkspace* bands)
     auto& grid = bands ? *bands : ws;
     if (grid.fft && grid.nr > 0)
     {
-        int nr = grid.nr, nc = grid.nc;
+        int nr = grid.nr;
+        int nc = grid.nc;
         if (static_cast<std::size_t>(nc) > vg_.size())
             throw std::logic_error("PW: prepare VeffBuilder for the band grid");
-        int nx = grid.fft_nx, ny = grid.fft_ny, nz = grid.fft_nz;
+        int nx = grid.fft_nx;
+        int ny = grid.fft_ny;
+        int nz = grid.fft_nz;
         const auto& gv = *ws.gvec;
 
         // Pad V_eff(G) to half-complex FFT grid

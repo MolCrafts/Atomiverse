@@ -59,7 +59,8 @@ bool log_rank0()
 
 std::complex<AccReal> structure_factor(const Vec3& g, const std::vector<Vec3>& positions)
 {
-    AccReal re = 0, im = 0;
+    AccReal re = 0;
+    AccReal im = 0;
     for (const auto& pos : positions)
     {
         const AccReal phase = g[0] * pos[0] + g[1] * pos[1] + g[2] * pos[2];
@@ -71,14 +72,17 @@ std::complex<AccReal> structure_factor(const Vec3& g, const std::vector<Vec3>& p
 
 std::vector<Vec3> pos_to_bohr(const cpu::Frame& frame)
 {
-    AccReal a2b = static_cast<AccReal>(rounded_units::angstrom_to_bohr);
+    auto a2b = static_cast<AccReal>(rounded_units::angstrom_to_bohr);
     std::vector<Vec3> pos;
     const StorageReal* __restrict sp_x = frame.span(kAtom_x);
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
     const StorageReal* __restrict sp_z = frame.span(kAtom_z);
+    pos.reserve(frame.nlocal());
     for (size_t i = 0; i < frame.nlocal(); ++i)
+    {
         pos.emplace_back(static_cast<AccReal>(sp_x[i]) * a2b, static_cast<AccReal>(sp_y[i]) * a2b,
                          static_cast<AccReal>(sp_z[i]) * a2b);
+    }
     return pos;
 }
 
@@ -108,8 +112,10 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
     {
         if (projector.radial_points < 3 || projector.radial_points > projector.beta.size() ||
             projector.beta.size() > upf.r.size())
+        {
             throw std::invalid_argument("KB projectors: declare a valid radial "
                                         "integration domain within PP_R");
+        }
     }
     std::vector<std::vector<AccReal>> fl_all(n_proj);
     std::vector<int> proj_l(n_proj);
@@ -134,6 +140,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
     if (upf.d_ij.size() != static_cast<std::size_t>(n_proj) * n_proj)
         throw std::invalid_argument("KB projectors: D_ij shape mismatch");
     for (int i = 0; i < n_proj; ++i)
+    {
         for (int j = 0; j < n_proj; ++j)
         {
             const auto value = upf.d_ij[static_cast<std::size_t>(i) * n_proj + j];
@@ -142,6 +149,7 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
             if (proj_l[i] != proj_l[j] && value != static_cast<AccReal>(0))
                 throw std::invalid_argument("KB projectors: D_ij couples different angular momenta");
         }
+    }
 
     std::map<int, std::vector<int>> angular_blocks;
     for (int ip = 0; ip < n_proj; ++ip)
@@ -155,8 +163,10 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
         const int nl = static_cast<int>(indices.size());
         linalg::RealMatrix block = xt::zeros<double>({nl, nl});
         for (int i = 0; i < nl; ++i)
+        {
             for (int j = 0; j < nl; ++j)
                 block(i, j) = upf.d_ij[static_cast<std::size_t>(indices[i]) * n_proj + indices[j]];
+        }
         // Canonical LAPACK eigensolve: columns U(:,k), D = U diag(lambda) U^T.
         // Handles every block size, including already-diagonal permutations.
         const auto [eigenvalues, eigenvectors] = xt::linalg::eigh(block);
@@ -164,8 +174,10 @@ void setup_kb_projectors(KBProjectors& out, const internal::GVectorList& gv, con
         {
             fl_trans[ip_out].assign(ng, static_cast<AccReal>(0));
             for (int i = 0; i < nl; ++i)
+            {
                 for (int ig = 0; ig < ng; ++ig)
                     fl_trans[ip_out][ig] += eigenvectors(i, k) * fl_all[indices[i]][ig];
+            }
             eff_D[ip_out] = eigenvalues(k);
             rotated_l[ip_out] = l;
         }
@@ -291,9 +303,11 @@ std::array<int, 2> collinear_occupations(int n_elec, int multiplicity, const cha
         throw std::invalid_argument(std::string(where) + ": multiplicity must be >= 1 when spin_polarized");
     const int unpaired = multiplicity - 1;
     if (unpaired > n_elec || (n_elec + unpaired) % 2 != 0)
+    {
         throw std::invalid_argument(std::string(where) + ": n_elec and multiplicity have incompatible parity (" +
                                     std::to_string(n_elec) + " valence electrons, multiplicity " +
                                     std::to_string(multiplicity) + ")");
+    }
     return {(n_elec + unpaired) / 2, (n_elec - unpaired) / 2};
 }
 
@@ -360,9 +374,11 @@ static GVectorList strained_g_vectors(const GVectorList& reference, const cpu::B
     for (int ig = 0; ig < out.count(); ++ig)
     {
         for (int axis = 0; axis < 3; ++axis)
+        {
             out.g[ig][axis] = recip(axis, 0) * static_cast<AccReal>(out.h[ig]) +
                               recip(axis, 1) * static_cast<AccReal>(out.k[ig]) +
                               recip(axis, 2) * static_cast<AccReal>(out.l[ig]);
+        }
         const Vec3 q = out.g[ig] + kcart;
         out.ekin[ig] = static_cast<AccReal>(.5) * q.norm_squared();
     }
@@ -431,9 +447,12 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
     const StorageReal* __restrict sp_x = frame.span(kAtom_x);
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
     const StorageReal* __restrict sp_z = frame.span(kAtom_z);
+    pos_ang.reserve(n_atoms);
     for (int i = 0; i < n_atoms; ++i)
+    {
         pos_ang.emplace_back(static_cast<AccReal>(sp_x[i]), static_cast<AccReal>(sp_y[i]),
                              static_cast<AccReal>(sp_z[i]));
+    }
     // Ewald uses the same charges as V_loc: pseudopotential valence.
     internal::EwaldSummation ewald(pos_ang, out.ions.ionic_charges, box_ang);
     const AccReal ew_total = ewald.total_energy();
@@ -470,8 +489,10 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
         {
             const auto extent = fft_grid[axis];
             if (extent < minimum[axis] || extent % 2 != 0 || extent > std::numeric_limits<int>::max() / points)
+            {
                 throw std::invalid_argument("PW fft_grid requires even dimensions at least as large as "
                                             "the automatic grid");
+            }
             points *= extent;
         }
         gv0.nx = fft_grid[0];
@@ -515,8 +536,10 @@ static void setup_pw_problem_impl(const cpu::Frame& frame, std::vector<std::shar
     {
         std::vector<Vec3> positions;
         for (std::size_t ia = 0; ia < out.ions.atom_species.size(); ++ia)
+        {
             if (out.ions.atom_species[ia] == kind)
                 positions.push_back(pos_bohr[ia]);
+        }
         if (positions.empty())
             continue;
         const auto& nc = *out.ions.species[kind];
@@ -599,7 +622,7 @@ std::array<int, 3> compact_band_grid(const GVectorList& density, std::span<const
             const auto& indices = sphere.*axes[a];
             if (indices.empty())
                 continue;
-            const auto [lo, hi] = std::minmax_element(indices.begin(), indices.end());
+            const auto [lo, hi] = std::ranges::minmax_element(indices);
             extent = std::max(extent, *hi - *lo);
         }
         grid[a] = full[a];
@@ -607,8 +630,10 @@ std::array<int, 3> compact_band_grid(const GVectorList& density, std::span<const
         {
             int rest = n;
             for (int factor : {2, 3, 5})
+            {
                 while (rest % factor == 0)
                     rest /= factor;
+            }
             if (rest == 1)
             {
                 grid[a] = n;
@@ -693,15 +718,19 @@ void seed_gth_spin_density(const PWSetup& setup, NcProviders potentials, PWWorks
             continue;
         std::vector<Vec3> positions;
         for (std::size_t i = 0; i < ions.atom_species.size(); ++i)
+        {
             if (ions.atom_species[i] == k)
                 positions.push_back(ions.positions[i]);
+        }
         if (positions.empty())
             continue;
         const double length = width(gth->atomic_number(), gth->valence());
         // G=0 is already normalized. Transform the Gaussian analytically.
         for (int i = 1; i < ws.n_g; ++i)
+        {
             ws.rho_G[i] += structure_factor(setup.gv0.g[i], positions) *
                            (gth->valence() / ions.vol_bohr * std::exp(-length * length * setup.gv0.ekin[i]));
+        }
     }
 }
 
@@ -709,8 +738,10 @@ double resolve_ecutrho_ry(double ecut, std::optional<double> rho)
 {
     const double ecutrho_ry = rho.value_or(4 * ecut);
     if (!(ecut > 0) || !std::isfinite(ecutrho_ry) || ecutrho_ry < 4 * ecut)
+    {
         throw std::invalid_argument("PW requires positive ecut_ry and finite "
                                     "ecutrho_ry >= 4 * ecut_ry");
+    }
     return ecutrho_ry;
 }
 
@@ -745,8 +776,10 @@ void setup_pw_problem_fixed_basis(const cpu::Frame& frame, PWStrainReference ref
     if (!same_modes(out.gv0, reference.density_modes) || out.mesh.gv_k.size() != reference.wavefunction_modes.size())
         throw std::logic_error("PW fixed-basis density modes changed");
     for (std::size_t ik = 0; ik < out.mesh.gv_k.size(); ++ik)
+    {
         if (!same_modes(out.mesh.gv_k[ik], reference.wavefunction_modes[ik]))
             throw std::logic_error("PW fixed-basis wavefunction modes changed");
+    }
 }
 
 PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry, const std::vector<Vec3>& kfrac)
@@ -796,15 +829,19 @@ void pulay_mix(xt::xarray<std::complex<AccReal>>& output, const xt::xarray<std::
         if (values.size() != n)
             return false;
         for (const auto& z : values)
+        {
             if (!std::isfinite(z.real()) || !std::isfinite(z.imag()))
                 return false;
+        }
         return true;
     };
     if (!finite_vector(input) || !finite_vector(output))
         throw std::invalid_argument("PW Pulay mix: nonfinite density");
     for (std::size_t i = 0; i < residual_history.size(); ++i)
+    {
         if (!finite_vector(residual_history[i]) || !finite_vector(density_history[i]))
             throw std::invalid_argument("PW Pulay mix: invalid history");
+    }
 
     xt::xarray<std::complex<AccReal>> residual = output - input;
     if (!finite_vector(residual))
@@ -849,8 +886,10 @@ void pulay_mix(xt::xarray<std::complex<AccReal>>& output, const xt::xarray<std::
         // prevents the shared solver's absolute pivot guard from discarding
         // physically small density residuals near self-consistency.
         if (scale > static_cast<AccReal>(0) && std::isfinite(scale))
+        {
             for (auto& value : B)
                 value /= scale;
+        }
         std::vector<AccReal> coefficients(depth, static_cast<AccReal>(0));
         solve_pulay_coefficients(B.data(), depth, coefficients.data());
         AccReal sum = 0;
@@ -865,8 +904,10 @@ void pulay_mix(xt::xarray<std::complex<AccReal>>& output, const xt::xarray<std::
         {
             xt::xarray<std::complex<AccReal>> mixed = xt::zeros<std::complex<AccReal>>({n});
             for (int i = 0; i < depth; ++i)
+            {
                 for (std::size_t g = 0; g < n; ++g)
                     mixed[g] += (coefficients[i] / sum) * (density_history[i][g] + fraction * residual_history[i][g]);
+            }
             if (finite_vector(mixed))
             {
                 output = std::move(mixed);
@@ -901,7 +942,9 @@ PWEnergyTerms iteration_energy(const PWWorkspace& ws, AccReal e_band, AccReal ew
     // imaginary parts contribute (ρ_G is complex for any cell without
     // inversion symmetry about the origin; taking Re·Re only silently
     // dropped the Im·Im half and tilted E(V)).
-    AccReal e_h = 0, e_xc_int = 0, e_loc = 0;
+    AccReal e_h = 0;
+    AccReal e_xc_int = 0;
+    AccReal e_loc = 0;
     for (int i = 0; i < ws.n_g; ++i)
     {
         std::complex<AccReal> rh = ws.rho_G[i];

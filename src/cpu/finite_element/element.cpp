@@ -44,26 +44,34 @@ std::vector<double> inverse(std::vector<double> matrix, std::size_t size)
     {
         std::size_t pivot = c;
         for (std::size_t r = c; r < size; ++r)
+        {
             if (std::abs(matrix[r * size + c]) > std::abs(matrix[pivot * size + c]))
                 pivot = r;
+        }
         const double scale = matrix[pivot * size + c];
         if (std::abs(scale) < kSingular)
+        {
             throw std::invalid_argument("Element: the monomials do not determine one shape function "
                                         "per node");
+        }
         for (auto* m : {&matrix, &out})
+        {
             for (std::size_t k = 0; k < size; ++k)
             {
                 std::swap((*m)[pivot * size + k], (*m)[c * size + k]);
                 (*m)[c * size + k] /= scale;
             }
+        }
         for (std::size_t r = 0; r < size; ++r)
         {
             const double factor = matrix[r * size + c];
             if (r == c || factor == 0)
                 continue;
             for (auto* m : {&matrix, &out})
+            {
                 for (std::size_t k = 0; k < size; ++k)
                     (*m)[r * size + k] -= factor * (*m)[c * size + k];
+            }
         }
     }
     return out;
@@ -88,8 +96,10 @@ Jacobian jacobian(int dimension, std::span<const Vec3> position, std::span<const
 {
     std::array<Vec3, 3> tangent; // tangent[r] = dx / d(reference r)
     for (std::size_t a = 0; a < position.size(); ++a)
+    {
         for (int r = 0; r < dimension; ++r)
             tangent[r] = tangent[r] + position[a] * local[a][r];
+    }
     Jacobian out;
     if (dimension == 1)
     {
@@ -126,8 +136,10 @@ Element::Element(ElementTable table) : table_(std::move(table))
         throw std::invalid_argument("Element: give the quadrature points and the sides");
     std::vector<double> at_node(size * size);
     for (std::size_t n = 0; n < size; ++n)
+    {
         for (std::size_t m = 0; m < size; ++m)
             at_node[n * size + m] = monomial(table_.monomials[m], table_.nodes[n]);
+    }
     coefficient_ = inverse(std::move(at_node), size);
 }
 
@@ -275,9 +287,13 @@ std::vector<QuadraturePoint> three_points_per_axis()
         {{0.5 - kOffset, 5.0 / 18}, {0.5, 8.0 / 18}, {0.5 + kOffset, 5.0 / 18}}};
     std::vector<QuadraturePoint> out;
     for (const auto& [z, wz] : rule)
+    {
         for (const auto& [y, wy] : rule)
+        {
             for (const auto& [x, wx] : rule)
                 out.push_back({{x, y, z}, wx * wy * wz});
+        }
+    }
     return out;
 }
 
@@ -313,7 +329,8 @@ bool integrate(const Element& element, std::span<const Vec3> position,
                const std::function<void(std::span<const Vec3>, double)>& visit)
 {
     const std::size_t size = position.size();
-    std::vector<Vec3> local(size), gradient(size);
+    std::vector<Vec3> local(size);
+    std::vector<Vec3> gradient(size);
     for (const QuadraturePoint& point : element.points())
     {
         element.gradients(point.at, local);

@@ -168,7 +168,7 @@ CASCIResult casci_energy(const internal::IntegralView& ints, const SlaterDetermi
 
     // Effective one-electron active Hamiltonian:
     // h_eff_uv = h_uv + Σ_i^core [2 (uv|ii) − (ui|iv)].
-    const std::size_t na = static_cast<std::size_t>(ncas);
+    const auto na = static_cast<std::size_t>(ncas);
     xt::xtensor<double, 2> h_eff = xt::zeros<double>({na, na});
     xt::xtensor<double, 4> g_act = xt::zeros<double>({na, na, na, na});
     for (int u = 0; u < ncas; ++u)

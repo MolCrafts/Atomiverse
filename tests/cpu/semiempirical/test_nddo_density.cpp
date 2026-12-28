@@ -41,8 +41,10 @@ TEST(NDDODensityBuilder, BuildPackedReusesStorageAcrossSizesAndOccupations)
         ASSERT_EQ(density.size(), 10u);
         const double expected[4] = {2.0, 0.5, 0.5, 0.0};
         for (int i = 0; i < 4; ++i)
+        {
             for (int j = 0; j <= i; ++j)
                 EXPECT_DOUBLE_EQ(density[packed_index(i, j)], i == j ? expected[i] : 0.0);
+        }
         EXPECT_EQ(density.data(), storage);
         EXPECT_EQ(density.capacity(), capacity);
     }

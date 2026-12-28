@@ -34,7 +34,7 @@ using namespace ATV;
 namespace
 {
 
-using DomainDecomposition = cpu::md::mpi::DomainDecomposition;
+using cpu::md::mpi::DomainDecomposition;
 
 // ── 20 x 10 x 16 A box split in two along x ─────────────────────────────
 
@@ -791,8 +791,8 @@ TEST(Halo, SetupUniformPairsSendAndReceiveAcrossOppositeFaces)
     {
         const cpu::comm::Swap& swap = h[s];
         SCOPED_TRACE("swap " + std::to_string(s));
-        const std::size_t own = static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 1 : 0));
-        const std::size_t other = static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 0 : 1));
+        const auto own = static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 1 : 0));
+        const auto other = static_cast<std::size_t>(2 * swap.dim + (swap.sign > 0 ? 0 : 1));
         EXPECT_EQ(swap.sendproc, dd.face_neighbors[own]);
         EXPECT_EQ(swap.recvproc, dd.face_neighbors[other]);
         EXPECT_NE(swap.sendproc, swap.recvproc);
@@ -885,9 +885,13 @@ TEST(Halo, SetupUniformKeepsForwardingRoundsInsideReceiverShell)
             SCOPED_TRACE("dims " + std::to_string(g[0]) + " swap " + std::to_string(i));
             const int d = h[i].dim;
             if (h[i].sign < 0)
+            {
                 EXPECT_LE(h[i].slabhi, dd.sublo[d] + kShell / kBoxEdge + 1e-9);
+            }
             else
+            {
                 EXPECT_GE(h[i].slablo, dd.subhi[d] - kShell / kBoxEdge - 1e-9);
+            }
         }
     }
 }
@@ -1085,10 +1089,14 @@ TEST(Halo, InvalidateClearsIndicesKeepsGeometry)
 
     // Snapshot the geometry as plain scalars: `operator[]` is the only
     // element accessor the spec declares.
-    int was_dim[6], was_sign[6], was_sendproc[6], was_recvproc[6];
+    int was_dim[6];
+    int was_sign[6];
+    int was_sendproc[6];
+    int was_recvproc[6];
     bool was_sendself[6];
     int was_pbc[6][3];
-    double was_slablo[6], was_slabhi[6];
+    double was_slablo[6];
+    double was_slabhi[6];
     for (int i = 0; i < 6; ++i)
     {
         was_dim[i] = list[i].dim;

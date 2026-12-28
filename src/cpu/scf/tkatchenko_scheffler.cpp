@@ -29,8 +29,10 @@ constexpr auto free_atoms = [] {
 constexpr auto free_pairs = [] {
     std::array<std::array<double, species.size()>, species.size()> result{};
     for (size_t i = 0; i < species.size(); ++i)
+    {
         for (size_t j = 0; j < species.size(); ++j)
             result[i][j] = free_atoms[i].combine(free_atoms[j]);
+    }
     return result;
 }();
 } // namespace
@@ -52,7 +54,7 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
     std::vector<size_t> index(n);
     for (int a = 0; a < n; ++a)
     {
-        const auto* it = std::find(species.begin(), species.end(), z[a]);
+        const auto* it = std::ranges::find(species, z[a]);
         if (it == species.end())
             throw std::invalid_argument("Molecular TS requires H, C or O");
         index[a] = it - species.begin();
@@ -76,6 +78,7 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
     RealMatrix grad = xt::zeros<double>({n, 3});
     std::vector<double> lambda(n);
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < a; ++b)
         {
             double delta[3];
@@ -93,6 +96,7 @@ GradientResult TkatchenkoScheffler::calc_forces(Frame& frame)
                 grad(b, k) -= term.dr * delta[k] / r;
             }
         }
+    }
     fixed_forces = -grad;
     for (int a = 0; a < n; ++a)
         atoms[a].adjoint = lambda[a];

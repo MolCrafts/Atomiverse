@@ -59,12 +59,15 @@ void accumulate(std::vector<std::array<double, 3>>& forces, std::array<double, 6
                 const Vec3& delta, double radial)
 {
     if (left != right)
+    {
         for (int axis = 0; axis < 3; ++axis)
         {
             forces[left][axis] += radial * delta[axis];
             forces[right][axis] -= radial * delta[axis];
         }
-    constexpr int row[] = {0, 1, 2, 0, 0, 1}, col[] = {0, 1, 2, 1, 2, 2};
+    }
+    constexpr int row[] = {0, 1, 2, 0, 0, 1};
+    constexpr int col[] = {0, 1, 2, 1, 2, 2};
     for (int lane = 0; lane < 6; ++lane)
         virial[lane] -= radial * delta[row[lane]] * delta[col[lane]];
 }
@@ -95,6 +98,7 @@ void coordinate(Evaluation& run)
     const auto& positions = run.geometry.positions;
     const auto& shifts = run.geometry.shifts;
     for (int left = 0; left < run.count; ++left)
+    {
         for (int right = left; right < run.count; ++right)
         {
             const double covalent = run.pair(left, right).covalent;
@@ -115,6 +119,7 @@ void coordinate(Evaluation& run)
                 run.neighbors[left].push_back({right, delta, squared, term.slope});
             }
         }
+    }
 }
 
 /// Two-body energy (`pbcedisp`), its direct gradient and the C6 adjoints.
@@ -123,6 +128,7 @@ void two_body(Evaluation& run, ATV::pw::D3Damping damping, DispersionTerm& term)
     const auto& positions = run.geometry.positions;
     const auto& shifts = run.geometry.shifts;
     for (int left = 0; left < run.count; ++left)
+    {
         for (int right = left; right < run.count; ++right)
         {
             const auto& table = run.pair(left, right);
@@ -147,6 +153,7 @@ void two_body(Evaluation& run, ATV::pw::D3Damping damping, DispersionTerm& term)
             run.lambda[left] += adjoint * data.coefficient.first;
             run.lambda[right] += adjoint * data.coefficient.second;
         }
+    }
 }
 
 /// Three-body ATM triangles of the forward lists of `left` into `sum`.
@@ -223,9 +230,13 @@ void three_body(Evaluation& run, DispersionTerm& term)
 void chain(const Evaluation& run, DispersionTerm& term)
 {
     for (int left = 0; left < run.count; ++left)
+    {
         for (const auto& edge : run.neighbors[left])
+        {
             accumulate(term.forces_ha_bohr, term.virial_ha, left, edge.other, edge.delta,
                        edge.slope * (run.lambda[left] + run.lambda[edge.other]));
+        }
+    }
 }
 
 } // namespace
@@ -235,18 +246,24 @@ D3Species::D3Species(const Frame& frame)
     static const dispersion::D3Params params;
     FrameSpecies index(frame);
     for (const int z : index.elements)
+    {
         if (!dispersion::D3Params::supports_element(z))
+        {
             throw std::invalid_argument("PW D3: no D3 C6 references for atomic number " + std::to_string(z) +
                                         " (core/dispersion/dftd3_tables.h lists the supported "
                                         "elements)");
+        }
+    }
     species = std::move(index.species);
     const auto& elements = index.elements;
     count = static_cast<int>(elements.size());
     pairs.resize(static_cast<std::size_t>(count) * count);
     for (int left = 0; left < count; ++left)
+    {
         for (int right = 0; right < count; ++right)
         {
-            const int a = elements[left], b = elements[right];
+            const int a = elements[left];
+            const int b = elements[right];
             const auto& refs = params.c6ab[a][b];
             if (refs.empty() || static_cast<int>(refs.size()) > math::kMaxReferences)
                 throw std::logic_error("PW D3: malformed C6 reference table");
@@ -262,6 +279,7 @@ D3Species::D3Species(const Frame& frame)
                 pair.right[ref] = refs[ref].cn_b;
             }
         }
+    }
 }
 
 DispersionTerm periodic_d3(const Frame& frame, const ATV::pw::D3& model)

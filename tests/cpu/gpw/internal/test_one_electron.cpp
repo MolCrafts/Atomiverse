@@ -159,8 +159,10 @@ TEST(OneElectron, OverlapIsSumOfPrimitiveOverlaps)
     GridBasisFunction b = {prim(0.9, 0.8, 0, 0, 0, 0, 0, 0.5)};
     double manual = 0.0;
     for (const auto& pa : a)
+    {
         for (const auto& pb : b)
             manual += prim_overlap(pa, pb);
+    }
     EXPECT_NEAR(overlap(a, b), manual, 1e-14 * std::max(1.0, std::abs(manual)));
     EXPECT_GT(overlap(a, a), 0.0);
 }
@@ -220,12 +222,16 @@ TEST(OneElectron, ContractedSTPeriodicMatchesPureSImageSum)
     using ATV::cpu::gpw::contracted_ST_periodic;
     const PeriodicPair c = pure_s_periodic_pair();
 
-    double s_fused = 0.0, t_fused = 0.0;
+    double s_fused = 0.0;
+    double t_fused = 0.0;
     contracted_ST_periodic(c.a, c.b, c.L, c.m, c.reach, s_fused, t_fused);
 
-    double s_ref = 0.0, t_ref = 0.0;
+    double s_ref = 0.0;
+    double t_ref = 0.0;
     for (int tx = -c.m[0]; tx <= c.m[0]; ++tx)
+    {
         for (int ty = -c.m[1]; ty <= c.m[1]; ++ty)
+        {
             for (int tz = -c.m[2]; tz <= c.m[2]; ++tz)
             {
                 for (const auto& pa : c.a)
@@ -245,6 +251,8 @@ TEST(OneElectron, ContractedSTPeriodicMatchesPureSImageSum)
                     }
                 }
             }
+        }
+    }
 
     EXPECT_NEAR(s_fused, s_ref, 1e-12 * std::max(1.0, std::abs(s_ref)));
     EXPECT_NEAR(t_fused, t_ref, 1e-12 * std::max(1.0, std::abs(t_ref)));
@@ -256,12 +264,16 @@ TEST(OneElectron, ContractedSTPeriodicMatchesMixedAngularPrimImageSum)
     using ATV::cpu::gpw::contracted_ST_periodic;
     const PeriodicPair c = mixed_angular_periodic_pair();
 
-    double s_fused = 0.0, t_fused = 0.0;
+    double s_fused = 0.0;
+    double t_fused = 0.0;
     contracted_ST_periodic(c.a, c.b, c.L, c.m, c.reach, s_fused, t_fused);
 
-    double s_ref = 0.0, t_ref = 0.0;
+    double s_ref = 0.0;
+    double t_ref = 0.0;
     for (int tx = -c.m[0]; tx <= c.m[0]; ++tx)
+    {
         for (int ty = -c.m[1]; ty <= c.m[1]; ++ty)
+        {
             for (int tz = -c.m[2]; tz <= c.m[2]; ++tz)
             {
                 for (const auto& pa : c.a)
@@ -277,6 +289,8 @@ TEST(OneElectron, ContractedSTPeriodicMatchesMixedAngularPrimImageSum)
                     }
                 }
             }
+        }
+    }
 
     EXPECT_NEAR(s_fused, s_ref, 1e-11 * std::max(1.0, std::abs(s_ref)));
     EXPECT_NEAR(t_fused, t_ref, 1e-11 * std::max(1.0, std::abs(t_ref)));
@@ -288,7 +302,8 @@ TEST(OneElectron, OverlapPeriodicEqualsFusedImageSweep)
     using ATV::cpu::gpw::contracted_ST_periodic;
     for (const PeriodicPair& c : {pure_s_periodic_pair(), mixed_angular_periodic_pair()})
     {
-        double s_fused = 0.0, t_fused = 0.0;
+        double s_fused = 0.0;
+        double t_fused = 0.0;
         contracted_ST_periodic(c.a, c.b, c.L, c.m, c.reach, s_fused, t_fused);
         EXPECT_NEAR(overlap(c.a, c.b, c.L, c.m, c.reach), s_fused, 1e-14);
     }
@@ -300,7 +315,8 @@ TEST(OneElectron, KineticPeriodicEqualsFusedImageSweep)
     using ATV::cpu::gpw::contracted_ST_periodic;
     for (const PeriodicPair& c : {pure_s_periodic_pair(), mixed_angular_periodic_pair()})
     {
-        double s_fused = 0.0, t_fused = 0.0;
+        double s_fused = 0.0;
+        double t_fused = 0.0;
         contracted_ST_periodic(c.a, c.b, c.L, c.m, c.reach, s_fused, t_fused);
         EXPECT_NEAR(kinetic(c.a, c.b, c.L, c.m, c.reach), t_fused, 1e-14);
     }
@@ -313,9 +329,11 @@ TEST(OneElectron, ContractedSTShiftMatchesMixedAngularPrimDoubleSum)
     GridBasisFunction a = {prim(0.80, 0, 0, 0, 1, 0, 0, 0.5), prim(0.80, 0, 0, 0, 0, 1, 0, 0.4)};
     GridBasisFunction b = {prim(1.10, 0.6, 0.1, -0.2, 0, 0, 1, 0.6), prim(1.10, 0.6, 0.1, -0.2, 1, 0, 0, 0.3)};
     const double T0[3] = {0.0, 0.0, 0.0};
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     contracted_ST_shift(a, b, T0, s, t);
-    double s_ref = 0.0, t_ref = 0.0;
+    double s_ref = 0.0;
+    double t_ref = 0.0;
     for (const auto& pa : a)
     {
         for (const auto& pb : b)
@@ -340,7 +358,8 @@ TEST(OneElectron, PrimOverlapFourierMatchesSsCharacteristicFunction)
     const double q[3] = {0.7, -0.45, 0.3};
     const double p = a.alpha + b.alpha;
     const double mu = a.alpha * b.alpha / p;
-    double phase = 0.0, q2 = 0.0;
+    double phase = 0.0;
+    double q2 = 0.0;
     for (int d = 0; d < 3; ++d)
     {
         phase += q[d] * (a.alpha * a.center[d] + b.alpha * b.center[d]) / p;
@@ -357,7 +376,9 @@ TEST(OneElectron, PrimOverlapFourierMatchesSsCharacteristicFunction)
 TEST(OneElectron, PrimOverlapFourierRetainsImaginaryPartOfOddProducts)
 {
     using ATV::cpu::gpw::prim_overlap_fourier;
-    const double alpha = 0.7, beta = 1.1, p = alpha + beta;
+    const double alpha = 0.7;
+    const double beta = 1.1;
+    const double p = alpha + beta;
     const double q[3] = {0.9, -0.6, 0.35};
     const double q2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
     const double fss = std::pow(M_PI / p, 1.5) * std::exp(-q2 / (4.0 * p));
@@ -380,7 +401,9 @@ TEST(OneElectron, PrimOverlapFourierRetainsImaginaryPartOfOddProducts)
 TEST(OneElectron, PrimOverlapFourierMatchesSameCenterPAndDMoments)
 {
     using ATV::cpu::gpw::prim_overlap_fourier;
-    const double alpha = 0.7, beta = 1.1, p = alpha + beta;
+    const double alpha = 0.7;
+    const double beta = 1.1;
+    const double p = alpha + beta;
     const double center[3] = {0.3, -0.2, 0.4};
     const double q[3] = {0.9, -0.6, 0.35};
     const double q2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2];
@@ -415,7 +438,8 @@ TEST(OneElectron, PrimOverlapFourierMatchesSeparatedPdClosedForm)
     const double q[3] = {0.7, -0.45, 0.3};
     const double p = a.alpha + b.alpha;
     const double mu = a.alpha * b.alpha / p;
-    double phase = 0.0, q2 = 0.0;
+    double phase = 0.0;
+    double q2 = 0.0;
     for (int d = 0; d < 3; ++d)
     {
         phase += q[d] * (a.alpha * a.center[d] + b.alpha * b.center[d]) / p;
@@ -439,6 +463,7 @@ TEST(OneElectron, PrimOverlapFourierReducesToOverlapAtZeroAndConjugatesUnderNega
     const double q[3] = {0.9, -0.6, 0.35};
     const double minus_q[3] = {-q[0], -q[1], -q[2]};
     for (const auto& la : powers)
+    {
         for (const auto& lb : powers)
         {
             const auto a = prim(0.8, 0.2, -0.3, 0.5, la[0], la[1], la[2], -0.7);
@@ -450,6 +475,7 @@ TEST(OneElectron, PrimOverlapFourierReducesToOverlapAtZeroAndConjugatesUnderNega
             EXPECT_NEAR(std::abs(prim_overlap_fourier(a, b, minus_q) - std::conj(fq)), 0.0, 2e-13);
             EXPECT_NEAR(std::abs(prim_overlap_fourier(b, a, q) - fq), 0.0, 2e-13);
         }
+    }
 }
 
 TEST(OneElectron, PrimOverlapFourierRejectsInvalidPrimitiveDomain)
@@ -474,12 +500,15 @@ TEST(OneElectron, PrimOverlapFourierMatchesClosedMomentsUnderConcurrentCalls)
 {
     using ATV::cpu::gpw::prim_overlap_fourier;
     constexpr int count = 96;
-    std::array<GridPrimitive, count> a, b;
+    std::array<GridPrimitive, count> a;
+    std::array<GridPrimitive, count> b;
     std::array<std::array<double, 3>, count> q{};
-    std::array<std::complex<double>, count> got, want;
+    std::array<std::complex<double>, count> got;
+    std::array<std::complex<double>, count> want;
     for (int n = 0; n < count; ++n)
     {
-        const double alpha = 0.5 + 0.01 * n, beta = 0.8 + 0.005 * n;
+        const double alpha = 0.5 + 0.01 * n;
+        const double beta = 0.8 + 0.005 * n;
         const double p = alpha + beta;
         const double center[3] = {0.01 * n, -0.02 * n, 0.03 * n};
         const int lx = n % 3 == 0 ? 0 : 1;

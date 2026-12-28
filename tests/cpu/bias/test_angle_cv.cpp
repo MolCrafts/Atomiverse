@@ -133,7 +133,7 @@ TEST(AngleCV, EvaluateResolvesBendNearStraightDiagonal)
 
     f.span(kAtom_z)[2] = 1e-9;
     const double h = f.span(kAtom_z)[2];
-    const double length = std::sqrt(2.);
+    const double length = std::numbers::sqrt2;
     EXPECT_NEAR(cv.evaluate(f, grad), units::pi - std::atan(h / length), 1e-15);
     EXPECT_NEAR(grad[2], -1 / length, 1e-15);
     EXPECT_NEAR(grad[8], -length / (2 + h * h), 1e-15);

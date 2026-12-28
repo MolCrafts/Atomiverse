@@ -255,8 +255,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     bool supports_input_changes(InputChange changes) const override
     {
         for (const auto* component : this->plan_.components())
+        {
             if (!component->supports_input_changes(changes))
                 return false;
+        }
         return true;
     }
     void invalidate_inputs(InputChange changes, cpu::Runtime& runtime) override
@@ -527,7 +529,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             throw std::runtime_error("Driver::build(): long-range charge site mismatch");
         const AccReal a = real->contract.alpha;
         const AccReal b = reciprocal->contract.alpha;
-        const AccReal scale = std::max({AccReal(1), std::abs(a), std::abs(b)});
+        const AccReal scale = std::max({static_cast<AccReal>(1), std::abs(a), std::abs(b)});
         const AccReal tolerance = static_cast<AccReal>(64) * std::numeric_limits<AccReal>::epsilon() * scale;
         if (std::abs(a - b) > tolerance)
         {
@@ -562,11 +564,15 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             if (uses_electronic_frame())
             {
                 if (units::needs_conversion(frame, "electronic"))
+                {
                     throw std::invalid_argument("electronic driver requires a "
                                                 "prepared electronic Frame");
+                }
             }
             else
+            {
                 units::require_frame_units(frame, this->units_.style);
+            }
         }
         if (!this->backend_)
             this->backend_ = std::make_unique<typename Base::BackendT>();
@@ -678,9 +684,13 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         // A borrowed force source can change after build() or between
         // independent Frames. Stamp the parameters used by the first kick.
         if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
+        {
             for (auto& slot : this->plan_.slots)
+            {
                 for (auto& op : slot.ops)
                     op.force_revision = op.component->force_revision();
+            }
+        }
         setup_pass(frame);
         mark_built_from_pending_();
         frame_ptr_ = &frame;
@@ -834,9 +844,13 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             if (requirement)
             {
                 if (cv != Verdict::Converged)
+                {
                     flags[1] = 1;
+                }
                 else if (convergence_reason.empty())
+                {
                     convergence_reason = c->name();
+                }
             }
             else if (cv == Verdict::Converged)
             {
@@ -956,9 +970,13 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         bool needed = false;
         this->for_each_pending([&](const cpu::Component& c) { needed = needed || c.requires_tag_index(); });
         for (const auto& slot : this->plan().slots)
+        {
             for (const auto& op : slot.ops)
+            {
                 if (op.component)
                     needed = needed || op.component->requires_tag_index();
+            }
+        }
         return needed;
     }
 
@@ -990,10 +1008,12 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     {
         cpu::Runtime* runtime = ctx.exec.runtime;
         if (!runtime)
+        {
             throw std::runtime_error("Driver::run_nested: no Runtime on the "
                                      "Context. A sub-driver runs on "
                                      "its parent runtime; this one was not "
                                      "nested under a running parent.");
+        }
 
         // Point the Context at THIS loop's status + metrics, and remember the parent's.
         const LoopServices parent_loop = ctx.loop;
@@ -1074,8 +1094,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     /// Identity is the **type**, not the setter name. Bound at
     /// `Traits::eval_phase` order 0 via `on().add`. Prefer
     /// `on(phase).add(...)` when you need an explicit phase/order.
-    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    template <typename E>
     void set_evaluator(E&& e)
+        requires(!std::is_lvalue_reference_v<E>)
     {
         this->on(Traits::eval_phase).add(std::forward<E>(e), /*order=*/0);
     }
@@ -1173,8 +1194,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     /// @tparam C A cpu::Criterion subclass (rvalue only; use `add_criterion_ref`
     ///         to borrow).
     /// @param c Criterion instance, moved in (owned by this driver).
-    template <typename C, std::enable_if_t<!std::is_lvalue_reference_v<C>, int> = 0>
+    template <typename C>
     void add_criterion(C&& c)
+        requires(!std::is_lvalue_reference_v<C>)
     {
         this->require_mutable_();
         using D = std::decay_t<C>;
@@ -1309,8 +1331,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         if (slot)
         {
             if (*slot != n)
+            {
                 throw std::invalid_argument(std::string(setter_name) + " already configured with '" + *slot +
                                             "', rejected re-call with '" + n + "'");
+            }
             old = this->mounted_named_(n, criteria_);
             if (old == incoming)
                 return;
@@ -1393,11 +1417,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         constraint_providers_.clear();
         std::unordered_set<const cpu::ConstraintProvider*> seen;
         for_each_pending([&](const cpu::Component& c) {
-            if (const cpu::ConstraintProvider* cp = c.as_constraint())
-            {
-                if (seen.insert(cp).second)
-                    constraint_providers_.push_back(cp);
-            }
+            if (const cpu::ConstraintProvider* cp = c.as_constraint(); cp && (seen.insert(cp).second))
+
+                constraint_providers_.push_back(cp);
         });
     }
 
@@ -1429,8 +1451,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         constraints_by_type_.clear();
         const bool typed = frame.has("atoms", "type");
         if (typed)
+        {
             for (const cpu::ConstraintProvider* cp : constraint_providers_)
                 cp->count_constraints_by_type(context, frame, constraints_by_type_);
+        }
         cpu::publish_constraints_by_type(context, constraints_by_type_, typed || n_con == 0);
     }
 
@@ -1567,8 +1591,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             if (c.as_neighbor_provider())
             {
                 if (neighbor)
+                {
                     throw std::runtime_error("driver build: multiple NeighborProvider owners: '" + neighbor->name() +
                                              "' and '" + c.name() + "'");
+                }
                 neighbor = &c;
             }
             if constexpr (std::is_same_v<PhaseEnum, ATV::md::Phase>)
@@ -1576,8 +1602,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
                 if (dynamic_cast<const cpu::Integrator*>(&c))
                 {
                     if (integrator)
+                    {
                         throw std::runtime_error("MD::build(): multiple Integrator owners: '" + integrator->name() +
                                                  "' and '" + c.name() + "'; exactly one clock may own the run");
+                    }
                     integrator = &c;
                 }
             }
@@ -1629,10 +1657,12 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             if (drive)
                 drives.push_back(drive);
             if (c.provides_force() && !source && !drive)
+            {
                 throw std::runtime_error("driver build: force term '" + c.name() +
                                          "' supplies no curvature (CurvatureSource) and is not "
                                          "an ExternalDrive, so the configurational temperature "
                                          "cannot account for it");
+            }
         });
         for (cpu::CurvatureConsumer* cc : consumers)
             cc->set_curvature_terms(sources, drives);
@@ -1679,9 +1709,11 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             const double scale = std::max(std::fabs(a), std::fabs(b));
             const bool disagree = std::isfinite(diff) ? diff > 1e-12 * scale : !(a == b);
             if (disagree)
+            {
                 throw std::runtime_error("MD::build(): conflicting MD timesteps — integrator '" + published[0].owner +
                                          "' publishes " + std::to_string(a) + " fs, integrator '" + published[i].owner +
                                          "' publishes " + std::to_string(b) + " fs; exactly one clock may own the run");
+            }
         }
 
         // Collect the consumers BEFORE validating anything: whether the
@@ -1714,21 +1746,25 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             // Validity is checked once, before the FIRST push: no consumer may
             // receive a dt the engine already knows is unusable.
             if (!published.empty() && (!(published[0].dt_fs > 0.0) || !std::isfinite(published[0].dt_fs)))
+            {
                 throw std::runtime_error("MD::build(): integrator '" + published[0].owner +
                                          "' publishes an unusable timestep " + std::to_string(published[0].dt_fs) +
                                          " fs (must be finite and > 0)");
+            }
 
             for (const PendingConsumer& pc : consumers)
             {
                 if (published.empty())
                 {
                     if (pc.consumer->timestep_required())
+                    {
                         throw std::runtime_error("MD::build(): '" + pc.owner +
                                                  "' requires the nuclear timestep, but no "
                                                  "registered component implements "
                                                  "TimestepProvider; add an MD integrator (e.g. "
                                                  "sim.set_integrator(cpu::md::VelocityVerlet{dt}"
                                                  "))");
+                    }
                     // opt-in means opt-in: never push an unasked-for dt
                     continue;
                 }
@@ -1754,18 +1790,24 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
             return;
         Plan<cpu::Component> additions;
         for (auto* c : criteria_)
+        {
             if (!built_plugins_.contains(c))
                 additions.lifecycle_only.push_back(c);
+        }
         for (const auto& binding : this->pending_)
+        {
             if (binding.component && !built_plugins_.contains(binding.component))
                 additions.lifecycle_only.push_back(binding.component);
+        }
         // Runtime rolls back the entire batch if any new object fails to build.
         runtime->build_plan(additions);
         for (auto* c : additions.components())
             built_plugins_.insert(c);
         for (auto* component : this->plan_.components())
+        {
             if (auto* node = component->nested_node())
                 node->refresh_on(*runtime);
+        }
         rebind_from_live_table_();
     }
 
@@ -1799,9 +1841,13 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         this->plan_ = std::move(next);
         refresh_constraints_();
         if (attached_runtime_)
+        {
             attached_runtime_->invalidate_plan();
+        }
         else if (this->backend_)
+        {
             this->backend_->load(this->plan(), step_counter_);
+        }
         validate_long_range_contract_();
         validate_components();
         if (live_ && this->backend_)
@@ -1836,8 +1882,10 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         // Throw only after the reduction: a violation on one rank must not
         // leave other ranks continuing into the next collective.
         if (flags[2])
+        {
             throw std::logic_error("Criterion returned Converged without declaring "
                                    "contributes_to_convergence()");
+        }
         if (flags[0])
             return Verdict::Stop;
         return flags[1] ? Verdict::Continue : Verdict::Converged;

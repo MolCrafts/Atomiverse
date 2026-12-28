@@ -93,9 +93,13 @@ struct PairList
             {
                 int j = neighbors[offset + jj];
                 if constexpr (std::is_invocable_v<F&, int, int, int>)
+                {
                     func(i, j, offset + jj);
+                }
                 else
+                {
                     func(i, j);
+                }
             }
         }
     }
@@ -115,9 +119,13 @@ struct PairList
             {
                 int j = neighbors[offset + jj];
                 if constexpr (std::is_invocable_v<F&, int, int, int>)
+                {
                     func(i, j, offset + jj);
+                }
                 else
+                {
                     func(i, j);
+                }
             }
         }
     }

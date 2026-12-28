@@ -57,8 +57,10 @@ BasinHopping::BasinHopping(Minimize& local, double temperature, double displacem
 {
     if (!std::isfinite(temperature) || temperature <= 0 || !std::isfinite(displacement) || displacement <= 0 ||
         max_iter <= 0)
+    {
         throw std::invalid_argument("BasinHopping requires finite positive "
                                     "temperature, displacement and max_iter");
+    }
 }
 
 void BasinHopping::validate_components() const
@@ -73,11 +75,15 @@ void BasinHopping::validate_components() const
             throw std::invalid_argument("BasinHopping requires a fixed-cell optimizer");
     }
     if (!has_energy)
+    {
         throw std::invalid_argument("BasinHopping requires energy. Register an energy source with "
                                     "Minimize.set_evaluator().");
+    }
     if (!has_force)
+    {
         throw std::invalid_argument("BasinHopping requires forces. Register a force source with "
                                     "Minimize.set_evaluator().");
+    }
 }
 
 BigInt BasinHopping::run(Frame& frame, BigInt hops)
@@ -109,9 +115,13 @@ BigInt BasinHopping::run(Frame& frame, BigInt hops)
         Frame trial(snapshots.current);
         const auto* fixed = masked ? trial.span(internal::kAtomFixed).data() : nullptr;
         for (auto axis : {trial.span(kAtom_x), trial.span(kAtom_y), trial.span(kAtom_z)})
+        {
             for (int atom = 0; atom < trial.nlocal(); ++atom)
+            {
                 if (!fixed || !fixed[atom])
                     axis[atom] += move(acceptance_.rng);
+            }
+        }
 
         // Run the complete local lifecycle outside component dispatch. Each
         // quench starts with fresh history and its own line-search callback.

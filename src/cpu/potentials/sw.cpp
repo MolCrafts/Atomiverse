@@ -60,9 +60,13 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
     {
         species = std::as_const(f).span(kAtom_atomic_number).data();
         for (int i = 0; i < f.n_total(); ++i)
+        {
             if (species[i] != 31 && species[i] != 7)
+            {
                 throw std::invalid_argument("StillingerWeber: set kAtom_atomic_number to 31 (Ga) or 7 "
                                             "(N)");
+            }
+        }
     }
     const auto index = [species](int i) { return static_cast<int>(species && species[i] == 7); };
     struct Leg
@@ -110,8 +114,12 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
             const int off = pl->firstneigh[i];
             const int nn = pl->numneigh[i];
             const TagInt itag = tag_ptr[i];
-            const double xi = x_ptr[i], yi = y_ptr[i], zi = z_ptr[i];
-            double fix = 0.0, fiy = 0.0, fiz = 0.0;
+            const double xi = x_ptr[i];
+            const double yi = y_ptr[i];
+            const double zi = z_ptr[i];
+            double fix = 0.0;
+            double fiy = 0.0;
+            double fiz = 0.0;
             const int center = index(i);
             const auto& pairs = table_->pair[center];
             const auto& angles = table_->angle[center];
@@ -126,7 +134,9 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
                     const int j = pl->neighbors[off + cursor++];
                     const int type = index(j);
                     const auto& pair = pairs[type];
-                    const double dx = xi - x_ptr[j], dy = yi - y_ptr[j], dz = zi - z_ptr[j];
+                    const double dx = xi - x_ptr[j];
+                    const double dy = yi - y_ptr[j];
+                    const double dz = zi - z_ptr[j];
                     const double r2 = dx * dx + dy * dy + dz * dz;
                     if (r2 >= pair.cutoff_sq)
                         continue;
@@ -199,13 +209,19 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
                     {
                         const auto& a = first[jj];
                         const int j = a.atom;
-                        const double ax = a.x, ay = a.y, az = a.z;
-                        double fjx_sum = 0, fjy_sum = 0, fjz_sum = 0;
+                        const double ax = a.x;
+                        const double ay = a.y;
+                        const double az = a.z;
+                        double fjx_sum = 0;
+                        double fjy_sum = 0;
+                        double fjz_sum = 0;
                         for (int kk = second == first ? jj + 1 : 0; kk < m; ++kk)
                         {
                             const auto& b = second[kk];
                             const int k = b.atom;
-                            const double bx = b.x, by = b.y, bz = b.z;
+                            const double bx = b.x;
+                            const double by = b.y;
+                            const double bz = b.z;
                             const auto& angle = angles[a.type][b.type];
                             potentials::internal::SWAngle::Coefficients coeff{};
                             e_total += angle.three_body(ax * bx + ay * by + az * bz, a.leg, b.leg,

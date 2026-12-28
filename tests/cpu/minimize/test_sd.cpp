@@ -102,7 +102,7 @@ TEST(SteepestDescent, LaunchClipsWhenStepNormExceedsDoubleRange)
     SteepestDescent sd(1.3e308, 0.25);
     sd.build({ctx, f});
     sd.launch({ctx, f, slot_of(Phase::search_direction), 0});
-    const double expected = 3 - 0.25 / std::sqrt(2.);
+    const double expected = 3 - 0.25 / std::numbers::sqrt2;
     EXPECT_DOUBLE_EQ(f.span(kAtom_x)[0], expected);
     EXPECT_DOUBLE_EQ(f.span(kAtom_y)[0], expected);
     EXPECT_EQ(f.span(kAtom_z)[0], 0);

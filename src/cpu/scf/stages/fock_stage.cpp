@@ -30,18 +30,26 @@ FockStage::FockStage(bool restricted, bool is_hf, xc::XCType xc_type, GridLevel 
       e_solvent_(e_solvent), e_pcm_fock_half_(e_pcm_fock_half)
 {
     if (generalized_ && ri_ != RI::None)
+    {
         throw std::runtime_error("FockStage: RI (density fitting) is not wired for the "
                                  "generalized (GHF) spinor Fock build. Use ri = RI::None with GHF.");
+    }
     if (generalized_ && coulomb_ == Coulomb::CFMM)
+    {
         throw std::runtime_error("FockStage: Coulomb::CFMM is not wired for the generalized "
                                  "(GHF) spinor Fock build — use coulomb = Coulomb::Direct.");
+    }
     if (generalized_ && pcm_ != nullptr)
+    {
         throw std::runtime_error("FockStage: C-PCM is not wired for the generalized (GHF) "
                                  "spinor Fock build in this link — clear solvent_eps or use "
                                  "RHF/UHF/RKS/UKS.");
+    }
     if (coulomb_ == Coulomb::CFMM && ri_ != RI::None)
+    {
         throw std::runtime_error("FockStage: Coulomb::CFMM is mutually exclusive with RI::J/JK "
                                  "— pick one J route.");
+    }
 }
 
 std::vector<DefaultBinding> FockStage::default_bindings() const
@@ -74,7 +82,7 @@ void FockStage::build_physical_fock_()
         // The common exact engine contracts each working-basis spin block;
         // off-diagonal spin densities need not be symmetric.
         using DB = internal::DensityBuilder;
-        const std::size_t n = static_cast<std::size_t>(integrals_.n_basis);
+        const auto n = static_cast<std::size_t>(integrals_.n_basis);
         const RealMatrix Paa = DB::spin_block(P_alpha_, 0, 0);
         const RealMatrix Pab = DB::spin_block(P_alpha_, 0, 1);
         const RealMatrix Pba = DB::spin_block(P_alpha_, 1, 0);
@@ -83,7 +91,11 @@ void FockStage::build_physical_fock_()
         // One integral pass: J of the spin-summed density, K of all four
         // spin blocks.
         const RealMatrix Pn = Paa + Pbb;
-        RealMatrix Jn, Kaa, Kbb, Kab, Kba;
+        RealMatrix Jn;
+        RealMatrix Kaa;
+        RealMatrix Kbb;
+        RealMatrix Kab;
+        RealMatrix Kba;
         const internal::JKRequest requests[] = {{&Pn, &Jn, nullptr, 1.0, 0},
                                                 {&Paa, nullptr, &Kaa, 1.0, 1},
                                                 {&Pbb, nullptr, &Kbb, 1.0, 2},
@@ -135,9 +147,13 @@ void FockStage::build_physical_fock_()
         const auto pcm = pcm_->update(P_tot);
         F_alpha_ += pcm.V_pcm;
         if (!restricted_)
+        {
             F_beta_ += pcm.V_pcm;
+        }
         else
+        {
             F_beta_ = F_alpha_;
+        }
         e_solvent_ = pcm.delta_g_el;
         // ½ Tr[V_pcm P_total] is the piece already present in the HF
         // ½ Tr[(H+F)P] energy once V_pcm sits on F; DensityStage peels it off

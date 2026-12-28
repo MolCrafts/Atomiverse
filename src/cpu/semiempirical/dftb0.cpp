@@ -41,9 +41,11 @@ using basis_data::kDftbNElements;
 
 const DftbElementRow& element_row(int z)
 {
-    for (std::size_t i = 0; i < kDftbNElements; ++i)
-        if (kDftbElements[i].z == z)
-            return kDftbElements[i];
+    for (const auto& kDftbElement : kDftbElements)
+    {
+        if (kDftbElement.z == z)
+            return kDftbElement;
+    }
     throw std::runtime_error("DFTB0: unsupported element Z=" + std::to_string(z) +
                              " (static mio-1-1 tables cover H/C/N/O only)");
 }
@@ -104,11 +106,13 @@ DFTB0::Workspace::Workspace(const Frame& f)
     derivatives.resize(1);
 #endif
     for (auto& block : derivatives)
+    {
         for (int k = 0; k < 3; ++k)
         {
             block.dH0[k].resize({4, 4});
             block.dS[k].resize({4, 4});
         }
+    }
     scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
     charges.resize(n_at);
     fx.resize(n_at);
@@ -129,7 +133,9 @@ bool DFTB0::Workspace::matches(const Frame& f) const
 /// pair — the same geometry the force walk differentiates.
 void DFTB0::Workspace::assemble(const Frame& f)
 {
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     const auto type = f.span(kAtom_atomic_number);
     H0.fill(0.0);
     S.fill(0.0);
@@ -166,7 +172,9 @@ void DFTB0::Workspace::assemble(const Frame& f)
         for (int b = a + 1; b < n_at; ++b)
         {
             const auto& eb = *el[static_cast<std::size_t>(b)];
-            double dx, dy, dz;
+            double dx;
+            double dy;
+            double dz;
             const double r = dist_vec(a, b, dx, dy, dz);
             const double rcut = internal::MioSkTable{ea.z, eb.z}.cutoff();
             if (r > rcut)
@@ -186,26 +194,34 @@ void DFTB0::Workspace::assemble(const Frame& f)
 
     double e_repulsive = 0;
     for (int a = 0; a < n_at; ++a)
+    {
         for (int b = a + 1; b < n_at; ++b)
         {
-            double dx, dy, dz;
+            double dx;
+            double dy;
+            double dz;
             const double r = dist_vec(a, b, dx, dy, dz);
             e_repulsive += internal::MioSkTable{type[a], type[b]}.repulsive(r);
         }
+    }
 
     energy = e_band + e_repulsive;
 }
 
 void DFTB0::Workspace::solve(const Frame& f, bool want_forces)
 {
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     for (int a = 0; a < n_at; ++a)
     {
         if (!std::isfinite(x[a]) || !std::isfinite(y[a]) || !std::isfinite(z[a]))
             throw std::invalid_argument("DFTB0: non-finite position");
         for (int b = a + 1; b < n_at; ++b)
         {
-            double dx = x[b] - x[a], dy = y[b] - y[a], dz = z[b] - z[a];
+            double dx = x[b] - x[a];
+            double dy = y[b] - y[a];
+            double dz = z[b] - z[a];
             f.box.min_image(dx, dy, dz);
             if (!(dx * dx + dy * dy + dz * dz > 1e-24))
                 throw std::invalid_argument("DFTB0: coincident atoms");
@@ -213,7 +229,9 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces)
     }
     assemble(f);
     const auto* c = eigen->eigenvectors().data();
-    constexpr double two = 2, one = 1, zero = 0;
+    constexpr double two = 2;
+    constexpr double one = 1;
+    constexpr double zero = 0;
     if (!want_forces)
     {
         dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &two, c, &n_ao, c, &n_ao, &zero, P.data(), &n_ao);
@@ -252,8 +270,10 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces)
         // H0 is dead after the residual. Reuse it for contiguous rows
         // of C transposed during the metric and residual projections.
         for (int j = 0; j < n_ao; ++j)
+        {
             for (int i = 0; i < n_ao; ++i)
                 H0(i, j) = c[j + i * density.n];
+        }
         columns(n_occ, [&]<int width>(std::ptrdiff_t id) {
             density.correction<width>(id, sc, low, r, P.data(), W.data(), H0.data());
         });
@@ -265,8 +285,10 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces)
     {
         double population = 0;
         for (int mu = ao0[a]; mu < ao0[a + 1]; ++mu)
+        {
             for (int nu = 0; nu < n_ao; ++nu)
                 population += P(mu, nu) * S(mu, nu);
+        }
         charges[a] = el[a]->n_val - population;
         if (!std::isfinite(charges[a]))
             throw std::runtime_error("DFTB0: non-finite Mulliken charge");
@@ -275,13 +297,15 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces)
         throw std::runtime_error("DFTB0: non-finite energy");
     if (want_forces)
     {
-        std::fill(fx.begin(), fx.end(), 0.0);
-        std::fill(fy.begin(), fy.end(), 0.0);
-        std::fill(fz.begin(), fz.end(), 0.0);
+        std::ranges::fill(fx, 0.0);
+        std::ranges::fill(fy, 0.0);
+        std::ranges::fill(fz, 0.0);
         analytic_forces(f);
         for (int a = 0; a < n_at; ++a)
+        {
             if (!std::isfinite(fx[a]) || !std::isfinite(fy[a]) || !std::isfinite(fz[a]))
                 throw std::runtime_error("DFTB0: non-finite force");
+        }
     }
 }
 
@@ -297,7 +321,9 @@ void DFTB0::Workspace::solve(const Frame& f, bool want_forces)
 /// \f$W\f$ already carry the closed-shell occupation 2.
 void DFTB0::Workspace::analytic_forces(const Frame& f)
 {
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
     const auto type = f.span(kAtom_atomic_number);
     // The density scratch is free. Its n_ao * n_occ triples cover the
     // strict triangle since each atom supplies at least one AO and electron.
@@ -321,9 +347,9 @@ void DFTB0::Workspace::analytic_forces(const Frame& f)
             const auto& eb = *el[static_cast<std::size_t>(b)];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const int nb = eb.n_ao;
-            double dx = static_cast<double>(x[b] - x[a]);
-            double dy = static_cast<double>(y[b] - y[a]);
-            double dz = static_cast<double>(z[b] - z[a]);
+            auto dx = static_cast<double>(x[b] - x[a]);
+            auto dy = static_cast<double>(y[b] - y[a]);
+            auto dz = static_cast<double>(z[b] - z[a]);
             f.box.min_image(dx, dy, dz);
             const double r = std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
             if (r < 1e-12)
@@ -343,12 +369,14 @@ void DFTB0::Workspace::analytic_forces(const Frame& f)
                 {
                     double acc = 0;
                     for (int i = 0; i < na; ++i)
+                    {
                         for (int j = 0; j < nb; ++j)
                         {
                             const double dh = dH0[k](i, j);
                             const double ds = dS[k](i, j);
                             acc += P(ia + i, ib + j) * dh - W(ia + i, ib + j) * ds;
                         }
+                    }
                     Fa[static_cast<std::size_t>(k)] += 2.0 * acc;
                 }
             }
@@ -357,7 +385,7 @@ void DFTB0::Workspace::analytic_forces(const Frame& f)
             for (int k = 0; k < 3; ++k)
                 Fa[static_cast<std::size_t>(k)] += dErep_dr * dir[k];
 
-            pair = std::copy(Fa.begin(), Fa.end(), pair);
+            pair = std::ranges::copy(Fa, pair).out;
         }
     }
 
@@ -416,7 +444,9 @@ void DFTB0::evaluate(const Frame& frame, bool want_forces)
 void DFTB0::publish(Frame& frame, bool want_forces, bool accumulate) const
 {
     auto q = frame.span(kAtom_charge);
-    auto fx = frame.span(kAtom_fx), fy = frame.span(kAtom_fy), fz = frame.span(kAtom_fz);
+    auto fx = frame.span(kAtom_fx);
+    auto fy = frame.span(kAtom_fy);
+    auto fz = frame.span(kAtom_fz);
     for (int a = 0; a < workspace_->n_at; ++a)
     {
         q[a] = charges_[static_cast<std::size_t>(a)];

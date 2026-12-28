@@ -48,6 +48,7 @@ inline ATV::cpu::Frame water_cluster(int waters)
     constexpr int species[3] = {8, 1, 1};
     constexpr double masses[3] = {15.999, 1.008, 1.008};
     for (int w = 0; w < waters; ++w)
+    {
         for (int a = 0; a < 3; ++a)
         {
             const int i = 3 * w + a;
@@ -58,6 +59,7 @@ inline ATV::cpu::Frame water_cluster(int waters)
             frame.span(kAtom_y)[i] = xyz[a][1] + 4 * ((w / 4) % 4);
             frame.span(kAtom_z)[i] = xyz[a][2] + 4 * (w / 16);
         }
+    }
     return frame;
 }
 
@@ -100,8 +102,10 @@ inline void check_publication(const Result& r, const ATV::cpu::Frame& frame)
             throw std::runtime_error("Frame/result charge publication mismatch");
         const double f[] = {frame.span(kAtom_fx)[i], frame.span(kAtom_fy)[i], frame.span(kAtom_fz)[i]};
         for (int d = 0; d < 3; ++d)
+        {
             if (!(std::abs(f[d] - r.forces_ev_a[3 * i + d]) <= 1e-7))
                 throw std::runtime_error("Frame/result force publication mismatch");
+        }
     }
 }
 
@@ -116,8 +120,10 @@ inline void check_energy_publication(const Result& r, const ATV::cpu::Frame& fra
     if (!(std::abs(frame.meta.get(kEnergy) - r.total_energy_ev) <= 1e-9))
         throw std::runtime_error("Frame/result energy publication mismatch");
     for (std::size_t i = 0; i < n; ++i)
+    {
         if (!(std::abs(frame.span(kAtom_charge)[i] - r.mulliken_charges[i]) <= 1e-12))
             throw std::runtime_error("Frame/result charge publication mismatch");
+    }
 }
 
 /// Records one check on the component with the largest |v - ref|: every
@@ -129,12 +135,18 @@ inline void check_vector(Session& s, std::string_view name, bool oracle, std::sp
         throw std::runtime_error(std::string(name) + ": vector sizes differ");
     std::size_t worst = 0;
     for (std::size_t i = 0; i < v.size(); ++i)
+    {
         if (!(std::abs(v[i] - ref[i]) <= std::abs(v[worst] - ref[worst])))
             worst = i;
+    }
     if (oracle)
+    {
         s.check_oracle(name, v[worst], ref[worst], atol, 0.0, unit, why);
+    }
     else
+    {
         s.check_cpu_twin(name, v[worst], ref[worst], atol, 0.0, unit, why);
+    }
 }
 
 /// E, worst charge and (when both carry forces) worst force component
@@ -187,7 +199,8 @@ void check_force_invariants(Session& s, const Result& r, const ATV::cpu::Frame& 
                       "an isolated molecule's energy is translation invariant, so the "
                       "analytic forces sum to zero (pairwise equal and opposite terms)");
     constexpr double h = 1e-4;
-    const int atom = static_cast<int>(big / 3), axis = static_cast<int>(big % 3);
+    const int atom = static_cast<int>(big / 3);
+    const int axis = static_cast<int>(big % 3);
     auto displaced = [&](double d) {
         cpu::Frame f = frame;
         auto x = axis == 0 ? f.span(kAtom_x) : axis == 1 ? f.span(kAtom_y) : f.span(kAtom_z);
@@ -258,8 +271,10 @@ inline void check_pin(Session& s, const Result& r, std::string_view method)
 inline void require_single_thread(const Session& s)
 {
     if (s.threads() != 1)
+    {
         throw UsageError("the NDDO cases time single-threaded solves: run with "
                          "--threads 1");
+    }
 }
 
 /// Calls @p f.template operator()<M>() with M the class of @p method.
@@ -267,15 +282,25 @@ template <class Am1, class Rm1, class Mndo, class Pm3, class F>
 void with_method(std::string_view method, F&& f)
 {
     if (method == "am1")
+    {
         f.template operator()<Am1>();
+    }
     else if (method == "rm1")
+    {
         f.template operator()<Rm1>();
+    }
     else if (method == "mndo")
+    {
         f.template operator()<Mndo>();
+    }
     else if (method == "pm3")
+    {
         f.template operator()<Pm3>();
+    }
     else
+    {
         throw std::invalid_argument("unknown NDDO method " + std::string(method));
+    }
 }
 
 } // namespace atv_perf::nddo_water

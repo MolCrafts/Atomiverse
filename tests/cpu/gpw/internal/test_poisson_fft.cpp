@@ -95,7 +95,8 @@ TEST(PoissonFft, SolvePoissonRoundTripsSuperposition)
     const int k2[3] = {0, 2, 0};
     const Gvec G1 = gvec(grid, k1);
     const Gvec G2 = gvec(grid, k2);
-    const double a1 = 1.0, a2 = 0.5;
+    const double a1 = 1.0;
+    const double a2 = 0.5;
 
     const long ng = grid.npts();
     std::vector<double> v_exact(static_cast<std::size_t>(ng));

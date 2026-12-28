@@ -37,8 +37,10 @@ TEST(D3BJ, RunMatchesReferenceEnergiesAndForces)
         ASSERT_EQ(r.forces.size(), c.z.size());
         EXPECT_NEAR(r.energy, c.energy, 1e-8);
         for (std::size_t i = 0; i < c.z.size(); ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 EXPECT_NEAR(-r.forces[i][d], c.gradient[i][d], 1e-7) << i << ',' << d;
+        }
     }
 }
 
@@ -55,6 +57,7 @@ TEST(D3BJ, CompleteReferenceTablesAndConventions)
         {
             bool any_positive = false;
             for (int i = 0; i < p.reference_count[a]; ++i)
+            {
                 for (int j = 0; j < p.reference_count[b]; ++j)
                 {
                     const double c6 = p.c6[a][b][7 * i + j];
@@ -62,6 +65,7 @@ TEST(D3BJ, CompleteReferenceTablesAndConventions)
                     EXPECT_DOUBLE_EQ(c6, p.c6[b][a][7 * j + i]);
                     any_positive = any_positive || c6 > 0;
                 }
+            }
             EXPECT_TRUE(any_positive) << a << ' ' << b;
         }
     }
@@ -117,17 +121,21 @@ TEST(D3BJ, FrameOverwriteAndConstPurity)
     d3.calc_energy(f);
     EXPECT_NEAR(f.meta.get(kEnergy), c.energy * units::kHartreeInEv, 1e-12);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (std::size_t i = 0; i < f.nlocal(); ++i)
             EXPECT_EQ(f.span(k)[i], 17);
+    }
     for (int trial = 0; trial < 2; ++trial)
     {
         d3.calc_forces(f);
         for (std::size_t i = 0; i < c.z.size(); ++i)
+        {
             for (int d = 0; d < 3; ++d)
             {
                 auto k = d == 0 ? kAtom_fx : (d == 1 ? kAtom_fy : kAtom_fz);
                 EXPECT_NEAR(f.span(k)[i], -c.gradient[i][d] * units::kHartreeInEv / units::kBohrInAngstrom, 1e-9);
             }
+        }
     }
 }
 
@@ -145,16 +153,20 @@ TEST(D3BJ, LaunchAccumulatesOnceAndHonorsForceRequest)
     d3.launch({runtime, f, 0, 0, false, false});
     EXPECT_NEAR(f.meta.get(kEnergy), 3 + c.energy * units::kHartreeInEv, 1e-12);
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (std::size_t i = 0; i < f.nlocal(); ++i)
             EXPECT_EQ(f.span(k)[i], 4);
+    }
     d3.launch({runtime, f, 0, 0, true, false});
     EXPECT_NEAR(f.meta.get(kEnergy), 3 + 2 * c.energy * units::kHartreeInEv, 1e-12);
     for (std::size_t i = 0; i < c.z.size(); ++i)
+    {
         for (int d = 0; d < 3; ++d)
         {
             auto k = d == 0 ? kAtom_fx : (d == 1 ? kAtom_fy : kAtom_fz);
             EXPECT_NEAR(f.span(k)[i], 4 - c.gradient[i][d] * units::kHartreeInEv / units::kBohrInAngstrom, 1e-9);
         }
+    }
     runtime.exec.forces_requested = false;
     const double fx = f.span(kAtom_fx)[0];
     d3.launch({runtime, f, 0, 0, true, false});
@@ -184,8 +196,10 @@ TEST(D3BJ, LaunchUsesElectronUnitsForCoordinatesEnergyAndForces)
     const auto& c = wb97m_d3bj_pins::cases()[0];
     auto f = frame_for(c);
     for (auto k : {kAtom_x, kAtom_y, kAtom_z})
+    {
         for (std::size_t i = 0; i < f.nlocal(); ++i)
             f.span(k)[i] *= units::kAngstromInBohr;
+    }
     for (auto k : {kAtom_fx, kAtom_fy, kAtom_fz})
         std::fill_n(f.span(k).data(), f.nlocal(), 0.);
     f.meta.set(kEnergy, 0.);

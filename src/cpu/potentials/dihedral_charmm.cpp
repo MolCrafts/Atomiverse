@@ -27,14 +27,18 @@ void DihedralCharmm::check_endpoints(const Frame& f, const std::vector<const ATV
 {
     if (!f.has("atoms", kAtom_type.key) || !f.has("atoms", kAtom_charge.key) || !f.has_bonded() ||
         f.meta.get(kMaxSpecial) <= 0)
+    {
         throw std::invalid_argument("DihedralCharmm: provide types, charges, "
                                     "bonds and build_special_list()");
+    }
     const auto tags = std::as_const(f).span(kAtom_tag);
     std::unordered_map<TagInt, int> rows;
     const int n = f.nlocal();
     for (int i = 0; i < n; ++i)
+    {
         if (!rows.emplace(tags[i], i).second)
             throw std::invalid_argument("DihedralCharmm: expected unique tags");
+    }
     auto row = [&](TagInt tag) {
         auto it = rows.find(tag);
         if (it == rows.end())
@@ -45,8 +49,10 @@ void DihedralCharmm::check_endpoints(const Frame& f, const std::vector<const ATV
     const auto nb = f.span(kAtom_num_bond);
     const auto bonds = f.span(kAtom_bond_atom);
     for (int i = 0; i < n; ++i)
+    {
         for (int m = 0; m < nb[i]; ++m)
             graph.bond(i, row(bonds(i, m)));
+    }
     const auto nd = f.span(kAtom_num_dihedral);
     const auto atoms = f.span(kAtom_dihedral_atom);
     const auto types = f.span(kAtom_dihedral_type);
@@ -55,21 +61,29 @@ void DihedralCharmm::check_endpoints(const Frame& f, const std::vector<const ATV
     const auto partners = f.span(kAtom_special);
     const int width = f.meta.get(kMaxSpecial);
     for (int j = 0; j < n; ++j)
+    {
         for (int m = 0; m < nd[j]; ++m)
+        {
             for (const auto* p : terms)
+            {
                 graph.check(*p, types(j, m), row(atoms(j, 3 * m)), j, row(atoms(j, 3 * m + 1)),
                             row(atoms(j, 3 * m + 2)), atom_types.data(), tags.data(), counts.data(), partners.data(),
                             width);
+            }
+        }
+    }
 }
 
 void DihedralCharmm::build(const BuildContext& ctx)
 {
     // The dihedral's 1-4 terms belong with the pair, so both must sit on one
     // rRESPA level.
-    if (const auto* respa = ctx.runtime.md.respa)
-        if (respa->level(ATV::md::RespaTerm::dihedral) != respa->level(ATV::md::RespaTerm::pair))
-            throw std::invalid_argument("Dihedral style charmm must be set to same r-RESPA level as "
-                                        "'pair'");
+    if (const auto* respa = ctx.runtime.md.respa;
+        respa && (respa->level(ATV::md::RespaTerm::dihedral) != respa->level(ATV::md::RespaTerm::pair)))
+    {
+        throw std::invalid_argument("Dihedral style charmm must be set to same r-RESPA level as "
+                                    "'pair'");
+    }
     set_.build(ctx);
 }
 

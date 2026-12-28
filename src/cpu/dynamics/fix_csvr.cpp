@@ -57,8 +57,8 @@ FixCSVR::FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std:
     require_positive(T_start, "T_start");
     require_positive(tau, "tau");
     require_positive(dt, "dt");
-    std::sort(types_.begin(), types_.end());
-    types_.erase(std::unique(types_.begin(), types_.end()), types_.end());
+    std::ranges::sort(types_);
+    types_.erase(std::ranges::unique(types_).begin(), types_.end());
     for (int t : types_)
     {
         if (t < 0)
@@ -83,16 +83,20 @@ void FixCSVR::build(const cpu::BuildContext& ctx)
     }
     const cpu::Frame& frame = ctx.frame;
     if (!frame.has("atoms", "type"))
+    {
         throw std::runtime_error("FixCSVR: a type group needs the per-atom force-field type "
                                  "column (kAtom_type); provide molpy atoms.type_id");
+    }
     if (!rt.md.constraints_by_type_known)
+    {
         throw std::runtime_error("FixCSVR: the driver could not attribute constraints to atom "
                                  "types, so the group's degrees of freedom are unknown");
+    }
     const int n = owned_count(ctx);
     const auto type = frame.span(kAtom_type);
     long long n_group = 0;
     for (int i = 0; i < n; ++i)
-        n_group += in_group_(static_cast<int>(type[i]));
+        n_group += static_cast<long long>(in_group_(static_cast<int>(type[i])));
 #ifdef ATV_HAS_MPI
     if (MPI_Comm comm = md_comm(rt); comm != MPI_COMM_NULL)
     {
@@ -104,8 +108,10 @@ void FixCSVR::build(const cpu::BuildContext& ctx)
         throw std::runtime_error("FixCSVR: the type group selects no atoms of the frame");
     BigInt n_con = 0;
     for (int t : types_)
+    {
         if (t < rt.md.n_constraint_types)
             n_con += rt.md.n_constraints_by_type[t];
+    }
     n_dof_ = ATV::md::csvr_group_dof(n_group, n_con);
 }
 
@@ -138,7 +144,9 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx)
     const int team = device::team_for(n, kRowsPerThread);
     const auto accumulate = [&](int i, double& gm, double& gpx, double& gpy, double& gpz, double& gmvv, double& amvv) {
         const double m = sp_mass[i];
-        const double vx = sp_vx[i], vy = sp_vy[i], vz = sp_vz[i];
+        const double vx = sp_vx[i];
+        const double vy = sp_vy[i];
+        const double vz = sp_vz[i];
         const double mvv = m * (vx * vx + vy * vy + vz * vz);
         amvv += mvv;
         if (sp_type == nullptr || in_group_(sp_type[i]))
@@ -150,7 +158,12 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx)
             gmvv += mvv;
         }
     };
-    double gm = 0.0, gpx = 0.0, gpy = 0.0, gpz = 0.0, gmvv = 0.0, amvv = 0.0;
+    double gm = 0.0;
+    double gpx = 0.0;
+    double gpy = 0.0;
+    double gpz = 0.0;
+    double gmvv = 0.0;
+    double amvv = 0.0;
     if (team == 1)
     {
         for (int i = 0; i < n; ++i)
@@ -206,7 +219,9 @@ void FixCSVR::launch(const cpu::LaunchContext& ctx)
     if (bias_ == ATV::md::TemperatureBias::Com)
     {
         // v ← v_cm + α (v − v_cm): remove_bias, scale, restore_bias.
-        const double vcx = s.p[0] / s.mass, vcy = s.p[1] / s.mass, vcz = s.p[2] / s.mass;
+        const double vcx = s.p[0] / s.mass;
+        const double vcy = s.p[1] / s.mass;
+        const double vcz = s.p[2] / s.mass;
         const double shift = 1.0 - alpha;
         rescale([&](int i) {
             if (sp_type != nullptr && !in_group_(sp_type[i]))

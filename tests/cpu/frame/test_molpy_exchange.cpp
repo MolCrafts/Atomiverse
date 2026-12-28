@@ -65,7 +65,9 @@ TEST(MolpyExchange, RefreshGeometryStagesCoordinatesWithoutReplacingPositions)
 {
     auto fr = tagged_chain();
     auto frame = from_molpy(*fr);
-    const double x[]{1, 2, 3, 4}, y[]{5, 6, 7, 8}, z[]{9, 10, 11, 12};
+    const double x[]{1, 2, 3, 4};
+    const double y[]{5, 6, 7, 8};
+    const double z[]{9, 10, 11, 12};
     molrs::frame_set_column_f64(*fr, "atoms", "x", {x, 4});
     molrs::frame_set_column_f64(*fr, "atoms", "y", {y, 4});
     molrs::frame_set_column_f64(*fr, "atoms", "z", {z, 4});
@@ -229,8 +231,10 @@ TEST(MolpyExchange, FromMolpyResolvesSparseTags)
         {
             std::set<TagInt> expected;
             for (int j = 0; j < 4; ++j)
+            {
                 if (std::abs(i - j) == depth)
                     expected.insert(tags[j]);
+            }
             const int end = f.span(kAtom_nspecial)(i, depth - 1);
             ASSERT_EQ(end - begin, expected.size());
             for (; begin < end; ++begin)
@@ -428,18 +432,27 @@ TEST(MolpyExchange, FromMolpyRejectsInvalidTopology)
     molrs::frame_set_column_i32(*fr, "atoms", "tag", ::rust::Slice<const std::int32_t>(tag.data(), tag.size()));
 
     // molpy endpoints are zero-based rows into atoms, whose tags are 10, 11, 12.
-    const std::vector<std::uint64_t> bi = {0}, bj = {1}, bt = {1};
+    const std::vector<std::uint64_t> bi = {0};
+    const std::vector<std::uint64_t> bj = {1};
+    const std::vector<std::uint64_t> bt = {1};
     molrs::frame_set_column_u64(*fr, "bonds", "atomi", ::rust::Slice<const std::uint64_t>(bi.data(), bi.size()));
     molrs::frame_set_column_u64(*fr, "bonds", "atomj", ::rust::Slice<const std::uint64_t>(bj.data(), bj.size()));
     molrs::frame_set_column_u64(*fr, "bonds", "type_id", ::rust::Slice<const std::uint64_t>(bt.data(), bt.size()));
 
-    const std::vector<std::uint64_t> ai = {0}, aj = {1}, ak = {2}, at = {1};
+    const std::vector<std::uint64_t> ai = {0};
+    const std::vector<std::uint64_t> aj = {1};
+    const std::vector<std::uint64_t> ak = {2};
+    const std::vector<std::uint64_t> at = {1};
     molrs::frame_set_column_u64(*fr, "angles", "atomi", ::rust::Slice<const std::uint64_t>(ai.data(), ai.size()));
     molrs::frame_set_column_u64(*fr, "angles", "atomj", ::rust::Slice<const std::uint64_t>(aj.data(), aj.size()));
     molrs::frame_set_column_u64(*fr, "angles", "atomk", ::rust::Slice<const std::uint64_t>(ak.data(), ak.size()));
     molrs::frame_set_column_u64(*fr, "angles", "type_id", ::rust::Slice<const std::uint64_t>(at.data(), at.size()));
 
-    const std::vector<std::uint64_t> di = {0}, dj = {1}, dk = {2}, dl = {2}, dt = {1};
+    const std::vector<std::uint64_t> di = {0};
+    const std::vector<std::uint64_t> dj = {1};
+    const std::vector<std::uint64_t> dk = {2};
+    const std::vector<std::uint64_t> dl = {2};
+    const std::vector<std::uint64_t> dt = {1};
     molrs::frame_set_column_u64(*fr, "dihedrals", "atomi", ::rust::Slice<const std::uint64_t>(di.data(), di.size()));
     molrs::frame_set_column_u64(*fr, "dihedrals", "atomj", ::rust::Slice<const std::uint64_t>(dj.data(), dj.size()));
     molrs::frame_set_column_u64(*fr, "dihedrals", "atomk", ::rust::Slice<const std::uint64_t>(dk.data(), dk.size()));
@@ -623,7 +636,9 @@ TEST(MolpyExchange, FromMolpyScattersTopologyByTagAndReadsBox)
     Frame cf = from_molpy(*fr);
 
     ASSERT_EQ(cf.nlocal(), 3);
-    int n_bond = 0, n_angle = 0, n_dihedral = 0;
+    int n_bond = 0;
+    int n_angle = 0;
+    int n_dihedral = 0;
     for (int i = 0; i < cf.nlocal(); ++i)
     {
         n_bond += cf.span(ATV::kAtom_num_bond)[i];
@@ -962,8 +977,10 @@ TEST(MolpyExchange, ToMolpyWritesAtomStateAndTypedMetadata)
         meta.push_back(molrs::frame_get_meta(*fr, {key.data(), key.size()}));
     auto find_meta = [&](const char* key) -> const molrs::KeyedMetaValue* {
         for (const auto& entry : meta)
+        {
             if (std::string(entry.key.data(), entry.key.size()) == key)
                 return &entry;
+        }
         return nullptr;
     };
     const auto* energy = find_meta("energy");
@@ -1075,8 +1092,10 @@ TEST(MolpyExchange, ToMolpyWritesImageAndTagExactly)
         meta.push_back(molrs::frame_get_meta(*fr, {key.data(), key.size()}));
     auto find_meta = [&](const char* key) -> const molrs::KeyedMetaValue* {
         for (const auto& entry : meta)
+        {
             if (std::string(entry.key.data(), entry.key.size()) == key)
                 return &entry;
+        }
         return nullptr;
     };
     const auto* energy = find_meta("energy");
@@ -1218,16 +1237,22 @@ TEST(MolpyExchange, ToMolpyWritesTriclinicBoxRowMajor)
     auto h = molrs::frame_box(*fr).h;
     ASSERT_EQ(h.size(), 9u);
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             EXPECT_DOUBLE_EQ(h[i * 3 + j], static_cast<double>(cf.box.cell()(i, j)))
                 << "triclinic H(" << i << "," << j << ") must cross to molpy row-major";
+        }
+    }
 
     // Symmetric with the read side: materializing the written frame gives
     // back the same cell.
     Frame back = from_molpy(*fr);
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             EXPECT_DOUBLE_EQ(static_cast<double>(back.box.cell()(i, j)), static_cast<double>(cf.box.cell()(i, j)));
+    }
 }
 
 // Boundary: a minimal frame (required columns only, no box / topology /
@@ -1251,9 +1276,13 @@ TEST(MolpyExchange, ToMolpyWritesOnlySuppliedOrComputedColumns)
     const auto present = [&] {
         std::set<std::string> found;
         for (const auto& name : molrs::frame_block_columns(*fr, "atoms"))
+        {
             for (const char* key : optional)
+            {
                 if (std::string(name) == key)
                     found.insert(key);
+            }
+        }
         return found;
     };
     Frame cf = from_molpy(*fr);

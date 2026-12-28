@@ -24,7 +24,9 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     frame.box = cpu::Box::cubic(1.2 * side);
     for (int i = 0; i < n; ++i)
     {
-        int x = i % side, y = i / side % side, z = i / side / side;
+        int x = i % side;
+        int y = i / side % side;
+        int z = i / side / side;
         int type = (x + y + z) % 2;
         frame.span(kAtom_tag)[i] = i;
         frame.span(kAtom_type)[i] = type;
@@ -43,20 +45,32 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     const auto kind = s.variant();
     std::optional<GearPC> gear;
     if (kind == "plain")
+    {
         gear.emplace(dt);
+    }
     else if (kind == "config")
+    {
         gear.emplace(dt, cpu::md::ConfigurationalThermostat{target, 5. * n});
+    }
     else
     {
         GaussKind g;
         if (kind == "flow")
+        {
             g = GaussKind::Flow;
+        }
         else if (kind == "transverse")
+        {
             g = GaussKind::Transverse;
+        }
         else if (kind == "kinetic")
+        {
             g = GaussKind::Kinetic;
+        }
         else
+        {
             throw UsageError("unknown Gear thermostat");
+        }
         gear.emplace(dt, cpu::md::GaussThermostat{g, target, 0});
     }
     backend::md::MD md;
@@ -77,7 +91,8 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
     s.metric("atoms", n, "count");
     s.metric("potential", frame.meta.get(kEnergy), "lj");
     // Pair forces and thermostat projection conserve total momentum.
-    double residual = 0, twice_k = 0;
+    double residual = 0;
+    double twice_k = 0;
     long long dof = 0;
     const auto mass = frame.span(kAtom_mass);
     const auto type = frame.span(kAtom_type);
@@ -88,7 +103,9 @@ ATV_PERF_CASE(s, {gear_backend == Backend::cpu ? "md.gear-cpu" : "md.gear-cuda",
         // Flow removes each species' x drift. Transverse leaves x free.
         const int groups = axis == 0 && kind == "flow" ? 2 : 1;
         const bool free_axis = axis == 0 && kind == "transverse";
-        double p[2]{}, m[2]{}, mv2 = 0;
+        double p[2]{};
+        double m[2]{};
+        double mv2 = 0;
         for (int i = 0; i < n; ++i)
         {
             const int g = groups == 2 ? type[i] : 0;

@@ -209,9 +209,13 @@ TEST(IntegralWorkspace, ConstructorBuildsSymmetricOverlap)
 {
     const auto pack = internal::IntegralWorkspace{make_h2o(), BasisSet::STO3G};
     for (int i = 0; i < pack.n_basis; ++i)
+    {
         for (int j = 0; j < i; ++j)
+        {
             EXPECT_NEAR(static_cast<double>(pack.S(i, j)), static_cast<double>(pack.S(j, i)), 1e-12)
                 << "S not symmetric at (" << i << "," << j << ")";
+        }
+    }
 }
 
 /// px, py, pz on the SAME center (O of H2O; AOs 2, 3, 4) are orthogonal.
@@ -231,8 +235,10 @@ TEST(IntegralWorkspace, ConstructorBuildsSymmetricCoreHamiltonian)
     const auto pack = internal::IntegralWorkspace{make_h2(0.74), BasisSet::STO3G};
     const int n = pack.n_basis;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             EXPECT_NEAR(pack.Hcore(i, j), pack.Hcore(j, i), 1e-12);
+    }
 }
 
 // ── Nuclear repulsion ───────────────────────────────────────────────
@@ -376,7 +382,9 @@ TEST(IntegralWorkspace, ConstructorWiresEcpIntoValenceCountAndPotential)
 
     // S and T are byte-untouched by the ECP; V (and hence Hcore) differs.
     ASSERT_EQ(ae.S.shape(), ve.S.shape());
-    double max_dS = 0.0, max_dT = 0.0, max_dV = 0.0;
+    double max_dS = 0.0;
+    double max_dT = 0.0;
+    double max_dV = 0.0;
     for (std::size_t i = 0; i < ae.S.shape()[0]; ++i)
     {
         for (std::size_t j = 0; j < ae.S.shape()[1]; ++j)
@@ -415,8 +423,10 @@ TEST(IntegralWorkspace, ConstructorLeavesAllElectronMoleculeUnchangedByEcp)
     EXPECT_EQ(named.V_nuc, plain.V_nuc);
     double max_dH = 0.0;
     for (std::size_t i = 0; i < plain.Hcore.shape()[0]; ++i)
+    {
         for (std::size_t j = 0; j < plain.Hcore.shape()[1]; ++j)
             max_dH = std::max(max_dH, std::abs(plain.Hcore(i, j) - named.Hcore(i, j)));
+    }
     EXPECT_EQ(max_dH, 0.0);
 }
 

@@ -32,8 +32,10 @@ void read_ties(const molrs::FrameRef& src, Frame& out)
     const auto weights = molrs::frame_column_f64(src, "ties", "weights");
     const std::size_t rows = atom.size();
     if (rows == 0 || nodes.size() % rows != 0 || weights.size() != nodes.size())
+    {
         throw std::invalid_argument("solid_from_molpy: 'nodes' and 'weights' of the ties need one row "
                                     "per atom and the same width");
+    }
     const int width = static_cast<int>(nodes.size() / rows);
     Block ties(static_cast<int>(rows));
     ties.insert(kTieAtom.key, {.dtype = kTieAtom.dtype});
@@ -59,16 +61,20 @@ Frame solid_from_molpy(const molrs::FrameRef& src)
         throw std::invalid_argument("solid_from_molpy: the frame has no 'nodes' block");
     std::vector<fem::Unknown> moving;
     for (const fem::Unknown& unknown : fem::Elasticity::kUnknowns)
+    {
         if (has_node_column(src, unknown.value.key))
             moving.push_back(unknown);
+    }
     Frame out = fem::from_molpy(src, moving);
     for (int d = 0; d < 3; ++d)
+    {
         for (const auto& key : {kNodeVelocity[d], kNodeTieForce[d]})
         {
             out.block("nodes").insert(key.key, {.dtype = key.dtype});
             if (has_node_column(src, key.key))
                 std::ranges::copy(molrs::frame_column_f64(src, "nodes", key.key), out.span(key).data());
         }
+    }
     if (molrs::frame_has_block(src, "ties"))
         read_ties(src, out);
     return out;

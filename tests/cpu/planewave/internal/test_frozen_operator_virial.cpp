@@ -15,6 +15,7 @@
 #include <cmath>
 #include <complex>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -26,7 +27,7 @@ namespace
 {
 namespace pwt = atv_test::planewave;
 using C = std::complex<AccReal>;
-constexpr AccReal pi = 3.14159265358979323846;
+constexpr AccReal pi = std::numbers::pi;
 void close(AccReal actual, AccReal expected, const char* why)
 {
     EXPECT_TRUE(std::isfinite(actual)) << why;
@@ -44,7 +45,8 @@ NcPotentialData data()
     d.z_val = 1;
     d.l_max = 3;
     const int n = 2001;
-    const double dr = .004, s = .4;
+    const double dr = .004;
+    const double s = .4;
     d.r.resize(n);
     d.rab.assign(n, dr);
     d.v_loc.resize(n);
@@ -52,9 +54,10 @@ NcPotentialData data()
     {
         const double r = i * dr;
         d.r[i] = r;
-        d.v_loc[i] = i ? -std::erf(r / (std::sqrt(2.) * s)) / r : -std::sqrt(2. / pi) / s;
+        d.v_loc[i] = i ? -std::erf(r / (std::numbers::sqrt2 * s)) / r : -std::sqrt(2. / pi) / s;
     }
     for (int ell = 0; ell <= 3; ++ell)
+    {
         for (double alpha : {.7, 1.1})
         {
             NcPotentialData::KBProjector p;
@@ -65,6 +68,7 @@ NcPotentialData data()
                 p.beta[i] = std::pow(d.r[i], ell + 1) * std::exp(-alpha * d.r[i] * d.r[i]);
             d.kb.push_back(p);
         }
+    }
     d.d_ij.assign(64, 0);
     for (int ell = 0; ell <= 3; ++ell)
     {
@@ -215,7 +219,9 @@ void expect_matches_affine_derivatives(int term)
         const auto volume = model.volume;
         close(result.energy_ha, term_value(term, d, g, r, rho, o, volume), "independent production value transform");
         for (AccReal h : {1e-5, 3e-6})
+        {
             for (int a = 0; a < 3; ++a)
+            {
                 for (int b = 0; b < 3; ++b)
                 {
                     SCOPED_TRACE(::testing::Message() << "h=" << h << " a=" << a << " b=" << b);
@@ -232,9 +238,13 @@ void expect_matches_affine_derivatives(int term)
                         const auto vs = volume * f.det();
                         e[sign] = term_value(term, d, gs, rs, rh, o, vs);
                         for (int ig = 0; ig < g.count(); ++ig)
+                        {
                             for (std::size_t site = 0; site < r.size(); ++site)
+                            {
                                 close((gs.g[ig] + gs.kvec).dot(rs[site]), (g.g[ig] + g.kvec).dot(r[site]),
                                       "affine phase cancellation");
+                            }
+                        }
                     }
                     const AccReal fd = -(e[0] - e[1]) / (2 * h);
                     const AccReal want = result.virial_ha[3 * a + b];
@@ -242,6 +252,8 @@ void expect_matches_affine_derivatives(int term)
                     EXPECT_NEAR(fd, want, (radial ? kRadialSlopeSlackHa : 1e-8) + 1e-7 * std::abs(want))
                         << "frozen operator strain derivative";
                 }
+            }
+        }
     }
 }
 
@@ -265,15 +277,19 @@ void expect_rotation_covariant(int term)
         close(rotated.energy_ha, result.energy_ha, "rotated energy");
         Mat3 tensor;
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
             {
                 tensor(a, b) = result.virial_ha[3 * a + b];
                 close(result.virial_ha[3 * a + b], result.virial_ha[3 * b + a], "unprojected antisymmetry");
             }
+        }
         const auto want = rot * tensor * rot.transpose();
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 close(rotated.virial_ha[3 * a + b], want(a, b), "rotated tensor");
+        }
     }
 }
 } // namespace
@@ -322,9 +338,13 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialKeepsCompleteCouplingAndSignedOcc
         const auto full = nonlocal_frozen_virial(model.d, model.g, model.atoms, model.orbitals(), model.volume);
         auto dropped = model.d;
         for (int i = 0; i < 8; ++i)
+        {
             for (int j = 0; j < 8; ++j)
+            {
                 if (i != j)
                     dropped.d_ij[8 * i + j] = 0;
+            }
+        }
         EXPECT_GT(
             std::abs(nonlocal_frozen_virial(dropped, model.g, model.atoms, model.orbitals(), model.volume).energy_ha -
                      full.energy_ha),
@@ -365,8 +385,10 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialIgnoresUnusedProjectorSuffix)
     Model model(true, false);
     const auto before = term_virial(kOpNonlocal, model, model.g, model.atoms);
     for (auto& p : model.d.kb)
+    {
         for (std::size_t i = p.radial_points; i < p.beta.size(); ++i)
             p.beta[i] = 1e20;
+    }
     const auto after = term_virial(kOpNonlocal, model, model.g, model.atoms);
     EXPECT_DOUBLE_EQ(before.energy_ha, after.energy_ha);
     for (int ab = 0; ab < 9; ++ab)
@@ -395,8 +417,10 @@ TEST(FrozenOperatorVirial, HartreeFrozenVirialOmitsUniformMode)
     const auto h = hartree_frozen_virial(zero, rho, model.volume);
     EXPECT_EQ(h.energy_ha, 0);
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
             EXPECT_EQ(h.virial_ha[3 * a + b], 0);
+    }
 }
 
 TEST(FrozenOperatorVirial, LocalPotentialFrozenVirialGivesOnlyVolumeTermForUniformMode)
@@ -407,8 +431,10 @@ TEST(FrozenOperatorVirial, LocalPotentialFrozenVirialGivesOnlyVolumeTermForUnifo
     const auto local = local_potential_frozen_virial(model.d, zero, model.atoms, rho, model.volume);
     EXPECT_GT(std::abs(local.energy_ha), 1e-4);
     for (int a = 0; a < 3; ++a)
+    {
         for (int b = 0; b < 3; ++b)
             EXPECT_DOUBLE_EQ(local.virial_ha[3 * a + b], a == b ? local.energy_ha : 0);
+    }
 }
 
 TEST(FrozenOperatorVirial, KineticFrozenVirialRejectsMismatchedShape)
@@ -435,8 +461,10 @@ TEST(FrozenOperatorVirial, LocalPotentialFrozenVirialRejectsMismatchedShapeAndNo
     EXPECT_THROW(local_potential_frozen_virial(model.d, model.g, model.atoms, wrong, model.volume),
                  std::invalid_argument);
     for (AccReal volume : {0., -1.})
+    {
         EXPECT_THROW(local_potential_frozen_virial(model.d, model.g, model.atoms, model.rho, volume),
                      std::invalid_argument);
+    }
 }
 
 TEST(FrozenOperatorVirial, NonlocalFrozenVirialRejectsMismatchedShapeAndNonpositiveVolume)
@@ -446,6 +474,8 @@ TEST(FrozenOperatorVirial, NonlocalFrozenVirialRejectsMismatchedShapeAndNonposit
     const FrozenBandView bad{wrong, model.occupations, .73};
     EXPECT_THROW(nonlocal_frozen_virial(model.d, model.g, model.atoms, bad, model.volume), std::invalid_argument);
     for (AccReal volume : {0., -1.})
+    {
         EXPECT_THROW(nonlocal_frozen_virial(model.d, model.g, model.atoms, model.orbitals(), volume),
                      std::invalid_argument);
+    }
 }

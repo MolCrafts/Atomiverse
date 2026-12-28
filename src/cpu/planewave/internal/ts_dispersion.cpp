@@ -13,12 +13,14 @@ TsRadial::TsRadial(const NcPotentialData& nc) : table(5001)
     const auto& r = nc.r;
     const int n = r.size();
     if (n < 7 || nc.rho_atom.size() != r.size())
+    {
         throw std::invalid_argument("PW TS requires UPF atomic density on at "
                                     "least seven radial samples");
+    }
     std::vector<AccReal> moment(n);
     for (int i = 0; i < n; ++i)
         moment[i] = nc.rho_atom[i] * r[i] * r[i] * r[i];
-    const double reference = nc.integrate_radial(std::span(moment).first(n - (n % 2 == 0)));
+    const double reference = nc.integrate_radial(std::span(moment).first(n - static_cast<int>(n % 2 == 0)));
     if (!(reference > 0))
         throw std::invalid_argument("PW TS requires positive free atom moment");
     free_volume = 0;
@@ -38,7 +40,9 @@ TsRadial::TsRadial(const NcPotentialData& nc) : table(5001)
     if ((uniform && r.front() != 0) || (!uniform && r.front() <= 0))
         throw std::invalid_argument("PW TS requires a uniform or logarithmic UPF grid");
     const double dx = uniform ? nc.rab[0] : std::log(r[1] / r[0]);
-    std::vector<double> f(n), second(n), work(n);
+    std::vector<double> f(n);
+    std::vector<double> second(n);
+    std::vector<double> work(n);
     for (int i = uniform ? 1 : 0; i < n; ++i)
         f[i] = nc.rho_atom[i] / (4 * std::numbers::pi * r[i] * r[i]);
     if (uniform)
@@ -58,7 +62,9 @@ TsRadial::TsRadial(const NcPotentialData& nc) : table(5001)
     work[0] = 3 * (slope(0) - endpoint(0, 1)) / (r[1] - r[0]);
     for (int i = 1; i < n - 1; ++i)
     {
-        const double width = r[i + 1] - r[i - 1], p = (r[i] - r[i - 1]) / width, q = 2 + p * second[i - 1];
+        const double width = r[i + 1] - r[i - 1];
+        const double p = (r[i] - r[i - 1]) / width;
+        const double q = 2 + p * second[i - 1];
         second[i] = (p - 1) / q;
         work[i] = (6 * (slope(i) - slope(i - 1)) / width - p * work[i - 1]) / q;
     }
@@ -75,9 +81,11 @@ TsRadial::TsRadial(const NcPotentialData& nc) : table(5001)
             ++i;
         if (i + 1 == n)
             break;
-        const double h = r[i + 1] - r[i], t = x - r[i];
-        const double b = slope(i) - h * (2 * second[i] + second[i + 1]) / 6, c = second[i] / 2,
-                     d = (second[i + 1] - second[i]) / (6 * h);
+        const double h = r[i + 1] - r[i];
+        const double t = x - r[i];
+        const double b = slope(i) - h * (2 * second[i] + second[i + 1]) / 6;
+        const double c = second[i] / 2;
+        const double d = (second[i + 1] - second[i]) / (6 * h);
         table[j] = {f[i] + t * (b + t * (c + t * d)), b + t * (2 * c + 3 * t * d)};
     }
     table[0] = {3 * (table[1].rho - table[2].rho) + table[3].rho,
@@ -103,7 +111,8 @@ Vec3 minimum_image(Vec3 s)
 }
 void add_virial(std::array<double, 6>& w, const Vec3& d, const Vec3& force)
 {
-    constexpr int a[] = {0, 1, 2, 0, 0, 1}, b[] = {0, 1, 2, 1, 2, 2};
+    constexpr int a[] = {0, 1, 2, 0, 0, 1};
+    constexpr int b[] = {0, 1, 2, 1, 2, 2};
     for (int k = 0; k < 6; ++k)
         w[k] += force[a[k]] * d[b[k]];
 }
@@ -111,11 +120,15 @@ template <class Image>
 void visit_shell(int shell, Image image)
 {
     if (!shell)
+    {
         image(0, 0, 0);
+    }
     else
+    {
         for (int edge : {-shell, shell})
         {
             for (int i = -shell; i <= shell; ++i)
+            {
                 for (int j = -shell; j <= shell; ++j)
                 {
                     image(edge, i, j);
@@ -126,7 +139,9 @@ void visit_shell(int shell, Image image)
                             image(i, j, edge);
                     }
                 }
+            }
         }
+    }
 }
 } // namespace
 
@@ -153,7 +168,9 @@ TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup, double toleranc
 {
     const auto& ions = setup.ions;
     const int count = frame.nlocal();
-    const int nx = setup.gv0.nx, ny = setup.gv0.ny, nz = setup.gv0.nz;
+    const int nx = setup.gv0.nx;
+    const int ny = setup.gv0.ny;
+    const int nz = setup.gv0.nz;
     if (!(tolerance_ > 0) || !std::isfinite(tolerance_))
         throw std::invalid_argument("PW TS requires positive finite shell tolerance");
     const int grid = nx * ny * nz;
@@ -183,13 +200,19 @@ TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup, double toleranc
         site = Vec3{box.pos[0], box.pos[1], box.pos[2]};
         const auto& lo = box.lo;
         for (int b = 0; b <= a; ++b)
+        {
             pairs_.push_back({a, b, cell_ * minimum_image(site - sites[b]),
                               ts::mixed_c6(elements[kind], elements[ions.atom_species[b]])});
+        }
         for (int iz = lo[2]; iz < lo[2] + box.width[2]; ++iz)
+        {
             for (int iy = lo[1]; iy < lo[1] + box.width[1]; ++iy)
+            {
                 for (int ix = lo[0]; ix < lo[0] + box.width[0]; ++ix)
                 {
-                    const int x = fft_index(ix, nx), y = fft_index(iy, ny), z = fft_index(iz, nz);
+                    const int x = fft_index(ix, nx);
+                    const int y = fft_index(iy, ny);
+                    const int z = fft_index(iz, nz);
                     const Vec3 d = cell_ * (Vec3{static_cast<double>(ix) / nx, static_cast<double>(iy) / ny,
                                                  static_cast<double>(iz) / nz} -
                                             site);
@@ -202,8 +225,11 @@ TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup, double toleranc
                     const double r3 = r * r * r;
                     points_[a].push_back({g, ((x | y | z) & 1) == 0, r3 * rho, 3 * r * r * rho + r3 * slope, slope, d});
                 }
+            }
+        }
     }
     for (auto& row : points_)
+    {
         for (auto& point : row)
         {
             const double s = sum[point.grid];
@@ -213,13 +239,16 @@ TsGeometry::TsGeometry(const Frame& frame, const PWSetup& setup, double toleranc
             point.direct /= s;
             point.response /= s;
         }
+    }
 }
 
 TsDispersion::TsDispersion(const Frame& frame, const PWSetup& setup, double tolerance)
     : TsGeometry(frame, setup, tolerance)
 {
     const auto count = points_.size();
-    const int nx = setup.gv0.nx, ny = setup.gv0.ny, nz = setup.gv0.nz;
+    const int nx = setup.gv0.nx;
+    const int ny = setup.gv0.ny;
+    const int nz = setup.gv0.nz;
     const int grid = nx * ny * nz;
     density_.resize(grid);
     potential_.resize(grid);
@@ -244,7 +273,7 @@ void TsDispersion::sum_images(const PWResult& result)
 {
     // Split each shell into disjoint faces. For a self pair keep one of
     // each +/- image pair. Both volume derivatives still act on that atom.
-    const double max_radius = *std::max_element(radius_.begin(), radius_.end());
+    const double max_radius = *std::ranges::max_element(radius_);
     for (int shell = 0;; ++shell)
     {
         double energy = 0;
@@ -274,8 +303,10 @@ void TsDispersion::sum_images(const PWResult& result)
                     m.energy += e;
                     const Vec3 f = d * (6 * e * inv);
                     if (pair.a != pair.b)
+                    {
                         for (int k = 0; k < 3; ++k)
                             m.force[k] += f[k];
+                    }
                     add_virial(m.virial, d, f);
                 });
             }
@@ -317,11 +348,13 @@ void TsDispersion::sum_images(const PWResult& result)
                     adjoint_[i] += ts::volume_derivative(pair, r2, radius_[i] / radii, result.ts_volumes[i]);
                 const Vec3 f = d * (-2 * pair.derivative);
                 if (a != b)
+                {
                     for (int k = 0; k < 3; ++k)
                     {
                         term.forces_ha_bohr[a][k] += f[k];
                         term.forces_ha_bohr[b][k] -= f[k];
                     }
+                }
                 // A self image exerts no force, but its distance follows the
                 // cell.
                 add_virial(term.virial_ha, d, f);
@@ -347,8 +380,10 @@ void TsDispersion::evaluate(std::span<const AccReal> density, PWResult& result)
     {
         double volume = 0;
         for (const auto& p : points_[a])
+        {
             if (p.reduced)
                 volume += p.q * density[p.grid];
+        }
         volume *= reduced_dv_;
         if (!(volume > 0) || !std::isfinite(volume))
             throw std::domain_error("PW TS: invalid effective volume");
@@ -358,15 +393,17 @@ void TsDispersion::evaluate(std::span<const AccReal> density, PWResult& result)
     }
     term.energy_ha = 0;
     term.virial_ha = {};
-    std::fill(term.forces_ha_bohr.begin(), term.forces_ha_bohr.end(), std::array<double, 3>{});
-    std::fill(adjoint_.begin(), adjoint_.end(), 0);
+    std::ranges::fill(term.forces_ha_bohr, std::array<double, 3>{});
+    std::ranges::fill(adjoint_, 0);
     sum_images(result);
     result.ts_energy_ha = term.energy_ha;
     auto* u = potential_.data();
     std::fill_n(u, density.size(), 0);
     for (int a = 0; a < count; ++a)
+    {
         for (const auto& p : points_[a])
             u[p.grid] += adjoint_[a] * p.q;
+    }
     // Differentiate both numerator and shared denominator at fixed fractional
     // grid coordinates. The full grid is used here.
     for (int a = 0; a < count; ++a)

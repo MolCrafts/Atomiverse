@@ -58,15 +58,19 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
     if (nx <= 0 || ny <= 0 || nz <= 0)
         throw std::invalid_argument("eval_density_grid: supply positive grid dimensions");
     if (type_id.empty() || x.size() != type_id.size() || y.size() != type_id.size() || z.size() != type_id.size())
+    {
         throw std::invalid_argument("eval_density_grid: supply one position per atom and at least one "
                                     "atom");
+    }
 
     // Throws for an element without STO-3G data.
     const scf::ShellList shell_list = sto3g_shells(type_id, x, y, z);
     if (shell_list.n_basis != n_basis)
+    {
         throw std::invalid_argument("eval_density_grid: the density matrix has " + std::to_string(n_basis) +
                                     " basis functions but STO-3G gives " + std::to_string(shell_list.n_basis) +
                                     " for this geometry; only an STO-3G density can be sampled");
+    }
     DensityGrid grid;
 
     // Grid bounds from atom positions + padding
@@ -102,7 +106,7 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
     grid.ly = std::max(max_y - min_y, 1e-6);
     grid.lz = std::max(max_z - min_z, 1e-6);
 
-    const size_t n = static_cast<size_t>(n_basis);
+    const auto n = static_cast<size_t>(n_basis);
     const size_t total = static_cast<size_t>(nx) * static_cast<size_t>(ny) * static_cast<size_t>(nz);
     grid.rho.assign(total, 0.0);
     std::vector<double> phi(n, 0.0);
@@ -128,8 +132,10 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
                 // rho(r) = sum_{mu,nu} P_{mu,nu} phi_mu phi_nu
                 double val = 0.0;
                 for (size_t mu = 0; mu < n; ++mu)
+                {
                     for (size_t nu = 0; nu < n; ++nu)
                         val += P[mu * n + nu] * phi[mu] * phi[nu];
+                }
 
                 grid.rho[(static_cast<size_t>(ix) * ny + iy) * nz + iz] = val;
             }

@@ -46,15 +46,20 @@ Observation ordered(const std::vector<Site>& input, const std::array<double, 3>&
     Observation out;
     out.force.resize(input.size());
     for (std::size_t a = 0; a < input.size(); ++a)
+    {
         for (std::size_t b = 0; b < input.size(); ++b)
+        {
             for (int x = -images; x <= images; ++x)
+            {
                 for (int y = -images; y <= images; ++y)
+                {
                     for (int z = -images; z <= images; ++z)
                     {
                         if (a == b && x == 0 && y == 0 && z == 0)
                             continue;
                         const int image[3] = {x, y, z};
-                        double d[3], r2 = 0;
+                        double d[3];
+                        double r2 = 0;
                         for (int k = 0; k < 3; ++k)
                             d[k] = input[a].position[k] - input[b].position[k] - image[k] * lengths[k];
                         // F=I+epsilon acts on both the positions and the
@@ -77,14 +82,20 @@ Observation ordered(const std::vector<Site>& input, const std::array<double, 3>&
                                               2 * g / std::sqrt(std::acos(-1.0)) * std::exp(-g * g * r2) / r2);
                         out.energy += .5 * energy;
                         if (a != b)
+                        {
                             for (int k = 0; k < 3; ++k)
                             {
                                 out.force[a][k] += .5 * c * d[k];
                                 out.force[b][k] -= .5 * c * d[k];
                             }
+                        }
                         for (int k = 0; k < 6; ++k)
                             out.virial[k] += .5 * c * d[aa[k]] * d[bb[k]];
                     }
+                }
+            }
+        }
+    }
     return out;
 }
 void compare_energy(const Observation& got, const Observation& expected, double tolerance = 3e-14)
@@ -95,8 +106,10 @@ void compare_forces(const Observation& got, const Observation& expected, double 
 {
     ASSERT_EQ(got.force.size(), expected.force.size());
     for (std::size_t a = 0; a < got.force.size(); ++a)
+    {
         for (int k = 0; k < 3; ++k)
             EXPECT_NEAR(got.force[a][k], expected.force[a][k], tolerance);
+    }
 }
 void compare_virial(const Observation& got, const Observation& expected, double tolerance = 3e-14)
 {
@@ -157,9 +170,11 @@ TEST(CoreOverlap, AddCoreOverlapForcesMatchesFiniteDifferenceSweep)
         {
             SCOPED_TRACE(::testing::Message() << "periodic=" << periodic << " h=" << h);
             for (int a = 0; a < 2; ++a)
+            {
                 for (int k = 0; k < 3; ++k)
                 {
-                    auto plus = sites, minus = sites;
+                    auto plus = sites;
+                    auto minus = sites;
                     plus[a].position[k] += h;
                     minus[a].position[k] -= h;
                     const double fd =
@@ -170,6 +185,7 @@ TEST(CoreOverlap, AddCoreOverlapForcesMatchesFiniteDifferenceSweep)
                         -(ordered(plus, cell, images).energy - ordered(minus, cell, images).energy) / (4 * h);
                     EXPECT_NEAR((4 * fd - fd2) / 3, base.force[a][k], 1e-9);
                 }
+            }
         }
     }
 }
@@ -212,8 +228,10 @@ TEST(CoreOverlap, CoreOverlapEnergyOfRebuiltStrainedCellsMatchesOrderedDifferenc
             {
                 const double fd =
                     -(ordered(sites, cell, images, k, h).energy - ordered(sites, cell, images, k, -h).energy) / (2 * h);
-                auto plus = sites, minus = sites;
-                auto lp = cell, lm = cell;
+                auto plus = sites;
+                auto minus = sites;
+                auto lp = cell;
+                auto lm = cell;
                 lp[k] *= 1 + h;
                 lm[k] *= 1 - h;
                 for (int a = 0; a < 2; ++a)

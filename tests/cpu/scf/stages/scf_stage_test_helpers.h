@@ -39,16 +39,23 @@ inline ::testing::AssertionResult MatBitEqual(const ATV::cpu::scf::RealMatrix& g
                                               const ATV::cpu::scf::RealMatrix& want)
 {
     if (got.shape()[0] != want.shape()[0] || got.shape()[1] != want.shape()[1])
+    {
         return ::testing::AssertionFailure() << "shape mismatch: (" << got.shape()[0] << "," << got.shape()[1]
                                              << ") vs (" << want.shape()[0] << "," << want.shape()[1] << ")";
+    }
     for (std::size_t i = 0; i < got.shape()[0]; ++i)
+    {
         for (std::size_t j = 0; j < got.shape()[1]; ++j)
         {
-            double a = got(i, j), b = want(i, j);
+            double a = got(i, j);
+            double b = want(i, j);
             if (std::memcmp(&a, &b, sizeof(double)) != 0)
+            {
                 return ::testing::AssertionFailure()
                        << std::setprecision(17) << "element (" << i << "," << j << ") got " << a << " != want " << b;
+            }
         }
+    }
     return ::testing::AssertionSuccess();
 }
 
@@ -59,10 +66,13 @@ inline ::testing::AssertionResult VecBitEqual(const ATV::cpu::scf::RealVector& g
         return ::testing::AssertionFailure() << "size mismatch: " << got.shape()[0] << " vs " << want.shape()[0];
     for (std::size_t i = 0; i < got.shape()[0]; ++i)
     {
-        double a = got(i), b = want(i);
+        double a = got(i);
+        double b = want(i);
         if (std::memcmp(&a, &b, sizeof(double)) != 0)
+        {
             return ::testing::AssertionFailure()
                    << std::setprecision(17) << "element (" << i << ") got " << a << " != want " << b;
+        }
     }
     return ::testing::AssertionSuccess();
 }

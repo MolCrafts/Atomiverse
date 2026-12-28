@@ -61,8 +61,10 @@ inline VectorArray to_vector_array(std::span<const double> values)
 inline MatrixArray to_matrix_array(std::span<const double> values, std::size_t rows, std::size_t cols)
 {
     if (values.size() != rows * cols)
+    {
         throw std::invalid_argument("matrix buffer length " + std::to_string(values.size()) +
                                     " does not match the requested shape (" + std::to_string(rows) + ", " +
                                     std::to_string(cols) + ")");
+    }
     return to_owned_array<MatrixArray>(values, {rows, cols});
 }

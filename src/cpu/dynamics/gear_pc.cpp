@@ -57,8 +57,10 @@ GearPC::GearPC(double dt_fs, GaussThermostat thermostat) : GearPC(dt_fs)
 GearPC::GearPC(double dt_fs, ConfigurationalThermostat thermostat) : GearPC(dt_fs)
 {
     if (!(thermostat.temperature > 0.0) || !std::isfinite(thermostat.temperature))
+    {
         throw std::invalid_argument("GearPC: configurational thermostat "
                                     "temperature must be finite and > 0");
+    }
     if (!(thermostat.Q > 0.0) || !std::isfinite(thermostat.Q))
         throw std::invalid_argument("GearPC: configurational thermostat Q must be finite and > 0");
     configurational_ = thermostat;
@@ -80,14 +82,18 @@ void GearPC::build(const cpu::BuildContext& ctx)
 {
     internal::require_masses(ctx.frame, 0, "GearPC");
     if (multi_rank_dd(ctx.runtime))
+    {
         throw std::runtime_error("GearPC: spatial decomposition is not supported (the Nordsieck "
                                  "history and the Gaussian sums need every atom on the rank)");
+    }
     const BigInt n = ctx.frame.nlocal();
     if (static_cast<BigInt>(ctx.runtime.md.n_dof_global) != ATV::md::degrees_of_freedom(n))
+    {
         throw std::runtime_error("GearPC: holonomic constraints are not supported (the run "
                                  "publishes " +
                                  std::to_string(ctx.runtime.md.n_dof_global) + " degrees of freedom, 3N - 3 = " +
                                  std::to_string(ATV::md::degrees_of_freedom(n)) + ")");
+    }
     started_ = false;
     drift_ = 0.0;
     alpha_ = 0.0;
@@ -99,8 +105,10 @@ void GearPC::load_state_(const cpu::LaunchContext& ctx)
     const StorageReal* cols[kVars] = {f.span(kAtom_x).data(),  f.span(kAtom_y).data(),  f.span(kAtom_z).data(),
                                       f.span(kAtom_vx).data(), f.span(kAtom_vy).data(), f.span(kAtom_vz).data()};
     for (int var = 0; var < kVars; ++var)
+    {
         for (int i = 0; i < n_; ++i)
             state_[var * n_ + i] = cols[var][i];
+    }
     const StorageReal* mass = f.span(kAtom_mass).data();
     for (int i = 0; i < n_; ++i)
         mass_[i] = mass[i];
@@ -115,11 +123,13 @@ void GearPC::rates_(const cpu::LaunchContext& ctx)
     const AccReal* force[3] = {f.span(kAtom_fx).data(), f.span(kAtom_fy).data(), f.span(kAtom_fz).data()};
     const double ftm2v = ctx.runtime.units.velocity_impulse.scale();
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n_; ++i)
         {
             rate_[d * n_ + i] = state_[(3 + d) * n_ + i];
             rate_[(3 + d) * n_ + i] = ftm2v * force[d][i] / mass_[i];
         }
+    }
     if (configurational_)
     {
         ATV_PROFILE_SCOPE(ctx, kCurvatureScope);
@@ -141,8 +151,10 @@ void GearPC::rates_(const cpu::LaunchContext& ctx)
     constraint_.peculiar(n_, mass_.data(), f.span(kAtom_type).data(), v, w);
     alpha_ = internal::GaussConstraint::multiplier(n_, mass_.data(), wc, a);
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n_; ++i)
             rate_[(3 + d) * n_ + i] -= alpha_ * w[d][i];
+    }
 }
 
 // Scale the peculiar velocities onto Σ m w² = k0_twice_ (state_ and frame).
@@ -155,18 +167,22 @@ void GearPC::project_(const cpu::LaunchContext& ctx)
     constraint_.peculiar(n_, mass_.data(), f.span(kAtom_type).data(), v, w);
     const double twice_k = internal::GaussConstraint::twice_kinetic(n_, mass_.data(), {w[0], w[1], w[2]});
     if (!(twice_k > 0.0))
+    {
         throw std::runtime_error("GearPC: the constrained kinetic energy is zero; give the atoms "
                                  "peculiar velocities before a Gaussian-thermostatted run");
+    }
     drift_ = std::fabs(twice_k / k0_twice_ - 1.0);
     const double scale = std::sqrt(k0_twice_ / twice_k);
     StorageReal* vel[3] = {f.span(kAtom_vx).data(), f.span(kAtom_vy).data(), f.span(kAtom_vz).data()};
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n_; ++i)
         {
             double& vi = state_[(3 + d) * n_ + i];
             vi += (scale - 1.0) * w[d][i];
             vel[d][i] = static_cast<StorageReal>(vi);
         }
+    }
 }
 
 void GearPC::start_(const cpu::LaunchContext& ctx)
@@ -186,8 +202,10 @@ void GearPC::start_(const cpu::LaunchContext& ctx)
         constraint_.bind(n_, f.span(kAtom_type).data());
         const long long dof = constraint_.dof();
         if (dof <= 0)
+        {
             throw std::runtime_error("GearPC: the Gaussian thermostat constrains no degree of "
                                      "freedom");
+        }
         k0_twice_ = static_cast<double>(dof) * ctx.runtime.units.boltzmann_constant() * gauss_->temperature /
                     ctx.runtime.units.kinetic_energy.scale();
         project_(ctx);
@@ -198,19 +216,25 @@ void GearPC::start_(const cpu::LaunchContext& ctx)
     // z1 = h ẏ; z2 = h²/2 r̈ for positions, r̈ = v̇ + ξ̇ F_U at ξ = 0; higher
     // ones zero.
     for (int var = 0; var < kVars; ++var)
+    {
         for (int i = 0; i < n_; ++i)
             hist_(var, 1)[i] = dt_ * rate_[var * n_ + i];
+    }
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < n_; ++i)
             hist_(d, 2)[i] = 0.5 * dt_ * hist_(3 + d, 1)[i];
+    }
     if (configurational_)
     {
         xi_[1] = dt_ * xi_rate_;
         const double kick = 0.5 * dt_ * xi_[1];
         const std::vector<double>& force = assembly_.force();
         for (int d = 0; d < 3; ++d)
+        {
             for (int i = 0; i < n_; ++i)
                 hist_(d, 2)[i] += kick * force[d * n_ + i];
+        }
     }
     started_ = true;
 }
@@ -221,8 +245,10 @@ void GearPC::follow_rows_(const cpu::LaunchContext& ctx)
 {
     const int n = owned_count(ctx);
     if (n != n_)
+    {
         throw std::runtime_error("GearPC: the number of atoms changed from " + std::to_string(n_) + " to " +
                                  std::to_string(n) + " during the run");
+    }
     const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     bool same = true;
     for (int i = 0; i < n_ && same; ++i)
@@ -329,9 +355,13 @@ void GearPC::launch(const cpu::LaunchContext& ctx)
     if (ctx.at(ATV::md::Phase::initial_integrate))
     {
         if (!started_)
+        {
             start_(ctx);
+        }
         else
+        {
             follow_rows_(ctx);
+        }
         predict_(ctx);
     }
     else if (ctx.at(ATV::md::Phase::final_integrate))

@@ -31,22 +31,26 @@ ExternalField::ExternalField(const std::array<double, 3>& field, const std::vect
         return;
     }
     if (atoms.empty())
+    {
         throw std::invalid_argument("ExternalField: non-zero field requires at least one nucleus "
                                     "to define the center-of-nuclear-charge origin");
+    }
 
     double zsum = 0.0;
     origin_ = {0.0, 0.0, 0.0};
     for (const auto& A : atoms)
     {
-        const double z = static_cast<double>(A.Z);
+        const auto z = static_cast<double>(A.Z);
         zsum += z;
         origin_[0] += z * A.pos[0];
         origin_[1] += z * A.pos[1];
         origin_[2] += z * A.pos[2];
     }
     if (zsum == 0.0)
+    {
         throw std::invalid_argument("ExternalField: total nuclear charge is zero — center of nuclear "
                                     "charge is undefined");
+    }
     origin_[0] /= zsum;
     origin_[1] /= zsum;
     origin_[2] /= zsum;
@@ -83,7 +87,7 @@ double ExternalField::nuclear_energy(const std::vector<native::Atom>& atoms) con
     double e = 0.0;
     for (const auto& A : atoms)
     {
-        const double z = static_cast<double>(A.Z);
+        const auto z = static_cast<double>(A.Z);
         e -= z * (field_[0] * (A.pos[0] - origin_[0]) + field_[1] * (A.pos[1] - origin_[1]) +
                   field_[2] * (A.pos[2] - origin_[2]));
     }

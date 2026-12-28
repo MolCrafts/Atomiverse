@@ -7,6 +7,7 @@
 #ifdef ATV_HAS_HF
 
 #include <cmath>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -18,7 +19,7 @@ using namespace ATV::cpu::scf;
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 /// @brief Σ_g w_g f(r_g) over the points of `grid`, with r the distance
 ///        from the origin [Bohr].
@@ -28,9 +29,9 @@ double integrate_radial(const MolecularGrid& grid, F f)
     double integral = 0;
     for (const auto& gp : grid.points)
     {
-        const double x = static_cast<double>(gp.x);
-        const double y = static_cast<double>(gp.y);
-        const double z = static_cast<double>(gp.z);
+        const auto x = static_cast<double>(gp.x);
+        const auto y = static_cast<double>(gp.y);
+        const auto z = static_cast<double>(gp.z);
         integral += static_cast<double>(gp.weight) * f(std::sqrt(x * x + y * y + z * z));
     }
     return integral;

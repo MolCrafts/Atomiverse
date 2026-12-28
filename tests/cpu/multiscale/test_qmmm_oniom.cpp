@@ -41,7 +41,9 @@ TEST(QmmmOniom, LaunchAddsHighPlusLowRealMinusLowModelEnergy)
     f.meta.get(kEnergyElectronic) = 0;
 
     // H–H and Ar–Ar diagonals so E_low(model) and E_low(real) both nonzero.
-    const double eps = 0.01, sigma = 3.4, cut = 12.0;
+    const double eps = 0.01;
+    const double sigma = 3.4;
+    const double cut = 12.0;
     cpu::QmmmOniom oniom{{{1, 1, eps, sigma}, {18, 18, eps, sigma}}, cut};
     cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 
@@ -130,7 +132,7 @@ TEST(QmmmOniom, LaunchCancelsIdenticalModelEnergyAndForces)
     {
         f.span(kAtom_tag)[i] = i + 1;
         f.span(kAtom_atomic_number)[i] = f.span(kAtom_type)[i] = 1;
-        f.span(cpu::kAtomQm)[i] = i != 1;
+        f.span(cpu::kAtomQm)[i] = static_cast<int>(i != 1);
     }
     f.span(kAtom_x)[1] = 2.8;
     f.span(kAtom_x)[2] = 1.3;
@@ -166,22 +168,26 @@ TEST(QmmmOniom, LaunchProjectsBothBoundariesWithSignedAccumulation)
         {
             ctx.frame.meta.get(kEnergy) = value;
             if (ctx.forces_requested)
+            {
                 for (int j = 0; j < prepared; ++j)
                     ctx.frame.span(kAtom_fx)[j] = value;
+            }
         }
     } high(5), model(2), intermediate(7);
     cpu::Frame f(3);
     for (auto key : {cpu::kAtomQm, cpu::kAtomQmIntermediate})
+    {
         f.block("atoms").insert(key.key,
                                 cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColNone, kDynamicFieldId});
+    }
     for (int j = 0; j < 3; ++j)
     {
         f.span(kAtom_tag)[j] = j + 1;
         f.span(kAtom_x)[j] = j;
         f.span(kAtom_fx)[j] = 1;
         f.span(kAtom_atomic_number)[j] = f.span(kAtom_type)[j] = 1;
-        f.span(cpu::kAtomQm)[j] = j == 0;
-        f.span(cpu::kAtomQmIntermediate)[j] = j < 2;
+        f.span(cpu::kAtomQm)[j] = static_cast<int>(j == 0);
+        f.span(cpu::kAtomQmIntermediate)[j] = static_cast<int>(j < 2);
     }
     f.rebuild_tag_index(0, 3);
     f.add_bond(1, 2, 1);

@@ -44,12 +44,14 @@ inline Mat3 matrix_exp_sym(const Mat3& A)
     Mat3 R = Mat3::identity() + A + A2 * static_cast<AccReal>(0.5);
     // Keep result symmetric (numerical drift).
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = i + 1; j < 3; ++j)
         {
             const AccReal s = static_cast<AccReal>(0.5) * (R(i, j) + R(j, i));
             R(i, j) = s;
             R(j, i) = s;
         }
+    }
     return R;
 }
 
@@ -58,8 +60,10 @@ inline Mat3 clamp_mat(const Mat3& A, double lim)
 {
     Mat3 R;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             R(i, j) = std::clamp(static_cast<double>(A(i, j)), -lim, lim);
+    }
     return R;
 }
 
@@ -97,9 +101,13 @@ void ParrinelloRahmanNPT::build(const cpu::BuildContext& ctx)
         Q_b_[static_cast<std::size_t>(k)] = kT_ * tau_P2;
 
     if (W_override_ > 0.0)
+    {
         W_ = W_override_;
+    }
     else
+    {
         W_ = (static_cast<double>(n_dof_) + 3.0) * kT_ * tau_P2;
+    }
 
     tdrag_factor_ = 1.0 - drag_ * dt_ / tau_T_;
     pdrag_factor_ = 1.0 - drag_ * dt_ / tau_P_;
@@ -254,8 +262,10 @@ void ParrinelloRahmanNPT::nhc_baro_half(double half_dt)
 
     const double baro_scale = std::exp(-eta_b_dot_[0] * half_dt);
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             eps_dot_(i, j) *= baro_scale;
+    }
 
     for (int k = 0; k < M; ++k)
         eta_b_[static_cast<std::size_t>(k)] += eta_b_dot_[static_cast<std::size_t>(k)] * half_dt;
@@ -373,16 +383,22 @@ void ParrinelloRahmanNPT::scale_v_by_baro(const cpu::LaunchContext& ctx, double 
             sp_vz[i] *= sz;
         }
         if (sx == sy && sy == sz)
+        {
             KE_global_ *= sx * sx;
+        }
         else
+        {
             KE_global_ = compute_global_KE(ctx);
+        }
     }
     else
     {
         Mat3 A = Mat3::zeros();
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 A(i, j) = -static_cast<double>(eps_dot_(i, j)) * half_dt;
+        }
         A(0, 0) -= mtk_term2 * half_dt;
         A(1, 1) -= mtk_term2 * half_dt;
         A(2, 2) -= mtk_term2 * half_dt;
@@ -391,7 +407,9 @@ void ParrinelloRahmanNPT::scale_v_by_baro(const cpu::LaunchContext& ctx, double 
 #pragma omp parallel for schedule(static)
         for (int i = 0; i < n; ++i)
         {
-            const double vx = sp_vx[i], vy = sp_vy[i], vz = sp_vz[i];
+            const double vx = sp_vx[i];
+            const double vy = sp_vy[i];
+            const double vz = sp_vz[i];
             sp_vx[i] = static_cast<double>(S(0, 0)) * vx + static_cast<double>(S(0, 1)) * vy +
                        static_cast<double>(S(0, 2)) * vz;
             sp_vy[i] = static_cast<double>(S(1, 0)) * vx + static_cast<double>(S(1, 1)) * vy +

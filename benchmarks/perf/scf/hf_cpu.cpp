@@ -54,7 +54,7 @@ cpu::Frame geometry(const std::string& system, int waters)
         f.span(kAtom_x)[0] = 0;
         f.span(kAtom_x)[1] = 1;
         f.span(kAtom_x)[2] = 0.5;
-        f.span(kAtom_y)[2] = std::sqrt(3.0) / 2;
+        f.span(kAtom_y)[2] = std::numbers::sqrt3 / 2;
     }
     return f;
 }
@@ -92,8 +92,10 @@ Outcome solve(Method& mf, cpu::Frame& frame, int threads, double memory, bool fo
     {
         const GradientResult g = mf.calc_forces(frame);
         for (int i = 0; i < frame.nlocal(); ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 out.forces.push_back(g.forces(i, d));
+        }
     }
     else
     {
@@ -111,7 +113,8 @@ Outcome sample(const std::string& method, const std::string& basis_name, const s
 {
     const BasisSet basis = basis_name == "def2svp" ? BasisSet::Def2SVP : BasisSet::STO3G;
     auto frame = geometry(system, waters);
-    const int na = system == "o2" ? 9 : 1, nb = system == "o2" ? 7 : 1;
+    const int na = system == "o2" ? 9 : 1;
+    const int nb = system == "o2" ? 7 : 1;
     if (method == "rhf")
     {
         RHF mf(basis);
@@ -141,7 +144,8 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
                   1e-4})
 {
     const std::string variant(s.variant());
-    const auto a = variant.find('-'), b = variant.rfind('-');
+    const auto a = variant.find('-');
+    const auto b = variant.rfind('-');
     const std::string method = variant.substr(0, a);
     const std::string system = variant.substr(a + 1, b - a - 1);
     const std::string basis = variant.substr(b + 1);
@@ -153,7 +157,8 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
     const std::string mpi_text = s.param("mpi", "0");
     if ((forces_text != "0" && forces_text != "1") || (mpi_text != "0" && mpi_text != "1") || memory < 0)
         throw UsageError("forces and mpi take 0 or 1; cache_mb >= 0");
-    const bool forces = forces_text == "1", mpi = mpi_text == "1";
+    const bool forces = forces_text == "1";
+    const bool mpi = mpi_text == "1";
 
     auto call = [&] { return sample(method, basis, system, waters, s.threads(), memory, forces, mpi); };
     s.warmup([&] { call(); });
@@ -175,8 +180,10 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
                 out << ",\"forces_hartree_per_bohr\":[";
                 const auto& f = outcomes[k].forces;
                 for (std::size_t i = 0; i < f.size(); ++i)
+                {
                     out << (i % 3 ? "," : (i ? "],[" : "["))
                         << units::convert(f[i], units::Force::eVPerAngstrom, units::Force::HartreePerBohr);
+                }
                 out << "]]";
             }
             out << "}\n";
@@ -185,8 +192,10 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
 
     // Every sample solves the same problem: all must agree with the last.
     for (const auto& o : outcomes)
+    {
         if (std::abs(o.energy - outcomes.back().energy) > 1e-9)
             throw std::runtime_error("samples disagree on the SCF energy");
+    }
     for (const auto& pin : pyscf_pins::hf())
     {
         if (pin.variant != variant || pin.waters != waters)
@@ -200,8 +209,10 @@ ATV_PERF_CASE(s, {"scf.hf-cpu",
             const auto& f = outcomes.back().forces;
             std::size_t worst = 0;
             for (std::size_t k = 0; k < f.size(); ++k)
+            {
                 if (!(std::abs(f[k] - pin.forces_ev_a[k]) <= std::abs(f[worst] - pin.forces_ev_a[worst])))
                     worst = k;
+            }
             // 1e-6 Ha/Bohr = 5.1e-5 eV/Å: the gradient threshold 1e-8
             // propagated through the response-free HF gradient.
             s.check_oracle("max_force", f[worst], pin.forces_ev_a[worst], 5.2e-5, 0.0, "eV/A", source);

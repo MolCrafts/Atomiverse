@@ -50,7 +50,7 @@ R2cFft::R2cFft(int n0, int n1, int n2)
     c_.resize(static_cast<std::size_t>(ncplx_));
     // Forward-only auxiliary MT grids never need a backward plan. The latter
     // and GGA howmany=3 plans are created only when their transforms are used.
-    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     device::ensure_fft_threads(ntot_);
     fwd_ = fftw_plan_dft_r2c_3d(n0_, n1_, n2_, r(), c(), kPlanFlags);
     if (!fwd_)
@@ -66,7 +66,7 @@ void R2cFft::ensure_backward_plan()
     // Execution always uses the new-array call after these buffers are freed.
     FftBuffer<double> planning_r(static_cast<std::size_t>(ntot_));
     FftBuffer<fftw_complex> planning_c(static_cast<std::size_t>(ncplx_));
-    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     if (bwd_)
         return;
     device::ensure_fft_threads(ntot_);
@@ -82,7 +82,7 @@ void R2cFft::ensure_many_plans()
         return;
     r_many_.resize(static_cast<std::size_t>(3 * ntot_));
     c_many_.resize(static_cast<std::size_t>(3 * ncplx_));
-    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     if (many_fwd_ && many_bwd_)
         return; // another caller won the race under the lock
     device::ensure_fft_threads(ntot_);
@@ -92,17 +92,21 @@ void R2cFft::ensure_many_plans()
     double* rbuf = r_many_.data();
     fftw_complex* cbuf = c_many_.data();
     if (!many_fwd_)
+    {
         many_fwd_ = fftw_plan_many_dft_r2c(
             /*rank=*/3, n, /*howmany=*/3, rbuf, /*inembed=*/nullptr,
             /*istride=*/1, /*idist=*/static_cast<int>(ntot_), cbuf,
             /*onembed=*/nullptr, /*ostride=*/1,
             /*odist=*/static_cast<int>(ncplx_), kManyPlanFlags);
+    }
     if (!many_bwd_)
+    {
         many_bwd_ = fftw_plan_many_dft_c2r(
             /*rank=*/3, n, /*howmany=*/3, cbuf, /*inembed=*/nullptr,
             /*istride=*/1, /*idist=*/static_cast<int>(ncplx_), rbuf,
             /*onembed=*/nullptr, /*ostride=*/1,
             /*odist=*/static_cast<int>(ntot_), kManyPlanFlags);
+    }
     if (!many_fwd_ || !many_bwd_)
     {
         if (many_fwd_)
@@ -116,7 +120,7 @@ void R2cFft::ensure_many_plans()
 
 R2cFft::~R2cFft()
 {
-    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     if (fwd_)
         fftw_destroy_plan(fwd_);
     if (bwd_)
@@ -198,7 +202,7 @@ C2cFft::C2cFft(int n0, int n1, int n2) : n0_(n0), n1_(n1), n2_(n2), ntot_(static
         throw std::invalid_argument("C2cFft: non-positive grid shape");
     in_.resize(static_cast<std::size_t>(ntot_));
     out_.resize(static_cast<std::size_t>(ntot_));
-    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     device::ensure_fft_threads(ntot_);
     fwd_ = fftw_plan_dft_3d(n0_, n1_, n2_, in(), out(), FFTW_FORWARD, kPlanFlags);
     bwd_ = fftw_plan_dft_3d(n0_, n1_, n2_, in(), out(), FFTW_BACKWARD, kPlanFlags);
@@ -215,7 +219,7 @@ C2cFft::C2cFft(int n0, int n1, int n2) : n0_(n0), n1_(n1), n2_(n2), ntot_(static
 
 C2cFft::~C2cFft()
 {
-    std::lock_guard<std::mutex> lock(device::fft_planner_mutex());
+    std::scoped_lock lock(device::fft_planner_mutex());
     if (fwd_)
         fftw_destroy_plan(fwd_);
     if (bwd_)

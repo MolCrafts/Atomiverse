@@ -29,9 +29,11 @@ inline void molpy_atomic_numbers(const int* z, std::size_t n, std::vector<std::u
     for (std::size_t i = 0; i < n; ++i)
     {
         if (z[i] < 0)
+        {
             throw std::invalid_argument(std::string(who) + ": atom " + std::to_string(i) + " has atomic number " +
                                         std::to_string(z[i]) +
                                         "; kAtom_atomic_number carries Z (0..118, 0 = wildcard)");
+        }
         out[i] = static_cast<std::uint64_t>(z[i]);
     }
 }

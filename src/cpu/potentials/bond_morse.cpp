@@ -20,8 +20,10 @@ BondMorse::BondMorse(std::vector<double> D0, std::vector<double> alpha, std::vec
     for (std::size_t t = 0; t < D0.size(); ++t)
     {
         for (double value : {D0[t], alpha[t], r0[t]})
+        {
             if (!std::isfinite(value) || value <= 0)
                 throw std::invalid_argument("BondMorse: D0, alpha and r0 must be finite and positive");
+        }
         coeffs_.push_back({D0[t], alpha[t], r0[t], -2 * D0[t] * alpha[t]});
     }
 }
@@ -46,8 +48,10 @@ void BondMorse::launch(const LaunchContext& ctx)
         {
             const int count = counts[i];
             if (count < 0 || count > slots)
+            {
                 throw std::runtime_error("BondMorse: invalid bond count " + std::to_string(count) + " on row " +
                                          std::to_string(i) + ", expected [0, " + std::to_string(slots) + "]");
+            }
         }
         const auto partners = f.span(kAtom_bond_atom);
         const auto types = f.span(kAtom_bond_type);
@@ -55,6 +59,7 @@ void BondMorse::launch(const LaunchContext& ctx)
         cache_.dropped_at_build = 0;
         cache_.rows = 0;
         for (int i = 0; i < view.n_local(); ++i)
+        {
             for (int m = 0; m < counts[i]; ++m)
             {
                 const int type = types(i, m);
@@ -71,11 +76,14 @@ void BondMorse::launch(const LaunchContext& ctx)
                     continue;
                 }
                 if (cache_.flat.size() + 3 > cache_.flat.capacity())
+                {
                     throw std::runtime_error("BondMorse: topology outgrew reserved storage, "
                                              "start a new run after expanding the Frame");
+                }
                 cache_.flat.insert(cache_.flat.end(), {i, j, type});
                 cache_.rows = std::max({cache_.rows, i + 1, j + 1});
             }
+        }
         cache_.mark_built(ctx);
     }
     cache_.require_complete(ctx, "BondMorse");
@@ -83,7 +91,9 @@ void BondMorse::launch(const LaunchContext& ctx)
     if (!n)
         return;
     const auto* tuples = cache_.flat.data();
-    const StorageReal *x = f.span(kAtom_x), *y = f.span(kAtom_y), *z = f.span(kAtom_z);
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
     md::ForcePass forces(ctx);
     forces.for_each_chunk(
         n, cache_.rows, md::ForcePass::kMinTermsPerThread,
@@ -91,7 +101,8 @@ void BondMorse::launch(const LaunchContext& ctx)
             if (begin == end)
                 return std::pair{0, 0};
             // Owners are ordered by row. Partners can lie on either side.
-            int lo = tuples[3 * begin], hi = tuples[3 * (end - 1)];
+            int lo = tuples[3 * begin];
+            int hi = tuples[3 * (end - 1)];
             for (int t = begin; t < end; ++t)
             {
                 lo = std::min(lo, tuples[3 * t + 1]);
@@ -101,9 +112,12 @@ void BondMorse::launch(const LaunchContext& ctx)
         },
         [&](int c, int begin, int end, md::ForceRows rows) {
             md::Voigt6 virial;
-            const bool force = ctx.forces_requested, stress = ctx.stress_requested;
+            const bool force = ctx.forces_requested;
+            const bool stress = ctx.stress_requested;
             const auto scatter = [&](int i, int j, double dx, double dy, double dz, double scale) {
-                const double fx = scale * dx, fy = scale * dy, fz = scale * dz;
+                const double fx = scale * dx;
+                const double fy = scale * dy;
+                const double fz = scale * dz;
                 if (force)
                 {
                     rows.fx[i] += fx;
@@ -124,11 +138,19 @@ void BondMorse::launch(const LaunchContext& ctx)
             B sum(0.);
             for (; end - t >= W; t += W)
             {
-                alignas(64) double dx[W], dy[W], dz[W], depth[W], alpha[W], r0[W], prefactor[W], scale[W];
+                alignas(64) double dx[W];
+                alignas(64) double dy[W];
+                alignas(64) double dz[W];
+                alignas(64) double depth[W];
+                alignas(64) double alpha[W];
+                alignas(64) double r0[W];
+                alignas(64) double prefactor[W];
+                alignas(64) double scale[W];
                 for (int k = 0; k < W; ++k)
                 {
                     const auto* bond = tuples + 3 * (t + k);
-                    const int i = bond[0], j = bond[1];
+                    const int i = bond[0];
+                    const int j = bond[1];
                     const auto& p = coeffs_[bond[2]];
                     dx[k] = static_cast<double>(x[i]) - x[j];
                     dy[k] = static_cast<double>(y[i]) - y[j];
@@ -139,9 +161,12 @@ void BondMorse::launch(const LaunchContext& ctx)
                     r0[k] = p.r0;
                     prefactor[k] = p.prefactor;
                 }
-                const B bx = B::load_aligned(dx), by = B::load_aligned(dy), bz = B::load_aligned(dz);
+                const B bx = B::load_aligned(dx);
+                const B by = B::load_aligned(dy);
+                const B bz = B::load_aligned(dz);
                 const B r = xsimd::sqrt(bx * bx + by * by + bz * bz);
-                const B q = xsimd::exp(-B::load_aligned(alpha) * (r - B::load_aligned(r0))), u = B(1.) - q;
+                const B q = xsimd::exp(-B::load_aligned(alpha) * (r - B::load_aligned(r0)));
+                const B u = B(1.) - q;
                 sum += B::load_aligned(depth) * u * u;
                 if (!force && !stress)
                     continue;
@@ -157,12 +182,16 @@ void BondMorse::launch(const LaunchContext& ctx)
             double energy = xsimd::reduce_add(sum);
             for (; t < end; ++t)
             {
-                const int i = tuples[3 * t], j = tuples[3 * t + 1];
+                const int i = tuples[3 * t];
+                const int j = tuples[3 * t + 1];
                 const auto& p = coeffs_[tuples[3 * t + 2]];
-                double dx = double(x[i]) - x[j], dy = double(y[i]) - y[j], dz = double(z[i]) - z[j];
+                double dx = double(x[i]) - x[j];
+                double dy = double(y[i]) - y[j];
+                double dz = double(z[i]) - z[j];
                 f.box.min_image(dx, dy, dz);
                 const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double q = std::exp(-p.alpha * (r - p.r0)), u = 1 - q;
+                const double q = std::exp(-p.alpha * (r - p.r0));
+                const double u = 1 - q;
                 energy += p.depth * u * u;
                 if (r != 0 && (force || stress))
                     scatter(i, j, dx, dy, dz, p.prefactor * u * q / r);

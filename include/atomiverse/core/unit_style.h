@@ -36,8 +36,10 @@ inline constexpr std::array<const char*, kStyleCount> kStyleNames = {"lj",  "rea
 [[nodiscard]] constexpr Style parse_style(std::string_view name)
 {
     for (int i = 0; i < kStyleCount; ++i)
+    {
         if (name == kStyleNames[i])
             return static_cast<Style>(i);
+    }
     throw std::invalid_argument("units: unknown style '" + std::string(name) +
                                 "' (lj, real, metal, si, cgs, electron, micro, nano)");
 }

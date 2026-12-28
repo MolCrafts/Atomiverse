@@ -109,9 +109,13 @@ inline std::vector<PeriodicImage> periodic_images(const ATV::cpu::Frame& source,
         positions[i] = Vec3{source.span(kAtom_x)[i], source.span(kAtom_y)[i], source.span(kAtom_z)[i]};
     std::vector<PeriodicImage> images;
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
+        {
             for (int nx = -2; nx <= 2; ++nx)
+            {
                 for (int ny = -2; ny <= 2; ++ny)
+                {
                     for (int nz = -2; nz <= 2; ++nz)
                     {
                         if (i == j && nx == 0 && ny == 0 && nz == 0)
@@ -125,6 +129,10 @@ inline std::vector<PeriodicImage> periodic_images(const ATV::cpu::Frame& source,
                             continue;
                         images.push_back({i, j, delta, r});
                     }
+                }
+            }
+        }
+    }
     return images;
 }
 
@@ -143,7 +151,9 @@ inline void add_image(ExpectedEnergyForceVirial& expected, const PeriodicImage& 
     const ATV::Vec3 force = image.delta * scalar;
     expected.energy += 0.5 * energy;
     expected.force[image.i] = expected.force[image.i] + force;
-    const double dx = image.delta[0], dy = image.delta[1], dz = image.delta[2];
+    const double dx = image.delta[0];
+    const double dy = image.delta[1];
+    const double dz = image.delta[2];
     const double tensor[] = {dx * force[0], dy * force[1], dz * force[2], dx * force[1], dx * force[2], dy * force[2]};
     for (int k = 0; k < 6; ++k)
         expected.stress[k] += 0.5 * tensor[k];

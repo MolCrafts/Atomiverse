@@ -68,12 +68,16 @@ TEST(Wb97mXc, LibxcEnergyAndFirstDerivatives)
         {
             // Every component matches the exact value of the libxc formula.
             EXPECT_NEAR(actual[i], exact[i], xc_tolerance(exact[i])) << "component " << i;
-            const bool lost = std::find(kLibxcLostDigits.begin(), kLibxcLostDigits.end(),
-                                        std::pair{static_cast<int>(p), i}) != kLibxcLostDigits.end();
-            if (lost) // Keep the list honest: libxc really is off here.
+            const bool lost =
+                std::ranges::find(kLibxcLostDigits, std::pair{static_cast<int>(p), i}) != kLibxcLostDigits.end();
+            if (lost)
+            { // Keep the list honest: libxc really is off here.
                 EXPECT_GT(std::abs(pin.output[i] - exact[i]), xc_tolerance(exact[i])) << "component " << i;
-            else // And libxc itself wherever its binary64 value is exact.
+            }
+            else
+            { // And libxc itself wherever its binary64 value is exact.
                 EXPECT_NEAR(actual[i], pin.output[i], xc_tolerance(pin.output[i])) << "component " << i;
+            }
         }
         const auto energy = evaluate_point(functional, pin.restricted, pin.input, XcOrder::Energy);
         EXPECT_NEAR(energy[0], pin.output[0], xc_tolerance(pin.output[0]));
@@ -136,18 +140,21 @@ TEST(Wb97mXc, TauContractionKeepsEmptySpinPotential)
 
     MolecularGrid grid;
     grid.points.push_back({0, 0, 0, 0.25, 0});
-    const xt::xtensor<double, 2> pa{{2, 1}, {1, 3}}, pb = {{0, 0}, {0, 0}};
+    const xt::xtensor<double, 2> pa{{2, 1}, {1, 3}};
+    const xt::xtensor<double, 2> pb = {{0, 0}, {0, 0}};
     const auto r = evaluate_xc_batched(basis, grid, pa, pb, LinearTau{});
     // Gradient Gram matrix [[10,-1],[-1,6]] contracts to 36 with Pa.
     EXPECT_DOUBLE_EQ(r.E_xc, 13.5);
     EXPECT_DOUBLE_EQ(r.n_beta_integrated, 0.0);
     const double gram[2][2] = {{10, -1}, {-1, 6}};
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
         {
             EXPECT_DOUBLE_EQ(r.Vxc_alpha(i, j), 0.375 * gram[i][j]);
             EXPECT_DOUBLE_EQ(r.Vxc_beta(i, j), -0.125 * gram[i][j]);
         }
+    }
 }
 
 TEST(Wb97mXc, HybridWeightsAndUnsupportedEntries)

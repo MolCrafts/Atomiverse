@@ -72,11 +72,17 @@ struct Counts
     void tick(const cpu::LaunchContext& ctx)
     {
         if (ctx.runtime.exec.initializing_forces)
+        {
             ++initial;
+        }
         else if (ctx.runtime.exec.trial_evaluation)
+        {
             ++trials;
+        }
         else
+        {
             ++committed;
+        }
     }
 };
 
@@ -90,7 +96,8 @@ double rosenbrock(int n, const std::vector<double>& q)
     double e = 0;
     for (std::size_t k = 0; k + 1 < static_cast<std::size_t>(3 * n); ++k)
     {
-        const double t = q[k + 1] - q[k] * q[k], u = 1.0 - q[k];
+        const double t = q[k + 1] - q[k] * q[k];
+        const double u = 1.0 - q[k];
         e += kRosenA * t * t + u * u;
     }
     return e;
@@ -100,6 +107,7 @@ double rosenbrock(const cpu::Frame& f)
 {
     std::vector<double> q;
     const StorageReal* r[3] = {f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z)};
+    q.reserve(3 * f.nlocal());
     for (int k = 0; k < 3 * f.nlocal(); ++k)
         q.push_back(r[k % 3][k / 3]);
     return rosenbrock(f.nlocal(), q);
@@ -117,7 +125,10 @@ double rosenbrock_newton_minimum(const cpu::Frame& f)
     for (int k = 0; k < dim; ++k)
         q[static_cast<std::size_t>(k)] = r[k % 3][k / 3];
     const double a = kRosenA;
-    std::vector<double> g(q.size()), d(q.size()), e(q.size()), c(q.size());
+    std::vector<double> g(q.size());
+    std::vector<double> d(q.size());
+    std::vector<double> e(q.size());
+    std::vector<double> c(q.size());
     for (int it = 0; it < 100; ++it)
     {
         double gmax = 0;
@@ -190,8 +201,10 @@ class Rosenbrock : public cpu::Potential
         double e = 0;
         for (int k = 0; k + 1 < dim; ++k)
         {
-            const double qk = q(k), qn = q(k + 1);
-            const double t = qn - qk * qk, u = 1.0 - qk;
+            const double qk = q(k);
+            const double qn = q(k + 1);
+            const double t = qn - qk * qk;
+            const double u = 1.0 - qk;
             e += kRosenA * t * t + u * u;
             fr[k % 3][k / 3] -= -4.0 * kRosenA * t * qk - 2.0 * u;
             fr[(k + 1) % 3][(k + 1) / 3] -= 2.0 * kRosenA * t;
@@ -253,8 +266,11 @@ double fcc_energy_per_atom()
     const int m = static_cast<int>(std::ceil(kLjCutoff / kFccA)) + 1;
     double e = 0;
     for (int a = -m; a <= m; ++a)
+    {
         for (int b = -m; b <= m; ++b)
+        {
             for (int c = -m; c <= m; ++c)
+            {
                 for (const auto& p : kFccBasis)
                 {
                     const double d[3] = {(a + p[0]) * kFccA, (b + p[1]) * kFccA, (c + p[2]) * kFccA};
@@ -264,6 +280,9 @@ double fcc_energy_per_atom()
                     const double s6 = 1.0 / (r2 * r2 * r2);
                     e += 0.5 * (4.0 * (s6 * s6 - s6) - shift);
                 }
+            }
+        }
+    }
     return e;
 }
 
@@ -285,15 +304,25 @@ std::unique_ptr<Run> make_run(bool lj, int size, std::string_view style, int thr
     if (threads > 0)
         opt.set_threads(threads);
     if (style == "lbfgs")
+    {
         opt.set_optimizer(cpu::minimizer::LBFGS{});
+    }
     else if (style == "cg")
+    {
         opt.set_optimizer(cpu::minimizer::CG{});
+    }
     else if (style == "fire")
+    {
         opt.set_optimizer(cpu::minimizer::FIRE{});
+    }
     else if (lj && style == "sd")
+    {
         opt.set_optimizer(cpu::minimizer::SteepestDescent{0.001});
+    }
     else
+    {
         throw UsageError("unknown minimizer style " + std::string(style));
+    }
     if (lj)
     {
         opt.set_evaluator(cpu::PairLJCut{1.0, 1.0, kLjCutoff});
@@ -403,6 +432,7 @@ ATV_PERF_CASE(s, {"minimize.cpu",
         run->opt.run(run->frame, static_cast<int>(iters));
     });
     std::vector<std::unique_ptr<Run>> runs;
+    runs.reserve(s.repeats());
     for (int k = 0; k < s.repeats(); ++k)
         runs.push_back(make_run(lj, size, style, s.threads(), 0.0));
     const double e_initial = lj ? lj_energy(runs.front()->frame) : rosenbrock(runs.front()->frame);
@@ -413,9 +443,13 @@ ATV_PERF_CASE(s, {"minimize.cpu",
         done.push_back(run.opt.run(run.frame, static_cast<int>(iters)));
     });
     for (const long d : done)
+    {
         if (d != iters)
+        {
             throw std::runtime_error("the optimizer stopped after " + std::to_string(d) + " of " +
                                      std::to_string(iters) + " iterations (lower --steps)");
+        }
+    }
     const Run& last = *runs.back();
     const double per = 1e6 / static_cast<double>(iters);
     s.metric("force_us_per_iter", per * last.counts.force_s, "us");

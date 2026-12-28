@@ -11,7 +11,8 @@ namespace ATV::cpu::scf::internal
 
 TEST(TransitionSpace, ConstructorOrdersCoreTiesAndIncludesBothWindowEdges)
 {
-    const RealVector occ = {-1., -2., -2.}, virt = {0., 1.};
+    const RealVector occ = {-1., -2., -2.};
+    const RealVector virt = {0., 1.};
     const TransitionSpace core(occ, virt, 1);
     ASSERT_EQ(core.pairs().size(), 2u);
     EXPECT_EQ(core.pairs()[0].i, 1);
@@ -30,7 +31,8 @@ TEST(TransitionSpace, ConstructorOrdersCoreTiesAndIncludesBothWindowEdges)
 
 TEST(TransitionSpace, ConstructorRejectsInvalidCountsAndWindows)
 {
-    const RealVector occ = {-1.}, virt = {1.};
+    const RealVector occ = {-1.};
+    const RealVector virt = {1.};
     for (int count : {0, -1, 2})
         EXPECT_THROW(TransitionSpace(occ, virt, count), std::invalid_argument);
     EXPECT_THROW(TransitionSpace(occ, virt, 2., 1.), std::invalid_argument);

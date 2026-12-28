@@ -7,7 +7,8 @@ using namespace ATV::cpu::pw::internal;
 TEST(VeffBuilder, StepProjectsSuccessiveSpinPotentialsOntoBandGrid)
 {
     using Complex = std::complex<ATV::AccReal>;
-    PWWorkspace density, bands;
+    PWWorkspace density;
+    PWWorkspace bands;
     GVectorList modes;
     modes.h = {0, 3, -3};
     modes.k = modes.l = {0, 0, 0};

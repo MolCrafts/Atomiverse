@@ -39,7 +39,8 @@ double resident_mb()
 {
 #ifdef __linux__
     std::ifstream status("/proc/self/statm");
-    std::size_t total = 0, resident = 0;
+    std::size_t total = 0;
+    std::size_t resident = 0;
     if (status >> total >> resident)
         return static_cast<double>(resident) * sysconf(_SC_PAGESIZE) / 1e6;
 #elif defined(__APPLE__)
@@ -81,11 +82,17 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
             const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
             std::fill_n(block, size, 0.0);
             if (omega > 0)
+            {
                 native::rys_eri_erf_block(A, B, C, D, omega, block);
+            }
             else if (!products.empty())
+            {
                 products[left].accumulate(products[right], block);
+            }
             else
+            {
                 native::eri_block(A, B, C, D, block);
+            }
         }
         if (transforms)
         {
@@ -99,19 +106,23 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
                 offsets[axis] = (*starts)[shells[axis]];
                 if (!T.size())
                     continue;
-                const int old_dim = dims[axis], new_dim = T.shape()[1];
+                const int old_dim = dims[axis];
+                const int new_dim = T.shape()[1];
                 if (reuse)
                 {
                     dims[axis] = new_dim;
                     continue;
                 }
-                int before = 1, after = 1;
+                int before = 1;
+                int after = 1;
                 for (int i = 0; i < axis; ++i)
                     before *= dims[i];
                 for (int i = axis + 1; i < 4; ++i)
                     after *= dims[i];
                 for (int i = 0; i < before; ++i)
+                {
                     for (int s = 0; s < new_dim; ++s)
+                    {
                         for (int j = 0; j < after; ++j)
                         {
                             double v = 0;
@@ -119,6 +130,8 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
                                 v += T(c, s) * block[(i * old_dim + c) * after + j];
                             scratch[(i * new_dim + s) * after + j] = v;
                         }
+                    }
+                }
                 std::copy_n(scratch, before * new_dim * after, block);
                 dims[axis] = new_dim;
             }
@@ -156,12 +169,18 @@ inline void contract_j(int n, int m, const double* p, double* j, int a, int b, i
 {
     switch (m)
     {
-    case 1:
-        return contract_j_n<1>(n, m, p, j, a, b, c, d, v);
-    case 2:
-        return contract_j_n<2>(n, m, p, j, a, b, c, d, v);
-    default:
-        return contract_j_n<0>(n, m, p, j, a, b, c, d, v);
+    case 1: {
+        contract_j_n<1>(n, m, p, j, a, b, c, d, v);
+        return;
+    }
+    case 2: {
+        contract_j_n<2>(n, m, p, j, a, b, c, d, v);
+        return;
+    }
+    default: {
+        contract_j_n<0>(n, m, p, j, a, b, c, d, v);
+        return;
+    }
     }
 }
 
@@ -170,14 +189,22 @@ inline void contract_k(int n, int m, const double* p, double* k, const double* s
 {
     switch (m)
     {
-    case 1:
-        return contract_k_n<1>(n, m, p, k, scale, a, b, c, d, v);
-    case 2:
-        return contract_k_n<2>(n, m, p, k, scale, a, b, c, d, v);
-    case 4:
-        return contract_k_n<4>(n, m, p, k, scale, a, b, c, d, v);
-    default:
-        return contract_k_n<0>(n, m, p, k, scale, a, b, c, d, v);
+    case 1: {
+        contract_k_n<1>(n, m, p, k, scale, a, b, c, d, v);
+        return;
+    }
+    case 2: {
+        contract_k_n<2>(n, m, p, k, scale, a, b, c, d, v);
+        return;
+    }
+    case 4: {
+        contract_k_n<4>(n, m, p, k, scale, a, b, c, d, v);
+        return;
+    }
+    default: {
+        contract_k_n<0>(n, m, p, k, scale, a, b, c, d, v);
+        return;
+    }
     }
 }
 
@@ -259,7 +286,7 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
     // Admission: nbf**4 / 1e6 + current memory < 0.95 * budget, in MB. Use
     // actual s8 bytes as well, since n**4 underestimates tiny s8 arrays.
     const double estimate = std::max(std::pow(static_cast<double>(n), 4), static_cast<double>(count) * sizeof(double));
-    int cache = from_dense || estimate / 1e6 + resident_mb() < .95 * memory_mb;
+    int cache = static_cast<int>(from_dense || estimate / 1e6 + resident_mb() < .95 * memory_mb);
 #ifdef ATV_HAS_MPI
     if (ranks_ > 1)
         MPI_Allreduce(MPI_IN_PLACE, &cache, 1, MPI_INT, MPI_MIN, MPI_COMM_WORLD);
@@ -277,17 +304,21 @@ void ExactJK::prepare(const IntegralView& ints, double memory_mb, bool mpi, doub
         {
 #pragma omp parallel for schedule(dynamic)
             for (int a = 0; a < n_; ++a)
+            {
                 for (int b = 0; b <= a; ++b)
                 {
                     const auto ab = pair_index(a, b);
                     for (int c = 0; c <= a; ++c)
+                    {
                         for (int d = 0; d <= c; ++d)
                         {
                             const auto cd = pair_index(c, d);
                             if (cd <= ab)
                                 values[pair_index(ab, cd)] = ints.ERI(a, b, c, d);
                         }
+                    }
                 }
+            }
         }
         else
         {
@@ -311,8 +342,10 @@ ExactJK::ExactJK(const IntegralView& ints, const ExactJK& source, double thresho
 {
     if (!source.coulomb_cache_screening_bound() || source.pairs_.blocks.empty() || source.n_ != ints.n_basis ||
         ints.shells.empty() || !(threshold > 0 && threshold < source.pairs_.threshold))
+    {
         throw std::invalid_argument("ExactJK: expected a screened Coulomb "
                                     "cache and a smaller positive threshold");
+    }
     n_ = source.n_;
     pairs_ = ShellBlockPairList(ints, threshold);
     eri_count_ = source.eri_count_;
@@ -334,18 +367,26 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold, do
             const int ns = 2 * block.l + 1;
             RealMatrix T = xt::zeros<double>({block.n_cart, ns});
             for (int i = 0; i < block.n_cart; ++i)
+            {
                 for (int j = 0; j < ns; ++j)
                     T(i, j) = ints.c2s(block.ao_start + i, offset + j);
+            }
             // The normalized s and p maps are identities. Check the actual
             // map once so custom rotations still take the full transform.
             bool identity = block.n_cart == ns;
             for (int i = 0; identity && i < ns; ++i)
+            {
                 for (int j = 0; j < ns; ++j)
-                    identity &= T(i, j) == (i == j);
+                    identity &= T(i, j) == static_cast<double>(i == j);
+            }
             if (identity)
+            {
                 transforms.emplace_back();
+            }
             else
+            {
                 transforms.push_back(std::move(T));
+            }
             starts.push_back(offset);
             offset += ns;
         }
@@ -361,7 +402,7 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold, do
         {
             const auto& block = pairs_.blocks[i];
             const auto& old = ref->pairs_.blocks[i];
-            stationary.push_back(std::equal(block.center, block.center + 3, old.center));
+            stationary.push_back(static_cast<char>(std::equal(block.center, block.center + 3, old.center)));
         }
     }
     // The old list retained a pair only above its cutoff. A quartet
@@ -377,11 +418,13 @@ void ExactJK::fill_cache(const IntegralView& ints, double previous_threshold, do
     const RysProducts workspace(pairs_, omega_);
 #pragma omp parallel for schedule(dynamic)
     for (int left = 0; left < static_cast<int>(pairs_.pairs.size()); ++left)
+    {
         visit_quartets(
             pairs_, left,
             [&](int a, int b, int c, int d, double v) { values[pair_index(pair_index(a, b), pair_index(c, d))] = v; },
             missing, omega_, transforms.empty() ? nullptr : &transforms, transforms.empty() ? nullptr : &starts,
             stationary.empty() ? nullptr : ref->eri_.get(), stationary, workspace.pairs);
+    }
     screened_.prepare(pairs_, n_);
 }
 
@@ -404,10 +447,10 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
     if (!cached() || omega_ != 0)
         return false;
     const auto blocks = pairs_.blocks.size();
-    const bool complete = pairs_.pairs.size() == blocks * (blocks + 1) / 2 &&
-                          std::all_of(pairs_.pairs.begin(), pairs_.pairs.end(), [&](const auto& pair) {
-                              return pair.schwarz * pair.schwarz >= pairs_.threshold;
-                          });
+    const bool complete =
+        pairs_.pairs.size() == blocks * (blocks + 1) / 2 && std::ranges::all_of(pairs_.pairs, [&](const auto& pair) {
+            return pair.schwarz * pair.schwarz >= pairs_.threshold;
+        });
     // Omitted spherical quartets need the original shell transforms.
     if (!complete && spherical)
         return false;
@@ -416,6 +459,7 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
     eri.resize({n, n, pairs});
 #pragma omp parallel for schedule(dynamic)
     for (int i = 0; i < n_; ++i)
+    {
         for (int j = 0; j <= i; ++j)
         {
             auto* row = &eri(i, j, 0);
@@ -426,6 +470,7 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
             if (i != j)
                 std::copy_n(row, pairs, &eri(j, i, 0));
         }
+    }
     if (complete)
         return true;
 
@@ -435,8 +480,10 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
     all.blocks = pairs_.blocks;
     all.pairs.resize(blocks * (blocks + 1) / 2);
     for (int i = 0; i < static_cast<int>(blocks); ++i)
+    {
         for (int j = 0; j <= i; ++j)
             all.pairs[pair_index(i, j)] = {i, j, 0};
+    }
     for (const auto& pair : pairs_.pairs)
         all.pairs[pair_index(pair.si, pair.sj)] = pair;
     const auto omitted = [&](const ShellBlockPair& a, const ShellBlockPair& b) {
@@ -444,14 +491,17 @@ bool ExactJK::expand_unscreened_coulomb(xt::xtensor<double, 3>& eri, bool spheri
     };
 #pragma omp parallel for schedule(dynamic)
     for (int left = 0; left < static_cast<int>(all.pairs.size()); ++left)
+    {
         visit_quartets(
             all, left,
             [&](int a, int b, int c, int d, double value) {
-                const auto ab = pair_index(a, b), cd = pair_index(c, d);
+                const auto ab = pair_index(a, b);
+                const auto cd = pair_index(c, d);
                 eri(a, b, cd) = eri(b, a, cd) = value;
                 eri(c, d, ab) = eri(d, c, ab) = value;
             },
             omitted, 0);
+    }
     return true;
 }
 
@@ -480,7 +530,7 @@ std::optional<double> ExactJK::coulomb_cache_frobenius_bound() const
     const double dropped = missing * threshold * threshold;
     double sum = dropped * (2 * retained_norm2 + dropped);
     // Descending bra bounds make the discarded ket prefix grow monotonically.
-    std::sort(weights.begin(), weights.end());
+    std::ranges::sort(weights);
     std::size_t end = 0;
     double prefix = 0;
     for (auto bra = weights.rbegin(); bra != weights.rend(); ++bra)
@@ -497,12 +547,14 @@ void ExactJK::unpack_coulomb_cache_row(std::size_t pair, double* ao) const
     const auto n = static_cast<std::size_t>(n_);
     std::size_t other = 0;
     for (std::size_t a = 0; a < n; ++a)
+    {
         for (std::size_t b = 0; b <= a; ++b, ++other)
         {
             const double value = eri_[pair_index(pair, other)];
             ao[a * n + b] = value;
             ao[b * n + a] = value;
         }
+    }
 }
 
 void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) const
@@ -516,7 +568,8 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
     const std::size_t nr = requests.size();
     // Engine-basis densities (Cartesian on the streamed spherical route).
     std::vector<RealMatrix> engine(nr);
-    std::vector<const double*> j_densities, k_densities;
+    std::vector<const double*> j_densities;
+    std::vector<const double*> k_densities;
     for (std::size_t r = 0; r < nr; ++r)
     {
         const JKRequest& q = requests[r];
@@ -543,7 +596,8 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
     nt = omp_get_max_threads();
     const std::size_t nn = static_cast<std::size_t>(n_) * n_;
     // Interleaved J and K densities (element-major) and their requests.
-    std::vector<std::size_t> jr, kr;
+    std::vector<std::size_t> jr;
+    std::vector<std::size_t> kr;
     for (std::size_t r = 0; r < nr; ++r)
     {
         if (requests[r].J)
@@ -551,8 +605,11 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
         if (requests[r].K)
             kr.push_back(r);
     }
-    const int mj = static_cast<int>(jr.size()), mk = static_cast<int>(kr.size());
-    std::vector<double> dj_in(nn * mj), dk_in(nn * mk), scale(mk);
+    const int mj = static_cast<int>(jr.size());
+    const int mk = static_cast<int>(kr.size());
+    std::vector<double> dj_in(nn * mj);
+    std::vector<double> dk_in(nn * mk);
+    std::vector<double> scale(mk);
     for (int t = 0; t < mj; ++t)
     {
         const double* p = density(jr[t]);
@@ -566,7 +623,8 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
             dk_in[i * mk + t] = p[i];
         scale[t] = requests[kr[t]].k_scale;
     }
-    std::vector<std::vector<double>> js(nt), ks(nt);
+    std::vector<std::vector<double>> js(nt);
+    std::vector<std::vector<double>> ks(nt);
     if (!screened_.contract(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(), dk_in.data(),
                             scale.data(), js, ks) &&
         !exact_jk_detail::try_contract_dense_cache(n_, rank_, ranks_, {eri_.get(), eri_count_}, mj, mk, dj_in.data(),
@@ -603,16 +661,20 @@ void ExactJK::compute(std::span<const JKRequest> requests, Profile* profile) con
                 const double* row = eri_.get() + ab * (ab + 1) / 2;
                 std::size_t cd = 0;
                 for (int c = 0; c <= a; ++c)
+                {
                     for (int d = 0; d <= (c == a ? b : c); ++d, ++cd)
                         consume(a, b, c, d, row[cd]);
+                }
             }
         }
     }
     const auto emit = [&](const std::vector<std::vector<double>>& parts, int m, int t, RealMatrix* out) {
         RealMatrix M = xt::zeros<double>({n_, n_});
         for (int th = 0; th < nt; ++th)
+        {
             for (std::size_t i = 0; i < nn; ++i)
                 M.data()[i] += parts[th][i * m + t];
+        }
 #ifdef ATV_HAS_MPI
         if (ranks_ > 1)
         {
@@ -654,8 +716,10 @@ void ExactJK::step(std::span<const JKRequest> requests) const
         if (requests[r].channel < 0)
             throw std::invalid_argument("ExactJK channel must be nonnegative");
         for (std::size_t q = 0; q < r; ++q)
+        {
             if (requests[q].channel == requests[r].channel)
                 throw std::invalid_argument("ExactJK requests of one step need distinct channels");
+        }
     }
     if (cached())
     {
@@ -673,15 +737,16 @@ void ExactJK::step(std::span<const JKRequest> requests) const
     std::vector<RealMatrix> delta(requests.size());
     std::vector<JKRequest> work(requests.begin(), requests.end());
     for (std::size_t r = 0; r < requests.size(); ++r)
+    {
         if (usable(requests[r]))
         {
             delta[r] = *requests[r].P - history_[requests[r].channel].P;
             work[r].P = &delta[r];
         }
+    }
     compute(work);
-    for (std::size_t r = 0; r < requests.size(); ++r)
+    for (const auto& q : requests)
     {
-        const JKRequest& q = requests[r];
         if (static_cast<std::size_t>(q.channel) >= history_.size())
             history_.resize(q.channel + 1);
         History& h = history_[q.channel];

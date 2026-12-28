@@ -35,11 +35,17 @@ Frame displace(const Frame& frame, int A, int d, double delta_A)
 {
     Frame f = frame;
     if (d == 0)
+    {
         f.span(kAtom_x)[static_cast<std::size_t>(A)] += delta_A;
+    }
     else if (d == 1)
+    {
         f.span(kAtom_y)[static_cast<std::size_t>(A)] += delta_A;
+    }
     else
+    {
         f.span(kAtom_z)[static_cast<std::size_t>(A)] += delta_A;
+    }
     return f;
 }
 
@@ -52,8 +58,10 @@ double ccsd_tot_ha(const Frame& frame, BasisSet basis, double scf_tol)
     Frame f = frame;
     const CCSDResult c = CCSD<RHF>{rhf}.calc_energy(f);
     if (!rhf.converged() || !c.converged)
+    {
         throw std::invalid_argument("ccsd_analytic_forces: RHF/CCSD did not converge on a displaced "
                                     "geometry (no fallback)");
+    }
     return c.e_tot;
 }
 

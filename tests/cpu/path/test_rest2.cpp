@@ -46,6 +46,7 @@ TEST_F(Rest2, EvaluateScalesChannelsAndExcludesBondedPairs)
 {
     EXPECT_DOUBLE_EQ(h.evaluate(f, 1), 0.5);
     for (int i : {0, 1})
+    {
         for (int j : {0, 1})
         {
             f.span(kAtomSolute)[0] = i;
@@ -55,6 +56,7 @@ TEST_F(Rest2, EvaluateScalesChannelsAndExcludesBondedPairs)
             EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], -0.25 * w);
             EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], 0.5 * w);
         }
+    }
     f.add_bond(3, 4, 1);
     EXPECT_DOUBLE_EQ(h.evaluate(f, 0.25), 0.25);
     EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[0], 0.5);

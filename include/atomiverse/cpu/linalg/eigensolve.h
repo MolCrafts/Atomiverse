@@ -61,8 +61,10 @@ inline RealMatrix power_from_eigenpairs(const auto& lambda, const auto& U, doubl
         const double lam_eff = std::max(lambda(i), floor);
         const double value = std::pow(lam_eff, p);
         if (!std::isfinite(value))
+        {
             throw std::runtime_error(std::string(label) + ": non-finite eigenvalue power (" + std::to_string(lam_eff) +
                                      "^" + std::to_string(p) + ") — raise floor to bound the near-null direction");
+        }
         for (int j = 0; j < n; ++j)
             scaled(j, i) *= value;
     }
@@ -148,8 +150,10 @@ struct CanonicalOrth
         n_dropped = first_kept;
         const int m = n - n_dropped;
         if (m == 0)
+        {
             throw std::runtime_error("CanonicalOrth: every overlap eigenvalue below tau=" + std::to_string(tau) +
                                      " (s_max=" + std::to_string(s_eig(n - 1)) + ") — no basis left");
+        }
 
         X = xt::zeros<double>({n, m});
         for (int j = 0; j < m; ++j)
@@ -258,7 +262,8 @@ class GeneralizedEigenSolver
         if (F.data() != C_.data())
             std::copy_n(F.data(), F.size(), C_.data());
         const int itype = 1;
-        const char jobz = 'V', uplo = 'L';
+        const char jobz = 'V';
+        const char uplo = 'L';
         const int lwork = static_cast<int>(work_.size());
         const int liwork = static_cast<int>(iwork_.size());
         int info = 0;
@@ -268,8 +273,10 @@ class GeneralizedEigenSolver
         if (info != 0)
             throw std::runtime_error("GeneralizedEigenSolver: dsygvd failed, info=" + std::to_string(info));
         for (double e : eig_)
+        {
             if (!std::isfinite(e))
                 throw std::runtime_error("GeneralizedEigenSolver: non-finite eigenvalue");
+        }
     }
 
     /// @brief Ascending orbital energies, valid after a successful solve.
@@ -381,8 +388,10 @@ inline void eigh_hermitian(const CplxMatrix& A, std::vector<double>& w, CplxMatr
     // Stage the LOGICAL matrix column-major so LAPACK sees exactly A.
     std::vector<std::complex<double>> buf(static_cast<std::size_t>(n) * n);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             buf[static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * n] = A(i, j);
+    }
     w.assign(static_cast<std::size_t>(n), 0.0);
 
     // Documented zheevd minima for JOBZ='V': LWORK >= 2N + N^2,
@@ -405,8 +414,10 @@ inline void eigh_hermitian(const CplxMatrix& A, std::vector<double>& w, CplxMatr
     // Columns of the column-major result are the eigenvectors.
     V = xt::zeros<std::complex<double>>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             V(i, j) = buf[static_cast<std::size_t>(i) + static_cast<std::size_t>(j) * n];
+    }
 }
 
 } // namespace ATV::cpu::linalg

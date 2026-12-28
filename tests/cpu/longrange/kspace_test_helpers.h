@@ -88,6 +88,7 @@ void expect_forces_match_finite_difference(Make make, double tol)
 
     const double h = 1e-5;
     for (int a = 0; a < 4; ++a)
+    {
         for (int axis = 0; axis < 3; ++axis)
         {
             const double f_analytic = force(a, axis);
@@ -95,6 +96,7 @@ void expect_forces_match_finite_difference(Make make, double tol)
             EXPECT_NEAR(f_analytic, -grad, tol)
                 << "atom " << a << " axis " << axis << " F=" << f_analytic << " -dE=" << -grad;
         }
+    }
 }
 
 /// @brief The force and stress requests of a launch are independent: energy
@@ -116,6 +118,7 @@ void expect_force_and_stress_requests_independent(Solver solver)
     const auto baseline = f;
     ASSERT_GT(std::abs(f.span(kAtom_fx)[0]), 1e-5);
     for (bool forces : {false, true})
+    {
         for (bool stress : {false, true})
         {
             zero_force_energy_stress(f);
@@ -133,6 +136,7 @@ void expect_force_and_stress_requests_independent(Solver solver)
             for (int d = 0; d < 6; ++d)
                 EXPECT_NEAR(f.meta.get(kStress)[d], 11 + (stress ? baseline.meta.get(kStress)[d] : 0), 1e-12);
         }
+    }
     solver.destroy({runtime, f});
 }
 
@@ -181,8 +185,10 @@ struct KSpaceSnapshot
     bool operator==(const KSpaceSnapshot& o) const
     {
         for (int k = 0; k < 6; ++k)
+        {
             if (stress[k] != o.stress[k])
                 return false;
+        }
         return energy == o.energy && f == o.f;
     }
 };

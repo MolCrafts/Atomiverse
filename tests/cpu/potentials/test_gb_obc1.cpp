@@ -41,7 +41,8 @@ TEST(GbObc1, LaunchDifferentiatesNeutralScreeningAcrossContainmentAndOverlap)
     for (double r : {1., 2.5})
     {
         const double h = 1e-5;
-        const double plus = energy(r + h), minus = energy(r - h);
+        const double plus = energy(r + h);
+        const double minus = energy(r - h);
         energy(r);
         EXPECT_GT(gb.born_radii()[0], 1);
         EXPECT_NEAR(f.span(kAtom_fx)[0], (plus - minus) / (2 * h), 1e-7);

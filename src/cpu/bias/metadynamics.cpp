@@ -18,15 +18,19 @@ Metadynamics::Metadynamics(std::vector<std::unique_ptr<CollectiveVariable>> cvs,
     if (cvs_.empty())
         throw std::invalid_argument("Metadynamics: empty CV set");
     for (const auto& c : cvs_)
+    {
         if (!c)
             throw std::invalid_argument("Metadynamics: null CV");
+    }
     if (sigma_.size() != cvs_.size())
         throw std::invalid_argument("Metadynamics: sigma size != n_cv");
     if (!(h0_ > 0.0) || !(temperature_ > 0.0) || !(gamma_ >= 1.0) || pace_ < 1)
         throw std::invalid_argument("Metadynamics: invalid parameters");
     for (double s : sigma_)
+    {
         if (!(s > 0.0))
             throw std::invalid_argument("Metadynamics: sigma must be > 0");
+    }
 }
 
 void Metadynamics::build(const BuildContext& ctx)

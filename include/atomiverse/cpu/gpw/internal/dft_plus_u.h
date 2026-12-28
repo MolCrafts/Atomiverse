@@ -49,8 +49,10 @@ inline std::vector<int> ao_indices_for_shell(const std::vector<AoShellTag>& tags
 {
     std::vector<int> idx;
     for (int i = 0; i < static_cast<int>(tags.size()); ++i)
+    {
         if (tags[static_cast<std::size_t>(i)].atom == iat && tags[static_cast<std::size_t>(i)].l == L)
             idx.push_back(i);
+    }
     return idx;
 }
 
@@ -66,8 +68,10 @@ struct NetMullikenBlock
         : idx(std::move(indices)), u(u_ha), overlap(xt::empty<double>({idx.size(), idx.size()}))
     {
         for (size_t a = 0; a < idx.size(); ++a)
+        {
             for (size_t b = 0; b < idx.size(); ++b)
                 overlap(a, b) = S(idx[a], idx[b]);
+        }
     }
 
     // dE/dP_ij = U (δ_ij/2 - Q_ji) S_ij. Both centers translate
@@ -76,15 +80,18 @@ struct NetMullikenBlock
     {
         double energy = 0;
         for (size_t a = 0; a < idx.size(); ++a)
+        {
             for (size_t b = 0; b < idx.size(); ++b)
             {
-                const int i = idx[a], j = idx[b];
+                const int i = idx[a];
+                const int j = idx[b];
                 const double q = P(i, j) * overlap(a, b);
                 const double qt = P(j, i) * overlap(b, a);
                 Q(a, b) = q;
                 energy += q * ((a == b ? 1.0 : 0.0) - qt);
                 H(i, j) += u * ((a == b ? 0.5 : 0.0) - qt) * overlap(a, b);
             }
+        }
         return 0.5 * u * energy;
     }
 };
@@ -143,11 +150,13 @@ inline double dudarev_energy_potential(double U_ha, const linalg::RealMatrix& oc
     }
     const double e_u = 0.5 * U_ha * (tr - tr2);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
         {
             const double delta = (i == j) ? 0.5 : 0.0;
             V_sub(i, j) = U_ha * (delta - occ(i, j));
         }
+    }
     return e_u;
 }
 
@@ -156,8 +165,10 @@ inline void scatter_potential(linalg::RealMatrix& H, const std::vector<int>& idx
 {
     const int n = static_cast<int>(idx.size());
     for (int a = 0; a < n; ++a)
+    {
         for (int b = 0; b < n; ++b)
             H(idx[static_cast<std::size_t>(a)], idx[static_cast<std::size_t>(b)]) += V_sub(a, b);
+    }
 }
 
 /// @brief Add the variational Dudarev potential ½(V̂S + SV̂) onto a real H.
@@ -167,6 +178,7 @@ inline void add_dftu_potential(linalg::RealMatrix& H, const linalg::RealMatrix& 
 {
     const int nb = static_cast<int>(H.shape(0));
     for (int i = 0; i < nb; ++i)
+    {
         for (int j = 0; j < nb; ++j)
         {
             double vs = 0.0;
@@ -174,6 +186,7 @@ inline void add_dftu_potential(linalg::RealMatrix& H, const linalg::RealMatrix& 
                 vs += V_hat(i, k) * S(k, j) + S(i, k) * V_hat(k, j);
             H(i, j) += 0.5 * vs;
         }
+    }
 }
 
 /// @brief Add the variational Dudarev potential ½(V̂S_k + S_kV̂) onto one H_k.
@@ -182,6 +195,7 @@ inline void add_dftu_potential_cplx(linalg::CplxMatrix& H, const linalg::RealMat
     using Cplx = std::complex<double>;
     const int nb = static_cast<int>(H.shape(0));
     for (int i = 0; i < nb; ++i)
+    {
         for (int j = 0; j < nb; ++j)
         {
             Cplx vs(0.0, 0.0);
@@ -189,6 +203,7 @@ inline void add_dftu_potential_cplx(linalg::CplxMatrix& H, const linalg::RealMat
                 vs += V_hat(i, k) * S(k, j) + S(i, k) * V_hat(k, j);
             H(i, j) += 0.5 * vs;
         }
+    }
 }
 
 /// @brief Mulliken spin population m_A = Σ_{μ∈A,ν} (Pα−Pβ)_{μν} S_{νμ}.
@@ -323,6 +338,7 @@ inline void subtract_dftu_pulay(linalg::RealMatrix& W, const linalg::RealMatrix&
     apply_dft_plus_u(H_discard, P_spin, S, tags, z_of_atom, by_z_slot, z_keys, &V_hat);
     // W -= channel_scale * ½ (V̂ P + P V̂)
     for (int i = 0; i < nb; ++i)
+    {
         for (int j = 0; j < nb; ++j)
         {
             double vp = 0.0;
@@ -330,6 +346,7 @@ inline void subtract_dftu_pulay(linalg::RealMatrix& W, const linalg::RealMatrix&
                 vp += V_hat(i, k) * P_spin(k, j) + P_spin(i, k) * V_hat(k, j);
             W(i, j) -= channel_scale * 0.5 * vp;
         }
+    }
 }
 
 // ── Multi-k (complex Bloch) Dudarev helpers ──────────────────────────────
@@ -432,12 +449,14 @@ inline double build_dftu_potential_k(const std::vector<linalg::CplxMatrix>& P_k,
 #endif
             // Symmetrize accumulated real occupation (numerical Hermiticity).
             for (int a = 0; a < n; ++a)
+            {
                 for (int b = a + 1; b < n; ++b)
                 {
                     const double avg = 0.5 * (occ(a, b) + occ(b, a));
                     occ(a, b) = avg;
                     occ(b, a) = avg;
                 }
+            }
             linalg::RealMatrix V_sub;
             e_u += dudarev_energy_potential(pu.U_ha, occ, V_sub);
             scatter_potential(V_full, idx, V_sub);
@@ -500,6 +519,7 @@ inline void subtract_dftu_pulay_k(std::vector<linalg::CplxMatrix>& W_k, const st
         const linalg::CplxMatrix& P = P_spin_k[static_cast<std::size_t>(ik)];
         linalg::CplxMatrix& W = W_k[static_cast<std::size_t>(ik)];
         for (int i = 0; i < nb; ++i)
+        {
             for (int j = 0; j < nb; ++j)
             {
                 Cplx vp(0.0, 0.0);
@@ -507,6 +527,7 @@ inline void subtract_dftu_pulay_k(std::vector<linalg::CplxMatrix>& W_k, const st
                     vp += V_hat(i, k) * P(k, j) + P(i, k) * V_hat(k, j);
                 W(i, j) -= channel_scale * 0.5 * vp;
             }
+        }
     }
 }
 

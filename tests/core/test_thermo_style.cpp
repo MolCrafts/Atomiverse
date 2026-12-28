@@ -61,7 +61,9 @@ TEST(ThermoStyle, LinePressureIsVirialPlusKineticOverVolumeTimesNktv2p)
         s.nktv2p = u.pressure.scale();
         const double pxx = 3.0 / 1000.0 * u.pressure.scale();
         const std::string line = style.line(s);
-        double press = 0, xx = 0, vol = 0;
+        double press = 0;
+        double xx = 0;
+        double vol = 0;
         ASSERT_EQ(std::sscanf(line.c_str(), "%lf %lf %lf", &press, &xx, &vol), 3);
         EXPECT_NEAR(xx, pxx, 1e-6 * pxx) << name;
         EXPECT_NEAR(press, pxx / 3.0, 1e-6 * pxx) << name;
@@ -106,7 +108,9 @@ TEST(ThermoStyle, LineReportsKelvinAndAtmOrBarForRealAndMetalLikeLammps)
         s.virial[0] = 3.0;
         s.boltz = u.boltzmann_constant();
         s.nktv2p = u.pressure.scale();
-        double temp = 0, press = 0, pxx = 0;
+        double temp = 0;
+        double press = 0;
+        double pxx = 0;
         ASSERT_EQ(std::sscanf(style.line(s).c_str(), "%lf %lf %lf", &temp, &press, &pxx), 3);
         EXPECT_NEAR(temp, 2.0 / (3.0 * r.boltz), 1e-6 * temp) << r.style;
         EXPECT_NEAR(pxx, 3.0 / 1000.0 * r.nktv2p, 1e-6 * pxx) << r.style;

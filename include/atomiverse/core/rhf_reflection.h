@@ -2,6 +2,7 @@
 /// @brief Reflection constraints on isolated RHF nuclear forces.
 #pragma once
 
+#include <algorithm>
 #include <limits>
 
 #include "atomiverse/core/unit_constants.h"
@@ -20,17 +21,17 @@ __host__ __device__
 {
     if (!n)
         return;
-    double lo = pos(0)[d], hi = lo;
+    double lo = pos(0)[d];
+    double hi = lo;
     for (int i = 1; i < n; ++i)
     {
         const double x = pos(i)[d];
-        if (x < lo)
-            lo = x;
-        if (x > hi)
-            hi = x;
+        lo = std::min(x, lo);
+        hi = std::max(x, hi);
     }
     const double plane = (lo + hi) * 0.5;
-    const int u = (d + 1) % 3, v = (d + 2) % 3;
+    const int u = (d + 1) % 3;
+    const int v = (d + 2) % 3;
     for (int i = 0; i < n; ++i)
     {
         const double x = pos(i)[d];
@@ -55,8 +56,10 @@ __host__ __device__
     // Preserve resolved normal forces even on an exact mirror plane.
     constexpr double noise = 64 * std::numeric_limits<double>::epsilon() * units::kHartreePerBohrInEvPerAngstrom;
     for (int i = 0; i < n; ++i)
+    {
         if (pos(i)[d] == plane && force(i) >= -noise && force(i) <= noise)
             force(i) = 0;
+    }
 }
 
 } // namespace ATV::scf::internal

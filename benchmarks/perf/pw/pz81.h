@@ -36,6 +36,7 @@ void pz81_derivatives(Session& s)
     cell(2, 2) = 3.8;
     frame.box.set_cell(cell);
     for (int c = 0; c < copies; ++c)
+    {
         for (int j = 0; j < atoms; ++j)
         {
             int i = c * atoms + j;
@@ -47,16 +48,23 @@ void pz81_derivatives(Session& s)
             frame.span(kAtom_y)[i] = r[1] + 4 * (c % n);
             frame.span(kAtom_z)[i] = r[2];
         }
+    }
     const auto path = source_path("tests/data/pw/Al_pz_nc.upf");
     const double tolerance = s.param_number("tol", 1e-9);
-    double energy = 0, population = 0, moment = 0;
+    double energy = 0;
+    double population = 0;
+    double moment = 0;
     int iterations = 0;
     auto sample = [&] {
         std::shared_ptr<const electronic::NormConservingPotential> nc;
         if (spin)
+        {
             nc = std::make_shared<cpu::pw::GthPseudopotential>(molrs::Element::H, "GTH-PBE-q1");
+        }
         else
+        {
             nc = std::make_shared<cpu::pw::UpfPseudopotential>(path);
+        }
         Method method{{nc}, spin ? 6. : 16., 1, cpu::xc::XCType::PZ81};
         method.fft_grid = {72 * n, 72 * n, 72};
         method.spin_polarized = spin;

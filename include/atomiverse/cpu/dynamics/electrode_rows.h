@@ -41,7 +41,7 @@ class ElectrodeRows
         std::vector<int> rows(static_cast<std::size_t>(frame.nlocal()));
         std::iota(rows.begin(), rows.end(), 0);
         const TagInt* tag = std::as_const(frame).span(kAtom_tag);
-        std::sort(rows.begin(), rows.end(), [tag](int a, int b) { return tag[a] < tag[b]; });
+        std::ranges::sort(rows, [tag](int a, int b) { return tag[a] < tag[b]; });
         return rows;
     }
 
@@ -84,8 +84,10 @@ class ElectrodeRows
         {
             const int row = rv.resolve(tags_[a]);
             if (row < 0 || row >= rv.n_local())
+            {
                 throw std::runtime_error(std::string(who) + ": electrode site tag " + std::to_string(tags_[a]) +
                                          " is not an owned row on this rank");
+            }
             rows[a] = row;
         }
         cache_.mark_built(ctx);

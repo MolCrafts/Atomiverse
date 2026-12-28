@@ -71,7 +71,7 @@ void scratch_from_reference(PWWorkspace& out, PWGridView grid, std::span<const V
     out.nc = out.fft->nc();
     const auto n = static_cast<std::size_t>(out.n_g);
     out.rho_G.resize({n});
-    std::copy(reference.total.begin(), reference.total.end(), out.rho_G.begin());
+    std::ranges::copy(reference.total, out.rho_G.begin());
     out.V_H_G = xt::zeros<Complex>({n});
     out.V_xc_G = xt::zeros<Complex>({n});
     out.V_eff_G = xt::zeros<Complex>({n});
@@ -105,7 +105,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
         throw std::invalid_argument("PW final bands: incomplete accepted geometry");
     if (smear && (!(method.degauss > 0) || !std::isfinite(method.degauss)))
         throw std::invalid_argument("PW final bands: positive finite width required");
-    int na = ions.n_elec / 2, nb = na;
+    int na = ions.n_elec / 2;
+    int nb = na;
     if (spin)
     {
         const int magnetization = method.multiplicity - 1;
@@ -115,8 +116,10 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
         na = (ions.n_elec + magnetization) / 2;
         nb = ions.n_elec - na;
         for (const auto& channel : density_ref.spin)
+        {
             if (channel.size() != grid.modes.g.size())
                 throw std::invalid_argument("PW final bands: spin density shape");
+        }
     }
     else if (!smear)
     {
@@ -130,8 +133,10 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
     const auto scf_bands = static_cast<std::size_t>(bands);
     bands = std::max(bands, final_band_count);
     for (const auto& gv : mesh.gv_k)
+    {
         if (gv.count() < bands)
             throw std::invalid_argument("PW final bands: bands exceed full G basis");
+    }
     const auto mpi = layout();
     const int occupied[2] = {spin ? na : ions.n_elec / 2, nb};
     FinalBandState result;
@@ -140,9 +145,12 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
     result.reference_result = reference;
     result.reference_density_G.assign(density_ref.total.begin(), density_ref.total.end());
     if (spin)
+    {
         for (const auto& channel : density_ref.spin)
             result.reference_spin_density_G.push_back(copy(channel));
-    PWWorkspace ws, compact;
+    }
+    PWWorkspace ws;
+    PWWorkspace compact;
     PoissonSolver poisson;
     XCBuilder xc(method.rounded_pw92);
     xc.configure_spin(method);
@@ -165,9 +173,13 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
         density.prepare(orbitals);
         poisson.step(ws);
         if (spin)
+        {
             xc.step_spin(ws, method.xc);
+        }
         else
+        {
             xc.step(ws, method.xc);
+        }
         // Fixed closed shells certify against the requested density grid.
         // Other paths reuse the alias-free orbital grid for the scalar FFT.
         auto& check = !spin && !smear ? ws : orbitals;
@@ -212,14 +224,19 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
                 block.coefficients = orbitals.wfc;
                 block.epsilon_ha.assign(orbitals.eigenvalues.begin(), orbitals.eigenvalues.end());
                 for (const auto eigenvalue : block.epsilon_ha)
+                {
                     if (!std::isfinite(eigenvalue))
                         throw std::runtime_error("PW final bands: nonfinite eigenvalue");
+                }
                 for (const auto coefficient : block.coefficients)
+                {
                     if (!std::isfinite(coefficient.real()) || !std::isfinite(coefficient.imag()))
                         throw std::runtime_error("PW final bands: nonfinite coefficient");
+                }
                 if (smear)
-                    std::copy(block.epsilon_ha.begin(), block.epsilon_ha.end(),
-                              spectrum.begin() + (s * nk + ik) * bands);
+                {
+                    std::ranges::copy(block.epsilon_ha, spectrum.begin() + (s * nk + ik) * bands);
+                }
                 else
                 {
                     block.occupations.assign(bands, 0);
@@ -231,7 +248,8 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
                 {
                     const auto* c = orbitals.wfc.data() + static_cast<std::size_t>(b) * orbitals.n_g;
                     pw_apply_h(check, c, hpsi.data(), residual_work.data());
-                    AccReal norm2 = 0, coefficient_norm2 = 0;
+                    AccReal norm2 = 0;
+                    AccReal coefficient_norm2 = 0;
                     for (int g = 0; g < orbitals.n_g; ++g)
                     {
                         norm2 += std::norm(hpsi[g] - block.epsilon_ha[b] * c[g]);
@@ -243,8 +261,10 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
                     if (!std::isfinite(norm2))
                         throw std::runtime_error("PW final bands: nonfinite orbital residual");
                     if (std::sqrt(norm2) > target)
+                    {
                         throw std::runtime_error("PW final bands: auxiliary "
                                                  "eigenproblem incomplete");
+                    }
                     result.max_local_eigen_residual_ha = std::max(result.max_local_eigen_residual_ha, std::sqrt(norm2));
                 }
                 result.local_blocks.push_back(std::move(block));
@@ -271,15 +291,19 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
         reduce_sum(spectrum.data(), static_cast<int>(spectrum.size()), mpi);
         std::vector<AccReal> weights(spectrum.size());
         for (int s = 0; s < ns; ++s)
+        {
             for (int ik = 0; ik < nk; ++ik)
                 std::fill_n(weights.begin() + (s * nk + ik) * bands, bands, mesh.kg.weights[ik]);
+        }
         const AccReal width = method.degauss * rounded_units::rydberg_to_hartree;
         const AccReal degeneracy = spin ? 1 : 2;
         result.auxiliary_mu_ha = electronic::find_fermi_level(spectrum, weights, static_cast<AccReal>(ions.n_elec),
                                                               width, method.smearing, method.mp_order, degeneracy);
         if (!spin && method.smearing == electronic::Smearing::fermi_dirac)
+        {
             result.auxiliary_mu_ha =
                 RestrictedBands::refine_mu(spectrum, weights, ions.n_elec, width, result.auxiliary_mu_ha);
+        }
         auto fill = fill_pw_spectrum(spectrum, weights, result.auxiliary_mu_ha, width, method.smearing, method.mp_order,
                                      degeneracy, ions.n_elec);
         result.auxiliary_entropy = fill.entropy;
@@ -290,13 +314,17 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
             block.occupations.assign(begin, begin + bands);
         }
         if (spin)
+        {
             for (int ik = 0; ik < nk; ++ik)
+            {
                 for (int b = 0; b < bands; ++b)
                 {
                     const auto beta = fill.occ[(nk + ik) * bands + b];
                     result.minority.observe(beta);
                     result.auxiliary_magnetization += mesh.kg.weights[ik] * (fill.occ[ik * bands + b] - beta);
                 }
+            }
+        }
         if (spin)
         {
             result.eigenvalues_ha = std::move(spectrum);
@@ -328,7 +356,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
             orbitals.bind(mesh.point(block.ik));
             orbitals.wfc = block.coefficients;
             orbitals.eigenvalues.resize({block.epsilon_ha.size()});
-            std::copy(block.epsilon_ha.begin(), block.epsilon_ha.end(), orbitals.eigenvalues.begin());
+            std::ranges::copy(block.epsilon_ha, orbitals.eigenvalues.begin());
             density.accumulate_kpoint(orbitals, block.k_weight, static_cast<int>(block.occupations.size()),
                                       block.occupations.data());
         }
@@ -349,25 +377,33 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
         if (spin)
         {
             for (int s = 0; s < ns; ++s)
+            {
                 std::copy(result.orbital_spin_density_G[s].begin(), result.orbital_spin_density_G[s].end(),
                           ws.rho_spin_G[s].begin());
+            }
             xc.step_spin(ws, method.xc);
         }
         else
         {
-            std::copy(result.orbital_density_G.begin(), result.orbital_density_G.end(), ws.rho_G.begin());
+            std::ranges::copy(result.orbital_density_G, ws.rho_G.begin());
             xc.step(ws, method.xc);
         }
         result.core_potential_G = copy(ws.V_xc_G);
     }
     AccReal mismatch2 = 0;
     if (spin)
+    {
         for (int s = 0; s < ns; ++s)
+        {
             for (std::size_t g = 0; g < grid.modes.g.size(); ++g)
                 mismatch2 += std::norm(result.orbital_spin_density_G[s][g] - result.reference_spin_density_G[s][g]);
+        }
+    }
     else
+    {
         for (std::size_t g = 0; g < grid.modes.g.size(); ++g)
             mismatch2 += std::norm(result.orbital_density_G[g] - result.reference_density_G[g]);
+    }
     result.density_mismatch_l2 = std::sqrt(mismatch2);
     return result;
 }

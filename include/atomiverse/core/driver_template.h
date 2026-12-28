@@ -64,10 +64,9 @@ class PhaseBuilder
 
   public:
     /// @brief Register a component explicitly on the current phase (owned rvalue).
-    template <typename Comp, std::enable_if_t<std::is_base_of_v<Component, std::remove_reference_t<Comp>> &&
-                                                  !std::is_lvalue_reference_v<Comp>,
-                                              int> = 0>
+    template <typename Comp>
     PhaseBuilder& add(Comp&& comp, int order = 0)
+        requires(std::is_base_of_v<Component, std::remove_reference_t<Comp>> && !std::is_lvalue_reference_v<Comp>)
     {
         require_mutable_();
         using C = std::remove_reference_t<Comp>;
@@ -79,8 +78,9 @@ class PhaseBuilder
     }
 
     /// @brief Transfer ownership from an explicit unique pointer.
-    template <typename Comp, std::enable_if_t<std::is_base_of_v<Component, Comp>, int> = 0>
+    template <typename Comp>
     PhaseBuilder& add(std::unique_ptr<Comp> comp, int order = 0)
+        requires(std::is_base_of_v<Component, Comp>)
     {
         require_mutable_();
         if (!comp)
@@ -101,8 +101,9 @@ class PhaseBuilder
     ///
     /// Prefer Component binding when the type is dual-identity
     /// (Component + cpu::DriverNode), e.g. transitional MeanFieldMethod.
-    template <typename Comp, std::enable_if_t<std::is_base_of_v<Component, Comp>, int> = 0>
+    template <typename Comp>
     PhaseBuilder& add_ref(Comp& comp, int order = 0)
+        requires(std::is_base_of_v<Component, Comp>)
     {
         require_mutable_();
         bindings_->push_back({ATV::slot_of(phase_), order, &comp});
@@ -110,12 +111,11 @@ class PhaseBuilder
     }
 
     /// @brief Register an owned nested loop using the backend's node protocol.
-    template <typename Nested, std::enable_if_t<std::is_base_of_v<typename backend_traits<DeviceTag>::driver_node_type,
-                                                                  std::remove_reference_t<Nested>> &&
-                                                    !std::is_base_of_v<Component, std::remove_reference_t<Nested>> &&
-                                                    !std::is_lvalue_reference_v<Nested>,
-                                                int> = 0>
+    template <typename Nested>
     PhaseBuilder& add(Nested&& child, int order = 0, int budget = -1)
+        requires(
+            std::is_base_of_v<typename backend_traits<DeviceTag>::driver_node_type, std::remove_reference_t<Nested>> &&
+            !std::is_base_of_v<Component, std::remove_reference_t<Nested>> && !std::is_lvalue_reference_v<Nested>)
     {
         require_mutable_();
         using N = std::remove_reference_t<Nested>;
@@ -125,11 +125,10 @@ class PhaseBuilder
     }
 
     /// @brief Borrow a nested loop; the caller owns its lifetime.
-    template <typename Nested,
-              std::enable_if_t<std::is_base_of_v<typename backend_traits<DeviceTag>::driver_node_type, Nested> &&
-                                   !std::is_base_of_v<Component, Nested>,
-                               int> = 0>
+    template <typename Nested>
     PhaseBuilder& add_ref(Nested& child, int order = 0, int budget = -1)
+        requires(std::is_base_of_v<typename backend_traits<DeviceTag>::driver_node_type, Nested> &&
+                 !std::is_base_of_v<Component, Nested>)
     {
         return mount_nested(std::unique_ptr<Nested>{}, &child, order, budget);
     }
@@ -195,7 +194,7 @@ class Driver
     {
         if (this != &o)
         {
-            if (mutation_lock_ || o.mutation_lock_)
+            if (mutation_lock_ != nullptr || o.mutation_lock_ != nullptr)
                 throw std::logic_error("cannot move a driver bound to a Runtime");
             shutdown();
             pending_ = std::move(o.pending_);
@@ -251,8 +250,10 @@ class Driver
         require_mutable_();
         const units::UnitSystem next = units::from_style(style);
         if (units_bound_ && next.style != units_.style)
+        {
             throw std::logic_error(std::string("units: the run already bound its system in '") + units_.name() +
                                    "'; the style cannot change to '" + next.name() + "' . Use a new driver.");
+        }
         units_ = next;
         units_explicit_ = true;
     }
@@ -357,12 +358,10 @@ class Driver
     /// `set_singular_default_owned_`, criteria with stage bindings) call this.
     /// Users must use `on(phase).add` or `set_evaluator` / other categorical
     /// setters.
-    template <typename Comp,
-              std::enable_if_t<std::is_base_of_v<Component, std::remove_reference_t<Comp>> &&
-                                   !std::is_lvalue_reference_v<Comp> &&
-                                   !std::is_base_of_v<typename traits::driver_node_type, std::remove_reference_t<Comp>>,
-                               int> = 0>
+    template <typename Comp>
     void bind_defaults(Comp&& comp)
+        requires(std::is_base_of_v<Component, std::remove_reference_t<Comp>> && !std::is_lvalue_reference_v<Comp> &&
+                 !std::is_base_of_v<typename traits::driver_node_type, std::remove_reference_t<Comp>>)
     {
         require_mutable_();
         using C = std::remove_reference_t<Comp>;
@@ -370,8 +369,9 @@ class Driver
     }
 
     /// @brief Transfer ownership and bind via `default_bindings()`.
-    template <typename Comp, std::enable_if_t<std::is_base_of_v<Component, Comp>, int> = 0>
+    template <typename Comp>
     void bind_defaults(std::unique_ptr<Comp> comp)
+        requires(std::is_base_of_v<Component, Comp>)
     {
         require_mutable_();
         if (!comp)
@@ -387,16 +387,17 @@ class Driver
     }
 
     /// @brief Borrow a component via its `default_bindings()`.
-    template <typename Comp, std::enable_if_t<std::is_base_of_v<Component, Comp> &&
-                                                  !std::is_base_of_v<typename traits::driver_node_type, Comp>,
-                                              int> = 0>
+    template <typename Comp>
     void bind_defaults_ref(Comp& comp)
+        requires(std::is_base_of_v<Component, Comp> && !std::is_base_of_v<typename traits::driver_node_type, Comp>)
     {
         require_mutable_();
         auto bindings = comp.default_bindings();
         if (bindings.empty())
+        {
             throw std::runtime_error("Component '" + comp.name() +
                                      "' has no default bindings. Use .on(phase).add_ref().");
+        }
         validate_binding_kinds_(comp.name(), bindings);
         for (const auto& db : bindings)
             pending_.push_back({db.phase, db.order, &comp});
@@ -419,8 +420,10 @@ class Driver
             if (component->name() != name)
                 return;
             if (found && found != component)
+            {
                 throw std::runtime_error("unfix: name '" + std::string(name) +
                                          "' is not unique. Give plugins distinct name() values.");
+            }
             found = component;
         };
         for (const auto& binding : pending_)
@@ -428,8 +431,10 @@ class Driver
         for (auto* component : extra)
             inspect(component);
         if (!found)
+        {
             throw std::runtime_error("unfix: no plugin named '" + std::string(name) + "'. mounted: [" + mounted +
                                      "]. Remount with on(phase).add / set_evaluator.");
+        }
         return found;
     }
 
@@ -448,8 +453,10 @@ class Driver
     void unmount_(std::string_view name, bool launching, Release&& release, const Extra& extra = {})
     {
         if (launching)
+        {
             throw std::runtime_error("unfix: cannot unfix from inside launch(). Unfix between "
                                      "steps or run() chunks.");
+        }
         erase_mounted_(mounted_named_(name, extra), std::forward<Release>(release));
     }
 
@@ -478,9 +485,11 @@ class Driver
     void adopt_parent_units_(const units::UnitSystem& parent)
     {
         if (units_explicit_ && units_.style != parent.style)
+        {
             throw std::invalid_argument(std::string("units: a nested driver set to '") + units_.name() +
                                         "' cannot run inside a run in '" + parent.name() +
                                         "'; one run has one units style");
+        }
         units_ = parent;
         units_bound_ = true;
     }
@@ -494,10 +503,12 @@ class Driver
         for (const auto& db : bindings)
         {
             if (db.kind != expected)
+            {
                 throw std::runtime_error(
                     "Component '" + name + "' declares default bindings for the " +
                     std::string(phase_kind_name(db.kind)) + " workflow, but this driver executes " +
                     std::string(phase_kind_name(expected)) + " phases. Bind explicitly with .on(phase).add().");
+            }
         }
     }
 };

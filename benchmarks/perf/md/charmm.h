@@ -30,7 +30,7 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu" : "md.charmm-c
         frame.span(kAtom_charge)[i] = i % 2 ? .25 : -.25;
         frame.span(kAtom_x)[i] = .25 + (i % side) * spacing;
         frame.span(kAtom_y)[i] = .25 + (i / side % side) * spacing + .12 * (i % 2);
-        frame.span(kAtom_z)[i] = .25 + (i / side / side) * spacing + .08 * (i % 4 == 3);
+        frame.span(kAtom_z)[i] = .25 + (i / side / side) * spacing + .08 * static_cast<double>(i % 4 == 3);
     }
     frame.rebuild_tag_index(0, n);
     for (int i = 0; i < n; i += 4)

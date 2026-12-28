@@ -33,14 +33,17 @@ TEST(NDDOFockBuilder, BuildCachedMatchesDirectBuild)
     }
     const NDDOSystem system{frame, 0, 1};
     const auto packed = static_cast<std::size_t>(system.n_orbitals) * (system.n_orbitals + 1) / 2;
-    std::vector<double> hcore(packed), density(packed), spin(packed);
+    std::vector<double> hcore(packed);
+    std::vector<double> density(packed);
+    std::vector<double> spin(packed);
     for (std::size_t k = 0; k < packed; ++k)
     {
         hcore[k] = -1.0 + 0.01 * static_cast<double>(k % 17);
         density[k] = 0.3 * std::sin(0.7 * static_cast<double>(k));
         spin[k] = 0.5 * density[k];
     }
-    NDDOFockBuilder direct, cached;
+    NDDOFockBuilder direct;
+    NDDOFockBuilder cached;
     const auto expected = direct.build(system, frame, hcore, density, spin);
     EXPECT_FALSE(cached.has_two_center_cache(system));
     EXPECT_THROW(cached.build_cached(system, hcore, density, spin), std::logic_error);
@@ -64,7 +67,8 @@ TEST(NDDOFockBuilder, BuildSpinExchangeAveragesToRestrictedFock)
         frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0;
     }
     const NDDOSystem system{frame, 1, 2};
-    const std::vector<double> total{0.5, 0.5, 0.5}, zero(3);
+    const std::vector<double> total{0.5, 0.5, 0.5};
+    const std::vector<double> zero(3);
     NDDOFockBuilder builder;
     const auto alpha = builder.build(system, frame, zero, total, total);
     const auto beta = builder.build(system, frame, zero, total, zero);

@@ -163,12 +163,14 @@ TEST(KSpaceEwald, LaunchSlabForcesMatchFiniteDifferenceEnergy)
     };
 
     for (int a = 0; a < 8; ++a)
+    {
         for (int axis = 0; axis < 3; ++axis)
         {
             const double f_a = force_comp(a, axis);
             const double grad = (energy_at(a, axis, h) - energy_at(a, axis, -h)) / (2 * h);
             EXPECT_NEAR(f_a, -grad, 5.0e-4) << "atom " << a << " axis " << axis;
         }
+    }
 }
 
 // ── build ────────────────────────────────────────────────────────────────

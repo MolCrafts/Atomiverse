@@ -49,7 +49,11 @@ double dUdr(double A, double rho, double C, double r)
 
 TEST(PairBuck, LaunchMatchesAnalyticShiftedEnergyAndForce)
 {
-    const double A = 1000.0, rho = 0.3, C = 50.0, rc = 8.0, r = 2.5;
+    const double A = 1000.0;
+    const double rho = 0.3;
+    const double C = 50.0;
+    const double rc = 8.0;
+    const double r = 2.5;
     const double U = U_un(A, rho, C, r) - U_un(A, rho, C, rc);
     const double du = dUdr(A, rho, C, r);
     // F0x = dUdr (see PairYukawa / compute sign convention)
@@ -74,7 +78,10 @@ TEST(PairBuck, LaunchMatchesAnalyticShiftedEnergyAndForce)
 
 TEST(PairBuck, LaunchEnergyVanishesAtCutoff)
 {
-    const double A = 1000.0, rho = 0.3, C = 50.0, rc = 8.0;
+    const double A = 1000.0;
+    const double rho = 0.3;
+    const double C = 50.0;
+    const double rc = 8.0;
     // Place pair just inside cutoff — energy should approach 0 from above/below
     const double r = rc - 1e-6;
     const double U = U_un(A, rho, C, r) - U_un(A, rho, C, rc);

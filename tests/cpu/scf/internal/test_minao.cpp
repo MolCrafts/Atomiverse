@@ -7,6 +7,7 @@
 /// precision. These tests guard against drift in either the basis
 /// tables or the projection math.
 
+#include <algorithm>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <vector>
@@ -122,13 +123,14 @@ void expect_matches_pyscf(const cpu::scf::RealMatrix& atv, const double* ref, in
 {
     double max_diff = 0.0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
         {
             ASSERT_TRUE(std::isfinite(atv(i, j)));
             double d = std::abs(atv(i, j) - ref[i * n + j]);
-            if (d > max_diff)
-                max_diff = d;
+            max_diff = std::max(d, max_diff);
         }
+    }
     EXPECT_LT(max_diff, tol) << "max |atv-pyscf| exceeds tolerance";
 }
 
@@ -232,14 +234,14 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf)
     for (const auto& pin : pins)
     {
         SCOPED_TRACE(pin.z);
-        cpu::Frame frame(pin.distance ? 2 : 1);
+        cpu::Frame frame((pin.distance != 0.0) ? 2 : 1);
         frame.span(kAtom_atomic_number)[0] = pin.z;
-        if (pin.distance)
+        if (pin.distance != 0.0)
         {
             frame.span(kAtom_atomic_number)[1] = pin.second_z;
             frame.span(kAtom_z)[1] = pin.distance;
         }
-        const int charge = pin.z == 2 && pin.distance ? 1 : 0;
+        const int charge = pin.z == 2 && (pin.distance != 0.0) ? 1 : 0;
         const cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, charge};
         ASSERT_TRUE(cpu::scf::minao_supported(pack));
         const auto density = cpu::scf::build_minao_density(pack);
@@ -248,13 +250,17 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf)
         // coordinates by D P D, D_ii = sqrt(S_ii), preserving Tr(P S).
         auto normalized = density;
         for (int i = 0; i < pack.n_basis; ++i)
+        {
             for (int j = 0; j < pack.n_basis; ++j)
                 normalized(i, j) *= std::sqrt(pack.S(i, i) * pack.S(j, j));
+        }
         expect_matches_pyscf(normalized, pin.density.data(), pack.n_basis, 1e-9);
         EXPECT_NEAR(xt::sum(density * pack.S)(), pin.trace, 1e-9);
         for (int i = 0; i < pack.n_basis; ++i)
+        {
             for (int j = 0; j < i; ++j)
                 EXPECT_NEAR(density(i, j), density(j, i), 1e-14);
+        }
     }
     // PySCF 2.15.1 minao-second-row pins, Cartesian 6-31G.
     struct AtomicPin
@@ -309,8 +315,10 @@ TEST(Minao, BuildMinaoDensityIsSymmetric)
     auto integrals = cpu::scf::internal::IntegralWorkspace{make_water(), cpu::scf::BasisSet::STO3G, 0, false};
     auto P = cpu::scf::build_minao_density(integrals);
     for (int i = 0; i < static_cast<int>(P.shape(0)); ++i)
+    {
         for (int j = 0; j < i; ++j)
             EXPECT_NEAR(P(i, j), P(j, i), 1e-14);
+    }
 }
 
 TEST(Minao, MinaoSupportedAcceptsWater)

@@ -48,8 +48,10 @@ struct Dftb0Density
     ATV_DFTB_HD void residual(std::ptrdiff_t id, const double* h, const double* s, double* sc, double* low,
                               double* r) const
     {
-        auto i = id % n, j = id / n;
-        Sum hc[Width], overlap[Width];
+        auto i = id % n;
+        auto j = id / n;
+        Sum hc[Width];
+        Sum overlap[Width];
         for (int k = 0; k < n; ++k)
         {
             const double u = c[k + n * j];
@@ -76,7 +78,8 @@ struct Dftb0Density
     ATV_DFTB_HD void correction(std::ptrdiff_t id, const double* sc, const double* low, const double* r, double* x,
                                 double* y, const double* ct = nullptr) const
     {
-        auto i = id % n, j = id / n;
+        auto i = id % n;
+        auto j = id / n;
         double v[Width]{};
         Sum metric[Width];
         // Select once per tile so the projection loop can vectorize
@@ -97,9 +100,13 @@ struct Dftb0Density
             }
         };
         if (i < occ)
+        {
             project.template operator()<true>();
+        }
         else
+        {
             project.template operator()<false>();
+        }
         for (int t = 0; t < Width; ++t)
         {
             if (i + t < occ)
@@ -120,8 +127,10 @@ struct Dftb0Density
     template <int Width = 1>
     ATV_DFTB_HD void contract(std::ptrdiff_t id, const double* cx, const double* cy, double* p, double* w) const
     {
-        auto i = id % n, j = id / n;
-        Sum density[Width], weighted[Width];
+        auto i = id % n;
+        auto j = id / n;
+        Sum density[Width];
+        Sum weighted[Width];
         for (int k = 0; k < occ; ++k)
         {
             auto b = j + n * k;

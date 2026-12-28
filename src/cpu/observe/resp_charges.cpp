@@ -39,9 +39,13 @@ std::vector<double> RESPCharges::fit_potential(const std::vector<double>& values
     if (!std::isfinite(total) || !std::ranges::all_of(v, [](double x) { return std::isfinite(x); }))
         throw std::invalid_argument("RESP requires finite potentials and total charge");
 
-    const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y), z = frame.span(kAtom_z);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     const auto species = frame.span(kAtom_atomic_number);
-    std::vector<double> sx(n), sy(n), sz(n);
+    std::vector<double> sx(n);
+    std::vector<double> sy(n);
+    std::vector<double> sz(n);
     std::vector<double> weights(n);
     std::vector<int> exempt;
     for (int i = 0; i < n; ++i)
@@ -72,7 +76,9 @@ std::vector<double> RESPCharges::fit_potential(const std::vector<double>& values
         for (int k = 0; k < count; ++k)
         {
             const auto& p = grid[start + k];
-            const double px = probe(p[0]), py = probe(p[1]), pz = probe(p[2]);
+            const double px = probe(p[0]);
+            const double py = probe(p[1]);
+            const double pz = probe(p[2]);
             auto* column = panel.data() + static_cast<std::size_t>(k) * dim;
             using Batch = xsimd::batch<double>;
             constexpr int width = Batch::size;
@@ -92,7 +98,9 @@ std::vector<double> RESPCharges::fit_potential(const std::vector<double>& values
             }
             for (; i < n; ++i)
             {
-                const double dx = px - sx[i], dy = py - sy[i], dz = pz - sz[i];
+                const double dx = px - sx[i];
+                const double dy = py - sy[i];
+                const double dz = pz - sz[i];
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (!(r2 > 0) || !std::isfinite(r2))
                 {
@@ -145,7 +153,9 @@ std::vector<double> RESPCharges::fit_potential(const std::vector<double>& values
 
     // Restrained normal equations with an exact zero in the multiplier
     // corner. Keep the unmodified lower triangle across solves.
-    std::vector<double> kkt(size), rhs(dim), q(n);
+    std::vector<double> kkt(size);
+    std::vector<double> rhs(dim);
+    std::vector<double> q(n);
     std::vector<xt::blas_index_t> pivots(dim);
     for (int iteration = 0; iteration <= 24; ++iteration)
     {

@@ -120,9 +120,13 @@ void bind_soft_pairs(nanobind::class_<Handle>& cls, Install install)
                 std::shared_ptr<MountedSoft<Pair>> term;
                 constexpr bool coulomb = std::is_same_v<Params, CoulSoftParams>;
                 if constexpr (!coulomb)
+                {
                     term = std::make_shared<MountedSoft<Pair>>(p.epsilon, p.sigma, p.cutoff, p.alpha, p.power);
+                }
                 else
+                {
                     term = std::make_shared<MountedSoft<Pair>>(p.cutoff, p.sigma_c, p.alpha, p.power);
+                }
                 term->pair.lambda = p.coupling;
                 auto& attachments = self.soft_terms.attachments;
                 attachments.reserve(attachments.size() + 1);

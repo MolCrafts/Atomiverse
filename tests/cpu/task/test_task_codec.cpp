@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -211,7 +212,7 @@ TaskSpec make_md_spec()
     // roundtrip {1, 3} unharmed as doubles and only differ in bytes.
     entries.push_back(MDComponentEntry{DihedralCharmmParams{/*K=*/{0.25, 0.6},
                                                             /*n=*/{1, 3},
-                                                            /*delta=*/{3.141592653589793, 0.7853981633974483},
+                                                            /*delta=*/{std::numbers::pi, 0.7853981633974483},
                                                             {0.25, 0.75},
                                                             {{1, 2, 0.3, 1.2}}},
                                        std::nullopt});

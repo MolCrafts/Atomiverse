@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -30,7 +31,7 @@ using namespace ATV::cpu::xc;
 namespace
 {
 
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 constexpr XCType kAllTypes[] = {XCType::LSDA,   XCType::PADE,    XCType::PZ81,    XCType::PBE,       XCType::PBEsol,
                                 XCType::RevPBE, XCType::RPBE,    XCType::BLYP,    XCType::OptB88VdW, XCType::B3LYP,
@@ -274,6 +275,7 @@ TEST(XcFunctional, EvaluateXcReturnsZeroBelowDensityCutoff)
 TEST(XcFunctional, EvaluateXcMatchesLibxc)
 {
     for (const auto& row : kLibxc)
+    {
         for (std::size_t k = 0; k < std::size(kLibxcInputs); ++k)
         {
             const auto& x = kLibxcInputs[k];
@@ -290,11 +292,13 @@ TEST(XcFunctional, EvaluateXcMatchesLibxc)
             }
             atv_test::xc::compare_pin(out, pin, "libxc", x[0] + x[1]);
         }
+    }
 }
 
 TEST(XcFunctional, EvaluateXcDerivativesMatchFiniteDifference)
 {
     for (const auto type : kAllTypes)
+    {
         for (const auto& x : kLibxcInputs)
         {
             const auto out = evaluate_xc(type, x[0], x[1], x[2], x[3], x[4]);
@@ -315,6 +319,7 @@ TEST(XcFunctional, EvaluateXcDerivativesMatchFiniteDifference)
                     << "functional " << static_cast<int>(type) << " rho_a " << x[0] << " variable " << k;
             }
         }
+    }
 }
 
 TEST(XcFunctional, EvaluateXcSwapsSpinChannels)
@@ -325,9 +330,11 @@ TEST(XcFunctional, EvaluateXcSwapsSpinChannels)
         const std::array first = {a.energy_density, a.vrho_alpha, a.vrho_beta, a.vsigma_aa, a.vsigma_ab, a.vsigma_bb};
         const std::array swapped = {b.energy_density, b.vrho_beta, b.vrho_alpha, b.vsigma_bb, b.vsigma_ab, b.vsigma_aa};
         for (std::size_t k = 0; k < first.size(); ++k)
+        {
             EXPECT_NEAR(first[k], swapped[k], 1e-12 * std::max(1.0, std::abs(first[k])))
                 << "functional " << static_cast<int>(type) << " input " << ::testing::PrintToString(x) << " channel "
                 << k;
+        }
     };
     for (const auto type : kAllTypes)
     {
@@ -343,14 +350,20 @@ TEST(XcFunctional, EvaluateXcSwapsSpinChannels)
 TEST(XcFunctional, EvaluateXcStaysFiniteAcrossDensities)
 {
     for (const auto type : kAllTypes)
+    {
         for (double rho : {1e-11, 1e-6, 1e-3, 0.1, 1.0, 10.0, 1e3})
+        {
             for (double b : {rho, 0.0})
             {
                 const auto p = evaluate_xc(type, rho, b, 0.1 * rho * rho, 0, 0.1 * b * b);
                 for (double x : {p.energy_density, p.vrho_alpha, p.vrho_beta, p.vsigma_aa, p.vsigma_ab, p.vsigma_bb})
+                {
                     EXPECT_TRUE(std::isfinite(x))
                         << "functional " << static_cast<int>(type) << " rho_a " << rho << " rho_b " << b;
+                }
             }
+        }
+    }
 }
 
 // ═════════════════════════════════════════════════════════════════════════
@@ -426,9 +439,13 @@ TEST(XcFunctional, EvaluateXcPbeSelectsActiveSideAtDensityCutoffs)
         EXPECT_DOUBLE_EQ(p.vsigma_bb, q.vsigma_aa);
         // Correlation depends only on aa + 2 ab + bb.
         if (b < 5e-13)
+        {
             EXPECT_EQ(p.vsigma_bb, .5 * p.vsigma_ab);
+        }
         else
+        {
             EXPECT_LT(p.vsigma_bb, 0.);
+        }
     }
 }
 
@@ -454,9 +471,14 @@ TEST(XcFunctional, EvaluateXcPadeEnergyMatchesPadeFormula)
 {
     // Unpolarized rho=1 => x=0 => paramagnetic coefficients only.
     const double rs = std::cbrt(3.0 / (4.0 * M_PI)); // rho_total = 1
-    const double a0 = 0.4581652932831429, a1 = 0.2217058676663745e+1, a2 = 0.7405551735357053,
-                 a3 = 0.1968227878617998e-1;
-    const double b1 = 1.0, b2 = 0.4504130959426697e+1, b3 = 0.1110667363742916e+1, b4 = 0.2359291751427506e-1;
+    const double a0 = 0.4581652932831429;
+    const double a1 = 0.2217058676663745e+1;
+    const double a2 = 0.7405551735357053;
+    const double a3 = 0.1968227878617998e-1;
+    const double b1 = 1.0;
+    const double b2 = 0.4504130959426697e+1;
+    const double b3 = 0.1110667363742916e+1;
+    const double b4 = 0.2359291751427506e-1;
     const double p = a0 + (a1 + (a2 + a3 * rs) * rs) * rs;
     const double q = (b1 + (b2 + (b3 + b4 * rs) * rs) * rs) * rs;
     const double expected = -p / q;
@@ -474,8 +496,10 @@ TEST(XcFunctional, EvaluateXcCamB3lypMatchesLibxcPins)
 {
     // Preserve the historical normal-domain reference independently.
     for (const auto& [x, pin] : cam_b3lyp_pin::points)
+    {
         atv_test::xc::compare_pin(evaluate_xc(XCType::CAMB3LYP, x[0], x[1], x[2], x[3], x[4]), pin, "historical CAM",
                                   x[0] + x[1]);
+    }
     for (const auto& p : cam_extremes::points)
     {
         const auto& x = p.input;
@@ -501,7 +525,9 @@ TEST(BuiltinXc, EvaluateBatchRestrictedLsdaMatchesLibxcAtVacuumBoundary)
     XcBatch in;
     in.spin = XcSpin::Restricted;
     in.rho_alpha = in.rho_beta = half;
-    std::array<double, 5> e{}, va{}, vb{};
+    std::array<double, 5> e{};
+    std::array<double, 5> va{};
+    std::array<double, 5> vb{};
     XcOutput out{e, va, vb};
     BuiltinXc(XCType::LSDA).evaluate(in, XcOrder::First, out);
     for (std::size_t i = 0; i < half.size(); ++i)
@@ -563,7 +589,9 @@ TEST(BuiltinXc, EvaluateBatchPw92MatchesLibxcAcrossSpinAndDensityLimits)
         in.spin = p.spin;
         in.rho_alpha = {&p.a, 1};
         in.rho_beta = {&p.b, 1};
-        std::array<double, 1> e{}, va{}, vb{};
+        std::array<double, 1> e{};
+        std::array<double, 1> va{};
+        std::array<double, 1> vb{};
         XcOutput out{e, va, vb};
         functional.evaluate(in, XcOrder::First, out);
         EXPECT_NEAR(e[0], p.e, 1e-12);
@@ -598,11 +626,19 @@ TEST(BuiltinXc, EvaluateBatchOptB88MatchesOriginalPwLibxc)
         in.spin = p.a == p.b ? XcSpin::Restricted : XcSpin::Collinear;
         in.rho_alpha = {&p.a, 1};
         in.rho_beta = {&p.b, 1};
-        double aa = p.ga * p.ga, ab = p.ga * p.gb, bb = p.gb * p.gb;
+        double aa = p.ga * p.ga;
+        double ab = p.ga * p.gb;
+        double bb = p.gb * p.gb;
         in.sigma_aa = {&aa, 1};
         in.sigma_ab = {&ab, 1};
         in.sigma_bb = {&bb, 1};
-        std::array<double, 1> e{}, va{}, vb{}, sa{}, sab{}, sb{}, energy{};
+        std::array<double, 1> e{};
+        std::array<double, 1> va{};
+        std::array<double, 1> vb{};
+        std::array<double, 1> sa{};
+        std::array<double, 1> sab{};
+        std::array<double, 1> sb{};
+        std::array<double, 1> energy{};
         XcOutput out{e, va, vb, sa, sab, sb};
         functional.evaluate(in, XcOrder::First, out);
         XcOutput only{energy};
@@ -620,8 +656,11 @@ TEST(BuiltinXc, EvaluateBatchOptB88MatchesOriginalPwLibxc)
 TEST(BuiltinXc, EvaluateBatchMatchesEvaluateXc)
 {
     using namespace ATV::electronic;
-    std::array<double, 4> a{0.3, 0.7, 1.0, 0.0}, b{0.2, 0.1, 0.0, 0.0};
-    std::array<double, 4> aa{0.1, 0.2, 0.3, 0.0}, ab{0.02, 0.01, 0, 0}, bb{0.04, 0.03, 0, 0};
+    std::array<double, 4> a{0.3, 0.7, 1.0, 0.0};
+    std::array<double, 4> b{0.2, 0.1, 0.0, 0.0};
+    std::array<double, 4> aa{0.1, 0.2, 0.3, 0.0};
+    std::array<double, 4> ab{0.02, 0.01, 0, 0};
+    std::array<double, 4> bb{0.04, 0.03, 0, 0};
     for (auto type : {XCType::LSDA, XCType::PBE, XCType::PW86PBE, XCType::BLYP, XCType::B3LYP})
     {
         BuiltinXc functional(type);
@@ -631,7 +670,12 @@ TEST(BuiltinXc, EvaluateBatchMatchesEvaluateXc)
         in.sigma_aa = aa;
         in.sigma_ab = ab;
         in.sigma_bb = bb;
-        std::array<double, 4> e{}, va{}, vb{}, sa{}, sab{}, sb{};
+        std::array<double, 4> e{};
+        std::array<double, 4> va{};
+        std::array<double, 4> vb{};
+        std::array<double, 4> sa{};
+        std::array<double, 4> sab{};
+        std::array<double, 4> sb{};
         XcOutput out{e, va, vb, sa, sab, sb};
         functional.evaluate(in, XcOrder::First, out);
         std::array<double, 4> energy_only{};
@@ -688,9 +732,13 @@ TEST(XcFunctional, EvaluateXcPw86PbeMasksOnlyGradientCorrection)
         EXPECT_NEAR(x.vrho_alpha, local.vrho_alpha, 1e-14);
         const double exchange = x.vsigma_aa - 0.5 * x.vsigma_ab;
         if (g <= 1e-20)
+        {
             EXPECT_NEAR(exchange, 0.0, 1e-14);
+        }
         else
+        {
             EXPECT_LT(exchange, -1e-4);
+        }
     }
 }
 
@@ -713,7 +761,8 @@ TEST(XcFunctional, EvaluateXcLibxc722ScreensBeforeFlooringAndSwapsSpins)
     EXPECT_EQ(point(std::nextafter(d, 0.), 0).vsigma_ab, 0.);
     EXPECT_GT(point(d, 0).vsigma_ab, 0.);
     EXPECT_LT(point(std::nextafter(d, 1.), 0).energy_density, 0.);
-    const auto x = point(.2, 0, .02), y = point(0, .2, 0, .02);
+    const auto x = point(.2, 0, .02);
+    const auto y = point(0, .2, 0, .02);
     EXPECT_NEAR(x.vrho_beta, 118.17896142791409, 1.18e-10);
     EXPECT_DOUBLE_EQ(x.vrho_beta, y.vrho_alpha);
     EXPECT_DOUBLE_EQ(x.vsigma_aa, y.vsigma_bb);

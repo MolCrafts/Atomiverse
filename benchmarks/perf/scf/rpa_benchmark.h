@@ -1,6 +1,7 @@
 #pragma once
 #include "atomiverse/cpu/scf/rpa.h"
 #include "water_chain.h"
+#include <algorithm>
 #include <numeric>
 
 namespace atv_perf
@@ -28,7 +29,7 @@ void measure_rpa(Session& s, auto& hf, const auto& rpa)
     s.measure(1, "call", run);
     const auto& roots = last.omega_ha;
     if (roots.size() != static_cast<std::size_t>(10 * waters * waters) || !std::isfinite(last.e_tot) ||
-        !std::is_sorted(roots.begin(), roots.end()) || roots.front() <= 0)
+        !std::ranges::is_sorted(roots) || roots.front() <= 0)
         throw std::runtime_error("invalid direct RPA result");
     // Avoid losing low bits in the reference sum of a large spectrum.
     const double sum = std::accumulate(roots.begin(), roots.end(), 0.L);

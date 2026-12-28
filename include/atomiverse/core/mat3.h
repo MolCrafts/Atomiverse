@@ -25,24 +25,30 @@ class Mat3
     {
         Mat3 r;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 r(i, j) = m_(i, j) + o(i, j);
+        }
         return r;
     }
     Mat3 operator-(const Mat3& o) const
     {
         Mat3 r;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 r(i, j) = m_(i, j) - o(i, j);
+        }
         return r;
     }
     Mat3 operator*(AccReal s) const
     {
         Mat3 r;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 r(i, j) = m_(i, j) * s;
+        }
         return r;
     }
     friend Mat3 operator*(AccReal s, const Mat3& m) { return m * s; }
@@ -50,20 +56,24 @@ class Mat3
     {
         Mat3 r;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 r(i, j) = m_(i, j) / s;
+        }
         return r;
     }
     Mat3 operator*(const Mat3& o) const
     {
         Mat3 r;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
             {
                 r(i, j) = 0;
                 for (int k = 0; k < 3; ++k)
                     r(i, j) += m_(i, k) * o(k, j);
             }
+        }
         return r;
     }
     Vec3 operator*(const Vec3& v) const
@@ -77,8 +87,10 @@ class Mat3
     {
         Mat3 r;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 r(i, j) = m_(j, i);
+        }
         return r;
     }
     [[nodiscard]] AccReal trace() const { return m_(0, 0) + m_(1, 1) + m_(2, 2); }
@@ -86,8 +98,10 @@ class Mat3
     {
         AccReal s = 0;
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 s += m_(i, j) * m_(i, j);
+        }
         return std::sqrt(s);
     }
     [[nodiscard]] AccReal det() const

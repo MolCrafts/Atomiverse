@@ -33,7 +33,9 @@ std::vector<double> gaussian_density(const UniformGrid& grid, const double c[3],
     {
         double r[3];
         grid.point(g, r);
-        const double dx = r[0] - c[0], dy = r[1] - c[1], dz = r[2] - c[2];
+        const double dx = r[0] - c[0];
+        const double dy = r[1] - c[1];
+        const double dz = r[2] - c[2];
         rho[g] = amp * std::exp(-alpha * (dx * dx + dy * dy + dz * dz));
     }
     return rho;
@@ -87,7 +89,8 @@ TEST(XcGridGga, XcGridGgaMatchesRadialIntegralOnGaussian)
     const UniformGrid grid = make_uniform_grid(cell, 200.0);
     const double c[3] = {5.0, 5.0, 5.0};
     const auto rho = gaussian_density(grid, c, 0.8, 1.0);
-    auto ra = rho, rb = rho;
+    auto ra = rho;
+    auto rb = rho;
     for (std::size_t g = 0; g < rho.size(); ++g)
     {
         ra[g] *= 0.55;
@@ -171,7 +174,8 @@ TEST(XcGridGga, XcGridPbePotentialIsFunctionalDerivative)
         analytic += w * xc0.vxc_r[g] * bump[g];
 
     const double eps = 1e-5;
-    std::vector<double> rp(rho.size()), rm(rho.size());
+    std::vector<double> rp(rho.size());
+    std::vector<double> rm(rho.size());
     for (long g = 0; g < ng; ++g)
     {
         rp[g] = rho[g] + eps * bump[g];
@@ -236,7 +240,10 @@ TEST(XcGridGga, XcGridGgaSpinPotentialIsEnergyFunctionalDerivative)
         grid.L[d] = 8;
     }
     const auto n = static_cast<std::size_t>(grid.npts());
-    std::vector<double> ra(n), rb(n), ba(n), bb(n);
+    std::vector<double> ra(n);
+    std::vector<double> rb(n);
+    std::vector<double> ba(n);
+    std::vector<double> bb(n);
     for (std::size_t g = 0; g < n; ++g)
     {
         double r[3];
@@ -255,7 +262,10 @@ TEST(XcGridGga, XcGridGgaSpinPotentialIsEnergyFunctionalDerivative)
     const auto energy = xc_grid_gga_spin(grid, ra, rb, XCType::PBE, XcOrder::Energy);
     EXPECT_DOUBLE_EQ(first.e_xc, energy.e_xc);
     double analytic = 0;
-    std::vector<double> ap(n), am(n), bp(n), bm(n);
+    std::vector<double> ap(n);
+    std::vector<double> am(n);
+    std::vector<double> bp(n);
+    std::vector<double> bm(n);
     constexpr double h = 1e-4;
     for (std::size_t g = 0; g < n; ++g)
     {

@@ -59,8 +59,10 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
     {
         if ((types && types[i] != type_) || (elements && elements[i] != atomic_number_) ||
             masses[i] != static_cast<StorageReal>(mass_) || charges[i] != 0.0)
+        {
             throw std::invalid_argument("InsertDeleteMove requires all atoms to match the configured "
                                         "neutral exchange species (type, element and mass)");
+        }
     }
 
     std::uniform_real_distribution<double> u01(0.0, 1.0);
@@ -98,7 +100,9 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
         TagInt* __restrict sp_tag = ctx.frame.span(kAtom_tag);
 
         const int slot = nlocal;
-        const double u0 = u01(*rng), u1 = u01(*rng), u2 = u01(*rng);
+        const double u0 = u01(*rng);
+        const double u1 = u01(*rng);
+        const double u2 = u01(*rng);
         const auto position = ctx.frame.box.to_cartesian({u0, u1, u2});
         sp_x[slot] = static_cast<StorageReal>(position[0]);
         sp_y[slot] = static_cast<StorageReal>(position[1]);

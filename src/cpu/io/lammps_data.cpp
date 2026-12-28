@@ -36,7 +36,8 @@ namespace
 
 std::string trim(const std::string& s)
 {
-    std::size_t b = 0, e = s.size();
+    std::size_t b = 0;
+    std::size_t e = s.size();
     while (b < e && std::isspace(static_cast<unsigned char>(s[b])))
         ++b;
     while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1])))
@@ -63,7 +64,7 @@ bool is_numeric_row(const std::string& s)
     if (s.empty())
         return false;
     const char c = s[0];
-    return std::isdigit(static_cast<unsigned char>(c)) || c == '-' || c == '+' || c == '.';
+    return (std::isdigit(static_cast<unsigned char>(c)) != 0) || c == '-' || c == '+' || c == '.';
 }
 
 [[noreturn]] void die(const std::string& path, const std::string& msg)
@@ -109,8 +110,10 @@ class DataReader
     void skip_section(std::string& line)
     {
         while (next(line))
+        {
             if (!is_numeric_row(line))
                 return;
+        }
         line.clear();
     }
 
@@ -146,31 +149,47 @@ Header read_header(DataReader& in, const std::string& path, std::string& line)
         const std::string keyword = tok.size() >= 2 ? tok[tok.size() - 2] + " " + tok.back() : std::string();
         const std::string last = tok.back();
         if (tok.size() == 2 && last == "atoms")
+        {
             h.atoms = std::stoll(tok[0]);
+        }
         else if (tok.size() == 2 && last == "bonds")
+        {
             h.bonds = std::stoll(tok[0]);
+        }
         else if (tok.size() == 2 && last == "angles")
+        {
             h.angles = std::stoll(tok[0]);
+        }
         else if (tok.size() == 2 && last == "dihedrals")
+        {
             h.dihedrals = std::stoll(tok[0]);
+        }
         else if (tok.size() == 2 && last == "impropers")
+        {
             h.impropers = std::stoll(tok[0]);
+        }
         else if (tok.size() == 5 && last == "yz" && std::stod(tok[0]) == 0.0 && std::stod(tok[1]) == 0.0 &&
                  std::stod(tok[2]) == 0.0)
+        {
             continue; // explicit zero tilt is an orthogonal box
+        }
         else if (last == "yz")
+        {
             die(path, "triclinic boxes (non-zero xy xz yz) are not supported "
                       "by this reader");
+        }
         else
         {
             bool axis = false;
             for (int d = 0; d < 3 && !axis; ++d)
+            {
                 if (tok.size() == 4 && tok[2] == kAxes[d][0] && tok[3] == kAxes[d][1])
                 {
                     h.lo[d] = std::stod(tok[0]);
                     h.hi[d] = std::stod(tok[1]);
                     axis = true;
                 }
+            }
             // Remaining header lines ("N atom types", "N extra bond per
             // atom", ...) size LAMMPS arrays; topology rows carry their own
             // type ids and the Frame grows per atom, so they are not needed.
@@ -192,7 +211,8 @@ void read_atoms(DataReader& in, const std::string& path, Frame& frame, const Hea
     ImageInt* __restrict sp_image = frame.span(kAtom_image).data();
 
     int next_idx = 0;
-    bool style_known = false, is_full = false;
+    bool style_known = false;
+    bool is_full = false;
     for (long long n = 0; n < h.atoms; ++n)
     {
         const std::string l = in.row("Atoms");
@@ -206,17 +226,23 @@ void read_atoms(DataReader& in, const std::string& path, Frame& frame, const Hea
             // x y z [ix iy iz]. Never stream 6 fields out of a 7-field row:
             // that silently maps the charge to x.
             if (v.size() == 7 || v.size() == 10)
+            {
                 is_full = true;
+            }
             else if (v.size() == 6 || v.size() == 9)
+            {
                 is_full = false;
+            }
             else
+            {
                 die(path, "Atoms row is neither full nor molecular: " + l);
+            }
             style_known = true;
         }
         const std::size_t want = is_full ? 7 : 6;
         if (v.size() != want && v.size() != want + 3)
             die(path, "malformed Atoms row: " + l);
-        const long long id = static_cast<long long>(v[0]);
+        const auto id = static_cast<long long>(v[0]);
         const int atype = static_cast<int>(v[2]);
         const double q = is_full ? v[3] : 0.0;
         const std::size_t p = is_full ? 4 : 3;
@@ -240,6 +266,7 @@ void read_atoms(DataReader& in, const std::string& path, Frame& frame, const Hea
         // FixEfield energy) to the wrapped start. Flags must be integers in the
         // ImageInt range.
         if (v.size() == want + 3)
+        {
             for (int d = 0; d < 3; ++d)
             {
                 const double flag = v[want + static_cast<std::size_t>(d)];
@@ -248,6 +275,7 @@ void read_atoms(DataReader& in, const std::string& path, Frame& frame, const Hea
                     die(path, "image flag is not an int32 integer: " + l);
                 sp_image[3 * static_cast<std::size_t>(idx) + d] = static_cast<ImageInt>(flag);
             }
+        }
     }
 }
 
@@ -287,12 +315,16 @@ static Frame read_lammps_data(const std::string& path)
         {
             const std::string l = in.row(what);
             std::istringstream iss(l);
-            long long id = 0, type = 0, a[4] = {0, 0, 0, 0};
+            long long id = 0;
+            long long type = 0;
+            long long a[4] = {0, 0, 0, 0};
             if (!(iss >> id >> type))
                 die(path, std::string("malformed ") + what + " row: " + l);
             for (int k = 0; k < arity; ++k)
+            {
                 if (!(iss >> a[k]))
                     die(path, std::string("malformed ") + what + " row: " + l);
+            }
             TagInt t[4] = {0, 0, 0, 0};
             for (int k = 0; k < arity; ++k)
                 t[k] = tag_of(a[k], what);
@@ -339,7 +371,9 @@ static Frame read_lammps_data(const std::string& path)
                 const std::string l = in.row("Velocities");
                 std::istringstream iss(l);
                 long long id = 0;
-                double a = 0, b = 0, c = 0;
+                double a = 0;
+                double b = 0;
+                double c = 0;
                 if (!(iss >> id >> a >> b >> c))
                     die(path, "malformed Velocities row: " + l);
                 const int row = static_cast<int>(tag_of(id, "Velocities"));
@@ -380,9 +414,13 @@ static Frame read_lammps_data(const std::string& path)
             die(path, "unsupported section '" + section + "'");
         }
         if (!in.next(line))
+        {
             line.clear();
+        }
         else if (is_numeric_row(line))
+        {
             die(path, "more rows than the header declares after '" + section + "': " + line);
+        }
     }
     if (!have_atoms)
         die(path, "no Atoms section");

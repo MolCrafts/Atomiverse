@@ -77,7 +77,7 @@ SoftRun::~SoftRun()
 
 } // namespace ATV::python
 
-void bind_potentials(nb::module_& m)
+static void bind_potentials(nb::module_& m)
 {
     nb::class_<cpu::PairZBL>(m, "PairZBL",
                              "Screened nuclear repulsion from atoms.atomic_number (1–118). Switch "
@@ -124,9 +124,13 @@ void bind_potentials(nb::module_& m)
             "__init__",
             [](SW* self, const std::string& name, bool threebody) {
                 if (name == "Si")
+                {
                     new (self) SW{cpu::SWPotential{molrs::Element::Si, "stillinger-weber"}, threebody};
+                }
                 else
+                {
                     new (self) SW{name, threebody};
+                }
             },
             nb::arg("name"), nb::arg("threebody") = true)
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
@@ -359,9 +363,11 @@ void bind_potentials(nb::module_& m)
             [](nb::object self, const LJTypeCoeff& row) {
                 auto& p = nb::cast<cpu::task::PairLJCutParams&>(self);
                 if (!p.typed())
+                {
                     throw std::logic_error("PairLJCut.set_type_coeff: this PairLJCut was built "
                                            "with a single epsilon/sigma and has no type table; "
                                            "construct it from a coefficient list instead");
+                }
                 p.coeffs.push_back(row);
                 return self;
             },
@@ -987,9 +993,13 @@ void bind_potentials(nb::module_& m)
             [](cpu::task::KSpacePppmParams* p, double alpha, double grid_spacing, int order,
                std::optional<std::array<int, 3>> mesh) {
                 if (mesh)
+                {
                     for (int v : *mesh)
+                    {
                         if (v <= 0)
                             throw nb::value_error("KSpacePPPM: every mesh entry must be > 0");
+                    }
+                }
                 new (p)
                     cpu::task::KSpacePppmParams{alpha, grid_spacing, order, mesh.value_or(std::array<int, 3>{0, 0, 0})};
             },
@@ -1008,16 +1018,20 @@ void bind_potentials(nb::module_& m)
                std::optional<std::array<int, 3>> mesh, std::optional<std::string> units_style) {
                 auto frame = borrow_molpy_frame(frame_obj);
                 if (!has_molpy_column(*frame, "atoms", "charge"))
+                {
                     throw nb::value_error("KSpacePPPM.from_accuracy: the frame has no 'charge' "
                                           "column");
+                }
                 const cpu::Frame work = cpu::from_molpy(*frame);
                 longrange::PppmAccuracyRequest req;
                 req.accuracy = accuracy;
                 req.cutoff = cutoff;
                 req.order = order;
                 for (int r = 0; r < 3; ++r)
+                {
                     for (int c = 0; c < 3; ++c)
                         req.cell[3 * r + c] = work.box.cell()(r, c);
+                }
                 req.natoms = work.nlocal();
                 const StorageReal* q = work.span(kAtom_charge);
                 for (int i = 0; i < work.nlocal(); ++i)
@@ -1025,8 +1039,10 @@ void bind_potentials(nb::module_& m)
                 if (alpha)
                     req.alpha = *alpha;
                 if (mesh)
+                {
                     for (int d = 0; d < 3; ++d)
                         req.mesh[d] = (*mesh)[d];
+                }
                 // The charge and Coulomb constants of the run's unit style.
                 // No `units=`: the style new drivers adopt
                 // (atomiverse.units.units_style()), never a fixed one.

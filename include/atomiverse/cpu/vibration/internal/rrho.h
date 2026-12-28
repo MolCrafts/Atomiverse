@@ -74,9 +74,13 @@ struct Rrho
         double q_trans = std::pow(2 * PI * mass * ATOMIC_MASS * kt / (PLANCK * PLANCK), 1.5) * kt / pressure;
         double q_rot = 1;
         if (rank == 5)
+        {
             q_rot = kt / (sigma * PLANCK * b);
+        }
         else if (rank == 6)
+        {
             q_rot = std::pow(kt / PLANCK, 1.5) * std::sqrt(PI) / (sigma * std::sqrt(a * b * c));
+        }
         double rot = 0.5 * (rank - 3);
         out[Electronic] = R * std::log(static_cast<double>(multiplicity));
         out[Translation] = R * (2.5 + std::log(q_trans));

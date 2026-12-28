@@ -22,7 +22,7 @@ TEST(Thermochem, LaunchUsesOnlyPositiveModesAndPreservesImaginaryCount)
     // At theta/T = ln(2) the mean occupation is exactly one.
     const double t = 350.;
     const double rt = nist::BOLTZMANN * t / nist::HARTREE2J;
-    const double frequency = std::log(2.) * nist::BOLTZMANN * t / (100 * nist::LIGHT_SPEED_SI * nist::PLANCK);
+    const double frequency = std::numbers::ln2 * nist::BOLTZMANN * t / (100 * nist::LIGHT_SPEED_SI * nist::PLANCK);
     ws.frequencies = {-frequency, 0., frequency};
     ws.n_imaginary = 1;
     Thermochem thermo(&ws, t, 2., 3, 1);

@@ -121,7 +121,8 @@ TEST(FixSmdCvel, LaunchGuardsSmallRadiusAndKeepsGeometricEnergy)
 
 TEST(FixSmdCvel, DestroyReleasesOnlyOwningTrajectory)
 {
-    cpu::Context ctx, other;
+    cpu::Context ctx;
+    cpu::Context other;
     cpu::Frame f(1);
     f.span(kAtom_mass)[0] = 1;
     FixSmdCvel pull(2, 1, {1, 0, 0}, 1);

@@ -54,8 +54,10 @@ std::vector<double> internal::ionic_density(const UniformGrid& grid, const std::
 
     auto dist2 = ionic_displacements(grid, atoms, periodic);
     for (auto& axis : dist2)
+    {
         for (double& d : axis)
             d *= d;
+    }
     std::vector<double> norm(atoms.size());
     for (std::size_t a = 0; a < atoms.size(); ++a)
     {
@@ -68,6 +70,7 @@ std::vector<double> internal::ionic_density(const UniformGrid& grid, const std::
     const int ny = grid.n[1], nz = grid.n[2];
 #pragma omp parallel for collapse(2) schedule(static)
     for (int i = 0; i < grid.n[0]; ++i)
+    {
         for (int j = 0; j < ny; ++j)
         {
             const long start = (static_cast<long>(i) * ny + j) * nz;
@@ -93,6 +96,7 @@ std::vector<double> internal::ionic_density(const UniformGrid& grid, const std::
                 }
             }
         }
+    }
     return density;
 }
 
@@ -100,7 +104,8 @@ void internal::add_ionic_grid_forces(const UniformGrid& grid, const std::vector<
                                      const std::vector<double>& v_es, const std::vector<double>* rho,
                                      std::vector<std::array<double, 3>>& forces)
 {
-    const int ny = grid.n[1], nz = grid.n[2];
+    const int ny = grid.n[1];
+    const int nz = grid.n[2];
     const auto disp = ionic_displacements(grid, atoms, periodic);
 #pragma omp parallel for schedule(static)
     for (std::size_t A = 0; A < atoms.size(); ++A)
@@ -109,13 +114,16 @@ void internal::add_ionic_grid_forces(const UniformGrid& grid, const std::vector<
         const double s2 = a.rloc * a.rloc;
         const double inv_s2 = 1.0 / s2;
         const double norm = a.z_val * std::pow(2.0 * M_PI * s2, -1.5);
-        const bool local = rho && !a.cloc.empty();
-        std::array<double, 3> core{}, pp{};
+        const bool local = (rho != nullptr) && !a.cloc.empty();
+        std::array<double, 3> core{};
+        std::array<double, 3> pp{};
         // Both derivatives share the Gaussian and its FP64 underflow bound.
         for (int i = 0; i < grid.n[0]; ++i)
+        {
             for (int j = 0; j < ny; ++j)
             {
-                const double x = disp[0][A * grid.n[0] + i], y = disp[1][A * ny + j];
+                const double x = disp[0][A * grid.n[0] + i];
+                const double y = disp[1][A * ny + j];
                 const double xy = x * x + y * y;
                 if (xy > 1500.0 * s2)
                     continue;
@@ -139,6 +147,7 @@ void internal::add_ionic_grid_forces(const UniformGrid& grid, const std::vector<
                         pp[k] += cc * d[k];
                 }
             }
+        }
         for (int k = 0; k < 3; ++k)
         {
             forces[A][k] += grid.weight() * core[k];

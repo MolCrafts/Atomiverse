@@ -60,8 +60,10 @@ class CapacitanceChargeFluctuation : public Observer
         : electrode_types_(std::move(electrode_types)), temperature_K_(temperature_K), delta_psi_V_(delta_psi_V)
     {
         if (electrode_types_.empty())
+        {
             throw std::invalid_argument("CapacitanceChargeFluctuation: need at "
                                         "least one electrode type");
+        }
         if (!(temperature_K_ > 0.0))
             throw std::invalid_argument("CapacitanceChargeFluctuation: temperature_K must be > 0");
         last_totals_.assign(electrode_types_.size(), 0.0);

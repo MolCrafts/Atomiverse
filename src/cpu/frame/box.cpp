@@ -24,6 +24,7 @@ void mic_qr(const MicMatrix& basis, MicMatrix& q, MicMatrix& r)
     {
         long double v[3] = {basis[j], basis[3 + j], basis[6 + j]};
         for (int pass = 0; pass < 2; ++pass)
+        {
             for (int i = 0; i < j; ++i)
             {
                 long double dot = 0;
@@ -33,6 +34,7 @@ void mic_qr(const MicMatrix& basis, MicMatrix& q, MicMatrix& r)
                 for (int d = 0; d < 3; ++d)
                     v[d] -= dot * q[3 * d + i];
             }
+        }
         const long double norm = std::hypot(v[0], v[1], v[2]);
         if (!(norm > 0) || !std::isfinite(norm))
             throw std::invalid_argument("Box: lattice QR is not finite and nonsingular");
@@ -48,8 +50,10 @@ void internal::mic_reduce(const Mat3& cell, MicMatrix& q, MicMatrix& r)
 {
     MicMatrix basis;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             basis[3 * i + j] = cell(i, j);
+    }
     mic_qr(basis, q, r);
     // LLL integer column operations preserve the lattice. Size reduction
     // removes huge shear before per-displacement search; Lovasz swaps put
@@ -104,8 +108,10 @@ Box& Box::operator=(Box&& other) noexcept { return *this = static_cast<const Box
 
 void Box::set_cell(const Mat3& cell)
 {
-    bool zero = true, diagonal = true;
+    bool zero = true;
+    bool diagonal = true;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
         {
             if (!std::isfinite(cell(i, j)))
@@ -114,9 +120,11 @@ void Box::set_cell(const Mat3& cell)
             if (i != j)
                 diagonal &= cell(i, j) == 0;
         }
+    }
     Mat3 inverse;
     Vec3 heights;
-    MicMatrix mic_q{}, mic_r{};
+    MicMatrix mic_q{};
+    MicMatrix mic_r{};
     bool positive_diagonal = diagonal;
     if (!zero)
     {
@@ -157,7 +165,7 @@ void Box::set_cell(const Mat3& cell)
         periodic_.fill(!zero);
     cell_ = cell;
     inv_cell_ = inverse;
-    face_heights_ = heights;
+    face_heights_ = std::move(heights);
     mic_q_ = mic_q;
     mic_r_ = mic_r;
     // For the highest nonzero coordinate j of an integer vector m,
@@ -200,14 +208,18 @@ std::pair<Vec3, Vec3> Box::cartesian_bounds(const Vec3& lo, const Vec3& hi) cons
 {
     // Each Cartesian coordinate is linear, so choosing each endpoint by its
     // coefficient sign gives the same extrema as enumerating all eight corners.
-    Vec3 lower, upper;
+    Vec3 lower;
+    Vec3 upper;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
         {
-            const double a = cell_(i, j) * lo[j], b = cell_(i, j) * hi[j];
+            const double a = cell_(i, j) * lo[j];
+            const double b = cell_(i, j) * hi[j];
             lower[i] += std::min(a, b);
             upper[i] += std::max(a, b);
         }
+    }
     return {lower, upper};
 }
 
@@ -233,10 +245,13 @@ void Box::min_image_triclinic_(double& dx, double& dy, double& dz) const noexcep
         }
     }
     const long double input[3] = {dx, dy, dz};
-    long double y[3]{}, nearest[3]{};
+    long double y[3]{};
+    long double nearest[3]{};
     for (int i = 0; i < 3; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             y[i] += mic_q_[3 * d + i] * input[d];
+    }
     // Babai nearest-plane seed. Translate the target before enumeration:
     // offsets stay small even when the input is many lattice images away.
     for (int i = 2; i >= 0; --i)
@@ -246,7 +261,9 @@ void Box::min_image_triclinic_(double& dx, double& dy, double& dz) const noexcep
             t -= mic_r_[3 * i + j] * nearest[j];
         nearest[i] = std::nearbyint(t / mic_r_[3 * i + i]);
     }
-    long double best[3]{}, residual[3]{}, index[3]{};
+    long double best[3]{};
+    long double residual[3]{};
+    long double index[3]{};
     for (int i = 0; i < 3; ++i)
     {
         for (int j = i; j < 3; ++j)
@@ -283,7 +300,9 @@ void Box::min_image_triclinic_(double& dx, double& dy, double& dz) const noexcep
             if (cost > std::nextafter(budget, std::numeric_limits<long double>::infinity()))
                 return false;
             if (level > 0)
+            {
                 self(self, level - 1);
+            }
             else
             {
                 long double improvement = 0;
@@ -321,8 +340,10 @@ void Box::min_image_triclinic_(double& dx, double& dy, double& dz) const noexcep
         return;
     long double result[3]{};
     for (int d = 0; d < 3; ++d)
+    {
         for (int i = 0; i < 3; ++i)
             result[d] += mic_q_[3 * d + i] * best[i];
+    }
     dx = static_cast<double>(result[0]);
     dy = static_cast<double>(result[1]);
     dz = static_cast<double>(result[2]);

@@ -55,7 +55,8 @@ TEST(AspcPredictor, KolafaAspcWeightsPreserveConstantsAndLinearTrends)
     for (int n = 1; n <= 8; ++n)
     {
         const auto w = kolafa_aspc_weights(n);
-        double sum = 0, first_moment = 0;
+        double sum = 0;
+        double first_moment = 0;
         for (int j = 1; j <= n; ++j)
         {
             sum += w[static_cast<std::size_t>(j - 1)];
@@ -162,8 +163,10 @@ CplxMatrix to_cplx(const xt::xtensor<double, 2>& R)
 {
     CplxMatrix C = xt::zeros<Cplx>({2, 2});
     for (int i = 0; i < 2; ++i)
+    {
         for (int j = 0; j < 2; ++j)
             C(i, j) = Cplx(R(i, j), 0.0);
+    }
     return C;
 }
 

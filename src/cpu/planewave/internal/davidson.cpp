@@ -53,7 +53,8 @@ bool real_bloch(const Complex* v, std::span<const int> partner)
 {
     // Relative to the column norm so rescaling a KB projector and its
     // coupling cannot turn a complex projector into a real one.
-    AccReal error = 0, scale = 0;
+    AccReal error = 0;
+    AccReal scale = 0;
     for (std::size_t i = 0; i < partner.size(); ++i)
     {
         error += std::norm(v[i] - std::conj(v[partner[i]]));
@@ -94,18 +95,24 @@ std::vector<int> conjugate_indices(const PWWorkspace& ws)
         if (std::abs(g.ekin[i] - g.ekin[j]) > kReflectionTolerance)
             return {};
         for (int axis = 0; axis < 3; ++axis)
+        {
             if (std::abs(g.g[i][axis] + g.g[j][axis] + 2 * g.kvec[axis]) > kReflectionTolerance)
                 return {};
+        }
     }
     for (const auto& atom : ws.kb_proj)
+    {
         for (const auto& p : atom)
         {
             if (p.beta_G.dimension() != 2 || p.beta_G.shape()[1] != g.g.size())
                 return {};
             for (std::size_t m = 0; m < p.beta_G.shape()[0]; ++m)
+            {
                 if (!real_bloch(p.beta_G.data() + m * ng, partner))
                     return {};
+            }
         }
+    }
     return partner;
 }
 
@@ -137,8 +144,10 @@ int validate(const KBProjector& p, int ng)
     if (p.l < 0 || p.l > kMaxProjectorAngular || p.beta_G.dimension() != 2 ||
         p.beta_G.shape()[0] != static_cast<std::size_t>(n_m_for_l(p.l)) ||
         p.beta_G.shape()[1] != static_cast<std::size_t>(ng))
+    {
         throw std::invalid_argument("PW Hamiltonian: KB columns must be "
                                     "prepared for the current k-sphere");
+    }
     return n_m_for_l(p.l);
 }
 
@@ -154,17 +163,23 @@ void ProjectorPanel::prepare(PWKPointView point, int bands)
     beta.clear();
     const int ng = point.modes.count();
     for (const auto& atom : point.projectors)
+    {
         for (const auto& p : atom)
         {
             const int count = validate(p, ng);
             if (p.d != 0)
                 coupling.insert(coupling.end(), count, p.d);
         }
+    }
     beta.reserve(coupling.size() * ng);
     for (const auto& atom : point.projectors)
+    {
         for (const auto& p : atom)
+        {
             if (p.d != 0)
                 beta.insert(beta.end(), p.beta_G.begin(), p.beta_G.end());
+        }
+    }
     overlaps.resize(2 * coupling.size() * bands);
 }
 
@@ -175,7 +190,8 @@ void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g
                        fftw_complex* work_buf, int columns, const WaveFFT& fft, ProjectorPanel& panel,
                        std::span<const int> partner = {}, int workers = 1)
 {
-    const int ng = ws.n_g, nr = ws.nr;
+    const int ng = ws.n_g;
+    const int nr = ws.nr;
     // The real scalar local operator commutes with Bloch conjugation J.
     // Use the second output as scratch for a+i b, then split y and Jy.
     const int pairs = partner.empty() ? 0 : columns / 2;
@@ -219,6 +235,7 @@ void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g
     if (columns == 1 && partner.empty())
     {
         for (const auto& atom : ws.kb_proj)
+        {
             for (const auto& projector : atom)
             {
                 const auto D = projector.d;
@@ -236,6 +253,7 @@ void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g
                         Hpsi_g[i] += component[i] * overlap;
                 }
             }
+        }
         return;
     }
 
@@ -247,7 +265,8 @@ void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g
     const auto gemm = partner.empty() ? zgemm_ : dgemm_;
     const char* adjoint = partner.empty() ? "C" : "T";
     const int rows = partner.empty() ? ng : 2 * ng;
-    constexpr double one[] = {1, 0}, zero[] = {0, 0};
+    constexpr double one[] = {1, 0};
+    constexpr double zero[] = {0, 0};
     const auto* beta = reinterpret_cast<const double*>(panel.beta.data());
     const int width = partner.empty() ? 2 : 1;
 
@@ -262,9 +281,13 @@ void apply_hamiltonian(const PWWorkspace& ws, const std::complex<AccReal>* psi_g
         gemm(adjoint, "N", &np, &count, &rows, one, beta, &rows, reinterpret_cast<const double*>(psi_g + offset), &rows,
              zero, coefficients, &np);
         for (int b = 0; b < count; ++b)
+        {
             for (int i = 0; i < np; ++i)
+            {
                 for (int j = 0; j < width; ++j)
                     coefficients[(b * np + i) * width + j] *= panel.coupling[i];
+            }
+        }
         gemm("N", "N", &rows, &count, &np, one, beta, &rows, coefficients, &np, one,
              reinterpret_cast<double*>(Hpsi_g + offset), &rows);
     }
@@ -277,8 +300,10 @@ void pw_apply_h(const PWWorkspace& ws, const std::complex<AccReal>* psi_g, std::
 {
     ProjectorPanel panel;
     for (const auto& atom : ws.kb_proj)
+    {
         for (const auto& projector : atom)
             validate(projector, ws.n_g);
+    }
     apply_hamiltonian(ws, psi_g, hpsi_g, work_buf, 1, WaveFFT{}, panel);
 }
 
@@ -294,14 +319,21 @@ void DavidsonSolver::prepare(const PWWorkspace& ws, const PWKMesh* mesh)
 {
     const auto reserve_point = [&](PWKPointView point) {
         const std::size_t ng = point.modes.count();
-        std::size_t projectors = 0, atomic = 0;
+        std::size_t projectors = 0;
+        std::size_t atomic = 0;
         for (const auto& atom : point.projectors)
+        {
             for (const auto& p : atom)
+            {
                 if (p.d != 0)
                     projectors += n_m_for_l(p.l);
+            }
+        }
         for (const auto& atom : point.orbitals)
+        {
             for (const auto& orbital : atom)
                 atomic += 2 * orbital.l + 1;
+        }
 
         // Reflection can double the four-band kinetic pool. A warm
         // start appends one Ritz block before rank compaction.
@@ -354,8 +386,10 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     int nr = ws.nr;
 
     if (ng < nb)
+    {
         throw std::invalid_argument("PW: too few plane waves at a k-point for the requested bands, "
                                     "increase ecut_ry.");
+    }
 
     ws.eigenvalues.resize({static_cast<std::size_t>(nb)});
 
@@ -382,15 +416,21 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     }
     const bool warm = n_sub > 0 && n_sub == nb;
     if (!warm)
+    {
         n_sub = internal::init_subspace(*ws.gvec, ws.atom_wfc, ws.atom_pos_bohr, ws.wfc, nb, sub_vectors, seeds,
                                         partner, &panel_.overlaps);
+    }
     // Arbitrary complex warm starts and unpaired kinetic seeds stay general.
     for (int b = 0; b < n_sub && !partner.empty(); ++b)
+    {
         if (!real_bloch(sub_vectors.data() + b * ng, partner))
             partner.clear();
+    }
     if (!partner.empty())
+    {
         for (int b = 0; b < n_sub; ++b)
             project_real(sub_vectors.data() + b * ng, partner);
+    }
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     // Bound the subspace: once another expansion would exceed this many
     // columns, restart from the current Ritz block and its cached images.
@@ -420,7 +460,8 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
 
         // Rows hold basis vectors. Hs = V^dagger H V in the physical
         // column-vector convention; only the first factor is conjugated.
-        constexpr double one[] = {1, 0}, zero[] = {0, 0};
+        constexpr double one[] = {1, 0};
+        constexpr double zero[] = {0, 0};
         const auto* basis = reinterpret_cast<const double*>(sub_vectors.data());
         const auto* applied = reinterpret_cast<const double*>(H_sub_vectors.data());
         const auto size = static_cast<std::size_t>(n_sub);
@@ -459,8 +500,10 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             dgemm_("T", "N", &n_sub, &added, &rows, one, basis, &rows, applied + 2 * offset, &rows, zero,
                    symmetric.data() + computed * size, &n_sub);
             for (int j = computed; j < n_sub; ++j)
+            {
                 for (int i = 0; i < j; ++i)
                     symmetric(j, i) = symmetric(i, j);
+            }
             real_projected = std::move(symmetric);
             auto [values, vectors] = xt::linalg::eigh(real_projected);
             sub_eig.assign(values.begin(), values.end());
@@ -502,7 +545,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             // Store eigenvalue
             ws.eigenvalues[b] = sub_eig[b];
         }
-        const auto worst = *std::max_element(residual_norm2.begin(), residual_norm2.end());
+        const auto worst = *std::ranges::max_element(residual_norm2);
         if (worst <= tolerance2)
             return;
         // Retry a poor warm start with the full seed pool, as for a stalled
@@ -540,8 +583,10 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             sub_vectors.assign(ws.wfc.begin(), ws.wfc.end());
             H_sub_vectors.resize(static_cast<std::size_t>(nb) * ng);
             for (int b = 0; b < nb; ++b)
+            {
                 for (int ig = 0; ig < ng; ++ig)
                     H_sub_vectors[b * ng + ig] = residuals[b * ng + ig] + sub_eig[b] * ws.wfc(b, ig);
+            }
             n_sub = computed = nb;
             const std::array<std::size_t, 2> block{static_cast<std::size_t>(nb), static_cast<std::size_t>(nb)};
             if (partner.empty())
@@ -564,8 +609,10 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             auto& bands = bands_;
             bands.clear();
             for (int b = 0; b < nb && n_sub + static_cast<int>(bands.size()) < capacity; ++b)
+            {
                 if (residual_norm2[b] > tolerance2)
                     bands.push_back(b);
+            }
             const int start = n_sub;
             auto& dropped = dropped_;
             dropped.clear();

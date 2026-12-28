@@ -101,7 +101,8 @@ TEST(NpaBasis, PopulationsPreserveSpinTracesAcrossRadialRotation)
     const NpaBasis basis{{8, 1}, {{0, 0, 1, 2, {{0}, {1}, {2}}}, {1, 0, 0, 1, {{3}}}}, 4, true};
     for (double angle : {0., 0.37})
     {
-        const double x = std::cos(angle), y = std::sin(angle);
+        const double x = std::cos(angle);
+        const double y = std::sin(angle);
         const SlaterDeterminant det{RealMatrix{{1., 0.}, {0., y}, {0., x}, {0., 0.}},   {0., 0.}, {1., 1.}, 2,
                                     RealMatrix{{1., 0.}, {0., 0.}, {0., 0.}, {0., 1.}}, {0., 0.}, {1., 1.}, 2};
         const auto p = basis.populations(xt::eye<double>(4), det);
@@ -126,7 +127,8 @@ TEST(NpaBasis, PopulationsRespectAngularLabelsUnderShellPermutation)
     c(3, 0) = 0.8;
     const auto p = basis.populations(s, {c, {0.}, {1.}, 1});
     const int perm[] = {5, 2, 0, 1, 6, 3, 4};
-    RealMatrix t = s, f = c;
+    RealMatrix t = s;
+    RealMatrix f = c;
     for (int i = 0; i < 7; ++i)
     {
         f(perm[i], 0) = c(i, 0);

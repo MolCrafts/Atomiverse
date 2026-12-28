@@ -124,9 +124,13 @@ OtPrecondSingleInverse::OtPrecondSingleInverse(const RealMatrix& H, const RealMa
     // Shift the virtual floor.
     double pre_shift = std::max(1.5 * (min_ev - max_ev), gap);
     if (min_ev < pre_shift)
+    {
         pre_shift = pre_shift - min_ev;
+    }
     else
+    {
         pre_shift = 0.0;
+    }
     if (pre_shift != 0.0)
         M = M + pre_shift * S;
 
@@ -308,12 +312,10 @@ RealMatrix OtOrbitalDiis::direction(const RealMatrix& g, const RealMatrix& preco
             }
             d = d + ci * hist_e_[static_cast<std::size_t>(i)];
         }
-        if (!do_sd)
-        {
+        if ((!do_sd) && (frob(g, d) >= 0.0))
+
             // SAFE_DIIS: direction must be descent: g · d < 0
-            if (frob(g, d) >= 0.0)
-                do_sd = true;
-        }
+            do_sd = true;
     }
     if (do_sd)
         d = sd();
@@ -333,8 +335,10 @@ double c_frob(const linalg::CplxMatrix& a, const linalg::CplxMatrix& b)
     const int n0 = static_cast<int>(a.shape(0));
     const int n1 = static_cast<int>(a.shape(1));
     for (int i = 0; i < n0; ++i)
+    {
         for (int j = 0; j < n1; ++j)
             s += (std::conj(a(i, j)) * b(i, j)).real();
+    }
     return s;
 }
 
@@ -392,7 +396,8 @@ OtFixedResultK ot_minimize_fixed_k(const linalg::CplxMatrix& H, const linalg::Cp
     linalg::CplxMatrix C = linalg::lowdin_orthonormalize_k(C0, S);
     auto band = [&](const linalg::CplxMatrix& Cc) { return 2.0 * c_frob(Cc, linalg::c_mul(H, Cc)); };
 
-    linalg::CplxMatrix d, pz_prev;
+    linalg::CplxMatrix d;
+    linalg::CplxMatrix pz_prev;
     double denom_prev = 1.0;
     bool have_prev = false;
 

@@ -44,9 +44,13 @@ void FixWallReflect::launch(const LaunchContext& ctx)
         }
     };
     if (side_ < 0)
+    {
         reflect.operator()<true>();
+    }
     else
+    {
         reflect.operator()<false>();
+    }
 }
 
 } // namespace ATV::cpu::md

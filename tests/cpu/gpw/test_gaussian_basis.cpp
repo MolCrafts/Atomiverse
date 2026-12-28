@@ -41,8 +41,10 @@ int basis_nshell_l(const GaussianBasis& b, int l)
 {
     int n = 0;
     for (const auto& s : b.sets)
+    {
         if (l >= s.lmin && l <= s.lmax)
             n += s.nshell_l(l);
+    }
     return n;
 }
 } // namespace

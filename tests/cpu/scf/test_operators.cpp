@@ -91,8 +91,10 @@ TEST(Operators, CoulombExchangeFusedIsThreadCountInvariant)
 
     ASSERT_EQ(G1.size(), G4.size());
     for (std::size_t i = 0; i < G1.size(); ++i)
+    {
         EXPECT_NEAR(G1.data()[i], G4.data()[i], 1e-12)
             << "coulomb_exchange_fused element " << i << " differs between 1 and 4 threads";
+    }
 }
 
 #endif // ATV_HAS_HF

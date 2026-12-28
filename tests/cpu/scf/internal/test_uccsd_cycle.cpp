@@ -58,8 +58,10 @@ TEST_F(UccsdCycle, UpdateCountsOneMixedDoubleAndTwoSingles)
 TEST_F(UccsdCycle, EnergyCountsCoulombOnceWithExchangeSigns)
 {
     for (int p = 0; p < 2; ++p)
+    {
         for (int r = 0; r < 2; ++r)
             ints.ERI(p, 1 - p, r, 1 - r) = 0.5;
+    }
     internal::UccsdCycle cycle(ints.view(), det, 0., false);
     const auto& sol = cycle.solution;
     EXPECT_DOUBLE_EQ(sol.oovv(0, 1, 0, 1), 0.5);

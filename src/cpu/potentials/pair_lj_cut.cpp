@@ -55,9 +55,11 @@ PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
     if (cutoff <= 0.0)
         throw std::invalid_argument("PairLJCut: cutoff must be positive");
     if (coeffs.empty())
+    {
         throw std::invalid_argument("PairLJCut: the per-type constructor needs at least one "
                                     "coefficient. There "
                                     "is no system-wide epsilon/sigma to fall back on, deliberately.");
+    }
 
     // epsilon_/sigma_ are never read on this path — every coefficient comes from the
     // table. But the cutoff-derived caches ARE read by the hot loop, and a constructor
@@ -82,10 +84,12 @@ void PairLJCut::refresh_cutoff_()
 PairLJCut& PairLJCut::set_type_coeff(const LJTypeCoeff& row) &
 {
     if (!table_)
+    {
         throw std::logic_error("PairLJCut::set_type_coeff: this PairLJCut was built with a single "
                                "epsilon/sigma and has no type table. Construct it from a "
                                "coefficient list "
                                "instead.");
+    }
     table_->set_coeff(row);
     refresh_cutoff_();
     return *this;
@@ -100,9 +104,11 @@ PairLJCut PairLJCut::set_type_coeff(const LJTypeCoeff& row) &&
 PairLJCut& PairLJCut::set_r4_attraction(std::vector<R4TypeCoeff> rows) &
 {
     if (!table_)
+    {
         throw std::logic_error("PairLJCut::set_r4_attraction: this PairLJCut was built with a "
                                "single epsilon/sigma and has no type table; the r^-4 term is "
                                "per type pair. Construct it from a coefficient list instead.");
+    }
     table_->set_r4(std::move(rows));
     refresh_cutoff_();
     return *this;
@@ -196,7 +202,8 @@ void PairLJCut::build(const BuildContext& ctx)
         auto first = table_->pairs().begin();
         for (auto& active : active_lj_types_)
         {
-            active = std::any_of(first, first + n_types_, [](const LJPairCoeff& c) { return c.cut_ljsq > 0; });
+            active = static_cast<unsigned char>(
+                std::any_of(first, first + n_types_, [](const LJPairCoeff& c) { return c.cut_ljsq > 0; }));
             first += n_types_;
         }
     }
@@ -265,7 +272,8 @@ struct LJCutKernel
 
     [[nodiscard]] md::PairTerm term(const Row& ri, int j, double sc, double r2) const
     {
-        double fpair, epair;
+        double fpair;
+        double epair;
         if (tab)
         {
             // Table record of (type_i, type_j): its own LJ cutoff and offset,
@@ -362,9 +370,13 @@ struct LJCutSimdKernel : LJCutKernel
         if (do_forces)
         {
             if (do_virial)
+            {
                 walk_chunk<true, true>(L, ii_begin, ii_end, rows, acc);
+            }
             else
+            {
                 walk_chunk<false, true>(L, ii_begin, ii_end, rows, acc);
+            }
         }
         else if (do_virial)
         {
@@ -409,7 +421,10 @@ struct LJCutSimdKernel : LJCutKernel
         auto k = begin;
         for (; end - k >= W; k += W)
         {
-            alignas(64) double dx[W], dy[W], dz[W], scale[W];
+            alignas(64) double dx[W];
+            alignas(64) double dy[W];
+            alignas(64) double dz[W];
+            alignas(64) double scale[W];
             for (std::size_t lane = 0; lane < W; ++lane)
             {
                 const auto [i, j] = short_pairs[k + lane];
@@ -417,7 +432,9 @@ struct LJCutSimdKernel : LJCutKernel
                 dy[lane] = static_cast<double>(py[i]) - py[j];
                 dz[lane] = static_cast<double>(pz[i]) - pz[j];
             }
-            const Batch x = Batch::load_aligned(dx), y = Batch::load_aligned(dy), z = Batch::load_aligned(dz);
+            const Batch x = Batch::load_aligned(dx);
+            const Batch y = Batch::load_aligned(dy);
+            const Batch z = Batch::load_aligned(dz);
             const auto [force, energy] = masked_term(x * x + y * y + z * z);
             sum += energy;
             if constexpr (!Forces && !Virial)
@@ -426,7 +443,9 @@ struct LJCutSimdKernel : LJCutKernel
             for (std::size_t lane = 0; lane < W; ++lane)
             {
                 const auto [i, j] = short_pairs[k + lane];
-                const double fx = scale[lane] * dx[lane], fy = scale[lane] * dy[lane], fz = scale[lane] * dz[lane];
+                const double fx = scale[lane] * dx[lane];
+                const double fy = scale[lane] * dy[lane];
+                const double fz = scale[lane] * dz[lane];
                 if constexpr (Forces)
                 {
                     fx_rows[i] += fx;
@@ -448,7 +467,9 @@ struct LJCutSimdKernel : LJCutKernel
             const double dy = static_cast<double>(py[i]) - py[j];
             const double dz = static_cast<double>(pz[i]) - pz[j];
             const auto t = masked_term(dx * dx + dy * dy + dz * dz);
-            const double fx = t.fpair * dx, fy = t.fpair * dy, fz = t.fpair * dz;
+            const double fx = t.fpair * dx;
+            const double fy = t.fpair * dy;
+            const double fz = t.fpair * dz;
             if constexpr (Forces)
             {
                 fx_rows[i] += fx;
@@ -484,21 +505,38 @@ struct LJCutSimdKernel : LJCutKernel
 
         const batch_t v_rc_sq(rc_sq);
         const batch_t v_sig6(sig6);
-        const batch_t v_eps4(eps4), v_eps24(eps24), v_vshift(vshift);
-        const batch_t v_one(1.0), v_two(2.0), v_zero(0.0);
+        const batch_t v_eps4(eps4);
+        const batch_t v_eps24(eps24);
+        const batch_t v_vshift(vshift);
+        const batch_t v_one(1.0);
+        const batch_t v_two(2.0);
+        const batch_t v_zero(0.0);
 
         // Stack-resident packing buffers reused per ket iteration.
         // alignas(64) keeps store_aligned legal on AVX-512 boxes; on NEON
         // 16-byte alignment suffices but 64 is cheap and harmless.
-        alignas(64) double xj_buf[16], yj_buf[16], zj_buf[16];
-        alignas(64) double fxp_buf[16], fyp_buf[16], fzp_buf[16];
-        alignas(64) double r2_buf[16], r6inv_buf[16];
-        alignas(64) double lj1_buf[16], lj2_buf[16], lj3_buf[16];
-        alignas(64) double lj4_buf[16], offset_buf[16], cutsq_buf[16];
+        alignas(64) double xj_buf[16];
+        alignas(64) double yj_buf[16];
+        alignas(64) double zj_buf[16];
+        alignas(64) double fxp_buf[16];
+        alignas(64) double fyp_buf[16];
+        alignas(64) double fzp_buf[16];
+        alignas(64) double r2_buf[16];
+        alignas(64) double r6inv_buf[16];
+        alignas(64) double lj1_buf[16];
+        alignas(64) double lj2_buf[16];
+        alignas(64) double lj3_buf[16];
+        alignas(64) double lj4_buf[16];
+        alignas(64) double offset_buf[16];
+        alignas(64) double cutsq_buf[16];
         alignas(64) std::int32_t mask_buf[16];
 
-        batch_t acc_vxx(0.0), acc_vyy(0.0), acc_vzz(0.0);
-        batch_t acc_vxy(0.0), acc_vxz(0.0), acc_vyz(0.0);
+        batch_t acc_vxx(0.0);
+        batch_t acc_vyy(0.0);
+        batch_t acc_vzz(0.0);
+        batch_t acc_vxy(0.0);
+        batch_t acc_vxz(0.0);
+        batch_t acc_vyz(0.0);
         batch_t acc_e(0.0);
 
         for (int ii = ii_begin; ii < ii_end; ++ii)
@@ -517,8 +555,12 @@ struct LJCutSimdKernel : LJCutKernel
             const double xi = x[i];
             const double yi = y[i];
             const double zi = z[i];
-            const batch_t v_xi(xi), v_yi(yi), v_zi(zi);
-            batch_t acc_fix(0.0), acc_fiy(0.0), acc_fiz(0.0);
+            const batch_t v_xi(xi);
+            const batch_t v_yi(yi);
+            const batch_t v_zi(zi);
+            batch_t acc_fix(0.0);
+            batch_t acc_fiy(0.0);
+            batch_t acc_fiz(0.0);
 
             int jj = 0;
             // ── SIMD ket loop: W neighbors per iteration ────────────
@@ -622,7 +664,8 @@ struct LJCutSimdKernel : LJCutKernel
                 const batch_t v_r2inv = v_one / xsimd::select(mask, v_r2, v_one);
                 const batch_t v_sc = (scales != nullptr) ? batch_t::load_unaligned(scales + entry0 + jj) : v_one;
 
-                batch_t v_fpair, v_epair;
+                batch_t v_fpair;
+                batch_t v_epair;
                 if (multi)
                 {
                     const batch_t v_r6inv = (v_r2inv * v_r2inv) * v_r2inv;
@@ -671,7 +714,9 @@ struct LJCutSimdKernel : LJCutKernel
                 }
             }
 
-            double fi_x = 0, fi_y = 0, fi_z = 0;
+            double fi_x = 0;
+            double fi_y = 0;
+            double fi_z = 0;
             // Rows shorter than one batch have only the scalar tail.
             if (jj != 0)
             {
@@ -757,10 +802,14 @@ void PairLJCut::compute(const LaunchContext& ctx)
     {
         const int* type = f.span(kAtom_type);
         for (int i = 0; i < n_force; ++i)
+        {
             if (type[i] < 0 || type[i] >= n_types_)
+            {
                 throw std::runtime_error("PairLJCut: atom type " + std::to_string(type[i]) +
                                          " is outside the coefficient table (types 0.." + std::to_string(n_types_ - 1) +
                                          "); name it in a coefficient before build()");
+            }
+        }
         types_source_ = &pairs;
         types_version_ = pairs.version;
     }
@@ -935,7 +984,7 @@ void PairLJCut::compute(const LaunchContext& ctx)
             else
             {
                 // Single-type form: every atom is the one LJ type.
-                double n = static_cast<double>(n_owned);
+                auto n = static_cast<double>(n_owned);
 #ifdef ATV_HAS_MPI
                 if (mpi)
                     MPI_Allreduce(MPI_IN_PLACE, &n, 1, MPI_DOUBLE, MPI_SUM, ctx.runtime.md.dd->cart_comm);
@@ -953,8 +1002,10 @@ void PairLJCut::compute(const LaunchContext& ctx)
             f.meta.get(kEnergy) += etail_pref_ / vol;
             f.meta.get(kEnergyPair) += etail_pref_ / vol;
             if (do_virial)
+            {
                 for (int d = 0; d < 3; ++d)
                     f.meta.get(kStress)[d] += ptail_pref_ / vol;
+            }
         }
     }
 }

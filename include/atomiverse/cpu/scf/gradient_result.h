@@ -50,9 +50,13 @@ struct GradientResult
         const int natm = static_cast<int>(grad_ha_bohr.shape()[0]);
         forces = xt::zeros<double>({natm, 3});
         for (int A = 0; A < natm; ++A)
+        {
             for (int d = 0; d < 3; ++d)
+            {
                 forces(A, d) =
                     -units::convert(grad_ha_bohr(A, d), units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
+            }
+        }
         energy = units::convert(energy_ha, units::Energy::Hartree, units::Energy::eV);
     }
 
@@ -71,9 +75,13 @@ struct GradientResult
         const int nc = static_cast<int>(site_grad_ha_bohr.shape()[0]);
         embedding_forces = xt::zeros<double>({nc, 3});
         for (int c = 0; c < nc; ++c)
+        {
             for (int d = 0; d < 3; ++d)
+            {
                 embedding_forces(c, d) =
                     -units::convert(site_grad_ha_bohr(c, d), units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
+            }
+        }
     }
 };
 

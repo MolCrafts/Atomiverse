@@ -48,7 +48,7 @@ void sort_aux(RealVector& e, RealMatrix& c)
     std::vector<std::size_t> ord(n);
     for (std::size_t i = 0; i < n; ++i)
         ord[i] = i;
-    std::sort(ord.begin(), ord.end(), [&](std::size_t a, std::size_t b) { return e(a) < e(b); });
+    std::ranges::sort(ord, [&](std::size_t a, std::size_t b) { return e(a) < e(b); });
     RealVector e2 = xt::zeros<double>({n});
     RealMatrix c2 = xt::zeros<double>({c.shape()[0], n});
     for (std::size_t k = 0; k < n; ++k)
@@ -114,8 +114,11 @@ AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c,
         xt::zeros<double>({static_cast<std::size_t>(nmo), static_cast<std::size_t>(nocc_a),
                            static_cast<std::size_t>(nocc_a), static_cast<std::size_t>(nvir_a)});
     for (int i = 0; i < nocc_a; ++i)
+    {
         for (int j = 0; j < nocc_a; ++j)
+        {
             for (int a = 0; a < nvir_a; ++a)
+            {
                 for (int x = 0; x < nmo; ++x)
                 {
                     double s = 0.0;
@@ -141,6 +144,9 @@ AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c,
                     qeri(static_cast<std::size_t>(x), static_cast<std::size_t>(i), static_cast<std::size_t>(j),
                          static_cast<std::size_t>(a)) = s;
                 }
+            }
+        }
+    }
 
     // Max auxiliaries: nocc*(nocc-1)*nvir * 2 (ss/os) + nocc*nvir (diag)
     const int naux_max = nocc_a * (nocc_a - 1) * nvir_a * 2 + nocc_a * nvir_a;
@@ -158,6 +164,7 @@ AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c,
             const int blk = i * nvir_a;
             // e_ija = e_i + e_j - e_a
             for (int j = 0; j < i; ++j)
+            {
                 for (int a = 0; a < nvir_a; ++a)
                 {
                     const int col = p1 + j * nvir_a + a;
@@ -173,8 +180,10 @@ AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c,
                         v(static_cast<std::size_t>(x), static_cast<std::size_t>(col)) = fneg * (xija - xjia);
                     }
                 }
+            }
             p1 += blk;
             for (int j = 0; j < i; ++j)
+            {
                 for (int a = 0; a < nvir_a; ++a)
                 {
                     const int col = p1 + j * nvir_a + a;
@@ -190,6 +199,7 @@ AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c,
                         v(static_cast<std::size_t>(x), static_cast<std::size_t>(col)) = fpos * (xija + xjia);
                     }
                 }
+            }
             p1 += blk;
         }
         // j = i diagonal (opposite-spin only, fdia)
@@ -200,9 +210,11 @@ AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c,
                                                gf_occ_e(static_cast<std::size_t>(i)) -
                                                gf_vir_e(static_cast<std::size_t>(a));
             for (int x = 0; x < nmo; ++x)
+            {
                 v(static_cast<std::size_t>(x), static_cast<std::size_t>(col)) =
                     fdia * qeri(static_cast<std::size_t>(x), static_cast<std::size_t>(i), static_cast<std::size_t>(i),
                                 static_cast<std::size_t>(a));
+            }
         }
         p1 += nvir_a;
     }
@@ -213,8 +225,10 @@ AuxSlice compute_se_part(const RealVector& gf_occ_e, const RealMatrix& gf_occ_c,
     {
         e_use(static_cast<std::size_t>(k)) = e(static_cast<std::size_t>(k));
         for (int x = 0; x < nmo; ++x)
+        {
             v_use(static_cast<std::size_t>(x), static_cast<std::size_t>(k)) =
                 v(static_cast<std::size_t>(x), static_cast<std::size_t>(k));
+        }
     }
     remove_uncoupled(e_use, v_use, kWeightTol);
     sort_aux(e_use, v_use);
@@ -251,14 +265,17 @@ std::pair<double, double> binsearch_chempot(const RealVector& w, const RealMatri
 {
     // v_phys: [nphys × nqmo] physical block of eigenvectors
     const int nqmo = static_cast<int>(w.size());
-    double sum0 = 0.0, sum1 = 0.0;
+    double sum0 = 0.0;
+    double sum1 = 0.0;
     int i_cut = 0;
     for (int i = 0; i < nqmo; ++i)
     {
         double n = 0.0;
         for (int p = 0; p < nphys; ++p)
+        {
             n += v_phys(static_cast<std::size_t>(p), static_cast<std::size_t>(i)) *
                  v_phys(static_cast<std::size_t>(p), static_cast<std::size_t>(i));
+        }
         n *= 2.0; // RHF occupancy
         sum0 = sum1;
         sum1 += n;
@@ -278,8 +295,7 @@ std::pair<double, double> binsearch_chempot(const RealVector& w, const RealMatri
         homo = i_cut;
         error = static_cast<double>(nelec) - sum1;
     }
-    if (homo < 0)
-        homo = 0;
+    homo = std::max(homo, 0);
     const int lumo = std::min(homo + 1, nqmo - 1);
     const double chempot = 0.5 * (w(static_cast<std::size_t>(homo)) + w(static_cast<std::size_t>(lumo)));
     return {chempot, error};
@@ -291,20 +307,22 @@ double energy_mp2_gm(const RealVector& mo_energy, const AuxSlice& se, double che
     // se_vir: poles with energy >= chempot
     std::vector<std::size_t> vir;
     for (std::size_t k = 0; k < se.energy.size(); ++k)
+    {
         if (se.energy(k) >= chempot)
             vir.push_back(k);
+    }
     // occupied HF MOs
     std::vector<std::size_t> occ;
     for (std::size_t p = 0; p < mo_energy.size(); ++p)
+    {
         if (mo_energy(p) < chempot)
             occ.push_back(p);
+    }
     double emp2 = 0.0;
-    for (std::size_t xi = 0; xi < occ.size(); ++xi)
+    for (unsigned long x : occ)
     {
-        const std::size_t x = occ[xi];
-        for (std::size_t kk = 0; kk < vir.size(); ++kk)
+        for (unsigned long k : vir)
         {
-            const std::size_t k = vir[kk];
             const double vxk = se.coupling(x, k);
             const double dxk = mo_energy(x) - se.energy(k);
             if (std::abs(dxk) < 1e-14)
@@ -348,14 +366,20 @@ GF2Result GF2<Method>::run() const
     {
         const double f = det.occupations(Spin::alpha)(static_cast<std::size_t>(p));
         if (f == 1.0)
+        {
             ++n_occ;
+        }
         else if (f != 0.0)
+        {
             throw std::invalid_argument("GF2::run: fractional occupation — integer occupations only");
+        }
     }
     const int n_vir = n_mo - n_occ;
     if (n_occ < 1 || n_vir < 1)
+    {
         throw std::invalid_argument("GF2::run: need at least one occupied and one virtual orbital "
                                     "(no fallback)");
+    }
 
     // Full MO ERI
     const xt::xtensor<double, 4> eri = ao2mo_full(eri_ao, C, n_mo);
@@ -376,15 +400,19 @@ GF2Result GF2<Method>::run() const
     {
         e_occ(static_cast<std::size_t>(i)) = gf_e(static_cast<std::size_t>(i));
         for (int p = 0; p < n_mo; ++p)
+        {
             c_occ(static_cast<std::size_t>(p), static_cast<std::size_t>(i)) =
                 gf_c(static_cast<std::size_t>(p), static_cast<std::size_t>(i));
+        }
     }
     for (int a = 0; a < n_vir; ++a)
     {
         e_vir(static_cast<std::size_t>(a)) = gf_e(static_cast<std::size_t>(n_occ + a));
         for (int p = 0; p < n_mo; ++p)
+        {
             c_vir(static_cast<std::size_t>(p), static_cast<std::size_t>(a)) =
                 gf_c(static_cast<std::size_t>(p), static_cast<std::size_t>(n_occ + a));
+        }
     }
 
     // SE = se_part(occ,vir) ⊕ se_part(vir,occ)
@@ -399,23 +427,31 @@ GF2Result GF2<Method>::run() const
     for (int p = 0; p < n_mo; ++p)
         H(static_cast<std::size_t>(p), static_cast<std::size_t>(p)) = eps_raw(static_cast<std::size_t>(p));
     for (int p = 0; p < n_mo; ++p)
+    {
         for (int k = 0; k < naux; ++k)
         {
             const double vij = se.coupling(static_cast<std::size_t>(p), static_cast<std::size_t>(k));
             H(static_cast<std::size_t>(p), static_cast<std::size_t>(n_mo + k)) = vij;
             H(static_cast<std::size_t>(n_mo + k), static_cast<std::size_t>(p)) = vij;
         }
+    }
     for (int k = 0; k < naux; ++k)
+    {
         H(static_cast<std::size_t>(n_mo + k), static_cast<std::size_t>(n_mo + k)) =
             se.energy(static_cast<std::size_t>(k));
+    }
 
     auto [w, V] = xt::linalg::eigh(H);
     // Physical block of eigenvectors
     RealMatrix v_phys = xt::zeros<double>({static_cast<std::size_t>(n_mo), static_cast<std::size_t>(nq)});
     for (int p = 0; p < n_mo; ++p)
+    {
         for (int q = 0; q < nq; ++q)
+        {
             v_phys(static_cast<std::size_t>(p), static_cast<std::size_t>(q)) =
                 V(static_cast<std::size_t>(p), static_cast<std::size_t>(q));
+        }
+    }
 
     const int nelec = 2 * n_occ;
     const auto [mu, nerr] = binsearch_chempot(w, v_phys, n_mo, nelec);
@@ -426,9 +462,13 @@ GF2Result GF2<Method>::run() const
     for (int q = 0; q < nq; ++q)
     {
         if (w(static_cast<std::size_t>(q)) < mu)
+        {
             e_ip_poles.push_back(w(static_cast<std::size_t>(q)));
+        }
         else
+        {
             e_ea_poles.push_back(w(static_cast<std::size_t>(q)));
+        }
     }
 
     GF2Result out;

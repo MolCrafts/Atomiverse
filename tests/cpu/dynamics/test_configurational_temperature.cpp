@@ -164,13 +164,15 @@ void check_against_differences(Terms terms)
 
     // (H F) = −dF(r + εF)/dε.
     const double eps = kFdStep / max_abs(base.u);
-    std::vector<double> plus = pos, minus = pos;
+    std::vector<double> plus = pos;
+    std::vector<double> minus = pos;
     for (int k = 0; k < 3 * n; ++k)
     {
         plus[k] += eps * base.u[k];
         minus[k] -= eps * base.u[k];
     }
-    const Result fp = evaluate_terms(plus, terms), fm = evaluate_terms(minus, terms);
+    const Result fp = evaluate_terms(plus, terms);
+    const Result fm = evaluate_terms(minus, terms);
     std::vector<double> hf(3 * n);
     for (int k = 0; k < 3 * n; ++k)
         hf[k] = -(fp.force[k] - fm.force[k]) / (2 * eps);
@@ -185,10 +187,12 @@ void check_against_differences(Terms terms)
         double divergence = 0;
         for (int d = 0; d < 3; ++d)
         {
-            std::vector<double> p = pos, m = pos;
+            std::vector<double> p = pos;
+            std::vector<double> m = pos;
             p[d * n + i] += kFdStep;
             m[d * n + i] -= kFdStep;
-            const Result rp = evaluate_terms(p, terms), rm = evaluate_terms(m, terms);
+            const Result rp = evaluate_terms(p, terms);
+            const Result rm = evaluate_terms(m, terms);
             divergence += (rp.force[d * n + i] - rm.force[d * n + i]) / (2 * kFdStep);
             const double dD = (rp.sample.laplacian - rm.sample.laplacian) / (2 * kFdStep);
             EXPECT_NEAR(base.g[d * n + i], dD, 1e-5 * g_scale) << "grad D, atom " << i << " axis " << d;
@@ -275,8 +279,10 @@ TEST(CurvatureAssembly, EvaluateIsIndependentOfThreadCount)
                 ASSERT_NEAR(many.g[k], one.g[k], g_tol) << "grad D row " << k << ", " << threads << " threads";
             }
             for (int i = 0; i < one.n; ++i)
+            {
                 ASSERT_NEAR(many.lap[i], one.lap[i], lap_tol)
                     << "laplacian, atom " << i << ", " << threads << " threads";
+            }
             EXPECT_NEAR(many.sample.laplacian, one.sample.laplacian, 1e-11 * std::fabs(one.sample.laplacian));
             EXPECT_NEAR(many.sample.force_sq, one.sample.force_sq, 1e-11 * one.sample.force_sq);
         }

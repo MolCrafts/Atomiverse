@@ -99,7 +99,9 @@ TEST(NddoTwoElectron, BuildTwoCenterIntegralBlockRejectsPairOutsideSpCapacity)
     const auto* p = ATV::semiempirical::nddo_parameter(ATV::semiempirical::SemiEmpiricalMethod::AM1, 6);
     pair.atoms = {{6, 0, 8, 9, p->core_charge, p}, {6, 9, 17, 9, p->core_charge, p}};
     pair.n_orbitals = 18;
-    std::array<ATV::StorageReal, 2> x{0, 1}, y{}, z{};
+    std::array<ATV::StorageReal, 2> x{0, 1};
+    std::array<ATV::StorageReal, 2> y{};
+    std::array<ATV::StorageReal, 2> z{};
     NDDOTwoCenterIntegralBlock value;
     value.values.fill(731.0);
     EXPECT_THROW(build_two_center_integral_block(pair, x.data(), y.data(), z.data(), 1, 0, value), std::runtime_error);

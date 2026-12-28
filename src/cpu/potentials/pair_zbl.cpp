@@ -28,7 +28,10 @@ struct Screening
     double value, slope, first_moment, second_moment;
     static Screening direct(double r, double inv)
     {
-        double value = 0, slope = 0, first = 0, second = 0;
+        double value = 0;
+        double slope = 0;
+        double first = 0;
+        double second = 0;
         for (int m = 0; m < 4; ++m)
         {
             const double lambda = decay[m] * inv;
@@ -60,7 +63,8 @@ void PairZBL::build(const BuildContext& ctx)
     const auto& units = ctx.runtime.units;
     units.physical();
     const double angstrom = units.length_from_angstrom(1.);
-    const double r = cutoff_, h = r - inner_;
+    const double r = cutoff_;
+    const double h = r - inner_;
     // Include every possible incoming species after domain migration.
     table_.resize(stride * stride);
     intervals_.clear();
@@ -69,8 +73,10 @@ void PairZBL::build(const BuildContext& ctx)
     {
         const auto z = ctx.frame.span(kAtom_atomic_number);
         for (int i = 0; i < ctx.frame.nlocal(); ++i)
+        {
             if (z[i] > 0 && z[i] < stride)
                 present[z[i]] = true;
+        }
     }
     const auto count = std::count(std::begin(present), std::end(present), true);
     intervals_.reserve(count * (count + 1) / 2 * bins);
@@ -79,12 +85,15 @@ void PairZBL::build(const BuildContext& ctx)
         powers[i] = std::pow(i, 0.23);
     const double q = 1 / r;
     for (int i = 1; i < stride; ++i)
+    {
         for (int j = 1; j <= i; ++j)
         {
-            const double k = i * j * metal_scale, inv = (powers[i] + powers[j]) / (0.46850 * angstrom);
+            const double k = i * j * metal_scale;
+            const double inv = (powers[i] + powers[j]) / (0.46850 * angstrom);
             const auto s = Screening::direct(r, inv);
-            const double v = k * s.value * q, d = k * (s.slope - s.value * q) * q,
-                         dd = k * (s.second_moment + 2 * s.first_moment * q + 2 * s.value * q * q) * q;
+            const double v = k * s.value * q;
+            const double d = k * (s.slope - s.value * q) * q;
+            const double dd = k * (s.second_moment + 2 * s.first_moment * q + 2 * s.value * q * q) * q;
             Entry e{k, inv, (-3 * d + h * dd) / (h * h), (2 * d - h * dd) / (h * h * h),
                     -v + (h / 2) * d - (h * h / 12) * dd};
             if (!std::isfinite(e.a) || !std::isfinite(e.b) || !std::isfinite(e.c))
@@ -93,6 +102,7 @@ void PairZBL::build(const BuildContext& ctx)
                 tabulate(e);
             table_[i * stride + j] = table_[j * stride + i] = e;
         }
+    }
 }
 
 void PairZBL::tabulate(Entry& e)
@@ -110,7 +120,8 @@ void PairZBL::tabulate(Entry& e)
         if (b * width <= inner_ * inner_ && (b + 1) * width >= inner_ * inner_)
             continue;
         auto& bin = intervals_[e.offset + b];
-        const double y = (b + 0.5) * width, radius = std::sqrt(y);
+        const double y = (b + 0.5) * width;
+        const double radius = std::sqrt(y);
         auto& c = bin.energy;
         // Each screened Coulomb term satisfies
         // 4(1+u) f'' + 6 f' = (lambda * radius)^2 f.
@@ -136,7 +147,8 @@ void PairZBL::tabulate(Entry& e)
             c[0] += t * t * t * (e.a / 3 + t * (e.b / 4));
             // Integrate y/2 times (A t² + B t³)/r using
             // the binomial series for r and 1/r.
-            double root = radius, reciprocal = 1 / radius;
+            double root = radius;
+            double reciprocal = 1 / radius;
             for (int n = 0; n < 7; ++n)
             {
                 const double slope = n == 0 ? t * t * (e.a + t * e.b) / radius
@@ -162,8 +174,10 @@ void PairZBL::launch(const LaunchContext& ctx)
     const auto& f = ctx.frame;
     const auto z = f.span(kAtom_atomic_number);
     for (int i = 0; i < f.n_total(); ++i)
+    {
         if (z[i] <= 0 || z[i] >= stride)
             throw std::invalid_argument("zbl requires atoms.atomic_number in 1..118");
+    }
     struct Kernel
     {
         const Entry* table;
@@ -188,7 +202,10 @@ void PairZBL::launch(const LaunchContext& ctx)
                     // P(u) = E(u²) + u O(u²). Evaluate the two cubics
                     // and their derivatives in independent Horner chains.
                     const double v = u * u;
-                    double even = c[6], odd = c[7], de = 0, dodd = 0;
+                    double even = c[6];
+                    double odd = c[7];
+                    double de = 0;
+                    double dodd = 0;
                     for (int n = 4; n >= 0; n -= 2)
                     {
                         de = std::fma(de, v, even);
@@ -201,7 +218,8 @@ void PairZBL::launch(const LaunchContext& ctx)
                     return {-2 * index_scale * slope * conversion, value * conversion};
                 }
             }
-            const double r = std::sqrt(p.r2), q = 1 / r;
+            const double r = std::sqrt(p.r2);
+            const double q = 1 / r;
             const auto s = Screening::direct(r, e.inverse_length);
             const double t = std::max(0., r - inner);
             const double derivative = e.scale * (s.slope - s.value * q) * q + t * t * (e.a + t * e.b);

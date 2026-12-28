@@ -48,8 +48,10 @@ inline constexpr int kGearValues = 6;
 ATV_MD_HD inline void gear_predict(double* z)
 {
     for (int i = 0; i < kGearValues - 1; ++i)
+    {
         for (int j = kGearValues - 2; j >= i; --j)
             z[j] += z[j + 1];
+    }
 }
 
 /// @brief Corrector: \(z_k \leftarrow z_k + c_k (h f - z_1)\).

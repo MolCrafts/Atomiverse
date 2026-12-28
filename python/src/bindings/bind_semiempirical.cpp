@@ -142,8 +142,10 @@ void bind_bcc(nb::module_& m, const char* name)
             [](AM1BCCCharges& self, nb::object molecule, const std::string& source_units, nb::object reference) {
                 auto atomistic = nb::module_::import_("molpy").attr("Atomistic");
                 if (!nb::isinstance(molecule, atomistic))
+                {
                     throw nb::type_error("AM1BCCCharges.assign expects a "
                                          "molpy.Atomistic molecular graph");
+                }
                 // Atomistic.to_frame fills a coordinate one atom lacks with
                 // 0.0, which would put that atom at the origin silently.
                 // Refuse on the graph, before the frame exists.
@@ -152,11 +154,15 @@ void bind_bcc(nb::module_& m, const char* name)
                 {
                     nb::object keys = atom.attr("keys")();
                     for (const char* axis : {"x", "y", "z"})
+                    {
                         if (!nb::cast<bool>(keys.attr("__contains__")(axis)))
+                        {
                             throw nb::value_error(("AM1BCCCharges: atom " + std::to_string(index) + " has no '" + axis +
                                                    "' coordinate [A]; every atom needs x, y "
                                                    "and z")
                                                       .c_str());
+                        }
+                    }
                     ++index;
                 }
                 auto frame = molecule.attr("to_frame")();
@@ -172,10 +178,14 @@ void bind_bcc(nb::module_& m, const char* name)
                     if (mask.is_none())
                         continue;
                     for (nb::handle held : mask)
+                    {
                         if (PyObject_IsTrue(held.ptr()) != 1)
+                        {
                             throw nb::value_error(
                                 (std::string("AM1BCCCharges: coordinate atoms.") + axis + " is missing on some atoms")
                                     .c_str());
+                        }
+                    }
                 }
                 nb::module_::import_("atomiverse.units")
                     .attr("annotate")(frame, source_units, nb::arg("reference") = reference);
@@ -200,7 +210,7 @@ void bind_bcc(nb::module_& m, const char* name)
 
 } // namespace
 
-void bind_semiempirical(nb::module_& m)
+static void bind_semiempirical(nb::module_& m)
 {
     using cpu::semiempirical::AM1;
     using cpu::semiempirical::AM1BCCCharges;

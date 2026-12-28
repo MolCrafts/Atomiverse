@@ -18,6 +18,7 @@ Checks: >
   -bugprone-macro-parentheses,
   -bugprone-branch-clone,
   -bugprone-throwing-static-initialization,
+  -bugprone-compare-pointer-to-member-virtual-function,
   concurrency-*,
   cppcoreguidelines-*,
   -cppcoreguidelines-avoid-do-while,
@@ -68,8 +69,10 @@ Checks: >
   -portability-template-virtual-member-function,
   -readability-math-missing-parentheses,
   -readability-redundant-member-init,
+  -readability-simplify-boolean-expr,
   -readability-trailing-comma,
 # What the second block turns off, unlike CCF:
+#   compare-pointer-to-...    crashes in clang-tidy 23.1.8
 #   random-generator-seed     a run must be reproducible: seeds are parameters with a default
 #   signed-bitwise            masks and shells are int by the integer roles of AGENTS.md
 #   missing-std-forward       kernels call the functor that they take many times
@@ -84,6 +87,7 @@ Checks: >
 #   template-virtual-...      only matters for MSVC's implicit instantiation
 #   math-missing-parentheses  a*b + c is clear
 #   redundant-member-init     wrong for xtensor_fixed (Vec3, Mat3): {} is what sets it to zero
+#   simplify-boolean-expr     turns !(x > 0), which rejects NaN, into x <= 0, which does not
 #   trailing-comma            clang-format owns the layout
 HeaderFilterRegex: '/(include/atomiverse|src/(core|cpu)|tests/(core|cpu)|benchmarks/perf|python/src/bindings|app|examples)/'
 ExcludeHeaderFilterRegex: '/(basis_data|xc/wb97m)/|lebedev_data'

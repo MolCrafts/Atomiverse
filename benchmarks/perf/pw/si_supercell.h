@@ -47,17 +47,23 @@ inline cpu::Frame make_si_supercell(int n)
     cpu::Frame f(8 * n * n * n);
     int i = 0;
     for (int ix = 0; ix < n; ++ix)
+    {
         for (int iy = 0; iy < n; ++iy)
+        {
             for (int iz = 0; iz < n; ++iz)
-                for (int b = 0; b < 8; ++b)
+            {
+                for (const auto& b : frac)
                 {
                     f.span(kAtom_atomic_number)[i] = 14;
                     f.span(kAtom_mass)[i] = 28.0855;
-                    f.span(kAtom_x)[i] = (ix + frac[b][0]) * kA;
-                    f.span(kAtom_y)[i] = (iy + frac[b][1]) * kA;
-                    f.span(kAtom_z)[i] = (iz + frac[b][2]) * kA;
+                    f.span(kAtom_x)[i] = (ix + b[0]) * kA;
+                    f.span(kAtom_y)[i] = (iy + b[1]) * kA;
+                    f.span(kAtom_z)[i] = (iz + b[2]) * kA;
                     ++i;
                 }
+            }
+        }
+    }
     f.box.set_cell(Mat3::cubic(kA * n));
     return f;
 }
@@ -75,8 +81,10 @@ inline Settings settings(Session& s)
                s.param_number("tol", 1e-6), static_cast<int>(s.param_number("k_mesh", 1)),
                static_cast<int>(s.param_number("max_iter", 100))};
     if (!(o.ecut_ry > 0) || !(o.tol > 0) || o.k_mesh < 1 || o.max_iter < 1)
+    {
         throw UsageError("--param ecut_ry, tol, k_mesh and max_iter must be "
                          "positive");
+    }
     return o;
 }
 
@@ -97,8 +105,10 @@ std::unique_ptr<Method> built(const Settings& o, const cpu::Frame& frame)
 inline void require(const cpu::pw::PWResult& r, const char* what)
 {
     if (!std::isfinite(r.energy) || !r.converged)
+    {
         throw std::runtime_error(std::string(what) + ": SCF did not converge to a finite energy "
                                                      "(raise --param max_iter)");
+    }
 }
 
 /// Runs the samples on @p Method (@p sync completes device work);

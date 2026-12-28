@@ -235,9 +235,13 @@ TEST(Hessian, RunYieldsAnalyticCurvatureForAccumulatingSource)
                "sum forces across the 6N displacement passes.";
     }
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             if (i != j)
                 EXPECT_NEAR(res.hessian(i, j), 0.0, tol) << "off-diagonal H(" << i << "," << j << ")";
+        }
+    }
 }
 
 TEST(Hessian, RunPreservesInputAcrossFailureAndRetry)

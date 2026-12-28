@@ -81,13 +81,17 @@ struct Tip4pSites
                 auto it1 = index.find(t + 1);
                 auto it2 = index.find(t + 2);
                 if (it1 == index.end() || it2 == index.end())
+                {
                     throw std::runtime_error("TIP4P hydrogen missing for oxygen tag "
                                              "(need consecutive tags t, t+1, t+2)");
+                }
                 const int iH1 = it1->second;
                 const int iH2 = it2->second;
                 if (iH1 >= n || iH2 >= n || type[iH1] != type_H_ || type[iH2] != type_H_)
+                {
                     throw std::runtime_error("TIP4P hydrogen "
                                              "has incorrect atom type");
+                }
                 h1_[i] = iH1;
                 h2_[i] = iH2;
             }

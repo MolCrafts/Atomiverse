@@ -10,7 +10,8 @@ TEST(EaAdc, ApplyUsesSymmetricParticleExchange)
     EaAdc::Tensor g = xt::zeros<double>({3, 3, 2, 1});
     g(1, 1, 1, 0) = 1;
     EaAdc op(g, xt::zeros<double>({1, 1, 2, 2}), {-1, 1, 2});
-    double x[12] = {1}, y[12];
+    double x[12] = {1};
+    double y[12];
     x[6 + 3] = 1;
     op.apply(x, y, 2);
     EXPECT_DOUBLE_EQ(y[3], (1 + std::sqrt(3.0)) / 2);
@@ -25,7 +26,7 @@ TEST(EaAdc, StrengthsIncludeExchangeInOccupiedTransition)
     t(0, 1, 0, 1) = t(1, 0, 1, 0) = 0.3;
     EaAdc op(xt::zeros<double>({4, 4, 2, 2}), t, {-2, -1, 1, 2});
     EaAdc::Matrix y = xt::zeros<double>({1, 10});
-    y(0, 7) = 1 / std::sqrt(2.0);
+    y(0, 7) = 1 / std::numbers::sqrt2;
     y(0, 8) = -y(0, 7);
     // S acts by sqrt(3) on the antisymmetric pair. Spin sum cancels 1/2.
     EXPECT_NEAR(op.strengths(y)[0], 0.27, 1e-14);

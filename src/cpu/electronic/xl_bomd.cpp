@@ -74,8 +74,10 @@ XlBomd::XlBomd(int k) : k_(k) { load_table_i(k_, kappa_, alpha_, c_); }
 const linalg::RealMatrix& XlBomd::aux() const
 {
     if (!ready_)
+    {
         throw std::logic_error("XlBomd::aux: no auxiliary density yet — call advance() with the "
                                "first SCF density before asking for a guess");
+    }
     return aux_;
 }
 
@@ -94,8 +96,10 @@ void XlBomd::advance(const linalg::RealMatrix& d_scf)
         return;
     }
     if (d_scf.shape(0) != hist_.front().shape(0) || d_scf.shape(1) != hist_.front().shape(1))
+    {
         throw std::invalid_argument("XlBomd::advance: SCF density shape changed since seeding — "
                                     "reset() on a basis/geometry discontinuity");
+    }
 
     // P_{n+1} = 2 P_n − P_{n−1} + κ (D_n − P_n) + α Σ_k c_k P_{n−k}
     linalg::RealMatrix p_next = 2.0 * hist_[0] - hist_[1] + kappa_ * (d_scf - hist_[0]);
@@ -121,8 +125,10 @@ XlBomdCplx::XlBomdCplx(int k) : k_(k) { load_table_i(k_, kappa_, alpha_, c_); }
 const linalg::CplxMatrix& XlBomdCplx::aux() const
 {
     if (!ready_)
+    {
         throw std::logic_error("XlBomdCplx::aux: no auxiliary density yet — call advance() with "
                                "the first SCF density before asking for a guess");
+    }
     return aux_;
 }
 
@@ -138,8 +144,10 @@ void XlBomdCplx::advance(const linalg::CplxMatrix& d_scf)
         return;
     }
     if (d_scf.shape(0) != hist_.front().shape(0) || d_scf.shape(1) != hist_.front().shape(1))
+    {
         throw std::invalid_argument("XlBomdCplx::advance: SCF density shape changed since seeding — "
                                     "reset() on a basis/geometry discontinuity");
+    }
 
     using Cplx = std::complex<double>;
     linalg::CplxMatrix p_next = Cplx(2.0) * hist_[0] - hist_[1] + Cplx(kappa_) * (d_scf - hist_[0]);

@@ -180,7 +180,10 @@ TEST(PairLJCut, ConstructorRejectsEmptyTypeTable)
 /// must agree.
 TEST(PairLJCut, LaunchTypedSingleRowMatchesSingleTypeForm)
 {
-    const double eps = 0.0104, sigma = 3.4, rc = 8.5, r = 4.0;
+    const double eps = 0.0104;
+    const double sigma = 3.4;
+    const double rc = 8.5;
+    const double r = 4.0;
 
     cpu::Frame f1 = plain_dimer(0, 0, r);
     const double e_plain = energy_of(f1, cpu::PairLJCut{eps, sigma, rc}, rc);
@@ -195,9 +198,12 @@ TEST(PairLJCut, LaunchTypedSingleRowMatchesSingleTypeForm)
 /// Unlike pairs get Lorentz-Berthelot mixing from the diagonal.
 TEST(PairLJCut, LaunchMixesUnlikePairsByLorentzBerthelot)
 {
-    const double e1 = 0.1, s1 = 3.0;
-    const double e2 = 0.4, s2 = 4.0;
-    const double rc = 9.0, r = 4.2;
+    const double e1 = 0.1;
+    const double s1 = 3.0;
+    const double e2 = 0.4;
+    const double s2 = 4.0;
+    const double rc = 9.0;
+    const double r = 4.2;
 
     // Both like-pairs given at construction; the (0,1) entry must be mixed.
     auto make = [&] { return cpu::PairLJCut{{{0, 0, e1, s1}, {1, 1, e2, s2}}, rc}; };
@@ -316,7 +322,8 @@ TEST(PairLJCut, BuildRecomputesEnergyShiftAfterToggle)
 /// builder step.
 TEST(PairLJCut, SetTypeCoeffOverwritesEntry)
 {
-    const double rc = 9.0, r = 4.2;
+    const double rc = 9.0;
+    const double r = 4.2;
     auto pair = cpu::PairLJCut{{{0, 0, 0.1, 3.0}}, rc};
     pair.set_type_coeff({0, 0, 0.7, 3.6}); // overwrite it
 
@@ -338,7 +345,10 @@ TEST(PairLJCut, SetTypeCoeffRejectsSingleTypePair)
 /// instead. The single-pair form reads no type and runs on the same Frame.
 TEST(PairLJCut, BuildRejectsTypedTableOnFrameWithoutTypes)
 {
-    const double eps = 0.0104, sigma = 3.4, rc = 8.5, r = 4.0;
+    const double eps = 0.0104;
+    const double sigma = 3.4;
+    const double rc = 8.5;
+    const double r = 4.0;
     cpu::Frame f = plain_dimer(1, 1, r);
     f.block("atoms").erase(kAtom_type.key);
     f.span(kAtom_atomic_number)[0] = 1;
@@ -476,7 +486,9 @@ TEST(PairLJCut, LaunchRefreshesFilteredRowsOnSourceChange)
 
 TEST(PairLJCut, SetSpecialBondsHalvesOneFourPair)
 {
-    const double eps = 0.01, sig = 3.0, cut = 20.0;
+    const double eps = 0.01;
+    const double sig = 3.0;
+    const double cut = 20.0;
     pot_test::expect_half_one_four_weight_halves_energy_and_force([&] { return cpu::PairLJCut(eps, sig, cut); });
 }
 
@@ -599,7 +611,8 @@ TEST(PairLJCut, SetTailCorrectionAddsTypedTailIntegral)
 TEST(PairLJCut, SetTailCorrectionCountsEveryAtomForSingleType)
 {
     using namespace typed_lj_cases;
-    const double edge = 45.0, v = edge * edge * edge;
+    const double edge = 45.0;
+    const double v = edge * edge * edge;
     pot_test::expect_tail(pot_test::evaluate_typed(pot_test::far_triplet(edge),
                                                    cpu::PairLJCut{kEps0, kSig0, kCut0}.set_tail_correction(true)),
                           lj_tail_energy(kEps0, kSig0, kCut0, 3, 3) / v, lj_tail_virial(kEps0, kSig0, kCut0, 3, 3) / v);
@@ -686,7 +699,8 @@ TEST(PairLJCut, LaunchIsBitReproduciblePerThreadCount)
 #ifdef _OPENMP
 TEST(PairLJCut, LaunchWithTypedTableAndSpecialsOnFourThreadsMatchesOneThread)
 {
-    const int n = pot_test::kThreadedAtoms, ghosts = pot_test::kThreadedGhosts;
+    const int n = pot_test::kThreadedAtoms;
+    const int ghosts = pot_test::kThreadedGhosts;
     const auto pairs = pot_test::all_pairs_half_list(n);
     auto make = [] {
         return cpu::PairLJCut({{0, 0, 0.004, 3.4}, {1, 1, 0.007, 3.0}}, 60.0).set_special_bonds(0.0, 0.0, 0.5);
@@ -786,14 +800,19 @@ TEST(PairLJCut, LaunchUsesExplicitTriclinicImageRowsInBatchAndTail)
     pairs.firstneigh[0] = 0;
     constexpr double cutoff = 4.5;
     const double c6 = std::pow(2.0 / cutoff, 6);
-    double energy = 0.0, fx = 0.0, fy = 0.0, fz = 0.0;
+    double energy = 0.0;
+    double fx = 0.0;
+    double fy = 0.0;
+    double fz = 0.0;
     for (int j = 1; j < 10; ++j)
     {
         pairs.neighbors.push_back(j);
         frame.span(kAtom_x)[j] = 7.0 + 0.01 * j;
         frame.span(kAtom_y)[j] = 6.0;
         frame.span(kAtom_z)[j] = 1.0;
-        double dx = -frame.span(kAtom_x)[j], dy = -6.0, dz = -1.0;
+        double dx = -frame.span(kAtom_x)[j];
+        double dy = -6.0;
+        double dz = -1.0;
         frame.box.min_image(dx, dy, dz);
         frame.span(kAtom_x)[j] = -dx;
         frame.span(kAtom_y)[j] = -dy;
@@ -850,9 +869,11 @@ TEST(PairLJCut, LaunchKeepsResolvedSkinImagesOutsideCutoff)
 {
     // Only the first partner is within rc; the far rows must not fold into
     // range (periodic_image_helpers.h), on the plain and the filtered path.
-    constexpr double r = pot_test::kSkinR, cutoff = pot_test::kSkinCutoff;
+    constexpr double r = pot_test::kSkinR;
+    constexpr double cutoff = pot_test::kSkinCutoff;
     constexpr int count = pot_test::kSkinCount;
-    const double s6 = std::pow(2.0 / r, 6), c6 = std::pow(2.0 / cutoff, 6);
+    const double s6 = std::pow(2.0 / r, 6);
+    const double c6 = std::pow(2.0 / cutoff, 6);
     const double lj_energy = 0.4 * (s6 * s6 - s6 - c6 * c6 + c6);
     const double lj_derivative = -2.4 * (2 * s6 * s6 - s6) / r;
 #ifdef _OPENMP
@@ -890,7 +911,8 @@ TEST(PairLJCut, LaunchKeepsResolvedSkinImagesOutsideCutoff)
 
 TEST(PairLJCut, LaunchMatchesExplicitTriclinicImageEnergyForceVirial)
 {
-    constexpr double cutoff = 3.9, epsilon = 0.2;
+    constexpr double cutoff = 3.9;
+    constexpr double epsilon = 0.2;
     const cpu::Frame source = pot_test::triclinic_pair_cell();
     pot_test::ExpectedEnergyForceVirial expected;
     for (const auto& image : pot_test::periodic_images(source, cutoff))

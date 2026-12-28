@@ -134,9 +134,11 @@ class NeighborProvider
         const double cutoff = supported_cutoff();
         const double reach = neighbor_reach();
         if (!std::isfinite(cutoff) || cutoff < 0 || !std::isfinite(reach) || reach < cutoff)
+        {
             throw std::runtime_error("neighbor provider requires finite nonnegative interaction "
                                      "cutoff "
                                      "and enumeration reach >= interaction cutoff");
+        }
         return reach - cutoff;
     }
 
@@ -148,9 +150,11 @@ class NeighborProvider
         const double supported = supported_cutoff();
         const double required = consumer.neighbor_cutoff();
         if (!std::isfinite(required) || required < 0 || required > supported)
+        {
             throw std::runtime_error("neighbor provider '" + provider_name + "' supports interaction cutoff " +
                                      std::to_string(supported) + ", but consumer '" + consumer_name + "' requires " +
                                      std::to_string(required) + "; the Verlet skin is not interaction coverage");
+        }
     }
 
     /// @brief Reneighbor decision — one `nflag` for the whole step.

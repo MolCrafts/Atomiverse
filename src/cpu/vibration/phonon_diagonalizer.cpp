@@ -33,8 +33,10 @@ void PhononDiagonalizer::launch(const cpu::LaunchContext& ctx)
 
     xt::xtensor<double, 2> h = xt::zeros<double>({dim, dim});
     for (int i = 0; i < dim; ++i)
+    {
         for (int j = 0; j < dim; ++j)
             h(i, j) = ws_->hessian_mw(i, j);
+    }
 
     auto [force_const_au, mode] = xt::linalg::eigh(h);
     const int n_modes = dim;

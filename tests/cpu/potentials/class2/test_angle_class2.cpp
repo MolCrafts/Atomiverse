@@ -17,8 +17,10 @@ TEST(AngleClass2, LaunchSeparateBBandBAReferences)
             c.ba_n1 = c.ba_n2 = 0;
         cpu::AngleClass2 angle({c});
         test::check_derivatives(frame, angle, kEnergyAngle, points, [&](const Positions& x) {
-            const Vec3 a = x[0] - x[1], b = x[2] - x[1];
-            const double r = a.norm(), s = b.norm();
+            const Vec3 a = x[0] - x[1];
+            const Vec3 b = x[2] - x[1];
+            const double r = a.norm();
+            const double s = b.norm();
             const double dt = std::acos(a.dot(b) / (r * s)) - 1.7;
             const double quartic = 2.1 * std::pow(dt, 2) - 0.8 * std::pow(dt, 3) + 1.4 * std::pow(dt, 4);
             const double bb = -3.9 * (r - 1.2) * (s - 1.8);
@@ -69,7 +71,9 @@ TEST(AngleClass2, LaunchZeroLengthLegThrowsBeforeForceTally)
                   std::string::npos);
     }
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 3; ++i)
             EXPECT_EQ(frame.span(key)[i], 0);
+    }
     EXPECT_EQ(frame.meta.get(kEnergyAngle), 0);
 }

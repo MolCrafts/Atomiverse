@@ -82,14 +82,17 @@ TEST(ForceCodec, SumFixedPreservesCancellationInEveryOrder)
         }
         EXPECT_EQ(total, expected);
         EXPECT_NEAR(decode_force<double>(total), exact, 1e-18);
-    } while (std::next_permutation(values.begin(), values.end()));
+    } while (std::ranges::next_permutation(values).found);
 }
 
 TEST(ForceCodec, SumFixedResolvesAdjacentOpposingForces)
 {
     // Adjacent binary64 spring forces cancel down to a single ulp.
-    const double a = 0.75, b = std::nextafter(a, 1.);
-    ForceWords left{}, right{}, sum{};
+    const double a = 0.75;
+    const double b = std::nextafter(a, 1.);
+    ForceWords left{};
+    ForceWords right{};
+    ForceWords sum{};
     ASSERT_TRUE(encode_force(a, left));
     ASSERT_TRUE(encode_force(-b, right));
     ASSERT_TRUE(force_codec::sum_fixed(left, right, sum));
@@ -100,7 +103,8 @@ TEST(ForceCodec, SumFixedAccumulatesLargeOpposingForces)
 {
     for (int sign : {-1, 1})
     {
-        ForceWords large{}, opposing{};
+        ForceWords large{};
+        ForceWords opposing{};
         ASSERT_TRUE(encode_force(sign * 1200001., large));
         ASSERT_TRUE(encode_force(sign * -1200000., opposing));
         // For sign +1 both scaled products round down. Carry whole ticks

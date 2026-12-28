@@ -32,8 +32,10 @@ NoseHoover::NoseHoover(double T_start, double tau_T, double dt)
     // refused here exactly as cuda::md::NoseHoover refuses it.
     if (!(T_start > 0.0) || !std::isfinite(T_start) || !(tau_T > 0.0) || !std::isfinite(tau_T) || !(dt > 0.0) ||
         !std::isfinite(dt))
+    {
         throw std::invalid_argument("cpu::md::NoseHoover: T_start [K], tau_T [fs] and dt [fs] must "
                                     "be finite and > 0");
+    }
     T_live_ = T_start_;
 }
 
@@ -51,8 +53,10 @@ void NoseHoover::build(const cpu::BuildContext& ctx)
 void NoseHoover::set_T_target(double T_target, bool reset_chain)
 {
     if (!(T_target > 0.0) || !std::isfinite(T_target))
+    {
         throw std::invalid_argument("cpu::md::NoseHoover::set_T_target: T_target [K] must be finite "
                                     "and > 0");
+    }
     T_start_ = T_target;
     // Moving the anchor also collapses any configured continuous ramp —
     // a `set_T_target` call is the segmented-run idiom, distinct from

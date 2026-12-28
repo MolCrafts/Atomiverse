@@ -36,7 +36,7 @@ void validate_langevin_level(const LaunchContext& ctx)
 // wraparound reserves a distinct draw before the first production kick.
 ATV_LANGEVIN_HD inline std::uint64_t langevin_counter(BigInt step, bool setup)
 {
-    return static_cast<std::uint64_t>(step) - setup;
+    return static_cast<std::uint64_t>(step) - static_cast<std::uint64_t>(setup);
 }
 
 // Pass the same ramp by value to the kernel that the host uses for T_target().

@@ -19,9 +19,13 @@ bool try_pulay_coefficients(const double* gram, int m, double* coefficients)
         const auto n = static_cast<std::size_t>(m);
         RealMatrix matrix = xt::zeros<double>({n, n});
         for (int i = 0; i < m; ++i)
+        {
             for (int j = 0; j < m; ++j)
+            {
                 matrix(static_cast<std::size_t>(i), static_cast<std::size_t>(j)) =
                     gram[static_cast<std::size_t>(i * m + j)];
+            }
+        }
         const RealVector solved = pulay_coefficients(matrix);
         for (int i = 0; i < m; ++i)
             coefficients[i] = solved(static_cast<std::size_t>(i));

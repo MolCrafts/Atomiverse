@@ -40,9 +40,11 @@ inline ::rust::Box<molrs::FrameRef> molpy_atoms_frame(const std::vector<std::uin
     molrs::frame_set_column_f64(*frame, "atoms", "x", {x.data(), x.size()});
     molrs::frame_set_column_f64(*frame, "atoms", "y", {y.data(), y.size()});
     molrs::frame_set_column_f64(*frame, "atoms", "z", {z.data(), z.size()});
-    if (h.size() != 0)
+    if (!h.empty())
+    {
         molrs::frame_set_box(*frame, h, ::rust::Slice<const double>(std::array<double, 3>{0.0, 0.0, 0.0}.data(), 3),
                              ::rust::Slice<const bool>(std::array<bool, 3>{true, true, true}.data(), 3));
+    }
     return frame;
 }
 

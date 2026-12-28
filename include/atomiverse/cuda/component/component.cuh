@@ -164,7 +164,7 @@ class Component
     [[nodiscard]] virtual Role role() const { return 0; }
 
     /// The backend publishes cell caches after these bindings complete.
-    [[nodiscard]] virtual bool changes_box(int stage) const { return false; }
+    [[nodiscard]] virtual bool changes_box(int /*stage*/) const { return false; }
 
     /// @brief True when this component may make an orthorhombic cell
     ///        triclinic during the run (it writes tilt factors).

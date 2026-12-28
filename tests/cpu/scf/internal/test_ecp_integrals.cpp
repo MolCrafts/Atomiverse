@@ -154,8 +154,10 @@ TEST(EcpIntegrals, MatrixIsSymmetric)
     ASSERT_EQ(probe.shells.size(), 21u);
     const auto U = probe.u_matrix();
     for (int i = 0; i < 21; ++i)
+    {
         for (int j = 0; j < i; ++j)
             EXPECT_DOUBLE_EQ(U(i, j), U(j, i));
+    }
 }
 
 TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel)
@@ -263,7 +265,8 @@ void check_ecp_pins(const ecp_reference::Case& pin, std::initializer_list<int> p
                 xt::view(dus, a, d, xt::all(), xt::all()) = xt::linalg::dot(ct, xt::linalg::dot(block, c2s));
             }
         }
-        double energy_error = 0, derivative_error = 0;
+        double energy_error = 0;
+        double derivative_error = 0;
         for (bool spherical : {false, true})
         {
             for (const auto& e : spherical ? pin.sph : pin.cart)
@@ -272,12 +275,17 @@ void check_ecp_pins(const ecp_reference::Case& pin, std::initializer_list<int> p
                     continue;
                 double value = 0.0;
                 if (e.d == -1)
+                {
                     value = spherical ? sph(e.i, e.j) : matrix(e.i, e.j);
+                }
                 else if (e.d < 3)
+                {
                     value = spherical ? ips(e.d, e.i, e.j) : ip(e.d, e.i, e.j);
+                }
                 else
                 {
-                    const int a = (e.d - 3) / 3, d = (e.d - 3) % 3;
+                    const int a = (e.d - 3) / 3;
+                    const int d = (e.d - 3) % 3;
                     value = spherical ? dus(a, d, e.i, e.j) : du(a, d, e.i, e.j);
                 }
                 ASSERT_TRUE(std::isfinite(value));
@@ -287,15 +295,19 @@ void check_ecp_pins(const ecp_reference::Case& pin, std::initializer_list<int> p
             const int n = spherical ? pin.nsph : pin.ncart;
             const auto& density = spherical ? pin.density_sph : pin.density_cart;
             for (int a = 0; a < pin.natm; ++a)
+            {
                 for (int d = 0; d < 3; ++d)
                 {
                     double contraction = 0;
                     for (int i = 0; i < n; ++i)
+                    {
                         for (int j = 0; j < n; ++j)
                             contraction += density[i * n + j] * (spherical ? dus(a, d, i, j) : du(a, d, i, j));
+                    }
                     EXPECT_NEAR(contraction, pin.gradient[(part * pin.natm + a) * 3 + d], 3e-6)
                         << "part=" << part << " atom=" << a << " axis=" << d;
                 }
+            }
         }
         EXPECT_LE(energy_error, 1e-8) << "part=" << part;
         EXPECT_LE(derivative_error, 3e-6) << "part=" << part;
@@ -307,7 +319,9 @@ void check_ecp_pins(const ecp_reference::Case& pin, std::initializer_list<int> p
         ::testing::Test::RecordProperty("energy_error_part_" + std::to_string(part), measured(energy_error));
         ::testing::Test::RecordProperty("derivative_error_part_" + std::to_string(part), measured(derivative_error));
         for (int d = 0; d < 3; ++d)
+        {
             for (int i = 0; i < pin.ncart; ++i)
+            {
                 for (int j = 0; j < pin.ncart; ++j)
                 {
                     double sum = 0;
@@ -315,6 +329,8 @@ void check_ecp_pins(const ecp_reference::Case& pin, std::initializer_list<int> p
                         sum += du(a, d, i, j);
                     ASSERT_NEAR(sum, 0, 1e-12);
                 }
+            }
+        }
     }
 }
 } // namespace
@@ -348,7 +364,8 @@ TEST(EcpIntegrals, NuclearDerivativeKeepsCoincidentAtomOwners)
     for (std::size_t i = 0; i < moved.atom_of.size(); ++i)
         EXPECT_EQ(moved.atom_of[i], i < moved.atom_of.size() / 2 ? 0 : 1);
 
-    const double alpha = 0.7, coeff = 1.0;
+    const double alpha = 0.7;
+    const double coeff = 1.0;
     std::vector<cpu::scf::native::Shell> shells(2);
     for (int i = 0; i < 2; ++i)
     {

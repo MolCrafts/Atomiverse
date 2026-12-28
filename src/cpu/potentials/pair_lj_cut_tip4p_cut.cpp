@@ -86,8 +86,12 @@ PairLJCutTip4pCut PairLJCutTip4pCut::set_special_bonds(double s12, double s13, d
 void PairLJCutTip4pCut::compute_newsite(double xO, double yO, double zO, double xH1, double yH1, double zH1, double xH2,
                                         double yH2, double zH2, double& xM, double& yM, double& zM) const
 {
-    const double dx1 = xH1 - xO, dy1 = yH1 - yO, dz1 = zH1 - zO;
-    const double dx2 = xH2 - xO, dy2 = yH2 - yO, dz2 = zH2 - zO;
+    const double dx1 = xH1 - xO;
+    const double dy1 = yH1 - yO;
+    const double dz1 = zH1 - zO;
+    const double dx2 = xH2 - xO;
+    const double dy2 = yH2 - yO;
+    const double dz2 = zH2 - zO;
     xM = xO + alpha_ * 0.5 * (dx1 + dx2);
     yM = yO + alpha_ * 0.5 * (dy1 + dy2);
     zM = zO + alpha_ * 0.5 * (dz1 + dz2);
@@ -234,11 +238,15 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
     {
         const int i = use_filtered ? ii : ilist[ii];
         const int itype = static_cast<int>(type_ptr[i]);
-        const double xi = x_ptr[i], yi = y_ptr[i], zi = z_ptr[i];
+        const double xi = x_ptr[i];
+        const double yi = y_ptr[i];
+        const double zi = z_ptr[i];
         const double qi = q_ptr[i];
 
         // Charge site for i: M if oxygen, else real position.
-        double x1x = xi, x1y = yi, x1z = zi;
+        double x1x = xi;
+        double x1y = yi;
+        double x1z = zi;
         if (itype == type_O)
         {
             x1x = sites_.mx_[i];
@@ -289,7 +297,9 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
             // Coulomb with M-site adjustment when either atom is oxygen.
             if (rsq < cut_coul_plus_sq)
             {
-                double x2x = x_ptr[j], x2y = y_ptr[j], x2z = z_ptr[j];
+                double x2x = x_ptr[j];
+                double x2y = y_ptr[j];
+                double x2z = z_ptr[j];
                 if (jtype == type_O)
                 {
                     x2x = sites_.mx_[j];
@@ -349,7 +359,8 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
                         fyt[i] += fOy;
                         fzt[i] += fOz;
                     }
-                    const int iH1 = sites_.h1_[i], iH2 = sites_.h2_[i];
+                    const int iH1 = sites_.h1_[i];
+                    const int iH2 = sites_.h2_[i];
                     if (ctx.forces_requested)
                     {
                         fxt[iH1] += fHx;
@@ -388,7 +399,8 @@ void PairLJCutTip4pCut::compute(const LaunchContext& ctx)
                         fyt[j] += fOy;
                         fzt[j] += fOz;
                     }
-                    const int jH1 = sites_.h1_[j], jH2 = sites_.h2_[j];
+                    const int jH1 = sites_.h1_[j];
+                    const int jH2 = sites_.h2_[j];
                     if (ctx.forces_requested)
                     {
                         fxt[jH1] += fHx;

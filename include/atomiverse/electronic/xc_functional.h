@@ -96,8 +96,10 @@ class XcFunctional
             if (values.size() != n)
                 throw std::invalid_argument("XC: input batch size mismatch");
             for (double value : values)
+            {
                 if (!std::isfinite(value))
                     throw std::invalid_argument("XC: nonfinite input sample");
+            }
         };
         input(in.rho_alpha);
         input(in.rho_beta);
@@ -118,7 +120,7 @@ class XcFunctional
             input(in.laplacian_beta);
         }
         auto prepare = [](std::span<double> values) {
-            std::fill(values.begin(), values.end(), std::numeric_limits<double>::quiet_NaN());
+            std::ranges::fill(values, std::numeric_limits<double>::quiet_NaN());
         };
         // Validate every shape before touching any output.
         auto shape = [n](std::span<double> values) {
@@ -154,8 +156,10 @@ class XcFunctional
         evaluate_batch(in, order, out);
         outputs([](std::span<double> values) {
             for (double value : values)
+            {
                 if (!std::isfinite(value))
                     throw std::runtime_error("XC: incomplete or nonfinite output");
+            }
         });
     }
 

@@ -30,11 +30,17 @@ void Transaction::begin(Verb v, const cpu::Frame& f, int displacement_rows)
     // victim and the compaction survivor's end row); Insert and None carry no
     // pre-mutation row.
     if (v == Verb::Box)
+    {
         prepare_patch_(f, f.nlocal());
+    }
     else if (v == Verb::Displace)
+    {
         prepare_patch_(f, displacement_rows);
+    }
     else if (v == Verb::Delete)
+    {
         prepare_patch_(f, 2);
+    }
 }
 
 void Transaction::record_touch(const cpu::Frame& f, int row)
@@ -59,8 +65,10 @@ void Transaction::record_box(const cpu::Frame& f)
 void Transaction::rollback(cpu::Frame& f)
 {
     if (nlocal_before_ < 0)
+    {
         throw std::logic_error("mc::Transaction::rollback: no proposal recorded (begin() never "
                                "ran)");
+    }
     // Population first (an Insert's appended rows fall off the end), then the
     // touched rows (a Delete's victim and the compaction survivor's end row
     // both come back from the patch — rows past `nlocal` are ghost slots that
@@ -78,8 +86,10 @@ double Transaction::require_log_proposal_ratio() const
 {
     if (!log_proposal_ratio || std::isnan(*log_proposal_ratio) ||
         *log_proposal_ratio == std::numeric_limits<double>::infinity())
+    {
         throw std::invalid_argument("MC proposal must declare a valid log proposal ratio (zero for the "
                                     "reference move)");
+    }
     return *log_proposal_ratio;
 }
 

@@ -43,7 +43,8 @@ TEST(DimerRotation, ConstructorProjectsFullEndpointDifference)
 TEST(DimerRotation, TrialAngleHandlesFlatAndUnresolvableDirections)
 {
     const std::array mode{1., 0., 0.};
-    std::array flat{0., 1., 0.}, tiny{1., 1e-10, 0.};
+    std::array flat{0., 1., 0.};
+    std::array tiny{1., 1e-10, 0.};
     EXPECT_DOUBLE_EQ(DimerRotation(mode, flat, .01).trial_angle(), std::atan(1.0));
     EXPECT_EQ(DimerRotation(mode, tiny, .01).trial_angle(), 0);
 }
@@ -53,7 +54,9 @@ TEST(DimerRotation, MinimumAngleSelectsNegativeModeFromEitherSide)
     for (double x : {.6, .8})
     {
         const double y = std::sqrt(1 - x * x);
-        std::array mode{x, y, 0.}, d{-.04 * x, .04 * y, 0.}, trial{0., 0., 0.};
+        std::array mode{x, y, 0.};
+        std::array d{-.04 * x, .04 * y, 0.};
+        std::array trial{0., 0., 0.};
         DimerRotation r(mode, d, .01);
         const double angle = r.trial_angle();
         rotate_mode(trial, mode, d, angle, r.residual);
@@ -133,7 +136,8 @@ TEST(Dimer, RunReturnsPhysicalForceAfterCappedTranslation)
     // V = x^2 - y^2: the rotations have to find the unstable y axis.
     Dimer d(.01, .03, 200, 1e-12);
     d.set_evaluator(FrameFunction{[](cpu::Frame& p) {
-        const double x = p.span(kAtom_x)[0], y = p.span(kAtom_y)[0];
+        const double x = p.span(kAtom_x)[0];
+        const double y = p.span(kAtom_y)[0];
         p.meta.get(kEnergy) = x * x - y * y;
         p.span(kAtom_fx)[0] = -2 * x;
         p.span(kAtom_fy)[0] = 2 * y;
@@ -141,7 +145,8 @@ TEST(Dimer, RunReturnsPhysicalForceAfterCappedTranslation)
     d.run(f, 1);
     EXPECT_FALSE(d.converged());
     // The step is as exact as the mode, the forces belong to the new point.
-    const double x = f.span(kAtom_x)[0], y = f.span(kAtom_y)[0];
+    const double x = f.span(kAtom_x)[0];
+    const double y = f.span(kAtom_y)[0];
     EXPECT_NEAR(x, .132, 1e-9);
     EXPECT_NEAR(y, .176, 1e-9);
     EXPECT_NEAR(f.span(kAtom_z)[0], .7, 1e-9);
@@ -160,7 +165,8 @@ TEST(Dimer, RunRequiresAgreementWithAddedCriterion)
         p.span(kAtom_fy)[0] = p.span(kAtom_y)[0];
         p.span(kAtom_fz)[0] = -p.span(kAtom_z)[0];
     }};
-    Dimer alone(.01, .03, 50), strict(.01, .03, 50);
+    Dimer alone(.01, .03, 50);
+    Dimer strict(.01, .03, 50);
     alone.set_evaluator_ref(saddle);
     strict.set_evaluator_ref(saddle);
     strict.add_criterion(cpu::ForceConverged{.01, 1, 1, 1, 1});

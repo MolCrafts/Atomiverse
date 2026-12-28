@@ -14,6 +14,7 @@ TEST(PimdModes, BasisOrthonormalOddAndEvenBases)
     {
         PimdModes modes(f, p, 1, 1, 1, 0, 1);
         for (int j = 0; j < p; ++j)
+        {
             for (int k = 0; k < p; ++k)
             {
                 double dot = 0;
@@ -21,6 +22,7 @@ TEST(PimdModes, BasisOrthonormalOddAndEvenBases)
                     dot += modes.basis(s, j) * modes.basis(s, k);
                 EXPECT_NEAR(dot, j == k ? 1. : 0., 1e-14);
             }
+        }
     }
 }
 
@@ -50,7 +52,8 @@ TEST(PimdModes, AdvanceMatchesFourierImpulseAndFreeDrift)
         modes.advance(pin.time);
         for (int s = 0; s < p; ++s)
         {
-            double x = 0, vx = 0;
+            double x = 0;
+            double vx = 0;
             for (int j = 0; j < p; ++j)
             {
                 const double b = modes.basis(s, j);
@@ -67,7 +70,8 @@ TEST(PimdModes, AdvanceConservesTrappedEnergyAndReverses)
 {
     cpu::Frame f(1);
     PimdModes modes(f, 4, 2, 1, 3, 4, 1);
-    const auto q = modes.q, v = modes.v;
+    const auto q = modes.q;
+    const auto v = modes.v;
     modes.advance(.37);
     for (int i = 0; i < 12; ++i)
     {

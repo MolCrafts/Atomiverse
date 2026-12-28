@@ -80,7 +80,9 @@ TEST_F(Dftb3Lattice, RefreshCountsOnsiteAndNonzeroSelfImages)
 TEST_F(Dftb3Lattice, AddForcesDifferentiatesBothChargeOrders)
 {
     refresh(lattice);
-    AccReal fx[2]{}, fy[2]{}, fz[2]{};
+    AccReal fx[2]{};
+    AccReal fy[2]{};
+    AccReal fz[2]{};
     lattice.add_forces(q, fx, fy, fz);
     constexpr double step = 1e-5;
     for (auto [coord, f] : {std::pair{&x, fx}, std::pair{&y, fy}, std::pair{&z, fz}})

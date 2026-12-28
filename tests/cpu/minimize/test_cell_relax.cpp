@@ -37,9 +37,13 @@ TEST(IsotropicCellRelax, LaunchRejectsNonfinitePressureOrParameterBeforeGeometry
             cell.build({context, frame});
             cell.launch({context, frame, slot_of(minimizer::Phase::search_direction), 0});
             if (bad_pressure)
+            {
                 frame.meta.get(kStress)[0] = bad;
+            }
             else
+            {
                 cell.bulk_mod = bad;
+            }
             for (auto phase : {minimizer::Phase::search_direction, minimizer::Phase::line_search,
                                minimizer::Phase::convergence_check})
             {

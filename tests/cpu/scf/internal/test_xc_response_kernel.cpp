@@ -105,8 +105,10 @@ TEST(XcResponseKernel, ApplyMatchesDenseColumns)
             const RealVector Kv = K.apply(v);
             const RealVector Mv = xt::linalg::dot(M, v);
             for (int p = 0; p < 10; ++p)
+            {
                 // The GPW fit shifts molecular optB88 below the generic bound.
                 EXPECT_NEAR(Kv(p), Mv(p), type == cpu::xc::XCType::OptB88VdW ? 1e-9 : 1e-7);
+            }
         }
     }
 }
@@ -120,8 +122,10 @@ TEST(XcResponseKernel, DenseIsSymmetric)
         ASSERT_EQ(K.n_ov(), 10);
         const RealMatrix M = K.dense();
         for (int p = 0; p < 10; ++p)
+        {
             for (int q = 0; q < 10; ++q)
                 EXPECT_NEAR(M(p, q), M(q, p), 1e-7);
+        }
     }
 }
 
@@ -150,16 +154,23 @@ TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc)
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix& C = w.det.coefficients(Spin::alpha);
     const RealMatrix P0 = w.det.density(Spin::alpha);
-    const int no = 5, nv = 2;
+    const int no = 5;
+    const int nv = 2;
     RealVector v = xt::zeros<double>({static_cast<std::size_t>(no * nv)});
     v(0) = 0.6;
     v(7) = -0.8; // (a=1, i=2)
     RealMatrix D = xt::zeros<double>({static_cast<std::size_t>(7), static_cast<std::size_t>(7)});
     for (int a = 0; a < nv; ++a)
+    {
         for (int i = 0; i < no; ++i)
+        {
             for (int mu = 0; mu < 7; ++mu)
+            {
                 for (int nu = 0; nu < 7; ++nu)
                     D(mu, nu) += 0.5 * v(a * no + i) * (C(mu, i) * C(nu, no + a) + C(mu, no + a) * C(nu, i));
+            }
+        }
+    }
     for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::CAMB3LYP})
     {
         const cpu::xc::BuiltinXc functional(type);
@@ -179,14 +190,18 @@ TEST(XcResponseKernel, ApplyMatchesDirectionalDerivativeOfVxc)
             const XcResponseKernel K{w.det, view, type, w.grid, ch};
             const RealVector Kv = K.apply(v);
             for (int b = 0; b < nv; ++b)
+            {
                 for (int j = 0; j < no; ++j)
                 {
                     double ref = 0.0;
                     for (int mu = 0; mu < 7; ++mu)
+                    {
                         for (int nu = 0; nu < 7; ++nu)
                             ref += C(mu, j) * dV(mu, nu) * C(nu, no + b);
+                    }
                     EXPECT_NEAR(Kv(b * no + j), ref, 1e-6);
                 }
+            }
         }
     }
 }

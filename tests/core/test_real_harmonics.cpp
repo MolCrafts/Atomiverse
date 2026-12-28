@@ -39,8 +39,10 @@ double sphere_dot(const RealHarmonic& a, const RealHarmonic& b)
 {
     double s = 0.0;
     for (const auto& ta : a)
+    {
         for (const auto& tb : b)
             s += ta.coeff * tb.coeff * sphere_monomial_integral(ta.lx + tb.lx, ta.ly + tb.ly, ta.lz + tb.lz);
+    }
     return s;
 }
 
@@ -51,8 +53,10 @@ bool proportional_to(const RealHarmonic& h, const std::map<Key, double>& ref)
     // drop ~0 terms
     std::map<Key, double> hc;
     for (auto& kv : hm)
+    {
         if (std::abs(kv.second) > 1e-10)
             hc[kv.first] = kv.second;
+    }
     if (hc.size() != ref.size())
         return false;
     double ratio = 0.0;
@@ -81,8 +85,10 @@ bool set_contains_shape(const std::vector<RealHarmonic>& set, const std::map<Key
 {
     int n = 0;
     for (const auto& h : set)
+    {
         if (proportional_to(h, ref))
             ++n;
+    }
     return n == 1;
 }
 

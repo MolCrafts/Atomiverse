@@ -54,8 +54,10 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs, int max_sweep)
     {
         AccReal max_off = 0;
         for (int i = 0; i < n; ++i)
+        {
             for (int j = i + 1; j < n; ++j)
                 max_off = std::max(max_off, std::abs(A[i * n + j]));
+        }
         if (max_off < static_cast<AccReal>(1e-14))
             break;
 
@@ -66,9 +68,11 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs, int max_sweep)
                 AccReal apq = A[p * n + q];
                 if (std::abs(apq) < static_cast<AccReal>(1e-14))
                     continue;
-                AccReal app = A[p * n + p], aqq = A[q * n + q];
+                AccReal app = A[p * n + p];
+                AccReal aqq = A[q * n + q];
                 AccReal theta = static_cast<AccReal>(0.5) * std::atan2(static_cast<AccReal>(2) * apq, aqq - app);
-                AccReal c = std::cos(theta), s = std::sin(theta);
+                AccReal c = std::cos(theta);
+                AccReal s = std::sin(theta);
 
                 // Rotate A
                 A[p * n + p] = c * c * app + s * s * aqq - static_cast<AccReal>(2) * c * s * apq;
@@ -78,14 +82,16 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs, int max_sweep)
                 {
                     if (r == p || r == q)
                         continue;
-                    AccReal arp = A[r * n + p], arq = A[r * n + q];
+                    AccReal arp = A[r * n + p];
+                    AccReal arq = A[r * n + q];
                     A[r * n + p] = A[p * n + r] = c * arp - s * arq;
                     A[r * n + q] = A[q * n + r] = s * arp + c * arq;
                 }
                 // Rotate eigenvectors
                 for (int r = 0; r < n; ++r)
                 {
-                    AccReal vrp = vecs[r * n + p], vrq = vecs[r * n + q];
+                    AccReal vrp = vecs[r * n + p];
+                    AccReal vrq = vecs[r * n + q];
                     vecs[r * n + p] = c * vrp - s * vrq;
                     vecs[r * n + q] = s * vrp + c * vrq;
                 }
@@ -100,8 +106,9 @@ void jacobi_eigh(int n, AccReal* A, AccReal* eig, AccReal* vecs, int max_sweep)
     std::vector<int> order(n);
     for (int i = 0; i < n; ++i)
         order[i] = i;
-    std::sort(order.begin(), order.end(), [&](int a, int b) { return eig[a] < eig[b]; });
-    std::vector<AccReal> eig_s(n), vecs_s(static_cast<size_t>(n) * n);
+    std::ranges::sort(order, [&](int a, int b) { return eig[a] < eig[b]; });
+    std::vector<AccReal> eig_s(n);
+    std::vector<AccReal> vecs_s(static_cast<size_t>(n) * n);
     for (int k = 0; k < n; ++k)
     {
         eig_s[k] = eig[order[k]];
@@ -128,8 +135,10 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig, std::c
     {
         AccReal max_off = 0;
         for (int i = 0; i < n; ++i)
+        {
             for (int j = i + 1; j < n; ++j)
                 max_off = std::max(max_off, std::abs(A[i * n + j]));
+        }
         if (max_off < static_cast<AccReal>(1e-14))
             break;
 
@@ -149,7 +158,8 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig, std::c
                 const std::complex<AccReal> ph = apq / m; // e^{i phi}
                 const std::complex<AccReal> phc = std::conj(ph);
                 const AccReal theta = static_cast<AccReal>(0.5) * std::atan2(static_cast<AccReal>(2) * m, aqq - app);
-                const AccReal c = std::cos(theta), s = std::sin(theta);
+                const AccReal c = std::cos(theta);
+                const AccReal s = std::sin(theta);
 
                 // Rotate A (U columns: U_p = c e_p - s e^{-i phi} e_q,
                 //                      U_q = s e_p + c e^{-i phi} e_q).
@@ -187,7 +197,7 @@ void jacobi_eigh_hermitian(int n, std::complex<AccReal>* A, AccReal* eig, std::c
     std::vector<int> order(static_cast<size_t>(n));
     for (int i = 0; i < n; ++i)
         order[static_cast<size_t>(i)] = i;
-    std::sort(order.begin(), order.end(), [&](int a, int b) { return eig[a] < eig[b]; });
+    std::ranges::sort(order, [&](int a, int b) { return eig[a] < eig[b]; });
     std::vector<AccReal> eig_s(static_cast<size_t>(n));
     std::vector<std::complex<AccReal>> vecs_s(static_cast<size_t>(n) * n);
     for (int k = 0; k < n; ++k)
@@ -212,7 +222,9 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
     // columns the imaginary part of Q† X cancels pairwise.
     const int rows = real_bloch ? 2 * ng : ng;
     const auto gemm = real_bloch ? dgemm_ : zgemm_;
-    constexpr double one[] = {1, 0}, zero[] = {0, 0}, minus_one[] = {-1, 0};
+    constexpr double one[] = {1, 0};
+    constexpr double zero[] = {0, 0};
+    constexpr double minus_one[] = {-1, 0};
 
     auto column = [&](int i) { return sub_vectors.data() + static_cast<std::size_t>(i) * ng; };
     auto append = [&](auto&& self, int prefix, int first, int count) -> void {
@@ -289,13 +301,15 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
     std::vector<DiagElem> diag(ng);
     for (int i = 0; i < ng; ++i)
         diag[i] = {modes.ekin[i], i};
-    std::sort(diag.begin(), diag.end(), [](const DiagElem& a, const DiagElem& b) { return a.val < b.val; });
+    std::ranges::sort(diag, [](const DiagElem& a, const DiagElem& b) { return a.val < b.val; });
 
     // Count atomic wavefunction states: n_atoms × Σ (2l+1)
     int n_atom_states = 0;
-    for (size_t ia = 0; ia < orbitals.size(); ++ia)
-        for (size_t iw = 0; iw < orbitals[ia].size(); ++iw)
-            n_atom_states += 2 * orbitals[ia][iw].l + 1;
+    for (const auto& orbital : orbitals)
+    {
+        for (size_t iw = 0; iw < orbital.size(); ++iw)
+            n_atom_states += 2 * orbital[iw].l + 1;
+    }
 
     int n_sub = 0;
     std::vector<bool> selected;
@@ -334,7 +348,9 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
         const auto& gv = modes;
         for (size_t ia = 0; ia < orbitals.size() && j < n_sub; ++ia)
         {
-            AccReal ax = positions[ia][0], ay = positions[ia][1], az = positions[ia][2];
+            AccReal ax = positions[ia][0];
+            AccReal ay = positions[ia][1];
+            AccReal az = positions[ia][2];
             for (size_t iw = 0; iw < orbitals[ia].size() && j < n_sub; ++iw)
             {
                 int l = orbitals[ia][iw].l;
@@ -344,8 +360,9 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
                     for (int ig = 0; ig < ng; ++ig)
                     {
                         // Bloch states live on q = k+G.
-                        AccReal Gx = gv.g[ig][0] + gv.kvec[0], Gy = gv.g[ig][1] + gv.kvec[1],
-                                Gz = gv.g[ig][2] + gv.kvec[2];
+                        AccReal Gx = gv.g[ig][0] + gv.kvec[0];
+                        AccReal Gy = gv.g[ig][1] + gv.kvec[1];
+                        AccReal Gz = gv.g[ig][2] + gv.kvec[2];
                         AccReal Gr = std::sqrt(Gx * Gx + Gy * Gy + Gz * Gz);
                         AccReal chi = orbitals[ia][iw].chi_G[ig];
                         if (std::abs(chi) < static_cast<AccReal>(1e-30))
@@ -394,11 +411,12 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
     {
         // Cosine and sine columns are orthonormal by construction and
         // satisfy v(-q) = conj(v(q)), enabling real Davidson projections.
-        const AccReal scale = 1 / std::sqrt(AccReal(2));
+        const AccReal scale = 1 / std::numbers::sqrt2;
         auto* column = sub_vectors.data();
         for (const auto& mode : diag)
         {
-            const int i = mode.idx, j = partner[i];
+            const int i = mode.idx;
+            const int j = partner[i];
             if (!selected[i] || j < i)
                 continue;
             if (i == j)
@@ -428,8 +446,10 @@ int init_subspace(const GVectorList& modes, AtomicOrbitalView orbitals, std::spa
         // zero residual. Append coefficients only as numerical guesses; all
         // H images are recomputed in the current Davidson solve.
         for (int band = 0; band < nb; ++band)
+        {
             for (int ig = 0; ig < ng; ++ig)
                 sub_vectors[static_cast<std::size_t>(n_sub + band) * ng + ig] = trial(band, ig);
+        }
         n_sub = orthonormalize(sub_vectors, ng, kept, kept + nb, overlaps);
     }
 

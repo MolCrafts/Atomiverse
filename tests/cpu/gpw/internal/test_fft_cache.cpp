@@ -23,7 +23,8 @@ TEST(R2cFft, ExecuteC2rPreservesLiveBuffersAndMatchesAnalyticMode)
         SCOPED_TRACE(path); // primary, alternate, caller-owned
         const auto& shape = shapes[path];
         auto& fft = R2cFft::for_shape(shape[0], shape[1], shape[2]);
-        const long nr = fft.ntot(), nc = fft.ncplx();
+        const long nr = fft.ntot();
+        const long nc = fft.ncplx();
         auto fill_complex = [nc](fftw_complex* data, double re, double im) {
             for (long i = 0; i < nc; ++i)
             {
@@ -67,15 +68,23 @@ TEST(R2cFft, ExecuteC2rPreservesLiveBuffersAndMatchesAnalyticMode)
         input[(shape[0] - 1) * shape[1] * fft.n2c()][0] = 0.5 * nr;
         input[1][1] = -0.25 * nr;
         if (path == 0)
+        {
             fft.execute_c2r();
+        }
         else if (path == 1)
+        {
             fft.execute_c2r_alt();
+        }
         else
+        {
             fft.execute_c2r(input, output);
+        }
 
         double error = 0;
         for (int x = 0; x < shape[0]; ++x)
+        {
             for (int y = 0; y < shape[1]; ++y)
+            {
                 for (int z = 0; z < shape[2]; ++z)
                 {
                     const long i = (x * shape[1] + y) * shape[2] + z;
@@ -84,6 +93,8 @@ TEST(R2cFft, ExecuteC2rPreservesLiveBuffersAndMatchesAnalyticMode)
                         2 + std::cos(2 * M_PI * x / shape[0]) + 0.5 * std::sin(2 * M_PI * z / shape[2]);
                     error = std::max(error, std::abs(output[i] / nr - exact));
                 }
+            }
+        }
         EXPECT_LT(error, 1e-12);
         // c2r itself may destroy its input; unrelated work arrays must survive.
         if (path != 0)

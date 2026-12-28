@@ -65,7 +65,9 @@ inline void force_norms_local(const T* __restrict fx, const T* __restrict fy, co
         {
             if (fixed[i])
                 continue;
-            const double x = fx[i], y = fy[i], z = fz[i];
+            const double x = fx[i];
+            const double y = fy[i];
+            const double z = fz[i];
             const double f2 = x * x + y * y + z * z;
             sum += f2;
             peak = std::fmax(peak, f2);
@@ -78,13 +80,17 @@ inline void force_norms_local(const T* __restrict fx, const T* __restrict fy, co
 #pragma omp parallel for simd schedule(static) reduction(+ : s) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
     {
-        const double x = fx[i], y = fy[i], z = fz[i];
+        const double x = fx[i];
+        const double y = fy[i];
+        const double z = fz[i];
         s += x * x + y * y + z * z;
     }
 #pragma omp parallel for simd schedule(static) reduction(max : m) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
     {
-        const double x = fx[i], y = fy[i], z = fz[i];
+        const double x = fx[i];
+        const double y = fy[i];
+        const double z = fz[i];
         m = std::fmax(m, x * x + y * y + z * z);
     }
     sum_f2 = s;
@@ -107,7 +113,9 @@ inline void displacement_norms_local(const T* __restrict x, const T* __restrict 
         {
             if (fixed[i])
                 continue;
-            const double dx = x[i] - prev[3 * i], dy = y[i] - prev[3 * i + 1], dz = z[i] - prev[3 * i + 2];
+            const double dx = x[i] - prev[3 * i];
+            const double dy = y[i] - prev[3 * i + 1];
+            const double dz = z[i] - prev[3 * i + 2];
             sum += dx * dx + dy * dy + dz * dz;
             peak = std::fmax(peak, std::fmax(std::abs(dx), std::fmax(std::abs(dy), std::abs(dz))));
         }

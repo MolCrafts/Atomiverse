@@ -11,12 +11,13 @@
 #pragma once
 
 #include <cmath>
+#include <numbers>
 
 namespace ATV::cpu::vib::nist
 {
 
 /// @brief Pi to double precision.
-inline constexpr double PI = 3.141592653589793;
+inline constexpr double PI = std::numbers::pi;
 
 /// @brief Planck constant [J*s] — CODATA-2014.
 inline constexpr double PLANCK = 6.626070040e-34;

@@ -35,7 +35,7 @@ void FixFreeze::count_constraints_by_type(const cpu::Context& /*ctx*/, const cpu
     const auto type = frame.span(kAtom_type);
     BigInt count = 0;
     for (int i = 0; i < n; ++i)
-        count += static_cast<int>(type[i]) == type_id_;
+        count += static_cast<BigInt>(static_cast<int>(type[i]) == type_id_);
     if (count > 0)
         cpu::tally_constraints(by_type, type_id_, 3 * count);
 }

@@ -71,7 +71,9 @@ double peculiar_ke(const cpu::Frame& f, const md::SllodFlow& flow)
     double ke = 0;
     for (int i = 0; i < kN; ++i)
     {
-        double bx, by, bz;
+        double bx;
+        double by;
+        double bz;
         md::sllod_deform_bias(f.span(kAtom_x)[i], f.span(kAtom_y)[i], f.span(kAtom_z)[i], flow.h_inv, flow.h_rate,
                               flow.h_ratelo, bx, by, bz);
         const double px = f.span(kAtom_vx)[i] - bx;
@@ -109,7 +111,10 @@ TEST(NvtSllod, LaunchFollowsFixNhChainOrderWithCarriedTemperature)
     // Edge flow along x, so the end_of_step cell change makes a fresh
     // initial_integrate measurement differ from LAMMPS's carried t_current.
     constexpr int kChain = 3;
-    const double T = 300, tau = 20, dt = 1, rate = 0.02;
+    const double T = 300;
+    const double tau = 20;
+    const double dt = 1;
+    const double rate = 0.02;
     const int dir = md::kFlowX;
     cpu::Frame f = small_input(Mat3::diagonal(10.0, 9.0, 8.0));
     const double h0[6] = {10, 9, 8, 0, 0, 0};
@@ -125,8 +130,10 @@ TEST(NvtSllod, LaunchFollowsFixNhChainOrderWithCarriedTemperature)
     // the peculiar ones.
     double ke = 0;
     for (int i = 0; i < kN; ++i)
+    {
         ke += 0.5 * units::UnitSystem::lj().kinetic_energy.scale() * f.span(kAtom_mass)[i] *
               (std::pow(f.span(kAtom_vx)[i], 2) + std::pow(f.span(kAtom_vy)[i], 2) + std::pow(f.span(kAtom_vz)[i], 2));
+    }
     double max_gap = 0;
     for (BigInt step = 0; step < 6; ++step)
     {
@@ -174,7 +181,8 @@ TEST(NvtSllod, LaunchFlipRequestsReneighborAndKeepsUnwrappedState)
         {
             // Runtime consumes the request before pre_exchange.
             ctx.md.reneighbor_requested = false;
-            double u[kN][3], w[kN];
+            double u[kN][3];
+            double w[kN];
             md::SllodFlow flow = live_flow(f, h0, rate, md::kFlowXY);
             for (int i = 0; i < kN; ++i)
             {

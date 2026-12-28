@@ -121,7 +121,7 @@ class ScfConverged : public cpu::Criterion
     {
         (void)state;
         const bool converged = std::abs(delta_energy_) < tol_energy_ && diis_error_ < tol_grad_ &&
-                               (!density_ || density_change_ < tol_dm_);
+                               ((density_ == nullptr) || density_change_ < tol_dm_);
         return converged ? ATV::Verdict::Converged : ATV::Verdict::Continue;
     }
 
@@ -142,8 +142,10 @@ class ScfConverged : public cpu::Criterion
     void reset(const RealMatrix* density = nullptr, double tol_dm = 0.)
     {
         if (!std::isfinite(tol_dm) || tol_dm < 0 || (tol_dm > 0 && (!restricted_ || !density)))
+        {
             throw std::invalid_argument("SCF: conv_tol_dm requires a restricted density and a finite "
                                         "nonnegative limit");
+        }
         tol_dm_ = tol_dm;
         density_ = tol_dm > 0 ? density : nullptr;
         if (density_)

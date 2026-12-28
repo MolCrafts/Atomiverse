@@ -69,6 +69,7 @@ inline std::vector<cpu::BornTypeCoeff> born_table(const PairBornParams& p)
     const std::size_t rows = p.type_i.size();
     if (p.type_j.size() != rows || p.A.size() != rows || p.rho.size() != rows || p.sigma.size() != rows ||
         p.C.size() != rows || p.D.size() != rows)
+    {
         throw std::invalid_argument("PairBorn: the type_i/type_j/A/rho/sigma/C/D vectors are one "
                                     "coefficient table seen column-wise and must all have the same "
                                     "length; got type_i=" +
@@ -76,6 +77,7 @@ inline std::vector<cpu::BornTypeCoeff> born_table(const PairBornParams& p)
                                     ", A=" + std::to_string(p.A.size()) + ", rho=" + std::to_string(p.rho.size()) +
                                     ", sigma=" + std::to_string(p.sigma.size()) + ", C=" + std::to_string(p.C.size()) +
                                     ", D=" + std::to_string(p.D.size()));
+    }
     std::vector<cpu::BornTypeCoeff> table;
     table.reserve(rows);
     for (std::size_t k = 0; k < rows; ++k)
@@ -113,10 +115,12 @@ template <class Pair = cpu::PairLJCut>
 Pair make_pair_lj_cut(const PairLJCutParams& p)
 {
     if (!p.typed())
+    {
         return Pair{p.epsilon, p.sigma, p.cutoff}
             .set_special_bonds(p.s12, p.s13, p.s14)
             .set_energy_shift(p.energy_shift)
             .set_tail_correction(p.tail);
+    }
     Pair pair{p.coeffs, p.cutoff};
     if (!p.r4.empty())
         pair.set_r4_attraction(p.r4);

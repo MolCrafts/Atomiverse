@@ -92,7 +92,8 @@ struct TupleTerm
 ATV_CLASS2_HD inline TupleTerm<1> bond(const BondClass2Coeff& c, const Vec (&leg)[1])
 {
     const Vec d = leg[0];
-    const double r = norm(d), dr = r - c.r0;
+    const double r = norm(d);
+    const double dr = r - c.r0;
     const double slope = quartic_slope(dr, c.k2, c.k3, c.k4);
     return {quartic_energy(dr, c.k2, c.k3, c.k4), {d * (r > 0 ? -slope / r : 0)}};
 }
@@ -101,15 +102,19 @@ ATV_CLASS2_HD inline TupleTerm<1> bond(const BondClass2Coeff& c, const Vec (&leg
 ///        and 3.
 ATV_CLASS2_HD inline TupleTerm<2> angle(const AngleClass2Coeff& c, const Vec (&leg)[2])
 {
-    const Vec d1 = leg[0], d3 = leg[1];
-    const double r1 = norm(d1), r2 = norm(d3);
+    const Vec d1 = leg[0];
+    const Vec d3 = leg[1];
+    const double r1 = norm(d1);
+    const double r2 = norm(d3);
     if (r1 == 0 || r2 == 0)
         return {kNaN, {}};
-    const Vec u1 = d1 / r1, u2 = d3 / r2;
+    const Vec u1 = d1 / r1;
+    const Vec u2 = d3 / r2;
     const double cosine = clamp_unit(dot(u1, u2));
     const double sine = fmax(0.001, sqrt(1 - cosine * cosine)); // SMALL
     const double dt = acos(cosine) - c.theta0;
-    const double dr1 = r1 - c.bb_r1, dr2 = r2 - c.bb_r2;
+    const double dr1 = r1 - c.bb_r1;
+    const double dr2 = r2 - c.bb_r2;
     const double ba = c.ba_n1 * (r1 - c.ba_r1) + c.ba_n2 * (r2 - c.ba_r2);
     // Project the three internal-coordinate derivatives onto the legs.
     const double angular = (quartic_slope(dt, c.k2, c.k3, c.k4) + ba) / sine;
@@ -124,23 +129,34 @@ ATV_CLASS2_HD inline TupleTerm<2> angle(const AngleClass2Coeff& c, const Vec (&l
 ATV_CLASS2_HD inline TupleTerm<3> dihedral(const DihedralClass2Coeff& c, const Vec (&leg)[3])
 {
     constexpr double small = 1e-7; // SMALL in DihedralClass2::compute
-    const Vec b1 = leg[0], b2 = leg[1], b3 = leg[2];
-    const double r1 = norm(b1), r2 = norm(b2), r3 = norm(b3);
+    const Vec b1 = leg[0];
+    const Vec b2 = leg[1];
+    const Vec b3 = leg[2];
+    const double r1 = norm(b1);
+    const double r2 = norm(b2);
+    const double r3 = norm(b3);
     if (r1 == 0 || r2 == 0 || r3 == 0)
         return {kNaN, {}};
-    const double i1 = 1 / r1, i2 = 1 / r2, i3 = 1 / r3;
-    const double c12 = clamp_unit(dot(b1, b2) * (i1 * i2)), c23 = clamp_unit(-dot(b2, b3) * (i2 * i3)),
-                 c13 = clamp_unit(dot(b1, b3) * i1 * i3);
-    const double s1 = 1 / fmax(small, sqrt(1 - c12 * c12)), s2 = 1 / fmax(small, sqrt(1 - c23 * c23)), s12 = s1 * s2;
+    const double i1 = 1 / r1;
+    const double i2 = 1 / r2;
+    const double i3 = 1 / r3;
+    const double c12 = clamp_unit(dot(b1, b2) * (i1 * i2));
+    const double c23 = clamp_unit(-dot(b2, b3) * (i2 * i3));
+    const double c13 = clamp_unit(dot(b1, b3) * i1 * i3);
+    const double s1 = 1 / fmax(small, sqrt(1 - c12 * c12));
+    const double s2 = 1 / fmax(small, sqrt(1 - c23 * c23));
+    const double s12 = s1 * s2;
     const double projected = (c13 + c12 * c23) * s12;
     const double cp = clamp_unit(projected);
     const double sign = dot(cross(b1, b2), b3) > 0 ? -1. : 1.;
     const double sp = sign * fmax(small, sqrt(1 - cp * cp));
-    const double theta1 = acos(c12), theta2 = acos(c23);
+    const double theta1 = acos(c12);
+    const double theta2 = acos(c23);
     // cos nφ and d(cos nφ)/dφ by the multiple-angle formulas.
     const double harmonics[3] = {cp, 2 * cp * cp - 1, cp * (4 * cp * cp - 3)};
     const double slopes[3] = {-sp, -4 * sp * cp, -3 * sp * (4 * cp * cp - 1)};
-    double energy = 0, dE_dphi = 0;
+    double energy = 0;
+    double dE_dphi = 0;
     for (int n = 0; n < 3; ++n)
     {
         // PCFF's phases are zero; only another phase needs φ itself.
@@ -159,7 +175,8 @@ ATV_CLASS2_HD inline TupleTerm<3> dihedral(const DihedralClass2Coeff& c, const V
     // For a term delta·S(φ): add its energy and torsion derivative, return
     // S, its derivative in the length or angle behind delta.
     auto coupling = [&](double delta, const std::array<double, 3>& coeff) {
-        double value = 0, slope = 0;
+        double value = 0;
+        double slope = 0;
         for (int n = 0; n < 3; ++n)
         {
             value += coeff[n] * harmonics[n];
@@ -170,27 +187,35 @@ ATV_CLASS2_HD inline TupleTerm<3> dihedral(const DihedralClass2Coeff& c, const V
         return value;
     };
     const double dE_dr2 = coupling(r2 - c.mbt_r2, c.mbt_a);
-    double dE_dr1 = coupling(r1 - c.ebt_r1, c.ebt_b), dE_dr3 = coupling(r3 - c.ebt_r3, c.ebt_c);
-    double dE_dtheta1 = coupling(theta1 - c.at_theta1, c.at_d), dE_dtheta2 = coupling(theta2 - c.at_theta2, c.at_e);
-    const double da1 = theta1 - c.aat_theta1, da2 = theta2 - c.aat_theta2;
+    double dE_dr1 = coupling(r1 - c.ebt_r1, c.ebt_b);
+    double dE_dr3 = coupling(r3 - c.ebt_r3, c.ebt_c);
+    double dE_dtheta1 = coupling(theta1 - c.at_theta1, c.at_d);
+    double dE_dtheta2 = coupling(theta2 - c.at_theta2, c.at_e);
+    const double da1 = theta1 - c.aat_theta1;
+    const double da2 = theta2 - c.aat_theta2;
     energy += c.aat_m * da1 * da2 * cp;
     dE_dphi -= c.aat_m * da1 * da2 * sp;
     dE_dtheta1 += c.aat_m * da2 * cp;
     dE_dtheta2 += c.aat_m * da1 * cp;
     if (fabs(c.bb13_n) > small)
     {
-        const double dx = r1 - c.bb13_r1, dy = r3 - c.bb13_r3;
+        const double dx = r1 - c.bb13_r1;
+        const double dy = r3 - c.bb13_r3;
         energy += c.bb13_n * dx * dy;
         dE_dr1 += c.bb13_n * dy;
         dE_dr3 += c.bb13_n * dx;
     }
     // Gradients of cos φ on the three legs (reference a11…a23); the summed
     // internal-coordinate derivatives are projected once.
-    const double a11 = -cp * i1 * i1 * s1 * s1, a33 = -cp * i3 * i3 * s2 * s2;
+    const double a11 = -cp * i1 * i1 * s1 * s1;
+    const double a33 = -cp * i3 * i3 * s2 * s2;
     const double a22 = i2 * i2 * (2 * c13 * s12 - cp * (s1 * s1 + s2 * s2));
     const double a12 = i1 * i2 * (c12 * cp * s1 * s1 + c23 * s12);
-    const double a13 = i1 * i3 * s12, a23 = -i2 * i3 * (c23 * cp * s2 * s2 + c12 * s12);
-    const Vec u1 = b1 * i1, u2 = b2 * i2, u3 = b3 * i3;
+    const double a13 = i1 * i3 * s12;
+    const double a23 = -i2 * i3 * (c23 * cp * s2 * s2 + c12 * s12);
+    const Vec u1 = b1 * i1;
+    const Vec u2 = b2 * i2;
+    const Vec u3 = b3 * i3;
     const double torsion = dE_dphi / sp;
     return {energy,
             {(b1 * a11 + b2 * a12 + b3 * a13) * torsion - u1 * dE_dr1 + (u2 - u1 * c12) * (dE_dtheta1 * s1 * i1),
@@ -210,7 +235,10 @@ ATV_CLASS2_HD inline TupleTerm<3> improper(const ImproperClass2Coeff& c, const V
         return out;
     const TupleTerm<3> invalid{kNaN, {}};
     Vec u[3];
-    double length[3], cosine[3], theta[3], sine[3];
+    double length[3];
+    double cosine[3];
+    double theta[3];
+    double sine[3];
     for (int i = 0; i < 3; ++i)
     {
         length[i] = norm(leg[i]);
@@ -221,7 +249,8 @@ ATV_CLASS2_HD inline TupleTerm<3> improper(const ImproperClass2Coeff& c, const V
     // theta[i] is opposite outer atom i: CBD, DBA, ABC.
     for (int i = 0; i < 3; ++i)
     {
-        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        const int j = (i + 1) % 3;
+        const int k = (i + 2) % 3;
         cosine[i] = clamp_unit(dot(leg[j], leg[k]) / (length[j] * length[k]));
         theta[i] = acos(cosine[i]);
         sine[i] = sqrt(1 - cosine[i] * cosine[i]);
@@ -229,7 +258,9 @@ ATV_CLASS2_HD inline TupleTerm<3> improper(const ImproperClass2Coeff& c, const V
         if (sine[i] == 0)
             return invalid;
     }
-    const double abc = theta[2] - c.aa_theta1, abd = theta[1] - c.aa_theta2, cbd = theta[0] - c.aa_theta3;
+    const double abc = theta[2] - c.aa_theta1;
+    const double abd = theta[1] - c.aa_theta2;
+    const double cbd = theta[0] - c.aa_theta3;
     double energy = c.aa_k2 * abc * abd + c.aa_k1 * abc * cbd + c.aa_k3 * abd * cbd;
     double dE_dtheta[3] = {c.aa_k1 * abc + c.aa_k3 * abd, c.aa_k2 * abc + c.aa_k3 * cbd, c.aa_k2 * abd + c.aa_k1 * cbd};
     Vec gradient[3];
@@ -238,7 +269,8 @@ ATV_CLASS2_HD inline TupleTerm<3> improper(const ImproperClass2Coeff& c, const V
         // Wilson's three signed angles share the scalar triple product T of
         // the unit legs: sin(chi_i) = T / sin(theta_i), |chi_i| <= pi/2.
         const Vec normal[3] = {cross(u[1], u[2]), cross(u[2], u[0]), cross(u[0], u[1])};
-        double chi = 0, sin_chi[3];
+        double chi = 0;
+        double sin_chi[3];
         for (int i = 0; i < 3; ++i)
         {
             sin_chi[i] = dot(u[i], normal[i]) / sine[i];
@@ -260,7 +292,8 @@ ATV_CLASS2_HD inline TupleTerm<3> improper(const ImproperClass2Coeff& c, const V
     // tangent plane to account for normalization.
     for (int i = 0; i < 3; ++i)
     {
-        const int j = (i + 1) % 3, k = (i + 2) % 3;
+        const int j = (i + 1) % 3;
+        const int k = (i + 2) % 3;
         const double slope = dE_dtheta[i] / sine[i];
         gradient[j] = gradient[j] - u[k] * slope;
         gradient[k] = gradient[k] - u[j] * slope;

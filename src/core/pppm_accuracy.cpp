@@ -71,7 +71,9 @@ struct ReducedBox
     // KSpace::lamda2xT: v = H^T λ with the tilts as |tilt|.
     void lamda2xT(const double* lamda, double* v) const
     {
-        const double l0 = lamda[0], l1 = lamda[1], l2 = lamda[2];
+        const double l0 = lamda[0];
+        const double l1 = lamda[1];
+        const double l2 = lamda[2];
         v[0] = h[0] * l0;
         v[1] = std::fabs(h[5]) * l0 + h[1] * l1;
         v[2] = std::fabs(h[4]) * l0 + std::fabs(h[3]) * l1 + h[2] * l2;
@@ -79,7 +81,9 @@ struct ReducedBox
     // KSpace::x2lamdaT: λ = H^{-T} v.
     void x2lamdaT(const double* v, double* lamda) const
     {
-        const double v0 = v[0], v1 = v[1], v2 = v[2];
+        const double v0 = v[0];
+        const double v1 = v[1];
+        const double v2 = v[2];
         lamda[0] = h_inv[0] * v0;
         lamda[1] = h_inv[5] * v0 + h_inv[1] * v1;
         lamda[2] = h_inv[4] * v0 + h_inv[3] * v1 + h_inv[2] * v2;
@@ -132,7 +136,7 @@ struct Solver
         const double lprx = estimate(h[0], box.prd(0));
         const double lpry = estimate(h[1], box.prd(1));
         const double lprz = estimate(h[2], box.prd(2));
-        return std::sqrt(lprx * lprx + lpry * lpry + lprz * lprz) / std::sqrt(3.0);
+        return std::sqrt(lprx * lprx + lpry * lpry + lprz * lprz) / std::numbers::sqrt3;
     }
 
     [[nodiscard]] double df_rspace() const
@@ -158,7 +162,8 @@ struct Solver
         // power = 2*order + 2*m + 1. Its increment is the upper term
         // times 1 - (g/upper)^power, also for very small relative steps.
         const double log_ratio = std::log1p(-dg / upper);
-        double square_change = 0.0, upper_square = 0.0;
+        double square_change = 0.0;
+        double upper_square = 0.0;
         for (int d = 0; d < 3; ++d)
         {
             const double x = h[d] * upper;
@@ -201,7 +206,9 @@ struct Solver
     // periodic cell.
     void set_grid_global(bool gridflag)
     {
-        const double xprd = box.prd(0), yprd = box.prd(1), zprd = box.prd(2);
+        const double xprd = box.prd(0);
+        const double yprd = box.prd(1);
+        const double zprd = box.prd(2);
         if (!gridflag)
         {
             h[0] = h[1] = h[2] = 1.0 / g_ewald;
@@ -231,13 +238,13 @@ struct Solver
                     n[d] = static_cast<int>(tmp[d]) + 1;
             }
         }
-        for (int d = 0; d < 3; ++d)
+        for (int& d : n)
         {
-            while (!factorable(n[d]))
-                ++n[d];
+            while (!factorable(d))
+                ++d;
             // Atomiverse stencil bound (core/pppm_accuracy.h).
-            if (n[d] < order + 1)
-                n[d] = pppm_fft_size(order + 1);
+            if (d < order + 1)
+                d = pppm_fft_size(order + 1);
         }
         if (!box.triclinic)
         {
@@ -252,9 +259,11 @@ struct Solver
             for (int d = 0; d < 3; ++d)
                 h[d] = 1.0 / tmp[d];
         }
-        for (int d = 0; d < 3; ++d)
-            if (n[d] >= kOffset)
+        for (int d : n)
+        {
+            if (d >= kOffset)
                 throw std::invalid_argument("pppm_from_accuracy: PPPM grid is too large");
+        }
     }
 };
 
@@ -300,8 +309,10 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req)
     const units::UnitSystem& us = req.unit_system;
     const double two_charge_force = us.two_charge_force();
     if (!(two_charge_force > 0.0) || !(us.coulomb_constant() > 0.0))
+    {
         throw std::invalid_argument("pppm_from_accuracy: unit system two_charge_force and qqrd2e "
                                     "must be > 0");
+    }
     s.q2 = req.qsqsum * us.coulomb_constant();
     s.accuracy = req.accuracy * two_charge_force;
 
@@ -312,9 +323,13 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req)
             throw std::invalid_argument("pppm_from_accuracy: an uncharged system needs a fixed alpha");
         double g = s.accuracy * std::sqrt(static_cast<double>(s.natoms) * s.cutoff * s.volume()) / (2.0 * s.q2);
         if (g >= 1.0)
+        {
             g = (1.35 - 0.15 * std::log(s.accuracy)) / s.cutoff;
+        }
         else
+        {
             g = std::sqrt(-std::log(g)) / s.cutoff;
+        }
         s.g_ewald = g;
     }
     else
@@ -322,8 +337,10 @@ PppmAccuracyResult pppm_from_accuracy(const PppmAccuracyRequest& req)
         s.g_ewald = req.alpha;
     }
     if (gridflag)
+    {
         for (int d = 0; d < 3; ++d)
             s.n[d] = req.mesh[d];
+    }
 
     s.set_grid_global(gridflag);
     if (!gewaldflag)

@@ -74,9 +74,15 @@ struct BoxGeometry
         {
             return cell[0] * cell[4] * cell[8];
         }
-        const T a = cell[0], bb = cell[1], c = cell[2];
-        const T d = cell[3], e = cell[4], f = cell[5];
-        const T g = cell[6], h = cell[7], i = cell[8];
+        const T a = cell[0];
+        const T bb = cell[1];
+        const T c = cell[2];
+        const T d = cell[3];
+        const T e = cell[4];
+        const T f = cell[5];
+        const T g = cell[6];
+        const T h = cell[7];
+        const T i = cell[8];
         const T det = a * (e * i - f * h) - bb * (d * i - f * g) + c * (d * h - e * g);
         return det < T(0) ? -det : det;
     }
@@ -148,8 +154,10 @@ struct BoxGeometry
             z -= U(cell[6]) * s[0] + U(cell[7]) * s[1] + U(cell[8]) * s[2];
         }
         if (image != nullptr)
+        {
             for (int d = 0; d < 3; ++d)
                 image[d] = (image[d] + static_cast<ImageInt>(s[d]));
+        }
     }
 
     /// @brief Wrap one axis into `[0, L_d)`. Orthorhombic only.
@@ -232,9 +240,15 @@ struct Box : BoxGeometry<geom_t>
             inv_l[axis] = length > static_cast<geom_t>(0) ? static_cast<geom_t>(1) / length : static_cast<geom_t>(0);
             half_l[axis] = static_cast<geom_t>(0.5) * length;
         }
-        const geom_t a = cell[0], b = cell[1], c = cell[2];
-        const geom_t d = cell[3], e = cell[4], f = cell[5];
-        const geom_t g = cell[6], h = cell[7], i = cell[8];
+        const geom_t a = cell[0];
+        const geom_t b = cell[1];
+        const geom_t c = cell[2];
+        const geom_t d = cell[3];
+        const geom_t e = cell[4];
+        const geom_t f = cell[5];
+        const geom_t g = cell[6];
+        const geom_t h = cell[7];
+        const geom_t i = cell[8];
         const geom_t det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
         for (auto& value : inv_cell)
             value = static_cast<geom_t>(0);

@@ -119,8 +119,10 @@ cpu::Frame make_identity_frame(Identity which)
 bool has_atoms_column(const molrs::FrameRef& fr, const char* col)
 {
     for (const auto& c : molrs::frame_block_columns(fr, "atoms"))
+    {
         if (std::string(c.data(), c.size()) == col)
             return true;
+    }
     return false;
 }
 

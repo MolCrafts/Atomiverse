@@ -93,8 +93,10 @@ double max_abs_diff(const RealMatrix& A, const RealMatrix& B, int n)
 {
     double d = 0.0;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             d = std::max(d, std::fabs(A(i, j) - B(i, j)));
+    }
     return d;
 }
 
@@ -140,11 +142,13 @@ TEST(DensityFitting, VInvSqrtWhitensMetricToIdentity)
     const RealMatrix I_test = xt::linalg::dot(W, RealMatrix(xt::linalg::dot(V, xt::transpose(W))));
     const int n = df.n_aux();
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
         {
             const double want = (i == j) ? 1.0 : 0.0;
             EXPECT_NEAR(I_test(i, j), want, 1e-12) << "W·V·Wᵀ deviates at (" << i << "," << j << ")";
         }
+    }
 }
 
 // ── Fitted J/K vs dense exact J/K on H2/STO-3G (single Fock-level
@@ -166,8 +170,11 @@ TEST(DensityFitting, BTensorReproducesDenseEriToFitAccuracy)
     const auto& B = h2.df.b_tensor();
     const int n = h2.pack.n_basis;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     double v = 0.0;
@@ -175,6 +182,9 @@ TEST(DensityFitting, BTensorReproducesDenseEriToFitAccuracy)
                         v += B(i * n + j, p) * B(k * n + l, p);
                     EXPECT_NEAR(v, h2.pack.ERI(i, j, k, l), 2e-4) << "fitted (" << i << j << "|" << k << l << ")";
                 }
+            }
+        }
+    }
 }
 
 // Dense exact J from the stored ERI tensor (chemist notation):
@@ -182,7 +192,8 @@ TEST(DensityFitting, BTensorReproducesDenseEriToFitAccuracy)
 TEST(DensityFitting, JFittedMatchesDenseJWithinFitError)
 {
     const H2Fit h2;
-    const std::vector<std::size_t> ax01{0, 1}, ax10{1, 0};
+    const std::vector<std::size_t> ax01{0, 1};
+    const std::vector<std::size_t> ax10{1, 0};
     const RealMatrix J_exact = xt::linalg::tensordot(h2.pack.ERI, h2.P, ax01, ax10);
     const RealMatrix J_fit = h2.df.j_fitted(h2.P);
     const double dj = max_abs_diff(J_fit, J_exact, h2.pack.n_basis);
@@ -195,7 +206,8 @@ TEST(DensityFitting, JFittedMatchesDenseJWithinFitError)
 TEST(DensityFitting, KFittedFromDensityMatchesDenseKWithinFitError)
 {
     const H2Fit h2;
-    const std::vector<std::size_t> ax12{1, 2}, ax01{0, 1};
+    const std::vector<std::size_t> ax12{1, 2};
+    const std::vector<std::size_t> ax01{0, 1};
     const RealMatrix K_exact = xt::linalg::tensordot(h2.pack.ERI, h2.P, ax12, ax01);
     const RealMatrix K_fit = h2.df.k_fitted_from_density(h2.P);
     const double dk = max_abs_diff(K_fit, K_exact, h2.pack.n_basis);
@@ -213,13 +225,19 @@ TEST(DensityFitting, KFittedMatchesDensityRouteOnOccupiedOrbitals)
     RealMatrix C_occ =
         xt::zeros<double>({static_cast<std::size_t>(pack.n_basis), static_cast<std::size_t>(pack.n_occ())});
     for (int i = 0; i < pack.n_basis; ++i)
+    {
         for (int o = 0; o < pack.n_occ(); ++o)
-            C_occ(i, o) = std::sqrt(2.0) * h2.C(i, o);
+            C_occ(i, o) = std::numbers::sqrt2 * h2.C(i, o);
+    }
     const RealMatrix K_half = h2.df.k_fitted(C_occ);
     for (int i = 0; i < pack.n_basis; ++i)
+    {
         for (int j = 0; j < pack.n_basis; ++j)
+        {
             EXPECT_NEAR(K_half(i, j), K_fit(i, j), 1e-11)
                 << "k_fitted(C_occ) vs k_fitted_from_density(P) at (" << i << "," << j << ")";
+        }
+    }
 }
 
 // ── Indefinite density: the signed single-pass level-3 exchange equals the
@@ -245,14 +263,17 @@ TEST(DensityFitting, KFittedFromDensityMatchesLiteralContractionOfIndefiniteDens
     const int n = df.n_ao();
     RealMatrix P = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             P(i, j) = std::cos(0.7 * i + 0.3 * j) + std::cos(0.7 * j + 0.3 * i);
+    }
     const auto& B = df.b_tensor();
     RealMatrix Kref = xt::zeros<double>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     std::vector<double> T(static_cast<std::size_t>(n) * n);
     for (int a = 0; a < df.n_aux(); ++a)
     {
         for (int i = 0; i < n; ++i)
+        {
             for (int k = 0; k < n; ++k)
             {
                 double v = 0.0;
@@ -260,7 +281,9 @@ TEST(DensityFitting, KFittedFromDensityMatchesLiteralContractionOfIndefiniteDens
                     v += B(i * n + j, a) * P(j, k);
                 T[static_cast<std::size_t>(i) * n + k] = v;
             }
+        }
         for (int i = 0; i < n; ++i)
+        {
             for (int l = 0; l < n; ++l)
             {
                 double v = 0.0;
@@ -268,11 +291,14 @@ TEST(DensityFitting, KFittedFromDensityMatchesLiteralContractionOfIndefiniteDens
                     v += T[static_cast<std::size_t>(i) * n + k] * B(k * n + l, a);
                 Kref(i, l) += v;
             }
+        }
     }
     const RealMatrix K = df.k_fitted_from_density(P);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             EXPECT_NEAR(K(i, j), Kref(i, j), 1e-10) << i << "," << j;
+    }
 }
 
 // ── Near-singular auxiliary metric throws (two H at 1e-7 Å duplicate

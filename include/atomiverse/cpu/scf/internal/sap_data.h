@@ -1161,8 +1161,10 @@ struct SapAtomicPotential
     explicit SapAtomicPotential(int z)
     {
         if (z < 1 || z > kSapMaxZ)
+        {
             throw std::invalid_argument("SapAtomicPotential: no SAP potential tabulated for Z=" + std::to_string(z) +
                                         " (supported: 1.." + std::to_string(kSapMaxZ) + ")");
+        }
         Z = z;
         n = kSapOffset[z] - kSapOffset[z - 1];
         alpha = kSapAlpha + kSapOffset[z - 1];
@@ -1177,7 +1179,7 @@ struct SapAtomicPotential
     [[nodiscard]] double value(double r) const
     {
         const double rc = (r > 1e-12) ? r : 1e-12;
-        double q = static_cast<double>(Z);
+        auto q = static_cast<double>(Z);
         for (int k = 0; k < n; ++k)
             q += coeff[k] * std::erf(std::sqrt(alpha[k]) * rc);
         return -q / rc;

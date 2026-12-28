@@ -63,8 +63,10 @@ class Respa
         if (loop_.empty())
             throw std::invalid_argument("run_style respa needs at least two levels (one loop count)");
         for (int n : loop_)
+        {
             if (n < 1)
                 throw std::invalid_argument("run_style respa loop counts must be at least 1");
+        }
         loop_.push_back(1);
         requested_.fill(-1);
     }
@@ -101,9 +103,13 @@ class Respa
     {
         const auto r = resolved();
         for (int k = 1; k < 6; ++k)
+        {
             if (r[k] < r[k - 1])
+            {
                 throw std::invalid_argument("run_style respa: levels must not decrease in the order "
                                             "bond, angle, dihedral, improper, pair, kspace");
+            }
+        }
     }
     /// @brief Locate the level advanced once per run timestep.
     /// @return 0-based outermost level.
@@ -141,9 +147,13 @@ class Respa
             // Neighbor decision at the outermost level, forward comm at the
             // innermost one, nothing in between.
             if (level == outermost())
+            {
                 events.push_back({K::neighbor, level, iloop});
+            }
             else if (level == 0)
+            {
                 events.push_back({K::refresh, level, iloop});
+            }
             if (level > 0)
                 recurse(level - 1, events);
             events.push_back({K::force, level, iloop});
@@ -160,8 +170,10 @@ class Respa
     {
         auto r = requested_;
         for (int k = 0; k < 6; ++k)
+        {
             if (r[k] < 0)
                 r[k] = k == 0 ? 0 : k == index(RespaTerm::pair) ? outermost() : r[k - 1];
+        }
         return r;
     }
 
@@ -201,13 +213,19 @@ std::vector<std::vector<int>> respa_op_levels(const Plan<Component>& plan, const
             const auto& c = *slot.ops[o].component;
             const std::optional<RespaTerm> term = c.respa_term();
             if (one_level && term)
+            {
                 levels[s][o] = respa.level(*term);
+            }
             else if (c.supports_respa())
+            {
                 levels[s][o] = one_level ? respa.outermost() : -1;
+            }
             else
+            {
                 throw std::invalid_argument(c.name() + " (" + phase_names(Phase{})[s] +
                                             " phase) is not compatible with run_style respa; "
                                             "remove it or run with velocity Verlet");
+            }
         }
     }
     return levels;

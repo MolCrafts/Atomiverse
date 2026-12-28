@@ -30,7 +30,8 @@ TEST(FactoredOrbitals, BacktransformRecoversOccupiedGeneralizedEigenpairs)
             double norm[2] = {};
             for (int i = 0; i < 3; ++i)
             {
-                double hc = 0, sc = 0;
+                double hc = 0;
+                double sc = 0;
                 for (int j = 0; j < 3; ++j)
                 {
                     hc += h(i, j) * c(j, k);
@@ -77,15 +78,18 @@ TEST(FactoredOrbitals, BacktransformSolvesBandedFactorAcrossPartialPanels)
         const auto u = c;
         solver.backtransform(c, 7);
         for (int j = 0; j < 7; ++j)
+        {
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(c(i, j) + (i + stride < n ? .25 * c(i + stride, j) : 0.), u(i, j), 1e-13);
+        }
         EXPECT_EQ(c(0, 7), u(0, 7));
     }
 }
 
 TEST(FactoredOrbitals, DiagonalizeRecoversSpectrumAcrossBandedPanels)
 {
-    constexpr int n = 397, stride = 19;
+    constexpr int n = 397;
+    constexpr int stride = 19;
     RealMatrix s = xt::zeros<double>({n, n});
     RealMatrix h = xt::zeros<double>({n, n});
     // S = L L^T and H = L diag(1,...,n) L^T, L = I + 1/4 on subdiagonal 19.

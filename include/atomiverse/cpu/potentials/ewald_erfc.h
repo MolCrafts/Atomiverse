@@ -36,19 +36,29 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x, Ba
     using B = Batch;
     // Coefficients of the rational approximations below 1.25.
     constexpr double erx = 8.45062911510467529297e-01;
-    constexpr double pp0 = 1.28379167095512558561e-01, pp1 = -3.25042107247001499370e-01,
-                     pp2 = -2.84817495755985104766e-02, pp3 = -5.77027029648944159157e-03,
-                     pp4 = -2.37630166566501626084e-05;
-    constexpr double qq1 = 3.97917223959155352819e-01, qq2 = 6.50222499887672944485e-02,
-                     qq3 = 5.08130628187576562776e-03, qq4 = 1.32494738004321644526e-04,
-                     qq5 = -3.96022827877536812320e-06;
-    constexpr double pa0 = -2.36211856075265944077e-03, pa1 = 4.14856118683748331666e-01,
-                     pa2 = -3.72207876035701323847e-01, pa3 = 3.18346619901161753674e-01,
-                     pa4 = -1.10894694282396677476e-01, pa5 = 3.54783043256182359371e-02,
-                     pa6 = -2.16637559486879084300e-03;
-    constexpr double qa1 = 1.06420880400844228286e-01, qa2 = 5.40397917702171048937e-01,
-                     qa3 = 7.18286544141962662868e-02, qa4 = 1.26171219808761642112e-01,
-                     qa5 = 1.36370839120290507362e-02, qa6 = 1.19844998467991074170e-02;
+    constexpr double pp0 = 1.28379167095512558561e-01;
+    constexpr double pp1 = -3.25042107247001499370e-01;
+    constexpr double pp2 = -2.84817495755985104766e-02;
+    constexpr double pp3 = -5.77027029648944159157e-03;
+    constexpr double pp4 = -2.37630166566501626084e-05;
+    constexpr double qq1 = 3.97917223959155352819e-01;
+    constexpr double qq2 = 6.50222499887672944485e-02;
+    constexpr double qq3 = 5.08130628187576562776e-03;
+    constexpr double qq4 = 1.32494738004321644526e-04;
+    constexpr double qq5 = -3.96022827877536812320e-06;
+    constexpr double pa0 = -2.36211856075265944077e-03;
+    constexpr double pa1 = 4.14856118683748331666e-01;
+    constexpr double pa2 = -3.72207876035701323847e-01;
+    constexpr double pa3 = 3.18346619901161753674e-01;
+    constexpr double pa4 = -1.10894694282396677476e-01;
+    constexpr double pa5 = 3.54783043256182359371e-02;
+    constexpr double pa6 = -2.16637559486879084300e-03;
+    constexpr double qa1 = 1.06420880400844228286e-01;
+    constexpr double qa2 = 5.40397917702171048937e-01;
+    constexpr double qa3 = 7.18286544141962662868e-02;
+    constexpr double qa4 = 1.26171219808761642112e-01;
+    constexpr double qa5 = 1.36370839120290507362e-02;
+    constexpr double qa6 = 1.19844998467991074170e-02;
     // Interval bounds are compared on the high word: 0x3feb0000 (0.84375),
     // 0x3fd00000 (0.25) and 0x3ff40000 (1.25).
     const double lim_near = 0.84375;
@@ -104,7 +114,10 @@ inline void ewald_erfc_exp(const Batch& x, const Batch& inv_x, Batch& erfc_x, Ba
         // Four independent Horner chains in t^4 shorten the dependency path.
         const B t2 = t * t;
         const B t4 = t2 * t2;
-        B p0(c[28]), p1(c[29]), p2(c[30]), p3(c[31]);
+        B p0(c[28]);
+        B p1(c[29]);
+        B p2(c[30]);
+        B p3(c[31]);
         for (int i = 24; i >= 0; i -= 4)
         {
             p0 = c[i] + t4 * p0;
@@ -135,14 +148,16 @@ inline void ewald_pair_factors(const double* r2, int n, double alpha, double* e,
     using B = xsimd::batch<double>;
     constexpr int W = static_cast<int>(B::size);
     constexpr double ewald_f = 1.1283791670955126; // 2/√π
-    const B a(alpha), inv_a(1.0 / alpha);
+    const B a(alpha);
+    const B inv_a(1.0 / alpha);
     for (int k = 0; k < n; k += W)
     {
         const B rsq = B::load_unaligned(r2 + k);
         const B r = xsimd::sqrt(rsq);
         const B inv_r = B(1.0) / r;
         const B x = a * r;
-        B erfc_x, exp_m;
+        B erfc_x;
+        B exp_m;
         ewald_erfc_exp(x, inv_r * inv_a, erfc_x, exp_m);
         const B ev = erfc_x * inv_r;
         const B fv = (erfc_x + B(ewald_f) * x * exp_m) * (inv_r * inv_r * inv_r);

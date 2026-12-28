@@ -231,8 +231,10 @@ class PairLoop
         if (const auto* pairs = covering_list(ctx, kernel.cutoff_sq()))
             return run(ctx, PairRows::of(*pairs), kernel);
         if (multi_rank_dd(ctx.runtime))
+        {
             throw std::runtime_error(std::string(style) + ": spatial decomposition requires a "
                                                           "covering half neighbor list");
+        }
         return all_pairs_(ctx, kernel);
     }
 
@@ -266,11 +268,17 @@ class PairLoop
             return true;
         bool hard = false;
         if constexpr (requires { kernel.singular_at_zero(i, j); })
+        {
             hard = kernel.singular_at_zero(i, j);
+        }
         else if constexpr (requires { kernel.singular_at_zero(j); })
+        {
             hard = kernel.singular_at_zero(j);
+        }
         else
+        {
             return true;
+        }
         singular |= hard;
         return hard;
     }
@@ -335,8 +343,10 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kern
     // that walks its rows itself scatters to the listed rows.
     const int* __restrict owner = nullptr;
     if constexpr (!has_walk_<Kernel>)
+    {
         if (ctx.runtime.md.image_owner != nullptr && ctx.runtime.md.image_owner_rows == f.n_total())
             owner = ctx.runtime.md.image_owner;
+    }
     // Rows past the list's highest reference receive nothing.
     const int n_rows = owner != nullptr ? f.nlocal() : std::min(partition_.n_touch(), force_count(ctx));
     const int team = PairRowPartition::team_for(partition_.total(), n_rows, forces.team());
@@ -381,8 +391,14 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kern
         for (int c = own ? rank : pickup(); c < n_chunks; c = own ? n_chunks : pickup())
         {
             const ForceRows tf = forces.rows(c);
-            double energy = 0.0, extra = 0.0;
-            double v_xx = 0, v_yy = 0, v_zz = 0, v_xy = 0, v_xz = 0, v_yz = 0;
+            double energy = 0.0;
+            double extra = 0.0;
+            double v_xx = 0;
+            double v_yy = 0;
+            double v_zz = 0;
+            double v_xy = 0;
+            double v_xz = 0;
+            double v_yz = 0;
             const auto [ii_begin, ii_end] = part.range(c, n_chunks);
             if constexpr (has_walk_<Kernel>)
             {
@@ -396,12 +412,18 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kern
                 const int i = ilist[ii];
                 const auto ri = kernel.row(i);
                 if constexpr (has_skip_<Kernel>)
+                {
                     if (kernel.skip(ri))
                         continue;
+                }
                 const int jnum = numneigh[i];
                 const int off = firstneigh[i];
-                const double xi = x[i], yi = y[i], zi = z[i];
-                double fi_x = 0, fi_y = 0, fi_z = 0;
+                const double xi = x[i];
+                const double yi = y[i];
+                const double zi = z[i];
+                double fi_x = 0;
+                double fi_y = 0;
+                double fi_z = 0;
                 for (int base = 0; base < jnum; base += kPairChunk)
                 {
                     const int nc = std::min(kPairChunk, jnum - base);
@@ -481,7 +503,9 @@ PairTotals PairLoop::run(const LaunchContext& ctx, const PairRows& L, const Kern
                         energy += term.energy;
                         if (do_virial)
                         {
-                            double vx = fxp, vy = fyp, vz = fzp;
+                            double vx = fxp;
+                            double vy = fyp;
+                            double vz = fzp;
                             if constexpr (extended_<Kernel>)
                             {
                                 vx = dx * term.fvirial;
@@ -540,14 +564,19 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx, const Kernel& kernel_i
         if (c >= n_chunks)
             return n;
         const std::int64_t target = total * c / n_chunks;
-        int lo = 0, hi = n;
+        int lo = 0;
+        int hi = n;
         while (lo < hi)
         {
             const int mid = (lo + hi) / 2;
             if (before(mid) < target)
+            {
                 lo = mid + 1;
+            }
             else
+            {
                 hi = mid;
+            }
         }
         return lo;
     };
@@ -563,15 +592,18 @@ PairTotals PairLoop::all_pairs_(const LaunchContext& ctx, const Kernel& kernel_i
         for (int c = 0; c < n_chunks; ++c)
         {
             const ForceRows tf = forces.rows(c);
-            double energy = 0.0, extra = 0.0;
+            double energy = 0.0;
+            double extra = 0.0;
             Voigt6 vir;
             const int i_end = cut(c + 1);
             for (int i = cut(c); i < i_end; ++i)
             {
                 const auto ri = kernel.row(i);
                 if constexpr (has_skip_<Kernel>)
+                {
                     if (kernel.skip(ri))
                         continue;
+                }
                 for (int j = i + 1; j < n; ++j)
                 {
                     double dx = x[i] - x[j];

@@ -25,10 +25,14 @@ using Complex = std::complex<AccReal>;
 // grid with a smooth V_eff(r).
 void sphere_problem(PWWorkspace& ws, GVectorList& modes, int k_lo, int k_hi)
 {
-    constexpr int nx = 12, ny = 10, nz = 6;
+    constexpr int nx = 12;
+    constexpr int ny = 10;
+    constexpr int nz = 6;
     modes = {};
     for (int h = -2; h <= 2; ++h)
+    {
         for (int k = k_lo; k <= k_hi; ++k)
+        {
             for (int l = -1; l <= 1; ++l)
             {
                 modes.h.push_back(h);
@@ -37,6 +41,8 @@ void sphere_problem(PWWorkspace& ws, GVectorList& modes, int k_lo, int k_hi)
                 modes.g.emplace_back(static_cast<double>(h), static_cast<double>(k), static_cast<double>(l));
                 modes.ekin.push_back(0.1 * (h * h + k * k + l * l));
             }
+        }
+    }
     ws.n_g = modes.count();
     ws.gvec = &modes;
     ws.fft_nx = nx;
@@ -46,10 +52,16 @@ void sphere_problem(PWWorkspace& ws, GVectorList& modes, int k_lo, int k_hi)
     ws.fft = std::make_unique<FFTPlan3D>(nx, ny, nz);
     ws.V_eff_r = xt::zeros<AccReal>({static_cast<std::size_t>(ws.nr)});
     for (int z = 0; z < nz; ++z)
+    {
         for (int y = 0; y < ny; ++y)
+        {
             for (int x = 0; x < nx; ++x)
+            {
                 ws.V_eff_r[x + nx * (y + ny * z)] =
                     0.3 * std::cos(2 * M_PI * (x / 12.0 + 2.0 * y / 10)) - 0.2 * std::sin(2 * M_PI * z / 6.0);
+            }
+        }
+    }
 }
 
 std::vector<Complex> band(int n)
@@ -82,7 +94,8 @@ TEST(WaveFFT, ApplyLocalMatchesFullTransformForNarrowAndWideSpheres)
         sphere_problem(ws, modes, k_lo, k_hi);
         const auto psi = band(ws.n_g);
         FftBuffer<fftw_complex> grid(ws.nr);
-        std::vector<Complex> expected(ws.n_g), actual(ws.n_g);
+        std::vector<Complex> expected(ws.n_g);
+        std::vector<Complex> actual(ws.n_g);
         WaveFFT{}.apply_local(ws, psi.data(), expected.data(), grid.data());
         WaveFFT pruned;
         pruned.prepare(ws);
@@ -99,7 +112,8 @@ TEST(WaveFFT, BindKeepsDensityOfTranslatedInverse)
     GVectorList modes;
     sphere_problem(ws, modes, -2, 1);
     const auto psi = band(ws.n_g);
-    FftBuffer<fftw_complex> full(ws.nr), shifted(ws.nr);
+    FftBuffer<fftw_complex> full(ws.nr);
+    FftBuffer<fftw_complex> shifted(ws.nr);
     WaveFFT{}.inverse(ws, psi.data(), full.data());
     WaveFFT pruned;
     pruned.prepare(ws);
@@ -107,7 +121,8 @@ TEST(WaveFFT, BindKeepsDensityOfTranslatedInverse)
     pruned.inverse(ws, psi.data(), shifted.data());
     // Shifting every mode by G0 multiplies ψ(r) by exp(-i G0·r): the
     // magnitude is unchanged at every point.
-    double a = 0, b = 0;
+    double a = 0;
+    double b = 0;
     for (int i = 0; i < ws.nr; ++i)
     {
         a += full.data()[i][0] * full.data()[i][0] + full.data()[i][1] * full.data()[i][1];

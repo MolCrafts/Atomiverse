@@ -34,22 +34,27 @@ std::vector<int> number_equations(const Frame& frame, std::span<const Unknown> u
             equation[n * width + i] = held[n] != 0 ? -1 : 0;
         }
         if (!any)
+        {
             throw std::invalid_argument(std::string("no node holds '") + unknowns[i].value.key +
                                         "', so the solution is not unique; set '" + unknowns[i].held.key +
                                         "' to 1 on at least one node");
+        }
     }
     // Node by node, so that the bandwidth follows the node numbers.
     int next = 0;
     for (int& row : equation)
+    {
         if (row == 0)
             row = next++;
+    }
     return equation;
 }
 
 double relative_residual(const SparseMatrix& k, const linalg::RealVector& u, const linalg::RealVector& f)
 {
     const linalg::RealVector ku = k.multiply(u);
-    double residual = 0, norm = 0;
+    double residual = 0;
+    double norm = 0;
     for (std::size_t i = 0; i < f.size(); ++i)
     {
         residual += (f(i) - ku(i)) * (f(i) - ku(i));
@@ -97,22 +102,28 @@ std::span<const Unknown> StaticProblem::unknowns() const
 double StaticProblem::run(Frame& frame) const
 {
     if (!element_ || !weak_form_ || !linear_solver_)
+    {
         throw std::logic_error("StaticProblem: call set_element, set_weak_form "
                                "and set_linear_solver before run");
+    }
     const auto unknowns = weak_form_->unknowns();
     const std::vector<int> equation = number_equations(frame, unknowns);
     const auto [k, f] = assemble_(frame, equation);
     const linalg::RealVector u = linear_solver_->solve(k, f);
     const double residual = relative_residual(k, u, f);
     if (!(residual <= tol_))
+    {
         throw std::runtime_error("StaticProblem: the solver left a relative residual of " + std::to_string(residual) +
                                  "; check that enough unknowns are held");
+    }
     for (std::size_t i = 0; i < unknowns.size(); ++i)
     {
         const auto value = frame.span(unknowns[i].value);
         for (int n = 0; n < frame.block("nodes").rows(); ++n)
+        {
             if (const int row = equation[n * unknowns.size() + i]; row >= 0)
                 value[n] = u(row);
+        }
     }
     return residual;
 }
@@ -122,7 +133,8 @@ StaticProblem::System StaticProblem::assemble_(const Frame& frame, const std::ve
 {
     const auto unknowns = weak_form_->unknowns();
     const std::size_t width = unknowns.size();
-    std::vector<double> value(equation.size()), load(equation.size());
+    std::vector<double> value(equation.size());
+    std::vector<double> load(equation.size());
     for (std::size_t i = 0; i < width; ++i)
     {
         const auto values = frame.span(unknowns[i].value);
@@ -145,9 +157,13 @@ StaticProblem::System StaticProblem::assemble_(const Frame& frame, const std::ve
         f(row) = load[r];
         whole.for_row(r, [&](int c, double entry) {
             if (const int column = equation[c]; column >= 0)
+            {
                 rows[row][column] = entry;
+            }
             else
+            {
                 f(row) -= entry * value[c];
+            }
         });
     }
     return {SparseMatrix(rows), std::move(f)};

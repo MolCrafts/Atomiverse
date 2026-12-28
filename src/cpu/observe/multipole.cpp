@@ -55,10 +55,11 @@ void MultipoleObserver::launch(const LaunchContext& ctx)
     const auto nucleus = [&](int i) {
         return std::array<double, 3>{position_to_bohr_(x[i]), position_to_bohr_(y[i]), position_to_bohr_(z[i])};
     };
-    double zsum = 0.0, origin[3] = {0.0, 0.0, 0.0};
+    double zsum = 0.0;
+    double origin[3] = {0.0, 0.0, 0.0};
     for (int i = 0; i < natm; ++i)
     {
-        const double zi = static_cast<double>(type[i]);
+        const auto zi = static_cast<double>(type[i]);
         zsum += zi;
         const auto r = nucleus(i);
         for (int a = 0; a < 3; ++a)
@@ -72,13 +73,14 @@ void MultipoleObserver::launch(const LaunchContext& ctx)
     using Spin = scf::SlaterDeterminant::Spin;
     const auto n = det.coefficients(Spin::alpha).shape()[0] / (det.generalized() ? 2 : 1);
     const auto* transform = handle_.c2s.get();
-    const bool spherical = transform && transform->size();
+    const bool spherical = (transform != nullptr) && (transform->size() != 0u);
     if (spherical ? transform->shape()[0] != shells.size() || transform->shape()[1] != n : shells.size() != n)
         throw std::invalid_argument("MultipoleObserver: density and Cartesian AO dimensions differ");
 
     // The basis is only available after the evaluator runs. Fixed shell
     // tiles bound scratch independently of the number of AOs and orbitals.
-    double m1[3] = {}, m2[6] = {};
+    double m1[3] = {};
+    double m2[6] = {};
     const int nc = static_cast<int>(shells.size());
     const auto centered = [&](int start) {
         auto block = scf::internal::shell_block(shells[start], start);
@@ -112,13 +114,16 @@ void MultipoleObserver::launch(const LaunchContext& ctx)
                         out[i] += (*transform)(row, j) * coeff(offset + j, k);
                 }
             };
-            double left[width], right[width];
+            double left[width];
+            double right[width];
             project(A, sa, left);
             project(B, sb, right);
             const double weight = (det.restricted() ? 2. : 1.) * occ(k);
             for (int i = 0; i < A.n_cart; ++i)
+            {
                 for (int j = 0; j < B.n_cart; ++j)
                     density_[i * B.n_cart + j] += weight * left[i] * right[j];
+            }
         }
     };
     for (int a = 0, sa = 0; a < nc;)
@@ -151,10 +156,11 @@ void MultipoleObserver::launch(const LaunchContext& ctx)
     }
 
     // Nuclear moments about the same origin.
-    double n1[3] = {}, n2[6] = {};
+    double n1[3] = {};
+    double n2[6] = {};
     for (int i = 0; i < natm; ++i)
     {
-        const double zi = static_cast<double>(type[i]);
+        const auto zi = static_cast<double>(type[i]);
         auto r = nucleus(i);
         for (int a = 0; a < 3; ++a)
             r[a] -= origin[a];
@@ -180,7 +186,8 @@ void MultipoleObserver::launch(const LaunchContext& ctx)
         quad_au_[k] = 0.5 * (3.0 * q_ab - tr);
     }
 
-    MetaF64x3 dipole{}, frame_origin{};
+    MetaF64x3 dipole{};
+    MetaF64x3 frame_origin{};
     MetaF64x6 quadrupole{};
     for (int a = 0; a < 3; ++a)
     {

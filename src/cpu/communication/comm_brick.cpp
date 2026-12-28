@@ -563,8 +563,10 @@ inline void forward_cascade(Frame& frame, md::mpi::DomainDecomposition& dd, Halo
             const int rend = swaps.round_end(rbegin);
             const int round_start = slot_in_out;
             for (int s = rbegin; s < rend; ++s)
+            {
                 forward_swap(frame, dd, swaps, bufs, s, win_first, win_last, frame_cap, my_rank, slot_in_out, plan,
                              contract, profile);
+            }
             win_first = round_start;
             win_last = slot_in_out;
             rbegin = rend;
@@ -614,9 +616,13 @@ void CommBrick::setup(const cpu::LaunchContext& ctx)
     // shorter route, not a silent degradation.
     contract_.clear();
     if (ctx.runtime.md.ghost != nullptr)
+    {
         contract_ = *ctx.runtime.md.ghost;
+    }
     else
+    {
         contract_.declare(base_fields::kEngine);
+    }
 
     bufs_->border_plan = make_wire_plan(ctx.frame, PackKind::Border, contract_);
     bufs_->comm_plan = make_wire_plan(ctx.frame, PackKind::Comm, contract_);
@@ -668,8 +674,10 @@ void map_self_images(const Halo& swaps, int n_local, int n_total, std::vector<in
         if (swap.is_silent())
             continue;
         for (int k = 0; k < swap.nrecv; ++k)
+        {
             owner[static_cast<std::size_t>(swap.firstrecv + k)] =
                 owner[static_cast<std::size_t>(swap.sendlist[static_cast<std::size_t>(k)])];
+        }
     }
 }
 
@@ -716,8 +724,10 @@ void CommBrick::borders(const cpu::LaunchContext& ctx)
     int frame_cap = frame.capacity();
 
     if (forward_plan.fingerprint != verified_border_fingerprint_)
+    {
         throw std::runtime_error("halo/border: the Frame wire schema changed after setup "
                                  "anchored it; schema mutation mid-run is not supported.");
+    }
 
     frame.set_nghost(0);
     dd->ghost_shell_width = ghost_cutoff_;
@@ -854,14 +864,18 @@ void CommBrick::reverse_comm(const cpu::LaunchContext& ctx)
         // Allreduce barrier per reneighbouring (which also serialized the
         // exchange/borders skew across all ranks).
         if (reverse_plan.fingerprint != verified_reverse_fingerprint_)
+        {
             throw std::runtime_error("halo/reverse: the Frame wire schema changed after setup "
                                      "anchored it; schema mutation mid-run is not supported.");
+        }
         if (swaps_.total_recv() != frame.nghost() || frame.nlocal() + frame.nghost() > frame.capacity())
+        {
             throw std::runtime_error("halo reverse ghost layout disagrees with Frame capacity: "
                                      "swap recv rows " +
                                      std::to_string(swaps_.total_recv()) + ", frame nghost " +
                                      std::to_string(frame.nghost()) + ", nlocal " + std::to_string(frame.nlocal()) +
                                      ", capacity " + std::to_string(frame.capacity()));
+        }
         last_checked_halo_generation_ = dd->halo_generation;
     }
 

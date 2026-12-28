@@ -91,7 +91,8 @@ TEST(ChargeMixer, ResetDiscardsHistoryAndRetainsResultStorage)
 {
     ChargeMixer mixer(0.3, 3);
     mixer.reset(2, 0.3);
-    const std::vector<double> in{0.0, 0.0}, out{0.3, 0.4};
+    const std::vector<double> in{0.0, 0.0};
+    const std::vector<double> out{0.3, 0.4};
     const double* storage = mixer.next(in, out).data();
     std::vector<double> x = mixer.next(in, out);
     for (int i = 0; i < 8; ++i)

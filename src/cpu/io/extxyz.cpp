@@ -39,8 +39,10 @@ static Frame read_extxyz(const std::string& path, std::string_view declared)
         const auto keys = molrs::frame_meta_keys(*fref);
         bool present = false;
         for (const auto& key : keys)
+        {
             if (key == "units_style")
                 present = true;
+        }
         if (!present)
         {
             molrs::KeyedMetaValue entry{};

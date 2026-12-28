@@ -17,7 +17,8 @@ void internal::IntegralView::coulomb_exchange_fused(const RealMatrix& P_total, R
 {
     internal::ExactJK engine;
     engine.prepare(*this);
-    RealMatrix J, K;
+    RealMatrix J;
+    RealMatrix K;
     engine.compute(P_total, J, K);
     G = J - 0.5 * K;
 }

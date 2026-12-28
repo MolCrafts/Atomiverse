@@ -19,7 +19,8 @@ MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const 
 {
     if (restricted && !is_hf)
     {
-        EnergySum core, coulomb;
+        EnergySum core;
+        EnergySum coulomb;
         core.add_products(Hcore.data(), P_alpha.data(), P_alpha.size());
         coulomb.add_products(J.data(), P_alpha.data(), P_alpha.size());
         const double one = core.value();
@@ -44,7 +45,8 @@ MeanFieldEnergy mean_field_energy_at_density(bool restricted, bool is_hf, const 
         return {total, one, coulomb};
     }
 
-    double E_total, E_one;
+    double E_total;
+    double E_one;
     if (restricted)
     {
         E_total = 0.5 * static_cast<double>(xt::sum<long double>((Hcore + F_alpha) * P_alpha)()) + v_nuc -

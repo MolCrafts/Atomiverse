@@ -29,7 +29,9 @@ TEST(AM1BCCCharges, ConstructorRejectsOpenShell) { EXPECT_THROW((AM1BCCCharges{A
 TEST(AM1BCCCharges, AssignRejectsMoleculeWithoutCoordinates)
 {
     auto frame = molrs::frame_new();
-    const std::vector<std::uint64_t> zs = {1, 1}, i = {0}, j = {1};
+    const std::vector<std::uint64_t> zs = {1, 1};
+    const std::vector<std::uint64_t> i = {0};
+    const std::vector<std::uint64_t> j = {1};
     molrs::frame_set_column_u64(*frame, "atoms", "atomic_number", {zs.data(), zs.size()});
     molrs::frame_set_column_u64(*frame, "bonds", "atomi", {i.data(), i.size()});
     molrs::frame_set_column_u64(*frame, "bonds", "atomj", {j.data(), j.size()});
@@ -41,7 +43,8 @@ TEST(AM1BCCCharges, AssignLeavesElementOnlyInputUnchangedOnMissingBonds)
     auto frame = molrs::frame_new();
     const rust::String symbols[] = {"H", "H"};
     molrs::frame_set_column_str(*frame, "atoms", "element", {symbols, 2});
-    const double x[] = {0.0, 0.74}, zero[] = {0.0, 0.0};
+    const double x[] = {0.0, 0.74};
+    const double zero[] = {0.0, 0.0};
     molrs::frame_set_column_f64(*frame, "atoms", "x", {x, 2});
     molrs::frame_set_column_f64(*frame, "atoms", "y", {zero, 2});
     molrs::frame_set_column_f64(*frame, "atoms", "z", {zero, 2});

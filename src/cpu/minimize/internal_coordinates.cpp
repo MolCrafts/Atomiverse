@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/minimize/global_reduce.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
+#include <algorithm>
 #include <limits>
 #include <unordered_map>
 #include <utility>
@@ -25,8 +26,9 @@ struct Molecule
     void prepare(const int* mask)
     {
         std::vector<int> fixed;
+        fixed.reserve(atoms.size());
         for (int i : atoms)
-            fixed.push_back(mask && mask[i]);
+            fixed.push_back((mask != nullptr) && (mask[i] != 0));
         matrix.prepare(fixed);
         for (auto* v : {&origin, &x, &g, &dx, &correction})
             v->resize(3 * atoms.size());
@@ -127,8 +129,10 @@ BigInt InternalCoordinates::inner_iterations() const
 {
     BigInt total = 0;
     if (state_)
+    {
         for (const auto& block : state_->blocks)
             total += block.matrix.iterations;
+    }
     return total;
 }
 
@@ -154,11 +158,14 @@ void InternalCoordinates::build(const BuildContext& ctx)
     s.tags.assign(tags.data(), tags.data() + n);
     std::unordered_map<TagInt, int> index;
     for (int i = 0; i < n; ++i)
+    {
         if (!index.emplace(tags[i], i).second)
             throw std::invalid_argument("Supply unique local atom tags");
+    }
     // Partition once by connectivity. Unconnected atoms use the Cartesian
     // complement directly. Only acceptance couples different fragments.
-    std::vector<int> local(n), block(n, -1);
+    std::vector<int> local(n);
+    std::vector<int> block(n, -1);
     std::vector<Primitive> rows;
     auto add = [&](int count, auto numbers, auto partners) {
         for (int i = 0; i < n; ++i)
@@ -235,12 +242,16 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
     auto& energy = f.meta.get(kEnergy);
     if (ctx.at(Phase::convergence_check))
     {
-        double sum, max, ds, dm;
+        double sum;
+        double max;
+        double ds;
+        double dm;
         force_norms_local(rows.fx, rows.fy, rows.fz, n, sum, max, mask);
         // Express the origin in the same image as the accepted position.
         const auto image = std::as_const(f).span(kAtom_image);
         const auto& cell = f.box.cell();
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < 3; ++j)
             {
                 int k = 3 * i + j;
@@ -251,6 +262,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
                     s.position[3 * i + d] -= cell(d, j) * shift;
                 s.images[k] = image[k];
             }
+        }
         displacement_norms_local(rows.x, rows.y, rows.z, s.position.data(), n, ds, dm, mask);
         double dim = 3. * std::max(1, s.mobile.value_or(n));
         if (auto* m = ctx.runtime.loop.metrics)
@@ -280,7 +292,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
             return;
         int failed = 0;
 #pragma omp parallel for schedule(dynamic, 32) reduction(max : peak, failed) if (s.blocks.size() > 128)
-        for (int i = 0; i < int(s.blocks.size()); ++i)
+        for (int i = 0; i < static_cast<int>(s.blocks.size()); ++i)
         {
             auto& b = s.blocks[i];
             if (!b.direction(f.box, s.position, s.gradient))
@@ -308,7 +320,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
     auto restore = [&] {
         rows.restore(s.position.data(), s.gradient.data(), s.reactions, f);
         f.meta.get(kStress) = s.reactions.stress;
-        std::copy(s.images.begin(), s.images.end(), images);
+        std::ranges::copy(s.images, images);
         for (size_t i = 0; i < std::size(saved); ++i)
             f.meta.get(*kEnergyAccumulators[i]) = saved[i];
     };
@@ -330,9 +342,11 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
             s.delta[i] = -step * s.gradient[i];
         int failed = 0;
 #pragma omp parallel for schedule(dynamic, 32) reduction(max : failed) if (s.blocks.size() > 128)
-        for (int i = 0; i < int(s.blocks.size()); ++i)
+        for (int i = 0; i < static_cast<int>(s.blocks.size()); ++i)
+        {
             if (!s.blocks[i].transform(f.box, step, cap_, s.delta))
                 failed = 1;
+        }
         if (failed)
             continue;
         double slope = std::inner_product(s.gradient.begin(), s.gradient.end(), s.delta.begin(), 0.);
@@ -344,7 +358,7 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
         }
         if (!(slope < 0))
             continue;
-        std::copy(s.images.begin(), s.images.end(), images);
+        std::ranges::copy(s.images, images);
         rows.move(s.position.data(), s.delta.data(), 1.);
         if (!opt.reeval_forces)
             return;
@@ -360,8 +374,10 @@ void InternalCoordinates::launch(const LaunchContext& ctx)
             {
                 double end = 0;
                 for (int i = 0; i < n; ++i)
+                {
                     end -=
                         s.delta[3 * i] * rows.fx[i] + s.delta[3 * i + 1] * rows.fy[i] + s.delta[3 * i + 2] * rows.fz[i];
+                }
                 accepted = end <= 0 || accepted;
             }
             if (std::isfinite(energy) && accepted)

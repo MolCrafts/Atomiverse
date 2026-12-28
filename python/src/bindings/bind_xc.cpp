@@ -5,7 +5,7 @@
 namespace nb = nanobind;
 using namespace nb::literals;
 
-void bind_xc(nb::module_& m)
+static void bind_xc(nb::module_& m)
 {
     using ATV::electronic::PbeEndpoint;
     nb::enum_<PbeEndpoint>(m, "PbeEndpoint")

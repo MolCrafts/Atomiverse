@@ -51,8 +51,10 @@ TEST(ContinuumTie, LaunchTiesEachAtomToItsOwnPoint)
     // The rows run against the tags, and every atom starts at its point.
     auto frame = cube_with_atoms();
     for (const auto& unknown : cpu::fem::Elasticity::kUnknowns)
+    {
         for (int n = 0; n < frame.block("nodes").rows(); ++n)
             frame.span(unknown.value)[n] = 0;
+    }
     frame.span(kAtom_x)[0] -= 0.03;
     frame.span(kAtom_y)[1] += 0.05;
     ContinuumTie tie(kSpring);
@@ -103,12 +105,16 @@ TEST(ContinuumTie, LaunchStressIsMinusTheStrainDerivative)
         {
             Vec3 at;
             for (int d = 0; d < 3; ++d)
+            {
                 at[d] =
                     start.span(cpu::fem::kNodePosition[d])[n] + start.span(cpu::fem::Elasticity::kUnknowns[d].value)[n];
+            }
             at = map * at;
             for (int d = 0; d < 3; ++d)
+            {
                 moved.span(cpu::fem::Elasticity::kUnknowns[d].value)[n] =
                     at[d] - start.span(cpu::fem::kNodePosition[d])[n];
+            }
         }
         return energy(tie, context, moved);
     };
@@ -125,10 +131,13 @@ TEST(ContinuumTie, LaunchBalancesForceAndTorque)
     tie.build({context, frame});
     launch(tie, context, frame, Phase::force);
     launch(tie, context, frame, Phase::force); // forces do not pile up
-    Vec3 on_nodes, on_atoms, torque;
+    Vec3 on_nodes;
+    Vec3 on_atoms;
+    Vec3 torque;
     for (int n = 0; n < frame.block("nodes").rows(); ++n)
     {
-        Vec3 at, f;
+        Vec3 at;
+        Vec3 f;
         for (int d = 0; d < 3; ++d)
         {
             at[d] = frame.span(cpu::fem::kNodePosition[d])[n] + frame.span(cpu::fem::Elasticity::kUnknowns[d].value)[n];
@@ -140,7 +149,8 @@ TEST(ContinuumTie, LaunchBalancesForceAndTorque)
     for (int i = 0; i < 2; ++i)
     {
         // The driver zeroes the forces on the atoms between evaluations.
-        Vec3 at, f;
+        Vec3 at;
+        Vec3 f;
         for (int d = 0; d < 3; ++d)
         {
             at[d] = frame.span(kPosition[d])[i];

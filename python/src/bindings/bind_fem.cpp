@@ -23,7 +23,7 @@
 
 namespace fem = ATV::cpu::fem;
 
-void bind_fem(nb::module_& m)
+static void bind_fem(nb::module_& m)
 {
     nb::class_<fem::Element>(m, "_Element")
         .def("order", &fem::Element::order, "Degree up to which every polynomial is reproduced.")

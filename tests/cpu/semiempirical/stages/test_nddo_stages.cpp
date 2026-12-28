@@ -96,7 +96,8 @@ TEST(NddoConverged, VerdictRequiresBothResidualsAtTolerance)
 TEST(NddoConverged, SetTolerancesUpdatesWithoutRebindingResiduals)
 {
     LoopHarness harness;
-    double density_residual = 2.e-8, energy_residual = 2.e-10;
+    double density_residual = 2.e-8;
+    double energy_residual = 2.e-10;
     NddoConverged criterion(density_residual, energy_residual, 1.e-8, 1.e-10);
     EXPECT_EQ(criterion.verdict(harness.state()), ATV::Verdict::Continue);
     criterion.set_tolerances(2.e-8, 2.e-10);

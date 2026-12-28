@@ -1,6 +1,8 @@
-#include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
+#include <algorithm>
+
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_damped_gamma.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 
 namespace ATV::cpu::semiempirical::internal
 {
@@ -31,7 +33,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
         for (int b = 0; b <= a; ++b)
         {
             auto& limit = cut[species[a]][species[b]];
-            if (!limit)
+            if (limit == 0.0)
             {
                 max_bond = std::max(
                     {max_bond, sk_cutoff_3ob(species[a], species[b]), pair_3ob(species[a], species[b]).rep_cutoff});
@@ -52,9 +54,13 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
     {
         const auto required = images * (n - a - 1);
         if (!rows[a].capacity())
+        {
             rows[a].reserve(required);
+        }
         else if (required > rows[a].capacity())
+        {
             throw std::logic_error("DFTB3: rebuild for larger bond image ranges");
+        }
     }
     const auto& cell = box.cell();
     double rep = 0;
@@ -74,9 +80,11 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
             const int zb = species[b];
             const auto& eb = element_3ob(zb);
             const auto& pair = pair_3ob(za, zb);
-            const double sk = sk_cutoff_3ob(za, zb), screen = cut[za][zb];
+            const double sk = sk_cutoff_3ob(za, zb);
+            const double screen = cut[za][zb];
             const double radius = std::max({sk, screen, pair.rep_cutoff});
-            const auto ab = a * species.size() + b, ba = b * species.size() + a;
+            const auto ab = a * species.size() + b;
+            const auto ba = b * species.size() + a;
             auto& forward = kernel.pairs_[ab];
             auto& reverse = kernel.pairs_[ba];
             forward = {points.pair(a, b) + (a == b ? u[a] : 0.), 0, a == b ? .5 * du[a] : 0., 0};
@@ -85,10 +93,13 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
             auto& gb = gradients[ba];
             ga = {};
             gb = {};
-            const double dx = x[b] - x[a], dy = y[b] - y[a], dz = z[b] - z[a];
+            const double dx = x[b] - x[a];
+            const double dy = y[b] - y[a];
+            const double dz = z[b] - z[a];
             // Project the sphere onto reciprocal cell axes, including skew cells.
             const auto frac = box.inv_cell() * Vec3{dx, dy, dz};
-            int lo[3], hi[3];
+            int lo[3];
+            int hi[3];
             for (int d = 0; d < 3; ++d)
             {
                 const double span = radius / box.face_height(d);
@@ -96,14 +107,18 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                 hi[d] = static_cast<int>(std::floor(-frac[d] + span));
             }
             for (int i = lo[0]; i <= hi[0]; ++i)
+            {
                 for (int j = lo[1]; j <= hi[1]; ++j)
+                {
                     for (int k = lo[2]; k <= hi[2]; ++k)
                     {
                         if (a == b && !i && !j && !k)
                             continue;
                         const auto t =
                             cell * Vec3{static_cast<double>(i), static_cast<double>(j), static_cast<double>(k)};
-                        const double vx = dx + t[0], vy = dy + t[1], vz = dz + t[2];
+                        const double vx = dx + t[0];
+                        const double vy = dy + t[1];
+                        const double vz = dz + t[2];
                         const double r2 = vx * vx + vy * vy + vz * vz;
                         if (r2 > radius * radius)
                             continue;
@@ -140,9 +155,11 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                             continue;
                         fill_sk_block_3ob(ea, eb, za, zb, vx, vy, vz, r, ht, st, 0, 4);
                         for (int l = 0; l < ea.n_ao; ++l)
+                        {
                             for (int m = 0; m < eb.n_ao; ++m)
                             {
-                                const int p = offset[a] + l, q = offset[b] + m;
+                                const int p = offset[a] + l;
+                                const int q = offset[b] + m;
                                 h(p, q) += ht(l, 4 + m);
                                 s(p, q) += st(l, 4 + m);
                                 if (a != b)
@@ -151,7 +168,10 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                                     s(q, p) = s(p, q);
                                 }
                             }
+                        }
                     }
+                }
+            }
             reverse.gamma = forward.gamma;
         }
     }
@@ -163,7 +183,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
 void Dftb3Lattice::add_forces(const std::vector<double>& q, AccReal* fx, AccReal* fy, AccReal* fz)
 {
     for (auto& v : field)
-        std::fill(v.begin(), v.end(), 0.);
+        std::ranges::fill(v, 0.);
     points.add_gradient(q.data(), field[0].data(), field[1].data(), field[2].data(), nullptr);
     AccReal* out[] = {fx, fy, fz};
     for (std::size_t a = 0; a < q.size(); ++a)

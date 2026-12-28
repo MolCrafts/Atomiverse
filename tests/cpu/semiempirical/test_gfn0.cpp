@@ -99,8 +99,10 @@ TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges)
     fresh.build({ctx, reference});
     fresh.launch({ctx, reference, 0, 0});
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 3; ++i)
             EXPECT_EQ(stretched.span(key)[i], reference.span(key)[i]);
+    }
 }
 
 TEST(GFN0, BuildResizesResponseForLargerFrame)

@@ -36,8 +36,10 @@ std::vector<OrbitalPair> orbital_pairs(int first, int last, bool antisymmetric)
     const auto count = static_cast<std::size_t>(last - first);
     pairs.reserve(antisymmetric ? count * (count - 1) / 2 : count * count);
     for (int i = first; i < last; ++i)
+    {
         for (int j = first; j < (antisymmetric ? i : last); ++j)
             pairs.push_back({i, j});
+    }
     return pairs;
 }
 
@@ -100,7 +102,8 @@ MP3Evaluation evaluate_mp3(const xt::xtensor<double, 4>& g, const xt::xtensor<do
                            const ScreeningBounds& bounds)
 {
     const int n_mo = static_cast<int>(g.shape(0));
-    const int n_active = n_occ - n_frozen, n_vir = n_mo - n_occ;
+    const int n_active = n_occ - n_frozen;
+    const int n_vir = n_mo - n_occ;
     const auto occupied = orbital_pairs(n_frozen, n_occ, false);
     const auto virtuals = orbital_pairs(n_occ, n_mo, false);
     const auto gram_dim = std::max(occupied.size(), virtuals.size());
@@ -128,8 +131,7 @@ MP3Evaluation evaluate_mp3(const xt::xtensor<double, 4>& g, const xt::xtensor<do
     }
 
     double e3_error = 0.0;
-    const auto screened_gram = [&](const RealMatrix& t, bool transpose, const auto& interaction, double dt, double dv,
-                                   double weight) {
+    const auto screened_gram = [&](const RealMatrix& t, bool transpose, const auto& interaction, double dt, double dv, double weight) {
         double v_squared = 0.0;
         const double energy = gram_energy(t, transpose, scratch, [&](int row, int col) {
             const double v = interaction(row, col);
@@ -216,8 +218,10 @@ MP3Evaluation evaluate_mp3(const xt::xtensor<double, 4>& g, const xt::xtensor<do
         return screened_gram(
             ring, false,
             [&](int row, int col) {
-                const int i = n_frozen + row / n_vir, a = n_occ + row % n_vir;
-                const int k = n_frozen + col / n_vir, c = n_occ + col % n_vir;
+                const int i = n_frozen + row / n_vir;
+                const int a = n_occ + row % n_vir;
+                const int k = n_frozen + col / n_vir;
+                const int c = n_occ + col % n_vir;
                 const double exchange = g(a, c, k, i);
                 return spin_symmetric ? 2.0 * g(a, i, k, c) - exchange : exchange;
             },

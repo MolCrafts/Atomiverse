@@ -58,8 +58,9 @@ class QmmmPolarizable : public Potential
     double& link_scale() { return sub_.link_scale; }
     bool& reset_history_each_launch() { return sub_.reset_history_each_launch(); }
 
-    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    template <typename E>
     QmmmPolarizable& set_evaluator(E&& e)
+        requires(!std::is_lvalue_reference_v<E>)
     {
         sub_.set_evaluator(std::forward<E>(e));
         return *this;

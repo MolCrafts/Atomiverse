@@ -46,8 +46,9 @@ class QmmmMechanical : public Potential
     /// @brief Transfer the vacuum method to this coupling.
     /// @param e QM engine to own.
     /// @return This coupling.
-    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    template <typename E>
     QmmmMechanical& set_evaluator(E&& e)
+        requires(!std::is_lvalue_reference_v<E>)
     {
         sub_.set_evaluator(std::forward<E>(e));
         return *this;

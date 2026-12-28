@@ -136,8 +136,8 @@ TEST(PppmAccuracy, PppmFromAccuracyMatchesCgElectrolyteFinalEstimate)
         r.unit_system = units::from_style("metal");
         const auto got = longrange::pppm_from_accuracy(r);
         EXPECT_EQ(got.alpha, r.alpha);
-        for (int d = 0; d < 3; ++d)
-            EXPECT_EQ(got.mesh[d], 32);
+        for (int d : got.mesh)
+            EXPECT_EQ(d, 32);
         // Include the printed oracle's rounded physical constants.
         EXPECT_NEAR(got.accuracy_absolute, row.estimate, 2e-7 * row.estimate);
     }
@@ -150,13 +150,19 @@ TEST(PppmAccuracy, PppmFromAccuracyIsInvariantToCellRotation)
     const Case& c = kCases[4];
     auto r = request_for(c);
     const auto base = longrange::pppm_from_accuracy(r);
-    const double t = 0.4, cs = std::cos(t), sn = std::sin(t);
+    const double t = 0.4;
+    const double cs = std::cos(t);
+    const double sn = std::sin(t);
     const double rot[9] = {cs, -sn, 0, sn, cs, 0, 0, 0, 1};
     double turned[9] = {};
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             for (int k = 0; k < 3; ++k)
                 turned[3 * i + j] += rot[3 * i + k] * r.cell[3 * k + j];
+        }
+    }
     for (int k = 0; k < 9; ++k)
         r.cell[k] = turned[k];
     const auto rotated = longrange::pppm_from_accuracy(r);
@@ -168,7 +174,10 @@ TEST(PppmAccuracy, PppmFromAccuracyIsInvariantToCellRotation)
 TEST(PppmAccuracy, PppmEstimateIkErrorIsTheAconsSeries)
 {
     // order 3: acons[3] = {1/588, 7/1440, 21/3872}.
-    const double h = 0.8, prd = 10.0, q2 = 3.0, alpha = 0.4;
+    const double h = 0.8;
+    const double prd = 10.0;
+    const double q2 = 3.0;
+    const double alpha = 0.4;
     const long long n = 50;
     const double x = h * alpha;
     const double sum = 1.0 / 588.0 + 7.0 / 1440.0 * x * x + 21.0 / 3872.0 * x * x * x * x;
@@ -191,8 +200,8 @@ TEST(PppmAccuracy, PppmFromAccuracyRaisesSmallMeshToStencilBound)
     r.natoms = 10;
     r.qsqsum = 10.0;
     const auto got = longrange::pppm_from_accuracy(r);
-    for (int d = 0; d < 3; ++d)
-        EXPECT_GE(got.mesh[d], 8);
+    for (int d : got.mesh)
+        EXPECT_GE(d, 8);
 }
 
 TEST(PppmAccuracy, PppmFromAccuracyKeepsMetalMeshForLjUnitCharges)

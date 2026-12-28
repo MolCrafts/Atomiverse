@@ -11,12 +11,16 @@ namespace ATV::internal
 inline void validate_charging_work(const std::vector<int>& types, const std::vector<double>& potentials)
 {
     if (types.size() != potentials.size())
+    {
         throw std::invalid_argument("ChargingWork: electrode_types and potential_V must have equal "
                                     "length");
+    }
     std::set<int> seen;
     for (int type : types)
+    {
         if (!seen.insert(type).second)
             throw std::invalid_argument("ChargingWork: duplicate electrode type " + std::to_string(type));
+    }
 }
 
 // Visit sites in tag order. Prescribed group charges take precedence over
@@ -28,11 +32,13 @@ void electrode_sites(const std::vector<Group>& groups, const Types& types, const
     prescribed.clear();
     std::vector<int> columns(groups.size(), -1);
     for (int g = 0; g < static_cast<int>(groups.size()); ++g)
+    {
         if (groups[g].const_charge)
         {
             columns[g] = static_cast<int>(prescribed.size());
             prescribed.push_back(g);
         }
+    }
 
     std::vector<bool> matched(groups.size());
     for (int row : order)
@@ -52,9 +58,13 @@ void electrode_sites(const std::vector<Group>& groups, const Types& types, const
             continue;
         // First match wins. A repeated registration is an argument error.
         for (std::size_t i = 0; i < g; ++i)
+        {
             if (groups[i].type == groups[g].type)
+            {
                 throw std::invalid_argument("ConstPotBO: duplicate electrode type " + std::to_string(groups[g].type) +
                                             ". Please register each type once.");
+            }
+        }
         throw MissingTypeError("ConstPotBO: no atoms assigned to electrode type " + std::to_string(groups[g].type) +
                                ". Check Frame type_id and register each type once.");
     }

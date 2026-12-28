@@ -161,8 +161,10 @@ std::vector<native::Atom> IntegralView::elemental_atoms() const
 xt::xtensor<double, 4> IntegralView::eri_working() const
 {
     if (shells.empty())
+    {
         throw std::runtime_error("internal::IntegralView::eri_working: empty shell workspace — "
                                  "integrals were not built from a Frame");
+    }
     // Shell descriptors point into the method-owned shell_data (or fill temp).
     ShellList shell_list;
     shell_list.shells = shells;

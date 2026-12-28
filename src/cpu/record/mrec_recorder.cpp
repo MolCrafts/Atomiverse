@@ -34,9 +34,11 @@ MrecRecorder::MrecRecorder(std::string filename, int freq, std::uint64_t flush_e
 void MrecRecorder::set_timestep(double dt_fs)
 {
     if (!(dt_fs > 0.0) || !std::isfinite(dt_fs))
+    {
         throw std::invalid_argument("MrecRecorder: timestep must be finite "
                                     "and > 0 fs, got " +
                                     std::to_string(dt_fs));
+    }
     dt_fs_ = dt_fs;
 }
 
@@ -106,7 +108,7 @@ const cpu::Frame& MrecRecorder::tag_ordered_(const cpu::Frame& src)
     // copy (the run state itself is FrameImmutable to a recorder).
     order_.resize(static_cast<std::size_t>(n));
     std::iota(order_.begin(), order_.end(), 0);
-    std::stable_sort(order_.begin(), order_.end(), [&](int a, int b) { return tags[a] < tags[b]; });
+    std::ranges::stable_sort(order_, [&](int a, int b) { return tags[a] < tags[b]; });
     ordered_ = src.clone_structure(n);
     for (int row = 0; row < n; ++row)
         ordered_.copy_row_from(src, row, order_[static_cast<std::size_t>(row)]);

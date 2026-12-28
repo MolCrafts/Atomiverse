@@ -40,7 +40,8 @@ double theta_lol() { return kThetaLOLDeg * units::kDegreeInRad; }
 cpu::Frame water_parents(int n_extra = 0)
 {
     const double half = 0.5 * theta_hoh();
-    const double s = std::sin(half), c = std::cos(half);
+    const double s = std::sin(half);
+    const double c = std::cos(half);
     const int n = 3 + n_extra;
     cpu::Frame f(n);
     f.span(kAtom_x)[0] = 0;
@@ -132,7 +133,12 @@ TEST(VirtualSites, RedistributeWeighted3PartitionsSiteForceByFeenstraWeights)
 TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry)
 {
     cpu::Frame f = water_parents(2); // L1 tag4, L2 tag5
-    double a1, b1, c1, a2, b2, c2;
+    double a1;
+    double b1;
+    double c1;
+    double a2;
+    double b2;
+    double c2;
     cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
     cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), -1, a2, b2, c2);
     cpu::md::VirtualSites vs;
@@ -140,7 +146,9 @@ TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry)
     vs.add_out_of_plane3(5, 1, 2, 3, a2, b2, c2);
     vs.place(f);
 
-    const double ox = f.span(kAtom_x)[0], oy = f.span(kAtom_y)[0], oz = f.span(kAtom_z)[0];
+    const double ox = f.span(kAtom_x)[0];
+    const double oy = f.span(kAtom_y)[0];
+    const double oz = f.span(kAtom_z)[0];
     auto dist = [&](int i) {
         const double dx = f.span(kAtom_x)[i] - ox;
         const double dy = f.span(kAtom_y)[i] - oy;
@@ -151,9 +159,14 @@ TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry)
     EXPECT_NEAR(dist(4), kROL, 1e-8);
 
     // θ_LOL via cos law
-    double v1x = f.span(kAtom_x)[3] - ox, v1y = f.span(kAtom_y)[3] - oy, v1z = f.span(kAtom_z)[3] - oz;
-    double v2x = f.span(kAtom_x)[4] - ox, v2y = f.span(kAtom_y)[4] - oy, v2z = f.span(kAtom_z)[4] - oz;
-    const double n1 = dist(3), n2 = dist(4);
+    double v1x = f.span(kAtom_x)[3] - ox;
+    double v1y = f.span(kAtom_y)[3] - oy;
+    double v1z = f.span(kAtom_z)[3] - oz;
+    double v2x = f.span(kAtom_x)[4] - ox;
+    double v2y = f.span(kAtom_y)[4] - oy;
+    double v2z = f.span(kAtom_z)[4] - oz;
+    const double n1 = dist(3);
+    const double n2 = dist(4);
     const double cosang = (v1x * v2x + v1y * v2y + v1z * v2z) / (n1 * n2);
     EXPECT_NEAR(std::acos(cosang), theta_lol(), 1e-8);
 }
@@ -161,7 +174,9 @@ TEST(VirtualSites, Tip5pOutOfPlaneCoeffsPlaceLonePairsAtTip5pGeometry)
 TEST(VirtualSites, RedistributeOutOfPlane3ConservesSiteForce)
 {
     cpu::Frame f = water_parents(2); // L1 tag4, L2 tag5
-    double a1, b1, c1;
+    double a1;
+    double b1;
+    double c1;
     cpu::md::VirtualSites::tip5p_out_of_plane_coeffs(kROL, theta_lol(), kROH, theta_hoh(), +1, a1, b1, c1);
     // Force partition identity on L1
     for (int i = 0; i < 5; ++i)

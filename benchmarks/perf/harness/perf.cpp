@@ -30,7 +30,10 @@ Registrar::Registrar(CaseInfo info, CaseFn fn) { registry().push_back(Entry{std:
 
 bool glob_match(std::string_view p, std::string_view t)
 {
-    std::size_t pi = 0, ti = 0, star = std::string_view::npos, mark = 0;
+    std::size_t pi = 0;
+    std::size_t ti = 0;
+    std::size_t star = std::string_view::npos;
+    std::size_t mark = 0;
     while (ti < t.size())
     {
         if (pi < p.size() && (p[pi] == '?' || p[pi] == t[ti]))
@@ -120,16 +123,18 @@ std::string json_number(double v)
     return std::string(buf, r.ptr);
 }
 
-std::string host_json(int threads)
+static std::string host_json(int threads)
 {
     std::string cpu;
     std::ifstream info("/proc/cpuinfo");
     for (std::string line; std::getline(info, line);)
+    {
         if (line.starts_with("model name") && line.find(':') != std::string::npos)
         {
             cpu = line.substr(line.find(':') + 2);
             break;
         }
+    }
     auto env_int = [](const char* key) -> std::string {
         const char* v = std::getenv(key);
         if (!v || !*v)
@@ -147,7 +152,7 @@ std::string host_json(int threads)
     return o.str();
 }
 
-std::string build_json()
+static std::string build_json()
 {
     namespace b = build_info;
     std::ostringstream o;
@@ -184,14 +189,18 @@ std::string Session::param(std::string_view key, std::string_view dflt)
 {
     std::string value(dflt);
     for (const auto& [k, v] : options_.params)
+    {
         if (k == key)
             value = v;
+    }
     for (auto& [k, v] : used_params_)
+    {
         if (k == key)
         {
             v = value;
             return value;
         }
+    }
     used_params_.emplace_back(std::string(key), value);
     return value;
 }
@@ -364,8 +373,10 @@ void Session::artifact(std::string_view name, const std::function<void(std::ostr
 bool Session::checks_pass() const
 {
     for (const auto& c : checks_)
+    {
         if (!c.pass)
             return false;
+    }
     return true;
 }
 
@@ -374,10 +385,10 @@ std::string Session::json(std::string_view status, std::string_view reason) cons
     const auto& info = entry_.info;
     auto opt = [](const auto& v) { return v ? std::to_string(*v) : std::string("null"); };
     std::ostringstream o;
-    o << "{\"schema\":\"atomiverse.perf-result/1\",\"case\":{\"id\":" << json_string(info.id)
+    o << R"({"schema":"atomiverse.perf-result/1","case":{"id":)" << json_string(info.id)
       << ",\"variant\":" << json_string(variant_) << ",\"backend\":" << json_string(to_string(info.backend))
       << ",\"scope\":" << json_string(to_string(info.scope)) << ",\"summary\":" << json_string(info.summary)
-      << ",\"params\":{\"size\":" << opt(size_) << ",\"steps\":" << opt(steps_) << ",\"warmup\":" << options_.warmup
+      << R"(,"params":{"size":)" << opt(size_) << ",\"steps\":" << opt(steps_) << ",\"warmup\":" << options_.warmup
       << ",\"repeats\":" << options_.repeats << ",\"threads\":" << options_.threads << ",\"options\":{";
     for (std::size_t i = 0; i < used_params_.size(); ++i)
         o << (i ? "," : "") << json_string(used_params_[i].first) << ":" << json_string(used_params_[i].second);
@@ -388,10 +399,12 @@ std::string Session::json(std::string_view status, std::string_view reason) cons
       << ",\"timing\":" << json_string(ATV::level_name(options_.profile ? ATV::ProfileLevel::off : options_.timing))
       << ",\"profiled\":" << (options_.profile ? "true" : "false") << ",\"samples\":[";
     for (std::size_t i = 0; i < samples_.size(); ++i)
+    {
         o << (i ? "," : "") << "{\"seconds\":" << json_number(samples_[i].seconds)
           << ",\"units\":" << json_number(samples_[i].units) << ",\"unit\":" << json_string(samples_[i].unit)
           << ",\"start_unix_s\":" << json_number(samples_[i].start_unix_s)
           << ",\"end_unix_s\":" << json_number(samples_[i].end_unix_s) << "}";
+    }
     o << "],\"checks\":[";
     for (std::size_t i = 0; i < checks_.size(); ++i)
     {
@@ -399,17 +412,23 @@ std::string Session::json(std::string_view status, std::string_view reason) cons
         o << (i ? "," : "") << "{\"name\":" << json_string(c.name) << ",\"kind\":" << json_string(c.kind)
           << ",\"value\":" << json_number(c.value);
         if (c.kind == "invariant")
+        {
             o << ",\"bound\":" << json_number(c.bound);
+        }
         else
+        {
             o << ",\"reference\":" << json_number(c.reference) << ",\"atol\":" << json_number(c.atol)
               << ",\"rtol\":" << json_number(c.rtol);
+        }
         o << ",\"unit\":" << json_string(c.unit) << ",\"pass\":" << (c.pass ? "true" : "false") << ","
           << (c.kind == "oracle" ? "\"source\":" : "\"justification\":") << json_string(c.provenance) << "}";
     }
     o << "],\"metrics\":{";
     for (std::size_t i = 0; i < metrics_.size(); ++i)
+    {
         o << (i ? "," : "") << json_string(metrics_[i].name) << ":{\"value\":" << json_number(metrics_[i].value)
           << ",\"unit\":" << json_string(metrics_[i].unit) << "}";
+    }
     o << "},\"device\":"
       << (info.backend == Backend::cuda ? device::fingerprint_json(options_.device, build_info::kCudaArchitectures)
                                         : std::string("null"))

@@ -350,7 +350,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         n_beta = occupied[1];
         ws.nspin = 2;
         result_.magnetization = n_alpha - n_beta;
-        const std::size_t ng = static_cast<std::size_t>(ws.n_g);
+        const auto ng = static_cast<std::size_t>(ws.n_g);
         ws.rho_spin_G.resize(2);
         ws.rho_spin_G_old.resize(2);
         ws.V_xc_spin_G.resize(2);
@@ -408,8 +408,10 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     // Restricted band count stays n_elec/2 from setup.
     const int n_bands_r = spin_polarized ? n_bands : prob.n_bands;
     if (use_smear && (!std::isfinite(degauss) || !(degauss > 0.0)))
+    {
         throw std::invalid_argument("PW::calc_energy: degauss must be > 0 [Ry] "
                                     "when smearing is enabled");
+    }
     int n_bands_eff = n_bands_r;
     if (use_smear)
     {
@@ -423,17 +425,25 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     const AccReal degauss_ha = static_cast<AccReal>(degauss) * static_cast<AccReal>(rounded_units::rydberg_to_hartree);
     ATV::electronic::Smearing smear_kind = ATV::electronic::Smearing::fermi_dirac;
     if (smearing == ATV::electronic::Smearing::fermi_dirac)
+    {
         smear_kind = ATV::electronic::Smearing::fermi_dirac;
+    }
     else if (smearing == ATV::electronic::Smearing::methfessel_paxton)
+    {
         smear_kind = ATV::electronic::Smearing::methfessel_paxton;
+    }
     else if (smearing == ATV::electronic::Smearing::gaussian)
+    {
         smear_kind = ATV::electronic::Smearing::gaussian;
+    }
 
     if (log_rank0)
+    {
         ATV_INFO("[pw] start atoms={} elec={} bands={} ecut_ry={} {} "
                  "k_mesh={} ranks={} spin={} mult={} Na={} Nb={} smear={}",
                  frame.nlocal(), n_elec, n_bands_eff, ecut_ry, "NC provider", k_mesh, layout.nprocs,
                  spin_polarized ? 2 : 1, multiplicity, n_alpha, n_beta, use_smear ? 1 : 0);
+    }
 
     // ── Step-helper preparation (grid-sized scratch) ──
     xc_->configure_spin(*this);
@@ -529,11 +539,11 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
         std::vector<std::vector<AccReal>> evals_sk(static_cast<std::size_t>(2 * n_kpts));
         xt::xarray<std::complex<AccReal>> rho_out[2];
         AccReal e_band = 0;
-        AccReal mu_ha = static_cast<AccReal>(0);
-        AccReal n_occ = static_cast<AccReal>(0);
-        AccReal n_up = static_cast<AccReal>(0);
-        AccReal n_dn = static_cast<AccReal>(0);
-        AccReal entropy_sum = static_cast<AccReal>(0);
+        auto mu_ha = static_cast<AccReal>(0);
+        auto n_occ = static_cast<AccReal>(0);
+        auto n_up = static_cast<AccReal>(0);
+        auto n_dn = static_cast<AccReal>(0);
+        auto entropy_sum = static_cast<AccReal>(0);
         int iter_log = 0;
 
         internal::BandTolerance band_tol{tol};
@@ -556,7 +566,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                     {
                         band_ws.bind(prob.mesh.point(ik));
 
-                        const std::size_t sk = static_cast<std::size_t>(s * n_kpts + ik);
+                        const auto sk = static_cast<std::size_t>(s * n_kpts + ik);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
                         davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
                         evals_sk[sk].assign(band_ws.eigenvalues.begin(), band_ws.eigenvalues.end());
@@ -642,7 +652,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                     for (int ik = layout.rank; ik < n_kpts; ik += layout.nprocs)
                     {
                         band_ws.bind(prob.mesh.point(ik));
-                        const std::size_t sk = static_cast<std::size_t>(s * n_kpts + ik);
+                        const auto sk = static_cast<std::size_t>(s * n_kpts + ik);
                         std::swap(band_ws.wfc, wfc_sk[sk]);
                         band_ws.eigenvalues.resize({evals_sk[sk].size()});
                         for (std::size_t b = 0; b < evals_sk[sk].size(); ++b)
@@ -775,7 +785,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                     band_ws.wfc = wfc_k[static_cast<std::size_t>(ik)];
                     const auto row = bands.energies(ik);
                     band_ws.eigenvalues.resize({row.size()});
-                    std::copy(row.begin(), row.end(), band_ws.eigenvalues.begin());
+                    std::ranges::copy(row, band_ws.eigenvalues.begin());
 
                     const AccReal weight = prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
                     const auto occ = bands.occupation_row(ik);
@@ -840,7 +850,7 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
                     if (n_occ[s] == 0)
                     {
                         rho_out[s].resize(ws.rho_G.shape());
-                        std::fill(rho_out[s].begin(), rho_out[s].end(), std::complex<AccReal>(0, 0));
+                        std::ranges::fill(rho_out[s], std::complex<AccReal>(0, 0));
                         continue;
                     }
                     transform_spin_potential(s);
@@ -986,24 +996,36 @@ PWResult& PW::run_native_(const Frame& frame, const PW* spin_reference)
     }
 
     if (log_rank0 && result_.converged)
+    {
         ATV_INFO("[pw] converged iter={} energy_ry={:.8f} e_fermi_ry={:.6f} "
                  "mag={:.4f}",
                  result_.iterations, result_.energy, result_.e_fermi, result_.magnetization);
+    }
     else if (log_rank0)
+    {
         ATV_WARN("[pw] not converged after {} iters energy_ry={:.8f}", max_iter, result_.energy);
+    }
 
     if (!use_smear && result_.iterations > 0)
         result_.n_elec_occ = n_elec;
     if (!spin_polarized)
+    {
         result_.n_dn = result_.n_elec_occ / 2;
+    }
     else if (!use_smear)
+    {
         result_.n_dn = n_beta;
+    }
     // Geometry-only: the dispersion term joins the converged SCF energy; its
     // forces and virial are added by every derivative of this solve.
     if (const auto* d3 = std::get_if<ATV::pw::D3>(&dispersion))
+    {
         dispersion_term_ = std::make_unique<internal::DispersionTerm>(internal::periodic_d3(frame, *d3));
+    }
     else if (const auto* d2 = std::get_if<ATV::pw::D2>(&dispersion))
+    {
         dispersion_term_ = std::make_unique<internal::DispersionTerm>(internal::periodic_d2(frame, *d2));
+    }
     if (dispersion_term_)
         internal::add_dispersion_energy(dispersion_term_->energy_ha, result_);
     if (ts)
@@ -1043,14 +1065,17 @@ void PW::destroy_on(cpu::Runtime& rt)
 int PW::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, int budget)
 {
     if (units::needs_conversion(frame, "electronic"))
+    {
         return units::evaluate_in(frame, "electronic", [&](Frame& native) {
             Runtime::ScopedFrame binding(*ctx.exec.runtime, native);
             return run_nested_erased(ctx, native, budget);
         });
+    }
     const bool want_forces = ctx.exec.forces_requested;
     // The plane-wave virial costs a second assembly and is unsupported for
     // some occupations, so it is computed only when the hosting plan reads it.
-    const bool want_stress = ctx.exec.stress_requested && ctx.exec.runtime && ctx.exec.runtime->stress_consumed();
+    const bool want_stress =
+        ctx.exec.stress_requested && (ctx.exec.runtime != nullptr) && ctx.exec.runtime->stress_consumed();
     std::vector<std::array<double, 3>> forces;
     std::array<double, 6> stress{};
     {
@@ -1105,13 +1130,17 @@ void PW::evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* force
     // can read the flag. A parent loop cannot, and the force and stress
     // formulas hold only at self-consistency.
     if ((nested_active_ || forces_out || stress_out) && !result_.converged)
+    {
         throw std::runtime_error("PW: the SCF did not converge within max_iter = " + std::to_string(max_iter) +
                                  " iterations, so its energy, forces and stress are not usable. "
                                  "Raise max_iter, lower mix_beta or turn on smearing");
+    }
     electronic_derivatives_(frame, forces_out, stress_out, analytic_state);
     if (dispersion_term_ && (forces_out || stress_out))
+    {
         internal::add_dispersion_derivatives(frame.box.volume(), dispersion_term_->forces_ha_bohr.front().data(),
                                              dispersion_term_->virial_ha.data(), forces_out, stress_out);
+    }
     if (forces_out && std::holds_alternative<ATV::pw::TS>(dispersion))
     {
         // Remove the drift from the combined force.
@@ -1146,7 +1175,7 @@ void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<doub
                                    smearing == electronic::Smearing::gaussian ||
                                    (smearing == electronic::Smearing::methfessel_paxton &&
                                     internal::qualifies_mp_tensor(xc, mp_order, empty_seed));
-    const bool closed_form = stress_out && qualified_model && qualified_filling && setup_;
+    const bool closed_form = (stress_out != nullptr) && qualified_model && qualified_filling && setup_;
     const auto& setup = *setup_;
     const auto& ws = *workspace_;
     if (!closed_form && stress_out)
@@ -1178,7 +1207,8 @@ void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<doub
                                                         ws.density(), bands, xc, ionic, xc_scratch, local_kb);
         if (!std::isfinite(tensor.max_antisymmetric_ha) || tensor.max_antisymmetric_ha > static_cast<AccReal>(1e-9))
             throw std::runtime_error("PW closed-form stress: nonsymmetric virial");
-        constexpr int a[6] = {0, 1, 2, 0, 0, 1}, b[6] = {0, 1, 2, 1, 2, 2};
+        constexpr int a[6] = {0, 1, 2, 0, 0, 1};
+        constexpr int b[6] = {0, 1, 2, 1, 2, 2};
         std::array<double, 6> stress{};
         const double conversion = units::kHartreeInEv / frame.box.volume();
         for (int k = 0; k < 6; ++k)
@@ -1190,8 +1220,10 @@ void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<doub
         }
         std::vector<std::array<double, 3>> forces;
         if (forces_out)
+        {
             forces = internal::pw_forces_from_bands(frame, setup.ions, setup.gv0, setup.mesh.gv_k, {}, bands, &ionic,
                                                     std::move(local_kb));
+        }
         *stress_out = stress;
         if (analytic_state)
             *analytic_state = bands;
@@ -1246,8 +1278,10 @@ std::vector<std::array<double, 3>> pw_forces_fd(const cpu::Frame& frame, const P
         const auto e = units::PhysicalUnits::from_style("electronic");
         const units::Conversion force(e.force(), source.force());
         for (auto& row : result)
+        {
             for (auto& value : row)
                 value = force(value);
+        }
         return result;
     }
     if (h_ang <= 0.0)
@@ -1268,8 +1302,10 @@ std::vector<std::array<double, 3>> pw_forces_fd(const cpu::Frame& frame, const P
     const auto converged_energy = [](PW& solver, const cpu::Frame& at) {
         const auto& result = solver.calc_energy(at);
         if (!result.converged)
+        {
             throw std::runtime_error("pw_forces_fd: a displaced SCF did not converge. Raise "
                                      "max_iter or lower mix_beta");
+        }
         return result.energy;
     };
     // Energy is in Ry; convert dE/dR to eV/Å for the Frame force convention.

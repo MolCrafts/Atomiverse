@@ -100,8 +100,14 @@ void undamped_two_site(double r, double q0, double q1, double a0, double a1, dou
 
 TEST(PimInducedDipole, LaunchMatchesUndampedTwoSiteClosedForm)
 {
-    const double r = 3.0, q0 = 1.0, q1 = -1.0, a0 = 1.0, a1 = 1.5;
-    double e_ref, mu0, mu1;
+    const double r = 3.0;
+    const double q0 = 1.0;
+    const double q1 = -1.0;
+    const double a0 = 1.0;
+    const double a1 = 1.5;
+    double e_ref;
+    double mu0;
+    double mu1;
     undamped_two_site(r, q0, q1, a0, a1, e_ref, mu0, mu1);
 
     auto out = run_pim(r, /*thole_a=*/0.0, /*tt=*/0.0, {0.0, a0, a1});
@@ -117,7 +123,8 @@ TEST(PimInducedDipole, LaunchMatchesAnalyticForceForOnePolarizableSite)
 {
     // Site 0 polarizable, site 1 charge-only: μ0=α E0, E0=1/r² (q=±1),
     // U=-½ k α/r⁴, F0x = 2 k α / r⁵, F1x = −F0x.
-    const double r = 3.0, a0 = 1.0;
+    const double r = 3.0;
+    const double a0 = 1.0;
     auto out = run_pim(r, 0.0, 0.0, {0.0, a0, 0.0});
     const double k = units::UnitSystem::lj().coulomb_constant();
     const double F0 = 2.0 * k * a0 / std::pow(r, 5);
@@ -250,8 +257,10 @@ TEST(PimInducedDipole, LaunchVirialTraceMatchesFiniteDifferenceScaling)
         pim.build({ctx, f});
         pim.launch({ctx, f, 0, 0});
         if (w6)
+        {
             for (int c = 0; c < 6; ++c)
                 w6[c] = f.meta.get(kStress)[c];
+        }
         return f.meta.get(kEnergy);
     };
 

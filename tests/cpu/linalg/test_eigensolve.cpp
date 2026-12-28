@@ -47,8 +47,10 @@ double max_abs_diff(const RealMatrix& a, const RealMatrix& b)
 {
     double dev = 0.0;
     for (std::size_t i = 0; i < 2; ++i)
+    {
         for (std::size_t j = 0; j < 2; ++j)
             dev = std::max(dev, std::abs(a(i, j) - b(i, j)));
+    }
     return dev;
 }
 
@@ -115,17 +117,21 @@ RealMatrix make_spd(const std::array<double, 4>& d)
     RealMatrix q = make_q();
     RealMatrix qd = q;
     for (std::size_t i = 0; i < 4; ++i)
+    {
         for (std::size_t j = 0; j < 4; ++j)
             qd(i, j) = q(i, j) * d[j];
+    }
     RealMatrix qt(xt::transpose(q));
     RealMatrix s(xt::linalg::dot(qd, qt));
     for (std::size_t i = 0; i < 4; ++i)
+    {
         for (std::size_t j = i + 1; j < 4; ++j)
         {
             const double v = 0.5 * (s(i, j) + s(j, i));
             s(i, j) = v;
             s(j, i) = v;
         }
+    }
     return s;
 }
 
@@ -161,11 +167,13 @@ double max_abs_dev_from_identity(const RealMatrix& m)
 {
     double dev = 0.0;
     for (std::size_t i = 0; i < m.shape(0); ++i)
+    {
         for (std::size_t j = 0; j < m.shape(1); ++j)
         {
             const double target = (i == j) ? 1.0 : 0.0;
             dev = std::max(dev, std::abs(m(i, j) - target));
         }
+    }
     return dev;
 }
 
@@ -189,9 +197,12 @@ TEST(GeneralizedEigenSolver, SolveReusesStorageAndSatisfiesGeneralizedEquation)
         const auto& c = solver.eigenvectors();
         const auto& e = solver.eigenvalues();
         for (int i = 0; i < 2; ++i)
+        {
             for (int j = 0; j < 2; ++j)
             {
-                double hc = 0, sc = 0, norm = 0;
+                double hc = 0;
+                double sc = 0;
+                double norm = 0;
                 for (int k = 0; k < 2; ++k)
                 {
                     hc += h(i, k) * c(k, j);
@@ -202,6 +213,7 @@ TEST(GeneralizedEigenSolver, SolveReusesStorageAndSatisfiesGeneralizedEquation)
                 EXPECT_NEAR(hc, sc * e(j), 1e-12);
                 EXPECT_NEAR(norm, i == j ? 1.0 : 0.0, 1e-12);
             }
+        }
     }
 }
 
@@ -269,9 +281,13 @@ TEST(Eigensolve, SymPowerFloorKeepsNearNullDirectionFinite)
     RealMatrix s = mat2(1.0, 0.0, 0.0, 1e-14);
     RealMatrix out = linalg::sym_power(s, -0.5, 1e-10);
     for (std::size_t i = 0; i < 2; ++i)
+    {
         for (std::size_t j = 0; j < 2; ++j)
+        {
             EXPECT_TRUE(std::isfinite(out(i, j)))
                 << "sym_power with floor produced non-finite entry at (" << i << "," << j << ")";
+        }
+    }
     EXPECT_NEAR(out(0, 0), 1.0, 1e-12) << "healthy eigenvalue 1.0 must be unaffected by the floor";
 }
 
@@ -340,8 +356,10 @@ TEST(Eigensolve, EigNonsymmetricLeavesInputUnchanged)
     RealVector wi;
     linalg::eig_nonsymmetric(a, wr, wi);
     for (std::size_t i = 0; i < 2; ++i)
+    {
         for (std::size_t j = 0; j < 2; ++j)
             EXPECT_EQ(a(i, j), before(i, j)) << "A mutated at (" << i << "," << j << ")";
+    }
 }
 
 // ── Eigensolve: natural_orbitals ─────────────────────────────────────
@@ -364,8 +382,10 @@ TEST(Eigensolve, NaturalOrbitalsRecoverClosedShellDensity)
     const RealMatrix top = xt::view(nat, xt::all(), xt::range(1, 3));
     const RealMatrix P_rebuilt = 2.0 * xt::linalg::dot(top, xt::transpose(top));
     for (std::size_t i = 0; i < 3; ++i)
+    {
         for (std::size_t j = 0; j < 3; ++j)
             EXPECT_NEAR(P_rebuilt(i, j), P(i, j), 1e-12) << "P mismatch at (" << i << "," << j << ")";
+    }
 }
 
 // ── CanonicalOrth ────────────────────────────────────────────────────
@@ -471,9 +491,13 @@ TEST(CanonicalOrth, ConstructorCachesLowdinBitwiseEqualToOrthogonalizationMatrix
     ASSERT_EQ(r.lowdin.shape(0), 4u);
     ASSERT_EQ(r.lowdin.shape(1), 4u);
     for (std::size_t i = 0; i < 4; ++i)
+    {
         for (std::size_t j = 0; j < 4; ++j)
+        {
             EXPECT_EQ(r.lowdin(i, j), legacy(i, j))
                 << "lowdin differs from build_orthogonalization_matrix at (" << i << "," << j << ")";
+        }
+    }
 }
 
 // Filtered basis: no meaningful full-rank S^{-1/2} — lowdin stays empty.
@@ -492,6 +516,8 @@ TEST(CanonicalOrth, ConstructorLeavesOverlapUnchanged)
     RealMatrix before = s;
     (void)CanonicalOrth(s, kTau);
     for (std::size_t i = 0; i < 4; ++i)
+    {
         for (std::size_t j = 0; j < 4; ++j)
             EXPECT_EQ(s(i, j), before(i, j)) << "S mutated at (" << i << "," << j << ")";
+    }
 }

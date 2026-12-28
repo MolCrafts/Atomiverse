@@ -173,11 +173,13 @@ TEST(GpwForces, GpwForcesAtDensityIsRepeatableAcrossThreadCounts)
         omp_set_num_threads(original_threads);
         ASSERT_EQ(actual.size(), expected.size());
         for (std::size_t a = 0; a < actual.size(); ++a)
+        {
             for (int k = 0; k < 3; ++k)
             {
                 EXPECT_TRUE(std::isfinite(actual[a][k]));
                 EXPECT_NEAR(actual[a][k], expected[a][k], 1e-12);
             }
+        }
     }
 }
 

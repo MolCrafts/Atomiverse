@@ -61,7 +61,10 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
     {
         const auto first = b * width;
         const auto count = std::min(width, sites_.size() - first);
-        double sx[width], sy[width], sz[width], q[width];
+        double sx[width];
+        double sy[width];
+        double sz[width];
+        double q[width];
         for (std::size_t lane = 0; lane < width; ++lane)
         {
             // Pad with a real position so distance checks remain valid.
@@ -76,10 +79,15 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
         const auto Z = Batch::load_unaligned(sz);
         const auto charge = Batch::load_unaligned(q);
         auto* local = partial_.data() + omp_get_thread_num() * n;
-        Batch sum(0.), rx(0.), ry(0.), rz(0.);
+        Batch sum(0.);
+        Batch rx(0.);
+        Batch ry(0.);
+        Batch rz(0.);
         for (int i = 0; i < n; ++i)
         {
-            const auto dx = Batch(x[i]) - X, dy = Batch(y[i]) - Y, dz = Batch(z[i]) - Z;
+            const auto dx = Batch(x[i]) - X;
+            const auto dy = Batch(y[i]) - Y;
+            const auto dz = Batch(z[i]) - Z;
             const auto r2 = dx * dx + dy * dy + dz * dz;
             if (!xsimd::all((r2 > Batch(0.)) & xsimd::isfinite(r2)))
             {
@@ -92,7 +100,9 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
             if (forces)
             {
                 const auto scale = pair * inv * inv;
-                const auto ax = scale * dx, ay = scale * dy, az = scale * dz;
+                const auto ax = scale * dx;
+                const auto ay = scale * dy;
+                const auto az = scale * dz;
                 local[i].fx += xsimd::reduce_add(ax);
                 local[i].fy += xsimd::reduce_add(ay);
                 local[i].fz += xsimd::reduce_add(az);
@@ -112,8 +122,10 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
         }
     }
     if (invalid || !std::isfinite(energy))
+    {
         throw std::invalid_argument("NuclearSiteEvaluator requires finite charges and positive finite "
                                     "nuclear-site distances");
+    }
     f.meta.get(kEnergy) = energy;
     if (!forces)
         return;
@@ -121,6 +133,7 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
     auto fy = f.span(kAtom_fy);
     auto fz = f.span(kAtom_fz);
     for (int t = 0; t < workers; ++t)
+    {
         for (int i = 0; i < n; ++i)
         {
             const auto& a = partial_[t * n + i];
@@ -128,5 +141,6 @@ void NuclearSiteEvaluator::evaluate(const LaunchContext& ctx)
             fy[i] += a.fy;
             fz[i] += a.fz;
         }
+    }
 }
 } // namespace ATV::cpu

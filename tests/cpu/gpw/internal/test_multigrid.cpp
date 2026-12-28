@@ -101,12 +101,14 @@ std::vector<double> symmetric_rand(int nb, unsigned seed)
 {
     std::vector<double> P = cells_rand(static_cast<std::size_t>(nb) * nb, seed);
     for (int i = 0; i < nb; ++i)
+    {
         for (int j = 0; j < i; ++j)
         {
             const double s = 0.5 * (P[static_cast<std::size_t>(i) * nb + j] + P[static_cast<std::size_t>(j) * nb + i]);
             P[static_cast<std::size_t>(i) * nb + j] = s;
             P[static_cast<std::size_t>(j) * nb + i] = s;
         }
+    }
     return P;
 }
 
@@ -189,7 +191,9 @@ TEST(Multigrid, MultigridDensityCenterGradientRetainsWrappedDensityTails)
 {
     using namespace ATV::cpu::gpw;
     const double cell[3] = {8, 8, 8};
-    const double alpha = 0.6, center = 0.3, k = 2 * M_PI / cell[0];
+    const double alpha = 0.6;
+    const double center = 0.3;
+    const double k = 2 * M_PI / cell[0];
     const double norm = std::pow(M_PI / (2 * alpha), 1.5);
     for (int angular : {0, 1, 2})
     {
@@ -241,7 +245,9 @@ TEST(Multigrid, MultigridDensityCenterGradientClipsIsolatedTail)
     {
         double r[3];
         grid.point(i, r);
-        double x = r[0] - 0.2, y = r[1] - 2, z = r[2] - 2;
+        double x = r[0] - 0.2;
+        double y = r[1] - 2;
+        double z = r[2] - 2;
         potential[i] = r[0];
         expected += potential[i] * 2 * x * std::exp(-x * x - y * y - z * z);
     }
@@ -291,8 +297,10 @@ TEST(Multigrid, MakeMultigridDefaultLadderMatchesCp2kFftDimensions)
     const int dimensions[][3] = {{75, 72, 64}, {45, 40, 40}, {25, 24, 24}};
     ASSERT_EQ(mg.levels.size(), 3u);
     for (int level = 0; level < 3; ++level)
+    {
         for (int d = 0; d < 3; ++d)
             EXPECT_EQ(mg.levels[level].n[d], dimensions[level][d]);
+    }
 }
 
 TEST(Multigrid, MakeMultigridMatchesCp2kCommensurateDimensions)
@@ -303,11 +311,13 @@ TEST(Multigrid, MakeMultigridMatchesCp2kCommensurateDimensions)
     const int dimensions[][3] = {{80, 72, 60}, {40, 36, 30}, {20, 18, 15}};
     ASSERT_EQ(mg.levels.size(), 3u);
     for (int l = 0; l < 3; ++l)
+    {
         for (int d = 0; d < 3; ++d)
         {
             EXPECT_EQ(mg.levels[l].n[d], dimensions[l][d]);
             EXPECT_EQ(mg.levels[l].L[d], cell[d]);
         }
+    }
     const auto single = make_multigrid(cell, 384, 1, 3, {}, true);
     EXPECT_EQ(single.levels.front().n[0], 75);
 }
@@ -606,6 +616,7 @@ TEST(Multigrid, BuildProductsImageCellIndexIsConsistent)
     for (std::size_t c = 1; c < ps.cells.size(); ++c)
         EXPECT_LT(ps.cells[c - 1], ps.cells[c]) << "cells not sorted/unique";
     for (const auto& lev : ps.by_level)
+    {
         for (const auto& prod : lev)
         {
             ASSERT_GE(prod.tcell, 0);
@@ -615,6 +626,7 @@ TEST(Multigrid, BuildProductsImageCellIndexIsConsistent)
             EXPECT_EQ(t[1], prod.t[1]);
             EXPECT_EQ(t[2], prod.t[2]);
         }
+    }
 }
 
 // Γ reduction: a uniform per-cell stack (every D[c] the same P) reproduces the
@@ -696,10 +708,12 @@ TEST(Multigrid, IntegrateProductsCellsIsAdjointOfCollocateProductsCells)
         const std::size_t nn = static_cast<std::size_t>(nb) * nb;
 
         std::vector<std::vector<double>> D;
+        D.reserve(ps.cells.size());
         for (std::size_t c = 0; c < ps.cells.size(); ++c)
             D.push_back(cells_rand(nn, 17u + static_cast<unsigned>(c)));
 
-        double lhs = 0.0, rhs = 0.0;
+        double lhs = 0.0;
+        double rhs = 0.0;
         for (std::size_t l = 0; l < mg.levels.size(); ++l)
         {
             const auto V_r = cells_rand(static_cast<std::size_t>(mg.levels[l].npts()), 23u);
@@ -720,12 +734,16 @@ TEST(Multigrid, IntegrateProductsCellsIsAdjointOfCollocateProductsCells)
                 const auto unfolded = integrate_products_cells(mg.levels[l], ps.by_level[l], full, ps.prims,
                                                                ps.contribs, nb, V_r, ps.cells.size(), 1e-12);
                 for (std::size_t c = 0; c < ps.cells.size(); ++c)
+                {
                     for (std::size_t e = 0; e < nn; ++e)
                         EXPECT_NEAR(Vt[c][e], unfolded[c][e], 1e-10);
+                }
             }
             for (std::size_t c = 0; c < ps.cells.size(); ++c)
+            {
                 for (std::size_t e = 0; e < nn; ++e)
                     rhs += D[c][e] * Vt[c][e];
+            }
         }
         EXPECT_NEAR(lhs, rhs, 1e-8 * (std::abs(lhs) + 1.0))
             << "per-cell integrate is not the transpose of per-cell collocate";
@@ -782,7 +800,8 @@ TEST(Multigrid, CollocateProductsCellsMatchesCollocateDensityK)
         collocate_products_cells(grid, ps.by_level[0], ps.tasks_by_level[0], ps.prims, ps.contribs, k.nb, k.D, 1e-12);
     std::vector<double> rho_kbg(static_cast<std::size_t>(grid.npts()), 0.0);
     ATV::cpu::gpw::internal::collocate_density_k(k.kbg, 0, k.P, 1.0, rho_kbg);
-    double rho_max = 0.0, rho_err = 0.0;
+    double rho_max = 0.0;
+    double rho_err = 0.0;
     for (std::size_t g = 0; g < rho_prod.size(); ++g)
     {
         rho_max = std::max(rho_max, std::abs(rho_kbg[g]));
@@ -805,6 +824,7 @@ TEST(Multigrid, IntegrateProductsCellsPhaseSumMatchesIntegratePotentialK)
     const auto Vk = ATV::cpu::gpw::internal::phase_bloch_potential(nb, Vt, k.phase);
     const CplxMatrix Vk_ref = ATV::cpu::gpw::internal::integrate_potential_k(k.kbg, 0, V_r);
     for (int i = 0; i < nb; ++i)
+    {
         for (int j = 0; j < nb; ++j)
         {
             EXPECT_NEAR(Vk(i, j).real(), Vk_ref(i, j).real(), 1e-7 * (std::abs(Vk_ref(i, j)) + 1.0));
@@ -812,6 +832,7 @@ TEST(Multigrid, IntegrateProductsCellsPhaseSumMatchesIntegratePotentialK)
             EXPECT_NEAR(Vk(i, j).real(), Vk(j, i).real(), 1e-9 * (std::abs(Vk(i, j)) + 1.0));
             EXPECT_NEAR(Vk(i, j).imag(), -Vk(j, i).imag(), 1e-9 * (std::abs(Vk(i, j)) + 1.0));
         }
+    }
 }
 
 // ── Multi-level MAIN product path (arch-mg-main-structural) ──────────────────

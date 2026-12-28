@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 #include "atomiverse/semiempirical/am1_parameters.h"
@@ -26,7 +27,7 @@ using std::sqrt;
 constexpr double kA0 = 0.529177210903;
 constexpr double kOverlapCutoff2 = 225.0;
 constexpr double kH1Cutoff2 = 1.0e4;
-constexpr double kInvSqrt3 = 0.57735026918962576451;
+constexpr double kInvSqrt3 = std::numbers::inv_sqrt3;
 
 constexpr double kFact[] = {
     1.0,
@@ -485,9 +486,13 @@ void diat2(int z_a, Scalar esa, Scalar epa, Scalar r12, int z_b, Scalar esb, Sca
 
     auto zero_s = [&] {
         for (int i = 0; i < 4; ++i)
+        {
             for (int j = 0; j < 4; ++j)
+            {
                 for (int k = 0; k < 4; ++k)
                     s[i][j][k] = 0.0;
+            }
+        }
     };
     zero_s();
 
@@ -676,16 +681,23 @@ LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
             {0.007924233646, 0.05144104825, 0.189840006, 0.4049863191, 0.4012362861, 0.1051855189}};
         const double inv = 1 / pi.bohr_angstrom();
         for (int l = 0; l <= (pi.n_orbitals > 1); ++l)
+        {
             for (int m = 0; m <= (pj.n_orbitals > 1); ++m)
             {
-                const int i = pi.principal_s - 1 + l, j = pj.principal_s - 1 + m;
-                const double zi = l ? pi.zp : pi.zs, zj = m ? pj.zp : pj.zs;
-                Scalar constant = 0, radial = 0;
+                const int i = pi.principal_s - 1 + l;
+                const int j = pj.principal_s - 1 + m;
+                const double zi = l ? pi.zp : pi.zs;
+                const double zj = m ? pj.zp : pj.zs;
+                Scalar constant = 0;
+                Scalar radial = 0;
                 for (int u = 0; u < 6; ++u)
+                {
                     for (int v = 0; v < 6; ++v)
                     {
-                        const double a = alpha[i][u] * zi * zi, b = alpha[j][v] * zj * zj;
-                        const double t = 1 / (a + b), norm = 2 * sqrt(a * b) * t;
+                        const double a = alpha[i][u] * zi * zi;
+                        const double b = alpha[j][v] * zj * zj;
+                        const double t = 1 / (a + b);
+                        const double norm = 2 * sqrt(a * b) * t;
                         const Scalar s =
                             coeff[i][u] * coeff[j][v] * norm * sqrt(norm) * exp((-a * b * t * inv * inv) * r2);
                         if (l && m)
@@ -698,14 +710,21 @@ LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
                             radial += s * (l ? 2 * sqrt(a) * b : -2 * sqrt(b) * a) * t * inv;
                         }
                         else
+                        {
                             constant += s;
+                        }
                     }
+                }
                 if (l && m)
                 {
                     for (int d = 0; d < 3; ++d)
+                    {
                         for (int e = 0; e < 3; ++e)
+                        {
                             out.at(d + 1, e + 1) =
                                 radial * x_j_minus_i[d] * x_j_minus_i[e] + (d == e ? constant : Scalar(0));
+                        }
+                    }
                 }
                 else if (l || m)
                 {
@@ -713,8 +732,11 @@ LocalMatrix<Scalar> overlap_block(const ATV::semiempirical::AM1Parameter& pi,
                         out.at(l * (d + 1), m * (d + 1)) = radial * x_j_minus_i[d];
                 }
                 else
+                {
                     out.at(0, 0) = constant;
+                }
             }
+        }
         return out;
     }
     std::array<Scalar, 76> c{};
@@ -866,6 +888,7 @@ std::array<NDDOLocalMatrix9, 3> internal::one_electron_two_center_derivative(con
     const auto block = overlap_block(pi, pj, delta);
     std::array<NDDOLocalMatrix9, 3> out{};
     for (int i = 0; i < pi.n_orbitals; ++i)
+    {
         for (int j = 0; j < pj.n_orbitals; ++j)
         {
             const double bi = i == 0 ? pi.betas : (i < 4 ? pi.betap : pi.betad);
@@ -873,6 +896,7 @@ std::array<NDDOLocalMatrix9, 3> internal::one_electron_two_center_derivative(con
             for (int d = 0; d < 3; ++d)
                 out[d].at(i, j) = block.values[i * 9 + j].gradient[d] * 0.5 * (bi + bj);
         }
+    }
     return out;
 }
 

@@ -55,7 +55,8 @@ void check_spice_grid(bool moving)
     const std::vector<native::Atom> atoms(pin.centers.begin(), pin.centers.end());
     const std::size_t natm = atoms.size();
     ASSERT_EQ(natm, 3u);
-    std::size_t total_raw = 0, total_discarded = 0;
+    std::size_t total_raw = 0;
+    std::size_t total_discarded = 0;
     {
         const internal::BeckeGrid engine(atoms.data(), natm, GridLevel::Fine);
         const auto raw = engine.raw_points();
@@ -63,8 +64,13 @@ void check_spice_grid(bool moving)
         std::vector<double> dw(moving ? raw.size() * natm * 3 : 0);
         if (moving)
             engine.response(raw.data(), raw.size(), dw.data());
-        std::size_t sequence = 0, retained_sequence = 0, negatives = 0;
-        double max_xyz = 0, max_weight = 0, max_response = 0, max_translation = 0;
+        std::size_t sequence = 0;
+        std::size_t retained_sequence = 0;
+        std::size_t negatives = 0;
+        double max_xyz = 0;
+        double max_weight = 0;
+        double max_response = 0;
+        double max_translation = 0;
         std::vector<std::size_t> fd_indices(natm);
         std::vector<std::vector<double>> fd_derivatives(natm);
         for (std::size_t parent = 0; parent < natm; ++parent)
@@ -99,11 +105,14 @@ void check_spice_grid(bool moving)
                         EXPECT_EQ(std::signbit(p.weight), std::signbit(ref[3]));
                     }
                     else
+                    {
                         ++total_discarded;
-                    negatives += p.weight < 0;
+                    }
+                    negatives += static_cast<std::size_t>(p.weight < 0);
                     if (moving)
                     {
-                        double sum[3]{}, largest = 0;
+                        double sum[3]{};
+                        double largest = 0;
                         const auto* deriv = dw.data() + sequence * natm * 3;
                         for (std::size_t k = 0; k < natm * 3; ++k)
                         {
@@ -123,7 +132,7 @@ void check_spice_grid(bool moving)
                             fd_derivatives[parent].assign(deriv, deriv + natm * 3);
                         }
                     }
-                    retained_sequence += keep;
+                    retained_sequence += static_cast<std::size_t>(keep);
                     ++sequence;
                 }
             }
@@ -156,8 +165,10 @@ void check_spice_grid(bool moving)
                     xyz[k % 3] += shift;
                     const auto locate = [&](const MolecularGrid& g) -> const GridPoint* {
                         for (const auto& q : g.points)
+                        {
                             if (q.parent_atom == static_cast<int>(parent) && point_distance(q, xyz) < 1e-11)
                                 return &q;
+                        }
                         return nullptr;
                     };
                     const auto* pp = locate(plus);
@@ -193,7 +204,8 @@ TEST(BeckeGrid, ResponseTileTailsAndThreadsAreDeterministic)
     // One full tile plus tails on either side of parent boundaries; repeated
     // same-parent points also exercise the final scalar SIMD lane.
     selected.insert(selected.end(), raw.begin(), raw.begin() + 513);
-    std::vector<double> expected(selected.size() * 9), actual(expected.size());
+    std::vector<double> expected(selected.size() * 9);
+    std::vector<double> actual(expected.size());
     engine.response(selected.data(), selected.size(), expected.data());
     omp_set_num_threads(4);
     engine.response(selected.data(), selected.size(), actual.data());
@@ -235,6 +247,7 @@ TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom)
         const MolecularGrid grid(atoms, 3, level, 7, 50);
         std::size_t kept = 0;
         for (const auto& p : raw)
+        {
             if (std::abs(p.weight) > 1e-30)
             {
                 ASSERT_LT(kept, grid.points.size());
@@ -245,6 +258,7 @@ TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom)
                 EXPECT_EQ(p.weight, q.weight);
                 EXPECT_EQ(p.volume, q.volume);
             }
+        }
         EXPECT_EQ(kept, grid.points.size());
         // Moving-parent finite differences exercise the level-specific radius
         // adjustment without adopting the separately owned gradient consumer.
@@ -253,12 +267,15 @@ TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom)
         engine.response(&p, 1, dw);
         constexpr double h = 1e-5;
         for (int a = 0; a < 3; ++a)
+        {
             for (int d = 0; d < 3; ++d)
             {
-                auto plus = std::vector<native::Atom>(atoms, atoms + 3), minus = plus;
+                auto plus = std::vector<native::Atom>(atoms, atoms + 3);
+                auto minus = plus;
                 plus[a].pos[d] += h;
                 minus[a].pos[d] -= h;
-                double xyz[3] = {p.x, p.y, p.z}, scratch[9];
+                double xyz[3] = {p.x, p.y, p.z};
+                double scratch[9];
                 if (a == p.parent_atom)
                     xyz[d] += h;
                 const double wp =
@@ -269,6 +286,7 @@ TEST(BeckeGrid, RawPointsMatchLegacyLevelsAndSingleAtom)
                     becke_weight_derivative(minus.data(), 3, xyz[0], xyz[1], xyz[2], p.parent_atom, level, scratch);
                 EXPECT_NEAR(dw[a * 3 + d], (wp - wm) / (2 * h) * p.volume, 1e-8);
             }
+        }
     }
     double dw[3] = {9, 9, 9};
     EXPECT_EQ(becke_weight_derivative(atoms, 1, 0, 0, 0, 0, GridLevel::Fine, dw), 1);

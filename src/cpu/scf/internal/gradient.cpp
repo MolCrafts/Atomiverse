@@ -65,9 +65,13 @@ static void accumulate_W(xt::xtensor<double, 2>& W, const xt::xtensor<double, 2>
 {
     // W += Σ_i ε_i · c_i · c_i^T   (energy-weighted density matrix)
     for (int i = 0; i < n_occ; ++i)
+    {
         for (int mu = 0; mu < static_cast<int>(C.shape()[0]); ++mu)
+        {
             for (int nu = 0; nu < static_cast<int>(C.shape()[0]); ++nu)
                 W(mu, nu) += eigenvalues(i) * C(mu, i) * C(nu, i);
+        }
+    }
 }
 
 static void accumulate_common_gradient(xt::xtensor<double, 2>& grad, const xt::xtensor<double, 2>& P,
@@ -195,7 +199,7 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
     const int total_points = static_cast<int>(grid.points.size());
     const auto accumulate_block = [&](int start, xt::xtensor<double, 2>& local) {
         const int G = std::min(block_size, total_points - start);
-        const size_t Gs = static_cast<size_t>(G);
+        const auto Gs = static_cast<size_t>(G);
 
         // Compact as in XCGridBasis, but retain every AO passing the
         // gradient's radial screen, including Hessian-only contributions.
@@ -204,16 +208,22 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
         const auto active = [&](int mu, int g) {
             const auto& pt = grid.points[start + g];
             const auto& center = integrals.shells[mu].center;
-            const double x = pt.x - center[0], y = pt.y - center[1], z = pt.z - center[2];
+            const double x = pt.x - center[0];
+            const double y = pt.y - center[1];
+            const double z = pt.z - center[2];
             return min_alpha[mu] * (x * x + y * y + z * z) <= 36.0;
         };
         for (int mu = 0; mu < n; ++mu)
+        {
             for (int g = 0; g < G; ++g)
+            {
                 if (active(mu, g))
                 {
                     ao.push_back(mu);
                     break;
                 }
+            }
+        }
         const int N = static_cast<int>(ao.size());
         const size_t Ns = ao.size();
 
@@ -268,8 +278,10 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
                 return xt::zeros<double>(basis.shape());
             xt::xtensor<double, 2> panel = xt::empty<double>({Ns, Ns});
             for (int i = 0; i < N; ++i)
+            {
                 for (int j = 0; j < N; ++j)
                     panel(i, j) = density(ao[i], ao[j]);
+            }
             return xt::linalg::dot(basis, panel);
         };
         const auto product_a = contract(Pa);
@@ -285,8 +297,11 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
         xt::xtensor<double, 1> rho_b_arr = xt::maximum(xt::sum(T_b * Phi, {1}), 0.0);
 
         // Gradient density for GGA.
-        xt::xtensor<double, 2> grad_rho_a, grad_rho_b; // [G × 3]
-        xt::xtensor<double, 1> sigma_aa_arr, sigma_ab_arr, sigma_bb_arr;
+        xt::xtensor<double, 2> grad_rho_a;
+        xt::xtensor<double, 2> grad_rho_b; // [G × 3]
+        xt::xtensor<double, 1> sigma_aa_arr;
+        xt::xtensor<double, 1> sigma_ab_arr;
+        xt::xtensor<double, 1> sigma_bb_arr;
         if (is_gga)
         {
             grad_rho_a = xt::zeros<double>({Gs, static_cast<size_t>(3)});
@@ -305,7 +320,10 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
         // D_i = (d_i Phi) P, reused by sigma and tau response.  For symmetric
         // P, d tau = sum_i (d_i Phi P) d(d_i Phi): the two product-rule
         // contributions cancel tau's 1/2, independently in each spin channel.
-        xt::xtensor<double, 1> tau_a, tau_b, vtau_a, vtau_b;
+        xt::xtensor<double, 1> tau_a;
+        xt::xtensor<double, 1> tau_b;
+        xt::xtensor<double, 1> vtau_a;
+        xt::xtensor<double, 1> vtau_b;
         if (needs_tau)
         {
             tau_a = xt::zeros<double>({Gs});
@@ -313,19 +331,25 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
             vtau_a = xt::zeros<double>({Gs});
             vtau_b = xt::zeros<double>({Gs});
             for (int g = 0; g < G; ++g)
+            {
                 for (int mu = 0; mu < N; ++mu)
+                {
                     for (int i = 0; i < 3; ++i)
                     {
                         tau_a(g) += 0.5 * product_a((i + 1) * G + g, mu) * dPhi(g, mu, i);
                         tau_b(g) += 0.5 * product_b((i + 1) * G + g, mu) * dPhi(g, mu, i);
                     }
+                }
+            }
         }
 
         // ── 3. Batch XC evaluation ─────────────────────────────────────────
         xt::xtensor<double, 1> energy_density = xt::zeros<double>({Gs});
         xt::xtensor<double, 1> vrho_a_arr = xt::zeros<double>({Gs});
         xt::xtensor<double, 1> vrho_b_arr = xt::zeros<double>({Gs});
-        xt::xtensor<double, 1> vsigma_aa_arr, vsigma_ab_arr, vsigma_bb_arr;
+        xt::xtensor<double, 1> vsigma_aa_arr;
+        xt::xtensor<double, 1> vsigma_ab_arr;
+        xt::xtensor<double, 1> vsigma_bb_arr;
         if (is_gga)
         {
             vsigma_aa_arr = xt::zeros<double>({Gs});
@@ -395,36 +419,45 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
             const auto& point = grid.points[start + g];
             const int parent = point.parent_atom;
             const bool sigma = is_gga && rho_a_arr(g) + rho_b_arr(g) >= 1e-20;
-            double ca[3]{}, cb[3]{};
+            double ca[3]{};
+            double cb[3]{};
             if (sigma)
+            {
                 for (int i = 0; i < 3; ++i)
                 {
                     ca[i] = 2.0 * (2.0 * vsigma_aa_arr(g) * grad_rho_a(g, i) + vsigma_ab_arr(g) * grad_rho_b(g, i));
                     cb[i] = 2.0 * (2.0 * vsigma_bb_arr(g) * grad_rho_b(g, i) + vsigma_ab_arr(g) * grad_rho_a(g, i));
                 }
+            }
             for (int mu = 0; mu < N; ++mu)
             {
                 const int center = integrals.shell_atom[ao[mu]];
                 if (center == parent)
                     continue;
-                const double a = T_a(g, mu), b = T_b(g, mu);
+                const double a = T_a(g, mu);
+                const double b = T_b(g, mu);
                 double first = 2.0 * (vrho_a_arr(g) * a + vrho_b_arr(g) * b);
                 double second[3]{};
                 if (sigma || needs_tau)
+                {
                     for (int i = 0; i < 3; ++i)
                     {
-                        const double da = product_a((i + 1) * G + g, mu), db = product_b((i + 1) * G + g, mu);
+                        const double da = product_a((i + 1) * G + g, mu);
+                        const double db = product_b((i + 1) * G + g, mu);
                         first += ca[i] * da + cb[i] * db;
                         second[i] = ca[i] * a + cb[i] * b;
                         if (needs_tau)
                             second[i] += vtau_a(g) * da + vtau_b(g) * db;
                     }
+                }
                 for (int d = 0; d < 3; ++d)
                 {
                     double value = first * dPhi(g, mu, d);
                     if (needs_hessian)
+                    {
                         for (int i = 0; i < 3; ++i)
                             value += second[i] * Hess(g, mu, 3 * d + i);
+                    }
                     const double contribution = point.weight * value;
                     local(center, d) -= contribution;
                     if (parent >= 0 && parent < natm)
@@ -459,9 +492,13 @@ static void accumulate_xc_gradient(xt::xtensor<double, 2>& grad_out, const inter
                 // response includes the signed volume and parent motion.
                 becke.response(points.data(), count, dw.data());
                 for (int i = 0; i < count; ++i)
+                {
                     for (int A = 0; A < natm; ++A)
+                    {
                         for (int d = 0; d < 3; ++d)
                             local(A, d) += dw[(i * natm + A) * 3 + d] * energy[i];
+                    }
+                }
             }
         }
     };
@@ -535,7 +572,8 @@ GradientResult ScfGradient::compute(const Frame& frame, const internal::Integral
     // and the KS XC grid. `density(Spin)` answers a restricted β query with
     // the α channel, so both are P_total/2 there. Skipped for GHF, whose
     // exchange needs all four spin blocks (it keeps the determinant route).
-    xt::xtensor<double, 2> Pa, Pb;
+    xt::xtensor<double, 2> Pa;
+    xt::xtensor<double, 2> Pb;
     if (!generalized)
     {
         Pa = det.density(SlaterDeterminant::Spin::alpha);
@@ -556,12 +594,16 @@ GradientResult ScfGradient::compute(const Frame& frame, const internal::Integral
         // Spinor W (2n×2n), then charge-block sum Waa + Wbb for Pulay with
         // S⊗1₂: Tr[W_spinor · (dS⊗I)] = Tr[(Waa+Wbb) · dS].
         if (!det.generalized())
+        {
             throw std::invalid_argument("ScfGradient::compute: SpinType::Generalized requires a "
                                         "generalized (spinor) SlaterDeterminant.");
+        }
         const int two_n = static_cast<int>(C_a.shape()[0]);
         if (two_n != 2 * n)
+        {
             throw std::invalid_argument("ScfGradient::compute: GHF spinor C rows (" + std::to_string(two_n) +
                                         ") != 2 * n_basis (" + std::to_string(2 * n) + ").");
+        }
         xt::xtensor<double, 2> W_spinor = xt::zeros<double>({two_n, two_n});
         accumulate_W(W_spinor, C_a, det.orbital_energies(Spin::alpha), det.n_electrons_total(), two_n);
         W = xt::view(W_spinor, xt::range(0, n), xt::range(0, n)) +
@@ -587,9 +629,13 @@ GradientResult ScfGradient::compute(const Frame& frame, const internal::Integral
         const auto projector = [&](int nocc) {
             xt::xtensor<double, 2> O = xt::zeros<double>({n, n});
             for (int i = 0; i < nocc; ++i)
+            {
                 for (int mu = 0; mu < n; ++mu)
+                {
                     for (int nu = 0; nu < n; ++nu)
                         O(mu, nu) += C_a(mu, i) * C_a(nu, i);
+                }
+            }
             return O;
         };
         const xt::xtensor<double, 2> Oa = projector(det.n_electrons(Spin::alpha));
@@ -614,10 +660,12 @@ GradientResult ScfGradient::compute_at_density(const Frame& frame, const interna
     const int n = integrals.n_basis;
     const bool restricted = (spin_ == SpinType::Restricted);
     if (spin_ == SpinType::Generalized || spin_ == SpinType::RestrictedOpen)
+    {
         throw std::invalid_argument("ScfGradient::compute_at_density: only Restricted and "
                                     "Unrestricted spin treatments carry the multiplier weight "
                                     "W = occ·C(CᵀFC)Cᵀ — ROHF/ROKS use projected spin Focks and GHF "
                                     "a spinor weight, neither of which is this formula.");
+    }
 
     // Row-major copies: the assembly below (and the ERI-derivative
     // contraction) index row-major AO matrices, while the SCF matrices are
@@ -625,12 +673,16 @@ GradientResult ScfGradient::compute_at_density(const Frame& frame, const interna
     const auto to_rm = [](const RealMatrix& M) { return xt::xtensor<double, 2>(M); };
     const auto check = [&](const RealMatrix& C, const RealMatrix& F, const char* which) {
         if (static_cast<int>(C.shape()[0]) != n)
+        {
             throw std::invalid_argument(std::string("ScfGradient::compute_at_density: ") + which +
                                         " coefficient rows (" + std::to_string(C.shape()[0]) + ") != n_basis (" +
                                         std::to_string(n) + ").");
+        }
         if (static_cast<int>(F.shape()[0]) != n || static_cast<int>(F.shape()[1]) != n)
+        {
             throw std::invalid_argument(std::string("ScfGradient::compute_at_density: ") + which +
                                         " Fock matrix must be n_basis × n_basis (" + std::to_string(n) + ").");
+        }
     };
 
     // W_σ = occ·C_σ (C_σᵀ F_σ C_σ) C_σᵀ, the Lagrange-multiplier Pulay weight
@@ -643,13 +695,18 @@ GradientResult ScfGradient::compute_at_density(const Frame& frame, const interna
         return xt::xtensor<double, 2>(occ * xt::linalg::dot(C_occ, xt::linalg::dot(eps_mo, xt::transpose(C_occ))));
     };
 
-    xt::xtensor<double, 2> P, Pa, Pb, W;
+    xt::xtensor<double, 2> P;
+    xt::xtensor<double, 2> Pa;
+    xt::xtensor<double, 2> Pb;
+    xt::xtensor<double, 2> W;
     if (restricted)
     {
         if (C_occ_beta.size() != 0 || F_beta.size() != 0)
+        {
             throw std::invalid_argument("ScfGradient::compute_at_density: a restricted method has one "
                                         "channel — pass empty beta matrices (the alpha channel "
                                         "carries occ = 2).");
+        }
         check(C_occ_alpha, F_alpha, "alpha");
         const xt::xtensor<double, 2> Ca = to_rm(C_occ_alpha);
         const xt::xtensor<double, 2> Fa = to_rm(F_alpha);
@@ -698,7 +755,8 @@ xt::xtensor<double, 2> ScfGradient::xc_contribution(const internal::IntegralView
     // Using the spherical density with the first n_sph Cartesian shells
     // drops a d component and contracts unrelated AO indices.
     const int n_cart = integrals.n_ao_cart();
-    xt::xtensor<double, 2> Pa_cart, Pb_cart;
+    xt::xtensor<double, 2> Pa_cart;
+    xt::xtensor<double, 2> Pb_cart;
     if (integrals.spherical())
     {
         const auto& c2s = integrals.c2s;
@@ -741,9 +799,11 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     bool restricted = (spin_ == SpinType::Restricted);
     const bool generalized = (spin_ == SpinType::Generalized);
     if (generalized && !generalized_det)
+    {
         throw std::invalid_argument("ScfGradient: SpinType::Generalized requires the spinor "
                                     "determinant (its exchange contraction needs all four spin "
                                     "blocks) — reachable only through compute().");
+    }
     // ROKS (RestrictedOpen + KS) is supported: same ROHF W construction with
     // KS spin Focks (F_σ = H + J + Vxc_σ ± hybrid K), plus the KS XC grid
     // gradient below. The energy-weighted density comes from the KS spin Fock
@@ -791,9 +851,13 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     const auto t_two_e = LogClock::now();
     xt::xtensor<double, 2> grad_two_e = xt::zeros<double>({(int)natm, (int)3});
     if (generalized)
+    {
         accumulate_two_electron_gradient(grad_two_e, integrals, P, *generalized_det, method_, spin_, xc_type_);
+    }
     else
+    {
         accumulate_two_electron_gradient(grad_two_e, integrals, P, Pa, Pb, method_, spin_, xc_type_);
+    }
     grad += grad_two_e;
     const auto [two_e_max_abs, two_e_max_atom_norm] = gradient_metrics(grad_two_e);
 
@@ -805,6 +869,7 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
         const auto du = ecp.nuclear_derivative(natm, integrals.shell_atom);
         const auto ct = xt::transpose(integrals.c2s);
         for (int A = 0; A < natm; ++A)
+        {
             for (int d = 0; d < 3; ++d)
             {
                 xt::xtensor<double, 2> block = xt::view(du, A, d, xt::all(), xt::all());
@@ -812,6 +877,7 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
                     block = xt::linalg::dot(ct, xt::linalg::dot(block, integrals.c2s));
                 grad(A, d) += xt::sum(P * block)();
             }
+        }
     }
 
     // ── Point-charge embedding (QM/MM) gradient ──────────────────────────
@@ -823,9 +889,11 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     if (!integrals.embed_charges.empty())
     {
         if (!integrals.ecp_centers.empty())
+        {
             throw std::runtime_error("ScfGradient: point-charge embedding + ECP is not supported "
                                      "(analytic embedding path refuses the combination; no silent "
                                      "FD fallback)");
+        }
         const internal::PointChargeEmbedding emb{integrals.embed_charges};
         const int n_cart = integrals.n_ao_cart();
         // Density in Cartesian AO basis for on-the-fly contraction.
@@ -899,11 +967,15 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
                 std::vector<native::Shell> shp = integrals.shells;
                 std::vector<native::Shell> shm = integrals.shells;
                 for (auto& s : shp)
+                {
                     if (on_A(s.center))
                         s.center[d] += h;
+                }
                 for (auto& s : shm)
+                {
                     if (on_A(s.center))
                         s.center[d] -= h;
+                }
                 const internal::ExternalField fp{fld, atoms_p};
                 const internal::ExternalField fm{fld, atoms_m};
                 xt::xtensor<double, 2> Vp = fp.core_matrix(shp);
@@ -944,9 +1016,13 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
         const auto delta_g_at = [&](std::vector<native::Atom> atoms, std::vector<native::Shell> shells) {
             internal::Pcm pcm(std::move(atoms), eps, scale, x, kLeb, model);
             if (sph)
+            {
                 pcm.prepare(shells, c2s);
+            }
             else
+            {
                 pcm.prepare(shells);
+            }
             return pcm.update(P).delta_g_el;
         };
         for (int A = 0; A < natm; ++A)
@@ -964,11 +1040,15 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
                 std::vector<native::Shell> shp = integrals.shells;
                 std::vector<native::Shell> shm = integrals.shells;
                 for (auto& s : shp)
+                {
                     if (on_A(s.center))
                         s.center[d] += h;
+                }
                 for (auto& s : shm)
+                {
                     if (on_A(s.center))
                         s.center[d] -= h;
+                }
                 const double d_dg =
                     (delta_g_at(std::move(atoms_p), std::move(shp)) - delta_g_at(std::move(atoms_m), std::move(shm))) /
                     (2.0 * h);
@@ -1024,8 +1104,10 @@ GradientResult ScfGradient::assemble_(const Frame& frame, const internal::Integr
     add_dispersion_forces(frame, d4_, out);
     double max_force = 0.0;
     for (int A = 0; A < natm; ++A)
+    {
         for (int d = 0; d < 3; ++d)
             max_force = std::max(max_force, std::abs(out.forces(A, d)));
+    }
 
     ATV_INFO("[gradient] done total_ms={:.1f} energy_eV={:.6f} "
              "max_force_component_eVA={:.6f}",

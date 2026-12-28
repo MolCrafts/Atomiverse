@@ -37,8 +37,10 @@ constexpr Entry kEntries[] = {
 const Entry& entry(ThermoKeyword column)
 {
     for (const auto& e : kEntries)
+    {
         if (e.column == column)
             return e;
+    }
     throw std::logic_error("ThermoStyle: unmapped keyword");
 }
 
@@ -76,8 +78,7 @@ ThermoStyle::ThermoStyle(const std::vector<std::string>& keywords)
         throw std::invalid_argument("thermo_style: no keywords");
     for (const auto& keyword : keywords)
     {
-        const auto* found = std::find_if(std::begin(kEntries), std::end(kEntries),
-                                         [&](const Entry& e) { return keyword == e.keyword; });
+        const auto* found = std::ranges::find_if(kEntries, [&](const Entry& e) { return keyword == e.keyword; });
         if (found == std::end(kEntries))
         {
             std::string known;
@@ -85,7 +86,7 @@ ThermoStyle::ThermoStyle(const std::vector<std::string>& keywords)
                 known += std::string(known.empty() ? "" : " ") + e.keyword;
             throw std::invalid_argument("thermo_style: unknown keyword '" + keyword + "' (supported: " + known + ")");
         }
-        if (std::find(columns_.begin(), columns_.end(), found->column) != columns_.end())
+        if (std::ranges::find(columns_, found->column) != columns_.end())
             throw std::invalid_argument("thermo_style: repeated keyword '" + keyword + "'");
         columns_.push_back(found->column);
     }
@@ -93,19 +94,21 @@ ThermoStyle::ThermoStyle(const std::vector<std::string>& keywords)
 
 bool ThermoStyle::needs_energy() const
 {
-    return std::any_of(columns_.begin(), columns_.end(), [](ThermoKeyword c) {
+    return std::ranges::any_of(columns_, [](ThermoKeyword c) {
         return c == ThermoKeyword::Pe || c == ThermoKeyword::Etotal || c == ThermoKeyword::Econserve;
     });
 }
 
-bool ThermoStyle::needs_virial() const { return std::any_of(columns_.begin(), columns_.end(), is_pressure); }
+bool ThermoStyle::needs_virial() const { return std::ranges::any_of(columns_, is_pressure); }
 
 std::string ThermoStyle::header() const
 {
     std::string out;
     for (auto column : columns_)
+    {
         out += column == ThermoKeyword::Step ? fmt::format("{:>10s}", entry(column).header)
                                              : fmt::format(" {:>15s}", entry(column).header);
+    }
     return out;
 }
 

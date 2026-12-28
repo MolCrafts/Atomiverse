@@ -28,8 +28,8 @@ TEST(GaussianExtent, ErfcInvInvertsErfc)
 TEST(GaussianExtent, ConstructorComputesExtentFromHandFormula)
 {
     // Hand values: r_ext = √(2/ζ) · erfc⁻¹(ε).
-    const AccReal zeta = static_cast<AccReal>(0.5);
-    const AccReal eps = static_cast<AccReal>(1e-9);
+    const auto zeta = static_cast<AccReal>(0.5);
+    const auto eps = static_cast<AccReal>(1e-9);
     const AccReal want = std::sqrt(static_cast<AccReal>(2) / zeta) * erfc_inv(eps);
     GaussianExtent g(zeta, eps);
     EXPECT_NEAR(g.r_ext(), want, 1e-12);

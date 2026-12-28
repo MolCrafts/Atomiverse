@@ -151,7 +151,7 @@ using namespace ATV;
 using namespace ATV::cpu::scf;
 
 // One fixed-density XC derivative call; no SCF iteration or external engine.
-void check(bool restricted)
+static void check(bool restricted)
 {
     const auto& pin = wb97m_gradient::pin(restricted);
     const double* xyz = pin.coords_bohr.data();
@@ -168,7 +168,8 @@ void check(bool restricted)
     frame.box = cpu::Box::cubic(20);
     internal::IntegralWorkspace ints(frame, BasisSet::Def2TZVPPD, restricted ? 0 : 1);
     const int n = ints.n_basis;
-    xt::xtensor<double, 2> pa = xt::zeros<double>({n, n}), pb = pa;
+    xt::xtensor<double, 2> pa = xt::zeros<double>({n, n});
+    xt::xtensor<double, 2> pb = pa;
     std::copy_n(density, n * n, pa.data());
     std::copy_n(density + n * n, n * n, pb.data());
     internal::ScfGradient engine(MeanFieldType::KS, restricted ? SpinType::Restricted : SpinType::Unrestricted,
@@ -216,6 +217,8 @@ TEST(ScfGradient, XcContributionPreservesInversionAcrossScreenedBlocks)
     const auto grad = engine.xc_contribution(ints.view(), density, density);
     EXPECT_GT(std::abs(grad(0, 0)), 1e-5);
     for (int a = 0; a < 2; ++a)
+    {
         for (int d = 0; d < 3; ++d)
             EXPECT_NEAR(grad(a, d), -grad(3 - a, d), 1e-10);
+    }
 }

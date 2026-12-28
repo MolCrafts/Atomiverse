@@ -10,8 +10,8 @@ TEST(Dftd3, Dftd3PbeBjGrimmeTriangles)
     params.c6ab[1][1] = {{1, 0, 0}};
     params.r0ab[1][1] = 0; // Undamped unit C9, s6 = s8 = 0.
     const double cell[]{2, 10, 10};
-    const auto triangle = dftd3_pbe_bj({1, 1, 1}, {{0, 0, 0}, {2, 0, 0}, {1, std::sqrt(3.), 0}}, cell, false, params,
-                                       4.1, 0, 0, 0, 1, false, true);
+    const auto triangle = dftd3_pbe_bj({1, 1, 1}, {{0, 0, 0}, {2, 0, 0}, {1, std::numbers::sqrt3, 0}}, cell, false,
+                                       params, 4.1, 0, 0, 0, 1, false, true);
     EXPECT_NEAR(triangle.energy, (1 + 3. / 8) / 512, 1e-16);
     // A chain with only consecutive triples: one collinear triple per site.
     // Self-image forces cancel but scaling the chain gives Wxx = 9 E.

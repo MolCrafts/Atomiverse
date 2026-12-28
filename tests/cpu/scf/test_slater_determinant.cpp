@@ -102,9 +102,13 @@ RealMatrix manual_density(const RealMatrix& c, const RealVector& f)
     const std::size_t n = c.shape(0);
     RealMatrix p = xt::zeros<double>({n, n});
     for (std::size_t i = 0; i < f.size(); ++i)
+    {
         for (std::size_t mu = 0; mu < n; ++mu)
+        {
             for (std::size_t nu = 0; nu < n; ++nu)
                 p(mu, nu) += f(i) * c(mu, i) * c(nu, i);
+        }
+    }
     return p;
 }
 
@@ -114,8 +118,10 @@ void expect_matrix_near(const RealMatrix& a, const RealMatrix& b, double tol)
     ASSERT_EQ(a.shape(0), b.shape(0));
     ASSERT_EQ(a.shape(1), b.shape(1));
     for (std::size_t i = 0; i < a.shape(0); ++i)
+    {
         for (std::size_t j = 0; j < a.shape(1); ++j)
             EXPECT_NEAR(a(i, j), b(i, j), tol) << "matrices differ at (" << i << "," << j << ")";
+    }
 }
 
 /// The reference restricted determinant: Aufbau, 2 electrons per spin.
@@ -430,9 +436,11 @@ const std::vector<density_pin::Record>& density_cpu_rows()
 void density_cpu_near(const RealMatrix& p, const std::vector<double>& ref, double tol = 1e-10)
 {
     ASSERT_EQ(p.size(), ref.size());
-    double error = 0, symmetry = 0;
+    double error = 0;
+    double symmetry = 0;
     bool finite = true;
     for (size_t j = 0; j < p.shape(1); ++j)
+    {
         for (size_t i = 0; i < p.shape(0); ++i)
         {
             const auto k = i + p.shape(0) * j;
@@ -440,6 +448,7 @@ void density_cpu_near(const RealMatrix& p, const std::vector<double>& ref, doubl
             error = std::max(error, std::abs(p(i, j) - ref[k]));
             symmetry = std::max(symmetry, std::abs(p(i, j) - p(j, i)));
         }
+    }
     EXPECT_TRUE(finite);
     EXPECT_LE(error, tol);
     EXPECT_LE(symmetry, 1e-12);
@@ -473,12 +482,15 @@ TEST(SlaterDeterminant, PySCFDensityRestrictedAndUnrestricted)
     const auto expected = manual_density(spinor, RealVector{1, 0});
     expect_matrix_near(g.density(), expected, 1e-12);
     for (auto bra : {Spin::alpha, Spin::beta})
+    {
         for (auto ket : {Spin::alpha, Spin::beta})
         {
-            const size_t r0 = bra == Spin::alpha ? 0 : 2, c0 = ket == Spin::alpha ? 0 : 2;
+            const size_t r0 = bra == Spin::alpha ? 0 : 2;
+            const size_t c0 = ket == Spin::alpha ? 0 : 2;
             expect_matrix_near(g.spin_block(bra, ket),
                                RealMatrix(xt::view(expected, xt::range(r0, r0 + 2), xt::range(c0, c0 + 2))), 1e-12);
         }
+    }
     expect_matrix_near(g.density_total(), RealMatrix{{1, 0}, {0, 0}}, 1e-12);
     EXPECT_NEAR(g.expect(RealMatrix(xt::eye<double>(2))), 1, 1e-12);
 }

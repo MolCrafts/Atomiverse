@@ -35,8 +35,10 @@ Vec matvec(const Vec& x)
 {
     Vec r{};
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             r[i] += kA[i][j] * x[j];
+    }
     return r;
 }
 
@@ -113,7 +115,8 @@ TEST(LineSearch, StrongWolfeSatisfiesBothConditions)
         const double dphi0 = dot(g0, p); // < 0
         ASSERT_LT(dphi0, 0.0);
 
-        const double c1 = 1e-4, c2 = c.c2;
+        const double c1 = 1e-4;
+        const double c2 = c.c2;
         auto r = strong_wolfe(Phi{x0, p}, phi0, dphi0, /*alpha_init=*/1.0, c1, c2, c.max_evals, /*alpha_max=*/10.0);
         ASSERT_TRUE(r.ok);
         ASSERT_GT(r.alpha, 0.0);

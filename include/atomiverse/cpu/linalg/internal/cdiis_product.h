@@ -26,10 +26,12 @@ inline void cdiis_product(char ta, char tb, int m, int n, int k, const double* a
             const int cols = std::min(width, col_end - col);
             const int height = std::max(1, std::min(128, 262144 / std::max(1, k) / cols));
             for (int row = row_begin; row < row_end; row += height)
+            {
                 gemm(ta, tb, std::min(height, row_end - row), cols, k, 1.0,
                      a + (ta == 'N' ? static_cast<std::size_t>(row) : static_cast<std::size_t>(row) * lda), lda,
                      b + (tb == 'N' ? static_cast<std::size_t>(col) * ldb : static_cast<std::size_t>(col)), ldb, 0.0,
                      out + row + static_cast<std::size_t>(col) * ldc, ldc);
+            }
         }
     };
 #ifdef _OPENMP
@@ -43,11 +45,14 @@ inline void cdiis_product(char ta, char tb, int m, int n, int k, const double* a
     {
 #pragma omp parallel
         {
-            const int team = omp_get_num_threads(), id = omp_get_thread_num();
+            const int team = omp_get_num_threads();
+            const int id = omp_get_thread_num();
             const bool rows = m > 2 * n;
-            const int extent = rows ? m : n, rest = extent % team, block = extent / team;
+            const int extent = rows ? m : n;
+            const int rest = extent % team;
+            const int block = extent / team;
             const int begin = block * id + std::min(id, rest);
-            const int end = begin + block + (id < rest);
+            const int end = begin + block + static_cast<int>(id < rest);
             panels(rows ? begin : 0, rows ? end : m, rows ? 0 : begin, rows ? n : end);
         }
         return;

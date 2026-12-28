@@ -32,8 +32,10 @@ void overlap_axis(double* g, int li, int lj, double pa, double ab, double inv2g,
     for (int i = 1; i < nmax; ++i)
         g[i + 1] = i * inv2g * g[i - 1] + pa * g[i];
     for (int j = 1; j <= lj; ++j)
+    {
         for (int i = 0; i <= nmax - j; ++i)
             g[i + stride * j] = g[i + 1 + stride * (j - 1)] + ab * g[i + stride * (j - 1)];
+    }
 }
 } // namespace
 
@@ -44,41 +46,53 @@ void moment_block(const native::ShellBlock& A, const native::ShellBlock& B, doub
         throw std::invalid_argument("moment_block requires complete orbital shells through f");
     const int count = A.n_cart * B.n_cart;
     std::fill(out, out + 10 * count, 0.0);
-    int ac[kMaxNCartOrbital][3], bc[kMaxNCartOrbital][3];
+    int ac[kMaxNCartOrbital][3];
+    int bc[kMaxNCartOrbital][3];
     fill_cart_comps(A.l, ac);
     fill_cart_comps(B.l, bc);
-    double ab[3], r2 = 0;
+    double ab[3];
+    double r2 = 0;
     for (int d = 0; d < 3; ++d)
     {
         ab[d] = A.center[d] - B.center[d];
         r2 += ab[d] * ab[d];
     }
     for (int p = 0; p < A.n_prim; ++p)
+    {
         for (int q = 0; q < B.n_prim; ++q)
         {
-            const double aa = A.alpha[p], bb = B.alpha[q], gamma = aa + bb;
+            const double aa = A.alpha[p];
+            const double bb = B.alpha[q];
+            const double gamma = aa + bb;
             const double fac = A.coeff[p] * B.coeff[q] * std::exp(-aa * bb / gamma * r2) * units::pi *
                                std::sqrt(units::pi) / (gamma * std::sqrt(gamma));
-            double g[3][size], r[3][size], rr[3][size];
+            double g[3][size];
+            double r[3][size];
+            double rr[3][size];
             for (int d = 0; d < 3; ++d)
             {
                 const double pa = -bb / gamma * ab[d];
                 overlap_axis(g[d], A.l, B.l + 2, pa, ab[d], .5 / gamma, d == 2 ? fac : 1.0);
                 // Multiply by the coordinate, with rj - origin = B.center.
                 for (int j = 0; j <= B.l + 1; ++j)
+                {
                     for (int i = 0; i <= A.l; ++i)
                     {
                         const int n = i + stride * j;
                         r[d][n] = g[d][n + stride] + B.center[d] * g[d][n];
                     }
+                }
                 for (int j = 0; j <= B.l; ++j)
+                {
                     for (int i = 0; i <= A.l; ++i)
                     {
                         const int n = i + stride * j;
                         rr[d][n] = r[d][n + stride] + B.center[d] * r[d][n];
                     }
+                }
             }
             for (int i = 0; i < A.n_cart; ++i)
+            {
                 for (int j = 0; j < B.n_cart; ++j)
                 {
                     const int n[3] = {ac[i][0] + stride * bc[j][0], ac[i][1] + stride * bc[j][1],
@@ -97,7 +111,9 @@ void moment_block(const native::ShellBlock& A, const native::ShellBlock& B, doub
                     out[8 * count + ij] += s[0] * x[1] * x[2];
                     out[9 * count + ij] += s[0] * s[1] * rr[2][n[2]];
                 }
+            }
         }
+    }
 }
 
 ScfMoments::ScfMoments(const std::vector<native::Atom>& atoms, const std::vector<native::Shell>& shells,
@@ -111,7 +127,8 @@ ScfMoments::ScfMoments(const std::vector<native::Atom>& atoms, const std::vector
     RealMatrix cart;
     if (c2s.size())
     {
-        const int nc = static_cast<int>(n), ns = static_cast<int>(P.shape()[0]);
+        const int nc = static_cast<int>(n);
+        const int ns = static_cast<int>(P.shape()[0]);
         RealMatrix tmp = RealMatrix::from_shape({P.shape()[0], n});
         cart = RealMatrix::from_shape({n, n});
         // c2s is row-major [nc,ns], i.e. C^T in column-major storage.
@@ -121,7 +138,9 @@ ScfMoments::ScfMoments(const std::vector<native::Atom>& atoms, const std::vector
         cpu::linalg::internal::gemm('T', 'N', nc, nc, ns, 1., c2s.data(), ns, tmp.data(), ns, 0., cart.data(), nc);
     }
     else
+    {
         cart = P;
+    }
     const auto blocks = blocks_from_shells(shells);
     double sum[9] = {};
     const int nb = static_cast<int>(blocks.size());
@@ -136,13 +155,16 @@ ScfMoments::ScfMoments(const std::vector<native::Atom>& atoms, const std::vector
             moment_block(A, B, buf);
             const int count = A.n_cart * B.n_cart;
             for (int i = 0; i < A.n_cart; ++i)
+            {
                 for (int j = 0; j < B.n_cart; ++j)
                 {
-                    const int ai = A.ao_start + i, bj = B.ao_start + j;
+                    const int ai = A.ao_start + i;
+                    const int bj = B.ao_start + j;
                     const double weight = cart(bj, ai) + (a == b ? 0.0 : cart(ai, bj));
                     for (int k = 0; k < 9; ++k)
                         sum[k] += weight * buf[(k + 1) * count + i * B.n_cart + j];
                 }
+            }
         }
     }
     // atoms are the method's effective nuclei: ECP cores removed, ghosts zero.
@@ -151,14 +173,17 @@ ScfMoments::ScfMoments(const std::vector<native::Atom>& atoms, const std::vector
         for (int d = 0; d < 3; ++d)
             dipole[d] += atom.Z * atom.pos[d];
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = a; b < 3; ++b)
                 quadrupole_raw[3 * a + b] += atom.Z * atom.pos[a] * atom.pos[b];
+        }
     }
     for (int d = 0; d < 3; ++d)
         dipole[d] -= sum[d];
     for (int k = 0; k < 6; ++k)
     {
-        const int a = second_axes[k][0], b = second_axes[k][1];
+        const int a = second_axes[k][0];
+        const int b = second_axes[k][1];
         quadrupole_raw[3 * a + b] -= sum[k + 3];
         if (a != b)
             quadrupole_raw[3 * b + a] = quadrupole_raw[3 * a + b];
@@ -174,12 +199,20 @@ void ScfMoments::publish(Frame& frame) const
     for (auto& x : q)
         x *= units::kBohrInAngstrom * units::kBohrInAngstrom;
     if (frame.meta.contains(kScfDipole.key))
+    {
         frame.meta.set(kScfDipole, mu);
+    }
     else
+    {
         frame.meta.insert(kScfDipole, mu);
+    }
     if (frame.meta.contains(kScfQuadrupoleRaw.key))
+    {
         frame.meta.set(kScfQuadrupoleRaw, q);
+    }
     else
+    {
         frame.meta.insert(kScfQuadrupoleRaw, q);
+    }
 }
 } // namespace ATV::cpu::scf::internal

@@ -37,8 +37,10 @@ DirectRPAResult DirectRPA<Method>::run() const
 
     const SlaterDeterminant& det = mf.determinant();
     if (!det.restricted() || det.generalized())
+    {
         throw std::runtime_error("DirectRPA::run: closed-shell RHF reference required "
                                  "(no fallback)");
+    }
 
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix& C = det.coefficients(Spin::alpha);
@@ -48,21 +50,30 @@ DirectRPAResult DirectRPA<Method>::run() const
     if (n_mo != static_cast<int>(eps_raw.size()))
         throw std::runtime_error("DirectRPA::run: MO dimension mismatch");
 
-    std::vector<int> occ, virt;
+    std::vector<int> occ;
+    std::vector<int> virt;
     for (int p = 0; p < n_mo; ++p)
     {
         const double f = occupations(p);
         if (f == 1.0)
+        {
             occ.push_back(p);
+        }
         else if (f == 0.0)
+        {
             virt.push_back(p);
+        }
         else
+        {
             throw std::invalid_argument("DirectRPA::run: fractional occupation — integer "
                                         "occupations only");
+        }
     }
     if (occ.empty() || virt.empty())
+    {
         throw std::invalid_argument("DirectRPA::run: need at least one occupied and one virtual "
                                     "orbital (no fallback)");
+    }
 
     // Transform the smaller block first on both AO pairs. (ai|bj) = (ia|jb),
     // so the same permutation of gaps and K preserves the spectrum.
@@ -72,15 +83,18 @@ DirectRPAResult DirectRPA<Method>::run() const
     xt::xtensor<double, 2> ordered(C.shape());
     std::size_t col = 0;
     for (const auto* block : {&first, &second})
+    {
         for (int p : *block)
         {
             for (std::size_t mu = 0; mu < C.shape()[0]; ++mu)
                 ordered(mu, col) = C(mu, p);
             ++col;
         }
+    }
 
     const auto n = first.size() * second.size();
-    std::vector<double> gap(n), root_gap(n);
+    std::vector<double> gap(n);
+    std::vector<double> root_gap(n);
     for (std::size_t p = 0; p < n; ++p)
     {
         const int a = first[p / second.size()];

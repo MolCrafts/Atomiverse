@@ -87,7 +87,7 @@ TEST_F(BondFeneExpand, LaunchAccumulatesSharedEndpointsAcrossTypesAndImages)
     }
     chain.rebuild_tag_index(0, count);
     for (int i = 0; i < count - 1; ++i)
-        chain.add_bond(i, i + 1, i >= 10);
+        chain.add_bond(i, i + 1, static_cast<int>(i >= 10));
     // Both types have |s|=1. Their opposite forces cancel within
     // each chain segment and add at the junction.
     cpu::BondFeneExpand bond({30, 30}, {1.5, 1.5}, {1, 1}, {1, 1}, {0.25, 2.25});

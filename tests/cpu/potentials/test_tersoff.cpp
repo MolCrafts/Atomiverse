@@ -61,7 +61,8 @@ TEST(Tersoff, LaunchDifferentiatesPeriodicTripletForIndependentRequests)
         return f;
     };
     const double h = 1e-6;
-    const auto plus = evaluate(h, false, false), minus = evaluate(-h, false, false);
+    const auto plus = evaluate(h, false, false);
+    const auto minus = evaluate(-h, false, false);
     const double fx = (minus.meta.get(kEnergy) - plus.meta.get(kEnergy)) / (2 * h);
     ASSERT_GT(std::abs(fx), 1e-4);
     for (bool forces : {true, false})
@@ -111,7 +112,8 @@ TEST(Tersoff, LaunchReducesIsolatedBondsAcrossChunksAtCutoff)
         launch(term, f);
         if (r == 2)
         {
-            const double rep = 30 * std::exp(-2 * r), attr = 5 * std::exp(-r);
+            const double rep = 30 * std::exp(-2 * r);
+            const double attr = 5 * std::exp(-r);
             EXPECT_NEAR(f.meta.get(kEnergy), n / 2 * (rep - attr), 1e-9);
             for (int i = 0; i < n; ++i)
                 EXPECT_NEAR(f.span(kAtom_fx)[i], (i % 2 ? 1 : -1) * (2 * rep - attr), 1e-12);

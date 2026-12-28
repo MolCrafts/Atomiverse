@@ -76,7 +76,8 @@ struct UpfPseudopotential::Data
         slopes.front() = 0;
         for (std::size_t i = 1; i + 1 < r.size(); ++i)
         {
-            const AccReal a = r[i] - r[i - 1], b = r[i + 1] - r[i];
+            const AccReal a = r[i] - r[i - 1];
+            const AccReal b = r[i + 1] - r[i];
             slopes[i] = (b * (v[i] - v[i - 1]) / a + a * (v[i + 1] - v[i]) / b) / (a + b);
         }
         slopes.back() = samples.radial.z_val / (r.back() * r.back());
@@ -121,11 +122,14 @@ void UpfPseudopotential::evaluate_local(std::span<const AccReal> radius, std::sp
         }
         else
         {
-            const auto right = std::upper_bound(p.r.begin(), p.r.end(), r);
+            const auto right = std::ranges::upper_bound(p.r, r);
             const auto j = std::min<std::size_t>(right - p.r.begin() - 1, p.r.size() - 2);
-            const AccReal h = p.r[j + 1] - p.r[j], t = (r - p.r[j]) / h;
-            const AccReal v0 = p.v_loc[j], v1 = p.v_loc[j + 1];
-            const AccReal d0 = data_->slopes[j], d1 = data_->slopes[j + 1];
+            const AccReal h = p.r[j + 1] - p.r[j];
+            const AccReal t = (r - p.r[j]) / h;
+            const AccReal v0 = p.v_loc[j];
+            const AccReal v1 = p.v_loc[j + 1];
+            const AccReal d0 = data_->slopes[j];
+            const AccReal d1 = data_->slopes[j + 1];
             value[i] = ((2 * t - 3) * t * t + 1) * v0 + ((t - 2) * t + 1) * t * h * d0 + (-2 * t + 3) * t * t * v1 +
                        (t - 1) * t * t * h * d1;
             derivative[i] = 6 * t * (t - 1) * (v0 - v1) / h + (3 * t * t - 4 * t + 1) * d0 + (3 * t * t - 2 * t) * d1;

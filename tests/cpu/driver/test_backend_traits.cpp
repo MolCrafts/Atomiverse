@@ -103,9 +103,13 @@ class ForcesFlagProbe final : public cpu::Component
     {
         ++launches;
         if (ctx.forces_requested)
+        {
             ++true_launches;
+        }
         else
+        {
             ++false_launches;
+        }
     }
     int launches = 0;       ///< Total launches seen.
     int true_launches = 0;  ///< Launches that requested forces.
@@ -235,8 +239,10 @@ TEST(BackendTraits, NestedSlotForwardsLiveNodeCapabilities)
     parent.build();
     const cpu::Component* nested = nullptr;
     for (const auto* c : parent.plan().components())
+    {
         if (c->requires_full_frame())
             nested = c;
+    }
     ASSERT_NE(nested, nullptr);
     EXPECT_FALSE(nested->provides_force());
     method.gradient = true;
@@ -284,8 +290,10 @@ TEST(BackendTraits, NestedSlotLaunchCountsIterationsOnItsSite)
     const Profile& profile = outer.profile();
     std::uint64_t iterations = 0;
     for (std::size_t i = 0; i < profile.size(); ++i)
+    {
         if (profile.key(static_cast<SiteId>(i)).component == "nested_driver")
             iterations += profile.metrics(static_cast<SiteId>(i))[static_cast<std::size_t>(Metric::iterations)];
+    }
     EXPECT_EQ(iterations, 8u);     // two profiled steps, four iterations each
     EXPECT_EQ(probe.launches, 16); // plus the untimed setup and replay
 }
@@ -403,7 +411,8 @@ TEST(BackendTraits, NestedSlotLaunchRestoresCallerStateWhenNestedMdThrows)
     {
         void validate_components() const override {}
     } child;
-    LaunchCounter force("force"), integrate("integrate");
+    LaunchCounter force("force");
+    LaunchCounter integrate("integrate");
     child.on(md::Phase::force).add_ref(force);
     child.on(md::Phase::initial_integrate).add_ref(integrate);
     auto node = backend_traits<cpu::device_tag>::nested_slot(std::unique_ptr<NestedMd>{}, &child, 1, true, true);

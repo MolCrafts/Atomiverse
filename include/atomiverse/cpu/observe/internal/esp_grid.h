@@ -4,12 +4,13 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <span>
 #include <vector>
 
 namespace ATV::cpu::internal
 {
-constexpr double kPi = 3.14159265358979323846;
+constexpr double kPi = std::numbers::pi;
 
 // A single rounding difference can change membership at the Bondi radius.
 // Use the same fused operations for grid selection on both backends.
@@ -18,7 +19,9 @@ __host__ __device__
 #endif
     inline double exclusion_distance(const double* probe, const double* site)
 {
-    const double x = probe[0] - site[0], y = probe[1] - site[1], z = probe[2] - site[2];
+    const double x = probe[0] - site[0];
+    const double y = probe[1] - site[1];
+    const double z = probe[2] - site[2];
     return std::sqrt(std::fma(z, z, std::fma(y, y, x * x)));
 }
 
@@ -79,8 +82,10 @@ struct EspSites
             auto& position = pos_ang[static_cast<std::size_t>(i)];
             position = {length(x[i]), length(y[i]), length(zc[i])};
             for (double coordinate : position)
+            {
                 if (!std::isfinite(coordinate))
                     throw std::invalid_argument("esp_charges: coordinates must be finite");
+            }
             z[static_cast<std::size_t>(i)] = static_cast<int>(type[i]);
         }
     }
@@ -91,8 +96,10 @@ inline void grid_to_frame_units(std::span<std::array<double, 3>> points, const F
     const units::Conversion length(units::PhysicalUnits::from_style("electronic").length(),
                                    esp_data_units(frame).length());
     for (auto& point : points)
+    {
         for (auto& value : point)
             value = length(value);
+    }
 }
 
 inline int mk_count(double density, double r)
@@ -125,7 +132,9 @@ inline void check_chelpg(int atoms, double spacing_ang, double band_ang)
     if (!atoms)
         throw std::invalid_argument("CHELPG grid requires at least one atom");
     if (!std::isfinite(spacing_ang) || spacing_ang <= 0.0 || !std::isfinite(band_ang) || band_ang < 0.0)
+    {
         throw std::invalid_argument("CHELPG grid requires finite positive spacing and finite "
                                     "nonnegative padding");
+    }
 }
 } // namespace ATV::cpu::internal

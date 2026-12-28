@@ -70,7 +70,8 @@ Reciprocal tabulated(const EwaldSum& sum, const std::vector<double>& x, const st
 Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x, const std::vector<double>& y,
                   const std::vector<double>& z, const std::vector<double>& q, double volume)
 {
-    const std::size_t nk = sum.size(), n = q.size();
+    const std::size_t nk = sum.size();
+    const std::size_t n = q.size();
     const double K = 4.0 * units::pi / volume; // qqrd2e = 1
     Reciprocal r;
     r.sr.assign(nk, 0.0);
@@ -79,13 +80,16 @@ Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x, const std::
     r.fy.assign(n, 0.0);
     r.fz.assign(n, 0.0);
     for (std::size_t k = 0; k < nk; ++k)
+    {
         for (std::size_t i = 0; i < n; ++i)
         {
             const double phase = sum.kx()[k] * x[i] + sum.ky()[k] * y[i] + sum.kz()[k] * z[i];
             r.sr[k] += q[i] * std::cos(phase);
             r.si[k] += q[i] * std::sin(phase);
         }
+    }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t k = 0; k < nk; ++k)
         {
             const double phase = sum.kx()[k] * x[i] + sum.ky()[k] * y[i] + sum.kz()[k] * z[i];
@@ -94,6 +98,7 @@ Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x, const std::
             r.fy[i] += fac * sum.ky()[k];
             r.fz[i] += fac * sum.kz()[k];
         }
+    }
     for (std::size_t k = 0; k < nk; ++k)
         r.energy += K * sum.kw()[k] * (r.sr[k] * r.sr[k] + r.si[k] * r.si[k]);
     return r;
@@ -102,7 +107,8 @@ Reciprocal direct(const EwaldSum& sum, const std::vector<double>& x, const std::
 /// max |a − b| / max |b| over a column.
 double rel_max(const std::vector<double>& a, const std::vector<double>& b)
 {
-    double err = 0, scale = 0;
+    double err = 0;
+    double scale = 0;
     for (std::size_t i = 0; i < b.size(); ++i)
     {
         err = std::max(err, std::fabs(a[i] - b[i]));
@@ -169,7 +175,8 @@ Curvature tabulated_curvature(const GeneralCell& c, int threads)
 #endif
     const int n = GeneralCell::kAtoms;
     const std::size_t nk = c.sum.size();
-    std::vector<double> sr(nk), si(nk);
+    std::vector<double> sr(nk);
+    std::vector<double> si(nk);
     Curvature r;
     r.tr.resize(nk);
     r.ti.resize(nk);
@@ -193,9 +200,11 @@ Curvature tabulated_curvature(const GeneralCell& c, int threads)
 Curvature direct_curvature(const GeneralCell& c)
 {
     const EwaldSum& sum = c.sum;
-    const std::size_t nk = sum.size(), n = GeneralCell::kAtoms;
+    const std::size_t nk = sum.size();
+    const std::size_t n = GeneralCell::kAtoms;
     const double K = 4.0 * units::pi / c.volume;
-    std::vector<double> sr(nk, 0.0), si(nk, 0.0);
+    std::vector<double> sr(nk, 0.0);
+    std::vector<double> si(nk, 0.0);
     Curvature r;
     r.tr.assign(nk, 0.0);
     r.ti.assign(nk, 0.0);
@@ -215,12 +224,14 @@ Curvature direct_curvature(const GeneralCell& c)
         }
     }
     for (std::size_t i = 0; i < n; ++i)
+    {
         for (std::size_t k = 0; k < nk; ++k)
         {
             const double kv[3] = {sum.kx()[k], sum.ky()[k], sum.kz()[k]};
             const double phase = kv[0] * c.x[i] + kv[1] * c.y[i] + kv[2] * c.z[i];
             const double ku = kv[0] * c.ux[i] + kv[1] * c.uy[i] + kv[2] * c.uz[i];
-            const double co = std::cos(phase), s = std::sin(phase);
+            const double co = std::cos(phase);
+            const double s = std::sin(phase);
             const double a = 2.0 * K * sum.kw()[k] * c.q[i];
             const double k2 = kv[0] * kv[0] + kv[1] * kv[1] + kv[2] * kv[2];
             const double cs = co * sr[k] + s * si[k];
@@ -234,6 +245,7 @@ Curvature direct_curvature(const GeneralCell& c)
             r.gz[i] += gs * kv[2];
             r.lap[i] += a * k2 * (c.q[i] - cs);
         }
+    }
     return r;
 }
 
@@ -242,8 +254,10 @@ Mat3 inv_cubic(double L)
 {
     Mat3 ic;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             ic(i, j) = (i == j) ? 1.0 / L : 0.0;
+    }
     return ic;
 }
 
@@ -303,7 +317,8 @@ TEST(EwaldSum, ReciprocalEnergyVirialMatchesPinnedTwoIonEnergy)
     const double y[2] = {3.0, 6.0};
     const double z[2] = {4.0, 5.0};
     const double q[2] = {1.0, -1.0};
-    std::vector<double> sr(sum.size()), si(sum.size());
+    std::vector<double> sr(sum.size());
+    std::vector<double> si(sum.size());
     ATV::longrange::EwaldPhases ph;
     sum.phases(x, y, z, 2, ph);
     sum.structure_factor(ph, q, 2, sr.data(), si.data());
@@ -354,11 +369,14 @@ TEST(EwaldSum, AddForcesObeysNewtonThirdLawOnNeutralPair)
     const double y[2] = {3.0, 6.0};
     const double z[2] = {4.0, 5.0};
     const double q[2] = {1.0, -1.0};
-    std::vector<double> sr(sum.size()), si(sum.size());
+    std::vector<double> sr(sum.size());
+    std::vector<double> si(sum.size());
     ATV::longrange::EwaldPhases ph;
     sum.phases(x, y, z, 2, ph);
     sum.structure_factor(ph, q, 2, sr.data(), si.data());
-    double fx[2] = {0, 0}, fy[2] = {0, 0}, fz[2] = {0, 0};
+    double fx[2] = {0, 0};
+    double fy[2] = {0, 0};
+    double fz[2] = {0, 0};
     sum.add_forces(ph, q, 2, L * L * L, sr.data(), si.data(), fx, fy, fz);
     // Newton's third law on a neutral pair in a cubic cell (reciprocal only).
     EXPECT_NEAR(fx[0] + fx[1], 0.0, 1e-10);
@@ -372,14 +390,17 @@ TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell)
     Mat3 h = Mat3::diagonal(4.0, 3.0, 5.0);
     h(0, 1) = 7.0;
     h(1, 2) = 1.2;
-    const double alpha = 0.4, accuracy = 1e-5;
+    const double alpha = 0.4;
+    const double accuracy = 1e-5;
     EwaldSum sum(alpha, accuracy);
     sum.rebuild(h.inverse());
     const Mat3 b = h.inverse().transpose() * static_cast<AccReal>(2 * units::pi);
     const double cutoff2 = 4 * alpha * alpha * -std::log(accuracy);
     std::size_t count = 0;
     for (int i = -12; i <= 12; ++i)
+    {
         for (int j = -12; j <= 12; ++j)
+        {
             for (int k = -12; k <= 12; ++k)
             {
                 if (k < 0 || (k == 0 && j < 0) || (k == 0 && j == 0 && i <= 0))
@@ -390,11 +411,15 @@ TEST(EwaldSum, RebuildEnumeratesDualBasisSphereInSkewCell)
                 ++count;
                 bool found = false;
                 for (std::size_t n = 0; n < sum.size(); ++n)
+                {
                     if (std::abs(sum.kx()[n] - g[0]) < 1e-12 && std::abs(sum.ky()[n] - g[1]) < 1e-12 &&
                         std::abs(sum.kz()[n] - g[2]) < 1e-12)
                         found = true;
+                }
                 EXPECT_TRUE(found) << i << "," << j << "," << k;
             }
+        }
+    }
     EXPECT_EQ(sum.size(), count);
 }
 

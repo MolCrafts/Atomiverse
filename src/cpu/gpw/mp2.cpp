@@ -26,9 +26,11 @@ namespace
 int cap_virt_(int n_mo, int n_occ, int mp2_n_virt, const std::vector<double>& eps, const char* channel)
 {
     if (n_mo <= n_occ)
+    {
         throw std::invalid_argument(std::string("GpwDft::mp2: no virtual orbitals in the ") + channel +
                                     " channel (n_mo = " + std::to_string(n_mo) + ", n_occ = " + std::to_string(n_occ) +
                                     ")");
+    }
     int n_virt = n_mo - n_occ;
     if (mp2_n_virt > 0)
         n_virt = std::min(n_virt, mp2_n_virt);
@@ -37,8 +39,10 @@ int cap_virt_(int n_mo, int n_occ, int mp2_n_virt, const std::vector<double>& ep
     constexpr double kMinGapHa = 1e-6;
     const double gap = eps[static_cast<std::size_t>(n_occ)] - eps[static_cast<std::size_t>(n_occ - 1)];
     if (gap < kMinGapHa)
+    {
         throw std::invalid_argument(std::string("GpwDft::mp2: vanishing ") + channel + " HOMO-LUMO gap (" +
                                     std::to_string(gap) + " Ha < 1e-6) — canonical MP2 denominators are singular");
+    }
     return n_virt;
 }
 
@@ -56,23 +60,31 @@ const Mp2Result& GpwDft::mp2()
 {
     const std::vector<GpwAtom>& atoms = internal::GpwDftAccess::geometry(*this).atoms;
     if (!built_)
+    {
         throw std::logic_error("GpwDft::mp2 called before build() — validate the configuration "
                                "first (no silent auto-build)");
+    }
     if (use_ot)
+    {
         throw std::invalid_argument("GpwDft::mp2: OT stores occupied orbitals only — canonical "
                                     "virtuals/eigenvalues require the diagonalization path "
                                     "(use_ot = false)");
+    }
     if (!result_.converged)
+    {
         throw std::logic_error("GpwDft::mp2 needs a converged calc_energy() "
                                "first (no correlation on "
                                "an unconverged reference)");
+    }
 
     const bool multi_k =
         result_.n_kpts >= 1 && !result_.C_k.empty() && static_cast<int>(result_.C_k.size()) == result_.n_kpts;
 
     if (result_.n_kpts > 0 && !multi_k)
+    {
         throw std::invalid_argument("GpwDft::mp2: multi-k SCF result is missing Bloch C_k (re-run "
                                     "with a current multi-k path that stores orbitals)");
+    }
 
     // ── Unrestricted (UKS) — multi-k then Γ ───────────────────────────
     if (is_uks())
@@ -81,27 +93,35 @@ const Mp2Result& GpwDft::mp2()
         if (multi_k || result_.n_kpts > 0)
         {
             if (!multi_k)
+            {
                 throw std::invalid_argument("GpwDft::mp2: multi-k UKS SCF result is missing Bloch "
                                             "C_k (re-run with a current multi-k path that stores "
                                             "full α/β orbitals)");
+            }
             if (nonperiodic)
                 throw std::invalid_argument("GpwDft::mp2: multi-k UMP2 requires a periodic cell");
             if (!mp2_ri)
+            {
                 throw std::invalid_argument("GpwDft::mp2: multi-k UMP2 requires mp2_ri = true "
                                             "(Poisson multi-k foothold is not offered)");
+            }
             if (static_cast<int>(result_.C_k_beta.size()) != result_.n_kpts ||
                 static_cast<int>(result_.eps_k_beta.size()) != result_.n_kpts)
+            {
                 throw std::invalid_argument("GpwDft::mp2: multi-k UKS result is missing C_k_beta / "
                                             "eps_k_beta (full β Bloch MOs required for UMP2)");
+            }
 
             const int nk = result_.n_kpts;
             const int nb_atoms = count_basis_(atoms);
             const int nb = static_cast<int>(result_.C_k[0].shape(0));
             if (nb_atoms != nb)
+            {
                 throw std::invalid_argument("GpwDft::mp2: atom basis count (" + std::to_string(nb_atoms) +
                                             ") does not match the converged orbitals (" + std::to_string(nb) +
                                             ") — same geometry/basis as the last calc_energy() "
                                             "required");
+            }
 
             int n_mo_a_min = static_cast<int>(result_.C_k[0].shape(1));
             int n_mo_b_min = static_cast<int>(result_.C_k_beta[0].shape(1));
@@ -143,8 +163,10 @@ const Mp2Result& GpwDft::mp2()
             std::vector<GridBasisFunction> basis;
             basis.reserve(static_cast<std::size_t>(nb));
             for (const auto& a : atoms)
+            {
                 for (const auto& bf : a.basis)
                     basis.push_back(bf);
+            }
 
             std::vector<internal::KPoint> kpts(static_cast<std::size_t>(nk));
             for (int ik = 0; ik < nk; ++ik)
@@ -180,7 +202,8 @@ const Mp2Result& GpwDft::mp2()
                 eps_vb_k[static_cast<std::size_t>(ik)].assign(eb.begin() + n_ob, eb.begin() + n_ob + n_vb);
             }
 
-            double e_os = 0.0, e_ss = 0.0;
+            double e_os = 0.0;
+            double e_ss = 0.0;
             internal::mp2_uhf_energy_kpoints(grid, psi_oa_k, psi_va_k, psi_ob_k, psi_vb_k, eps_oa_k, eps_va_k, eps_ob_k,
                                              eps_vb_k, result_.k_frac, result_.k_weights, e_os, e_ss);
 
@@ -206,12 +229,16 @@ const Mp2Result& GpwDft::mp2()
         const int n_mo_a = static_cast<int>(result_.C.shape(1));
         const int n_mo_b = static_cast<int>(result_.C_beta.shape(1));
         if (nb_atoms != nb)
+        {
             throw std::invalid_argument("GpwDft::mp2: atom basis count (" + std::to_string(nb_atoms) +
                                         ") does not match the converged orbitals (" + std::to_string(nb) +
                                         ") — same geometry/basis as the last calc_energy() required");
+        }
         if (static_cast<int>(result_.eps.size()) != n_mo_a || static_cast<int>(result_.eps_beta.size()) != n_mo_b)
+        {
             throw std::logic_error("GpwDft::mp2: UKS eps/C shape mismatch in "
                                    "the converged result");
+        }
         if (static_cast<int>(result_.C_beta.shape(0)) != nb)
             throw std::logic_error("GpwDft::mp2: UKS α/β basis dimension mismatch");
 
@@ -225,8 +252,10 @@ const Mp2Result& GpwDft::mp2()
         std::vector<GridBasisFunction> basis;
         basis.reserve(static_cast<std::size_t>(nb));
         for (const auto& a : atoms)
+        {
             for (const auto& bf : a.basis)
                 basis.push_back(bf);
+        }
         const CompactBasisGrid cbg = build_compact_basis_grid(grid, basis, periodic, eps_default);
 
         const std::vector<double> psi_oa = internal::mo_on_grid(cbg, result_.C, 0, n_oa);
@@ -235,24 +264,33 @@ const Mp2Result& GpwDft::mp2()
         const std::vector<double> psi_vb = internal::mo_on_grid(cbg, result_.C_beta, n_ob, n_vb);
 
         const bool use_ri = mp2_ri && periodic;
-        std::vector<double> v_aa, v_bb, v_ab;
+        std::vector<double> v_aa;
+        std::vector<double> v_bb;
+        std::vector<double> v_ab;
         if (n_oa > 0 && n_va > 0)
+        {
             v_aa = use_ri ? internal::mo_eri_ovov_ri(grid, psi_oa, n_oa, psi_va, n_va)
                           : internal::mo_eri_ovov(grid, psi_oa, n_oa, psi_va, n_va, nonperiodic);
+        }
         if (n_ob > 0 && n_vb > 0)
+        {
             v_bb = use_ri ? internal::mo_eri_ovov_ri(grid, psi_ob, n_ob, psi_vb, n_vb)
                           : internal::mo_eri_ovov(grid, psi_ob, n_ob, psi_vb, n_vb, nonperiodic);
+        }
         if (n_oa > 0 && n_va > 0 && n_ob > 0 && n_vb > 0)
+        {
             v_ab = use_ri ? internal::mo_eri_ovov_ab_ri(grid, psi_oa, n_oa, psi_va, n_va, psi_ob, n_ob, psi_vb, n_vb)
                           : internal::mo_eri_ovov_ab(grid, psi_oa, n_oa, psi_va, n_va, psi_ob, n_ob, psi_vb, n_vb,
                                                      nonperiodic);
+        }
 
         const std::vector<double> eps_oa(result_.eps.begin(), result_.eps.begin() + n_oa);
         const std::vector<double> eps_va(result_.eps.begin() + n_oa, result_.eps.begin() + n_oa + n_va);
         const std::vector<double> eps_ob(result_.eps_beta.begin(), result_.eps_beta.begin() + n_ob);
         const std::vector<double> eps_vb(result_.eps_beta.begin() + n_ob, result_.eps_beta.begin() + n_ob + n_vb);
 
-        double e_os = 0.0, e_ss = 0.0;
+        double e_os = 0.0;
+        double e_ss = 0.0;
         internal::mp2_uhf_energy(v_aa, v_bb, v_ab, eps_oa, eps_va, eps_ob, eps_vb, e_os, e_ss);
 
         mp2_result_ = Mp2Result{};
@@ -275,16 +313,20 @@ const Mp2Result& GpwDft::mp2()
         if (nonperiodic)
             throw std::invalid_argument("GpwDft::mp2: multi-k MP2 requires a periodic cell");
         if (!mp2_ri)
+        {
             throw std::invalid_argument("GpwDft::mp2: multi-k path requires mp2_ri = true (Poisson "
                                         "multi-k foothold is not offered)");
+        }
 
         const int nk = result_.n_kpts;
         const int nb_atoms = count_basis_(atoms);
         const int nb = static_cast<int>(result_.C_k[0].shape(0));
         if (nb_atoms != nb)
+        {
             throw std::invalid_argument("GpwDft::mp2: atom basis count (" + std::to_string(nb_atoms) +
                                         ") does not match the converged orbitals (" + std::to_string(nb) +
                                         ") — same geometry/basis as the last calc_energy() required");
+        }
 
         // Per-k virtual count after lindep; require a common n_virt for the
         // doubles sum (drop extras at k with more kept directions).
@@ -296,9 +338,11 @@ const Mp2Result& GpwDft::mp2()
                 throw std::logic_error("GpwDft::mp2: eps_k/C_k shape mismatch at a k-point");
         }
         if (n_mo_min <= n_occ)
+        {
             throw std::invalid_argument("GpwDft::mp2: no virtual orbitals in the multi-k result "
                                         "(n_mo_min = " +
                                         std::to_string(n_mo_min) + ", n_occ = " + std::to_string(n_occ) + ")");
+        }
 
         int n_virt = n_mo_min - n_occ;
         if (mp2_n_virt > 0)
@@ -313,16 +357,20 @@ const Mp2Result& GpwDft::mp2()
             min_gap = std::min(min_gap, gap);
         }
         if (min_gap < kMinGapHa)
+        {
             throw std::invalid_argument("GpwDft::mp2: vanishing HOMO-LUMO gap on the k-mesh (" +
                                         std::to_string(min_gap) +
                                         " Ha < 1e-6) — canonical MP2 denominators are singular");
+        }
 
         const UniformGrid grid = make_uniform_grid(cell_.data(), cutoff_ry);
         std::vector<GridBasisFunction> basis;
         basis.reserve(static_cast<std::size_t>(nb));
         for (const auto& a : atoms)
+        {
             for (const auto& bf : a.basis)
                 basis.push_back(bf);
+        }
 
         std::vector<internal::KPoint> kpts(static_cast<std::size_t>(nk));
         for (int ik = 0; ik < nk; ++ik)
@@ -349,7 +397,8 @@ const Mp2Result& GpwDft::mp2()
             eps_virt_k[static_cast<std::size_t>(ik)].assign(eps.begin() + n_occ, eps.begin() + n_occ + n_virt);
         }
 
-        double e_os = 0.0, e_ss = 0.0;
+        double e_os = 0.0;
+        double e_ss = 0.0;
         internal::mp2_rhf_energy_kpoints(grid, psi_occ_k, psi_virt_k, eps_occ_k, eps_virt_k, result_.k_frac,
                                          result_.k_weights, e_os, e_ss);
 
@@ -371,15 +420,19 @@ const Mp2Result& GpwDft::mp2()
     const int nb = static_cast<int>(result_.C.shape(0));
     const int n_mo = static_cast<int>(result_.C.shape(1));
     if (nb_atoms != nb)
+    {
         throw std::invalid_argument("GpwDft::mp2: atom basis count (" + std::to_string(nb_atoms) +
                                     ") does not match the converged orbitals (" + std::to_string(nb) +
                                     ") — same geometry/basis as the last calc_energy() required");
+    }
     if (static_cast<int>(result_.eps.size()) != n_mo)
         throw std::logic_error("GpwDft::mp2: eps/C shape mismatch in the converged result");
     if (n_mo <= n_occ)
+    {
         throw std::invalid_argument("GpwDft::mp2: no virtual orbitals in the converged result "
                                     "(n_mo = " +
                                     std::to_string(n_mo) + ", n_occ = " + std::to_string(n_occ) + ")");
+    }
 
     int n_virt = n_mo - n_occ;
     if (mp2_n_virt > 0)
@@ -388,8 +441,10 @@ const Mp2Result& GpwDft::mp2()
     constexpr double kMinGapHa = 1e-6;
     const double gap = result_.eps[static_cast<std::size_t>(n_occ)] - result_.eps[static_cast<std::size_t>(n_occ - 1)];
     if (gap < kMinGapHa)
+    {
         throw std::invalid_argument("GpwDft::mp2: vanishing HOMO-LUMO gap (" + std::to_string(gap) +
                                     " Ha < 1e-6) — canonical MP2 denominators are singular");
+    }
 
     // Same grid + Γ-image-summed compact AO representation as calc_energy().
     const bool periodic = !nonperiodic;
@@ -397,8 +452,10 @@ const Mp2Result& GpwDft::mp2()
     std::vector<GridBasisFunction> basis;
     basis.reserve(static_cast<std::size_t>(nb));
     for (const auto& a : atoms)
+    {
         for (const auto& bf : a.basis)
             basis.push_back(bf);
+    }
     const CompactBasisGrid cbg = build_compact_basis_grid(grid, basis, periodic, eps_default);
 
     const std::vector<double> psi_occ = internal::mo_on_grid(cbg, result_.C, 0, n_occ);
@@ -413,7 +470,8 @@ const Mp2Result& GpwDft::mp2()
 
     const std::vector<double> eps_occ(result_.eps.begin(), result_.eps.begin() + n_occ);
     const std::vector<double> eps_virt(result_.eps.begin() + n_occ, result_.eps.begin() + n_occ + n_virt);
-    double e_os = 0.0, e_ss = 0.0;
+    double e_os = 0.0;
+    double e_ss = 0.0;
     internal::mp2_rhf_energy(v_ovov, eps_occ, eps_virt, e_os, e_ss);
 
     mp2_result_ = Mp2Result{};

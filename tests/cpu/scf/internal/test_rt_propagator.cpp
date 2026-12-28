@@ -30,8 +30,10 @@ TEST_F(RTPropagator, FockRetainsImaginaryExchange)
 TEST_F(RTPropagator, FockMatchesDenseForCachedSymmetricPairs)
 {
     for (int i = 0; i < 2; ++i)
+    {
         for (int k = 0; k < 2; ++k)
             eri(i, 1 - i, k, 1 - k) = .25;
+    }
     internal::IntegralWorkspace ints;
     ints.n_basis = 2;
     ints.ERI = eri;

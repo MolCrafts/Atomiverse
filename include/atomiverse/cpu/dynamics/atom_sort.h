@@ -24,7 +24,7 @@ namespace ATV::cpu::md
 {
 
 // DomainDecomposition lives in md::mpi (see domain.h).
-using DomainDecomposition = mpi::DomainDecomposition;
+using mpi::DomainDecomposition;
 
 /// @brief Runtime state of the spatial atom sort.
 ///

@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <numbers>
 #include <omp.h>
 #include <stdexcept>
 #include <type_traits>
@@ -19,7 +20,7 @@ namespace ATV::cpu::scf::internal
 {
 namespace
 {
-constexpr double pi = 3.141592653589793238462643383279502884;
+constexpr double pi = std::numbers::pi;
 using namespace nuclear;
 constexpr int pairCells = kMaxNCartOrbital * kMaxNCartOrbital;
 constexpr int shellKinds = kMaxLOrbital + 1;
@@ -29,11 +30,13 @@ constexpr int pairKinds = shellKinds * shellKinds;
 void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::ShellBlock& B,
                                      const std::vector<native::Atom>& nuclei, double* out, double* overlap)
 {
-    const int n = A.n_cart * B.n_cart, components = 14 + 3 * nuclei.size();
+    const int n = A.n_cart * B.n_cart;
+    const int components = 14 + 3 * nuclei.size();
     std::fill_n(out, n * components, 0.);
     if (overlap)
         std::fill_n(overlap, 3 * n, 0.);
-    int ac[kMaxNCartOrbital][3], bc[kMaxNCartOrbital][3];
+    int ac[kMaxNCartOrbital][3];
+    int bc[kMaxNCartOrbital][3];
     fill_cart_comps(A.l, ac);
     fill_cart_comps(B.l, bc);
     double rr = 0;
@@ -42,9 +45,12 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
     Recurrence g; // NOLINT(cppcoreguidelines-pro-type-member-init): filled below, hot path
     // Ket primitives outside, bra primitives inside.
     for (int jp = 0; jp < B.n_prim; ++jp)
+    {
         for (int ip = 0; ip < A.n_prim; ++ip)
         {
-            const double a = A.alpha[ip], b = B.alpha[jp], z = a + b;
+            const double a = A.alpha[ip];
+            const double b = B.alpha[jp];
+            const double z = a + b;
             const double fac = A.coeff[ip] * B.coeff[jp] * std::exp(-a * b / z * rr);
             double p[3];
             for (int x = 0; x < 3; ++x)
@@ -52,12 +58,17 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
             g.build(B.l + 2, A.l + B.l + 3, p, A.center, B.center, .5 / z,
                     fac * pi * std::sqrt(pi) / (z * std::sqrt(z)));
             for (int ia = 0; ia < A.n_cart; ++ia)
+            {
                 for (int ib = 0; ib < B.n_cart; ++ib)
                 {
                     const int k = ia * B.n_cart + ib;
                     const int* i = ac[ia];
                     const int* j = bc[ib];
-                    double v[3], la[3], lb[3], da[3], db[3];
+                    double v[3];
+                    double la[3];
+                    double lb[3];
+                    double da[3];
+                    double db[3];
                     for (int x = 0; x < 3; ++x)
                     {
                         const auto& h = g.g[x];
@@ -69,7 +80,8 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
                     }
                     for (int x = 0; x < 3; ++x)
                     {
-                        const int y = (x + 1) % 3, w = (x + 2) % 3;
+                        const int y = (x + 1) % 3;
+                        const int w = (x + 2) % 3;
                         if (overlap)
                             overlap[x * n + k] -= da[x] * v[y] * v[w];
                         out[k] += -.5 * lb[x] * v[y] * v[w]; // kinetic 1/2 exactly once
@@ -79,6 +91,7 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
                                                       db[x] * (la[y] * v[w] + v[y] * la[w]));
                     }
                 }
+            }
             const int order = A.l + B.l + 1;
             for (std::size_t c = 0; c < nuclei.size(); ++c)
             {
@@ -88,6 +101,7 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
                 integrate(B.l + 1, order, z, p, A.center, B.center, C.pos, -C.Z * 2 * pi / z * fac,
                           [&](const Recurrence& root) {
                               for (int ia = 0; ia < A.n_cart; ++ia)
+                              {
                                   for (int ib = 0; ib < B.n_cart; ++ib)
                                   {
                                       const int k = ia * B.n_cart + ib;
@@ -97,7 +111,8 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
                                       out[n + k] += v[0] * v[1] * v[2];
                                       for (int t = 0; t < 3; ++t)
                                       {
-                                          const int y = (t + 1) % 3, s = (t + 2) % 3;
+                                          const int y = (t + 1) % 3;
+                                          const int s = (t + 2) % 3;
                                           const double da = di(root.g[t], i[t], j[t], a) * v[y] * v[s];
                                           const double db = dj(root.g[t], i[t], j[t], b) * v[y] * v[s];
                                           out[(8 + t) * n + k] -= da;
@@ -108,9 +123,11 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
                                           out[(14 + 3 * c + t) * n + k] += da + db;
                                       }
                                   }
+                              }
                           });
             }
         }
+    }
 }
 
 namespace
@@ -148,8 +165,10 @@ struct CoreDerivatives::Impl
         if (c2s && !sph)
             throw std::invalid_argument("CoreDerivatives: stored c2s requires spherical AO order");
         if (sh.empty() || nu.empty() || !batch || !limit)
+        {
             throw std::invalid_argument("CoreDerivatives: need shells, nuclei "
                                         "and positive workspace/batch budgets");
+        }
         if (nu.size() > 10000 || sh.size() > 100000)
             throw std::length_error("CoreDerivatives: center count exceeds admission limit");
         for (const auto& c : nu)
@@ -157,14 +176,20 @@ struct CoreDerivatives::Impl
             if (c.Z < 0)
                 throw std::invalid_argument("CoreDerivatives: negative charge");
             for (double x : c.pos)
+            {
                 if (!std::isfinite(x))
                     throw std::invalid_argument("CoreDerivatives: nonfinite nucleus");
+            }
         }
         for (std::size_t a = 0; a < nu.size(); ++a)
+        {
             for (std::size_t b = 0; b < a; ++b)
+            {
                 if (nu[a].Z && nu[b].Z && nu[a].pos[0] == nu[b].pos[0] && nu[a].pos[1] == nu[b].pos[1] &&
                     nu[a].pos[2] == nu[b].pos[2])
                     throw std::invalid_argument("CoreDerivatives: coincident charged nuclei");
+            }
+        }
         int max_cart = 0;
         loc.push_back(0);
         storage.resize(sh.size());
@@ -174,14 +199,20 @@ struct CoreDerivatives::Impl
             auto& v = shells[s];
             if (v.l < 0 || v.l > kMaxLOrbital || v.n_cart != n_cart_of(v.l) || v.n_prim <= 0 || !v.alpha || !v.coeff ||
                 v.ao_start != ncart)
+            {
                 throw std::invalid_argument("CoreDerivatives: invalid shell or "
                                             "noncontiguous Cartesian AO order");
+            }
             for (double x : v.center)
+            {
                 if (!std::isfinite(x))
                     throw std::invalid_argument("CoreDerivatives: nonfinite shell center");
+            }
             for (int p = 0; p < v.n_prim; ++p)
+            {
                 if (!std::isfinite(v.alpha[p]) || v.alpha[p] <= 0 || !std::isfinite(v.coeff[p]))
                     throw std::invalid_argument("CoreDerivatives: invalid primitive");
+            }
             storage[s].assign(v.alpha, v.alpha + v.n_prim);
             storage[s].insert(storage[s].end(), v.coeff, v.coeff + v.n_prim);
             v.alpha = storage[s].data();
@@ -205,12 +236,16 @@ struct CoreDerivatives::Impl
         for (const auto& x : storage)
             fixed += x.size() * sizeof(double);
         if (sph)
+        {
             for (const auto& x : shells)
                 fixed += x.n_cart * (2 * x.l + 1) * sizeof(double);
+        }
         bytes = transform_bytes + descriptors + fixed;
         if (bytes > limit || per_worker > limit - bytes)
+        {
             throw std::length_error("CoreDerivatives: workspace budget cannot "
                                     "admit one bounded worker");
+        }
         workers = std::min<std::size_t>(omp_get_max_threads(), (limit - bytes) / per_worker);
         bytes += workers * per_worker;
         const CartToSph tables;
@@ -225,6 +260,7 @@ struct CoreDerivatives::Impl
             if (c2s)
             {
                 for (int i = 0; i < v.n_cart; ++i)
+                {
                     for (int j = 0; j < ns; ++j)
                     {
                         const double t = c2s[static_cast<std::size_t>(v.ao_start + i) * nao + loc[s] + j];
@@ -232,6 +268,7 @@ struct CoreDerivatives::Impl
                             throw std::invalid_argument("CoreDerivatives: nonfinite stored c2s");
                         c[i * ns + j] = t;
                     }
+                }
             }
             else
             {
@@ -244,8 +281,10 @@ struct CoreDerivatives::Impl
                     for (int i = 0; i < v.n_cart; ++i)
                         c[i * ns + j] = m(i, j) / std::sqrt(ov[i * v.n_cart + i]);
                     for (int i = 0; i < v.n_cart; ++i)
+                    {
                         for (int k = 0; k < v.n_cart; ++k)
                             norm += c[i * ns + j] * ov[i * v.n_cart + k] * c[k * ns + j];
+                    }
                     if (!(norm > 0) || !std::isfinite(norm))
                         throw std::invalid_argument("CoreDerivatives: zero/invalid contraction norm");
                     for (int i = 0; i < v.n_cart; ++i)
@@ -253,28 +292,41 @@ struct CoreDerivatives::Impl
                 }
             }
             for (int i = 0; i < v.n_cart; ++i)
+            {
                 for (int j = 0; j < ns; ++j)
                     transform[static_cast<std::size_t>(v.ao_start + i) * nao + loc[s] + j] = c[i * ns + j];
+            }
         }
         if (sph && c2s)
+        {
             for (std::size_t i = 0; i < transform.size(); ++i)
+            {
                 if (c2s[i] != transform[i])
+                {
                     throw std::invalid_argument("CoreDerivatives: stored c2s "
                                                 "must be shell block diagonal");
+                }
+            }
+        }
         pairs.reserve(pair_count);
         batches.reserve(pair_count / batch + pairKinds);
         std::array<std::vector<int>, pairKinds> classes;
-        for (int a = 0; a < int(sh.size()); ++a)
+        for (int a = 0; a < static_cast<int>(sh.size()); ++a)
+        {
             for (int b = 0; b <= a; ++b)
             {
-                const int nr = loc[a + 1] - loc[a], nc = loc[b + 1] - loc[b];
+                const int nr = loc[a + 1] - loc[a];
+                const int nc = loc[b + 1] - loc[b];
                 classes[shells[a].l * shellKinds + shells[b].l].push_back(pairs.size());
                 pairs.push_back({a, b, nr, nc, total});
                 total += checked_product(components, nr * nc);
             }
+        }
         for (auto& cls : classes)
+        {
             for (std::size_t i = 0; i < cls.size(); i += batch)
                 batches.emplace_back(cls.begin() + i, cls.begin() + std::min(cls.size(), i + batch));
+        }
         auto prepare = [&](Response& r) {
             r.kinetic_basis.resize(3 * sh.size());
             r.attraction_basis.resize(3 * sh.size());
@@ -300,8 +352,10 @@ struct CoreDerivatives::Impl
                  vector_bytes(pairs) + vector_bytes(storage) + vector_bytes(local) + vector_bytes(batches) +
                  vector_bytes(scratch);
         for (const auto* rows : {&storage, &local})
+        {
             for (const auto& x : *rows)
                 bytes += vector_bytes(x);
+        }
         for (const auto& x : batches)
             bytes += vector_bytes(x);
         auto response_bytes = [&](const Response& r) {
@@ -323,7 +377,9 @@ struct CoreDerivatives::Impl
         const auto& A = shells[a];
         const auto& B = shells[b];
         cartesian_pair(A, B, nuclei, cart);
-        const int nr = loc[a + 1] - loc[a], nc = loc[b + 1] - loc[b], n = nr * nc;
+        const int nr = loc[a + 1] - loc[a];
+        const int nc = loc[b + 1] - loc[b];
+        const int n = nr * nc;
         if (!spherical)
         {
             std::copy_n(cart, components * n, out);
@@ -338,6 +394,7 @@ struct CoreDerivatives::Impl
         {
             const double* v = cart + c * A.n_cart * B.n_cart;
             for (int i = 0; i < A.n_cart; ++i)
+            {
                 for (int j = 0; j < nc; ++j)
                 {
                     double x = 0;
@@ -345,7 +402,9 @@ struct CoreDerivatives::Impl
                         x += v[i * B.n_cart + k] * cb[k * nc + j];
                     ket[i * nc + j] = x;
                 }
+            }
             for (int i = 0; i < nr; ++i)
+            {
                 for (int j = 0; j < nc; ++j)
                 {
                     double x = 0;
@@ -353,13 +412,14 @@ struct CoreDerivatives::Impl
                         x += ca[k * nr + i] * ket[k * nc + j];
                     out[c * n + i * nc + j] = x;
                 }
+            }
         }
     }
     static void clear(Response& r)
     {
         r.kinetic_energy = r.attraction_energy = r.nuclear_energy = 0;
         for (auto* v : {&r.kinetic_basis, &r.attraction_basis, &r.attraction_operator, &r.nuclear, &r.combined})
-            std::fill(v->begin(), v->end(), 0.);
+            std::ranges::fill(*v, 0.);
     }
 };
 CoreDerivatives::CoreDerivatives(const std::vector<native::ShellBlock>& s, const std::vector<native::Atom>& n, bool sph,
@@ -381,17 +441,22 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
         throw std::invalid_argument("CoreDerivatives: missing spin-summed density");
     if (out)
     {
-        const auto a = reinterpret_cast<std::uintptr_t>(p), b = reinterpret_cast<std::uintptr_t>(out);
+        const auto a = reinterpret_cast<std::uintptr_t>(p);
+        const auto b = reinterpret_cast<std::uintptr_t>(out);
         if (a < b + v.total * sizeof(double) && b < a + static_cast<std::size_t>(v.nao) * v.nao * sizeof(double))
             throw std::invalid_argument("CoreDerivatives: aliased publication");
     }
     for (int i = 0; i < v.nao; ++i)
+    {
         for (int j = 0; j <= i; ++j)
+        {
             if (!std::isfinite(p[static_cast<std::size_t>(i) * v.nao + j]) ||
                 !std::isfinite(p[static_cast<std::size_t>(j) * v.nao + i]) ||
                 std::abs(p[static_cast<std::size_t>(i) * v.nao + j] - p[static_cast<std::size_t>(j) * v.nao + i]) >
                     1e-12)
                 throw std::invalid_argument("CoreDerivatives: density must be finite and symmetric");
+        }
+    }
     Impl::clear(v.result);
     for (auto& s : v.scratch)
         Impl::clear(s.response);
@@ -401,6 +466,7 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
         auto& r = s.response;
 #pragma omp for schedule(dynamic, 1)
         for (std::size_t batch = 0; batch < v.batches.size(); ++batch)
+        {
             for (int index : v.batches[batch])
             {
                 const auto& q = v.pairs[index];
@@ -410,6 +476,7 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
                 if (out)
                     std::copy_n(s.block.data(), v.components * n, out + q.offset);
                 for (int i = 0; i < q.rows; ++i)
+                {
                     for (int j = 0; j < q.cols; ++j)
                     {
                         const int k = i * q.cols + j;
@@ -427,7 +494,9 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
                         for (std::size_t c = 0; c < v.nuclei.size() * 3; ++c)
                             r.attraction_operator[c] += d * s.block[(14 + c) * n + k];
                     }
+                }
             }
+        }
     }
     for (const auto& s : v.scratch)
     {
@@ -443,6 +512,7 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
     }
     // -Za Zb (Ra-Rb)/r³; no force/gradient sign mixing.
     for (std::size_t a = 0; a < v.nuclei.size(); ++a)
+    {
         for (std::size_t b = 0; b < a; ++b)
         {
             const auto& A = v.nuclei[a];
@@ -461,6 +531,7 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
                 v.result.nuclear[3 * b + x] -= g;
             }
         }
+    }
     for (std::size_t i = 0; i < v.result.kinetic_basis.size(); ++i)
         v.result.combined[i] = v.result.kinetic_basis[i] + v.result.attraction_basis[i];
     for (std::size_t i = 0; i < v.result.nuclear.size(); ++i)
@@ -470,7 +541,7 @@ const CoreDerivatives::Response& CoreDerivatives::evaluate(const double* p, doub
 std::vector<double> CoreDerivatives::inspect(int a, int b) const
 {
     auto& v = *impl_;
-    if (a < 0 || b < 0 || a >= int(v.shells.size()) || b >= int(v.shells.size()))
+    if (a < 0 || b < 0 || a >= static_cast<int>(v.shells.size()) || b >= static_cast<int>(v.shells.size()))
         throw std::out_of_range("CoreDerivatives: shell index");
     std::vector<double> out(v.components * (v.loc[a + 1] - v.loc[a]) * (v.loc[b + 1] - v.loc[b]));
     v.block(a, b, v.scratch[0].cart.data(), out.data());

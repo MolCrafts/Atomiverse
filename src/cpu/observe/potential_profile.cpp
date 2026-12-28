@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -25,17 +26,16 @@ void PotentialProfile::launch(const LaunchContext& ctx)
     const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
     const StorageReal* __restrict z = f.span(kAtom_z);
 
-    const std::size_t nb = static_cast<std::size_t>(n_bins_);
+    const auto nb = static_cast<std::size_t>(n_bins_);
     q_bin_.assign(nb, 0.0);
 
     for (int i = 0; i < n; ++i)
     {
-        const double zi = static_cast<double>(z[i]);
+        const auto zi = static_cast<double>(z[i]);
         if (zi < z_min_ || zi >= z_max_)
             continue;
         int bin = static_cast<int>((zi - z_min_) / dz_);
-        if (bin < 0)
-            bin = 0;
+        bin = std::max(bin, 0);
         if (bin >= n_bins_)
             bin = n_bins_ - 1;
         q_bin_[static_cast<std::size_t>(bin)] += static_cast<double>(q[i]);
@@ -84,8 +84,10 @@ double PotentialProfile::area(const Frame& f)
     const double Ly = f.box.length(1);
     const double area = Lx * Ly;
     if (!std::isfinite(area) || area <= 0.0)
+    {
         throw std::invalid_argument("PotentialProfile: set frame.box to an orthorhombic box with "
                                     "finite, positive xy area");
+    }
     return area;
 }
 
@@ -94,9 +96,13 @@ void PotentialProfile::publish_drop(Frame& f, double drop)
     potential_drop_ = drop;
 
     if (!f.meta.contains(kPotentialDrop.key))
+    {
         f.meta.insert(kPotentialDrop, potential_drop_);
+    }
     else
+    {
         f.meta.get(kPotentialDrop) = potential_drop_;
+    }
 }
 
 } // namespace ATV::cpu

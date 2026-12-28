@@ -75,7 +75,7 @@ MatrixArray rows_array(const auto& rows, std::size_t columns)
 
 } // namespace
 
-void bind_phonon(nb::module_& m)
+static void bind_phonon(nb::module_& m)
 {
     using R = PhononResult;
     nb::class_<R>(m, "PhononResult", "Supercell Gamma spectrum with all 3N modes, including translations.")
@@ -148,10 +148,16 @@ void bind_phonon(nb::module_& m)
             "qfrac", [](const Path& p) { return rows_array(p.qfrac, 3); },
             [](Path& p, std::vector<std::array<double, 3>> points) {
                 for (const auto& q : points)
+                {
                     for (double x : q)
+                    {
                         if (!std::isfinite(x))
+                        {
                             throw std::invalid_argument("qfrac must contain finite fractional "
                                                         "coordinates");
+                        }
+                    }
+                }
                 p.qfrac = std::move(points);
             },
             nb::rv_policy::move,
@@ -166,7 +172,7 @@ void bind_phonon(nb::module_& m)
                 auto frame = cpu::from_molpy_for_run(*ref, "metal");
                 if (frame.nlocal() != result.n_unit)
                     throw std::invalid_argument("unit atom count must match PhononResult.n_unit");
-                auto snapshot = path;
+                const auto& snapshot = path;
                 nb::gil_scoped_release release;
                 return snapshot.compute(result.hessian, frame, result.na, result.nb, result.nc);
             },

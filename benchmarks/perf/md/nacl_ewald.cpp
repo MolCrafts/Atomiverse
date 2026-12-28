@@ -99,9 +99,11 @@ StatePoint state_point(std::string_view name)
 EwaldSetting ewald_setting(std::string_view name, double length)
 {
     if (name == "paper")
+    {
         // κ = 1.8π/L and |k| ≤ 6·2π/L: 2κ·sqrt(−ln δ) = 12π/L ⇔ δ = e^{−100/9}
         // (the repro decision rounds it to 1.4947e-5).
         return {"paper", 0.5 * length, 1.8 * units::pi / length, 1.4947e-5, 2.0};
+    }
     if (name == "accuracy")
         return {"accuracy", 8.0, 3.0 / 8.0, 1e-6, 0.5};
     throw UsageError("unknown Ewald setting " + std::string(name));
@@ -116,10 +118,13 @@ cpu::Frame rock_salt(const StatePoint& sp, unsigned seed)
     std::mt19937 rng(seed);
     std::normal_distribution<double> gauss(0.0, 1.0);
     cpu::Frame f(kN);
-    double p[3] = {0, 0, 0}, mass_sum = 0;
+    double p[3] = {0, 0, 0};
+    double mass_sum = 0;
     int row = 0;
     for (int i = 0; i < kSide; ++i)
+    {
         for (int j = 0; j < kSide; ++j)
+        {
             for (int k = 0; k < kSide; ++k, ++row)
             {
                 const int type = (i + j + k) % 2;
@@ -141,6 +146,8 @@ cpu::Frame rock_salt(const StatePoint& sp, unsigned seed)
                 p[2] += m * f.span(kAtom_vz)[row];
                 mass_sum += m;
             }
+        }
+    }
     for (int i = 0; i < kN; ++i)
     {
         f.span(kAtom_vx)[i] -= p[0] / mass_sum;
@@ -175,12 +182,16 @@ void write_data(std::ostream& data, const cpu::Frame& f, const StatePoint& sp)
          << kN << " atoms\n2 atom types\n\n0 " << sp.length << " xlo xhi\n0 " << sp.length << " ylo yhi\n0 "
          << sp.length << " zlo zhi\n\nMasses\n\n1 " << kMass[0] << "\n2 " << kMass[1] << "\n\nAtoms # charge\n\n";
     for (int i = 0; i < kN; ++i)
+    {
         data << f.span(kAtom_tag)[i] << ' ' << f.span(kAtom_type)[i] + 1 << ' ' << f.span(kAtom_charge)[i] << ' '
              << f.span(kAtom_x)[i] << ' ' << f.span(kAtom_y)[i] << ' ' << f.span(kAtom_z)[i] << '\n';
+    }
     data << "\nVelocities\n\n";
     for (int i = 0; i < kN; ++i)
+    {
         data << f.span(kAtom_tag)[i] << ' ' << f.span(kAtom_vx)[i] << ' ' << f.span(kAtom_vy)[i] << ' '
              << f.span(kAtom_vz)[i] << '\n';
+    }
 }
 
 /// The same model as LAMMPS commands. LAMMPS cuts a cubic cell's sphere only
@@ -191,8 +202,10 @@ void write_lammps(std::ostream& in, const StatePoint& sp, const EwaldSetting& es
 {
     in << std::setprecision(17) << "pair_style born/coul/long " << es.cutoff << '\n';
     for (const auto& c : tosi_fumi())
+    {
         in << "pair_coeff " << c.type_i + 1 << ' ' << c.type_j + 1 << ' ' << c.A << ' ' << c.rho << ' ' << c.sigma
            << ' ' << c.C << ' ' << c.D << '\n';
+    }
     const long kmax = std::lround(k_sphere_radius(sp, es));
     in << "pair_modify shift yes\n"
        << "kspace_style ewald " << es.accuracy << '\n'
@@ -226,15 +239,25 @@ Buckets bucket(const Profile& profile)
         }
         const std::string& name = key.component;
         if (name == "born" || name == "coul/long")
+        {
             b.pair += s;
+        }
         else if (name == "ewald")
+        {
             b.kspace += s;
+        }
         else if (name == "gear_pc")
+        {
             b.integrate += s;
+        }
         else if (name == "neighbor_list")
+        {
             b.neigh += s;
+        }
         else
+        {
             b.other += s;
+        }
     }
     b.integrate -= b.thermostat;
     return b;
@@ -298,10 +321,14 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
     sim.set_evaluator(cpu::CoulLong{es.alpha, es.cutoff});
     sim.set_evaluator(cpu::KSpaceEwald{es.alpha, es.accuracy});
     if (config)
+    {
         sim.set_integrator(cpu::md::GearPC{sp.dt, cpu::md::ConfigurationalThermostat{sp.temperature, 20.0}});
+    }
     else
+    {
         sim.set_integrator(
             cpu::md::GearPC{sp.dt, cpu::md::GaussThermostat{cpu::md::GaussKind::Kinetic, sp.temperature, 0}});
+    }
     if (s.threads() > 0)
         sim.set_threads(s.threads());
     sim.build();
@@ -331,10 +358,12 @@ ATV_PERF_CASE(s, {"md.nacl-ewald",
         s.metric("loop_ms", sim.profile().loop_seconds() * to_ms, "ms/step");
     }
     if (!config)
+    {
         s.check_invariant("gauss_kinetic_change", (ke1 - ke0) / ke0, 1e-6, "fraction",
                           "the Gauss isokinetic constraint (Petravic eq. 9) holds E_kin "
                           "constant; GearPC's corrector leaves a relative drift orders "
                           "below 1e-6 over these runs, a broken multiplier does not");
+    }
 }
 
 } // namespace

@@ -17,8 +17,10 @@ struct RTDipoles
               const xt::xtensor<double, 2>& c2s)
     {
         for (const auto& atom : atoms)
+        {
             for (int a = 0; a < 3; ++a)
                 nuclear[a] += atom.Z * atom.pos[a];
+        }
         const double origin[3] = {};
         const MultipoleIntegrals moments(shells.data(), static_cast<int>(shells.size()), origin);
         for (int a = 0; a < 3; ++a)
@@ -30,7 +32,9 @@ struct RTDipoles
                 position[a] = xt::linalg::dot(xt::transpose(c2s), temp);
             }
             else
+            {
                 position[a] = r;
+            }
         }
     }
 };

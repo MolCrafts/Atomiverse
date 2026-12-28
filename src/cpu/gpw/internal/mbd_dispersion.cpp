@@ -44,8 +44,10 @@ constexpr int kNFreq = 16; // 1 + n
 void free_atom_params(int Z, double& alpha, double& c6, double& rvdw)
 {
     if (!ATV::dispersion::internal::ts_supports_element(Z))
+    {
         throw std::runtime_error("GPW MBD: element Z=" + std::to_string(Z) +
                                  " is not in the in-tree free-atom table (no fallback)");
+    }
     const double* row = ATV::dispersion::internal::kTsFreeAtom[Z - 1];
     alpha = row[0];
     c6 = row[1];
@@ -72,8 +74,10 @@ void T_bare(double Rx, double Ry, double Rz, double T[3][3])
     if (r2 < 1e-30)
     {
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 T[a][b] = 0.0;
+        }
         return;
     }
     const double r = std::sqrt(r2);
@@ -98,8 +102,10 @@ void T_erf_coulomb(double Rx, double Ry, double Rz, double sigma, double T[3][3]
     if (r2 < 1e-30 || !(sigma > 0.0))
     {
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 T[a][b] = 0.0;
+        }
         return;
     }
     const double r = std::sqrt(r2);
@@ -126,8 +132,10 @@ void T_erfc(double Rx, double Ry, double Rz, double alpha, double T[3][3])
     if (r2 < 1e-30)
     {
         for (int a = 0; a < 3; ++a)
+        {
             for (int b = 0; b < 3; ++b)
                 T[a][b] = 0.0;
+        }
         return;
     }
     const double r = std::sqrt(r2);
@@ -166,7 +174,8 @@ void freq_grid(std::vector<double>& freq, std::vector<double>& freq_w)
     freq_w.resize(kNFreq);
     freq[0] = 0.0;
     freq_w[0] = 0.0;
-    std::array<double, kNLeg> xmap{}, wmap{};
+    std::array<double, kNLeg> xmap{};
+    std::array<double, kNLeg> wmap{};
     for (int i = 0; i < kNLeg; ++i)
     {
         const double x = kLegX[i];
@@ -202,8 +211,10 @@ std::vector<double> contract_atomic_alpha(const RealMatrix& a_nlc, int n)
     {
         double sum = 0.0;
         for (int j = 0; j < n; ++j)
+        {
             for (int ax = 0; ax < 3; ++ax)
                 sum += a_nlc(3 * i + ax, 3 * j + ax);
+        }
         a[static_cast<std::size_t>(i)] = sum / 3.0;
     }
     return a;
@@ -272,29 +283,38 @@ RealMatrix dipole_matrix_real(const std::vector<std::array<double, 3>>& pos, con
                                           sigma[static_cast<std::size_t>(j)] * sigma[static_cast<std::size_t>(j)]);
                             T_erf_coulomb(Rx, Ry, Rz, sig, T);
                             const double pref = 1.0 - f;
-                            for (int a = 0; a < 3; ++a)
+                            for (auto& a : T)
+                            {
                                 for (int b = 0; b < 3; ++b)
-                                    T[a][b] *= pref;
+                                    a[b] *= pref;
+                            }
                         }
                         else
                         {
                             T_bare(Rx, Ry, Rz, T);
-                            for (int a = 0; a < 3; ++a)
+                            for (auto& a : T)
+                            {
                                 for (int b = 0; b < 3; ++b)
-                                    T[a][b] *= f;
+                                    a[b] *= f;
+                            }
                             if (do_ewald)
                             {
-                                double Te[3][3], Tb[3][3];
+                                double Te[3][3];
+                                double Tb[3][3];
                                 T_erfc(Rx, Ry, Rz, ewald_alpha, Te);
                                 T_bare(Rx, Ry, Rz, Tb);
                                 for (int a = 0; a < 3; ++a)
+                                {
                                     for (int b = 0; b < 3; ++b)
                                         T[a][b] += Te[a][b] - Tb[a][b];
+                                }
                             }
                         }
                         for (int a = 0; a < 3; ++a)
+                        {
                             for (int b = 0; b < 3; ++b)
                                 dip(3 * i + a, 3 * j + b) += T[a][b];
+                        }
                     }
                 }
             }
@@ -315,8 +335,10 @@ RealMatrix dipole_matrix_real(const std::vector<std::array<double, 3>>& pos, con
 
         const double self = 4.0 * ewald_alpha * ewald_alpha * ewald_alpha / (3.0 * std::sqrt(M_PI));
         for (int i = 0; i < n; ++i)
+        {
             for (int a = 0; a < 3; ++a)
                 dip(3 * i + a, 3 * i + a) -= self;
+        }
 
         // G = 0 singular contribution (libMBD): 4π/(3V) on each 3×3 diagonal
         // block (all atom pairs including i≠j? pure-python:
@@ -355,9 +377,13 @@ RealMatrix dipole_matrix_real(const std::vector<std::array<double, 3>>& pos, con
 
         const double g0 = 4.0 * M_PI / (3.0 * volume);
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
+            {
                 for (int a = 0; a < 3; ++a)
                     dip(3 * i + a, 3 * j + a) += g0;
+            }
+        }
 
         for (int gx = -range_G[0]; gx <= range_G[0]; ++gx)
         {
@@ -386,8 +412,10 @@ RealMatrix dipole_matrix_real(const std::vector<std::array<double, 3>>& pos, con
                             // k_point is None → cos(G·R)
                             const double phase = std::cos(Gx * dx + Gy * dy + Gz * dz);
                             for (int a = 0; a < 3; ++a)
+                            {
                                 for (int b = 0; b < 3; ++b)
                                     dip(3 * i + a, 3 * j + b) += pref * G[a] * G[b] * phase;
+                            }
                         }
                     }
                 }
@@ -442,7 +470,8 @@ std::vector<Cplx> dipole_matrix_k(const std::vector<std::array<double, 3>>& pos,
                         const double s_vdw =
                             beta * (R_vdw[static_cast<std::size_t>(i)] + R_vdw[static_cast<std::size_t>(j)]);
                         const double f = damping_fermi(r, s_vdw, a_fermi);
-                        double Tb[3][3], Te[3][3];
+                        double Tb[3][3];
+                        double Te[3][3];
                         T_bare(Rx, Ry, Rz, Tb);
                         T_erfc(Rx, Ry, Rz, ewald_alpha, Te);
                         // T = f * T_bare + (T_erfc - T_bare)
@@ -473,26 +502,38 @@ std::vector<Cplx> dipole_matrix_k(const std::vector<std::array<double, 3>>& pos,
 
     const double self = 4.0 * ewald_alpha * ewald_alpha * ewald_alpha / (3.0 * std::sqrt(M_PI));
     for (int i = 0; i < n; ++i)
+    {
         for (int a = 0; a < 3; ++a)
             at(3 * i + a, 3 * i + a) -= self;
+    }
 
     const double ksq0 = k_point[0] * k_point[0] + k_point[1] * k_point[1] + k_point[2] * k_point[2];
     if (std::sqrt(ksq0) > 1e-15)
     {
         const double pref = 4.0 * M_PI / volume * std::exp(-ksq0 / (4.0 * ewald_alpha * ewald_alpha)) / ksq0;
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
+            {
                 for (int a = 0; a < 3; ++a)
+                {
                     for (int b = 0; b < 3; ++b)
                         at(3 * i + a, 3 * j + b) += pref * k_point[a] * k_point[b];
+                }
+            }
+        }
     }
     else
     {
         const double g0 = 4.0 * M_PI / (3.0 * volume);
         for (int i = 0; i < n; ++i)
+        {
             for (int j = 0; j < n; ++j)
+            {
                 for (int a = 0; a < 3; ++a)
                     at(3 * i + a, 3 * j + a) += g0;
+            }
+        }
     }
 
     for (int gx = -range_G[0]; gx <= range_G[0]; ++gx)
@@ -525,8 +566,10 @@ std::vector<Cplx> dipole_matrix_k(const std::vector<std::array<double, 3>>& pos,
                         const double parg = Gx * dx + Gy * dy + Gz * dz;
                         const Cplx fourier{std::cos(parg), std::sin(parg)};
                         for (int a = 0; a < 3; ++a)
+                        {
                             for (int b = 0; b < 3; ++b)
                                 at(3 * i + a, 3 * j + b) += pref * K[a] * K[b] * fourier;
+                        }
                     }
                 }
             }
@@ -562,8 +605,10 @@ double sum_sqrt_eigvals_hermitian(std::vector<Cplx>& A_colmaj, int n3)
     for (int k = 0; k < n3; ++k)
     {
         if (w[static_cast<std::size_t>(k)] < -1e-10)
+        {
             throw std::runtime_error("GPW MBD: negative eigenvalue of dynamical matrix (" +
                                      std::to_string(w[static_cast<std::size_t>(k)]) + ")");
+        }
         sum += std::sqrt(std::max(w[static_cast<std::size_t>(k)], 0.0));
     }
     return sum;
@@ -617,9 +662,13 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
     if (!(beta > 0.0) || !(a_fermi > 0.0) || !std::isfinite(beta) || !std::isfinite(a_fermi))
         throw std::runtime_error("GPW MBD: beta and a_fermi must be positive finite");
     for (const auto& pos : pos_bohr)
+    {
         for (double coordinate : pos)
+        {
             if (!std::isfinite(coordinate))
                 throw std::runtime_error("GPW MBD: positions must be finite");
+        }
+    }
 
     int k_mesh[3] = {2, 2, 2};
     if (k_mesh_in)
@@ -632,11 +681,13 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
     {
         if (!cell_bohr || !(cell_bohr[0] > 0.0) || !(cell_bohr[1] > 0.0) || !(cell_bohr[2] > 0.0) ||
             !std::isfinite(cell_bohr[0]) || !std::isfinite(cell_bohr[1]) || !std::isfinite(cell_bohr[2]))
+        {
             throw std::runtime_error("GPW MBD: periodic requires positive "
                                      "finite orthorhombic cell edges");
-        for (int d = 0; d < 3; ++d)
+        }
+        for (int d : k_mesh)
         {
-            if (k_mesh[d] < 1)
+            if (d < 1)
                 throw std::runtime_error("GPW MBD: periodic k_mesh components must be ≥ 1");
         }
     }
@@ -644,7 +695,9 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
     if (n == 0)
         return 0.0;
 
-    std::vector<double> alpha0(n), c6(n), rvdw(n);
+    std::vector<double> alpha0(n);
+    std::vector<double> c6(n);
+    std::vector<double> rvdw(n);
     for (std::size_t i = 0; i < n; ++i)
     {
         free_atom_params(Z[i], alpha0[i], c6[i], rvdw[i]);
@@ -665,7 +718,8 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
         omega[i] = (4.0 / 3.0) * c6[i] / a2;
     }
 
-    std::vector<double> freq, freq_w;
+    std::vector<double> freq;
+    std::vector<double> freq_w;
     freq_grid(freq, freq_w);
     const int nf = static_cast<int>(freq.size());
     std::vector<std::vector<double>> alpha_dyn_rsscs(static_cast<std::size_t>(nf), std::vector<double>(n, 0.0));
@@ -687,7 +741,9 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
         alpha_dyn_rsscs[static_cast<std::size_t>(iu)] = contract_atomic_alpha(a_nlc, static_cast<int>(n));
     }
 
-    std::vector<double> alpha_rsscs(n), c6_rsscs(n), rvdw_rsscs(n);
+    std::vector<double> alpha_rsscs(n);
+    std::vector<double> c6_rsscs(n);
+    std::vector<double> rvdw_rsscs(n);
     for (std::size_t i = 0; i < n; ++i)
     {
         alpha_rsscs[i] = alpha_dyn_rsscs[0][i];
@@ -741,8 +797,10 @@ double mbd_rsscs_energy(const std::vector<int>& Z, const std::vector<std::array<
         {
             const double lam = eigs(k);
             if (lam < -1e-10)
+            {
                 throw std::runtime_error("GPW MBD: negative eigenvalue of dynamical matrix (" + std::to_string(lam) +
                                          ")");
+            }
             sum_sqrt += std::sqrt(std::max(lam, 0.0));
         }
         sum_sqrt_avg = sum_sqrt;

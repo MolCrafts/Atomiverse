@@ -34,13 +34,16 @@ AngleTable::AngleTable(const std::vector<std::vector<double>>& angles_deg,
         knots_[k] = (static_cast<double>(k) / (points - 1)) * units::pi;
     for (std::size_t t = 0; t < types; ++t)
     {
-        auto x = angles_deg[t], q = forces_per_degree[t];
+        auto x = angles_deg[t];
+        auto q = forces_per_degree[t];
         const auto& e = energies[t];
         const auto n = x.size();
         if (n < 2 || e.size() != n || q.size() != n ||
             !(std::abs(x.front()) <= 1e-10 && std::abs(x.back() - 180) <= 1e-10))
+        {
             throw std::invalid_argument("AngleTable: supply matching samples "
                                         "spanning 0 to 180 degrees");
+        }
         // Snap tolerated endpoint offsets before validating the spline intervals.
         x.front() = 0;
         x.back() = 180;
@@ -49,20 +52,27 @@ AngleTable::AngleTable(const std::vector<std::vector<double>>& angles_deg,
             x[i] /= degrees;
             q[i] *= degrees;
             if (!std::isfinite(x[i]) || (i && x[i] <= x[i - 1]) || !std::isfinite(e[i]) || !std::isfinite(q[i]))
+            {
                 throw std::invalid_argument("AngleTable: use finite samples "
                                             "and strictly increasing angles");
+            }
         }
         const auto slopes =
             !fp.empty() && fp[t]
                 ? std::array{(*fp[t])[0] * degrees * degrees, (*fp[t])[1] * degrees * degrees}
                 : std::array{(q[1] - q[0]) / (x[1] - x[0]), (q.back() - q[n - 2]) / (x.back() - x[n - 2])};
         for (std::size_t end = 0; end < slopes.size(); ++end)
+        {
             if (!std::isfinite(slopes[end]))
+            {
                 throw std::invalid_argument("AngleTable: nonfinite force slope for angle type " + std::to_string(t) +
                                             (end == 0 ? " at 0 degrees" : " at 180 degrees"));
+            }
+        }
         auto de = internal::curvature(x, e, -q.front(), -q.back());
         auto dq = internal::curvature(x, q, slopes[0], slopes[1]);
-        std::vector<double> energy(points), force(points);
+        std::vector<double> energy(points);
+        std::vector<double> force(points);
         std::size_t i = 0;
         for (int k = 0; k < points; ++k)
         {
@@ -84,8 +94,10 @@ AngleTable::AngleTable(const std::vector<std::vector<double>>& angles_deg,
                 const double r = spline_ ? d[k + 1] * step * step / 6 : 0;
                 std::array c{y[k], y[k + 1] - y[k] - 2 * l - r, 3 * l, r - l};
                 for (double v : c)
+                {
                     if (!std::isfinite(v))
                         throw std::invalid_argument("AngleTable: nonfinite spline coefficients");
+                }
                 return c;
             };
             grid[k] = {coefficients(energy, de), coefficients(force, dq)};
@@ -131,9 +143,13 @@ void AngleTable::launch(const LaunchContext& ctx)
                              });
     };
     if (spline_)
+    {
         evaluate.operator()<true>();
+    }
     else
+    {
         evaluate.operator()<false>();
+    }
 }
 
 void AngleTable::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }

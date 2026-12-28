@@ -72,8 +72,10 @@ ATV_PZ_HD inline LsdaPoint pz81_point(double alpha, double beta)
     const auto q = PzChannel::evaluate(r, x, true, minority < 0);
     const double a = 2 * (swap ? density.beta : density.alpha) / n;
     const double b = 2 * (swap ? density.alpha : density.beta) / n;
-    const double ra = std::cbrt(a), rb = std::cbrt(b);
-    double f, df;
+    const double ra = std::cbrt(a);
+    const double rb = std::cbrt(b);
+    double f;
+    double df;
     spin_interpolation(a, b, ra, rb, f, df);
     const double ec = p.energy + f * (q.energy - p.energy);
     const double vc = ec - (p.radial + f * (q.radial - p.radial)) / 3;

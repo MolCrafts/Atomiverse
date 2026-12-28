@@ -71,17 +71,21 @@ void expect_consumer_uses_published_timestep(Make make, ATV::md::Phase phase)
     double changed = std::abs(frame.box.volume() - old_frame.box.volume());
     EXPECT_DOUBLE_EQ(frame.box.volume(), reference_frame.box.volume());
     for (auto column : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+    {
         for (int i = 0; i < 2; ++i)
         {
             EXPECT_DOUBLE_EQ(frame.span(column)[i], reference_frame.span(column)[i]);
             changed += std::abs(frame.span(column)[i] - old_frame.span(column)[i]);
         }
+    }
     for (auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 2; ++i)
         {
             EXPECT_DOUBLE_EQ(frame.span(column)[i], reference_frame.span(column)[i]);
             changed += std::abs(frame.span(column)[i] - old_frame.span(column)[i]);
         }
+    }
     EXPECT_GT(changed, 1e-12);
     consumer.destroy({context, frame});
     reference.destroy({context, reference_frame});

@@ -16,7 +16,8 @@ ATV_PERF_CASE(s, {lincs_backend == Backend::cpu ? "md.lincs-cpu" : "md.lincs-cud
         throw UsageError("LINCS requires a multiple of three in [9,1290]");
     const int n = side * side * side;
     const double spacing = std::cbrt(1. / .8);
-    constexpr double bend = .25, dt = .001;
+    constexpr double bend = .25;
+    constexpr double dt = .001;
     cpu::Frame f(n);
     f.box = cpu::Box::cubic(side * spacing);
     for (int i = 0; i < n; ++i)

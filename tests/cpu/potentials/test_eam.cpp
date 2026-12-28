@@ -44,18 +44,24 @@ cpu::Frame copper(double a0, int n_cell, double jitter)
     const double b[4][3] = {{0, 0, 0}, {0.5, 0.5, 0}, {0.5, 0, 0.5}, {0, 0.5, 0.5}};
     int idx = 0;
     for (int ix = 0; ix < n_cell; ++ix)
+    {
         for (int iy = 0; iy < n_cell; ++iy)
+        {
             for (int iz = 0; iz < n_cell; ++iz)
-                for (int k = 0; k < 4; ++k)
+            {
+                for (const auto& k : b)
                 {
                     const double j = jitter * std::sin(static_cast<double>(13 * idx + 3));
-                    f.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + b[k][0]) * a0 + j;
-                    f.span(ATV::kAtom_y)[idx] = (static_cast<double>(iy) + b[k][1]) * a0 - 0.7 * j;
-                    f.span(ATV::kAtom_z)[idx] = (static_cast<double>(iz) + b[k][2]) * a0 + 0.3 * j;
+                    f.span(ATV::kAtom_x)[idx] = (static_cast<double>(ix) + k[0]) * a0 + j;
+                    f.span(ATV::kAtom_y)[idx] = (static_cast<double>(iy) + k[1]) * a0 - 0.7 * j;
+                    f.span(ATV::kAtom_z)[idx] = (static_cast<double>(iz) + k[2]) * a0 + 0.3 * j;
                     f.span(ATV::kAtom_mass)[idx] = 63.546;
                     f.span(ATV::kAtom_type)[idx] = 29;
                     ++idx;
                 }
+            }
+        }
+    }
     f.box = ATV::cpu::Box::cubic(a0 * n_cell);
     return f;
 }
@@ -89,7 +95,9 @@ TEST(EAM, LaunchForceMatchesFiniteDifference)
     eval.build();
     eval.run(f);
 
-    std::vector<double> fx(n), fy(n), fz(n);
+    std::vector<double> fx(n);
+    std::vector<double> fy(n);
+    std::vector<double> fz(n);
     for (int i = 0; i < n; ++i)
     {
         fx[i] = f.span(ATV::kAtom_fx)[i];
@@ -140,7 +148,9 @@ TEST(EAM, LaunchForcesSumToZero)
     eval.build();
     eval.run(f);
 
-    double sx = 0, sy = 0, sz = 0;
+    double sx = 0;
+    double sy = 0;
+    double sz = 0;
     for (int i = 0; i < f.nlocal(); ++i)
     {
         sx += f.span(ATV::kAtom_fx)[i];
@@ -199,7 +209,8 @@ TEST(EAM, LaunchKeepsResolvedSkinImagesOutsideCutoff)
 {
     // Only the first partner is within rc; the far rows must not fold into
     // range (periodic_image_helpers.h).
-    constexpr double r = pot_test::kSkinR, cutoff = pot_test::kSkinCutoff;
+    constexpr double r = pot_test::kSkinR;
+    constexpr double cutoff = pot_test::kSkinCutoff;
     constexpr int count = pot_test::kSkinCount;
     const cpu::EAMPotential pot{molrs::Element::Cu, "sutton-chen"};
     const double eam_energy = pot.phi(r) - pot.phi(cutoff) + 2 * pot.F(pot.f(r));
@@ -274,8 +285,10 @@ TEST(EAM, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers)
     }
     EXPECT_NEAR(frame.meta.get(kEnergy), expected.meta.get(kEnergy), 1e-10);
     for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < frame.nlocal(); ++i)
             EXPECT_NEAR(frame.span(column)[i], expected.span(column)[i], 1e-10);
+    }
     for (int d = 0; d < 6; ++d)
         EXPECT_NEAR(frame.meta.get(kStress)[d], expected.meta.get(kStress)[d], 1e-9);
     const cpu::Frame before_energy = frame;
@@ -286,8 +299,10 @@ TEST(EAM, LaunchInSerializedNestedTeamDoesNotReuseStaleThreadBuffers)
     context.md.chunk_forces->flush();
     EXPECT_NEAR(frame.meta.get(kEnergy), expected.meta.get(kEnergy), 1e-10);
     for (const auto column : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < frame.nlocal(); ++i)
             EXPECT_DOUBLE_EQ(frame.span(column)[i], before_energy.span(column)[i]);
+    }
     for (int d = 0; d < 6; ++d)
         EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[d], before_energy.meta.get(kStress)[d]);
     potential.destroy({context, frame});

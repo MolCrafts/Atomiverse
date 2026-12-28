@@ -223,8 +223,10 @@ class ChunkForces
     [[nodiscard]] bool pending() const noexcept
     {
         for (const Buffer& b : bufs_)
+        {
             if (b.pass == pass_)
                 return true;
+        }
         return false;
     }
 
@@ -235,7 +237,8 @@ class ChunkForces
     void flush()
     {
         live_.clear();
-        int lo = rows_, hi = 0;
+        int lo = rows_;
+        int hi = 0;
         std::int64_t work = 0;
         for (std::size_t c = 0; c < bufs_.size(); ++c)
         {
@@ -274,13 +277,16 @@ class ChunkForces
                 t = omp_get_thread_num();
                 n_t = omp_get_num_threads();
 #endif
-                const int q = span / n_t, extra = span % n_t;
+                const int q = span / n_t;
+                const int extra = span % n_t;
                 const int own0 = t * q + std::min(t, extra);
                 const int own1 = own0 + q + (t < extra ? 1 : 0);
                 for (int b0 = std::max(own0, lo); b0 < std::min(own1, hi); b0 += kFlushBlock)
                 {
                     const int b1 = std::min({b0 + kFlushBlock, own1, hi});
-                    double sx[kFlushBlock] = {}, sy[kFlushBlock] = {}, sz[kFlushBlock] = {};
+                    double sx[kFlushBlock] = {};
+                    double sy[kFlushBlock] = {};
+                    double sz[kFlushBlock] = {};
                     for (int k = 0; k < n_live; ++k)
                     {
                         Buffer& b = bufs[live[k]];
@@ -298,12 +304,14 @@ class ChunkForces
                         }
                     }
                     if (add)
+                    {
                         for (int i = b0; i < b1; ++i)
                         {
                             fx[i] += sx[i - b0];
                             fy[i] += sy[i - b0];
                             fz[i] += sz[i - b0];
                         }
+                    }
                 }
             }
         }

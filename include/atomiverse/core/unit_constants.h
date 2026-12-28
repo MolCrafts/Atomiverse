@@ -25,6 +25,7 @@
 
 #include "atomiverse/core/quantity.h"
 #include <cmath>
+#include <numbers>
 
 namespace ATV::units
 {
@@ -44,7 +45,7 @@ inline constexpr double planck_si = 6.62607015e-34;
 
 inline constexpr double kAngstromInBohr = 1.8897261245650618;
 inline constexpr double kEvInHartree = 1.0 / 27.211386245988;
-inline constexpr double kDegreeInRad = 3.14159265358979323846 / 180.0;
+inline constexpr double kDegreeInRad = std::numbers::pi / 180.0;
 inline constexpr double kEvPerAngstromInHartreePerBohr =
     (1.0 / 27.211386245988) / 1.8897261245650618; // = (1 eV / 1 Å) in (Hartree / Bohr)
 
@@ -163,7 +164,7 @@ template <typename Dim>
 // ── Named physical constants (not unit conversions) ─────────────────
 
 /// π.
-inline constexpr double pi = 3.14159265358979323846;
+inline constexpr double pi = std::numbers::pi;
 
 /// Boltzmann constant in MD-internal units: eV per kelvin (CODATA 2018).
 /// Thermal energy: `kT [eV] = kB_ev_per_k * T [K]`.

@@ -63,8 +63,10 @@ void AngleCosineSquared::launch(const LaunchContext& ctx)
                 }
                 const int type = angle_type(j, m);
                 if (type < 0 || static_cast<size_t>(type) >= K_.size())
+                {
                     throw std::runtime_error("AngleCosineSquared: angle type " + std::to_string(type) +
                                              " outside the K table");
+                }
                 cache_.rows = std::max({cache_.rows, i + 1, j + 1, k + 1});
                 cache_.flat.push_back(i);
                 cache_.flat.push_back(j);
@@ -93,7 +95,8 @@ void AngleCosineSquared::launch(const LaunchContext& ctx)
     forces.for_each_chunk(
         n_tuples, cache_.rows, md::ForcePass::kMinTermsPerThread,
         [&](int begin, int end) {
-            int lo = cache_.rows, hi = 0;
+            int lo = cache_.rows;
+            int hi = 0;
             for (int t = begin; t < end; ++t)
             {
                 const int* a = tup + 4 * t;
@@ -139,8 +142,11 @@ void AngleCosineSquared::launch(const LaunchContext& ctx)
 
                 // dU/dcos(theta) stays finite at either collinear limit.
                 const double a = 2 * kd;
-                const double a11 = a * cosine / p, a12 = -a / r, a22 = a * cosine / q;
-                double f1[3], f3[3];
+                const double a11 = a * cosine / p;
+                const double a12 = -a / r;
+                const double a22 = a * cosine / q;
+                double f1[3];
+                double f3[3];
                 for (int d = 0; d < 3; ++d)
                 {
                     f1[d] = a11 * d1[d] + a12 * d2[d];

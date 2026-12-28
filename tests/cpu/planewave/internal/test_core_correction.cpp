@@ -38,7 +38,8 @@ TEST(CoreCorrection, PrepareInterpolatesTheCoreTransformAndItsSlope)
 {
     const auto radial = three_point_core();
     const std::vector<std::shared_ptr<const NcPotentialData>> species{radial};
-    constexpr double volume = 8, q = 1.005;
+    constexpr double volume = 8;
+    constexpr double q = 1.005;
     CoreCorrection core;
     core.prepare(axis_modes(q), species, volume);
     ASSERT_FALSE(core.empty());

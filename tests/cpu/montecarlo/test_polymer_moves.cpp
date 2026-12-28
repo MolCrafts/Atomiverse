@@ -211,7 +211,7 @@ TEST(GeneralizedReptationMove, LaunchRestoresBondAndExclusionListsOnRollback)
               4);
     int endpoints = 0;
     for (int i = 0; i < frame.nlocal(); ++i)
-        endpoints += (nspecial(i, 0) == 1);
+        endpoints += static_cast<int>(nspecial(i, 0) == 1);
     EXPECT_EQ(endpoints, 4);
 
     txn.rollback(frame);
@@ -509,7 +509,8 @@ TEST(GeneralizedReptationMove, LaunchTransfersBendingCenterAndRestoresTouchedRow
     move.build({h.ctx, f});
     int transfers = 0;
     bool dimer = false;
-    bool positive = false, negative = false;
+    bool positive = false;
+    bool negative = false;
     auto terminal_length2 = [](cpu::Frame& frame, int row) {
         const int neighbor = frame.meta.get(cpu::kTagIndex).at(frame.span(kAtom_special)(row, 0));
         auto delta = polymer_point(frame, row) - polymer_point(frame, neighbor);
@@ -544,7 +545,8 @@ TEST(GeneralizedReptationMove, LaunchTransfersBendingCenterAndRestoresTouchedRow
             if (center)
             {
                 EXPECT_EQ(f.span(kAtom_angle_type)(i, 0), 3);
-                auto a = f.span(kAtom_angle_atom)(i, 0), b = f.span(kAtom_angle_atom)(i, 1);
+                auto a = f.span(kAtom_angle_atom)(i, 0);
+                auto b = f.span(kAtom_angle_atom)(i, 1);
                 EXPECT_EQ(std::min(a, b), f.span(kAtom_special)(i, 0));
                 EXPECT_EQ(std::max(a, b), f.span(kAtom_special)(i, 1));
             }

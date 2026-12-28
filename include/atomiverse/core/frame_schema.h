@@ -225,19 +225,23 @@ ATV_ATOM_FIELDS(ATV_FIELD_KEY)
 constexpr const char* atom_field_how_to(std::string_view key) noexcept
 {
     if (key == "type")
+    {
         return "the per-atom force-field type index (kAtom_type) is required "
                "here; provide it as molpy atoms.type_id (u64, the same "
                "convention as bonds/angles type_id), the Atoms type column of "
                "a "
                "LAMMPS data file, or write frame.span(kAtom_type) on a C++ "
                "Frame. atomic_number is the chemical species and is not a type";
+    }
     if (key == "atomic_number")
+    {
         return "the per-atom chemical species Z (kAtom_atomic_number, "
                "0..118) is required here; provide it as molpy "
                "atoms.atomic_number (convert element symbols explicitly with "
                "molpy Element::fill_atomic_numbers) or write "
                "frame.span(kAtom_atomic_number) on a C++ Frame. A force-field "
                "type is not a species";
+    }
     return nullptr;
 }
 

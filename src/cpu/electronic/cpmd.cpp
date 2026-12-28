@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/electronic/cpmd.h"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <stdexcept>
@@ -35,8 +36,7 @@ double max_abs(const linalg::RealMatrix& a)
     for (double v : a)
     {
         const double av = std::fabs(v);
-        if (av > m)
-            m = av;
+        m = std::max(av, m);
     }
     return m;
 }
@@ -122,8 +122,10 @@ PosRattleResult rattle_position(const linalg::RealMatrix& C_raw, const linalg::R
 Cpmd::Cpmd(double mu_au) : mu_(mu_au)
 {
     if (!(mu_ > 0.0) || !std::isfinite(mu_))
+    {
         throw std::invalid_argument("Cpmd: fictitious mass mu must be finite and > 0 (got " + std::to_string(mu_au) +
                                     " a.u.)");
+    }
 }
 
 const linalg::RealMatrix& Cpmd::C() const
@@ -145,11 +147,15 @@ void Cpmd::check_thermostat_params() const
     if (!thermostat)
         return;
     if (!(ekin_target_ha > 0.0) || !std::isfinite(ekin_target_ha))
+    {
         throw std::invalid_argument("Cpmd: thermostat requires ekin_target_ha finite and > 0 (got " +
                                     std::to_string(ekin_target_ha) + " Ha)");
+    }
     if (!(tau_e_fs > 0.0) || !std::isfinite(tau_e_fs))
+    {
         throw std::invalid_argument("Cpmd: thermostat requires tau_e_fs finite and > 0 (got " +
                                     std::to_string(tau_e_fs) + " fs)");
+    }
 }
 
 void Cpmd::update_energies()
@@ -239,8 +245,10 @@ void Cpmd::advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S, dou
     if (!ready_)
         throw std::logic_error("Cpmd::advance: not seeded — run a cold SCF and call seed() first");
     if (!(dt_fs > 0.0) || !std::isfinite(dt_fs))
+    {
         throw std::invalid_argument("Cpmd::advance: dt_fs must be finite and > 0 (got " + std::to_string(dt_fs) +
                                     " fs)");
+    }
     if (!(occ > 0.0) || !std::isfinite(occ))
         throw std::invalid_argument("Cpmd::advance: occ must be finite and > 0 (got " + std::to_string(occ) + ")");
     check_thermostat_params();
@@ -272,8 +280,10 @@ void Cpmd::advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S, dou
     last_pos_iters_ = pos.iters;
     last_sigma_inf_ = pos.residual_inf;
     if (!(last_sigma_inf_ <= 1e-8) || !std::isfinite(last_sigma_inf_))
+    {
         throw std::runtime_error("Cpmd::advance: position RATTLE residual too large (" +
                                  std::to_string(last_sigma_inf_) + ")");
+    }
 
     // 4) Redefine half-step from constrained displacement (Andersen).
     Cdot_half = (pos.C - C_) / dt_au;
@@ -329,8 +339,7 @@ double max_abs_c(const CMat& a)
     for (const Cplx& v : a)
     {
         const double av = std::abs(v);
-        if (av > m)
-            m = av;
+        m = std::max(av, m);
     }
     return m;
 }
@@ -389,14 +398,18 @@ CMat c_inv(const CMat& A)
             if (f == Cplx(0, 0))
                 continue;
             for (int j = col; j < 2 * n; ++j)
+            {
                 m[static_cast<std::size_t>(r)][static_cast<std::size_t>(j)] -=
                     f * m[static_cast<std::size_t>(col)][static_cast<std::size_t>(j)];
+            }
         }
     }
     CMat inv = xt::zeros<Cplx>({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             inv(i, j) = m[static_cast<std::size_t>(i)][static_cast<std::size_t>(n + j)];
+    }
     return inv;
 }
 
@@ -407,8 +420,10 @@ CMat rattle_velocity_c(const CMat& Cdot, const CMat& C, const CMat& S)
     CMat Gamma = xt::zeros<Cplx>(W.shape());
     const int no = static_cast<int>(W.shape(0));
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
             Gamma(i, j) = -0.5 * (W(i, j) + std::conj(W(j, i)));
+    }
     return Cdot + linalg::c_mul(C, Gamma);
 }
 
@@ -433,8 +448,10 @@ PosRattleResultC rattle_position_c(const CMat& C_raw, const CMat& C_ref, const C
         const CMat G = linalg::c_dagger_mul(C, linalg::c_mul(S, C));
         CMat residual = xt::zeros<Cplx>(G.shape());
         for (int i = 0; i < no; ++i)
+        {
             for (int j = 0; j < no; ++j)
                 residual(i, j) = G(i, j) - I(i, j);
+        }
         res_inf = max_abs_c(residual);
         if (res_inf <= kRattlePosTol)
             return {std::move(C), it, res_inf};
@@ -451,18 +468,21 @@ PosRattleResultC rattle_position_c(const CMat& C_raw, const CMat& C_ref, const C
             const CMat G2 = linalg::c_dagger_mul(C, linalg::c_mul(S, C));
             res_inf = 0.0;
             for (int i = 0; i < no; ++i)
+            {
                 for (int j = 0; j < no; ++j)
                 {
                     const double a = std::abs(G2(i, j) - I(i, j));
-                    if (a > res_inf)
-                        res_inf = a;
+                    res_inf = std::max(a, res_inf);
                 }
+            }
             return {std::move(C), it + 1, res_inf};
         }
         CMat dL = xt::zeros<Cplx>(residual.shape());
         for (int i = 0; i < no; ++i)
+        {
             for (int j = 0; j < no; ++j)
                 residual(i, j) *= -0.5;
+        }
         dL = linalg::c_mul(Minv, residual);
         C = C + linalg::c_mul(C_ref, dL);
     }
@@ -471,12 +491,13 @@ PosRattleResultC rattle_position_c(const CMat& C_raw, const CMat& C_ref, const C
     const CMat Gf = linalg::c_dagger_mul(C, linalg::c_mul(S, C));
     res_inf = 0.0;
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
         {
             const double a = std::abs(Gf(i, j) - I(i, j));
-            if (a > res_inf)
-                res_inf = a;
+            res_inf = std::max(a, res_inf);
         }
+    }
     return {std::move(C), it, res_inf};
 }
 
@@ -485,23 +506,29 @@ PosRattleResultC rattle_position_c(const CMat& C_raw, const CMat& C_ref, const C
 CpmdCplx::CpmdCplx(double mu_au) : mu_(mu_au)
 {
     if (!(mu_ > 0.0) || !std::isfinite(mu_))
+    {
         throw std::invalid_argument("CpmdCplx: fictitious mass mu must be finite and > 0 (got " +
                                     std::to_string(mu_au) + " a.u.)");
+    }
 }
 
 const linalg::CplxMatrix& CpmdCplx::C() const
 {
     if (!ready_)
+    {
         throw std::logic_error("CpmdCplx::C: no coefficients yet — call seed() "
                                "after the cold SCF");
+    }
     return C_;
 }
 
 const linalg::CplxMatrix& CpmdCplx::Cdot() const
 {
     if (!ready_)
+    {
         throw std::logic_error("CpmdCplx::Cdot: no coefficients yet — call seed() after the cold "
                                "SCF");
+    }
     return Cdot_;
 }
 
@@ -589,13 +616,14 @@ void CpmdCplx::align_to_overlap(const linalg::CplxMatrix& S)
     const CMat G = linalg::c_dagger_mul(C_, linalg::c_mul(S, C_));
     last_sigma_inf_ = 0.0;
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
         {
             const Cplx d = G(i, j) - (i == j ? Cplx(1, 0) : Cplx(0, 0));
             const double a = std::abs(d);
-            if (a > last_sigma_inf_)
-                last_sigma_inf_ = a;
+            last_sigma_inf_ = std::max(a, last_sigma_inf_);
         }
+    }
     last_pos_iters_ = 0;
     update_energies();
 }
@@ -603,8 +631,10 @@ void CpmdCplx::align_to_overlap(const linalg::CplxMatrix& S)
 void CpmdCplx::advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S, double dt_fs, double occ)
 {
     if (!ready_)
+    {
         throw std::logic_error("CpmdCplx::advance: not seeded — run a cold SCF and call seed() "
                                "first");
+    }
     if (!(dt_fs > 0.0) || !std::isfinite(dt_fs))
         throw std::invalid_argument("CpmdCplx::advance: dt_fs must be finite and > 0");
     if (!(occ > 0.0) || !std::isfinite(occ))
@@ -633,8 +663,10 @@ void CpmdCplx::advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
     last_pos_iters_ = pos.iters;
     last_sigma_inf_ = pos.residual_inf;
     if (!(last_sigma_inf_ <= 1e-8) || !std::isfinite(last_sigma_inf_))
+    {
         throw std::runtime_error("CpmdCplx::advance: position RATTLE residual too large (" +
                                  std::to_string(last_sigma_inf_) + ")");
+    }
 
     Cdot_half = (pos.C - C_) / dt_au;
     CMat Cdot_unc = Cdot_half + dt_over_2mu * F;

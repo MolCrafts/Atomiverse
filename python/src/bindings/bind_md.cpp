@@ -148,9 +148,11 @@ namespace
 void require_local_profile()
 {
     if (cpu::task::LauncherGate{}.active())
+    {
         throw std::runtime_error("MD profiling reads this process's driver; under the MPI "
                                  "launcher run() executes as a task on the ranks. Profile "
                                  "without the launcher (or from C++ on each rank).");
+    }
 }
 
 /// Bound MD driver + TaskSpec mirror of its registrations.
@@ -201,8 +203,10 @@ struct MdHandle
     void require_configurable_(const char* setter) const
     {
         if (ran_)
+        {
             throw std::runtime_error(std::string(setter) + ": MD has already run; construct a new MD to change the "
                                                            "configuration.");
+        }
     }
 
     // Borrow a live component/node; keep_alive keeps its Python owner alive.
@@ -357,12 +361,16 @@ struct MdHandle
             if constexpr (solver_observer)
             {
                 if (observer.solver() != electrode_solver_)
+                {
                     throw std::invalid_argument("register the same ConstPotBO "
                                                 "with MD.set_observer first");
+                }
             }
             if (!electrode_observers_.insert(&observer).second)
+            {
                 throw std::invalid_argument("electrode observer already "
                                             "registered with this MD driver");
+            }
         }
         unmirrored_.push_back(observer.name());
         driver.set_observer_ref(observer);
@@ -387,9 +395,11 @@ struct MdHandle
     {
         const auto style = molrs::frame_get_meta(frame, "units_style");
         if (std::string(style.string_value) != driver.units().name())
+        {
             throw std::invalid_argument("MD.run: a solid is not converted between units; give the "
                                         "frame in the units of the run, " +
                                         std::string(driver.units().name()));
+        }
         return cpu::solid_from_molpy(frame);
     }
 
@@ -436,33 +446,45 @@ struct MdHandle
                       // A uniform field is a force source on the same slot
                       // (force phase), as cpu::md::FixEfield documents.
                       || std::is_same_v<P, cpu::task::FixEfieldParams>)
+        {
             driver.set_evaluator(std::move(comp));
 #ifdef ATV_HAS_KSPACE
+        }
         else if constexpr (std::is_same_v<P, cpu::task::KSpacePmeParams> ||
                            std::is_same_v<P, cpu::task::KSpacePppmParams>)
+        {
             // Move-only (it owns FFT plans), so the component arrives here
             // already moved from the setter's prvalue.
             driver.set_evaluator(std::move(comp));
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
+        }
         else if constexpr (std::is_same_v<P, cpu::task::AM1Params>)
+        {
             // A semiempirical force source rides the same plural evaluator
             // slot as the pair styles — that is what makes an MD run BOMD.
             driver.set_evaluator(std::move(comp));
 #endif
 #ifdef ATV_HAS_PW
+        }
         else if constexpr (std::is_same_v<P, cpu::task::PWParams>)
+        {
             // Plane-wave DFT is the other force source that makes the loop
             // Born-Oppenheimer; move-only (it owns FFT plans), so the
             // component arrives here already moved from the setter.
             driver.set_evaluator(std::move(comp));
 #endif
+        }
         else if constexpr (std::is_same_v<P, cpu::task::NeighborListParams>)
+        {
             driver.set_neighbor(std::move(comp));
+        }
         else if constexpr (std::is_same_v<P, cpu::task::VelocityVerletParams> ||
                            std::is_same_v<P, cpu::task::ParrinelloRahmanNptParams>)
+        {
             // Neither carries a temperature ramp — no span to install.
             driver.set_integrator(std::move(comp));
+        }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverNhParams>)
         {
             // Borrowed, not transferred: `run()` re-installs the `[0,
@@ -475,7 +497,9 @@ struct MdHandle
         }
         else if constexpr (std::is_same_v<P, cpu::task::NoseHooverParams> ||
                            std::is_same_v<P, cpu::task::FixCsvrParams>)
+        {
             driver.set_thermostat(std::move(comp));
+        }
         else if constexpr (std::is_same_v<P, cpu::task::FixLangevinParams>)
         {
             // Same ramp ownership as NPT; the thermostat slot is plural, so
@@ -484,16 +508,22 @@ struct MdHandle
             driver.set_thermostat_ref(*langevin_owned.back());
         }
         else if constexpr (std::is_same_v<P, cpu::task::BerendsenBarostatParams>)
+        {
             driver.set_barostat(std::move(comp));
+        }
         else if constexpr (std::is_same_v<P, cpu::task::InitVelocityParams> ||
                            std::is_same_v<P, cpu::task::FixShakeParams> ||
                            std::is_same_v<P, cpu::task::FixRattleParams> ||
                            std::is_same_v<P, cpu::task::FixLincsParams> ||
                            std::is_same_v<P, cpu::task::ZeroMomentumParams>)
+        {
             driver.set_observer(std::move(comp));
+        }
         else if constexpr (std::is_same_v<P, cpu::task::ThermoParams>)
+        {
             driver.set_thermo(static_cast<const cpu::task::ThermoParams&>(p).freq);
 #ifdef ATV_HAS_IO
+        }
         else if constexpr (std::is_same_v<P, cpu::task::MrecRecorderParams>)
         {
             // Borrowed: `run()` commits it before returning.
@@ -502,14 +532,18 @@ struct MdHandle
         }
 #endif
         else if constexpr (std::is_same_v<P, cpu::task::XyzRecorderParams>)
+        {
             // The trajectory sinks own their file handle and their own
             // stride gate, so they go in whole through the recorder slot
             // (plural) rather than through a driver-level cadence like
             // Thermo's. Both are mirrored: under the MPI launcher every rank
             // gathers its owned rows to rank 0, which alone writes.
             driver.set_record(std::move(comp));
+        }
         else
+        {
             static_assert(cpu::task::detail::unsupported_component_v<P>);
+        }
         mirror.push_back(MDComponentEntry{p, std::nullopt});
     }
 
@@ -546,17 +580,21 @@ struct MdHandle
     void require_charge_column(const molrs::FrameRef& frame) const
     {
         if (charge_reader_ && !has_molpy_column(frame, "atoms", "type_id"))
+        {
             throw std::runtime_error(std::string(charge_reader_) + " requires "
                                                                    "atoms.type_id. Add a UInt "
                                                                    "column of atom types before run().");
-        const bool needs_charge = charge_reader_ || unmirrored_coulomb_ ||
-                                  std::any_of(mirror.begin(), mirror.end(), is_coulomb_entry<MDComponentEntry>);
+        }
+        const bool needs_charge = (charge_reader_ != nullptr) || unmirrored_coulomb_ ||
+                                  std::ranges::any_of(mirror, is_coulomb_entry<MDComponentEntry>);
         if (!needs_charge || has_molpy_column(frame, "atoms", "charge"))
             return;
         if (charge_reader_)
+        {
             throw std::runtime_error(std::string(charge_reader_) + " requires atoms.charge. Add "
                                                                    "charges in the Frame's source units before run(), "
                                                                    "including explicit zeros.");
+        }
         throw std::runtime_error("this MD run requires charges but the molpy.Frame "
                                  "has no per-atom 'charge' column, so every charge would be taken "
                                  "as 0 e. Add the charges [e] before run(), e.g. "
@@ -612,9 +650,11 @@ struct MdHandle
     {
         require_configurable_("set_run_span");
         if (!npt_owned && langevin_owned.empty())
+        {
             throw std::runtime_error("set_run_span requires a Langevin "
                                      "thermostat or a NoseHooverNH "
                                      "integrator");
+        }
         if (nlast <= nfirst)
             throw std::invalid_argument("run span nlast must be greater than nfirst");
         if (npt_owned)
@@ -646,13 +686,19 @@ struct MdHandle
         if (requires_velocity_)
         {
             for (const char* key : {"vx", "vy", "vz"})
+            {
                 if (!has_molpy_column(*frame, "atoms", key))
+                {
                     throw std::invalid_argument(std::string("FixViscous: supply atoms.") + key +
                                                 " in run units, even for zero velocity");
+                }
+            }
         }
         if (requires_mass_ && !has_molpy_column(*frame, "atoms", "mass"))
+        {
             throw std::runtime_error("FixGravity requires atoms.mass in run units. Before run(), "
                                      "use frame[\"atoms\"].insert(\"mass\", masses).");
+        }
         require_charge_column(*frame);
         bool continued = work && frame_owner.is(frame_obj);
 #ifdef ATV_HAS_FEM
@@ -695,8 +741,10 @@ struct MdHandle
             remember_import_order_(target);
 #ifdef ATV_HAS_FEM
         for (auto& [name, block] : solid.blocks)
+        {
             if (name != "atoms")
                 target.blocks.insert_or_assign(name, std::move(block));
+        }
 #endif
         {
             nb::gil_scoped_release release;
@@ -754,7 +802,7 @@ struct MdPhaseBuilder
 
 } // namespace
 
-void bind_md(nb::module_& m)
+static void bind_md(nb::module_& m)
 {
     ATV::python::bind_virtual_sites<cpu::md::VirtualSites>(m, "VirtualSites");
 
@@ -921,16 +969,24 @@ void bind_md(nb::module_& m)
             [](cpu::md::GaussThermostat* p, const std::string& kind, double temperature, int axis) {
                 cpu::md::GaussKind k;
                 if (kind == "kinetic")
+                {
                     k = cpu::md::GaussKind::Kinetic;
+                }
                 else if (kind == "flow")
+                {
                     k = cpu::md::GaussKind::Flow;
+                }
                 else if (kind == "transverse")
+                {
                     k = cpu::md::GaussKind::Transverse;
+                }
                 else
+                {
                     throw nb::value_error(("GaussThermostat: kind must be 'kinetic', 'flow' or "
                                            "'transverse', got '" +
                                            kind + "'")
                                               .c_str());
+                }
                 if (axis < 0 || axis > 2)
                     throw nb::value_error("GaussThermostat: axis must be 0, 1 or 2");
                 new (p) cpu::md::GaussThermostat{k, temperature, axis};
@@ -1341,12 +1397,18 @@ void bind_md(nb::module_& m)
                std::vector<int> types, const std::string& bias) {
                 std::uint8_t b = 0;
                 if (bias == "com")
+                {
                     b = static_cast<std::uint8_t>(ATV::md::TemperatureBias::Com);
+                }
                 else if (bias != "none")
+                {
                     throw std::invalid_argument("CSVR: bias must be 'none' or 'com', got '" + bias + "'");
+                }
                 for (int t : types)
+                {
                     if (t < 0)
                         throw std::invalid_argument("CSVR: atom types must be >= 0, got " + std::to_string(t));
+                }
                 new (p) cpu::task::FixCsvrParams{T_start, tau, dt, seed, std::move(types), b};
             },
             nb::arg("T_start"), nb::arg("tau"), nb::arg("dt"), nb::arg("seed"), nb::arg("types") = std::vector<int>{},
@@ -1679,15 +1741,21 @@ void bind_md(nb::module_& m)
                               "Fixed planar wall in run units. Axis 0/1/2, "
                               "side -1 low or +1 high.");
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallMorse>)
+        {
             wall.def(nb::init<int, int, double, double, double, double, double>(), nb::arg("axis"), nb::arg("side"),
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("alpha"), nb::arg("r0"), nb::arg("cutoff"),
                      "Shifted Morse energy with well depth epsilon, inverse length "
                      "alpha and equilibrium distance r0.");
+        }
         else
+        {
             wall.def(nb::init<int, int, double, double, double, double>(), nb::arg("axis"), nb::arg("side"),
                      nb::arg("wall_pos"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("cutoff"));
+        }
         if constexpr (std::is_same_v<Wall, cpu::md::FixWallLJ1043>)
+        {
             wall.def_prop_ro("last_energy", &Wall::last_energy);
+        }
         else
         {
             wall.def_prop_ro("last_reaction", &Wall::last_reaction, "Signed force on the wall along its axis.");
@@ -2058,8 +2126,10 @@ void bind_md(nb::module_& m)
             "add_efield",
             [](MdPhaseBuilder& self, const cpu::task::FixEfieldParams& p, int order) {
                 if (self.phase != ATV::md::Phase::post_force)
+                {
                     throw nb::value_error("Use post_force for FixEfield or "
                                           "set_evaluator for the force phase");
+                }
                 self.handle->add_on_phase(p, cpu::md::FixEfield{p.Ex, p.Ey, p.Ez}, MDBinding{self.phase, order});
             },
             nb::arg("comp"), nb::arg("order") = field_order)

@@ -17,8 +17,10 @@ ATV_PERF_CASE(s, {"pw.si2-bands-dos-cpu",
     cpu::Frame frame(2);
     Mat3 cell;
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             cell(i, j) = i == j ? 0 : pw_si::kA / 2;
+    }
     frame.box.set_cell(cell);
     for (int i = 0; i < 2; ++i)
     {
@@ -53,9 +55,13 @@ ATV_PERF_CASE(s, {"pw.si2-bands-dos-cpu",
             gap = result.gap_ry;
         };
         if (path)
+        {
             record(bands.compute(method, frame));
+        }
         else
+        {
             record(dos.compute(method, frame));
+        }
     };
     s.warmup(sample);
     s.measure(1, "call", sample);

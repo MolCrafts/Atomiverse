@@ -66,11 +66,17 @@ void add_minimize_criterion(minimizer::Minimize& driver, const MinimizeCriterion
         [&](const auto& c) {
             using C = std::decay_t<decltype(c)>;
             if constexpr (std::is_same_v<C, ForceConvergedParams>)
+            {
                 driver.add_criterion(cpu::ForceConverged{c.ftol, c.rms_ftol, c.max_dtol, c.rms_dtol, c.etol});
+            }
             else if constexpr (std::is_same_v<C, PressureConvergedParams>)
+            {
                 driver.add_criterion(cpu::PressureConverged{c.P_target, c.ptol});
+            }
             else
+            {
                 driver.add_criterion(cpu::StressConverged{c.sigma_target, c.stol, c.check_x, c.check_y, c.check_z});
+            }
         },
         criterion);
 }

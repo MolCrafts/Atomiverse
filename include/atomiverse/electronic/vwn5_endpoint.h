@@ -29,6 +29,7 @@
 #include "atomiverse/electronic/pbe_parameters.h"
 
 #include <cmath>
+#include <numbers>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_VWN_HD __host__ __device__
@@ -110,8 +111,8 @@ inline constexpr VwnChannel kVwnPara{0.0310907, -0.10498, 3.72744, 12.9352};
 /// @brief VWN5 ferromagnetic channel (ζ = 1).
 inline constexpr VwnChannel kVwnFerro{0.01554535, -0.32500, 7.06042, 18.0578};
 /// @brief VWN5 spin stiffness α_c (A_Ry = −1/(3π²)).
-inline constexpr VwnChannel kVwnStiffness{-1.0 / (6.0 * 3.14159265358979323846 * 3.14159265358979323846), -0.0047584,
-                                          1.13107, 13.0045};
+inline constexpr VwnChannel kVwnStiffness{-1.0 / (6.0 * std::numbers::pi * std::numbers::pi), -0.0047584, 1.13107,
+                                          13.0045};
 
 /// @brief Spin interpolation f(ζ) and f'(ζ) from 1 ± ζ and their cube roots.
 /// @param za 1 + ζ.
@@ -154,7 +155,7 @@ struct VwnSpin
     template <bool lsda>
     ATV_VWN_HD static double correlation(double ra, double rb, double& alpha, double& beta, double* slope = nullptr)
     {
-        constexpr double pi = 3.14159265358979323846;
+        constexpr double pi = std::numbers::pi;
         const double up = ra < kSpinDensityFloor ? kSpinDensityFloor : ra;
         const double down = rb < kSpinDensityFloor ? kSpinDensityFloor : rb;
         const double rho = up + down;
@@ -181,8 +182,10 @@ struct VwnSpin
         alpha = common - (z - 1.0) * angular;
         beta = common - (z + 1.0) * angular;
         if (slope)
+        {
             *slope = spin.minority_slope(rho, x, zb, a13, b13, dec_dx, energy, radial,
                                          {para.curvature(x), ferro.curvature(x), stiffness.curvature(x)});
+        }
         return epsilon;
     }
 
@@ -279,10 +282,13 @@ ATV_VWN_HD inline LsdaPoint signed_lsda_point(double alpha, double beta)
     const double a = swap ? beta : alpha;
     const double b = swap ? alpha : beta;
     const double occupied = b > 0 ? b : 0;
-    double va, vb, slope;
+    double va;
+    double vb;
+    double slope;
     const double ec = VwnSpin::correlation<true>(a, occupied, va, vb, b < 0 ? &slope : nullptr);
     constexpr double cx = -kSlaterExchange * kCubeRootTwo;
-    const double ex_a = cx * std::cbrt(a), ex_b = cx * std::cbrt(occupied);
+    const double ex_a = cx * std::cbrt(a);
+    const double ex_b = cx * std::cbrt(occupied);
     double energy = (a + occupied) * ec + a * ex_a + occupied * ex_b;
     va += (4.0 / 3.0) * ex_a;
     vb += (4.0 / 3.0) * ex_b;

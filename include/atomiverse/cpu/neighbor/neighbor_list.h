@@ -183,8 +183,10 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
         // the last build.
         double cell_now[9];
         for (int r = 0; r < 3; ++r)
+        {
             for (int c = 0; c < 3; ++c)
                 cell_now[3 * r + c] = frame.box.cell()(r, c);
+        }
         const double limit = ATV::md::skin_trigger_sq(saved_cell_.data(), cell_now, strategy_.skin());
         if (limit < 0.0)
             return true;
@@ -234,8 +236,10 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
         for (int i = 0; i < saved_owned_; ++i)
             saved_positions_[i] = Vec3{x[i], y[i], z[i]};
         for (int r = 0; r < 3; ++r)
+        {
             for (int c = 0; c < 3; ++c)
                 saved_cell_[3 * r + c] = ctx.frame.box.cell()(r, c);
+        }
         ago_ = 0;
         ++n_rebuilds_;
         last_halo_generation_ = ctx.runtime.md.dd ? ctx.runtime.md.dd->halo_generation : 0;
@@ -292,9 +296,13 @@ class NeighborList : public cpu::Component, public cpu::NeighborProvider
         if (want_half_)
         {
             if (want_full_)
+            {
                 strategy_.derive_half(f, n_active, full_pairs_, pairs_, n_local);
+            }
             else
+            {
                 strategy_.refresh_half(f, n_active, pairs_, n_local);
+            }
             pairs_.n_rows = n_active;
             ++pairs_.version;
             pairs_.inum = n_local;

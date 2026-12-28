@@ -36,8 +36,10 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
     for (std::size_t i = 0; i < n; ++i)
     {
         if (!hirshfeld_supports_element(Z[i]))
+        {
             throw std::runtime_error("GPW Hirshfeld: element Z=" + std::to_string(Z[i]) +
                                      " is not in the free-atom table (no fallback)");
+        }
     }
 
     std::vector<double> v_free(n);
@@ -77,7 +79,9 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
 
     // One plane of the grid per task: the promolecule density of the plane
     // first, then the moment of every atom in it.
-    const int planes = grid.n[0], ny = grid.n[1], nz = grid.n[2];
+    const int planes = grid.n[0];
+    const int ny = grid.n[1];
+    const int nz = grid.n[2];
     std::vector<double> moment(static_cast<std::size_t>(planes) * n, 0.0);
 #ifdef _OPENMP
 #pragma omp parallel
@@ -114,7 +118,7 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
         for (int plane = 0; plane < planes; ++plane)
         {
             const double* density = rho.data() + static_cast<std::size_t>(plane) * ny * nz;
-            std::fill(sum.begin(), sum.end(), 0.0);
+            std::ranges::fill(sum, 0.0);
             for (std::size_t a = 0; a < n; ++a)
                 visit(plane, a, [&](std::size_t g, double r) { sum[g] += hirshfeld_rho_free(Z[a], r); });
             for (std::size_t a = 0; a < n; ++a)
@@ -130,8 +134,10 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
     }
     std::vector<double> V_eff(n, 0.0);
     for (int plane = 0; plane < planes; ++plane)
+    {
         for (std::size_t a = 0; a < n; ++a)
             V_eff[a] += grid.weight() * moment[static_cast<std::size_t>(plane) * n + a];
+    }
 
     std::vector<double> ratios(n);
     for (std::size_t a = 0; a < n; ++a)
@@ -140,14 +146,18 @@ std::vector<double> hirshfeld_volume_ratios(const UniformGrid& grid, const std::
             throw std::runtime_error("GPW Hirshfeld: V_free must be positive");
         const double v = V_eff[a] / v_free[a];
         if (!(v > 0.0) || !std::isfinite(v))
+        {
             throw std::runtime_error("GPW Hirshfeld: non-positive or "
                                      "non-finite volume ratio for atom " +
                                      std::to_string(a));
+        }
         ratios[a] = v;
     }
     if (prof)
+    {
         std::fprintf(stderr, "[gpw hirshfeld] atoms=%zu ngrid=%ld partition=%.0f ms\n", n, grid.npts(),
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
     return ratios;
 }
 

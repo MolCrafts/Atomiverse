@@ -46,8 +46,10 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
 
     std::vector<double> r0(static_cast<std::size_t>(n3));
     for (int A = 0; A < natm; ++A)
+    {
         for (int d = 0; d < 3; ++d)
             r0[static_cast<std::size_t>(3 * A + d)] = static_cast<double>(coord(A, d));
+    }
 
     xt::xtensor<double, 2> H = xt::zeros<double>({n3, n3});
 
@@ -57,8 +59,10 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
         {
             const int col = 3 * A + d;
             for (int B = 0; B < natm; ++B)
+            {
                 for (int e = 0; e < 3; ++e)
                     coord(B, e) = static_cast<StorageReal>(r0[static_cast<std::size_t>(3 * B + e)]);
+            }
             coord(A, d) = static_cast<StorageReal>(r0[static_cast<std::size_t>(col)] + h_ang);
             const GradientResult gp = forces_at(frame);
 
@@ -67,6 +71,7 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
 
             // g = −F; H = ∂g/∂R = −∂F/∂R.
             for (int B = 0; B < natm; ++B)
+            {
                 for (int e = 0; e < 3; ++e)
                 {
                     const int row = 3 * B + e;
@@ -77,17 +82,20 @@ vib::HessianResult central_difference_nuclear_hessian(Frame& reference,
                     if (!std::isfinite(H(row, col)))
                         throw std::runtime_error("Nonfinite nuclear Hessian element");
                 }
+            }
         }
     }
 
     // Symmetrize (FD noise).
     for (int i = 0; i < n3; ++i)
+    {
         for (int j = 0; j < i; ++j)
         {
             const double s = 0.5 * (H(i, j) + H(j, i));
             H(i, j) = s;
             H(j, i) = s;
         }
+    }
 
     vib::HessianResult out;
     out.n_atoms = natm;
@@ -99,22 +107,28 @@ void check_hessian_preconditions(std::string_view method_name, bool converged, s
                                  const internal::IntegralView& pack)
 {
     if (!converged)
+    {
         throw std::runtime_error(std::string(method_name) +
                                  ": SCF did not converge — no reference "
                                  "wavefunction to differentiate (" +
                                  std::string(stop_reason) + ")");
+    }
     if (pack.spherical())
+    {
         throw std::runtime_error(std::string(method_name) + ": analytic second derivatives are not implemented "
                                                             "for spherical-harmonic basis sets (def2 family) yet — the "
                                                             "derivative c2s transform is a follow-up chain link. Use a "
                                                             "Cartesian-convention basis or the finite-difference "
                                                             "vib::Hessian driver.");
+    }
     if (pack.has_ecp)
+    {
         throw std::runtime_error(std::string(method_name) +
                                  ": analytic second derivatives are not implemented "
                                  "for ECP packs — d²U/dR² of the semi-local potential is a "
                                  "follow-up chain link. Use the finite-difference vib::Hessian "
                                  "driver.");
+    }
 }
 
 } // namespace ATV::cpu::scf

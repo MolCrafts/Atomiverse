@@ -32,8 +32,10 @@ WangLandau::WangLandau(double lower, double upper, int bins, double initial, dou
     inverse_width_ = 1 / width_;
     if (!(0 < terminal && terminal < initial && std::isfinite(initial)) || !(0 < flatness && flatness <= 1) ||
         interval <= 0)
+    {
         throw std::invalid_argument("WangLandau requires 0 < terminal < initial, 0 < flatness <= 1 and "
                                     "a positive interval");
+    }
     if (!std::isfinite(min_log_growth) || min_log_growth < 0)
         throw std::invalid_argument("WangLandau min_log_growth must be finite and nonnegative");
     log_dos_.resize(bins);
@@ -84,9 +86,13 @@ int WangLandau::bin_(double energy) const
         return terms[5] > 0;
     };
     if (i > 0 && below_edge(i))
+    {
         --i;
+    }
     else if (i < last && !below_edge(i + 1))
+    {
         ++i;
+    }
     return i;
 }
 

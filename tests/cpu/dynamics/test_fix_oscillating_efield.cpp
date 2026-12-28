@@ -145,8 +145,10 @@ TEST(FixOscillatingEfield, LaunchUnwrapsSignedImagesWithoutWritingForces)
     osc.launch({ctx, f, 0, 0, false});
     EXPECT_DOUBLE_EQ(osc.last_energy(), 22. - 80. - 60.);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+    {
         for (int i = 0; i < 2; ++i)
             EXPECT_DOUBLE_EQ(f.span(key)[i], 0.);
+    }
 }
 
 TEST(FixOscillatingEfield, LaunchRejectsInvalidSchedule)

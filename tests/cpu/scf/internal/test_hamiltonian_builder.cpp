@@ -50,8 +50,10 @@ RealMatrix spin_density(int n, double phase)
 {
     RealMatrix P = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
             P(i, j) = 0.05 * std::cos(0.3 * (i - j) + phase) + (i == j ? 0.2 : 0.0);
+    }
     return P;
 }
 
@@ -76,13 +78,19 @@ void literal_jk(const xt::xtensor<double, 4>& eri, const RealMatrix& P, RealMatr
     J = xt::zeros<double>({n, n});
     K = J;
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < n; ++j)
+        {
             for (int k = 0; k < n; ++k)
+            {
                 for (int l = 0; l < n; ++l)
                 {
                     J(i, j) += eri(i, j, k, l) * P(l, k);
                     K(i, k) += eri(i, j, k, l) * P(j, l);
                 }
+            }
+        }
+    }
 }
 
 void expect_close(const RealMatrix& a, const RealMatrix& b, double tol)
@@ -143,13 +151,19 @@ TEST(HamiltonianBuilder, StepBuildsHartreeFockFromLiteralJK)
             const RealMatrix Pa = spin_density(n, 0.1 * it);
             const RealMatrix Pb = it < 0 ? Pa : spin_density(n, 0.5 + 0.1 * it);
             const RealMatrix Pt = Pa + Pb;
-            RealMatrix J, K, Ja, Ka, Jb, Kb;
+            RealMatrix J;
+            RealMatrix K;
+            RealMatrix Ja;
+            RealMatrix Ka;
+            RealMatrix Jb;
+            RealMatrix Kb;
             literal_jk(fx.eri, Pt, J, K);
             literal_jk(fx.eri, Pa, Ja, Ka);
             literal_jk(fx.eri, Pb, Jb, Kb);
 
             const RealMatrix P2 = 2.0 * Pa;
-            RealMatrix J2, K2;
+            RealMatrix J2;
+            RealMatrix K2;
             literal_jk(fx.eri, P2, J2, K2);
             const auto r = rhf.step(view, true, P2, P2);
             expect_close(r.F_alpha, view.Hcore + J2 - 0.5 * K2, 1e-9);
@@ -174,7 +188,8 @@ TEST(HamiltonianBuilder, StepBuildsPureKsFockFromLiteralJAndGridVxc)
     {
         const RealMatrix Pa = spin_density(n, 0.2 * it);
         const RealMatrix P = 2.0 * Pa;
-        RealMatrix J, K;
+        RealMatrix J;
+        RealMatrix K;
         literal_jk(fx.eri, P, J, K);
         const auto r = hb.step(view, true, P, P);
         const RealMatrix Pc = xt::linalg::dot(view.c2s, RealMatrix(xt::linalg::dot(Pa, xt::transpose(view.c2s))));
@@ -224,14 +239,18 @@ TEST(HamiltonianBuilder, StepScalesExactExchangeOfHybrid)
             EXPECT_EQ(p.E_exact_exchange, 0.0);
             if (restricted)
             {
-                RealMatrix J, K;
+                RealMatrix J;
+                RealMatrix K;
                 literal_jk(fx.eri, P_in, J, K);
                 expect_close(h.F_alpha, p.F_alpha - 0.1 * K, 1e-9);
                 EXPECT_NEAR(h.E_exact_exchange, -0.25 * 0.2 * xt::sum(P_in * K)(), 1e-9);
             }
             else
             {
-                RealMatrix Ja, Ka, Jb, Kb;
+                RealMatrix Ja;
+                RealMatrix Ka;
+                RealMatrix Jb;
+                RealMatrix Kb;
                 literal_jk(fx.eri, Pa, Ja, Ka);
                 literal_jk(fx.eri, Pb, Jb, Kb);
                 expect_close(h.F_alpha, p.F_alpha - 0.2 * Ka, 1e-9);
@@ -251,16 +270,21 @@ TEST(HamiltonianBuilder, StepAddsErfExchangeOfRangeSeparatedHybrid)
     internal::ExactJK lr;
     lr.prepare(view, 0.0, false, rsh.mu);
     auto hb = prepared(false, 0.0, XCType::CAMB3LYP, 0.0);
-    const RealMatrix Pa = spin_density(n, 0.0), Pb = spin_density(n, 1.3);
+    const RealMatrix Pa = spin_density(n, 0.0);
+    const RealMatrix Pb = spin_density(n, 1.3);
     // alpha forced to zero isolates the erf-attenuated term.
     const auto u = hb.step(view, false, Pa, Pb);
-    RealMatrix Ka, Kb;
+    RealMatrix Ka;
+    RealMatrix Kb;
     const internal::JKRequest requests[] = {{&Pa, nullptr, &Ka, 1.0, 0}, {&Pb, nullptr, &Kb, 1.0, 1}};
     lr.compute(requests);
     EXPECT_NEAR(u.E_exact_exchange, -0.5 * rsh.beta * (xt::sum(Pa * Ka)() + xt::sum(Pb * Kb)()), 1e-9);
     auto ref = prepared(false, 0.0, XCType::CAMB3LYP);
     const auto r = ref.step(view, false, Pa, Pb);
-    RealMatrix Ja, Ka1, Jb, Kb1;
+    RealMatrix Ja;
+    RealMatrix Ka1;
+    RealMatrix Jb;
+    RealMatrix Kb1;
     literal_jk(fx.eri, Pa, Ja, Ka1);
     literal_jk(fx.eri, Pb, Jb, Kb1);
     expect_close(r.F_alpha, u.F_alpha - rsh.alpha * Ka1, 1e-9);
@@ -276,7 +300,9 @@ TEST(HamiltonianBuilder, PrepareResolvesSmallRestrictedKsDensityIncrements)
                Coulomb::Direct, 10, 1e-9, 0.0, false);
     // For a single occupied AO, J_00 = P_00 (00|00) even when the
     // increment is smaller than the ordinary direct screening cutoff.
-    RealMatrix delta = xt::zeros<double>(view.Hcore.shape()), J, K;
+    RealMatrix delta = xt::zeros<double>(view.Hcore.shape());
+    RealMatrix J;
+    RealMatrix K;
     delta(0, 0) = 1e-14;
     hb.coulomb_engine().compute(delta, J, K);
     EXPECT_NEAR(J(0, 0), delta(0, 0) * fx.eri(0, 0, 0, 0), 1e-25);

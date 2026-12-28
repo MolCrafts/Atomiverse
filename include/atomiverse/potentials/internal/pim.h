@@ -18,8 +18,10 @@ inline void validate_pim(const auto& pim)
     for (double a : pim.alpha_by_type)
     {
         if (!std::isfinite(a) || a < 0)
+        {
             throw std::invalid_argument("PimInducedDipole: alpha_by_type "
                                         "entries must be finite and >= 0");
+        }
     }
 }
 
@@ -98,7 +100,8 @@ __host__ __device__
     inline PimCoefficients pim_force_coefficients(const PimDamping& d, double r, double r2, double qi, double qj,
                                                   double u, double v, double dot)
 {
-    const double r3 = r2 * r, r5 = r3 * r2;
+    const double r3 = r2 * r;
+    const double r5 = r3 * r2;
     const double A = d.l3 * d.f3 / r3;
     const double B = 3 * d.l5 * d.f5 / r5;
     const double dA = -3 * d.l5 * d.f3 / r5 + d.l3 * d.df3 / (r3 * r);

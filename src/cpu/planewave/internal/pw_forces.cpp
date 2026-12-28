@@ -71,7 +71,9 @@ void accumulate_local_forces(std::span<const Vec3> positions, const GVectorList&
         AccReal g2 = gv.g[ig].norm_squared();
         if (g2 < static_cast<AccReal>(1e-16))
             continue;
-        AccReal Gx = gv.g[ig][0], Gy = gv.g[ig][1], Gz = gv.g[ig][2];
+        AccReal Gx = gv.g[ig][0];
+        AccReal Gy = gv.g[ig][1];
+        AccReal Gz = gv.g[ig][2];
         AccReal rho_r = rho[ig].real();
         AccReal rho_i = rho[ig].imag();
 
@@ -114,9 +116,11 @@ void accumulate_nl_forces_k(const GVectorList& modes, KBProjectorView projectors
         throw std::invalid_argument("PW forces: inconsistent KB geometry");
     if (nb == 0)
         return;
-    constexpr double one[] = {1, 0}, zero[] = {0, 0};
+    constexpr double one[] = {1, 0};
+    constexpr double zero[] = {0, 0};
     const auto* psi = reinterpret_cast<const double*>(bands.coefficients.data());
-    std::vector<Complex> weighted, adjoint;
+    std::vector<Complex> weighted;
+    std::vector<Complex> adjoint;
     for (std::size_t atom = 0; atom < projectors.size(); ++atom)
     {
         for (const auto& projector : projectors[atom])
@@ -230,8 +234,10 @@ std::vector<std::array<double, 3>> pw_forces_from_bands(const cpu::Frame& frame,
     const double conversion = units::convert(1.0, units::Force::HartreePerBohr, units::Force::eVPerAngstrom);
     std::vector<std::array<double, 3>> result(static_cast<std::size_t>(n));
     for (int i = 0; i < n; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             result[i][d] = (forces[i][d] + nonlocal[i][d]) * conversion;
+    }
     return result;
 }
 

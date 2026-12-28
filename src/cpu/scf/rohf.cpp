@@ -25,10 +25,12 @@ ROHF::ROHF(BasisSet basis_in, int na, int nb, int charge_in)
 void ROHF::resolve_occupation(int /*n_electrons*/)
 {
     if (n_alpha < n_beta)
+    {
         throw std::invalid_argument("ROHF::calc_energy: n_alpha (" + std::to_string(n_alpha) + ") < n_beta (" +
                                     std::to_string(n_beta) +
                                     ") — ROHF defines the open shell as excess alpha electrons; "
                                     "swap the counts (no fallback).");
+    }
     n_alpha_ = n_alpha;
     n_beta_ = n_beta;
 }

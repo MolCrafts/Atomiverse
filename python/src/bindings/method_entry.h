@@ -20,8 +20,10 @@
 inline void require_no_launcher()
 {
     if (ATV::cpu::task::LauncherGate{}.active())
+    {
         throw std::runtime_error("this method has no MPI single-point task "
                                  "payload; run without the launcher");
+    }
 }
 
 /// @brief Write energy and charges back. Existing force columns keep their
@@ -32,8 +34,10 @@ inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame)
 {
     const auto columns = molrs::frame_block_columns(frame, "atoms");
     for (const char* key : {"fx", "fy", "fz"})
-        if (std::none_of(columns.begin(), columns.end(), [&](const auto& name) { return name == key; }))
+    {
+        if (std::ranges::none_of(columns, [&](const auto& name) { return name == key; }))
             work.block("atoms").erase(key);
+    }
     ATV::cpu::to_molpy(work, frame);
 }
 

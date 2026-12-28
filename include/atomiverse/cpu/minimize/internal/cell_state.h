@@ -20,9 +20,10 @@ inline bool invalid_cell_state(const LaunchContext& ctx)
     int invalid = 0;
 #pragma omp parallel for simd schedule(static) reduction(| : invalid) if (parallel : n >= kParallelMinElements)
     for (int i = 0; i < n; ++i)
-        invalid |= !std::isfinite(x[i]) | !std::isfinite(y[i]) | !std::isfinite(z[i]);
+        invalid |= static_cast<int>(!std::isfinite(x[i])) | static_cast<int>(!std::isfinite(y[i])) |
+                   static_cast<int>(!std::isfinite(z[i]));
     const double volume = f.box.volume();
-    return invalid || !std::isfinite(f.meta.get(kEnergy)) || !(volume > 0) || !std::isfinite(volume);
+    return (invalid != 0) || !std::isfinite(f.meta.get(kEnergy)) || !(volume > 0) || !std::isfinite(volume);
 }
 
 } // namespace ATV::cpu::minimizer::internal

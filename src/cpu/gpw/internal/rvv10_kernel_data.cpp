@@ -61438,14 +61438,14 @@ void ensure_inflated()
     if (g_ready)
         return;
     const std::size_t n = static_cast<std::size_t>(kNKpoints) * kNAlpha * kNAlpha;
-    const uLongf raw_bytes = static_cast<uLongf>(n * sizeof(float));
+    const auto raw_bytes = static_cast<uLongf>(n * sizeof(float));
     std::vector<unsigned char> raw(raw_bytes);
     uLongf dest = raw_bytes;
     const int rc = uncompress(raw.data(), &dest, kKernelZ, kKernelZ_len);
     if (rc != Z_OK || dest != raw_bytes)
         throw std::runtime_error("rVV10 kernel: zlib inflate failed");
     g_kernel.resize(n);
-    const float* p = reinterpret_cast<const float*>(raw.data());
+    const auto* p = reinterpret_cast<const float*>(raw.data());
     for (std::size_t i = 0; i < n; ++i)
         g_kernel[i] = p[i];
     g_ready = true;

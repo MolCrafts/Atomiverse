@@ -41,18 +41,23 @@ int vector_size(int no, int nv) { return no * nv + (no * (no - 1) / 2) * (nv * (
 
 void unpack_s4(const std::vector<double>& v, int no, int nv, T1& r1, T2& r2)
 {
-    const std::size_t No = static_cast<std::size_t>(no);
-    const std::size_t Nv = static_cast<std::size_t>(nv);
+    const auto No = static_cast<std::size_t>(no);
+    const auto Nv = static_cast<std::size_t>(nv);
     r1 = xt::zeros<double>({No, Nv});
     r2 = xt::zeros<double>({No, No, Nv, Nv});
     const int nov = no * nv;
     for (int i = 0; i < no; ++i)
+    {
         for (int a = 0; a < nv; ++a)
             r1(i, a) = v[static_cast<std::size_t>(i * nv + a)];
+    }
     int k = nov;
     for (int i = 0; i < no; ++i)
-        for (int j = 0; j < i; ++j) // i > j  (tril k=-1)
+    {
+        for (int j = 0; j < i; ++j)
+        { // i > j  (tril k=-1)
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < a; ++b)
                 { // a > b
                     const double x = v[static_cast<std::size_t>(k++)];
@@ -61,6 +66,9 @@ void unpack_s4(const std::vector<double>& v, int no, int nv, T1& r1, T2& r2)
                     r2(i, j, b, a) = -x;
                     r2(j, i, b, a) = x;
                 }
+            }
+        }
+    }
 }
 
 std::vector<double> pack_s4(const T1& r1, const T2& r2, int no, int nv)
@@ -68,14 +76,22 @@ std::vector<double> pack_s4(const T1& r1, const T2& r2, int no, int nv)
     std::vector<double> v(static_cast<std::size_t>(vector_size(no, nv)), 0.0);
     const int nov = no * nv;
     for (int i = 0; i < no; ++i)
+    {
         for (int a = 0; a < nv; ++a)
             v[static_cast<std::size_t>(i * nv + a)] = r1(i, a);
+    }
     int k = nov;
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < i; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < a; ++b)
                     v[static_cast<std::size_t>(k++)] = r2(i, j, a, b);
+            }
+        }
+    }
     return v;
 }
 
@@ -85,10 +101,16 @@ void antisym_t2(T2& t2, int no, int nv)
     T2 s = xt::zeros<double>({static_cast<std::size_t>(no), static_cast<std::size_t>(no), static_cast<std::size_t>(nv),
                               static_cast<std::size_t>(nv)});
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                     s(i, j, a, b) = 0.25 * (t2(i, j, a, b) - t2(i, j, b, a) - t2(j, i, a, b) + t2(j, i, b, a));
+            }
+        }
+    }
     t2 = s;
 }
 
@@ -99,10 +121,14 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
     const int nv = im.nv;
     // Reuse dense tensors across matvecs (Jacobian build calls this dim times).
     // Shape-stable thread_local avoids O(dim) heap churn on tiny O₂ cases.
-    thread_local T1 r1, Hr1;
-    thread_local T2 r2, Hr2, tmp2, pp;
-    const std::size_t No = static_cast<std::size_t>(no);
-    const std::size_t Nv = static_cast<std::size_t>(nv);
+    thread_local T1 r1;
+    thread_local T1 Hr1;
+    thread_local T2 r2;
+    thread_local T2 Hr2;
+    thread_local T2 tmp2;
+    thread_local T2 pp;
+    const auto No = static_cast<std::size_t>(no);
+    const auto Nv = static_cast<std::size_t>(nv);
     if (r1.shape().size() != 2 || r1.shape(0) != No || r1.shape(1) != Nv)
     {
         r1 = xt::zeros<double>({No, Nv});
@@ -114,21 +140,26 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
     }
     else
     {
-        std::fill(r1.begin(), r1.end(), 0.0);
-        std::fill(r2.begin(), r2.end(), 0.0);
-        std::fill(Hr1.begin(), Hr1.end(), 0.0);
-        std::fill(Hr2.begin(), Hr2.end(), 0.0);
+        std::ranges::fill(r1, 0.0);
+        std::ranges::fill(r2, 0.0);
+        std::ranges::fill(Hr1, 0.0);
+        std::ranges::fill(Hr2, 0.0);
     }
     // unpack into r1/r2
     {
         const int nov = no * nv;
         for (int i = 0; i < no; ++i)
+        {
             for (int a = 0; a < nv; ++a)
                 r1(i, a) = vec[static_cast<std::size_t>(i * nv + a)];
+        }
         int k = nov;
         for (int i = 0; i < no; ++i)
+        {
             for (int j = 0; j < i; ++j)
+            {
                 for (int a = 0; a < nv; ++a)
+                {
                     for (int b = 0; b < a; ++b)
                     {
                         const double x = vec[static_cast<std::size_t>(k++)];
@@ -137,10 +168,14 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
                         r2(i, j, b, a) = -x;
                         r2(j, i, b, a) = x;
                     }
+                }
+            }
+        }
     }
 
     // Eq. (9) Hr1
     for (int i = 0; i < no; ++i)
+    {
         for (int a = 0; a < nv; ++a)
         {
             double s = 0.0;
@@ -149,62 +184,96 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
             for (int m = 0; m < no; ++m)
                 s -= im.Foo(m, i) * r1(m, a);
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
                     s += im.Fov(m, e) * r2(i, m, a, e);
+            }
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
                     s += im.Wovvo(m, a, e, i) * r1(m, e);
+            }
             for (int m = 0; m < no; ++m)
+            {
                 for (int n = 0; n < no; ++n)
+                {
                     for (int e = 0; e < nv; ++e)
                         s -= 0.5 * im.Wooov(m, n, i, e) * r2(m, n, a, e);
+                }
+            }
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
+                {
                     for (int f = 0; f < nv; ++f)
                         s += 0.5 * im.Wvovv(a, m, e, f) * r2(i, m, e, f);
+                }
+            }
             Hr1(i, a) = s;
         }
+    }
 
     // Eq. (10) Hr2 — tmpab contribution then P(ab)
     // Precompute Z_eb = Σ_{mnf} Woovv_mnef · r2_mnbf  (O(no² nv³))
     // so  Σ_{mnef} Woovv · t2_ijae · r2_mnbf = Σ_e t2_ijae · Z_eb
     thread_local T1 Z_eb; // [nv, nv]
     if (Z_eb.shape().size() != 2 || Z_eb.shape(0) != Nv || Z_eb.shape(1) != Nv)
+    {
         Z_eb = xt::zeros<double>({Nv, Nv});
+    }
     else
-        std::fill(Z_eb.begin(), Z_eb.end(), 0.0);
+    {
+        std::ranges::fill(Z_eb, 0.0);
+    }
     for (int e = 0; e < nv; ++e)
+    {
         for (int b = 0; b < nv; ++b)
         {
             double s = 0.0;
             for (int m = 0; m < no; ++m)
+            {
                 for (int n = 0; n < no; ++n)
+                {
                     for (int f = 0; f < nv; ++f)
                         s += im.Woovv(m, n, e, f) * r2(m, n, b, f);
+                }
+            }
             Z_eb(e, b) = s;
         }
+    }
     // W_am = Σ_{ef} Wvovv_amef · r1_me  → used as Σ_f t2_ijfb · W_am with e-loop
     // Actually: Σ_{mef} Wvovv(a,m,e,f) * t2(i,j,f,b) * r1(m,e)
     //         = Σ_f t2(i,j,f,b) * Σ_{me} Wvovv(a,m,e,f) * r1(m,e)
     thread_local T1 Wavf; // [nv, nv] for fixed a? reuse: Wavf(a,f)=Σ_me Wvovv(a,m,e,f)r1(m,e)
     if (Wavf.shape().size() != 2 || Wavf.shape(0) != Nv || Wavf.shape(1) != Nv)
+    {
         Wavf = xt::zeros<double>({Nv, Nv});
+    }
     else
-        std::fill(Wavf.begin(), Wavf.end(), 0.0);
+    {
+        std::ranges::fill(Wavf, 0.0);
+    }
     for (int a = 0; a < nv; ++a)
+    {
         for (int f = 0; f < nv; ++f)
         {
             double s = 0.0;
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
                     s += im.Wvovv(a, m, e, f) * r1(m, e);
+            }
             Wavf(a, f) = s;
         }
+    }
 
-    std::fill(tmp2.begin(), tmp2.end(), 0.0);
+    std::ranges::fill(tmp2, 0.0);
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     double tab = 0.0;
@@ -218,52 +287,82 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
                         tab -= im.t2(i, j, f, b) * Wavf(a, f);
                     tmp2(i, j, a, b) = tab;
                 }
+            }
+        }
+    }
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                     Hr2(i, j, a, b) = tmp2(i, j, a, b) - tmp2(i, j, b, a);
+            }
+        }
+    }
 
     // tmpij: Σ_{mnef} Woovv_mnef · t2_imab · r2_jnef
     //       = Σ_m t2(i,m,a,b) * Σ_{nef} Woovv(m,n,e,f) * r2(j,n,e,f)
     // Let Y(m,j) = Σ_{nef} Woovv(m,n,e,f) * r2(j,n,e,f)
     thread_local T1 Y_mj;
     if (Y_mj.shape().size() != 2 || Y_mj.shape(0) != No || Y_mj.shape(1) != No)
+    {
         Y_mj = xt::zeros<double>({No, No});
+    }
     else
-        std::fill(Y_mj.begin(), Y_mj.end(), 0.0);
+    {
+        std::ranges::fill(Y_mj, 0.0);
+    }
     for (int m = 0; m < no; ++m)
+    {
         for (int j = 0; j < no; ++j)
         {
             double s = 0.0;
             for (int n = 0; n < no; ++n)
+            {
                 for (int e = 0; e < nv; ++e)
+                {
                     for (int f = 0; f < nv; ++f)
                         s += im.Woovv(m, n, e, f) * r2(j, n, e, f);
+                }
+            }
             Y_mj(m, j) = s;
         }
+    }
     // Σ_{mne} Wooov(m,n,i,e) * t2(n,j,a,b) * r1(m,e)
     // = Σ_n t2(n,j,a,b) * Σ_{me} Wooov(m,n,i,e) * r1(m,e)
     // Let U(n,i) = Σ_{me} Wooov(m,n,i,e) * r1(m,e)
     thread_local T1 U_ni;
     if (U_ni.shape().size() != 2 || U_ni.shape(0) != No || U_ni.shape(1) != No)
+    {
         U_ni = xt::zeros<double>({No, No});
+    }
     else
-        std::fill(U_ni.begin(), U_ni.end(), 0.0);
+    {
+        std::ranges::fill(U_ni, 0.0);
+    }
     for (int n = 0; n < no; ++n)
+    {
         for (int i = 0; i < no; ++i)
         {
             double s = 0.0;
             for (int m = 0; m < no; ++m)
+            {
                 for (int e = 0; e < nv; ++e)
                     s += im.Wooov(m, n, i, e) * r1(m, e);
+            }
             U_ni(n, i) = s;
         }
+    }
 
-    std::fill(tmp2.begin(), tmp2.end(), 0.0);
+    std::ranges::fill(tmp2, 0.0);
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     double s = 0.0;
@@ -277,51 +376,90 @@ std::vector<double> matvec(const EomImds& im, const std::vector<double>& vec)
                         s += im.t2(n, j, a, b) * U_ni(n, i);
                     tmp2(i, j, a, b) = s;
                 }
+            }
+        }
+    }
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                     Hr2(i, j, a, b) += tmp2(i, j, a, b) - tmp2(j, i, a, b);
+            }
+        }
+    }
 
     // P(ij)P(ab) Wovvo · r2
-    std::fill(tmp2.begin(), tmp2.end(), 0.0);
+    std::ranges::fill(tmp2, 0.0);
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     double s = 0.0;
                     for (int m = 0; m < no; ++m)
+                    {
                         for (int e = 0; e < nv; ++e)
                             s += im.Wovvo(m, b, e, j) * r2(i, m, a, e);
+                    }
                     tmp2(i, j, a, b) = s;
                 }
+            }
+        }
+    }
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                     pp(i, j, a, b) = tmp2(i, j, a, b) - tmp2(j, i, a, b);
+            }
+        }
+    }
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                     Hr2(i, j, a, b) += pp(i, j, a, b) - pp(i, j, b, a);
+            }
+        }
+    }
 
     // 0.5 Woooo · r2 + 0.5 Wvvvv · r2
     for (int i = 0; i < no; ++i)
+    {
         for (int j = 0; j < no; ++j)
+        {
             for (int a = 0; a < nv; ++a)
+            {
                 for (int b = 0; b < nv; ++b)
                 {
                     double s = 0.0;
                     for (int m = 0; m < no; ++m)
+                    {
                         for (int n = 0; n < no; ++n)
                             s += 0.5 * im.Woooo(m, n, i, j) * r2(m, n, a, b);
+                    }
                     for (int e = 0; e < nv; ++e)
+                    {
                         for (int f = 0; f < nv; ++f)
                             s += 0.5 * im.Wvvvv(a, b, e, f) * r2(i, j, e, f);
+                    }
                     Hr2(i, j, a, b) += s;
                 }
+            }
+        }
+    }
 
     antisym_t2(Hr2, no, nv);
     return pack_s4(Hr1, Hr2, no, nv);
@@ -334,8 +472,11 @@ double singlet_score(const std::vector<double>& vec, int no, int nv, int n_occ_s
     T1 r1;
     T2 r2;
     unpack_s4(vec, no, nv, r1, r2);
-    double same = 0.0, diff = 0.0, norm = 0.0;
+    double same = 0.0;
+    double diff = 0.0;
+    double norm = 0.0;
     for (int i = 0; i < n_occ_sp; ++i)
+    {
         for (int a = 0; a < n_vir_sp; ++a)
         {
             const double ra = r1(i, a);
@@ -344,15 +485,18 @@ double singlet_score(const std::vector<double>& vec, int no, int nv, int n_occ_s
             diff += (ra - rb) * (ra - rb);
             norm += ra * ra + rb * rb;
         }
+    }
     // Also Ms=±1 channels live only in mixed-spin blocks — heavy weight there
     // ⇒ triplet/spin-flip. Penalize if αα/ββ is weak relative to mixed.
     double mixed = 0.0;
     for (int i = 0; i < n_occ_sp; ++i)
+    {
         for (int a = 0; a < n_vir_sp; ++a)
         {
             mixed += r1(i, n_vir_sp + a) * r1(i, n_vir_sp + a);
             mixed += r1(n_occ_sp + i, a) * r1(n_occ_sp + i, a);
         }
+    }
     if (norm + mixed < 1e-14)
         return -1.0; // pure doubles / null
     // Singlet Ms=0: same ≫ diff and little mixed R1.
@@ -372,8 +516,10 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
 
     const int dim = vector_size(sol.no, sol.nv);
     if (n_states > dim)
+    {
         throw std::invalid_argument(std::string(method_tag) + ": n_states=" + std::to_string(n_states) +
                                     " exceeds EOM dimension " + std::to_string(dim) + ".");
+    }
 
     const EomImds im(sol);
 
@@ -408,7 +554,7 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
         if (sc >= 0.5) // predominantly singlet Ms=0
             singlets.push_back(Root{ep.wr, sc});
     }
-    std::sort(singlets.begin(), singlets.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
+    std::ranges::sort(singlets, [](const Root& a, const Root& b) { return a.w < b.w; });
 
     // Fallback: if singlet filter is too strict (tiny systems / pure doubles
     // singlets), take all positive real roots sorted and rely on the FCI
@@ -424,7 +570,7 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
             singlets.push_back(Root{ep.wr, sc});
         }
         // Prefer high singlet score, then energy.
-        std::sort(singlets.begin(), singlets.end(), [](const Root& a, const Root& b) {
+        std::ranges::sort(singlets, [](const Root& a, const Root& b) {
             if (std::abs(a.score - b.score) > 0.05)
                 return a.score > b.score;
             return a.w < b.w;
@@ -433,23 +579,26 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
         // take roots with score ≥ 0.3 first; if still short, fill by energy.
         std::vector<Root> preferred;
         for (const auto& r : singlets)
+        {
             if (r.score >= 0.3)
                 preferred.push_back(r);
+        }
         if (static_cast<int>(preferred.size()) >= n_states)
         {
-            std::sort(preferred.begin(), preferred.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
+            std::ranges::sort(preferred, [](const Root& a, const Root& b) { return a.w < b.w; });
             singlets = preferred;
         }
         else
         {
             // All positive real roots by energy (includes triplets).
-            std::sort(singlets.begin(), singlets.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
+            std::ranges::sort(singlets, [](const Root& a, const Root& b) { return a.w < b.w; });
             // Drop near-degenerate triplet clones: keep unique energies.
             std::vector<Root> uniq;
             for (const auto& r : singlets)
             {
                 bool dup = false;
                 for (const auto& u : uniq)
+                {
                     if (std::abs(u.w - r.w) < 1e-8)
                     {
                         // keep the higher singlet score
@@ -458,6 +607,7 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
                         dup = true;
                         break;
                     }
+                }
                 if (!dup)
                     uniq.push_back(r);
             }
@@ -465,20 +615,22 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
             // those with score≥0.5, else by energy.
             std::vector<Root> s_only;
             for (const auto& r : uniq)
+            {
                 if (r.score >= 0.5)
                     s_only.push_back(r);
+            }
             if (static_cast<int>(s_only.size()) >= n_states)
             {
-                std::sort(s_only.begin(), s_only.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
+                std::ranges::sort(s_only, [](const Root& a, const Root& b) { return a.w < b.w; });
                 singlets = s_only;
             }
             else
             {
                 // For H2, unique energies are T, S, S' — take those with the
                 // best singlet score first.
-                std::sort(uniq.begin(), uniq.end(), [](const Root& a, const Root& b) { return a.score > b.score; });
+                std::ranges::sort(uniq, [](const Root& a, const Root& b) { return a.score > b.score; });
                 singlets = uniq;
-                std::sort(singlets.begin(), singlets.end(), [](const Root& a, const Root& b) {
+                std::ranges::sort(singlets, [](const Root& a, const Root& b) {
                     // Primary: score; secondary: energy for ties
                     if (std::abs(a.score - b.score) > 0.1)
                         return a.score > b.score;
@@ -489,8 +641,10 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
     }
 
     if (static_cast<int>(singlets.size()) < n_states)
+    {
         throw std::runtime_error(std::string(method_tag) + ": found only " + std::to_string(singlets.size()) +
                                  " usable EE roots; requested n_states=" + std::to_string(n_states));
+    }
 
     // Final order: ascending ω among the selected singlets.
     // Re-pick: among roots with score ≥ 0.5, sort by energy; take n_states.
@@ -505,7 +659,7 @@ std::vector<double> eom_ee_singlet_roots_ha(const CCSDSolution& sol, int n_state
                 good.push_back(Root{r.wr, sc});
         }
         // Dedup energies
-        std::sort(good.begin(), good.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
+        std::ranges::sort(good, [](const Root& a, const Root& b) { return a.w < b.w; });
         std::vector<Root> dedup;
         for (const auto& r : good)
         {
@@ -571,8 +725,10 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
 
     const int dim = vector_size(sol.no, sol.nv);
     if (n_states > dim)
+    {
         throw std::invalid_argument("eom_sf_ccsd: n_states=" + std::to_string(n_states) + " exceeds EOM dimension " +
                                     std::to_string(dim) + ".");
+    }
 
     const EomImds im(sol);
 
@@ -591,17 +747,22 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
     sf_idx.reserve(static_cast<std::size_t>(dim / 2 + 8));
     // Singles
     for (int i = 0; i < sol.no; ++i)
+    {
         for (int a = 0; a < sol.nv; ++a)
         {
             const int dms = (vir_spin(a) == 0 ? 1 : -1) - (occ_spin(i) == 0 ? 1 : -1);
             if (dms == dms_target)
                 sf_idx.push_back(i * sol.nv + a);
         }
+    }
     // Doubles (packed i>j, a>b)
     int kpack = sol.no * sol.nv;
     for (int i = 0; i < sol.no; ++i)
+    {
         for (int j = 0; j < i; ++j)
+        {
             for (int a = 0; a < sol.nv; ++a)
+            {
                 for (int b = 0; b < a; ++b)
                 {
                     const int dms = (vir_spin(a) == 0 ? 1 : -1) + (vir_spin(b) == 0 ? 1 : -1) -
@@ -610,25 +771,32 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
                         sf_idx.push_back(kpack);
                     ++kpack;
                 }
+            }
+        }
+    }
 
     const int nsf = static_cast<int>(sf_idx.size());
     if (nsf < 1)
         throw std::invalid_argument("eom_sf_ccsd: empty majority SF subspace.");
     if (n_states > nsf)
+    {
         throw std::invalid_argument("eom_sf_ccsd: n_states=" + std::to_string(n_states) + " exceeds SF dimension " +
                                     std::to_string(nsf) + ".");
+    }
 
     std::vector<std::vector<double>> H(static_cast<std::size_t>(nsf),
                                        std::vector<double>(static_cast<std::size_t>(nsf), 0.0));
     std::vector<double> e(static_cast<std::size_t>(dim), 0.0);
     for (int j = 0; j < nsf; ++j)
     {
-        std::fill(e.begin(), e.end(), 0.0);
+        std::ranges::fill(e, 0.0);
         e[static_cast<std::size_t>(sf_idx[static_cast<std::size_t>(j)])] = 1.0;
         const std::vector<double> sig = matvec(im, e);
         for (int i = 0; i < nsf; ++i)
+        {
             H[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] =
                 sig[static_cast<std::size_t>(sf_idx[static_cast<std::size_t>(i)])];
+        }
     }
 
     auto eigs = eig_dense(H, "eom_ee_ccsd", true);
@@ -646,11 +814,13 @@ EOMSFCCSDResult eom_sf_ccsd_energies(const CCSDSolution& sol, int n_states)
             continue;
         sfs.push_back(Root{ep.wr});
     }
-    std::sort(sfs.begin(), sfs.end(), [](const Root& a, const Root& b) { return a.w < b.w; });
+    std::ranges::sort(sfs, [](const Root& a, const Root& b) { return a.w < b.w; });
 
     if (static_cast<int>(sfs.size()) < n_states)
+    {
         throw std::runtime_error("eom_sf_ccsd: found only " + std::to_string(sfs.size()) +
                                  " usable SF roots; requested n_states=" + std::to_string(n_states));
+    }
 
     out.energy_ev.reserve(static_cast<std::size_t>(n_states));
     for (int k = 0; k < n_states; ++k)

@@ -47,8 +47,10 @@ void extract(const Frame& frame, std::vector<std::uint64_t>& atomic_number, std:
     }
     const auto& cell = frame.box.cell();
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
             box[static_cast<std::size_t>(i * 3 + j)] = static_cast<double>(cell(i, j));
+    }
 }
 } // namespace
 

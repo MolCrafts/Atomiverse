@@ -68,8 +68,10 @@ TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepRestricted)
     RealMatrix X = sample_X(); // unused when n_dropped==0
     int n_dropped = 0;
 
-    RealMatrix C_a, C_b;
-    RealVector eig_a, eig_b;
+    RealMatrix C_a;
+    RealMatrix C_b;
+    RealVector eig_a;
+    RealVector eig_b;
     cpu::scf::DiagonalizeStage diag(/*restricted=*/true, F, F, S, X, n_dropped, C_a, C_b, eig_a, eig_b,
                                     /*soscf=*/nullptr, kNoSoscf);
     cpu::Context rt;
@@ -96,8 +98,10 @@ TEST(DiagonalizeStage, LaunchReproducesEigenSolverStepUnrestricted)
     RealMatrix X = sample_X();
     int n_dropped = 0;
 
-    RealMatrix C_a, C_b;
-    RealVector eig_a, eig_b;
+    RealMatrix C_a;
+    RealMatrix C_b;
+    RealVector eig_a;
+    RealVector eig_b;
     cpu::scf::DiagonalizeStage diag(/*restricted=*/false, Fa, Fb, S, X, n_dropped, C_a, C_b, eig_a, eig_b,
                                     /*soscf=*/nullptr, kNoSoscf);
     cpu::Context rt;
@@ -123,8 +127,10 @@ TEST(DiagonalizeStage, LaunchUsesStepOrthogonalWhenColumnsDropped)
     RealMatrix X = sample_X(); // the (possibly rectangular) transform
     int n_dropped = 1;         // >0 ⇒ canonical-orthogonalization path
 
-    RealMatrix C_a, C_b;
-    RealVector eig_a, eig_b;
+    RealMatrix C_a;
+    RealMatrix C_b;
+    RealVector eig_a;
+    RealVector eig_b;
     cpu::scf::DiagonalizeStage diag(/*restricted=*/true, F, F, S, X, n_dropped, C_a, C_b, eig_a, eig_b,
                                     /*soscf=*/nullptr, kNoSoscf);
     cpu::Context rt;

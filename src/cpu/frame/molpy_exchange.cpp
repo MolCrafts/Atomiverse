@@ -39,8 +39,10 @@ namespace
 bool contains(std::string_view value, std::initializer_list<std::string_view> allowed)
 {
     for (const std::string_view candidate : allowed)
+    {
         if (value == candidate)
             return true;
+    }
     return false;
 }
 
@@ -108,8 +110,10 @@ Columns validate_exchange_schema(const molrs::FrameRef& src, std::span<const std
 bool has_column(const Columns& columns, std::string_view key)
 {
     for (const auto& raw : columns)
+    {
         if (std::string_view(raw.data(), raw.size()) == key)
             return true;
+    }
     return false;
 }
 
@@ -123,16 +127,20 @@ bool copy_identity(const molrs::FrameRef& src, const Columns& columns, const cha
         return false;
     auto values = molrs::frame_column_u64(src, "atoms", key);
     if (values.size() != static_cast<std::size_t>(n))
+    {
         throw std::runtime_error("cpu::from_molpy: field 'atoms." + std::string(key) +
                                  "' has the wrong dtype or row count");
+    }
     int* out = destination.data();
     const auto* data = values.data();
     for (int i = 0; i < n; ++i)
     {
         if (data[i] > max)
+        {
             throw std::runtime_error("cpu::from_molpy: atoms." + std::string(key) + " row " + std::to_string(i) +
                                      " is " + std::to_string(data[i]) + ", above the largest allowed value " +
                                      std::to_string(max));
+        }
         out[i] = static_cast<int>(data[i]);
     }
     return true;
@@ -154,8 +162,10 @@ rust::Vec<std::uint64_t> topology_column(const molrs::FrameRef& src, const char*
 {
     auto values = molrs::frame_column_u64(src, block, key);
     if (values.size() != static_cast<std::size_t>(n))
+    {
         throw std::runtime_error("cpu::from_molpy: topology field '" + std::string(block) + "." + key +
                                  "' is missing or has the wrong dtype/row count");
+    }
     return values;
 }
 
@@ -164,8 +174,10 @@ void check_endpoints(std::span<const std::uint64_t> rows, const char* block, con
     for (auto row : rows)
     {
         if (row >= atoms)
+        {
             throw std::runtime_error("cpu::from_molpy: " + std::string(block) + "." + key + " atom row " +
                                      std::to_string(row) + " is outside the atoms block; supply zero-based atom rows");
+        }
     }
 }
 
@@ -195,8 +207,10 @@ std::span<const std::int32_t> read_i32(const molrs::FrameRef& src, const interna
         values = {owned.data(), owned.size()};
     }
     if (values.size() != count)
+    {
         throw std::runtime_error("cpu::from_molpy: optional field 'atoms." + std::string(key) +
                                  "' has the wrong dtype or row count");
+    }
     return values;
 }
 
@@ -226,11 +240,15 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
             values = {owned.data(), owned.size()};
         }
         if (required && values.empty() && empty_host == internal::EmptyHost::reject)
+        {
             throw std::runtime_error("cpu::from_molpy: required field 'atoms." + std::string(key.key) +
                                      "' is missing or empty");
+        }
         if (values.size() != count)
+        {
             throw std::runtime_error("cpu::from_molpy: field 'atoms." + std::string(key.key) +
                                      "' has the wrong dtype or row count");
+        }
         // Validate all inputs even when ZeroForces will overwrite them or
         // a borrowed spectator column will stay on the molpy Frame.
         if (direct && !required && views.real.contains(key.key))
@@ -272,8 +290,10 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
     // the mark keeps their zeros from reading as given values on export.
     auto& atoms = frame.block("atoms");
     for (const char* key : {"vx", "vy", "vz", "fx", "fy", "fz", "mass", "charge", "tag"})
+    {
         if (!has_column(columns, key))
             atoms.mark_unset(key);
+    }
     if (std::ranges::none_of(axes, [&](const char* axis) { return has_column(columns, axis); }))
         atoms.mark_unset("image");
 
@@ -285,23 +305,31 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
         if (cell_values.size() == 9u)
         {
             for (const auto value : box_data.origin)
+            {
                 if (value != 0.0)
+                {
                     throw std::runtime_error("cpu::from_molpy: nonzero box origin is unsupported; "
                                              "translate positions and set origin to zero");
+                }
+            }
             std::array<bool, 3> periodic{};
             for (int d = 0; d < 3; ++d)
             {
                 periodic[d] = box_data.pbc[d];
                 if (!periodic[d] && !reflecting[d])
+                {
                     throw std::runtime_error("cpu::from_molpy: a defined cell requires periodicity "
                                              "or a reflecting wall on each axis");
+                }
                 if (periodic[d] && reflecting[d])
                     throw std::invalid_argument("FixWallReflect: make the wall axis nonperiodic");
             }
             Mat3 cell;
             for (int i = 0; i < 3; ++i)
+            {
                 for (int j = 0; j < 3; ++j)
                     cell(i, j) = static_cast<AccReal>(cell_values[i * 3 + j]);
+            }
             frame.box = Box(cell, periodic);
         }
     }
@@ -344,16 +372,22 @@ try
         storage->reusable =
             views.integer.contains("tag") && !has_column(columns, "group_mask") && !has_column(columns, "pw_species");
         for (const auto* key : {"bonds", "angles", "dihedrals", "impropers"})
+        {
             if (molrs::frame_has_block(src, key))
                 storage->reusable = false;
+        }
         for (const auto* key : {"vx", "vy", "vz", "mass", "charge"})
+        {
             if (has_column(columns, key) && !views.real.contains(key))
                 storage->reusable = false;
+        }
         for (const auto* key : {"ix", "iy", "iz"})
+        {
             if (has_column(columns, key) && !views.integer.contains(key))
                 storage->reusable = false;
+        }
     }
-    const bool reuse = storage && storage->reusable && storage->frame && storage->frame->nlocal() == n &&
+    const bool reuse = (storage != nullptr) && storage->reusable && storage->frame && storage->frame->nlocal() == n &&
                        storage->frame->has("atoms", "atomic_number") == has_column(columns, "atomic_number") &&
                        storage->frame->has("atoms", "type") == has_column(columns, "type_id");
     Frame frame = reuse ? std::move(*storage->frame) : Frame(n);
@@ -361,9 +395,13 @@ try
     {
         storage->frame.reset();
         if (reuse)
+        {
             frame.meta = storage->defaults;
+        }
         else if (storage->reusable)
+        {
             storage->defaults = frame.meta;
+        }
     }
     if (views.direct_bonded)
         internal::decode_molpy_meta(src, frame.meta);
@@ -450,16 +488,16 @@ try
     // Strictly increasing tags prove uniqueness without a hash table. For
     // topology-free runs the runtime builds an index on demand if a
     // mounted component requires one. Standalone imports keep their index.
-    const bool topology = nb || na || nd || ni;
+    const bool topology = (nb != 0) || (na != 0) || (nd != 0) || (ni != 0);
     if ((!qm_mask && !views.defer_tag_index) || topology ||
-        std::adjacent_find(tags.begin(), tags.end(), std::greater_equal<>()) != tags.end())
+        std::ranges::adjacent_find(tags, std::greater_equal<>()) != tags.end())
     {
         // A match at every row also proves uniqueness. Never infer identity
         // from the input object, which molpy callers may edit between runs.
         bool matches = index.size() == count;
         if (matches && !indexed_tags.empty())
         {
-            matches = std::equal(tags.begin(), tags.end(), indexed_tags.begin(), indexed_tags.end());
+            matches = std::ranges::equal(tags, indexed_tags);
         }
         else if (matches)
         {
@@ -480,15 +518,19 @@ try
         {
             frame.rebuild_tag_index(0, n);
             if (frame.meta.get(kTagIndex).size() != count)
+            {
                 throw std::runtime_error("cpu::from_molpy: duplicate atom tag; "
                                          "supply unique atom tags");
+            }
         }
     }
     if (nb > 0)
     {
         // Molpy already gives us owner rows. Size the fresh Frame once,
         // then append in input order without resolving each tag back to a row.
-        rust::Vec<std::uint64_t> owner_data, partner_data, kind_data;
+        rust::Vec<std::uint64_t> owner_data;
+        rust::Vec<std::uint64_t> partner_data;
+        rust::Vec<std::uint64_t> kind_data;
         const auto bond_column = [&](const char* key,
                                      rust::Vec<std::uint64_t>& owned) -> std::span<const std::uint64_t> {
             const auto it = views.bonds.find(key);

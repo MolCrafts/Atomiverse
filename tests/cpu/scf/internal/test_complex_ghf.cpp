@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <numbers>
 
 #include <gtest/gtest.h>
 
@@ -39,7 +40,7 @@ cpu::Frame h2()
 
 cpu::Frame h2o()
 {
-    constexpr double kPi = 3.14159265358979323846;
+    constexpr double kPi = std::numbers::pi;
     const double r_oh = 0.95;
     const double half = 0.5 * 104.5 * kPi / 180.0;
     const double hx = r_oh * std::sin(half);
@@ -123,8 +124,10 @@ TEST(ComplexGhf, Int1eSpnucspScalarPartMatchesPvp)
     ASSERT_EQ(q.s.shape(0), pack.W.shape(0));
     double max = 0.0;
     for (int i = 0; i < static_cast<int>(q.s.shape(0)); ++i)
+    {
         for (int j = 0; j < static_cast<int>(q.s.shape(1)); ++j)
             max = std::max(max, std::abs(q.s(i, j) - pack.W(i, j)));
+    }
     EXPECT_LT(max, 1e-10);
 }
 

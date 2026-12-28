@@ -25,8 +25,10 @@ std::vector<double> TsGrid::volumes() const
     RealMatrix unused;
     integrate<false>(v, {}, unused, unused);
     for (double x : v)
+    {
         if (!std::isfinite(x) || x <= 0)
             throw std::runtime_error("Invalid Hirshfeld volume ratio");
+    }
     return v;
 }
 
@@ -42,9 +44,12 @@ void TsGrid::integrate(std::span<double> volumes, std::span<const double> adjoin
                        RealMatrix& potential) const
 {
     using linalg::internal::gemm;
-    const int n = ints_.n_basis, nat = static_cast<int>(neutral_.size());
+    const int n = ints_.n_basis;
+    const int nat = static_cast<int>(neutral_.size());
     constexpr int batch = 56 * 8;
-    std::vector<double> ao(batch * n), product(batch * n), dw(Reverse ? batch * nat * 3 : 0);
+    std::vector<double> ao(batch * n);
+    std::vector<double> product(batch * n);
+    std::vector<double> dw(Reverse ? batch * nat * 3 : 0);
     struct Site
     {
         double r, p, dp, q, weight;
@@ -85,7 +90,8 @@ void TsGrid::integrate(std::span<double> volumes, std::span<const double> adjoin
             }
             if (!std::isfinite(sum) || sum == 0)
                 throw std::runtime_error("Invalid promolecular density");
-            double potential_g = 0, mean = 0;
+            double potential_g = 0;
+            double mean = 0;
             for (int a = 0; a < nat; ++a)
             {
                 auto& s = sites[a];
@@ -98,7 +104,9 @@ void TsGrid::integrate(std::span<double> volumes, std::span<const double> adjoin
                         mean += term;
                 }
                 else
+                {
                     volumes[a] += x.weight * rho * s.weight * s.q;
+                }
             }
             if constexpr (Reverse)
             {

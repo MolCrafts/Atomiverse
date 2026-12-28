@@ -44,8 +44,10 @@ class DensityBuilder
         // differently. Publish one triangle so ExactJK can use pair symmetry
         // without approximating any nonsymmetric input density.
         for (int i = 0; i < n_basis; ++i)
+        {
             for (int j = 0; j < i; ++j)
                 density(i, j) = density(j, i);
+        }
         return density;
     }
 
@@ -61,9 +63,11 @@ class DensityBuilder
     {
         const std::size_t two_n = M_spinor.shape()[0];
         if (M_spinor.shape()[1] != two_n || two_n % 2 != 0)
+        {
             throw std::invalid_argument("DensityBuilder::spin_block: expected a square 2n x 2n "
                                         "spinor matrix, got " +
                                         std::to_string(two_n) + "x" + std::to_string(M_spinor.shape()[1]));
+        }
         const std::size_t n = two_n / 2;
         const std::size_t r = (bra != 0) ? n : 0;
         const std::size_t c = (ket != 0) ? n : 0;

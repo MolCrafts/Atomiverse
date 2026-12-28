@@ -3,6 +3,7 @@
 
 #include "atomiverse/cpu/longrange/multipole_expansion.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -65,7 +66,8 @@ void exp_imphi(int m, AccReal x, AccReal y, AccReal& c, AccReal& s)
         return;
     const AccReal base_c = x / rho_xy;
     const AccReal base_s = y / rho_xy;
-    AccReal cr = 1.0, sr = 0.0;
+    AccReal cr = 1.0;
+    AccReal sr = 0.0;
     for (int k = 0; k < m; ++k)
     {
         const AccReal nr = cr * base_c - sr * base_s;
@@ -90,13 +92,12 @@ std::complex<AccReal> regular_solid(int n, int m, const Vec3& r)
     const int absm = std::abs(m);
     const AccReal rho = r.norm();
     AccReal cos_th = (rho > 0.0) ? (r.z() / rho) : 1.0;
-    if (cos_th > 1.0)
-        cos_th = 1.0;
-    if (cos_th < -1.0)
-        cos_th = -1.0;
+    cos_th = std::min(cos_th, 1.0);
+    cos_th = std::max(cos_th, -1.0);
 
     const AccReal p_pos = associated_legendre(n, absm, cos_th);
-    AccReal cos_ph = 1.0, sin_ph = 0.0;
+    AccReal cos_ph = 1.0;
+    AccReal sin_ph = 0.0;
     exp_imphi(absm, r.x(), r.y(), cos_ph, sin_ph);
     const AccReal rn = std::pow(rho, n);
 
@@ -123,13 +124,12 @@ std::complex<AccReal> irregular_solid(int n, int m, const Vec3& r)
 
     const int absm = std::abs(m);
     AccReal cos_th = r.z() / rho;
-    if (cos_th > 1.0)
-        cos_th = 1.0;
-    if (cos_th < -1.0)
-        cos_th = -1.0;
+    cos_th = std::min(cos_th, 1.0);
+    cos_th = std::max(cos_th, -1.0);
 
     const AccReal p_pos = associated_legendre(n, absm, cos_th);
-    AccReal cos_ph = 1.0, sin_ph = 0.0;
+    AccReal cos_ph = 1.0;
+    AccReal sin_ph = 0.0;
     exp_imphi(absm, r.x(), r.y(), cos_ph, sin_ph);
     const AccReal inv_rn1 = 1.0 / std::pow(rho, n + 1);
 

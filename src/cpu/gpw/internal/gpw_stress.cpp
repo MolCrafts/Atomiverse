@@ -85,8 +85,10 @@ std::vector<GpwAtom> scale_axis(const std::vector<GpwAtom>& atoms, int ax, doubl
     {
         a.pos[ax] *= s;
         for (auto& bf : a.basis)
+        {
             for (auto& p : bf)
                 p.center[ax] *= s;
+        }
     }
     return out;
 }
@@ -117,20 +119,22 @@ double scf_energy_ha(const std::vector<GpwAtom>& atoms, const GpwDft& method, co
 constexpr double kBuildScreen = 1e-12;
 
 using Cplx = std::complex<double>;
-using CplxMatrix = internal::CplxMatrix;
-using KPoint = internal::KPoint;
 using internal::add_nonlocal_kb_k;
 using internal::build_overlap_kinetic_k;
 using internal::collocate_density_k;
+using internal::CplxMatrix;
 using internal::energy_weighted_from_frac;
+using internal::KPoint;
 using internal::monkhorst_pack;
 
 double ctrace_re(const CplxMatrix& P, const CplxMatrix& M, int nb)
 {
     double s = 0.0;
     for (int i = 0; i < nb; ++i)
+    {
         for (int j = 0; j < nb; ++j)
             s += (P(i, j) * M(j, i)).real();
+    }
     return s;
 }
 
@@ -142,12 +146,14 @@ CplxMatrix density_from_occ(const std::vector<Cplx>& C_occ, int nb, int n_occ, d
     if (n_occ <= 0)
         return P;
     for (int i = 0; i < nb; ++i)
+    {
         for (int o = 0; o < n_occ; ++o)
         {
             const Cplx ci = occ * C_occ[static_cast<std::size_t>(i) * n_occ + static_cast<std::size_t>(o)];
             for (int j = 0; j < nb; ++j)
                 P(i, j) += ci * std::conj(C_occ[static_cast<std::size_t>(j) * n_occ + static_cast<std::size_t>(o)]);
         }
+    }
     return P;
 }
 
@@ -205,13 +211,17 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
     if (uks && cfg.xc != xc::XCType::PADE && cfg.xc != xc::XCType::PBE && cfg.xc != xc::XCType::PBEsol &&
         cfg.xc != xc::XCType::RevPBE && cfg.xc != xc::XCType::RPBE && cfg.xc != xc::XCType::BLYP &&
         cfg.xc != xc::XCType::OptB88VdW)
+    {
         throw std::invalid_argument("gpw_stress analytic k UKS: xc::XCType must be PADE, PBE, PBEsol, "
                                     "RevPBE, RPBE, BLYP, or OptB88VdW");
+    }
     const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0) + (cfg.xdm ? 1 : 0) +
                        (cfg.mbd ? 1 : 0);
     if (n_disp > 1)
+    {
         throw std::invalid_argument("gpw_stress analytic k: d3, d3bj, d4, ts, xdm, and mbd are "
                                     "mutually exclusive");
+    }
 
     const double eps = cfg.eps_default;
     const auto& atoms = geometry.atoms;
@@ -228,7 +238,8 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
     if (uks && (static_cast<int>(Pa_k->size()) != nk || static_cast<int>(Pb_k->size()) != nk))
         throw std::invalid_argument("gpw_stress analytic k: Pa_k/Pb_k size mismatch vs kpts");
 
-    std::vector<CplxMatrix> S_k, T_k;
+    std::vector<CplxMatrix> S_k;
+    std::vector<CplxMatrix> T_k;
     build_overlap_kinetic_k(basis, radii, cell.data(), mimg, kBuildScreen, kpts, S_k, T_k,
                             cfg.local_pp_on_grid ? 0 : eps);
     std::vector<CplxMatrix> Vnl_k(static_cast<std::size_t>(nk), CplxMatrix(xt::zeros<Cplx>({nb, nb})));
@@ -237,7 +248,9 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
     if (!cfg.local_pp_on_grid)
         internal::add_local_k(Vnl_k, basis, atoms, cell.data(), kpts, eps);
 
-    double e_kin = 0.0, e_nl = 0.0, e_pulay = 0.0;
+    double e_kin = 0.0;
+    double e_nl = 0.0;
+    double e_pulay = 0.0;
     for (int ik = 0; ik < nk; ++ik)
     {
         const double wk = kpts[static_cast<std::size_t>(ik)].weight;
@@ -251,17 +264,22 @@ double energy_fixed_P_k(const GpwGeometry& geometry, const GpwDft& cfg, const st
     const double wgt = grid.weight();
     auto collocate = [&](const std::vector<CplxMatrix>& density) {
         if (!geometry.product_grid.levels.empty())
+        {
             return multigrid_collocate_rho_cells(geometry.product_grid, geometry.products, nb,
                                                  build_bloch_density_stack(geometry, density), eps);
+        }
         std::vector<double> rho(static_cast<std::size_t>(ng), 0.0);
         for (int ik = 0; ik < nk; ++ik)
+        {
             collocate_density_k(geometry.kbg, ik, density[static_cast<std::size_t>(ik)],
                                 kpts[static_cast<std::size_t>(ik)].weight, rho);
+        }
         return rho;
     };
 
     std::vector<double> rho(static_cast<std::size_t>(ng), 0.0);
-    std::vector<double> rho_a, rho_b;
+    std::vector<double> rho_a;
+    std::vector<double> rho_b;
     if (uks)
     {
         rho_a = collocate(*Pa_k);
@@ -447,8 +465,10 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
     const int n_disp = (cfg.d3 ? 1 : 0) + (cfg.d3bj ? 1 : 0) + (cfg.d4 ? 1 : 0) + (cfg.ts ? 1 : 0) + (cfg.mbd ? 1 : 0) +
                        (cfg.xdm ? 1 : 0);
     if (n_disp > 1)
+    {
         throw std::invalid_argument("gpw_stress analytic: d3, d3bj, d4, ts, xdm, and mbd are mutually "
                                     "exclusive");
+    }
 
     const bool uks = P_beta != nullptr;
     if (uks && W_beta == nullptr)
@@ -498,7 +518,8 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
             if (basis[static_cast<std::size_t>(nu)].empty())
                 continue;
             const double reach = radii[static_cast<std::size_t>(mu)] + radii[static_cast<std::size_t>(nu)];
-            double s = 0.0, t = 0.0;
+            double s = 0.0;
+            double t = 0.0;
             contracted_ST_periodic(basis[mu], basis[nu], cell.data(), mimg, reach, s, t);
             const double vpp = vpp_images(basis[mu], basis[nu], centers, cell.data(), mimg, reach, analytic_loc);
             const double p_tot = uks ? (P(mu, nu) + (*P_beta)(mu, nu)) : P(mu, nu);
@@ -528,13 +549,16 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
     auto mat_to_vec = [nb](const RealMatrix& M) {
         std::vector<double> v(static_cast<std::size_t>(nb) * nb);
         for (int i = 0; i < nb; ++i)
+        {
             for (int j = 0; j < nb; ++j)
                 v[static_cast<std::size_t>(i) * nb + j] = M(i, j);
+        }
         return v;
     };
 
     std::vector<double> rho;
-    std::vector<double> rho_a, rho_b;
+    std::vector<double> rho_a;
+    std::vector<double> rho_b;
     auto collocate = [&](const RealMatrix& density) {
         const auto values = mat_to_vec(density);
         return use_prod ? multigrid_collocate_rho(mg, products, nb, values, eps) : collocate_density(cbg, nb, values);
@@ -680,8 +704,10 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
                 // Closed-shell: two equal spin channels from P/2.
                 RealMatrix Pspin = xt::zeros<double>({nb, nb});
                 for (int i = 0; i < nb; ++i)
+                {
                     for (int j = 0; j < nb; ++j)
                         Pspin(i, j) = 0.5 * P(i, j);
+                }
                 e_dftu = 2.0 * dft_plus_u_energy(Pspin, Smat, tags, z_of_atom, slots, z_keys);
             }
         }
@@ -695,8 +721,10 @@ double energy_fixed_P(const GpwGeometry& geometry, const GpwDft& cfg, const Real
 void validate_stress_projector(const GpwDft& method)
 {
     for (const auto& pu : method.plus_u)
+    {
         if (pu.projector == PlusUProjector::NetMulliken)
             throw std::invalid_argument("Net Mulliken image strain is unsupported");
+    }
 }
 
 void validate_stress_args(const std::vector<GpwAtom>& atoms, double h, const std::array<bool, 3>& axes, const char* tag)
@@ -728,12 +756,16 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
     if (!(vol > 0.0))
         throw std::invalid_argument("gpw_stress: non-positive cell volume");
     if (method.hirshfeld && (method.ts || method.mbd))
+    {
         throw std::invalid_argument("GPW: Hirshfeld-scaled TS and MBD give an energy only. Turn "
                                     "hirshfeld off for the analytic stress");
+    }
     if (!scf.converged)
+    {
         throw std::invalid_argument("gpw_stress: supplied state is not a stationary payload "
                                     "(converged=false) — hand a converged SCF result or the "
                                     "linearized-XL shadow payload");
+    }
 
     const bool kpath = !geometry.kpoints.empty();
     const bool uks = method.is_uks();
@@ -744,15 +776,18 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         throw std::invalid_argument("gpw_stress analytic: UKS requires n_alpha+n_beta >= 1");
 
     const auto& P_gamma = scf.P;
-    RealMatrix W_gamma, W_beta;
+    RealMatrix W_gamma;
+    RealMatrix W_beta;
     const RealMatrix* P_beta_ptr = nullptr;
     const RealMatrix* W_beta_ptr = nullptr;
     const bool borrow_density = kpath && !uks && (scf.f_k.empty() || !geometry.product_grid.levels.empty());
     const bool borrow_spin = kpath && uks && scf.iters > 0;
     const auto& accepted_P_k = scf.iters > 0 ? workspace.accepted_P_k : scf.P_k;
-    std::vector<CplxMatrix> rebuilt_P_k, W_k;
+    std::vector<CplxMatrix> rebuilt_P_k;
+    std::vector<CplxMatrix> W_k;
     const auto& P_k = borrow_density ? accepted_P_k : rebuilt_P_k;
-    std::vector<CplxMatrix> rebuilt_Pa_k, rebuilt_Pb_k;
+    std::vector<CplxMatrix> rebuilt_Pa_k;
+    std::vector<CplxMatrix> rebuilt_Pb_k;
     const auto& Pa_k = borrow_spin ? workspace.accepted_P_k : rebuilt_Pa_k;
     const auto& Pb_k = borrow_spin ? workspace.accepted_P_k_beta : rebuilt_Pb_k;
     const std::vector<CplxMatrix>* Pa_k_ptr = nullptr;
@@ -772,12 +807,16 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         if (frac)
         {
             if (static_cast<int>(scf.C_k.size()) != nk)
+            {
                 throw std::runtime_error("gpw_stress analytic k: metallic free-energy needs C_k + "
                                          "f_k from store_k_payload");
+            }
             if (uks && (static_cast<int>(scf.C_k_beta.size()) != nk || static_cast<int>(scf.f_k_beta.size()) != nk ||
                         static_cast<int>(scf.eps_k_beta.size()) != nk))
+            {
                 throw std::runtime_error("gpw_stress analytic k: UKS metallic needs C_k_beta / "
                                          "f_k_beta / eps_k_beta");
+            }
         }
         // Rebuild nb from occupied payload (row-major nb * n_occ) or C_k.
         // When n_alpha==0 (edge), fall back to β payload or total basis.
@@ -798,8 +837,10 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         {
             nb = static_cast<int>(scf.C_occ_k_beta[0].size()) / n_occ_b;
             if (nb * n_occ_b != static_cast<int>(scf.C_occ_k_beta[0].size()) || nb < 1)
+            {
                 throw std::runtime_error("gpw_stress analytic k: C_occ_k_beta "
                                          "shape is not nb * n_beta");
+            }
         }
         else
         {
@@ -807,8 +848,10 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
                                      "dimension from C_occ");
         }
         if (uks && (static_cast<int>(scf.C_occ_k_beta.size()) != nk || static_cast<int>(scf.eps_k_beta.size()) != nk))
+        {
             throw std::runtime_error("gpw_stress analytic k: missing "
                                      "C_occ_k_beta / eps_k_beta for UKS");
+        }
         if (borrow_density)
         {
             if (static_cast<int>(accepted_P_k.size()) != nk)
@@ -822,8 +865,10 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         if (borrow_spin)
         {
             if (Pa_k.size() != kpts.size() || Pb_k.size() != kpts.size())
+            {
                 throw std::logic_error("GPW k-point UKS stress requires both "
                                        "accepted spin densities");
+            }
         }
         else if (uks)
         {
@@ -871,11 +916,15 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
                 else
                 {
                     if (static_cast<int>(scf.eps_k[static_cast<std::size_t>(ik)].size()) < n_occ_a)
+                    {
                         throw std::runtime_error("gpw_stress analytic k: eps_k "
                                                  "shorter than n_alpha");
+                    }
                     if (n_occ_b > 0 && static_cast<int>(scf.eps_k_beta[static_cast<std::size_t>(ik)].size()) < n_occ_b)
+                    {
                         throw std::runtime_error("gpw_stress analytic k: eps_k_beta shorter than "
                                                  "n_beta");
+                    }
                     // Factor-1 per spin (matches gpw_forces multi-k UKS).
                     rebuilt_Pa_k[static_cast<std::size_t>(ik)] =
                         density_from_occ(scf.C_occ_k[static_cast<std::size_t>(ik)], nb, n_occ_a,
@@ -901,8 +950,10 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
             {
                 const auto& f = scf.f_k[static_cast<std::size_t>(ik)];
                 if (!borrow_density)
+                {
                     rebuilt_P_k[static_cast<std::size_t>(ik)] =
                         density_from_frac(scf.C_k[static_cast<std::size_t>(ik)], f);
+                }
                 W_k[static_cast<std::size_t>(ik)] = energy_weighted_from_frac(
                     scf.C_k[static_cast<std::size_t>(ik)], scf.eps_k[static_cast<std::size_t>(ik)], f);
             }
@@ -911,8 +962,10 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
                 if (static_cast<int>(scf.eps_k[static_cast<std::size_t>(ik)].size()) < n_occ)
                     throw std::runtime_error("gpw_stress analytic k: eps_k shorter than n_occ");
                 if (!borrow_density)
+                {
                     rebuilt_P_k[static_cast<std::size_t>(ik)] =
                         density_from_occ(scf.C_occ_k[static_cast<std::size_t>(ik)], nb, n_occ);
+                }
                 W_k[static_cast<std::size_t>(ik)] = energy_weighted_from_occ(
                     scf.C_occ_k[static_cast<std::size_t>(ik)], scf.eps_k[static_cast<std::size_t>(ik)], nb, n_occ);
             }
@@ -938,9 +991,13 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         // Factor-1 energy-weighted densities (matches gpw_forces UKS).
         W_gamma = energy_weighted_gamma(scf.C, scf.eps, method.n_alpha, /*occ=*/1.0);
         if (method.n_beta > 0)
+        {
             W_beta = energy_weighted_gamma(scf.C_beta, scf.eps_beta, method.n_beta, /*occ=*/1.0);
+        }
         else
+        {
             W_beta = xt::zeros<double>({nb, nb});
+        }
         P_beta_ptr = &scf.P_beta;
         W_beta_ptr = &W_beta;
     }
@@ -969,7 +1026,8 @@ std::array<double, 6> gpw_stress_at_state_impl(const GpwGeometry& geometry, cons
         const auto cell_plus = strained_cell(cell, a, sp);
         const auto cell_minus = strained_cell(cell, a, sm);
 
-        double ep = 0.0, em = 0.0;
+        double ep = 0.0;
+        double em = 0.0;
         if (kpath)
         {
             const auto& hierarchy = geometry.product_grid.levels;
@@ -1109,10 +1167,12 @@ std::array<double, 6> GpwDft::calc_stress(Frame& frame)
     internal::validate_stress_probe(stress_strain_h, stress_axes, "GpwDft::calc_stress");
     const GpwResult& scf = calc_energy(std::as_const(frame));
     if (!scf.converged)
+    {
         throw std::runtime_error("GpwDft::calc_stress: SCF did not converge — raise max_iter or "
                                  "loosen "
                                  "tol; a stress at an unconverged density is not a derivative of "
                                  "anything");
+    }
     std::array<double, 6> sigma = internal::gpw_stress_at_state_impl(internal::GpwDftAccess::geometry(*this), *this,
                                                                      scf, workspace_, stress_strain_h, stress_axes);
     // kStress is the extensive virial W = σΩ [eV] (core/frame_schema.h).

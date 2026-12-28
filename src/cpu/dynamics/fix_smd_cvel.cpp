@@ -26,8 +26,10 @@ FixSmdCvel::FixSmdCvel(double K, double velocity, std::array<std::optional<doubl
     if (!anchor[0] && !anchor[1] && !anchor[2])
         throw std::invalid_argument("FixSmdCvel: enable at least one axis");
     for (auto a : anchor)
+    {
         if (a && !std::isfinite(*a))
             throw std::invalid_argument("FixSmdCvel: use finite anchor coordinates");
+    }
 }
 
 void FixSmdCvel::set_timestep(double dt)
@@ -45,7 +47,7 @@ void FixSmdCvel::build(const BuildContext& ctx)
         throw std::runtime_error("FixSmdCvel: use a separate tether per live driver");
     if (multi_rank_dd(ctx.runtime) || ctx.runtime.md.respa)
         throw std::runtime_error("FixSmdCvel: use single-rank Verlet");
-    if (!dt_)
+    if (dt_ == 0.0)
         throw std::invalid_argument("FixSmdCvel: supply a Verlet integrator");
     auto& f = ctx.frame;
     if (type_ && !f.has("atoms", "type"))
@@ -124,8 +126,12 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step)
     }
     const auto mass = f.span(kAtom_mass);
     const auto image = std::as_const(f).span(kAtom_image);
-    const auto x = f.span(kAtom_x), y = f.span(kAtom_y), z = f.span(kAtom_z);
-    double sx = 0, sy = 0, sz = 0;
+    const auto x = f.span(kAtom_x);
+    const auto y = f.span(kAtom_y);
+    const auto z = f.span(kAtom_z);
+    double sx = 0;
+    double sy = 0;
+    double sz = 0;
     [[maybe_unused]] const int team = device::team_for(n, 4096);
 #pragma omp parallel for schedule(static) reduction(+ : sx, sy, sz) num_threads(team) if (team > 1)
     for (int a = 0; a < n; ++a)
@@ -138,7 +144,8 @@ void FixSmdCvel::evaluate(const LaunchContext& ctx, BigInt step)
     }
     com_ = {sx * inv_mass_, sy * inv_mass_, sz * inv_mass_};
     std::array<double, 3> d{};
-    double full = 0, projected = 0;
+    double full = 0;
+    double projected = 0;
     for (int j = 0; j < 3; ++j)
     {
         const double delta = com_[j] - anchor_[j].value_or(0);

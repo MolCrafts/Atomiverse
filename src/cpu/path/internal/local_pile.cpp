@@ -12,13 +12,15 @@ namespace ATV::cpu::path::internal
 LocalPile::LocalPile(int beads, std::size_t width, double mass, double thermal_energy, double spring, double dt,
                      double tau, std::uint64_t seed)
     : dt(dt), mass(mass), thermal_energy(thermal_energy), seed(seed), width_(width),
-      batches_(width / batch + (width % batch != 0))
+      batches_(width / batch + static_cast<std::size_t>(width % batch != 0))
 {
     if (beads < 2 || !width)
         throw std::invalid_argument("PILE: invalid modal dimensions");
     for (double value : {mass, thermal_energy, spring, dt, tau})
+    {
         if (!(value > 0) || !std::isfinite(value))
             throw std::invalid_argument("PILE: expected finite positive parameters");
+    }
 
     modes.reserve(beads);
     for (int j = 0; j < beads; ++j)

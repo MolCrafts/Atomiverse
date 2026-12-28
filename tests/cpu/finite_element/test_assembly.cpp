@@ -45,7 +45,7 @@ TEST(Assembly, LumpedMassIsPositiveAndComplete)
     {
         const auto frame = fem_test::cube(*element, Elasticity::kUnknowns);
         const auto mass = lumped_mass(frame, *element, 2.5);
-        EXPECT_GT(*std::min_element(mass.begin(), mass.end()), 0);
+        EXPECT_GT(*std::ranges::min_element(mass), 0);
         EXPECT_NEAR(std::accumulate(mass.begin(), mass.end(), 0.0), 2.5, 1e-13);
     }
 }

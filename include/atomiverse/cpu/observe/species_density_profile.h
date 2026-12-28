@@ -57,12 +57,16 @@ class SpeciesDensityProfile : public Observer
         if (n_bins_ <= 0)
             throw std::invalid_argument("SpeciesDensityProfile: n_bins must be > 0");
         for (auto it = types_.begin(); it != types_.end(); ++it)
+        {
             if (std::find(types_.begin(), it, *it) != it)
                 throw std::invalid_argument("SpeciesDensityProfile: species types must be distinct");
+        }
         dz_ = (z_max_ - z_min_) / static_cast<double>(n_bins_);
         if (!(dz_ > 0) || !std::isfinite(dz_))
+        {
             throw std::invalid_argument("SpeciesDensityProfile: need finite z_min < z_max and positive "
                                         "finite bin width");
+        }
         counts_.assign(types_.size(), 0);
         const std::size_t cells = types_.size() * static_cast<std::size_t>(n_bins_);
         density_.assign(cells, 0.0);
@@ -144,7 +148,7 @@ class SpeciesDensityProfile : public Observer
     /// @brief Clear the run-mean accumulation (instantaneous kept).
     void reset()
     {
-        std::fill(mean_sum_.begin(), mean_sum_.end(), 0.0);
+        std::ranges::fill(mean_sum_, 0.0);
         n_samples_ = 0;
     }
 

@@ -25,7 +25,8 @@ namespace
 {
 TEST(SccResidual, AcceptsOnlyFiniteNonnegativeValuesBelowTolerance)
 {
-    constexpr double tol = 1e-11, inf = std::numeric_limits<double>::infinity();
+    constexpr double tol = 1e-11;
+    constexpr double inf = std::numeric_limits<double>::infinity();
     double r = 0;
     ATV::cpu::semiempirical::internal::SccResidual criterion(r, tol);
     EXPECT_TRUE(criterion.accepts());

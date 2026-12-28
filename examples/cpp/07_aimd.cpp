@@ -92,15 +92,15 @@ int main()
     // Take one step to populate frame.meta.get(ATV::kKinetic) and frame.meta.get(ATV::kEnergy) from the
     // integrator's first force evaluation.
     sim.run(frame, 1);
-    const double E_init = static_cast<double>(frame.meta.get(ATV::kEnergy));
-    const double KE_init = static_cast<double>(frame.meta.get(ATV::kKinetic));
+    const auto E_init = static_cast<double>(frame.meta.get(ATV::kEnergy));
+    const auto KE_init = static_cast<double>(frame.meta.get(ATV::kKinetic));
     const double T_init = temperature_K(frame, sim.units());
     ATV_INFO("[aimd] step=1   PE_eV={:>10.4f}  KE_eV={:>8.4f}  T_K={:>7.2f}", E_init, KE_init, T_init);
 
     sim.run(frame, n_steps - 1);
 
-    const double E_final = static_cast<double>(frame.meta.get(ATV::kEnergy));
-    const double KE_final = static_cast<double>(frame.meta.get(ATV::kKinetic));
+    const auto E_final = static_cast<double>(frame.meta.get(ATV::kEnergy));
+    const auto KE_final = static_cast<double>(frame.meta.get(ATV::kKinetic));
     const double T_final = temperature_K(frame, sim.units());
     ATV_INFO("[aimd] step={:<3d} PE_eV={:>10.4f}  KE_eV={:>8.4f}  T_K={:>7.2f}", n_steps, E_final, KE_final, T_final);
 

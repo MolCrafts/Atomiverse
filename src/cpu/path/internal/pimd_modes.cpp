@@ -37,15 +37,21 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass, double therma
         {
             std::size_t i = 0;
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
                 for (int a = 0; a < n; ++a)
                     q[i++] = root * initial.span(key)[a];
+            }
             i = 0;
             for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+            {
                 for (int a = 0; a < n; ++a)
                     v[i++] = root * initial.span(key)[a];
+            }
             for (i = 0; i < width_; ++i)
+            {
                 if (!std::isfinite(q[i]) || !std::isfinite(v[i]))
                     throw std::invalid_argument("Pimd: supply finite coordinates and velocities");
+            }
         }
         else
         {
@@ -74,8 +80,10 @@ void PimdModes::advance(double time)
 #endif
     for (int j = 0; j < beads_; ++j)
     {
-        const double w = frequency_[j], phase = w * time;
-        const double c = std::cos(phase), sine = std::sin(phase);
+        const double w = frequency_[j];
+        const double phase = w * time;
+        const double c = std::cos(phase);
+        const double sine = std::sin(phase);
         const double drift = std::abs(phase) < 1e-5 ? time * (1 - phase * phase / 6) : sine / w;
         const double kick = -w * sine;
         for (std::size_t i = j * width_; i < (j + 1) * width_; ++i)

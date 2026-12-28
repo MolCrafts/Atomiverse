@@ -16,7 +16,7 @@ void CoreCorrection::prepare(const GVectorList& modes, std::span<const std::shar
                              AccReal volume)
 {
     *this = {};
-    if (std::none_of(species.begin(), species.end(), [](const auto& nc) { return !nc->rho_core.empty(); }))
+    if (std::ranges::none_of(species, [](const auto& nc) { return !nc->rho_core.empty(); }))
         return;
     if (modes.g.empty() || !std::isfinite(volume) || !(volume > 0))
         throw std::invalid_argument("PW NLCC: invalid density sphere or volume");
@@ -39,7 +39,8 @@ void CoreCorrection::prepare(const GVectorList& modes, std::span<const std::shar
         RadialTable table([&](AccReal q) {
             for (std::size_t i = 0; i < points; ++i)
             {
-                const AccReal r = nc.r[i], x = q * r;
+                const AccReal r = nc.r[i];
+                const AccReal x = q * r;
                 const AccReal j0 =
                     x < static_cast<AccReal>(1e-8) ? static_cast<AccReal>(1) - x * x / 6 : std::sin(x) / x;
                 integrand[i] = nc.rho_core[i] * r * r * j0;
@@ -73,7 +74,8 @@ void CoreCorrection::add_virial(const GVectorList& modes, AccReal volume,
         return;
     if (potential.size() != slope_over_g_.size() || modes.g.size() != slope_over_g_.size())
         throw std::invalid_argument("PW NLCC: core virial shape mismatch");
-    constexpr int first[] = {0, 1, 2, 0, 0, 1}, second[] = {0, 1, 2, 1, 2, 2};
+    constexpr int first[] = {0, 1, 2, 0, 0, 1};
+    constexpr int second[] = {0, 1, 2, 1, 2, 2};
     for (std::size_t mode = 0; mode < slope_over_g_.size(); ++mode)
     {
         const AccReal scale = volume * std::real(std::conj(potential[mode]) * slope_over_g_[mode]);

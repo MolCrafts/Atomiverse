@@ -80,9 +80,12 @@ TEST(LbfgsHistory, PushDropsNegativeCurvaturePairWithoutEvictingStoredPair)
     // pair with negative curvature (yᵀs < 0) must be dropped without touching
     // the stored one.
     LbfgsHistory h(1, 2, identity);
-    const Vec x0 = {0, 0}, g0 = {1, 1};
-    const Vec x1 = {1, 0}, g1 = {3, 1}; // s = (1, 0), y = (2, 0): yᵀs = 2
-    const Vec x2 = {1, 1}, g2 = {3, 0}; // s = (0, 1), y = (0,-1): yᵀs = -1
+    const Vec x0 = {0, 0};
+    const Vec g0 = {1, 1};
+    const Vec x1 = {1, 0};
+    const Vec g1 = {3, 1}; // s = (1, 0), y = (2, 0): yᵀs = 2
+    const Vec x2 = {1, 1};
+    const Vec g2 = {3, 0}; // s = (0, 1), y = (0,-1): yᵀs = -1
     h.save(x0.data(), g0.data(), 2);
     h.push(x1.data(), g1.data(), 2);
     h.save(x1.data(), g1.data(), 2);
@@ -125,7 +128,8 @@ TEST(LbfgsHistory, DirectionMatchesTextbookRecursionOverARollingWindow)
     }
 
     LbfgsHistory h(3, kDim, identity);
-    std::vector<Vec> s_all, y_all;
+    std::vector<Vec> s_all;
+    std::vector<Vec> y_all;
     for (std::size_t k = 0; k < xs.size(); ++k)
     {
         const Vec g = grad(xs[k]);
@@ -133,7 +137,8 @@ TEST(LbfgsHistory, DirectionMatchesTextbookRecursionOverARollingWindow)
         if (k > 0)
         {
             const Vec gp = grad(xs[k - 1]);
-            Vec s(kDim), y(kDim);
+            Vec s(kDim);
+            Vec y(kDim);
             for (int i = 0; i < kDim; ++i)
             {
                 s[i] = xs[k][i] - xs[k - 1][i];
@@ -151,8 +156,10 @@ TEST(LbfgsHistory, DirectionMatchesTextbookRecursionOverARollingWindow)
         const Vec expected = reference_direction(s_win, y_win, g);
         const Vec d = direction_of(h, g);
         for (int i = 0; i < kDim; ++i)
+        {
             EXPECT_NEAR(d[i], expected[i], 1e-13 * (1.0 + std::abs(expected[i])))
                 << "point " << k << " component " << i;
+        }
         h.save(xs[k].data(), g.data(), kDim);
     }
 }

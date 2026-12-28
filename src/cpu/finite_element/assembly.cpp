@@ -31,8 +31,10 @@ void for_each_element(const Frame& frame, const Element& element,
     const auto element_nodes = frame.span(kElementNodes);
     const int size = static_cast<int>(element.nodes().size());
     if (element_nodes.cols() != size)
+    {
         throw std::invalid_argument("finite elements: the mesh has " + std::to_string(element_nodes.cols()) +
                                     " nodes per element, but the element has " + std::to_string(size));
+    }
     std::vector<int> rows(size);
     std::vector<Vec3> position(size);
     for (int e = 0; e < frame.block("elements").rows(); ++e)
@@ -41,9 +43,11 @@ void for_each_element(const Frame& frame, const Element& element,
         {
             const int n = element_nodes(e, a);
             if (n < 0 || n >= nodes)
+            {
                 throw std::invalid_argument("finite elements: element " + std::to_string(e) + " names node " +
                                             std::to_string(n) + ", but the mesh has " + std::to_string(nodes) +
                                             " nodes");
+            }
             rows[a] = n;
             position[a] = {x[n], y[n], z[n]};
         }
@@ -66,14 +70,18 @@ SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakFor
             reject_shape(e);
         const auto global = [&](int local) { return node[local / width] * width + local % width; };
         for (int r = 0; r < size; ++r)
+        {
             for (int c = 0; c < size; ++c)
                 rows[global(r)][global(c)] += matrix[r * size + c];
+        }
         for (const int n : node)
             used[n] = true;
     });
     for (int n = 0; n < nodes; ++n)
+    {
         if (!used[n])
             throw std::invalid_argument("finite elements: node " + std::to_string(n) + " belongs to no element");
+    }
     return SparseMatrix(rows);
 }
 
@@ -83,7 +91,8 @@ std::vector<double> lumped_mass(const Frame& frame, const Element& element, doub
         throw std::invalid_argument("finite elements: the density must be positive");
     const std::size_t size = element.nodes().size();
     // ∫ N² on the reference element; its map is taken as uniform here.
-    std::vector<double> value(size), share(size, 0.0);
+    std::vector<double> value(size);
+    std::vector<double> share(size, 0.0);
     double total = 0;
     for (const auto& [at, weight] : element.points())
     {

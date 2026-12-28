@@ -198,23 +198,41 @@ TEST(Frame, ReserveTopologySetsTopologyColumnWidths)
     {
         int expected = 1;
         if (ref.key == "image" || ref.key == "nspecial")
+        {
             expected = 3;
+        }
         else if (ref.key == "bond_atom" || ref.key == "bond_type")
+        {
             expected = 2;
+        }
         else if (ref.key == "angle_atom")
+        {
             expected = 2;
+        }
         else if (ref.key == "angle_type")
+        {
             expected = 1;
+        }
         else if (ref.key == "dihedral_atom")
+        {
             expected = 3;
+        }
         else if (ref.key == "dihedral_type")
+        {
             expected = 1;
+        }
         else if (ref.key == "improper_atom")
+        {
             expected = 0; // reserve 0 improper
+        }
         else if (ref.key == "improper_type")
+        {
             expected = 0;
+        }
         else if (ref.key == "special")
+        {
             expected = 6;
+        }
         EXPECT_EQ(ref.cols, expected) << ref.key;
     }
 }

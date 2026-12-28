@@ -89,7 +89,9 @@ TEST(Cube, WriteCubeDensityGridKeepsHalfOpenSamplesAtFullPrecision)
     EXPECT_EQ(line, "samples");
     constexpr double bohr = units::kAngstromInBohr;
     int count = 0;
-    double x = 0, y = 0, z = 0;
+    double x = 0;
+    double y = 0;
+    double z = 0;
     ASSERT_TRUE(bool(input >> count >> x >> y >> z));
     EXPECT_EQ(count, 1);
     EXPECT_NEAR(x, grid.ox * bohr, 1e-12);

@@ -28,11 +28,15 @@ void expect_gradients_exact(const Element& element)
 {
     const double q = element.order() == 2 ? 1 : 0;
     const auto field = [&](const Vec3& p) {
-        const double x = p.x(), y = p.y(), z = p.z();
+        const double x = p.x();
+        const double y = p.y();
+        const double z = p.z();
         return 1 + 2 * x - 3 * y + 5 * z + q * (x * x - 2 * y * y + 3 * z * z + 4 * x * y - 5 * y * z + 6 * x * z);
     };
     const auto exact = [&](const Vec3& p) {
-        const double x = p.x(), y = p.y(), z = p.z();
+        const double x = p.x();
+        const double y = p.y();
+        const double z = p.z();
         return Vec3(2 + q * (2 * x + 4 * y + 6 * z), -3 + q * (-4 * y + 4 * x - 5 * z),
                     5 + q * (6 * z - 5 * y + 6 * x));
     };
@@ -52,7 +56,9 @@ void expect_gradients_exact(const Element& element)
 void expect_values_exact(const Element& element, const Vec3& at)
 {
     const auto field = [&](const Vec3& p) {
-        const double x = p.x(), y = p.y(), z = p.z();
+        const double x = p.x();
+        const double y = p.y();
+        const double z = p.z();
         return 1 + 2 * x - 3 * y + 5 * z + (element.order() == 2 ? x * x - 2 * y * y + 4 * x * y - 5 * y * z : 0);
     };
     std::vector<double> value(element.nodes().size());
@@ -69,7 +75,9 @@ void expect_points_exact(const Element& element)
 {
     const int degree = 2 * (element.order() - 1);
     for (int i = 0; i <= degree; ++i)
+    {
         for (int j = 0; i + j <= degree; ++j)
+        {
             for (int k = 0; i + j + k <= degree; ++k)
             {
                 double sum = 0;
@@ -80,6 +88,8 @@ void expect_points_exact(const Element& element)
                             1e-15)
                     << i << j << k;
             }
+        }
+    }
 }
 
 /// The shares of face f do the work of a uniform flux on every polynomial of
@@ -159,7 +169,9 @@ TEST(LinearHexahedron, ValuesReproduceTrilinearField)
 {
     const LinearHexahedron element;
     const auto field = [](const Vec3& p) {
-        const double x = p.x(), y = p.y(), z = p.z();
+        const double x = p.x();
+        const double y = p.y();
+        const double z = p.z();
         return 1 + 2 * x - 3 * y + 5 * z + x * y - 4 * y * z + 6 * x * z + 7 * x * y * z;
     };
     const Vec3 at(0.3, 0.6, 0.8);
@@ -178,7 +190,9 @@ TEST(LinearHexahedron, PointsIntegrateQuadraticsPerAxis)
     // A product of two gradients has degree 2 along each axis.
     const LinearHexahedron element;
     for (int i = 0; i <= 2; ++i)
+    {
         for (int j = 0; j <= 2; ++j)
+        {
             for (int k = 0; k <= 2; ++k)
             {
                 double sum = 0;
@@ -186,6 +200,8 @@ TEST(LinearHexahedron, PointsIntegrateQuadraticsPerAxis)
                     sum += weight * std::pow(at.x(), i) * std::pow(at.y(), j) * std::pow(at.z(), k);
                 EXPECT_NEAR(sum, 1.0 / ((i + 1) * (j + 1) * (k + 1)), 1e-15);
             }
+        }
+    }
 }
 
 TEST(LinearHexahedron, FacesAreTheSidesOfTheCube)
@@ -209,12 +225,14 @@ TEST(LinearHexahedron, ContainsStopsAtEveryFace)
     const LinearHexahedron element;
     EXPECT_TRUE(element.contains({0.9, 0.9, 0.9})); // outside a tetrahedron
     for (int d = 0; d < 3; ++d)
+    {
         for (const double at : {-0.01, 1.01})
         {
             Vec3 point(0.5, 0.5, 0.5);
             point[d] = at;
             EXPECT_FALSE(element.contains(point));
         }
+    }
 }
 
 TEST(LinearHexahedron, IntegrateKeepsConstantStrainInASkewedCell)
@@ -226,6 +244,7 @@ TEST(LinearHexahedron, IntegrateKeepsConstantStrainInASkewedCell)
     position[1] = Vec3(1.1, -0.1, 0.05);
     ASSERT_TRUE(integrate(element, position, [&](std::span<const Vec3> gradient, double) {
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
             {
                 double sum = 0;
@@ -233,6 +252,7 @@ TEST(LinearHexahedron, IntegrateKeepsConstantStrainInASkewedCell)
                     sum += position[n][i] * gradient[n][j];
                 EXPECT_NEAR(sum, i == j, 1e-14);
             }
+        }
     }));
 }
 
@@ -248,7 +268,9 @@ TEST(QuadraticHexahedron, PointsIntegrateQuarticsPerAxis)
     // A product of two gradients has degree 4 along each axis.
     const QuadraticHexahedron element;
     for (int i = 0; i <= 4; ++i)
+    {
         for (int j = 0; j <= 4; ++j)
+        {
             for (int k = 0; k <= 4; ++k)
             {
                 double sum = 0;
@@ -256,6 +278,8 @@ TEST(QuadraticHexahedron, PointsIntegrateQuarticsPerAxis)
                     sum += weight * std::pow(at.x(), i) * std::pow(at.y(), j) * std::pow(at.z(), k);
                 EXPECT_NEAR(sum, 1.0 / ((i + 1) * (j + 1) * (k + 1)), 1e-15);
             }
+        }
+    }
 }
 
 TEST(QuadraticHexahedron, FacesShareUniformFlux)
@@ -265,7 +289,9 @@ TEST(QuadraticHexahedron, FacesShareUniformFlux)
     ASSERT_EQ(element.faces().size(), 6u);
     for (int f = 0; f < 6; ++f)
     {
-        const int normal = f / 2, a = (normal + 1) % 3, b = (normal + 2) % 3;
+        const int normal = f / 2;
+        const int a = (normal + 1) % 3;
+        const int b = (normal + 2) % 3;
         std::array<double, 6> mean{};
         for (const auto& [node, share] : element.faces()[f])
         {
@@ -324,13 +350,17 @@ TEST(LinearTetrahedron, ContainsWorksWhenBuiltAsAStatic)
 TEST(Element, IntegrateMapsGradientsAndVolume)
 {
     // Edges a, b, c from the origin corner: volume = a · (b × c) / 6 = 4.
-    const Vec3 origin(1, -2, 3), a(2, 0, 0), b(1, 3, 0), c(-1, 1, 4);
+    const Vec3 origin(1, -2, 3);
+    const Vec3 a(2, 0, 0);
+    const Vec3 b(1, 3, 0);
+    const Vec3 c(-1, 1, 4);
     const std::array<Vec3, 4> position{origin, origin + a, origin + b, origin + c};
     double total = 0;
     ASSERT_TRUE(integrate(LinearTetrahedron{}, position, [&](std::span<const Vec3> gradient, double volume) {
         total += volume;
         // Σ_a x_a ⊗ ∇N_a is the identity.
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
             {
                 double sum = 0;
@@ -338,6 +368,7 @@ TEST(Element, IntegrateMapsGradientsAndVolume)
                     sum += position[n][i] * gradient[n][j];
                 EXPECT_NEAR(sum, i == j, 1e-14);
             }
+        }
     }));
     EXPECT_NEAR(total, 4, 1e-14);
 }

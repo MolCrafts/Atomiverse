@@ -22,9 +22,15 @@ cpu::Frame expand_supercell(const cpu::Frame& unit, int na, int nb, int nc)
 
     const Mat3& cell = unit.box.cell();
     // Columns of cell are lattice vectors a, b, c [Å].
-    const double ax = cell(0, 0), ay = cell(1, 0), az = cell(2, 0);
-    const double bx = cell(0, 1), by = cell(1, 1), bz = cell(2, 1);
-    const double cx = cell(0, 2), cy = cell(1, 2), cz = cell(2, 2);
+    const double ax = cell(0, 0);
+    const double ay = cell(1, 0);
+    const double az = cell(2, 0);
+    const double bx = cell(0, 1);
+    const double by = cell(1, 1);
+    const double bz = cell(2, 1);
+    const double cx = cell(0, 2);
+    const double cy = cell(1, 2);
+    const double cz = cell(2, 2);
 
     Mat3 sc_cell;
     sc_cell(0, 0) = ax * na;

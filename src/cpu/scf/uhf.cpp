@@ -67,11 +67,15 @@ DeltaScfResult UHF::delta_scf(Frame& frame, int from, int to, MomStyle style, co
 {
     *has_result_sp_ = false;
     if (style != MomStyle::MOM && style != MomStyle::IMOM)
+    {
         throw std::invalid_argument("UHF::delta_scf: style must be MomStyle::MOM or MomStyle::IMOM "
                                     "(Off is plain Aufbau and collapses non-Aufbau seeds)");
+    }
     if (n_alpha <= 0 || n_beta < 0)
+    {
         throw std::invalid_argument("UHF::delta_scf: set n_alpha / n_beta before calling (got n_alpha=" +
                                     std::to_string(n_alpha) + ", n_beta=" + std::to_string(n_beta) + ")");
+    }
 
     using Spin = SlaterDeterminant::Spin;
     PromotionScope restore{*this, mom, std::move(mom_ref_C_alpha_), std::move(mom_ref_C_beta_), frame};

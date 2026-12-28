@@ -139,14 +139,17 @@ TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain)
     constexpr double spring = 7.5; // eV/Å²; output must remain unweighted
     xt::xtensor<double, 2> H = xt::zeros<double>({12, 12});
     for (int cell = 0; cell < cells; ++cell)
+    {
         for (int axis = 0; axis < 3; ++axis)
         {
-            const int a = 3 * cell + axis, b = 3 * ((cell + 1) % cells) + axis;
+            const int a = 3 * cell + axis;
+            const int b = 3 * ((cell + 1) % cells) + axis;
             H(a, a) += spring;
             H(b, b) += spring;
             H(a, b) -= spring;
             H(b, a) -= spring;
         }
+    }
     PhononDispersion path;
     for (double q : {0.0, 0.125, 0.25, 0.5})
     {
@@ -154,11 +157,13 @@ TEST(PhononDispersion, ForceConstantsAtQMatchesAnalyticSpringChain)
         const auto C = path.force_constants_at_q(H, unit, cells, 1, 1, {q, 0, 0}, &asym);
         const double want = 2 * spring * (1 - std::cos(2 * std::numbers::pi * q));
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
             {
                 EXPECT_NEAR(C(i, j).real(), i == j ? want : 0.0, 2e-13);
                 EXPECT_NEAR(C(i, j).imag(), 0.0, 2e-13);
             }
+        }
         EXPECT_NEAR(asym, 0.0, 2e-13);
     }
 }

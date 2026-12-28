@@ -18,7 +18,8 @@ TEST(NormConservingPotential, LocalRRejectsInvalidShapesBeforeWritingOutput)
 {
     cpu::pw::GthPseudopotential potential(molrs::Element::H, "GTH-PBE-q1");
     const std::array<AccReal, 2> r{0, -1};
-    std::array<AccReal, 2> v{9, 9}, dv{8, 8};
+    std::array<AccReal, 2> v{9, 9};
+    std::array<AccReal, 2> dv{8, 8};
     EXPECT_THROW(potential.local_r(r, v, dv), std::invalid_argument);
     EXPECT_EQ(v[0], 9);
     EXPECT_EQ(dv[1], 8);

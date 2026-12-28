@@ -22,9 +22,13 @@ inline std::string_view check_endpoints(const cpu::Frame& initial, const cpu::Fr
         (style == "lj" && units::reduced_reference(initial) != units::reduced_reference(end)))
         throw std::invalid_argument(method + " endpoint units differ");
     for (int i = 0; i < 3; ++i)
+    {
         for (int j = 0; j < 3; ++j)
+        {
             if (initial.box.cell()(i, j) != end.box.cell()(i, j))
                 throw std::invalid_argument(method + " endpoint boxes differ");
+        }
+    }
     auto check_identity = [&](auto key) {
         const bool present = initial.has("atoms", key.key);
         if (present != end.has("atoms", key.key) ||

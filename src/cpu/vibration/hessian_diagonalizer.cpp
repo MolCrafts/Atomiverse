@@ -37,33 +37,45 @@ internal::Rotor::Rotor(const std::vector<double>& mass, const std::vector<double
         mass_sum += mass[i];
     double center[3] = {0.0, 0.0, 0.0};
     for (int i = 0; i < n; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             center[d] += mass[i] * r0[3 * i + d];
-    for (int d = 0; d < 3; ++d)
-        center[d] /= mass_sum;
+    }
+    for (double& d : center)
+        d /= mass_sum;
 
     coords.resize(dim);
     for (int i = 0; i < n; ++i)
+    {
         for (int d = 0; d < 3; ++d)
             coords[3 * i + d] = (r0[3 * i + d] - center[d]) * units::kAngstromInBohr;
+    }
 
     // im = einsum('z,zr,zs->rs', mass, r, r)
     xt::xtensor<double, 2> im = xt::zeros<double>({3, 3});
     for (int z = 0; z < n; ++z)
+    {
         for (int r = 0; r < 3; ++r)
+        {
             for (int s = 0; s < 3; ++s)
                 im(r, s) += mass[z] * coords[3 * z + r] * coords[3 * z + s];
+        }
+    }
     // im = eye(3) * im.trace() - im
     const double tr = im(0, 0) + im(1, 1) + im(2, 2);
     for (int r = 0; r < 3; ++r)
+    {
         for (int s = 0; s < 3; ++s)
             im(r, s) = (r == s ? tr : 0.0) - im(r, s);
+    }
 
     auto [moments, vectors] = xt::linalg::eigh(im);
     // The smallest moment lies on the z-axis.
     for (int r = 0; r < 3; ++r)
+    {
         for (int c = 0; c < 3; ++c)
             axes[3 * r + c] = vectors(r, 2 - c);
+    }
 
     // unit_im = ATOMIC_MASS * BOHR_SI^2 ; unit_hz = HBAR / (4*pi*unit_im)
     const double unit_im = nist::ATOMIC_MASS * nist::BOHR_SI * nist::BOHR_SI;
@@ -73,18 +85,28 @@ internal::Rotor::Rotor(const std::vector<double>& mass, const std::vector<double
         // Inertia is positive semidefinite. A linear rotor's zero moment
         // can round slightly negative after rotating the molecule.
         if (moments(i) > 0.0)
+        {
             constants[i] = unit_hz / moments(i) * 1e-9; // GHz
+        }
         else
+        {
             constants[i] = std::numeric_limits<double>::infinity();
+        }
     }
 
     // Rotor classification thresholds in GHz.
     if (constants[0] > 1e8 && constants[1] > 1e8 && constants[2] > 1e8)
+    {
         rank = 3;
+    }
     else if (constants[0] > 1e8 && constants[1] - constants[2] < 1e-3)
+    {
         rank = 5;
+    }
     else
+    {
         rank = 6;
+    }
 }
 
 internal::RigidBasis::RigidBasis(const std::vector<double>& mass, const std::vector<double>& r0)
@@ -124,9 +146,13 @@ internal::RigidBasis::RigidBasis(const std::vector<double>& mass, const std::vec
     {
         double c[3] = {0.0, 0.0, 0.0};
         for (int k = 0; k < 3; ++k)
+        {
             for (int r = 0; r < 3; ++r)
                 c[k] += coords[3 * m + r] * paxes_rev[3 * r + k];
-        const double cx = c[0], cy = c[1], cz = c[2];
+        }
+        const double cx = c[0];
+        const double cy = c[1];
+        const double cz = c[2];
         // Rx = massp * (cy*ez - cz*ey), etc.
         for (int d = 0; d < 3; ++d)
         {
@@ -237,7 +263,8 @@ void HessianDiagonalizer::launch(const cpu::LaunchContext& ctx)
         ws_->frequencies(i + 1) = rot.second;
         for (int j = 0; j < dim; ++j)
         {
-            double x = mode(j, i), y = mode(j, i + 1);
+            double x = mode(j, i);
+            double y = mode(j, i + 1);
             mode(j, i) = rot.c * x - rot.s * y;
             mode(j, i + 1) = rot.s * x + rot.c * y;
         }

@@ -271,9 +271,13 @@ class ForcesFlagProbe final : public cpu::Component
     {
         ++launches;
         if (ctx.forces_requested)
+        {
             ++true_launches;
+        }
         else
+        {
             ++false_launches;
+        }
     }
     int launches = 0;
     int true_launches = 0;
@@ -627,7 +631,7 @@ class LiveLoop : public cpu::Driver<sampling::Phase>
 class ContractDriver : public cpu::Driver<md::Phase>
 {
   public:
-    ~ContractDriver() { this->flush_live_(); }
+    ~ContractDriver() override { this->flush_live_(); }
     void run(cpu::Frame& frame, int /*unused*/) { this->begin_run_(frame); }
 
   protected:
@@ -927,7 +931,8 @@ TEST(Driver, BuildRejectsInteractionCutoffBeyondNeighborCoverage)
 {
     SpyNeighbor neighbor;
     neighbor.reach = 2.8;
-    CutoffConsumer consumer, added;
+    CutoffConsumer consumer;
+    CutoffConsumer added;
     auto frame = one_atom();
     ContractDriver driver;
     driver.on(md::Phase::neighbor).add_ref(neighbor);
@@ -1233,7 +1238,8 @@ TEST(Driver, RunPushesTimestepToLiveAddedConsumerBeforeItsBuild)
 /// A second provider mounted between runs is refused before any dispatch.
 TEST(Driver, RunRejectsLiveAddedSecondTimestepProvider)
 {
-    TimestepProviderStub first{"first", kDt}, second{"second", kDt};
+    TimestepProviderStub first{"first", kDt};
+    TimestepProviderStub second{"second", kDt};
     atv_test::NoOpForce force;
     cpu::md::MD sim;
     sim.on(md::Phase::initial_integrate).add_ref(first);
@@ -1799,7 +1805,8 @@ TEST(Driver, RunDestroysComponentsWhileFrameLivesAfterLaunchFailure)
 
 TEST(Driver, RunUnwindsPartialBuildFailureBeforeRetry)
 {
-    FailingLifecycleProbe first, second;
+    FailingLifecycleProbe first;
+    FailingLifecycleProbe second;
     first.fail_launch = second.fail_launch = false;
     second.fail_build = true;
     cpu::Evaluate driver;
@@ -1821,7 +1828,8 @@ TEST(Driver, RunUnwindsPartialBuildFailureBeforeRetry)
 TEST(Driver, RunDetachesNestedChildAfterFailure)
 {
     FailingLifecycleProbe shared;
-    DirectScfLoop child, parent;
+    DirectScfLoop child;
+    DirectScfLoop parent;
     child.on(scf::Phase::check).add_ref(shared);
     parent.on(scf::Phase::fock).add_ref(shared);
     parent.on(scf::Phase::check).add_ref(child, 0, 1);
@@ -1862,7 +1870,8 @@ TEST(Driver, RunBuildsChildSharedAcrossStagesOnce)
         void launch(const cpu::LaunchContext& /*ctx*/) override { ++launches; }
         void destroy(const cpu::DestroyContext& /*ctx*/) override { ++destroys; }
     } probe;
-    DirectScfLoop child, parent;
+    DirectScfLoop child;
+    DirectScfLoop parent;
     child.on(scf::Phase::check).add_ref(probe);
     parent.on(scf::Phase::fock).add_ref(child, 0, 0);
     parent.on(scf::Phase::diagonalize).add_ref(child, 0, 2);
@@ -1904,8 +1913,10 @@ TEST(Driver, BeginRunBindsNewPhaseOfLiveComponentWithoutRebuilding)
     sim.begin_run_(frame);
     int bindings = 0;
     for (const auto& slot : sim.plan().slots)
+    {
         for (const auto& op : slot.ops)
-            bindings += op.component == &obs;
+            bindings += static_cast<int>(op.component == &obs);
+    }
     EXPECT_EQ(bindings, 2);
     EXPECT_EQ(obs.builds, 1);
     sim.flush_live_();
@@ -1918,8 +1929,10 @@ TEST(Driver, BeginRunRefreshesNestedLiveBindings)
 {
     using P = sampling::Phase;
     cpu::Frame frame(1);
-    LifecycleProbe first("first"), added("added");
-    LiveLoop child, parent;
+    LifecycleProbe first("first");
+    LifecycleProbe added("added");
+    LiveLoop child;
+    LiveLoop parent;
     child.on(P::energy).add_ref(first);
     parent.on(P::energy).add_ref(child, 0, 1);
     parent.build();
@@ -2036,8 +2049,10 @@ TEST(Driver, UnfixRemovesEveryBindingOfOneComponent)
     EXPECT_EQ(obs.destroys, 1);
     EXPECT_FALSE(sim.is_mounted(PluginIdentity{&obs}));
     for (const auto& slot : sim.plan().slots)
+    {
         for (const auto& op : slot.ops)
             EXPECT_NE(op.component, &obs);
+    }
 }
 
 TEST(Driver, UnfixRejectsUnknownName)
@@ -2137,7 +2152,8 @@ TEST(Driver, ShutdownRejectsMountedChild)
     using P = sampling::Phase;
     cpu::Frame frame(1);
     LifecycleProbe probe("nested_shutdown_probe");
-    LiveLoop child, parent;
+    LiveLoop child;
+    LiveLoop parent;
     child.on(P::energy).add_ref(probe);
     parent.on(P::energy).add_ref(child, 0, 1);
     parent.build();
@@ -2156,7 +2172,8 @@ TEST(Driver, BuildOnRejectsSecondRuntime)
 {
     FailingLifecycleProbe probe;
     probe.fail_launch = false;
-    DirectScfLoop child, other_parent;
+    DirectScfLoop child;
+    DirectScfLoop other_parent;
     child.on(scf::Phase::check).add_ref(probe);
     child.build();
     cpu::Frame frame(1);
@@ -2297,8 +2314,11 @@ TEST(Driver, RunNestedKeepsMdClockAcrossInvocations)
     {
         void validate_components() const override {}
     } child;
-    ActionHook force, observer;
-    std::vector<int> setup_steps, force_steps, observer_steps;
+    ActionHook force;
+    ActionHook observer;
+    std::vector<int> setup_steps;
+    std::vector<int> force_steps;
+    std::vector<int> observer_steps;
     force.action = [&](const cpu::LaunchContext& ctx) {
         (ctx.runtime.exec.initializing_forces ? setup_steps : force_steps).push_back(ctx.step);
     };

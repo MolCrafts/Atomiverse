@@ -165,8 +165,10 @@ struct ColumnRef
     void validate() const
     {
         if (generation != nullptr && *generation != captured_generation)
+        {
             throw stale_handle_error("resolved Frame column plan is stale "
                                      "after a structural mutation");
+        }
     }
 
     [[nodiscard]] const std::byte* bytes() const

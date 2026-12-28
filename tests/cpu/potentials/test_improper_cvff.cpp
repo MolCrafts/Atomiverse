@@ -61,7 +61,11 @@ double cos_phi(const cpu::Frame& f)
         p[i][1] = f.span(kAtom_y)[i];
         p[i][2] = f.span(kAtom_z)[i];
     }
-    double b1[3], b2[3], b3[3], n1[3], n2[3];
+    double b1[3];
+    double b2[3];
+    double b3[3];
+    double n1[3];
+    double n2[3];
     for (int d = 0; d < 3; ++d)
     {
         b1[d] = p[1][d] - p[0][d];
@@ -86,6 +90,7 @@ double cos_phi(const cpu::Frame& f)
 TEST(ImproperCvff, LaunchEnergyMatchesLammpsForm)
 {
     for (int d : {1, -1})
+    {
         for (int n : {0, 1, 2, 3, 4, 5, 6})
         {
             auto frame = make_improper();
@@ -97,6 +102,7 @@ TEST(ImproperCvff, LaunchEnergyMatchesLammpsForm)
             EXPECT_NEAR(frame.meta.get(kEnergyImproper), expect, 1e-14);
             EXPECT_EQ(frame.meta.get(kEnergyDihedral), 0.0);
         }
+    }
 }
 
 TEST(ImproperCvff, LaunchForceMatchesFiniteDifference)
@@ -109,6 +115,7 @@ TEST(ImproperCvff, LaunchForceMatchesFiniteDifference)
     constexpr double h = 1e-6;
     double net[3] = {0, 0, 0};
     for (int i = 0; i < 4; ++i)
+    {
         for (int d = 0; d < 3; ++d)
         {
             auto plus = make_improper();
@@ -119,6 +126,7 @@ TEST(ImproperCvff, LaunchForceMatchesFiniteDifference)
             EXPECT_NEAR(frame.span(frc[d])[i], fd, 1e-8) << "atom " << i << " axis " << d;
             net[d] += frame.span(frc[d])[i];
         }
+    }
     for (double v : net)
         EXPECT_NEAR(v, 0.0, 1e-12);
 }

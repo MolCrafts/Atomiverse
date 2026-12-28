@@ -59,10 +59,14 @@ void product_geometry(const native::Shell& a, const native::Shell& b, double thr
         }
     }
     if (wsum > 0.0)
+    {
         center_out = c / wsum;
+    }
     else
+    {
         center_out = Vec3{(a.center[0] + b.center[0]) * 0.5, (a.center[1] + b.center[1]) * 0.5,
                           (a.center[2] + b.center[2]) * 0.5};
+    }
     r_ext_out = rmax;
 }
 
@@ -170,9 +174,13 @@ void CfmmJ::classify_pairs_()
                 far = dist > sep && dist > kMinSepBohr;
             }
             if (far)
+            {
                 far_pairs_.emplace_back(left, right);
+            }
             else
+            {
                 near_pairs_.emplace_back(left, right);
+            }
         }
     }
 }
@@ -226,8 +234,10 @@ void CfmmJ::apply_far_correction(const RealMatrix& P_total, RealMatrix& J) const
     {
         const Dist& pij = dists_[static_cast<std::size_t>(pr.first)];
         const Dist& pkl = dists_[static_cast<std::size_t>(pr.second)];
-        const int a = pij.i, b = pij.j;
-        const int c = pkl.i, d = pkl.j;
+        const int a = pij.i;
+        const int b = pij.j;
+        const int c = pkl.i;
+        const int d = pkl.j;
 
         // Remove exact ERI scatter already present in J.
         const double val_exact =

@@ -28,9 +28,13 @@ ATV_PERF_CASE(s, {"scf.d4-cpu",
     if (!std::isfinite(energy) || forces.size() != frame.nlocal())
         throw std::runtime_error("Invalid D4 result");
     for (const auto& f : forces)
+    {
         for (double component : f)
+        {
             if (!std::isfinite(component))
                 throw std::runtime_error("Nonfinite D4 force");
+        }
+    }
     s.metric("atoms", frame.nlocal(), "count");
 }
 } // namespace

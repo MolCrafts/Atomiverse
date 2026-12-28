@@ -255,8 +255,10 @@ inline void st_ss(double a_alpha, double b_alpha, const double a_c[3], const dou
 inline bool basis_is_pure_s(const GridBasisFunction& f)
 {
     for (const auto& p : f)
+    {
         if (p.l[0] != 0 || p.l[1] != 0 || p.l[2] != 0)
             return false;
+    }
     return !f.empty();
 }
 
@@ -311,12 +313,14 @@ inline void contracted_ST_ss_simd(const GridBasisFunction& a, const GridBasisFun
     // Truncation or tiny work → pure scalar (no SIMD tax).
     if (np != na * nb || np < W)
     {
-        double s = 0.0, t = 0.0;
+        double s = 0.0;
+        double t = 0.0;
         for (const auto& pa : a)
         {
             for (const auto& pb : b)
             {
-                double s_p = 0.0, t_p = 0.0;
+                double s_p = 0.0;
+                double t_p = 0.0;
                 st_ss(pa.alpha, pb.alpha, pa.center, bc, pa.coeff, pb.coeff, s_p, t_p);
                 s += s_p;
                 t += t_p;
@@ -352,7 +356,8 @@ inline void contracted_ST_ss_simd(const GridBasisFunction& a, const GridBasisFun
     double t_lane[16];
     acc_s.store_unaligned(s_lane);
     acc_t.store_unaligned(t_lane);
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     for (int lane = 0; lane < W; ++lane)
     {
         s += s_lane[lane];
@@ -383,7 +388,9 @@ inline int pack_live_images_r2(const double ac[3], const double bc[3], const dou
 {
     int n = 0;
     for (int tx = -m[0]; tx <= m[0]; ++tx)
+    {
         for (int ty = -m[1]; ty <= m[1]; ++ty)
+        {
             for (int tz = -m[2]; tz <= m[2]; ++tz)
             {
                 const double dx = ac[0] - bc[0] - tx * L[0];
@@ -396,6 +403,8 @@ inline int pack_live_images_r2(const double ac[3], const double bc[3], const dou
                     return n; // truncated — caller falls back
                 r2[n++] = d2;
             }
+        }
+    }
     return n;
 }
 
@@ -406,7 +415,9 @@ inline int pack_live_images_dxyz(const double ac[3], const double bc[3], const d
 {
     int n = 0;
     for (int tx = -m[0]; tx <= m[0]; ++tx)
+    {
         for (int ty = -m[1]; ty <= m[1]; ++ty)
+        {
             for (int tz = -m[2]; tz <= m[2]; ++tz)
             {
                 const double ddx = ac[0] - bc[0] - tx * L[0];
@@ -422,6 +433,8 @@ inline int pack_live_images_dxyz(const double ac[3], const double bc[3], const d
                 dz[n] = ddz;
                 ++n;
             }
+        }
+    }
     return n;
 }
 
@@ -439,8 +452,10 @@ inline bool basis_same_center(const GridBasisFunction& f)
         return true;
     const double* c = f[0].center;
     for (const auto& p : f)
+    {
         if (p.center[0] != c[0] || p.center[1] != c[1] || p.center[2] != c[2])
             return false;
+    }
     return true;
 }
 
@@ -525,8 +540,11 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
     using batch_t = xsimd::batch<double>;
     constexpr int W = static_cast<int>(batch_t::size);
 
-    double s = 0.0, t = 0.0;
-    HermiteAxisBatch hx, hy, hz;
+    double s = 0.0;
+    double t = 0.0;
+    HermiteAxisBatch hx;
+    HermiteAxisBatch hy;
+    HermiteAxisBatch hz;
     const batch_t three(3.0);
     const batch_t two(2.0);
     const int na = static_cast<int>(a.size());
@@ -561,9 +579,12 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
             if (seen_b)
                 continue;
 
-            int ia_list[64], ib_list[64];
-            int na_g = 0, nb_g = 0;
-            int imax = 0, jmax_l = 0;
+            int ia_list[64];
+            int ib_list[64];
+            int na_g = 0;
+            int nb_g = 0;
+            int imax = 0;
+            int jmax_l = 0;
             bool all_ss = true;
             for (int ia = 0; ia < na; ++ia)
             {
@@ -602,7 +623,8 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
                         const double mu = pa.alpha * pb.alpha / p;
                         const double pi_over_p = M_PI / p;
                         const double pref = pa.coeff * pb.coeff * pi_over_p * std::sqrt(pi_over_p);
-                        batch_t acc_s(0.0), acc_t(0.0);
+                        batch_t acc_s(0.0);
+                        batch_t acc_t(0.0);
                         int im = 0;
                         for (; im + W <= nimg; im += W)
                         {
@@ -641,7 +663,9 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
                         for (int im = 0; im < nimg; ++im)
                         {
                             const double bcs[3] = {pa.center[0] - dx[im], pa.center[1] - dy[im], pa.center[2] - dz[im]};
-                            HermiteTab hx_s, hy_s, hz_s;
+                            HermiteTab hx_s;
+                            HermiteTab hy_s;
+                            HermiteTab hz_s;
                             hx_s.init(pa.alpha, pb.alpha, pa.center[0], bcs[0]);
                             hy_s.init(pa.alpha, pb.alpha, pa.center[1], bcs[1]);
                             hz_s.init(pa.alpha, pb.alpha, pa.center[2], bcs[2]);
@@ -702,7 +726,9 @@ inline void contracted_ST_angular_images_simd(const GridBasisFunction& a, const 
             for (; im < nimg; ++im)
             {
                 const double bcs[3] = {pa0.center[0] - dx[im], pa0.center[1] - dy[im], pa0.center[2] - dz[im]};
-                HermiteTab hx_s, hy_s, hz_s;
+                HermiteTab hx_s;
+                HermiteTab hy_s;
+                HermiteTab hz_s;
                 hx_s.init(pa0.alpha, pb0.alpha, pa0.center[0], bcs[0]);
                 hy_s.init(pa0.alpha, pb0.alpha, pa0.center[1], bcs[1]);
                 hz_s.init(pa0.alpha, pb0.alpha, pa0.center[2], bcs[2]);
@@ -747,9 +773,12 @@ inline void contracted_ST_ss_images_scalar(const GridBasisFunction& a, const Gri
 {
     const double* ac = a[0].center;
     const double* bc0 = b[0].center;
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     for (int tx = -m[0]; tx <= m[0]; ++tx)
+    {
         for (int ty = -m[1]; ty <= m[1]; ++ty)
+        {
             for (int tz = -m[2]; tz <= m[2]; ++tz)
             {
                 const double dx = ac[0] - bc0[0] - tx * L[0];
@@ -771,6 +800,8 @@ inline void contracted_ST_ss_images_scalar(const GridBasisFunction& a, const Gri
                     }
                 }
             }
+        }
+    }
     s_out = s;
     t_out = t;
 }
@@ -790,7 +821,8 @@ inline void contracted_ST_ss_images_simd(const GridBasisFunction& a, const GridB
     const int nb = static_cast<int>(b.size());
     if (np != na * nb)
     {
-        double s = 0.0, t = 0.0;
+        double s = 0.0;
+        double t = 0.0;
         for (int im = 0; im < nimg; ++im)
         {
             const double r = r2[im];
@@ -834,7 +866,8 @@ inline void contracted_ST_ss_images_simd(const GridBasisFunction& a, const GridB
     double t_lane[16];
     acc_s.store_unaligned(s_lane);
     acc_t.store_unaligned(t_lane);
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     for (int lane = 0; lane < W; ++lane)
     {
         s += s_lane[lane];
@@ -903,7 +936,8 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a, const GridBa
             // Screened-down: scalar over the already-packed r² (do not rescreen).
             SsPairPack pack;
             pack.build(a, b);
-            double s = 0.0, t = 0.0;
+            double s = 0.0;
+            double t = 0.0;
             for (int im = 0; im < nimg; ++im)
             {
                 const double r = r2_live[im];
@@ -933,7 +967,9 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a, const GridBa
     if (hermite_simd_ok)
     {
         constexpr int kImgMax = 512;
-        double dx_live[kImgMax], dy_live[kImgMax], dz_live[kImgMax];
+        double dx_live[kImgMax];
+        double dy_live[kImgMax];
+        double dz_live[kImgMax];
         const int nimg = pack_live_images_dxyz(ac, bc, L, m, reach2, dx_live, dy_live, dz_live, kImgMax);
         if (nimg == 0)
         {
@@ -948,12 +984,14 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a, const GridBa
         }
         if (nimg < kImgMax)
         {
-            double s = 0.0, t = 0.0;
+            double s = 0.0;
+            double t = 0.0;
             for (int im = 0; im < nimg; ++im)
             {
                 const double T[3] = {ac[0] - bc[0] - dx_live[im], ac[1] - bc[1] - dy_live[im],
                                      ac[2] - bc[2] - dz_live[im]};
-                double s_im = 0.0, t_im = 0.0;
+                double s_im = 0.0;
+                double t_im = 0.0;
                 contracted_ST_shift(a, b, T, s_im, t_im);
                 s += s_im;
                 t += t_im;
@@ -965,19 +1003,25 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a, const GridBa
     }
 
     // Per-image Hermite path (fill_upto + monom reuse).
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     for (int tx = -m[0]; tx <= m[0]; ++tx)
+    {
         for (int ty = -m[1]; ty <= m[1]; ++ty)
+        {
             for (int tz = -m[2]; tz <= m[2]; ++tz)
             {
                 const double T[3] = {tx * L[0], ty * L[1], tz * L[2]};
                 if (!image_in_reach(ac, bc, T, reach2))
                     continue;
-                double s_im = 0.0, t_im = 0.0;
+                double s_im = 0.0;
+                double t_im = 0.0;
                 contracted_ST_shift(a, b, T, s_im, t_im);
                 s += s_im;
                 t += t_im;
             }
+        }
+    }
     s_out = s;
     t_out = t;
 }
@@ -989,12 +1033,15 @@ double prim_overlap(const GridPrimitive& a, const GridPrimitive& b)
     // Pure s–s: closed form (matches prim_ST).
     if (a.l[0] == 0 && a.l[1] == 0 && a.l[2] == 0 && b.l[0] == 0 && b.l[1] == 0 && b.l[2] == 0)
     {
-        double s = 0.0, t = 0.0;
+        double s = 0.0;
+        double t = 0.0;
         st_ss(a.alpha, b.alpha, a.center, b.center, a.coeff, b.coeff, s, t);
         (void)t;
         return s;
     }
-    thread_local HermiteTab hx, hy, hz;
+    thread_local HermiteTab hx;
+    thread_local HermiteTab hy;
+    thread_local HermiteTab hz;
     thread_local HermiteGeomKey key;
     hermite_ensure(hx, hy, hz, key, a.alpha, b.alpha, a.center, b.center);
     return a.coeff * b.coeff * hx.S1d(a.l[0], b.l[0]) * hy.S1d(a.l[1], b.l[1]) * hz.S1d(a.l[2], b.l[2]);
@@ -1003,19 +1050,28 @@ double prim_overlap(const GridPrimitive& a, const GridPrimitive& b)
 std::complex<double> prim_overlap_fourier(const GridPrimitive& a, const GridPrimitive& b, const double q[3])
 {
     if (!(a.alpha > 0.0) || !(b.alpha > 0.0) || !std::isfinite(a.alpha) || !std::isfinite(b.alpha))
+    {
         throw std::invalid_argument("prim_overlap_fourier: Gaussian exponents "
                                     "must be finite and positive");
+    }
     for (int d = 0; d < 3; ++d)
+    {
         if (a.l[d] < 0 || b.l[d] < 0 || a.l[d] > kMaxAng || b.l[d] > kMaxAng)
+        {
             throw std::invalid_argument("prim_overlap_fourier: Cartesian "
                                         "angular power exceeds Hermite table");
+        }
+    }
 
-    thread_local HermiteTab hx, hy, hz;
+    thread_local HermiteTab hx;
+    thread_local HermiteTab hy;
+    thread_local HermiteTab hz;
     thread_local HermiteGeomKey key;
     hermite_ensure(hx, hy, hz, key, a.alpha, b.alpha, a.center, b.center);
     HermiteTab* axes[3] = {&hx, &hy, &hz};
     const double p = a.alpha + b.alpha;
-    double q2 = 0.0, phase = 0.0;
+    double q2 = 0.0;
+    double phase = 0.0;
     std::complex<double> angular{1.0, 0.0};
     for (int d = 0; d < 3; ++d)
     {
@@ -1042,12 +1098,15 @@ double prim_kinetic(const GridPrimitive& a, const GridPrimitive& b)
 {
     if (a.l[0] == 0 && a.l[1] == 0 && a.l[2] == 0 && b.l[0] == 0 && b.l[1] == 0 && b.l[2] == 0)
     {
-        double s = 0.0, t = 0.0;
+        double s = 0.0;
+        double t = 0.0;
         st_ss(a.alpha, b.alpha, a.center, b.center, a.coeff, b.coeff, s, t);
         (void)s;
         return t;
     }
-    thread_local HermiteTab hx, hy, hz;
+    thread_local HermiteTab hx;
+    thread_local HermiteTab hy;
+    thread_local HermiteTab hz;
     thread_local HermiteGeomKey key;
     hermite_ensure(hx, hy, hz, key, a.alpha, b.alpha, a.center, b.center);
     const double sx = hx.S1d(a.l[0], b.l[0]);
@@ -1067,7 +1126,9 @@ void prim_ST(const GridPrimitive& a, const GridPrimitive& b, double& s_out, doub
         st_ss(a.alpha, b.alpha, a.center, b.center, a.coeff, b.coeff, s_out, t_out);
         return;
     }
-    thread_local HermiteTab hx, hy, hz;
+    thread_local HermiteTab hx;
+    thread_local HermiteTab hy;
+    thread_local HermiteTab hz;
     thread_local HermiteGeomKey key;
     hermite_ensure(hx, hy, hz, key, a.alpha, b.alpha, a.center, b.center);
     st_from_tabs(hx, hy, hz, a.l[0], a.l[1], a.l[2], b.l[0], b.l[1], b.l[2], a.alpha, b.alpha, a.coeff, b.coeff, s_out,
@@ -1090,9 +1151,12 @@ void contracted_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b,
 
     // Local Hermite + bottom-up fill per (α_a, α_b, geometry). Grouping monoms
     // that share exponents fills the E table once (kinetic needs j+2).
-    HermiteTab hx, hy, hz;
+    HermiteTab hx;
+    HermiteTab hy;
+    HermiteTab hz;
     HermiteGeomKey key;
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     const int na = static_cast<int>(a.size());
     const int nb = static_cast<int>(b.size());
     for (int ia = 0; ia < na; ++ia)
@@ -1102,7 +1166,8 @@ void contracted_ST_shift(const GridBasisFunction& a, const GridBasisFunction& b,
         {
             const auto& pb = b[static_cast<std::size_t>(ib)];
             const double bc[3] = {pb.center[0] + T[0], pb.center[1] + T[1], pb.center[2] + T[2]};
-            double s_p = 0.0, t_p = 0.0;
+            double s_p = 0.0;
+            double t_p = 0.0;
             if (pa.l[0] == 0 && pa.l[1] == 0 && pa.l[2] == 0 && pb.l[0] == 0 && pb.l[1] == 0 && pb.l[2] == 0)
             {
                 st_ss(pa.alpha, pb.alpha, pa.center, bc, pa.coeff, pb.coeff, s_p, t_p);
@@ -1142,15 +1207,18 @@ double overlap(const GridBasisFunction& a, const GridBasisFunction& b)
 {
     if (basis_is_pure_s(a) && basis_is_pure_s(b))
     {
-        double s = 0.0, t = 0.0;
+        double s = 0.0;
+        double t = 0.0;
         contracted_ST_ss_simd(a, b, b[0].center, s, t);
         (void)t;
         return s;
     }
     double s = 0.0;
     for (const auto& pa : a)
+    {
         for (const auto& pb : b)
             s += prim_overlap(pa, pb);
+    }
     return s;
 }
 
@@ -1158,15 +1226,18 @@ double kinetic(const GridBasisFunction& a, const GridBasisFunction& b)
 {
     if (basis_is_pure_s(a) && basis_is_pure_s(b))
     {
-        double s = 0.0, t = 0.0;
+        double s = 0.0;
+        double t = 0.0;
         contracted_ST_ss_simd(a, b, b[0].center, s, t);
         (void)s;
         return t;
     }
     double t = 0.0;
     for (const auto& pa : a)
+    {
         for (const auto& pb : b)
             t += prim_kinetic(pa, pb);
+    }
     return t;
 }
 
@@ -1178,7 +1249,8 @@ void contracted_ST_periodic(const GridBasisFunction& a, const GridBasisFunction&
 
 double overlap(const GridBasisFunction& a, const GridBasisFunction& b, const double L[3], const int m[3], double reach)
 {
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     contracted_ST_periodic_impl(a, b, L, m, reach, s, t);
     (void)t;
     return s;
@@ -1186,7 +1258,8 @@ double overlap(const GridBasisFunction& a, const GridBasisFunction& b, const dou
 
 double kinetic(const GridBasisFunction& a, const GridBasisFunction& b, const double L[3], const int m[3], double reach)
 {
-    double s = 0.0, t = 0.0;
+    double s = 0.0;
+    double t = 0.0;
     contracted_ST_periodic_impl(a, b, L, m, reach, s, t);
     (void)s;
     return t;
@@ -1197,9 +1270,11 @@ double internal::pair_overlap_bound(const GridBasisFunction& mu, const GridBasis
 {
     double best = 0.0;
     for (const auto& p : mu)
+    {
         for (const auto& q : nu)
         {
-            const double a = p.alpha, b = q.alpha;
+            const double a = p.alpha;
+            const double b = q.alpha;
             double d2 = 0.0;
             for (int k = 0; k < 3; ++k)
             {
@@ -1212,6 +1287,7 @@ double internal::pair_overlap_bound(const GridBasisFunction& mu, const GridBasis
             }
             best = std::max(best, std::abs(p.coeff * q.coeff) * std::exp(-a * b / (a + b) * d2));
         }
+    }
     return best;
 }
 

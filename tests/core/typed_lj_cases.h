@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 #include "atomiverse/core/lj_type_coeff.h"
@@ -53,7 +54,8 @@ inline double r4(double S, double sig, double rc, double r)
 {
     if (!(r < rc))
         return 0.0;
-    const double a = std::pow(sig / r, 4.0), b = std::pow(sig / rc, 4.0);
+    const double a = std::pow(sig / r, 4.0);
+    const double b = std::pow(sig / rc, 4.0);
     return -S * (a - b + 4.0 * b * (r / rc - 1.0));
 }
 /// −dU/dr of `r4` [eV/Å]; 0 beyond r_c.
@@ -70,7 +72,7 @@ inline double r4_force(double S, double sig, double rc, double r)
 /// (homogeneous g = 1; Allen & Tildesley eq. 2.144).
 inline double lj_tail_energy(double eps, double sig, double rc, double ni, double nj)
 {
-    const double pi = 3.14159265358979323846;
+    const double pi = std::numbers::pi;
     const double integral =
         4.0 * eps * (std::pow(sig, 12.0) / (9.0 * std::pow(rc, 9.0)) - std::pow(sig, 6.0) / (3.0 * std::pow(rc, 3.0)));
     return 2.0 * pi * ni * nj * integral;
@@ -79,7 +81,7 @@ inline double lj_tail_energy(double eps, double sig, double rc, double ni, doubl
 /// −(2π/3) N_i N_j ∫_rc^∞ r³ u′(r) dr, so that P_tail = this / V².
 inline double lj_tail_virial(double eps, double sig, double rc, double ni, double nj)
 {
-    const double pi = 3.14159265358979323846;
+    const double pi = std::numbers::pi;
     const double integral = 4.0 * eps *
                             (-12.0 * std::pow(sig, 12.0) / (9.0 * std::pow(rc, 9.0)) +
                              6.0 * std::pow(sig, 6.0) / (3.0 * std::pow(rc, 3.0)));

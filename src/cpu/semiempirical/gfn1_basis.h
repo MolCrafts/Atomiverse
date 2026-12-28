@@ -7,9 +7,11 @@ namespace ATV::cpu::semiempirical::internal::basis
 using namespace basis_data;
 inline const Gfn1Element& element_row(int z)
 {
-    for (std::size_t i = 0; i < kGfn1NElements; ++i)
-        if (kGfn1Elements[i].z == z)
-            return kGfn1Elements[i];
+    for (const auto& kGfn1Element : kGfn1Elements)
+    {
+        if (kGfn1Element.z == z)
+            return kGfn1Element;
+    }
     throw std::runtime_error("GFN1: unsupported element Z=" + std::to_string(z) +
                              " (static organic tables cover H/C/N/O only; add a row to "
                              "basis_data/gfn1_tables.h)");
@@ -35,9 +37,13 @@ inline double hscale_pair(const Gfn1Element& ea, int ish, const Gfn1Element& eb,
         const double den = (ea.en - eb.en) * (ea.en - eb.en);
         double kpair = 1.0;
         if (ea.z == 1 && eb.z == 1)
+        {
             kpair = kGfn1KHH;
+        }
         else if ((ea.z == 1 && eb.z == 7) || (ea.z == 7 && eb.z == 1))
+        {
             kpair = kGfn1KNH;
+        }
         const double km = kpair * kshell(la, lb);
         return km * (1.0 + kGfn1KEn * den);
     }

@@ -94,8 +94,10 @@ void exchange_lattice(const std::vector<native::ShellBlock>& blocks, const RealM
                     for (int id = 0; id < nb; ++id)
                     {
                         const auto D = shift_block(blocks[static_cast<std::size_t>(id)], T);
-                        const int na = A.n_cart, nb_c = B.n_cart;
-                        const int nc = C.n_cart, nd = D.n_cart;
+                        const int na = A.n_cart;
+                        const int nb_c = B.n_cart;
+                        const int nc = C.n_cart;
+                        const int nd = D.n_cart;
                         std::vector<double> buf(static_cast<std::size_t>(na * nb_c * nc * nd), 0.0);
                         native::rys_eri_block(A, B, C, D, buf.data());
                         if (omega > 0.0)
@@ -143,7 +145,8 @@ void apply_gamma_images(IntegralWorkspace& ws, const LatticeSpec& spec)
             for (const auto& B0 : blocks)
             {
                 const auto B = shift_block(B0, T);
-                const int na = A.n_cart, nb = B.n_cart;
+                const int na = A.n_cart;
+                const int nb = B.n_cart;
                 std::vector<double> sbuf(static_cast<std::size_t>(na * nb), 0.0);
                 std::vector<double> tbuf(sbuf.size(), 0.0);
                 std::vector<double> vbuf(sbuf.size(), 0.0);
@@ -198,8 +201,10 @@ void fill_eri_lattice(const std::vector<native::ShellBlock>& blocks, const Latti
                     for (const auto& D0 : blocks)
                     {
                         const auto D = shift_block(D0, T);
-                        const int na = A.n_cart, nb = B.n_cart;
-                        const int nc = C.n_cart, nd = D.n_cart;
+                        const int na = A.n_cart;
+                        const int nb = B.n_cart;
+                        const int nc = C.n_cart;
+                        const int nd = D.n_cart;
                         std::vector<double> buf(static_cast<std::size_t>(na * nb * nc * nd), 0.0);
                         native::rys_eri_block(A, B, C, D, buf.data());
                         for (int ia = 0; ia < na; ++ia)

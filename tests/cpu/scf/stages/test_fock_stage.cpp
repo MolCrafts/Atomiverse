@@ -105,8 +105,13 @@ TEST(FockStage, LaunchReproducesHamiltonianBuilderForRestrictedHf)
     FockResult ref = hb.step(ints, /*restricted=*/true, P, P);
 
     // Under test: the config-free discrete FockStage on the same P.
-    RealMatrix F_a, F_b, J;
-    double e_xc = -123.0, e_exact = -123.0, int_na = -123.0, int_nb = -123.0;
+    RealMatrix F_a;
+    RealMatrix F_b;
+    RealMatrix J;
+    double e_xc = -123.0;
+    double e_exact = -123.0;
+    double int_na = -123.0;
+    double int_nb = -123.0;
     cpu::scf::FockStage fock(
         /*restricted=*/true, /*is_hf=*/true, cpu::xc::XCType::LSDA, cpu::scf::GridLevel::SG0, /*n_radial=*/50,
         /*n_angular=*/110,
@@ -132,7 +137,8 @@ TEST(FockStage, LaunchReproducesHamiltonianBuilderForRestrictedKs)
     cpu::Frame h2 = make_h2_frame();
     cpu::scf::internal::IntegralWorkspace ints{h2, cpu::scf::BasisSet::STO3G};
 
-    RealMatrix S = ints.S, Hcore = ints.Hcore;
+    RealMatrix S = ints.S;
+    RealMatrix Hcore = ints.Hcore;
     EigenSolver es;
     auto [eig0, C0] = es.step(Hcore, S);
     DensityBuilder db;
@@ -146,8 +152,13 @@ TEST(FockStage, LaunchReproducesHamiltonianBuilderForRestrictedKs)
                /*n_radial=*/50, /*n_angular=*/110, /*fixed_grid=*/nullptr);
     FockResult ref = hb.step(ints, /*restricted=*/true, P, P);
 
-    RealMatrix F_a, F_b, J;
-    double e_xc = 0, e_exact = 0, int_na = 0, int_nb = 0;
+    RealMatrix F_a;
+    RealMatrix F_b;
+    RealMatrix J;
+    double e_xc = 0;
+    double e_exact = 0;
+    double int_na = 0;
+    double int_nb = 0;
     cpu::scf::FockStage fock(
         /*restricted=*/true, /*is_hf=*/false, cpu::xc::XCType::LSDA, cpu::scf::GridLevel::SG0, /*n_radial=*/50,
         /*n_angular=*/110,
@@ -170,15 +181,20 @@ TEST(FockStage, DefaultBindingsDeclareFockPhaseOnly)
 {
     cpu::Frame h2 = make_h2_frame();
     cpu::scf::internal::IntegralWorkspace ints{h2, cpu::scf::BasisSet::STO3G};
-    RealMatrix S = ints.S, Hcore = ints.Hcore;
+    RealMatrix S = ints.S;
+    RealMatrix Hcore = ints.Hcore;
     EigenSolver es;
     auto [eig0, C0] = es.step(Hcore, S);
     DensityBuilder db;
     RealMatrix P = db.step(C0, ints.n_occ(), ints.n_basis, 2.0);
 
     RealMatrix F_a = xt::zeros<double>({2, 2});
-    RealMatrix F_b, J;
-    double e_xc = 0, e_exact = 0, int_na = 0, int_nb = 0;
+    RealMatrix F_b;
+    RealMatrix J;
+    double e_xc = 0;
+    double e_exact = 0;
+    double int_na = 0;
+    double int_nb = 0;
     cpu::scf::FockStage fock(true, true, cpu::xc::XCType::LSDA, cpu::scf::GridLevel::SG0, 50, 110, -1.0, nullptr, ints,
                              P, P, F_a, F_b, J, e_xc, e_exact, int_na, int_nb);
 
@@ -193,15 +209,20 @@ TEST(FockStage, LaunchSkipsWorkOutsideFockPhase)
 {
     cpu::Frame h2 = make_h2_frame();
     cpu::scf::internal::IntegralWorkspace ints{h2, cpu::scf::BasisSet::STO3G};
-    RealMatrix S = ints.S, Hcore = ints.Hcore;
+    RealMatrix S = ints.S;
+    RealMatrix Hcore = ints.Hcore;
     EigenSolver es;
     auto [eig0, C0] = es.step(Hcore, S);
     DensityBuilder db;
     RealMatrix P = db.step(C0, ints.n_occ(), ints.n_basis, 2.0);
 
     RealMatrix F_a = xt::zeros<double>({2, 2}); // sentinel
-    RealMatrix F_b, J;
-    double e_xc = 0, e_exact = 0, int_na = 0, int_nb = 0;
+    RealMatrix F_b;
+    RealMatrix J;
+    double e_xc = 0;
+    double e_exact = 0;
+    double int_na = 0;
+    double int_nb = 0;
     cpu::scf::FockStage fock(true, true, cpu::xc::XCType::LSDA, cpu::scf::GridLevel::SG0, 50, 110, -1.0, nullptr, ints,
                              P, P, F_a, F_b, J, e_xc, e_exact, int_na, int_nb);
 

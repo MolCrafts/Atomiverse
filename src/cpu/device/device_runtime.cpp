@@ -50,9 +50,13 @@ void DeviceRuntime::configure_threads(Context& ctx)
 {
 #ifdef _OPENMP
     if (ctx.n_threads > 0)
+    {
         omp_set_num_threads(ctx.n_threads);
+    }
     else
+    {
         ctx.n_threads = omp_get_max_threads();
+    }
 #else
     ctx.n_threads = 1;
 #endif

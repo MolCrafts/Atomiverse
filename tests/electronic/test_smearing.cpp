@@ -55,9 +55,13 @@ TEST(Smearing, SmearFSpinlessMethfesselPaxtonLeavesUnitInterval)
 TEST(Smearing, SmearFSpinlessHasExactLimitsInExtremeTails)
 {
     for (auto kind : {ATV::electronic::Smearing::gaussian, ATV::electronic::Smearing::methfessel_paxton})
+    {
         for (int order : {1, 2, 10, 50})
+        {
             for (double x : {-1e300, -100., 100., 1e300})
                 EXPECT_DOUBLE_EQ(smear_f_spinless(x, kind, order), x < 0 ? 1. : 0.);
+        }
+    }
 }
 
 TEST(Smearing, SmearFSpinlessRejectsZeroMethfesselPaxtonOrder)
@@ -88,7 +92,9 @@ TEST(Smearing, SmearEntropySpinorDerivativeEqualsReducedEnergyTimesOccupationDer
 {
     for (auto kind : {ATV::electronic::Smearing::fermi_dirac, ATV::electronic::Smearing::gaussian,
                       ATV::electronic::Smearing::methfessel_paxton})
+    {
         for (int order : {1, 2, 3, 5})
+        {
             for (double x : {-3., -2., -.6, 0., .4, 1.3, 2., 3.})
             {
                 constexpr double h = 2e-6;
@@ -99,14 +105,20 @@ TEST(Smearing, SmearEntropySpinorDerivativeEqualsReducedEnergyTimesOccupationDer
                     (2 * h);
                 EXPECT_NEAR(ds, x * df, 2e-8) << "kind=" << static_cast<int>(kind) << " order=" << order << " x=" << x;
             }
+        }
+    }
 }
 
 TEST(Smearing, SmearEntropySpinorVanishesInExtremeTails)
 {
     for (auto kind : {ATV::electronic::Smearing::gaussian, ATV::electronic::Smearing::methfessel_paxton})
+    {
         for (int order : {1, 2, 10, 50})
+        {
             for (double x : {-1e300, -100., 100., 1e300})
                 EXPECT_DOUBLE_EQ(smear_entropy_spinor(x, 0, 1, kind, order), 0.);
+        }
+    }
 }
 
 // ── smear_entropy_band ────────────────────────────────────────────────────
@@ -181,7 +193,9 @@ TEST(Smearing, FillOccupationsIsGrandPotentialDerivative)
 {
     const std::vector<AccReal> eig = {-.2, 0., .2, .7};
     const std::vector<AccReal> weights = {.3, .2, .1, .4};
-    constexpr double mu = .1234, width = .1, h = 2e-6;
+    constexpr double mu = .1234;
+    constexpr double width = .1;
+    constexpr double h = 2e-6;
     for (auto kind : {ATV::electronic::Smearing::fermi_dirac, ATV::electronic::Smearing::gaussian,
                       ATV::electronic::Smearing::methfessel_paxton})
     {
@@ -195,7 +209,8 @@ TEST(Smearing, FillOccupationsIsGrandPotentialDerivative)
         const auto fill = fill_occupations(eig, weights, mu, width, kind, 1, 2);
         for (std::size_t i = 0; i < eig.size(); ++i)
         {
-            auto plus = eig, minus = eig;
+            auto plus = eig;
+            auto minus = eig;
             plus[i] += h;
             minus[i] -= h;
             EXPECT_NEAR((omega(plus) - omega(minus)) / (2 * h), weights[i] * fill.occ[i], 2e-8);

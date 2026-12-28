@@ -40,8 +40,10 @@ PointChargeEmbedding::PointChargeEmbedding(const std::vector<cpu::EmbeddingSite>
     for (const auto& s : sites)
     {
         if (!finite3(s.x, s.y, s.z) || !std::isfinite(s.q))
+        {
             throw std::invalid_argument("PointChargeEmbedding: non-finite position or charge "
                                         "(positions [Å], charge [e])");
+        }
         pos_bohr_.push_back({s.x * units::kAngstromInBohr, s.y * units::kAngstromInBohr, s.z * units::kAngstromInBohr});
         q_.push_back(s.q);
     }
@@ -103,8 +105,10 @@ double PointChargeEmbedding::nuclear_energy(const std::vector<native::Atom>& ato
             const double dz = A.pos[2] - pos_bohr_[c][2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             if (r == 0.0)
+            {
                 throw std::invalid_argument("PointChargeEmbedding::nuclear_energy: charge coincides "
                                             "with a nucleus (singular 1/r)");
+            }
             e += static_cast<double>(A.Z) * q_[c] / r;
         }
     }
@@ -124,8 +128,10 @@ double PointChargeEmbedding::self_energy() const
             const double dz = pos_bohr_[static_cast<std::size_t>(i)][2] - pos_bohr_[static_cast<std::size_t>(j)][2];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             if (r == 0.0)
+            {
                 throw std::invalid_argument("PointChargeEmbedding::self_energy: two charges coincide "
                                             "(singular 1/r)");
+            }
             e += q_[static_cast<std::size_t>(i)] * q_[static_cast<std::size_t>(j)] / r;
         }
     }
@@ -142,11 +148,15 @@ void PointChargeEmbedding::accumulate_qm_center_gradient(xt::xtensor<double, 2>&
     if (q_.empty() || n == 0)
         return;
     if (static_cast<int>(shell_to_atom.size()) != n)
+    {
         throw std::invalid_argument("PointChargeEmbedding::accumulate_qm_center_gradient: "
                                     "shell_to_atom size mismatch");
+    }
     if (static_cast<int>(P_cart.shape(0)) != n || static_cast<int>(P_cart.shape(1)) != n)
+    {
         throw std::invalid_argument("PointChargeEmbedding::accumulate_qm_center_gradient: "
                                     "P_cart must be n_cart × n_cart");
+    }
 
     // Electron–MM: Tr[P · dV/dR_A] with V = Σ_C −q_C ⟨1/r_C⟩.
     // Bare nuclear_deriv omits −Z; we multiply by −q (same as Z=q nucleus).
@@ -177,7 +187,8 @@ void PointChargeEmbedding::accumulate_qm_center_gradient(xt::xtensor<double, 2>&
                     for (int q = 0; q < sj.n_prim; ++q)
                     {
                         const double cij = si.coeff[p] * sj.coeff[q];
-                        double dA[3], dB[3];
+                        double dA[3];
+                        double dB[3];
                         nuclear_deriv_prim_center_general(a_ang, b_ang, si.alpha[p], si.center, sj.alpha[q], sj.center,
                                                           C, dA);
                         // d/dB: raise on B (swap roles)
@@ -204,7 +215,7 @@ void PointChargeEmbedding::accumulate_qm_center_gradient(xt::xtensor<double, 2>&
     for (std::size_t a = 0; a < atoms.size(); ++a)
     {
         const double* ap = atoms[a].pos;
-        const double Za = static_cast<double>(atoms[a].Z);
+        const auto Za = static_cast<double>(atoms[a].Z);
         for (std::size_t c = 0; c < q_.size(); ++c)
         {
             if (q_[c] == 0.0)
@@ -214,8 +225,10 @@ void PointChargeEmbedding::accumulate_qm_center_gradient(xt::xtensor<double, 2>&
             const double dz = ap[2] - pos_bohr_[c][2];
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (r2 == 0.0)
+            {
                 throw std::invalid_argument("PointChargeEmbedding::accumulate_qm_center_gradient: "
                                             "charge coincides with a nucleus");
+            }
             const double r3 = r2 * std::sqrt(r2);
             const double zq = Za * q_[c];
             grad(static_cast<int>(a), 0) += -zq * dx / r3;
@@ -235,11 +248,15 @@ void PointChargeEmbedding::accumulate_site_gradient(xt::xtensor<double, 2>& site
     if (nc == 0 || n == 0)
         return;
     if (static_cast<int>(site_grad.shape(0)) != nc || static_cast<int>(site_grad.shape(1)) != 3)
+    {
         throw std::invalid_argument("PointChargeEmbedding::accumulate_site_gradient: "
                                     "site_grad must be [n_charges, 3]");
+    }
     if (static_cast<int>(P_cart.shape(0)) != n || static_cast<int>(P_cart.shape(1)) != n)
+    {
         throw std::invalid_argument("PointChargeEmbedding::accumulate_site_gradient: "
                                     "P_cart must be n_cart × n_cart");
+    }
 
     // Electron–MM: Tr[P · dV/dR_C], dV/dC bare * (−q)
     for (std::size_t c = 0; c < q_.size(); ++c)
@@ -280,10 +297,10 @@ void PointChargeEmbedding::accumulate_site_gradient(xt::xtensor<double, 2>& site
 
     // Nucleus–MM classical on the site: ∂/∂R_C = + Z_A q_C (R_A − R_C) / r³
     // = − ∂/∂R_A of the same term.
-    for (std::size_t a = 0; a < atoms.size(); ++a)
+    for (const auto& atom : atoms)
     {
-        const double* ap = atoms[a].pos;
-        const double Za = static_cast<double>(atoms[a].Z);
+        const double* ap = atom.pos;
+        const auto Za = static_cast<double>(atom.Z);
         for (std::size_t c = 0; c < q_.size(); ++c)
         {
             if (q_[c] == 0.0)
@@ -293,8 +310,10 @@ void PointChargeEmbedding::accumulate_site_gradient(xt::xtensor<double, 2>& site
             const double dz = ap[2] - pos_bohr_[c][2];
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (r2 == 0.0)
+            {
                 throw std::invalid_argument("PointChargeEmbedding::accumulate_site_gradient: "
                                             "charge coincides with a nucleus");
+            }
             const double r3 = r2 * std::sqrt(r2);
             const double zq = Za * q_[c];
             site_grad(static_cast<int>(c), 0) += zq * dx / r3;
@@ -310,8 +329,10 @@ void PointChargeEmbedding::accumulate_self_gradient(xt::xtensor<double, 2>& site
     if (n < 2)
         return;
     if (static_cast<int>(site_grad.shape(0)) != n || static_cast<int>(site_grad.shape(1)) != 3)
+    {
         throw std::invalid_argument("PointChargeEmbedding::accumulate_self_gradient: "
                                     "site_grad must be [n_charges, 3]");
+    }
 
     // E = Σ_{i<j} q_i q_j / r_ij
     // ∂E/∂R_i = −Σ_{j≠i} q_i q_j (R_i − R_j) / r³
@@ -324,8 +345,10 @@ void PointChargeEmbedding::accumulate_self_gradient(xt::xtensor<double, 2>& site
             const double dz = pos_bohr_[static_cast<std::size_t>(i)][2] - pos_bohr_[static_cast<std::size_t>(j)][2];
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (r2 == 0.0)
+            {
                 throw std::invalid_argument("PointChargeEmbedding::accumulate_self_gradient: "
                                             "two charges coincide");
+            }
             const double r3 = r2 * std::sqrt(r2);
             const double qq = q_[static_cast<std::size_t>(i)] * q_[static_cast<std::size_t>(j)];
             const double gx = -qq * dx / r3;

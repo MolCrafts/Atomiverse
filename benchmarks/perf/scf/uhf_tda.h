@@ -40,8 +40,8 @@ inline void require_spectrum(const ATV::cpu::scf::ExcitedStatesResult& r, std::s
     const auto& f = r.oscillator_strength;
     const auto& mu = r.transition_dipole_au;
     if (e.empty() || e.size() != roots || f.size() != roots || mu.shape()[0] != roots || mu.shape()[1] != 3 ||
-        !std::all_of(e.begin(), e.end(), finite) || e.front() <= 0. || !std::is_sorted(e.begin(), e.end()) ||
-        !std::all_of(f.begin(), f.end(), finite) || !std::all_of(mu.begin(), mu.end(), finite))
+        !std::ranges::all_of(e, finite) || e.front() <= 0. || !std::ranges::is_sorted(e) ||
+        !std::ranges::all_of(f, finite) || !std::ranges::all_of(mu, finite))
         throw std::runtime_error("invalid UHF-TDA spectrum");
 }
 

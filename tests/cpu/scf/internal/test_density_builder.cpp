@@ -37,12 +37,16 @@ TEST(DensityBuilder, StepMirrorsProjectorAcrossPartialBlasTiles)
     constexpr int n = 39;
     RealMatrix C = xt::zeros<double>({n, n});
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < 13; ++j)
             C(i, j) = std::sin(i + 0.3 * j);
+    }
     const auto P = DensityBuilder{}.step(C, 13, n, 2.);
     for (int i = 0; i < n; ++i)
+    {
         for (int j = 0; j < i; ++j)
             EXPECT_EQ(P(i, j), P(j, i));
+    }
 }
 
 TEST(DensityBuilder, StepReturnsZeroForEmptyOccupation)
@@ -53,6 +57,8 @@ TEST(DensityBuilder, StepReturnsZeroForEmptyOccupation)
     DensityBuilder db;
     RealMatrix P = db.step(C, /*n_occ=*/0, /*n_basis=*/3);
     for (std::size_t i = 0; i < 3; ++i)
+    {
         for (std::size_t j = 0; j < 3; ++j)
             EXPECT_NEAR(P(i, j), 0.0, 1e-12);
+    }
 }

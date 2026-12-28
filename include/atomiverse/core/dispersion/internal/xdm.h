@@ -27,9 +27,13 @@ ATV_XDM_HD inline double hole_root(double y)
         if (fabs(f) <= 2e-14 * (1 + fabs(y)))
             return x;
         if (f < 0)
+        {
             lo = x;
+        }
         else
+        {
             hi = x;
+        }
         const double next = x - f / (e * (2 / (x * x) + (2.0 / 3) * (1 - 2 / x)));
         x = next > lo && next < hi ? next : (lo + hi) * 0.5;
     }
@@ -49,7 +53,9 @@ template <class Atom>
 ATV_XDM_HD inline void accumulate(Atom& m, double w, double r, double b)
 {
     const double t = r > b ? r - b : 0;
-    const double d1 = r - t, d2 = r * r - t * t, d3 = r * r * r - t * t * t;
+    const double d1 = r - t;
+    const double d2 = r * r - t * t;
+    const double d3 = r * r * r - t * t * t;
     m.m1 += w * d1 * d1;
     m.m2 += w * d2 * d2;
     m.m3 += w * d3 * d3;
@@ -79,7 +85,8 @@ ATV_XDM_HD inline PairContribution damped_pair(const Pair& p, double r2)
 {
     const double d2 = p.radius * p.radius;
     const double cn[] = {p.c6, p.c8, p.c10};
-    double rn = r2 * r2, dn = d2 * d2;
+    double rn = r2 * r2;
+    double dn = d2 * d2;
     PairContribution result{};
     for (int k = 0; k < 3; ++k)
     {

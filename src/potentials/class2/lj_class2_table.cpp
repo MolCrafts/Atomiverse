@@ -14,7 +14,8 @@ void LJClass2TypeTable::build(int n_types)
     resolve(
         n_types, false,
         [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
-            const double a3 = std::pow(a.sigma, 3), b3 = std::pow(b.sigma, 3);
+            const double a3 = std::pow(a.sigma, 3);
+            const double b3 = std::pow(b.sigma, 3);
             const double sum = a3 * a3 + b3 * b3;
             p.sigma = std::pow(0.5 * sum, 1. / 6);
             p.epsilon = 2 * std::sqrt(a.epsilon * b.epsilon) * a3 * b3 / sum;
@@ -35,7 +36,8 @@ LJTail LJClass2TypeTable::tail(const std::vector<double>& counts) const
     return sum_tail(counts, [](double e, double sigma, double rc, double ni, double nj) -> LJTail {
         if (e == 0)
             return {};
-        const double s3 = std::pow(sigma, 3), c3 = std::pow(rc, 3);
+        const double s3 = std::pow(sigma, 3);
+        const double c3 = std::pow(rc, 3);
         const double c = 2 * std::numbers::pi * ni * nj * e * s3 * s3 / (c3 * c3);
         return {c * (s3 - 3 * c3) / 3, c * (s3 - 2 * c3)};
     });

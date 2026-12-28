@@ -73,7 +73,8 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, doubl
         {
             const native::ShellBlock& Bsi = sbl.blocks[si];
             const native::ShellBlock& Bsj = sbl.blocks[sj];
-            const int na = Bsi.n_cart, nb = Bsj.n_cart;
+            const int na = Bsi.n_cart;
+            const int nb = Bsj.n_cart;
 
             // Compute eri_block(Bsi, Bsj, Bsi, Bsj)
             const int buf_size = na * nb * na * nb;
@@ -84,13 +85,14 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, doubl
             // Block-level Schwarz bound: sqrt(max_{ia,ib} blk[ia,ib,ia,ib])
             double max_sq = 0.0;
             for (int ia = 0; ia < na; ++ia)
+            {
                 for (int ib = 0; ib < nb; ++ib)
                 {
                     // Index: [ia,ib,ia,ib] in layout (na, nb, na, nb)
                     const int idx = ((ia * nb + ib) * na + ia) * nb + ib;
-                    if (blk_buf[idx] > max_sq)
-                        max_sq = blk_buf[idx];
+                    max_sq = std::max(blk_buf[idx], max_sq);
                 }
+            }
 
             const double schwarz = std::sqrt(std::max(0.0, max_sq));
             if (schwarz > thr)

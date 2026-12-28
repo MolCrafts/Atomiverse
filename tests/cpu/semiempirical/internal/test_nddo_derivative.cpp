@@ -91,8 +91,10 @@ TEST(NddoDerivative, HcorePairDerivativeMatchesFiniteDifference)
         // calls change from p-containing to s-only pairs.
         const int packed = pair.n_orbitals * (pair.n_orbitals + 1) / 2;
         for (int d = 0; d < 3; ++d)
+        {
             for (int k = packed; k < 36; ++k)
                 EXPECT_EQ(dh[d].packed_hcore[k], 0.0);
+        }
         for (int d = 0; d < 3; ++d)
         {
             xyz[d][1] = pos[d] + h;
@@ -103,8 +105,10 @@ TEST(NddoDerivative, HcorePairDerivativeMatchesFiniteDifference)
             EXPECT_NEAR(dh[d].nuclear_repulsion_ev, (hp.nuclear_repulsion_ev - hm.nuclear_repulsion_ev) / (2 * h),
                         2e-6);
             for (std::size_t k = 0; k < hp.packed_hcore.size(); ++k)
+            {
                 EXPECT_NEAR(dh[d].packed_hcore[k], (hp.packed_hcore[k] - hm.packed_hcore[k]) / (2 * h), 2e-6)
                     << "axis=" << d << " hcore=" << k;
+            }
         }
     });
 }
@@ -123,8 +127,10 @@ TEST(NddoDerivative, TwoCenterIntegralDerivativeMatchesFiniteDifference)
         const int pair_count_i = pi.n_orbitals * (pi.n_orbitals + 1) / 2;
         const int pair_count_j = pj.n_orbitals * (pj.n_orbitals + 1) / 2;
         for (int d = 0; d < 3; ++d)
+        {
             for (int k = pair_count_i * pair_count_j; k < 100; ++k)
                 EXPECT_EQ(dw[d][k], 0.0);
+        }
         for (int d = 0; d < 3; ++d)
         {
             xyz[d][1] = pos[d] + h;
@@ -151,7 +157,9 @@ TEST(NddoDerivative, HcorePairDerivativeRejectsPairOutsideSpCapacity)
 TEST(NddoDerivative, TwoCenterIntegralDerivativeRejectsPairOutsideSpCapacity)
 {
     const NDDOSystem pair = make_spd_pair();
-    std::array<ATV::StorageReal, 2> x{0, 1}, y{}, z{};
+    std::array<ATV::StorageReal, 2> x{0, 1};
+    std::array<ATV::StorageReal, 2> y{};
+    std::array<ATV::StorageReal, 2> z{};
     EXPECT_THROW(internal::two_center_integral_derivative(pair, x.data(), y.data(), z.data(), 1, 0),
                  std::runtime_error);
 }
