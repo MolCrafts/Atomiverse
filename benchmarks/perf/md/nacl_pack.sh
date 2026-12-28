@@ -24,8 +24,9 @@ THERMOSTATS=${THERMOSTATS:-"gauss config"}
 STEPS=${STEPS:-20000} WARM=${WARM:-500} MELT=${MELT:-2000}
 mkdir -p "$OUT"
 if [[ "${MPS:-1}" != 0 ]]; then
-  export CUDA_MPS_PIPE_DIRECTORY=$(mktemp -d)
-  export CUDA_MPS_LOG_DIRECTORY=$CUDA_MPS_PIPE_DIRECTORY/log
+  CUDA_MPS_PIPE_DIRECTORY=$(mktemp -d) || exit 1
+  CUDA_MPS_LOG_DIRECTORY=$CUDA_MPS_PIPE_DIRECTORY/log
+  export CUDA_MPS_PIPE_DIRECTORY CUDA_MPS_LOG_DIRECTORY
   mkdir -p "$CUDA_MPS_LOG_DIRECTORY"
   nvidia-cuda-mps-control -d || { echo "MPS daemon failed to start"; exit 1; }
   trap 'echo quit | nvidia-cuda-mps-control; rm -rf "$CUDA_MPS_PIPE_DIRECTORY"' EXIT
