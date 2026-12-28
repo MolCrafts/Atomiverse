@@ -82,7 +82,7 @@ TEST(PairSDK, LaunchGathersPermutedNeighborsAcrossCutoff) {
     }
     cpu::Context ctx;
     ctx.md.pair_list = &pairs;
-    PairSDK pair(1, 3, 3.5);
+    PairSDK pair(1, 3, 3.5, true);
     pair.build({ctx, f});
     pair.launch({ctx, f, 0, 0, true, false});
     // At r = sigma, the 9-6 force multiplier is 3 * 6.75 / sigma^2.
@@ -92,6 +92,9 @@ TEST(PairSDK, LaunchGathersPermutedNeighborsAcrossCutoff) {
         EXPECT_NEAR(f.span(kAtom_fz)[j], j % 2 ? 4.5 : 0, 1e-12);
     }
     EXPECT_NEAR(f.span(kAtom_fx)[0], -11.25, 1e-12);
+    // Only the five active lanes contribute the shift at r = sigma.
+    const double t = std::pow(3. / 3.5, 3);
+    EXPECT_NEAR(f.meta.get(kEnergyPair), 5 * 6.75 * t * t * (1 - t), 1e-12);
 }
 
 TEST(PairSDK, LaunchRejectsCoincidenceInsideForceBatch) {
