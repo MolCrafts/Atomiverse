@@ -352,7 +352,8 @@ void bind_method(nb::module_& m, const char* name) {
             },
             nb::arg("frame"),
             "Run one SCF, publish energy and forces in Frame units and return "
-            "an independent (N, 3) array in eV/Å. Raises RuntimeError on "
+            "an independent (N, 3) array in eV/Å for electronic units. Raises "
+            "RuntimeError on "
             "nonconvergence.");
 }
 } // namespace
@@ -378,7 +379,8 @@ void bind_gpw(nb::module_& m) {
         m, "GpwResult",
         "Independent SCF snapshot. Multi-k eps_k and eps_k_beta are in Ha. f_k "
         "and f_k_beta are empty for fixed occupations.")
-        .def_ro("e_total", &Summary::e_total, "Total energy in Hartree.")
+        .def_ro("e_total", &Summary::e_total,
+                "Energy in Hartree, including -TS for Fermi-Dirac smearing.")
         .def_ro("e_disp", &Summary::e_disp,
                 "Dispersion contribution included in e_total, in Hartree.")
         .def_ro("converged", &Summary::converged, "Whether the SCF converged.")
