@@ -24,7 +24,7 @@ def molecule(z, xyz):
 
 
 if __name__ == "__main__":
-    for archive, count in (("spin", 6), ("thermal", 16)):
+    for archive, count in (("spin", 6), ("thermal", 16), ("thermal-spin", 16)):
         records = (
             Path(__file__).with_name(f"{archive}-pins.jsonl").read_text().splitlines()
         )

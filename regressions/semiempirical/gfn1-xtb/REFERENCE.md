@@ -503,3 +503,39 @@ The script uses the archived formamide and NH₂ coordinates at 0 K.
 It adds the radical after 12, 24, 48 and 96 formamides spaced 12 Å
 apart, then runs the compact doublet above. Each pair of force calls
 uses the spin replay gates above. Discard the warmup pair for each size.
+
+### Thermal open shells
+
+Reproduce `thermal-spin-pins.jsonl` with xtb 6.8.0 (103e542) on PATH
+and LIBXTB pointing to its libxtb.so.6.8.0. Run from the repository root.
+
+```sh
+for spec in 'doublet 1 0' 'triplet 2 0' 'cation 1 1'
+do
+    set -- $spec
+    python tools/tb_oracle/pin_gfn1_fermi.py --library "$LIBXTB" \
+        --inputs "tools/tb_oracle/inputs/xtb/gfn1_spin/$1" \
+        --temperatures-k 0 300 10000 20000 --charge "$3" --uhf "$2" \
+        --accuracy 0.0001 --max-iter 500 --output "$1.jsonl"
+done
+cat doublet.jsonl triplet.jsonl cation.jsonl > thermal-spin-pins.jsonl
+python regressions/semiempirical/gfn1-xtb/check_spin.py
+```
+
+In xtb 6.8.0 `src/scc_core.f90::fermismear` uses
+`xtb_mctc_constants::kB`. Its value in Eh/K can also be checked from
+the two lowest H₂⁺ levels with nonzero occupations at 20000 K using
+(ε₂ − ε₁) / [T log((1/f₂ − 1)/(1/f₁ − 1))] = 3.166808578545117e-6.
+Use this width for both open-shell Fermi levels and the entropy term.
+The singlet convention is unchanged. At fixed spin counts the two
+chemical potential terms μσ dNσ vanish and the entropy derivative
+cancels the change of occupations. Thus the same P and signed W
+contractions give free-energy forces. Each additional chemical potential
+iteration costs O(A) with one extra vector for the alpha occupations.
+The predictor fills the sorted union of all blocks before scattering.
+
+Require absolute errors at most 1e-7 Eh in free energy, 1e-6 Eh/Bohr
+per signed force and 1e-6 e per charge. Retain the occupation, trace
+and SCC gates above. The C API returns spin sums, so test the individual
+entropy contributions on degenerate spectra and check U = A + TS on
+the public results. A paired singlet on the triplet CH₂ deck must fail.

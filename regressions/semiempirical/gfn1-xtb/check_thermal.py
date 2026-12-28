@@ -21,6 +21,10 @@ def check(pin, row):
     gate("free energy", a, pin["free_energy_Eh"] * 27.211386245988, 1e-4)
     for i, (f, g) in enumerate(zip(forces, pin["gradient_Eh_bohr"], strict=True)):
         gate(f"force {i}", f, -g * 27.211386245988 * 1.8897261245650618, 1e-4)
+    if pin["uhf"]:
+        gate("A [Eh]", a / 27.211386245988, pin["free_energy_Eh"], 1e-7)
+        for i, (f, g) in enumerate(zip(forces, pin["gradient_Eh_bohr"], strict=True)):
+            gate(f"F {i} [Eh/Bohr]", f / (27.211386245988 * 1.8897261245650618), -g, 1e-6)
     if pin["temperature_K"] == 0:
         if pin["case"] == "ch4":
             gate("6.8.0 energy", a, pin["free_energy_Eh"] * 27.211386245988, 2e-11)
@@ -36,7 +40,7 @@ def check(pin, row):
     trace, entropy, internal, residual = values[-4:]
     for key, vector in (("occupations", occ), ("charges", charges)):
         for i, (x, y) in enumerate(zip(vector, pin[key], strict=True)):
-            gate(f"{key} {i}", x, y, 1e-5)
+            gate(f"{key} {i}", x, y, 1e-6 if pin["uhf"] and key == "charges" else 1e-5)
     ne = round(sum(pin["occupations"]))
     gate("count", sum(occ), ne, 1e-9)
     gate("trace", trace, ne, 1e-9)
@@ -50,6 +54,12 @@ def check(pin, row):
 
     expected = 2 * sum(binary_entropy(x / 2) for x in pin["occupations"])
     bound = 2 * len(occ) * binary_entropy(0.5e-5)
+    if pin["uhf"] and pin["temperature_K"] > 0.1:
+        # xtb reports spin sums, from which separate entropies cannot be recovered.
+        gate("charge", sum(charges), pin["charge"], 1e-9)
+        kt = 3.166808578545117e-6 * 27.211386245988 * pin["temperature_K"]
+        gate("U=A+TS", internal, a + kt * entropy, 1e-10)
+        return
     if pin["uhf"]:
         pairs = (ne - pin["uhf"]) // 2
         if occ != [2] * pairs + [1] * pin["uhf"] + [0] * (len(occ) - pairs - pin["uhf"]):

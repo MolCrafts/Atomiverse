@@ -1049,8 +1049,11 @@ def test_gfn1_integer_doublet():
     assert method.last_electron_count() == pytest.approx(7, abs=1e-9)
     assert sum(method.last_charges()) == pytest.approx(1, abs=1e-9)
     assert method.last_entropy() == 0
-    with pytest.raises(ValueError, match="open shells"):
-        av.GFN1(1, 2, 0.1001).run(frame)
+    hot = av.GFN1(1, 2, 20000)
+    assert np.isfinite(hot.forces(frame)).all()
+    assert sum(hot.last_occupations()) == pytest.approx(7, abs=1e-9)
+    assert hot.last_entropy() > 0
+    assert hot.last_internal_energy() > hot.last_energy()
 
 
 def test_gfn1_thermal_water():

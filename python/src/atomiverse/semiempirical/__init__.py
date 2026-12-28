@@ -62,9 +62,10 @@ def GFN1(
 ):
     """GFN1-xTB for isolated H/C/N/O molecules.
 
-    CPU accepts multiplicity = 1 + unpaired electrons through 0.1 K.
-    Shared orbitals have integer occupations. Higher temperatures (kelvin)
-    and CUDA require a singlet.
+    Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
+    open shells use separate Fermi levels on shared orbitals and the
+    xtb 6.8.0 thermal constant (3.166808578545117e-6 Hartree/K).
+    CUDA requires a singlet.
     CPU iteration counts include any initial block charge estimates.
     Convergence always requires the full molecular shell residual.
     run(frame) writes free energy. forces(frame) also returns analytic forces.

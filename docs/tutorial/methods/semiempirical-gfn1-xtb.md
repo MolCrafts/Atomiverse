@@ -31,7 +31,7 @@ charges with smaller orbital solves. These steps count toward
 Only a full molecular solve can satisfy `scc_tol`. Atom ordering can
 affect which groups the predictor finds and how many iterations it takes.
 
-### Integer open shells
+### Open shells
 
 On CPU, set `multiplicity` to one plus the number of unpaired electrons
 (xtb's `--uhf` argument). For example, removing one electron from water
@@ -58,11 +58,23 @@ print(method.last_occupations())  # 2 2 2 1 0 0 0 0
 ```
 
 Subtract the molecular charge from the neutral valence count to get N.
-For u unpaired electrons, (N − u)/2 orbitals hold pairs, followed by u
+At or below 0.1 K with u unpaired electrons, (N − u)/2 orbitals hold pairs, followed by u
 singly occupied orbitals. Both counts must be nonnegative integers and
 their sum must fit the basis. The two spins share one orbital spectrum
-and one charge density. There is no spin polarization term. Use 0 to
-0.1 K inclusive for open shells. Their electronic entropy is zero.
+and one charge density. There is no spin polarization term. Above 0.1 K two chemical potentials keep
+(N + u)/2 alpha and (N − u)/2 beta electrons. The returned occupations
+sum the two channels. Open shells use the xtb 6.8.0 Boltzmann constant
+(3.166808578545117 × 10⁻⁶ Ha/K) for both filling and free energy.
+Singlets retain the run-independent CODATA 2018 constant.
+
+Using the same water ion and frame above, request the free-energy gradient
+with its sign reversed to obtain forces.
+
+```python
+hot = av.GFN1(charge=1, multiplicity=2, electronic_temperature=20000)
+forces = hot.forces(frame)
+print(hot.last_entropy(), hot.last_occupations())
+```
 
 ### Thermal singlets
 
@@ -252,7 +264,7 @@ stay OFF).
 
 - **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; other GFN1
   elements are not in-tree (beyond-CHNO exists on GFN2 only).
-- CUDA and electronic temperatures above 0.1 K require a singlet.
+- CUDA requires a singlet.
 - **Halogen-bond correction** (xtb term) is not implemented; it is identically
   0 on CH₄ and H₂O.
 - No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin polarization, sTDA; no `libxtb` / runtime
