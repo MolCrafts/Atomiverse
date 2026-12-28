@@ -15,7 +15,7 @@ using namespace ATV::cpu::gpw;
 TEST(PeriodicWannier, DiamondBctBondMidpointsLieHalfwayBetweenAtoms)
 {
     const double a = 5.43;
-    const double t = a / std::sqrt(2.0);
+    const double t = a / std::numbers::sqrt2;
     const double edges[3] = {t, t, a};
     const double atoms[4][3] = {{0, 0, 0}, {t / 2, t / 2, a / 2}, {t / 2, 0, a / 4}, {0, t / 2, 3 * a / 4}};
     for (const auto& m : diamond_bct_bond_midpoints(a))

@@ -1139,10 +1139,8 @@ if(ATV_BUILD_GPW)
             src/cpu/gpw/berry_polarization.cpp
             src/cpu/gpw/internal/gpw_forces.cpp
             src/cpu/gpw/internal/gpw_stress.cpp
-            src/cpu/gpw/internal/mp2_kernels.cpp
-            src/cpu/gpw/mp2.cpp
-            src/cpu/gpw/rpa.cpp
-            src/cpu/gpw/g0w0.cpp
+            src/cpu/gpw/internal/correlation.cpp
+            src/cpu/gpw/correlation.cpp
             src/cpu/gpw/gpw_evaluator.cpp
     )
     # CUDA GPW: Γ-point Poisson/FFT, LDA and closed-shell PBE grids, and

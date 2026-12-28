@@ -493,6 +493,10 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @brief Whether the last result converged with the current parameters.
     [[nodiscard]] bool has_reference_() const { return result_.converged && solved_revision_ == revision(); }
 
+    /// @brief Refuse a correlation method without a converged reference.
+    /// @param caller Name for the message.
+    void check_correlation_(const std::string& caller, std::optional<int> max_virt, bool ri) const;
+
     /// @brief Atom-level validation behind `build(frame)` (cell already set).
     void build_atoms_(const std::vector<internal::GpwAtom>& reference);
 

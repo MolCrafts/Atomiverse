@@ -250,9 +250,13 @@ void auxiliary_densities(const std::vector<electronic::XlBomdCplx>& propagators,
 void advance_or_reset(electronic::XlBomd& propagator, const linalg::RealMatrix& P, bool converged)
 {
     if (converged && P.size() > 0)
+    {
         propagator.advance(P);
+    }
     else
+    {
         propagator.reset();
+    }
 }
 
 /// The k-point collectives of a method run on every rank of the job.
@@ -460,20 +464,34 @@ void GPWEvaluator::launch(const cpu::LaunchContext& ctx)
                     ctx.runtime.exec.initializing_forces || trial};
 
     if (car_parrinello_ready_k_())
+    {
         car_parrinello_k_(step);
+    }
     else if (car_parrinello_ready_())
+    {
         car_parrinello_(step);
+    }
     else if (second_gen != nullptr && !step.initializing && method_.uses_kpath())
+    {
         second_gen_k_(step, *second_gen);
+    }
     else if (second_gen != nullptr && !step.initializing)
+    {
         second_gen_(step, *second_gen);
+    }
     else if (linearized && xl_ && xl_->ready() && (!method_.is_uks() || (xl_beta_ && xl_beta_->ready())))
+    {
         shadow_(step);
+    }
     else if (linearized && all_ready(xl_k_) &&
              (!method_.is_uks() || (xl_k_beta_.size() == xl_k_.size() && all_ready(xl_k_beta_))))
+    {
         shadow_k_(step);
+    }
     else
+    {
         solve_(step);
+    }
 }
 
 void GPWEvaluator::add_energy_(cpu::Frame& frame) const
@@ -567,8 +585,10 @@ void GPWEvaluator::car_parrinello_(const Step& step)
             linalg::build_density_matrix(alpha.C(), static_cast<int>(alpha.C().shape(1)), nb, occupation);
         linalg::RealMatrix P_beta;
         if (uks)
+        {
             P_beta = beta ? linalg::build_density_matrix(C_beta, static_cast<int>(C_beta.shape(1)), nb, 1.0)
                           : linalg::RealMatrix(xt::zeros<double>(S.shape()));
+        }
         const IterationCap fixed_density(method_, 0);
         last_ = GpwDftAccess::run(method_, step.atoms, /*guess_C=*/nullptr, &P, uks ? &P_beta : nullptr);
     }
@@ -1181,9 +1201,13 @@ void GPWEvaluator::solve_(const Step& step)
     if (const auto* cp_mode = std::get_if<CarParrinelloMode>(&mode_))
     {
         if (method_.uses_kpath())
+        {
             seed_car_parrinello_k_(*cp_mode);
+        }
         else
+        {
             seed_car_parrinello_(*cp_mode);
+        }
         publish_electronic_(step.frame, 0.0, 0.0);
     }
 

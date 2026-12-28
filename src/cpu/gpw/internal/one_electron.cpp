@@ -517,7 +517,7 @@ struct HermiteAxisBatch
     [[nodiscard]] batch_t S1d(int i, int j) const
     {
         if (i < 0 || j < 0)
-            return batch_t(0.0);
+            return {0.0};
         return memo[i][j][0] * sqrt_pi_p;
     }
 

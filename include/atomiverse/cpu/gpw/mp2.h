@@ -15,7 +15,7 @@
 /// (\(S_{ia}=0\)), so the G=0-dropped periodic Coulomb is divergence-free.
 ///
 /// This header exposes only the `Mp2Result` value type; kernels live in
-/// `internal/mp2_kernels.h`.
+/// `internal/correlation.h`.
 #pragma once
 
 namespace ATV::cpu::gpw

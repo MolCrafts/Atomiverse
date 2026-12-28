@@ -285,8 +285,8 @@ RealMatrix dipole_matrix_real(const std::vector<std::array<double, 3>>& pos, con
                             const double pref = 1.0 - f;
                             for (auto& a : T)
                             {
-                                for (int b = 0; b < 3; ++b)
-                                    a[b] *= pref;
+                                for (double& b : a)
+                                    b *= pref;
                             }
                         }
                         else
@@ -294,8 +294,8 @@ RealMatrix dipole_matrix_real(const std::vector<std::array<double, 3>>& pos, con
                             T_bare(Rx, Ry, Rz, T);
                             for (auto& a : T)
                             {
-                                for (int b = 0; b < 3; ++b)
-                                    a[b] *= f;
+                                for (double& b : a)
+                                    b *= f;
                             }
                             if (do_ewald)
                             {
