@@ -20,13 +20,13 @@ class RHF;
 /// @brief One variational ground state in an adaptive spin-string product.
 struct SelectedCIResult
 {
-    double e_tot{};                ///< Total energy including nuclear repulsion and dispersion [Ha].
-    double e_corr{};               ///< Total minus RHF energy [Ha].
-    double residual{};             ///< Final Euclidean residual norm [Ha].
-    int macrocycles{};             ///< Adaptive solves before the final solve.
-    int matvecs{};                 ///< Hamiltonian applications across all solves.
-    std::size_t workspace_bytes{}; ///< Reserved CI scratch and state [bytes].
-    bool converged{};              ///< Final Davidson convergence.
+    double e_tot{};                   ///< Total energy including nuclear repulsion and dispersion [Ha].
+    double e_corr{};                  ///< Total minus RHF energy [Ha].
+    double residual{};                ///< Final Euclidean residual norm [Ha].
+    int macrocycles{};                ///< Adaptive solves before the final solve.
+    int matvecs{};                    ///< Hamiltonian applications across all solves.
+    std::size_t workspace_bytes{};    ///< Reserved CI scratch and state [bytes].
+    bool converged{};                 ///< Final Davidson convergence.
     std::vector<std::uint64_t> alpha; ///< Sorted alpha occupations, bit zero denotes the lowest MO.
     std::vector<std::uint64_t> beta;  ///< Sorted beta occupations in the same orbital order.
     std::vector<double> coefficients; ///< Normalized real amplitudes with contiguous beta indices.

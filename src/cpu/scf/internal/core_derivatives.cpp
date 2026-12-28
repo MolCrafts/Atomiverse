@@ -31,7 +31,7 @@ void CoreDerivatives::cartesian_pair(const native::ShellBlock& A, const native::
                                      const std::vector<native::Atom>& nuclei, double* out, double* overlap)
 {
     const int n = A.n_cart * B.n_cart;
-    const int components = static_cast<int>(14 + 3 * nuclei.size());
+    const int components = 14 + 3 * nuclei.size();
     std::fill_n(out, n * components, 0.);
     if (overlap)
         std::fill_n(overlap, 3 * n, 0.);
@@ -222,8 +222,8 @@ struct CoreDerivatives::Impl
             loc.push_back(loc.back() + (sph ? 2 * v.l + 1 : v.n_cart));
         }
         nao = loc.back();
-        components = static_cast<int>(14 + 3 * nu.size());
-        const std::size_t cells = checked_product(components, static_cast<std::size_t>(max_cart) * max_cart);
+        components = 14 + 3 * nu.size();
+        const std::size_t cells = checked_product(components, max_cart * max_cart);
         const std::size_t per_worker =
             checked_product(2 * cells + 9 * sh.size() + 9 * nu.size(), sizeof(double)) + sizeof(Recurrence);
         const std::size_t transform_bytes = sph ? checked_product(checked_product(ncart, nao), sizeof(double)) : 0;
@@ -238,7 +238,7 @@ struct CoreDerivatives::Impl
         if (sph)
         {
             for (const auto& x : shells)
-                fixed += static_cast<std::size_t>(x.n_cart) * (2 * x.l + 1) * sizeof(double);
+                fixed += x.n_cart * (2 * x.l + 1) * sizeof(double);
         }
         bytes = transform_bytes + descriptors + fixed;
         if (bytes > limit || per_worker > limit - bytes)
@@ -246,7 +246,7 @@ struct CoreDerivatives::Impl
             throw std::length_error("CoreDerivatives: workspace budget cannot "
                                     "admit one bounded worker");
         }
-        workers = static_cast<int>(std::min<std::size_t>(omp_get_max_threads(), (limit - bytes) / per_worker));
+        workers = std::min<std::size_t>(omp_get_max_threads(), (limit - bytes) / per_worker);
         bytes += workers * per_worker;
         const CartToSph tables;
         if (sph)
@@ -256,7 +256,7 @@ struct CoreDerivatives::Impl
             const auto& v = shells[s];
             const int ns = 2 * v.l + 1;
             auto& c = local[s];
-            c.resize(static_cast<std::size_t>(v.n_cart) * ns);
+            c.resize(v.n_cart * ns);
             if (c2s)
             {
                 for (int i = 0; i < v.n_cart; ++i)
@@ -317,9 +317,9 @@ struct CoreDerivatives::Impl
             {
                 const int nr = loc[a + 1] - loc[a];
                 const int nc = loc[b + 1] - loc[b];
-                classes[shells[a].l * shellKinds + shells[b].l].push_back(static_cast<int>(pairs.size()));
+                classes[shells[a].l * shellKinds + shells[b].l].push_back(pairs.size());
                 pairs.push_back({a, b, nr, nc, total});
-                total += checked_product(components, static_cast<std::size_t>(nr) * nc);
+                total += checked_product(components, nr * nc);
             }
         }
         for (auto& cls : classes)
@@ -392,7 +392,7 @@ struct CoreDerivatives::Impl
         const auto& cb = local[b];
         for (int c = 0; c < components; ++c)
         {
-            const double* v = cart + static_cast<std::ptrdiff_t>(c) * A.n_cart * B.n_cart;
+            const double* v = cart + c * A.n_cart * B.n_cart;
             for (int i = 0; i < A.n_cart; ++i)
             {
                 for (int j = 0; j < nc; ++j)
@@ -543,8 +543,7 @@ std::vector<double> CoreDerivatives::inspect(int a, int b) const
     auto& v = *impl_;
     if (a < 0 || b < 0 || a >= static_cast<int>(v.shells.size()) || b >= static_cast<int>(v.shells.size()))
         throw std::out_of_range("CoreDerivatives: shell index");
-    std::vector<double> out(static_cast<std::size_t>(v.components) * (v.loc[a + 1] - v.loc[a]) *
-                            (v.loc[b + 1] - v.loc[b]));
+    std::vector<double> out(v.components * (v.loc[a + 1] - v.loc[a]) * (v.loc[b + 1] - v.loc[b]));
     v.block(a, b, v.scratch[0].cart.data(), out.data());
     return out;
 }

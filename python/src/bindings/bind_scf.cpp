@@ -1266,16 +1266,15 @@ void bind_scf(nb::module_& m)
         .def_ro("workspace_bytes", &SelectedCIResult::workspace_bytes)
         .def_ro("converged", &SelectedCIResult::converged)
         .def_prop_ro(
-            "alpha", [](const SelectedCIResult& r) { return to_owned_array<Masks>(std::span(r.alpha), {r.alpha.size()}); },
+            "alpha",
+            [](const SelectedCIResult& r) { return to_owned_array<Masks>(std::span(r.alpha), {r.alpha.size()}); },
             nb::rv_policy::move, "Sorted alpha masks. Bit zero is the lowest MO.")
         .def_prop_ro(
             "beta", [](const SelectedCIResult& r) { return to_owned_array<Masks>(std::span(r.beta), {r.beta.size()}); },
             nb::rv_policy::move, "Sorted beta masks. Bit zero is the lowest MO.")
         .def_prop_ro(
             "coefficients",
-            [](const SelectedCIResult& r) {
-                return to_matrix_array(r.coefficients, r.alpha.size(), r.beta.size());
-            },
+            [](const SelectedCIResult& r) { return to_matrix_array(r.coefficients, r.alpha.size(), r.beta.size()); },
             nb::rv_policy::move, "Normalized amplitudes with alpha rows and beta columns.");
 
     nb::class_<SelectedCI>(m, "SelectedCI",

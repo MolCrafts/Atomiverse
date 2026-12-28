@@ -168,6 +168,8 @@ class D4Parameters
     [[nodiscard]] double gc() const { return gc_; }
     /// @brief Width factor of the coordination Gaussians (dimensionless).
     [[nodiscard]] double wf() const { return wf_; }
+    /// @brief Equal when every parameter is equal.
+    [[nodiscard]] bool operator==(const D4Parameters&) const = default;
 
   private:
     double s6_ = 1.0;
