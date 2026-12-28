@@ -68,6 +68,8 @@
 ::: ATV::cpu::scf::RKS
 ::: ATV::cpu::scf::RKS::grid_electrons
 ::: ATV::cpu::scf::RKS::grid_xc_energy
+::: ATV::cpu::scf::RKS::nonlocal_energy
+::: ATV::cpu::scf::RKS::vv10
 ::: ATV::cpu::scf::ROKS
 ::: ATV::cpu::scf::RTTDHF
 ::: ATV::cpu::scf::SCFInitialGuess
@@ -81,6 +83,8 @@
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UHF::initial_density
 ::: ATV::cpu::scf::UKS
+::: ATV::cpu::scf::UKS::nonlocal_energy
+::: ATV::cpu::scf::UKS::vv10
 ::: ATV::cpu::scf::WithSolvent
 ::: ATV::cpu::scf::XDM
 ::: ATV::cpu::semiempirical::AM1

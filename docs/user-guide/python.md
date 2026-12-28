@@ -1566,6 +1566,26 @@ for method in (
     print(method.xc, method.energy(), forces)  # Ha and eV/Å
 ```
 
+**Self-consistent ωB97M-V.** Reuse the water frame above and opt in
+before the solve. Each spin sees the potential of the total density.
+Both terms use the selected molecular grid.
+
+```python
+for mf in (
+    RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200),
+    UKS("def2-TZVPPD", 5, 4, xc="WB97M", charge=1, tol=1e-12, max_iter=200),
+):
+    mf.vv10 = True
+    mf.conv_tol_grad = 1e-8
+    mf.run(frame)
+    print(mf.energy(), mf.nonlocal_energy())  # Hartree, total already includes VV10
+```
+
+Use this option for standalone ground-state energies. Forces, Hessians,
+response, solvent, D4 and SOSCF are unsupported. With the default
+`vv10=False`, the nonlocal contribution is zero. Read it after convergence.
+The RKS `grid_xc_energy()` value excludes VV10 in either mode.
+
 ## CPU geometry minimization
 
 Minimize uses the same typed component composition as C++. The optimizer and
