@@ -58,6 +58,11 @@ are 1e−15. The QE deck specifies the cell in Bohr using the PW solver’s
 At these thresholds, separate Å conversions yielded 243.483536478 Å².
 With the same Bohr cell Wannier90 printed ΩI = 243.483539318 Å².
 The replay scales the descent step inversely with the axial shell weight.
+Both Si64 convergence flags were true after 128 localization steps.
+The maximum center displacement was 9.33e−9 Bohr and the absolute
+invariant spread error was 7.31e−7 Bohr². The maximum absolute errors
+were 4.67e−9 Ha in energy, 8.86e−13 Ha/Bohr in force components and
+3.25e−7 eV/Å³ in stress components.
 
 As in Wannier90 3.1.0 `wann_omega`, accumulate
 \(\Omega_I = \sum_{kb}w_b(J-\|M_{kb}\|_F^2)/N_k\).

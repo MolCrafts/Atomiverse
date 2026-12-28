@@ -68,8 +68,12 @@ centers and spreads can differ from a complete Wannier90 shell.
 The gauge-invariant contribution `invariant_spread` uses the full occupied
 overlap matrix before projection. Compare it separately from `total_spread`,
 which depends on the localized orbitals. The cubic Si8 replay uses 16
-bond trials and requires both convergence flags. The same input generator
-accepts Si64 with 128 trials, whose accuracy remains unverified.
+bond trials and requires both convergence flags. Doubling the cell along
+each axis gives Si64 with 128 trials. Reduce the descent step from 0.02
+to 0.005 because the axial weights quadruple. With this step the Si64
+replay converged in 128 localization iterations. Against QE 7.6 and
+Wannier90 3.1.0 the largest center error was 9.33 × 10⁻⁹ Bohr and
+the invariant spread differed by 7.31 × 10⁻⁷ Bohr².
 
 With `PW(dispersion=D2(), ...)`, `energy_ry` includes the D2 correction.
 It depends only on geometry and leaves the orbitals unchanged. The frozen
