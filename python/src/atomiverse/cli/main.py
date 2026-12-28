@@ -20,12 +20,11 @@ from __future__ import annotations
 import runpy
 import sys
 from collections.abc import Sequence
-from enum import Enum
+from enum import StrEnum
 from pathlib import Path
+from typing import Annotated
 
 import typer
-
-_BUILD_COMMANDS = frozenset({"config", "compile", "install", "status", "run"})
 
 from atomiverse.cli.build import run_compile, run_config, run_install_stage
 from atomiverse.cli.config import (
@@ -40,6 +39,8 @@ from atomiverse.cli.config import (
 from atomiverse.cli.source import resolve_source
 from atomiverse.cli.status import run_status
 
+_BUILD_COMMANDS = frozenset({"config", "compile", "install", "status", "run"})
+
 app = typer.Typer(
     name="atomiverse",
     help=(
@@ -52,12 +53,12 @@ app = typer.Typer(
 )
 
 
-class RealPrecision(str, Enum):
+class RealPrecision(StrEnum):
     float = "float"
     double = "double"
 
 
-class IdSize(str, Enum):
+class IdSize(StrEnum):
     bigbig = "bigbig"
     smallbig = "smallbig"
 
@@ -102,11 +103,13 @@ def _global_options(
 @app.callback(invoke_without_command=True)
 def _root(
     ctx: typer.Context,
-    version: bool = typer.Option(
-        False,
-        "--version",
-        help="print the installed atomiverse package version and exit",
-    ),
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            help="print the installed atomiverse package version and exit",
+        ),
+    ] = False,
 ) -> None:
     if version:
         from atomiverse.cli.source import package_version
@@ -125,83 +128,109 @@ def _root(
 
 @app.command("config")
 def config_cmd(
-    modules: list[str] | None = typer.Argument(
-        None,
-        help=(
-            "product modules to enable: md, minimize, mc, evaluate, vib, path, "
-            "hf, pw, gpw, am1, cuda, hip, kspace, class2, potentials, neighbor"
+    modules: Annotated[
+        list[str] | None,
+        typer.Argument(
+            help=(
+                "product modules to enable: md, minimize, mc, evaluate, vib, path, "
+                "hf, pw, gpw, am1, cuda, hip, kspace, class2, potentials, neighbor"
+            ),
+            metavar="MODULE",
         ),
-        metavar="MODULE",
-    ),
-    config: Path | None = typer.Option(
-        None,
-        "--config",
-        help="unified TOML recipe (XOR with positional modules)",
-        exists=False,
-        dir_okay=False,
-    ),
-    mpi: bool | None = typer.Option(
-        None,
-        "--mpi/--no-mpi",
-        help="global: enable MPI (ATV_USE_MPI) — not a per-module option",
-    ),
-    real_storage: RealPrecision | None = typer.Option(
-        None,
-        "--real-storage",
-        help="global: ATV_REAL_STORAGE",
-    ),
-    real_work: RealPrecision | None = typer.Option(
-        None,
-        "--real-work",
-        help="global: ATV_REAL_WORK",
-    ),
-    id_size: IdSize | None = typer.Option(
-        None,
-        "--id-size",
-        help="global: ATV_ID_SIZE",
-    ),
-    cuda: bool = typer.Option(
-        False,
-        "--cuda",
-        help="enable CUDA (ATV_BUILD_CUDA); combines with --hf and --mpi",
-    ),
-    hip: bool = typer.Option(
-        False,
-        "--hip",
-        help="enable AMD HIP (ATV_BUILD_HIP)",
-    ),
-    hf: bool = typer.Option(
-        False,
-        "--hf",
-        help=(
-            "enable Gaussian SCF — molecular Hartree-Fock / Kohn-Sham DFT, "
-            "ATV_BUILD_HF; the flag spelling of the `hf` module"
+    ] = None,
+    config: Annotated[
+        Path | None,
+        typer.Option(
+            "--config",
+            help="unified TOML recipe (XOR with positional modules)",
+            exists=False,
+            dir_okay=False,
         ),
-    ),
-    src: Path | None = typer.Option(
-        None,
-        "--src",
-        help="Atomiverse checkout root (with a local molpy checkout)",
-        exists=False,
-        file_okay=False,
-        dir_okay=True,
-    ),
-    define: list[str] | None = typer.Option(
-        None,
-        "-D",
-        "--define",
-        help="unbound CMake -D KEY=VALUE (bound keys rejected)",
-    ),
-    build_dir: Path | None = typer.Option(
-        None,
-        "--build-dir",
-        help="build directory (default: <src>/build-python)",
-    ),
-    dry_run: bool = typer.Option(
-        False,
-        "--dry-run",
-        help="print the resolved defines and compile command; record nothing",
-    ),
+    ] = None,
+    mpi: Annotated[
+        bool | None,
+        typer.Option(
+            "--mpi/--no-mpi",
+            help="global: enable MPI (ATV_USE_MPI) — not a per-module option",
+        ),
+    ] = None,
+    real_storage: Annotated[
+        RealPrecision | None,
+        typer.Option(
+            "--real-storage",
+            help="global: ATV_REAL_STORAGE",
+        ),
+    ] = None,
+    real_work: Annotated[
+        RealPrecision | None,
+        typer.Option(
+            "--real-work",
+            help="global: ATV_REAL_WORK",
+        ),
+    ] = None,
+    id_size: Annotated[
+        IdSize | None,
+        typer.Option(
+            "--id-size",
+            help="global: ATV_ID_SIZE",
+        ),
+    ] = None,
+    cuda: Annotated[
+        bool,
+        typer.Option(
+            "--cuda",
+            help="enable CUDA (ATV_BUILD_CUDA); combines with --hf and --mpi",
+        ),
+    ] = False,
+    hip: Annotated[
+        bool,
+        typer.Option(
+            "--hip",
+            help="enable AMD HIP (ATV_BUILD_HIP)",
+        ),
+    ] = False,
+    hf: Annotated[
+        bool,
+        typer.Option(
+            "--hf",
+            help=(
+                "enable Gaussian SCF — molecular Hartree-Fock / Kohn-Sham DFT, "
+                "ATV_BUILD_HF; the flag spelling of the `hf` module"
+            ),
+        ),
+    ] = False,
+    src: Annotated[
+        Path | None,
+        typer.Option(
+            "--src",
+            help="Atomiverse checkout root (with a local molpy checkout)",
+            exists=False,
+            file_okay=False,
+            dir_okay=True,
+        ),
+    ] = None,
+    define: Annotated[
+        list[str] | None,
+        typer.Option(
+            "-D",
+            "--define",
+            help="unbound CMake -D KEY=VALUE (bound keys rejected)",
+        ),
+    ] = None,
+    build_dir: Annotated[
+        Path | None,
+        typer.Option(
+            "--build-dir",
+            help="build directory (default: <src>/build-python)",
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="print the resolved defines and compile command; record nothing",
+        ),
+    ] = False,
 ) -> None:
     """Resolve modules into CMake defines and record the native build."""
     mod_list = list(modules or [])
@@ -260,17 +289,21 @@ def config_cmd(
 
 @app.command("compile")
 def compile_cmd(
-    jobs: int | None = typer.Option(
-        None,
-        "-j",
-        "--jobs",
-        help="parallel build jobs (CMAKE_BUILD_PARALLEL_LEVEL)",
-    ),
-    dry_run: bool = typer.Option(
-        False,
-        "--dry-run",
-        help="print the pip wheel command without running it",
-    ),
+    jobs: Annotated[
+        int | None,
+        typer.Option(
+            "-j",
+            "--jobs",
+            help="parallel build jobs (CMAKE_BUILD_PARALLEL_LEVEL)",
+        ),
+    ] = None,
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="print the pip wheel command without running it",
+        ),
+    ] = False,
 ) -> None:
     """Build the native wheel (``pip wheel`` → CMake). Streams raw output."""
     try:
@@ -284,11 +317,13 @@ def compile_cmd(
 
 @app.command("install")
 def install_cmd(
-    dry_run: bool = typer.Option(
-        False,
-        "--dry-run",
-        help="print the pip install command without running it",
-    ),
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="print the pip install command without running it",
+        ),
+    ] = False,
 ) -> None:
     """Install the native wheel into this environment (``pip install``).
 
@@ -330,11 +365,13 @@ def run_user_script(script: str, extra: Sequence[str]) -> int:
 
 @app.command("run")
 def run_cmd(
-    script: Path = typer.Argument(..., exists=True, dir_okay=False, readable=True),
-    extra: list[str] | None = typer.Argument(
-        None,
-        help="arguments forwarded to the script as sys.argv[1:]",
-    ),
+    script: Annotated[Path, typer.Argument(exists=True, dir_okay=False, readable=True)],
+    extra: Annotated[
+        list[str] | None,
+        typer.Argument(
+            help="arguments forwarded to the script as sys.argv[1:]",
+        ),
+    ] = None,
 ) -> None:
     """Run a Python script (the compute path). Frame currency is molpy.Frame."""
     code = run_user_script(str(script), extra or [])
