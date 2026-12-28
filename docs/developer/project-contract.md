@@ -199,7 +199,12 @@ C++ columns are `frame.span(ColKey)` (non-owning `Span<T>`); typed scalars are
   evaluator that holds the QM method (`set_evaluator`) — no `QmmmDriver`, no second MD.
 - A new preset needs a genuinely new **loop topology**; a different force
   recipe is a Component.
-- Inheritance depth ≤ 2 (`Concrete → Kind → Component`); no category driver bases.
+- Inheritance is `Concrete → Kind → Component`. A level more is allowed only
+  where it states a contract that other code reads, or holds the state and
+  steps its subclasses share (`Pair`, `KSpace`, `DistanceConstraints`,
+  `MeanFieldMethod`); never for a category or for another constructor. The
+  core and the backend half of `Driver` count as one level. No category driver
+  bases.
 
 ### 7. One word and one verb per role
 
@@ -517,7 +522,7 @@ rhf.calc_energy(frame); // Frame in / Frame out; workspace private
   this rule by writing atomic charges to the Frame without computing energy
   or forces. `MD` requires at least one `Integrator`, `Minimize` at least one
   `Optimizer` and `MC` at least one `Mover`.
-- **Kinds**: one class per header under `component/`, depth ≤ 2. Pipeline glue
+- **Kinds**: one class per header under `component/`. Pipeline glue
   (`NeighborList`, `Zero*`, `Reduce`) inherits `Component` directly; no
   `Infrastructure` kind.
 

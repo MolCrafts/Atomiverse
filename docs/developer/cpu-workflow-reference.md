@@ -72,7 +72,8 @@ Every concrete piece of physics — Lennard-Jones forces, harmonic bonds,
 the Nose-Hoover thermostat, the L-BFGS optimizer step, the SCF force
 component — is a class that inherits a thin **kind** (`Potential`,
 `Integrator`, `HF`, …) which itself inherits `Component`. One kind per
-header under `cpu/component/`; depth ≤ 2.
+header under `cpu/component/`. A level more needs shared state or a contract
+that other code reads (`Pair`, `KSpace`, `MeanFieldMethod`).
 
 The contract is strict, and the strictness is the point:
 

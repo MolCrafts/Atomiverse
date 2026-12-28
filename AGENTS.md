@@ -104,8 +104,11 @@ registered as tests.
 6. **Composition over inheritance.** AIMD = `MD` + an electronic evaluator;
    QM/MM = the same + MM evaluators + a connection-layer evaluator — no
    `QmmmDriver`, no second MD. A new preset needs a genuinely new loop
-   topology. Inheritance depth ≤ 2 (`Concrete → Kind → Component`); no
-   category driver bases.
+   topology. Inheritance is `Concrete → Kind → Component`. A level more is
+   allowed only where it states a contract that other code reads, or holds
+   the state and steps its subclasses share (`Pair`, `KSpace`,
+   `DistanceConstraints`, `MeanFieldMethod`); never for a category or for
+   another constructor. No category driver bases.
 7. **One word and one verb per role**, the same on CPU, CUDA and in Python.
    *Evaluator*: a Frame in, its energy, forces or stress out, whatever the
    physics (`LJCut`, `RHF`, `GFN1`, `PW`). *Solver*: an algorithm that solves
