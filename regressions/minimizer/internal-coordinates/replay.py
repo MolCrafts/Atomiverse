@@ -110,7 +110,7 @@ def run(deck, case, initial, minimum, negative=False):
                 [[av.TorsionTerm(deck["torsion_K_eV"], 1, deck.get("phase_rad", 0))]]
             )
         )
-    optimizer = av.InternalCoordinates(0.8)
+    optimizer = av.InternalCoordinates(1.0 if chain else 0.8)
     opt.set_optimizer(optimizer)
     tol = deck.get("tolerance_eV_A", 1e-10)
     opt.add_criterion(av.ForceConverged(tol, tol, tol, tol, 1e-12))

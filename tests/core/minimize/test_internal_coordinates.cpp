@@ -8,6 +8,11 @@ using namespace ATV::minimizer::internal;
 constexpr auto open = [](double&, double&, double&) {};
 const Vector chain = {0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 1};
 
+TEST(InternalCoordinates, NormPreservesExtremeMagnitudes) {
+    for (double scale : {1e-200, 1., 1e200})
+        EXPECT_DOUBLE_EQ(norm(Vector{3 * scale, 4 * scale}), 5 * scale);
+}
+
 TEST(WilsonMatrix, ApplySatisfiesAdjointAndCosineLaw) {
     WilsonMatrix b;
     b.rows = {{2, {0, 1}},

@@ -42,6 +42,11 @@ struct Primitive {
 using Vector = std::vector<double>;
 
 inline double norm(std::span<const double> x) {
+    // Use scaled accumulation when squares overflow or lose precision.
+    const double squared =
+        std::inner_product(x.begin(), x.end(), x.begin(), 0.);
+    if (std::isnormal(squared))
+        return std::sqrt(squared);
     double scale = 0, sum = 0;
     for (double v : x) {
         double a = std::abs(v);
@@ -171,7 +176,8 @@ class WilsonMatrix {
         for (size_t i = 0; i < v.size(); ++i)
             w[i] = v[i] /= alpha;
         double phi = beta, rho = alpha;
-        for (int k = 0; k < 256; ++k) {
+        constexpr int limit = 256;
+        for (int k = 0; k < limit; ++k) {
             ++iterations;
             auto advance = [&](bool t, auto from, auto to, double a) {
                 apply(t, from, to, to, a);
@@ -193,6 +199,11 @@ class WilsonMatrix {
                 w[i] = v[i] - s * alpha / h * w[i];
             }
             phi *= s;
+            // LSQR estimates ||A^T r|| as alpha * |c * phi|. Only the
+            // explicit residual below can accept a solve. Always check the
+            // last iterate, including when the recurrence loses accuracy.
+            if (k + 1 < limit && alpha * std::abs(c * phi) > tolerance)
+                continue;
             apply(transpose, x, r, b, 1);
             apply(!transpose, r, normal);
             if (norm(normal) <= tolerance)
