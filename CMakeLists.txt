@@ -588,6 +588,7 @@ if(ATV_BUILD_PATH)
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rpmd.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_contraction.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_modes.cpp>
+        src/cpu/path/internal/static_forces.cpp
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
@@ -1648,6 +1649,9 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_PATH)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_path.cpp)
+        if(ATV_BUILD_CUDA AND ATV_BUILD_POTENTIALS)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_string.cu)
+        endif()
     endif()
     if(ATV_BUILD_VIB)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_vib.cpp

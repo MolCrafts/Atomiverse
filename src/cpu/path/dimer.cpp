@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/path/internal/dimer.h"
 
 namespace ATV::cpu::path {
@@ -64,60 +64,36 @@ double reflect_force(std::span<double> force, std::span<const double> mode) {
 
 } // namespace internal
 
+/// What the search measured at the midpoint.
+struct Dimer::Sample {
+    ATV::path::internal::DimerAngles rotation{};
+    double force = 0, f_tol = 0, rot_tol = 0;
+};
+
+class Dimer::Saddle final : public Criterion {
+  public:
+    explicit Saddle(std::shared_ptr<const Sample> sample)
+        : sample_(std::move(sample)) {}
+    std::string name() const override { return "dimer_saddle"; }
+    void launch(const LaunchContext&) override {}
+    bool contributes_to_convergence() const override { return true; }
+    Verdict verdict(const LoopState&) override {
+        return sample_->rotation.at_saddle(sample_->force, sample_->f_tol,
+                                           sample_->rot_tol)
+                   ? Verdict::Converged
+                   : Verdict::Continue;
+    }
+
+  private:
+    std::shared_ptr<const Sample> sample_;
+};
+
 Dimer::Dimer(double delta_, double dR_, int max_rotations_, double rot_tol_,
              double f_tol_, std::uint64_t seed_)
     : delta(delta_), dR(dR_), max_rotations(max_rotations_), rot_tol(rot_tol_),
-      f_tol(f_tol_), seed(seed_) {
+      f_tol(f_tol_), seed(seed_), sample_(std::make_shared<Sample>()) {
     ATV::path::internal::validate_search(*this);
-}
-
-void Dimer::set_force_fn(ForceFn fn) {
-    force_fn_ = std::move(fn);
-    kx_ = ky_ = 0;
-}
-
-void Dimer::use_inverted_harmonic(double kx, double ky) {
-    ATV::path::internal::validate_springs(kx, ky);
-    kx_ = kx;
-    ky_ = ky;
-    force_fn_ = nullptr;
-}
-
-void Dimer::eval_force_(Frame& f, std::span<const TagInt> tags) {
-    const auto r = positions(f);
-    const auto force = forces(f);
-    for (int axis = 0; axis < 3; ++axis) {
-        for (int i = 0; i < f.nlocal(); ++i)
-            if (!std::isfinite(r[axis][i]))
-                throw std::domain_error("Dimer: nonfinite position");
-        std::fill_n(force[axis].data(), f.nlocal(), 0.0);
-    }
-    f.meta.get(kEnergy) = 0;
-    if (kx_ != 0) {
-        double e = 0;
-        for (int i = 0; i < f.nlocal(); ++i) {
-            const double x = r[0][i], y = r[1][i];
-            force[0][i] = -kx_ * x;
-            force[1][i] = ky_ * y;
-            e += 0.5 * (kx_ * x * x - ky_ * y * y);
-        }
-        f.meta.get(kEnergy) = e;
-    } else {
-        if (!force_fn_)
-            throw std::runtime_error(
-                "Dimer: set_force_fn or use_inverted_harmonic before run");
-        force_fn_(f);
-        if (f.nlocal() != static_cast<int>(tags.size())
-            || (!std::equal(tags.begin(), tags.end(), f.span(kAtom_tag).data())
-                && !f.restore_import_order(tags.data(), f.nlocal())))
-            throw std::domain_error("Dimer: evaluator changed atom identities");
-    }
-    if (!std::isfinite(f.meta.get(kEnergy)))
-        throw std::domain_error("Dimer: nonfinite energy");
-    for (auto col : forces(f))
-        for (int i = 0; i < f.nlocal(); ++i)
-            if (!std::isfinite(col[i]))
-                throw std::domain_error("Dimer: nonfinite force");
+    add_criterion(Saddle{sample_});
 }
 
 void Dimer::end_force_difference_(const Frame& mid, Frame& end,
@@ -129,8 +105,7 @@ void Dimer::end_force_difference_(const Frame& mid, Frame& end,
         for (int axis = 0; axis < 3; ++axis)
             for (int i = 0; i < mid.nlocal(); ++i)
                 x[axis][i] = r[axis][i] + sign * delta * mode[3 * i + axis];
-        eval_force_(end, {mid.span(kAtom_tag).data(),
-                          static_cast<std::size_t>(mid.nlocal())});
+        evaluate(end);
         auto force = forces(end);
         for (int axis = 0; axis < 3; ++axis)
             for (int i = 0; i < mid.nlocal(); ++i) {
@@ -140,19 +115,22 @@ void Dimer::end_force_difference_(const Frame& mid, Frame& end,
     }
 }
 
+double Dimer::max_force() const { return sample_->force; }
+
 int Dimer::run(Frame& frame, int max_iter) {
-    converged_ = false;
     ATV::path::internal::validate_search(*this);
     const int n = frame.nlocal();
     if (max_iter < 1 || n < 1)
         throw std::invalid_argument(
             "Dimer: need atoms and a positive iteration budget");
+    if (cpu::minimizer::internal::mobile_count(frame, false))
+        throw std::invalid_argument(
+            "Dimer: atoms.fixed is not supported. Search with "
+            "EigenvectorFollowing");
 
     std::vector<double> mode(3ULL * n), perpendicular(mode.size()),
         trial(mode.size()), work(mode.size());
-    ATV::path::internal::initial_mode(mode, seed, kx_ != 0);
-    const auto ids = frame.span(kAtom_tag);
-    const std::vector<TagInt> tags(ids.data(), ids.data() + n);
+    ATV::path::internal::initial_mode(mode, seed, false);
     const auto modified_force = [&] {
         const auto force = forces(frame);
         for (int axis = 0; axis < 3; ++axis)
@@ -160,9 +138,12 @@ int Dimer::run(Frame& frame, int max_iter) {
                 work[3 * i + axis] = force[axis][i];
         return internal::reflect_force(work, mode);
     };
+    Session session(*this, frame);
     Frame end = frame;
-    eval_force_(frame, tags);
+    evaluate(frame);
+    int done = 0;
     for (int it = 0; it < max_iter; ++it) {
+        done = it + 1;
         // Henkelman & Jónsson, JCP 111, 7010 (1999). Always measure
         // the accepted mode, including after the last allowed rotation.
         end_force_difference_(frame, end, mode, perpendicular);
@@ -183,21 +164,24 @@ int Dimer::run(Frame& frame, int max_iter) {
             rotation = internal::DimerRotation(mode, perpendicular, delta);
         }
 
-        f_mod_ = modified_force();
-        converged_ = rotation.at_saddle(f_mod_, f_tol, rot_tol);
-        if (converged_)
-            return it + 1;
-        if (f_mod_ == 0)
+        // Observed before the translation, at the midpoint of this mode.
+        const double force = modified_force();
+        *sample_ = {rotation, force, f_tol, rot_tol};
+        measure(frame, it == 0);
+        if (judge(it, frame) != Verdict::Continue)
+            break;
+        if (force == 0)
             continue;
-        const double step = ATV::path::internal::translation(dR, f_mod_);
+        const double step = ATV::path::internal::translation(dR, force);
         auto r = positions(frame);
         for (int axis = 0; axis < 3; ++axis)
             for (int i = 0; i < n; ++i)
-                r[axis][i] += step / f_mod_ * work[3 * i + axis];
-        eval_force_(frame, tags);
+                r[axis][i] += step / force * work[3 * i + axis];
+        evaluate(frame);
+        sample_->force = modified_force();
     }
-    f_mod_ = modified_force();
-    return max_iter;
+    session.close();
+    return done;
 }
 
 } // namespace ATV::cpu::path

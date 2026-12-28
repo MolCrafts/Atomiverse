@@ -3,20 +3,21 @@
 #pragma once
 
 #include <array>
-#include <functional>
 #include <vector>
 
-#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/path/internal/static_forces.h"
 
-namespace ATV::cuda::path {
-class StringMethod;
-}
 namespace ATV {
 namespace cpu {
 namespace path {
 
 /// @brief Simplified string method with fixed endpoints and uniform Cartesian arc spacing.
-class StringMethod {
+///
+/// Mount the forces with `set_evaluator` and any neighbor list with
+/// `set_neighbor`. The band has converged once the perpendicular force of every
+/// image fell below f_tol (`AllReplicasConverged`), unless `add_criterion`
+/// supplies another requirement.
+class StringMethod : private internal::StaticForces {
   public:
     /// @brief Interior + endpoints count (≥ 3).
     int n_images = 12;
@@ -35,16 +36,14 @@ class StringMethod {
     explicit StringMethod(int n_images = 12, double step = 0.01,
                           BigInt max_iter = 200, double f_tol = 0.05);
 
-    /// @brief Write physical energy and all three force columns only.
-    using ForceFn = std::function<void(cpu::Frame&)>;
-    /// @brief Select a physical evaluator.
-    /// @param fn Energy and force callback in consistent units.
-    void set_force_fn(ForceFn fn);
-    /// @brief Select the dimensionless one-particle Müller–Brown potential.
-    void use_muller_brown();
-    /// @brief Select the sum of dimensionless (x²−1)² + (y²+z²)/2 wells.
-    /// @param coupling Nonnegative spring constant between adjacent rows (model units).
-    void use_double_well(double coupling = 0);
+    using StaticForces::add_criterion;
+    using StaticForces::set_evaluator;
+    using StaticForces::set_evaluator_ref;
+    using StaticForces::set_neighbor;
+    using StaticForces::set_neighbor_ref;
+    using StaticForces::set_units;
+    using StaticForces::stop_reason;
+
     /// @brief Copy the perpendicular force used for the last update.
     /// @param i Interior image index, starting at one.
     /// @return Atom-major xyz components [energy/length] before redistribution.
@@ -67,29 +66,21 @@ class StringMethod {
     /// @param out Destination Frame.
     void image(int i, cpu::Frame& out) const;
     /// @brief Inspect the last update.
-    /// @return Whether its maximum perpendicular force fell below f_tol.
-    bool converged() const { return ready_ && converged_; }
+    /// @return Whether the criteria accepted it.
+    bool converged() const { return ready_ && StaticForces::converged(); }
 
   private:
-    /// @cond
-    friend class ATV::cuda::path::StringMethod;
-    /// @endcond
-    void validate_endpoints_(const cpu::Frame&, const cpu::Frame&);
-    void validate_() const;
-    void evaluate_();
+    void install_defaults() override;
+    void evaluate_band_();
     void reparameterize_();
     void evolve_once_();
 
-    ForceFn force_;
-    double coupling_ = 0;
-    bool double_well_ = false;
     std::vector<cpu::Frame> images_;
     std::vector<std::array<const StorageReal*, 3>> positions_;
     std::vector<std::vector<StorageReal>> evolved_;
     std::vector<double> arc_;
     std::vector<std::vector<double>> projections_;
     bool ready_ = false;
-    bool converged_ = false;
 };
 
 } // namespace path

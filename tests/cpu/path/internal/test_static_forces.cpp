@@ -1,0 +1,131 @@
+/// @file tests/cpu/path/internal/test_static_forces.cpp
+/// @brief Unit tests of `cpu::path::internal::StaticForces`
+///        (cpu/path/internal/static_forces.h).
+#include <gtest/gtest.h>
+
+#include <cmath>
+
+#include "atomiverse/core/fixed_atoms.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/path/internal/static_forces.h"
+#include "atomiverse/cpu/potentials/pair_lj_cut.h"
+
+#include "../../../support/model_surfaces.h"
+
+namespace {
+using namespace ATV;
+using atv_test::FrameFunction;
+using cpu::path::internal::StaticForces;
+
+cpu::Frame lj_pair(double x0, double x1) {
+    cpu::Frame f(2);
+    f.box = cpu::Box::cubic(10);
+    for (int i : {0, 1}) {
+        f.span(kAtom_tag)[i] = i + 1;
+        f.span(kAtom_type)[i] = 1;
+        f.span(kAtom_mass)[i] = 1;
+        f.span(kAtom_x)[i] = i ? x1 : x0;
+    }
+    return f;
+}
+
+/// Counts the calls and the live builds of one component.
+class Counter final : public cpu::Potential {
+  public:
+    int builds = 0, launches = 0, live = 0;
+    std::string name() const override { return "counter"; }
+    void build(const cpu::BuildContext&) override {
+        ++builds;
+        ++live;
+    }
+    void launch(const cpu::LaunchContext&) override { ++launches; }
+    void destroy(const cpu::DestroyContext&) override { --live; }
+};
+
+TEST(StaticForces, EvaluateLeavesPositionsUnwrappedAtNeighborRebuild) {
+    StaticForces forces;
+    forces.set_neighbor(cpu::md::NeighborList<>{2.5, .3});
+    forces.set_evaluator(cpu::PairLJCut{1, 1, 2.5}.set_energy_shift(false));
+    auto f = lj_pair(9.4, 10.9);
+    StaticForces::Session session(forces, f);
+    // The second jump is far beyond the skin.
+    for (double shift : {0., 37.}) {
+        f.span(kAtom_x)[0] = 9.4 + shift;
+        f.span(kAtom_x)[1] = 10.9 + shift;
+        forces.evaluate(f);
+        const double s6 = std::pow(1.5, -6);
+        EXPECT_EQ(f.span(kAtom_x)[1], 10.9 + shift);
+        EXPECT_NEAR(f.meta.get(kEnergy), 4 * s6 * (s6 - 1), 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fx)[1], 24 * s6 * (2 * s6 - 1) / 1.5, 1e-12);
+        EXPECT_EQ(f.span(kAtom_fx)[0], -f.span(kAtom_fx)[1]);
+    }
+    session.close();
+}
+
+TEST(StaticForces, SessionKeepsComponentsAliveAndReleasesThemOnError) {
+    Counter counter;
+    StaticForces forces;
+    forces.set_evaluator_ref(counter);
+    cpu::Frame f(1);
+    {
+        StaticForces::Session session(forces, f);
+        forces.evaluate(f);
+        forces.evaluate(f);
+        EXPECT_EQ(counter.builds, 1);
+        EXPECT_EQ(counter.launches, 2);
+        session.close();
+    }
+    EXPECT_EQ(counter.live, 0);
+    {
+        StaticForces::Session session(forces, f);
+        f.span(kAtom_x)[0] = NAN;
+        EXPECT_THROW(forces.evaluate(f), std::domain_error);
+        EXPECT_EQ(counter.live, 1);
+    }
+    EXPECT_EQ(counter.live, 0);
+    f.span(kAtom_x)[0] = 0;
+    StaticForces::Session session(forces, f);
+    EXPECT_NO_THROW(forces.evaluate(f));
+    session.close();
+    EXPECT_EQ(counter.builds, 3);
+}
+
+TEST(StaticForces, EvaluateRejectsNonfiniteOutputAndChangedAtomCount) {
+    double energy = 0, force = NAN;
+    StaticForces forces;
+    forces.set_evaluator(FrameFunction{[&](cpu::Frame& f) {
+        f.meta.get(kEnergy) = energy;
+        f.span(kAtom_fy)[0] = force;
+    }});
+    cpu::Frame f(1), two(2);
+    StaticForces::Session session(forces, f);
+    EXPECT_THROW(forces.evaluate(f), std::domain_error);
+    force = 0;
+    energy = INFINITY;
+    EXPECT_THROW(forces.evaluate(f), std::domain_error);
+    EXPECT_THROW(forces.evaluate(two), std::invalid_argument);
+}
+
+TEST(StaticForces, MeasurePublishesFreeAtomsOnly) {
+    StaticForces forces;
+    forces.set_evaluator(FrameFunction{[](cpu::Frame&) {}});
+    cpu::Frame f(2);
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                      kColNone, kDynamicFieldId});
+    f.span(minimizer::kAtomFixed)[1] = 1;
+    StaticForces::Session session(forces, f);
+    f.span(kAtom_fx)[0] = 3;
+    f.span(kAtom_fy)[0] = 4;
+    f.span(kAtom_fx)[1] = 100;
+    f.meta.get(kEnergy) = 2;
+    forces.measure(f, true);
+    EXPECT_FALSE(forces.metrics().has_displacement);
+    EXPECT_DOUBLE_EQ(forces.metrics().max_force, 5);
+    EXPECT_DOUBLE_EQ(forces.metrics().rms_force, 5 / std::sqrt(3.));
+    f.span(kAtom_z)[0] = -2;
+    f.meta.get(kEnergy) = 1.5;
+    forces.measure(f, false);
+    EXPECT_DOUBLE_EQ(forces.metrics().max_displacement, 2);
+    EXPECT_DOUBLE_EQ(forces.metrics().energy_change, .5);
+}
+} // namespace

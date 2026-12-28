@@ -6,13 +6,17 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/driver/criteria.h"
 #include "atomiverse/cpu/path/dimer.h"
 #include "atomiverse/cpu/path/internal/dimer.h"
+
+#include "../../support/model_surfaces.h"
 
 namespace {
 using namespace ATV;
 using cpu::path::Dimer;
 using namespace cpu::path::internal;
+using atv_test::FrameFunction;
 
 TEST(Dimer, ConstructorRejectsInvalidSearchParameters) {
     EXPECT_THROW(Dimer(0), std::invalid_argument);
@@ -86,12 +90,12 @@ TEST(Dimer, RunRechecksLastRotationBeforeAcceptingStationaryPoint) {
     cpu::Frame f(1);
     Dimer d(.01, .03, 1, 1e-10, .02, 42);
     int calls = 0;
-    d.set_force_fn([&](cpu::Frame& p) {
+    d.set_evaluator(FrameFunction{[&](cpu::Frame& p) {
         ++calls;
         p.span(kAtom_fx)[0] = -2 * p.span(kAtom_x)[0];
         p.span(kAtom_fy)[0] = 2 * p.span(kAtom_y)[0];
         p.span(kAtom_fz)[0] = -2 * p.span(kAtom_z)[0];
-    });
+    }});
     d.run(f, 1);
     EXPECT_TRUE(d.converged());
     EXPECT_EQ(calls, 7);
@@ -100,11 +104,11 @@ TEST(Dimer, RunRechecksLastRotationBeforeAcceptingStationaryPoint) {
 TEST(Dimer, RunDoesNotTranslateAtZeroForceWithUnresolvedRotation) {
     cpu::Frame f(1);
     Dimer d(.01, .03, 1, 1e-10, .02, 42);
-    d.set_force_fn([](cpu::Frame& p) {
+    d.set_evaluator(FrameFunction{[](cpu::Frame& p) {
         p.span(kAtom_fx)[0] = -2 * p.span(kAtom_x)[0];
         p.span(kAtom_fy)[0] = 2 * p.span(kAtom_y)[0];
         p.span(kAtom_fz)[0] = -3 * p.span(kAtom_z)[0];
-    });
+    }});
     d.run(f, 1);
     EXPECT_FALSE(d.converged());
     EXPECT_EQ(f.span(kAtom_x)[0], 0);
@@ -117,45 +121,57 @@ TEST(Dimer, RunReturnsPhysicalForceAfterCappedTranslation) {
     f.span(kAtom_x)[0] = .15;
     f.span(kAtom_y)[0] = .2;
     f.span(kAtom_z)[0] = .7;
-    Dimer d(.01, .03);
-    d.use_inverted_harmonic(2, 2);
+    // V = x^2 - y^2: the rotations have to find the unstable y axis.
+    Dimer d(.01, .03, 200, 1e-12);
+    d.set_evaluator(FrameFunction{[](cpu::Frame& p) {
+        const double x = p.span(kAtom_x)[0], y = p.span(kAtom_y)[0];
+        p.meta.get(kEnergy) = x * x - y * y;
+        p.span(kAtom_fx)[0] = -2 * x;
+        p.span(kAtom_fy)[0] = 2 * y;
+    }});
     d.run(f, 1);
     EXPECT_FALSE(d.converged());
-    EXPECT_NEAR(f.span(kAtom_x)[0], .132, 1e-14);
-    EXPECT_NEAR(f.span(kAtom_y)[0], .176, 1e-14);
-    EXPECT_EQ(f.span(kAtom_z)[0], .7);
-    EXPECT_NEAR(f.span(kAtom_fx)[0], -.264, 1e-14);
-    EXPECT_NEAR(f.span(kAtom_fy)[0], .352, 1e-14);
-    EXPECT_NEAR(f.meta.get(kEnergy), -.013552, 1e-14);
-    EXPECT_NEAR(d.max_force(), .44, 1e-14);
+    // The step is as exact as the mode, the forces belong to the new point.
+    const double x = f.span(kAtom_x)[0], y = f.span(kAtom_y)[0];
+    EXPECT_NEAR(x, .132, 1e-9);
+    EXPECT_NEAR(y, .176, 1e-9);
+    EXPECT_NEAR(f.span(kAtom_z)[0], .7, 1e-9);
+    EXPECT_EQ(f.span(kAtom_fx)[0], -2 * x);
+    EXPECT_EQ(f.span(kAtom_fy)[0], 2 * y);
+    EXPECT_EQ(f.meta.get(kEnergy), x * x - y * y);
+    EXPECT_NEAR(d.max_force(), 2 * std::hypot(x, y), 1e-14);
 }
 
-TEST(Dimer, RunRejectsNonfinitePositionOrForce) {
+TEST(Dimer, RunRequiresAgreementWithAddedCriterion) {
+    cpu::Frame f(1);
+    f.span(kAtom_x)[0] = .02;
+    auto saddle = FrameFunction{[](cpu::Frame& p) {
+        p.span(kAtom_fx)[0] = -p.span(kAtom_x)[0];
+        p.span(kAtom_fy)[0] = p.span(kAtom_y)[0];
+        p.span(kAtom_fz)[0] = -p.span(kAtom_z)[0];
+    }};
+    Dimer alone(.01, .03, 50), strict(.01, .03, 50);
+    alone.set_evaluator_ref(saddle);
+    strict.set_evaluator_ref(saddle);
+    strict.add_criterion(cpu::ForceConverged{.01, 1, 1, 1, 1});
+    cpu::Frame g = f;
+    EXPECT_EQ(alone.run(g, 1), 1);
+    EXPECT_TRUE(alone.converged());
+    EXPECT_EQ(alone.stop_reason(), "dimer_saddle");
+    EXPECT_EQ(strict.run(f, 1), 1);
+    EXPECT_FALSE(strict.converged());
+}
+
+TEST(Dimer, RunRejectsMissingEvaluatorNonfinitePositionAndFixedAtoms) {
     cpu::Frame f(1);
     Dimer d;
-    d.set_force_fn([](cpu::Frame& p) { p.span(kAtom_fz)[0] = NAN; });
-    EXPECT_THROW(d.run(f, 1), std::domain_error);
-    d.use_inverted_harmonic();
+    EXPECT_THROW(d.run(f, 1), std::runtime_error);
+    d.set_evaluator(FrameFunction{[](cpu::Frame&) {}});
     f.span(kAtom_y)[0] = NAN;
     EXPECT_THROW(d.run(f, 1), std::domain_error);
-}
-TEST(Dimer, RunPreservesIdentityWhenEvaluatorReordersRows) {
-    cpu::Frame f(2);
-    f.span(kAtom_tag)[0] = 1;
-    f.span(kAtom_tag)[1] = 2;
-    f.span(kAtom_x)[0] = .1;
-    f.span(kAtom_x)[1] = .2;
-    Dimer d;
-    d.set_force_fn([](cpu::Frame& p) {
-        for (int i = 0; i < 2; ++i)
-            p.span(kAtom_fx)[i] = -p.span(kAtom_x)[i];
-        const TagInt reverse[]{2, 1};
-        ASSERT_TRUE(p.restore_import_order(reverse, 2));
-    });
-    d.run(f, 1);
-    EXPECT_EQ(f.span(kAtom_tag)[0], 1);
-    EXPECT_EQ(f.span(kAtom_tag)[1], 2);
-    for (int i = 0; i < 2; ++i)
-        EXPECT_EQ(f.span(kAtom_fx)[i], -f.span(kAtom_x)[i]);
+    f.span(kAtom_y)[0] = 0;
+    f.block("atoms").insert("fixed", {ColDType::Int, 1, ColGroup::Core, 0,
+                                      kColNone, kDynamicFieldId});
+    EXPECT_THROW(d.run(f, 1), std::invalid_argument);
 }
 } // namespace

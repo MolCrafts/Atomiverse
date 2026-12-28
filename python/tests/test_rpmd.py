@@ -3,11 +3,11 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_PATH")
 
-from atomiverse import BondHarmonic, units
+from atomiverse import AM1, BondHarmonic, NeighborList, PairLJCut, units
 from atomiverse.path import Rpmd
 
 
@@ -112,7 +112,6 @@ def test_run_uses_common_lj_reference():
 
 
 def test_production_blocks_cross_periodic_face():
-    from atomiverse import PairLJCut
     from atomiverse.path import Pimd
 
     f = pair(0.0)
@@ -124,6 +123,7 @@ def test_production_blocks_cross_periodic_face():
         a[axis][:] = 2.0
     d = Pimd(4, 0.7, 0.001, steps_per_block=2, units="lj", mode="rpmd")
     d.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+    d.set_neighbor(NeighborList(2.5, 0.3))
     d.run(f, n_blocks=0)
     assert f["atoms"]["fx"][0] == pytest.approx(24 * (1.2**-7 - 2 * 1.2**-13))
     d.run(f, 1)
@@ -136,14 +136,13 @@ def test_production_blocks_cross_periodic_face():
 
 @pytest.mark.parametrize("positions", [(0, 4), (0, 3, 6)])
 def test_initialize_requires_images_for_ties_and_winding(positions):
-    from atomiverse import PairLJCut
-
     beads = [pair(float(x)) for x in positions]
     for f in beads:
         f.box = molpy.Box.ortho([8.0] * 3)
         f["atoms"].insert("type_id", np.ones(2, np.uint32))
     ring = Rpmd(len(beads), 1.0, 0.001, units="lj")
     ring.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+    ring.set_neighbor(NeighborList(2.5, 0.3))
     ring.initialize(beads)
     with pytest.raises(ValueError, match="explicit images"):
         ring.run(beads[0].copy(), 0)
@@ -194,3 +193,98 @@ def test_set_slow_evaluator_preserves_combined_kicks(fast):
         for prefix in ("", "v", "f"):
             for axis in "xyz":
                 np.testing.assert_array_equal(a[prefix + axis], b[prefix + axis])
+
+
+def test_pair_evaluator_requires_neighbor_list():
+    f = pair(2.0)
+    f.box = molpy.Box.ortho([8.0] * 3)
+    f["atoms"].insert("type_id", np.ones(2, np.uint32))
+    ring = Rpmd(2, 1.0, 0.001, units="lj")
+    ring.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+    with pytest.raises(RuntimeError, match="set_neighbor"):
+        ring.run(f, 0)
+
+
+def test_function_evaluator_matches_bond():
+    def bond(frame):
+        a = frame["atoms"]
+        r = np.array([a[k][1] - a[k][0] for k in "xyz"])
+        d = np.linalg.norm(r)
+        frame.meta["energy"] = float(2 * (d - 1) ** 2)
+        for key, value in zip(("fx", "fy", "fz"), 4 * (d - 1) * r / d):
+            a[key] = np.array([value, -value])
+
+    potentials = []
+    for evaluator in (BondHarmonic([2.0], [1.0]), bond):
+        ring = Rpmd(3, 0.8, 0.002, units="lj")
+        ring.set_evaluator(evaluator)
+        ring.initialize([pair(x) for x in (0.1, 0.2, 0.3)])
+        ring.run(pair(0.0), 20)
+        potentials.append(ring.potential)
+    assert potentials[1] == pytest.approx(potentials[0], rel=1e-12)
+
+
+def hydrogen(shift=0.0):
+    f = molpy.Frame()
+    f.meta["units_style"] = "metal"
+    f.box = molpy.Box.cube(30.0)
+    a = molpy.Block()
+    a.insert("x", np.array([0.0, 0.75 + shift]))
+    for key in ("y", "z", "vx", "vy", "vz"):
+        a.insert(key, np.zeros(2))
+    a.insert("mass", np.full(2, 1.008))
+    a.insert("atomic_number", np.ones(2, np.uint32))
+    a.insert("tag", np.array([1, 2], np.int32))
+    f["atoms"] = a
+    return f
+
+
+def test_electronic_method_needs_one_object_per_bead():
+    ring = Rpmd(3, 300.0, 1e-4, units="metal")
+    with pytest.raises(ValueError, match="one evaluator per bead"):
+        ring.set_evaluator(AM1())
+    with pytest.raises(ValueError, match="one evaluator per bead"):
+        ring.set_evaluator([AM1()] * 2)
+    method = AM1()
+    with pytest.raises(ValueError, match="distinct"):
+        ring.set_evaluator([method] * 3)
+
+    def drift(steps):
+        """Energy change over 5 fs from geometries off the minimum."""
+        ring = Rpmd(3, 300.0, 5e-3 / steps, units="metal")
+        ring.set_evaluator([AM1() for _ in range(3)])
+        ring.initialize([hydrogen(x) for x in (0.0, 0.02, 0.04)])
+        f = hydrogen()
+        ring.run(f, 0)
+        start = ring.total_energy
+        ring.run(f, steps)
+        assert ring.kinetic > 0.1  # eV
+        return ring.total_energy - start
+
+    # Second order in the time step.
+    assert drift(50) / drift(100) == pytest.approx(4, rel=0.02)
+
+
+@needs("ATV_BUILD_KSPACE")
+def test_periodic_ring_sums_the_forces_of_every_term():
+    from atomiverse import CoulLong, Evaluate, KSpacePPPM
+
+    f = pair(2.0)
+    f.box = molpy.Box.ortho([5.0] * 3)
+    f["atoms"]["x"][:] = [4.9, 1.0]
+    f["atoms"].insert("type_id", np.ones(2, np.uint32))
+    f["atoms"].insert("charge", np.array([1.0, -1.0]))
+    ring, single = Rpmd(3, 1.0, 0.001, units="lj"), Evaluate(units="lj")
+    for driver in (ring, single):
+        driver.set_evaluator(PairLJCut(1.0, 1.0, 2.5))
+        driver.set_evaluator(BondHarmonic([2.0], [1.0]))
+        driver.set_evaluator(CoulLong(alpha=1.0, cutoff=2.5))
+        driver.set_evaluator(KSpacePPPM(1.0, mesh=(16, 16, 16)))
+        driver.set_neighbor(NeighborList(2.5, 0.2))
+    ring.run(f, 0)
+    single.run(f)
+    assert ring.potential == pytest.approx(3 * f.meta["energy"], rel=1e-12)
+    for axis in ("fx", "fy", "fz"):
+        np.testing.assert_allclose(
+            ring.bead(2)["atoms"][axis], f["atoms"][axis], rtol=0, atol=1e-11
+        )
