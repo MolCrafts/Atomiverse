@@ -431,6 +431,8 @@ CasscfCycle::CasscfCycle(const internal::IntegralView& view,
     h_mo.resize({n, n});
     grad.resize(pairs.size());
     if (!weights.empty()) {
+        if (!pairs.empty() && ci.ground.c.size() > 1)
+            accepted_ci.resize(weights.size() * ci.ground.c.size());
         accepted_density.resize({a, a});
         if (weights.size() > 1) {
             root = ci.ground;
@@ -627,13 +629,41 @@ void CasscfCycle::casci() {
     if (weights.empty())
         return;
 
+    const auto dim = ci.ground.c.size();
+    // At a degenerate boundary LAPACK can rotate a selected state into
+    // an unselected one on every solve. Align each tied column with its
+    // last accepted coefficients by orthogonal rotations in the remaining
+    // eigenspace. Never permute distinct energies or mix their densities.
+    if (have_accepted && !accepted_ci.empty()) {
+        for (std::size_t r = 0; r < weights.size(); ++r) {
+            const double gap = 64 * std::numeric_limits<double>::epsilon()
+                               * std::max(1.0, std::abs(ci.eigenvalues[r]));
+            auto* v = ci.matrix.data() + r * dim;
+            const auto* prev = accepted_ci.data() + r * dim;
+            for (std::size_t j = r + 1; j < dim; ++j) {
+                if (ci.eigenvalues[j] - ci.eigenvalues[r] > gap)
+                    break;
+                auto* u = ci.matrix.data() + j * dim;
+                const double a = std::inner_product(v, v + dim, prev, 0.0);
+                const double b = std::inner_product(u, u + dim, prev, 0.0);
+                const double norm = std::hypot(a, b);
+                if (norm == 0)
+                    continue;
+                for (std::size_t i = 0; i < dim; ++i) {
+                    const double x = v[i];
+                    v[i] = (a * x + b * u[i]) / norm;
+                    u[i] = (a * u[i] - b * x) / norm;
+                }
+            }
+        }
+        std::copy_n(ci.matrix.data(), dim, ci.ground.c.data());
+    }
     // DSYEVD leaves each eigenvector contiguous. Contract each independently
     // so that the ensemble contains no transition density terms.
     make_rdm12(ci.ground, ncas, active_density, active_pair_density);
     e_cas *= weights[0];
     active_density *= weights[0];
     active_pair_density *= weights[0];
-    const auto dim = ci.ground.c.size();
     for (std::size_t r = 1; r < weights.size(); ++r) {
         root_energies[r] = ci.eigenvalues[r];
         if (!weights[r])
@@ -745,6 +775,9 @@ void CasscfCycle::gradient() {
             // Occupations lie in [0,2], so ||[K,D]||_F <= 2 ||K||_F.
             density_change = std::sqrt(delta2) + 2 * rotation_norm;
         }
+        if (!accepted_ci.empty())
+            std::copy_n(ci.matrix.data(), accepted_ci.size(),
+                        accepted_ci.data());
         std::copy_n(active_density.data(), active_density.size(),
                     accepted_density.data());
     }

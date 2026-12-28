@@ -97,7 +97,7 @@ struct CasscfCycle {
     std::optional<internal::CasscfBfgs> bfgs;
     internal::DenseCiWorkspace ci;
     std::span<const double> weights;
-    std::vector<double> root_energies;
+    std::vector<double> root_energies, accepted_ci;
     CiSolution root;
     xt::xtensor<double, 2> root_density, accepted_density;
     xt::xtensor<double, 4> root_pair_density;
