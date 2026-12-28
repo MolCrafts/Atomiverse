@@ -1,5 +1,5 @@
 /// @file cuda/semiempirical/internal/nddo_workspace.cuh
-/// @brief Method-owned NDDO storage and physical steps. Shared graph execution for the concrete NDDO drivers.
+/// @brief Method-owned NDDO storage and physical steps. Shared graph execution for `NddoMethod`.
 #pragma once
 
 #include "atomiverse/cuda/device/event_ring.cuh"
@@ -19,6 +19,7 @@
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
+#include "atomiverse/cuda/semiempirical/nddo_method.cuh"
 #include "atomiverse/semiempirical/nddo_result.h"
 
 namespace ATV::cuda::semiempirical::internal {
@@ -117,7 +118,7 @@ __host__ __device__ inline void begin_vote(NddoMetrics& m) {
 }
 
 /// Only persistent data, parameter preparation and physical single-step bodies.
-/// AM1 / RM1 own their Driver plans, loops, budgets and publication decisions.
+/// `NddoMethod` owns the Driver plan, loop, budget and publication decision.
 struct NddoWorkspace {
     // Larger batches can trigger host norm reads inside cuSOLVER.
     static constexpr int kMaxUhfOrbitals = 32;
@@ -157,8 +158,7 @@ struct NddoWorkspace {
     std::vector<Operation<cuda::Component>> observers;
     cuda::Frame observed_frame{};
     std::exception_ptr observer_error;
-    template <class Method>
-    void finish(Method& method, cuda::Context& ctx, bool publish_energy) {
+    void finish(NddoMethod& method, cuda::Context& ctx, bool publish_energy) {
         retrieve_metrics(ctx);
         awaiting_retrieval = false;
         if (observer_error)
@@ -169,8 +169,8 @@ struct NddoWorkspace {
             record_energy(host_metrics->energy);
         method.publish_verdict_(host_metrics->decision);
     }
-    template <class Method>
-    void retrieve(Method& method, cuda::Context& ctx, bool accepted_by_parent) {
+    void retrieve(NddoMethod& method, cuda::Context& ctx,
+                  bool accepted_by_parent) {
         if (!awaiting_retrieval)
             return;
         if (accepted_by_parent)
@@ -184,9 +184,8 @@ struct NddoWorkspace {
             method.status_.converged = false;
         result.converged = method.converged();
     }
-    template <class Method>
-    int solve(Method& method, cuda::Context& ctx, cuda::Frame& frame, int cap,
-              bool nested) {
+    int solve(NddoMethod& method, cuda::Context& ctx, cuda::Frame& frame,
+              int cap, bool nested) {
         auto stream = static_cast<cudaStream_t>(ctx.stream);
         launch(ctx, frame, cap);
         if (!nested) {
@@ -229,8 +228,7 @@ struct NddoWorkspace {
     const void *x = nullptr, *y = nullptr, *z = nullptr;
 
 #endif
-    template <class Method>
-    void attach(Method& method, cuda::Context& ctx, cuda::Frame& frame) {
+    void attach(NddoMethod& method, cuda::Context& ctx, cuda::Frame& frame) {
         const auto stream = static_cast<cudaStream_t>(ctx.stream);
         ensure(frame, stream, ctx.exec.trial_evaluation);
         method.build_borrowed_(ctx, frame);
