@@ -77,7 +77,7 @@ class Gfn1Filling {
 
     // P is a Gram matrix. W can be indefinite and needs signed scaling.
     void density(const linalg::RealMatrix& C, linalg::RealMatrix& result,
-                 bool energy_weighted) {
+                 bool energy_weighted, int half_band = -1) {
         const int n = static_cast<int>(occ.size());
         const int active = active_columns();
         for (int j = 0; j < active; ++j) {
@@ -87,6 +87,23 @@ class Gfn1Filling {
                 scaled_(i, j) = w * C(i, j);
         }
         result.resize(C.shape());
+        // During SCC only entries within the overlap band are read.
+        // Form lower panels with the original leading dimension, including
+        // all occupied columns. Entries outside the band are unspecified.
+        if (!energy_weighted && half_band >= 0 && half_band < n - 1) {
+            constexpr int block = 128;
+            for (int j = 0; j < n; j += block) {
+                const int width = std::min(block, n - j);
+                const int rows = std::min(n - j, width + half_band);
+                const auto* panel = scaled_.data() + j;
+                linalg::internal::gemm('N', 'T', rows, width, active, 1., panel,
+                                       n, panel, n, 0., &result(j, j), n);
+                for (int k = j; k < j + width; ++k)
+                    for (int i = k + 1; i < std::min(n, k + half_band + 1); ++i)
+                        result(k, i) = result(i, k);
+            }
+            return;
+        }
         if (!energy_weighted) {
             linalg::internal::syrk_lower('N', n, active, 1., scaled_.data(), n,
                                          0., result.data(), n);

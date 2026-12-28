@@ -547,3 +547,11 @@ per signed force and 1e-6 e per charge. Retain the occupation, trace
 and SCC gates above. The C API returns spin sums, so test the individual
 entropy contributions on degenerate spectra and check U = A + TS on
 the public results. A paired singlet on the triplet CH₂ deck must fail.
+
+For intermediate Mulliken populations, let b be the largest |i−j| with
+nonzero overlap Sᵢⱼ. Only those entries within the band contribute to
+Σⱼ Pᵢⱼ Sⱼᵢ. For narrow bands, multiply panels of C√f against their
+neighbouring rows, retaining all active columns k. This costs
+O(n k (b + panel width)) per iteration. Wide bands retain dense SYRK.
+The converged density is always complete because derivatives can be
+nonzero even where the overlap vanishes.

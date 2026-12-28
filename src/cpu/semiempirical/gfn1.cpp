@@ -345,6 +345,7 @@ struct ThermalScc {
     std::optional<internal::FactoredOrbitals> orbitals;
     std::optional<internal::Gfn1Filling> filling;
     internal::Gfn1Predictor predictor;
+    int overlap_band = 0;
     double target = 0, tolerance = 0;
     double shell_boost = 0, relaxation = 0;
     internal::SccResidual criterion{out.residual, tolerance};
@@ -415,7 +416,7 @@ struct ThermalScc {
                                  });
                              orbitals->backtransform(H,
                                                      filling->active_columns());
-                             filling->density(H, out.P, false);
+                             filling->density(H, out.P, false, overlap_band);
                          }});
         scc.on(Phase::charges)
             .add(SccStep{
@@ -425,10 +426,14 @@ struct ThermalScc {
                     for (int i = 0; i < sys.n_sh; ++i) {
                         const Shell& si = sys.sh[static_cast<std::size_t>(i)];
                         double pop = 0;
-                        for (int ia = 0; ia < si.nao; ++ia)
-                            for (int nu = 0; nu < sys.n_ao; ++nu)
-                                pop += out.P(nu, si.ao0 + ia)
-                                       * sys.S(nu, si.ao0 + ia);
+                        for (int ia = 0; ia < si.nao; ++ia) {
+                            const int mu = si.ao0 + ia;
+                            const int end =
+                                std::min(sys.n_ao, mu + overlap_band + 1);
+                            for (int nu = std::max(0, mu - overlap_band);
+                                 nu < end; ++nu)
+                                pop += out.P(nu, mu) * sys.S(nu, mu);
+                        }
                         out.electron_count += pop;
                         // Electron excess Δn = pop − n0 (DFTB2 / GFN2 / tblite SCC).
                         q_out[static_cast<std::size_t>(i)] = pop - si.n0;
@@ -489,6 +494,16 @@ struct ThermalScc {
         shell_boost = 1 - mix_beta; // Neutral relaxation 1 - (1 - β)².
         // S = L L^T is independent of the SCC charge shifts.
         orbitals->factor(sys.S);
+        // Measure exact support once. Wide panels cost more than dense SYRK.
+        overlap_band = 0;
+        for (int j = 0; j < sys.n_ao; ++j)
+            for (int i = sys.n_ao - 1; i > j + overlap_band; --i)
+                if (sys.S(i, j) != 0.) {
+                    overlap_band = i - j;
+                    break;
+                }
+        if (overlap_band + 128 >= sys.n_ao / 2)
+            overlap_band = sys.n_ao - 1;
         out.residual = 0;
         out.iterations = scc.run_nested(host.context(), host.frame(), max_scc);
         if (!scc.converged())
@@ -497,6 +512,9 @@ struct ThermalScc {
                 "e >= scc_tol {:.12e}); raise max_scc or lower mix_beta",
                 max_scc, out.residual, scc_tol));
 
+        // H0 and its derivatives can extend beyond nonzero overlaps.
+        if (overlap_band < sys.n_ao - 1)
+            filling->density(H, out.P, false);
         // At fixed N the occupation derivative cancels against -T dS.
         if (want_grad)
             filling->density(H, out.W, true);

@@ -123,3 +123,24 @@ TEST(Gfn1Filling, FillConservesSeparateSpinsAcrossRepeatedSpectra) {
         }
     }
 }
+
+TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary) {
+    constexpr int n = 135;
+    Gfn1Filling f(n, 1, 0., 1);
+    ATV::cpu::linalg::RealVector levels;
+    levels.resize({n});
+    std::iota(levels.begin(), levels.end(), 0.);
+    f.fill(levels);
+    ATV::cpu::linalg::RealMatrix C, full, band;
+    C.resize({n, n});
+    C.fill(0.);
+    for (int i = 0; i < n; ++i) {
+        C(i, 0) = i * 0.001;
+        C(i, 1) = 1. - C(i, 0);
+    }
+    f.density(C, full, false);
+    f.density(C, band, false, 4);
+    for (int j = 0; j < n; ++j)
+        for (int i = std::max(0, j - 4); i < std::min(n, j + 5); ++i)
+            EXPECT_NEAR(full(i, j), band(i, j), 1e-14);
+}
