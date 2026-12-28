@@ -76,9 +76,9 @@ TEST(CarParrinelloMethod, ConstructorHandsTheThermostatToTheMethod)
     ATV::cpu::electronic::CarParrinelloMethod<MethodProbe> free{MethodProbe{}, 1000};
     EXPECT_FALSE(free.method().cpmd_thermostat_.has_value());
     ATV::cpu::electronic::CarParrinelloMethod<MethodProbe> cp{MethodProbe{}, 1000, ElectronicThermostat{2e-5, 20.0}};
-    ASSERT_TRUE(cp.method().cpmd_thermostat_.has_value());
-    EXPECT_DOUBLE_EQ(cp.method().cpmd_thermostat_->ekin_target_ha(), 2e-5);
-    EXPECT_DOUBLE_EQ(cp.method().cpmd_thermostat_->tau_e_fs(), 20.0);
+    const ElectronicThermostat given = cp.method().cpmd_thermostat_.value_or(ElectronicThermostat{});
+    EXPECT_DOUBLE_EQ(given.ekin_target_ha(), 2e-5);
+    EXPECT_DOUBLE_EQ(given.tau_e_fs(), 20.0);
 }
 
 TEST(XlBomdMethod, ConstructorSetsXlPolicyOnOwnedMethod)

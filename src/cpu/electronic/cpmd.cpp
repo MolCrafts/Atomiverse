@@ -170,6 +170,8 @@ void Cpmd::update_energies()
 
 void Cpmd::nh_half_step(double dt_half_au)
 {
+    if (!thermostat_)
+        return;
     // Q = 2 K0 τ² [a.u.].
     const double tau_au = thermostat_->tau_e_fs() / kAuTimeInFs;
     const double Q = 2.0 * thermostat_->ekin_target_ha() * tau_au * tau_au;
@@ -254,8 +256,7 @@ void Cpmd::advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S, dou
     const double dt_half = 0.5 * dt_au;
 
     // Nosé–Hoover half-step (optional) before mechanical advance.
-    if (thermostat_)
-        nh_half_step(dt_half);
+    nh_half_step(dt_half);
 
     // Projected electronic force (S-tangent):
     // F = −(I − S C Cᵀ)(2·occ·H C). RKS occ=2 → factor 4; UKS occ=1 → factor 2.
@@ -285,8 +286,7 @@ void Cpmd::advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S, dou
     C_ = std::move(pos.C);
 
     // Nosé–Hoover half-step after mechanical advance.
-    if (thermostat_)
-        nh_half_step(dt_half);
+    nh_half_step(dt_half);
 
     // Velocity RATTLE after NH scaling so the constraint manifold is restored.
     if (thermostat_)
@@ -550,6 +550,8 @@ void CpmdCplx::update_energies()
 
 void CpmdCplx::nh_half_step(double dt_half_au)
 {
+    if (!thermostat_)
+        return;
     const double tau_au = thermostat_->tau_e_fs() / kAuTimeInFs;
     const double Q = 2.0 * thermostat_->ekin_target_ha() * tau_au * tau_au;
     const double K = 0.5 * mu_ * frobenius_sq_c(Cdot_);
@@ -638,8 +640,7 @@ void CpmdCplx::advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
     const double dt_au = dt_fs / kAuTimeInFs;
     const double dt_half = 0.5 * dt_au;
 
-    if (thermostat_)
-        nh_half_step(dt_half);
+    nh_half_step(dt_half);
 
     // F = −(I − S C C†)(2·occ·H C)  [band_gradient_k returns the +gradient].
     const CMat F = -linalg::band_gradient_k(H, S, C_, occ);
@@ -661,8 +662,7 @@ void CpmdCplx::advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
     Cdot_ = rattle_velocity_c(Cdot_unc, pos.C, S);
     C_ = std::move(pos.C);
 
-    if (thermostat_)
-        nh_half_step(dt_half);
+    nh_half_step(dt_half);
     if (thermostat_)
         Cdot_ = rattle_velocity_c(Cdot_, C_, S);
 

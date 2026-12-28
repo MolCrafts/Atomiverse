@@ -5,6 +5,7 @@
 #include "search_frame.h"
 #include <memory>
 #include <nanobind/stl/string_view.h>
+#include <nanobind/stl/unique_ptr.h>
 #include <utility>
 
 namespace ATV::python
@@ -47,7 +48,7 @@ struct PythonMECP
 
     [[nodiscard]] nb::object surface(cpu::Evaluate& slots) const
     {
-        return nb::cast(new PythonSurface(SurfaceSlots{method, &slots}), nb::rv_policy::take_ownership);
+        return nb::cast(std::make_unique<PythonSurface>(SurfaceSlots{method, &slots}));
     }
 
     BigInt run(const nb::object& input, BigInt budget)
