@@ -1888,10 +1888,12 @@ int GpwDft::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame,
     solve_(assembly, workspace, nullptr, nullptr, nullptr, ctx, frame, budget,
            nullptr, resident && ctx.exec.forces_requested ? &frame : nullptr,
            resident && ctx.exec.stress_requested ? &sigma : nullptr);
-    if ((ctx.exec.forces_requested || ctx.exec.stress_requested)
-        && !result_.converged)
+    if (!result_.converged)
         throw std::runtime_error(
-            "cuda::gpw::GpwDft: nested derivatives require a converged SCF");
+            "cuda::gpw::GpwDft: SCF did not converge in "
+            + std::to_string(result_.iters)
+            + " iterations — a nested evaluation requires a converged SCF. "
+              "Raise max_iter or adjust the mixing settings");
     if (ctx.exec.stress_requested && !resident)
         sigma = stress_from_state_(assembly.geometry, result_, workspace);
     if (ctx.exec.forces_requested && !resident)
