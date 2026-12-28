@@ -41,7 +41,7 @@ void FixSetForce::launch(const LaunchContext& ctx) {
     [[maybe_unused]] const int team = device::team_for(n, 4096);
     auto apply = [&]<int Mask>(auto selected) {
         double x = 0, y = 0, z = 0;
-#pragma omp parallel for simd schedule(static)                                 \
+#pragma omp parallel for schedule(static)                                      \
     num_threads(team) if (parallel : team > 1) reduction(+ : x, y, z)
         for (int i = 0; i < n; ++i) {
             if (!selected(i))
