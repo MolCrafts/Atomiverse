@@ -23,7 +23,8 @@ struct PythonMECP {
     Snapshot* active = nullptr;
     nb::object input_meta;
     bool tagged = false, boxed = false;
-    std::vector<double> buffer;
+    static constexpr std::array columns{kAtom_x,  kAtom_y,  kAtom_z,
+                                        kAtom_fx, kAtom_fy, kAtom_fz};
     static constexpr std::array<std::string_view, 1> extra{"fixed_axes"};
     bool ready = false;
 
@@ -46,13 +47,21 @@ struct PythonMECP {
             // evaluate() already poisoned all four outputs in the native
             // surface. Carry those sentinels over on every trial.
             copy.attr("meta")["energy"] = point.meta.get(kEnergy);
-            for (auto key :
-                 {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
-                std::copy_n(point.span(key).data(), point.nlocal(),
-                            buffer.begin());
-                molrs::frame_set_column_f64(
-                    ref, key.block, key.key,
-                    ::rust::Slice<const double>(buffer.data(), buffer.size()));
+            // Callbacks can replace force columns. Borrow current storage
+            // only until the next Python call into the surface.
+            {
+                nb::object atoms = copy["atoms"];
+                for (auto key : columns) {
+                    nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::device::cpu>
+                        view;
+                    if (!nb::try_cast(atoms[key.key], view, false)
+                        || view.size() != static_cast<size_t>(point.nlocal()))
+                        throw std::invalid_argument(
+                            "MECP: invalid surface column");
+                    const auto* values = point.span(key).data();
+                    for (size_t i = 0; i < view.size(); ++i)
+                        view(i) = values[i];
+                }
             }
             slot(copy);
             nb::object atoms = copy["atoms"], meta = copy.attr("meta");
@@ -87,7 +96,7 @@ struct PythonMECP {
                 nb::ndarray<nb::numpy, const T, nb::ndim<1>, nb::device::cpu>
                     view;
                 if (!nb::try_cast(atoms[name], view, false)
-                    || view.size() != buffer.size())
+                    || view.size() != static_cast<size_t>(point.nlocal()))
                     throw std::invalid_argument("MECP: invalid surface column");
                 return view;
             };
@@ -112,8 +121,7 @@ struct PythonMECP {
                 kAtom_atomic_number, "atomic_number",
                 point.has(kAtom_atomic_number.block, kAtom_atomic_number.key));
             // Native evaluate checks coordinates against the accepted input.
-            for (auto key :
-                 {kAtom_x, kAtom_y, kAtom_z, kAtom_fx, kAtom_fy, kAtom_fz}) {
+            for (auto key : columns) {
                 auto values = column.template operator()<double>(key.key);
                 auto* out = point.span(key).data();
                 for (size_t i = 0; i < values.size(); ++i)
@@ -146,7 +154,13 @@ struct PythonMECP {
             }
         }
         Snapshot surfaces[]{Snapshot(frame), Snapshot(frame)};
-        buffer.resize(point.nlocal());
+        const std::vector<double> initial(point.nlocal());
+        for (auto& surface : surfaces)
+            for (auto key : columns)
+                molrs::frame_set_column_f64(
+                    *surface.ref, key.block, key.key,
+                    ::rust::Slice<const double>(initial.data(),
+                                                initial.size()));
         tagged = has_molpy_column(*ref, "atoms", "tag");
         boxed = molrs::frame_has_box(*ref);
         input_meta = frame.attr("meta");

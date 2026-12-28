@@ -183,14 +183,20 @@ def test_run_publishes_last_accepted_point_before_trial_exception(frame, search)
 
 def test_run_reuses_separate_surface_frames(frame, search):
     a, b = [], []
+    storage = []
 
     def linear(point):
         a.append(point)
+        atoms = point["atoms"]
+        storage.append(
+            tuple(atoms[k].ctypes.data for k in ("x", "y", "z", "fx", "fy", "fz"))
+        )
         assert np.isnan(point.meta["energy"])
         assert np.isnan(point["atoms"]["fx"][0])
-        flat(point)
-        point.meta["energy"] = float(point["atoms"]["x"][0] - 1)
-        point["atoms"]["fx"] = np.array([-1.0])
+        point.meta["energy"] = float(atoms["x"][0] - 1)
+        atoms["fx"][:] = -1.0
+        atoms["fy"][:] = 0.0
+        atoms["fz"][:] = 0.0
 
     def other(point):
         b.append(point)
@@ -200,6 +206,7 @@ def test_run_reuses_separate_surface_frames(frame, search):
     search.set_surface_b(other)
     assert search.run(frame, 2) == 2
     assert len(a) == len(b) == 3
+    assert len(set(storage)) == 1
     assert a[0] is not b[0]
     for trials in (a, b):
         assert trials[0] is not frame
