@@ -10,7 +10,8 @@ struct Gfn1System {
     int n_at = 0;
     int n_ao = 0;
     int n_sh = 0;
-    int n_occ = 0;
+    int n_occ = 0; // Doubly occupied spatial orbitals at zero temperature
+    int unpaired = 0;
     std::vector<const basis_data::Gfn1Element*> el;
     std::vector<std::array<double, 3>> xyz; // Bohr
     std::vector<double> cn;
@@ -21,7 +22,8 @@ struct Gfn1System {
     std::vector<double> gamma; // n_sh * n_sh
 };
 
-void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge);
+void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge,
+                   int multiplicity);
 void update_geometry(Gfn1System& sys, const StorageReal* x,
                      const StorageReal* y, const StorageReal* z,
                      const int* type, double length);

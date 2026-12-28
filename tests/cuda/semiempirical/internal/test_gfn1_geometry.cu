@@ -59,6 +59,23 @@ TEST_F(Gfn1Geometry, UpdateContractsCartesianShellsAndRefreshesOnsite) {
     EXPECT_NEAR(host.s[4], overlap * std::exp(-1.5), 1e-14);
 }
 
+TEST_F(Gfn1Geometry, UpdateScreensGaussianAndShortRangeTermsOnly) {
+    for (double r : {8., 25., 25.01}) {
+        host.xyz[0].x[0] = r;
+        ASSERT_EQ(cudaMemcpy(d->xyz, host.xyz, sizeof(host.xyz),
+                             cudaMemcpyHostToDevice),
+                  cudaSuccess);
+        g.update(2, 6, nullptr);
+        ASSERT_EQ(cudaMemcpy(&host, d, sizeof(Data), cudaMemcpyDeviceToHost),
+                  cudaSuccess);
+        // Equal unit exponents give a Gaussian exponent of r²/2 > 25.
+        EXPECT_EQ(host.s[4], 0.);
+        EXPECT_EQ(host.ds[4].x[0], 0.);
+        EXPECT_EQ(host.onsite[0] < -1., r <= 25.);
+        EXPECT_NEAR(host.gamma[2], 1 / std::sqrt(r * r + 1), 1e-14);
+    }
+}
+
 TEST_F(Gfn1Geometry, GradientIncludesSignedFractionalPulayWeight) {
     g.update(2, 6, nullptr);
     g.gradient(2, 6, d->p, d->w, d->v, d->q, d->scratch, d->grad, nullptr);

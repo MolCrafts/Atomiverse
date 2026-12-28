@@ -4,6 +4,7 @@
 #include "../../cpu/semiempirical/gfn1_mixing.h"
 #include "../../cpu/semiempirical/gfn1_single_point.h"
 #include "../../cpu/semiempirical/gfn1_symmetry.h"
+#include "atomiverse/core/dispersion/internal/d3_switch.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -19,6 +20,7 @@
 #include "atomiverse/cuda/semiempirical/internal/gfn1_scc.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include "atomiverse/electronic/internal/gfn1_fermi.h"
+#include "atomiverse/electronic/internal/gfn1_range.h"
 #include <algorithm>
 #include <cub/device/device_scan.cuh>
 #include <limits>
@@ -27,6 +29,10 @@
 
 namespace ATV::cuda::semiempirical {
 namespace {
+using ATV::electronic::internal::kPairRangeBohr;
+using ATV::electronic::internal::kShortRangeBohr;
+using ATV::electronic::internal::kSwitchWidthBohr;
+
 using namespace ATV::cpu::semiempirical::basis_data;
 namespace basis = ATV::cpu::semiempirical::internal::basis;
 using G = internal::Gfn1Geometry;
@@ -133,7 +139,6 @@ __device__ double separation(System s, int i, int j, Vec& d) {
 __device__ double count(double r2, double rc) {
     return 1. / (1. + exp(-16. * (rc / sqrt(r2) - 1.)));
 }
-// Molecular BJ uses a different CN cutoff from the electronic Hamiltonian.
 __global__ void reference_weights(System s) {
     int i = blockIdx.x;
     const auto& e = s.table[s.z[i]];
@@ -145,7 +150,7 @@ __global__ void reference_weights(System s) {
         double r2 = separation(s, i, j, d);
         if (r2 < 1e-12)
             atomicCAS(&s.state->error, 0, -1);
-        if (r2 <= 1600)
+        if (r2 <= kShortRangeBohr * kShortRangeBohr)
             cn += count(r2, e.radius + s.table[s.z[j]].radius);
     }
     using Sum = cub::BlockReduce<double, kDefaultBlock>;
@@ -186,13 +191,13 @@ __global__ void dispersion(System s) {
         const auto& b = s.table[s.z[j]];
         double slope;
         if constexpr (Chain) {
-            if (r2 > 1600)
+            if (r2 > kShortRangeBohr * kShortRangeBohr)
                 continue;
             double rc = e.radius + b.radius, c = count(r2, rc);
             slope = -(w.dedcn + s.weights[j].dedcn) * c * (1 - c) * 16 * rc
                     / (r2 * sqrt(r2));
         } else {
-            if (r2 > 94.2 * 94.2)
+            if (r2 > kPairRangeBohr * kPairRangeBohr)
                 continue;
             double c6 = 0, dc = 0;
             for (int a = 0; a < e.references; ++a)
@@ -206,11 +211,13 @@ __global__ void dispersion(System s) {
             double u = r0 * r0, u6 = u * u * u, r4 = r2 * r2;
             double t6 = 1 / (r4 * r2 + u6), t8 = 1 / (r4 * r4 + u6 * u);
             double energy = kGfn1D3s6 * t6 + kGfn1D3s8 * rr * t8;
+            double derivative = -6 * kGfn1D3s6 * r4 * t6 * t6
+                                - 8 * kGfn1D3s8 * rr * r4 * r2 * t8 * t8;
+            ATV::dispersion::internal::switch_d3_pair(
+                r2, kPairRangeBohr, kSwitchWidthBohr, energy, derivative);
             term[3] -= 0.5 * c6 * energy;
             term[4] -= dc * energy;
-            slope = c6
-                    * (6 * kGfn1D3s6 * r4 * t6 * t6
-                       + 8 * kGfn1D3s8 * rr * r4 * r2 * t8 * t8);
+            slope = -c6 * derivative;
         }
         for (int k = 0; k < 3; ++k)
             term[k] += slope * d.x[k];

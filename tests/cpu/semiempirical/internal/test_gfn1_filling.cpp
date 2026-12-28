@@ -11,6 +11,9 @@ TEST(Gfn1Filling, ConstructorRejectsInvalidTemperatureAndCapacity) {
                  std::invalid_argument);
     EXPECT_THROW(Gfn1Filling(2, 3, 300), std::invalid_argument);
     EXPECT_THROW(Gfn1Filling(2, -1, 300), std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 1, 0, -1), std::invalid_argument);
+    EXPECT_THROW(Gfn1Filling(2, 1, 0, std::numeric_limits<int>::max()),
+                 std::invalid_argument);
 }
 
 TEST(Gfn1Filling, FillRejectsInvalidSpectrumEvenForIntegerPairs) {
@@ -93,4 +96,57 @@ TEST(Gfn1Filling, DensityOverwritesBothTrianglesWithNoOccupiedColumns) {
     empty.density(C, P, false);
     for (double value : P)
         EXPECT_EQ(value, 0.);
+}
+
+TEST(Gfn1Filling, DensityWeightsSinglesInBothContractions) {
+    Gfn1Filling f(3, 1, 0.1, 1);
+    f.fill({-1., 0.5, 1.});
+    EXPECT_EQ(f.active_columns(), 2);
+    EXPECT_EQ(f.entropy, 0.);
+    ATV::cpu::linalg::RealMatrix C = {{0.6, 0.8, 0.},
+                                      {0.8, -0.6, 0.},
+                                      {0., 0., 1.}},
+                                 P, W;
+    f.density(C, P, false);
+    f.density(C, W, true);
+    EXPECT_NEAR(P(0, 0), 1.36, 1e-14);
+    EXPECT_NEAR(P(0, 1), 0.48, 1e-14);
+    EXPECT_NEAR(W(0, 0), -0.40, 1e-14);
+    EXPECT_NEAR(W(0, 1), -1.20, 1e-14);
+    EXPECT_EQ(W(2, 2), 0.);
+}
+
+TEST(Gfn1Filling, FillConservesSeparateSpinsAcrossRepeatedSpectra) {
+    for (int beta : {0, 1}) {
+        Gfn1Filling f(2, beta, 300, 1);
+        f.fill({-1., 1.});
+        EXPECT_EQ(f.entropy, 0.);
+        for (int i = 0; i < 2; ++i) {
+            f.fill({0., 0.});
+            EXPECT_EQ(f.occ[0], beta + 0.5);
+            EXPECT_EQ(f.occ[1], beta + 0.5);
+            EXPECT_NEAR(f.entropy, 2 * std::log(2.), 1e-14);
+        }
+    }
+}
+
+TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary) {
+    constexpr int n = 135;
+    Gfn1Filling f(n, 1, 0., 1);
+    ATV::cpu::linalg::RealVector levels;
+    levels.resize({n});
+    std::iota(levels.begin(), levels.end(), 0.);
+    f.fill(levels);
+    ATV::cpu::linalg::RealMatrix C, full, band;
+    C.resize({n, n});
+    C.fill(0.);
+    for (int i = 0; i < n; ++i) {
+        C(i, 0) = i * 0.001;
+        C(i, 1) = 1. - C(i, 0);
+    }
+    f.density(C, full, false);
+    f.density(C, band, false, 4);
+    for (int j = 0; j < n; ++j)
+        for (int i = std::max(0, j - 4); i < std::min(n, j + 5); ++i)
+            EXPECT_NEAR(full(i, j), band(i, j), 1e-14);
 }

@@ -123,8 +123,7 @@ ForceArray dftb_forces(Method& dftb, nb::object frame_obj) {
 
 template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device) {
-    nb::class_<Method, Base...>(m, name,
-                                "Closed-shell molecular GFN1-xTB for H/C/N/O.")
+    nb::class_<Method, Base...>(m, name, "Molecular GFN1-xTB for H/C/N/O.")
         .def_prop_ro("device", [device](const Method&) { return device; })
         .def_rw("with_forces", &Method::with_forces,
                 "Add analytic forces when mounted on a driver.")
@@ -132,7 +131,8 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device) {
              nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.)
         .def_ro("charge", &Method::charge)
-        .def_ro("multiplicity", &Method::multiplicity)
+        .def_ro("multiplicity", &Method::multiplicity,
+                "One plus the unpaired electron count. CUDA requires one.")
         .def_ro("electronic_temperature", &Method::electronic_temperature,
                 "Electronic temperature in kelvin.")
         .def_rw("scc_tol", &Method::scc_tol,
