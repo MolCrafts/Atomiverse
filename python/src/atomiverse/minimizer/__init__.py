@@ -215,12 +215,17 @@ class Minimize:
         device: str = "cpu",
         units: str | None = None,
     ) -> None:
-        self.device = device
+        self._device = device
         self._cpp = backend_type(device, "Minimize", "_CudaMinimize")()
         self._cpp.set_units(_resolve_units(units))
         self._built = False
         if convergence is not None:
             self.add_criterion(convergence)
+
+    @property
+    def device(self) -> str:
+        """Backend of this driver, ``"cpu"`` or ``"cuda"``."""
+        return self._device
 
     def set_units(self, style: str) -> Minimize:
         """Set the unit style of this run (before the first ``run``)."""

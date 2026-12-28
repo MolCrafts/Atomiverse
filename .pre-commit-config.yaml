@@ -70,6 +70,12 @@ repos:
         entry: '\.def_(prop_)?rw(_static)?\('
         language: pygrep
         files: ^python/src/bindings/
+      - id: read-only-python
+        name: no writable attribute in the Python package (use a property and a set_* method)
+        entry: '^\s+self\.[a-z]\w*(: [^=]+)? = '
+        language: pygrep
+        files: ^python/src/atomiverse/.*\.py$
+        exclude: ^python/src/atomiverse/_binding\.py$
       - id: roadmap
         name: roadmap
         entry: molci roadmap verify

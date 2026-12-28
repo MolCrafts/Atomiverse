@@ -20,7 +20,7 @@ def test_constructor_rejects_nonfinite_plane():
 
 def test_set_observer_rejects_nonlocal_device():
     driver = MD(units="lj")
-    driver.device = "cuda"  # Exercise dispatch without constructing a GPU driver.
+    driver._device = "cuda"  # Exercise dispatch without constructing a GPU driver.
     with pytest.raises(ValueError, match="local CPU"):
         driver.set_observer(FixWallReflect(0, 1, 1))
 

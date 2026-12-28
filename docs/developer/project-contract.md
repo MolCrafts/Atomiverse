@@ -167,7 +167,7 @@ No parallel `*System`, no public `AtomList`, no `SinglePoint` class.
   invalidates what was built from the old ones. Exclusive choices are one value,
   not several `bool`s. Value types without state keep public fields.
 - `misc-non-private-member-variables-in-classes` of clang-tidy and the hook
-  `read-only-bindings` check this.
+  `read-only-bindings` and `read-only-python` check this.
 - Forbidden as public API: `*Config` / nested `::Config` / any bag stuffed into
   a constructor; `obj.param = …` after default construction as the parameter
   story; `make_*` / `build_*` / `create_*` / `*_config()` returning objects.

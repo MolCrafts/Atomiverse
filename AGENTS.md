@@ -85,7 +85,7 @@ registered as tests.
    - Plain value types without state (`MonkhorstPack`, `D3`) keep public fields.
    - Python follows the same shape: properties are read-only, `set_*` changes them.
      clang-tidy refuses a public member in a class with state, a commit hook a
-     writable attribute in the bindings.
+     writable attribute in the bindings and in the Python package.
 
    **No public Config bags, no factories.** Forbidden: `*Config` / nested `::Config`, `obj.param = …` after default
    construction as the parameter story, `make_*` / `build_*` / `create_*` /

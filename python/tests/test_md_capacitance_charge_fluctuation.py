@@ -29,7 +29,7 @@ def test_set_observer_rejects_duplicate_and_wrong_device():
     sim = MD(units="metal").set_observer(obs)
     with pytest.raises(ValueError, match="already registered"):
         sim.set_observer(obs)
-    sim.device = "cuda"
+    sim._device = "cuda"
     with pytest.raises(ValueError, match="device"):
         sim.set_observer(obs)
 

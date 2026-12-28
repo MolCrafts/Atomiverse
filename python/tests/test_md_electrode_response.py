@@ -124,7 +124,7 @@ def test_run_requires_charge():
 
 def test_registration_rejects_other_device():
     sim = MD(units="metal")
-    sim.device = "cuda"  # exercise the Python device guard without a GPU
+    sim._device = "cuda"  # exercise the Python device guard without a GPU
     bo = ConstPotBO(1)
     for component in (bo, ChargeChargeAutocorr(bo), ElastanceObserver(bo)):
         with pytest.raises(ValueError, match="device"):

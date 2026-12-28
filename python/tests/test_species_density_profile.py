@@ -96,7 +96,7 @@ def test_set_observer_rejects_only_the_same_profile_instance(sim):
 
 
 def test_set_observer_rejects_cuda(sim):
-    sim.device = "cuda"
+    sim._device = "cuda"
     with pytest.raises(ValueError, match="local CPU"):
         sim.set_observer(SpeciesDensityProfile([7], 4, 2, 10))
 
