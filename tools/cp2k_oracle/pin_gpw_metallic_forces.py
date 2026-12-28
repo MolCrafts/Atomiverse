@@ -12,7 +12,7 @@ from benchmarks.periodic.adapters import cp2k_observables
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--atoms", type=int, choices=(4, 32), required=True)
+    parser.add_argument("--atoms", type=int, choices=(4, 8, 32), required=True)
     args = parser.parse_args()
     text = args.output.read_text()
     system = SimpleNamespace(spin=0, atomic_numbers=[13] * args.atoms)

@@ -14,7 +14,7 @@
     &END MGRID
     &QS
       METHOD GPW
-      EPS_DEFAULT 1.0E-9
+      EPS_DEFAULT 1.0E-14
     &END QS
     &KPOINTS
       SCHEME GENERAL
@@ -43,7 +43,11 @@
       &END MIXING
     &END SCF
     &XC
-      &XC_FUNCTIONAL PBE
+      &XC_FUNCTIONAL
+        &GGA_X_PBE
+        &END GGA_X_PBE
+        &GGA_C_PBE
+        &END GGA_C_PBE
       &END XC_FUNCTIONAL
     &END XC
     &PRINT

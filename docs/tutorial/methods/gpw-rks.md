@@ -940,7 +940,7 @@ method = GpwDft(
     [Kind(13, "DZVP-MOLOPT-SR-GTH", "GTH-PBE-q3")], 300, "PBE",
     k_points=[(.25, 0, 0), (-.25, 0, 0), (0, .25, .25), (0, -.25, -.25)],
     k_point_weights=[1, 1, 2, 2], degauss_ry=2 * 3.166811563e-6 * 3000,
-    extra_bands=46, eps_default=1e-9, residual_tol=1e-8, tol=1e-10,
+    extra_bands=46, eps_default=1e-13, residual_tol=1e-8, tol=1e-10,
     mix=0.3, local_pp_on_grid=False,
 )
 method.build(frame)
