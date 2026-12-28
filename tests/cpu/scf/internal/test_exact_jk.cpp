@@ -835,6 +835,7 @@ TEST(ExactJK, BlockedDirectLiteralAndScreeningControls) {
     check(BasisSet::STO3G, true);
     // Tight and diffuse primitives in one shell span both sides of the product bound.
     check(BasisSet::Pople631G, true, 3.);
+    check(BasisSet::Pople631G, false, 3.);
     check(BasisSet::Def2SVP, true, 30.);
 }
 

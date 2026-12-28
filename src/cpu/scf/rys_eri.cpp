@@ -1629,7 +1629,7 @@ static void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B,
 
     // The layout table maps canonical recurrence offsets to the original
     // output order for s/p/d, so these blocks can accumulate directly.
-    if constexpr (!Attenuated) {
+    {
         if (Ae.l < kCachedAngularKinds && Ce.l < kCachedAngularKinds) {
             const int key = angular_key(A.l, B.l, C.l, D.l);
             return rys_eri_block_canonical<Attenuated, Roots>(
@@ -1672,20 +1672,24 @@ static void rys_eri_dispatch(const ShellBlock& A, const ShellBlock& B,
     }
 }
 
+template <bool Attenuated = false>
 static void coulomb_block(const ShellBlock& A, const ShellBlock& B,
                           const ShellBlock& C, const ShellBlock& D, double* out,
-                          Products products) {
+                          Products products, double omega = 0.) {
     // A fixed root count lets the compiler unroll the short recurrence
     // and contraction loops without changing quadrature or summation order.
     switch ((A.l + B.l + C.l + D.l) / 2 + 1) {
     case 1:
-        return rys_eri_dispatch<false, 1>(A, B, C, D, 0.0, out, products);
+        return rys_eri_dispatch<Attenuated, 1>(A, B, C, D, omega, out,
+                                               products);
     case 2:
-        return rys_eri_dispatch<false, 2>(A, B, C, D, 0.0, out, products);
+        return rys_eri_dispatch<Attenuated, 2>(A, B, C, D, omega, out,
+                                               products);
     case 3:
-        return rys_eri_dispatch<false, 3>(A, B, C, D, 0.0, out, products);
+        return rys_eri_dispatch<Attenuated, 3>(A, B, C, D, omega, out,
+                                               products);
     default:
-        return rys_eri_dispatch<false>(A, B, C, D, 0.0, out, products);
+        return rys_eri_dispatch<Attenuated>(A, B, C, D, omega, out, products);
     }
 }
 
@@ -1747,7 +1751,10 @@ RysPair::RysPair(const native::ShellBlock& first,
     });
 }
 
-void RysPair::accumulate(const RysPair& ket, double* out) const {
+void RysPair::accumulate(const RysPair& ket, double* out, double omega) const {
+    if (omega > 0.)
+        return native::coulomb_block<true>(a, b, ket.a, ket.b, out,
+                                           {&products, &ket.products}, omega);
     if (!(a.l | b.l | ket.a.l | ket.b.l))
         return native::eri_block(a, b, ket.a, ket.b, out);
     native::coulomb_block(a, b, ket.a, ket.b, out, {&products, &ket.products});

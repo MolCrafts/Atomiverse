@@ -44,7 +44,7 @@ constexpr std::array<std::array<int, 2>, 8> k_orientations{
 // the AO loops. Equal shells already contain both AO orientations; equal
 // shell pairs already contain their pair exchange. No density symmetry is
 // assumed, and every K transpose has its own density orientation.
-template <int MJ, int MK, bool AB, bool CD, bool Mirror>
+template <int MJ, int MK, bool AB, bool CD, bool Mirror, bool Symmetric>
 void digest(const double* eri, const std::array<int, 4>& dim,
             const TileView (&j)[4][4], const TileView (&k)[4][4],
             const DensityView (&pj)[4][4], const DensityView (&pk)[4][4],
@@ -76,12 +76,16 @@ void digest(const double* eri, const std::array<int, 4>& dim,
                 if constexpr (reduce_k) {
                     fixed_k[0] = k[0][2].at(a, c, MK);
                     fixed_k[1] = k[1][2].at(b, c, MK);
-                    fixed_k[2] = k[2][0].at(c, a, MK);
-                    fixed_k[3] = k[2][1].at(c, b, MK);
+                    if constexpr (!Symmetric) {
+                        fixed_k[2] = k[2][0].at(c, a, MK);
+                        fixed_k[3] = k[2][1].at(c, b, MK);
+                    }
                     fixed_p[0] = pk[1][2].at(b, c, MK);
                     fixed_p[1] = pk[0][2].at(a, c, MK);
-                    fixed_p[2] = pk[2][1].at(c, b, MK);
-                    fixed_p[3] = pk[2][0].at(c, a, MK);
+                    if constexpr (!Symmetric) {
+                        fixed_p[2] = pk[2][1].at(c, b, MK);
+                        fixed_p[3] = pk[2][0].at(c, a, MK);
+                    }
                 }
                 for (int d = 0; d < dim[3]; ++d) {
                     const double v = eri[index++];
@@ -120,12 +124,14 @@ void digest(const double* eri, const std::array<int, 4>& dim,
                     if constexpr (reduce_k) {
                         const double* dynamic_p[] = {
                             pk[1][3].at(b, d, MK), pk[0][3].at(a, d, MK),
-                            pk[3][1].at(d, b, MK), pk[3][0].at(d, a, MK)};
+                            Symmetric ? nullptr : pk[3][1].at(d, b, MK),
+                            Symmetric ? nullptr : pk[3][0].at(d, a, MK)};
                         double* dynamic_k[] = {
                             k[0][3].at(a, d, MK), k[1][3].at(b, d, MK),
-                            k[3][0].at(d, a, MK), k[3][1].at(d, b, MK)};
+                            Symmetric ? nullptr : k[3][0].at(d, a, MK),
+                            Symmetric ? nullptr : k[3][1].at(d, b, MK)};
                         for (int t = 0; t < MK; ++t)
-                            for (int x = 0; x < 4; ++x) {
+                            for (int x = 0; x < (Symmetric ? 2 : 4); ++x) {
                                 sum_k[x][t] += v * dynamic_p[x][t];
                                 dynamic_k[x][t] += v * fixed_p[x][t];
                             }
@@ -135,7 +141,8 @@ void digest(const double* eri, const std::array<int, 4>& dim,
                             auto* output = k[x][r].at(i, h, mk);
                             const auto* input = pk[y][s].at(q, l, mk);
                             for (int t = 0; t < mk; ++t)
-                                output[t] += v * input[t];
+                                output[t] += (Symmetric && !Mirror ? .5 : 1.)
+                                             * v * input[t];
                         };
                         add(0, 1, 2, 3, a, b, c, d);
                         if constexpr (AB)
@@ -144,7 +151,7 @@ void digest(const double* eri, const std::array<int, 4>& dim,
                             add(0, 1, 3, 2, a, b, d, c);
                         if constexpr (AB && CD)
                             add(1, 0, 3, 2, b, a, d, c);
-                        if constexpr (Mirror) {
+                        if constexpr (Mirror && !Symmetric) {
                             add(2, 3, 0, 1, c, d, a, b);
                             if constexpr (CD)
                                 add(3, 2, 0, 1, d, c, a, b);
@@ -156,7 +163,7 @@ void digest(const double* eri, const std::array<int, 4>& dim,
                     }
                 }
                 if constexpr (reduce_k)
-                    for (int x = 0; x < 4; ++x)
+                    for (int x = 0; x < (Symmetric ? 2 : 4); ++x)
                         for (int t = 0; t < MK; ++t)
                             fixed_k[x][t] += sum_k[x][t];
             }
@@ -174,7 +181,7 @@ void digest(const double* eri, const std::array<int, 4>& dim,
                     *j[3][2].at(d, c, 1) += coulomb[c * dim[3] + d];
             }
 }
-template <int MJ, int MK>
+template <int MJ, int MK, bool Symmetric = false>
 void digest_shell(const double* eri, const std::array<int, 4>& dim,
                   const std::array<int, 4>& sh, const TileView (&j)[4][4],
                   const TileView (&k)[4][4], const DensityView (&pj)[4][4],
@@ -184,8 +191,8 @@ void digest_shell(const double* eri, const std::array<int, 4>& dim,
                          | ((sh[0] != sh[2] || sh[1] != sh[3]) << 2);
 #define DIGEST(S)                                                              \
     case S:                                                                    \
-        return digest<MJ, MK, (S & 1) != 0, (S & 2) != 0, (S & 4) != 0>(       \
-            eri, dim, j, k, pj, pk, mj, mk, coulomb)
+        return digest<MJ, MK, (S & 1) != 0, (S & 2) != 0, (S & 4) != 0,        \
+                      Symmetric>(eri, dim, j, k, pj, pk, mj, mk, coulomb)
     switch (symmetry) {
         DIGEST(0);
         DIGEST(1);
@@ -365,6 +372,16 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
     for (const auto& q : requests)
         if (q.K)
             scales.push_back(q.k_scale);
+    // A symmetric density makes the four reverse K contractions the
+    // transpose of the forward ones. Equal shell pairs already include
+    // both directions, so digest those at half weight before unfolding.
+    bool symmetric = mk == 1;
+    for (int i = 0; symmetric && i < n_; ++i)
+        for (int j = 0; j < i; ++j)
+            if (pk[0][i * n_ + j] != pk[0][j * n_ + i]) {
+                symmetric = false;
+                break;
+            }
     auto start = LogClock::now();
     // Both orientations are bounded, even for signed/nonsymmetric densities.
     const auto bounds = [&](const auto& densities, auto& shell, auto& block,
@@ -512,7 +529,12 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                 }
             };
             bases(j_base, w.j, direct_j_, j_orientations);
-            bases(k_base, w.k, direct_k_, k_orientations);
+            constexpr std::array forward{k_orientations[0], k_orientations[1],
+                                         k_orientations[2], k_orientations[3]};
+            if (symmetric)
+                bases(k_base, w.k, direct_k_, forward);
+            else
+                bases(k_base, w.k, direct_k_, k_orientations);
             if (stats)
                 stats->tile_worker_s += elapsed_ms(tile_start) * .001;
             const double block_density =
@@ -562,16 +584,9 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                     if (!reuse) {
                         std::fill_n(integral, dim[0] * dim[1] * dim[2] * dim[3],
                                     0.);
-                        const auto &A = pairs_.blocks[sh[0]],
-                                   &B = pairs_.blocks[sh[1]],
-                                   &C = pairs_.blocks[sh[2]],
-                                   &D = pairs_.blocks[sh[3]];
-                        if (omega_ > 0.)
-                            native::rys_eri_erf_block(A, B, C, D, omega_,
-                                                      integral);
-                        else
-                            products[bra_bucket.pairs[left]].accumulate(
-                                products[ket_bucket.pairs[right]], integral);
+                        products[bra_bucket.pairs[left]].accumulate(
+                            products[ket_bucket.pairs[right]], integral,
+                            omega_);
                     } else if (stats) {
                         ++stats->reused;
                     }
@@ -602,20 +617,32 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
                         }
                     };
                     locate(j, j_base, p_j, tiled_pj_, mj, j_orientations);
-                    locate(k_out, k_base, p_k, tiled_pk_, mk, k_orientations);
-#define DIGEST(MJ, MK)                                                         \
-    digest_shell<MJ, MK>(integral, dim, sh, j, k_out, p_j, p_k, mj, mk,        \
-                         w.coulomb.data())
+                    if (symmetric)
+                        locate(k_out, k_base, p_k, tiled_pk_, mk, forward);
+                    else
+                        locate(k_out, k_base, p_k, tiled_pk_, mk,
+                               k_orientations);
+#define DIGEST(MJ, MK, ...)                                                    \
+    digest_shell<MJ, MK __VA_OPT__(, ) __VA_ARGS__>(                           \
+        integral, dim, sh, j, k_out, p_j, p_k, mj, mk, w.coulomb.data())
                     if (mj == 1 && mk == 2) {
                         DIGEST(1, 2);
                     } else if (mj == 0 && mk == 2) {
                         DIGEST(0, 2);
                     } else if (mj == 1 && mk == 1) {
-                        DIGEST(1, 1);
+                        if (symmetric) {
+                            DIGEST(1, 1, true);
+                        } else {
+                            DIGEST(1, 1);
+                        }
                     } else if (mj == 1 && mk == 0) {
                         DIGEST(1, 0);
                     } else if (mj == 0 && mk == 1) {
-                        DIGEST(0, 1);
+                        if (symmetric) {
+                            DIGEST(0, 1, true);
+                        } else {
+                            DIGEST(0, 1);
+                        }
                     } else {
                         DIGEST(-1, -1);
                     }
@@ -670,6 +697,14 @@ void ExactJK::compute_direct(std::span<const JKRequest> requests,
         if (profile)
             profile->output_s += elapsed_ms(output_start) * .001;
     };
+    if (symmetric)
+        for (int i = 0; i < n_; ++i)
+            for (int j = 0; j <= i; ++j) {
+                auto& a = direct_k_[i * n_ + j];
+                auto& b = direct_k_[j * n_ + i];
+                const double sum = a + b;
+                a = b = sum;
+            }
     int j = 0, k = 0;
     for (const auto& q : requests) {
         if (q.J)

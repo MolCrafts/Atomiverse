@@ -81,10 +81,10 @@ void visit_quartets(const ShellBlockPairList& pairs, int left,
         if (!reuse) {
             const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
             std::fill_n(block, size, 0.0);
-            if (omega > 0)
+            if (!products.empty())
+                products[left].accumulate(products[right], block, omega);
+            else if (omega > 0)
                 native::rys_eri_erf_block(A, B, C, D, omega, block);
-            else if (!products.empty())
-                products[left].accumulate(products[right], block);
             else
                 native::eri_block(A, B, C, D, block);
         }
