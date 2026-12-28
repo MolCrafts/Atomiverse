@@ -148,114 +148,123 @@ void PairSDK::launch(const LaunchContext& ctx) {
     else {
         // Fuse the ordinary MD half-list walk. Avoid compacting displacements
         // and rereading the survivor indices when no virial is requested.
-        struct ForceWalk : Kernel {
-            const StorageReal *x, *y, *z;
-            std::atomic<bool>* singular;
-            void walk(const md::PairRows& rows, int begin, int end,
-                      md::ForceRows forces, md::PairAcc& acc, bool,
-                      bool) const {
-                double* __restrict fx = forces.fx;
-                double* __restrict fy = forces.fy;
-                double* __restrict fz = forces.fz;
-                double energy = 0;
-                for (int ii = begin; ii < end; ++ii) {
-                    const int i = rows.ilist[ii];
-                    const auto* ri = row(i);
-                    const double xi = x[i], yi = y[i], zi = z[i];
-                    const int off = rows.firstneigh[i];
-                    const int last = off + rows.numneigh[i];
-                    int k = off;
-                    // Uniform coefficients broadcast across the half row.
-                    // Keep scatter and energy in neighbor order. Reduce the
-                    // central force once per row (1e-9 absolute in the
-                    // force-request test, 1e-8 relative on the liquid).
-                    using B = xsimd::batch<double>;
-                    constexpr int lanes = B::size;
-                    if (!type && ri->a == 0)
-                        continue;
-                    B sx(0.), sy(0.), sz(0.);
-                    for (; !type && last - k >= lanes; k += lanes) {
-                        alignas(B) double u[lanes], v[lanes], w[lanes],
-                            en[lanes];
-                        for (int l = 0; l < lanes; ++l) {
-                            const int j = rows.neighbors[k + l];
-                            u[l] = x[j];
-                            v[l] = y[j];
-                            w[l] = z[j];
-                        }
-                        const B dx = B(xi) - B::load_unaligned(u);
-                        const B dy = B(yi) - B::load_unaligned(v);
-                        const B dz = B(zi) - B::load_unaligned(w);
-                        const B r2 = dx * dx + dy * dy + dz * dz;
-                        // Leave exceptional batches to the scalar checks.
-                        if (xsimd::any(r2 == B(0.)))
-                            break;
-                        const auto active = r2 < B(ri->rc2);
-                        const B q = B(1.) / r2;
-                        const B t = q * xsimd::sqrt(q);
-                        const B s = t * t;
-                        const B factor = xsimd::select(
-                            active, q * s * (B(ri->na) * t - B(ri->mb)), B(0.));
-                        xsimd::select(active,
-                                      s * (B(ri->a) * t - B(ri->b))
-                                          - B(ri->offset),
-                                      B(0.))
-                            .store_unaligned(en);
-                        sx += dx * factor;
-                        sy += dy * factor;
-                        sz += dz * factor;
-                        (dx * factor).store_unaligned(u);
-                        (dy * factor).store_unaligned(v);
-                        (dz * factor).store_unaligned(w);
-                        for (int l = 0; l < lanes; ++l) {
-                            const int j = rows.neighbors[k + l];
-                            fx[j] -= u[l];
-                            fy[j] -= v[l];
-                            fz[j] -= w[l];
-                            energy += en[l];
-                        }
-                    }
-                    double ax = xsimd::reduce_add(sx);
-                    double ay = xsimd::reduce_add(sy);
-                    double az = xsimd::reduce_add(sz);
-                    for (; k < last; ++k) {
-                        const int j = rows.neighbors[k];
-                        const double dx = xi - x[j], dy = yi - y[j],
-                                     dz = zi - z[j];
-                        const double r2 = dx * dx + dy * dy + dz * dz;
-                        const auto& e = coeff(ri, j);
-                        if (r2 >= e.rc2 || e.a == 0)
-                            continue;
-                        if (r2 == 0) {
-                            if (i != j)
-                                singular->store(true,
-                                                std::memory_order_relaxed);
-                            continue;
-                        }
-                        const double q = 1 / r2;
-                        const auto value = e.radial(q, q * std::sqrt(q), 1);
-                        const double u = dx * value.fpair, v = dy * value.fpair,
-                                     w = dz * value.fpair;
-                        ax += u;
-                        ay += v;
-                        az += w;
-                        fx[j] -= u;
-                        fy[j] -= v;
-                        fz[j] -= w;
-                        energy += value.energy;
-                    }
-                    fx[i] += ax;
-                    fy[i] += ay;
-                    fz[i] += az;
-                }
-                acc.energy = energy;
-            }
-        };
         std::atomic<bool> singular{false};
-        const ForceWalk walk{kernel, f.span(kAtom_x).data(),
-                             f.span(kAtom_y).data(), f.span(kAtom_z).data(),
-                             &singular};
-        const auto totals = loop_.run(ctx, view.rows, walk);
+        auto run = [&]<bool Uniform>() {
+            struct ForceWalk : Kernel {
+                const StorageReal *x, *y, *z;
+                std::atomic<bool>* singular;
+                void walk(const md::PairRows& rows, int begin, int end,
+                          md::ForceRows forces, md::PairAcc& acc, bool,
+                          bool) const {
+                    double* __restrict fx = forces.fx;
+                    double* __restrict fy = forces.fy;
+                    double* __restrict fz = forces.fz;
+                    double energy = 0;
+                    for (int ii = begin; ii < end; ++ii) {
+                        const int i = rows.ilist[ii];
+                        const auto* ri = row(i);
+                        const double xi = x[i], yi = y[i], zi = z[i];
+                        const int off = rows.firstneigh[i];
+                        const int last = off + rows.numneigh[i];
+                        int k = off;
+                        // Uniform coefficients broadcast across the half row.
+                        // Keep scatter and energy in neighbor order. Reduce the
+                        // central force once per row (1e-9 absolute in the
+                        // force-request test, 1e-8 relative on the liquid).
+                        using B = xsimd::batch<double>;
+                        constexpr int lanes = B::size;
+                        double ax = 0, ay = 0, az = 0;
+                        if constexpr (Uniform) {
+                            if (ri->a == 0)
+                                continue;
+                            B sx(0.), sy(0.), sz(0.);
+                            for (; last - k >= lanes; k += lanes) {
+                                alignas(B) double u[lanes], v[lanes], w[lanes],
+                                    en[lanes];
+                                for (int l = 0; l < lanes; ++l) {
+                                    const int j = rows.neighbors[k + l];
+                                    u[l] = x[j];
+                                    v[l] = y[j];
+                                    w[l] = z[j];
+                                }
+                                const B dx = B(xi) - B::load_unaligned(u);
+                                const B dy = B(yi) - B::load_unaligned(v);
+                                const B dz = B(zi) - B::load_unaligned(w);
+                                const B r2 = dx * dx + dy * dy + dz * dz;
+                                // Leave exceptional batches to the scalar checks.
+                                if (xsimd::any(r2 == B(0.)))
+                                    break;
+                                const auto active = r2 < B(ri->rc2);
+                                const B q = B(1.) / r2;
+                                const B t = q * xsimd::sqrt(q);
+                                const B s = t * t;
+                                const B factor = xsimd::select(
+                                    active, q * s * (B(ri->na) * t - B(ri->mb)),
+                                    B(0.));
+                                xsimd::select(active,
+                                              s * (B(ri->a) * t - B(ri->b))
+                                                  - B(ri->offset),
+                                              B(0.))
+                                    .store_unaligned(en);
+                                sx += dx * factor;
+                                sy += dy * factor;
+                                sz += dz * factor;
+                                (dx * factor).store_unaligned(u);
+                                (dy * factor).store_unaligned(v);
+                                (dz * factor).store_unaligned(w);
+                                for (int l = 0; l < lanes; ++l) {
+                                    const int j = rows.neighbors[k + l];
+                                    fx[j] -= u[l];
+                                    fy[j] -= v[l];
+                                    fz[j] -= w[l];
+                                    energy += en[l];
+                                }
+                            }
+                            ax = xsimd::reduce_add(sx);
+                            ay = xsimd::reduce_add(sy);
+                            az = xsimd::reduce_add(sz);
+                        }
+                        for (; k < last; ++k) {
+                            const int j = rows.neighbors[k];
+                            const double dx = xi - x[j], dy = yi - y[j],
+                                         dz = zi - z[j];
+                            const double r2 = dx * dx + dy * dy + dz * dz;
+                            const auto& e = coeff(ri, j);
+                            if (r2 >= e.rc2 || e.a == 0)
+                                continue;
+                            if (r2 == 0) {
+                                if (i != j)
+                                    singular->store(true,
+                                                    std::memory_order_relaxed);
+                                continue;
+                            }
+                            const double q = 1 / r2;
+                            const auto value = e.radial(q, q * std::sqrt(q), 1);
+                            const double u = dx * value.fpair,
+                                         v = dy * value.fpair,
+                                         w = dz * value.fpair;
+                            ax += u;
+                            ay += v;
+                            az += w;
+                            fx[j] -= u;
+                            fy[j] -= v;
+                            fz[j] -= w;
+                            energy += value.energy;
+                        }
+                        fx[i] += ax;
+                        fy[i] += ay;
+                        fz[i] += az;
+                    }
+                    acc.energy = energy;
+                }
+            };
+            const ForceWalk walk{kernel, f.span(kAtom_x).data(),
+                                 f.span(kAtom_y).data(), f.span(kAtom_z).data(),
+                                 &singular};
+            return loop_.run(ctx, view.rows, walk);
+        };
+        const auto totals =
+            types ? run.operator()<false>() : run.operator()<true>();
         if (singular.load(std::memory_order_relaxed))
             throw std::runtime_error(
                 "singular pair interaction at coincident sites");
