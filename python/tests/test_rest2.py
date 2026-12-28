@@ -1,5 +1,7 @@
 """Replay REST2 on borrowed, independently ordered Frames."""
 
+import random
+
 import molpy
 import numpy as np
 import pytest
@@ -96,6 +98,37 @@ def test_run_exchanges_alternating_neighbors_across_calls():
     assert last.accepted
     assert h.trace == ((3, 1, 2, 0, last),)
     assert [f["atoms"]["x"][1] for f in (x, y, z, w)] == [4, 3, 1, 2]
+
+
+def test_run_retries_failed_round_without_swaps_or_lost_draws():
+    slots = [replica(r) for r in (4.0, 3.5, 4.0, 0.0)]
+    h = Rest2(
+        300,
+        0.006,
+        3.1,
+        5,
+        0,
+        0,
+        0,
+        replicas=slots[1:],
+        lambdas=[1, 0.8, 0.6, 0.4],
+        seed=7,
+    )
+    slots[0].meta["energy"] = 7.0
+    with pytest.raises(RuntimeError, match="singular pair"):
+        h.run(slots[0], 1)
+    assert [f["atoms"]["x"][1] for f in slots] == [4, 3.5, 4, 0]
+    assert slots[0].meta["energy"] == 7.0
+    assert h.trace == ()
+
+    slots[3]["atoms"]["x"][1] = 3.5
+    decisions = h.run(slots[0], 1)
+    rng = random.Random(7)
+    assert h.trace == (
+        (0, 0, 1, rng.random(), decisions[0]),
+        (0, 2, 3, rng.random(), decisions[1]),
+    )
+    assert [f["atoms"]["x"][1] for f in slots] == [3.5, 4, 3.5, 4]
 
 
 def test_run_rejects_bad_replay_before_exchange():

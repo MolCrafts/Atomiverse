@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/path/rest2.h"
 #include "molpy_frame_bridge.h"
 #include <nanobind/stl/array.h>
+#include <vector>
 using namespace ATV;
 using cpu::path::Rest2;
 namespace {
@@ -42,6 +43,34 @@ void bind_rest2(nb::module_& m) {
             },
             nb::arg("frame"), nb::arg("lambda_"),
             "Write forces and virial and return the energy in eV.")
+        .def("_attempt_round",
+             [](const Rest2& h, nb::tuple slots, nb::tuple lambdas,
+                nb::tuple draws) {
+                 if (slots.size() != lambdas.size()
+                     || slots.size() != 2 * draws.size())
+                     throw std::invalid_argument(
+                         "REST2 requires two slots per draw");
+                 // Keep the native replicas private until every proposal succeeds.
+                 std::vector<std::pair<rust::Box<molrs::FrameRef>, cpu::Frame>>
+                     staged;
+                 staged.reserve(slots.size());
+                 for (auto slot : slots) {
+                     auto ref =
+                         borrow_molpy_frame(nb::borrow<nb::object>(slot));
+                     auto frame = read_replica(*ref);
+                     staged.emplace_back(std::move(ref), std::move(frame));
+                 }
+                 nb::list decisions;
+                 for (size_t i = 0; i < slots.size(); i += 2)
+                     decisions.append(
+                         h.attempt(staged[i].second, staged[i + 1].second,
+                                   nb::cast<double>(lambdas[i]),
+                                   nb::cast<double>(lambdas[i + 1]),
+                                   nb::cast<double>(draws[i / 2])));
+                 for (auto& [ref, frame] : staged)
+                     cpu::to_molpy(frame, *ref, false);
+                 return decisions;
+             })
         .def(
             "attempt",
             [](const Rest2& h, nb::object x, nb::object y, double li, double lj,

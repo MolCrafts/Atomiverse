@@ -51,7 +51,8 @@ if has_domain("md"):
 
             Adjacent pairs alternate even and odd starts across calls. Two
             slots exchange every round. Supply one draw per proposal for
-            replay. Each attempt updates its two Frames in place.
+            replay. A failed proposal leaves its entire round pending, including
+            its random draws. Earlier completed rounds remain in the trace.
             """
             if not self._replicas:
                 raise ValueError("REST2.run requires replicas and lambdas")
@@ -71,16 +72,27 @@ if has_domain("md"):
             trace = []
             for _ in range(n_exchanges):
                 start = self._round % 2 if len(slots) > 2 else 0
-                for i in range(start, len(slots) - 1, 2):
-                    u = self._rng.random() if draws is None else draws[len(trace)]
-                    decision = self.attempt(
-                        slots[i],
-                        slots[i + 1],
-                        self._lambdas[i],
-                        self._lambdas[i + 1],
-                        u,
+                pairs = range(start, len(slots) - 1, 2)
+                stop = start + 2 * len(pairs)
+                state = self._rng.getstate() if draws is None else None
+                try:
+                    uniforms = (
+                        tuple(self._rng.random() for _ in pairs)
+                        if draws is None
+                        else draws[len(trace) : len(trace) + len(pairs)]
                     )
-                    trace.append((self._round, i, i + 1, u, decision))
+                    decisions = self._attempt_round(
+                        slots[start:stop], self._lambdas[start:stop], uniforms
+                    )
+                except Exception:
+                    if state is not None:
+                        self._rng.setstate(state)
+                    self._trace = tuple(trace)
+                    raise
+                trace.extend(
+                    (self._round, i, i + 1, u, decision)
+                    for i, u, decision in zip(pairs, uniforms, decisions, strict=True)
+                )
                 self._round += 1
             self._trace = tuple(trace)
             return [entry[-1] for entry in trace]
