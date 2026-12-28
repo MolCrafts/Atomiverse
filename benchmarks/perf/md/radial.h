@@ -137,7 +137,7 @@ ATV_PERF_CASE(s, {radial_backend == Backend::cpu ? "md.radial-cpu" : "md.radial-
 #ifdef __CUDACC__
         const int tiles = dpd->packed_tiles();
         s.metric("packed_tiles", tiles, "count");
-        s.metric("tiles_per_atom", double(tiles) / n, "count/atom");
+        s.metric("tiles_per_atom", static_cast<double>(tiles) / n, "count/atom");
 #endif
         return;
     }

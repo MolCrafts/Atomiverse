@@ -196,7 +196,9 @@ TEST(FixLangevin, LaunchRejectsMisplacedRespaKicks)
     EXPECT_THROW(thermostat.launch({context, frame, pre, 0}), std::invalid_argument);
 }
 
-static void checkCoolingAtDeviceRampEnd(bool respa)
+namespace
+{
+void checkCoolingAtDeviceRampEnd(bool respa)
 {
     cpu::Frame host(1);
     host.span(kAtom_tag)[0] = 1;
@@ -240,6 +242,7 @@ static void checkCoolingAtDeviceRampEnd(bool respa)
         EXPECT_EQ(actual.span(key)[0], ATV::cuda::decode_force<double>(stored));
     }
 }
+} // namespace
 
 TEST(FixLangevin, LaunchRespaCoolingMatchesCpuAtDeviceRampEnd) { checkCoolingAtDeviceRampEnd(true); }
 

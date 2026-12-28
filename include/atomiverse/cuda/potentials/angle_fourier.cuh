@@ -27,6 +27,8 @@ class AngleFourier : public Potential
     explicit AngleFourier(const std::vector<ATV::internal::FourierRow>& rows);
     /// @brief Release host coefficient storage after teardown.
     ~AngleFourier() override;
+    AngleFourier(const AngleFourier&) = delete;
+    AngleFourier& operator=(const AngleFourier&) = delete;
     /// @brief Transfer coefficient storage.
     /// @param other Source evaluator.
     AngleFourier(AngleFourier&& other) noexcept;

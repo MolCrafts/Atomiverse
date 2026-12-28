@@ -37,8 +37,49 @@ struct State
 struct TraceBlock
 {
     static constexpr BigInt capacity = 32;
-    int size;
+    int size = 0;
     ATV::minimizer::OptRecord records[capacity];
+};
+
+/// @brief Chunks the stream has not finished. The submitting thread waits
+///        here and the host callback of the stream reports here.
+class Submissions
+{
+  public:
+    /// @brief Forget the end of the last run. The stream must be idle.
+    void restart() { terminal_ = false; }
+    /// @brief Wait until fewer than `limit` chunks are unfinished.
+    /// @param limit Chunks that may be in flight.
+    /// @return False once a chunk reported the end of the run.
+    [[nodiscard]] bool wait_below(int limit)
+    {
+        std::unique_lock lock(mutex_);
+        space_.wait(lock, [this, limit] { return terminal_ || outstanding_ < limit; });
+        return !terminal_;
+    }
+    /// @brief Count a chunk that is about to be submitted.
+    void add()
+    {
+        std::scoped_lock lock(mutex_);
+        ++outstanding_;
+    }
+    /// @brief Take back a chunk that has finished or was never submitted.
+    /// @param terminal Whether the run ended in it.
+    void retire(bool terminal)
+    {
+        {
+            std::scoped_lock lock(mutex_);
+            terminal_ |= terminal;
+            --outstanding_;
+        }
+        space_.notify_one();
+    }
+
+  private:
+    std::mutex mutex_;
+    std::condition_variable space_;
+    int outstanding_ = 0;
+    bool terminal_ = false;
 };
 
 struct Batch
@@ -51,7 +92,7 @@ struct Batch
     // Only after stream completion, before submitting a fresh run.
     void restart()
     {
-        terminal = false;
+        submissions.restart();
         delivery_error = nullptr;
     }
     BigInt next_chunk(BigInt remaining);
@@ -60,18 +101,16 @@ struct Batch
     bool* requirements = nullptr;
     ConvCheck* check = nullptr;
     std::vector<ATV::minimizer::OptRecord>* trace = nullptr;
+    Batch() = default;
     ~Batch();
+    Batch(const Batch&) = delete;
+    Batch& operator=(const Batch&) = delete;
 
     // Host components can request a stop during launch. Retire each
     // submission before allowing another such side effect.
     bool single_step = false;
-
-  private:
     int* enabled = nullptr; // pinned completion word, reused in stream order
-    std::mutex mutex;
-    std::condition_variable space;
-    int outstanding = 0;
-    bool terminal = false;
+    Submissions submissions;
 };
 } // namespace internal
 } // namespace ATV::cuda::minimizer

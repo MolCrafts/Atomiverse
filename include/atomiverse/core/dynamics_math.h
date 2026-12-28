@@ -3,8 +3,8 @@
 #pragma once
 
 #include "atomiverse/core/precision.h"
+#include <cfloat>
 #include <cmath>
-#include <limits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_MD_HD __host__ __device__
@@ -80,7 +80,10 @@ ATV_MD_HD inline T shake_update(T* xi, T* xj, const T* r, const T* ref, T d2, T 
             T change = 0;
             for (int d = 0; d < 3; ++d)
                 change = std::fma(increment[d], T(2) * ref[d] + increment[d], change);
-            const T spacing = std::numeric_limits<T>::epsilon() * (cell_scale + std::sqrt(d2));
+            // std::numeric_limits is host code.
+            constexpr T epsilon =
+                sizeof(T) == sizeof(float) ? static_cast<T>(FLT_EPSILON) : static_cast<T>(DBL_EPSILON);
+            const T spacing = epsilon * (cell_scale + std::sqrt(d2));
             if (std::abs(change - sigma) <= T(4) * std::sqrt(d2) * spacing)
                 sigma = change;
         }

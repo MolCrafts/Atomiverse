@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
+#include <utility>
 
 namespace ATV::cuda::md
 {
@@ -37,6 +38,11 @@ class FixDfield : public cuda::Potential
         polarization_feedback_ = other.polarization_feedback_;
         return *this;
     }
+    /// @brief The same as copying: the target keeps its revision and storage.
+    /// @param other Source of the displacement vector and feedback flag.
+    /// @return This fix.
+    FixDfield& operator=(FixDfield&& other) noexcept { return *this = std::as_const(other); }
+    ~FixDfield() override = default;
 
     /// @brief Replace the displacement field.
     /// @param Dx Component along x [run electric field].

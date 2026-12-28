@@ -20,6 +20,8 @@ class PairGaussianCoul : public Pair
     /// @param include_self Add each owned Gaussian's self energy once.
     PairGaussianCoul(double cutoff, std::vector<double> eta_by_type, bool include_self = true);
     ~PairGaussianCoul() override;
+    PairGaussianCoul(const PairGaussianCoul&) = delete;
+    PairGaussianCoul& operator=(const PairGaussianCoul&) = delete;
     PairGaussianCoul(PairGaussianCoul&&) noexcept;
     PairGaussianCoul& operator=(PairGaussianCoul&&) noexcept;
 

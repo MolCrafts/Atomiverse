@@ -1,3 +1,4 @@
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/minimize/internal/distance_components.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -41,10 +42,10 @@ struct Row
 struct Search
 {
     SystemScalars saved;
-    double reduction;
-    double slope, maximum, residual, alpha;
-    int invalid;
-    bool accepted, done, failed, error;
+    double reduction = 0;
+    double slope = 0, maximum = 0, residual = 0, alpha = 0;
+    int invalid = 0;
+    bool accepted = false, done = false, failed = false, error = false;
 };
 struct Workspace
 {
@@ -57,7 +58,7 @@ struct Workspace
     int n, m;
     double tolerance, fixed_residual;
     int projections;
-    __device__ int mobile(int i) const { return static_cast<int>(!fixed || !fixed[i]); }
+    __device__ int mobile(int i) const { return static_cast<int>(fixed == nullptr || fixed[i] == 0); }
     __device__ bool hub(int i) const { return offsets[i + 1] - offsets[i] > dense_limit; }
     // Signed, one-based CSR entries apply J^T without atomics.
     __device__ Vector gather(int i, bool direction) const
@@ -526,6 +527,7 @@ struct ProjectedGradient::State
 {
     Workspace w{};
     int singles = 0, groups = 0, trees = 0, resident_blocks = 0;
+    State() = default;
     ~State()
     {
         cudaFree(w.rows);
@@ -536,6 +538,8 @@ struct ProjectedGradient::State
         cudaFree(w.incidence);
         cudaFree(w.search);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
     void project(Box box, bool tangent, cudaStream_t stream)
     {
         if (singles)
@@ -558,6 +562,9 @@ struct ProjectedGradient::State
 
 DistanceConverged::DistanceConverged(double force, double tolerance) : thresholds_(force, tolerance) {}
 Verdict DistanceConverged::verdict(const LoopState& s) { return thresholds_.verdict(s.metrics); }
+
+namespace
+{
 __global__ void distance_verdict(const ConvergenceMetrics* metrics,
                                  ATV::minimizer::internal::DistanceThresholds thresholds, const int* enabled,
                                  Verdict* vote)
@@ -565,6 +572,7 @@ __global__ void distance_verdict(const ConvergenceMetrics* metrics,
     if (*enabled)
         *vote = thresholds.verdict(*metrics);
 }
+} // namespace
 
 Criterion::DevicePolicy DistanceConverged::device_policy() const
 {
@@ -602,7 +610,7 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx)
     std::vector<Vec3> coords;
     std::vector<Edge> edges;
     cpu::minimizer::internal::distance_components(host, targets_, tol_, mobile, coords, edges, ends, w.fixed_residual);
-    w.m = edges.size();
+    w.m = static_cast<int>(edges.size());
     // Single-device NeighborList sorts its own index array, leaving Frame rows stable.
     std::vector<int> vertices;
     std::vector<int> offsets(w.n + 1);
@@ -623,22 +631,21 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx)
                 atoms.insert(e.j);
             }
         }
-        groups.push_back(
-            {start, end - start, static_cast<int>(vertices.size()), static_cast<int>(atoms.size()),
-             std::any_of(atoms.begin(), atoms.end(), [&](int i) { return offsets[i + 1] > dense_limit; })});
+        groups.push_back({start, end - start, static_cast<int>(vertices.size()), static_cast<int>(atoms.size()),
+                          std::ranges::any_of(atoms, [&](int i) { return offsets[i + 1] > dense_limit; })});
         vertices.insert(vertices.end(), atoms.begin(), atoms.end());
         start = end;
     }
-    state.groups = groups.size();
-    state.singles = std::partition(groups.begin(), groups.end(), [](auto g) { return g.count == 1; }) - groups.begin();
-    auto first_tree =
-        std::partition(groups.begin() + state.singles, groups.end(), [](auto g) { return g.count <= block; });
-    state.trees = first_tree - groups.begin();
+    state.groups = static_cast<int>(groups.size());
+    const auto joined = std::ranges::partition(groups, [](auto g) { return g.count == 1; });
+    state.singles = static_cast<int>(joined.begin() - groups.begin());
+    auto first_tree = std::ranges::partition(joined, [](auto g) { return g.count <= block; }).begin();
+    state.trees = static_cast<int>(first_tree - groups.begin());
     if (first_tree != groups.end())
     {
-        int device;
-        int sms;
-        int active;
+        int device = 0;
+        int sms = 0;
+        int active = 0;
         ATV_CUDA_CHECK(cudaGetDevice(&device));
         ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
         ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&active, large_trees, block, 0));
@@ -684,6 +691,8 @@ void ProjectedGradient::prepare(cpu::Frame& host, const BuildContext& ctx)
     place<<<grid, block, 0, stream>>>(w, ctx.frame.atoms, false);
 }
 
+namespace
+{
 // Trial force kernels share the driver predicate. Restore it before
 // the committed force pass, without reviving a terminal outer iteration.
 __global__ void gate_distance(Search* search, internal::State* batch, bool committed)
@@ -706,6 +715,7 @@ __global__ void publish_distance(const Search* s, internal::State* batch, int mo
     batch->metrics.rms_force = sqrt(s->slope / mobile);
     batch->metrics.residual = s->residual;
 }
+} // namespace
 
 void ProjectedGradient::launch(const LaunchContext& ctx)
 {
@@ -718,12 +728,8 @@ void ProjectedGradient::launch(const LaunchContext& ctx)
     int grid = grid_size(w.n, block);
     if (ctx.at(Phase::line_search))
     {
-        struct Restore
-        {
-            bool& trial;
-            ~Restore() { trial = false; }
-        } restore{ctx.runtime.exec.trial_evaluation};
-        restore.trial = true;
+        const ATV::detail::ScopeExit restore([&trial = ctx.runtime.exec.trial_evaluation] { trial = false; });
+        ctx.runtime.exec.trial_evaluation = true;
         for (int k = 0; k < trials_; ++k)
         {
             gate_distance<<<1, 1, 0, stream>>>(w.search, ctx.runtime.opt.batch->device, false);

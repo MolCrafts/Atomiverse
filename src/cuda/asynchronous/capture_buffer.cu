@@ -5,6 +5,7 @@
 ///        core/capture_ledger.cpp; iron law 10 in
 ///        docs/developer/project-contract.md.
 
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cuda/asynchronous/capture_buffer.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
 
@@ -291,12 +292,7 @@ void CaptureBuffer::unsubscribe(AsyncConsumer& consumer)
 
 bool CaptureBuffer::has_consumers() const
 {
-    for (auto* s : ledger_.sinks())
-    {
-        if (s)
-            return true;
-    }
-    return false;
+    return std::ranges::any_of(ledger_.sinks(), [](const auto* s) { return s != nullptr; });
 }
 
 void CaptureBuffer::stop() noexcept
@@ -598,11 +594,7 @@ void AsyncConsumer::destroy(const DestroyContext& ctx)
     // still read the buffer's accounting.
     if (buffer_)
         buffer_->unsubscribe(*this);
-    struct Detach
-    {
-        CaptureBuffer*& buffer;
-        ~Detach() { buffer = nullptr; }
-    } detach{buffer_};
+    const ATV::detail::ScopeExit detach([this] { buffer_ = nullptr; });
     on_destroy(ctx);
 }
 

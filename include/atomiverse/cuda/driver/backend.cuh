@@ -274,9 +274,9 @@ class Backend
     /// One captured launch of a segment.
     struct SegmentEntry
     {
-        Component* component; ///< Null: `builtin`.
-        int phase;
-        bool forces, energy, stress, box;
+        Component* component = nullptr; ///< Null: `builtin`.
+        int phase = 0;
+        bool forces = false, energy = false, stress = false, box = false;
         Builtin builtin = Builtin::none;
         int level = -1;        ///< rRESPA level of the launch or builtin.
         int iloop = -1;        ///< rRESPA pass of the launch.

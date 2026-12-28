@@ -170,9 +170,10 @@ cpu::Frame make_water(int side)
                                {m_o, m_h, m_h}, {0, 1, 1}, {-0.834, 0.417, 0.417}, 0.3);
     for (int k = 0; k < f.nlocal() / 3; ++k)
     {
-        f.add_bond(3 * k, 3 * k + 1, 0);
-        f.add_bond(3 * k, 3 * k + 2, 0);
-        f.add_angle(3 * k + 1, 3 * k, 3 * k + 2, 0);
+        const TagInt oxygen = 3 * static_cast<TagInt>(k);
+        f.add_bond(oxygen, oxygen + 1, 0);
+        f.add_bond(oxygen, oxygen + 2, 0);
+        f.add_angle(oxygen + 1, oxygen, oxygen + 2, 0);
     }
     f.build_special_list();
     return f;
@@ -416,7 +417,10 @@ ATV_PERF_CASE(s, {"md.residency",
         {
             cuda::md::FixSettle settle{dt, kDOH, kDHH};
             for (int k = 0; k < frame.nlocal() / 3; ++k)
-                settle.add_water(3 * k, 3 * k + 1, 3 * k + 2);
+            {
+                const TagInt oxygen = 3 * static_cast<TagInt>(k);
+                settle.add_water(oxygen, oxygen + 1, oxygen + 2);
+            }
             sim.set_observer(std::move(settle));
         }
         else
@@ -485,10 +489,9 @@ __global__ void count_force(BigInt* calls, const int* enabled)
 
 class ForceProbe final : public cuda::Component, public cuda::minimizer::internal::PredicatedForce
 {
-    BigInt* device_ = nullptr;
-
   public:
-    BigInt calls = 0;
+    /// Force launches of the last run.
+    [[nodiscard]] BigInt calls() const { return calls_; }
     [[nodiscard]] std::string name() const override { return "force_probe"; }
     void build(const cuda::BuildContext& /*ctx*/) override
     {
@@ -503,13 +506,17 @@ class ForceProbe final : public cuda::Component, public cuda::minimizer::interna
     }
     void on_retrieve(const cuda::BuildContext& /*ctx*/) override
     {
-        ATV_CUDA_CHECK(cudaMemcpy(&calls, device_, sizeof(BigInt), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(&calls_, device_, sizeof(BigInt), cudaMemcpyDeviceToHost));
     }
     void destroy(const cuda::DestroyContext& /*ctx*/) override
     {
         cudaFree(device_);
         device_ = nullptr;
     }
+
+  private:
+    BigInt* device_ = nullptr;
+    BigInt calls_ = 0;
 };
 
 ATV_PERF_CASE(s, {"minimize.lbfgs",
@@ -541,13 +548,13 @@ ATV_PERF_CASE(s, {"minimize.lbfgs",
     };
     s.warmup([&] { minimize(2); }); // context, modules, graph capture
     measure_lbfgs(s, side, minimize);
-    s.metric("force_evaluations", probe.calls, "count");
+    s.metric("force_evaluations", probe.calls(), "count");
     auto max_force = [](const cpu::Frame& f) {
         double m = 0;
         for (int i = 0; i < f.nlocal(); ++i)
         {
             m = std::max(
-                {m, std::abs((f.span(kAtom_fx)[i])), std::abs((f.span(kAtom_fy)[i])), std::abs((f.span(kAtom_fz)[i]))});
+                {m, std::abs(f.span(kAtom_fx)[i]), std::abs(f.span(kAtom_fy)[i]), std::abs(f.span(kAtom_fz)[i])});
         }
         return m;
     };

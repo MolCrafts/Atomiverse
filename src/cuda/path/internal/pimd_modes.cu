@@ -25,8 +25,8 @@ __global__ void prepare(double* rows, int beads, double mass, double spring, dou
     const double a = trap + spring * link * link;
     const double w = sqrt(a / mass);
     const double phase = w * time;
-    double s;
-    double c;
+    double s = 0;
+    double c = 0;
     sincos(phase, &s, &c);
     auto* row = rows + 4ULL * j;
     row[0] = c;

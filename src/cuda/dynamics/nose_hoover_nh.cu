@@ -35,11 +35,12 @@ struct NptParameters
 
 struct NptHistory
 {
-    double *qt, *qb, *eta_t, *eta_b, *dot_t, *dot_b, *dotdot_t, *dotdot_b;
-    double kt, mass, kinetic, reference_volume;
+    double *qt = nullptr, *qb = nullptr, *eta_t = nullptr, *eta_b = nullptr;
+    double *dot_t = nullptr, *dot_b = nullptr, *dotdot_t = nullptr, *dotdot_b = nullptr;
+    double kt = 0, mass = 0, kinetic = 0, reference_volume = 0;
     double eps[3], scale[3];
     internal::NhDrift drift;
-    bool anisotropic;
+    bool anisotropic = false;
 };
 
 __global__ void initialize_history(NptHistory* history, NptParameters p, const geom_t* cell)
@@ -438,19 +439,18 @@ struct NoseHooverNH::State
     NptParameters parameters{};
 };
 
-NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure, double tau_p, double dt, double drag,
-                           int atom_chain, int barostat_chain, std::array<bool, 3> coupled,
-                           std::optional<double> stop_temperature)
-    : T_target_(temperature), T_stop_(stop_temperature.value_or(temperature)), tau_T_(tau_t), P_target_(pressure),
-      tau_P_(tau_p), dt_(dt), drag_(drag), thermostat_(tau_t > 0), barostat_(tau_p > 0), mtchain_(atom_chain),
-      mpchain_(barostat_chain), couple_axis_(coupled), T_live_(temperature)
+NoseHooverNH::NoseHooverNH(double T_target, double tau_T, double P_target, double tau_P, double dt, double drag,
+                           int mtchain, int mpchain, std::array<bool, 3> couple_axis, std::optional<double> T_stop)
+    : T_target_(T_target), T_stop_(T_stop.value_or(T_target)), tau_T_(tau_T), P_target_(P_target), tau_P_(tau_P),
+      dt_(dt), drag_(drag), thermostat_(tau_T > 0), barostat_(tau_P > 0), mtchain_(mtchain), mpchain_(mpchain),
+      couple_axis_(couple_axis), T_live_(T_target)
 {
-    if (!(tau_t >= 0))
+    if (!(tau_T >= 0))
     {
         throw std::invalid_argument("NoseHooverNH: tau_T must be positive (fix npt, fix nvt) or 0 "
                                     "(fix nph)");
     }
-    if (!(tau_p >= 0))
+    if (!(tau_P >= 0))
     {
         throw std::invalid_argument("NoseHooverNH: tau_P must be positive (fix npt, fix nph) or 0 "
                                     "(fix nvt)");
@@ -463,14 +463,14 @@ NoseHooverNH::NoseHooverNH(double temperature, double tau_t, double pressure, do
         couple_axis_ = {false, false, false};
         mpchain_ = 0;
     }
-    if (stop_temperature && (!(*stop_temperature >= 0.0) || !std::isfinite(*stop_temperature)))
+    if (T_stop && (!(*T_stop >= 0.0) || !std::isfinite(*T_stop)))
         throw std::invalid_argument("NoseHooverNH: T_stop must be finite and >= 0");
-    if (!thermostat_ && stop_temperature)
+    if (!thermostat_ && T_stop)
     {
         throw std::invalid_argument("NoseHooverNH: a temperature ramp (T_stop) needs a thermostat "
                                     "(tau_T > 0)");
     }
-    if ((thermostat_ && !(temperature > 0)) || !(dt >= 0) || atom_chain < 1 || barostat_chain < 0)
+    if ((thermostat_ && !(T_target > 0)) || !(dt >= 0) || mtchain < 1 || mpchain < 0)
     {
         throw std::invalid_argument("NoseHooverNH requires positive "
                                     "T/tau/chain lengths and nonnegative dt");

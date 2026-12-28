@@ -25,6 +25,8 @@ class PairLJCutTip4pCut : public Pair
     PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh, double epsilon_OO,
                       double sigma_OO, double cut_lj, std::optional<double> cut_coul = std::nullopt);
     ~PairLJCutTip4pCut() override;
+    PairLJCutTip4pCut(const PairLJCutTip4pCut&) = delete;
+    PairLJCutTip4pCut& operator=(const PairLJCutTip4pCut&) = delete;
     PairLJCutTip4pCut(PairLJCutTip4pCut&&) noexcept;
     PairLJCutTip4pCut& operator=(PairLJCutTip4pCut&&) noexcept;
 

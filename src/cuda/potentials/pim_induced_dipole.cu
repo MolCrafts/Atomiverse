@@ -91,6 +91,7 @@ __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const double* types,
 // One lane owns the complete directed sum. Like GbObc2, broadcast even
 // from padding lanes, and ignore special-bond masks on this field walk.
 template <Pass pass>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one warp walks one cluster row for every pass.
 __device__ double walk(Tiles t, Work w, int s, Frame::Atoms atoms, ForceFault* fault, bool forces)
 {
     using warp::shuffle_converged;
@@ -303,11 +304,11 @@ __global__ void solve(Tiles t, Work w, int budget, double tol)
 struct PimInducedDipole::State
 {
     thrust::device_vector<double> types, seed, planes, result;
-    int resident_blocks;
+    int resident_blocks = 0;
     thrust::device_vector<TagInt> tags;
     thrust::device_vector<Status> status;
     Work work{};
-    double k;
+    double k = 0;
 };
 
 PimInducedDipole::PimInducedDipole(double cutoff, std::vector<double> alpha_by_type)
@@ -345,9 +346,9 @@ void PimInducedDipole::build(const BuildContext& ctx)
     s.planes.resize(12 * slots);
     s.result.resize(3 * n);
     s.tags.resize(n);
-    int device;
-    int sms;
-    int per_sm;
+    int device = 0;
+    int sms = 0;
+    int per_sm = 0;
     ATV_CUDA_CHECK(cudaGetDevice(&device));
     ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
     ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&per_sm, solve, threads, 0));

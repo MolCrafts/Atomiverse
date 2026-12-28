@@ -77,7 +77,7 @@ TEST(PimInducedDipole, LaunchMatchesCpu)
         ASSERT_EQ(device.dipole_tags().size(), 3u);
         for (int i = 0; i < 3; ++i)
         {
-            const int j = 3 - a.span(kAtom_tag)[i];
+            const int j = static_cast<int>(3 - a.span(kAtom_tag)[i]);
             ASSERT_EQ(device.dipole_tags()[j], a.span(kAtom_tag)[i]);
             for (int c = 0; c < 3; ++c)
                 check(host.last_mu()[3 * i + c], device.last_mu()[3 * j + c]);

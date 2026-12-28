@@ -35,7 +35,7 @@ cpu::Frame make_h2()
         frame.span(kAtom_mass)[i] = 1.008;
         frame.span(kAtom_type)[i] = 7; // force-field type, never Z
         frame.span(kAtom_atomic_number)[i] = 1;
-        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i) + 1;
     }
     frame.box = cpu::Box::cubic(10.0);
     return frame;
@@ -80,14 +80,14 @@ TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers)
     ASSERT_TRUE(bool(in >> n_atoms >> ox >> oy >> oz));
     EXPECT_EQ(n_atoms, 2);
     const int want_dims[] = {6, 5, 4};
-    for (int axis = 0; axis < 3; ++axis)
+    for (const int want : want_dims)
     {
         int n = 0;
         double ax = 0;
         double ay = 0;
         double az = 0;
         ASSERT_TRUE(bool(in >> n >> ax >> ay >> az));
-        EXPECT_EQ(n, want_dims[axis]);
+        EXPECT_EQ(n, want);
     }
     for (int a = 0; a < 2; ++a)
     {

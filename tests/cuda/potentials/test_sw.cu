@@ -8,6 +8,7 @@
 #include "cuda/precision_helpers.h"
 #include <gtest/gtest.h>
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one comparison over every frame and mode.
 TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows)
 {
     using namespace ATV;
@@ -49,7 +50,8 @@ TEST(StillingerWeber, LaunchMatchesCpuAcrossImagesAndLongRows)
                     f->span(kAtom_atomic_number)[i] = gan ? (i % 3 ? 31 : 7) : 14;
                     f->span(kAtom_x)[i] = static_cast<Position>(gan ? .8 + 1.1 * (i % 4) + .003 * i : .7 + 1.5 * i);
                     f->span(kAtom_y)[i] = static_cast<Position>(gan ? .6 + 1.1 * (i / 4 % 4) + .005 * i : .6 + 1.3 * i);
-                    f->span(kAtom_z)[i] = static_cast<Position>(gan ? .4 + 1.4 * (i / 16) + .007 * i : .5 + 1.6 * i);
+                    const int layer = i / 16;
+                    f->span(kAtom_z)[i] = static_cast<Position>(gan ? .4 + 1.4 * layer + .007 * i : .5 + 1.6 * i);
                 }
             }
             a.run(left);

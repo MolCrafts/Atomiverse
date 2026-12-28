@@ -97,7 +97,7 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
     void set_evaluator_lj(const cpu::task::PairLJCutParams& p)
     {
         require_configurable_("set_evaluator");
-        driver.set_evaluator(cpu::task::internal::make_pair_lj_cut(p));
+        driver().set_evaluator(cpu::task::internal::make_pair_lj_cut(p));
     }
 #endif
 
@@ -112,7 +112,7 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
     void set_evaluator_am1(const cpu::semiempirical::AM1& method)
     {
         require_configurable_("set_evaluator");
-        driver.set_evaluator(cpu::semiempirical::AM1(method));
+        driver().set_evaluator(cpu::semiempirical::AM1(method));
     }
 
     /// @brief Mount an independent ground-state IPEA force evaluator.
@@ -124,7 +124,7 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
         evaluator.set_convergence(method.tol());
         evaluator.set_max_iter(method.max_iter());
         evaluator.set_mixing(method.mix_beta());
-        driver.set_evaluator(std::move(evaluator));
+        driver().set_evaluator(std::move(evaluator));
     }
 #endif
 
@@ -142,7 +142,7 @@ struct VibHandle final : python::HessianHandle<cpu::vib::Hessian>
     void set_neighbor(const cpu::task::NeighborListParams& p)
     {
         require_configurable_("set_neighbor");
-        driver.set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+        driver().set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 #endif
 };
@@ -344,7 +344,7 @@ void bind_vib(nb::module_& m)
     python::bind_cartesian_modes(hessian);
     hessian.def("set_units", [](VibHandle& self, const std::string& style) {
         self.require_configurable_("set_units");
-        self.driver.set_units(style);
+        self.driver().set_units(style);
     });
     hessian.def(
         "__init__",

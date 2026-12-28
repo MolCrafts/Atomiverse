@@ -18,6 +18,8 @@ class BondHarmonic : public Bond
     /// @param r0 Equilibrium distances per bond type [Å].
     BondHarmonic(std::vector<double> K, std::vector<double> r0);
     ~BondHarmonic() override;
+    BondHarmonic(const BondHarmonic&) = delete;
+    BondHarmonic& operator=(const BondHarmonic&) = delete;
     BondHarmonic(BondHarmonic&&) noexcept;
     BondHarmonic& operator=(BondHarmonic&&) noexcept;
 

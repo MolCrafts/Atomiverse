@@ -28,14 +28,19 @@
 namespace ATV::cuda
 {
 
+namespace
+{
 // Bookkeeping of the cell-dependent k tables (fixed device address).
 struct EwaldTables
 {
     unsigned long long revision; ///< Box revision of the tables; ~0 at build.
     int dirty;                   ///< Tables are recomputed on this launch.
 };
+} // namespace
 
 namespace kernels
+{
+namespace
 {
 
 /// @brief Flag the k tables stale when the published cell revision moved;
@@ -183,9 +188,9 @@ __global__ void ewald_forces(fixed_t* __restrict__ fx, fixed_t* __restrict__ fy,
     if (i >= n)
         return;
     const double K = qqrd2e * 2.0 * ATV::units::pi / box_arg.current().volume();
-    const double xi = double(x[i]);
-    const double yi = double(y[i]);
-    const double zi = double(z[i]);
+    const auto xi = static_cast<double>(x[i]);
+    const auto yi = static_cast<double>(y[i]);
+    const auto zi = static_cast<double>(z[i]);
     double fxi = 0;
     double fyi = 0;
     double fzi = 0;
@@ -255,9 +260,9 @@ __global__ void ewald_curvature(const pos_t* __restrict__ x, const pos_t* __rest
     if (i >= rows.n)
         return;
     const double K = qqrd2e * 2.0 * ATV::units::pi / box_arg.current().volume();
-    const double xi = double(x[i]);
-    const double yi = double(y[i]);
-    const double zi = double(z[i]);
+    const auto xi = static_cast<double>(x[i]);
+    const auto yi = static_cast<double>(y[i]);
+    const auto zi = static_cast<double>(z[i]);
     const auto qi = static_cast<double>(q[i]);
     const double u[3] = {rows.ux[i], rows.uy[i], rows.uz[i]};
     double h[3] = {};
@@ -292,6 +297,7 @@ __global__ void ewald_curvature(const pos_t* __restrict__ x, const pos_t* __rest
     rows.gz[i] += g[2];
 }
 
+} // namespace
 } // namespace kernels
 
 KSpaceEwald::KSpaceEwald(double alpha, double accuracy) : alpha_(alpha), accuracy_(accuracy)

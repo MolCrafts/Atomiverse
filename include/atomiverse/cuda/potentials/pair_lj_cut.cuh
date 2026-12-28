@@ -49,6 +49,8 @@ class PairLJCut : public Pair
     ///         ε < 0, or a σ / cutoff <= 0.
     PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff);
     ~PairLJCut() override;
+    PairLJCut(const PairLJCut&) = delete;
+    PairLJCut& operator=(const PairLJCut&) = delete;
     PairLJCut(PairLJCut&&) noexcept;
     PairLJCut& operator=(PairLJCut&&) noexcept;
 
@@ -139,7 +141,7 @@ class PairLJCut : public Pair
 
     [[nodiscard]] double epsilon() const { return epsilon_; }
     [[nodiscard]] double sigma() const { return sigma_; }
-    [[nodiscard]] double cutoff() const { return cutoff_; }
+    [[nodiscard]] double cutoff() const { return pair_cutoff(); }
 
   protected:
     void compute(const LaunchContext& ctx) override;

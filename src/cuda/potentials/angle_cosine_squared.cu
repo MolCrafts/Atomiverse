@@ -11,15 +11,18 @@ struct AngleCosineSquared::State
 {
     std::vector<force_t> coefficients;
     force_t* device = nullptr;
-    int types;
+    int types = 0;
+    State() = default;
     ~State()
     {
         if (device)
             cudaFree(device);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
-AngleCosineSquared::AngleCosineSquared(std::vector<double> K, std::vector<double> theta0)
+AngleCosineSquared::AngleCosineSquared(std::vector<double> K, const std::vector<double>& theta0)
     : state_(std::make_unique<State>())
 {
     ATV::internal::validate_angle_cosine_squared(K, theta0);

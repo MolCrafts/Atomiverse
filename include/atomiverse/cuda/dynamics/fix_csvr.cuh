@@ -52,6 +52,8 @@ class FixCSVR : public cuda::Thermostat, public cuda::TimestepConsumer
     FixCSVR(double T_start, double tau, double dt, std::uint32_t seed, std::vector<int> types,
             ATV::md::TemperatureBias bias);
     ~FixCSVR() override;
+    FixCSVR(const FixCSVR&) = delete;
+    FixCSVR& operator=(const FixCSVR&) = delete;
     FixCSVR(FixCSVR&&) noexcept;
     FixCSVR& operator=(FixCSVR&&) noexcept;
 

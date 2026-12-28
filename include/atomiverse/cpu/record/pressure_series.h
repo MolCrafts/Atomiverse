@@ -10,9 +10,7 @@
 #include <ostream>
 #include <string>
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 inline constexpr char kPressureSeriesHeader[] = "# step strain -pxx* -pyy* -pzz* -pyz* -pxz* -pxy* lx ly lz yz xz xy\n";
@@ -48,17 +46,29 @@ inline bool pressure_series_row(const double stress[6], const double kinetic[6],
     const double volume = lx * ly * lz;
     double strain = 0;
     if (direction == 0)
+    {
         strain = (lx - cell0[0]) / cell0[0];
+    }
     else if (direction == 1)
+    {
         strain = (ly - cell0[4]) / cell0[4];
+    }
     else if (direction == 2)
+    {
         strain = (lz - cell0[8]) / cell0[8];
+    }
     else if (direction == 3)
+    {
         strain = cell[5] / cell0[8];
+    }
     else if (direction == 4)
+    {
         strain = cell[2] / cell0[8];
+    }
     else if (direction == 5)
+    {
         strain = cell[1] / cell0[4];
+    }
     else
     {
         error = "pressure series: direction must be 0..5";
@@ -100,5 +110,4 @@ inline void write_pressure_series_row(std::ostream& out, const PressureSeriesRow
     out << line;
 }
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

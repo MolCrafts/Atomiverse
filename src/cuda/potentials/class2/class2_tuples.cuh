@@ -29,6 +29,7 @@
 
 namespace ATV::cuda::internal
 {
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): every file that includes it compiles its own kernels.
 namespace
 {
 
@@ -70,9 +71,9 @@ __global__ __launch_bounds__(kDefaultBlock) void class2_tuples_k(
         {
             const int i = atom[T::end(l)];
             const int j = atom[T::near(l)];
-            double dx = double(x[i]) - double(x[j]);
-            double dy = double(y[i]) - double(y[j]);
-            double dz = double(z[i]) - double(z[j]);
+            double dx = static_cast<double>(x[i]) - static_cast<double>(x[j]);
+            double dy = static_cast<double>(y[i]) - static_cast<double>(y[j]);
+            double dz = static_cast<double>(z[i]) - static_cast<double>(z[j]);
             box.min_image(dx, dy, dz);
             leg[l] = {dx, dy, dz};
         }

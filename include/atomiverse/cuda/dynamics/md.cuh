@@ -239,7 +239,7 @@ class MD : public cuda::Driver<ATV::md::Phase>
                     {
                         this->backend_->shutdown();
                     }
-                    catch (...)
+                    catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
                     {
                     }
                     this->built_plugins_.clear();
@@ -261,11 +261,13 @@ class MD : public cuda::Driver<ATV::md::Phase>
             {
                 this->backend_->shutdown();
             }
-            catch (...)
+            catch (...) // NOLINT(bugprone-empty-catch): a destructor must not throw
             {
             }
         }
     }
+    MD(const MD&) = delete;
+    MD& operator=(const MD&) = delete;
 
     // ─── Categorical setter API ─────────────────────
     //

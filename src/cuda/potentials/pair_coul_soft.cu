@@ -10,7 +10,7 @@ namespace ATV::cuda
 struct PairCoulSoft::State
 {
     internal::ClusterTileEngine<tile::CoulSoft> tiles;
-    force_t inv_rc;
+    force_t inv_rc = 0;
 };
 
 PairCoulSoft::PairCoulSoft(double cutoff, double sigma_c, double alpha, double p)
@@ -51,7 +51,7 @@ void PairCoulSoft::on_retrieve(const BuildContext& /*ctx*/) { derivative_ = stat
 void PairCoulSoft::compute(const LaunchContext& ctx)
 {
     state_->tiles.set_law({lambda_, alpha_sigma6_, p_});
-    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+    state_->tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()));
 }
 
 } // namespace ATV::cuda

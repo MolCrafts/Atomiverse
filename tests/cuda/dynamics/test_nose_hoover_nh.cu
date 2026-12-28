@@ -231,7 +231,8 @@ TEST(NoseHooverNH, LaunchUsesKineticEnergyAfterShakeImpulse)
         atv_test::dynamics::StreamDeviceInput input(host);
         cpu::Context ctx;
         ctx.units = input.context.units = units::from_style("lj");
-        ctx.md.n_dof_global = input.context.md.n_dof_global = md::degrees_of_freedom(2, 1);
+        input.context.md.n_dof_global = md::degrees_of_freedom(2, 1);
+        ctx.md.n_dof_global = static_cast<int>(input.context.md.n_dof_global);
         const ATV::cuda::geom_t cell[9] = {10, 0, 0, 0, 10, 0, 0, 0, 10};
         input.context.host_box.assign_cell(cell);
         const auto phase = slot_of(md::Phase::initial_integrate);

@@ -20,7 +20,7 @@ namespace
 {
 
 /// Spins until the host sets `*flag` (host-mapped memory).
-__global__ void wait_flag_k(volatile int* flag)
+__global__ void wait_flag_k(const volatile int* flag)
 {
     while (*flag == 0)
     {
@@ -55,6 +55,8 @@ struct Fixture
         site = profile.register_site(ProfileKey{"md", "force", ProfileCategory::pair, "probe", ""});
     }
     ~Fixture() { cudaStreamDestroy(stream); }
+    Fixture(const Fixture&) = delete;
+    Fixture& operator=(const Fixture&) = delete;
 };
 
 /// Host-mapped int the device spins on.
@@ -69,7 +71,9 @@ struct Flag
         ATV_CUDA_CHECK(cudaHostGetDevicePointer(&device, host, 0));
     }
     ~Flag() { cudaFreeHost(host); }
-    void release() { *reinterpret_cast<volatile int*>(host) = 1; }
+    Flag(const Flag&) = delete;
+    Flag& operator=(const Flag&) = delete;
+    void release() const { *reinterpret_cast<volatile int*>(host) = 1; }
 };
 
 } // namespace

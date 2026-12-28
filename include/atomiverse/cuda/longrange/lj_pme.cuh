@@ -20,11 +20,14 @@ class PairLJPME final : public Pair
     /// @param mix Sigma mixing rule. Epsilon mixes geometrically.
     /// @param part Full interaction or either additive part.
     /// @param special LJ weights for 1–2, 1–3 and 1–4 pairs [dimensionless].
-    PairLJPME(std::vector<LJTypeCoeff> rows, double cutoff, double alpha, std::array<int, 3> mesh, int order = 5,
+    PairLJPME(const std::vector<LJTypeCoeff>& rows, double cutoff, double alpha, std::array<int, 3> mesh, int order = 5,
               longrange::LJMix mix = longrange::LJMix::geometric, longrange::LJPart part = longrange::LJPart::full,
               std::array<double, 3> special = {1, 1, 1});
     PairLJPME(PairLJPME&&) noexcept;
     ~PairLJPME() override;
+    PairLJPME(const PairLJPME&) = delete;
+    PairLJPME& operator=(const PairLJPME&) = delete;
+    PairLJPME& operator=(PairLJPME&&) = delete;
     [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override
     {
         return longrange::internal::lj_respa_term(part_);

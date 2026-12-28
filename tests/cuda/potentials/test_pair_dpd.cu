@@ -181,7 +181,8 @@ TEST(PairDpd, LaunchMatchesCpuAcrossPartialTile)
             f->span(kAtom_tag)[row] = 101 + i;
             f->span(kAtom_type)[row] = (i / 2) % 2;
             f->span(kAtom_mass)[row] = 1;
-            f->span(kAtom_x)[row] = 2 + 3 * (i / 2) + i % 2;
+            const int pair = i / 2;
+            f->span(kAtom_x)[row] = 2 + 3 * pair + i % 2;
             f->span(kAtom_y)[row] = 4 + 0.5 * (i % 2);
             f->span(kAtom_z)[row] = 4 + 0.25 * (i % 2);
             f->span(kAtom_vx)[row] = 0.125 * (i % 5);

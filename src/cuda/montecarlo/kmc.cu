@@ -186,7 +186,7 @@ struct Window final : Component
             std::copy_n(w.host->records, count, w.history->data() + w.delivered);
             w.delivered += count;
         }
-        std::lock_guard lock(w.mutex);
+        std::scoped_lock lock(w.mutex);
         w.stopped |= w.host->active == 0;
         --w.pending;
         w.ready.notify_one();
@@ -291,13 +291,13 @@ KMC& KMC::set_selector(const cpu::mc::LinearEventSelector& /*unused*/)
     direct_ = true;
     return *this;
 }
-BigInt KMC::run(cpu::Frame& frame, BigInt budget, std::vector<Record>* history)
+BigInt KMC::run(cpu::Frame& frame, BigInt n_events, std::vector<Record>* history)
 {
-    return advance({&frame, 1}, budget, history).front();
+    return advance({&frame, 1}, n_events, history).front();
 }
-std::vector<BigInt> KMC::run_ensemble(std::span<cpu::Frame> frames, BigInt budget)
+std::vector<BigInt> KMC::run_ensemble(std::span<cpu::Frame> frames, BigInt n_events)
 {
-    return advance(frames, budget, nullptr);
+    return advance(frames, n_events, nullptr);
 }
 std::vector<BigInt> KMC::advance(std::span<cpu::Frame> frames, BigInt budget, std::vector<Record>* history)
 {

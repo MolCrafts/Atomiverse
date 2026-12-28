@@ -18,8 +18,8 @@ enum class LongRangeRole
 /// @brief Build-time metadata for one long-range participant.
 struct LongRangeContract
 {
-    LongRangeRole role;
-    AccReal alpha;           ///< Shared Ewald splitting parameter [1/Å].
+    LongRangeRole role{};
+    AccReal alpha = 0;       ///< Shared Ewald splitting parameter [1/Å].
     AccReal real_cutoff = 0; ///< Real-space cutoff [Å], or zero.
     AccReal accuracy = 0;    ///< Reciprocal target accuracy, or zero.
 };

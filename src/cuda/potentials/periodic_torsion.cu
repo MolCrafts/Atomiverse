@@ -23,9 +23,10 @@
 
 namespace ATV::cuda
 {
-DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta,
-                               std::vector<double> weights, std::vector<LJTypeCoeff> lj14)
-    : DihedralCharmm(K, std::move(n), std::move(delta))
+DihedralCharmm::DihedralCharmm(const std::vector<double>& K, const std::vector<int>& n,
+                               const std::vector<double>& delta, std::vector<double> weights,
+                               const std::vector<LJTypeCoeff>& lj14)
+    : DihedralCharmm(K, n, delta)
 {
     set_.endpoint_ = ATV::internal::Charmm14(K.size(), std::move(weights), lj14);
 }
@@ -111,7 +112,7 @@ __global__ __launch_bounds__(kTorsionBlock,
         }
         if constexpr (Weighted)
         {
-            if (double w = endpoint.weights[t])
+            if (double w = endpoint.weights[t]; w != 0)
             {
                 const auto e = ATV::internal::charmm_endpoint(
                     g, endpoint.pairs[endpoint.types[i1] * endpoint.stride + endpoint.types[i4]], w,
@@ -233,7 +234,7 @@ struct PeriodicTorsionSet::State
     }
 };
 
-PeriodicTorsionSet::PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms, Topology topology,
+PeriodicTorsionSet::PeriodicTorsionSet(const std::vector<std::vector<TorsionTerm>>& terms, Topology topology,
                                        const char* style)
     : table_(terms, style), topology_(topology), style_(style)
 {
@@ -281,7 +282,8 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
 
 void PeriodicTorsionSet::destroy() { state_.reset(); }
 
-DihedralCharmm::DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta)
+DihedralCharmm::DihedralCharmm(const std::vector<double>& K, const std::vector<int>& n,
+                               const std::vector<double>& delta)
     : set_(charmm_torsion_terms(K, n, delta), PeriodicTorsionSet::Topology::Dihedral, "DihedralCharmm")
 {
 }
@@ -340,12 +342,12 @@ void DihedralCharmm::check_endpoints(const Frame& f, const std::vector<const ATV
     }
 }
 
-DihedralFourier::DihedralFourier(std::vector<std::vector<TorsionTerm>> terms)
-    : set_(std::move(terms), PeriodicTorsionSet::Topology::Dihedral, "DihedralFourier")
+DihedralFourier::DihedralFourier(const std::vector<std::vector<TorsionTerm>>& terms)
+    : set_(terms, PeriodicTorsionSet::Topology::Dihedral, "DihedralFourier")
 {
 }
 
-ImproperCvff::ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n)
+ImproperCvff::ImproperCvff(const std::vector<double>& K, const std::vector<int>& d, const std::vector<int>& n)
     : set_(cvff_torsion_terms(K, d, n), PeriodicTorsionSet::Topology::Improper, "ImproperCvff")
 {
 }

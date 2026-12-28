@@ -203,7 +203,7 @@ TEST(Transfer, ToCudaPreservesImproperEndpointOrder)
 {
     cpu::Frame host(4);
     const std::array<TagInt, 4> tags{80, 4, 91, 17};
-    std::copy(tags.begin(), tags.end(), host.span(kAtom_tag).data());
+    std::ranges::copy(tags, host.span(kAtom_tag).data());
     host.clear_tag_index();
     host.rebuild_tag_index(0, 4);
     host.add_improper(17, 4, 80, 91, 63);

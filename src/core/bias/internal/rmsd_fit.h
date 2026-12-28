@@ -1,6 +1,5 @@
 #pragma once
 
-#include <algorithm>
 #include <cfloat>
 #include <cmath>
 
@@ -31,7 +30,7 @@ ATV_RMSD_HD inline bool rmsd_fit(const double c[3][3], double rotation[3][3])
             const double v = fabs(c[i][j]);
             if (!(v <= DBL_MAX))
                 return false;
-            scale = std::max(v, scale);
+            scale = fmax(v, scale);
         }
     }
     double a[4][4]{};

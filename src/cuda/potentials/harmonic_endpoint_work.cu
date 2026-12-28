@@ -104,11 +104,12 @@ struct HarmonicEndpointWork::State
 {
     thrust::device_vector<int> bonds;
     thrust::device_vector<double> coefficients;
-    int count, ntypes;
+    int count = 0, ntypes = 0;
     double* host = nullptr;
 
     StorageReal* positions = nullptr;
 
+    State() = default;
     ~State()
     {
         if (positions)
@@ -116,6 +117,8 @@ struct HarmonicEndpointWork::State
         if (host)
             cudaFreeHost(host);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
     thrust::device_vector<StorageReal> xyz;
     thrust::device_vector<double> energy;
 };
@@ -229,8 +232,8 @@ std::array<double, 2> HarmonicEndpointWork::run(const cpu::Frame& frame,
         cpu::internal::MicMatrix r;
         cpu::internal::mic_reduce(frame.box.cell(), q, r);
         ReducedCell reduced;
-        std::copy(q.begin(), q.end(), reduced.q);
-        std::copy(r.begin(), r.end(), reduced.r);
+        std::ranges::copy(q, reduced.q);
+        std::ranges::copy(r, reduced.r);
         launch(reduced);
     }
     ATV_CUDA_CHECK(cudaGetLastError());

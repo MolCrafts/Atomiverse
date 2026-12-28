@@ -22,17 +22,6 @@ namespace ATV::cuda
 class SpatialGrid
 {
   public:
-    /// Face order matches cpu: 0:-x 1:+x 2:-y 3:+y 4:-z 5:+z.
-    enum Face
-    {
-        MX = 0,
-        PX,
-        MY,
-        PY,
-        MZ,
-        PZ
-    };
-
     /// @param n_gpus  Number of subdomains (>= 1).
     /// @param Lx,Ly,Lz  Orthorhombic box edge lengths [Angstrom].
     SpatialGrid(int n_gpus, double Lx, double Ly, double Lz);
@@ -45,7 +34,8 @@ class SpatialGrid
     /// Owned slab lower / upper bounds [Angstrom] for a slot.
     [[nodiscard]] std::array<double, 3> sublo(int slot) const;
     [[nodiscard]] std::array<double, 3> subhi(int slot) const;
-    /// Neighbor slot across `face` (periodic wrap). May equal `slot` when
+    /// Neighbor slot across `face`, in the CPU order 0:-x 1:+x 2:-y 3:+y 4:-z
+    /// 5:+z (periodic wrap). May equal `slot` when
     /// dims along that axis == 1 (the slot is its own periodic neighbor).
     [[nodiscard]] int face_neighbor(int slot, int face) const;
 

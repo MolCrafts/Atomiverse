@@ -35,6 +35,8 @@ class QEq : public Component, public NeighborConsumer
     /// @return Updates for -chi and -1, zero for a direct solve.
     [[nodiscard]] std::array<int, 2> pcg_iterations() const { return iterations_; }
     ~QEq() override;
+    QEq(const QEq&) = delete;
+    QEq& operator=(const QEq&) = delete;
     QEq(QEq&&) noexcept;
     QEq& operator=(QEq&&) noexcept;
 

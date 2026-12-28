@@ -23,7 +23,7 @@ void bind_cuda_vib(nb::module_& m)
         .def("last_result", &Handle::last_result)
         .def("set_units", [](Handle& self, const std::string& style) {
             self.require_configurable_("set_units");
-            self.driver.set_units(style);
+            self.driver().set_units(style);
         });
     python::bind_cartesian_modes(cls);
     python::bind_hessian_forces<gpu::BondHarmonic, gpu::AngleHarmonic, gpu::CoulLong>(cls);
@@ -33,14 +33,14 @@ void bind_cuda_vib(nb::module_& m)
         "set_neighbor",
         [](Handle& self, const cpu::task::NeighborListParams& p) {
             self.require_configurable_("set_neighbor");
-            self.driver.set_neighbor(gpu::NeighborList{p.cutoff, p.skin});
+            self.driver().set_neighbor(gpu::NeighborList{p.cutoff, p.skin});
         },
         nb::arg("comp"));
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutParams& p) {
             self.require_configurable_("set_evaluator");
-            self.driver.set_evaluator(cpu::task::internal::make_pair_lj_cut<gpu::PairLJCut>(p));
+            self.driver().set_evaluator(cpu::task::internal::make_pair_lj_cut<gpu::PairLJCut>(p));
         },
         nb::arg("comp"));
 #endif

@@ -19,7 +19,7 @@ PairWCA::PairWCA(double epsilon, double sigma)
 {
     if (!(epsilon > 0.0) || !(sigma > 0.0))
         throw std::invalid_argument("PairWCA: epsilon and sigma must be > 0");
-    state_->term = {{epsilon, sigma * sigma, cutoff_ * cutoff_, -epsilon}};
+    state_->term = {{epsilon, sigma * sigma, pair_cutoff() * pair_cutoff(), -epsilon}};
 }
 
 PairWCA::~PairWCA() = default;
@@ -32,7 +32,7 @@ void PairWCA::destroy(const DestroyContext& /*ctx*/) { state_->tiles.destroy(); 
 
 void PairWCA::compute(const LaunchContext& ctx)
 {
-    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+    state_->tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()));
 }
 
 } // namespace ATV::cuda

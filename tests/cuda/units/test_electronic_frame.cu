@@ -82,6 +82,8 @@ struct DeviceInput
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { ATV::cuda::destroy(frame); }
+    DeviceInput(const DeviceInput&) = delete;
+    DeviceInput& operator=(const DeviceInput&) = delete;
 };
 
 /// The native (electronic-unit) result of a solver: 3 eV, a 4 eV stress

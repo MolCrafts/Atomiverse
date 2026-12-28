@@ -145,8 +145,10 @@ inline ATV::cpu::Frame line(const std::vector<int>& types, const std::vector<dou
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);
     if (bonded)
+    {
         for (int i = 0; i + 1 < n; ++i)
             f.add_bond(i, i + 1, 0);
+    }
     f.build_special_list();
     return f;
 }

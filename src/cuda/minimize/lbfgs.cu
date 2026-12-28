@@ -9,6 +9,7 @@
 ///        Armijo line search, multi-criteria convergence via the shared
 ///        ConvCheck.
 
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
@@ -64,13 +65,10 @@ struct Ring
 };
 
 /// Reduction slots of one iteration (zeroed by pack_xg).
-enum DotSlot : int
-{
-    kYs = 0,
-    kYy = 1,
-    kDirMax = 2,
-    kFirstPass = 3
-};
+constexpr int kYs = 0;
+constexpr int kYy = 1;
+constexpr int kDirMax = 2;
+constexpr int kFirstPass = 3;
 
 /// Sum `v` over the block into `out` (one atomic per block).
 __device__ __forceinline__ void block_sum_into(acc_t v, acc_t* out)
@@ -358,16 +356,13 @@ __global__ void apply_step(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* 
 }
 
 /// Line-search verdicts, written by the device into the mapped host word.
-enum LineVerdict : int
-{
-    kSearching = 0,       ///< Rejected: the next trial is in place.
-    kAccepted = 1,        ///< Armijo holds at the current trial.
-    kNoDescent = 2,       ///< g·d ≥ 0: back at the origin, no search.
-    kNonfiniteOrigin = 3, ///< Origin energy or slope is not finite.
-    kNonfiniteEnergy = 4, ///< A trial energy is not finite.
-    kExhausted = 5,       ///< Trial budget or α floor reached.
-    kFault = 6,           ///< A trial evaluation raised a force fault.
-};
+constexpr int kSearching = 0;       ///< Rejected: the next trial is in place.
+constexpr int kAccepted = 1;        ///< Armijo holds at the current trial.
+constexpr int kNoDescent = 2;       ///< g·d ≥ 0: back at the origin, no search.
+constexpr int kNonfiniteOrigin = 3; ///< Origin energy or slope is not finite.
+constexpr int kNonfiniteEnergy = 4; ///< A trial energy is not finite.
+constexpr int kExhausted = 5;       ///< Trial budget or α floor reached.
+constexpr int kFault = 6;           ///< A trial evaluation raised a force fault.
 
 /// Device state of one line search (the α of the trial is `ls[0]`).
 struct alignas(16) LineState
@@ -700,12 +695,8 @@ void LBFGS::launch(const LaunchContext& ctx)
             return;
         if (!ctx.runtime.opt.reeval_forces)
             throw std::logic_error("CUDA LBFGS line search requires Minimize force replay");
-        struct RestoreTrial
-        {
-            cuda::Context& context;
-            bool saved;
-            ~RestoreTrial() { context.exec.trial_evaluation = saved; }
-        } guard{ctx.runtime, ctx.runtime.exec.trial_evaluation};
+        const ATV::detail::ScopeExit restore(
+            [&exec = ctx.runtime.exec, saved = ctx.runtime.exec.trial_evaluation] { exec.trial_evaluation = saved; });
         ctx.runtime.exec.trial_evaluation = true;
         auto& frame = ctx.frame;
         auto& a = frame.atoms;

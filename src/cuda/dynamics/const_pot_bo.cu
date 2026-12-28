@@ -69,7 +69,7 @@ __global__ void resolve(System s, Frame::Atoms a)
     s.mask[i] = static_cast<int>(found);
     if (found)
     {
-        int j = it - s.tags;
+        int j = static_cast<int>(it - s.tags);
         s.rows[j] = i;
         s.pos[j] = position(a, i);
     }
@@ -161,8 +161,10 @@ __global__ void indicators(System s)
 {
     int i = blockIdx.x * B + threadIdx.x;
     if (i < s.m)
+    {
         s.response[static_cast<size_t>(blockIdx.y) * s.m + i] =
             static_cast<double>(s.sites[i].column == static_cast<int>(blockIdx.y));
+    }
 }
 // Scatter each nonzero of D once per RHS. No scan over unrelated groups.
 __global__ void project(System s, bool matrix)
@@ -337,6 +339,7 @@ struct ConstPotBO::State
     std::vector<double> potentials;
     int work_size = 0;
     double* work = nullptr;
+    State() = default;
     ~State()
     {
         if (blas)
@@ -346,6 +349,8 @@ struct ConstPotBO::State
         for (auto* ptr : buffers)
             cudaFree(ptr);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
     template <class T>
     void reserve(T*& ptr, size_t n, const T* source = nullptr)
     {
@@ -357,7 +362,7 @@ struct ConstPotBO::State
         if (source)
             ATV_CUDA_CHECK(cudaMemcpy(ptr, source, n * sizeof(T), cudaMemcpyHostToDevice));
     }
-    void solve(int n, int columns, const double* L, double* x)
+    void solve(int n, int columns, const double* L, double* x) const
     {
         constexpr double one = 1;
         for (auto op : {CUBLAS_OP_N, CUBLAS_OP_T})
@@ -366,12 +371,12 @@ struct ConstPotBO::State
                               &one, L, n, x, n));
         }
     }
-    void factor(int n, double* L, const double* diagonal, int stride, int kind)
+    void factor(int n, double* L, const double* diagonal, int stride, int kind) const
     {
         check(cusolverDnDpotrf(solver, CUBLAS_FILL_MODE_LOWER, n, L, n, work, work_size, s.info));
         pivots<<<grid_size(n), B, 0, stream>>>(s, n, L, diagonal, stride, kind);
     }
-    void rebuild(Box box)
+    void rebuild(Box box) const
     {
         dim3 tile(16, 16);
         int blocks = grid_size(s.m, 16);
@@ -529,7 +534,7 @@ void ConstPotBO::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaMemcpy(types.data(), a.type, s.n * sizeof(int), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaMemcpy(tags.data(), a.tag, s.n * sizeof(tags[0]), cudaMemcpyDeviceToHost));
     std::iota(order.begin(), order.end(), 0);
-    std::sort(order.begin(), order.end(), [&](int i, int j) { return tags[i] < tags[j]; });
+    std::ranges::sort(order, [&](int i, int j) { return tags[i] < tags[j]; });
     std::vector<Site> sites;
     ATV::internal::electrode_sites(groups_, types, order, neutral, st.prescribed, [&](int i, int g, int column) {
         const auto& group = groups_[g];
@@ -542,7 +547,7 @@ void ConstPotBO::build(const BuildContext& ctx)
                 throw std::invalid_argument("ConstPotBO: invalid electrode density");
             hardness = 4 * std::numbers::pi * s.k * l_tf_ * l_tf_ * density;
         }
-        sites.push_back({g, column, group.eta ? group.eta : eta_,
+        sites.push_back({g, column, group.eta != 0 ? group.eta : eta_,
                          group.const_charge ? 0 : ctx.runtime.units.electric_potential(group.psi), hardness});
     });
     std::vector<double> targets;
@@ -556,13 +561,13 @@ void ConstPotBO::build(const BuildContext& ctx)
         targets.push_back(0);
         s.global = neutrality_ == ATV::md::ElectrodeNeutrality::System;
     }
-    s.c = targets.size();
+    s.c = static_cast<int>(targets.size());
     for (int i = 1; i < s.n; ++i)
     {
         if (tags[order[i]] == tags[order[i - 1]])
             throw std::invalid_argument("ConstPotBO: supply distinct kAtom_tag values");
     }
-    s.m = sites.size();
+    s.m = static_cast<int>(sites.size());
     q_.resize(s.m);
     totals_.resize(groups_.size());
     st.reserve(s.tags, s.m, selected.data());

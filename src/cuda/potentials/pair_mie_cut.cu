@@ -53,8 +53,10 @@ struct MieTerm
             const double attr = e.b * s;
             const double energy = e.a * r - attr;
             if (s >= DBL_MIN && s <= DBL_MAX && r >= DBL_MIN && r <= DBL_MAX && fabs(energy) >= 0.001 * attr)
+            {
                 return {static_cast<force_t>(w * (e.na * r - e.mb * s) * q),
                         static_cast<force_t>(w * (energy - e.offset))};
+            }
         }
         const auto c = e.radial(sqrt(static_cast<double>(r2)), w);
         return {static_cast<force_t>(c.fpair), static_cast<force_t>(c.energy)};
@@ -67,7 +69,7 @@ struct PairMieCut::State
     Table table;
     thrust::device_vector<Table::Entry> entries;
     internal::ClusterTileEngine<MieTerm> tiles;
-    explicit State(const Table& t) : table(t) {}
+    explicit State(Table t) : table(std::move(t)) {}
 };
 
 PairMieCut::PairMieCut(double epsilon, double sigma, double n, double m, double cutoff, bool shift,

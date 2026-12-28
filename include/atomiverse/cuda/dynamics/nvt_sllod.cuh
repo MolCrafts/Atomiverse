@@ -48,6 +48,8 @@ class NvtSllod : public cuda::Integrator, public cuda::TimestepProvider
     /// @param tchain Nosé–Hoover chain length (>= 1).
     NvtSllod(double temperature_K, double tau_fs, double dt_fs, double rate_per_fs, int direction, int tchain = 1);
     ~NvtSllod() override;
+    NvtSllod(const NvtSllod&) = delete;
+    NvtSllod& operator=(const NvtSllod&) = delete;
     NvtSllod(NvtSllod&&) noexcept;
     NvtSllod& operator=(NvtSllod&&) noexcept;
 

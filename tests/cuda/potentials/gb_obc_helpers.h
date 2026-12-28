@@ -13,7 +13,7 @@ template <class Host, class Device>
 void check_obc()
 {
     using namespace ATV;
-    using Mode = typename Host::Mode;
+    using Mode = Host::Mode;
     for (auto mode : {Mode::NoCutoff, Mode::CutoffPeriodic, Mode::CutoffNonPeriodic})
     {
         const double cutoff = mode == Mode::NoCutoff ? 0 : 6;
@@ -23,7 +23,7 @@ void check_obc()
         ATV::cuda::Evaluate gpu_eval;
         cpu_eval.set_units("real");
         gpu_eval.set_units("real");
-        if (cutoff)
+        if (cutoff > 0)
         {
             cpu_eval.set_neighbor(cpu::md::NeighborList<>{cutoff, 0.5});
             gpu_eval.set_neighbor(ATV::cuda::NeighborList{cutoff, 0.5});
@@ -32,7 +32,8 @@ void check_obc()
         gpu_eval.set_evaluator_ref(device);
         cpu_eval.build();
         gpu_eval.build();
-        cpu::Frame a(3), b(3);
+        cpu::Frame a(3);
+        cpu::Frame b(3);
         for (auto* f : {&a, &b})
         {
             f->box = cpu::Box::cubic(16);
@@ -81,13 +82,15 @@ void check_obc()
 template <class Device>
 void check_obc_across_face()
 {
-    using Mode = typename Device::Mode;
+    using Mode = Device::Mode;
     for (auto mode : {Mode::NoCutoff, Mode::CutoffNonPeriodic})
+    {
         check_molecule_across_face([&](ATV::cuda::Evaluate& eval) {
             const double cutoff = mode == Mode::NoCutoff ? 0 : 6;
-            if (cutoff)
+            if (cutoff > 0)
                 eval.set_neighbor(ATV::cuda::NeighborList{cutoff, 0.5});
             eval.set_evaluator(Device({1.5, 1.2}, {0.85, 0.85}, mode, cutoff));
         });
+    }
 }
 } // namespace atv_test

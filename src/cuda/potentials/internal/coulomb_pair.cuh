@@ -55,7 +55,7 @@ struct CoulombPair
         if (s == 0)
             return {0, 0};
         const force_t inv = rsqrt(r2);
-        const force_t u = s * force_t(base.kernel.qqr2e) * a.q * b.q * inv;
+        const force_t u = s * static_cast<force_t>(base.kernel.qqr2e) * a.q * b.q * inv;
         return {u * inv * inv, u};
     }
     __device__ tile::RadialCurvature curvature(force_t r2, Param a, Param b) const

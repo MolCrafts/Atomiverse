@@ -20,6 +20,8 @@ class AngleCharmm : public Angle
     AngleCharmm(std::vector<double> K, std::vector<double> theta0, std::vector<double> Kub, std::vector<double> r0);
 
     ~AngleCharmm() override;
+    AngleCharmm(const AngleCharmm&) = delete;
+    AngleCharmm& operator=(const AngleCharmm&) = delete;
     AngleCharmm(AngleCharmm&&) noexcept;
     AngleCharmm& operator=(AngleCharmm&&) noexcept;
     /// @brief Identify this style.

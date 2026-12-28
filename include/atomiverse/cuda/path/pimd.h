@@ -41,31 +41,31 @@ class Pimd
     /// @param n_blocks Positive number of blocks to advance.
     void run(cpu::Frame& frame, int n_blocks);
     /// @return Number of beads per atom.
-    int n_beads() const { return beads_; }
+    [[nodiscard]] int n_beads() const { return beads_; }
     /// @return Temperature [run units].
-    double temperature() const { return temperature_; }
+    [[nodiscard]] double temperature() const { return temperature_; }
     /// @return Unit style of the run.
-    const units::UnitSystem& units() const { return units_; }
+    [[nodiscard]] const units::UnitSystem& units() const { return units_; }
     /// @return Timestep [run time units].
-    double dt() const { return dt_; }
+    [[nodiscard]] double dt() const { return dt_; }
     /// @return Steps in one block.
-    BigInt steps_per_block() const { return steps_; }
+    [[nodiscard]] BigInt steps_per_block() const { return steps_; }
     /// @return Thermal seed.
-    std::uint64_t seed() const { return seed_; }
+    [[nodiscard]] std::uint64_t seed() const { return seed_; }
     /// @return Stiffness of the trap on each bead [energy/length²].
-    double k_external() const { return trap_; }
+    [[nodiscard]] double k_external() const { return trap_; }
     /// @brief Read the spring after initialization.
     /// @return Link stiffness [energy/length²].
-    double spring_constant() const { return spring_; }
+    [[nodiscard]] double spring_constant() const { return spring_; }
     /// @brief Read the internal mean squared displacement.
     /// @return Mean bead spread [length²].
-    double mean_bead_spread() const { return rg2_; }
+    [[nodiscard]] double mean_bead_spread() const { return rg2_; }
     /// @brief Read the squared radius averaged over all atoms.
     /// @return Squared gyration radius [length²].
-    double radius_of_gyration_sq() const { return rg2_; }
+    [[nodiscard]] double radius_of_gyration_sq() const { return rg2_; }
     /// @brief Compute the free finite-bead expectation for the run mass.
     /// @return Expected squared gyration radius [length²].
-    double free_particle_rg2_analytic() const;
+    [[nodiscard]] double free_particle_rg2_analytic() const;
 
   private:
     const int beads_;

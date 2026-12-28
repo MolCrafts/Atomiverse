@@ -40,7 +40,8 @@ void compare(HostPair host, DevicePair device, void (*prepare)(cpu::Frame&) = nu
             host.set_lambda(coupling);
             device.set_lambda(coupling);
         }
-        cpu::Frame a(2), b(2);
+        cpu::Frame a(2);
+        cpu::Frame b(2);
         for (auto* f : {&a, &b})
         {
             f->box = cpu::Box::cubic(12);

@@ -43,6 +43,8 @@ class PairMieCut final : public Potential, public NeighborConsumer
 
     /// @brief Release the coefficient table and any remaining device storage.
     ~PairMieCut() override;
+    PairMieCut(const PairMieCut&) = delete;
+    PairMieCut& operator=(const PairMieCut&) = delete;
 
     /// @brief Take ownership of another potential's coefficients and tile state.
     /// @param other Source potential.

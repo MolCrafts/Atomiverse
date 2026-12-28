@@ -46,6 +46,7 @@
 
 namespace ATV::cuda::internal
 {
+// NOLINTNEXTLINE(misc-anonymous-namespace-in-header): every file that includes it compiles its own kernels.
 namespace
 {
 
@@ -87,7 +88,7 @@ template <bool Virial, int BlockSize, bool Derivative = false>
 __device__ void tally(acc_t e, const acc_t* v, acc_t* partial, int partial_stride, int slot, acc_t derivative = 0)
 {
     constexpr int base = Virial ? 7 : 1;
-    constexpr int components = base + int(Derivative);
+    constexpr int components = base + static_cast<int>(Derivative);
     using Values = ::cuda::std::array<acc_t, components>;
     using Reduce = cub::BlockReduce<Values, BlockSize>;
     __shared__ typename Reduce::TempStorage reduction;
@@ -129,7 +130,7 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count, int
     const int chunks =
         (*tile_count + warp::subgroups_per_block(kTileBlock) - 1) / warp::subgroups_per_block(kTileBlock);
     constexpr int base = Virial ? 7 : 1;
-    constexpr int components = base + int(Derivative);
+    constexpr int components = base + static_cast<int>(Derivative);
     using Values = ::cuda::std::array<acc_t, components>;
     using Reduce = cub::BlockReduce<Values, kDefaultBlock>;
     __shared__ typename Reduce::TempStorage reduction;
@@ -167,6 +168,7 @@ __global__ void reduce_partials(const acc_t* partial, const int* tile_count, int
 // half. One block per reserved chunk of `warps` tiles; a block past the live
 // (device) tile count exits before any barrier (a striding loop cost 17%).
 template <class Term, bool Ortho, bool Energy, bool Virial, bool OpenZ>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the hot loop shares its registers over all stages.
 __global__ __launch_bounds__(kTileBlock, kTileMinBlocks) void cluster_tile(
     Term term, const pos_t* __restrict__ cx, const pos_t* __restrict__ cy, const pos_t* __restrict__ cz,
     const pos_t* open_z, const typename Term::Param* __restrict__ params, const int* __restrict__ index,
@@ -604,9 +606,9 @@ class ClusterTileEngine
         auto& f = ctx.frame;
         const int n_owned = f.n_local();
         const auto& term = live ? *live : term_;
-        auto fx = f.atoms.fx;
-        auto fy = f.atoms.fy;
-        auto fz = f.atoms.fz;
+        auto* fx = f.atoms.fx;
+        auto* fy = f.atoms.fy;
+        auto* fz = f.atoms.fz;
         if constexpr (requires { term.force_columns(fx, fy, fz); })
             term.force_columns(fx, fy, fz);
         auto run = [&](auto ortho) {

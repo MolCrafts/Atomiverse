@@ -79,7 +79,10 @@ struct Deform::State
             cudaFree(device);
         device = nullptr;
     }
+    State() = default;
     ~State() { release(); }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 Deform::Deform(Mode mode, double rate, double dt, int axis)
@@ -87,7 +90,7 @@ Deform::Deform(Mode mode, double rate, double dt, int axis)
 {
     if (!std::isfinite(rate_))
         throw std::invalid_argument("Deform: rate must be finite");
-    set_timestep(dt);
+    Deform::set_timestep(dt);
     if (axis_ < 0 || axis_ > 2)
         throw std::invalid_argument("Deform: axis must be 0, 1 or 2");
 }

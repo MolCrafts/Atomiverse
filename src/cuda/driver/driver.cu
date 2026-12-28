@@ -2,6 +2,7 @@
 /// @brief CUDA Backend implementation + Driver explicit instantiations.
 
 #include "atomiverse/core/dynamics_math.h"
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include <algorithm>
@@ -88,8 +89,8 @@ Criterion::DevicePolicy StopOnNaN::device_policy() const
 void Backend::init_pass_()
 {
     cuda::register_log_callback();
-    cudaStream_t main;
-    cudaStream_t defer;
+    cudaStream_t main = nullptr;
+    cudaStream_t defer = nullptr;
     ATV_CUDA_CHECK(cudaStreamCreate(&main));
     context_.stream = main;
     // Retain each acquired stream immediately so failure cleanup can release
@@ -116,8 +117,8 @@ void Backend::init()
 {
     init_pass_();
     ATV_CUDA_CHECK(cudaMallocHost(&fault_ring_, kFaultRing * sizeof(unsigned)));
-    for (int i = 0; i < kFaultRing; ++i)
-        ATV_CUDA_CHECK(cudaEventCreateWithFlags(&fault_ready_[i], cudaEventDisableTiming));
+    for (auto& ready : fault_ready_)
+        ATV_CUDA_CHECK(cudaEventCreateWithFlags(&ready, cudaEventDisableTiming));
 }
 
 void Backend::release_fault_ring_()
@@ -486,12 +487,7 @@ void Backend::prepare_run(BigInt step_idx)
         capture_.ensure({context_, frame_});
     if (!plan_ || (plan_->kind != PhaseKind::MD && plan_->kind != PhaseKind::Minimizer) || forces_ready_)
         return;
-    struct DispatchGuard
-    {
-        bool& active;
-        bool saved;
-        ~DispatchGuard() { active = saved; }
-    } guard{dispatching_, dispatching_};
+    const ATV::detail::ScopeExit guard([this, saved = dispatching_] { dispatching_ = saved; });
     dispatching_ = true;
     auto visit = [&](const auto& slot, const auto& op, bool force_slot) {
         LaunchContext ctx{context_, frame_, slot.phase, step_idx};
@@ -518,11 +514,7 @@ void Backend::prepare_run(BigInt step_idx)
         // Every level's forces from a clean start, stored per level, then
         // summed for the setup consumers.
         using P = ATV::md::Phase;
-        struct RestoreLevel
-        {
-            DynamicsServices& md;
-            ~RestoreLevel() { md.respa_level = md.respa_loop = -1; }
-        } restore{context_.md};
+        const ATV::detail::ScopeExit restore([this] { context_.md.respa_level = context_.md.respa_loop = -1; });
         auto setup_phase = [&](P phase, int level) {
             const int s = slot_of(phase);
             const auto& slot = plan_->slots[static_cast<std::size_t>(s)];
@@ -592,12 +584,7 @@ void Backend::output_pass_(BigInt step_idx, bool final)
     }
     if (phase < 0)
         return;
-    struct DispatchGuard
-    {
-        bool& active;
-        bool saved;
-        ~DispatchGuard() { active = saved; }
-    } guard{dispatching_, dispatching_};
+    const ATV::detail::ScopeExit guard([this, saved = dispatching_] { dispatching_ = saved; });
     dispatching_ = true;
     for (auto* component : plan_->components())
     {
@@ -628,19 +615,9 @@ void Backend::execute_phases(const Plan<Component>& plan, BigInt step_idx, int f
         throw std::invalid_argument("CUDA Backend phase range is outside the loaded plan");
     // A nested driver dispatches from inside its parent's launch: keep the
     // parent's walk state.
-    struct RestoreWalk
-    {
-        Backend& b;
-        bool graphed;
-        ~RestoreWalk() { b.walk_graphed_ = graphed; }
-    } restore{*this, walk_graphed_};
+    const ATV::detail::ScopeExit restore([this, graphed = walk_graphed_] { walk_graphed_ = graphed; });
     walk_graphed_ = false;
-    struct DispatchGuard
-    {
-        bool& active;
-        bool saved;
-        ~DispatchGuard() { active = saved; }
-    } guard{dispatching_, dispatching_};
+    const ATV::detail::ScopeExit guard([this, saved = dispatching_] { dispatching_ = saved; });
     dispatching_ = true;
     for (int phase = first_phase; phase < end_phase; ++phase)
     {
@@ -826,12 +803,7 @@ void Backend::forget_graphs_() noexcept
 void Backend::execute_step_graphed_(BigInt step_idx)
 {
     walk_begin_(step_idx, /*graphed=*/true);
-    struct DispatchGuard
-    {
-        bool& active;
-        bool saved;
-        ~DispatchGuard() { active = saved; }
-    } guard{dispatching_, dispatching_};
+    const ATV::detail::ScopeExit guard([this, saved = dispatching_] { dispatching_ = saved; });
     dispatching_ = true;
     for (const auto& slot : plan_->slots)
         walk_slot_(*plan_, slot.phase, -1, -1, step_idx);
@@ -891,7 +863,7 @@ void Backend::launch_eager_(const Operation<Component>& op, LaunchContext& ctx, 
         {
             ring_.end(ticket, stream);
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
             // Profiling failure must not replace the component error; the
             // open interval is counted as dropped at harvest_all.
@@ -923,16 +895,11 @@ void Backend::walk_slot_(const Plan<Component>& plan, int phase, int level, int 
     if (slot.ops.empty())
         return;
     PlanSites& sites = sites_for_(plan);
-    struct RestoreLevel
-    {
-        DynamicsServices& md;
-        int level, iloop;
-        ~RestoreLevel()
-        {
-            md.respa_level = level;
-            md.respa_loop = iloop;
-        }
-    } restore{context_.md, context_.md.respa_level, context_.md.respa_loop};
+    const ATV::detail::ScopeExit restore(
+        [&md = context_.md, old_level = context_.md.respa_level, old_loop = context_.md.respa_loop] {
+            md.respa_level = old_level;
+            md.respa_loop = old_loop;
+        });
     for (std::size_t o = 0; o < slot.ops.size(); ++o)
     {
         const auto& op = slot.ops[o];
@@ -1034,16 +1001,11 @@ void Backend::flush_segment_(BigInt step_idx)
             cudaGraph_t graph = nullptr;
             ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
             ring_.begin_capture(built.brackets[static_cast<std::size_t>(slot)]);
-            struct RestoreLevel
-            {
-                DynamicsServices& md;
-                int level, iloop;
-                ~RestoreLevel()
-                {
-                    md.respa_level = level;
-                    md.respa_loop = iloop;
-                }
-            } restore{context_.md, context_.md.respa_level, context_.md.respa_loop};
+            const ATV::detail::ScopeExit restore(
+                [&md = context_.md, old_level = context_.md.respa_level, old_loop = context_.md.respa_loop] {
+                    md.respa_level = old_level;
+                    md.respa_loop = old_loop;
+                });
             try
             {
                 for (const auto& e : segment_)
@@ -1216,12 +1178,7 @@ void Backend::execute_step_respa_(BigInt step_idx, bool graphed)
     using P = ATV::md::Phase;
     using K = ATV::md::RespaEvent::Kind;
     walk_begin_(step_idx, graphed);
-    struct DispatchGuard
-    {
-        bool& active;
-        bool saved;
-        ~DispatchGuard() { active = saved; }
-    } guard{dispatching_, dispatching_};
+    const ATV::detail::ScopeExit guard([this, saved = dispatching_] { dispatching_ = saved; });
     dispatching_ = true;
     const auto& plan = *plan_;
     auto walk = [&](P phase, int level, int iloop) { walk_slot_(plan, slot_of(phase), level, iloop, step_idx); };

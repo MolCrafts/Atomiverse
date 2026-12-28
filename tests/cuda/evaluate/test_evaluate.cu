@@ -69,8 +69,6 @@ class FailingEvaluator : public cuda::Component
     int* workspace = nullptr;
     cuda::Context* runtime = nullptr;
     cuda::Frame* resident = nullptr;
-
-  private:
     std::string label_;
 };
 

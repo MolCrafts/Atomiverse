@@ -42,6 +42,7 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -57,6 +58,10 @@
 
 namespace ATV::cuda::minimizer
 {
+namespace internal
+{
+struct Batch;
+}
 
 /// @brief CUDA energy-minimization preset.
 ///
@@ -79,6 +84,7 @@ namespace ATV::cuda::minimizer
 ///
 /// Inheritance: Minimize → cuda::Driver<minimizer::Phase> →
 /// Driver<minimizer::Phase, cuda::device_tag>.
+// NOLINTNEXTLINE(bugprone-exception-escape): a driver bound to a Runtime refuses to move.
 class Minimize : public cuda::Driver<ATV::minimizer::Phase>
 {
   public:
@@ -107,8 +113,9 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase>
     /// cuda::Driver.
 
     /// @brief Configure the optimization algorithm.
-    template <typename O, std::enable_if_t<!std::is_lvalue_reference_v<O>, int> = 0>
+    template <typename O>
     Minimize& set_optimizer(O&& o)
+        requires(!std::is_lvalue_reference_v<O>)
     {
         const std::string n = o.name();
         this->mount_singular_(optimizer_set_, n, "set_optimizer", nullptr,
@@ -156,6 +163,16 @@ class Minimize : public cuda::Driver<ATV::minimizer::Phase>
     }
 
   private:
+    /// The device vote of every criterion; empty for one that only the host can judge.
+    std::vector<Criterion::DevicePolicy> device_policies_(internal::CellRun* cell);
+    /// The mounted projected gradient, or null, after checking that it can run.
+    ProjectedGradient* projected_gradient_();
+    /// Prepare the device to judge the run itself.
+    void arm_(internal::Batch& batch, bool retain_trace);
+    /// Run on an armed device. Returns the completed iterations and whether a criterion stopped the run.
+    std::pair<BigInt, bool> run_resident_(internal::Batch& batch, const std::vector<Criterion::DevicePolicy>& policies,
+                                          BigInt max_iter);
+
     std::optional<std::string> optimizer_set_;
 };
 

@@ -127,7 +127,7 @@ __global__ void scale_vel(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mi
 
 void NoseHoover::build(const BuildContext& ctx)
 {
-    state_->ndof = ctx.runtime.md.n_dof_global;
+    state_->ndof = static_cast<int>(ctx.runtime.md.n_dof_global);
     state_->Q = static_cast<mixed_t>(state_->ndof * ctx.runtime.units.boltzmann_constant() * T_target_ * tau_ * tau_);
 
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&state_->d_xi, sizeof(mixed_t)));

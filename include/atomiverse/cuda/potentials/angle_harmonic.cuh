@@ -18,6 +18,8 @@ class AngleHarmonic : public Angle
     /// @param theta0 Equilibrium angles per type [rad].
     AngleHarmonic(std::vector<double> K, std::vector<double> theta0);
     ~AngleHarmonic() override;
+    AngleHarmonic(const AngleHarmonic&) = delete;
+    AngleHarmonic& operator=(const AngleHarmonic&) = delete;
     AngleHarmonic(AngleHarmonic&&) noexcept;
     AngleHarmonic& operator=(AngleHarmonic&&) noexcept;
 

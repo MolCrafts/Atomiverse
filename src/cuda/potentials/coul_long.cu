@@ -29,7 +29,7 @@ void CoulLong::set_special_bonds(double s12, double s13, double s14) { state_->w
 
 void CoulLong::build(const BuildContext& ctx)
 {
-    const potentials::CoulKernel kernel{ctx.runtime.units.coulomb_constant(), alpha_, cutoff_ * cutoff_};
+    const potentials::CoulKernel kernel{ctx.runtime.units.coulomb_constant(), alpha_, pair_cutoff() * pair_cutoff()};
     // Only weighted pairs need to gather and shuffle row identities.
     if (state_->weights.ordinary())
     {
@@ -55,14 +55,16 @@ void CoulLong::destroy(const DestroyContext& /*ctx*/)
 void CoulLong::compute(const LaunchContext& ctx)
 {
     std::visit(
-        [&](const auto& tiles) { tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_)); },
+        [&](const auto& tiles) {
+            tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()));
+        },
         state_->tiles);
 }
 void CoulLong::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows)
 {
     std::visit(
         [&](const auto& tiles) {
-            tiles.curvature(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_), rows);
+            tiles.curvature(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()), rows);
         },
         state_->tiles);
 }

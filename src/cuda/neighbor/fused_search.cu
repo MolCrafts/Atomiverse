@@ -25,7 +25,6 @@ namespace
 // Device-wide publication ids survive provider replacement and allocator
 // address reuse. Zero denotes a list whose masks have not been built.
 __device__ unsigned long long g_mask_generation = 0;
-} // namespace
 
 // ---------------------------------------------------------------------------
 // CSR interaction masks at SEARCH radius (rc+skin) — production path. Geometry
@@ -75,6 +74,7 @@ __global__ void bake_csr_exclusions_k(const int* __restrict__ row_ptr, const int
             keep(p, ~warp::lane_bit(atom_slot[aj] % kClusterSize));
     }
 }
+} // namespace
 
 bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx, const int* original_index, const int* atom_slot,
                                 int num_atoms, const int* live_atoms, int num_clusters, const int* excl_offsets,
@@ -94,6 +94,8 @@ bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx, const in
     return true;
 }
 
+namespace
+{
 // A warp owns one CSR tile. The live entry count is read on the device and the
 // grid strides over it, so a rebuild never reports its size to the host.
 template <bool Ortho, typename T>
@@ -157,6 +159,7 @@ __global__ __launch_bounds__(128) void compute_csr_masks_k(
         mask_set_jbits(masks, p, lane, bits);
     }
 }
+} // namespace
 
 template <typename T>
 void launch_compute_csr_masks(const pos_t* cluster_x, const pos_t* cluster_y, const pos_t* cluster_z,
@@ -210,6 +213,8 @@ constexpr T kInfinity = std::numeric_limits<T>::infinity();
 template <typename T>
 constexpr T kEpsilon = std::numeric_limits<T>::epsilon();
 
+namespace
+{
 // Whether one periodic copy serves the whole cluster, from one cluster's live
 // coordinates (one warp = one cluster; every lane participates, pad lanes as
 // `live = false`). A reused Hilbert cluster then needs no assumption about its
@@ -244,6 +249,7 @@ __device__ __forceinline__ void publish_cluster_image(bool live, T x, T y, T z, 
     if (cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank() == 0)
         images[ci] = image;
 }
+} // namespace
 
 // One thread per cluster slot: read the slot's atom once, publish it as the
 // live cluster position and fold it into its cluster's image. With `Gate`
@@ -262,6 +268,8 @@ struct SkinGateHandle
 using SkinGateHandle = cudaGraphConditionalHandle;
 #endif
 
+namespace
+{
 template <typename T, bool Gate>
 __global__ void skin_gate_k(const int* __restrict__ orig_index, int num_slots, const pos_t* __restrict__ pos_x,
                             const pos_t* __restrict__ pos_y, const pos_t* __restrict__ pos_z,
@@ -359,6 +367,7 @@ __global__ void skin_gate_k(const int* __restrict__ orig_index, int num_slots, c
 #endif
     }
 }
+} // namespace
 
 #ifdef ATV_GPU_HIP
 void launch_hip_skin_gate(const ClusterSlots& slots, const pos_t* x, const pos_t* y, const pos_t* z, double skin,
@@ -402,12 +411,15 @@ void launch_refresh_clusters(const ClusterSlots& slots, const pos_t* pos_x, cons
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+namespace
+{
 __global__ void publish_generation_k(Control* control)
 {
     control->rebuilt = 1;
     ++control->rebuilds;
     control->generation = atomicAdd(&g_mask_generation, 1ULL) + 1ULL;
 }
+} // namespace
 
 void launch_publish_generation(Control* control, cudaStream_t stream)
 {

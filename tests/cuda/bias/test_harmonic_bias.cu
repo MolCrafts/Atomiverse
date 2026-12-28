@@ -16,7 +16,7 @@ namespace
 {
 class HarmonicBias : public ::testing::Test
 {
-  protected:
+  public:
     cpu::Frame host{5};
     ATV::cuda::Frame device;
     ATV::cuda::Context runtime;

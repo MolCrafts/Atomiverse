@@ -132,6 +132,7 @@ struct PairLJCutTip4pCut::State
     WaterTerm term{};
     int3* waters = nullptr;
     int count = 0;
+    State() = default;
     ~State()
     {
         cudaFree(waters);
@@ -139,6 +140,8 @@ struct PairLJCutTip4pCut::State
         cudaFree(term.offsets);
         cudaFree(term.sites);
     }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, double r_oh, double theta_hoh,
@@ -149,7 +152,7 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, doubl
     if (type_O == type_H ||
         !(qdist >= 0 && r_oh > 0 && theta_hoh > 0 && theta_hoh < units::pi && epsilon_ >= 0 && sigma_ > 0 && lj_ > 0 &&
           coul_ > 0) ||
-        !std::isfinite(cutoff_) || !std::isfinite(coul_) || !std::isfinite(r_oh) || !std::isfinite(epsilon_) ||
+        !std::isfinite(pair_cutoff()) || !std::isfinite(coul_) || !std::isfinite(r_oh) || !std::isfinite(epsilon_) ||
         !std::isfinite(sigma_))
     {
         throw std::invalid_argument("PairLJCutTip4pCut: expected distinct O/H types, finite TIP4P "
@@ -160,11 +163,11 @@ PairLJCutTip4pCut::PairLJCutTip4pCut(int type_O, int type_H, double qdist, doubl
 PairLJCutTip4pCut::~PairLJCutTip4pCut() = default;
 PairLJCutTip4pCut::PairLJCutTip4pCut(PairLJCutTip4pCut&&) noexcept = default;
 PairLJCutTip4pCut& PairLJCutTip4pCut::operator=(PairLJCutTip4pCut&&) noexcept = default;
-void PairLJCutTip4pCut::set_special_bonds(double a, double b, double c)
+void PairLJCutTip4pCut::set_special_bonds(double s12, double s13, double s14)
 {
-    s12_ = a;
-    s13_ = b;
-    s14_ = c;
+    s12_ = s12;
+    s13_ = s13;
+    s14_ = s14;
 }
 
 void PairLJCutTip4pCut::build(const BuildContext& ctx)

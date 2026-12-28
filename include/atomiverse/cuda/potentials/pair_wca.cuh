@@ -17,6 +17,8 @@ class PairWCA : public Pair
     /// @param sigma   Length scale [Å].
     PairWCA(double epsilon, double sigma);
     ~PairWCA() override;
+    PairWCA(const PairWCA&) = delete;
+    PairWCA& operator=(const PairWCA&) = delete;
     PairWCA(PairWCA&&) noexcept;
     PairWCA& operator=(PairWCA&&) noexcept;
 

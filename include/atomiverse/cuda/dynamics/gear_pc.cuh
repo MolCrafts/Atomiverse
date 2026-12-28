@@ -61,6 +61,8 @@ class GearPC : public cuda::Integrator, public cuda::TimestepProvider, public cu
     /// @param thermostat Target temperature and thermostat mass.
     GearPC(double dt, cpu::md::ConfigurationalThermostat thermostat);
     ~GearPC() override;
+    GearPC(const GearPC&) = delete;
+    GearPC& operator=(const GearPC&) = delete;
     GearPC(GearPC&&) noexcept;
     GearPC& operator=(GearPC&&) noexcept;
 

@@ -111,13 +111,16 @@ struct ElectronicFrame::Storage
     Frame native;
     Box host_box;
     Box* device_box = nullptr;
-    Scales scales;
+    Scales scales{};
     std::vector<void*> allocations;
+    Storage() = default;
     ~Storage()
     {
         for (auto* p : allocations)
             cudaFree(p);
     }
+    Storage(const Storage&) = delete;
+    Storage& operator=(const Storage&) = delete;
     template <class T>
     T* allocate(std::size_t count)
     {
@@ -214,7 +217,7 @@ ElectronicFrame::Scope::Scope(ElectronicFrame& adapter, Context& context, Frame&
 }
 ElectronicFrame::Scope::~Scope()
 {
-    if (adapter_.storage_)
+    if (parent_snapshot_ && saved_units_ && saved_box_)
     {
         parent_ = *parent_snapshot_;
         context_.units = std::move(*saved_units_);
@@ -225,7 +228,7 @@ ElectronicFrame::Scope::~Scope()
 Frame& ElectronicFrame::Scope::frame() { return parent_; }
 void ElectronicFrame::Scope::publish()
 {
-    if (!adapter_.storage_)
+    if (!parent_snapshot_)
         return;
     auto& s = *adapter_.storage_;
     export_frame<<<std::max(1, (parent_.n_atoms() + 127) / 128), 128, 0, static_cast<cudaStream_t>(context_.stream)>>>(

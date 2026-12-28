@@ -77,21 +77,21 @@ System read_system(const std::string& path)
         throw UsageError("--param input: cannot open " + path);
     in.exceptions(std::ios::failbit | std::ios::badbit);
     System sys;
-    int n;
-    int nt;
-    int nbt;
-    int nat;
-    int ndt;
-    int nb;
-    int na;
-    int nd;
-    int nv;
-    double lx;
-    double ly;
-    double lz;
-    double xy;
-    double xz;
-    double yz;
+    int n = 0;
+    int nt = 0;
+    int nbt = 0;
+    int nat = 0;
+    int ndt = 0;
+    int nb = 0;
+    int na = 0;
+    int nd = 0;
+    int nv = 0;
+    double lx = 0;
+    double ly = 0;
+    double lz = 0;
+    double xy = 0;
+    double xz = 0;
+    double yz = 0;
     in >> n >> lx >> ly >> lz >> xy >> xz >> yz >> nt >> nbt >> nat >> ndt >> nb >> na >> nd >> sys.alpha >>
         sys.cutoff >> sys.spacing >> sys.order >> sys.dt_fs >> nv;
     if (nv != 0 && nv != n)
@@ -100,8 +100,8 @@ System read_system(const std::string& path)
     // the per-atom fast tile path.
     for (int i = 0; i < nt; ++i)
     {
-        double eps;
-        double sig;
+        double eps = 0;
+        double sig = 0;
         in >> eps >> sig;
         sys.lj.push_back({i, i, eps, sig});
     }
@@ -138,28 +138,28 @@ System read_system(const std::string& path)
     f.rebuild_tag_index(0, n);
     for (int b = 0; b < nb; ++b)
     {
-        int i;
-        int j;
-        int t;
+        int i = 0;
+        int j = 0;
+        int t = 0;
         in >> i >> j >> t;
         f.add_bond(i, j, t);
     }
     for (int a = 0; a < na; ++a)
     {
-        int i;
-        int j;
-        int k;
-        int t;
+        int i = 0;
+        int j = 0;
+        int k = 0;
+        int t = 0;
         in >> i >> j >> k >> t;
         f.add_angle(i, j, k, t);
     }
     for (int d = 0; d < nd; ++d)
     {
-        int i;
-        int j;
-        int k;
-        int l;
-        int t;
+        int i = 0;
+        int j = 0;
+        int k = 0;
+        int l = 0;
+        int t = 0;
         in >> i >> j >> k >> l >> t;
         f.add_dihedral(i, j, k, l, t);
     }
@@ -170,9 +170,9 @@ System read_system(const std::string& path)
     // picosecond clock, converted here at the boundary.
     for (int i = 0; i < nv; ++i)
     { // initial velocities [Å/fs]
-        double vx;
-        double vy;
-        double vz;
+        double vx = 0;
+        double vy = 0;
+        double vz = 0;
         in >> vx >> vy >> vz;
         f.span(kAtom_vx)[i] = vx * kFsPerPs;
         f.span(kAtom_vy)[i] = vy * kFsPerPs;
@@ -219,6 +219,7 @@ double largest(const std::vector<double>& v)
     return m;
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one case reads best from setup to result.
 ATV_PERF_CASE(s, {"md.gaff-pme",
                   Backend::cuda,
                   Scope::steady_loop,

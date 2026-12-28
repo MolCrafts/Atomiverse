@@ -71,7 +71,8 @@ cpu::Frame make_frame()
     for (int i = 0; i < kN; ++i)
     {
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
-        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
+        const int row = i / 5;
+        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(row);
         frame.span(kAtom_z)[i] = 15.0;
         frame.span(kAtom_vx)[i] = 0.002 * static_cast<double>(i % 3 - 1);
         frame.span(kAtom_vy)[i] = 0.001 * static_cast<double>(i % 2);
@@ -79,7 +80,7 @@ cpu::Frame make_frame()
         frame.span(kAtom_mass)[i] = 39.948;
         frame.span(kAtom_type)[i] = 18;
         frame.span(kAtom_atomic_number)[i] = 18;
-        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i) + 1;
     }
     frame.box = cpu::Box::cubic(kBox);
     return frame;
@@ -138,9 +139,10 @@ class Probe : public cuda::AsyncObserver
         return c;
     }
 
-    std::mutex mtx;
     [[nodiscard]] const std::vector<BigInt>& steps() const { return steps_; }
-    std::vector<Positions> frames;
+    [[nodiscard]] const std::vector<Positions>& frames() const { return frames_; }
+    /// Guards both while the worker runs.
+    [[nodiscard]] std::mutex& mutex() { return mutex_; }
 
   protected:
     void consume(const cuda::CaptureView& v) override
@@ -152,13 +154,15 @@ class Probe : public cuda::AsyncObserver
         Positions p;
         for (int i = 0; i < v.n_atoms; ++i)
             p[v.tag[i]] = v.x[i];
-        std::lock_guard<std::mutex> lk(mtx);
+        std::scoped_lock lk(mutex_);
         steps_.push_back(v.step);
-        frames.push_back(std::move(p));
+        frames_.push_back(std::move(p));
     }
 
   private:
+    std::mutex mutex_;
     std::vector<BigInt> steps_;
+    std::vector<Positions> frames_;
     std::string name_;
     int every_;
     std::chrono::milliseconds delay_;
@@ -167,11 +171,11 @@ class Probe : public cuda::AsyncObserver
 
 void expect_oracle_frames(Probe& probe)
 {
-    ASSERT_EQ(probe.steps().size(), probe.frames.size());
+    ASSERT_EQ(probe.steps().size(), probe.frames().size());
     for (std::size_t f = 0; f < probe.steps().size(); ++f)
     {
         SCOPED_TRACE(probe.name() + " step " + std::to_string(probe.steps()[f]));
-        expect_positions(probe.frames[f], state_after(static_cast<int>(probe.steps()[f])));
+        expect_positions(probe.frames()[f], state_after(static_cast<int>(probe.steps()[f])));
     }
 }
 
@@ -286,8 +290,8 @@ TEST(CaptureBuffer, JoinSharesOneCapturePerStepAcrossConsumers)
         std::vector<double> ref;
         for (const auto& [tag, x] : oracle)
             ref.push_back(x);
-        std::sort(got.begin(), got.end());
-        std::sort(ref.begin(), ref.end());
+        std::ranges::sort(got);
+        std::ranges::sort(ref);
         ASSERT_EQ(got.size(), ref.size());
         for (std::size_t r = 0; r < ref.size(); ++r)
             EXPECT_NEAR(got[r], ref[r], 1e-5) << "xyz frame " << i;
@@ -500,7 +504,7 @@ TEST(CaptureBuffer, LaunchRetiresInactiveTicketsWithoutDelivery)
     // Reuse a single slot across an invalid ticket and a later valid one.
     for (long long step : {0, 1, 2})
     {
-        const int active = static_cast<const int>(step != 1);
+        const int active = static_cast<int>(step != 1);
         ATV_CUDA_CHECK(cudaMemcpy(label, &step, sizeof(step), cudaMemcpyHostToDevice));
         ATV_CUDA_CHECK(cudaMemcpy(enabled, &active, sizeof(active), cudaMemcpyHostToDevice));
         buffer.join(probe, step + 1, CaptureKind::step);

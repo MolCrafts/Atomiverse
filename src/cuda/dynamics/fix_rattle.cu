@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <stdexcept>
@@ -162,19 +163,19 @@ __device__ Direction bond_vector(Positions p, int2 ij, const cuda::Box& box)
 
 struct GridProjection
 {
-    Positions p;
-    mixed_t *vx, *vy, *vz;
-    const int2* pair;
-    const mixed_t *d2, *imi, *imj, *ref;
-    mixed_t *lambda, *acc;
-    const fixed_t *fx, *fy, *fz;
+    Positions p{};
+    mixed_t *vx = nullptr, *vy = nullptr, *vz = nullptr;
+    const int2* pair = nullptr;
+    const mixed_t *d2 = nullptr, *imi = nullptr, *imj = nullptr, *ref = nullptr;
+    mixed_t *lambda = nullptr, *acc = nullptr;
+    const fixed_t *fx = nullptr, *fy = nullptr, *fz = nullptr;
     Lincs l;
-    int n, clusters, order, limit;
-    mixed_t tol;
-    double scale;
+    int n = 0, clusters = 0, order = 0, limit = 0;
+    mixed_t tol = 0;
+    double scale = 0;
     cuda::Box box;
-    ForceFault* fault;
-    Projection stage;
+    ForceFault* fault = nullptr;
+    Projection stage{};
     __device__ Direction contribution(int i, int k) const
     {
         mixed_t weight = l.s[k] * l.solution[k] * (pair[k].x == i ? -imi[k] : imj[k]);
@@ -191,6 +192,7 @@ using LoopHandle = int;
 
 // During MD capture the enclosing WHILE node schedules each correction.
 // Eager stages (including initial reactions) iterate in the resident grid.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the barriers of the grid order all of its stages.
 __global__ void project_grid(GridProjection g, LoopHandle handle, bool captured, bool first)
 {
     auto grid = cooperative_groups::this_grid();
@@ -246,8 +248,8 @@ __global__ void project_grid(GridProjection g, LoopHandle handle, bool captured,
             int i = ij.x;
             int j = ij.y;
             Direction b = l.direction[k];
-            mixed_t error;
-            mixed_t residual;
+            mixed_t error = 0;
+            mixed_t residual = 0;
             if (position)
             {
                 error = b.position_error(bond_vector(g.p, ij, g.box), g.d2[k], sweep, residual);
@@ -300,8 +302,8 @@ __global__ void project_grid(GridProjection g, LoopHandle handle, bool captured,
 #endif
             break;
         }
-        auto current = l.rhs;
-        auto next = l.tmp;
+        auto* current = l.rhs;
+        auto* next = l.tmp;
         for (int term = 0; term < g.order; ++term)
         {
             for (int k = lane; k < g.n; k += stride)
@@ -449,7 +451,7 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy, mixed_t* vz
     const int end = offset[c + 1];
     for (int k = first; k < end; ++k)
     {
-        Direction r;
+        Direction r{};
         if constexpr (Position)
         {
             r = {ref[3 * k], ref[3 * k + 1], ref[3 * k + 2]};
@@ -484,8 +486,8 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy, mixed_t* vz
         {
             const auto b = l.direction[k];
             const mixed_t d2 = d2_table[k];
-            mixed_t error;
-            mixed_t residual;
+            mixed_t error = 0;
+            mixed_t residual = 0;
             if constexpr (Position)
             {
                 error = b.position_error(bond_vector(p, pair[k], box), d2, sweep, residual);
@@ -655,6 +657,7 @@ __global__ void constraint_virial(const mixed_t* lambda, const mixed_t* ref, int
         atomicAdd(stress + d, l * w[d]);
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one thread solves one cluster from start to end.
 __global__ void shake_predict_forces(Positions p, const int* offset, const int2* pair, const mixed_t* d2,
                                      const mixed_t* imi, const mixed_t* imj, const mixed_t* ref, mixed_t* lambda,
                                      mixed_t* predicted, const fixed_t* fx, const fixed_t* fy, const fixed_t* fz,
@@ -948,6 +951,287 @@ T* upload(const std::vector<T>& host)
     return device;
 }
 
+/// One constrained pair of rows and its distance [Å].
+struct Row
+{
+    int i, j;
+    double distance;
+};
+
+/// The rows that the rules select from the topology of `f`.
+std::vector<Row> constraint_rows(const cuda::Frame& f, const auto& bond_rules, const auto& angle_rules)
+{
+    const auto bi = download(f.bonds.atomi, f.n_bonds());
+    const auto bj = download(f.bonds.atomj, f.n_bonds());
+    const auto bt = download(f.bonds.type, f.n_bonds());
+    const auto ai = download(f.angles.atomi, f.n_angles());
+    const auto aj = download(f.angles.atomj, f.n_angles());
+    const auto ak = download(f.angles.atomk, f.n_angles());
+    const auto at = download(f.angles.type, f.n_angles());
+
+    // The CPU table order: per owner atom (bond atom i, angle centre j) its
+    // bonds, then its angles, each against every rule in registration order.
+    struct Entry
+    {
+        int owner, kind, index;
+    };
+    std::vector<Entry> entries;
+    entries.reserve(bi.size() + ai.size());
+    for (int k = 0; k < f.n_bonds(); ++k)
+        entries.push_back({bi[static_cast<std::size_t>(k)], 0, k});
+    for (int k = 0; k < f.n_angles(); ++k)
+        entries.push_back({aj[static_cast<std::size_t>(k)], 1, k});
+    std::ranges::stable_sort(entries, [](const Entry& a, const Entry& b) {
+        return a.owner != b.owner ? a.owner < b.owner : a.kind < b.kind;
+    });
+    std::vector<Row> table;
+    for (const Entry& e : entries)
+    {
+        const auto q = static_cast<std::size_t>(e.index);
+        if (e.kind == 0)
+        {
+            for (const auto& r : bond_rules)
+            {
+                if (bt[q] == r.type)
+                    table.push_back({bi[q], bj[q], r.distance});
+            }
+        }
+        else
+        {
+            for (const auto& r : angle_rules)
+            {
+                if (at[q] == r.type)
+                    table.push_back({ai[q], ak[q], r.distance});
+            }
+        }
+    }
+    if (table.empty())
+    {
+        throw std::runtime_error("cuda::md::DistanceConstraints: no constraints matched the "
+                                 "topology. Did "
+                                 "you call constrain_bond()/constrain_angle() with the right type "
+                                 "indices?");
+    }
+    const int n_atoms = f.n_atoms();
+    for (const Row& r : table)
+    {
+        if (r.i < 0 || r.i >= n_atoms || r.j < 0 || r.j >= n_atoms || r.i == r.j)
+        {
+            throw std::runtime_error("cuda::md::DistanceConstraints: a "
+                                     "constrained pair names a row outside "
+                                     "the frame");
+        }
+    }
+    return table;
+}
+
+/// Clusters: connected components over shared atoms, ids by first
+/// appearance in table order, constraints in table order within each.
+/// @param offset Receives the CSR offsets of the clusters.
+/// @return Cluster of each row.
+std::vector<int> cluster_rows(const std::vector<Row>& table, int n_atoms, std::vector<int>& offset)
+{
+    std::vector<int> parent(static_cast<std::size_t>(n_atoms));
+    std::iota(parent.begin(), parent.end(), 0);
+    auto find = [&](int v) {
+        while (parent[static_cast<std::size_t>(v)] != v)
+        {
+            auto& p = parent[static_cast<std::size_t>(v)];
+            p = parent[static_cast<std::size_t>(p)];
+            v = p;
+        }
+        return v;
+    };
+    for (const Row& r : table)
+    {
+        const int a = find(r.i);
+        const int b = find(r.j);
+        if (a != b)
+            parent[static_cast<std::size_t>(std::max(a, b))] = std::min(a, b);
+    }
+    std::unordered_map<int, int> cluster_id;
+    std::vector<int> cluster_of(table.size());
+    for (std::size_t k = 0; k < table.size(); ++k)
+        cluster_of[k] = cluster_id.emplace(find(table[k].i), static_cast<int>(cluster_id.size())).first->second;
+    offset.assign(cluster_id.size() + 1, 0);
+    for (int c : cluster_of)
+        ++offset[static_cast<std::size_t>(c) + 1];
+    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    return cluster_of;
+}
+
+/// Greedy colours of the clusters that exceed a warp: no two constraints of a
+/// batch share an atom.
+std::vector<std::vector<int>> color_rows(const std::vector<int2>& pair, const std::vector<int>& offset, int n_atoms)
+{
+    std::vector<std::vector<bool>> used;
+    std::vector<std::vector<int>> batches;
+    for (int c = 0; c + 1 < static_cast<int>(offset.size()); ++c)
+    {
+        if (offset[c + 1] - offset[c] <= molecular_limit)
+            continue;
+        if (used.empty())
+            used.resize(n_atoms);
+        for (int k = offset[c]; k < offset[c + 1]; ++k)
+        {
+            auto& a = used[pair[k].x];
+            auto& b = used[pair[k].y];
+            std::size_t color = 0;
+            while ((color < a.size() && a[color]) || (color < b.size() && b[color]))
+                ++color;
+            if (color == batches.size())
+                batches.emplace_back();
+            batches[color].push_back(k);
+            for (auto* mask : {&a, &b})
+            {
+                if (mask->size() <= color)
+                    mask->resize(color + 1);
+                (*mask)[color] = true;
+            }
+        }
+    }
+    return batches;
+}
+
+/// The LINCS coupling matrix over the constraints as CSR rows.
+struct Coupling
+{
+    std::vector<std::vector<int>> incidence; ///< Constraints of each atom.
+    std::vector<mixed_t> scale;              ///< 1/sqrt(1/m_i + 1/m_j).
+    std::vector<int> row{0};
+    std::vector<int> neighbor;
+    std::vector<mixed_t> factor;
+};
+
+Coupling couple_rows(const std::vector<int2>& pair, const std::vector<mixed_t>& imi, const std::vector<mixed_t>& imj,
+                     int n_atoms)
+{
+    Coupling out;
+    auto& [incidence, scale, row, neighbor, factor] = out;
+    incidence.resize(n_atoms);
+    // Construct each CSR row directly from its two sorted incidence lists.
+    // The map combines both contributions when two rules share both atoms.
+    const int n = static_cast<int>(pair.size());
+    scale.resize(n);
+    for (int k = 0; k < n; ++k)
+    {
+        incidence[pair[k].x].push_back(k);
+        incidence[pair[k].y].push_back(k);
+        scale[k] = 1 / std::sqrt(imi[k] + imj[k]);
+    }
+    for (int k = 0; k < n; ++k)
+    {
+        std::map<int, mixed_t> coupling;
+        for (int atom : {pair[k].x, pair[k].y})
+        {
+            const bool left = pair[k].x == atom;
+            const mixed_t inv_mass = left ? imi[k] : imj[k];
+            for (int m : incidence[atom])
+            {
+                if (k == m)
+                    continue;
+                const mixed_t sign = left == (pair[m].x == atom) ? -1 : 1;
+                coupling[m] += sign * scale[k] * scale[m] * inv_mass;
+            }
+        }
+        for (auto [m, value] : coupling)
+        {
+            neighbor.push_back(m);
+            factor.push_back(value);
+        }
+        if (neighbor.size() > std::numeric_limits<int>::max())
+            throw std::overflow_error("LINCS coupling exceeds CSR index range");
+        row.push_back(static_cast<int>(neighbor.size()));
+    }
+    return out;
+}
+
+/// Blocks of a cooperative launch that fit on the device together, at most `requested`.
+int resident_blocks(auto kernel, int requested)
+{
+    int device = 0;
+    int sms = 0;
+    int resident = 0;
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
+    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&resident, kernel, cuda::kDefaultBlock, 0));
+    const int blocks = std::min(sms * resident, requested);
+    if (!blocks)
+        throw std::runtime_error("Constraint cooperative grid cannot reside on this device");
+    return blocks;
+}
+
+/// Plan of the cooperative grid that projects components wider than a warp.
+void plan_grid(Lincs& l, const Coupling& coupling, const std::vector<int>& offset)
+{
+    const auto& [incidence, scale, row, neighbor, factor] = coupling;
+    const int n = static_cast<int>(scale.size());
+    const int n_atoms = static_cast<int>(incidence.size());
+    const int n_clusters = static_cast<int>(offset.size()) - 1;
+    if (n > std::numeric_limits<int>::max() / 2)
+        throw std::overflow_error("LINCS incidence exceeds CSR index range");
+    std::vector<int> atoms;
+    std::vector<int> start{0};
+    std::vector<int> entries;
+    std::vector<int> cluster(n);
+    for (int i = 0; i < n_atoms; ++i)
+    {
+        if (incidence[i].empty())
+            continue;
+        atoms.push_back(i);
+        entries.insert(entries.end(), incidence[i].begin(), incidence[i].end());
+        start.push_back(static_cast<int>(entries.size()));
+    }
+    for (int id = 0; id < n_clusters; ++id)
+        std::fill(cluster.begin() + offset[id], cluster.begin() + offset[id + 1], id);
+    l.count = static_cast<int>(atoms.size());
+    l.atoms = upload(atoms);
+    l.start = upload(start);
+    l.entries = upload(entries);
+    l.cluster = upload(cluster);
+    l.active = upload(std::vector<int>(n_clusters + 2));
+    std::vector<Segment> components;
+    std::vector<Segment> wide_atoms;
+    auto split = [](std::vector<Segment>& segments, int owner, int begin, int end) {
+        while (begin < end)
+        {
+            int stop = begin + std::min(end - begin, kDefaultBlock);
+            segments.push_back({owner, begin, stop});
+            begin = stop;
+        }
+    };
+    for (int id = 0; id < n_clusters; ++id)
+        split(components, id, offset[id], offset[id + 1]);
+    for (int a = 0; a < l.count; ++a)
+    {
+        if (start[a + 1] - start[a] > 32)
+            split(wide_atoms, a, start[a], start[a + 1]);
+    }
+    std::vector<int> wide_rows;
+    std::vector<int> edge_row(neighbor.size());
+    for (int k = 0; k < n; ++k)
+    {
+        if (row[k + 1] - row[k] > 32)
+            wide_rows.push_back(k);
+        std::fill(edge_row.begin() + row[k], edge_row.begin() + row[k + 1], k);
+    }
+    l.ncomponents = static_cast<int>(components.size());
+    l.nwide_atoms = static_cast<int>(wide_atoms.size());
+    l.nwide_rows = static_cast<int>(wide_rows.size());
+    l.components = upload(components);
+    l.edge_row = upload(edge_row);
+    if (l.nwide_rows)
+        l.wide_rows = upload(wide_rows);
+    if (l.nwide_atoms)
+    {
+        l.wide_atoms = upload(wide_atoms);
+        ATV_CUDA_CHECK(device_malloc(&l.impulse, l.count * sizeof(Direction)));
+    }
+    ATV_CUDA_CHECK(device_malloc(&l.residual, n * sizeof(mixed_t)));
+    l.blocks = resident_blocks(
+        project_grid, std::max({cuda::grid_size(n, cuda::kDefaultBlock), l.ncomponents, l.nwide_rows, l.nwide_atoms}));
+}
+
 } // namespace
 
 DistanceConstraints::DistanceConstraints(double dt, double tolerance, int max_iter, bool velocity_projection)
@@ -1072,102 +1356,11 @@ void DistanceConstraints::build(const BuildContext& ctx)
                                  "frames only (no halo rows)");
     }
     const auto mass = download(f.atoms.mass, f.n_atoms());
-    const auto bi = download(f.bonds.atomi, f.n_bonds());
-    const auto bj = download(f.bonds.atomj, f.n_bonds());
-    const auto bt = download(f.bonds.type, f.n_bonds());
-    const auto ai = download(f.angles.atomi, f.n_angles());
-    const auto aj = download(f.angles.atomj, f.n_angles());
-    const auto ak = download(f.angles.atomk, f.n_angles());
-    const auto at = download(f.angles.type, f.n_angles());
-
-    // The CPU table order: per owner atom (bond atom i, angle centre j) its
-    // bonds, then its angles, each against every rule in registration order.
-    struct Entry
-    {
-        int owner, kind, index;
-    };
-    std::vector<Entry> entries;
-    entries.reserve(bi.size() + ai.size());
-    for (int k = 0; k < f.n_bonds(); ++k)
-        entries.push_back({bi[static_cast<std::size_t>(k)], 0, k});
-    for (int k = 0; k < f.n_angles(); ++k)
-        entries.push_back({aj[static_cast<std::size_t>(k)], 1, k});
-    std::stable_sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) {
-        return a.owner != b.owner ? a.owner < b.owner : a.kind < b.kind;
-    });
-    struct Row
-    {
-        int i, j;
-        double distance;
-    };
-    std::vector<Row> table;
-    for (const Entry& e : entries)
-    {
-        const auto q = static_cast<std::size_t>(e.index);
-        if (e.kind == 0)
-        {
-            for (const Rule& r : bond_rules_)
-            {
-                if (bt[q] == r.type)
-                    table.push_back({bi[q], bj[q], r.distance});
-            }
-        }
-        else
-        {
-            for (const Rule& r : angle_rules_)
-            {
-                if (at[q] == r.type)
-                    table.push_back({ai[q], ak[q], r.distance});
-            }
-        }
-    }
-    if (table.empty())
-    {
-        throw std::runtime_error("cuda::md::DistanceConstraints: no constraints matched the "
-                                 "topology. Did "
-                                 "you call constrain_bond()/constrain_angle() with the right type "
-                                 "indices?");
-    }
+    const auto table = constraint_rows(f, bond_rules_, angle_rules_);
     const int n_atoms = f.n_atoms();
-    for (const Row& r : table)
-    {
-        if (r.i < 0 || r.i >= n_atoms || r.j < 0 || r.j >= n_atoms || r.i == r.j)
-        {
-            throw std::runtime_error("cuda::md::DistanceConstraints: a "
-                                     "constrained pair names a row outside "
-                                     "the frame");
-        }
-    }
-
-    // Clusters: connected components over shared atoms, ids by first
-    // appearance in table order, constraints in table order within each.
-    std::vector<int> parent(static_cast<std::size_t>(n_atoms));
-    std::iota(parent.begin(), parent.end(), 0);
-    auto find = [&](int v) {
-        while (parent[static_cast<std::size_t>(v)] != v)
-        {
-            auto& p = parent[static_cast<std::size_t>(v)];
-            p = parent[static_cast<std::size_t>(p)];
-            v = p;
-        }
-        return v;
-    };
-    for (const Row& r : table)
-    {
-        const int a = find(r.i);
-        const int b = find(r.j);
-        if (a != b)
-            parent[static_cast<std::size_t>(std::max(a, b))] = std::min(a, b);
-    }
-    std::unordered_map<int, int> cluster_id;
-    std::vector<int> cluster_of(table.size());
-    for (std::size_t k = 0; k < table.size(); ++k)
-        cluster_of[k] = cluster_id.emplace(find(table[k].i), static_cast<int>(cluster_id.size())).first->second;
-    const int n_clusters = static_cast<int>(cluster_id.size());
-    std::vector<int> offset(static_cast<std::size_t>(n_clusters) + 1, 0);
-    for (int c : cluster_of)
-        ++offset[static_cast<std::size_t>(c) + 1];
-    std::partial_sum(offset.begin(), offset.end(), offset.begin());
+    std::vector<int> offset;
+    const auto cluster_of = cluster_rows(table, n_atoms, offset);
+    const int n_clusters = static_cast<int>(offset.size()) - 1;
     std::vector<int> fill(offset.begin(), offset.end() - 1);
     std::vector<int2> pair(table.size());
     std::vector<mixed_t> d2(table.size());
@@ -1229,48 +1422,11 @@ void DistanceConstraints::build(const BuildContext& ctx)
     state_->ref = upload(std::vector<mixed_t>(3 * table.size(), static_cast<mixed_t>(0)));
     state_->lambda = upload(std::vector<mixed_t>(table.size(), static_cast<mixed_t>(0)));
     state_->acceleration = upload(std::vector<mixed_t>(3 * f.n_atoms(), static_cast<mixed_t>(0)));
-    const auto resident_blocks = [](auto kernel, int requested) {
-        int device;
-        int sms;
-        int resident;
-        ATV_CUDA_CHECK(cudaGetDevice(&device));
-        ATV_CUDA_CHECK(cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device));
-        ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&resident, kernel, cuda::kDefaultBlock, 0));
-        const int blocks = std::min(sms * resident, requested);
-        if (!blocks)
-            throw std::runtime_error("Constraint cooperative grid cannot reside on this device");
-        return blocks;
-    };
     if (!expansion_order_)
     {
         if (velocity_projection_)
         {
-            std::vector<std::vector<bool>> used;
-            std::vector<std::vector<int>> batches;
-            for (int c = 0; c < n_clusters; ++c)
-            {
-                if (offset[c + 1] - offset[c] <= molecular_limit)
-                    continue;
-                if (used.empty())
-                    used.resize(n_atoms);
-                for (int k = offset[c]; k < offset[c + 1]; ++k)
-                {
-                    auto& a = used[pair[k].x];
-                    auto& b = used[pair[k].y];
-                    std::size_t color = 0;
-                    while ((color < a.size() && a[color]) || (color < b.size() && b[color]))
-                        ++color;
-                    if (color == batches.size())
-                        batches.emplace_back();
-                    batches[color].push_back(k);
-                    for (auto* mask : {&a, &b})
-                    {
-                        if (mask->size() <= color)
-                            mask->resize(color + 1);
-                        (*mask)[color] = true;
-                    }
-                }
-            }
+            const auto batches = color_rows(pair, offset, n_atoms);
             if (!batches.empty())
             {
                 std::vector<int> start{0};
@@ -1279,13 +1435,13 @@ void DistanceConstraints::build(const BuildContext& ctx)
                 for (const auto& batch : batches)
                 {
                     rows.insert(rows.end(), batch.begin(), batch.end());
-                    start.push_back(rows.size());
+                    start.push_back(static_cast<int>(rows.size()));
                     width = std::max(width, static_cast<int>(batch.size()));
                 }
                 auto& colors = state_->colors;
                 colors.blocks = resident_blocks(colored_project, cuda::grid_size(width, cuda::kDefaultBlock));
-                colors.count = batches.size();
-                colors.size = rows.size();
+                colors.count = static_cast<int>(batches.size());
+                colors.size = static_cast<int>(rows.size());
                 colors.rows = upload(rows);
                 colors.start = upload(start);
                 colors.changed = upload(std::vector<int>(1));
@@ -1304,124 +1460,24 @@ void DistanceConstraints::build(const BuildContext& ctx)
         return;
     }
 
-    // Construct each CSR row directly from its two sorted incidence lists.
-    // The map combines both contributions when two rules share both atoms.
+    const Coupling coupling = couple_rows(pair, imi, imj, n_atoms);
     const int n = state_->n_constraints;
-    std::vector<std::vector<int>> incidence(n_atoms);
-    std::vector<mixed_t> scale(n);
-    for (int k = 0; k < n; ++k)
-    {
-        incidence[pair[k].x].push_back(k);
-        incidence[pair[k].y].push_back(k);
-        scale[k] = 1 / std::sqrt(imi[k] + imj[k]);
-    }
-    std::vector<int> row{0};
-    std::vector<int> neighbor;
-    std::vector<mixed_t> factor;
-    for (int k = 0; k < n; ++k)
-    {
-        std::map<int, mixed_t> coupling;
-        for (int atom : {pair[k].x, pair[k].y})
-        {
-            const bool left = pair[k].x == atom;
-            const mixed_t inv_mass = left ? imi[k] : imj[k];
-            for (int m : incidence[atom])
-            {
-                if (k == m)
-                    continue;
-                const mixed_t sign = left == (pair[m].x == atom) ? -1 : 1;
-                coupling[m] += sign * scale[k] * scale[m] * inv_mass;
-            }
-        }
-        for (auto [m, value] : coupling)
-        {
-            neighbor.push_back(m);
-            factor.push_back(value);
-        }
-        if (neighbor.size() > std::numeric_limits<int>::max())
-            throw std::overflow_error("LINCS coupling exceeds CSR index range");
-        row.push_back(static_cast<int>(neighbor.size()));
-    }
     auto& l = state_->lincs;
     // Keep only bounded molecular groups on the fused thread path.
-    for (int c = 0; c < n_clusters; ++c)
+    if (std::ranges::adjacent_find(offset, [](int a, int b) { return b - a > molecular_limit; }) != offset.end())
     {
-        if (offset[c + 1] - offset[c] <= molecular_limit)
-            continue;
-        if (n > std::numeric_limits<int>::max() / 2)
-            throw std::overflow_error("LINCS incidence exceeds CSR index range");
-        std::vector<int> atoms;
-        std::vector<int> start{0};
-        std::vector<int> entries;
-        std::vector<int> cluster(n);
-        for (int i = 0; i < n_atoms; ++i)
-        {
-            if (incidence[i].empty())
-                continue;
-            atoms.push_back(i);
-            entries.insert(entries.end(), incidence[i].begin(), incidence[i].end());
-            start.push_back(static_cast<int>(entries.size()));
-        }
-        for (int id = 0; id < n_clusters; ++id)
-            std::fill(cluster.begin() + offset[id], cluster.begin() + offset[id + 1], id);
-        l.count = static_cast<int>(atoms.size());
-        l.atoms = upload(atoms);
-        l.start = upload(start);
-        l.entries = upload(entries);
-        l.cluster = upload(cluster);
-        l.active = upload(std::vector<int>(n_clusters + 2));
-        std::vector<Segment> components;
-        std::vector<Segment> wide_atoms;
-        auto split = [](std::vector<Segment>& segments, int owner, int begin, int end) {
-            while (begin < end)
-            {
-                int stop = begin + std::min(end - begin, kDefaultBlock);
-                segments.push_back({owner, begin, stop});
-                begin = stop;
-            }
-        };
-        for (int id = 0; id < n_clusters; ++id)
-            split(components, id, offset[id], offset[id + 1]);
-        for (int a = 0; a < l.count; ++a)
-        {
-            if (start[a + 1] - start[a] > 32)
-                split(wide_atoms, a, start[a], start[a + 1]);
-        }
-        std::vector<int> wide_rows;
-        std::vector<int> edge_row(neighbor.size());
-        for (int k = 0; k < n; ++k)
-        {
-            if (row[k + 1] - row[k] > 32)
-                wide_rows.push_back(k);
-            std::fill(edge_row.begin() + row[k], edge_row.begin() + row[k + 1], k);
-        }
-        l.ncomponents = static_cast<int>(components.size());
-        l.nwide_atoms = static_cast<int>(wide_atoms.size());
-        l.nwide_rows = static_cast<int>(wide_rows.size());
-        l.components = upload(components);
-        l.edge_row = upload(edge_row);
-        if (l.nwide_rows)
-            l.wide_rows = upload(wide_rows);
-        if (l.nwide_atoms)
-        {
-            l.wide_atoms = upload(wide_atoms);
-            ATV_CUDA_CHECK(device_malloc(&l.impulse, l.count * sizeof(Direction)));
-        }
-        ATV_CUDA_CHECK(device_malloc(&l.residual, n * sizeof(mixed_t)));
-        l.blocks = resident_blocks(project_grid, std::max({cuda::grid_size(n, cuda::kDefaultBlock), l.ncomponents,
-                                                           l.nwide_rows, l.nwide_atoms}));
+        plan_grid(l, coupling, offset);
 #ifndef ATV_GPU_HIP
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&state_->side, cudaStreamNonBlocking));
 #endif
-        break;
     }
-    l.row = upload(row);
-    l.s = upload(scale);
-    l.edges = neighbor.size();
+    l.row = upload(coupling.row);
+    l.s = upload(coupling.scale);
+    l.edges = coupling.neighbor.size();
     if (l.edges)
     {
-        l.neighbor = upload(neighbor);
-        l.factor = upload(factor);
+        l.neighbor = upload(coupling.neighbor);
+        l.factor = upload(coupling.factor);
         ATV_CUDA_CHECK(device_malloc(&l.coef, l.edges * sizeof(mixed_t)));
     }
     ATV_CUDA_CHECK(device_malloc(&l.direction, n * sizeof(Direction)));

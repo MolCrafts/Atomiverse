@@ -14,6 +14,9 @@ class ChargingWork : public Potential
     /// @param potentials Corresponding potentials [run potential].
     ChargingWork(std::vector<int> types, std::vector<double> potentials);
     ~ChargingWork() override;
+    ChargingWork(const ChargingWork&) = delete;
+    ChargingWork& operator=(const ChargingWork&) = delete;
+    ChargingWork& operator=(ChargingWork&&) = delete;
     ChargingWork(ChargingWork&&) noexcept;
     [[nodiscard]] std::string name() const override { return "charging_work"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }

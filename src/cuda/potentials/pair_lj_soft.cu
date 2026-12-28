@@ -43,7 +43,7 @@ void PairLJSoft::on_retrieve(const BuildContext& /*ctx*/) { derivative_ = state_
 void PairLJSoft::compute(const LaunchContext& ctx)
 {
     state_->tiles.set_law({lambda_, alpha_sigma6_, p_});
-    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+    state_->tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()));
 }
 
 } // namespace ATV::cuda

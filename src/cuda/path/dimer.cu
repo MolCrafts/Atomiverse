@@ -26,14 +26,14 @@ static_assert(chunk_size <= minimizer::internal::TraceBlock::capacity);
 
 struct State
 {
-    DimerAngles rotation;
-    double dot, angle, scale, force;
-    int rotations;
-    BigInt iterations, cap;
-    bool failed;
+    DimerAngles rotation{};
+    double dot = 0, angle = 0, scale = 0, force = 0;
+    int rotations = 0;
+    BigInt iterations = 0, cap = 0;
+    bool failed = false;
     driver::internal::DeviceVerdict decision;
     ConvergenceMetrics metrics;
-    long long step;
+    long long step = 0;
     SystemScalars physical;
 };
 
@@ -237,7 +237,7 @@ __global__ void finish_iteration(const State* s, int* enabled, Handle outer)
     // The translated midpoint evaluation can itself fail.
     *enabled = static_cast<int>(!s->failed && s->decision.result() == Verdict::Continue && s->iterations < s->cap);
     if (outer)
-        cudaGraphSetConditional(outer, ((*enabled) != 0) && s->iterations % chunk_size != 0);
+        cudaGraphSetConditional(outer, static_cast<unsigned int>(*enabled != 0 && s->iterations % chunk_size != 0));
 }
 __global__ void reset(State* s, Handle inner)
 {
@@ -348,6 +348,8 @@ struct Search
         cudaFree(arrays);
         cudaFree(s);
     }
+    Search(const Search&) = delete;
+    Search& operator=(const Search&) = delete;
     void begin(cudaGraph_t body, cudaGraphNode_t* dep = nullptr)
     {
         ATV_CUDA_CHECK(
@@ -362,7 +364,7 @@ struct Search
     }
     cudaGraph_t loop(cudaGraph_t parent, Handle handle, cudaGraphNode_t& node)
     {
-        cudaStreamCaptureStatus status;
+        cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
         const cudaGraphNode_t* tails = nullptr;
         size_t count = 0;
         ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
@@ -440,7 +442,7 @@ struct Search
         ctx.device_step = &s->step;
         auto evaluate = [&](cudaStream_t lane) {
             internal::evaluate_static(backend, lane);
-            if (kx)
+            if (kx != 0)
                 planar<<<atoms, 256, 0, lane>>>(f, n, kx, ky);
             check_result<<<1, 1, 0, lane>>>(f, s);
         };
@@ -465,10 +467,10 @@ struct Search
         evaluate(stream);
         internal::require_capturable(d.plan(), "Dimer");
         ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
-        Handle outer;
-        Handle inner;
-        cudaGraphNode_t outer_node;
-        cudaGraphNode_t inner_node;
+        Handle outer = 0;
+        Handle inner = 0;
+        cudaGraphNode_t outer_node = nullptr;
+        cudaGraphNode_t inner_node = nullptr;
         ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&outer, graph, 0, cudaGraphCondAssignDefault));
         begin(graph);
         enter_chunk<<<1, 1, 0, stream>>>(s, enabled, outer);
@@ -564,10 +566,8 @@ struct Search
 };
 } // namespace
 
-Dimer::Dimer(double separation, double step, int rotations, double rotation_tol, double force_tol,
-             std::uint64_t initial_seed)
-    : delta_(separation), dR_(step), max_rotations_(rotations), rot_tol_(rotation_tol), f_tol_(force_tol),
-      seed_(initial_seed)
+Dimer::Dimer(double delta, double dR, int max_rotations, double rot_tol, double f_tol, std::uint64_t seed)
+    : delta_(delta), dR_(dR), max_rotations_(max_rotations), rot_tol_(rot_tol), f_tol_(f_tol), seed_(seed)
 {
     validate_steps(delta_, dR_, max_rotations_);
     validate_tolerances(f_tol_, rot_tol_);
@@ -642,7 +642,7 @@ BigInt Dimer::run(cpu::Frame& frame, BigInt max_iter)
         {
             backend_->shutdown();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         built_plugins_.clear();

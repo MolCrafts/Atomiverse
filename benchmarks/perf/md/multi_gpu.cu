@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <vector>
 
 #include "../harness/perf.h"
@@ -101,7 +102,7 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     const std::vector<double> K{100.0};
     const std::vector<double> r0{2.0};
     const std::vector<double> aK{50.0};
-    const std::vector<double> aT{109.5 * 3.14159265358979323846 / 180.0};
+    const std::vector<double> aT{109.5 * std::numbers::pi / 180.0};
     const std::vector<std::array<double, 5>> dC{{1.0, 0.5, -0.3, 0.2, 0.1}};
     auto g = make_bonded_grid();
 
@@ -145,8 +146,8 @@ ATV_PERF_CASE(s, {"md.multi-gpu-force",
     eval.run(ref);
     // Both frames keep the global tag order of the input (gather_forces
     // writes by tag; the CPU twin is evaluated on an unsorted copy).
-    std::vector<double> by_tag_gpu(3 * g.nlocal());
-    std::vector<double> by_tag_ref(3 * g.nlocal());
+    std::vector<double> by_tag_gpu(3 * static_cast<std::size_t>(g.nlocal()));
+    std::vector<double> by_tag_ref(3 * static_cast<std::size_t>(g.nlocal()));
     double fmax = 0;
     for (int i = 0; i < g.nlocal(); ++i)
     {

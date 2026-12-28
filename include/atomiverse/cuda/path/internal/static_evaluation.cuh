@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cuda/component/criterion.cuh"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include <stdexcept>
@@ -38,12 +39,8 @@ inline void require_capturable(const Plan<Component>& plan, const std::string& m
 /// Evaluate the forces on @p lane, possibly while it records a graph.
 inline void evaluate_static(Backend& backend, cudaStream_t lane)
 {
-    struct Restore
-    {
-        Context& ctx;
-        void* stream;
-        ~Restore() { ctx.stream = stream; }
-    } restore{backend.context(), backend.context().stream};
+    const ATV::detail::ScopeExit restore(
+        [&ctx = backend.context(), stream = backend.context().stream] { ctx.stream = stream; });
     backend.context().stream = lane;
     backend.execute_phases(0, 0, slot_of(ATV::evaluate::Phase::finalize));
 }

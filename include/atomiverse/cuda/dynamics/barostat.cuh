@@ -31,6 +31,8 @@ class Barostat : public cuda::Barostat
     /// @param bulk_modulus Bulk modulus [style pressure], default 10.
     Barostat(double P_target, double tau_p, double dt, double bulk_modulus = 10.0);
     ~Barostat() override;
+    Barostat(const Barostat&) = delete;
+    Barostat& operator=(const Barostat&) = delete;
     Barostat(Barostat&&) noexcept;
     Barostat& operator=(Barostat&&) noexcept;
 

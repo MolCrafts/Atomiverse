@@ -46,6 +46,7 @@ namespace ATV::cuda
 /// Categorical setters (`set_evaluator` / `set_neighbor` / `set_observer` /
 /// `set_record`) come from `cuda::Driver`. Constructor binds ZeroForces /
 /// ZeroEnergy / ZeroStress at `prepare`, matching `cpu::Evaluate`.
+// NOLINTNEXTLINE(bugprone-exception-escape): a driver bound to a Runtime refuses to move.
 class Evaluate : public Driver<ATV::evaluate::Phase>
 {
   public:
@@ -109,7 +110,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
                 {
                     this->backend_->shutdown();
                 }
-                catch (...)
+                catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
                 {
                     // Backend attempts all releases before reporting cleanup
                     // errors. Keep the original evaluation failure as the cause.

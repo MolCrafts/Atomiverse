@@ -18,6 +18,7 @@ void compare_wall(int side)
     cpu::Context cpu_ctx;
     ATV::cuda::Context gpu_ctx;
     for (bool forces : {false, true})
+    {
         for (bool stress : {false, true})
         {
             cpu::Frame f(n);
@@ -52,11 +53,14 @@ void compare_wall(int side)
             for (int k = 0; k < 6; ++k)
                 compare(result.meta.get(kStress)[k], f.meta.get(kStress)[k]);
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
                 for (int i = 0; i < n; ++i)
                     compare(result.span(key)[i], f.span(key)[i]);
+            }
             wall.destroy({gpu_ctx, device});
             ATV::cuda::destroy(device);
         }
+    }
 }
 
 template <class Wall>
@@ -78,7 +82,8 @@ void wall_contact()
     ATV::cuda::Context ctx;
     Wall wall(2, -1, 1, 0.5, 2, 4);
     wall.build({ctx, device});
-    const ATV::cuda::pos_t bad[] = {0, 1}, good[] = {3, 3};
+    const ATV::cuda::pos_t bad[] = {0, 1};
+    const ATV::cuda::pos_t good[] = {3, 3};
     for (int row : {299, 0})
     {
         auto* z = device.atoms.z + row;

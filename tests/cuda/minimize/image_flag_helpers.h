@@ -52,8 +52,10 @@ struct EdgeDevice
     {
         ATV::cuda::geom_t cell[9];
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 cell[3 * i + j] = host.box.cell()(i, j);
+        }
         context.host_box.assign_cell(cell);
         // Upload resets forces; set the unit +x force directly.
         ATV::cuda::fixed_t fx{};
@@ -62,12 +64,14 @@ struct EdgeDevice
         ATV_CUDA_CHECK(cudaMemcpy(frame.atoms.fx, &fx, sizeof(fx), cudaMemcpyHostToDevice));
     }
     ~EdgeDevice() { ATV::cuda::destroy(frame); }
-    void set_energy(double e)
+    EdgeDevice(const EdgeDevice&) = delete;
+    EdgeDevice& operator=(const EdgeDevice&) = delete;
+    void set_energy(double e) const
     {
         ATV_CUDA_CHECK(cudaMemcpy(&frame.scalars->energy, &e, sizeof(e), cudaMemcpyHostToDevice));
     }
     ATV::cuda::LaunchContext at(ATV::minimizer::Phase phase) { return {context, frame, ATV::slot_of(phase), 0}; }
-    void retrieve(ATV::cpu::Frame& host)
+    void retrieve(ATV::cpu::Frame& host) const
     {
         ATV_CUDA_CHECK(cudaDeviceSynchronize());
         ATV::cuda::to_cpu(frame, host);

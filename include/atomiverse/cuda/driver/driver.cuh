@@ -56,6 +56,7 @@
 ///
 /// User code does not subclass this directly — it constructs a preset.
 #pragma once
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
@@ -167,6 +168,7 @@ struct PhaseTraits<ATV::nddo::Phase>
 /// @tparam PhaseEnum Phase enum type for the workflow (must end with a `COUNT`
 ///         sentinel).
 template <typename PhaseEnum>
+// NOLINTNEXTLINE(bugprone-exception-escape): a driver bound to a Runtime refuses to move.
 class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
 {
   public:
@@ -271,8 +273,9 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     }
 
     /// @brief Register an energy/force source at the driver's eval/force phase.
-    template <typename E, std::enable_if_t<!std::is_lvalue_reference_v<E>, int> = 0>
+    template <typename E>
     void set_evaluator(E&& e)
+        requires(!std::is_lvalue_reference_v<E>)
     {
         this->on(Traits::eval_phase).add(std::forward<E>(e), /*order=*/0);
     }
@@ -285,8 +288,9 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     void set_evaluator(E&) = delete;
 
     /// @brief Neighbor list at `neighbor_phase` @ -10.
-    template <typename N, std::enable_if_t<!std::is_lvalue_reference_v<N>, int> = 0>
+    template <typename N>
     void set_neighbor(N&& n_comp)
+        requires(!std::is_lvalue_reference_v<N>)
     {
         set_singular_at_owned_(std::forward<N>(n_comp), neighbor_set_, "set_neighbor", Traits::neighbor_phase, -10);
     }
@@ -299,8 +303,9 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     void set_neighbor(N&) = delete;
 
     /// @brief Derived-quantity observer (uses `default_bindings()`). Plural.
-    template <typename Obs, std::enable_if_t<!std::is_lvalue_reference_v<Obs>, int> = 0>
+    template <typename Obs>
     void set_observer(Obs&& obs)
+        requires(!std::is_lvalue_reference_v<Obs>)
     {
         this->bind_defaults(std::forward<Obs>(obs));
     }
@@ -313,8 +318,9 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     void set_observer(Obs&) = delete;
 
     /// @brief Recorder / I/O sink (uses `default_bindings()`). Plural.
-    template <typename R, std::enable_if_t<!std::is_lvalue_reference_v<R>, int> = 0>
+    template <typename R>
     void set_record(R&& r)
+        requires(!std::is_lvalue_reference_v<R>)
     {
         this->bind_defaults(std::forward<R>(r));
     }
@@ -484,6 +490,8 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
             driver.launching_ = previous;
             driver.mutation_lock_ = lock;
         }
+        DispatchGuard(const DispatchGuard&) = delete;
+        DispatchGuard& operator=(const DispatchGuard&) = delete;
     };
 
     /// @brief Dispatch one child iteration without loading over the parent Plan.
@@ -512,17 +520,12 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
             if (built_plugins_.contains(c))
                 acquired.lifecycle_only.push_back(c);
         }
-        struct Guard
-        {
-            Driver* self;
-            ~Guard()
-            {
-                self->borrowed_backend_ = nullptr;
-                self->borrowed_frame_ = nullptr;
-                self->built_plugins_.clear();
-                self->mutation_lock_ = nullptr;
-            }
-        } guard{this};
+        const ATV::detail::ScopeExit guard([this] {
+            borrowed_backend_ = nullptr;
+            borrowed_frame_ = nullptr;
+            built_plugins_.clear();
+            this->mutation_lock_ = nullptr;
+        });
         borrowed_backend_->destroy_plan(acquired);
     }
 
@@ -760,7 +763,7 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
 
         const AccReal a = real->contract.alpha;
         const AccReal b = reciprocal->contract.alpha;
-        const AccReal scale = std::max({AccReal(1), std::abs(a), std::abs(b)});
+        const AccReal scale = std::max({static_cast<AccReal>(1), std::abs(a), std::abs(b)});
         const AccReal tolerance = static_cast<AccReal>(64) * std::numeric_limits<AccReal>::epsilon() * scale;
         if (std::abs(a - b) > tolerance)
         {
@@ -949,15 +952,24 @@ class Driver : public ATV::Driver<PhaseEnum, cuda::device_tag>
     }
 
     /// This loop's own status and metrics. **Not on the Context** — see LoopServices.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     IterationStatus status_{};
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     ConvergenceMetrics metrics_{};
     /// Termination policies — plural, composed by severity. @see poll_criteria_
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     std::vector<cuda::Criterion*> criteria_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     std::vector<std::unique_ptr<cuda::Criterion>> criteria_owned_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     Backend* borrowed_backend_ = nullptr;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     cuda::Frame* borrowed_frame_ = nullptr;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     bool launching_ = false; ///< True inside `step_once` / `launch()`.
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     std::unordered_set<cuda::Component*> built_plugins_;
+    // NOLINTNEXTLINE(misc-non-private-member-variables-in-classes): loop nodes in other files change it.
     std::optional<std::string> neighbor_set_;
 };
 

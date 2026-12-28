@@ -130,8 +130,9 @@ struct HostPairList
                 }
             }
         }
-        std::sort(out.begin(), out.end());
-        out.erase(std::unique(out.begin(), out.end()), out.end());
+        std::ranges::sort(out);
+        const auto repeated = std::ranges::unique(out);
+        out.erase(repeated.begin(), repeated.end());
         return out;
     }
 };
@@ -168,6 +169,7 @@ int rebuilds_after_strain(double edge, double move)
 
 // ── Published cluster-pair CSR and masks ───────────────────────────────────
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the check visits every pair of every tile.
 TEST(NeighborList, LaunchMasksCoverSearchRadiusAndClearFarBits)
 {
     // Large spacing → sparse: many cluster-pair slots outside search radius.
@@ -418,7 +420,7 @@ TEST(NeighborList, LaunchKeepsEveryPairOfSkewCellAndRejectsFarClusters)
             if (best >= rs * rs * (1 - 1e-9))
                 continue;
             ++expected;
-            if (!std::binary_search(found.begin(), found.end(), std::make_pair(i, j)))
+            if (!std::ranges::binary_search(found, std::make_pair(i, j)))
                 ++missing;
         }
     }
@@ -610,8 +612,10 @@ TEST(NeighborList, LaunchRebuildsWhenCellChangeConsumesSkin)
 
 // ── MD cadence: the constructor shared with `cpu::md::NeighborList` ────────
 
+namespace
+{
 /// Steps (0-based) on which a frozen lattice rebuilds in an MD plan.
-static std::vector<int> rebuild_steps(cuda::NeighborList nl, ATV::PhaseKind kind)
+std::vector<int> rebuild_steps(cuda::NeighborList nl, ATV::PhaseKind kind)
 {
     auto frame = make_frozen_lattice(4, 1.5);
     cuda::Backend backend;
@@ -637,6 +641,7 @@ static std::vector<int> rebuild_steps(cuda::NeighborList nl, ATV::PhaseKind kind
     backend.shutdown();
     return steps;
 }
+} // namespace
 
 TEST(NeighborList, ConstructorRejectsInvalidCadence)
 {

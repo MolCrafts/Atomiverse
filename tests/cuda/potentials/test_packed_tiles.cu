@@ -20,6 +20,8 @@ struct DeviceArray
             ATV_CUDA_CHECK(cudaMalloc(&data, size * sizeof(T)));
     }
     ~DeviceArray() { cudaFree(data); }
+    DeviceArray(const DeviceArray&) = delete;
+    DeviceArray& operator=(const DeviceArray&) = delete;
     void upload(const std::vector<T>& values, cudaStream_t stream)
     {
         if (!values.empty())
@@ -76,6 +78,8 @@ struct Input
         cudaStreamSynchronize(stream);
         cudaStreamDestroy(stream);
     }
+    Input(const Input&) = delete;
+    Input& operator=(const Input&) = delete;
     // The packer publishes its tile count on the device only.
     int pack(const std::vector<std::uint32_t>& bits)
     {

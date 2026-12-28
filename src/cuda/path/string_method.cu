@@ -203,7 +203,7 @@ __global__ void brackets(Band b)
     if (!i || i >= b.m - 1)
         return;
     double total = b.prefix[b.m - 1].high;
-    double target = total * (double(i) / (b.m - 1));
+    double target = total * (static_cast<double>(i) / (b.m - 1));
     int lo = 0;
     int hi = b.m - 1;
     while (hi - lo > 1)
@@ -248,8 +248,8 @@ __global__ void finish(Band b, Handle h, BigInt budget, double tol)
     driver::internal::DeviceVerdict decision;
     decision.add(0, BandConverged::vote(s.metrics.max_force, tol), true);
     s.decision = decision;
-    s.enabled = static_cast<int>(!s.failure && s.completed < budget && decision.result() == Verdict::Continue);
-    cudaGraphSetConditional(h, (s.enabled != 0) && s.completed % chunk != 0);
+    s.enabled = static_cast<int>(s.failure == 0 && s.completed < budget && decision.result() == Verdict::Continue);
+    cudaGraphSetConditional(h, static_cast<unsigned int>(s.enabled != 0 && s.completed % chunk != 0));
 }
 
 /// Device storage and the captured loop of one run.
@@ -282,6 +282,8 @@ struct Relaxation
         cudaFree(left);
         cudaFree(data);
     }
+    Relaxation(const Relaxation&) = delete;
+    Relaxation& operator=(const Relaxation&) = delete;
 
     /// Fills @p host with the planes x, force, projection and the energies.
     Control run(const StringMethod& method, const cpu::Frame (&ends)[2], std::vector<double>& host)
@@ -401,10 +403,10 @@ struct Relaxation
 
 } // namespace
 
-StringMethod::StringMethod(int images, double length, BigInt budget, double tolerance)
-    : n_images_(images), step_(length), max_iter_(budget), f_tol_(tolerance)
+StringMethod::StringMethod(int n_images, double step, BigInt max_iter, double f_tol)
+    : n_images_(n_images), step_(step), max_iter_(max_iter), f_tol_(f_tol)
 {
-    cpu::path::internal::validate_string(images, length, budget, tolerance);
+    cpu::path::internal::validate_string(n_images, step, max_iter, f_tol);
     on(Phase::prepare).add(ZeroForces{}, -1000);
     on(Phase::prepare).add(ZeroEnergy{}, -999);
     on(Phase::prepare).add(ZeroStress{}, -998);
@@ -474,7 +476,7 @@ BigInt StringMethod::run(const cpu::Frame& start, const cpu::Frame& end)
         {
             backend_->shutdown();
         }
-        catch (...)
+        catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
         {
         }
         built_plugins_.clear();

@@ -11,9 +11,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/frame/frame.cuh"
 
-namespace ATV
-{
-namespace cpu
+namespace ATV::cpu
 {
 
 /// @brief Transfer CPU Frame to a new CUDA Frame (allocate + H2D copy).
@@ -21,12 +19,11 @@ namespace cpu
 /// Allocates device memory for all per-atom arrays, scalars, box, and topology.
 /// PairList starts empty (nullptr) -- allocated later by NeighborList::build().
 ///
-/// @param src CPU Frame to transfer.
-/// @param capacity  If greater than `src.nlocal()`, per-atom arrays are allocated to
+/// @param frame CPU Frame to transfer.
+/// @param capacity  If greater than `frame.nlocal()`, per-atom arrays are allocated to
 ///        `capacity` slots (only size() values copied), leaving headroom for
 ///        multi-GPU halo ghosts appended in [n_local, capacity). 0 ⇒ exact.
 /// @return Newly allocated cuda::Frame with all data on device.
-cuda::Frame to_cuda(const Frame& src, int capacity = 0);
+cuda::Frame to_cuda(const Frame& frame, int capacity = 0);
 
-} // namespace cpu
-} // namespace ATV
+} // namespace ATV::cpu

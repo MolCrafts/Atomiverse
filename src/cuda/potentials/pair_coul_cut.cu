@@ -32,7 +32,8 @@ void PairCoulCut::set_special_bonds(double s12, double s13, double s14) { state_
 
 void PairCoulCut::build(const BuildContext& ctx)
 {
-    const potentials::CoulKernel kernel{constant_.value_or(ctx.runtime.units.coulomb_constant()), 0, cutoff_ * cutoff_};
+    const potentials::CoulKernel kernel{constant_.value_or(ctx.runtime.units.coulomb_constant()), 0,
+                                        pair_cutoff() * pair_cutoff()};
     state_->tiles.build(ctx, {ctx.frame, kernel, state_->weights}, 0);
 }
 
@@ -46,6 +47,6 @@ void PairCoulCut::destroy(const DestroyContext& /*ctx*/) { state_->tiles.destroy
 
 void PairCoulCut::compute(const LaunchContext& ctx)
 {
-    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
+    state_->tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()));
 }
 } // namespace ATV::cuda

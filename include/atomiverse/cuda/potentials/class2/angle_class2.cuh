@@ -22,6 +22,8 @@ class AngleClass2 final : public Angle
     ///        type ID (the CPU `AngleClass2` rows).
     explicit AngleClass2(std::vector<AngleClass2Coeff> rows);
     ~AngleClass2() override;
+    AngleClass2(const AngleClass2&) = delete;
+    AngleClass2& operator=(const AngleClass2&) = delete;
     AngleClass2(AngleClass2&&) noexcept;
     AngleClass2& operator=(AngleClass2&&) noexcept;
 

@@ -32,6 +32,7 @@ class ElectronicFrame
         Scope(ElectronicFrame& /*adapter*/, Context& /*context*/, Frame& /*parent*/, bool refresh = true);
         ~Scope();
         Scope(const Scope&) = delete;
+        Scope& operator=(const Scope&) = delete;
         Frame& frame();
         void publish();
     };

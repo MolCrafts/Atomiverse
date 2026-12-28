@@ -1,6 +1,7 @@
 /// @file cuda/driver/backend_traits.cuh
 /// @brief CUDA backend_traits specialization.
 #pragma once
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 
@@ -120,17 +121,11 @@ struct backend_traits<cuda::device_tag>
             }
             void launch(const cuda::LaunchContext& ctx) override
             {
-                struct Restore
-                {
-                    cuda::Context& runtime;
-                    cuda::ExecServices exec;
-                    cuda::LoopServices loop;
-                    ~Restore()
-                    {
-                        runtime.exec = exec;
+                const ATV::detail::ScopeExit restore(
+                    [&runtime = ctx.runtime, saved = ctx.runtime.exec, loop = ctx.runtime.loop] {
+                        runtime.exec = saved;
                         runtime.loop = loop;
-                    }
-                } restore{ctx.runtime, ctx.runtime.exec, ctx.runtime.loop};
+                    });
                 auto& exec = ctx.runtime.exec;
                 exec.forces_requested &= ctx.forces_requested;
                 exec.stress_requested &= ctx.stress_requested && provides_system_stress();

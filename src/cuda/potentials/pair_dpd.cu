@@ -12,11 +12,14 @@ struct PairDpd::State
 {
     internal::ClusterTileEngine<tile::Dpd> tiles;
     tile::Dpd term{};
-    double temperature;
-    double single_point_scale;
+    double temperature = 0;
+    double single_point_scale = 0;
     std::vector<double> amplitudes;
     double* table = nullptr;
+    State() = default;
     ~State() { cudaFree(table); }
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
 };
 
 PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff, double dt, std::uint64_t seed)
@@ -32,8 +35,8 @@ PairDpd::PairDpd(double a, double gamma, double temperature, double cutoff, doub
     state_->term.inv_sqrt_dt = state_->single_point_scale;
 }
 
-PairDpd::PairDpd(std::vector<std::vector<double>> matrix, double gamma, double temperature, double cutoff, double dt,
-                 std::uint64_t seed)
+PairDpd::PairDpd(const std::vector<std::vector<double>>& matrix, double gamma, double temperature, double cutoff,
+                 double dt, std::uint64_t seed)
     : PairDpd(0, gamma, temperature, cutoff, dt, seed)
 {
     potentials::internal::validate_dpd_matrix(matrix);
@@ -125,7 +128,7 @@ void PairDpd::compute(const LaunchContext& ctx)
     live.device_step = ctx.initializing_forces ? nullptr : ctx.runtime.device_step;
     live.step = ctx.step;
     live.origin -= static_cast<std::uint64_t>(ctx.initializing_forces);
-    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_), &live);
+    state_->tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()), &live);
 }
 
 } // namespace ATV::cuda

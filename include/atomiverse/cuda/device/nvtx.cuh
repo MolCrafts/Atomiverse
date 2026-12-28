@@ -38,8 +38,8 @@ using RangeId = nvtxRangeId_t;
 /// @return Domain handle (null when no tool is attached).
 inline nvtxDomainHandle_t domain() noexcept
 {
-    static const nvtxDomainHandle_t handle = [] {
-        const nvtxDomainHandle_t d = nvtxDomainCreateA("atomiverse");
+    static auto* const handle = [] {
+        auto* const d = nvtxDomainCreateA("atomiverse");
         for (std::uint32_t c = 0; c < static_cast<std::uint32_t>(ProfileCategory::kCount); ++c)
             nvtxDomainNameCategoryA(d, c + 1, std::string(category_name(static_cast<ProfileCategory>(c))).c_str());
         return d;

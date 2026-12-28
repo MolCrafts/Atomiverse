@@ -25,6 +25,8 @@ class PairCoulCut : public Pair
     /// @param s14 Dimensionless weight at three bonds.
     void set_special_bonds(double s12, double s13, double s14);
     ~PairCoulCut() override;
+    PairCoulCut(const PairCoulCut&) = delete;
+    PairCoulCut& operator=(const PairCoulCut&) = delete;
     PairCoulCut(PairCoulCut&&) noexcept;
     PairCoulCut& operator=(PairCoulCut&&) noexcept;
 

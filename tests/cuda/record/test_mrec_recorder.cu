@@ -89,7 +89,8 @@ cpu::Frame make_lj_frame()
     for (int i = 0; i < n; ++i)
     {
         frame.span(kAtom_x)[i] = 8.0 + 3.8 * static_cast<double>(i % 5);
-        frame.span(kAtom_y)[i] = 10.0 + 3.8 * static_cast<double>(i / 5);
+        const int row = i / 5;
+        frame.span(kAtom_y)[i] = 10.0 + 3.8 * static_cast<double>(row);
         frame.span(kAtom_z)[i] = 15.0;
         frame.span(kAtom_vx)[i] = 0.002 * static_cast<double>(i % 3 - 1);
         frame.span(kAtom_vy)[i] = 0.001 * static_cast<double>(i % 2);
@@ -112,7 +113,8 @@ cpu::Frame make_free_flight_frame()
     {
         frame.span(kAtom_x)[i] = 4.0 + 10.0 * static_cast<double>(i % 2);
         frame.span(kAtom_y)[i] = 4.0 + 10.0 * static_cast<double>((i / 2) % 2);
-        frame.span(kAtom_z)[i] = 4.0 + 10.0 * static_cast<double>(i / 4);
+        const int layer = i / 4;
+        frame.span(kAtom_z)[i] = 4.0 + 10.0 * static_cast<double>(layer);
         frame.span(kAtom_mass)[i] = 39.948;
         frame.span(kAtom_type)[i] = 18;
     }
@@ -155,7 +157,7 @@ std::vector<T> as_vector(const rust::Vec<T>& v)
 std::string read_status(const std::string& path)
 {
     std::ifstream in(std::filesystem::path(path) / "status" / "zarr.json");
-    return std::string(std::istreambuf_iterator<char>(in), {});
+    return {std::istreambuf_iterator<char>(in), {}};
 }
 
 std::uint64_t committed(const std::string& path)
@@ -183,24 +185,30 @@ class HeldRecorder : public cuda::MrecRecorder
     {
     }
 
-    std::atomic<bool> entered{false};
-    std::vector<std::int64_t> steps; ///< written on the worker, read after close
-    std::vector<double> times;       ///< [fs]; -1 when the frame had no time
+    /// Whether the worker has reached the gate.
+    [[nodiscard]] const std::atomic<bool>& entered() const { return entered_; }
+    /// Written on the worker, read after close.
+    [[nodiscard]] const std::vector<std::int64_t>& steps() const { return steps_; }
+    /// [fs]; -1 when the frame had no time. Read after close.
+    [[nodiscard]] const std::vector<double>& times() const { return times_; }
 
   protected:
     void append_frame(const cpu::Frame& frame, std::int64_t step, double time, bool has_time) override
     {
-        entered.store(true);
+        entered_.store(true);
         // Bounded so a broken recorder fails the test instead of hanging it.
         if (gate_.wait_for(std::chrono::seconds(60)) != std::future_status::ready)
             throw std::runtime_error("HeldRecorder: gate never opened");
-        steps.push_back(step);
-        times.push_back(has_time ? time : -1.0);
+        steps_.push_back(step);
+        times_.push_back(has_time ? time : -1.0);
         cuda::MrecRecorder::append_frame(frame, step, time, has_time);
     }
 
   private:
     std::shared_future<void> gate_;
+    std::atomic<bool> entered_{false};
+    std::vector<std::int64_t> steps_;
+    std::vector<double> times_;
 };
 
 bool wait_until(const std::atomic<bool>& flag, std::chrono::seconds limit)
@@ -385,7 +393,7 @@ TEST(MrecRecorder, ConsumeNeverStallsLoopWhileBufferHasRoom)
         sim.set_record_ref(rec);
         sim.build();
         auto running = std::async(std::launch::async, [&] { sim.run(frame, /*n_steps=*/6); });
-        ASSERT_TRUE(wait_until(rec.entered, std::chrono::seconds(30)));
+        ASSERT_TRUE(wait_until(rec.entered(), std::chrono::seconds(30)));
         EXPECT_EQ(rec.n_frames_written(), 0u) << "the writer is held inside frame 0";
         // The run cannot report success with frames still waiting.
         EXPECT_EQ(running.wait_for(std::chrono::milliseconds(200)), std::future_status::timeout);
@@ -400,9 +408,9 @@ TEST(MrecRecorder, ConsumeNeverStallsLoopWhileBufferHasRoom)
         rec.close();
     }
     EXPECT_EQ(rec.n_frames_committed(), 7u);
-    EXPECT_EQ(rec.steps, (std::vector<std::int64_t>{0, 1, 2, 3, 4, 5, 6}));
+    EXPECT_EQ(rec.steps(), (std::vector<std::int64_t>{0, 1, 2, 3, 4, 5, 6}));
     // MD pushed the integrator dt (timestep protocol): time = step · dt.
-    EXPECT_EQ(rec.times, (std::vector<double>{0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0}));
+    EXPECT_EQ(rec.times(), (std::vector<double>{0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0}));
     ASSERT_EQ(committed(path), 7u);
     remove_store(path);
 }
@@ -468,12 +476,8 @@ cpu::Frame make_identity_frame(Identity which)
 
 bool has_atoms_column(const molrs::FrameRef& fr, const char* col)
 {
-    for (const auto& c : molrs::frame_block_columns(fr, "atoms"))
-    {
-        if (std::string(c.data(), c.size()) == col)
-            return true;
-    }
-    return false;
+    return std::ranges::any_of(molrs::frame_block_columns(fr, "atoms"),
+                               [&](const auto& c) { return std::string(c.data(), c.size()) == col; });
 }
 
 /// @brief Record two CUDA steps of `which`; every frame carries exactly the
@@ -566,7 +570,8 @@ cpu::Frame make_moving_lj_frame()
     for (int i = 0; i < n; ++i)
     {
         frame.span(kAtom_x)[i] = 8.0 + 3.5 * static_cast<double>(i % 5);
-        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(i / 5);
+        const int row = i / 5;
+        frame.span(kAtom_y)[i] = 10.0 + 3.5 * static_cast<double>(row);
         frame.span(kAtom_z)[i] = 15.0;
         frame.span(kAtom_vx)[i] = 0.002 * static_cast<double>(i % 3 - 1);
         frame.span(kAtom_vy)[i] = 0.001 * static_cast<double>(i % 2);
@@ -574,7 +579,7 @@ cpu::Frame make_moving_lj_frame()
         frame.span(kAtom_mass)[i] = 39.948;
         frame.span(kAtom_type)[i] = 18;
         frame.span(kAtom_atomic_number)[i] = 18;
-        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i) + 1;
     }
     frame.box = cpu::Box::cubic(30.0);
     return frame;
@@ -597,16 +602,22 @@ class StepLog : public cuda::MrecRecorder
 {
   public:
     StepLog(std::string path, int freq) : cuda::MrecRecorder(std::move(path), freq, 0, false) {}
-    std::vector<std::int64_t> steps; ///< written on the worker, read after close
-    std::vector<double> times;       ///< [fs]; -1 when the frame had no time
+    /// Written on the worker, read after close.
+    [[nodiscard]] const std::vector<std::int64_t>& steps() const { return steps_; }
+    /// [fs]; -1 when the frame had no time. Read after close.
+    [[nodiscard]] const std::vector<double>& times() const { return times_; }
 
   protected:
     void append_frame(const cpu::Frame& frame, std::int64_t step, double time, bool has_time) override
     {
-        steps.push_back(step);
-        times.push_back(has_time ? time : -1.0);
+        steps_.push_back(step);
+        times_.push_back(has_time ? time : -1.0);
         cuda::MrecRecorder::append_frame(frame, step, time, has_time);
     }
+
+  private:
+    std::vector<std::int64_t> steps_;
+    std::vector<double> times_;
 };
 
 /// @brief Store frame `index` holds `ref`'s positions and velocities, atom
@@ -657,8 +668,8 @@ TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps)
         sim.run(frame, /*n_steps=*/6);
         rec.close();
     }
-    EXPECT_EQ(rec.steps, (std::vector<std::int64_t>{0, 2, 4, 6}));
-    EXPECT_EQ(rec.times, (std::vector<double>{0.0, 2.0 * kDt, 4.0 * kDt, 6.0 * kDt}));
+    EXPECT_EQ(rec.steps(), (std::vector<std::int64_t>{0, 2, 4, 6}));
+    EXPECT_EQ(rec.times(), (std::vector<double>{0.0, 2.0 * kDt, 4.0 * kDt, 6.0 * kDt}));
     {
         // The oracle separates consecutive steps far beyond the tolerance.
         const cpu::Frame a = cuda_state_after(2);
@@ -674,10 +685,10 @@ TEST(MrecRecorder, ConsumeRecordsStatesAfterZeroThroughNSteps)
         }
         ASSERT_GT(d, 1e-4);
     }
-    for (std::size_t f = 0; f < rec.steps.size(); ++f)
+    for (std::size_t f = 0; f < rec.steps().size(); ++f)
     {
-        SCOPED_TRACE("frame " + std::to_string(f) + " (step " + std::to_string(rec.steps[f]) + ")");
-        expect_store_frame_is(path, f, cuda_state_after(static_cast<int>(rec.steps[f])));
+        SCOPED_TRACE("frame " + std::to_string(f) + " (step " + std::to_string(rec.steps()[f]) + ")");
+        expect_store_frame_is(path, f, cuda_state_after(static_cast<int>(rec.steps()[f])));
     }
     expect_store_frame_is(path, 3, frame); // the state run() handed back
     remove_store(path);
@@ -703,12 +714,12 @@ TEST(MrecRecorder, ConsumeWritesContinuedRunBoundaryStepOnce)
         sim.run(frame, 1); // 8
         rec.close();
     }
-    EXPECT_EQ(rec.steps, (std::vector<std::int64_t>{0, 2, 4, 6, 8}));
-    for (std::size_t f = 0; f < rec.steps.size(); ++f)
+    EXPECT_EQ(rec.steps(), (std::vector<std::int64_t>{0, 2, 4, 6, 8}));
+    for (std::size_t f = 0; f < rec.steps().size(); ++f)
     {
-        SCOPED_TRACE("frame " + std::to_string(f) + " (step " + std::to_string(rec.steps[f]) + ")");
-        EXPECT_DOUBLE_EQ(rec.times[f], static_cast<double>(rec.steps[f]) * kDt);
-        expect_store_frame_is(path, f, cuda_state_after(static_cast<int>(rec.steps[f])));
+        SCOPED_TRACE("frame " + std::to_string(f) + " (step " + std::to_string(rec.steps()[f]) + ")");
+        EXPECT_DOUBLE_EQ(rec.times()[f], static_cast<double>(rec.steps()[f]) * kDt);
+        expect_store_frame_is(path, f, cuda_state_after(static_cast<int>(rec.steps()[f])));
     }
     remove_store(path);
 }
@@ -731,18 +742,20 @@ class SlowRecorder : public cuda::MrecRecorder
         : cuda::MrecRecorder(std::move(path), freq, 0, false), delay_(delay)
     {
     }
-    std::vector<std::int64_t> steps; ///< written on the worker, read after close
+    /// Written on the worker, read after close.
+    [[nodiscard]] const std::vector<std::int64_t>& steps() const { return steps_; }
 
   protected:
     void append_frame(const cpu::Frame& frame, std::int64_t step, double time, bool has_time) override
     {
         std::this_thread::sleep_for(delay_);
-        steps.push_back(step);
+        steps_.push_back(step);
         cuda::MrecRecorder::append_frame(frame, step, time, has_time);
     }
 
   private:
     std::chrono::milliseconds delay_;
+    std::vector<std::int64_t> steps_;
 };
 
 /// @brief A writer that fails on its `fail_at`-th append (0-based), as a full
@@ -804,12 +817,12 @@ void check_slow_writer_loses_nothing(std::uint64_t frames, const char* store)
         st = sim.capture_stats();
         rec.close();
     }
-    EXPECT_EQ(rec.steps, (std::vector<std::int64_t>{0, 2, 4, 6, 8, 10}));
+    EXPECT_EQ(rec.steps(), (std::vector<std::int64_t>{0, 2, 4, 6, 8, 10}));
     ASSERT_EQ(committed(path), 6u);
-    for (std::size_t f = 0; f < rec.steps.size(); ++f)
+    for (std::size_t f = 0; f < rec.steps().size(); ++f)
     {
-        SCOPED_TRACE("frame " + std::to_string(f) + " (step " + std::to_string(rec.steps[f]) + ")");
-        expect_store_frame_is(path, f, cuda_state_after(static_cast<int>(rec.steps[f])));
+        SCOPED_TRACE("frame " + std::to_string(f) + " (step " + std::to_string(rec.steps()[f]) + ")");
+        expect_store_frame_is(path, f, cuda_state_after(static_cast<int>(rec.steps()[f])));
     }
     EXPECT_GT(st.blocked_episodes, 0u);
     EXPECT_GT(st.blocked_seconds, 0.0);

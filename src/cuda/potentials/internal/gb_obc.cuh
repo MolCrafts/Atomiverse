@@ -88,6 +88,7 @@ static __global__ void gather(Tiles t, Work w, Frame::Atoms atoms, const ObcType
 // One warp per owner cluster. Padding lanes still broadcast their J slots.
 // GB includes bonded neighbors, so only geometry and identity filter the CSR.
 template <Pass pass, bool obc1>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one warp walks one cluster row for all three passes.
 __global__ void walk(Tiles t, Work w, double k, Frame::Atoms atoms, ForceFault* fault, bool forces, EnergyTerm energy,
                      double* stress)
 {
@@ -143,7 +144,7 @@ __global__ void walk(Tiles t, Work w, double k, Frame::Atoms atoms, ForceFault* 
                     continue;
                 }
                 const double rc2 = t.cutoff * t.cutoff;
-                if (t.cutoff && (obc1 ? r2 >= rc2 : r2 > rc2))
+                if (t.cutoff != 0 && (obc1 ? r2 >= rc2 : r2 > rc2))
                     continue;
                 if constexpr (pass == Pass::Screen)
                 {
@@ -154,7 +155,7 @@ __global__ void walk(Tiles t, Work w, double k, Frame::Atoms atoms, ForceFault* 
                     double factor = 0.0;
                     if constexpr (pass == Pass::Polar)
                     {
-                        const auto p = obc_pair(r2, B * other, k * i.q * q, t.cutoff ? 1 / t.cutoff : 0);
+                        const auto p = obc_pair(r2, B * other, k * i.q * q, t.cutoff != 0 ? 1 / t.cutoff : 0);
                         sum += other * p.d_product;
                         e += 0.5 * p.energy;
                         factor = p.force;
@@ -242,7 +243,7 @@ struct ObcState
     thrust::device_vector<double3> direct;
     thrust::device_vector<pos_t> open;
     thrust::device_vector<int> error;
-    double k;
+    double k = 0;
 
     template <bool obc1>
     void build(auto& self, const BuildContext& ctx)
@@ -305,7 +306,7 @@ struct ObcState
         if (self.model_.cutoff && (!p || !p->cl_row_ptr || p->num_clusters != clusters))
             throw std::runtime_error(std::string(name) + ": rebuild the cluster list");
         // Without periodic images the solute stands in open space.
-        const bool periodic = self.model_.mode == ObcModel::Mode::CutoffPeriodic;
+        const bool periodic = p && self.model_.mode == ObcModel::Mode::CutoffPeriodic;
         pos_t* whole = periodic ? nullptr : open.data().get();
         const int padded = clusters * width;
         Tiles tiles{p ? p->cl_orig_index : nullptr,
@@ -324,7 +325,7 @@ struct ObcState
                channels.data().get(), direct.data().get(), error.data().get(), whole};
         const int blocks = (n + threads - 1) / threads;
         auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-        gather<<<blocks, threads, 0, stream>>>(tiles, w, f.atoms, types.data().get(), types.size());
+        gather<<<blocks, threads, 0, stream>>>(tiles, w, f.atoms, types.data().get(), static_cast<int>(types.size()));
 
         auto energy = energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested);
         auto* stress = ctx.stress_requested ? &f.scalars->stress[0] : nullptr;

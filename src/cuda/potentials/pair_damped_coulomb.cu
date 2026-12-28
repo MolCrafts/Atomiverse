@@ -95,7 +95,7 @@ void DampedPair<DSF>::invalidate_inputs(InputChange changes, const BuildContext&
 template <bool DSF>
 void DampedPair<DSF>::launch(const LaunchContext& ctx)
 {
-    state_->tiles.compute(ctx, force_t(cutoff_) * force_t(cutoff_));
+    state_->tiles.compute(ctx, static_cast<force_t>(cutoff_) * static_cast<force_t>(cutoff_));
     const auto& f = ctx.frame;
     if (ctx.energy_requested && f.capacity() > 0)
     {

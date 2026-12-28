@@ -26,6 +26,9 @@ class StillingerWeber final : public Potential, public NeighborConsumer
     /// @param threebody Include angular interactions.
     explicit StillingerWeber(std::string_view name, bool threebody = true);
     ~StillingerWeber() override;
+    StillingerWeber(const StillingerWeber&) = delete;
+    StillingerWeber& operator=(const StillingerWeber&) = delete;
+    StillingerWeber& operator=(StillingerWeber&&) = delete;
     StillingerWeber(StillingerWeber&&) noexcept;
     [[nodiscard]] std::string name() const override { return "sw"; }
     /// @brief Maximum physical leg length.

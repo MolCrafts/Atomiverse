@@ -53,7 +53,8 @@ template <class Mount>
 void check_molecule_across_face(Mount mount)
 {
     using namespace ATV;
-    auto whole = water_across_face(false), wrapped = water_across_face(true);
+    auto whole = water_across_face(false);
+    auto wrapped = water_across_face(true);
     for (auto* frame : {&whole, &wrapped})
     {
         cuda::Evaluate eval;
@@ -66,11 +67,13 @@ void check_molecule_across_face(Mount mount)
     ASSERT_NE(energy, 0);
     EXPECT_NEAR(wrapped.meta.get(kEnergy), energy, 1e-9 * std::abs(energy));
     for (int i = 0; i < 3; ++i)
+    {
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         {
             const double force = whole.span(key)[i];
             EXPECT_NEAR(wrapped.span(key)[i], force, tolerance<cuda::force_t>(1e-8, 1 + std::abs(force)));
         }
+    }
     EXPECT_EQ(wrapped.span(kAtom_x)[2], 31.375);
 }
 

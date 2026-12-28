@@ -84,7 +84,7 @@ TEST(Precision, SplitPositionReconstructsHostCoordinate)
     for (int k = 0; k < 10000; ++k)
     {
         const double v = value(rng);
-        cuda::pos_t hi;
+        cuda::pos_t hi = 0;
         cuda::pos_t lo = 0;
         cuda::split_position(static_cast<cuda::mixed_t>(v), hi, lo);
         const double back = cuda::load_position(&hi, &lo, 0);

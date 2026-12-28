@@ -13,6 +13,8 @@
 namespace ATV::cuda::md::nlist
 {
 
+namespace
+{
 // Invert in geom_t (FP64) and narrow the result once for force-path keys.
 __global__ void update_inverse_cell_k(const geom_t* box, force_t* inverse)
 {
@@ -21,6 +23,7 @@ __global__ void update_inverse_cell_k(const geom_t* box, force_t* inverse)
     for (int i = 0; i < 9; ++i)
         inverse[i] = static_cast<force_t>(inv[i]);
 }
+} // namespace
 
 void launch_update_inverse_cell(const geom_t* box, force_t* inverse, cudaStream_t stream)
 {

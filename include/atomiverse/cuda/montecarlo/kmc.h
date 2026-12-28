@@ -46,6 +46,6 @@ class KMC final
     std::uint64_t seed_;
     bool direct_ = false;
     std::vector<std::uint64_t> offsets_;
-    std::vector<BigInt> advance(std::span<cpu::Frame>, BigInt, std::vector<Record>*);
+    std::vector<BigInt> advance(std::span<cpu::Frame> frames, BigInt budget, std::vector<Record>* history);
 };
 } // namespace ATV::cuda::mc

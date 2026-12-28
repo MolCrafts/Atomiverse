@@ -38,18 +38,12 @@ constexpr int kGearBlock = 128;
 
 /// How one Cartesian axis enters the constrained kinetic energy
 /// (`cpu::md::internal::GaussAxis`).
-enum GaussAxis : int
-{
-    kBarycentric = 0, ///< w = v − (system mean velocity)
-    kSpecies = 1,     ///< w = v − (mean velocity of the atom's species)
-    kFree = 2,        ///< axis left out of the constraint (w = 0)
-};
+constexpr int kBarycentric = 0; ///< w = v − (system mean velocity)
+constexpr int kSpecies = 1;     ///< w = v − (mean velocity of the atom's species)
+constexpr int kFree = 2;        ///< axis left out of the constraint (w = 0)
 
 /// Thermostat faults, reported when the run returns.
-enum GearFault : int
-{
-    kZeroKinetic = 1, ///< Σ m w² ≤ 0
-};
+constexpr int kZeroKinetic = 1; ///< Σ m w² ≤ 0
 
 /// Build-time constants of the Gaussian constraint (kernel argument).
 struct GaussSetup
@@ -341,9 +335,9 @@ __device__ __forceinline__ void load_state(const GearColumns& c, int i, double* 
 /// velocities back to the frame.
 __device__ __forceinline__ void store_state(const GearColumns& c, const Box& box, int i, const double* y)
 {
-    mixed_t px = static_cast<mixed_t>(y[0]);
-    mixed_t py = static_cast<mixed_t>(y[1]);
-    mixed_t pz = static_cast<mixed_t>(y[2]);
+    auto px = static_cast<mixed_t>(y[0]);
+    auto py = static_cast<mixed_t>(y[1]);
+    auto pz = static_cast<mixed_t>(y[2]);
     box.wrap_position(px, py, pz, c.image ? c.image + 3 * i : nullptr);
     store_position(c.x, c.xc, i, px);
     store_position(c.y, c.yc, i, py);
@@ -750,7 +744,7 @@ void GearPC::launch(const LaunchContext& ctx)
     }
     if (gauss_)
         measure_(ctx, /*with_force=*/true, /*projection=*/false);
-    if (configurational)
+    if (configurational_)
     {
         assembly_.evaluate(ctx);
         configurational_rate<<<1, 1, 0, stream>>>(assembly_.sums(), st.scalars, ctx.frame.force_fault,

@@ -68,6 +68,8 @@ class DensityRecorder : public AsyncRecorder
     }
 
     ~DensityRecorder() override = default;
+    DensityRecorder(const DensityRecorder&) = delete;
+    DensityRecorder& operator=(const DensityRecorder&) = delete;
     DensityRecorder(DensityRecorder&&) noexcept = default;
     DensityRecorder& operator=(DensityRecorder&&) noexcept = default;
 

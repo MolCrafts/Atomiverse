@@ -91,7 +91,7 @@ __global__ void tether(Frame::Atoms a, int n, Box box, const internal::SpringOri
 }
 } // namespace
 
-FixSpringSelf::FixSpringSelf(double K, std::string direction, std::optional<int> type)
+FixSpringSelf::FixSpringSelf(double K, const std::string& direction, std::optional<int> type)
     : k_(K), type_(type), axes_(ATV::md::internal::spring_axes(K, direction))
 {
 }
@@ -126,7 +126,7 @@ void FixSpringSelf::invalidate_inputs(InputChange changes, const BuildContext& c
     if (ctx.frame.n_ghost() || (n && (!a.tag || !a.image)))
         throw std::invalid_argument("FixSpringSelf: provide a full Frame with tags and images");
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
-    const int count = origins_.size();
+    const int count = static_cast<int>(origins_.size());
     const bool initial = epoch_ == 0;
     thrust::device_vector<std::int64_t> keys(n);
     thrust::device_vector<int> sorted(n);
@@ -183,7 +183,7 @@ void FixSpringSelf::launch(const LaunchContext& ctx)
         return;
     tether<<<grid_size(n), kDefaultBlock, 0, stream>>>(
         ctx.frame.atoms, n, ctx.runtime.host_box, origins_.data().get(), keys_.data().get(), sorted_.data().get(),
-        origins_.size(), rows_.data().get(), k_,
+        static_cast<int>(origins_.size()), rows_.data().get(), k_,
         static_cast<int>(axes_[0]) + 2 * static_cast<int>(axes_[1]) + 4 * static_cast<int>(axes_[2]),
         ctx.forces_requested, ctx.frame.force_fault, sum, ctx.energy_requested ? &ctx.frame.scalars->energy : nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());

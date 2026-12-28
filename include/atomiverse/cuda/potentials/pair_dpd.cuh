@@ -30,9 +30,11 @@ class PairDpd : public Pair, public TimestepConsumer
     /// @param cutoff Interaction radius [length].
     /// @param dt Single-point timestep [time].
     /// @param seed Random stream seed [dimensionless].
-    PairDpd(std::vector<std::vector<double>> matrix, double gamma, double temperature, double cutoff, double dt,
+    PairDpd(const std::vector<std::vector<double>>& matrix, double gamma, double temperature, double cutoff, double dt,
             std::uint64_t seed = 1);
     ~PairDpd() override;
+    PairDpd(const PairDpd&) = delete;
+    PairDpd& operator=(const PairDpd&) = delete;
     PairDpd(PairDpd&&) noexcept;
     PairDpd& operator=(PairDpd&&) noexcept;
 

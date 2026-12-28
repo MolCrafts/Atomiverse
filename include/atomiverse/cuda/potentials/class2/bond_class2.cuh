@@ -22,6 +22,8 @@ class BondClass2 final : public Bond
     ///        type ID (the CPU `BondClass2` rows).
     explicit BondClass2(std::vector<BondClass2Coeff> rows);
     ~BondClass2() override;
+    BondClass2(const BondClass2&) = delete;
+    BondClass2& operator=(const BondClass2&) = delete;
     BondClass2(BondClass2&&) noexcept;
     BondClass2& operator=(BondClass2&&) noexcept;
 

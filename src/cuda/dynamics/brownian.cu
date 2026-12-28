@@ -45,9 +45,9 @@ __global__ void brownian_integrate_kernel(pos_t* __restrict__ x, pos_t* __restri
     curand_init(seed, tag_i, (1ull << 62) + 8ull * static_cast<std::uint64_t>(step), &state);
     const double2 xy = curand_normal2_double(&state);
     const double2 zw = curand_normal2_double(&state);
-    const mixed_t gx = mixed_t(xy.x);
-    const mixed_t gy = mixed_t(xy.y);
-    const mixed_t gz = mixed_t(zw.x);
+    const auto gx = static_cast<mixed_t>(xy.x);
+    const auto gy = static_cast<mixed_t>(xy.y);
+    const auto gz = static_cast<mixed_t>(zw.x);
 
     const auto fxi = decode_force<mixed_t>(fx[i]);
     const auto fyi = decode_force<mixed_t>(fy[i]);

@@ -73,6 +73,8 @@ struct DeviceInput
         context.host_box.assign_cell(cell);
     }
     ~DeviceInput() { ATV::cuda::destroy(frame); }
+    DeviceInput(const DeviceInput&) = delete;
+    DeviceInput& operator=(const DeviceInput&) = delete;
 };
 
 /// Run `steps` end-of-step launches of every thermostat on both devices

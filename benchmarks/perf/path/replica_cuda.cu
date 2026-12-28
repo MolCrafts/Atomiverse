@@ -10,7 +10,7 @@ using namespace atv_perf::replica;
 namespace gpu = ATV::cuda;
 __global__ void advance(gpu::ReplicaBand band, const long long* step, int n, int budget)
 {
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int i = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
     if (i >= n || *step + 1 == budget)
         return;
     auto& a = band.frames[blockIdx.y + 1].atoms;

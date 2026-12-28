@@ -31,11 +31,14 @@ inline constexpr double kAlpha = 0.32;
 inline ATV::cpu::Frame lattice_frame()
 {
     using namespace ATV;
-    constexpr int side = 4, n = side * side * side;
+    constexpr int side = 4;
+    constexpr int n = side * side * side;
     cpu::Frame f(n);
     int i = 0;
     for (int a = 0; a < side; ++a)
+    {
         for (int b = 0; b < side; ++b)
+        {
             for (int c = 0; c < side; ++c, ++i)
             {
                 const double j = 0.18 * std::sin(1.7 * i + 0.3);
@@ -47,6 +50,8 @@ inline ATV::cpu::Frame lattice_frame()
                 f.span(kAtom_mass)[i] = 10.0;
                 f.span(kAtom_tag)[i] = i;
             }
+        }
+    }
     f.box = cpu::Box::cubic(kPairBox);
     f.clear_tag_index();
     f.rebuild_tag_index(0, n);

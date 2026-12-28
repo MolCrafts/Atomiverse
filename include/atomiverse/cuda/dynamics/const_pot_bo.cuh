@@ -21,6 +21,9 @@ class ConstPotBO : public Component
     /// @param eta Inverse length [1/Å].
     explicit ConstPotBO(double eta);
     ~ConstPotBO() override;
+    ConstPotBO(const ConstPotBO&) = delete;
+    ConstPotBO& operator=(const ConstPotBO&) = delete;
+    ConstPotBO& operator=(ConstPotBO&&) = delete;
     ConstPotBO(ConstPotBO&&) noexcept;
     /// @brief Add a constant-potential group.
     /// @param type Frame type ID.
@@ -129,8 +132,8 @@ class ConstPotBO : public Component
     std::vector<double> site_volume_;
     struct Group
     {
-        int type;
-        double psi;
+        int type = 0;
+        double psi = 0;
         double eta = 0;
         bool const_charge = false;
         double q_target = 0;

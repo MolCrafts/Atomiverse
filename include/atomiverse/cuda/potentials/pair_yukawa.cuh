@@ -18,6 +18,8 @@ class PairYukawa : public Pair
     /// @param cutoff Pair cutoff [Å] (> 0).
     PairYukawa(double A, double kappa, double cutoff);
     ~PairYukawa() override;
+    PairYukawa(const PairYukawa&) = delete;
+    PairYukawa& operator=(const PairYukawa&) = delete;
     PairYukawa(PairYukawa&&) noexcept;
     PairYukawa& operator=(PairYukawa&&) noexcept;
 

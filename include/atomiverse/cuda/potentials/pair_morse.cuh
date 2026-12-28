@@ -19,6 +19,8 @@ class PairMorse : public Pair
     /// @param cutoff  Pair cutoff [Å].
     PairMorse(double D, double alpha, double r0, double cutoff);
     ~PairMorse() override;
+    PairMorse(const PairMorse&) = delete;
+    PairMorse& operator=(const PairMorse&) = delete;
     PairMorse(PairMorse&&) noexcept;
     PairMorse& operator=(PairMorse&&) noexcept;
 

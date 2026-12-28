@@ -17,30 +17,33 @@ namespace ATV::python
 template <class Driver>
 struct HessianHandle
 {
-    Driver driver;
-    bool requires_charge = false;
-
     template <class... Args>
     HessianHandle(double temperature, double pressure, int multiplicity, int symmetry, Args&&... paths)
-        : driver(temperature, pressure, multiplicity, symmetry, std::forward<Args>(paths)...)
+        : driver_(temperature, pressure, multiplicity, symmetry, std::forward<Args>(paths)...)
     {
     }
     HessianHandle(const HessianHandle&) = delete;
     HessianHandle& operator=(const HessianHandle&) = delete;
+    ~HessianHandle() = default;
 
-    cpu::vib::HessianResult run(nb::object frame_obj)
+    /// @brief The driver this handle runs.
+    [[nodiscard]] Driver& driver() { return driver_; }
+    /// @brief Refuse a Frame that has no charge column.
+    void require_charge() { requires_charge_ = true; }
+
+    cpu::vib::HessianResult run(const nb::object& frame_obj)
     {
         auto fref = borrow_molpy_frame(frame_obj);
-        if (requires_charge && !has_molpy_column(*fref, "atoms", "charge"))
+        if (requires_charge_ && !has_molpy_column(*fref, "atoms", "charge"))
             throw std::runtime_error("Coulomb Hessian requires atoms.charge");
-        auto work = cpu::from_molpy_for_run(*fref, driver.units().name());
+        auto work = cpu::from_molpy_for_run(*fref, driver_.units().name());
         nb::gil_scoped_release release;
         if (!built_)
         {
-            driver.build();
+            driver_.build();
             built_ = true;
         }
-        auto result = driver.run(work);
+        auto result = driver_.run(work);
         ran_ = true;
         return result;
     }
@@ -49,11 +52,11 @@ struct HessianHandle
     /// @param frame_obj Geometry and atomic numbers on a molpy.Frame.
     /// @param input Symmetric Cartesian Hessian [eV/Å²], xyz per atom.
     /// @return Modes and signed frequencies with zero thermochemistry fields.
-    cpu::vib::HessianResult run_from_cartesian(nb::object frame_obj,
-                                               nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu> input)
+    cpu::vib::HessianResult run_from_cartesian(
+        const nb::object& frame_obj, const nb::ndarray<nb::numpy, const double, nb::ndim<2>, nb::device::cpu>& input)
     {
         auto fref = borrow_molpy_frame(frame_obj);
-        auto frame = cpu::from_molpy_for_run(*fref, driver.units().name());
+        auto frame = cpu::from_molpy_for_run(*fref, driver_.units().name());
         const std::size_t dim = 3 * frame.nlocal();
         if (input.shape(0) != dim || input.shape(1) != dim)
             throw std::invalid_argument("Expected a [3N,3N] Cartesian Hessian");
@@ -71,7 +74,7 @@ struct HessianHandle
         cpu::vib::HessianResult result;
         {
             nb::gil_scoped_release release;
-            result = driver.run_from_cartesian(frame, std::move(h));
+            result = driver_.run_from_cartesian(frame, std::move(h));
         }
         ran_ = true;
         return result;
@@ -84,7 +87,7 @@ struct HessianHandle
             throw std::runtime_error("last_result(): no vibrational analysis has run yet on this "
                                      "Hessian. Run an analysis first.");
         }
-        return driver.last_result();
+        return driver_.last_result();
     }
 
     /// @brief Refuse a configuration change once the analysis has run.
@@ -107,6 +110,8 @@ struct HessianHandle
     }
 
   private:
+    Driver driver_;
+    bool requires_charge_ = false;
     bool built_ = false; ///< Has the execution plan been compiled?
 
     bool ran_ = false; ///< Has either analysis completed successfully?
@@ -129,22 +134,22 @@ void bind_hessian_forces(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::BondHarmonicParams& p) {
             self.require_configurable_("set_evaluator");
-            self.driver.set_evaluator(Bond{p.K, p.r0});
+            self.driver().set_evaluator(Bond{p.K, p.r0});
         },
         nb::arg("comp"), "Append harmonic bonds from the frame topology.");
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::AngleHarmonicParams& p) {
             self.require_configurable_("set_evaluator");
-            self.driver.set_evaluator(Angle{p.K, p.theta0});
+            self.driver().set_evaluator(Angle{p.K, p.theta0});
         },
         nb::arg("comp"), "Append harmonic angles from the frame topology.");
     cls.def(
         "set_evaluator",
         [](Handle& self, const cpu::task::CoulLongParams& p) {
             self.require_configurable_("set_evaluator");
-            self.driver.set_evaluator(cpu::task::internal::make_coul_long<Coul>(p));
-            self.requires_charge = true;
+            self.driver().set_evaluator(cpu::task::internal::make_coul_long<Coul>(p));
+            self.require_charge();
         },
         nb::arg("comp"), "Append real-space Coulomb forces. Match alpha to KSpaceEwald.");
 }
@@ -156,8 +161,8 @@ void bind_hessian_ewald(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::KSpaceEwaldParams& p) {
             self.require_configurable_("set_evaluator");
-            self.driver.set_evaluator(Ewald{p.alpha, p.accuracy});
-            self.requires_charge = true;
+            self.driver().set_evaluator(Ewald{p.alpha, p.accuracy});
+            self.require_charge();
         },
         nb::arg("comp"), "Append reciprocal Ewald forces at fixed cell.");
 }

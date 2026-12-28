@@ -37,8 +37,10 @@ class PeriodicTorsionSet
     };
 
     /// @throws std::invalid_argument as `TorsionTable`.
-    PeriodicTorsionSet(std::vector<std::vector<TorsionTerm>> terms, Topology topology, const char* style);
+    PeriodicTorsionSet(const std::vector<std::vector<TorsionTerm>>& terms, Topology topology, const char* style);
     ~PeriodicTorsionSet();
+    PeriodicTorsionSet(const PeriodicTorsionSet&) = delete;
+    PeriodicTorsionSet& operator=(const PeriodicTorsionSet&) = delete;
     PeriodicTorsionSet(PeriodicTorsionSet&&) noexcept;
     PeriodicTorsionSet& operator=(PeriodicTorsionSet&&) noexcept;
 
@@ -70,15 +72,15 @@ class DihedralCharmm : public Potential
     [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
     /// @param K Force constants per type [eV]; @param n multiplicities
     ///        (≥ 1); @param delta phases [rad].
-    DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta);
+    DihedralCharmm(const std::vector<double>& K, const std::vector<int>& n, const std::vector<double>& delta);
     /// @brief Add cutoff-free LJ and Coulomb energies to the pair tally.
     /// @param K Angular amplitudes [energy].
     /// @param n Multiplicities [dimensionless].
     /// @param delta Phases [rad].
     /// @param weights Endpoint fractions per dihedral type [0,1].
     /// @param lj14 Symmetric LJ rows [energy, length], without cutoffs.
-    DihedralCharmm(std::vector<double> K, std::vector<int> n, std::vector<double> delta, std::vector<double> weights,
-                   std::vector<LJTypeCoeff> lj14);
+    DihedralCharmm(const std::vector<double>& K, const std::vector<int>& n, const std::vector<double>& delta,
+                   std::vector<double> weights, const std::vector<LJTypeCoeff>& lj14);
 
     [[nodiscard]] std::string name() const override { return "charmm_dihedral"; }
     [[nodiscard]] Role role() const override { return 0; }
@@ -102,7 +104,7 @@ class DihedralFourier : public Potential
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `dihedral` level.
     [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::dihedral; }
-    explicit DihedralFourier(std::vector<std::vector<TorsionTerm>> terms);
+    explicit DihedralFourier(const std::vector<std::vector<TorsionTerm>>& terms);
     [[nodiscard]] std::string name() const override { return "fourier_dihedral"; }
     [[nodiscard]] Role role() const override { return 0; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
@@ -123,7 +125,7 @@ class ImproperCvff : public Potential
     [[nodiscard]] ProfileCategory profile_category() const override { return ProfileCategory::bond; }
     /// @brief rRESPA: computes on the `improper` level.
     [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::improper; }
-    ImproperCvff(std::vector<double> K, std::vector<int> d, std::vector<int> n);
+    ImproperCvff(const std::vector<double>& K, const std::vector<int>& d, const std::vector<int>& n);
     [[nodiscard]] std::string name() const override { return "cvff_improper"; }
     [[nodiscard]] Role role() const override { return 0; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
