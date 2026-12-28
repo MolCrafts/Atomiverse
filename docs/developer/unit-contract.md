@@ -45,12 +45,12 @@ void FixEfield::build(const BuildContext& ctx) {
     field_units_ = ctx.runtime.units.electric_field;
 }
 void FixEfield::launch(const LaunchContext& ctx) {
-    const double ex = field_units_(Ex);
+    const double ex = field_units_(Ex_);
     // The atom loop uses ex directly: fx[i] += charge[i] * ex.
 }
 ```
 
-Public field edits remain effective on the next launch. CUDA kernel argument
+A value changed by a setter is effective on the next launch. CUDA kernel argument
 blocks carry prepared numeric coefficients. Numerical loops do not parse names,
 query a registry, allocate quantities or check dimensions.
 

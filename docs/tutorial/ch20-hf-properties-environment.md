@@ -399,7 +399,8 @@ atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
 frame["atoms"] = atoms
 
 model = atv.md.QEq(cutoff=2.0, qtot=0.25)
-model.set_type(1, chi=50.0, eta=120.0).set_type(2, chi=70.0, eta=140.0)
+model.set_type(1, chi=50.0, eta=120.0)
+model.set_type(2, chi=70.0, eta=140.0)
 model.run(frame, units="metal")
 print(model.charges, model.net_charge, model.qeq_energy)
 print(model.pcg_iterations)

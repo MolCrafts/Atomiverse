@@ -43,7 +43,8 @@ frame.box = molpy.Box.cube(40.0)
 units.annotate(frame, "metal")
 
 bo = ConstPotBO(eta=2.0)  # inverse angstroms
-bo.add_electrode_charge(1, -0.25).add_electrode_charge(2, 0.25)
+bo.add_electrode_charge(1, -0.25)
+bo.add_electrode_charge(2, 0.25)
 sim = MD(units="metal")
 sim.set_integrator(VelocityVerlet(0.1))
 sim.set_evaluator(FixEfield(0, 0, 0))
@@ -112,7 +113,7 @@ solved on both the dense-Cholesky and CG paths of `ConstPotBO`
 (`src/cpu/dynamics/const_pot_bo.cpp`). The solved \(\psi_e\) **is** the
 electrode-potential response (LAMMPS `f_conq[e]`); `delta_psi()` is the
 two-electrode convenience `f_conq[2] − f_conq[1]` (LAMMPS `v_dv`). Registering
-any const-Q group supersedes the `electroneutrality` projection — choose
+any const-Q group supersedes the neutrality projection (`set_neutrality`) — choose
 targets summing to \(-q_{\text{elyt}}\) for global neutrality. Mixed
 const-\(\Psi\) / const-\(Q\) groups on one component are supported.
 
@@ -189,9 +190,9 @@ for (int i = 0; i < 4; ++i) {
 frame.box = cpu::Box::orthorhombic(1.0, 1.0, 20.0);
 
 cpu::md::ConstPotBO conp(2.0);
-conp.add_electrode(1, 0.0).add_electrode(2, 1.0);
-conp.electroneutrality = true;
-conp.xy_image_range = 250;
+conp.add_electrode(1, 0.0);
+conp.add_electrode(2, 1.0);
+conp.set_xy_image_range(250);
 
 cpu::md::MD initial;
 initial.set_units("metal");
@@ -206,8 +207,8 @@ const double q_star = conp.total_charge(1);
 cpu::md::ConstPotBO conq(/*eta [1/Å]=*/2.0);
 conq.add_electrode_charge(/*type=*/1, /*Q [e]=*/-q_star);
 conq.add_electrode_charge(/*type=*/2, /*Q [e]=*/+q_star);
-conq.xy_image_range = 250;
-conq.rebuild_matrix_every_step = true;   // electrodes move / small twin
+conq.set_xy_image_range(250);
+conq.set_rebuild_matrix_every_step(true);   // electrodes move / small twin
 
 cpu::md::MD sim;
 sim.set_units("metal");
@@ -225,8 +226,7 @@ const double psi_bot = conq.electrode_potential(0); // [V] — f_conq[1]
 // electrode rows; electrolyte rows are untouched.
 ```
 
-Parameters are constructor arguments and public members (no Config bag);
-`add_electrode_charge` is ref-qualified for rvalue chaining. Solved per-site
+Parameters are constructor arguments and `set_*` functions. Solved per-site
 charges land on `kAtom_charge`; electrolyte rows are never mutated.
 
 ### Accuracy

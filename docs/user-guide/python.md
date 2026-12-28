@@ -2632,7 +2632,7 @@ own.
 |--------|-----------|-------------|
 | `set_integrator` | `VelocityVerlet(dt)` | Symplectic integrator |
 | `set_integrator` | `NVELimit(dt, xmax)` | Limit each atom’s displacement during relaxation |
-| `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=-1)` | MTK NPT (`fix npt`) — replaces the plain integrator |
+| `set_integrator` | `NoseHooverNH(T, tau_T, P, tau_P, dt, drag=0, mtchain=3, mpchain=3, couple_axis=(True,True,True), T_stop=None)` | MTK NPT (`fix npt`) — replaces the plain integrator |
 | `set_integrator` | `ParrinelloRahmanNPT(T, P, tau_T, tau_P, dt)` | Full-cell MTK NPT — cell tilts evolve; replaces the plain integrator (note the argument order) |
 | `set_observer` | `InitVelocity(T, seed)` | Maxwell-Boltzmann init |
 | `set_observer` | `md.PotentialProfile(n_bins, z_min, z_max)` | [Planar charge density, field and potential](../tutorial/methods/md-electrode-observables.md#potential-profile-observer) from explicit charges on either local device. The last registered window writes its edge drop to `frame.meta["potential_drop"]` |
@@ -3770,11 +3770,10 @@ argument optional and already at its C++ default:
   `couple_axis[i] = False` freezes cell axis `i`: that edge never rescales,
   e.g. `(False, False, True)` lets only the z edge relax (uniaxial coupling).
 - `T_stop` — end temperature [K] of a LAMMPS-style linear temperature ramp.
-  With `T_stop >= 0` the setpoint moves linearly from `T` to `T_stop` across
+  The setpoint moves linearly from `T` to `T_stop` across
   the span of the run; the span is wired automatically for each `run()` call,
   so every `run(frame, n_steps)` performs one complete ramp over its own
-  steps. The default `T_stop = -1` (any negative value) folds back to `T`,
-  i.e. no ramp.
+  steps. The default `None` holds the setpoint at `T`.
 
 ### Units
 

@@ -25,8 +25,8 @@ group totals supersede neutrality. Include only applied groups in
 `ChargingWork`.
 
 Site membership follows tags across row changes. The default assumes fixed
-walls and cell. For moving walls or a changing cell, enable
-`rebuild_matrix_every_step` before building. On CUDA keep the entire Frame
+walls and cell. For moving walls or a changing cell, call
+`set_rebuild_matrix_every_step(true)` before building. On CUDA keep the entire Frame
 on one GPU without ghosts. See the [mixed-control MD example](methods/md-constant-potential.md#mixed-control)
 for registration at `pre_force`.
 

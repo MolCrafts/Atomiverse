@@ -35,7 +35,8 @@ frame.box = molpy.Box.cube(40.0)
 units.annotate(frame, "metal")
 
 bo = ConstPotBO(eta=1.0)  # inverse angstroms
-bo.add_electrode(1, 0.0).add_electrode(2, 1.0, eta=1.5)
+bo.add_electrode(1, 0.0)
+bo.add_electrode(2, 1.0, eta=1.5)
 corr = ChargeChargeAutocorr(bo, every=2, max_lag=2)
 response = ElastanceObserver(bo)
 sim = MD(device="cpu", units="metal")
@@ -51,8 +52,8 @@ print(corr.n_samples, corr.C0, corr.C_lag(1))  # 3, zero variance and covariance
 
 Keep the electrode geometry fixed. Configure all groups and neutrality
 before running. By default the electrode charges sum to zero. With
-`bo.global_electroneutrality = True` the sum also includes electrolyte
-charges. Set `bo.electroneutrality = False` to disable projection.
+`bo.set_neutrality("system")` the sum also includes electrolyte
+charges. `bo.set_neutrality("none")` disables the projection.
 A [prescribed group charge](md-constant-charge.md) also disables projection
 for all groups.
 The driver retains the live components locally. They cannot be serialized
@@ -143,7 +144,6 @@ A production MD run puts the BO charge update ahead of the observers:
 cpu::md::ConstPotBO bo(eta);           // [1/Å]
 bo.add_electrode(1, 0.0);              // type, Ψ [V]
 bo.add_electrode(2, psi_top);
-bo.electroneutrality = true;
 
 cpu::md::MD sim;
 // … neighbor, Coulomb/PME, integrator …

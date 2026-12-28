@@ -15,8 +15,8 @@ A prescribed charge is the group total and takes precedence over neutrality.
 Pass only applied-potential groups to `ChargingWork`.
 
 Build fixes membership by `kAtom_tag`. Rows may reorder while the same sites
-remain owned. With the one-argument constructor the solver reuses the original geometry. Set
-`rebuild_matrix_every_step = true` before building for moving walls or a
+remain owned. With the one-argument constructor the solver reuses the original geometry. Call
+`set_rebuild_matrix_every_step(true)` before building for moving walls or a
 changing cell. This refreshes the numerical factors without changing groups.
 
 Use `cuda::md::ConstPotBO` on one GPU with all atoms local, no ghosts and
@@ -30,12 +30,12 @@ Frame charge column follows the current rows.
 The public surface is a set of **Components** on `cpu::md::MD`, never a Driver
 category and never a charge solve inside `KSpace*`:
 
-- `cpu::md::ConstPotBO` — dense (or, with `use_cg`, CG) BO solve, mounted with
+- `cpu::md::ConstPotBO` — dense (or conjugate-gradient, `set_solver`) BO solve, mounted with
   `sim.on(md::Phase::pre_force).add_ref(conp, -50)` so pair and k-space forces
   see the updated charges. Parameters are the constructor argument \(\eta\)
-  [1/Å] and public members (`add_electrode(type, Psi[, eta])`,
-  `electroneutrality`, `xy_image_range`, `rebuild_matrix_every_step`, `use_cg`,
-  `cg_tol`, `max_cg_iters`, `predictor_order`, …); results are
+  [1/Å] and functions (`add_electrode(type, Psi[, eta])`,
+  `set_neutrality`, `set_xy_image_range`, `set_rebuild_matrix_every_step`,
+  `set_solver`, `set_convergence`, `set_max_iter`, `set_predictor`, …); results are
   `total_charge(e)` and `neutrality_residual()`, and solved charges land on
   `kAtom_charge` (electrolyte rows are never rewritten).
 - `cpu::md::ConstPotCG` — Jacobi-PCG solve on the same elastance.
@@ -49,7 +49,7 @@ All sections run on the CPU backend (CPU login environment
 `buildenv-gcc/2026.03-mpich`; `REQUIRES MD`, plus `KSPACE` for the PME
 sections). Constant-charge control (`add_electrode_charge`)
 is on [constant-charge electrodes](md-constant-charge.md#const-charge-electrode);
-Thomas–Fermi metallicity (`l_tf`, `site_density`, `site_volume`) on
+Thomas–Fermi metallicity (`set_thomas_fermi`) on
 [Thomas–Fermi electrodes](md-thomas-fermi.md#thomas-fermi-electrode). The case
 also runs the sections `const-pot-tip4p-edl`, `nanoporous-carbon-const-pot`,
 `electrode-atom-forces` and `global-electroneutrality-bo`, whose oracle records
@@ -79,7 +79,7 @@ b_i = \sum_{j\notin\mathrm{elec}} \sum_{n_x,n_y}
 \]
 
 The unconstrained BO solve is \(A Q = \Psi - b\). With **electroneutrality**
-(`electroneutrality = true`, LAMMPS ELECTRODE `symm on`), charges are the
+(the default, `ElectrodeNeutrality::Electrodes`; LAMMPS ELECTRODE `symm on`), charges are the
 projection
 
 \[
@@ -91,7 +91,7 @@ so \(\sum_i Q_i = 0\). The dense path uses a Cholesky / SPD inverse
 diagnostics on the component.
 
 **One-argument constructor.** \(A\) and \(b\) use **real-space 2D \(xy\) Gaussian
-lattice images** with half-range `xy_image_range` (0 = primary cell /
+lattice images** with half-range `xy_image_range()` (0 = primary cell /
 min-image). The truncated image sum
 converges to the 2D-periodic elastance only as \(O(1/R)\), so each section
 states the image range it runs and how far that sits from the oracle.
@@ -123,7 +123,8 @@ atoms.insert("z", np.array([2.0, 6.0, 4.0]))
 frame["atoms"] = atoms
 
 bo = ConstPotBO(eta=1.4, alpha=0.5, cutoff=10, accuracy=1e-20)
-bo.add_electrode(1, -0.35).add_electrode(2, 0.6, 1.9)
+bo.add_electrode(1, -0.35)
+bo.add_electrode(2, 0.6, 1.9)
 sim = MD(units="metal").set_integrator(VelocityVerlet(0.0001))
 sim.set_observer(bo)
 sim.run(frame, 0)
@@ -179,9 +180,8 @@ No oracle binary is ever launched from ctest.
   \(z\) into \((0,L_z)\) so VelocityVerlet PBC does not wrap the slab.
 - **Dense \(O(N_{\mathrm{elec}}^3)\) default solve** and
   \(O(N_{\mathrm{elec}}^2 R^2)\) matrix build; CG and ASPC serve larger walls.
-- **Frozen-wall default.** `rebuild_matrix_every_step = false` unless the
-  caller sets it.
-- For moving electrodes or a changing cell, set `rebuild_matrix_every_step = true`.
+- **Frozen-wall default.** For moving electrodes or a changing cell, call
+  `set_rebuild_matrix_every_step(true)`.
   Otherwise the solver reuses factors for the original geometry.
 
 ## Mixed control
@@ -189,7 +189,7 @@ No oracle binary is ever launched from ctest.
 This C++ program sets type 1 to 0.6 V and fixes type 2 at −0.17 e.
 Prescribed totals override neutrality. Only type 1 contributes to charging
 work. The Gaussian pair evaluator supplies forces, so leave
-`write_electrode_forces` off to avoid counting electrode–ion forces twice.
+`set_write_electrode_forces` off to avoid counting electrode–ion forces twice.
 The zero-step run evaluates the initial geometry.
 
 ```cpp
@@ -216,7 +216,8 @@ int main() {
         f.span(kAtom_vx)[i] = f.span(kAtom_vy)[i] = f.span(kAtom_vz)[i] = 0;
     }
     cpu::md::ConstPotBO bo(1.4);
-    bo.add_electrode(1, 0.6, 0.8).add_electrode_charge(2, -0.17);
+    bo.add_electrode(1, 0.6, 0.8);
+    bo.add_electrode_charge(2, -0.17);
     cpu::md::MD sim;
     sim.set_units("metal");
     sim.set_integrator(cpu::md::VelocityVerlet{0.001});
@@ -268,7 +269,7 @@ and with the component bound on MD.
 | Applied \(\Psi\) | \(\Psi_{\mathrm{bot}}=0\) V, \(\Psi_{\mathrm{top}}=1\) V (\(\Delta\Psi=1\) V) |
 | Gaussian width | \(\eta = 2.0\) Å⁻¹ |
 | Neutrality | on (`symm`) |
-| Image range | `xy_image_range = 250` |
+| Image range | 250 cells |
 
 ### Code
 
@@ -293,9 +294,8 @@ frame.box = cpu::Box::orthorhombic(1.0, 1.0, 20.0);
 cpu::md::ConstPotBO conp(/*eta [1/Å]=*/2.0);
 conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-conp.electroneutrality = true;
-conp.xy_image_range = 250;
-conp.rebuild_matrix_every_step = true;  // optional if geometry moves
+conp.set_xy_image_range(250);
+conp.set_rebuild_matrix_every_step(true);  // optional if geometry moves
 
 cpu::md::MD sim;
 sim.set_units("metal");
@@ -360,7 +360,7 @@ no fair twin binary for `fix electrode/conp`.
 
 `cpu::md::ConstPotCG` solves the same \(A Q = \Psi - b\) (plus neutrality
 projector) with **Jacobi-preconditioned conjugate gradient** (`pcg_solve_`,
-relative residual tolerance `cg_tol`, cap `max_cg_iter`) instead of a dense
+relative residual tolerance `tol`, cap `max_iter`) instead of a dense
 inverse; it keeps the dense row-major \(A\). Same physics matrix → CG and BO
 site charges must agree to machine-relevant tolerances. The section pins a
 primary-cell \(Q_{\mathrm{top}}\) against MetalWalls and checks CG ≡ dense BO
@@ -377,12 +377,12 @@ on a \(4\times 4\) planar capacitor per wall (\(N_{\mathrm{elec}}=32\)) sharing
 | Applied \(\Psi\) | \(\Psi_{\mathrm{bot}}=0\) V, \(\Psi_{\mathrm{top}}=1\) V |
 | Gaussian width | \(\eta = 2.0\) Å⁻¹ |
 | Neutrality | on (`symm`) |
-| Image range | `xy_image_range = 0` |
-| CG controls | `cg_tol = 1e-14` (standalone twin); `max_cg_iter = 2000` |
+| Image range | 0, the default |
+| CG controls | `tol` 1e-14 (standalone twin), `max_iter` 2000 |
 
 The pinned number comes from the primary-cell system: the 2-electrode madelung
 geometry (4 particles on one \((x,y)\) line, cell \(1\times1\times20\) Å) at
-`xy_image_range = 0`, where min-image is exactly the isolated cluster.
+image range 0, where min-image is exactly the isolated cluster.
 
 ### Code
 
@@ -390,10 +390,8 @@ geometry (4 particles on one \((x,y)\) line, cell \(1\times1\times20\) Å) at
 cpu::md::ConstPotCG cg(/*eta [1/Å]=*/2.0);
 cg.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 cg.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-cg.electroneutrality = true;
-cg.xy_image_range = 0;
-cg.cg_tol = 1e-14;
-cg.max_cg_iter = 2000;
+cg.set_convergence(1e-14);
+cg.set_max_iter(2000);
 
 cpu::md::MD sim;
 sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/12.0, /*skin=*/0.5});
@@ -456,7 +454,7 @@ The binary also prints internal `wall_ms CG` / `wall_ms BO`.
 - **Dense \(A\) storage.** Jacobi-PCG still builds a dense
   \(N_{\mathrm{elec}}\times N_{\mathrm{elec}}\) matrix; matrix-free / sparse /
   Ewald-electrode matvecs for very large walls are not available.
-- **No ASPC warm-start on `ConstPotCG`** — the predictor is the BO `use_cg`
+- **No ASPC warm-start on `ConstPotCG`** — the predictor is the BO conjugate-gradient
   path ([`electrode-charge-predictor`](#electrode-charge-predictor)).
 
 ## const-pot-charge-halo-mpi — Post-solve ghost-charge refresh {#const-pot-charge-halo-mpi}
@@ -515,7 +513,7 @@ at the ±x / ±y faces; a remote ghost rides the same `ChargePacker` pass.
 
 Pipeline (all defaults): `VelocityVerlet{0.1 fs}` + `NeighborList{3.0, 0.3}` +
 `PairCoulCut{3.0}` + `ConstPotBO{η = 2 Å⁻¹}` (electroneutrality on, matrix
-rebuilt per step, `xy_image_range = 0`). 5 MD steps. An out-of-library
+rebuilt per step, image range 0). 5 MD steps. An out-of-library
 `GhostChargeChecker` Component — the user-extension path, defined in the
 MPI regression file (`const-pot-charge-halo-mpi.cpp`)
 — runs at the force phase and compares every ghost row's
@@ -540,9 +538,7 @@ line that the parent gates.
 cpu::md::ConstPotBO conp(/*eta [1/Å]=*/2.0);
 conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-conp.electroneutrality = true;
-conp.xy_image_range = 0;
-conp.rebuild_matrix_every_step = true;
+conp.set_rebuild_matrix_every_step(true);
 
 cpu::md::MD sim;
 sim.set_serial_on_replica();
@@ -703,15 +699,15 @@ walls a charged electrolyte polarizes the electrodes far beyond the bare
 vacuum-capacitor response — the EDL screening enhancement is the headline
 observable.
 
-Production path details (all public members):
+Production path details:
 
-- **CG solve** (`use_cg`, `cg_tol = 1e-10`, `max_cg_iters = 5000`) instead of
+- **CG solve** (`tol` 1e-10, `max_iter` 5000) instead of
   the dense \(O(N^3)\) factorization.
-- **ASPC predictor** (`predictor_order = 2`) warm-starts each step's CG from
+- **ASPC predictor** (order 2) warm-starts each step's CG from
   the extrapolated charge history — the MetalWalls production path.
 - η = **1.805132 Å⁻¹**: the MetalWalls graphite Gaussian width
   (0.955234 bohr⁻¹, MW example inputs).
-- `xy_image_range = 80` (truncated xy-image elastance; the empty capacitor
+- Image range 80 (truncated xy-image elastance; the empty capacitor
   approaches MetalWalls' 2D Ewald, the with-IL absolute \(Q\) does not).
 
 ### System
@@ -743,12 +739,11 @@ interaction site. The section pins solver algebra and physics invariants,
 cpu::md::ConstPotBO cpot(/*eta [1/Å]=*/1.805132);
 cpot.add_electrode(/*type=*/2, /*Psi [V]=*/-1.0);
 cpot.add_electrode(/*type=*/3, /*Psi [V]=*/+1.0);
-cpot.electroneutrality = true;
-cpot.xy_image_range = 80;
-cpot.use_cg = true;                   // large-electrode CG route
-cpot.cg_tol = 1e-10;
-cpot.max_cg_iters = 5000;
-cpot.predictor_order = 2;             // ASPC warm start
+cpot.set_xy_image_range(80);
+cpot.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);  // large-electrode CG route
+cpot.set_convergence(1e-10);
+cpot.set_max_iter(5000);
+cpot.set_predictor(2);             // ASPC warm start
 
 cpu::ElectrodeChargeObserver qobs({2, 3});
 cpu::PotentialProfile psi(/*n_bins=*/80, /*z_min=*/0.0, /*z_max=*/40.0);
@@ -791,11 +786,11 @@ MetalWalls `c8ad175d` on the empty and filled twin boxes:
 | empty | **−2.076457628129008×10⁻¹** | **+2.076457628129015×10⁻¹** |
 | with-IL | −4.818386149307364 | +4.818386149307384 |
 
-ATV's empty capacitor at `xy_image_range = 80` (\(|Q|\approx 0.2076\,e\))
+ATV's empty capacitor at image range 80 (\(|Q|\approx 0.2076\,e\))
 matches MetalWalls to ~0.5 %.
 The with-IL absolute \(Q\) under the image sum (~1.36 e) does not approach the
 MetalWalls Ewald value (~4.82 e), so the with-IL solve is gated by screening
-order, polarity and neutrality only. At `xy_image_range = 0` the min-image BO
+order, polarity and neutrality only. At image range 0 the min-image BO
 algebra gives \(Q_{\mathrm{left}} =\) −4.965149459545e−01 e (empty) and
 −1.552770528510e+00 e (with-IL, ratio ≈ 3.13; right plate opposite) — a self-golden of ATV's
 own elastance, not a pin.
@@ -851,7 +846,7 @@ the 2-argument overload inherits the shared constructor `eta` (a group `eta`
 of 0 means "inherit"). Dissimilar widths mix in the off-diagonals via
 \(\eta_{ij}=\eta_i\eta_j/\sqrt{\eta_i^2+\eta_j^2}\); only the elastance
 elements (\(A_{ii}\), \(A_{ij}\), \(b_i\)) change, so electroneutrality, TF
-hardness (`l_tf`), CG and ASPC compose unchanged. Widths are per electrode
+hardness, CG and ASPC compose unchanged. Widths are per electrode
 *group*, not per atom.
 
 ### Method
@@ -935,7 +930,6 @@ frame.box = cpu::Box::cubic(40.0);
 cpu::md::ConstPotBO conp(/*shared eta [1/Å]=*/2.0);
 conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0, /*eta [1/Å]=*/1.979);
 conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0, /*eta [1/Å]=*/0.955);
-conp.electroneutrality = true;
 
 cpu::md::MD sim;
 sim.set_units("metal");
@@ -1122,7 +1116,7 @@ electrolyte moves; over MD \(A\) is often quasi-static (frozen walls) while
 \(Q\)) burns unnecessary Krylov iterations. `cpu::electrodes::ChargeASPC`
 (`charge_aspc.h`, order as constructor argument) applies Kolafa's
 Always-Stable Predictor-Corrector to the electrode charges, and
-`ConstPotBO` with `use_cg = true` and `predictor_order = K` warm-starts CG from
+`ConstPotBO` with the conjugate-gradient solver and `set_predictor(K)` warm-starts CG from
 the extrapolated guess, then records the converged unconstrained solution
 (`last_iters()`, `last_used_predictor()` report the result). LAMMPS ELECTRODE
 has no ASPC path, so the oracle is MetalWalls.
@@ -1191,12 +1185,10 @@ const bool ok = aspc.predict(pred);  // needs K+1 history points; pred[0] == 3
 cpu::md::ConstPotBO conp(/*eta [1/Å]=*/2.0);
 conp.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 conp.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-conp.electroneutrality = true;
-conp.xy_image_range = 0;
-conp.use_cg = true;            // iterative path required for ASPC gain
-conp.cg_tol = 1e-10;
-conp.max_cg_iters = 500;
-conp.predictor_order = 2;      // K=2; 0 = cold start every step
+conp.set_solver(cpu::md::ConstPotBO::Solver::ConjugateGradient);  // iterative path required for ASPC gain
+conp.set_convergence(1e-10);
+conp.set_max_iter(500);
+conp.set_predictor(2);      // K=2; 0 = cold start every step
 
 cpu::md::MD sim;
 sim.set_neighbor(cpu::md::NeighborList<>{12.0, 0.5});
@@ -1232,7 +1224,7 @@ electrode dynamics context).
 | ASPC \(K=2\) coeffs \(\omega\) | \(\{1/2,-2,5/2\}\) | Kolafa 2004 Eq. 10 | **exact** | `ChargeASPC::coefficient` |
 | Linear history predict | \(Q_k=k\) → \(Q^{\mathrm{pred}}=3\) after \(\{0,1,2\}\) | degree-1 exact | abs ≤ **1e-12** | |
 | Quadratic history damped | \(Q_k=k^2\) → 8 (Lagrange would give 9) | ASPC-vs-Lagrange discriminator | abs ≤ **1e-12** | |
-| CG \(Q_{\mathrm{top}}\) vs dense Cholesky | same madelung RHS | dense BO twin | abs ≤ **1e-8** e | `use_cg` on/off |
+| CG \(Q_{\mathrm{top}}\) vs dense Cholesky | same madelung RHS | dense BO twin | abs ≤ **1e-8** e | `set_solver` |
 | Mean CG iters, post history fill | warm **<** cold | MW ASPC intent | **strict inequality** | observed cold≈6, warm≈5 on 18-site plate |
 | ASPC engaged after fill | `last_used_predictor() == true` for \(s\ge 6\) at \(K=2\) and \(K=5\) | needs \(K+1\) records | exact | 16-step drift protocol |
 | \(\lvert\sum_i Q_i\rvert\) [e] | \(\le 10^{-8}\) | neutrality on | **1e-8** | every warm launch |
@@ -1249,8 +1241,8 @@ algorithm gate, not \(T_{\mathrm{ATV}}/T_{\mathrm{oracle}}\).
 - **No black-box parity.** MetalWalls prints no predictor output, so there is
   no charge-by-charge comparison against a MetalWalls log; CG vs dense and the
   iteration reduction are internal-consistency gates.
-- **ASPC gain requires `use_cg = true`.** Dense Cholesky ignores
-  `predictor_order` for iteration counts (`last_iters()` is 0 on dense).
+- **ASPC gain requires the conjugate-gradient solver.** Dense Cholesky ignores
+  the predictor for iteration counts (`last_iters()` is 0 on dense).
 - **History fill latency.** Prediction needs \(K+1\) successful `record`
   calls; the first \(K\) steps after `build` / `reset` are cold.
 - **Unconstrained record.** History stores the unconstrained CG solution used
@@ -1460,7 +1452,7 @@ const double P_pin = probe.last_P_z();  // [eV/Å³]
 
 cpu::md::PistonElectrode piston(/*type=*/3, /*P [eV/Å³]=*/P_pin,
                                 cpu::md::PistonElectrode::Side::Upper);
-piston.tau_damp = 20.0;  // [fs], optional
+piston.set_damping(20.0);  // [fs], optional
 
 cpu::md::MD sim;
 sim.set_evaluator(cpu::PairLJCut{0.10, 3.0, 4.5});
@@ -1580,7 +1572,8 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.ortho([10.0, 10.0, 20.0])
 units.annotate(frame, "metal")
 joint = DipoleElectrodeJoint(2.0, [0.0, 0.0, 0.0, 1.0, 1.5], 0.30, 25.0, 1e-21)
-joint.add_electrode(1, 0.0).add_electrode(2, 1.0)
+joint.add_electrode(1, 0.0)
+joint.add_electrode(2, 1.0)
 sim = MD(units="metal").set_integrator(VelocityVerlet(0.001))
 sim.set_observer(joint)
 sim.run(frame, 0)
@@ -1600,8 +1593,8 @@ unchanged electrode membership. Electrode types require zero polarizability.
 Supply isotropic polarizabilities in Å³ indexed by type. Zero disables a
 dipole. Positive values must yield a positive definite constrained Hessian.
 The dimensionless Thole parameter defaults to 0.39, with zero disabling
-damping. Leave `xy_image_range` at zero and `electroneutrality` enabled.
-The electrodes compensate the permanent ion charge. The absolute net
+damping. This mode has no explicit image sum, and the electrodes always
+neutralize the cell by compensating the permanent ion charge. The absolute net
 charge is `neutrality_residual`. The maximum potential error relative to
 the first site and maximum dipole stationarity error are
 `charge_residual` and `dipole_residual` (V and V/Å in metal units).
@@ -1625,7 +1618,7 @@ A Q = \Psi - \Phi^{\mathrm{perm}} - \Phi^{\mu},\quad
 Outer alternating solve: rebuild the electrode RHS with the current
 \(\boldsymbol{\mu}\), solve \(Q\) (optional electroneutrality projector), write
 electrode charges, run the inner Thole-damped PIM SCC for \(\boldsymbol{\mu}\),
-until \(\max|\Delta Q|\) and \(\max|\Delta\mu|\) \(\le\) `joint_tol`.
+until \(\max|\Delta Q|\) and \(\max|\Delta\mu|\) \(\le\) `tol`.
 
 ### System
 
@@ -1639,9 +1632,9 @@ until \(\max|\Delta Q|\) and \(\max|\Delta\mu|\) \(\le\) `joint_tol`.
 | Applied \(\Psi\) | \(\Psi_{\mathrm{bot}}=0\) V, \(\Psi_{\mathrm{top}}=1\) V |
 | Gaussian width | \(\eta = 2.0\) Å⁻¹ |
 | Neutrality | on |
-| Image range | `xy_image_range = 0` (min-image) |
+| Image range | 0 (min-image) |
 | Thole \(a\) | 0.39 |
-| Outer / inner | `joint_tol = 10^{-12}`, `pol_tol = 10^{-12}` e·Å; budgets 100 / 200 |
+| Outer / inner | `tol` 1e-12 for both (inner in e·Å); budgets 100 / 200 |
 
 ### Code
 
@@ -1663,13 +1656,9 @@ cpu::md::DipoleElectrodeJoint joint(
     /*eta [1/Å]=*/2.0, /*alpha_by_type=*/{0.0, 0.0, 0.0, 1.0, 1.5});
 joint.add_electrode(/*type=*/1, /*Psi [V]=*/0.0);
 joint.add_electrode(/*type=*/2, /*Psi [V]=*/1.0);
-joint.thole_a = 0.39;
-joint.electroneutrality = true;
-joint.xy_image_range = 0;
-joint.joint_tol = 1e-12;
-joint.pol_tol = 1e-12;
-joint.joint_max_iter = 100;
-joint.pol_max_iter = 200;
+joint.set_thole(0.39);
+joint.set_convergence(1e-12);  // the dipole solve uses the same tolerance
+joint.set_max_iter(100);       // and twice as many iterations
 
 cpu::md::MD sim;
 sim.set_neighbor(cpu::md::NeighborList<>{/*cutoff=*/8.0, /*skin=*/0.5});
@@ -1736,7 +1725,7 @@ solve different linear systems, so the ~0.07 ratio is not a speed result.
 ### Minimum-image limitations
 
 - **Min-image elastance and PIM field.** ~9 % on \(Q\) and ~16 % on \(\mu\)
-  versus Ewald for this cell; `xy_image_range > 0` adds only a bare real-space
+  versus Ewald for this cell; a nonzero image range adds only a bare real-space
   \(xy\) image sum to \(A\) and \(b\) and does not touch the PIM field.
 - **Four-site collinear parallel plate**; the cation–top and anion–bottom
   separations sit exactly on the \(L_z/2\) minimum-image tie.

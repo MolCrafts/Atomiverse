@@ -278,11 +278,11 @@ hardware and parallel decompositions. Check the observable and the sampling
 behavior before choosing a coupling scheme for production.
 
 A linear temperature ramp — anneal from `T_start` to `T_stop` over a run — is
-opt-in through chained setters, mirroring LAMMPS `fix nvt temp Tstart Tstop`:
+opt-in through one setter, mirroring LAMMPS `fix nvt temp Tstart Tstop`:
 
 ```cpp
 auto nh = cpu::md::NoseHoover{300.0, 200.0, 4.0};
-nh.set_T_stop(100.0).set_run_span(/*nfirst=*/0, /*nlast=*/10000);
+nh.set_ramp(/*T_stop=*/100.0, /*nfirst=*/0, /*nlast=*/10000);
 sim.set_thermostat(std::move(nh));
 ```
 
@@ -329,12 +329,12 @@ statistics separately from random-stream and bitwise reproducibility.
 `FixLangevin(T_start, T_stop, damp, dt, seed)` applies a per-atom Stokes drag
 plus a fluctuating random kick that together satisfy the
 fluctuation-dissipation theorem. Note the **five** arguments: pass
-`T_stop == T_start` for a constant-temperature run (the ramp form uses a
-distinct `T_stop` with `set_run_span`).
+`std::nullopt` as `T_stop` for a constant-temperature run (the ramp form uses a
+temperature with `set_run_span`).
 
 ```cpp
 sim.set_integrator(cpu::md::VelocityVerlet{4.0});
-sim.set_thermostat(cpu::md::FixLangevin{/*T_start=*/100.0, /*T_stop=*/100.0,
+sim.set_thermostat(cpu::md::FixLangevin{/*T_start=*/100.0, /*T_stop=*/std::nullopt,
                                         /*damp=*/100.0, /*dt=*/4.0,
                                         /*seed=*/0xDEADBEEFu});
 ```
@@ -393,14 +393,13 @@ sim.set_thermo(100);
 
 The first five constructor arguments (`T_target`, `tau_T`, `P_target`, `tau_P`,
 `dt`) are required; the rest default sensibly (`drag = 0`, `mtchain = mpchain =
-3`, `couple_axis = {true,true,true}` for isotropic coupling, `T_stop` folds to
-`T_target` for no ramp). Like the Berendsen barostat it declares
+3`, `couple_axis = {true,true,true}` for isotropic coupling, no `T_stop` and so
+no ramp). Like the Berendsen barostat it declares
 `requires_system_stress()`. It writes the full MTK
 extended Hamiltonian to `frame.meta.get(kConserved)` — the flat trace of *that*
 quantity is the rigorous correctness check for an NPT run. Pass `couple_axis`
 to barostat individual axes (e.g. `{false,false,true}` for uniaxial), and use
-`set_run_span` with a
-non-default `T_stop` for a temperature ramp.
+`set_run_span` with `T_stop` for a temperature ramp.
 
 ### The `set_nvt` shortcut
 
@@ -408,8 +407,8 @@ For the common canonical case, `set_nvt` bundles integrator + thermostat into
 one call, mirroring LAMMPS `fix nvt`:
 
 ```cpp
-sim.set_nvt(cpu::md::NVT{/*dt=*/4.0, /*T=*/100.0, /*tau=*/100.0,
-                         cpu::md::NVT::Thermostat::CSVR, /*seed=*/12345u});
+sim.set_nvt(cpu::md::NVT(/*dt=*/4.0, /*T=*/100.0, /*tau=*/100.0,
+                         cpu::md::NVT::Thermostat::CSVR, /*seed=*/12345u));
 ```
 
 It expands into `VelocityVerlet{dt}` plus the chosen thermostat
