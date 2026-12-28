@@ -8,7 +8,7 @@ interactions are short-ranged. ``r_c`` is an explicit constructor argument
 except for :data:`Table`, which defaults to the last radius, :data:`WCA`, which derives it from σ, and :data:`LJExpand`,
 which adds delta to the nominal cutoff.
 
-Except for :data:`LJExpand`, whose LAMMPS shift can leave a jump,
+Except for :data:`LJExpand`, whose shift can leave a jump,
 a style shifted at the cutoff subtracts the
 constant ``U(r_c)`` from the energy of every pair it does count, so the energy
 reaches zero *continuously* at ``r_c`` instead of stepping there. A constant
@@ -23,8 +23,7 @@ vanishes there on its own.
 from atomiverse._binding import _cpp
 
 #: One Lennard-Jones type-pair row — ``ATV::LJTypeCoeff(type_i, type_j,
-#: epsilon [energy], sigma [length], cutoff=None [length])``, LAMMPS ``pair_coeff i j eps
-#: sigma [cut_lj]``. Types are the frame's per-atom type values. An unset
+#: epsilon [energy], sigma [length], cutoff=None [length])``. Types are the frame's per-atom type values. An unset
 #: ``cutoff`` on a listed row is the style's global cutoff.
 LJTypeCoeff = _cpp.LJTypeCoeff
 
@@ -32,8 +31,8 @@ LJTypeCoeff = _cpp.LJTypeCoeff
 #: strength [energy], sigma [length], cutoff [length])``:
 #: U(r) = −S [ (σ/r)⁴ − (σ/r_c)⁴ + 4 (σ/r_c)⁴ (r/r_c − 1) ] for r < r_c,
 #: else 0, so U and F both vanish at r_c. S > 0 attracts (e.g. a Li⁺–ether
-#: oxygen solvation well in a coarse-grained polymer electrolyte). An
-#: ATV-native term with no LAMMPS style; a pair without a row has none.
+#: oxygen solvation well in a coarse-grained polymer electrolyte). A pair
+#: without a row has none.
 R4TypeCoeff = _cpp.R4TypeCoeff
 
 #: Lennard-Jones 12-6, shifted to zero at each pair's cutoff by default — two
@@ -45,7 +44,7 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #: * ``LJCut(coeffs, cutoff [length], s12=1, s13=1, s14=1, energy_shift=True)`` —
 #:   a list of
 #:   :data:`LJTypeCoeff` rows (``cpu::PairLJCut(coeffs, cutoff)`` /
-#:   ``cuda::PairLJCut``). Completed with LAMMPS ``init_one`` semantics: an
+#:   ``cuda::PairLJCut``). The table is completed as follows: an
 #:   unlisted pair mixes Lorentz–Berthelot (geometric ε, arithmetic σ) and
 #:   takes the arithmetic mean of the two diagonal cutoffs; a listed row
 #:   overrides; a type with no diagonal row has no LJ site. ``cutoff`` is the
@@ -54,18 +53,18 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #:
 #: ``s12``, ``s13``, ``s14`` are the 1-2 / 1-3 / 1-4 weights (fractional
 #: weights such as Amber 0/0/½ on both backends; on CUDA a fractional weight
-#: needs a single GPU). ``energy_shift`` is LAMMPS ``pair_modify shift``
-#: (default on). Chainable setters (each returns the object):
+#: needs a single GPU). ``energy_shift`` shifts the energy to zero
+#: at the cutoff (default on). Chainable setters (each returns the object):
 #: ``.set_r4_attraction([R4TypeCoeff, ...])`` (per-type form only) adds the
 #: r⁻⁴ term in the same pair walk, scaled by the same weight;
 #: ``.set_type_coeff(LJTypeCoeff)`` (per-type form only) adds or overrides
-#: one row; ``.set_tail_correction(on)`` adds the LAMMPS ``pair_modify tail
-#: yes`` energy and pressure (default off). The task codec stores every
+#: one row; ``.set_tail_correction(on)`` adds the analytic tail
+#: energy and pressure (default off). The task codec stores every
 #: field.
 LJCut = _cpp.PairLJCut
 
-#: Fused typed Lennard-Jones + Ewald real-space Coulomb — LAMMPS
-#: ``pair_style lj/cut/coul/long`` — ``cpu::PairLJCutCoulLong(coeffs, alpha
+#: Fused typed Lennard-Jones + Ewald real-space Coulomb —
+#: ``cpu::PairLJCutCoulLong(coeffs, alpha
 #: [1/Å], cutoff [length])`` / ``cuda::PairLJCutCoulLong`` with identical
 #: semantics. ``coeffs`` are :data:`LJTypeCoeff` rows completed as for
 #: :data:`LJCut`; Coulomb uses ``cutoff``, each LJ pair its own cutoff. The
@@ -73,13 +72,12 @@ LJCut = _cpp.PairLJCut
 #: ``alpha``, and a per-atom ``charge`` column. Chainable setters (each
 #: returns the object): ``set_special_bonds(lj12, lj13, lj14, c12, c13,
 #: c14)``, ``set_special_bonds_amber()`` (the default: LJ 0/0/½, Coulomb
-#: 0/0/⅚), ``set_energy_shift(on)`` (default on; OpenMM comparisons turn it
-#: off), ``set_r4_attraction(rows)`` (scaled by the LJ special weight),
+#: 0/0/⅚), ``set_energy_shift(on)`` (default on), ``set_r4_attraction(rows)`` (scaled by the LJ special weight),
 #: ``set_type_coeff(row)`` (add or override one :data:`LJTypeCoeff` row),
-#: ``set_tail_correction(on)`` (LAMMPS ``pair_modify tail yes``, each pair at
-#: its own LJ cutoff; default off). On CUDA, a pair whose nearest bond-graph
+#: ``set_tail_correction(on)`` (each pair at its own LJ
+#: cutoff; default off). On CUDA, a pair whose nearest bond-graph
 #: shell has weights ≠ (1, 1) is an exception evaluated in a sparse pass with
-#: the LAMMPS cutoffs (LJ inside the pair's LJ cutoff, Coulomb correction
+#: each pair's cutoffs (LJ inside the pair's LJ cutoff, Coulomb correction
 #: inside the Coulomb cutoff).
 LJCutCoulLong = _cpp.PairLJCutCoulLong
 
@@ -95,7 +93,7 @@ CoulDSF = _cpp.PairCoulDSF
 CoulWolf = _cpp.PairCoulWolf
 
 #: Truncated Coulomb — ``cpu::PairCoulCut(cutoff [length], s12=1, s13=1, s14=1,
-#: coulomb=None)``; ``None`` is the run's LAMMPS qqrd2e (real 332.06371,
+#: coulomb=None)``; ``None`` is the run's Coulomb constant (real 332.06371,
 #: metal 14.399645, lj 1), and an explicit value is the Coulomb constant a
 #: force field states (folded with its dielectric). The bare
 #: ``q_i q_j / r`` sum over the neighbor list, hard-cut at ``cutoff``; needs
@@ -125,15 +123,15 @@ Table = _cpp.PairTable
 #: list covering the cutoff for bulk systems.
 Morse = _cpp.PairMorse
 
-#: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff (LAMMPS
-#: ``pair_style buck``) — ``cpu::PairBuck(A [energy], rho [length], C [energy·length⁶],
+#: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff —
+#: ``cpu::PairBuck(A [energy], rho [length], C [energy·length⁶],
 #: cutoff [length])``. Single-type. The Born-Mayer wall is finite while −C/r⁶ is
 #: not, so this form collapses attractively as r → 0; :data:`Born` adds the
 #: +D/r⁸ term that cures it.
 Buck = _cpp.PairBuck
 
-#: Born-Mayer-Huggins U = A e^{(σ−r)/ρ} − C/r⁶ + D/r⁸, shifted at the cutoff
-#: (LAMMPS ``pair_style born``) — ``cpu::PairBorn``. The Fumi-Tosi
+#: Born-Mayer-Huggins U = A e^{(σ−r)/ρ} − C/r⁶ + D/r⁸, shifted at the cutoff —
+#: ``cpu::PairBorn``. The Fumi-Tosi
 #: short-range half of a molten-salt model; the Coulomb term is a separate
 #: evaluator.
 #:

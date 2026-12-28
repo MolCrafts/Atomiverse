@@ -5,11 +5,11 @@ Canonical deep paths: ``atomiverse.recorder.Thermo``,
 top-level ``atomiverse.Thermo`` / ``atomiverse.XYZ`` /
 ``atomiverse.MrecRecorder`` are the same classes.
 
-Prefer ``MD.set_thermo(N)`` for the common LAMMPS-style cadence; construct
+Prefer ``MD.set_thermo(N)`` for the common cadence; construct
 ``Thermo(freq)`` only when passing through ``set_record`` or the phase
 escape hatch. ``XYZ(filename, freq)`` always goes through ``set_record``.
 
-All recorders follow the LAMMPS ``dump``/``thermo`` step convention: a
+In all recorders a
 record's ``step`` is the number of completed MD steps and holds the state
 after exactly that many steps (``time = step · dt``). A run of ``n`` steps
 at cadence ``k`` records the initial state (step 0) and the states after

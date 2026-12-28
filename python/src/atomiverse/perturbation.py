@@ -22,7 +22,7 @@ class PerturbationResult(NamedTuple):
 class SoftCorePerturbation:
     """Evaluate two couplings of LJSoft or CoulSoft with one neighbor list.
 
-    Supply a neighbor list covering the pair cutoff and a LAMMPS units style.
+    Supply a neighbor list covering the pair cutoff and a units style.
     Use device="cuda" for device-resident endpoints. The default is "cpu".
     The term belongs exclusively to this driver for its lifetime.
     """

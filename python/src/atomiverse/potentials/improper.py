@@ -14,12 +14,12 @@ from atomiverse._binding import _cpp
 #: Harmonic improper V = K(chi - chi0)^2 —
 #: ``cpu::ImproperHarmonic(K [energy/rad²] per type, chi0 [rad] per type)``,
 #: where chi is signed in [−π, π] and the displacement is unwrapped.
-#: LAMMPS ``improper_style harmonic`` measures the unsigned angle.
+#: Conventions with an unsigned angle differ for chi0 ≠ 0.
 Harmonic = _cpp.ImproperHarmonic
 
 #: Amber/GAFF improper V = K(1 + d cos(n phi)), d = ±1 —
-#: ``cpu::ImproperCvff(K [energy] per type, d per type, n per type)`` (LAMMPS
-#: ``improper_style cvff``). phi is the torsion angle of the improper 4-tuple
+#: ``cpu::ImproperCvff(K [energy] per type, d per type, n per type)``.
+#: phi is the torsion angle of the improper 4-tuple
 #: in its frame order; Amber puts the central atom third. Local runs only —
 #: not carried by the MPI task wire.
 Cvff = _cpp.ImproperCvff

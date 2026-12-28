@@ -43,7 +43,7 @@ Choose one optimizer. For a fixed cell use one of the following.
     whose velocity is steered towards the force. Each run starts at rest.
     The per-atom drift cap preserves inertia and the physical velocities
     on the frame stay unchanged. Cheap per step and robust far
-    from the minimum. Its defaults are ASE's and assume forces of order 1 in
+    from the minimum. Its defaults assume forces of order 1 in
     the run's force unit (they were tuned for eV/Å; in ``units real`` the
     same physical force is 23× larger in kcal/mol/Å, and ``max_step`` caps
     the move); on a soft system (an argon Lennard-Jones dimer sits at ~10⁻²
@@ -78,7 +78,7 @@ A relaxer follows the virial — the configurational stress an evaluator
 accumulates while it computes forces, carried on the frame as the ``stress``
 entry in Voigt order (xx, yy, zz, xy, xz, yz) and **extensive**, i.e. a
 whole-cell energy rather than a stress. Both criteria divide it by the
-cell volume and multiply by LAMMPS ``nktv2p``, so targets and tolerances are
+cell volume and multiply by the style's ``nktv2p``, so targets and tolerances are
 pressures in the run's pressure unit (``real`` atm, ``metal`` bar,
 positive = compressive). Left at ``None``, ``bulk_mod``, ``ptol`` and
 ``stol`` are 1, 1e-5 and 1e-4 eV/Å³ expressed in the run's style.
@@ -199,7 +199,7 @@ class Minimize:
         Stop policy. If omitted, C++ ``install_defaults()`` attaches a
         default ``ForceConverged`` at build time.
     units : str, optional
-        LAMMPS ``units`` style of the run (see :class:`atomiverse.MD`);
+        Unit style of the run (see :class:`atomiverse.MD`);
         default :func:`atomiverse.units_style`.
     device : str, optional
         Execution backend: ``"cpu"`` or ``"cuda"``. CUDA currently binds
@@ -229,7 +229,7 @@ class Minimize:
             self.add_criterion(convergence)
 
     def set_units(self, style: str) -> Minimize:
-        """LAMMPS ``units <style>`` of this run (before the first ``run``)."""
+        """Set the unit style of this run (before the first ``run``)."""
         self._cpp.set_units(style)
         # The style's defaults (neighbor skin, …) are applied at build.
         self._built = False
@@ -237,7 +237,7 @@ class Minimize:
 
     @property
     def units_style(self) -> str:
-        """LAMMPS ``units`` style of this run."""
+        """Unit style of this run."""
         return self._cpp.units_style
 
     def set_optimizer(self, component: object) -> Minimize:

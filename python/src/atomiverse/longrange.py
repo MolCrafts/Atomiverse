@@ -29,7 +29,7 @@ boundary between them falls:
     weight. The reciprocal term is unchanged.
 
     Real space — ``erfc(alpha·r) q_i q_j / r`` over the neighbor list
-    (``cpu::CoulLong``, LAMMPS ``pair_style coul/long``). ``erfc`` is the
+    (``cpu::CoulLong``). ``erfc`` is the
     complementary error function: 1 at ``r = 0``, decaying to 0 as
     ``alpha·r`` grows, so this half is the bare Coulomb interaction with a
     screen that switches it off before the cutoff.
@@ -44,18 +44,18 @@ boundary between them falls:
     (``cpu::KSpacePME``).
 
 ``KSpaceEwald``
-    Reciprocal space — the direct Ewald k-space sum (``cpu::KSpaceEwald``,
-    LAMMPS ``kspace_style ewald``) with a spherical cutoff set by
+    Reciprocal space — the direct Ewald k-space sum (``cpu::KSpaceEwald``)
+    with a spherical cutoff set by
     ``accuracy``, conducting boundary. O(N·k) and FFT-free, so it is part
     of every build; it is also the reciprocal half that supplies the
     second derivatives the configurational temperature and thermostat need
     (``ConfigurationalTemperature``, ``GearPC`` with
     ``ConfigurationalThermostat``). ``KSpaceEwald.recommend_alpha(cutoff,
-    accuracy)`` is the LAMMPS heuristic for ``alpha``.
+    accuracy)`` is a heuristic for ``alpha``.
 
 ``KSpacePPPM``
-    The same split with Hockney–Eastwood PPPM and ik differentiation, the
-    LAMMPS ``pppm`` default. The mesh Green's function is the alias-sum
+    The same split with Hockney–Eastwood PPPM and ik
+    differentiation. The mesh Green's function is the alias-sum
     G(k), the energy scale is ``coulomb / (2V)``, and the force is the
     Cartesian field ``i·k·V`` gathered with the spreading weights. It is
     not the Essmann solver and it is not carried by the MPI task wire.
@@ -65,7 +65,7 @@ matched real/reciprocal pair at ``build()``, so installing one without the
 other raises there rather than running half an electrostatic model, and
 both must be given the *same* ``alpha``::
 
-    # LAMMPS rule of thumb: at alpha·cutoff = 3.5 the screened pair term
+    # Rule of thumb: at alpha·cutoff = 3.5 the screened pair term
     # has fallen to erfc(3.5) ~ 7e-7 of the bare one by the cutoff.
     alpha = 3.5 / cutoff
     sim.set_evaluator(av.CoulLong(alpha, cutoff))
@@ -84,7 +84,7 @@ If all atoms are uncharged, supply an explicit column of zeros.
 
 ``CoulLong`` comes with the ``potentials`` module: without it, importing
 this module raises ``MissingDomainError`` naming ``ATV_BUILD_POTENTIALS``.
-The mesh solvers need FFTW3 and are their own module, ``kspace``: on an
+The mesh solvers need an FFT library and are their own module, ``kspace``: on an
 extension built without ``ATV_BUILD_KSPACE=ON`` this module still exports
 ``Ewald2D``, ``CoulLong`` and ``KSpaceEwald``. Asking for a mesh solver or LJ-PME enum
 raises ``AttributeError`` naming the flag.
@@ -141,10 +141,9 @@ if has_domain("kspace"):
     #: ik PPPM reciprocal half —
     #: ``cpu::KSpacePPPM(alpha [1/Å], grid_spacing [Å] = 1.0, order = 6,
     #: mesh = None)``; ``KSpacePPPM.from_accuracy(frame, accuracy, cutoff,
-    #: order=6, alpha=None, mesh=None, units=None)`` is LAMMPS ``kspace_style
-    #: pppm <accuracy>`` (alpha and mesh for this frame's cell and charges;
-    #: ``units`` is the run's LAMMPS style, default
-    #: :func:`atomiverse.units_style`).
+    #: order=6, alpha=None, mesh=None, units=None)`` chooses alpha and mesh for
+    #: a relative accuracy, from this frame's cell and charges (``units`` is
+    #: the run's unit style, default :func:`atomiverse.units_style`).
     KSpacePPPM = _cpp.KSpacePPPM
     KSpacePPPMTip4p = _cpp.KSpacePPPMTip4p
     LJMix = _cpp.LJMix

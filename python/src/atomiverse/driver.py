@@ -93,7 +93,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
 class Evaluate:
     """One native energy, force or charge evaluation with owned terms or borrowed methods.
 
-    ``units`` is the run's LAMMPS ``units`` style (see
+    ``units`` is the run's unit style (see
     :class:`atomiverse.MD`); default :func:`atomiverse.units_style`.
     """
 
@@ -115,7 +115,7 @@ class Evaluate:
         self._built = False
 
     def set_units(self, style: str):
-        """LAMMPS ``units <style>`` of this run (before the first ``run``)."""
+        """Set the unit style of this run (before the first ``run``)."""
         self._cpp.set_units(style)
         # The style's defaults (neighbor skin, …) are applied at build.
         self._built = False
@@ -123,7 +123,7 @@ class Evaluate:
 
     @property
     def units_style(self) -> str:
-        """LAMMPS ``units`` style of this run."""
+        """Unit style of this run."""
         return self._cpp.units_style
 
     def set_evaluator(self, method: object, *, multipoles: bool = False):

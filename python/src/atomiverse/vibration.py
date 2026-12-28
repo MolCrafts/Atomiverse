@@ -33,7 +33,7 @@ The mode count is the PROJECTED one
 Six of the ``3N`` Cartesian directions (five if the molecule is linear) are
 not vibrations at all: they are rigid translations and rotations of the
 whole molecule, which cost no energy and so carry no restoring force. They
-are projected out PySCF-style *before* the diagonalization, so
+are projected out *before* the diagonalization, so
 ``result.frequencies`` has exactly ``3N-6`` entries — ``3N-5`` for a linear
 molecule, and NOTHING at all (an empty array) for a lone atom, which has no
 vibration to report. A diatomic reports ONE frequency. It is never "``3N``
@@ -139,8 +139,7 @@ Units
 -----
 Frequencies [cm⁻¹]; Hessian [eV/Å²]; energies (ZPE, U, H, G) [Hartree];
 entropies [Hartree/K]; temperature [run temperature]; pressure [run pressure]; positions [Å];
-forces [eV/Å]; masses [amu]. The thermochemistry is in atomic units because
-it is a faithful port of PySCF's ``thermo()``; 1 Hartree = 27.211386 eV.
+forces [eV/Å]; masses [amu]. The thermochemistry is in atomic units; 1 Hartree = 27.211386 eV.
 (The Hessian stays in the engine's own eV/Å² — the mass-weighting step
 converts internally on its way to the frequencies.)
 

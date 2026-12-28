@@ -276,7 +276,7 @@ also accept ``PW86PBE`` and ``WB97M`` (without VV10 or dispersion corrections). 
 functional.
 
 Molecular ``xc="OptB88VdW"`` combines optB88 exchange with original PW92
-local correlation (LibXC 139 and 12). It includes no nonlocal vdW-DF
+local correlation. It includes no nonlocal vdW-DF
 correlation, dispersion correction or exact exchange. Set
 ``method.grid = "MatchPySCF"`` for the level-3 molecular reference grid.
 

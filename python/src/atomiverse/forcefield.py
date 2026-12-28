@@ -1,6 +1,6 @@
 """Translate a molpy ``ForceField`` into Atomiverse evaluators, style by style.
 
-molpy composes a force field from LAMMPS-standard styles —
+molpy composes a force field from named styles —
 ``ff.def_style(category, name, params)`` plus that style's types — and owns
 typing, parameter tables and charges. Atomiverse owns the kernels. This module
 is the seam: :func:`compile` reads every style of a force field against the
@@ -89,7 +89,7 @@ class ForceFieldError(ValueError):
 class Compiled(NamedTuple):
     """What :func:`compile` returns.
 
-    ``units`` is the LAMMPS style every number is in (the selected run style;
+    ``units`` is the unit style every number is in (the selected run style;
     run the drivers with it). ``frame`` is the ``molpy.Frame`` a driver runs
     on (positions, masses,
     charges, the force-field atom type as integer ``atoms.type_id``, the
@@ -121,7 +121,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         ``charge`` [e] when a Coulomb style is present, and a box; topology blocks with their ``type`` labels, as
         ``Atomistic.to_frame()`` writes a typed molecule. It is not modified.
     units : str, optional
-        LAMMPS ``units`` style of the run the evaluators are for; default
+        Unit style of the run the evaluators are for; default
         :func:`atomiverse.units_style`. Parameters are converted from the force field's declared units.
 
     kspace_accuracy, kspace_order
@@ -150,7 +150,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if forcefield.units is None:
         raise ForceFieldError(
             "the force field declares no units; its numbers mean nothing "
-            "without a LAMMPS units style"
+            "without a units style"
         )
     specs = {(s.category, s.name): s for s in style_registry.GlobalRegistry().styles()}
     styles = list(forcefield.get_styles(molpy.ff.forcefield.Style))
@@ -189,7 +189,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     if "type" not in atoms:
         if "type_id" not in atoms:
             raise ForceFieldError("provide atoms.type labels or numeric atoms.type_id")
-        # Numeric LAMMPS type names are also the lookup names for molpy's
+        # Numeric type names are also the lookup names for molpy's
         # materialize_params. Add labels only to this private copy.
         atoms.insert("type", np.asarray(atoms["type_id"]).astype(str))
     labels = [str(t) for t in np.asarray(atoms["type"])]
@@ -449,7 +449,7 @@ def _driver_frame(work: Any, atom_types: dict[str, int]) -> Any:
     out["atoms"] = block
     out.box = work.box
     for key in work.meta.keys():
-        # LAMMPS reader metadata includes coefficient text and mass/label
+        # Data-file metadata includes coefficient text and mass/label
         # documents. The source Frame retains them for the force-field reader.
         if not key.startswith("lammps_"):
             out.meta[key] = work.meta[key]
@@ -466,7 +466,7 @@ def _class2_pppm(
     """Select the reciprocal settings once, preserving any explicit IR or script pins."""
     from molpy.core.constants import COULOMB_METAL, COULOMB_REAL
 
-    # molpy stores the LAMMPS unit-style constant (rounded in real and metal).
+    # molpy stores the unit-style constant (rounded in real and metal).
     # Pair and PPPM share the driver's physical UnitSystem on every launch.
     source_constant = {"real": COULOMB_REAL, "metal": COULOMB_METAL, "lj": 1.0}.get(
         ff_units, _cpp._units_from_style(ff_units).coulomb_constant
@@ -666,7 +666,7 @@ def _class2_bonded(style, conv, block, block_name, ends, out):
         params = row.params
         key = params.get("lammps_type_id")
         if key is None or not 0 <= key <= np.iinfo(np.int32).max or int(key) != key:
-            raise ForceFieldError(f"{block_name}: {row.name} needs a valid lammps_type_id")
+            raise ForceFieldError(f"{block_name}: {row.name} needs a valid numeric type ID")
         if key in ids:
             raise ForceFieldError(f"{block_name}: duplicate coefficient ID {key:g}")
         ids.add(int(key))

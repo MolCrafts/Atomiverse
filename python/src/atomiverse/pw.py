@@ -31,11 +31,11 @@ Compute forces and stress for a periodic silicon pair at Gamma::
     stress = pw.stress(frame)
     print(pw.last_result.energy_ha, forces, stress)
 
-Set ``qe_pw92=True`` at construction to reproduce Quantum ESPRESSO 7.6
+Set ``qe_pw92=True`` at construction for the published
 rounding of PW92 correlation in the PBE family and ``xc="PW86PBE"``.
-The default uses native LibXC-compatible coefficients except for
+The default uses higher-precision coefficients except for
 spin-polarized first-order Methfessel–Paxton (MP1) calculations with
-PBE, PBEsol, RevPBE or RPBE. Those use QE rounding regardless of
+PBE, PBEsol, RevPBE or RPBE. Those use the published rounding regardless of
 ``qe_pw92``. Other functionals reject this option.
 
 With unchanged geometry and settings these calls share one SCF. Use

@@ -47,14 +47,14 @@ EVALUATOR_DISPATCH: dict[type, str] = {
 if has_domain("md"):
     EVALUATOR_DISPATCH[_cpp.FixEfield] = "set_evaluator_fix_efield"
 
-# The PME reciprocal solver is compile-optional (ATV_BUILD_KSPACE / FFTW3),
+# The PME reciprocal solver is compile-optional (ATV_BUILD_KSPACE),
 # so it joins the allow-list only on an extension that carries it.
 if has_domain("kspace"):
     EVALUATOR_DISPATCH[_cpp.KSpacePME] = "set_evaluator_kspace_pme"
     EVALUATOR_DISPATCH[_cpp.KSpacePPPM] = "set_evaluator_kspace_pppm"
 
 # Plane-wave DFT is the other electronic-structure force source
-# (ATV_BUILD_PW / FFTW3): one SCF per step, analytic ionic forces from its
+# (ATV_BUILD_PW): one SCF per step, analytic ionic forces from its
 # density, and the analytic virial whenever the plan reads stress (a cell
 # relaxer or a stress/pressure criterion). Capability-probed like the two
 # above.

@@ -160,7 +160,7 @@ class MD:
         molpy.Frame; another frame starts an independent simulation (both
         devices).
     units : str, optional
-        LAMMPS ``units`` style of the run (``"lj"``, ``"real"``,
+        Unit style of the run (``"lj"``, ``"real"``,
         ``"metal"``, ``"si"``, ``"cgs"``, ``"electron"``, ``"micro"``,
         ``"nano"``). Every parameter, ``dt``, temperature, pressure and the
         numeric parameters use that style. Annotated Frame data is adapted
@@ -183,7 +183,7 @@ class MD:
 
         import atomiverse as av
 
-        sim = av.MD(units="real")  # LAMMPS units: kcal/mol, Å, fs, K, atm
+        sim = av.MD(units="real")  # kcal/mol, Å, fs, K, atm
         sim.set_evaluator(av.PairLJCut(0.2381, 3.4, 8.5))  # argon
         sim.set_neighbor(av.NeighborList(8.5, 0.5))
         sim.set_integrator(av.VelocityVerlet(1.0))
@@ -219,11 +219,11 @@ class MD:
             self.set_integrator(_cpp.VelocityVerlet(dt))
 
     # ------------------------------------------------------------------
-    # Categorical setters (LAMMPS-shaped; match cpu::md::MD / Driver)
+    # Categorical setters (match cpu::md::MD / Driver)
     # ------------------------------------------------------------------
 
     def set_units(self, style: str) -> MD:
-        """LAMMPS ``units <style>`` of this run (before the first :meth:`run`)."""
+        """Set the unit style of this run (before the first :meth:`run`)."""
         self._cpp.set_units(style)
         # The style's defaults (neighbor skin, …) are applied at build.
         self._built = False
@@ -231,7 +231,7 @@ class MD:
 
     @property
     def units_style(self) -> str:
-        """LAMMPS ``units`` style of this run."""
+        """Unit style of this run."""
         return self._cpp.units_style
 
     def set_integrator(self, component: object) -> MD:
@@ -244,7 +244,7 @@ class MD:
         ``VelocityVerlet`` covers NVE (fixed particle number, volume and
         energy) and, with a thermostat added, NVT (fixed temperature
         instead of energy). For NPT (fixed pressure instead of volume),
-        ``NoseHooverNH`` (LAMMPS ``fix npt``) and ``ParrinelloRahmanNPT``
+        ``NoseHooverNH`` and ``ParrinelloRahmanNPT``
         (the same scheme with a full, shearable cell matrix) *replace* the
         plain integrator — they integrate, thermostat and barostat in one
         step, so do not add a separate thermostat or barostat with them.
@@ -271,8 +271,8 @@ class MD:
         ``ParrinelloRahmanNPT`` is CPU only.
         Both devices refuse a thermostat beside an integrator that
         thermostats, and a barostat beside one that barostats, in either
-        call order. ``NoseHooverNH`` is LAMMPS FixNH: ``fix npt``, ``fix
-        nph`` (``tau_T = 0``) or ``fix nvt`` (``tau_P = 0``).
+        call order. ``NoseHooverNH`` runs NPT, NPH (``tau_T = 0``) or NVT
+        (``tau_P = 0``).
         """
         gear_pc = type(component) in _GEAR_PC_TYPES
         if not gear_pc and type(component) not in (
@@ -307,8 +307,8 @@ class MD:
                 "GearPC carries its own thermostat (GaussThermostat or "
                 "ConfigurationalThermostat); do not also set a thermostat"
             )
-        # LAMMPS FixNH: `fix nph` (tau_T = 0) barostats only and takes an
-        # outside thermostat; `fix nvt` (tau_P = 0) thermostats only and
+        # NPH (tau_T = 0) barostats only and takes an
+        # outside thermostat; NVT (tau_P = 0) thermostats only and
         # takes an outside barostat.
         nh = type(component) is _cpp.NoseHooverNH
         pr = type(component) is _cpp.ParrinelloRahmanNPT
@@ -353,12 +353,11 @@ class MD:
     def set_thermostat(self, component: object) -> MD:
         """Install a thermostat (``cpu::md::MD::set_thermostat``).
 
-        ``NoseHoover`` (single chain, LAMMPS ``fix nvt``), ``Langevin`` and
-        ``CSVR`` (Bussi, LAMMPS ``fix temp/csvr``) run on both devices. The
+        ``NoseHoover`` (single chain), ``Langevin`` and
+        ``CSVR`` (Bussi) run on both devices. The
         slot is plural: several ``CSVR(..., types=[...], bias="com")``
         thermostats, each on its own type group with its own seed, may be
-        set on one driver (LAMMPS one ``fix temp/csvr`` per group with
-        ``fix_modify temp`` a ``compute temp/com``). A thermostat never
+        set on one driver. A thermostat never
         joins ``NvtSllod`` or an NPT integrator, which already thermostat.
 
         On CPU and CUDA, ``NoseHoover``, ``Langevin`` and ``CSVR`` use the
@@ -380,7 +379,7 @@ class MD:
                 "the integrator already thermostats; do not also set a "
                 "thermostat (use VelocityVerlet + set_thermostat + "
                 "set_barostat(BerendsenBarostat) for the split recipe, or "
-                "NoseHooverNH with tau_T = 0, LAMMPS fix nph)"
+                "NoseHooverNH with tau_T = 0 for NPH)"
             )
         if type(component) not in (_cpp.NoseHoover, _cpp.Langevin, _cpp.CSVR):
             raise TypeError(
@@ -408,13 +407,13 @@ class MD:
         return self
 
     def set_respa(self, loop: list[int], levels: dict[str, int] | None = None) -> MD:
-        """LAMMPS ``run_style respa N n1 ... n(N-1) [term level ...]``.
+        """Integrate with the multiple-timestep rRESPA scheme.
 
         ``loop`` is ``[n1, ..., n(N-1)]``: level k runs ``loop[k-1]`` times
         per step of level k+1, and the outermost level steps with ``dt``.
         ``levels`` maps ``bond``, ``angle``, ``dihedral``, ``improper``,
         ``pair`` or ``kspace`` to a level counted from 1 (innermost). Unset
-        terms follow LAMMPS: bond innermost, angle with bond, dihedral with
+        terms default to: bond innermost, angle with bond, dihedral with
         angle, improper with dihedral, pair outermost, kspace with pair.
         On one rank or one GPU, Langevin acts at the outermost ``post_force``
         with the outer timestep. Use ``set_run_span`` to ramp across runs.
@@ -458,7 +457,7 @@ class MD:
         The NPT integrators (``NoseHooverNH``, ``ParrinelloRahmanNPT``)
         replace the integrator instead and take no separate barostat.
 
-        Pressure targets are in the run's LAMMPS pressure unit (metal: bar,
+        Pressure targets are in the run's pressure unit (metal: bar,
         real: atm; positive means compressive).
         """
         if type(component) not in (_cpp.BerendsenBarostat,):
@@ -473,7 +472,7 @@ class MD:
                 "the integrator already barostats; do not also set a "
                 "barostat (use VelocityVerlet + set_thermostat + "
                 "set_barostat(BerendsenBarostat) for the split recipe, or "
-                "NoseHooverNH with tau_P = 0, LAMMPS fix nvt)"
+                "NoseHooverNH with tau_P = 0 for NVT)"
             )
         self._cpp.set_barostat(component)
         self._barostatted = True
@@ -717,7 +716,7 @@ class MD:
         ``NvtSllod`` restarts its strain clock when the driver is built
         again, and a chunked ``run`` builds again. The series is written
         from inside the single deform ``run``. ``direction`` is 0..5.
-        Rows follow the LAMMPS ``dump`` step convention: the initial state
+        Rows are the initial state
         (step 0, strain 0), then the state after every ``every``-th
         completed step; the ``step`` column counts completed steps.
         """
@@ -738,13 +737,12 @@ class MD:
         ``cuda::md::MD::set_thermo`` (lines printed by a worker thread from
         the driver's shared capture buffer, never a stepping-thread sync).
 
-        LAMMPS ``thermo`` step convention: the ``step`` column counts
+        The ``step`` column counts
         completed MD steps and each line is the state after that many
         steps. A run prints the header and the initial state, then the
         state after every ``every``-th step and after its last step —
         ``run(frame, 1000)`` at ``every=100`` prints steps 0, 100, …, 1000.
-        ``every=0`` prints the first and last step of each run only
-        (LAMMPS ``thermo 0``).
+        ``every=0`` prints the first and last step of each run only.
         """
         self._cpp.set_thermo(int(every), [] if keywords is None else keywords)
         self._built = False
@@ -753,8 +751,8 @@ class MD:
     def set_record(self, component: object) -> MD:
         """Install a recorder (``Driver::set_record``, plural).
 
-        Recorders bind at ``end_of_step`` and own their stride gate. They
-        follow the LAMMPS ``dump``/``thermo`` step convention: a record's
+        Recorders bind at ``end_of_step`` and own their stride gate. A
+        record's
         ``step`` is the number of completed MD steps and it holds the state
         after exactly that many steps (``time = step · dt``). A run of ``n``
         steps at cadence ``k`` records the initial state and the states
@@ -852,7 +850,7 @@ class MD:
         The integrator's timestep takes precedence over the field's dt.
 
         On both devices a ``run`` on the frame the previous one returned,
-        unedited, continues that trajectory (LAMMPS ``run N pre no``): the
+        unedited, continues that trajectory: the
         integrator's history and thermostat variables (Gear history, ξ,
         Nosé–Hoover chains), the step count and the recorders' step axis
         carry over. Editing that frame between runs restarts what depends
@@ -913,7 +911,7 @@ class MD:
 from atomiverse.md import _names
 from atomiverse.md._names import *  # noqa: F403
 
-#: Constant uniform electric field (LAMMPS ``fix efield``) —
+#: Constant uniform electric field —
 #: ``cpu::md::FixEfield`` / ``cuda::md::FixEfield``. ``Ex, Ey, Ez`` in the
 #: run's electric-field unit (V/Å for ``real`` and ``metal``); register it with
 #: :meth:`MD.set_evaluator`. F = qE in the run's force unit (real:

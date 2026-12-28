@@ -64,7 +64,7 @@ estimator also accepts ``device="cuda"``.
 
 Units
 -----
-Equilibrium MC uses the selected LAMMPS ``units_style`` for temperature,
+Equilibrium MC uses the selected ``units_style`` for temperature,
 pressure, chemical potential, mass, displacement, volume and energy.
 The ``units=`` argument selects the style, with the default taken from
 ``atomiverse.units_style()`` (initially reduced ``lj``). For example,
@@ -93,7 +93,7 @@ and no explicit ``build()``; the first ``run()`` compiles the plan::
 
 ``set_neighbor`` takes the ordinary ``NeighborList(cutoff, skin)``, but
 builds it in the MC-correct form (``every=1, delay=0, check=yes``, the
-LAMMPS defaults MD uses too): an accepted trial move can cross the skin at
+defaults MD uses too): an accepted trial move can cross the skin at
 any trial, so the rebuild check must never be deferred.
 
 Two sizing rules are the caller's, not the engine's: the neighbor cutoff

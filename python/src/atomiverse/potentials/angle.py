@@ -6,7 +6,7 @@ from atomiverse._binding import _cpp
 #: ``cpu::AngleHarmonic(K [energy/rad²] per type, theta0 [rad] per type)``.
 Harmonic = _cpp.AngleHarmonic
 
-#: Cosine angle V = K(1 + cos theta) — LAMMPS ``angle_style cosine``,
+#: Cosine angle V = K(1 + cos theta) —
 #: ``cpu::AngleCosine(K [energy] per type)`` / ``cuda::AngleCosine``.
 Cosine = _cpp.AngleCosine
 

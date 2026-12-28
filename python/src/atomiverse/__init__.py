@@ -8,7 +8,7 @@ results use the exact typed ``molpy.Frame.meta`` contract.
 Namespaces
 ----------
 The DEEP paths are canonical — they mirror the C++ backend layout. The
-top level re-exports the same objects under LAMMPS-style compound names
+top level re-exports the same objects under compound names
 as a convenience (identity, not copies:
 ``atomiverse.PairLJCut is atomiverse.potentials.pair.LJCut``).
 
@@ -104,7 +104,7 @@ with, and ``from atomiverse import *`` must work on every such build.
 Drivers use the same **categorical setters** as C++ (not phase-only
 ``add`` as the primary path)::
 
-    sim = av.MD(units="real")  # LAMMPS units: kcal/mol, Å, fs, K, atm
+    sim = av.MD(units="real")  # kcal/mol, Å, fs, K, atm
     sim.set_evaluator(av.PairLJCut(0.2381, 3.4, 8.5))  # argon
     sim.set_neighbor(av.NeighborList(8.5, 0.5))
     sim.set_integrator(av.VelocityVerlet(1.0))
@@ -112,7 +112,7 @@ Drivers use the same **categorical setters** as C++ (not phase-only
     sim.build()
     sim.run(frame, 1000)
 
-Backend selection is a ``device=`` constructor parameter (PyTorch-style),
+Backend selection is a ``device=`` constructor parameter,
 never a namespace axis: ``MD(device="cpu")`` today; ``"cuda"`` raises
 ``ValueError`` until the CUDA bindings land.
 

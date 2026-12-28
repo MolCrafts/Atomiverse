@@ -85,12 +85,12 @@ def AM1(charge: int = 0, multiplicity: int = 1, max_iter: int = 200,
     FP64 and limits open shells to 32 orbitals. Forces use eV/Å in
     electronic units. Reusing the method retains converged densities.
 
-    Set sqm=True for SQM STO-6G overlaps and legacy constants in local
+    Set sqm=True for STO-6G overlaps and legacy constants in local
     CPU calculations on H, C, N and O.
     """
     if sqm:
         if device != "cpu":
-            raise ValueError("AM1 SQM requires a local CPU calculation")
+            raise ValueError("AM1 with STO-6G overlaps requires a local CPU calculation")
         return _cpp.AM1(charge, multiplicity, max_iter, density_tol, energy_tol, sqm)
     return backend_type(device, "AM1", "_CudaAM1")(
         charge, multiplicity, max_iter, density_tol, energy_tol)
@@ -125,8 +125,7 @@ RM1Result = _cpp.RM1Result
 MNDOResult = _cpp.MNDOResult
 PM3Result = _cpp.PM3Result
 
-#: AM1-BCC / ABCG2 partial charges — the GAFF / GAFF2 charge model, as
-#: antechamber ``-c bcc`` / ``-c abcg2`` compute them, at the frame's
+#: AM1-BCC / ABCG2 partial charges — the GAFF / GAFF2 charge model, at the frame's
 #: geometry. The molecule is a molpy.Atomistic chemical graph::
 #:
 #:     model = atv.AM1BCCCharges(method=atv.AM1(charge=-1), correction="bcc")
@@ -144,7 +143,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
     if device is None:
         device = getattr(method, "device", "cpu")
     if device != "cpu" and getattr(method, "sqm", False):
-        raise ValueError("AM1 SQM requires a local CPU calculation")
+        raise ValueError("AM1 with STO-6G overlaps requires a local CPU calculation")
     if isinstance(method, getattr(_cpp, "_CudaAM1", ())):
         method = AM1(method.charge, method.multiplicity, method.max_iter,
                      method.density_tol, method.energy_tol)
@@ -163,7 +162,7 @@ GFN0 = _cpp.GFN0
 #: provides analytic forces; it also provides analytic cell stress and is
 #: periodic: `boundary` chooses between an isolated molecule and a 3-D lattice
 #: with an Ewald-summed charge kernel. On the mio-1-1 parameter set it
-#: reproduces DFTB+ to ~1e-8 eV/atom.
+#: agrees with the reference energies to ~1e-8 eV/atom.
 #:
 #: Example::
 #:
@@ -172,7 +171,7 @@ GFN0 = _cpp.GFN0
 #:     d.k_mesh = (3, 3, 3)
 #:     forces = d.forces(frame)      # (N, 3) [eV/Å]; energy on frame.meta
 #:
-#: Open shell (triplet O₂, DFTB+ ``ShellResolvedSpin = No``)::
+#: Open shell (triplet O₂, one spin constant per atom)::
 #:
 #:     d = atv.DFTB2(atv.DftbSkSet.mio, multiplicity=3)
 #:     d.boundary = atv.DftbBoundary.cluster
@@ -191,7 +190,7 @@ k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 #: to publish analytic forces alongside energy and Mulliken charges.
 GFN2 = _cpp.GFN2
 
-#: Cluster vs lattice Hamiltonian — DFTB+'s `C` vs `S` geometry. These are
+#: Cluster vs lattice Hamiltonian of the frame. These are
 #: different Hamiltonians, not an approximation of one another: a large empty
 #: box is NOT a way to get an isolated molecule once γ is Ewald-summed.
 DftbBoundary = _cpp.DftbBoundary
@@ -204,7 +203,7 @@ DftbSkSet = _cpp.DftbSkSet
 #: One element's shell-resolved collinear spin constants \(W^A_{ll'}\) [Ha].
 DftbSpinConstant = _cpp.DftbSpinConstant
 
-#: Published PBE collinear spin-constant table [Ha] (Köhler / DFTB+ appendix).
+#: Published PBE collinear spin-constant table [Ha] (Köhler).
 #: Assign onto ``DFTB2.spin_w_ha`` for an open-shell solve; never applied
 #: silently.
 kDftbSpinConstantsPbeHa = _cpp.kDftbSpinConstantsPbeHa
