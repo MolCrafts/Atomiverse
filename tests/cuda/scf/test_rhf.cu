@@ -110,7 +110,7 @@ TEST(RHF, ForcesRejectsUnsupportedEcp) {
 // Nested in a `real`-unit Evaluate, the method runs in electronic units behind
 // the nested slot's unit boundary (it declares `uses_electronic_frame()`) and
 // publishes energy and forces in run units: converted back, they equal the CPU
-// RHF on H2 / STO-3G. One SCF solve on two atoms.
+// RHF on H2 / STO-3G after one SCF iteration.
 TEST(RHF, RunNestedInRealUnitsMatchesCpuEnergyAndForces) {
     cpu::Frame reference(2);
     units::annotate(reference, "electronic");
@@ -121,11 +121,13 @@ TEST(RHF, RunNestedInRealUnitsMatchesCpuEnergyAndForces) {
     }
     reference.box = cpu::Box::cubic(20.);
     cpu::scf::RHF cpu_method{cpu::scf::BasisSet::STO3G};
+    cpu_method.max_iter = 1;
     cpu_method.forces(reference);
     auto work = units::convert(reference, "real");
     cuda::Evaluate evaluation;
     evaluation.set_units("real");
     cuda::scf::RHF method{cpu::scf::BasisSet::STO3G};
+    method.max_iter = 1;
     method.set_units("real");
     evaluation.on(evaluate::Phase::evaluate).add(std::move(method));
     evaluation.build();

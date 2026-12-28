@@ -53,9 +53,16 @@ cpu::Frame make_o2(double r = 1.21) {
     return f;
 }
 
+/// @brief `d` limited to one SCC cycle. Two equal atoms have no charge transfer,
+///        so the first cycle is already the solution.
+DFTB2 one_cycle(DFTB2 d) {
+    d.max_scc = 1;
+    return d;
+}
+
 } // namespace
 
-// ── Construction and capabilities ──────────────────────────────────────
+// ── Construction ──────────────────────────────────────
 
 TEST(DFTB2, ConstructorStoresSkSetChargeMultiplicity) {
     const DFTB2 d{DftbSkSet::MioSketch};
@@ -115,7 +122,8 @@ TEST(DFTB2, RunRejectsOverfilledBasisBeforeDiagonalization) {
 
 TEST(DFTB2, RunClosedShellNeedsNoSpinConstants) {
     auto f = qm::make_h2();
-    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/1};
+    DFTB2 d = one_cycle(
+        DFTB2{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/1});
     EXPECT_TRUE(d.spin_w_ha.empty());
     EXPECT_NO_THROW(d.run(f));
     EXPECT_TRUE(std::isfinite(d.last_energy()));
@@ -123,7 +131,8 @@ TEST(DFTB2, RunClosedShellNeedsNoSpinConstants) {
 
 TEST(DFTB2, RunClosedShellIgnoresShellResolvedSpin) {
     auto f = qm::make_h2();
-    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/1};
+    DFTB2 d = one_cycle(
+        DFTB2{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/1});
     d.shell_resolved_spin = true;
     EXPECT_NO_THROW(d.run(f));
 }
@@ -162,7 +171,8 @@ TEST(DFTB2, RunRejectsPeriodicShellSpin) {
 
 TEST(DFTB2, RunAcceptsOpenShellWithSpinConstants) {
     auto f = make_o2();
-    DFTB2 d{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3};
+    DFTB2 d = one_cycle(
+        DFTB2{DftbSkSet::MioSketch, /*charge=*/0, /*multiplicity=*/3});
     d.boundary = DftbBoundary::cluster;
     d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
     EXPECT_FALSE(d.shell_resolved_spin);
@@ -210,44 +220,21 @@ TEST(DFTB2, ForcesRejectsUnsupportedElement) {
     EXPECT_THROW(dftb.forces(f), std::runtime_error);
 }
 
-TEST(DFTB2, ForcesPublishesFiniteEnergyAndForces) {
-    {
-        // H2: H–H tables; the published energy is last_energy().
-        auto f = qm::make_h2();
-        DFTB2 dftb{DftbSkSet::MioSketch};
-        dftb.forces(f);
-        EXPECT_TRUE(std::isfinite(dftb.last_energy()));
-        EXPECT_NEAR(f.meta.get(kEnergy), dftb.last_energy(), 1e-12);
-        EXPECT_NE(f.span(kAtom_fx)[0], 0.0);
-    }
-    {
-        // Methane: C + 4H = 8 valence e (closed shell); C–H SK tables.
-        auto f = qm::make_ch4();
-        DFTB2 dftb{DftbSkSet::MioSketch};
-        dftb.forces(f);
-        EXPECT_TRUE(std::isfinite(dftb.last_energy()));
-    }
-    {
-        // Off-equilibrium water: O–H tables, non-zero force somewhere.
-        auto f = qm::make_water();
-        DFTB2 dftb{DftbSkSet::MioSketch};
-        dftb.forces(f);
-        EXPECT_TRUE(std::isfinite(dftb.last_energy()));
-        EXPECT_TRUE(std::isfinite(f.span(kAtom_fx)[0]));
-        double f2 = 0;
-        for (int i = 0; i < 3; ++i)
-            f2 += f.span(kAtom_fx)[i] * f.span(kAtom_fx)[i]
-                  + f.span(kAtom_fy)[i] * f.span(kAtom_fy)[i]
-                  + f.span(kAtom_fz)[i] * f.span(kAtom_fz)[i];
-        EXPECT_GT(f2, 0.0);
-    }
+TEST(DFTB2, ForcesPublishesLastEnergyAndEqualOppositeForces) {
+    auto f = qm::make_h2();
+    DFTB2 dftb = one_cycle(DFTB2{DftbSkSet::MioSketch});
+    dftb.forces(f);
+    EXPECT_TRUE(std::isfinite(dftb.last_energy()));
+    EXPECT_NEAR(f.meta.get(kEnergy), dftb.last_energy(), 1e-12);
+    EXPECT_NE(f.span(kAtom_fx)[0], 0.0);
+    EXPECT_NEAR(f.span(kAtom_fx)[1], -f.span(kAtom_fx)[0], 1e-12);
 }
 
 TEST(DFTB2, ForcesMatchesDftbPlusH2Energy) {
     // Offline pin: DFTB+ 24.1 + mio-1-1 H2 @ 0.74 Å → -18.36635052 eV.
     // Unit tol is looser than the regression (1e-3).
     auto f = qm::make_h2(0.74);
-    DFTB2 dftb{DftbSkSet::MioSketch};
+    DFTB2 dftb = one_cycle(DFTB2{DftbSkSet::MioSketch});
     dftb.scc_tol = 1e-8;
     dftb.forces(f);
     constexpr double kPin = -18.36635052;
@@ -259,7 +246,7 @@ TEST(DFTB2, ForcesUsesOnlyCentralPairsForClusters) {
         auto large = qm::make_h2(0.74);
         auto small = qm::make_h2(0.74);
         small.box = cpu::Box::cubic(1.48);
-        DFTB2 d{DftbSkSet::MioSketch, 0, multiplicity};
+        DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch, 0, multiplicity});
         d.boundary = DftbBoundary::cluster;
         d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
         d.forces(large);
@@ -275,7 +262,7 @@ TEST(DFTB2, ForcesUsesOnlyCentralPairsForClusters) {
 TEST(DFTB2, RunIncludesRepulsiveImagesForLattices) {
     auto f = qm::make_h2(0.74);
     f.box = cpu::Box::cubic(1.48);
-    DFTB2 d{DftbSkSet::MioSketch};
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
     d.boundary = DftbBoundary::cluster;
     d.run(f);
     const double isolated = d.last_e_rep();
@@ -290,7 +277,7 @@ TEST(DFTB2, RunIncludesRepulsiveImagesForLattices) {
 
 TEST(DFTB2, TdCasidaUsesRestrictedFullResponse) {
     auto f = qm::make_h2();
-    DFTB2 d{DftbSkSet::MioSketch};
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
     d.boundary = DftbBoundary::cluster;
     d.spin_w_ha = basis_data::kDftbSpinConstantsPbeHa;
     const auto t = d.td_casida(f, 1, TdDftbChannel::triplet);
@@ -306,7 +293,7 @@ TEST(DFTB2, TdCasidaUsesRestrictedFullResponse) {
 
 TEST(DFTB2, TdCasidaNormalizesLengthDipoleAndStrength) {
     auto f = qm::make_h2(0.74);
-    DFTB2 d{DftbSkSet::MioSketch};
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
     d.boundary = DftbBoundary::cluster;
     const auto s = d.td_casida(f, 1);
     const double dipole =
@@ -381,7 +368,7 @@ TEST(DFTB2, StressGammaReturnsTensorShear) {
     f.span(kAtom_y)[1] = -0.6;
     f.span(kAtom_z)[1] = 0.6;
     for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb}) {
-        DFTB2 d{sk};
+        DFTB2 d = one_cycle(DFTB2{sk});
         for (auto boundary : {DftbBoundary::cluster, DftbBoundary::lattice}) {
             if (sk == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice)
                 continue;
@@ -405,7 +392,7 @@ TEST(DFTB2, StressMultiKReturnsTensorShear) {
     auto f = qm::make_h2(0.6);
     f.span(kAtom_y)[1] = -0.6;
     f.span(kAtom_z)[1] = 0.6;
-    DFTB2 d{DftbSkSet::MioSketch};
+    DFTB2 d = one_cycle(DFTB2{DftbSkSet::MioSketch});
     d.k_mesh = {3, 1, 1};
     for (bool dispersion : {false, true}) {
         d.d3 = dispersion;

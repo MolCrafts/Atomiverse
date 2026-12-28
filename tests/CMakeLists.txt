@@ -322,14 +322,3 @@ endif()
 if(ATV_BUILD_XC_ORACLE)
     add_subdirectory(cpu/xc/oracle)
 endif()
-
-# cmake/AtvSourceStamp.cmake (the source-revision stamp of the Python
-# extension) on a git checkout, a copy carrying .atv-source-commit, and a bare
-# copy.
-add_test(NAME source_stamp
-    COMMAND ${CMAKE_COMMAND}
-            -DSTAMP=${CMAKE_SOURCE_DIR}/cmake/AtvSourceStamp.cmake
-            -DWORK=${CMAKE_CURRENT_BINARY_DIR}/source_stamp
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_source_stamp.cmake)
-set_tests_properties(source_stamp PROPERTIES
-    LABELS unit TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS})

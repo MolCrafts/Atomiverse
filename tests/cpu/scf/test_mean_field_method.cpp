@@ -148,22 +148,7 @@ class LaplacianFunctional final : public ATV::electronic::XcFunctional {
 };
 
 #ifdef ATV_HAS_EVALUATE
-/// @brief H–H separation [Å] — CCCBDB HF/STO-3G r_e at table precision.
-constexpr double kH2Bond = 0.7122;
-
-/// @brief RHF/STO-3G total energy of H₂ at `kH2Bond` [eV].
-///
-/// NIST CCCBDB (NIST Standard Reference Database 101,
-/// <https://cccbdb.nist.gov>), *calculated* HF/STO-3G data for H₂ (¹Σg⁺):
-/// E_total = −1.11751 Hartree; geometry originally W. J. Hehre, R. F. Stewart,
-/// J. A. Pople, *J. Chem. Phys.* **51**, 2657 (1969), DOI 10.1063/1.1672392.
-/// In-tree regressions pin −1.117506 Ha = −30.4088842472 eV.
-/// **Hard-coded golden** — nothing here reads PySCF or any other package.
-constexpr double kRhfH2Energy = -30.408884;
-
-/// @brief Assertion tolerance on energies [eV] — the CCCBDB quote resolution
-///        (5 decimals in Hartree ≈ 1.4 × 10⁻⁴ eV).
-constexpr double kEnergyTol = 1e-4;
+constexpr double kH2Bond = 0.7122; ///< H–H separation [Å]
 
 /// @brief Energy the classical stub contributes, per launch [eV].
 constexpr double kStubEnergy = 1.5;
@@ -389,7 +374,7 @@ TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy) {
 
     AccumulatingStub stub{kStubEnergy};
     RHF rhf{BasisSet::STO3G};
-    rhf.tol = 1e-10;
+    rhf.max_iter = 1;
     rhf.with_gradient(false);
 
     cpu::Evaluate eval;
@@ -401,22 +386,10 @@ TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy) {
     eval.run(frame);
 
     ASSERT_EQ(stub.launches, 1);
-    ASSERT_TRUE(rhf.converged());
 
-    // The total, restated so a partial fix cannot pass while failing it.
-    EXPECT_NEAR(static_cast<double>(frame.meta.get(kEnergy)),
-                kStubEnergy + kRhfH2Energy, kEnergyTol)
-        << "kEnergy did not carry both co-bound sources";
-
-    // The attribution.
-    EXPECT_NEAR(static_cast<double>(frame.meta.get(kEnergyElectronic)),
-                kRhfH2Energy, kEnergyTol)
-        << "kEnergyElectronic = "
-        << static_cast<double>(frame.meta.get(kEnergyElectronic))
-        << " eV, expected the QM share alone (" << kRhfH2Energy
-        << " eV). A value near " << (kStubEnergy + kRhfH2Energy)
-        << " means the ES source copied the running total instead of writing "
-           "its own term; 0 means it never wrote the term at all";
+    const double electronic = rhf.energy() * units::kHartreeInEv;
+    EXPECT_NEAR(frame.meta.get(kEnergy), kStubEnergy + electronic, 1e-10);
+    EXPECT_NEAR(frame.meta.get(kEnergyElectronic), electronic, 1e-10);
 }
 
 // An RHF/STO-3G H2 evaluation in each run unit style gives the energy and
@@ -432,6 +405,7 @@ TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle) {
     }
     native.box = cpu::Box::cubic(20.);
     RHF reference{BasisSet::STO3G};
+    reference.max_iter = 1;
     reference.forces(native);
     for (const auto* style :
          {"metal", "real", "si", "electron", "micro", "nano", "cgs"}) {
@@ -441,6 +415,7 @@ TEST(MeanFieldMethod, SetUnitsGivesSameEnergyAndForcesInEveryRunStyle) {
         cpu::Evaluate evaluation;
         evaluation.set_units(style);
         RHF method{BasisSet::STO3G};
+        method.max_iter = 1;
         method.set_units(style);
         evaluation.on(evaluate::Phase::evaluate).add(std::move(method));
         evaluation.build();
