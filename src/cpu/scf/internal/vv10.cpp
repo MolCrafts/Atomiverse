@@ -84,7 +84,7 @@ double VV10::add(const XCGridBasis& basis, const MolecularGrid& grid,
     for (auto& work : scratch)
         for (auto* a : {&work.f, &work.u, &work.w})
             std::fill(a->begin(), a->end(), 0.);
-#pragma omp parallel for num_threads(scratch.size()) schedule(static, 1)
+#pragma omp parallel for num_threads(scratch.size()) schedule(dynamic, 1)
     for (size_t ii = 0; ii < count; ii += tile) {
         auto& work = scratch[omp_get_thread_num()];
         auto accumulate = [&]<bool reverse>(size_t jj) {
