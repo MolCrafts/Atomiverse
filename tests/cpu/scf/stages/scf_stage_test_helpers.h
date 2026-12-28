@@ -11,8 +11,9 @@
 /// before `launch()`.
 #pragma once
 
+#include <bit>
 #include <cstddef>
-#include <cstring>
+#include <cstdint>
 #include <iomanip>
 
 #include <gtest/gtest.h>
@@ -28,9 +29,11 @@
 namespace atv_test::scf
 {
 
+inline bool same_bits(double a, double b) { return std::bit_cast<std::uint64_t>(a) == std::bit_cast<std::uint64_t>(b); }
+
 inline ::testing::AssertionResult ScalarBitEqual(double got, double want)
 {
-    if (std::memcmp(&got, &want, sizeof(double)) == 0)
+    if (same_bits(got, want))
         return ::testing::AssertionSuccess();
     return ::testing::AssertionFailure() << std::setprecision(17) << "got " << got << " != want " << want;
 }
@@ -49,7 +52,7 @@ inline ::testing::AssertionResult MatBitEqual(const ATV::cpu::scf::RealMatrix& g
         {
             double a = got(i, j);
             double b = want(i, j);
-            if (std::memcmp(&a, &b, sizeof(double)) != 0)
+            if (!same_bits(a, b))
             {
                 return ::testing::AssertionFailure()
                        << std::setprecision(17) << "element (" << i << "," << j << ") got " << a << " != want " << b;
@@ -68,7 +71,7 @@ inline ::testing::AssertionResult VecBitEqual(const ATV::cpu::scf::RealVector& g
     {
         double a = got(i);
         double b = want(i);
-        if (std::memcmp(&a, &b, sizeof(double)) != 0)
+        if (!same_bits(a, b))
         {
             return ::testing::AssertionFailure()
                    << std::setprecision(17) << "element (" << i << ") got " << a << " != want " << b;

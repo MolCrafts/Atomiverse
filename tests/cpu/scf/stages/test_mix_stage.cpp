@@ -48,10 +48,7 @@ using atv_test::scf::at_stage;
 using atv_test::scf::MatBitEqual;
 using atv_test::scf::sample_S;
 using atv_test::scf::sample_X;
-using atv_test::scf::ScalarBitEqual;
 using atv_test::scf::sym2;
-using atv_test::scf::VecBitEqual;
-using cpu::linalg::diis_error;
 using cpu::linalg::internal::DIISMixer;
 using cpu::scf::RealMatrix;
 using cpu::scf::RealVector;
@@ -275,7 +272,7 @@ TEST(MixStage, LaunchCoupledSpinShiftUsesJointThreshold)
 {
     const cdiis_test::Threads threads;
     const RealMatrix S = {{1., 0.}, {0., 1.}};
-    const RealMatrix X = S;
+    const RealMatrix& X = S;
     const RealMatrix Pa = {{1., 0.}, {0., 0.}};
     const RealMatrix Pb = {{0., 0.}, {0., 0.}};
     const RealMatrix physical_a = {{-1., .4}, {.4, -.6}};
@@ -429,6 +426,7 @@ TEST(MixStage, LaunchActivatesSoscfAtFirstEligibleIterationWhenStartNonPositive)
     mix.launch(lc0);
     EXPECT_FALSE(latch) << "iteration 0 must stay on the Roothaan path";
 
+    // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the stage holds a reference to it
     iter = 1;
     F_a = F_in;
     F_b = F_in;

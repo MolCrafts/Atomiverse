@@ -44,7 +44,8 @@ cpu::Frame geometry(const std::string& system, int waters)
     f.box = cpu::Box::cubic(1000);
     for (int i = 0; i < n; ++i)
     {
-        f.span(kAtom_x)[i] = water ? 4.0 * (i / 3) : i * (system == "o2" ? 1.207 : 0.74);
+        const int molecule = i / 3;
+        f.span(kAtom_x)[i] = water ? 4.0 * molecule : i * (system == "o2" ? 1.207 : 0.74);
         f.span(kAtom_y)[i] = water ? (i % 3 == 1 ? 0.7572 : i % 3 == 2 ? -0.7572 : 0) : 0;
         f.span(kAtom_z)[i] = water ? (i % 3 == 0 ? 0.1173 : -0.4692) : 0;
         f.span(kAtom_atomic_number)[i] = water ? (i % 3 == 0 ? 8 : 1) : (system == "o2" ? 8 : 1);

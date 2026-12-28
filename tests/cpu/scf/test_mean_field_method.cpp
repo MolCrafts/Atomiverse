@@ -172,11 +172,14 @@ class AccumulatingStub final : public cpu::Potential
     [[nodiscard]] std::string name() const override { return "accumulating_stub"; }
     void launch(const cpu::LaunchContext& ctx) override
     {
-        ++launches;
+        ++launches_;
         ctx.frame.meta.get(kEnergy) += e_;
     }
-    int launches = 0; ///< Launch counter — guards against a dead binding.
+    /// Guards against a dead binding.
+    [[nodiscard]] int launches() const { return launches_; }
+
   private:
+    int launches_ = 0;
     double e_; ///< Contribution per launch [eV].
 };
 #endif // ATV_HAS_EVALUATE
@@ -439,9 +442,12 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon)
     EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }
 
+namespace
+{
+
 /// @brief Visit one instance of every mean-field method on neutral water.
 template <typename Visit>
-static void for_each_method(Visit&& visit)
+void for_each_method(Visit&& visit)
 {
     constexpr auto basis = BasisSet::STO3G;
     using cpu::xc::XCType;
@@ -453,6 +459,8 @@ static void for_each_method(Visit&& visit)
     visit(UKS{basis, 6, 4, XCType::LSDA});
     visit(ROKS{basis, 6, 4, XCType::LSDA});
 }
+
+} // namespace
 
 // A standalone energy may stop early: the caller reads converged().
 TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy)
@@ -535,7 +543,7 @@ TEST(MeanFieldMethod, EvaluateWritesOnlyItsOwnShareToElectronicEnergy)
     eval.build();
     eval.run(frame);
 
-    ASSERT_EQ(stub.launches, 1);
+    ASSERT_EQ(stub.launches(), 1);
 
     const double electronic = rhf.energy() * units::kHartreeInEv;
     EXPECT_NEAR(frame.meta.get(kEnergy), kStubEnergy + electronic, 1e-10);

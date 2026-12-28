@@ -1,9 +1,9 @@
 // Frozen function/method units only. All oracle computation is offline.
+#include "../../linalg/internal/cdiis_threads.h"
 #include "../pins/core_derivatives.h"
 #include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdlib>
 #include <gtest/gtest.h>
 #include <limits>
 #include <numeric>
@@ -14,22 +14,7 @@ namespace
 {
 class GaussianCoreDerivatives : public ::testing::Test
 {
-    int previous_threads_ = omp_get_max_threads();
-    void SetUp() override
-    {
-        const auto* setting = std::getenv("OMP_NUM_THREADS");
-        const int requested = setting ? std::stoi(setting) : previous_threads_;
-        omp_set_num_threads(requested);
-        int observed = 0;
-#pragma omp parallel
-        {
-#pragma omp single
-            observed = omp_get_num_threads();
-        }
-        ASSERT_EQ(observed, requested);
-        RecordProperty("observed_omp_threads", observed);
-    }
-    void TearDown() override { omp_set_num_threads(previous_threads_); }
+    cdiis_test::Threads threads_;
 };
 const std::vector<Record>& pins()
 {
@@ -86,14 +71,15 @@ void check(const Record& r)
     for (const auto& q : e.pairs())
     {
         const int n = q.rows * q.cols;
-        const int ncomp = 14 + 3 * r.nuclei.size();
+        const int ncomp = static_cast<int>(14 + 3 * r.nuclei.size());
         for (int c = 0; c < ncomp; ++c)
         {
             double worst = 0;
             for (int k = 0; k < n; ++k)
             {
-                ASSERT_TRUE(std::isfinite(out[q.offset + c * n + k]));
-                worst = std::max(worst, std::abs(out[q.offset + c * n + k] - r.outputs[q.offset + c * n + k]));
+                ASSERT_TRUE(std::isfinite(out[q.offset + static_cast<std::size_t>(c) * n + k]));
+                worst = std::max(worst, std::abs(out[q.offset + static_cast<std::size_t>(c) * n + k] -
+                                                 r.outputs[q.offset + static_cast<std::size_t>(c) * n + k]));
             }
             EXPECT_LE(worst, c < 2 ? 1e-8 : 3e-6) << q.bra << "," << q.ket << " component " << c;
         }
@@ -101,8 +87,9 @@ void check(const Record& r)
         {
             for (int k = 0; k < n; ++k)
             {
-                EXPECT_NEAR(out[q.offset + (2 + x) * n + k] + out[q.offset + (5 + x) * n + k], 0., 1e-10);
-                double v = out[q.offset + (8 + x) * n + k] + out[q.offset + (11 + x) * n + k];
+                EXPECT_NEAR(out[q.offset + (std::size_t{2} + x) * n + k] + out[q.offset + (std::size_t{5} + x) * n + k],
+                            0., 1e-10);
+                double v = out[q.offset + (std::size_t{8} + x) * n + k] + out[q.offset + (std::size_t{11} + x) * n + k];
                 for (std::size_t c = 0; c < r.nuclei.size(); ++c)
                     v += out[q.offset + (14 + 3 * c + x) * n + k];
                 EXPECT_NEAR(v, 0., 1e-10);
@@ -130,9 +117,9 @@ TEST_F(GaussianCoreDerivatives, InspectContractedGPair)
     ASSERT_EQ(block.size(), 26 * n);
     EXPECT_NEAR(block[0], .9907033567706655, 1e-11);
     EXPECT_NEAR(block[n], -2.0621969577545247, 1e-11);
-    EXPECT_NEAR(block[2 * n], .6991875367524412, 1e-11);
+    EXPECT_NEAR(block[std::size_t{2} * n], .6991875367524412, 1e-11);
     EXPECT_NEAR(block[5 * n - 1], 1.6645371774420656, 1e-11);
-    EXPECT_NEAR(block[8 * n], -.7063552205882282, 1e-11);
+    EXPECT_NEAR(block[std::size_t{8} * n], -.7063552205882282, 1e-11);
     EXPECT_NEAR(block[11 * n - 1], -1.8202871281609483, 1e-11);
 }
 
@@ -193,7 +180,7 @@ TEST_F(GaussianCoreDerivatives, FrozenCoreContraction)
     // equal Cartesian contractions of C P C^T with both angular spaces.
     const int nc = r.shells().back().ao_start + r.shells().back().n_cart;
     const int ns = r.nao;
-    std::vector<double> pc(nc * nc, 0.);
+    std::vector<double> pc(static_cast<std::size_t>(nc) * nc, 0.);
     for (int i = 0; i < nc; ++i)
     {
         for (int j = 0; j < nc; ++j)
@@ -310,8 +297,8 @@ TEST_F(GaussianCoreDerivatives, RejectsInvalidInputs)
     EXPECT_THROW(e.evaluate(p.data()), std::invalid_argument);
     EXPECT_THROW(e.evaluate(nullptr), std::invalid_argument);
     EXPECT_THROW(e.evaluate(p.data(), p.data()), std::invalid_argument);
-    EXPECT_THROW(e.inspect(-1, 0), std::out_of_range);
-    EXPECT_THROW(e.inspect(0, 9), std::out_of_range);
+    EXPECT_THROW((void)e.inspect(-1, 0), std::out_of_range);
+    EXPECT_THROW((void)e.inspect(0, 9), std::out_of_range);
     sh[0].n_prim = 0;
     EXPECT_THROW(e.reset_geometry(sh, nn, true), std::invalid_argument);
     near(core_derivatives_fixture::flatten(e.response()), before, 0.);

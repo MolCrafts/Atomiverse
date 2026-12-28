@@ -217,13 +217,15 @@ using cpu::scf::internal::IntegralWorkspace;
 
 namespace
 {
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over the stored elements of three operators
 void check_ecp_pins(const ecp_reference::Case& pin, std::initializer_list<int> parts = {0, 1, 2})
 {
     cpu::Frame frame(pin.natm);
     for (int a = 0; a < pin.natm; ++a)
     {
         frame.span(kAtom_atomic_number)[a] = pin.z[a];
-        frame.span(kAtom_x)[a] = units::convert(pin.xyz[3 * a], units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_x)[a] =
+            units::convert(pin.xyz[std::size_t{3} * a], units::Length::Bohr, units::Length::Angstrom);
         frame.span(kAtom_y)[a] = units::convert(pin.xyz[3 * a + 1], units::Length::Bohr, units::Length::Angstrom);
         frame.span(kAtom_z)[a] = units::convert(pin.xyz[3 * a + 2], units::Length::Bohr, units::Length::Angstrom);
     }

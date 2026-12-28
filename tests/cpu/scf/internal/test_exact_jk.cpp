@@ -7,6 +7,7 @@
 ///        Water, fixed synthetic densities, no SCF.
 
 #include "../pins/wb97m_exchange.h"
+#include "atomiverse/core/internal/environment.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -204,7 +205,7 @@ TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
     const int a = n - 1;
     const int b = n - 2;
     const auto pair = a * (a + 1) / 2 + b;
-    std::vector<double> row(n * n);
+    std::vector<double> row(static_cast<std::size_t>(n) * n);
     original.unpack_coulomb_cache_row(pair, row.data());
     ASSERT_EQ(row[a * n + b], 0.);
     ASSERT_GT(dense(a, b, a, b), 1e-24);
@@ -253,9 +254,11 @@ TEST(ExactJK, CoulombCacheFrobeniusBoundCountsScreenedPairs)
     EXPECT_FALSE(engine.coulomb_cache_frobenius_bound());
     engine.prepare(ints.view(), 4000.0);
     const auto bound = engine.coulomb_cache_frobenius_bound();
+    const auto screening = engine.coulomb_cache_screening_bound();
     ASSERT_TRUE(bound);
+    ASSERT_TRUE(screening);
     EXPECT_GT(*bound, 0.0);
-    EXPECT_LT(*bound, ints.n_basis * ints.n_basis * *engine.coulomb_cache_screening_bound());
+    EXPECT_LT(*bound, ints.n_basis * ints.n_basis * *screening);
 }
 
 TEST(ExactJK, PrepareReusesOnlyStationaryQuartets)
@@ -668,7 +671,7 @@ struct DirectThreads
     int previous = omp_get_max_threads(), dynamic = omp_get_dynamic();
     DirectThreads()
     {
-        const char* value = std::getenv("OMP_NUM_THREADS");
+        const char* value = ATV::detail::environment("OMP_NUM_THREADS");
         const int requested = value ? std::stoi(value) : previous;
         if (requested <= 0)
             throw std::invalid_argument("invalid test OMP team");
@@ -683,6 +686,10 @@ struct DirectThreads
         EXPECT_EQ(observed, requested);
         ::testing::Test::RecordProperty("observed_omp_threads", observed);
     }
+    DirectThreads(const DirectThreads&) = delete;
+    DirectThreads& operator=(const DirectThreads&) = delete;
+    DirectThreads(DirectThreads&&) = delete;
+    DirectThreads& operator=(DirectThreads&&) = delete;
     ~DirectThreads()
     {
         omp_set_num_threads(previous);
@@ -847,7 +854,7 @@ void check_wb97m_energy_exchange(bool restricted)
     for (int a = 0; a < 3; ++a)
     {
         z[a] = a == 0 ? 8 : 1;
-        x[a] = xyz[3 * a] * units::kBohrInAngstrom;
+        x[a] = xyz[std::ptrdiff_t{3} * a] * units::kBohrInAngstrom;
         y[a] = xyz[3 * a + 1] * units::kBohrInAngstrom;
         zz[a] = xyz[3 * a + 2] * units::kBohrInAngstrom;
     }
@@ -860,12 +867,12 @@ void check_wb97m_energy_exchange(bool restricted)
         const auto& ref = omega == 0 ? pin.full_k : pin.erf_k;
         internal::ExactJK engine;
         engine.prepare(ints.view(), 0, false, omega);
-        RealMatrix pa = RealMatrix::from_shape({std::size_t(n), std::size_t(n)});
+        RealMatrix pa = RealMatrix::from_shape({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
         RealMatrix pb = pa;
         RealMatrix ka;
         RealMatrix kb;
         std::copy_n(density, n * n, pa.data());
-        std::copy_n(density + n * n, n * n, pb.data());
+        std::copy_n(density + static_cast<std::ptrdiff_t>(n) * n, n * n, pb.data());
         const internal::JKRequest requests[] = {{&pa, nullptr, &ka, 1, 0}, {&pb, nullptr, &kb, 1, 1}};
         engine.compute(requests);
         double error = 0;

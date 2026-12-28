@@ -128,7 +128,7 @@ xt::xtensor<double, 4> build_eri_via_rys(const ShellBlockPairList& sp)
                     const int nb_c = Bj.n_cart;
                     const int nc = Bk.n_cart;
                     const int nd = Bl.n_cart;
-                    std::vector<double> buf(na * nb_c * nc * nd, 0.0);
+                    std::vector<double> buf(static_cast<std::size_t>(na) * nb_c * nc * nd, 0.0);
                     native::rys_eri_block(Bi, Bj, Bk, Bl, buf.data());
 
                     // Canonical call populates (ia,ib,ic,id). Use
@@ -401,9 +401,8 @@ struct PrimBlock
 {
     double alpha_store, coeff_store;
     native::ShellBlock blk{};
-    PrimBlock(int l, double alpha, const double center[3])
+    PrimBlock(int l, double alpha, const double center[3]) : alpha_store(alpha)
     {
-        alpha_store = alpha;
         const double n = (l == 0)   ? native::phys_norm(alpha)
                          : (l == 3) ? native::phys_norm_f(alpha)
                          : (l == 4) ? native::phys_norm_g(alpha)
@@ -454,7 +453,7 @@ TEST(RysEri, RysEriBlockMatchesMcMurchieDavidsonDenseEri)
     {
         auto frame = make_water();
         auto pack = cpu::scf::internal::IntegralWorkspace{frame, cpu::scf::BasisSet::STO3G, 0,
-                                                          /*need_eri=*/true};
+                                                          /*compute_eri=*/true};
         auto sp = ShellBlockPairList{pack, 1e-14};
 
         auto eri_rys = build_eri_via_rys(sp);
@@ -463,7 +462,7 @@ TEST(RysEri, RysEriBlockMatchesMcMurchieDavidsonDenseEri)
     {
         auto frame = make_co();
         auto pack = cpu::scf::internal::IntegralWorkspace{frame, cpu::scf::BasisSet::STO3G, 0,
-                                                          /*need_eri=*/true};
+                                                          /*compute_eri=*/true};
         auto sp = ShellBlockPairList{pack, 1e-14};
 
         auto eri_rys = build_eri_via_rys(sp);
@@ -488,7 +487,7 @@ TEST(RysEri, RysEriBlockIsBitwiseIdenticalAcrossThreads)
     auto frame = make_water();
     // 6-31G* places a Cartesian d-shell on oxygen.
     auto pack = cpu::scf::internal::IntegralWorkspace{frame, cpu::scf::BasisSet::Pople631Gs, 0,
-                                                      /*need_eri=*/false};
+                                                      /*compute_eri=*/false};
     auto sp = ShellBlockPairList{pack, 1e-14};
 
     const int nb = static_cast<int>(sp.blocks.size());
@@ -642,6 +641,7 @@ TEST(RysEri, RysEriBlockAccumulatesSinglePInAllShellOrders)
     }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet
 TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders)
 {
     auto frame = make_water();
@@ -689,7 +689,7 @@ TEST(RysEri, RysEriBlockAccumulatesMixedAngularPairsInAllShellOrders)
         const int nc = C.n_cart;
         const int nd = D.n_cart;
         std::vector<double> reference;
-        reference.reserve(na * nb * nc * nd);
+        reference.reserve(static_cast<std::size_t>(na) * nb * nc * nd);
         for (int a = 0; a < na; ++a)
         {
             for (int b = 0; b < nb; ++b)
@@ -775,7 +775,7 @@ TEST(RysEri, RysEriBlockMatchesScalarEriForUncachedHighAngularOffsets)
         const int nb = B.n_cart;
         const int nc = fc.n_cart;
         const int nd = fd.n_cart;
-        std::vector<double> out(na * nb * nc * nd, 0.125);
+        std::vector<double> out(static_cast<std::size_t>(na) * nb * nc * nd, 0.125);
         native::rys_eri_block(A, B, fc, fd, out.data());
         for (int a : {0, na / 2, na - 1})
         {
@@ -815,7 +815,7 @@ TEST(RysEri, RysEriBlockMatchesPyscfTwoCenterGShell)
     const auto Qd = d.at(c1);
 
     // Cross-center block (g0.8 @ 0 | g1.1 @ 1.2 z).
-    std::vector<double> buf(15 * 15, 0.0);
+    std::vector<double> buf(std::size_t{15} * 15, 0.0);
     native::rys_eri_block(P.blk, Pd, Q.blk, Qd, buf.data());
     expect_pin(buf[0 * 15 + 0], 1206.9512111633148, "(xxxx|xxxx)");
     expect_pin(buf[0 * 15 + 14], 1061.11117210219, "(xxxx|zzzz)");
@@ -826,7 +826,7 @@ TEST(RysEri, RysEriBlockMatchesPyscfTwoCenterGShell)
     expect_pin(buf[7 * 15 + 11], 0.0, "(xyyz|yyyz) odd-x zero");
 
     // Same-center block (g0.8 | g0.8).
-    std::vector<double> buf0(15 * 15, 0.0);
+    std::vector<double> buf0(std::size_t{15} * 15, 0.0);
     native::rys_eri_block(P.blk, Pd, P.blk, Pd, buf0.data());
     expect_pin(buf0[0 * 15 + 0], 1712.7663948071208, "(xxxx|xxxx) 1c");
     expect_pin(buf0[0 * 15 + 3], 492.93084731325547, "(xxxx|xxyy) 1c");
@@ -885,7 +885,7 @@ TEST(RysEri, RysEriBlockFourCenterGQuartet)
     PrimBlock g(4, 0.9, c0);
     // Match libcint's radial normalization before the spherical sandwich.
     g.coeff_store = native::gto_norm(4, 0.9);
-    std::vector<double> buf(15 * 15 * 15 * 15);
+    std::vector<double> buf(std::size_t{15} * 15 * 15 * 15);
     native::rys_eri_block(g.blk, g.blk, g.blk, g.blk, buf.data());
     EXPECT_NEAR(buf.front(), 1.47170156351025, 1e-12);
     EXPECT_NEAR(buf.back(), 1.47170156351025, 1e-12);
@@ -919,7 +919,7 @@ TEST(RysEri, RysEriBlockDerivContractedGQuartet)
         std::copy_n(centers[i], 3, g[i].center);
     }
     constexpr int n = 15 * 15 * 15 * 15;
-    std::vector<double> buf(3 * n);
+    std::vector<double> buf(std::size_t{3} * n);
     const double want[] = {0.07774615076484326, -0.13415158478216016, 0.25124194513411824};
     for (int swap = 0; swap < 8; ++swap)
     {
@@ -930,7 +930,7 @@ TEST(RysEri, RysEriBlockDerivContractedGQuartet)
             std::swap(a, c);
         native::rys_eri_block_deriv(g[a], g[a ^ 1], g[c], g[c ^ 1], (swap & 4 ? 2 : 0) + (swap & 1), buf.data());
         for (int axis = 0; axis < 3; ++axis)
-            EXPECT_NEAR(buf[axis * n], want[axis], 1e-11);
+            EXPECT_NEAR(buf[static_cast<std::size_t>(axis) * n], want[axis], 1e-11);
     }
     // Replace the fourth g by f. Differentiate each center at the interior
     // Cartesian tuple (7,7,7,5), reversing the electron derivative sign.
@@ -960,7 +960,7 @@ TEST(RysEri, RysEriBlockAcceptsHeaviestThreeCenterFfG)
     PrimBlock g(4, 0.9, c0);
     Dummy d;
     PrimBlock f1(3, 0.7, c0);
-    std::vector<double> buf3(10 * 10 * 15, 0.0);
+    std::vector<double> buf3(std::size_t{10} * 10 * 15, 0.0);
     EXPECT_NO_THROW(native::rys_eri_block(f1.blk, f1.blk, g.blk, d.at(c0), buf3.data()));
 }
 
@@ -1148,10 +1148,10 @@ TEST(RysEri, RysEriErfBlockDerivMatchesFiniteDifference)
         }
         for (double omega : {0.12, 0.33, 1.1})
         {
-            std::vector<double> sum(3 * n);
+            std::vector<double> sum(std::size_t{3} * n);
             for (int center = 0; center < 4; ++center)
             {
-                std::vector<double> deriv(3 * n);
+                std::vector<double> deriv(std::size_t{3} * n);
                 native::rys_eri_erf_block_deriv(shells[0], shells[1], shells[2], shells[3], center, omega,
                                                 deriv.data());
                 for (int i = 0; i < 3 * n; ++i)
@@ -1204,7 +1204,10 @@ namespace erf_pins_test
 {
 using namespace ATV::cpu::scf;
 
-static void check(bool spherical)
+namespace
+{
+
+void check(bool spherical)
 {
     const internal::CartToSph transform;
     int counts[2][2] = {};
@@ -1226,7 +1229,7 @@ static void check(bool spherical)
                      0};
             dims[a] = sh[a].n_cart;
         }
-        std::vector<double> block(dims[0] * dims[1] * dims[2] * dims[3], 0.);
+        std::vector<double> block(static_cast<std::size_t>(dims[0]) * dims[1] * dims[2] * dims[3], 0.);
         native::rys_eri_erf_block(sh[0], sh[1], sh[2], sh[3], pin.omega, block.data());
         if (spherical)
         {
@@ -1241,7 +1244,7 @@ static void check(bool spherical)
                 for (int i = axis + 1; i < 4; ++i)
                     after *= dims[i];
                 const int ns = 2 * sh[axis].l + 1;
-                std::vector<double> next(before * ns * after, 0.);
+                std::vector<double> next(static_cast<std::size_t>(before) * ns * after, 0.);
                 for (int b = 0; b < before; ++b)
                 {
                     for (int s = 0; s < ns; ++s)
@@ -1279,6 +1282,8 @@ static void check(bool spherical)
     }
 }
 
+} // namespace
+
 } // namespace erf_pins_test
 
 TEST(RysEri, ErfBlockRejectsInvalidOmega)
@@ -1301,11 +1306,16 @@ namespace erf_deriv_test
 {
 using namespace ATV::cpu::scf;
 using namespace ATV::cpu::scf::native;
-static const std::vector<eri_derivative_fixture::Case>& derivative_cases()
+namespace
+{
+
+const std::vector<eri_derivative_fixture::Case>& derivative_cases()
 {
     static const auto cases = eri_derivative_fixture::load("eri_derivatives");
     return cases;
 }
+
+} // namespace
 } // namespace erf_deriv_test
 
 TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint)
@@ -1356,7 +1366,7 @@ TEST(RysEri, ErfBlockContractedMolecularSphericalVsLibcint)
             const int nc = dims[axis];
             const int ns = 2 * shells[axis].l + 1;
             const auto& matrix = transform.matrix(shells[axis].l);
-            std::vector<double> next(before * ns * after, 0.0);
+            std::vector<double> next(static_cast<std::size_t>(before) * ns * after, 0.0);
             for (int i = 0; i < before; ++i)
             {
                 for (int s = 0; s < ns; ++s)
@@ -1406,16 +1416,21 @@ TEST(RysEri, ErfBlockDerivMatchesLibcintAllCenters)
                 for (size_t i = 0; i < out.size(); ++i)
                 {
                     ASSERT_TRUE(std::isfinite(out[i]));
-                    ASSERT_NEAR(out[i], pin.values[dc * 3 * n + i], 3e-6) << dc << ":" << i;
+                    ASSERT_NEAR(out[i], pin.values[static_cast<std::size_t>(dc) * 3 * n + i], 3e-6) << dc << ":" << i;
                     sum[i] += out[i];
                 }
                 // Reused canonical/permutation scratch retains accumulation semantics.
                 rys_eri_erf_block_deriv(s[q[0]], s[q[1]], s[q[2]], s[q[3]], dc, pin.omega, out.data());
                 for (size_t i = 0; i < out.size(); ++i)
-                    ASSERT_NEAR(out[i], 2 * pin.values[dc * 3 * n + i], 6e-6) << dc << ":" << i;
+                {
+                    ASSERT_NEAR(out[i], 2 * pin.values[static_cast<std::size_t>(dc) * 3 * n + i], 6e-6)
+                        << dc << ":" << i;
+                }
             }
             for (double v : sum)
+            {
                 EXPECT_NEAR(v, 0., 1e-10);
+            }
         }
     }
 }

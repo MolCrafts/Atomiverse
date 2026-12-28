@@ -139,10 +139,10 @@ class MethodHandle : public ATV::cpu::DriverNode
         completed = true;
     }
 
-    bool provides_energy() const override { return method.provides_energy(); }
-    bool provides_force() const override { return method.provides_force(); }
-    int default_budget() const override { return method.default_budget(); }
-    bool requires_tag_index() const override { return method.requires_tag_index(); }
+    [[nodiscard]] bool provides_energy() const override { return method.provides_energy(); }
+    [[nodiscard]] bool provides_force() const override { return method.provides_force(); }
+    [[nodiscard]] int default_budget() const override { return method.default_budget(); }
+    [[nodiscard]] bool requires_tag_index() const override { return method.requires_tag_index(); }
     ATV::cpu::TimestepConsumer* timestep_consumer() override { return &method; }
     void build_on(ATV::cpu::Runtime& runtime) override
     {
@@ -174,7 +174,7 @@ class MethodHandle : public ATV::cpu::DriverNode
     ///         boundary on a missing / wrong-dtype column.
     /// @throws std::invalid_argument (Python `ValueError`) when the α / β
     ///         occupation does not sum to the electron count ΣZ − charge.
-    void run(nb::object frame_obj)
+    void run(const nb::object& frame_obj)
     {
         completed = false;
         auto fref = borrow_molpy_frame(frame_obj);
@@ -195,7 +195,7 @@ class MethodHandle : public ATV::cpu::DriverNode
     /// @param frame_obj A `molpy.Frame`; energy [eV] and fx/fy/fz [eV/Å] land
     ///                  on it.
     /// @return Forces [eV/Å], shape (n_atoms, 3).
-    ForceArray forces(nb::object frame_obj)
+    ForceArray forces(const nb::object& frame_obj)
     {
         completed = false;
         auto fref = borrow_molpy_frame(frame_obj);
@@ -407,7 +407,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         const auto bind_lowdin = [&](const char* name, auto observe, const char* doc) {
             cls.def(
                 name,
-                [observe](Handle& self, nb::object frame) {
+                [observe](Handle& self, const nb::object& frame) {
                     const auto& method = self.method;
                     if (!self.completed || !method.has_result() || !method.converged() ||
                         !std::isfinite(method.energy()))
@@ -484,7 +484,7 @@ struct ScfHessian
     {
     }
 
-    auto run(nb::object frame) const
+    [[nodiscard]] auto run(const nb::object& frame) const
     {
         return std::visit(
             [&]<typename Method>(MethodHandle<Method>* ref) {
@@ -535,13 +535,21 @@ void bind_ks_grid(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             "set_grid",
             [](Handle& self, const std::string& level) {
                 if (level == "SG0")
+                {
                     self.method.set_grid(GridLevel::SG0);
+                }
                 else if (level == "SG1")
+                {
                     self.method.set_grid(GridLevel::SG1);
+                }
                 else if (level == "Fine")
+                {
                     self.method.set_grid(GridLevel::Fine);
+                }
                 else
+                {
                     throw std::invalid_argument("grid must be SG0, SG1 or Fine");
+                }
             },
             nb::arg("level"),
             "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
@@ -590,8 +598,10 @@ void mount_rhf_multipoles(ATV::cpu::Evaluate& driver, ATV::cpu::DriverNode& node
     auto& rhf = dynamic_cast<MethodHandle<ATV::cpu::scf::RHF>&>(node).method;
     if (!rhf.ghost_atoms().empty() || !rhf.ecp().empty() ||
         !ATV::cpu::scf::internal::default_orbital_ecp(rhf.basis()).empty())
+    {
         throw std::invalid_argument("Multipoles require all-electron RHF "
                                     "without ghosts or ECP defaults");
+    }
     driver.set_evaluator_ref(node);
     driver.on(ATV::evaluate::Phase::finalize).add(ATV::cpu::MultipoleObserver{rhf.result_handle()});
 }
@@ -603,6 +613,7 @@ void mount_rhf_multipoles(ATV::cpu::Evaluate& driver, ATV::cpu::DriverNode& node
 ///        `RHF` attribute — which is exactly what `atomiverse.scf` probes
 ///        for before populating its `__all__`.
 /// @param m The extension module under construction.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): a list of bindings, read from top to bottom
 void bind_scf(nb::module_& m)
 {
 
@@ -638,7 +649,7 @@ void bind_scf(nb::module_& m)
         .def_ro("s9", &D4::s9)
         .def(
             "calc_energy",
-            [](const D4& d4, nb::object frame) {
+            [](const D4& d4, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
                 nb::gil_scoped_release release;
@@ -649,7 +660,7 @@ void bind_scf(nb::module_& m)
             "Ignores the box.")
         .def(
             "calc_forces",
-            [](const D4& d4, nb::object frame) {
+            [](const D4& d4, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
                 std::vector<double> values;
@@ -682,7 +693,7 @@ void bind_scf(nb::module_& m)
         .def(
             "fit_potential",
             [](const ATV::cpu::RESPCharges& fit, const std::vector<double>& values,
-               const std::vector<std::array<double, 3>>& grid, nb::object frame, double q_tot) {
+               const std::vector<std::array<double, 3>>& grid, const nb::object& frame, double q_tot) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*ref);
                 nb::gil_scoped_release release;
@@ -748,7 +759,7 @@ void bind_scf(nb::module_& m)
         .def(nb::init<>())
         .def(
             "run",
-            [](const Counterpoise& cp, nb::object frame, MethodHandle<RHF>& rhf) {
+            [](const Counterpoise& cp, const nb::object& frame, MethodHandle<RHF>& rhf) {
                 rhf.completed = false;
                 auto ref = borrow_molpy_frame(frame);
                 const auto work = ATV::cpu::from_molpy(*ref);
@@ -824,16 +835,26 @@ void bind_scf(nb::module_& m)
             "set_density_fitting",
             [](MethodHandle<RHF>& self, const std::string& mode, const std::string& aux_basis) {
                 if (aux_basis != aux_basis_name(AuxBasis::Def2JKFIT))
+                {
                     throw std::invalid_argument(std::string("aux_basis must be ") +
                                                 aux_basis_name(AuxBasis::Def2JKFIT));
+                }
                 if (mode == "none")
+                {
                     self.method.set_density_fitting(RI::None);
+                }
                 else if (mode == "J")
+                {
                     self.method.set_density_fitting(RI::J);
+                }
                 else if (mode == "JK")
+                {
                     self.method.set_density_fitting(RI::JK);
+                }
                 else
+                {
                     throw std::invalid_argument("density fitting mode must be 'none', 'J' or 'JK'");
+                }
             },
             nb::arg("mode"), nb::arg("aux_basis") = aux_basis_name(AuxBasis::Def2JKFIT),
             "Use exact integrals ('none', default), fit Coulomb ('J') or fit "
@@ -844,7 +865,7 @@ void bind_scf(nb::module_& m)
             .def(nb::init<>())
             .def(
                 "grid",
-                [](const Model& model, nb::object frame) {
+                [](const Model& model, const nb::object& frame) {
                     auto ref = borrow_molpy_frame(frame);
                     auto work = ATV::cpu::from_molpy(*ref);
                     nb::gil_scoped_release release;
@@ -856,7 +877,7 @@ void bind_scf(nb::module_& m)
                 "ValueError.")
             .def(
                 "fit",
-                [](const Model& model, const MethodHandle<RHF>& rhf, nb::object frame) {
+                [](const Model& model, const MethodHandle<RHF>& rhf, const nb::object& frame) {
                     if (!rhf.completed || !rhf.method.converged() || !rhf.method.has_result())
                         throw std::runtime_error("ESP fit requires a completed, converged RHF run");
                     if (!rhf.method.ghost_atoms().empty())
@@ -882,7 +903,7 @@ void bind_scf(nb::module_& m)
         // Frame conversion can fail before the native solve starts.
         bool completed = false;
 
-        bool converged() const { return completed && solvent.mf().has_result(); }
+        [[nodiscard]] bool converged() const { return completed && solvent.mf().has_result(); }
 
         const ATV::cpu::scf::WithSolvent<RHF>& result() const
         {
@@ -910,7 +931,7 @@ void bind_scf(nb::module_& m)
             nb::arg("tol") = 1e-9, nb::arg("max_iter") = 100)
         .def(
             "calc_energy",
-            [](CPCM& self, nb::object frame) {
+            [](CPCM& self, const nb::object& frame) {
                 self.completed = false;
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
@@ -975,7 +996,7 @@ void bind_scf(nb::module_& m)
              "selected channel.")
         .def(
             "nac_vectors",
-            [](const CIS& self, nb::object frame, int i, int j) {
+            [](const CIS& self, const nb::object& frame, int i, int j) {
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
                 std::vector<double> d;
@@ -991,7 +1012,7 @@ void bind_scf(nb::module_& m)
             "< j.")
         .def(
             "nac_strength",
-            [](const CIS& self, nb::object frame, int i, int j) {
+            [](const CIS& self, const nb::object& frame, int i, int j) {
                 auto fref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*fref);
                 nb::gil_scoped_release release;
@@ -1001,7 +1022,7 @@ void bind_scf(nb::module_& m)
             "Euclidean norm of nac_vectors in inverse Frame length.")
         .def(
             "calc_forces",
-            [](const CIS& self, nb::object frame, int state, double h, bool analytic) {
+            [](const CIS& self, const nb::object& frame, int state, double h, bool analytic) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy(*ref);
                 std::vector<double> values;
@@ -1142,7 +1163,7 @@ void bind_scf(nb::module_& m)
         .def(nb::init<MP2Handle&>(), nb::arg("mp2"), nb::keep_alive<1, 2>())
         .def(
             "run",
-            [](MP2Hessian& self, nb::object frame_obj) {
+            [](MP2Hessian& self, const nb::object& frame_obj) {
                 self.mp2.reference.completed = false;
                 auto fref = borrow_molpy_frame(frame_obj);
                 auto work = ATV::cpu::from_molpy(*fref);
@@ -1268,7 +1289,7 @@ void bind_scf(nb::module_& m)
              nb::arg("orb_tol"), nb::arg("max_macro"), nb::keep_alive<1, 2>())
         .def(
             "calc_forces",
-            [](CasscfHandle& self, nb::object frame) {
+            [](CasscfHandle& self, const nb::object& frame) {
                 auto result = self.invoke(frame, [&](auto& work) { return self.solver.calc_forces(work); });
                 return to_force_array(std::span<const double>(result.forces.data(), result.forces.size()));
             },
@@ -1433,7 +1454,7 @@ void bind_scf(nb::module_& m)
             "Spin-down electron count fixed at construction (read-only).");
     uhf.def(
         "initial_density",
-        [](const MethodHandle<UHF>& self, nb::object frame, bool with_overlap) -> nb::tuple {
+        [](const MethodHandle<UHF>& self, const nb::object& frame, bool with_overlap) -> nb::tuple {
             auto fref = borrow_molpy_frame(frame);
             auto work = ATV::cpu::from_molpy(*fref);
             ATV::cpu::scf::RealMatrix overlap;
@@ -1518,7 +1539,7 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("frozen", [](const RestrictedCCSD& self) { return self.solver.frozen; })
         .def(
             "ccsd_t",
-            [](RestrictedCCSD& self, nb::object frame) {
+            [](RestrictedCCSD& self, const nb::object& frame) {
                 return self.invoke(frame, [&](auto& work) { return self.solver.ccsd_t(work); });
             },
             nb::arg("frame"),
@@ -1530,7 +1551,7 @@ void bind_scf(nb::module_& m)
         .def("converged", [](const RestrictedCCSD& self) { return self.solver.converged(); })
         .def(
             "eom_ea_ccsd",
-            [](RestrictedCCSD& self, nb::object frame, int states) {
+            [](RestrictedCCSD& self, const nb::object& frame, int states) {
                 return self.invoke(frame, [&](auto& work) { return self.solver.eom_ea_ccsd(work, states); });
             },
             nb::arg("frame"), nb::arg("n_states") = 1,
@@ -1538,7 +1559,7 @@ void bind_scf(nb::module_& m)
             "residuals in Hartree. Publish the neutral total in Frame units.")
         .def(
             "eom_ip_ccsd",
-            [](RestrictedCCSD& self, nb::object frame, int states) {
+            [](RestrictedCCSD& self, const nb::object& frame, int states) {
                 return self.invoke(frame, [&](auto& work) { return self.solver.eom_ip_ccsd(work, states); });
             },
             nb::arg("frame"), nb::arg("n_states") = 1,
@@ -1546,7 +1567,7 @@ void bind_scf(nb::module_& m)
             "residuals in Hartree. Publish the neutral total in Frame units.")
         .def(
             "cvs_eom_ip_ccsd",
-            [](RestrictedCCSD& self, nb::object frame, int core, int states) {
+            [](RestrictedCCSD& self, const nb::object& frame, int core, int states) {
                 return self.invoke(frame, [&](auto& work) { return self.solver.cvs_eom_ip_ccsd(work, core, states); });
             },
             nb::arg("frame"), nb::arg("n_core"), nb::arg("n_states") = 1,
@@ -1574,20 +1595,26 @@ void bind_scf(nb::module_& m)
         .def_ro("iterations", &DeltaScfResult::iterations);
     uhf.def(
         "delta_scf",
-        [](MethodHandle<UHF>& self, nb::object frame, int from, int to, nb::object style,
+        [](MethodHandle<UHF>& self, const nb::object& frame, int from, int to, const nb::object& style,
            std::optional<bool> request_lowdin) {
             self.completed = false;
             const bool lowdin = request_lowdin.value_or(self.options.delta_scf_lowdin);
-            MomStyle selection;
+            MomStyle selection{};
             if (nb::isinstance<nb::str>(style))
             {
                 const auto name = nb::cast<std::string>(style);
                 if (name == "imom")
+                {
                     selection = MomStyle::IMOM;
+                }
                 else if (name == "mom")
+                {
                     selection = MomStyle::MOM;
+                }
                 else
+                {
                     throw std::invalid_argument("style must be 'imom' or 'mom'");
+                }
             }
             else
             {
@@ -1596,7 +1623,8 @@ void bind_scf(nb::module_& m)
             auto fref = borrow_molpy_frame(frame);
             auto work = ATV::cpu::from_molpy(*fref);
             DeltaScfResult result;
-            std::vector<double> charge, spin;
+            std::vector<double> charge;
+            std::vector<double> spin;
             {
                 nb::gil_scoped_release release;
                 result = self.method.delta_scf(work, from, to, selection);
@@ -1613,7 +1641,7 @@ void bind_scf(nb::module_& m)
                 charge = analysis->charge(work);
                 spin = analysis->spin(work);
             }
-            auto out = nb::cast(std::move(result));
+            auto out = nb::cast(result);
             out.attr("lowdin_charge") = lowdin ? nb::cast(to_vector_array(charge)) : nb::none();
             out.attr("lowdin_spin") = lowdin ? nb::cast(to_vector_array(spin)) : nb::none();
             ATV::cpu::to_molpy(work, *fref);
@@ -1704,7 +1732,7 @@ void bind_scf(nb::module_& m)
 
     m.def(
         "hf_backend_info",
-        []() {
+        [] {
             nb::dict info;
             info["backend"] = "cpu";
             info["compiler_id"] = ATV_HF_CXX_COMPILER_ID;
@@ -1771,7 +1799,7 @@ void bind_scf(nb::module_& m)
             "Integrated semilocal XC energy [Hartree].");
     rks.def(
         "b2plyp",
-        [](MethodHandle<RKS>& self, nb::object frame) {
+        [](MethodHandle<RKS>& self, const nb::object& frame) {
             if (self.method.xc() != ATV::cpu::xc::XCType::B2PLYP)
                 throw std::invalid_argument("b2plyp requires RKS with xc='B2PLYP'");
             ReferenceRun<ATV::cpu::scf::MP2<RKS>, MethodHandle<RKS>> mp2(self);
@@ -1851,7 +1879,7 @@ void bind_scf(nb::module_& m)
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",
-        [](MethodHandle<UKS>& self, nb::object frame, int from, int to) {
+        [](MethodHandle<UKS>& self, const nb::object& frame, int from, int to) {
             self.completed = false;
             auto fref = borrow_molpy_frame(frame);
             auto work = ATV::cpu::from_molpy(*fref);
@@ -1882,7 +1910,7 @@ void bind_scf(nb::module_& m)
             nb::rv_policy::move, "Snapshot of the converged spin occupations in MO order.");
     }
 
-    using ROKS = ATV::cpu::scf::ROKS;
+    using ATV::cpu::scf::ROKS;
     nb::class_<MethodHandle<ROKS>, ATV::cpu::DriverNode> roks(
         m, "ROKS",
         "Restricted open-shell Kohn-Sham DFT with shared spatial orbitals. "
@@ -1927,9 +1955,9 @@ void bind_scf(nb::module_& m)
     {
         std::variant<MethodHandle<RKS>*, MethodHandle<UKS>*> reference;
 
-        const RKS& restricted() const
+        [[nodiscard]] const RKS& restricted() const
         {
-            auto rks = std::get_if<MethodHandle<RKS>*>(&reference);
+            const auto* rks = std::get_if<MethodHandle<RKS>*>(&reference);
             if (!rks)
                 throw std::invalid_argument("Selected TDDFT requires RKS");
             if (!(*rks)->completed)
@@ -1968,7 +1996,7 @@ void bind_scf(nb::module_& m)
         .def(
             "solve",
             [](const Response& self, int n_states, ExcitationChannel channel) {
-                if (auto rks = std::get_if<MethodHandle<RKS>*>(&self.reference))
+                if (const auto* rks = std::get_if<MethodHandle<RKS>*>(&self.reference))
                     return ATV::cpu::scf::TDDFT<RKS>((*rks)->method).solve(n_states, channel);
                 const auto& mf = *std::get<MethodHandle<UKS>*>(self.reference);
                 if (!mf.completed || !mf.method.converged())

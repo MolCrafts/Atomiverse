@@ -46,11 +46,11 @@ void response_near(const std::vector<double>& value, const std::vector<double>& 
     }
 }
 
-} // namespace
-
 class ERIDerivatives : public ::testing::TestWithParam<int>
 {
 };
+
+} // namespace
 TEST_P(ERIDerivatives, ContractMatchesPins)
 {
     const auto& c = derivative_cases().at(GetParam());

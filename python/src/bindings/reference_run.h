@@ -21,7 +21,7 @@ struct ReferenceRun
     }
 
     template <class... Args>
-    auto run(nb::object frame, Args... args)
+    auto run(const nb::object& frame, Args... args)
     {
         return invoke(frame, [&](auto& work) { return solve_(solver, work, args...); });
     }
@@ -31,13 +31,17 @@ struct ReferenceRun
     static auto solve_(S& method, Args&&... args)
     {
         if constexpr (requires { method.calc_energy(args...); })
+        {
             return method.calc_energy(args...);
+        }
         else
+        {
             return method.run(args...);
+        }
     }
 
     template <class Action>
-    auto invoke(nb::object frame, Action action)
+    auto invoke(const nb::object& frame, Action action)
     {
         if constexpr (Check != nullptr)
             Check();

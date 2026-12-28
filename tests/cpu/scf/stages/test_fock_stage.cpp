@@ -42,11 +42,7 @@
 using namespace ATV;
 using atv_test::scf::at_stage;
 using atv_test::scf::MatBitEqual;
-using atv_test::scf::sample_S;
-using atv_test::scf::sample_X;
 using atv_test::scf::ScalarBitEqual;
-using atv_test::scf::sym2;
-using atv_test::scf::VecBitEqual;
 using cpu::scf::RealMatrix;
 using cpu::scf::RealVector;
 using cpu::scf::internal::DensityBuilder;

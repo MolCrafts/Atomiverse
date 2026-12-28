@@ -27,8 +27,8 @@ inline RealMatrix matrix(const std::vector<double>& v, int n, int m)
 }
 inline SlaterDeterminant determinant(const Record& r)
 {
-    RealVector fa = RealVector::from_shape({std::size_t(r.ma)});
-    RealVector fb = RealVector::from_shape({std::size_t(r.mb)});
+    RealVector fa = RealVector::from_shape({static_cast<std::size_t>(r.ma)});
+    RealVector fb = RealVector::from_shape({static_cast<std::size_t>(r.mb)});
     double na = 0;
     double nb = 0;
     for (int i = 0; i < r.ma; ++i)

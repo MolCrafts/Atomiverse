@@ -124,14 +124,14 @@ TEST(ScfGradient, ComputeRejectsNonSpinorDeterminantForGeneralizedSpin)
         const IntegralWorkspace p{f, BasisSet::Def2SVP, 0, false, "def2-ECP"};
         ASSERT_TRUE(p.has_ecp);
         const auto det = garbage_determinant(p.n_basis, 12);
-        EXPECT_THROW(make_grad(cpu::scf::SpinType::Generalized).compute(f, p, det, 0.0), std::invalid_argument);
+        EXPECT_THROW((void)make_grad(cpu::scf::SpinType::Generalized).compute(f, p, det, 0.0), std::invalid_argument);
     }
     {
         const cpu::Frame f = single_atom(8); // O
         const IntegralWorkspace p{f, BasisSet::Def2SVP};
         ASSERT_TRUE(p.spherical());
         const auto det = garbage_determinant(p.n_basis, 4);
-        EXPECT_THROW(make_grad(cpu::scf::SpinType::Generalized).compute(f, p, det, 0.0), std::invalid_argument);
+        EXPECT_THROW((void)make_grad(cpu::scf::SpinType::Generalized).compute(f, p, det, 0.0), std::invalid_argument);
     }
 }
 
@@ -145,8 +145,11 @@ namespace wb97m_gradient_test
 using namespace ATV;
 using namespace ATV::cpu::scf;
 
+namespace
+{
+
 // One fixed-density XC derivative call; no SCF iteration or external engine.
-static void check(bool restricted)
+void check(bool restricted)
 {
     const auto& pin = wb97m_gradient::pin(restricted);
     const double* xyz = pin.coords_bohr.data();
@@ -156,7 +159,7 @@ static void check(bool restricted)
     for (int a = 0; a < 3; ++a)
     {
         frame.span(kAtom_atomic_number)[a] = a == 0 ? 8 : 1;
-        frame.span(kAtom_x)[a] = xyz[3 * a] * units::kBohrInAngstrom;
+        frame.span(kAtom_x)[a] = xyz[std::ptrdiff_t{3} * a] * units::kBohrInAngstrom;
         frame.span(kAtom_y)[a] = xyz[3 * a + 1] * units::kBohrInAngstrom;
         frame.span(kAtom_z)[a] = xyz[3 * a + 2] * units::kBohrInAngstrom;
     }
@@ -166,7 +169,7 @@ static void check(bool restricted)
     xt::xtensor<double, 2> pa = xt::zeros<double>({n, n});
     xt::xtensor<double, 2> pb = pa;
     std::copy_n(density, n * n, pa.data());
-    std::copy_n(density + n * n, n * n, pb.data());
+    std::copy_n(density + static_cast<std::ptrdiff_t>(n) * n, n * n, pb.data());
     internal::ScfGradient engine(MeanFieldType::KS, restricted ? SpinType::Restricted : SpinType::Unrestricted,
                                  cpu::xc::XCType::WB97M, GridLevel::Fine, 0, 0, std::nullopt);
     const auto gradient = engine.xc_contribution(ints.view(), pa, pb);
@@ -185,6 +188,8 @@ static void check(bool restricted)
     }
     ::testing::Test::RecordProperty("max_xc_gradient_error", ::testing::PrintToString(max_error));
 }
+
+} // namespace
 } // namespace wb97m_gradient_test
 
 TEST(ScfGradient, XcContributionMatchesPySCFWb97mRestricted) { wb97m_gradient_test::check(true); }

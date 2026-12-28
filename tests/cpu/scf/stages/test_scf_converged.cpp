@@ -39,13 +39,7 @@
 
 using namespace ATV;
 using atv_test::scf::at_stage;
-using atv_test::scf::MatBitEqual;
-using atv_test::scf::sample_S;
-using atv_test::scf::sample_X;
 using atv_test::scf::ScalarBitEqual;
-using atv_test::scf::sym2;
-using atv_test::scf::VecBitEqual;
-using cpu::linalg::diis_error;
 using cpu::scf::RealMatrix;
 using cpu::scf::RealVector;
 using cpu::scf::internal::DualConvergenceCheck;
@@ -126,6 +120,7 @@ TEST(ScfConverged, VerdictConvergesOnlyWhenBothCriteriaMet)
     EXPECT_EQ(crit.verdict(s0), Verdict::Continue);
 
     // Iter 1: ΔE ≈ 0 < tol, but the error is large ⇒ Continue.
+    // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the criterion holds a reference to it
     e_total = -1.0;
     crit.launch(lc);
     auto s1 = garbage_state(fr, rt, m);
@@ -202,6 +197,7 @@ TEST(ScfConverged, VerdictMatchesDualConvergenceCheckRestricted)
     const double err_scales[4] = {1.0, 0.5, 0.0, 0.0};
     for (int i = 0; i < 4; ++i)
     {
+        // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the criterion holds a reference to it
         e_total = energies[i];
         err_a = err_scales[i] * xt::ones<double>({2, 2});
 
@@ -234,6 +230,7 @@ TEST(ScfConverged, DiisErrorCombinesAlphaBetaFrobeniusNormUnrestricted)
     const double eb_scales[3] = {0.4, 0.2, 0.0};
     for (int i = 0; i < 3; ++i)
     {
+        // NOLINTNEXTLINE(clang-analyzer-deadcode.DeadStores): the criterion holds a reference to it
         e_total = -1.0;
         err_a = ea_scales[i] * xt::ones<double>({2, 2});
         err_b = eb_scales[i] * xt::ones<double>({2, 2});

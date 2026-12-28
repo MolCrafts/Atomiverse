@@ -53,7 +53,8 @@ TEST(KrhfFermi, KrhfFermiMatchesPyscfSpectrum)
     std::vector<double> spectrum;
     krhf_fermi({{-0.7466047925420848, 1.2196295157054344}, {-0.5140088396354137, 0.2721388101889864}}, 2, 0.1, spectrum,
                result);
-    EXPECT_NEAR(result.mu.value(), -0.11611073261586645, 1e-12);
+    ASSERT_TRUE(result.mu);
+    EXPECT_NEAR(*result.mu, -0.11611073261586645, 1e-12);
     EXPECT_NEAR(result.electrons, 2, 1e-12);
     EXPECT_NEAR(result.entropy, 0.20369171503832278, 1e-12);
     EXPECT_NEAR(result.occupations[0][0], 1.9963521561282829, 1e-12);

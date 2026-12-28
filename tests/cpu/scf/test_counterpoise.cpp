@@ -34,9 +34,8 @@ struct Probe
     }
 };
 
-class Counterpoise : public testing::Test
+struct Counterpoise : testing::Test
 {
-  protected:
     Frame frame{4};
     Probe method;
     scf::Counterpoise cp;

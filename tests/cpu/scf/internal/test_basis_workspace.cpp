@@ -134,7 +134,7 @@ TEST(ShellList, ConstructorRejectsElementMissingFromOrbitalBasis)
     const AtomList he_atoms{he, 0};
     try
     {
-        ShellList{he_atoms, BasisSet::Pople631pGs};
+        const ShellList shells{he_atoms, BasisSet::Pople631pGs};
         FAIL() << "expected std::runtime_error";
     }
     catch (const std::runtime_error& e)
@@ -146,7 +146,7 @@ TEST(ShellList, ConstructorRejectsElementMissingFromOrbitalBasis)
     const AtomList k_atoms{k, 0};
     try
     {
-        ShellList{k_atoms, BasisSet::AugCcPVDZ};
+        const ShellList shells{k_atoms, BasisSet::AugCcPVDZ};
         FAIL() << "expected std::runtime_error";
     }
     catch (const std::runtime_error& e)

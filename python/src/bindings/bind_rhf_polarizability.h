@@ -11,7 +11,7 @@ void bind_rhf_polarizability(nb::class_<Handle, Options...>& rhf, Solve solve)
 {
     rhf.def(
         "polarizability",
-        [solve](Handle& self, nb::object obj) {
+        [solve](Handle& self, const nb::object& obj) {
             if constexpr (Check != nullptr)
                 Check();
             if constexpr (requires { self.mark_completed(); })

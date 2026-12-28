@@ -19,7 +19,7 @@ cpu::Frame frame_of(const moment_reference::Case& c)
     for (int a = 0; a < natm; ++a)
     {
         f.span(kAtom_atomic_number)[a] = c.z[a];
-        f.span(kAtom_x)[a] = c.xyz[3 * a] * units::kBohrInAngstrom;
+        f.span(kAtom_x)[a] = c.xyz[std::size_t{3} * a] * units::kBohrInAngstrom;
         f.span(kAtom_y)[a] = c.xyz[3 * a + 1] * units::kBohrInAngstrom;
         f.span(kAtom_z)[a] = c.xyz[3 * a + 2] * units::kBohrInAngstrom;
     }
@@ -58,7 +58,7 @@ TEST(ScfMoments, ContractedCartesianAndSphericalShellBlocksVsLibcint)
             const auto& A = blocks.at(b.a);
             const auto& B = blocks.at(b.b);
             const int nc = b.na * b.nb;
-            std::vector<double> buf(10 * nc, 123.0);
+            std::vector<double> buf(std::size_t{10} * nc, 123.0);
             internal::moment_block(A, B, buf.data());
             for (int i = 0; i < 10 * nc; ++i)
                 EXPECT_NEAR(buf[i], b.cart[i], 1e-9) << i;
@@ -70,7 +70,7 @@ TEST(ScfMoments, ContractedCartesianAndSphericalShellBlocksVsLibcint)
             for (int d = 0; d < 10; ++d)
             {
                 xt::xtensor<double, 2> m = xt::zeros<double>({b.na, b.nb});
-                std::copy_n(buf.data() + d * nc, nc, m.data());
+                std::copy_n(buf.data() + static_cast<std::ptrdiff_t>(d) * nc, nc, m.data());
                 xt::xtensor<double, 2> sph = xt::linalg::dot(xt::transpose(ca), xt::linalg::dot(m, cb));
                 for (int i = 0; i < ns; ++i)
                     EXPECT_NEAR(sph.data()[i], b.sph[d * ns + i], 1e-9) << d << ',' << i;
