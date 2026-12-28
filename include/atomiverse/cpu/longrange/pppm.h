@@ -238,7 +238,9 @@ class KSpacePPPM : public cpu::KSpace {
 
     std::string name() const override { return "pppm"; }
     LongRangeContract long_range_contract() const override {
-        return {LongRangeRole::ReciprocalSpace, alpha_, AccReal(0), AccReal(0)};
+        return {
+            LongRangeRole::ReciprocalSpace, alpha_,   AccReal(0), AccReal(0),
+            {oxygen_, hydrogen_, b_},       isolated_};
     }
     std::vector<DefaultBinding> default_bindings() const override {
         return {ATV::make_binding(ATV::md::Phase::force, 100)};
@@ -338,6 +340,7 @@ class KSpacePPPM : public cpu::KSpace {
 
     std::unique_ptr<internal::Tip4pSites> sites_;
     int oxygen_ = 0, hydrogen_ = 0;
+    bool isolated_ = false;
     double b_ = 0;
     double alpha_;
     double spacing_;

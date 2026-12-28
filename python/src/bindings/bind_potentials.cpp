@@ -455,13 +455,14 @@ void bind_potentials(nb::module_& m) {
         "Screened implicit TIP4P. Use radians and run units, g in inverse "
         "length. Shell weights follow bond distance.")
         .def(nb::init<int, int, double, double, double, double, double, double,
-                      double, double, bool, Weights, Weights>(),
+                      double, double, bool, Weights, Weights, bool>(),
              nb::arg("type_O"), nb::arg("type_H"), nb::arg("qdist"),
              nb::arg("r_oh"), nb::arg("theta_hoh"), nb::arg("epsilon_OO"),
              nb::arg("sigma_OO"), nb::arg("cut_lj"), nb::arg("cut_coul"),
              nb::arg("g"), nb::arg("shift") = true,
              nb::arg("lj_weights") = Weights{1, 1, 1},
-             nb::arg("coul_weights") = Weights{1, 1, 1})
+             nb::arg("coul_weights") = Weights{1, 1, 1},
+             nb::arg("isolated") = false)
         .def("neighbor_cutoff",
              [](const LongWater& pair) { return pair.neighbor_cutoff(); });
 #ifdef ATV_HAS_KSPACE

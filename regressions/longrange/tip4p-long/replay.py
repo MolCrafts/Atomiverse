@@ -64,6 +64,7 @@ def evaluate(row, part):
         True,
         weights,
         weights,
+        isolated=part != "full",
     )
     driver = av.Evaluate(device="cpu", units="lj")
     driver.set_neighbor(av.NeighborList(pair.neighbor_cutoff(), 0.1))

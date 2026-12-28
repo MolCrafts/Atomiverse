@@ -1,12 +1,14 @@
 #pragma once
 #include "atomiverse/core/ghost_contract.h"
+#include "atomiverse/cpu/component/long_range_protocol.h"
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/potentials/internal/tip4p_sites.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
 
 namespace ATV::cpu {
 /// @brief Shiftable O-O LJ and screened M-site Coulomb for local periodic water.
-class PairLJCutTip4pLong final : public PairPotential {
+class PairLJCutTip4pLong final : public PairPotential,
+                                 public LongRangeParticipant {
   public:
     /// @brief Construct the real part of lj/cut/tip4p/long.
     /// @param oxygen Oxygen type ID.
@@ -22,11 +24,20 @@ class PairLJCutTip4pLong final : public PairPotential {
     /// @param shift Subtract LJ energy at its cutoff.
     /// @param lj_weights LJ 1-2, 1-3, 1-4 fractions.
     /// @param coul_weights Coulomb 1-2, 1-3, 1-4 fractions.
+    /// @param isolated Allow a single contribution for diagnostics.
     PairLJCutTip4pLong(int oxygen, int hydrogen, double d, double oh,
                        double angle, double epsilon, double sigma, double lj,
                        double coul, double g, bool shift = true,
                        std::array<double, 3> lj_weights = {1, 1, 1},
-                       std::array<double, 3> coul_weights = {1, 1, 1});
+                       std::array<double, 3> coul_weights = {1, 1, 1},
+                       bool isolated = false);
+    const LongRangeParticipant* as_long_range_participant() const override {
+        return this;
+    }
+    LongRangeContract long_range_contract() const override {
+        return {LongRangeRole::RealSpace, g_,       std::sqrt(coul2_), 0,
+                {oxygen_, hydrogen_, b_}, isolated_};
+    }
     std::string name() const override { return "lj/cut/tip4p/long"; }
     bool requires_tag_index() const override { return true; }
     std::span<const GhostField> declare_ghosts() const override {
@@ -40,6 +51,7 @@ class PairLJCutTip4pLong final : public PairPotential {
   private:
     friend class KSpacePPPM;
     void compute(const LaunchContext&) override;
+    bool isolated_;
     int oxygen_, hydrogen_;
     double b_, epsilon_, sigma6_, lj2_, coul2_, g_, shift_;
     md::SpecialScaleTable lj_scale_, coul_scale_;

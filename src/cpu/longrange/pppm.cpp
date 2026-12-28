@@ -150,6 +150,7 @@ KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh,
     sites_ = std::make_unique<internal::Tip4pSites>();
     oxygen_ = pair.oxygen_;
     hydrogen_ = pair.hydrogen_;
+    isolated_ = pair.isolated_;
     b_ = pair.b_;
 }
 
@@ -157,8 +158,9 @@ KSpacePPPM::~KSpacePPPM() { release_storage(); }
 
 KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
     : KSpace(std::move(other)), sites_(std::move(other.sites_)),
-      oxygen_(other.oxygen_), hydrogen_(other.hydrogen_), b_(other.b_),
-      alpha_(other.alpha_), spacing_(other.spacing_), order_(other.order_),
+      oxygen_(other.oxygen_), hydrogen_(other.hydrogen_),
+      isolated_(other.isolated_), b_(other.b_), alpha_(other.alpha_),
+      spacing_(other.spacing_), order_(other.order_),
       fft_ranks_requested_(other.fft_ranks_requested_),
       part_skin_(other.part_skin_), box_identity_(other.box_identity_),
       cell_revision_(other.cell_revision_), have_grid_(other.have_grid_),

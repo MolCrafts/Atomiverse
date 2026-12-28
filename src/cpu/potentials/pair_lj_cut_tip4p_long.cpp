@@ -9,10 +9,10 @@ PairLJCutTip4pLong::PairLJCutTip4pLong(int oxygen, int hydrogen, double d,
                                        double sigma, double lj, double coul,
                                        double g, bool shift,
                                        std::array<double, 3> lw,
-                                       std::array<double, 3> cw)
-    : PairPotential(std::max(lj, coul + 2 * d)), oxygen_(oxygen),
-      hydrogen_(hydrogen), epsilon_(epsilon), sigma6_(std::pow(sigma, 6)),
-      lj2_(lj * lj), coul2_(coul * coul), g_(g) {
+                                       std::array<double, 3> cw, bool isolated)
+    : PairPotential(std::max(lj, coul + 2 * d)), isolated_(isolated),
+      oxygen_(oxygen), hydrogen_(hydrogen), epsilon_(epsilon),
+      sigma6_(std::pow(sigma, 6)), lj2_(lj * lj), coul2_(coul * coul), g_(g) {
     if (!(oxygen != hydrogen && d >= 0 && oh > 0 && angle > 0
           && angle < units::pi && epsilon >= 0 && sigma > 0 && lj > 0
           && coul > 0 && g > 0 && std::isfinite(g)))
@@ -59,6 +59,11 @@ void PairLJCutTip4pLong::compute(const LaunchContext& ctx) {
     md::Voigt6 vir{};
     for (int ii = 0; ii < p.inum; ++ii) {
         const int i = p.ilist[ii];
+        // Domain sorting changes rows after build. Resolve each owner once.
+        const int li =
+            lj_scale_.active() ? lj_scale_.tag_to_owner.at(tag[i]) : i;
+        const int ci =
+            coul_scale_.active() ? coul_scale_.tag_to_owner.at(tag[i]) : i;
         for (int k = p.firstneigh[i], end = k + p.numneigh[i]; k < end; ++k) {
             const int j = p.neighbors[k];
             auto tally = [&](double dx, double dy, double dz, double a, auto& X,
@@ -85,7 +90,7 @@ void PairLJCutTip4pLong::compute(const LaunchContext& ctx) {
                 double dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j],
                        r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 < lj2_) {
-                    double w = lj_scale_.scale_owner(i, tag[j]),
+                    double w = lj_scale_.scale_owner(li, tag[j]),
                            v = sigma6_ / (r2 * r2 * r2);
                     energy += w * (4 * epsilon_ * v * (v - 1) - shift_);
                     tally(dx, dy, dz, w * 24 * epsilon_ * v * (2 * v - 1) / r2,
@@ -110,7 +115,7 @@ void PairLJCutTip4pLong::compute(const LaunchContext& ctx) {
                                   * (1.421413741
                                      + t * (-1.453152027 + t * 1.061405429))))
                 * e;
-            double a = screen - (1 - coul_scale_.scale_owner(i, tag[j])),
+            double a = screen - (1 - coul_scale_.scale_owner(ci, tag[j])),
                    c = qq * q[i] * q[j] / r;
             energy += c * a;
             tally(dx, dy, dz, c * (a + 1.12837917 * u * e) / r2, s.fx, s.fy,
