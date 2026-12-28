@@ -1412,7 +1412,9 @@ def test_cpu_ccsd_t_publishes_corrected_total():
     assert abs(result.e_corr - result.e_corr_ccsd - result.e_t) < 1e-12
     assert abs(result.e_tot - mf.energy() - result.e_corr) < 1e-12
     assert abs(frame.meta["energy"] - result.e_tot * 27.211386245988) < 1e-8
-    assert abs(method.run(frame).e_corr - result.e_corr_ccsd) < 1e-12
+    # Match the initial SCF density instead of restarting from the previous solution.
+    independent = scf.CCSD(scf.RHF("STO-3G", tol=1e-12), frozen=1)
+    assert abs(independent.run(water_frame()).e_corr - result.e_corr_ccsd) < 1e-12
     with pytest.raises(AttributeError):
         method.frozen = 0
     for key in ("e_t", "e_corr_ccsd", "e_corr", "e_tot", "iterations", "converged"):

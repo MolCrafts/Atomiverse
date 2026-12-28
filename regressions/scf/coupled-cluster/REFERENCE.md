@@ -258,7 +258,7 @@ EOF
 ## H2O CCSD(T)/STO-3G — correlation + total energy pin
 
 Closed-shell **CCSD(T)** on H₂O / STO-3G. Product API: `CCSD{mf}.ccsd_t(frame)`
-(drives a fresh RHF, spin-orbital Gauss–Stanton CCSD, then non-iterative (T)).
+(drives a fresh RHF, spatial CCSD, then non-iterative (T)).
 
 Literature / theory:
 
