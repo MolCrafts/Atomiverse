@@ -37,6 +37,13 @@ def test_dft_declarations_require_live_oracle_and_full_force_vectors():
         if any(system.id == "water_chain16" for system in item.systems)
     } == {
         "rks.pbe0.def2svp.energy": ["water", "water_chain16"],
+        "rks.pbesol.def2svp.energy": ["water", "water_chain12", "water_chain16"],
+        "rks.pbesol.def2svp.forces": [
+            "water",
+            "water_asymmetric",
+            "water_chain12",
+            "water_chain16",
+        ],
         "rks.pw92.def2svp.energy": ["water", "water_chain16"],
     }
     for item in rows:
