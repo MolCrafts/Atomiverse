@@ -3,9 +3,9 @@
 
 #include "atomiverse/cpu/scf/orbital_info_observer.h"
 
-#include <cstdio>
 #include <stdexcept>
 
+#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 
 namespace ATV::cpu::scf
@@ -31,7 +31,8 @@ void OrbitalInfoObserver::build(const cpu::BuildContext& ctx)
         os_ << "step\thomo_eV\tlumo_eV\tgap_eV\tip_koopmans\n";
     }
     if (also_stdout_)
-        std::printf("%6s  %12s  %12s  %12s  %12s\n", "step", "HOMO[eV]", "LUMO[eV]", "gap[eV]", "IP_K[eV]");
+        report_logger().info("{:>6}  {:>12}  {:>12}  {:>12}  {:>12}", "step", "HOMO[eV]", "LUMO[eV]", "gap[eV]",
+                             "IP_K[eV]");
 }
 
 void OrbitalInfoObserver::launch(const cpu::LaunchContext& ctx)
@@ -57,8 +58,8 @@ void OrbitalInfoObserver::launch(const cpu::LaunchContext& ctx)
     }
     if (also_stdout_)
     {
-        std::printf("%6lld  %12.6f  %12.6f  %12.6f  %12.6f\n", static_cast<long long>(ctx.step), homo_eV_, lumo_eV_,
-                    gap, ip_koopmans_eV());
+        report_logger().info("{:6}  {:12.6f}  {:12.6f}  {:12.6f}  {:12.6f}", ctx.step, homo_eV_, lumo_eV_, gap,
+                             ip_koopmans_eV());
     }
     ++n_rows_;
 }

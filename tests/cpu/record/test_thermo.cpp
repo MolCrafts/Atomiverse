@@ -20,15 +20,14 @@
 #include <utility>
 #include <vector>
 
-#include <spdlog/sinks/ostream_sink.h>
-
-#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/record/thermo.h"
+
+#include "support/log_capture.h"
 
 using namespace ATV;
 
@@ -82,43 +81,7 @@ std::pair<double, double> energies_after(int steps)
     return {frame.meta.get(kEnergy), frame.meta.get(kKinetic)};
 }
 
-/// @brief Captures what the engine logger prints while alive.
-class LogCapture
-{
-  public:
-    LogCapture() : sink_(std::make_shared<spdlog::sinks::ostream_sink_mt>(out_))
-    {
-        // The first Runtime would call log_init and rebuild the sinks,
-        // dropping ours: configure the default logging first.
-        if (!ATV::log_initialized())
-            ATV::log_init(ATV::LogConfig{});
-        sink_->set_pattern("%v");
-        ATV::logger().sinks().push_back(sink_);
-    }
-    LogCapture(const LogCapture&) = delete;
-    LogCapture& operator=(const LogCapture&) = delete;
-    ~LogCapture()
-    {
-        auto& sinks = ATV::logger().sinks();
-        for (auto it = sinks.begin(); it != sinks.end(); ++it)
-        {
-            if (*it == sink_)
-            {
-                sinks.erase(it);
-                break;
-            }
-        }
-    }
-    std::string text()
-    {
-        ATV::logger().flush();
-        return out_.str();
-    }
-
-  private:
-    std::ostringstream out_;
-    std::shared_ptr<spdlog::sinks::ostream_sink_mt> sink_;
-};
+using atv_test::LogCapture;
 
 struct Line
 {
