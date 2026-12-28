@@ -545,6 +545,8 @@ void bind_pw(nb::module_& m) {
         .def_ro("total_spread_initial",
                 &PeriodicWannierResult::total_spread_initial,
                 "Identity-gauge spread before projection [Å²].")
+        .def_ro("scf_iterations", &PeriodicWannierResult::scf_iterations,
+                "Number of density SCF iterations.")
         .def_ro("iterations", &PeriodicWannierResult::iterations,
                 "Localization iterations.")
         .def_ro("converged", &PeriodicWannierResult::converged,

@@ -37,6 +37,73 @@ def check(result, pin, cell):
     return dict(max_error_ang=error, energy_error_ha=energy_error)
 
 
+def check_cubic(pin):
+    import molpy
+    from atomiverse.pw import PW, UpfPseudopotential
+
+    size = pin["atoms"]
+    data = runpy.run_path("tools/qe_oracle/pin_wannier.py")["cubic"](size)
+    method = PW(
+        potentials=[UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")],
+        ecut_ry=15,
+        k_mesh=2,
+        xc="LSDA",
+    )
+    method.mix_beta = 0.3
+    method.max_iter = 100
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box(molpy.core.Cell.matrix(data["cell"]))
+    atoms = molpy.Block()
+    for key, col in zip("xyz", (np.array(data["positions"]) @ data["cell"]).T):
+        atoms.insert(key, col.copy())
+    atoms.insert("atomic_number", np.full(size, 14, dtype=np.uint32))
+    atoms.insert("mass", np.full(size, 28.0855))
+    frame["atoms"] = atoms
+    method.fft_grid = [data["grid"]] * 3
+    method.tol = 1e-9
+    w = PeriodicWannier(trial_centers=data["trials"], step=0.02, tol=1e-8)
+    r = w.compute(method, frame)
+    assert r.scf_converged and r.converged and r.n_wann == size * 2
+    bohr = 0.52917721092
+    length = data["cell"][0][0]
+    delta = np.asarray(r.centers)[:, None, :] - np.asarray(pin["centers_ang"])
+    distances = np.linalg.norm(delta - length * np.rint(delta / length), axis=-1) / bohr
+    # Unique nearest images certify the minimum-cost assignment.
+    assert len(set(distances.argmin(axis=1))) == size * 2
+    center_error = distances.min(axis=1).max()
+    inv_error = abs(r.invariant_spread - pin["invariant_ang2"]) / bohr**2
+    method.build(frame)
+    ground = method.run(frame)
+    assert ground.converged
+    energy_error = (
+        max(abs(e - pin["energy_ry"]) for e in [r.energy_ry, ground.energy]) / 2
+    )
+    forces = np.asarray(method.forces(frame)) * bohr / 27.211386245988
+    force_error = np.max(abs(forces - np.asarray(pin["forces_ry_bohr"]) / 2))
+    stress = np.asarray(method.stress(frame))
+    tensor = stress[[[0, 3, 4], [3, 1, 5], [4, 5, 2]]]
+    stress_error = np.max(
+        abs(tensor - np.asarray(pin["stress_ry_bohr3"]) * 13.605693122994 / bohr**3)
+    )
+    print(
+        json.dumps(
+            dict(
+                atoms=size,
+                qe=pin["qe"],
+                wannier90=pin["wannier90"],
+                center_bohr=center_error,
+                invariant_bohr2=inv_error,
+                energy_ha=energy_error,
+                force_ha_bohr=force_error,
+                stress_ev_ang3=stress_error,
+            )
+        )
+    )
+    assert center_error <= 1e-5 and inv_error <= 1e-6
+    assert energy_error <= 1e-5 and force_error <= 1e-4 and stress_error <= 2e-3
+
+
 if __name__ == "__main__":
     here = Path(__file__).parent
     pin = json.loads((here / "qe-wannier90.jsonl").read_text())
@@ -65,3 +132,5 @@ if __name__ == "__main__":
             )
         )
     )
+    for line in (here / "cubic.jsonl").read_text().splitlines():
+        check_cubic(json.loads(line))

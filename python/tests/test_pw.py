@@ -1141,8 +1141,7 @@ class TestPeriodicWannier:
         frame = _si2_frame(0.)
         frame.meta["energy"] = 42.
         before = np.asarray(frame["atoms"]["x"]).copy()
-        mlwf = PeriodicWannier()
-        mlwf.max_iter = 0
+        mlwf = PeriodicWannier(max_iter=0)
         result = mlwf.compute(_si2_method("LSDA"), frame)
         assert frame.meta["energy"] == 42.
         np.testing.assert_array_equal(frame["atoms"]["x"], before)
@@ -1151,8 +1150,11 @@ class TestPeriodicWannier:
         assert result.n_wann == 4 and result.iterations == 0
         assert np.shape(result.centers) == (4, 3)
         assert len(result.spreads) == 4
+        assert result.spin == [] and result.n_wann_up == result.n_wann_dn == 0
+        assert 0 < result.invariant_spread <= result.total_spread
+        assert result.scf_iterations > 0
         for name in ("centers", "spreads", "total_spread", "total_spread_initial",
-                     "iterations", "converged", "scf_converged", "energy_ry", "n_wann"):
+                     "invariant_spread", "scf_iterations", "iterations", "converged", "scf_converged", "energy_ry", "n_wann"):
             with pytest.raises(AttributeError):
                 setattr(result, name, getattr(result, name))
 
@@ -1171,6 +1173,9 @@ class TestPeriodicWannier:
 
     def test_compute_rejects_invalid_inputs(self):
         method, frame = _si2_method(), _si2_frame(0.)
+        duplicate = PeriodicWannier(trial_centers=[[0., 0., 0.]] * 4)
+        with pytest.raises(ValueError, match="rank-deficient"):
+            duplicate.compute(method, frame)
         mlwf = PeriodicWannier()
         with pytest.raises(RuntimeError, match="periodic cell"):
             mlwf.compute(method, _si2_frame(0., with_box=False))

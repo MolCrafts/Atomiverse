@@ -1,4 +1,4 @@
-"""Capture the restricted Si primitive cell with QE and Wannier90."""
+"""Capture the restricted Si primitive or conventional cell with QE and Wannier90."""
 
 import argparse
 import json

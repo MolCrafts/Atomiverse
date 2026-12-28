@@ -47,17 +47,11 @@ method.mix_beta = 0.3
 method.tol = 1e-6
 method.max_iter = 100
 
-mlwf = PeriodicWannier()
-mlwf.k_mesh = 2
-mlwf.max_iter = 200
-mlwf.tol = 1e-10
-mlwf.step = 0.15
-mlwf.use_projection = True
-mlwf.proj_alpha_ang = 1.0
+mlwf = PeriodicWannier(k_mesh=2, max_iter=200, tol=1e-10, step=0.15)
 result = mlwf.compute(method, frame)
 print(result.scf_converged, result.energy_ry)
 print(result.iterations, result.converged, result.n_wann)
-print(result.total_spread_initial, result.total_spread)
+print(result.invariant_spread, result.total_spread_initial, result.total_spread)
 for center, spread in zip(result.centers, result.spreads):
     print(center, spread)
 ```
@@ -66,16 +60,24 @@ The result owns its data. Centers are Cartesian coordinates in Å and
 spreads are in Å². The initial spread uses the identity gauge before
 projection. For other structures supply `mlwf.trial_centers` as a list
 of distinct Cartesian triples in Å, one per occupied band. The automatic
-diamond trials assume the two-atom, four-band geometry above. Other sizes
-default to coincident trials at the origin.
+diamond trials assume the two-atom, four-band geometry above. Other projected runs require explicit centers. A rank-deficient projection raises
+`ValueError`. The six axial neighbors reproduce the Cartesian second moment
+for orthogonal cells. On skew cells the weights fit it approximately, so
+centers and spreads can differ from a complete Wannier90 shell.
+
+The gauge-invariant contribution `invariant_spread` uses the full occupied
+overlap matrix before projection. Compare it separately from `total_spread`,
+which depends on the localized orbitals. The cubic Si8 replay uses 16
+bond trials and requires both convergence flags. The same input generator
+accepts Si64 with 128 trials, whose accuracy remains unverified.
 
 With `PW(dispersion=D2(), ...)`, `energy_ry` includes the D2 correction.
 It depends only on geometry and leaves the orbitals unchanged. The frozen
 potential workflow rejects self-consistent TS dispersion.
 
-Check `scf_converged` first. The localization flag `converged` also covers a
-line search that found no acceptable step or a disabled polish
-(`max_iter = 0`). Inspect the spread reduction and bond positions to assess
+Check `scf_converged` and `scf_iterations` first. A failed line search
+returns `converged=False`. With `max_iter=0` the projection alone counts
+as successful and no gradient test runs. Inspect the spread reduction and bond positions to assess
 localization. See the [roadmap](../../roadmap/dft.md) for backend coverage.
 
 ## Method

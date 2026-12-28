@@ -64,6 +64,8 @@ struct PeriodicWannierResult {
     double invariant_spread = 0.0;
     /// \(\sum_n\Omega_n\) of the unrotated (identity-gauge) manifold [Å²].
     double total_spread_initial = 0.0;
+    /// Density SCF iterations before the frozen-potential solve.
+    int scf_iterations = 0;
     /// MV steepest-descent iterations executed (max over spin channels).
     int iterations = 0;
     /// Whether every spin channel's SD loop stopped with

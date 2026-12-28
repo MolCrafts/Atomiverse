@@ -231,25 +231,18 @@ build_neighbors(int N, const Mat3& recip /* columns b_i [1/Å], incl. 2π */) {
 /// Rotate M0 by U†(k) M0 U(k+b).
 void rotate_M(const std::vector<Cdouble>& M0, const std::vector<Cdouble>& Uk,
               const std::vector<Cdouble>& Ukb, int n, std::vector<Cdouble>& M) {
-    // T = M0 @ Ukb; M = Uk† @ T
-    std::vector<Cdouble> T(static_cast<std::size_t>(n * n), Cdouble{0, 0});
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            Cdouble s{0, 0};
-            for (int k = 0; k < n; ++k)
-                s += M0[static_cast<std::size_t>(i * n + k)]
-                     * Ukb[static_cast<std::size_t>(k * n + j)];
-            T[static_cast<std::size_t>(i * n + j)] = s;
-        }
-    M.assign(static_cast<std::size_t>(n * n), Cdouble{0, 0});
-    for (int i = 0; i < n; ++i)
-        for (int j = 0; j < n; ++j) {
-            Cdouble s{0, 0};
-            for (int k = 0; k < n; ++k)
-                s += std::conj(Uk[static_cast<std::size_t>(k * n + i)])
-                     * T[static_cast<std::size_t>(k * n + j)];
-            M[static_cast<std::size_t>(i * n + j)] = s;
-        }
+    // Row-major buffers represent transposes to Fortran BLAS.
+    std::vector<Cdouble> tmp(M0.size());
+    M.resize(M0.size());
+    const double one[] = {1, 0}, zero[] = {0, 0};
+    zgemm_("N", "N", &n, &n, &n, one,
+           reinterpret_cast<const double*>(Ukb.data()), &n,
+           reinterpret_cast<const double*>(M0.data()), &n, zero,
+           reinterpret_cast<double*>(tmp.data()), &n);
+    zgemm_("N", "C", &n, &n, &n, one,
+           reinterpret_cast<const double*>(tmp.data()), &n,
+           reinterpret_cast<const double*>(Uk.data()), &n, zero,
+           reinterpret_cast<double*>(M.data()), &n);
 }
 
 /// Safe Im ln of a complex number (0 if nearly vanishing).
@@ -533,12 +526,14 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
     const auto nb = build_neighbors(N, recip);
 
     std::vector<std::vector<std::vector<Cdouble>>> M0(
-        static_cast<std::size_t>(nk));
+        static_cast<std::size_t>(nk),
+        std::vector<std::vector<Cdouble>>(nb.front().size()));
     for (int ik = 0; ik < nk; ++ik) {
         const auto& neigh = nb[static_cast<std::size_t>(ik)];
-        M0[static_cast<std::size_t>(ik)].resize(neigh.size());
         for (std::size_t ib = 0; ib < neigh.size(); ++ib) {
             const auto& e = neigh[ib];
+            if (e.sign < 0)
+                continue;
             const int sh = (e.wrap != 0 && e.dir == 0) ? e.wrap : 0;
             const int sk = (e.wrap != 0 && e.dir == 1) ? e.wrap : 0;
             const int sl = (e.wrap != 0 && e.dir == 2) ? e.wrap : 0;
@@ -547,8 +542,16 @@ localize_channel(const std::vector<std::vector<std::complex<AccReal>>>& coef,
                            gv_k[static_cast<std::size_t>(e.ik_nb)],
                            coef[static_cast<std::size_t>(e.ik_nb)], n_wann, sh,
                            sk, sl, M0[static_cast<std::size_t>(ik)][ib]);
+            // build_neighbors stores + and − consecutively. Reversing the
+            // translation gives the adjoint, even at a zone boundary.
+            auto& reverse = M0[e.ik_nb][ib + 1];
+            const auto& link = M0[ik][ib];
+            reverse.resize(link.size());
+            for (int m = 0; m < n_wann; ++m)
+                for (int n = 0; n < n_wann; ++n)
+                    reverse[n * n_wann + m] = std::conj(link[m * n_wann + n]);
             out.invariant_spread +=
-                e.wb * internal::link_deficit(M0[ik][ib], n_wann) / nk;
+                2 * e.wb * internal::link_deficit(link, n_wann) / nk;
         }
     }
 
@@ -832,9 +835,11 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
         density.reset(ws);
         davidson.prepare(ws);
 
+        int scf_iterations = 0;
         bool scf_ok = false;
         AccReal e_band_last = AccReal(0);
         for (int iter = 0; iter < method.max_iter; ++iter) {
+            ++scf_iterations;
             for (int ig = 0; ig < ng0; ++ig)
                 ws.rho_G[ig] = ws.rho_spin_G[0][ig] + ws.rho_spin_G[1][ig];
             poisson.step(ws);
@@ -897,6 +902,7 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
         }
 
         PeriodicWannierResult out;
+        out.scf_iterations = scf_iterations;
         out.scf_converged = scf_ok;
         // Density residual is the SCF gate; full E_tot assembly is not required
         // for MLWF centers (kept 0 rather than a partial band sum).
@@ -988,6 +994,7 @@ PeriodicWannierResult PeriodicWannier::compute(const PW& method,
             "PeriodicWannier::compute: empty occupied manifold");
 
     PeriodicWannierResult out;
+    out.scf_iterations = scf.iterations;
     out.scf_converged = scf.converged;
     out.energy_ry = scf.energy;
     out.n_wann = n_wann;
