@@ -58,7 +58,7 @@ TEST(Def2Jkfit, Def2JkfitMatchesWeigendSpotValues) {
 }
 
 // ── Exact raw rows against independent offline PySCF 2.15.1 pins ────────────
-#include "../../../../tools/pyscf_oracle/pins/spice_jkfit_basis.h"
+#include "../pins/jkfit_basis.h"
 #include <vector>
 
 namespace {

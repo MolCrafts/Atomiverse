@@ -993,8 +993,7 @@ TEST(RysEri, RysEriErfBlockMatchesPyscfPins) {
         EXPECT_NEAR(val[0], kPin, 1e-10);
     }
     // PySCF 2.14.0 / libcint, four off-center normalized s primitives
-    // (alpha=1), mol.with_range_coulomb(0.33). Reproduce with
-    // tools/pyscf_oracle/pin_erf.py (prints the full record).
+    // (alpha=1), mol.with_range_coulomb(0.33).
     {
         const double alpha = 1.0, coeff = native::phys_norm(alpha);
         const double xyz[4][3] = {{0.1, -0.2, 0.3},
@@ -1025,7 +1024,7 @@ TEST(RysEri, RysEriErfBlockRejectsNegativeOmega) {
 
 // PySCF 2.14.0 / libcint, four normalized s primitives (alpha=1),
 // mol.with_range_coulomb(0.33); negative int2e_ip1_cart is the nuclear
-// derivative on A. Reproduce with tools/pyscf_oracle/pin_erf.py.
+// derivative on A.
 TEST(RysEri, RysEriErfBlockDerivMatchesPyscfPin) {
     const double alpha = 1.0, coeff = native::phys_norm(alpha);
     const double xyz[4][3] = {
@@ -1126,11 +1125,11 @@ TEST(RysEri, RysEriErfBlockDerivRejectsInvalidParameters) {
 
 // ── Independent offline PySCF/libcint pins (def2-TZVPPD, full and erf) ──────
 // No SCF, runtime oracle or timing.
-#include "../../../tools/pyscf_oracle/pins/eri_derivative_fixture.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
-#include "data/gaussian_erf_eri_pins.h"
 #include "pins/erf_molecular.h"
 #include "pins/eri_derivative_long.h"
+#include "pins/eri_derivatives.h"
+#include "pins/range_separated_eri.h"
 #include <iomanip>
 #include <sstream>
 
@@ -1140,13 +1139,13 @@ using namespace ATV::cpu::scf;
 void check(bool spherical) {
     const internal::CartToSph transform;
     int counts[2][2] = {};
-    for (const auto& pin : gaussian_erf_pins::pins) {
+    for (const auto& pin : range_separated_eri::table().pins) {
         if (pin.spherical != spherical)
             continue;
         native::ShellBlock sh[4];
         int dims[4];
         for (int a = 0; a < 4; ++a) {
-            const auto& s = gaussian_erf_pins::shells[pin.sh[a]];
+            const auto& s = range_separated_eri::table().shells[pin.sh[a]];
             sh[a] = {static_cast<int>(s.alpha.size()),
                      s.alpha.data(),
                      s.coeff.data(),
@@ -1204,7 +1203,7 @@ void check(bool spherical) {
 } // namespace erf_pins_test
 
 TEST(RysEri, ErfBlockRejectsInvalidOmega) {
-    const auto& s = gaussian_erf_pins::shells.front();
+    const auto& s = range_separated_eri::table().shells.front();
     const native::ShellBlock sh{static_cast<int>(s.alpha.size()),
                                 s.alpha.data(),
                                 s.coeff.data(),
@@ -1232,7 +1231,7 @@ namespace erf_deriv_test {
 using namespace ATV::cpu::scf;
 using namespace ATV::cpu::scf::native;
 const std::vector<eri_derivative_fixture::Case>& derivative_cases() {
-    static const auto cases = eri_derivative_fixture::read();
+    static const auto cases = eri_derivative_fixture::load("eri_derivatives");
     return cases;
 }
 } // namespace erf_deriv_test

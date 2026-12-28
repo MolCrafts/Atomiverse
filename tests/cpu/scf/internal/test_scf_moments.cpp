@@ -1,5 +1,5 @@
 // Frozen-density libcint/PySCF pins; no SCF solve or external engine in CTest.
-#include "../../../../tools/pyscf_oracle/pins/spice_multipoles.h"
+#include "../pins/moments.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/scf_moments.h"
@@ -11,9 +11,10 @@
 using namespace ATV;
 using namespace ATV::cpu::scf;
 namespace {
-cpu::Frame frame_of(const spice_multipoles::Case& c) {
-    cpu::Frame f(c.natm);
-    for (int a = 0; a < c.natm; ++a) {
+cpu::Frame frame_of(const moment_reference::Case& c) {
+    const int natm = static_cast<int>(c.z.size());
+    cpu::Frame f(natm);
+    for (int a = 0; a < natm; ++a) {
         f.span(kAtom_atomic_number)[a] = c.z[a];
         f.span(kAtom_x)[a] = c.xyz[3 * a] * units::kBohrInAngstrom;
         f.span(kAtom_y)[a] = c.xyz[3 * a + 1] * units::kBohrInAngstrom;
@@ -21,7 +22,7 @@ cpu::Frame frame_of(const spice_multipoles::Case& c) {
     }
     return f;
 }
-RealMatrix density(const spice_multipoles::Case& c) {
+RealMatrix density(const moment_reference::Case& c) {
     RealMatrix p = xt::zeros<double>({c.nao, c.nao});
     const int n = c.nao * c.nao;
     for (int i = 0; i < c.nao; ++i)
@@ -32,7 +33,7 @@ RealMatrix density(const spice_multipoles::Case& c) {
 }
 } // namespace
 TEST(ScfMoments, ContractedCartesianAndSphericalShellBlocksVsLibcint) {
-    for (const auto& c : spice_multipoles::cases) {
+    for (const auto& c : moment_reference::cases()) {
         SCOPED_TRACE(c.name);
         const auto f = frame_of(c);
         AtomList atoms(f, c.charge);
@@ -44,9 +45,8 @@ TEST(ScfMoments, ContractedCartesianAndSphericalShellBlocksVsLibcint) {
         std::vector<int> sph_offset(blocks.size() + 1, 0);
         for (std::size_t i = 0; i < blocks.size(); ++i)
             sph_offset[i + 1] = sph_offset[i] + 2 * blocks[i].l + 1;
-        for (int k = 0; k < c.nblocks; ++k) {
-            const auto& b = c.blocks[k];
-            SCOPED_TRACE(k);
+        for (const auto& b : c.blocks) {
+            SCOPED_TRACE(&b - c.blocks.data());
             const auto& A = blocks.at(b.a);
             const auto& B = blocks.at(b.b);
             const int nc = b.na * b.nb;
@@ -74,12 +74,12 @@ TEST(ScfMoments, ContractedCartesianAndSphericalShellBlocksVsLibcint) {
     }
 }
 TEST(ScfMoments, FrozenTotalDensityRawMomentsAndEffectiveCharges) {
-    for (const auto& c : spice_multipoles::cases) {
+    for (const auto& c : moment_reference::cases()) {
         SCOPED_TRACE(c.name);
         const auto f = frame_of(c);
         AtomList atoms(f, c.charge);
         atoms.apply_ecp("def2-ECP");
-        for (int a = 0; a < c.natm; ++a)
+        for (std::size_t a = 0; a < c.z.size(); ++a)
             EXPECT_EQ(atoms.atoms[a].Z, c.z[a] == 53 ? 25 : c.z[a]);
         const ShellList shells(atoms, BasisSet::Def2TZVPPD);
         xt::xtensor<double, 2> c2s;
@@ -112,7 +112,7 @@ TEST(ScfMoments, FrozenTotalDensityRawMomentsAndEffectiveCharges) {
 TEST(ScfMoments, TranslationLawAndGhostNucleus) {
     const double t[3] = {.37, -.61, .23};
     for (int cidx : {0, 2}) {
-        const auto& c = spice_multipoles::cases[cidx];
+        const auto& c = moment_reference::cases()[cidx];
         const auto f = frame_of(c);
         AtomList atoms(f, c.charge);
         const ShellList shells(atoms, BasisSet::Def2TZVPPD);
@@ -137,7 +137,7 @@ TEST(ScfMoments, TranslationLawAndGhostNucleus) {
                                 + m.dipole[a] * t[b] + c.charge * t[a] * t[b],
                             1e-8);
     }
-    const auto f = frame_of(spice_multipoles::cases[0]);
+    const auto f = frame_of(moment_reference::cases()[0]);
     AtomList atoms(f, 0, {1});
     EXPECT_EQ(atoms.atoms[1].Z, 0);
     const ShellList shells(atoms, BasisSet::Def2TZVPPD);
@@ -148,7 +148,7 @@ TEST(ScfMoments, TranslationLawAndGhostNucleus) {
                     8 * atoms.atoms[0].pos[d] + atoms.atoms[2].pos[d], 1e-14);
 }
 TEST(ScfMoments, IndependentFrameKeysInsertOverwriteAndUnits) {
-    const auto& c = spice_multipoles::cases[0];
+    const auto& c = moment_reference::cases()[0];
     const auto base = frame_of(c);
     const AtomList atoms(base);
     const ShellList shells(atoms, BasisSet::Def2TZVPPD);
@@ -178,7 +178,7 @@ TEST(ScfMoments, IndependentFrameKeysInsertOverwriteAndUnits) {
     }
 }
 TEST(ScfMoments, InvalidDimensionsAndOrbitalOrderReject) {
-    auto f = frame_of(spice_multipoles::cases[0]);
+    auto f = frame_of(moment_reference::cases()[0]);
     const AtomList atoms(f);
     const ShellList shells(atoms, BasisSet::Def2TZVPPD);
     RealMatrix p = xt::zeros<double>({1, 1});

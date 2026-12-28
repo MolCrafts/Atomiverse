@@ -16,7 +16,7 @@
 
 #include <gtest/gtest.h>
 
-#include "../../../../tools/pyscf_oracle/overlap_derivatives_cpu_fixture.h"
+#include "../pins/overlap_derivatives.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"

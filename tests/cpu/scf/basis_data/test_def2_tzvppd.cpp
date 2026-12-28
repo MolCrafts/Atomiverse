@@ -33,16 +33,15 @@ namespace {
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
-using namespace def2_tzvppd_pins;
+using namespace def2_tzvppd_reference;
 constexpr auto kCart = BasisSet::Def2TZVPPDCartesian;
 constexpr auto kBasis = BasisSet::Def2TZVPPD;
 
-template <std::size_t N>
-cpu::Frame frame_at(const Atom (&atoms)[N]) {
-    cpu::Frame frame(N);
+cpu::Frame frame_at(std::span<const Atom> atoms) {
+    cpu::Frame frame(atoms.size());
     using units::convert;
     using units::Length;
-    for (std::size_t a = 0; a < N; ++a) {
+    for (std::size_t a = 0; a < atoms.size(); ++a) {
         frame.span(kAtom_atomic_number)[a] = atoms[a].z;
         frame.span(kAtom_x)[a] =
             convert(atoms[a].bohr[0], Length::Bohr, Length::Angstrom);
@@ -139,14 +138,14 @@ TEST(Def2TZVPPD, CudaHostSetup) {
 }
 
 TEST(Def2TZVPPD, ValenceAssignments) {
-    constexpr Atom br_atom[] = {kMethylBromideAtoms[4]};
+    const Atom br_atom[] = {molecule("methyl bromide").atoms[4]};
     const internal::IntegralWorkspace br{frame_at(br_atom), kBasis};
     EXPECT_EQ(br.atoms.back().Z, 35);
     EXPECT_EQ(br.n_electrons, 35);
     EXPECT_FALSE(br.has_ecp);
     EXPECT_TRUE(br.ecp_centers.empty());
 
-    constexpr Atom i_atom[] = {kMethylIodideAtoms[4]};
+    const Atom i_atom[] = {molecule("methyl iodide").atoms[4]};
     const auto frame = frame_at(i_atom);
     for (auto basis : {kBasis, kCart}) {
         const internal::IntegralWorkspace iodine{frame, basis};
@@ -161,7 +160,7 @@ TEST(Def2TZVPPD, ValenceAssignments) {
 }
 
 TEST(Def2TZVPPD, RejectsX2cOnRequiredEcp) {
-    const auto frame = frame_at(kMethylIodideAtoms);
+    const auto frame = frame_at(molecule("methyl iodide").atoms);
     EXPECT_THROW(
         (internal::IntegralWorkspace{frame, kBasis, 0, false, {}, {}, true}),
         std::runtime_error);
@@ -178,10 +177,10 @@ constexpr const char* kComponents[][7] = {
     {"-3", "-2", "-1", "+0", "+1", "+2", "+3"},
 };
 
-template <std::size_t N, std::size_t NAO>
-void expect_overlap(const Atom (&atoms)[N], const AO (&order)[NAO],
-                    const double (&pin)[NAO * (NAO + 1) / 2],
-                    std::span<const CoreEntry> core = {}) {
+void expect_overlap(const Molecule& reference) {
+    const auto& [name, atoms, order, pin, rows, derivative, core] = reference;
+    const std::size_t N = atoms.size(), NAO = order.size();
+    ASSERT_EQ(pin.size(), NAO * (NAO + 1) / 2);
     AtomList atom_list{frame_at(atoms)};
     atom_list.apply_ecp(internal::default_orbital_ecp(kBasis));
     const ShellList shells{atom_list, kBasis};
@@ -193,7 +192,7 @@ void expect_overlap(const Atom (&atoms)[N], const AO (&order)[NAO],
     ASSERT_EQ(overlap.shape(1), NAO);
 
     std::map<AOKey, int> indices;
-    std::array<std::array<int, 4>, N> occurrences{};
+    std::vector<std::array<int, 4>> occurrences(N);
     int ao = 0;
     for (const auto& block : blocks) {
         const auto& shell = shells.shells[block.ao_start];
@@ -258,7 +257,7 @@ void expect_overlap(const Atom (&atoms)[N], const AO (&order)[NAO],
     measured << std::scientific << std::setprecision(16) << max_error;
     ::testing::Test::RecordProperty("max_abs_overlap_error", measured.str());
     EXPECT_LE(max_error, 1e-10) << "PySCF AOs " << worst_i << ", " << worst_j;
-    if constexpr (N <= 5) {
+    if (N <= 5) {
         const auto cart = internal::IntegralWorkspace::overlap(shells);
         const auto dense = xt::linalg::dot(xt::transpose(transform),
                                            xt::linalg::dot(cart, transform));
@@ -293,32 +292,27 @@ void expect_overlap(const Atom (&atoms)[N], const AO (&order)[NAO],
     }
 }
 
-TEST(Def2TZVPPD, WaterOverlap) {
-    expect_overlap(kWaterAtoms, kWaterOrder, kWaterOverlap);
-}
+TEST(Def2TZVPPD, WaterOverlap) { expect_overlap(molecule("water")); }
 
 TEST(Def2TZVPPD, MethylBromideOverlap) {
-    expect_overlap(kMethylBromideAtoms, kMethylBromideOrder,
-                   kMethylBromideOverlap);
+    expect_overlap(molecule("methyl bromide"));
 }
 
 TEST(Def2TZVPPD, MethylIodideOverlap) {
-    expect_overlap(kMethylIodideAtoms, kMethylIodideOrder, kMethylIodideOverlap,
-                   kMethylIodideCore);
+    expect_overlap(molecule("methyl iodide"));
 }
 
-TEST(Def2TZVPPD, SpiceOverlap) {
-    expect_overlap(kSpice103147721Atoms, kSpice103147721Order,
-                   kSpice103147721Overlap);
-}
+TEST(Def2TZVPPD, SpiceOverlap) { expect_overlap(molecule("27 atoms")); }
 
 // Check every first-atom bra derivative row against -PySCF int1e_ipovlp.
 // This uses the unchanged scalar derivative identity and the stored c2s,
 // independently of the changed overlap recurrence/assembly. No SCF solve.
-template <std::size_t N, std::size_t NP>
-void expect_bra_derivative(const Atom (&atoms)[N], int rows, int nao,
-                           const double (&pin)[NP]) {
-    ASSERT_EQ(NP, 3 * rows * nao);
+void expect_bra_derivative(const Molecule& reference) {
+    const auto& atoms = reference.atoms;
+    const auto& pin = reference.bra_derivative;
+    const int rows = reference.derivative_rows,
+              nao = static_cast<int>(reference.order.size());
+    ASSERT_EQ(pin.size(), 3 * rows * nao);
     AtomList atom_list{frame_at(atoms)};
     atom_list.apply_ecp(internal::default_orbital_ecp(kBasis));
     const ShellList shells{atom_list, kBasis};
@@ -393,23 +387,16 @@ void expect_bra_derivative(const Atom (&atoms)[N], int rows, int nao,
 }
 
 TEST(Def2TZVPPD, WaterOverlapDerivative) {
-    expect_bra_derivative(kWaterAtoms, kWaterDerivativeRows,
-                          std::size(kWaterOrder), kWaterBraDerivative);
+    expect_bra_derivative(molecule("water"));
 }
 TEST(Def2TZVPPD, MethylBromideOverlapDerivative) {
-    expect_bra_derivative(kMethylBromideAtoms, kMethylBromideDerivativeRows,
-                          std::size(kMethylBromideOrder),
-                          kMethylBromideBraDerivative);
+    expect_bra_derivative(molecule("methyl bromide"));
 }
 TEST(Def2TZVPPD, MethylIodideOverlapDerivative) {
-    expect_bra_derivative(kMethylIodideAtoms, kMethylIodideDerivativeRows,
-                          std::size(kMethylIodideOrder),
-                          kMethylIodideBraDerivative);
+    expect_bra_derivative(molecule("methyl iodide"));
 }
 TEST(Def2TZVPPD, SpiceOverlapDerivative) {
-    expect_bra_derivative(kSpice103147721Atoms, kSpice103147721DerivativeRows,
-                          std::size(kSpice103147721Order),
-                          kSpice103147721BraDerivative);
+    expect_bra_derivative(molecule("27 atoms"));
 }
 
 TEST(Def2TZVPPD, DiffuseCoefficientScreening) {

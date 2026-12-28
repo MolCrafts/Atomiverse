@@ -7,18 +7,15 @@
 #ifdef ATV_HAS_HF
 
 #include <algorithm>
-#include <bit>
 #include <cmath>
-#include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <omp.h>
 #include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
 
-#include "../data/spice_grid_angular_sequence.h"
+#include "../../../support/reference.h"
+#include "../pins/angular_sequence.h"
 #include "atomiverse/cpu/scf/grid.h"
 #include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
@@ -27,12 +24,21 @@ using namespace ATV::cpu::scf;
 
 namespace {
 
-template <class T>
-bool read_grid_pin(std::istream& in, T& value) {
-    static_assert(std::endian::native == std::endian::little);
-    return static_cast<bool>(
-        in.read(reinterpret_cast<char*>(&value), sizeof(T)));
-}
+/// Unpruned and pruned atomic shells of water, PySCF 2.15.1, grid level 3: a row is
+/// x, y, z, weight, volume and the weight derivative for each coordinate.
+struct GridPin {
+    struct Center : native::Atom {
+        void read(atv_test::Reference& in) { in(Z, pos); }
+    };
+    struct Shell {
+        int n;
+        std::vector<double> rows;
+        void read(atv_test::Reference& in) { in(n, rows); }
+    };
+    std::vector<Center> centers;
+    std::vector<std::vector<Shell>> shells;
+    void read(atv_test::Reference& in) { in(centers, shells); }
+};
 
 double point_distance(const GridPoint& p, const double* xyz) {
     return std::max({std::abs(p.x - xyz[0]), std::abs(p.y - xyz[1]),
@@ -40,29 +46,13 @@ double point_distance(const GridPoint& p, const double* xyz) {
 }
 
 void check_spice_grid(bool moving) {
-    const auto path = std::filesystem::path(__FILE__).parent_path()
-                      / "../data/spice_grid_pyscf_2_15_1.bin";
-    std::ifstream pin(path, std::ios::binary);
-    char magic[8];
-    ASSERT_TRUE(pin.read(magic, sizeof(magic))) << path;
-    ASSERT_EQ(std::string_view(magic, sizeof(magic)), "ATVGRID1");
-    std::uint32_t nmol;
-    ASSERT_TRUE(read_grid_pin(pin, nmol));
-    // Water record of the original three-molecule pin (spice_grid_pyscf_2_15_1.bin.json).
-    ASSERT_EQ(nmol, 1u);
+    const auto pin = atv_test::Reference::load<GridPin>("molecular_grid");
+    const std::vector<native::Atom> atoms(pin.centers.begin(),
+                                          pin.centers.end());
+    const std::size_t natm = atoms.size();
+    ASSERT_EQ(natm, 3u);
     std::size_t total_raw = 0, total_discarded = 0;
-    for (const char* name : {"water"}) {
-        SCOPED_TRACE(name);
-        std::uint32_t natm;
-        ASSERT_TRUE(read_grid_pin(pin, natm));
-        ASSERT_EQ(natm, std::string_view(name) == "water" ? 3u : 5u);
-        std::vector<native::Atom> atoms(natm);
-        for (auto& atom : atoms) {
-            std::uint32_t z;
-            ASSERT_TRUE(read_grid_pin(pin, z));
-            atom.Z = z;
-            ASSERT_TRUE(read_grid_pin(pin, atom.pos));
-        }
+    {
         const internal::BeckeGrid engine(atoms.data(), natm, GridLevel::Fine);
         const auto raw = engine.raw_points();
         const MolecularGrid grid(atoms.data(), natm, GridLevel::Fine);
@@ -74,19 +64,13 @@ void check_spice_grid(bool moving) {
                max_translation = 0;
         std::vector<std::size_t> fd_indices(natm);
         std::vector<std::vector<double>> fd_derivatives(natm);
-        for (std::uint32_t parent = 0; parent < natm; ++parent) {
+        for (std::size_t parent = 0; parent < natm; ++parent) {
             double best_response = 0;
-            std::uint32_t nshell;
-            ASSERT_TRUE(read_grid_pin(pin, nshell));
-            for (std::uint32_t shell = 0; shell < nshell; ++shell) {
-                std::uint32_t n;
-                ASSERT_TRUE(read_grid_pin(pin, n));
+            for (const auto& [n, rows] : pin.shells[parent]) {
                 const std::size_t width = 5 + 3 * natm;
-                std::vector<double> rows(n * width);
-                ASSERT_TRUE(pin.read(reinterpret_cast<char*>(rows.data()),
-                                     rows.size() * sizeof(double)));
+                ASSERT_EQ(rows.size(), n * width);
                 const auto* order = spice_grid_pin::angular_order(n);
-                for (std::uint32_t j = 0; j < n; ++j) {
+                for (int j = 0; j < n; ++j) {
                     const auto* ref = rows.data() + order[j] * width;
                     ASSERT_LT(sequence, raw.size());
                     const auto& p = raw[sequence];
@@ -187,7 +171,6 @@ void check_spice_grid(bool moving) {
     }
     EXPECT_EQ(total_raw, 33698u);
     EXPECT_EQ(total_discarded, 46u);
-    EXPECT_EQ(pin.peek(), std::char_traits<char>::eof());
 }
 
 } // namespace

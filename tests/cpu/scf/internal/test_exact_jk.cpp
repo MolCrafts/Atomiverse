@@ -6,7 +6,7 @@
 ///        screened pairs, erf-attenuated), and the incremental `step()`.
 ///        Water, fixed synthetic densities, no SCF.
 
-#include "../../../../tools/pyscf_oracle/pins/wb97m_energy.h"
+#include "../pins/wb97m_exchange.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
@@ -551,8 +551,7 @@ TEST(ExactJK, StepRejectsChannelRequestedTwice) {
     EXPECT_THROW(engine.step(twice), std::invalid_argument);
 }
 
-#include "../pins/gaussian_jk_erf.h"
-#include "../pins/gaussian_jk_erf_nonsymmetric.h"
+#include "../pins/spin_exchange.h"
 
 namespace {
 // CTest pins its own environment, and other test translation units may set
@@ -691,18 +690,18 @@ void spin_pins(double budget, const Pins& pins, std::size_t begin = 0,
 } // namespace
 
 TEST(GaussianJKSpinPins, CachedFullAndErf) {
-    spin_pins(4000, gaussian_jk_erf_pins::cases);
+    spin_pins(4000, spin_exchange::symmetric());
 }
 // Direct (uncached) engines recompute every ERI per step, so the two phases
 // are separate tests to stay inside the per-test budget.
 TEST(GaussianJKSpinPins, BoundedFullAndErfNeutralHistory) {
-    spin_pins(0, gaussian_jk_erf_pins::cases, 0, 2, true, false);
+    spin_pins(0, spin_exchange::symmetric(), 0, 2, true, false);
 }
 TEST(GaussianJKSpinPins, BoundedFullAndErfCationHistory) {
-    spin_pins(0, gaussian_jk_erf_pins::cases, 2, SIZE_MAX, true, false);
+    spin_pins(0, spin_exchange::symmetric(), 2, SIZE_MAX, true, false);
 }
 TEST(GaussianJKSpinPins, BoundedFullAndErfGeometryChange) {
-    const auto& pins = gaussian_jk_erf_pins::cases;
+    const auto& pins = spin_exchange::symmetric();
     spin_pins(0, pins, pins.size() - 1, SIZE_MAX, false, true);
 }
 
@@ -725,10 +724,9 @@ TEST(GaussianJKSpinPins, InvalidWorkspaceAndRequests) {
 namespace {
 // Single private-engine contraction: no SCF or external program in CTest.
 void check_wb97m_energy_exchange(bool restricted) {
-    const auto* xyz = restricted ? wb97m_energy::rks_coords_bohr
-                                 : wb97m_energy::uks_coords_bohr;
-    const auto* density =
-        restricted ? wb97m_energy::rks_density : wb97m_energy::uks_density;
+    const auto& pin = wb97m_exchange::pin(restricted);
+    const auto* xyz = pin.coords_bohr.data();
+    const auto* density = pin.density.data();
     cpu::Frame frame(3);
     auto z = frame.span(kAtom_atomic_number);
     auto x = frame.span(kAtom_x);
@@ -744,13 +742,9 @@ void check_wb97m_energy_exchange(bool restricted) {
     internal::IntegralWorkspace ints(frame, BasisSet::Def2TZVPPD,
                                      restricted ? 0 : 1);
     const int n = ints.n_basis;
-    ASSERT_EQ(2 * n * n,
-              static_cast<int>(std::size(wb97m_energy::rks_density)));
+    ASSERT_EQ(2 * n * n, static_cast<int>(pin.density.size()));
     for (double omega : {0.0, 0.3}) {
-        const auto* ref = omega == 0 ? (restricted ? wb97m_energy::rks_full_k
-                                                   : wb97m_energy::uks_full_k)
-                                     : (restricted ? wb97m_energy::rks_erf_k
-                                                   : wb97m_energy::uks_erf_k);
+        const auto& ref = omega == 0 ? pin.full_k : pin.erf_k;
         internal::ExactJK engine;
         engine.prepare(ints.view(), 0, false, omega);
         RealMatrix pa =
@@ -783,7 +777,7 @@ TEST(Wb97mEnergy, UnrestrictedFullAndErfSpinExchange) {
 }
 
 TEST(GaussianJKSpinPins, BoundedSignedNonsymmetricFullAndErf) {
-    spin_pins(0, gaussian_jk_erf_nonsymmetric_pins::cases);
+    spin_pins(0, spin_exchange::nonsymmetric());
 }
 
 TEST(ExactJK, ComputeReusesOnlyScreenedQuartetsOfCurrentOperator) {

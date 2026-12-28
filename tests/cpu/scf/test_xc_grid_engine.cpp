@@ -21,7 +21,6 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-#include "../../../tools/pyscf_oracle/pins/gaussian_xc_density.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
@@ -31,6 +30,7 @@
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 #include "atomiverse/cpu/xc/xc_functional.h"
+#include "pins/xc_density.h"
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -320,7 +320,7 @@ TEST(XcGridEngine, EvaluateXcBatchedRestrictedEqualsCollinear) {
 }
 
 namespace {
-namespace pins = gaussian_density_pins;
+namespace pins = xc_density_reference;
 constexpr int density_ng = 6;
 
 class RawDensityCapture final : public electronic::XcFunctional {
@@ -342,10 +342,9 @@ class RawDensityCapture final : public electronic::XcFunctional {
                         electronic::XcOutput& out) const override {
         ++calls;
         EXPECT_EQ(in.rho_alpha.size(), density_ng);
-        const double* a = pin.rho;
-        const double* b = pin.rho + 5 * density_ng;
-        const bool empty_beta = std::string_view(pin.name).find("empty_beta")
-                                != std::string_view::npos;
+        const double* a = pin.rho.data();
+        const double* b = pin.rho.data() + 5 * density_ng;
+        const bool empty_beta = pin.name.ends_with("empty_beta");
         for (int g = 0; g < density_ng; ++g) {
             EXPECT_NEAR(in.rho_alpha[g], a[g], 1e-8);
             EXPECT_NEAR(in.rho_beta[g], b[g], 1e-8);
@@ -375,20 +374,19 @@ class RawDensityCapture final : public electronic::XcFunctional {
 };
 
 TEST(TestXcGridEngine, RawSymmetricMggaMatchesPySCF) {
-    for (const auto& pin : pins::cases) {
+    for (const auto& pin : pins::table().cases) {
         SCOPED_TRACE(pin.name);
         const int n = pin.nao;
-        const bool empty_beta = std::string_view(pin.name).find("empty_beta")
-                                != std::string_view::npos;
-        const double* dao[] = {pin.ao + n * density_ng,
-                               pin.ao + 2 * n * density_ng,
-                               pin.ao + 3 * n * density_ng};
+        const bool empty_beta = pin.name.ends_with("empty_beta");
+        const double* dao[] = {pin.ao.data() + n * density_ng,
+                               pin.ao.data() + 2 * n * density_ng,
+                               pin.ao.data() + 3 * n * density_ng};
         std::vector<double> scratch(n * density_ng), raw(5 * density_ng);
         for (int spin = 0; spin < 2; ++spin) {
-            internal::contract_xc_density(density_ng, n, pin.ao, dao,
-                                          pin.dm + spin * n * n, scratch.data(),
-                                          raw.data(), raw.data() + density_ng,
-                                          raw.data() + 4 * density_ng);
+            internal::contract_xc_density(
+                density_ng, n, pin.ao.data(), dao, pin.dm.data() + spin * n * n,
+                scratch.data(), raw.data(), raw.data() + density_ng,
+                raw.data() + 4 * density_ng);
             for (int i = 0; i < 5 * density_ng; ++i) {
                 EXPECT_NEAR(raw[i], pin.rho[spin * 5 * density_ng + i], 1e-8)
                     << "spin " << spin << " ingredient/grid " << i;
@@ -403,20 +401,22 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary) {
     cpu::Frame frame(3);
     for (int a = 0; a < 3; ++a) {
         frame.span(kAtom_atomic_number)[a] = a == 0 ? 8 : 1;
-        frame.span(kAtom_x)[a] = units::convert(
-            pins::atoms[3 * a], units::Length::Bohr, units::Length::Angstrom);
+        frame.span(kAtom_x)[a] =
+            units::convert(pins::table().atoms[3 * a], units::Length::Bohr,
+                           units::Length::Angstrom);
         frame.span(kAtom_y)[a] =
-            units::convert(pins::atoms[3 * a + 1], units::Length::Bohr,
+            units::convert(pins::table().atoms[3 * a + 1], units::Length::Bohr,
                            units::Length::Angstrom);
         frame.span(kAtom_z)[a] =
-            units::convert(pins::atoms[3 * a + 2], units::Length::Bohr,
+            units::convert(pins::table().atoms[3 * a + 2], units::Length::Bohr,
                            units::Length::Angstrom);
     }
     const internal::IntegralWorkspace ints(frame, BasisSet::Def2TZVPPD);
     MolecularGrid grid;
     for (int g = 0; g < density_ng; ++g)
-        grid.points.push_back({pins::coords[3 * g], pins::coords[3 * g + 1],
-                               pins::coords[3 * g + 2], 1.0, 0});
+        grid.points.push_back({pins::table().coords[3 * g],
+                               pins::table().coords[3 * g + 1],
+                               pins::table().coords[3 * g + 2], 1.0, 0});
     XCGridBasis cart;
     cart.build(grid, ints.shells, ints.n_ao_cart(), true);
     ASSERT_EQ(cart.blocks.size(), 1u);
@@ -445,10 +445,10 @@ TEST(TestXcGridEngine, NativeAoTransformAndRawFunctionalBoundary) {
                         * ints.c2s(cb.ao[k], i);
         for (int i = 0; i < n * density_ng; ++i)
             EXPECT_NEAR(dest[d]->data()[i],
-                        pins::cases[0].ao[d * n * density_ng + i], 1e-8)
+                        pins::table().cases[0].ao[d * n * density_ng + i], 1e-8)
                 << "AO direction " << d << " AO/grid " << i;
     }
-    for (const auto& pin : pins::cases) {
+    for (const auto& pin : pins::table().cases) {
         SCOPED_TRACE(pin.name);
         ASSERT_EQ(pin.nao, n);
         xt::xtensor<double, 2> pa = xt::zeros<double>({n, n}), pb = pa;

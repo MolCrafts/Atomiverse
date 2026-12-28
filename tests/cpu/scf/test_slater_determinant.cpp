@@ -41,8 +41,7 @@
 
 #include <gtest/gtest.h>
 
-#include "../../../tools/pyscf_oracle/gaussian_density_cpu_fixture.h"
-#include <filesystem>
+#include "pins/orbital_density.h"
 #include <limits>
 
 #include <stdexcept>
@@ -407,10 +406,7 @@ TEST(SlaterDeterminant, ValidateRejectsNonOrthonormalCoefficients) {
 namespace {
 namespace density_pin = gaussian_density_cpu_fixture;
 const std::vector<density_pin::Record>& density_cpu_rows() {
-    static const auto rows = density_pin::read(
-        (std::filesystem::path(__FILE__).parent_path()
-         / "../../../tools/pyscf_oracle/pins/gaussian_density_cpu.bin")
-            .string());
+    static const auto rows = density_pin::load();
     return rows;
 }
 void density_cpu_near(const RealMatrix& p, const std::vector<double>& ref,

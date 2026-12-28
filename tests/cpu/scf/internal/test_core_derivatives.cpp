@@ -1,5 +1,5 @@
 // Frozen function/method units only. All oracle computation is offline.
-#include "../../../../tools/pyscf_oracle/core_derivatives_fixture.h"
+#include "../pins/core_derivatives.h"
 #include "atomiverse/cpu/scf/internal/core_derivatives.h"
 #include <cmath>
 #include <cstdlib>
@@ -28,8 +28,7 @@ class GaussianCoreDerivatives : public ::testing::Test {
     void TearDown() override { omp_set_num_threads(previous_threads_); }
 };
 const std::vector<Record>& pins() {
-    static const auto rows =
-        core_derivatives_fixture::read(core_derivatives_fixture::path());
+    static const auto rows = core_derivatives_fixture::load();
     return rows;
 }
 const Record& pin(const std::string& name) {

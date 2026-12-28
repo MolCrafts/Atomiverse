@@ -12,14 +12,14 @@
 #include <stdexcept>
 #include <vector>
 
-#include "../../../../tools/pyscf_oracle/pins/eri_derivative_fixture.h"
+#include "../pins/eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/eri_derivatives.h"
 
 namespace {
 using namespace ATV::cpu::scf::native;
 using DerivativeEngine = ATV::cpu::scf::internal::ERIDerivatives;
 const std::vector<eri_derivative_fixture::Case>& derivative_cases() {
-    static const auto cases = eri_derivative_fixture::read();
+    static const auto cases = eri_derivative_fixture::load("eri_derivatives");
     return cases;
 }
 void response_near(const std::vector<double>& value,
@@ -109,7 +109,7 @@ TEST(ERIDerivatives, OptimizerGeometrySnapshotAndMutation) {
                   coincident.response);
 }
 TEST(ERIDerivatives, OptimizerWaterGeometryMutationPins) {
-    const auto cases = eri_derivative_fixture::read(false, true);
+    const auto cases = eri_derivative_fixture::load("eri_derivatives_water");
     DerivativeEngine e(cases[0].descriptors(), true);
     // The first and last geometries already exercise reset_geometry across a
     // mutation; all four would not fit the unit-test time budget.

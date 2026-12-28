@@ -190,7 +190,7 @@ TEST(EcpIntegrals, MatrixMatchesPyscfForSyntheticFChannel) {
 // ── Analytic ECP integrals and nuclear derivatives vs checked-in PySCF pins ──
 // Cartesian/spherical local and nonlocal energies, spatial bra derivatives,
 // atom-resolved nuclear derivatives and fixed-density contractions. No SCF.
-#include "../../../../tools/pyscf_oracle/gaussian_ecp_pins.h"
+#include "../pins/ecp_derivatives.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -206,7 +206,7 @@ using cpu::scf::BasisSet;
 using cpu::scf::internal::IntegralWorkspace;
 
 namespace {
-void check_ecp_pins(const gaussian_ecp_pins::Case& pin,
+void check_ecp_pins(const ecp_reference::Case& pin,
                     std::initializer_list<int> parts = {0, 1, 2}) {
     cpu::Frame frame(pin.natm);
     for (int a = 0; a < pin.natm; ++a) {
@@ -260,11 +260,7 @@ void check_ecp_pins(const gaussian_ecp_pins::Case& pin,
         }
         double energy_error = 0, derivative_error = 0;
         for (bool spherical : {false, true}) {
-            const auto* entries = spherical ? pin.sph : pin.cart;
-            const int count =
-                spherical ? pin.n_sph_entries : pin.n_cart_entries;
-            for (int k = 0; k < count; ++k) {
-                const auto& e = entries[k];
+            for (const auto& e : spherical ? pin.sph : pin.cart) {
                 if (e.part != part)
                     continue;
                 double value;
@@ -282,7 +278,7 @@ void check_ecp_pins(const gaussian_ecp_pins::Case& pin,
                 err = std::max(err, std::abs(value - e.value));
             }
             const int n = spherical ? pin.nsph : pin.ncart;
-            const double* density =
+            const auto& density =
                 spherical ? pin.density_sph : pin.density_cart;
             for (int a = 0; a < pin.natm; ++a)
                 for (int d = 0; d < 3; ++d) {
@@ -327,10 +323,10 @@ TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFMethylIodidePins) {
     // Part 0 (the full potential) is the sum of parts 1 and 2 and is checked
     // by the open-shell iodine case; the five-atom case checks the local and
     // semi-local channels only, to stay inside the unit-test time budget.
-    check_ecp_pins(gaussian_ecp_pins::cases[0], {1, 2});
+    check_ecp_pins(ecp_reference::cases()[0], {1, 2});
 }
 TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFOpenShellIodinePins) {
-    check_ecp_pins(gaussian_ecp_pins::cases[1]);
+    check_ecp_pins(ecp_reference::cases()[1]);
 }
 
 TEST(EcpIntegrals, NuclearDerivativeKeepsCoincidentAtomOwners) {

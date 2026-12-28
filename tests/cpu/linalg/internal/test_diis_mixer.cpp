@@ -105,16 +105,12 @@ TEST(DIISMixer, ExtrapolatesFromIndependentResiduals) {
 }
 
 #ifdef ATV_HAS_HF
-#include "../../../../tools/pyscf_oracle/gaussian_cdiis_fixture.h"
-#include <filesystem>
+#include "cdiis_reference.h"
 #include <limits>
 #include <omp.h>
 namespace {
 void check_group(const std::string& group) {
-    const auto file =
-        std::filesystem::path(__FILE__).parent_path()
-        / "../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
-    const auto records = gaussian_cdiis_fixture::read(file.string());
+    const auto records = gaussian_cdiis_fixture::load();
     unsigned checked = 0;
     for (const auto& r : records)
         if (r.group == group) {
@@ -260,10 +256,7 @@ TEST(DIISMixer, GaussianGenericPolicyRemainsUnchanged) {
 TEST(DIISMixer, GaussianPanelWorkspaceAndReuse) {
     const cdiis_test::Threads threads;
     // Rectangular (5 AO x 3 orthonormal) source pins: first coupled step.
-    const auto path =
-        std::filesystem::path(__FILE__).parent_path()
-        / "../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
-    const auto records = gaussian_cdiis_fixture::read(path.string());
+    const auto records = gaussian_cdiis_fixture::load();
     const auto row =
         std::find_if(records.begin(), records.end(),
                      [](const auto& q) { return q.name == "rectangular"; });
@@ -313,10 +306,7 @@ TEST(DIISMixer, GaussianPanelsInsideExistingTeam) {
     const cdiis_test::Threads threads;
     // The same independent, rectangular source pins run from an existing
     // caller team. Each owner has distinct scratch, outputs and histories.
-    const auto path =
-        std::filesystem::path(__FILE__).parent_path()
-        / "../../../../tools/pyscf_oracle/pins/gaussian_cdiis.bin";
-    const auto records = gaussian_cdiis_fixture::read(path.string());
+    const auto records = gaussian_cdiis_fixture::load();
     auto row = std::find_if(records.begin(), records.end(), [](const auto& r) {
         return r.name == "rectangular";
     });

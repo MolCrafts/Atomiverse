@@ -147,7 +147,7 @@ TEST(ScfGradient, ComputeRejectsNonSpinorDeterminantForGeneralizedSpin) {
 }
 
 // ── ωB97M XC nuclear gradient vs frozen PySCF pins (one fixed-density call) ──
-#include "../../../../tools/pyscf_oracle/pins/wb97m_gradient.h"
+#include "../pins/wb97m_gradient.h"
 #include "atomiverse/core/units.h"
 #include <algorithm>
 
@@ -157,12 +157,10 @@ using namespace ATV::cpu::scf;
 
 // One fixed-density XC derivative call; no SCF iteration or external engine.
 void check(bool restricted) {
-    const double* xyz = restricted ? wb97m_gradient::rks_coords_bohr
-                                   : wb97m_gradient::uks_coords_bohr;
-    const double* density =
-        restricted ? wb97m_gradient::rks_density : wb97m_gradient::uks_density;
-    const double* reference =
-        restricted ? wb97m_gradient::rks_xc : wb97m_gradient::uks_xc;
+    const auto& pin = wb97m_gradient::pin(restricted);
+    const double* xyz = pin.coords_bohr.data();
+    const double* density = pin.density.data();
+    const double* reference = pin.xc.data();
     cpu::Frame frame(3);
     for (int a = 0; a < 3; ++a) {
         frame.span(kAtom_atomic_number)[a] = a == 0 ? 8 : 1;
