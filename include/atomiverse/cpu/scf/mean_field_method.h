@@ -349,6 +349,19 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @brief Exact-exchange fraction set by the caller.
     [[nodiscard]] std::optional<double> exact_exchange() const { return exact_exchange_; }
 
+    /// @brief Add the VV10 nonlocal correlation to the solve, which makes WB97M the
+    ///        complete ωB97M-V functional (b = 6.0, C = 0.01).
+    ///
+    /// Both spins see the potential of the total density, integrated on the grid of
+    /// the functional. RKS and UKS energies only: `calc_energy` throws together with
+    /// a solvent, D4, SOSCF, MOM or `set_exact_exchange`, and forces, Hessians,
+    /// excited states and use inside a loop throw as well.
+    /// @param enabled Include the term.
+    /// @throws std::invalid_argument for another method or functional.
+    void set_vv10(bool enabled);
+    /// @brief Whether the VV10 term is included.
+    [[nodiscard]] bool vv10() const { return vv10_; }
+
     // ── Convergence ───────────────────────────────────────────────────
     /// @brief Set the convergence thresholds.
     /// @param tol Energy change |ΔE| between iterations [Hartree], > 0.
@@ -717,6 +730,10 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     ///        Zero without `dispersion()`.
     /// @return E_disp [Hartree].
     double energy_disp() const { return e_disp_; }
+    /// @brief VV10 part of `energy()` of the converged run; zero without `set_vv10`.
+    /// @return Nonlocal correlation energy [Hartree].
+    /// @throws std::logic_error without a converged result.
+    [[nodiscard]] double nonlocal_energy() const;
     /// @brief SCF iterations executed by the most recent run.
     /// @return Iteration count (dimensionless).
     int iterations() const { return iterations_; }
@@ -840,6 +857,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     std::array<double, 3> external_field_{{0.0, 0.0, 0.0}};
     std::optional<D4> dispersion_;
     std::optional<double> exact_exchange_;
+    bool vv10_ = false;
     double tol_ = 1e-9;
     std::optional<double> residual_;
     int max_iter_ = 100;
@@ -902,6 +920,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double e_total_ = 0;           ///< Total SCF energy [Hartree].
     double e_one_ = 0;             ///< One-electron energy [Hartree].
     double e_coulomb_ = 0;         ///< Coulomb (J) energy [Hartree].
+    double e_nlc_ = 0;             ///< VV10 part of `e_xc_grid_` [Hartree].
     double e_xc_grid_ = 0;         ///< Grid XC energy [Hartree].
     double e_exact_exchange_ = 0;  ///< Hybrid exact-exchange energy [Hartree].
     /// Bound by `WithSolvent` only. Vacuum is eps 0.
@@ -1016,6 +1035,9 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     /// @param guess Optional density guess.
     /// @param opts  Which shared behaviors apply on this entry.
     void drive_scf_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts);
+
+    /// @brief Throw for a request that the VV10 term does not support.
+    void check_vv10_(const DriveOpts& opts) const;
 
     /// @brief The guess ladder of drive_scf_: the highest rung that is available wins.
     /// @param storage Receives a density that comes from this method's history.

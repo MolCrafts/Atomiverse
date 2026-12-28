@@ -41,7 +41,7 @@ class RKS : public MeanFieldMethod<RKS>
     /// @return Numerical count [electrons]. Requires a converged result.
     double grid_electrons() const;
 
-    /// @brief Integrated semilocal XC contribution, excluding exact exchange.
+    /// @brief Integrated semilocal XC contribution, excluding exact exchange and VV10.
     /// @return Grid energy [Hartree]. Requires a converged result.
     double grid_xc_energy() const;
 

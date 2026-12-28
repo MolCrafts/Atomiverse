@@ -73,7 +73,7 @@ nr = 1024, \(r_{\max}\) = 100 Bohr), embedded as float32+zlib
 | \(q_{\mathrm{cut}}\) | 0.5 | 1/Bohr (soft upper q) |
 | \(q_{\min}\) | \(1\times 10^{-4}\) | 1/Bohr (soft lower q) |
 
-Stock (unrevised) VV10 (Vydrov & Van Voorhis 2010) is not implemented; CP2K
+Stock (unrevised) VV10 (Vydrov & Van Voorhis 2010) is not implemented in GPW; CP2K
 2026.1 has no `TYPE VV10` either.
 
 ### Self-consistent evaluation
@@ -192,7 +192,7 @@ optB88-vdW twin carry fair wall ratios.
 - R. Sabatini, T. Gorni, S. de Gironcoli, *Phys. Rev. B* **87**, 041108(R)
   (2013) — rVV10
 - O. A. Vydrov, T. Van Voorhis, *J. Chem. Phys.* **133**, 244103 (2010) —
-  original VV10 (not implemented)
+  original VV10 (not implemented in GPW)
 - J. Klimeš, D. R. Bowler, A. Michaelides, *J. Phys.: Condens. Matter* **22**,
   022201 (2010) — optB88-vdW
 - libvdwxc 0.5.0; CP2K Quickstep nonlocal vdW (`qs_dispersion_nonloc`)

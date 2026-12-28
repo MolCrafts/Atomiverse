@@ -115,6 +115,14 @@ void refuse_standalone_cpmd(bool cpmd, const char* entry)
                                                 "loop, or clear cpmd.");
 }
 
+/// @brief Refuse a combination that would drop the VV10 term or its derivative.
+[[noreturn]] void refuse_with_vv10(const char* other)
+{
+    throw std::invalid_argument(std::string("MeanFieldMethod: VV10 supports the standalone ground-state energy only, "
+                                            "not ") +
+                                other);
+}
+
 } // namespace
 
 template <typename D>
@@ -230,6 +238,22 @@ void MeanFieldMethod<D>::set_exact_exchange(std::optional<double> fraction)
     if (fraction && (!(*fraction >= 0) || !std::isfinite(*fraction)))
         refuse("set_exact_exchange", "fraction must be finite and >= 0");
     set_(exact_exchange_, fraction);
+}
+
+template <typename D>
+void MeanFieldMethod<D>::set_vv10(bool enabled)
+{
+    if (enabled && (method_ != MeanFieldType::KS || xc_type_ != xc::XCType::WB97M))
+        refuse("set_vv10", "the nonlocal correlation belongs to RKS and UKS with the WB97M functional");
+    vv10_ = enabled;
+}
+
+template <typename D>
+double MeanFieldMethod<D>::nonlocal_energy() const
+{
+    if (!has_result())
+        throw std::logic_error("MeanFieldMethod::nonlocal_energy: requires a converged result");
+    return e_nlc_;
 }
 
 template <typename D>
@@ -385,6 +409,7 @@ void MeanFieldMethod<D>::copy_settings_(const MeanFieldMethod& other)
     external_field_ = other.external_field_;
     dispersion_ = other.dispersion_;
     exact_exchange_ = other.exact_exchange_;
+    vv10_ = other.vv10_;
     tol_ = other.tol_;
     residual_ = other.residual_;
     max_iter_ = other.max_iter_;
@@ -655,6 +680,8 @@ int MeanFieldMethod<D>::run_nested_erased(cpu::Context& ctx, cpu::Frame& f, int 
     //
     // FIRST, before any SCF work — including the CPMD cold seed and XL-BOMD's
     // engagement below — so a refused configuration costs no solve.
+    if (vv10_)
+        refuse_with_vv10("a parent loop");
     if (use_predictor_ && ctx.mc.proposal != nullptr)
     {
         throw std::runtime_error("MeanFieldMethod: the ASPC predictor is MD-only — rejected MC "
@@ -849,10 +876,32 @@ const SCFInitialGuess* MeanFieldMethod<D>::resolve_guess_(const SCFInitialGuess*
 }
 
 template <typename D>
+void MeanFieldMethod<D>::check_vv10_(const DriveOpts& opts) const
+{
+    if (opts.forces)
+        refuse_with_vv10("analytic forces");
+    if (opts.nested)
+        refuse_with_vv10("a parent loop");
+    if (solvent_eps_ > 0)
+        refuse_with_vv10("a continuum solvent");
+    if (dispersion_)
+        refuse_with_vv10("the D4 correction, which would count the dispersion twice");
+    if (exact_exchange_)
+        refuse_with_vv10("set_exact_exchange");
+    if (soscf_)
+        refuse_with_vv10("set_soscf");
+    if (mom_ != MomStyle::Off)
+        refuse_with_vv10("a MOM reference");
+}
+
+template <typename D>
 void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess, const DriveOpts& opts)
 {
     // A failed/retried solve must not expose an accepted result.
     *has_result_sp_ = false;
+    e_nlc_ = 0;
+    if (vv10_)
+        check_vv10_(opts);
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {
@@ -1635,7 +1684,7 @@ void MeanFieldMethod<D>::canonicalize_converged_(const internal::IntegralView& i
         // SCF converged, or ε would carry the fit error as an artifact.
         deshift.prepare(ints, is_hf_, xc_type_, exact_exchange_.value_or(-1.0), grid_level_, n_radial_, n_angular_,
                         /*fixed_grid=*/nullptr, ri_, aux_basis_, coulomb_, cfmm_order_, cfmm_threshold_, max_memory_mb_,
-                        mpi_);
+                        mpi_, vv10_);
         internal::FockResult fock = deshift.step(ints, restricted_, P_alpha_, P_beta_, xc_functional_.get());
         std::tie(eig_alpha_, C_alpha_) = diagonalize_(fock.F_alpha);
         if (restricted_)
@@ -1902,6 +1951,7 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 
     fock_stage_->max_memory_mb_ = max_memory_mb_;
     fock_stage_->mpi_ = mpi_;
+    fock_stage_->vv10_ = vv10_;
 
     mix_stage_->reset(diis_history_ > 0, diis_start_, std::max(diis_history_, 1));
     if constexpr (std::is_same_v<D, RHF>)
@@ -1958,20 +2008,19 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
 
     // ── Epilogue: physical orbitals, wavefunction publish, energy / forces ──
     // DensityStage advances P after the last physical build. Reuse the
-    // prepared grid and J engine so the standalone LSDA total, moments and
-    // semicanonical orbitals all refer to that accepted density.
-    if constexpr (std::is_same_v<D, RKS>)
+    // prepared grid and J engine so the standalone LSDA and VV10 totals,
+    // moments and semicanonical orbitals all refer to that accepted density.
+    const bool at_accepted_density = vv10_ || (std::is_same_v<D, RKS> && xc_type_ == xc::XCType::LSDA);
+    if (at_accepted_density && did_converge && !opts.nested && !opts.forces && !pcm_)
     {
-        if (did_converge && !opts.nested && !opts.forces && !pcm_ && xc_type_ == xc::XCType::LSDA)
-        {
-            fock_stage_->build_physical_fock_();
-            const auto e = internal::mean_field_energy_at_density(restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_,
-                                                                  P_alpha_, P_beta_, e_xc_grid_, e_exact_exchange_,
-                                                                  v_nuc_, e_solvent_, e_pcm_fock_half_);
-            e_total_ = e.total;
-            e_one_ = e.one_electron;
-            e_coulomb_ = e.coulomb;
-        }
+        fock_stage_->build_physical_fock_();
+        e_nlc_ = fock_stage_->e_nlc_;
+        const auto e =
+            internal::mean_field_energy_at_density(restricted, is_hf, Hcore_, F_alpha_, F_beta_, J_, P_alpha_, P_beta_,
+                                                   e_xc_grid_, e_exact_exchange_, v_nuc_, e_solvent_, e_pcm_fock_half_);
+        e_total_ = e.total;
+        e_one_ = e.one_electron;
+        e_coulomb_ = e.coulomb;
     }
     if (did_converge)
         canonicalize_converged_(ints);

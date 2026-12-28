@@ -510,6 +510,25 @@ struct ScfHessian
     }
 };
 
+template <typename Method>
+void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
+{
+    using Handle = MethodHandle<Method>;
+    cls.def_prop_ro(
+           "vv10", [](const Handle& self) { return self.method.vv10(); },
+           "Whether the VV10 nonlocal correlation is included (read-only; see set_vv10).")
+        .def(
+            "set_vv10", [](Handle& self, bool enabled) { self.method.set_vv10(enabled); }, nb::arg("enabled"),
+            "Add the VV10 nonlocal correlation to xc='WB97M', which gives the complete "
+            "wB97M-V functional. Ground-state energies only: calc_energy raises ValueError "
+            "together with a solvent, D4, SOSCF or MOM, and forces, Hessians, excited "
+            "states and use inside a driver raise too. Raises ValueError for another "
+            "functional.")
+        .def(
+            "nonlocal_energy", [](const Handle& self) { return self.method.nonlocal_energy(); },
+            "VV10 part of energy() of the converged run [Hartree]; zero without set_vv10.");
+}
+
 /// Named quadrature policy shared by the Python Kohn–Sham methods.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Method>
@@ -1767,7 +1786,8 @@ void bind_scf(nb::module_& m)
         "set of spatial orbitals. With B2PLYP, energy() is the hybrid KS "
         "reference energy. Use b2plyp(frame) for the correlated total. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
-        "WB97M excludes VV10 and dispersion corrections.");
+        "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
+    bind_vv10(rks);
     rks.def(
            "__init__",
            [](MethodHandle<RKS>* self, const std::string& basis, const std::string& xc, int charge, double tol,
@@ -1791,7 +1811,7 @@ void bind_scf(nb::module_& m)
            "Electron count on the last physical XC grid [electrons].")
         .def(
             "grid_xc_energy", [](const MethodHandle<RKS>& self) { return self.method.grid_xc_energy(); },
-            "Integrated semilocal XC energy [Hartree].");
+            "Integrated semilocal XC energy without VV10 [Hartree].");
     rks.def(
         "b2plyp",
         [](MethodHandle<RKS>& self, const nb::object& frame) {
@@ -1869,7 +1889,8 @@ void bind_scf(nb::module_& m)
         "method computes the hybrid KS reference, without the separate "
         "scaled MP2 correlation correction. "
         "PW92 selects LDA_C_PW correlation alone without exchange. "
-        "WB97M excludes VV10 and dispersion corrections.");
+        "WB97M omits VV10 unless set_vv10(True) selects the complete wB97M-V.");
+    bind_vv10(uks);
     bind_open_shell_ks<XCScope::CpuMolecular>(uks);
     uks.def(
         "delta_scf",

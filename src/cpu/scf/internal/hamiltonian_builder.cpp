@@ -15,6 +15,7 @@
 
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/vv10.h"
 #include "atomiverse/cpu/scf/xc_grid_engine.h"
 
 namespace ATV::cpu::scf::internal
@@ -23,7 +24,7 @@ namespace ATV::cpu::scf::internal
 void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool is_hf, xc::XCType xc_type,
                                  double hybrid_alpha_override, GridLevel grid_level, int n_radial, int n_angular,
                                  const MolecularGrid* fixed_grid, RI ri, AuxBasis aux_basis, Coulomb coulomb,
-                                 int cfmm_order, double cfmm_threshold, double max_memory_mb, bool mpi)
+                                 int cfmm_order, double cfmm_threshold, double max_memory_mb, bool mpi, bool vv10)
 {
     // New geometry: invalidate the AO-on-grid cache so the first KS step()
     // rebuilds Phi/dPhi against the grid built below.
@@ -34,6 +35,7 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
     if (!is_hf && hybrid_alpha_override >= 0.0)
         exchange_.alpha = hybrid_alpha_override;
     mpi_ = mpi;
+    nlc_.reset();
     exact_ = ExactJK{};
     exact_lr_ = ExactJK{};
 
@@ -53,7 +55,7 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
     if (ri_ == RI::None && !is_hf)
     {
         // Keep screened KS Coulomb increments below the energy resolution.
-        exact_.prepare(integrals, max_memory_mb, mpi, 0.0, 1e-16);
+        exact_.prepare(integrals, max_memory_mb, mpi, 0.0, 1e-16, exchange_.beta != 0.0);
     }
     else if (ri_ == RI::None || (ri_ == RI::J && exchange_.alpha > 0.0))
     {
@@ -116,6 +118,11 @@ void HamiltonianBuilder::prepare(const internal::IntegralView& integrals, bool i
             grid_ =
                 MolecularGrid(grid_atoms.data(), static_cast<int>(grid_atoms.size()), grid_level, n_radial, n_angular);
             ATV_INFO("[scf] grid build done points={} ms={:.1f}", grid_.points.size(), elapsed_ms(t_grid));
+        }
+        if (vv10)
+        {
+            nlc_ = std::make_shared<VV10>();
+            nlc_->prepare(grid_.points.size(), integrals.n_ao_cart());
         }
     }
 }
@@ -306,6 +313,14 @@ void HamiltonianBuilder::add_exchange_correlation_(const internal::IntegralView&
     auto xc =
         evaluate_xc_batched(xc_basis_, grid_, Pa_xc, Pb_xc, *functional,
                             restricted ? ATV::electronic::XcSpin::Restricted : ATV::electronic::XcSpin::Collinear);
+    if (nlc_)
+    {
+        RealMatrix potential = xt::zeros<double>(Pa_xc.shape());
+        out.E_nlc = nlc_->add(xc_basis_, grid_, Pa_xc, Pb_xc, potential);
+        xc.Vxc_alpha.plus_assign(potential);
+        if (!restricted)
+            xc.Vxc_beta.plus_assign(potential);
+    }
     if (restricted)
     {
         out.F_alpha += to_ao(xc.Vxc_alpha);
@@ -316,7 +331,7 @@ void HamiltonianBuilder::add_exchange_correlation_(const internal::IntegralView&
         out.F_alpha += to_ao(xc.Vxc_alpha);
         out.F_beta += to_ao(xc.Vxc_beta);
     }
-    out.E_xc_grid = xc.E_xc;
+    out.E_xc_grid = xc.E_xc + out.E_nlc;
     out.int_n_alpha = xc.n_alpha_integrated;
     out.int_n_beta = xc.n_beta_integrated;
 }

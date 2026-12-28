@@ -825,6 +825,8 @@ internal::Channel internal_channel(ExcitationChannel ch)
 /// SCF-result gate so an unsupported request fails without a reference.
 xc::RshExchangeParams rks_response_exchange(const RKS& mf, bool tda)
 {
+    if (mf.vv10())
+        throw std::invalid_argument("TDDFT/TDA: the VV10 response kernel is not implemented");
     if (mf.xc() == xc::XCType::Custom)
     {
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
@@ -1882,6 +1884,8 @@ template <>
 ExcitedStatesResult TDA<UKS>::solve(int n_states, ExcitationChannel /*unused*/) const
 {
     const UKS& mf = *mf_;
+    if (mf.vv10())
+        throw std::invalid_argument("TDDFT/TDA: the VV10 response kernel is not implemented");
     if (mf.xc() == xc::XCType::Custom)
     {
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "
@@ -1911,6 +1915,8 @@ template <>
 ExcitedStatesResult TDDFT<UKS>::solve(int n_states, ExcitationChannel /*unused*/) const
 {
     const UKS& mf = *mf_;
+    if (mf.vv10())
+        throw std::invalid_argument("TDDFT/TDA: the VV10 response kernel is not implemented");
     if (mf.xc() == xc::XCType::Custom)
     {
         throw std::invalid_argument("TDDFT/TDA: custom XC second-derivative "

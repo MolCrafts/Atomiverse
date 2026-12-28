@@ -1685,9 +1685,9 @@ print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
 
 **Molecular ωB97M.** Use `xc="WB97M"` for the range-separated hybrid
 meta-GGA without VV10 or a dispersion correction. The names `WB97M-V`
-and `WB97M_D3BJ` raise `ValueError`. This example computes neutral water
-and its doublet cation on the same grid. Each `calc_forces()` call solves for
-the energy as well.
+and `WB97M_D3BJ` raise `ValueError`; `set_vv10` below adds VV10. This example
+computes neutral water and its doublet cation on the same grid. Each
+`calc_forces()` call solves for the energy as well.
 
 ```python
 import molpy
@@ -1717,6 +1717,28 @@ for method in (
     assert method.converged()
     print(method.xc, method.energy(), forces)  # Ha and eV/Å
 ```
+
+**Self-consistent ωB97M-V.** `set_vv10(True)` adds the VV10 nonlocal
+correlation to `xc="WB97M"`. This example reuses the water frame above.
+Both spins see the potential of the total density, and the term uses the
+grid of the functional.
+
+```python
+for mf in (
+    RKS("def2-TZVPPD", xc="WB97M", tol=1e-12, max_iter=200),
+    UKS("def2-TZVPPD", 5, 4, xc="WB97M", charge=1, tol=1e-12, max_iter=200),
+):
+    mf.set_grid("Fine")
+    mf.set_vv10(True)
+    mf.set_convergence(mf.tol, residual=1e-8)
+    mf.calc_energy(frame)
+    print(mf.energy(), mf.nonlocal_energy())  # Hartree, the total includes VV10
+```
+
+VV10 gives ground-state energies only. Forces, Hessians, excited states,
+drivers, D4, solvents, SOSCF and MOM raise `ValueError`, and so does another
+functional. `nonlocal_energy()` needs a converged result and is zero without
+VV10. The RKS `grid_xc_energy()` never contains VV10.
 
 ## CPU geometry minimization
 

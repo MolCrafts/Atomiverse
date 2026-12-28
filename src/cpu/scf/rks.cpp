@@ -36,7 +36,7 @@ double RKS::grid_xc_energy() const
 {
     if (!has_result())
         throw std::logic_error("RKS grid energy requires a converged result");
-    return e_xc_grid_;
+    return e_xc_grid_ - e_nlc_;
 }
 
 void RKS::resolve_occupation(int n_electrons)

@@ -74,7 +74,7 @@ enum class XCType
     CAMB3LYP, ///< Yanai CAM-B3LYP; RSH params via `rsh_exchange_params`.
     PADE,     ///< GTH Padé LDA. Not an alias of `LSDA`.
     PW86PBE,  ///< Original PW86 exchange and PBE correlation.
-    WB97M,    ///< ωB97M-V semilocal and exact exchange, with VV10 disabled.
+    WB97M,    ///< ωB97M-V semilocal and exact exchange; the VV10 term is a setting of RKS and UKS.
     PZ81,     ///< Slater exchange + original Perdew–Zunger (1981) correlation.
     PW92,     ///< Molecular LDA_C_PW correlation alone, no exchange.
     Custom    ///< Constructor-injected semi-local provider; not a built-in kernel.

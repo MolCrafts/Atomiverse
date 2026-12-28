@@ -377,6 +377,54 @@ TEST(MeanFieldMethod, RunRejectsX2cWithEcpElementNamingTheElement)
     }
 }
 
+TEST(MeanFieldMethod, SetVv10RequiresWb97mKohnSham)
+{
+    const auto wb97m = cpu::xc::XCType::WB97M;
+    RKS rks{BasisSet::STO3G, wb97m};
+    UKS uks{BasisSet::STO3G, 1, 1, wb97m};
+    EXPECT_FALSE(rks.vv10());
+    EXPECT_NO_THROW(rks.set_vv10(true));
+    EXPECT_NO_THROW(uks.set_vv10(true));
+    EXPECT_TRUE(rks.vv10() && uks.vv10());
+    RKS pbe{BasisSet::STO3G, cpu::xc::XCType::PBE};
+    RHF rhf{BasisSet::STO3G};
+    EXPECT_THROW(pbe.set_vv10(true), std::invalid_argument);
+    EXPECT_THROW(rhf.set_vv10(true), std::invalid_argument);
+    EXPECT_NO_THROW(pbe.set_vv10(false));
+}
+
+// Every request that has no VV10 term, or no derivative of it, throws before a solve.
+TEST(MeanFieldMethod, CalcEnergyRefusesWhatVv10DoesNotSupport)
+{
+    auto frame = make_h2_frame();
+    const auto refused = [&](auto method) {
+        method.set_vv10(true);
+        EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+        EXPECT_THROW(Hessian{method}.run(frame), std::invalid_argument);
+        EXPECT_THROW((void)TDA{method}.solve(1), std::invalid_argument);
+        EXPECT_THROW((void)TDDFT{method}.solve(1), std::invalid_argument);
+        for (double fraction : {0.0, 0.1})
+        {
+            method.set_exact_exchange(fraction);
+            EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+        }
+        method.set_exact_exchange({});
+        method.set_dispersion(D4{});
+        EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+        method.set_dispersion({});
+        method.set_soscf(true);
+        EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+        method.set_soscf(false);
+        WithSolvent solvated{std::move(method), SolventModel::CPCM, 78.4};
+        EXPECT_THROW(solvated.calc_energy(frame), std::invalid_argument);
+    };
+    refused(RKS{BasisSet::STO3G, cpu::xc::XCType::WB97M});
+    refused(UKS{BasisSet::STO3G, 1, 1, cpu::xc::XCType::WB97M});
+    UKS uks{BasisSet::STO3G, 1, 1, cpu::xc::XCType::WB97M};
+    uks.set_vv10(true);
+    EXPECT_THROW(uks.delta_scf(frame, 0, 1), std::invalid_argument);
+}
+
 TEST(MeanFieldMethod, RunRejectsSoscfForKohnSham)
 {
     cpu::Frame f = make_h2_frame();
