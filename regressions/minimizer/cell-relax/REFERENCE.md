@@ -35,6 +35,23 @@ y = z = 1.125. Its displacement and first energy change prevent convergence.
 The replay checks this endpoint and the masked equilibrium separately,
 then supplies the same 13 rows and FP64 bounds to the checker as C++.
 
+For joint relaxation alone use the same Python packages and enable
+shell pipefail. The CUDA selection also replays each input on CPU and
+checks termination, tag-ordered components and the binary-exact step.
+
+```bash
+case_dir=regressions/minimizer/cell-relax
+OMP_NUM_THREADS=1 ATV_LOG_LEVEL=warn timeout 30 python "$case_dir/replay.py" --joint cuda |
+  python "$case_dir/check.py" --joint
+```
+
+Select `--joint cpu` for CPU alone. At equilibrium pressure passes on
+step one while the energy change still blocks the force vote. Changing
+only the criterion target to 1 bar keeps pressure outside tolerance even
+after the force vote passes. Either vote alone would stop too soon.
+Dropping the scale on the atomic displacement misses the binary-exact
+endpoint. The large budget checks bounded submission as described below.
+
 For the bulk comparison, install OpenMM alongside the packages and run
 
 ```bash
@@ -51,7 +68,10 @@ norm, maximum absolute displacement component, both RMS values over 3N
 components and the absolute energy change for convergence. It compares
 the final geometry, forces, energy, pressure and virial before accepting
 each time. Construction and the first comparison are outside the five
-alternating measurements.
+alternating measurements. Add `--device both` to alternate CPU and CUDA
+without importing OpenMM. Use `--device cuda` for profiling alone.
+The bonded CUDA path uses the same resident cell update as C++ and
+requires local periodic harmonic bonds without fixed atoms.
 
 ### Python anisotropic replay
 

@@ -52,8 +52,8 @@ The two proper torsions and one improper in lines 2–4 are the only terms
 acting on atom 13 in line 7.
 
 For a deposit f in the run's force units, let S = 2³² × 964.8533212331002
-and B = 2⁴². A half tick is about 2.74 × 10⁻²⁶. Two opposing deposits
-can therefore resolve a net 10⁻¹⁶ force to 1e-9 relative. The signed residual holds up to 2²¹
+and B = 2⁴⁵. A half tick is about 3.43 × 10⁻²⁷, below the 1e-9 relative
+budget for a single 6 × 10⁻¹⁸ force. The signed residual holds up to 2¹⁸
 coarse ticks in magnitude. The FP64 codec takes h = trunc(f S) and
 r = round-to-nearest-even(B fma(f, S, −h)). Before adding, split each
 deposit into (h + trunc(r/B), r mod B), checking the signed carry.
@@ -83,7 +83,7 @@ and then atomically adds its coarse word. Near either limit, a second
 fence orders the residual read after the coarse add. The coarse additions
 are read-modify-write operations on the same address. The last one
 therefore acquires the earlier publications before checking the normalized
-sum, even when all the coarse increments are zero. Farther than 2²¹
+sum, even when all the coarse increments are zero. Farther than 2¹⁸
 coarse ticks from either limit, even the largest signed residual cannot
 carry the sum out of range. A thread with exclusive ownership checks both
 words directly. The one-word representation also rejects exactly −2⁶³.

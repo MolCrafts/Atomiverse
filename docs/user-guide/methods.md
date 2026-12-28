@@ -424,8 +424,9 @@ adds a restricted AM1/RM1 energy/charge/analytic-force path:
   Pair `cuda::semiempirical::GFN1` with `cuda::Evaluate` for a device-resident SCC loop.
   Read free energy from the Frame and internal energy
   in eV from `last_internal_energy()`. See the [thermal example](../tutorial/methods/semiempirical-gfn1-xtb.md#electronic-temperature).
-  Existing xtb cases pass; GFN2 still needs
-  tight external full-force-vector validation before its CUDA migration.
+  GFN2 also accepts fluorine in isolated, closed-shell molecules with
+  integer occupations. See the [hydrogen fluoride example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
+  for energy, charges and signed forces in input order.
 
 Mount CPU AM1/RM1 directly in the parent phase; their SCF uses the parent's
 Runtime. Standalone `run(Frame&)` overwrites E/q and preserves forces;
@@ -503,6 +504,13 @@ coordinates first. This example follows the dimensionless Müller–Brown
 surface between two wells. The Frame unit label serves only for exchange.
 The model uses x and y and sets the z force to zero.
 
+For CUDA, replace the import below with
+`from atomiverse.path import CudaStringMethod as StringMethod`. Both native
+surfaces use FP64 path arithmetic. Müller–Brown requires one particle.
+The double well accepts multiple particles. Python force callbacks require
+the CPU class. The product of image and particle counts must fit within
+715827882 entries on CUDA.
+
 ```python
 import molpy
 import numpy as np
@@ -524,6 +532,18 @@ path.use_muller_brown()
 updates = path.run(well(-0.558, 1.442), well(0.623, 0.028))
 peak = max(range(path.n_images), key=path.energy)
 print(updates, path.converged, path.max_energy(), path.image(peak)["atoms"]["x"])
+```
+
+To see the difference between a search direction and the final physical
+force, reuse `well` above with a transverse displacement. The double well
+adds $(x^2-1)^2+(y^2+z^2)/2$ for each particle.
+
+```python
+path = StringMethod(n_images=5, step=0.125, max_iter=1, f_tol=1.0)
+path.use_double_well()
+path.run(well(-1.0, 1.0), well(1.0, 1.0))
+print(path.projected_force(2))       # [0, -1, 0] before the update
+print(path.image(2)["atoms"]["fy"])  # [-0.875] after redistribution
 ```
 
 Each update moves interior images along the perpendicular physical force,

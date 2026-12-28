@@ -9,7 +9,13 @@ import numpy as np
 
 HARTREE_EV = 27.211386245988
 ANGSTROM_BOHR = 1.8897261245650618
-SPECIES = {"H": (1, 1.008), "C": (6, 12.011), "N": (7, 14.007), "O": (8, 15.999)}
+SPECIES = {
+    "H": (1, 1.008),
+    "C": (6, 12.011),
+    "N": (7, 14.007),
+    "O": (8, 15.999),
+    "F": (9, 18.998403163),
+}
 ENERGY_TOL_EV = {
     "h2o_gfn2": 5e-4,
     "h2o_gfn2_offeq_grad": 1e-2,
@@ -35,30 +41,42 @@ def molecule(symbols, xyz):
 
 
 def check(pin):
-    name = pin["case"]
     frame = molecule(pin["atoms"], np.asarray(pin["xyz_bohr"]) / ANGSTROM_BOHR)
     method = atv.GFN2()
+    if "tblite" in pin:
+        method.max_scc = pin["settings"]["max-iter"]
     if "etemp_K" in pin:
         method.scc_tol = pin["wf_tol_e"]
         method.max_scc = pin["max_iterations"]
         atv.single_point(frame, method)
         assert 0 <= method.last_scc_residual < method.scc_tol
         energy_only = frame.meta["energy"]
-        assert abs(energy_only - pin["energy_Eh"] * HARTREE_EV) <= ENERGY_TOL_EV[name]
+        assert abs(energy_only - pin["energy_Eh"] * HARTREE_EV) <= ENERGY_TOL_EV[pin["case"]]
     method.with_forces = True
     atv.single_point(frame, method)
+    if "etemp_K" in pin:
+        assert abs(energy_only - frame.meta["energy"]) <= pin["scf_tol_Eh"] * HARTREE_EV
+    check_result(pin, frame, method)
+
+
+def check_result(pin, frame, method):
+    name = pin["case"]
+    if "tblite" in pin:
+        energy_tol, charge_tol, force_tol = 1e-6, 1e-6, 1e-5
+        oracle = "tblite"
+    else:
+        energy_tol, charge_tol, force_tol = ENERGY_TOL_EV[name], 1e-5, 1e-3
+        oracle = "xtb"
     if not 0 <= method.last_scc_residual < method.scc_tol:
         raise ValueError(f"{name}: SCC did not converge")
 
-    if "etemp_K" in pin:
-        assert abs(energy_only - frame.meta["energy"]) <= pin["scf_tol_Eh"] * HARTREE_EV
     forces = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
     reference = -np.array(pin["gradient_Eh_bohr"]) * HARTREE_EV * ANGSTROM_BOHR
     if reference.shape != (len(pin["atoms"]), 3) or forces.shape != reference.shape:
         raise ValueError(f"{name}: incomplete force vector")
     delta = np.abs(forces - reference)
     de = abs(frame.meta["energy"] - pin["energy_Eh"] * HARTREE_EV)
-    if not de <= ENERGY_TOL_EV[name] or not np.all(delta <= 1e-3):
+    if not de <= energy_tol or not np.all(delta <= force_tol):
         raise AssertionError(f"{name}: dE={de} eV, max |dF|={delta.max()} eV/Å")
     q = np.asarray(pin["charges_e"])
     if q.shape != (len(pin["atoms"]),):
@@ -76,7 +94,7 @@ def check(pin):
         json.dumps(
             {
                 "case": name,
-                "xtb": pin["xtb"],
+                oracle: pin[oracle],
                 "iterations": method.last_scc_iterations,
                 "residual": method.last_scc_residual,
                 "abs_dE_eV": de,
@@ -86,7 +104,7 @@ def check(pin):
             allow_nan=False,
         )
     )
-    if not all(error <= 1e-5 for error in errors.values()):
+    if not all(error <= charge_tol for error in errors.values()):
         raise AssertionError(f"{name}: maximum charge errors {errors} e")
 
 
@@ -141,10 +159,22 @@ def check_invariants():
 
 if __name__ == "__main__":
     check_invariants()
-    pending = set(ENERGY_TOL_EV)
-    for line in Path(__file__).with_name("xtb.jsonl").read_text().splitlines():
-        pin = json.loads(line)
-        pending.remove(pin["case"])
-        check(pin)
-    if pending:
-        raise ValueError(f"missing cases: {pending}")
+    fluorine = {
+        "hf_stretched",
+        "hf_oblique",
+        "ch3f",
+        "cf4",
+        "carbamoyl_fluoride",
+        "fluoro_gly53",
+    }
+    for filename, pending in (
+        ("xtb.jsonl", set(ENERGY_TOL_EV)),
+        ("tblite-fluorine.jsonl", fluorine),
+        ("tblite-f.jsonl", {"hf_gfn2_grad", "ch3f_gfn2_grad", "difluoroalkane_gfn2_grad"}),
+    ):
+        for line in Path(__file__).with_name(filename).read_text().splitlines():
+            pin = json.loads(line)
+            pending.remove(pin["case"])
+            check(pin)
+        if pending:
+            raise ValueError(f"{filename}: missing cases: {pending}")

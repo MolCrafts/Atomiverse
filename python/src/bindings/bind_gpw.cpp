@@ -68,7 +68,9 @@ struct PeriodicGpw {
                 std::vector<double> weights = {}, int alpha = 0, int beta = 0,
                 double width = 0, int extra = 0, double mix = 0.5,
                 double residual = 1e-5, bool grid_local = true,
-                bool gamma_centered = false, bool time_reversal = true)
+                bool gamma_centered = false, bool time_reversal = true,
+                bool nonperiodic = false, int ngrids = 1,
+                double rel_cutoff = 40., bool mt_wrap_products = false)
         : solver(std::move(kinds), cutoff, xc_from_name(xc), {},
                  std::move(dispersion)) {
         require_gpw_xc(solver.xc);
@@ -114,6 +116,13 @@ struct PeriodicGpw {
             solver.extra_bands = extra;
             solver.mix = mix;
             solver.local_pp_on_grid = grid_local;
+            if (ngrids < 1 || !std::isfinite(rel_cutoff) || rel_cutoff <= 0)
+                throw std::invalid_argument(
+                    "Require ngrids >= 1 and positive finite rel_cutoff");
+            solver.nonperiodic = nonperiodic;
+            solver.mt_wrap_products = mt_wrap_products;
+            solver.ngrids = ngrids;
+            solver.rel_cutoff = rel_cutoff;
             if (width > 0) {
                 solver.smearing = ATV::electronic::Smearing::fermi_dirac;
                 solver.degauss = width;
@@ -130,7 +139,7 @@ struct PeriodicGpw {
         auto work = ATV::cpu::from_molpy(ref, "electronic");
         if (!(work.box.volume() > 0) || !std::isfinite(work.box.volume()))
             throw std::invalid_argument(
-                "GPW requires a periodic box with positive finite volume");
+                "GPW requires a box with positive finite volume");
         if (!building) {
             const int* z = work.span(ATV::kAtom_atomic_number);
             if (species.empty())
@@ -158,8 +167,13 @@ void bind_method(nb::module_& m, const char* name) {
     nb::class_<Handle> method(
         m, name,
         std::is_same_v<Method, GpwDft>
-            ? "Periodic GPW with one "
-              "density grid. cutoff_ry is in Ry, tol in Ha and eps_default is "
+            ? "GPW with ngrids density grids and rel_cutoff in Ry. For "
+              "isolated "
+              "Gamma-only MT set nonperiodic=True and pad every face by at "
+              "least 15% "
+              "of the cell edge. Set mt_wrap_products=True for CP2K tail "
+              "wrapping. "
+              " cutoff_ry is in Ry, tol in Ha and eps_default is "
               "the "
               "Gaussian screening threshold. Set k_gamma_centered=True to "
               "include "
@@ -199,7 +213,8 @@ void bind_method(nb::module_& m, const char* name) {
                      int, double, std::optional<ATV::pw::D2>,
                      std::array<bool, 3>, std::array<int, 3>,
                      std::vector<std::array<double, 3>>, std::vector<double>,
-                     int, int, double, int, double, double, bool, bool, bool>(),
+                     int, int, double, int, double, double, bool, bool, bool,
+                     bool, int, double, bool>(),
             nb::arg("kinds"), nb::arg("cutoff_ry"), nb::arg("xc"),
             nb::kw_only(), nb::arg("tol") = 1e-8, nb::arg("max_iter") = 100,
             nb::arg("diis_depth") = 6, nb::arg("eps_default") = 1e-8,
@@ -213,7 +228,9 @@ void bind_method(nb::module_& m, const char* name) {
             nb::arg("mix") = 0.5, nb::arg("residual_tol") = 1e-5,
             nb::arg("local_pp_on_grid") = true,
             nb::arg("k_gamma_centered") = false,
-            nb::arg("k_time_reversal") = true);
+            nb::arg("k_time_reversal") = true, nb::arg("nonperiodic") = false,
+            nb::arg("ngrids") = 1, nb::arg("rel_cutoff") = 40.,
+            nb::arg("mt_wrap_products") = false);
     } else {
         method.def(
             nb::init<std::vector<Kind>, double, const std::string&, double, int,
@@ -265,7 +282,7 @@ void bind_method(nb::module_& m, const char* name) {
                 self.species.assign(z, z + work.nlocal());
             },
             nb::arg("frame"),
-            "Validate the periodic orthorhombic cell and infer unset "
+            "Validate the orthorhombic cell and infer unset "
             "restricted "
             "occupations. Rebuild if atomic numbers change.")
         .def(

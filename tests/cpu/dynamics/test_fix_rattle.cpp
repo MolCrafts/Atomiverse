@@ -208,6 +208,70 @@ TEST(FixRattle, LaunchFinalIntegrateSolvesSharedEndpointInOneCorrection) {
     EXPECT_EQ(fix.last_velocity_iters(), 1);
 }
 
+TEST(FixRattle, LaunchFinalIntegrateProjectsShuffledPeriodicPath) {
+    constexpr int n = 601;
+    cpu::Frame f(n);
+    f.box = cpu::Box::cubic(512.);
+    for (int i = 0; i < n; ++i) {
+        f.span(kAtom_mass)[i] = 1 + i % 3;
+        f.span(kAtom_x)[i] = std::fmod(500. + 0.8 * i, 512.);
+        f.span(kAtom_y)[i] = 0.6 * (i % 2);
+        f.span(kAtom_vx)[i] = 0.125;
+    }
+    f.rebuild_tag_index(0, n);
+    // Permute all 600 edges and reverse alternate endpoint pairs.
+    for (int k = 0; k < n - 1; ++k) {
+        const int i = 37 * k % (n - 1);
+        f.add_bond(i + k % 2, i + 1 - k % 2, 0);
+    }
+    cpu::Context ctx;
+    cpu::md::FixRattle fix(1., 1e-12, 2);
+    fix.constrain_bond(0, 1.);
+    fix.build({ctx, f});
+    // Add M^-1 J^T lambda to a rigid translation.
+    for (int i = 0; i < n - 1; ++i) {
+        const double lambda = 0.01 * (1 + i % 5);
+        for (int j : {i, i + 1}) {
+            const double g =
+                (j == i ? -lambda : lambda) / f.span(kAtom_mass)[j];
+            f.span(kAtom_vx)[j] += 0.8 * g;
+            f.span(kAtom_vy)[j] += (i % 2 ? -0.6 : 0.6) * g;
+        }
+    }
+    fix.launch({ctx, f, slot_of(md::Phase::final_integrate), 0});
+    EXPECT_EQ(fix.last_velocity_iters(), 1);
+    double px = 0, py = 0;
+    for (int i = 0; i < n; ++i) {
+        EXPECT_NEAR(f.span(kAtom_vx)[i], 0.125, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_vy)[i], 0., 1e-12);
+        px += f.span(kAtom_mass)[i] * (f.span(kAtom_vx)[i] - 0.125);
+        py += f.span(kAtom_mass)[i] * f.span(kAtom_vy)[i];
+    }
+    EXPECT_NEAR(px, 0., 1e-12);
+    EXPECT_NEAR(py, 0., 1e-12);
+}
+
+TEST(FixRattle, LaunchFinalIntegrateRejectsCollapsedPathBeforeImpulse) {
+    cpu::Frame f(5);
+    f.box = cpu::Box::cubic(kBox);
+    for (int i = 0; i < 5; ++i) {
+        f.span(kAtom_mass)[i] = 1.;
+        f.span(kAtom_x)[i] = i;
+    }
+    f.rebuild_tag_index(0, 5);
+    for (int i = 0; i < 4; ++i)
+        f.add_bond(i, i + 1, 0);
+    cpu::Context ctx;
+    cpu::md::FixRattle fix(1., 1e-12, 2);
+    fix.constrain_bond(0, 1.);
+    fix.build({ctx, f});
+    f.span(kAtom_vx)[0] = 1.;
+    f.span(kAtom_x)[3] = 2.;
+    EXPECT_THROW(fix.launch({ctx, f, slot_of(md::Phase::final_integrate), 0}),
+                 std::runtime_error);
+    EXPECT_EQ(f.span(kAtom_vx)[0], 1.);
+}
+
 TEST(FixRattle, LaunchPostIntegrateRestoresEveryClusterAcrossBoundary) {
     auto f = make_clusters();
     auto rattle = make_rattle();

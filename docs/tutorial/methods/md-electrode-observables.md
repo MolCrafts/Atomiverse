@@ -810,9 +810,50 @@ source units. Here both use `metal`, so all charges are in elementary
 charges (e). With the same Frame and an `si` driver, the getters return
 coulombs and the metadata stays in e.
 
+### Retain charge samples and compute fluctuations
+
+With the Frame from the example above, choose a positive step stride.
+The default `capture_every=0` keeps only the current totals. Samples start
+at completed step zero. Reusing the same Frame preserves both cadence and
+history across runs, even when you replace its charge column. A different
+Frame starts a new history. Read the snapshots after the run. Use a separate
+observer for each live MD driver when capture is enabled.
+
+```python
+from molpy.compute import Correlator
+
+history = ElectrodeChargeObserver([5, 9, 7, 2], capture_every=2, device=device)
+run = MD(units="metal", device=device).set_observer(history)
+run.set_integrator(VelocityVerlet(0.1))
+run.set_evaluator(FixEfield(0, 0, 0))
+run.run(frame, 3)
+frame["atoms"].insert("charge", np.array([0.2, 0.2, -0.65, 0.25]))
+run.run(frame, 4)
+assert history.sample_steps == [0, 2, 4, 6]
+q = np.asarray(history.sample_charges, dtype=np.float64)
+cov = Correlator("product", 3, mean="subtract", reduction="per_item").compute(
+    a=q[:, :, None], dt=2 * 0.1
+).values
+print(cov[:, 0])  # type 5, lags 0 through 3 in e²
+print(cov[0] / (300 * 1.380649e-23 / 1.602176634e-19))  # e/V at 300 K
+```
+
+Each column follows the requested type order. Lag zero is the population
+variance. Dividing by the thermal energy gives only the fluctuation
+contribution to differential capacitance. Integral capacitance and the
+constant-potential response require separate calculations. For a finite
+window, slice the final rows before calling the correlator.
+
+History grows with the number of samples times the number of groups.
+Native callers using capture must call `observer.prepare(steps, continued)`
+before each run, passing false for a fresh trajectory. Native
+`sample_charges()` stores the rows consecutively.
+
 Use a local driver because this observer cannot be serialized into an MPI task.
 
-CUDA Python MD measures fixed charges on one GPU. It refreshes the charge
+CUDA Python MD captures fixed charges on one GPU. Each run needs device
+space for up to `ceil(steps / capture_every)` rows of double-precision
+totals and 64-bit step labels. Only completed rows return to the host. It refreshes the charge
 input between runs and preserves double precision for these sums even in
 mixed and single precision. Native CUDA MD with a charge solver samples
 the current device charges at their stored precision. Read the observer

@@ -238,34 +238,22 @@ void apply_hamiltonian(const PWWorkspace& ws,
     const auto* beta = reinterpret_cast<const double*>(panel.beta.data());
     const int width = partner.empty() ? 2 : 1;
 
-    // Each worker owns disjoint output bands for both B†X and B D (B†X).
-    // The independent seed pool can exceed the prepacked panel width.
-    // Process it in waves so workers never share overlap storage.
+    // Give BLAS the full panel so it can reuse packed beta across bands
+    // without competing OpenMP teams. The seed pool may span several panels.
     const int capacity = static_cast<int>(panel.overlaps.size() / (width * np));
-    constexpr int block = 16;
-    for (int start = 0; start < columns; start += capacity) {
-        const int end = std::min(columns, start + capacity);
-#ifdef _OPENMP
-#pragma omp parallel for schedule(static)                                      \
-    num_threads(workers) if (workers > 1 && end - start > block)
-#endif
-        for (int first = start; first < end; first += block) {
-            const int count = std::min(block, end - first);
-            const auto offset = static_cast<std::size_t>(first) * ng;
-            auto* coefficients =
-                panel.overlaps.data()
-                + static_cast<std::size_t>(first - start) * width * np;
-            gemm(adjoint, "N", &np, &count, &rows, one, beta, &rows,
-                 reinterpret_cast<const double*>(psi_g + offset), &rows, zero,
-                 coefficients, &np);
-            for (int b = 0; b < count; ++b)
-                for (int i = 0; i < np; ++i)
-                    for (int j = 0; j < width; ++j)
-                        coefficients[(b * np + i) * width + j] *=
-                            panel.coupling[i];
-            gemm("N", "N", &rows, &count, &np, one, beta, &rows, coefficients,
-                 &np, one, reinterpret_cast<double*>(Hpsi_g + offset), &rows);
-        }
+    auto* coefficients = panel.overlaps.data();
+    for (int first = 0; first < columns; first += capacity) {
+        const int count = std::min(capacity, columns - first);
+        const auto offset = static_cast<std::size_t>(first) * ng;
+        gemm(adjoint, "N", &np, &count, &rows, one, beta, &rows,
+             reinterpret_cast<const double*>(psi_g + offset), &rows, zero,
+             coefficients, &np);
+        for (int b = 0; b < count; ++b)
+            for (int i = 0; i < np; ++i)
+                for (int j = 0; j < width; ++j)
+                    coefficients[(b * np + i) * width + j] *= panel.coupling[i];
+        gemm("N", "N", &rows, &count, &np, one, beta, &rows, coefficients, &np,
+             one, reinterpret_cast<double*>(Hpsi_g + offset), &rows);
     }
 }
 

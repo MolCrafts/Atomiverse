@@ -248,6 +248,9 @@ DeltaScf::retrieve(const SCFWorkspace& ws,
         S, spins_[0].k, spins_[1].k));
     return {result[0].energy / units::kHartreeInEv,
             result[1].energy / units::kHartreeInEv,
-            result[1].energy - result[0].energy, true, result[1].iterations};
+            result[1].energy - result[0].energy,
+            true,
+            result[1].iterations,
+            result[0].iterations};
 }
 } // namespace ATV::cuda::scf::internal

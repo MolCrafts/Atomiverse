@@ -5,7 +5,17 @@
 
 #include "atomiverse/cpu/scf/uks.h"
 
+#include <cmath>
 #include <stdexcept>
+#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/views/xview.hpp>
+
+#include <utility>
+
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/scf_guess.h"
+#include "atomiverse/cpu/scf/slater_determinant.h"
+#include "atomiverse/cpu/units/frame.h"
 #include <string>
 
 namespace ATV {
@@ -37,6 +47,73 @@ void UKS::resolve_occupation(int) {
     xc_type_ = xc;
     n_alpha_ = n_alpha;
     n_beta_ = n_beta;
+}
+
+DeltaScfResult UKS::delta_scf(Frame& frame, int from, int to) {
+    *has_result_sp_ = false;
+    if (n_alpha <= 0 || n_beta < 0 || from < 0 || from >= n_alpha
+        || to < n_alpha)
+        throw std::invalid_argument(
+            "UKS::delta_scf requires an occupied to virtual alpha promotion");
+
+    using Spin = SlaterDeterminant::Spin;
+    PromotionScope restore{*this, mom, std::move(mom_ref_C_alpha_),
+                           std::move(mom_ref_C_beta_), frame};
+    mom = MomStyle::Off;
+
+    SCFInitialGuess ground_seed;
+    run(std::as_const(frame), &ground_seed);
+    if (!converged()) {
+        throw std::runtime_error(
+            "UKS::delta_scf: ground-state SCF did not converge ("
+            + stop_reason() + ")");
+    }
+    const double e_gs = energy();
+    const int ground_iterations = iterations();
+    SCFInitialGuess seed;
+    const auto det_ex = prepare_promotion_(from, to, seed);
+    mom = MomStyle::IMOM;
+    run(frame, &seed);
+    if (!converged())
+        throw std::runtime_error(
+            "UKS::delta_scf: excited-state IMOM SCF did not converge ("
+            + stop_reason() + ")");
+
+    DeltaScfResult out;
+    out.ground_iterations = ground_iterations;
+    out.e_ground = e_gs;
+    out.e_excited = energy();
+    out.delta_e_ev = (out.e_excited - out.e_ground) * units::kHartreeInEv;
+    out.converged = true;
+    out.iterations = iterations();
+
+    const auto& final_det = determinant();
+    if (final_det.n_electrons(Spin::alpha) != n_alpha
+        || final_det.n_electrons(Spin::beta) != n_beta)
+        throw std::runtime_error("UKS::delta_scf: changed spin populations");
+    // q(v) = (S v)^T P_alpha (S v) in the original ground MO basis.
+    const auto& coefficients = final_det.coefficients(Spin::alpha);
+    const auto& occupations = final_det.occupations(Spin::alpha);
+    const auto projection = [&](int index) {
+        const RealVector v = xt::linalg::dot(
+            S_, xt::view(det_ex.coefficients(Spin::alpha), xt::all(), index));
+        const RealVector overlaps =
+            xt::linalg::dot(xt::transpose(coefficients), v);
+        double q = 0;
+        for (std::size_t i = 0; i < occupations.size(); ++i)
+            q += occupations(i) * overlaps(i) * overlaps(i);
+        return q;
+    };
+    out.particle_character = projection(to);
+    out.hole_character = projection(from);
+    if (!std::isfinite(out.delta_e_ev) || out.delta_e_ev <= 0
+        || !std::isfinite(*out.particle_character)
+        || !std::isfinite(*out.hole_character)
+        || !(*out.particle_character > *out.hole_character))
+        throw std::runtime_error(
+            "UKS::delta_scf: collapsed or ambiguous excited root");
+    restore.accepted = true;
+    return out;
 }
 
 } // namespace scf

@@ -1,6 +1,6 @@
 chapter = "electrodes.md"
 label = "Electrode charge covariance and elastance"
-scope = "Local Python MD with ConstPotBO, group-zero finite charge history, spectral condition and integral capacitance."
+scope = "Local Python MD with ConstPotBO, group-zero finite charge history, spectral condition and integral capacitance. Prescribed histories also support per-group covariance in molpy."
 rows = []
 cpu = "implemented"
 cuda = "not_implemented"

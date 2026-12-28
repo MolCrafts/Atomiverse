@@ -1,4 +1,6 @@
+::: ATV::cuda::AngleFourier
 ::: ATV::cuda::AngleCharmm
+::: ATV::cuda::AngleCosineSquared
 ::: ATV::cuda::BandOperation
 ::: ATV::cuda::BondFeneExpand
 ::: ATV::cuda::ChelpgCharges
@@ -12,6 +14,7 @@
 ::: ATV::cuda::mc::KMC
 ::: ATV::cuda::mc::MC
 ::: ATV::cuda::mc::TranslateMove
+::: ATV::cuda::path::StringMethod
 ::: ATV::cuda::md::FixSpringSelf
 ::: ATV::cuda::MKCharges
 ::: ATV::cuda::MKCharges::fit

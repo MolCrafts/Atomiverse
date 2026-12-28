@@ -109,3 +109,11 @@ TEST_F(AngleCosineSquared, LaunchRejectsUnknownType) {
     EXPECT_THROW(angle.launch({ctx, f, 0, 0}), std::runtime_error);
 }
 } // namespace
+
+TEST_F(AngleCosineSquared, KReturnsStiffnessByType) {
+    EXPECT_EQ(angle.K(), (std::vector<double>{0.5, 2.0}));
+}
+
+TEST_F(AngleCosineSquared, Theta0PreservesRadians) {
+    EXPECT_EQ(angle.theta0(), (std::vector<double>{1.0, 0.0}));
+}

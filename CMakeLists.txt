@@ -329,6 +329,7 @@ set(ATOMIVERSE_SRCS
 if(ATV_BUILD_MOLPY)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/frame/molpy_exchange.cpp
+        src/cpu/frame/molpy_writeback.cpp
     )
 endif()
 # Products own features; MOLPY is already derived (AtvProductModules).
@@ -423,6 +424,7 @@ if(ATV_BUILD_MC)
         src/cpu/montecarlo/kmc.cpp
         src/cpu/montecarlo/kinetic.cpp
         src/cpu/montecarlo/translate_move.cpp
+        src/cpu/montecarlo/internal/closure_roots.cpp
         src/cpu/montecarlo/polymer_moves.cpp
         src/cpu/montecarlo/transaction.cpp
         src/cpu/montecarlo/volume_move.cpp
@@ -448,6 +450,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_force_projection.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_viscous.cpp
@@ -582,6 +585,7 @@ if(ATV_BUILD_PATH)
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
+        src/cpu/path/eigenvector_following.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
         src/cpu/bias/distance_cv.cpp
@@ -687,6 +691,7 @@ if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
         if(ATV_BUILD_CUDA)
             list(APPEND ATOMIVERSE_SRCS src/cuda/path/dimer.cu)
+            list(APPEND ATOMIVERSE_SRCS src/cuda/path/string_method.cu)
         endif()
     endif()
     if(ATV_BUILD_MOLPY)
@@ -857,6 +862,7 @@ if(ATV_BUILD_HF)
         src/cpu/scf/internal/xc_response_kernel.cpp
         src/cpu/scf/xc_grid_engine.cpp
         src/cpu/scf/internal/tda_gradient.cpp
+        src/cpu/scf/internal/transition_space.cpp
         src/cpu/scf/internal/tda_nac.cpp
         src/cpu/scf/internal/mp2_gradient.cpp
         src/cpu/scf/internal/ccsd_gradient.cpp

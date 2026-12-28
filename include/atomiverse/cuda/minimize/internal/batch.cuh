@@ -41,6 +41,11 @@ struct Batch {
     TraceBlock* pinned = nullptr;
     std::exception_ptr delivery_error;
     void prepare(bool retain_trace, cudaStream_t stream);
+    // Only after stream completion, before submitting a fresh run.
+    void restart() {
+        terminal = false;
+        delivery_error = nullptr;
+    }
     BigInt next_chunk(BigInt remaining);
     void publish(cudaStream_t stream);
     Verdict* votes = nullptr;
