@@ -666,14 +666,38 @@ std::vector<double> collocate_density(const CompactBasisGrid& cbg, int nbasis,
                 const auto& tile = cbg.tiles[t];
                 if (tile.functions.empty())
                     continue;
-                work.apply(tile, tile.functions, nbasis, P);
-                const auto m = tile.points.size();
+                // In diag(X P X^T), each off-diagonal block and its
+                // transpose multiply the same pair of basis values. Fold
+                // their coefficients together and keep diagonal blocks dense.
+                const int m = tile.points.size(), n = tile.functions.size();
                 double acc[extent[0] * extent[1] * extent[2]]{};
-                for (std::size_t j = 0; j < tile.functions.size(); ++j)
-                    for (std::size_t i = 0; i < m; ++i)
-                        acc[i] +=
-                            tile.values[j * m + i] * work.projected[j * m + i];
-                for (std::size_t i = 0; i < m; ++i)
+                constexpr int block = 48;
+                for (int first = 0; first < n; first += block) {
+                    const int cols = std::min(block, n - first);
+                    const int rows = n - first;
+                    const double* values = tile.values.data() + first * m;
+                    work.local.resize(static_cast<std::size_t>(cols) * rows);
+                    work.projected.resize(m * cols);
+                    for (int j = 0; j < cols; ++j) {
+                        const std::size_t u = tile.functions[first + j];
+                        auto* column = work.local.data() + j * rows;
+                        for (int i = 0; i < rows; ++i)
+                            column[i] =
+                                P[u * nbasis + tile.functions[first + i]];
+                        for (int i = cols; i < rows; ++i) {
+                            const std::size_t v = tile.functions[first + i];
+                            column[i] += P[v * nbasis + u];
+                        }
+                    }
+                    linalg::internal::gemm('N', 'N', m, cols, rows, 1., values,
+                                           m, work.local.data(), rows, 0.,
+                                           work.projected.data(), m);
+                    for (int j = 0; j < cols; ++j)
+                        for (int i = 0; i < m; ++i)
+                            acc[i] +=
+                                values[j * m + i] * work.projected[j * m + i];
+                }
+                for (int i = 0; i < m; ++i)
                     rho[tile.points[i]] = acc[i];
             }
         }
