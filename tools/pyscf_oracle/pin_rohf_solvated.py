@@ -22,7 +22,7 @@ mol = gto.M(
 )
 mf = scf.ROHF(mol)
 mf.init_guess = "minao"
-mf.diis_space = 8
+mf.diis_space = 12
 mf.diis_start_cycle = 1
 mf.max_cycle = 200
 mf.conv_tol = 1e-12
