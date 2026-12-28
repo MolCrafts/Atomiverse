@@ -32,7 +32,7 @@ for d in (1.10, 1.40, 1.70):
         mc.fcisolver.conv_tol_residual = 1e-11
         mc.fcisolver.lindep = 1e-24
         hist = []
-        mc.callback = lambda x: hist.append(int(x["imacro"]))
+        mc.callback = lambda x, hist=hist: hist.append(int(x["imacro"]))
         mc.kernel()
         roots = np.asarray(mc.e_states).copy()
         dm = mc.fcisolver.make_rdm12(mc.ci, mc.ncas, mc.nelecas)
@@ -46,20 +46,20 @@ for d in (1.10, 1.40, 1.70):
         assert np.max(abs(roots - direct[:3])) < 1e-10
         print(
             json.dumps(
-                dict(
-                    version=pyscf.__version__,
-                    N2_A=d,
-                    basis=mol.basis,
-                    cas=[6, 6],
-                    weights=w,
-                    roots_Ha=roots.tolist(),
-                    total_Ha=float(mc.e_tot),
-                    residual_Ha=res,
-                    macro=max(hist),
-                    rhf_cycles=mf.cycles,
-                    ok=bool(mf.converged and mc.converged),
-                    lowest=direct.tolist(),
-                )
+                {
+                    "version": pyscf.__version__,
+                    "N2_A": d,
+                    "basis": mol.basis,
+                    "cas": [6, 6],
+                    "weights": w,
+                    "roots_Ha": roots.tolist(),
+                    "total_Ha": float(mc.e_tot),
+                    "residual_Ha": res,
+                    "macro": max(hist),
+                    "rhf_cycles": mf.cycles,
+                    "ok": bool(mf.converged and mc.converged),
+                    "lowest": direct.tolist(),
+                }
             ),
             flush=True,
         )
