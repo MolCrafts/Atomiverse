@@ -58,7 +58,7 @@ void PairLJCutTip4pLong::compute(const LaunchContext& ctx) {
     auto tag = f.span(kAtom_tag);
     auto q = f.span(kAtom_charge);
     const double qq = ctx.runtime.units.coulomb_constant();
-    double energy = 0;
+    double lj = 0, coul = 0;
     md::Voigt6 vir{};
     for (int ii = 0; ii < p.inum; ++ii) {
         const int i = p.ilist[ii];
@@ -95,7 +95,7 @@ void PairLJCutTip4pLong::compute(const LaunchContext& ctx) {
                 if (r2 < lj2_) {
                     double w = lj_scale_.scale_owner(li, tag[j]),
                            v = sigma6_ / (r2 * r2 * r2);
-                    energy += w * (4 * epsilon_ * v * (v - 1) - shift_);
+                    lj += w * (4 * epsilon_ * v * (v - 1) - shift_);
                     tally(dx, dy, dz, w * 24 * epsilon_ * v * (2 * v - 1) / r2,
                           fx, fy, fz);
                 }
@@ -120,13 +120,16 @@ void PairLJCutTip4pLong::compute(const LaunchContext& ctx) {
                 * e;
             double a = screen - (1 - coul_scale_.scale_owner(ci, tag[j])),
                    c = qq * q[i] * q[j] / r;
-            energy += c * a;
+            coul += c * a;
             tally(dx, dy, dz, c * (a + 1.12837917 * u * e) / r2, s.fx, s.fy,
                   s.fz);
         }
     }
     if (ctx.forces_requested)
         s.scatter(f, n, b_);
+    lj_energy_ = lj;
+    coul_energy_ = coul;
+    const double energy = lj + coul;
     f.meta.get(kEnergy) += energy;
     f.meta.get(kEnergyPair) += energy;
     if (ctx.stress_requested)

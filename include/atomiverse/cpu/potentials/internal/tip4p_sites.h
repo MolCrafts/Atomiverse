@@ -2,6 +2,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include <limits>
 #include <stdexcept>
 #include <vector>
 namespace ATV::cpu::internal {
@@ -10,6 +11,7 @@ struct Tip4pSites {
     std::vector<int> h2_;
     std::vector<char> is_O_;
     std::vector<StorageReal> mx_, my_, mz_;
+    std::uint64_t revision_ = 0;
     int n_sites_ = 0;
     // Null source denotes an unresolved cache; version zero is a valid list.
     const md::PairList* sites_source_ = nullptr;
@@ -42,8 +44,10 @@ struct Tip4pSites {
         // keeps the row count, so the count alone cannot detect it (LAMMPS
         // src/MOLECULE/pair_lj_cut_tip4p_cut.cpp resets hneigh when
         // neighbor->ago == 0). M-site coordinates are always refreshed.
-        if (!pairs || n_sites_ != n || h1_.empty() || sites_source_ != pairs
+        if (revision_ != f.row_revision() || n_sites_ != n || h1_.empty()
+            || sites_source_ != pairs
             || sites_version_ != (pairs ? pairs->version : 0)) {
+            revision_ = 0;
             n_sites_ = n;
             sites_source_ = pairs;
             sites_version_ = (pairs ? pairs->version : 0);
@@ -59,6 +63,9 @@ struct Tip4pSites {
                     continue;
                 is_O_[i] = 1;
                 const TagInt t = tag[i];
+                if (t > std::numeric_limits<TagInt>::max() - 2)
+                    throw std::runtime_error(
+                        "TIP4P oxygen tag must leave room for two hydrogens");
                 auto it1 = index.find(t + 1);
                 auto it2 = index.find(t + 2);
                 if (it1 == index.end() || it2 == index.end())
@@ -67,12 +74,14 @@ struct Tip4pSites {
                         "(need consecutive tags t, t+1, t+2)");
                 const int iH1 = it1->second;
                 const int iH2 = it2->second;
-                if (type[iH1] != type_H_ || type[iH2] != type_H_)
+                if (iH1 >= n || iH2 >= n || type[iH1] != type_H_
+                    || type[iH2] != type_H_)
                     throw std::runtime_error("TIP4P hydrogen "
                                              "has incorrect atom type");
                 h1_[i] = iH1;
                 h2_[i] = iH2;
             }
+            revision_ = f.row_revision();
         }
 
         for (int i = 0; i < n; ++i) {

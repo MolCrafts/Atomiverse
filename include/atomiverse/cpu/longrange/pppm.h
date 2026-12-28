@@ -105,15 +105,12 @@
 #include "atomiverse/cpu/longrange/pencil_fft.h"
 #endif
 
-#include <memory>
 namespace ATV {
 namespace cpu {
 class PairLJCutTip4pLong;
 namespace internal {
 struct Tip4pSites;
-}
-} // namespace cpu
-namespace cpu {
+} // namespace internal
 
 /// @brief Which mesh decomposition the reciprocal solve runs on.
 ///

@@ -464,7 +464,11 @@ void bind_potentials(nb::module_& m) {
              nb::arg("coul_weights") = Weights{1, 1, 1},
              nb::arg("isolated") = false)
         .def("neighbor_cutoff",
-             [](const LongWater& pair) { return pair.neighbor_cutoff(); });
+             [](const LongWater& pair) { return pair.neighbor_cutoff(); })
+        .def_prop_ro("lj_energy", &LongWater::lj_energy,
+                     "Last LJ energy in run units.")
+        .def_prop_ro("coul_energy", &LongWater::coul_energy,
+                     "Last screened energy in run units.");
 #ifdef ATV_HAS_KSPACE
     nb::class_<cpu::KSpacePPPM>(
         m, "KSpacePPPMTip4p",

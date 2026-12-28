@@ -1,0 +1,31 @@
+"""Local split evaluator contracts for implicit TIP4P."""
+
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_KSPACE")
+
+import atomiverse as av
+from atomiverse import longrange
+
+
+def test_pair_reach_and_required_partner():
+    pair = av.PairLJCutTip4pLong(1, 2, 0.15, 0.9572, 1.8, 1, 3, 5, 6, 0.4)
+    assert pair.neighbor_cutoff() == pytest.approx(6.3)
+    driver = av.Evaluate(device="cpu", units="lj")
+    driver.set_neighbor(av.NeighborList(6.3, 0.1))
+    driver.set_evaluator(pair)
+    with pytest.raises(RuntimeError, match="reciprocal-space partner"):
+        driver.build()
+
+
+def test_build_rejects_different_site_geometry():
+    driver = av.Evaluate(device="cpu", units="lj")
+    driver.set_neighbor(av.NeighborList(6.3, 0.1))
+    driver.set_evaluator(
+        av.PairLJCutTip4pLong(1, 2, 0.15, 0.9572, 1.8, 1, 3, 5, 6, 0.4)
+    )
+    other = av.PairLJCutTip4pLong(1, 2, 0.1, 0.9572, 1.8, 1, 3, 5, 6, 0.4)
+    driver.set_evaluator(longrange.KSpacePPPMTip4p(other, [16] * 3))
+    with pytest.raises(RuntimeError, match="charge site mismatch"):
+        driver.build()

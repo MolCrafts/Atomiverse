@@ -10,12 +10,14 @@
 ::: ATV::cpu::BondTable
 ::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
+::: ATV::cpu::ChargeSites
 ::: ATV::cpu::ElastanceObserver
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D
 ::: ATV::cpu::GbObc1
 ::: ATV::cpu::GbObc2
+::: ATV::cpu::KSpacePPPM
 ::: ATV::cpu::mc::ConRotMove
 ::: ATV::cpu::mc::CBMCMove
 ::: ATV::cpu::mc::ExtendedCBMCMove

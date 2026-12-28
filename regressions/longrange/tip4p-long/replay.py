@@ -73,6 +73,13 @@ def evaluate(row, part):
     if part != "real":
         driver.set_evaluator(longrange.KSpacePPPMTip4p(pair, [row["mesh"]] * 3))
     driver.run(frame)
+    if part != "mesh":
+        np.testing.assert_allclose(
+            [pair.lj_energy, pair.coul_energy],
+            [row["evdwl"], row["ecoul"]],
+            rtol=1e-8,
+            atol=0,
+        )
     out = frame["atoms"]
     force = np.column_stack([out[key] for key in ("fx", "fy", "fz")])[
         np.argsort(out["tag"])

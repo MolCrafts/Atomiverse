@@ -4,6 +4,8 @@
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/potentials/internal/tip4p_sites.h"
 #include "atomiverse/cpu/potentials/special_scale.h"
+#include <array>
+#include <cmath>
 
 namespace ATV::cpu {
 /// @brief Shiftable O-O LJ and screened M-site Coulomb for local periodic water.
@@ -46,11 +48,18 @@ class PairLJCutTip4pLong final : public PairPotential,
             GhostField::read_stable(kAtom_type, "PairLJCutTip4pLong")};
         return fields;
     }
+    /// @brief Last real-space LJ contribution.
+    /// @return Energy in run units.
+    double lj_energy() const { return lj_energy_; }
+    /// @brief Last screened Coulomb contribution including special corrections.
+    /// @return Energy in run units.
+    double coul_energy() const { return coul_energy_; }
     void build(const BuildContext&) override;
 
   private:
     friend class KSpacePPPM;
     void compute(const LaunchContext&) override;
+    double lj_energy_ = 0, coul_energy_ = 0;
     bool isolated_;
     int oxygen_, hydrogen_;
     double b_, epsilon_, sigma6_, lj2_, coul2_, g_, shift_;
