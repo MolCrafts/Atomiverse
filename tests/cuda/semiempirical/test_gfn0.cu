@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "cuda/open_space_helpers.h"
 
 #include <cmath>
 #include <gtest/gtest.h>
@@ -133,4 +134,11 @@ TEST(GFN0, BuildRejectsUnsupportedElement) {
     qm::expect_throw_has<std::runtime_error>([&] { evaluator.run(frame); },
                                              {"unsupported"});
 }
+
+TEST(GFN0, LaunchKeepsAMoleculeAcrossTheCellFaceWhole) {
+    atv_test::check_molecule_across_face([](ATV::cuda::Evaluate& eval) {
+        eval.set_evaluator(ATV::cuda::semiempirical::GFN0{});
+    });
+}
+
 } // namespace

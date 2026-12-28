@@ -1,4 +1,5 @@
 #include "atomiverse/cuda/observe/esp_charges.cuh"
+#include "atomiverse/cuda/scf/rhf.cuh"
 #include "esp_charges_helpers.h"
 #include <algorithm>
 
@@ -50,6 +51,24 @@ TEST(MKCharges, GridMatchesCpuForRepeatedSamplingPatterns) {
     const MKCharges model{{1.25, 1.75, 1.25}, 1.7};
     const ATV::cpu::MKCharges host{model.shell_scales, model.density_per_ang2};
     EXPECT_EQ(model.grid(f), host.grid(f));
+}
+
+TEST(MKCharges, FitKeepsAMoleculeAcrossTheCellFaceWhole) {
+    ATV::cpu::Frame f(2);
+    f.box = ATV::cpu::Box::cubic(32);
+    for (int i = 0; i < 2; ++i) {
+        f.span(kAtom_atomic_number)[i] = 2 - i;
+        f.span(kAtom_x)[i] = 0.25 - i;
+        f.span(kAtom_y)[i] = f.span(kAtom_z)[i] = 0;
+    }
+    ATV::cuda::scf::RHF method{ATV::cpu::scf::BasisSet::STO3G, 1};
+    const MKCharges model;
+    const auto whole = model.fit(method, f);
+    f.span(kAtom_x)[1] += 32;
+    const auto wrapped = model.fit(method, f);
+    ASSERT_EQ(wrapped.size(), whole.size());
+    for (size_t i = 0; i < whole.size(); ++i)
+        EXPECT_NEAR(wrapped[i], whole[i], 1e-7);
 }
 
 TEST(ChelpgCharges, GridMatchesCpuAtInclusiveEndpoint) {

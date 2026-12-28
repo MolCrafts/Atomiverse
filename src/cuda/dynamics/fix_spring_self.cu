@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/dynamics/fix_spring_self.cuh"
+#include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include <atomiverse/cuda/device/compat/cub/cub.cuh>
 #include <atomiverse/cuda/device/compat/thrust/binary_search.h>
@@ -11,15 +12,6 @@
 
 namespace ATV::cuda::md {
 namespace {
-__device__ void unwrap(Frame::Atoms a, int i, Box box, double* r) {
-    r[0] = load_position(a.x, a.x_corr, i);
-    r[1] = load_position(a.y, a.y_corr, i);
-    r[2] = load_position(a.z, a.z_corr, i);
-    for (int d = 0; d < 3; ++d)
-        for (int j = 0; j < 3; ++j)
-            r[d] += box.cell[3 * d + j] * a.image[3 * i + j];
-}
-
 __global__ void snapshot(Frame::Atoms a, int n, Box box, bool all, int type,
                          internal::SpringOrigin* origins, int* rows) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -28,7 +20,10 @@ __global__ void snapshot(Frame::Atoms a, int n, Box box, bool all, int type,
     rows[i] = i;
     origins[i].tag = a.tag[i];
     origins[i].selected = all || a.type[i] == type;
-    unwrap(a, i, box.current(), origins[i].r);
+    const auto r = cuda::internal::open_position(a, box.current(), i);
+    origins[i].r[0] = r.x;
+    origins[i].r[1] = r.y;
+    origins[i].r[2] = r.z;
 }
 
 __device__ int lookup(std::int64_t tag, const std::int64_t* keys,
@@ -68,8 +63,9 @@ __global__ void tether(Frame::Atoms a, int n, Box box,
         if (j < 0 || origins[j].tag != a.tag[i])
             rows[i] = j = lookup(a.tag[i], keys, sorted, count);
         if (j >= 0 && origins[j].selected) {
-            double r[3];
-            unwrap(a, i, box.current(), r);
+            const auto open =
+                cuda::internal::open_position(a, box.current(), i);
+            const double r[3] = {open.x, open.y, open.z};
             fixed_t* f[] = {a.fx, a.fy, a.fz};
             for (int d = 0; d < 3; ++d) {
                 if (mask & (1 << d)) {

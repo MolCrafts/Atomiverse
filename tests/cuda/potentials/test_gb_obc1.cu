@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/potentials/gb_obc1.h"
 #include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/potentials/gb_obc1.cuh"
+#include "cuda/open_space_helpers.h"
 #include "gb_obc_helpers.h"
 
 TEST(GbObc1, LaunchMatchesCpu) {
@@ -79,4 +80,8 @@ TEST(GbObc1, OnRetrieveReportsEarlierInvalidType) {
     backend.sync();
     EXPECT_THROW(gb.on_retrieve({runtime, device}), std::invalid_argument);
     gb.destroy({runtime, device});
+}
+
+TEST(GbObc1, LaunchKeepsAMoleculeAcrossTheCellFaceWhole) {
+    atv_test::check_obc_across_face<ATV::cuda::GbObc1>();
 }

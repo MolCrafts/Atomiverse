@@ -1,4 +1,5 @@
 #include "atomiverse/core/scf/rt_td.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 /// @file cuda/scf/rhf.cu
 /// @brief cuda::scf::RHF — concrete restricted HF on the CUDA backend.
@@ -286,8 +287,12 @@ void RHF::cache_host_types(const cpu::Frame& frame) {
     if constexpr (kPrecisionMode != PrecisionMode::Double) {
         auto& positions = loop_->positions_bohr;
         positions.resize(3 * frame.nlocal());
-        const auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
-                   z = frame.span(kAtom_z);
+        // The integrals see the molecule whole; the Frame keeps its coordinates.
+        cpu::Frame whole(frame);
+        const cpu::internal::OpenPositions open(
+            whole, cpu::internal::OpenPositions::From::first_atom);
+        const auto x = whole.span(kAtom_x), y = whole.span(kAtom_y),
+                   z = whole.span(kAtom_z);
         for (std::size_t i = 0; i < frame.nlocal(); ++i) {
             positions[3 * i] = x[i] * units::kAngstromInBohr;
             positions[3 * i + 1] = y[i] * units::kAngstromInBohr;
@@ -477,7 +482,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         assemble_(ctx, frame, static_cast<bool>(after), response);
     else if (loop_->slot.frame != &frame)
         mount_(ctx, frame);
-    loop_->slot.cycle->refresh(ctx.stream, frame, loop_->order,
+    loop_->slot.cycle->refresh(ctx.stream, frame, ctx.host_box, loop_->order,
                                host_current && !loop_->positions_bohr.empty()
                                    ? loop_->positions_bohr.data()
                                    : nullptr);
@@ -666,6 +671,10 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
     internal::PolarResponse response;
     // Keep the electronic geometry in FP64 even with single-mode Frame storage.
     response.positions_bohr.resize(3 * frame.nlocal());
+    // The integrals see the molecule whole; the Frame keeps its coordinates.
+    cpu::Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::first_atom);
     double total = 0;
     for (int z : host_Z_)
         total += z;
@@ -673,7 +682,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame) {
     for (auto key : {kAtom_x, kAtom_y, kAtom_z}) {
         // Center before evaluating integrals. Subtracting origin * S from
         // large first moments afterwards loses small transition dipoles.
-        const auto column = frame.span(key);
+        const auto column = whole.span(key);
         double origin = 0;
         for (std::size_t i = 0; i < frame.nlocal(); ++i)
             origin += host_Z_[i] * column[i];

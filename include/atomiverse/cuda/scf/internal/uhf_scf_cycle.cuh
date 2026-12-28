@@ -16,6 +16,7 @@
 /// k-points, relativistic Hamiltonians, density fitting and the Hessian are not
 /// members of this type.
 #pragma once
+#include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include <memory>
@@ -64,8 +65,8 @@ class UhfScfCycle {
     /// @copydoc RhfScfCycle::build
     void build(void* stream, cuda::Frame& frame);
     /// @copydoc RhfScfCycle::refresh
-    void refresh(void* stream, cuda::Frame& frame, EriPairOrder& order,
-                 const double* positions_bohr = nullptr);
+    void refresh(void* stream, cuda::Frame& frame, const Box& box,
+                 EriPairOrder& order, const double* positions_bohr = nullptr);
     /// @brief Reset DIIS and seed both densities.
     void begin(void* stream);
     /// @brief Device record of the current solve.

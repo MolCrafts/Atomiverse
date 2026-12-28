@@ -6,6 +6,7 @@
 /// → density → check`). This type builds the device workspace and runs exactly
 /// one stage per call. The mix stage is a device CDIIS.
 #pragma once
+#include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include <memory>
@@ -50,9 +51,10 @@ class RhfScfCycle {
                PolarResponse* response = nullptr);
 
     /// @brief Start a solve at the current geometry, without waiting.
+    /// @param box Cell of the Frame, see `RHFFockDevice::refresh`.
     /// @param positions_bohr Host positions [Bohr]; null reads the Frame.
-    void refresh(void* stream, cuda::Frame& frame, EriPairOrder& order,
-                 const double* positions_bohr = nullptr);
+    void refresh(void* stream, cuda::Frame& frame, const Box& box,
+                 EriPairOrder& order, const double* positions_bohr = nullptr);
 
     /// @brief Zero the density and DIIS history before the first stage.
     /// @param stream CUDA stream (cudaStream_t).

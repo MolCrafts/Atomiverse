@@ -4,6 +4,7 @@
 /// F^σ = Hcore + J[Pα+Pβ] − K[P^σ]. Integrals are `launch_1e_integrals_sp` /
 /// `launch_eri_sp` (l ≤ 1). No host ERI. Owned by `UhfScfCycle` only.
 #pragma once
+#include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/scf/internal/eri_pair_order.cuh"
 
 #include "atomiverse/cuda/scf/internal/rhf_fock.cuh"
@@ -37,7 +38,7 @@ class UHFFockDevice {
     /// Allocate both spins and upload the shell data, for every geometry.
     void build(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);
     /// @copydoc RHFFockDevice::refresh
-    void refresh(const SolverContext& ctx, SCFWorkspace& ws,
+    void refresh(const SolverContext& ctx, const Box& box, SCFWorkspace& ws,
                  EriPairOrder& order, const double* positions_bohr,
                  int* first_error);
     void step(const SolverContext& ctx, SCFWorkspace& ws, UhfBeta& beta);

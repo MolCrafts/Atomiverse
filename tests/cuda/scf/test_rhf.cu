@@ -17,6 +17,7 @@
 #ifdef ATV_HAS_EVALUATE
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "cuda/open_space_helpers.h"
 #endif
 
 using namespace ATV;
@@ -160,6 +161,13 @@ TEST(RHF, RunNestedThrowsWithoutConvergence) {
     evaluation.build();
     EXPECT_THROW(evaluation.run(frame), std::runtime_error);
 }
+
+TEST(RHF, RunNestedKeepsAMoleculeAcrossTheCellFaceWhole) {
+    atv_test::check_molecule_across_face([](cuda::Evaluate& eval) {
+        eval.set_evaluator(cuda::scf::RHF{cpu::scf::BasisSet::STO3G});
+    });
+}
+
 #endif // ATV_HAS_EVALUATE
 
 #endif // ATV_HAS_HF

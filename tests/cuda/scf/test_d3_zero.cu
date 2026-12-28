@@ -2,6 +2,7 @@
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/scf/d3_zero.cuh"
+#include "cuda/open_space_helpers.h"
 #include "d3_helpers.h"
 #include <gtest/gtest.h>
 
@@ -48,4 +49,12 @@ TEST(D3Zero, BuildRejectsInsufficientCoverage) {
     eval.build();
     EXPECT_THROW(eval.run(f), std::invalid_argument);
 }
+
+TEST(D3Zero, LaunchKeepsAMoleculeAcrossTheCellFaceWhole) {
+    atv_test::check_molecule_across_face([](cuda::Evaluate& eval) {
+        eval.set_neighbor(cuda::NeighborList{7, 0.5});
+        eval.set_evaluator(cuda::scf::D3Zero{1, 0.722, 1.217, 1, 8, 12});
+    });
+}
+
 } // namespace

@@ -1,3 +1,4 @@
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 /// @file cuda/scf/uhf.cu
 /// @brief cuda::scf::UHF — device unrestricted HF.
@@ -407,7 +408,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget,
         assemble_(ctx, frame);
     else if (loop_->slot.frame != &frame)
         mount_(ctx, frame);
-    loop_->slot.cycle->refresh(ctx.stream, frame, loop_->order,
+    loop_->slot.cycle->refresh(ctx.stream, frame, ctx.host_box, loop_->order,
                                host_current && !loop_->positions_bohr.empty()
                                    ? loop_->positions_bohr.data()
                                    : nullptr);
@@ -595,8 +596,12 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2,
         if (loop_->correlation || loop_->promotion != cpu::scf::MomStyle::Off) {
             auto& positions = loop_->positions_bohr;
             positions.resize(3 * frame.nlocal());
-            auto x = frame.span(kAtom_x), y = frame.span(kAtom_y),
-                 z = frame.span(kAtom_z);
+            // The integrals see the molecule whole; the Frame keeps its coordinates.
+            cpu::Frame whole(frame);
+            const cpu::internal::OpenPositions open(
+                whole, cpu::internal::OpenPositions::From::first_atom);
+            auto x = whole.span(kAtom_x), y = whole.span(kAtom_y),
+                 z = whole.span(kAtom_z);
             for (size_t i = 0; i < frame.nlocal(); ++i) {
                 positions[3 * i] = x[i] * units::kAngstromInBohr;
                 positions[3 * i + 1] = y[i] * units::kAngstromInBohr;

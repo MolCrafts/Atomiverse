@@ -1,4 +1,5 @@
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
+#include "cuda/open_space_helpers.h"
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -18,4 +19,11 @@ TEST(GFN1, ConstructorStartsColdWithoutAcceptedState) {
     EXPECT_TRUE(method.last_charges().empty());
     EXPECT_EQ(method.last_scc_iterations(), 0);
 }
+
+TEST(GFN1, LaunchKeepsAMoleculeAcrossTheCellFaceWhole) {
+    atv_test::check_molecule_across_face([](ATV::cuda::Evaluate& eval) {
+        eval.set_evaluator(ATV::cuda::semiempirical::GFN1{});
+    });
+}
+
 } // namespace

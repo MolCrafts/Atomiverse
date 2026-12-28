@@ -1,5 +1,6 @@
 // Molecular two-body XDM. See the molecular-xdm regression notes.
 #include "atomiverse/core/dispersion/internal/xdm.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/internal/xdm.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -386,7 +387,11 @@ XDM::Pair XDM::pair(std::size_t i, std::size_t j) const {
 
 double XDM::run(const cpu::Frame& frame,
                 const cpu::scf::SlaterDeterminant& det) {
-    const Input in(frame, det, basis_, references_);
+    // The same image of each atom as in the HF run that made the determinant.
+    cpu::Frame whole(frame);
+    const cpu::internal::OpenPositions open(
+        whole, cpu::internal::OpenPositions::From::first_atom);
+    const Input in(whole, det, basis_, references_);
     const int n = frame.nlocal(), nao = in.shells.n_basis, no = in.no;
     if (nao > 65535)
         throw std::length_error("XDM AO count exceeds CUDA grid height");
