@@ -81,7 +81,9 @@ int main(int argc, char** argv) try {
                                                {"rpbe", XCType::RPBE}};
     auto potential = std::make_shared<cpu::pw::GthPseudopotential>(
         molrs::Element::H, "GTH-PBE-q1");
-    cpu::pw::PW method{{potential}, cutoff, mesh, models.at(model)};
+    cpu::pw::PW method{{potential}, cutoff,
+                       mesh,        models.at(model),
+                       {},          filling == "gaussian" && model == "pbe"};
     method.spin_polarized = true;
     method.multiplicity = atoms + 1;
     method.tol = 1e-9;

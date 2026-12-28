@@ -80,6 +80,7 @@ void bind_potentials(nb::module_& m);
 void bind_md(nb::module_& m);
 #ifdef ATV_HAS_PATH
 void bind_hremd(nb::module_& m);
+void bind_rest2(nb::module_& m);
 void bind_remd(nb::module_& m);
 void bind_pimd(nb::module_& m);
 void bind_rpmd(nb::module_& m);
@@ -479,6 +480,20 @@ NB_MODULE(_atomiverse, m) {
                 // exclusion shells for every unrecognized component,
                 // including torsions that evaluate 1-4 interactions.
                 const auto components = self.driver.plan().components();
+#ifdef ATV_HAS_NEIGHBOR
+                // A single pass cannot amortize sorting and restoring molpy
+                // rows. OBC exposes its spatial order through radius_tags.
+                const bool spatial = std::any_of(
+                    components.begin(), components.end(),
+                    [](const ATV::cpu::Component* c) {
+                        return dynamic_cast<const ATV::cpu::GbObc1*>(c)
+                               || dynamic_cast<const ATV::cpu::GbObc2*>(c);
+                    });
+                for (auto* c : components)
+                    if (auto* list =
+                            dynamic_cast<ATV::cpu::md::NeighborList<>*>(c))
+                        list->set_atom_sort(1, 0.0, spatial);
+#endif
                 if (!components.empty()
                     && std::all_of(
                         components.begin(), components.end(),
@@ -583,6 +598,22 @@ NB_MODULE(_atomiverse, m) {
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
     evaluate.def(
         "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PairLJCutTip4pLong& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+#ifdef ATV_HAS_KSPACE
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::KSpacePPPM& pair) {
+            self.driver.set_evaluator_ref(pair);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+#endif
+    evaluate.def(
+        "set_evaluator",
         [](EvaluateHandle& self, const ATV::cpu::task::PairLJCutParams& p) {
             self.driver.set_evaluator(
                 ATV::cpu::task::internal::make_pair_lj_cut(p));
@@ -606,6 +637,13 @@ NB_MODULE(_atomiverse, m) {
         "set_evaluator",
         [](EvaluateHandle& self, ATV::cpu::Ewald2D& slab) {
             self.driver.set_evaluator_ref(slab);
+            self.requires_charge = true;
+        },
+        nb::arg("evaluator"), nb::keep_alive<1, 2>());
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, ATV::cpu::PeriodicFMM& fmm) {
+            self.driver.set_evaluator_ref(fmm);
             self.requires_charge = true;
         },
         nb::arg("evaluator"), nb::keep_alive<1, 2>());
@@ -709,6 +747,7 @@ NB_MODULE(_atomiverse, m) {
     bind_wall.operator()<ATV::cpu::md::FixWallMorse>();
 #ifdef ATV_HAS_PATH
     bind_hremd(m);
+    bind_rest2(m);
     bind_remd(m);
     bind_pimd(m);
     bind_rpmd(m);

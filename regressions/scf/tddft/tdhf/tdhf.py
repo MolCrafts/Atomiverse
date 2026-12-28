@@ -9,17 +9,19 @@ import molpy
 import numpy as np
 
 
-def reference(numbers, xyz, basis):
+def reference(numbers, xyz, basis, *, box=30.0, gradient=1e-13, guess=None):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
-    frame.box = molpy.Box.cube(30.0)
+    frame.box = molpy.Box.cube(box)
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.asarray(numbers, dtype=np.uint32))
     for key, column in zip("xyz", zip(*xyz)):
         atoms.insert(key, np.array(column, dtype=np.float64))
     frame["atoms"] = atoms
     rhf = av.RHF(basis, tol=1e-12, max_iter=200)
-    rhf.conv_tol_grad = 1e-13
+    rhf.conv_tol_grad = gradient
+    if guess is not None:
+        rhf.init_guess = guess
     with np.testing.assert_raises_regex(RuntimeError, "no SCF result"):
         av.TDHF(rhf).run(1)
     rhf.run(frame)

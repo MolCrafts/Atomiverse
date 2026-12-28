@@ -401,7 +401,15 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise NotConverged("CASSCF orbital optimization failed")
             elif correlation_method == "CASSCF":
                 ncas, nelecas = row.model["ncas"], row.model["nelecas"]
-                correlation = post_hf_cls(solver, ncas, nelecas, row.model["orb_tol"], row.model["max_macro"])
+                options = {key: row.model[key] for key in ("orb_tol", "max_macro", "weights") if key in row.model}
+                correlation = post_hf_cls(solver, ncas, nelecas, **options)
+                if row.task == "forces":
+                    values = np.asarray(correlation.forces(frame)) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
+                    observed = dict(rhf_iterations=int(solver.iterations()), rhf_converged=solver.converged(),
+                                    macroiterations="not_exposed")
+                    return {"observables": {"energy_hartree": float(frame.meta["energy"]) / HARTREE_IN_EV,
+                                            "forces_hartree_per_bohr": _checked_forces(row, system, values, oracle=False)},
+                            "metadata": {**meta, "resolved_settings": observed}}
                 result = correlation.run(frame)
                 if not result.converged or not 1 <= result.iterations <= row.model["max_macro"]:
                     raise NotConverged("CASSCF did not converge within its macroiteration budget")
@@ -409,7 +417,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure("CASSCF returned a different active space")
             elif correlation_method == "CCSD":
                 correlation = post_hf_cls(solver, **row.model["ccsd"])
-                result = correlation.run(frame)
+                result = correlation.ccsd_t(frame) if row.model.get("triples") else correlation.run(frame)
                 if not result.converged or not correlation.converged():
                     raise NotConverged("CCSD amplitudes did not converge")
             elif correlation_method in ("FCI", "SelectedCI"):
@@ -471,6 +479,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 observables["spin_square"] = _checked_spin_square(system, energy, solver.spin_square())
             if correlation_method == "CASSCF":
                 observables = _correlation_totals(hf_energy, energy, result.e_corr, accounting_atol=1e-12)
+                if "weights" in row.model:
+                    observables["root_energies_hartree"] = result.root_energies
             elif correlation_method == "NEVPT2":
                 observables = _correlation_observables(
                     hf_energy, result.e_nevpt2, result.e_nevpt2 - hf_energy,
@@ -478,6 +488,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     pt2_hartree=result.e_corr)
             elif correlation_method == "CCSD":
                 observables = _correlation_totals(hf_energy, energy, result.e_corr)
+                if row.model.get("triples"):
+                    observables["triples_hartree"] = result.e_t
             elif correlation_method == "UCCSD":
                 if not result.converged or not 0 <= correlation.residual_max <= correlation.residual_l2 < 1e-10:
                     raise NotConverged("Native UCCSD failed the returned-amplitude check")
@@ -551,7 +563,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                                 ncore=result.ncore, nvirt=result.nvirt, orbital_tol=max(solver.tol, 1e-8),
                                 casscf_energy_tol=solver.tol, active_density_tol=3 * max(solver.tol, 1e-8))
             elif correlation_method == "CCSD":
-                observed.update(correlation="CCSD", frozen=0, amplitude_iterations=result.iterations,
+                observed.update(correlation="CCSD", frozen=correlation.frozen, amplitude_iterations=result.iterations,
                                 diis=correlation.diis, amplitude_max_iter=correlation.max_iter,
                                 amplitude_max_abs_tol=correlation.tol)
             elif correlation_method == "FCI":
@@ -631,6 +643,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
     tdscf = importlib.import_module("pyscf.tdscf") if row.task == "cis" else None
     mp3 = importlib.import_module("tools.pyscf_oracle.mp3") if correlation_method == "MP3" else None
     cc = importlib.import_module("pyscf.cc") if correlation_method == "CCSD" else None
+    spin1 = importlib.import_module("pyscf.fci.direct_spin1") if correlation_method == "CASSCF" and "weights" in row.model else None
     fci = importlib.import_module("pyscf.fci") if correlation_method == "FCI" else None
     mcscf = importlib.import_module("pyscf.mcscf") if correlation_method in ("CASSCF", "NEVPT2") else None
     sci = importlib.import_module("pyscf.fci.selected_ci") if correlation_method == "SelectedCI" else None
@@ -835,6 +848,20 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 correlation.conv_tol = row.model["conv_tol"]
                 correlation.conv_tol_grad = row.model["orb_tol"]
                 correlation.max_cycle_macro = row.model["max_macro"]
+                if row.task == "forces":
+                    correlation.max_cycle_micro = 1
+                    correlation.ah_conv_tol = 1e-15
+                    correlation.ah_lindep = 1e-24
+                    correlation.ah_start_tol = 1e-10
+                    correlation.fcisolver.conv_tol = 1e-16
+                if spin1 is not None:
+                    correlation.fcisolver = spin1.FCI(mol)
+                    correlation.fcisolver.conv_tol = 1e-13
+                    correlation.fcisolver.conv_tol_residual = 1e-11
+                    correlation.fcisolver.lindep = 1e-24
+                    correlation.ah_lindep = 1e-24
+                    correlation.ah_conv_tol = 1e-22
+                    correlation.state_average_(row.model["weights"])
                 macroiterations = 0
 
                 def record_macro(env):
@@ -846,20 +873,30 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                 if not correlation.converged:
                     raise NotConverged("PySCF CASSCF failed to converge")
                 observables = _correlation_totals(energy, total, total - energy)
+                if spin1 is not None:
+                    if not np.all(correlation.fcisolver.converged):
+                        raise NotConverged("PySCF state-averaged CI failed to converge")
+                    observables["root_energies_hartree"] = list(correlation.e_states)
             elif cc is not None:
                 controls = row.model["ccsd"]
                 if mol.nao == mol.nelec[0]:
                     # No virtual orbitals means no excitation amplitudes.
                     observables = _correlation_totals(energy, energy, 0.0)
                 else:
-                    correlation = cc.CCSD(mf)
+                    correlation = cc.CCSD(mf, frozen=controls.get("frozen", 0))
                     correlation.diis = controls["diis"]
                     correlation.max_cycle = controls["max_iter"]
                     correlation.conv_tol = correlation.conv_tol_normt = controls["tol"]
                     correlation.kernel()
                     if not correlation.converged:
                         raise NotConverged("PySCF CCSD amplitudes did not converge")
-                    observables = _correlation_totals(energy, correlation.e_tot, correlation.e_corr)
+                    if row.model.get("triples"):
+                        increment = float(correlation.ccsd_t())
+                        observables = _correlation_totals(energy, correlation.e_tot + increment,
+                                                          correlation.e_corr + increment)
+                        observables["triples_hartree"] = increment
+                    else:
+                        observables = _correlation_totals(energy, correlation.e_tot, correlation.e_corr)
             elif uccsd is not None:
                 correlation = uccsd.UCCSD(mf, frozen=row.model["frozen"])
                 correlation.conv_tol = 1e-12
@@ -945,7 +982,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     energy, energy + (e2 + e3), e2 + e3,
                     second_order_energy_hartree=e2, third_order_energy_hartree=e3)
             if row.task == "forces":
-                gradient = mf.nuc_grad_method()
+                gradient = (correlation if correlation_method == "CASSCF" else mf).nuc_grad_method()
                 if gpu and not type(gradient).__module__.startswith("gpu4pyscf"):
                     raise ScientificFailure("GPU oracle gradient falls back to CPU")
                 forces = -gradient.kernel()
@@ -996,7 +1033,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                                 macroiterations=macroiterations, orb_tol=correlation.conv_tol_grad,
                                 checkpoint=False)
             elif cc is not None:
-                settings.update(correlation="pyscf.cc.CCSD", frozen=0, checkpoint=False)
+                settings.update(correlation="pyscf.cc.CCSD", frozen=controls.get("frozen", 0), checkpoint=False)
                 if correlation is None:
                     settings.update(amplitude_iterations=0, analytic_empty_virtual_space=True)
                 else:

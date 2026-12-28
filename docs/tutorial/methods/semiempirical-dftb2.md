@@ -16,7 +16,7 @@ sums, analytic nuclear forces and analytic cell stress. The concrete method
 is `cpu::semiempirical::DFTB2{sk_set, charge, multiplicity}` (constructor
 arguments with an explicit SK set such as `DftbSkSet::MioSketch`) with public members
 (`boundary`, `scc_tol`, `max_scc`, `mix_beta`,
-`spin_w_ha`, `d3`, `d3_periodic`, `d3_cutoff`, `k_mesh`, `k_time_reversal`,
+`spin_w_ha`, `d3`, `d3_atm`, `d3_periodic`, `d3_cutoff`, `k_mesh`, `k_time_reversal`,
 `u_eff`, …), bound into `cpu::Evaluate` at `evaluate::Phase::evaluate`. No
 `*Config` bag, no `make_*` / `build_*` factory. `run(frame)` overwrites energy
 [eV] and charges [e], preserving forces; `forces(frame)` also overwrites
@@ -49,6 +49,49 @@ NO doublet stress vs strain-FD, `scc_tol = 1e-12`) and `dftb-plus-u` (Dudarev \(
 The variants under [`dftb2-kpoints`](#dftb2-kpoints),
 [`dftb2-periodic-forces`](#dftb2-periodic-forces) and
 [`dftb2-periodic-gamma`](#dftb2-periodic-gamma) have no section in the case.
+
+## Three-body dispersion
+
+Set `d3 = True` for the two-body D3(BJ) correction. Add `d3_atm = True` to
+include Axilrod–Teller–Muto triples in the energy, forces and stress.
+Both switches default to false. The correction depends only on geometry,
+so it leaves the SCC charges unchanged.
+
+```python
+import atomiverse as av
+import molpy
+import numpy as np
+
+frame = molpy.Frame({"atoms": {
+    "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+    "x": np.array([0., 0.757, -0.757]),
+    "y": np.zeros(3),
+    "z": np.array([0., 0.586, 0.586]),
+}})
+frame.box = molpy.Box.cube(20.)
+frame.meta["units_style"] = "electronic"
+d = av.DFTB2(av.DftbSkSet.mio, d3_atm=True)
+d.boundary = av.DftbBoundary.cluster
+d.d3 = True
+d.d3_cutoff = 40 * 0.529177210903
+forces = d.forces(frame)
+print(d.last_e_disp())  # BJ plus ATM, eV
+```
+
+For periodic water set `d.boundary = av.DftbBoundary.lattice` and
+`d.d3_periodic = True` before the solve. The image sum requires an
+orthorhombic box. The pair cutoff in Å also bounds coordination numbers
+and all three triangle edges. These have an additional 40 Bohr cap. Match `Cutoff` in
+DFTB+ to the pair distance in Bohr and set `CutoffCN` to the capped value. The default is about 49.85 Å.
+Check cutoff convergence carefully because the number of candidate triples
+grows quadratically with the number of images inside the cutoff.
+Configure dispersion before mounting the method. Rebuild after changing the
+atom count or if cell contraction exhausts the reserved image storage.
+
+The BJ defaults are `d3_s6 = 1`, `d3_s8 = 0.5883`, `d3_a1 = 0.5719`
+and `d3_a2 = 3.6017` Bohr. Changing them leaves the ATM scale at one.
+Subtract `last_e_disp()` from a two-body solve at the same geometry and
+cutoff from the combined result to isolate the ATM energy.
 
 ## Isolated water dynamics
 

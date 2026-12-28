@@ -85,6 +85,7 @@ LJCutCoulLong = _cpp.PairLJCutCoulLong
 
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
+LJCutTip4pLong = _cpp.PairLJCutTip4pLong
 #: LJ at r − delta, with physical cutoff cutoff + delta.
 LJExpand = _cpp.PairLJExpand
 
@@ -182,6 +183,7 @@ __all__ = [
     "LJCut",
     "LJCutCoulLong",
     "LJCutTip4pCut",
+    "LJCutTip4pLong",
     "LJExpand",
     "CoulDSF",
     "CoulWolf",

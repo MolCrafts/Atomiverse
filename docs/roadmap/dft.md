@@ -990,11 +990,12 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | Periodic dispersion | ◐ | ◐ | See §3: method-dependent E/F/σ evidence; PW D3 and D2 run on CPU and CUDA; GPW D2 covers standalone CPU and CUDA Γ solves; GPW XDM oracle and public-consumer gaps remain — Python CPU PW accepts D2 and reproduces nine QE 7.6 decks. [evidence](../../regressions/pw/d2-dispersion) |
 | Periodic RI-MP2 / SCS-MP2 (Γ) | ✓ | ○ | [gpw/periodic-mp2][gpw-mp2]: CP2K correlation-energy pins; declared CPU sections rechecked |
 | PW signed MP1 forces from an empty minority seed | ✓ | ○ | PBE and PBEsol H at Γ and 2×2×2, plus PBE H₂ on the mesh. Ten polarized QE 7.6 pins, including signed .002 Ry tails. Stress remains numerical. [evidence](../../regressions/pw/empty-spin) |
+| PW post-force collinear minority eigenvalues and occupations | ✓ | ○ | PBE spin levels after forces against QE 7.6 for H and H₂ with signed MP1 and H with a zero Gaussian minority (qe_pw92=True). [evidence](../../regressions/pw/empty-spin) |
 | PW PBE fixed empty-spin mesh energy and forces | ✓ | ○ | The 4.20 Å triplet H₂ mesh in regressions/pw/empty-spin passes against a fully polarized QE 7.6 start on CPU. The original cold start misses both limits. No stress qualification. |
 | PW same-element species | ✓ | ○ | [evidence](../../regressions/pw/same-element-species) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [evidence](../../regressions/pw/blyp) |
 | Periodic UMP2 / multi-k MP2 | ◐ | ○ | GPW; no external pin, self-pinned cases removed |
-| Periodic dRPA / URPA | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
+| Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂ and H₄ pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../regressions/gpw/periodic-rpa) Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed |
 | Periodic GPW Python energy and forces | ✓ | ○ | [evidence](../../regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. |
 | GAPW / PAW / USPP | ○ | ○ | NC-UPF or GTH only |
@@ -1040,7 +1041,7 @@ of solver, functional, spin, grid, dispersion and k-mesh.
 | Dispersion / vdW | ◐ | §3: energy pins for several methods; XDM oracle and public force/stress coverage remain open |
 | Bands / DOS / Berry / MLWF | ✓ | [gpw/bands-dos][gpw-bands], [gpw/berry-phase][gpw-berry], [gpw/wannier][gpw-wannier]; recorded spin/metallic sections |
 | BOMD / CPMD / SGCP / XL-BOMD | ✓ | [dynamics/bomd][bomd], [dynamics/car-parrinello][cpmd], [dynamics/second-gen-cpmd][sgcp], [dynamics/xl-bomd][xlbomd]; see [MD § AIMD](molecular-dynamics.md#5-ab-initio-md) |
-| Periodic correlated | ◐ | RI-MP2 / SCS-MP2 at Γ pinned; RPA, GW, UMP2, multi-k not (§4 table) |
+| Periodic correlated | ◐ | RI-MP2, SCS-MP2 and restricted dRPA at Γ pinned. GW, UMP2, URPA and multi-k remain open (§4 table) |
 
 For collinear H₃ UKS, CP2K 2026.2 accepts explicit Γ and (0, 0, ½)
 points with relative weights. The 1:3 input and its normalized form
@@ -1088,7 +1089,7 @@ fixed-H optimizers remain internal numerical kernels. Keep
 
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
-| Periodic analytic forces | ✓ | ◐ | [pw/rks][pw-rks], [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA PW frozen analytic forces at Γ (fixed/FD RKS, fixed-spin UKS) and on multi-k restricted Fermi–Dirac meshes ([pw/nc-upf-v1](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-v1/REFERENCE.md) 2³); quantity limits in §4 |
+| Periodic analytic forces | ✓ | ◐ | [pw/rks][pw-rks], [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA PW frozen analytic forces at Γ (fixed/FD RKS, fixed-spin UKS) and on multi-k restricted Fermi–Dirac meshes ([pw/nc-upf-v1](https://github.com/MolCrafts/Atomiverse/blob/dev/regressions/pw/nc-upf-v1/REFERENCE.md) 2³); quantity limits in §4 Python GPW weighted Fermi–Dirac forces and free energies match CP2K 2026.2 on displaced Al4, Al8 and Al32. [evidence](../../regressions/gpw/rks) |
 | Periodic cell stress | ◐ | ◐ | PW has scoped closed-form CPU semilocal fixed/FD/Gaussian and CUDA Γ fixed/FD LSDA/PBE-family tensors plus CUDA multi-k restricted Fermi–Dirac LSDA/PBE-family tensors (§4); other PW domains retain numerical paths. GPW public stress remains fixed-P orthorhombic diagonal strain FD; CUDA GPW uses host assembly |
 | DFPT | ✓ | ○ | [response/dfpt][dfpt] Python Γ against QE 7.6 for fixed Si₂ and restricted Gaussian and MP1 Si₂ and Al₂. MP spin, higher orders and finite q remain open. [evidence](../../regressions/response/dfpt) |
 | FD phonons / ω(q) | ✓ | ○ | [response/phonons][phonons]: classical SW supercell/dispersion pins; isolated GPW Si₂ energy/full forces, stationary geometry and stretch pinned to actual CP2K 2026.2 outputs, with five unprojected near-zero modes [evidence](../../regressions/response/phonons) |

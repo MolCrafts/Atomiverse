@@ -45,6 +45,9 @@ struct FinalBandState {
     std::vector<std::complex<AccReal>> reference_density_G;
     std::vector<std::vector<std::complex<AccReal>>> reference_spin_density_G;
     std::vector<FinalBandBlock> local_blocks;
+    // Global smeared spin arrays transferred to PWResult after certification.
+    std::vector<AccReal> eigenvalues_ha;
+    std::vector<AccReal> occupations;
     std::vector<std::complex<AccReal>> orbital_density_G;
     std::vector<std::vector<std::complex<AccReal>>> orbital_spin_density_G;
     /// NLCC only: V_xc(G) [Ha] of the orbital density plus the core (the spin

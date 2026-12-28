@@ -74,6 +74,10 @@ print(result.energy_ha, result.magnetization, result.n_dn)
 occupations = np.asarray(result.scf_occupations).reshape(2, result.n_kpts, -1)
 print(occupations[1])  # spin down, one row per k point
 print(pw.forces(frame))  # eV/Å
+final = pw.last_result
+levels = np.asarray(final.final_eigenvalues_ha).reshape(2, final.n_kpts, -1)
+fill = np.asarray(final.final_occupations).reshape(levels.shape)
+print(levels[1], fill[1])  # minority levels in Ha and signed weights
 print(pw.stress(frame))  # eV/Å³, xx yy zz xy xz yz
 ```
 
@@ -107,6 +111,19 @@ in spin, k point, band order. A separate diagonalization at the final
 density can give slightly different occupations. Fixed and restricted
 runs return an empty list. For fixed spin, `n_dn` is the fixed beta count.
 For restricted calculations it is half the electron count.
+
+After `pw.forces(frame)`, read `pw.last_result` again. For smeared
+collinear calculations, `final_eigenvalues_ha` and `final_occupations`
+describe the certified orbitals at the accepted density, including
+unoccupied levels. Their spin, k point and band order matches
+`scf_occupations`. Apply each k weight once when summing occupations.
+The two lists are empty before band extraction, after a new SCF run,
+and for fixed or restricted calculations. Cached forces reuse the arrays.
+
+For a Gaussian-smeared PBE spin calculation, pass `qe_pw92=True` to
+`PW` to use QE 7.6 signed spin potentials at full polarization.
+The minority potential affects empty levels even when their total
+occupation is exactly zero. The default Gaussian convention is unchanged.
 
 ## Method
 

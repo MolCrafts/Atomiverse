@@ -168,6 +168,20 @@ TEST_P(PwFinalState,
         ASSERT_LT(block.ik, nk);
         EXPECT_DOUBLE_EQ(block.k_weight, problem.mesh.kg.weights[block.ik]);
         ASSERT_EQ(block.occupations.size(), block.epsilon_ha.size());
+        if (c.style && c.smearing != electronic::Smearing::none) {
+            const auto n = block.occupations.size();
+            ASSERT_EQ(state.occupations.size(), 2 * nk * n);
+            ASSERT_EQ(state.eigenvalues_ha.size(), state.occupations.size());
+            const auto offset = (block.spin * nk + block.ik) * n;
+            for (std::size_t b = 0; b < n; ++b) {
+                EXPECT_EQ(state.occupations[offset + b], block.occupations[b]);
+                EXPECT_EQ(state.eigenvalues_ha[offset + b],
+                          block.epsilon_ha[b]);
+            }
+        } else {
+            EXPECT_TRUE(state.eigenvalues_ha.empty());
+            EXPECT_TRUE(state.occupations.empty());
+        }
         ASSERT_EQ(block.coefficients.dimension(), 2);
         EXPECT_EQ(block.coefficients.shape(0), block.occupations.size());
         EXPECT_EQ(block.coefficients.shape(1),

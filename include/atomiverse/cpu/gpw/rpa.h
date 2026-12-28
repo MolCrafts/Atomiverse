@@ -1,7 +1,7 @@
 /// @file cpu/gpw/rpa.h
 /// @brief GPW direct RPA (dRPA) correlation energy result (public value type).
 ///
-/// User path: `GpwDft::direct_rpa(atoms)` after a converged `run()` — the
+/// User path: `GpwDft::direct_rpa()` after a converged `run()` — the
 /// GPW analogue of molecular `DirectRPA<RHF>::run()` (`cpu/scf/rpa.h`). Supports:
 /// - **Γ RKS** (real MOs; RI-GPW or Poisson)
 /// - **multi-k RKS** (complex Bloch + finite-\(q\) inter-\(k\) Casida;

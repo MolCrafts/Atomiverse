@@ -100,7 +100,7 @@ class XCBuilder {
     const std::array<AccReal, 6>& virial_ha() const { return virial_ha_; }
 
   private:
-    bool mp1_ = false;
+    bool qe_spin_ = false;
     std::array<AccReal, 6> virial_ha_{};
     /// Shape-only pruned plans: only density-sphere modes enter or leave a
     /// quadrature grid, so the y/z passes skip empty columns and sticks.

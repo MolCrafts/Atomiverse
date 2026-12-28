@@ -176,13 +176,22 @@ uses the ordinary `run` solver.
 
 ### Shared limitations
 
-- Closed-shell RKS response (`TDA<RKS>` / `TDDFT<RKS>`) solves densely up to
-  \(n_{\mathrm{ov}} = 512\) and with the matrix-free Davidson solver above;
-  singlet and triplet channels both carry the adiabatic \(f^{xc}\) kernel.
-  When the TDA subspace fills, Davidson retains twice the requested number
-  of lowest Ritz vectors and their matrix products. Restarts count toward
-  the same 300 iterations and keep the per-root residual limit of 1e-9 Ha.
-  Range-separated hybrids (CAM-B3LYP) and custom functionals throw. UKS and
+- Closed-shell RKS singlets and triplets include the adiabatic \(f^{xc}\) kernel.
+  Both TDA and full TDDFT use dense solves for up to 512 occupied–virtual
+  pairs. Above that threshold, TDA uses matrix-free Davidson and retains
+  twice the requested number of lowest Ritz vectors and their matrix
+  products at restart.
+- Full `TDDFT<RKS>` also solves dense problems for any strict CVS or REW
+  subset and for a complete spectrum. Only a partial spectrum in the full
+  transition space above 512 pairs uses coupled Davidson. If the union of
+  frontier and diagonal seeds exceeds `max(128, 12 * n_states)` vectors,
+  Python raises `RuntimeError` to avoid splitting a near-degenerate group.
+  Restarts retain both excitation and de-excitation amplitudes for the
+  requested roots and nearby states. Both residual norms must fall below
+  1e-9 Ha per root.
+- Both Davidson solvers count restarts toward the 300-iteration limit.
+  TDA requires a residual norm below 1e-9 Ha per root.
+- Range-separated hybrids (CAM-B3LYP) and custom functionals throw. UKS and
   spin-flip response remain dense-only.
 - Analytic CIS/TDA forces and NACs live on `RHF`; no analytic gradients/NACs
   for the hybrid, UKS or spin-flip response paths here.

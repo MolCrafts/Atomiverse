@@ -53,12 +53,10 @@
 #include <string>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
-#include <xtensor/generators/xbuilder.hpp>
-
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
 namespace ATV {
@@ -104,9 +102,17 @@ class RohfCoupleStage : public cpu::Component {
         return {ATV::make_binding(ATV::scf::Phase::mix, -1)};
     }
 
-    /// @brief Assemble F_eff (PySCF `get_roothaan_fock` algebra, replicated
-    ///        term by term) into the α/β Fock channels; preserve the true
-    ///        spin Focks and publish P_tot.
+    /// @brief Allocate projector scratch for the current basis.
+    /// @param ctx Driver build context.
+    void build(const cpu::BuildContext&) override {
+        open_.resize(S_.shape());
+        difference_.resize(S_.shape());
+        F_alpha_uncoupled_.resize(S_.shape());
+        F_beta_uncoupled_.resize(S_.shape());
+        P_total_.resize(S_.shape());
+    }
+
+    /// @brief Assemble the common Fock and preserve the spin Focks and total density.
     /// @param ctx Launch context; self-guarded by `ctx.at(scf::Phase::mix)`.
     void launch(const cpu::LaunchContext& ctx) override {
         if (!ctx.at(ATV::scf::Phase::mix))
@@ -116,37 +122,40 @@ class RohfCoupleStage : public cpu::Component {
         // the total density for the single-channel DIIS error.
         F_alpha_uncoupled_ = F_alpha_;
         F_beta_uncoupled_ = F_beta_;
-        P_total_ = P_alpha_ + P_beta_;
-
-        // PySCF get_roothaan_fock, term by term (real symmetric case):
-        //   fc = (focka + fockb) * .5
-        //   pc = dmb·s ; po = (dma−dmb)·s ; pv = 1 − dma·s
-        //   fock  = .5·pcᵀ·fc·pc + .5·poᵀ·fc·po + .5·pvᵀ·fc·pv
-        //         + poᵀ·fockb·pc + poᵀ·focka·pv + pvᵀ·fc·pc
-        //   fock += fockᵀ
-        const std::size_t n = S_.shape()[0];
-        const RealMatrix Fc = 0.5 * (F_alpha_uncoupled_ + F_beta_uncoupled_);
-        const RealMatrix Pc = xt::linalg::dot(P_beta_, S_);
-        const RealMatrix Po =
-            xt::linalg::dot(RealMatrix(P_alpha_ - P_beta_), S_);
-        const RealMatrix Pv =
-            RealMatrix(xt::eye<double>(n)) - xt::linalg::dot(P_alpha_, S_);
-
-        auto sandwich = [](const RealMatrix& L, const RealMatrix& M,
-                           const RealMatrix& R) -> RealMatrix {
-            return xt::linalg::dot(xt::transpose(L), xt::linalg::dot(M, R));
-        };
-
-        RealMatrix F =
-            0.5 * sandwich(Pc, Fc, Pc) + 0.5 * sandwich(Po, Fc, Po)
-            + 0.5 * sandwich(Pv, Fc, Pv) + sandwich(Po, F_beta_uncoupled_, Pc)
-            + sandwich(Po, F_alpha_uncoupled_, Pv) + sandwich(Pv, Fc, Pc);
-
-        F_alpha_ = F + xt::transpose(F);
+        using linalg::internal::gemm;
+        const int n = static_cast<int>(S_.shape(0));
+        // Pc + Po + Pv = I even for a non-idempotent initial guess.
+        // The common Fc terms thus sum to Fc. Only the open blocks
+        // differ, by A + Aᵀ with A = Poᵀ (Fa - Fb)/2 (Pv - Pc).
+        for (std::size_t i = 0; i < S_.size(); ++i) {
+            P_total_.data()[i] = P_alpha_.data()[i] + P_beta_.data()[i];
+            F_alpha_.data()[i] = P_alpha_.data()[i] - P_beta_.data()[i];
+            F_beta_.data()[i] =
+                0.5
+                * (F_alpha_uncoupled_.data()[i] - F_beta_uncoupled_.data()[i]);
+        }
+        gemm('N', 'N', n, n, n, 1., F_alpha_.data(), n, S_.data(), n, 0.,
+             open_.data(), n);
+        gemm('N', 'N', n, n, n, -1., P_total_.data(), n, S_.data(), n, 0.,
+             difference_.data(), n);
+        for (int i = 0; i < n; ++i)
+            difference_(i, i) += 1.;
+        gemm('N', 'N', n, n, n, 1., F_beta_.data(), n, difference_.data(), n,
+             0., F_alpha_.data(), n);
+        gemm('T', 'N', n, n, n, 1., open_.data(), n, F_alpha_.data(), n, 0.,
+             F_beta_.data(), n);
+        for (int j = 0; j < n; ++j)
+            for (int i = 0; i <= j; ++i) {
+                const double fc =
+                    0.5 * (F_alpha_uncoupled_(i, j) + F_beta_uncoupled_(i, j));
+                F_alpha_(i, j) = F_alpha_(j, i) =
+                    fc + (F_beta_(i, j) + F_beta_(j, i));
+            }
         F_beta_ = F_alpha_;
     }
 
   private:
+    RealMatrix open_, difference_;
     const RealMatrix& S_;       ///< Overlap (dimensionless, read).
     const RealMatrix& P_alpha_; ///< α density (read).
     const RealMatrix& P_beta_;  ///< β density (read).

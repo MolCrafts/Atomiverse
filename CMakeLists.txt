@@ -472,10 +472,12 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/const_pot_bo.cpp
         src/cpu/dynamics/const_pot_bo_2d.cpp
         src/cpu/electrodes/gaussian_ewald_2d.cpp
+        src/cpu/electrodes/joint_radial.cpp
         src/cpu/dynamics/const_pot_cg.cpp
         src/cpu/dynamics/qeq.cpp
         src/cpu/dynamics/const_pot_maze.cpp
         src/cpu/dynamics/dipole_electrode_joint.cpp
+        src/cpu/dynamics/dipole_electrode_joint_ewald.cpp
         src/cpu/dynamics/fix_freeze.cpp
         src/cpu/dynamics/piston_electrode.cpp
         src/cpu/dynamics/const_potential.cpp
@@ -581,13 +583,16 @@ if(ATV_BUILD_PATH)
         src/cpu/path/neb.cpp
         src/cpu/path/remd.cpp
         src/cpu/path/hremd.cpp
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rest2.cpp>
         src/cpu/path/pimd.cpp
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/rpmd.cpp>
+        $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_contraction.cpp>
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/path/internal/rpmd_modes.cpp>
         src/cpu/path/internal/local_pile.cpp
         src/cpu/path/internal/pimd_modes.cpp
         src/cpu/path/ring_polymer_spring.cpp
         src/cpu/path/dimer.cpp
+        src/cpu/path/mecp.cpp
         src/cpu/path/eigenvector_following.cpp
         src/cpu/path/string_method.cpp
         src/cpu/path/irc.cpp
@@ -937,11 +942,13 @@ if(ATV_BUILD_HF)
         src/cpu/scf/ccsd.cpp
         src/cpu/scf/internal/uccsd_cycle.cpp
         src/cpu/scf/ccsd_spatial.cpp
+        src/cpu/scf/ccsd_triples.cpp
         src/cpu/scf/eom_ee_ccsd.cpp
         src/cpu/scf/eom_ea_ccsd.cpp
         src/cpu/scf/eom_ip_ccsd.cpp
         src/cpu/scf/fci.cpp
         src/cpu/scf/casscf.cpp
+        src/cpu/scf/internal/casscf_gradient.cpp
         src/cpu/scf/nevpt2.cpp
         src/cpu/scf/internal/nevpt2_contractions.cpp
         src/cpu/scf/orbital_info_observer.cpp
@@ -1630,6 +1637,7 @@ if(ATV_BUILD_PYTHON)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pimd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_rpmd.cpp)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_hremd.cpp)
+            list(APPEND _ATV_NB_SRCS python/src/bindings/bind_rest2.cpp)
         endif()
     endif()
     if(ATV_BUILD_MC)

@@ -1400,6 +1400,8 @@ void bind_scf(nb::module_& m) {
             nb::rv_policy::move,
             "Spin-summed AO one-particle density (copy). Tr(P S) counts "
             "electrons.")
+        .def_ro("root_energies", &CASSCFResult::root_energies)
+        .def_ro("orbital_gradient_norm", &CASSCFResult::orbital_gradient_norm)
         .def_ro("e_casscf", &CASSCFResult::e_casscf)
         .def_ro("e_corr", &CASSCFResult::e_corr)
         .def_ro("ncas", &CASSCFResult::ncas)
@@ -1411,12 +1413,35 @@ void bind_scf(nb::module_& m) {
     nb::class_<CasscfHandle>(
         m, "CASSCF",
         "Closed-shell orbital-optimized active-space energy. Keeps rhf alive. "
-        "Defaults to max(rhf.tol, 1e-8) Hartree and 50 macroiterations.")
+        "Without weights, orb_tol defaults to max(rhf.tol, 1e-8) Hartree and "
+        "max_macro to 50. With weights, orb_tol defaults to 1e-8 Hartree "
+        "and max_macro to 500.")
         .def(nb::init<MethodHandle<RHF>&, int, int>(), nb::arg("rhf"),
              nb::arg("ncas"), nb::arg("nelecas"), nb::keep_alive<1, 2>())
         .def(nb::init<MethodHandle<RHF>&, int, int, double, int>(),
              nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
              nb::arg("orb_tol"), nb::arg("max_macro"), nb::keep_alive<1, 2>())
+        .def(
+            "forces",
+            [](CasscfHandle& self, nb::object frame) {
+                auto result = self.invoke(frame, [&](auto& work) {
+                    return self.solver.forces(work);
+                });
+                return to_force_array(std::span<const double>(
+                    result.forces.data(), result.forces.size()));
+            },
+            nb::arg("frame"),
+            "Stationary single-root nuclear forces (eV/Å), Cartesian RHF only. "
+            "Writes energy and forces in Frame units.")
+        .def(nb::init<MethodHandle<RHF>&, int, int, std::vector<double>, double,
+                      int>(),
+             nb::arg("rhf"), nb::arg("ncas"), nb::arg("nelecas"),
+             nb::arg("weights"), nb::arg("orb_tol") = 1e-8,
+             nb::arg("max_macro") = 500, nb::keep_alive<1, 2>(),
+             "Optimize a weighted average of the lowest Ms=0 roots (possibly "
+             "different spins). "
+             "Finite nonnegative weights must sum to one. Energies and packed "
+             "orbital gradient norm use Hartree.")
         .def("run", &CasscfHandle::run<>, nb::arg("frame"),
              "Solve RHF afresh and optimize the orbitals. Write the correlated "
              "total in Frame units and return CASSCFResult. RHF populations "
@@ -1674,6 +1699,23 @@ void bind_scf(nb::module_& m) {
         .def_ro("e_tot", &CCSDResult::e_tot)
         .def_ro("iterations", &CCSDResult::iterations)
         .def_ro("converged", &CCSDResult::converged);
+    using ATV::cpu::scf::EOMEACCSDResult;
+    nb::class_<EOMEACCSDResult>(m, "EOMEACCSDResult")
+        .def_ro("energy_ev", &EOMEACCSDResult::energy_ev)
+        .def_ro("residual_norm_ha", &EOMEACCSDResult::residual_norm_ha)
+        .def_ro("e_corr_ha", &EOMEACCSDResult::e_corr_ha)
+        .def_ro("e_ccsd_ha", &EOMEACCSDResult::e_ccsd_ha)
+        .def_ro("ccsd_iterations", &EOMEACCSDResult::ccsd_iterations)
+        .def_ro("converged", &EOMEACCSDResult::converged);
+    using ATV::cpu::scf::CCSDTResult;
+    nb::class_<CCSDTResult>(m, "CCSDTResult",
+                            "Restricted CCSD(T) energies in Hartree.")
+        .def_ro("e_t", &CCSDTResult::e_t)
+        .def_ro("e_corr_ccsd", &CCSDTResult::e_corr_ccsd)
+        .def_ro("e_corr", &CCSDTResult::e_corr)
+        .def_ro("e_tot", &CCSDTResult::e_tot)
+        .def_ro("iterations", &CCSDTResult::iterations)
+        .def_ro("converged", &CCSDTResult::converged);
     using ATV::cpu::scf::EOMIPCCSDResult;
     nb::class_<EOMIPCCSDResult>(m, "EOMIPCCSDResult")
         .def_ro("energy_ev", &EOMIPCCSDResult::energy_ev)
@@ -1686,15 +1728,30 @@ void bind_scf(nb::module_& m) {
         ReferenceRun<ATV::cpu::scf::CCSD<RHF>, MethodHandle<RHF>>;
     nb::class_<RestrictedCCSD>(
         m, "CCSD",
-        "All-electron closed-shell CCSD. Disable DIIS for Jacobi updates.")
+        "Closed-shell CCSD. Freeze the lowest occupied orbitals in correlation "
+        "only. Disable DIIS for Jacobi updates.")
         .def(
             "__init__",
             [](RestrictedCCSD* self, MethodHandle<RHF>& rhf, bool diis,
-               double tol, int max_iter) {
-                new (self) RestrictedCCSD(rhf, diis, 0, tol, max_iter);
+               double tol, int max_iter, int frozen) {
+                new (self) RestrictedCCSD(rhf, diis, frozen, tol, max_iter);
             },
             nb::arg("rhf"), nb::arg("diis") = true, nb::arg("tol") = 1e-10,
-            nb::arg("max_iter") = 100, nb::keep_alive<1, 2>())
+            nb::arg("max_iter") = 100, nb::arg("frozen") = 0,
+            nb::keep_alive<1, 2>())
+        .def_prop_ro(
+            "frozen",
+            [](const RestrictedCCSD& self) { return self.solver.frozen; })
+        .def(
+            "ccsd_t",
+            [](RestrictedCCSD& self, nb::object frame) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.ccsd_t(work);
+                });
+            },
+            nb::arg("frame"),
+            "Run fresh RHF and CCSD(T), publish the corrected Frame energy and "
+            "return energies in Hartree.")
         .def_prop_ro(
             "diis", [](const RestrictedCCSD& self) { return self.solver.diis; })
         .def_prop_ro("tol",
@@ -1704,6 +1761,26 @@ void bind_scf(nb::module_& m) {
             [](const RestrictedCCSD& self) { return self.solver.max_iter; })
         .def("converged",
              [](const RestrictedCCSD& self) { return self.solver.converged(); })
+        .def(
+            "eom_ea_ccsd",
+            [](RestrictedCCSD& self, nb::object frame, int states) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.eom_ea_ccsd(work, states);
+                });
+            },
+            nb::arg("frame"), nb::arg("n_states") = 1,
+            "Return the lowest spatial E(N+1) - E(N) roots in eV and right "
+            "residuals in Hartree. Publish the neutral total in Frame units.")
+        .def(
+            "eom_ip_ccsd",
+            [](RestrictedCCSD& self, nb::object frame, int states) {
+                return self.invoke(frame, [&](auto& work) {
+                    return self.solver.eom_ip_ccsd(work, states);
+                });
+            },
+            nb::arg("frame"), nb::arg("n_states") = 1,
+            "Return the lowest spatial E(N-1) - E(N) roots in eV and right "
+            "residuals in Hartree. Publish the neutral total in Frame units.")
         .def(
             "cvs_eom_ip_ccsd",
             [](RestrictedCCSD& self, nb::object frame, int core, int states) {
@@ -2042,7 +2119,7 @@ void bind_scf(nb::module_& m) {
     nb::class_<RestrictedTDA>(
         m, "RKSTDA",
         "Tamm-Dancoff response on a retained, converged RKS reference. "
-        "Supports local, GGA and global hybrid kernels.")
+        "Supports local, GGA, global hybrid and CAM-B3LYP kernels.")
         .def(
             "__init__",
             [](RestrictedTDA* self, MethodHandle<RKS>& mf) {

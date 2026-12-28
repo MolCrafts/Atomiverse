@@ -167,3 +167,30 @@ def test_run_periodic_free_ring_preserves_lift(explicit):
         assert ring.spring == pytest.approx((4 * np.pi * link) ** 2, rel=1e-12)
         assert centroid["atoms"]["x"][0] == pytest.approx(4.0 if explicit else 0.0)
         assert ring.bead(1)["atoms"]["ix"][0] == (0 if explicit else 1)
+
+
+@pytest.mark.parametrize("fast", [False, True])
+def test_set_slow_evaluator_preserves_combined_kicks(fast):
+    beads = [pair(0.0) for _ in range(4)]
+    for i, bead in enumerate(beads):
+        bead["atoms"]["x"][1] += i * 0.1
+    rings = [Rpmd(4, 0.8, 0.002, units="lj") for _ in range(2)]
+    frames = [pair(0.0) for _ in rings]
+    for ring, f in zip(rings, frames):
+        ring.set_slow_evaluator(BondHarmonic([2.0], [0.0]), contracted_beads=1)
+        if fast:
+            ring.set_evaluator(BondHarmonic([1.0], [0.0]))
+        ring.initialize(beads)
+        ring.run(f, 0)
+        energy = ring.potential
+        ring.run(f, 0)
+        assert ring.potential == energy
+        assert ring.bead(0)["atoms"]["fx"][0] == pytest.approx(4 * 1.15 + 2 * fast)
+    rings[0].run(frames[0], 5)
+    rings[1].run(frames[1], 2)
+    rings[1].run(frames[1], 3)
+    for i in range(4):
+        a, b = [ring.bead(i)["atoms"] for ring in rings]
+        for prefix in ("", "v", "f"):
+            for axis in "xyz":
+                np.testing.assert_array_equal(a[prefix + axis], b[prefix + axis])

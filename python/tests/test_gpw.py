@@ -42,6 +42,7 @@ def h():
 
 def test_constructor(h):
     assert h.atomic_number == 1
+    assert Kind(13, "DZVP-MOLOPT-SR-GTH", "GTH-PBE-q3").atomic_number == 13
     assert GpwDft([h], 80, "PBEsol").xc == "PBEsol"
     for z, basis, pp in [
         (0, BASIS, PP),
@@ -178,6 +179,32 @@ def test_forces_publishes_and_owns_array(h):
     np.testing.assert_array_equal(forces, saved)
 
 
+def test_forces_weighted_fermi_snapshot(h):
+    frame = hydrogen()
+    method = GpwDft(
+        [h],
+        80,
+        "PBE",
+        k_points=[(0.25, 0, 0), (-0.25, 0, 0), (0, 0.25, 0.25), (0, -0.25, -0.25)],
+        k_point_weights=[1, 1, 2, 2],
+        degauss_ry=0.2,
+        extra_bands=2,
+        local_pp_on_grid=False,
+    )
+    method.build(frame)
+    forces = method.forces(frame)
+    result = method.last_result
+    assert result.converged and result.iters > 0
+    np.testing.assert_allclose(result.k_weights, np.array([1, 1, 2, 2]) / 6)
+    occupations = np.array(result.f_k)
+    assert np.any((occupations > 1e-5) & (occupations < 2 - 1e-5))
+    assert np.dot(result.k_weights, occupations.sum(axis=1)) == pytest.approx(2)
+    assert frame.meta["energy"] == pytest.approx(result.e_total * 27.211386245988)
+    assert forces.shape == (2, 3) and np.isfinite(forces).all()
+    for i, axis in enumerate("xyz"):
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], forces[:, i])
+
+
 def test_stress_publishes_virial_and_owns_array(h):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBEsol")
@@ -199,7 +226,9 @@ def test_stress_publishes_virial_and_owns_array(h):
     real.meta["units_style"] = "real"
     np.testing.assert_allclose(method.stress(real), saved)
     kcal_per_mol_per_ev = 23.060547830619
-    assert real.meta["energy"] == pytest.approx(frame.meta["energy"] * kcal_per_mol_per_ev)
+    assert real.meta["energy"] == pytest.approx(
+        frame.meta["energy"] * kcal_per_mol_per_ev
+    )
     np.testing.assert_allclose(
         real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
     )
@@ -249,7 +278,9 @@ def test_forces_nonconvergence_does_not_publish(h):
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
 
 
-@pytest.mark.parametrize("options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}])
+@pytest.mark.parametrize(
+    "options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}]
+)
 def test_concurrent_run_and_forces_match_serial(h, options):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE", max_iter=20, **options)
@@ -488,6 +519,87 @@ def test_occupied_only_spectral_edges(h, spin):
     for result in (path, mesh):
         assert result.e_cbm_ha == result.e_vbm_ha
         assert result.gap_ha == 0
+
+
+def test_direct_rpa_snapshot(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    with pytest.raises(RuntimeError, match="build"):
+        method.direct_rpa()
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    scf = method.run(frame)
+    result = method.direct_rpa()
+    roots = result.omega_ha
+    assert (result.n_occ, result.n_virt, result.n_kpts) == (1, 3, 0)
+    assert result.ri and len(roots) == 3 and min(roots) > 0
+    assert roots == sorted(roots)
+    assert result.e_scf == scf.e_total
+    assert result.e_corr == pytest.approx((sum(roots) - result.tr_A) / 2, abs=1e-12)
+    assert result.e_total == pytest.approx(result.e_scf + result.e_corr, abs=1e-12)
+    with pytest.raises(AttributeError):
+        result.e_corr = 0
+    frame["atoms"]["x"][0] += 0.01
+    assert method.run(frame).converged
+    assert method.direct_rpa().omega_ha != roots
+    assert result.omega_ha == roots
+    frame.box = molpy.Box.cube(7.0)
+    method.build(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    assert method.run(frame).converged
+    assert method.direct_rpa().omega_ha != roots
+
+
+def test_direct_rpa_rejects_unconverged_reference(h):
+    method = GpwDft([h], 80, "PBE", max_iter=1)
+    frame = hydrogen()
+    method.build(frame)
+    assert not method.run(frame).converged
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+
+
+def test_direct_rpa_rejects_failed_cell_change(h):
+    frame = hydrogen()
+    method = GpwDft([h], 80, "PBE")
+    method.build(frame)
+    assert method.run(frame).converged
+    frame.box = molpy.Box.cube(8.0)
+    frame["atoms"]["atomic_number"][0] = 8
+    with pytest.raises(ValueError, match="Atomic numbers changed"):
+        method.run(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+    frame["atoms"]["atomic_number"][0] = 1
+    assert method.run(frame).converged
+    assert method.direct_rpa().e_corr < 0
+    frame.box = molpy.Box.cube(7.0)
+    for axis in "xyz":
+        frame["atoms"][axis][1] = frame["atoms"][axis][0]
+    with pytest.raises(ValueError, match="coincident charged sites"):
+        method.run(frame)
+    with pytest.raises(RuntimeError, match="converged"):
+        method.direct_rpa()
+
+
+def test_direct_rpa_rejects_smearing(h):
+    frame = hydrogen()
+    method = GpwDft(
+        [h],
+        80,
+        "PBE",
+        k_points=[(0, 0, 0)],
+        k_point_weights=[1.0],
+        degauss_ry=0.5,
+        extra_bands=3,
+    )
+    method.build(frame)
+    result = method.run(frame)
+    assert result.converged and 0 < result.f_k[0][0] < 2
+    with pytest.raises(ValueError, match="fixed occupations"):
+        method.direct_rpa()
 
 
 def test_build_isolated_multigrid(h):
