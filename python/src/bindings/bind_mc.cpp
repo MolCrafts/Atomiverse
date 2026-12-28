@@ -104,12 +104,9 @@ nb::object array_column(const In* src, std::size_t n)
 }
 
 /// Owns the working Frame before the driver so it outlives teardown.
-struct McHandle
+class McHandle
 {
-    cpu::Frame work_{0};
-    std::shared_ptr<cpu::Mover> mover_;
-    std::unique_ptr<cpu::mc::MC> driver;
-
+  public:
     McHandle(std::uint64_t seed, const std::optional<std::string>& units)
         : McHandle(std::make_unique<cpu::mc::MC>(seed), units)
     {
@@ -126,26 +123,30 @@ struct McHandle
     McHandle& operator=(const McHandle&) = delete;
     McHandle(McHandle&&) = delete;
     McHandle& operator=(McHandle&&) = delete;
+    ~McHandle() = default;
+
+    [[nodiscard]] cpu::mc::MC& driver() { return *driver_; }
+    [[nodiscard]] const cpu::mc::MC& driver() const { return *driver_; }
 
     template <typename Params, typename Evaluator>
     void set_categorical(const char* setter, const Params& /*unused*/, Evaluator evaluator)
     {
         require_configurable_(setter);
-        driver->set_evaluator(std::move(evaluator));
+        driver_->set_evaluator(std::move(evaluator));
     }
 
     template <typename Evaluator>
     void set_local_evaluator(Evaluator& evaluator, const char* /*unused*/)
     {
         require_configurable_("set_evaluator");
-        driver->set_evaluator_ref(evaluator);
+        driver_->set_evaluator_ref(evaluator);
     }
 
     template <typename Evaluator>
     void set_unmirrored_evaluator(Evaluator evaluator, const char* /*unused*/, bool /*unused*/)
     {
         require_configurable_("set_evaluator");
-        driver->set_evaluator(std::move(evaluator));
+        driver_->set_evaluator(std::move(evaluator));
     }
 
     /// @brief Install the neighbor list in its MC-correct form.
@@ -157,10 +158,10 @@ struct McHandle
     /// Hamiltonian would silently stop being the one the user configured.
     ///
     /// @param p Cutoff [Å] and skin [Å], as the shared task mirror.
-    void set_neighbor(const cpu::task::NeighborListParams& p)
+    void set_neighbor(const cpu::task::NeighborListParams& p) const
     {
         require_configurable_("set_neighbor");
-        driver->set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
+        driver_->set_neighbor(cpu::md::NeighborList<>{p.cutoff, p.skin, 1, 0, true});
     }
 
     void set_mover(std::shared_ptr<cpu::Mover> mover)
@@ -168,7 +169,7 @@ struct McHandle
         require_configurable_("set_mover");
         if (!mover)
             throw std::invalid_argument("set_mover requires a Mover");
-        driver->set_mover_ref(*mover);
+        driver_->set_mover_ref(*mover);
         mover_ = std::move(mover);
     }
 
@@ -183,7 +184,7 @@ struct McHandle
     /// @throws std::runtime_error under the MPI launcher, or from `build()`
     ///         when a required component (Mover / energy source / neighbor
     ///         list) is missing.
-    BigInt run(nb::object frame_obj, BigInt n_trials)
+    BigInt run(const nb::object& frame_obj, BigInt n_trials)
     {
         if (n_trials < 0)
             throw std::invalid_argument("MC step budget must be nonnegative");
@@ -200,7 +201,7 @@ struct McHandle
         }
         if (!built_)
         {
-            driver->build();
+            driver_->build();
             built_ = true;
         }
         auto fref = borrow_molpy_frame(frame_obj);
@@ -208,13 +209,13 @@ struct McHandle
         {
             if (mover_ && mover_->changes_connectivity())
                 validate_annotations_(frame_obj);
-            work_ = cpu::from_molpy_for_run(*fref, driver->units().name());
+            work_ = cpu::from_molpy_for_run(*fref, driver_->units().name());
             materialized_ = true;
         }
         BigInt completed = 0;
         {
             nb::gil_scoped_release release;
-            completed = driver->run(work_, n_trials);
+            completed = driver_->run(work_, n_trials);
         }
         write_back_(frame_obj, *fref);
         return completed;
@@ -225,7 +226,7 @@ struct McHandle
     /// @return Attempt count across every `run()` call so far.
     [[nodiscard]] long long attempts(const std::optional<std::string>& verb) const
     {
-        return verb ? driver->attempts(verb_from_name(*verb)) : driver->attempts();
+        return verb ? driver_->attempts(verb_from_name(*verb)) : driver_->attempts();
     }
 
     /// @brief Accepted trials of one verb, or of every verb.
@@ -233,7 +234,7 @@ struct McHandle
     /// @return Accept count across every `run()` call so far.
     [[nodiscard]] long long accepts(const std::optional<std::string>& verb) const
     {
-        return verb ? driver->accepts(verb_from_name(*verb)) : driver->accepts();
+        return verb ? driver_->accepts(verb_from_name(*verb)) : driver_->accepts();
     }
 
     /// @brief Accepted fraction, in [0, 1].
@@ -241,7 +242,7 @@ struct McHandle
     /// @return accepts / attempts, or 0.0 when nothing was attempted.
     [[nodiscard]] double acceptance_ratio(const std::optional<std::string>& verb) const
     {
-        return verb ? driver->acceptance_ratio(verb_from_name(*verb)) : driver->acceptance_ratio();
+        return verb ? driver_->acceptance_ratio(verb_from_name(*verb)) : driver_->acceptance_ratio();
     }
 
     /// @brief Number of atoms in the chain's current configuration.
@@ -272,12 +273,18 @@ struct McHandle
     }
 
   protected:
-    McHandle(std::unique_ptr<cpu::mc::MC> sampler, const std::optional<std::string>& units) : driver(std::move(sampler))
+    McHandle(std::unique_ptr<cpu::mc::MC> sampler, const std::optional<std::string>& units)
+        : driver_(std::move(sampler))
     {
-        driver->set_units(ATV::python::resolve_units(units));
+        driver_->set_units(ATV::python::resolve_units(units));
     }
 
   private:
+    // The driver is destroyed first: it points at the frame and the mover.
+    cpu::Frame work_{0};
+    std::shared_ptr<cpu::Mover> mover_;
+    std::unique_ptr<cpu::mc::MC> driver_;
+
     /// @brief Export the working frame into the molpy Frame it came from.
     ///
     /// `cpu::to_molpy` writes into the EXISTING `atoms` block, so it is valid
@@ -289,13 +296,13 @@ struct McHandle
     ///
     /// @param frame_obj The `molpy.Frame` (needed for the Python-API rebuild).
     /// @param fref The same frame borrowed as a CXX handle.
-    void write_back_(nb::object frame_obj, molrs::FrameRef& fref)
+    void write_back_(const nb::object& frame_obj, molrs::FrameRef& fref)
     {
         const auto rows = molrs::frame_block_n_rows(fref, "atoms");
         if (rows != static_cast<std::int64_t>(work_.nlocal()))
             rebuild_atoms_block_(frame_obj);
         cpu::to_molpy(work_, fref);
-        if (driver->changed_connectivity())
+        if (driver_->changed_connectivity())
             write_connectivity_(frame_obj);
     }
 
@@ -326,7 +333,7 @@ struct McHandle
         }
     }
 
-    void write_connectivity_(nb::object& frame_obj)
+    void write_connectivity_(const nb::object& frame_obj)
     {
         const auto& index = work_.meta.get(cpu::kTagIndex);
         const auto count = work_.span(kAtom_num_bond);
@@ -381,7 +388,7 @@ struct McHandle
     /// carry is not invented on the way back.
     ///
     /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
-    void rebuild_atoms_block_(nb::object frame_obj)
+    void rebuild_atoms_block_(const nb::object& frame_obj)
     {
         const auto n = static_cast<std::size_t>(work_.nlocal());
         nb::object block = nb::module_::import_("molpy").attr("Block")();
@@ -453,13 +460,13 @@ struct KmcHandle : McHandle
     void set_event(std::shared_ptr<cpu::mc::Event> event)
     {
         require_configurable_("set_event");
-        dynamic_cast<cpu::mc::KMC&>(*driver).set_event(std::move(event));
+        dynamic_cast<cpu::mc::KMC&>(driver()).set_event(std::move(event));
     }
 
     void set_selector(std::shared_ptr<cpu::mc::EventSelector> selector)
     {
         require_configurable_("set_selector");
-        dynamic_cast<cpu::mc::KMC&>(*driver).set_selector(std::move(selector));
+        dynamic_cast<cpu::mc::KMC&>(driver()).set_selector(std::move(selector));
     }
 };
 
@@ -467,7 +474,7 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
 {
     using Handle = McHandle;
     ATV::python::bind_units(
-        cls, [](Handle& h) -> cpu::mc::MC& { return *h.driver; },
+        cls, [](Handle& h) -> cpu::mc::MC& { return h.driver(); },
         [](const Handle& h, const char* s) { h.require_configurable_(s); });
     cls.def("set_neighbor", &Handle::set_neighbor, nb::arg("comp"),
             "Install the neighbor list, with a displacement check on every "
@@ -479,7 +486,7 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "including rejections. Returns the number of trials performed. "
              "Consecutive calls continue the same chain.")
         .def(
-            "current_energy", [](const Handle& self) { return static_cast<double>(self.driver->current_energy()); },
+            "current_energy", [](const Handle& self) { return static_cast<double>(self.driver().current_energy()); },
             "Energy [energy] of the current (last-accepted) configuration. A "
             "rejected trial's energy never survives — this is the same value "
             "written to frame.meta['energy'].")
@@ -524,7 +531,7 @@ void bind_widom(nb::module_& m, const char* name)
              "diameter.")
         .def(
             "sample",
-            [](Estimator& self, nb::object frame) {
+            [](Estimator& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 const auto host = cpu::internal::materialize(*ref, cpu::internal::EmptyHost::allow);
                 units::require_frame_units(host, units::Style::lj);
@@ -565,6 +572,7 @@ void bind_mc(nb::module_& m)
     // has no launcher task to stay wire-compatible with, so there is nothing
     // for a mirror to buy.
 
+    // NOLINTNEXTLINE(bugprone-unused-raii): the constructor registers the class
     nb::class_<cpu::Mover>(m, "_Mover");
 
     nb::class_<cpu::mc::TranslateMove, cpu::Mover>(
@@ -633,6 +641,7 @@ void bind_mc(nb::module_& m)
              "Add a mover with a positive relative trial weight.");
 
     using TagPaths = std::vector<std::vector<TagInt>>;
+    // NOLINTNEXTLINE(bugprone-unused-raii): the constructor registers the class
     nb::class_<cpu::mc::PolymerRotationMove, cpu::Mover>(m, "_PolymerRotationMove");
     nb::class_<cpu::mc::TorsionMove, cpu::mc::PolymerRotationMove>(m, "TorsionMove",
                                                                    "Rotate the moving fragment of a directed bond.")
@@ -717,7 +726,9 @@ void bind_mc(nb::module_& m)
         .def(nb::init<TagPaths, int, double, double, bool>(), nb::arg("paths"), nb::arg("trials"),
              nb::arg("bond_sigma"), nb::arg("bias_beta"), nb::arg("move_branches") = false);
 
+    // NOLINTNEXTLINE(bugprone-unused-raii): the constructor registers the class
     nb::class_<cpu::mc::Event>(m, "_Event");
+    // NOLINTNEXTLINE(bugprone-unused-raii): the constructor registers the class
     nb::class_<cpu::mc::EventSelector>(m, "_EventSelector");
     nb::class_<cpu::mc::LinearEventSelector, cpu::mc::EventSelector>(
         m, "LinearEventSelector", "Gillespie direct solver with linear event selection.")
@@ -738,21 +749,21 @@ void bind_mc(nb::module_& m)
             "set_nvt",
             [](McHandle& self, double temperature) {
                 self.require_configurable_("set_nvt");
-                self.driver->set_nvt(temperature);
+                self.driver().set_nvt(temperature);
             },
             nb::arg("temperature"))
         .def(
             "set_npt",
             [](McHandle& self, double temperature, double pressure) {
                 self.require_configurable_("set_npt");
-                self.driver->set_npt(temperature, pressure);
+                self.driver().set_npt(temperature, pressure);
             },
             nb::arg("temperature"), nb::arg("pressure"))
         .def(
             "set_gcmc",
             [](McHandle& self, double temperature, double mu, double mass) {
                 self.require_configurable_("set_gcmc");
-                self.driver->set_gcmc(temperature, mu, mass);
+                self.driver().set_gcmc(temperature, mu, mass);
             },
             nb::arg("temperature"), nb::arg("mu"), nb::arg("mass"))
         .def(
@@ -760,7 +771,7 @@ void bind_mc(nb::module_& m)
             [](McHandle& self, double lower, double upper, int bins, double initial, double terminal, double flatness,
                BigInt interval, double min_log_growth) {
                 self.require_configurable_("set_wang_landau");
-                self.driver->set_outcome(
+                self.driver().set_outcome(
                     cpu::mc::WangLandau{lower, upper, bins, initial, terminal, flatness, interval, min_log_growth});
             },
             nb::arg("lower"), nb::arg("upper"), nb::arg("bins"), nb::arg("initial") = 1., nb::arg("terminal") = 0x1p-16,
@@ -771,25 +782,25 @@ void bind_mc(nb::module_& m)
             "growth in this stage reaches min_log_growth. At or below "
             "terminal, continue sampling with fixed weights.")
         .def_prop_ro(
-            "wang_landau_log_dos", [](const McHandle& self) { return self.driver->wang_landau().log_dos(); },
+            "wang_landau_log_dos", [](const McHandle& self) { return self.driver().wang_landau().log_dos(); },
             "Snapshot of log densities up to a common offset.")
         .def_prop_ro(
-            "wang_landau_histogram", [](const McHandle& self) { return self.driver->wang_landau().histogram(); },
+            "wang_landau_histogram", [](const McHandle& self) { return self.driver().wang_landau().histogram(); },
             "Snapshot of visits since the last refinement.")
         .def_prop_ro(
-            "wang_landau_log_factor", [](const McHandle& self) { return self.driver->wang_landau().log_factor(); },
+            "wang_landau_log_factor", [](const McHandle& self) { return self.driver().wang_landau().log_factor(); },
             "Current log modification factor.")
         .def_prop_ro(
-            "wang_landau_refinements", [](const McHandle& self) { return self.driver->wang_landau().refinements(); },
+            "wang_landau_refinements", [](const McHandle& self) { return self.driver().wang_landau().refinements(); },
             "Completed flat histogram stages.")
         .def_prop_ro(
-            "wang_landau_current_bin", [](const McHandle& self) { return self.driver->wang_landau().current_bin(); },
+            "wang_landau_current_bin", [](const McHandle& self) { return self.driver().wang_landau().current_bin(); },
             "Zero-based occupied bin, or -1 before initialization.")
         .def_prop_ro(
-            "wang_landau_complete", [](const McHandle& self) { return self.driver->wang_landau().complete(); },
+            "wang_landau_complete", [](const McHandle& self) { return self.driver().wang_landau().complete(); },
             "True when the density estimate is frozen.")
         .def(
-            "current_volume", [](const McHandle& self) { return static_cast<double>(self.driver->current_volume()); },
+            "current_volume", [](const McHandle& self) { return static_cast<double>(self.driver().current_volume()); },
             "Volume of the current configuration.");
     bind_mc_methods(mc);
     bind_evaluator_setters<true>(mc, "Append a plane-wave evaluator for equilibrium trial energies.");
@@ -834,8 +845,7 @@ void bind_mc(nb::module_& m)
         .def(nb::init<std::uint64_t, const std::optional<std::string>&>(), nb::arg("seed") = 0,
              nb::arg("units") = nb::none())
         .def(
-            "run",
-            [](KmcHandle& self, nb::object frame, BigInt n_events) { return self.run(std::move(frame), n_events); },
+            "run", [](KmcHandle& self, const nb::object& frame, BigInt n_events) { return self.run(frame, n_events); },
             nb::arg("frame"), nb::arg("n_events"),
             "Execute up to n_events kinetic events and return the number "
             "executed. "

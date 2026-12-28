@@ -16,9 +16,15 @@ struct ElectrodeAttachments
     inline static std::set<const Charge*> capturing;
     std::vector<Charge*> observers;
 
+    ElectrodeAttachments() = default;
+    ElectrodeAttachments(const ElectrodeAttachments&) = delete;
+    ElectrodeAttachments& operator=(const ElectrodeAttachments&) = delete;
+    ElectrodeAttachments(ElectrodeAttachments&&) = delete;
+    ElectrodeAttachments& operator=(ElectrodeAttachments&&) = delete;
+
     void attach(Charge& observer)
     {
-        if (std::find(observers.begin(), observers.end(), &observer) != observers.end())
+        if (std::ranges::find(observers, &observer) != observers.end())
             throw std::invalid_argument("ElectrodeChargeObserver already registered");
         if (observer.every_ && capturing.contains(&observer))
         {

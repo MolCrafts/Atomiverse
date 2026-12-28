@@ -25,7 +25,7 @@ void bind_qeq(nb::module_& m, const char* class_name)
         .def_prop_ro("qtot", &QEq::qtot, "Constrained total charge [charge].")
         .def(
             "run",
-            [](QEq& self, nb::object frame, const std::optional<std::string>& style) {
+            [](QEq& self, const nb::object& frame, const std::optional<std::string>& style) {
                 auto ref = borrow_molpy_frame(frame);
                 auto work = cpu::internal::materialize(*ref, cpu::internal::EmptyHost::allow);
                 const auto name = python::resolve_units(style);

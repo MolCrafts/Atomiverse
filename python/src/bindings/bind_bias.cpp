@@ -18,11 +18,14 @@
 namespace nb = nanobind;
 using namespace ATV::cpu::bias;
 
+namespace
+{
 template <class Bias, class CV, class... Params>
-static void init_bias(Bias* self, const CV& cv, Params... params)
+void init_bias(Bias* self, const CV& cv, Params... params)
 {
     new (self) Bias(std::make_unique<CV>(cv), params...);
 }
+} // namespace
 
 void bind_bias(nb::module_& m)
 {
@@ -43,7 +46,7 @@ void bind_bias(nb::module_& m)
                        "tags with equal weights by translation and proper rotation.")
         .def(
             "__init__",
-            [](RmsdCV* self, nb::object reference) {
+            [](RmsdCV* self, const nb::object& reference) {
                 auto frame = borrow_molpy_frame(reference);
                 if (!has_molpy_column(*frame, "atoms", "tag"))
                     throw nb::value_error("RmsdCV: provide atoms.tag in the reference Frame");
