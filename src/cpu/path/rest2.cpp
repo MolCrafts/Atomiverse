@@ -1,9 +1,16 @@
-#include "atomiverse/cpu/path/rest2.h"
+#include <chrono>
+static void stamp(const char* s) {
+    std::fprintf(stderr, "%s %.9f\n", s,
+                 std::chrono::duration<double>(
+                     std::chrono::steady_clock::now().time_since_epoch())
+                     .count());
+}
 #include "atomiverse/cpu/component/pair_evaluator.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/path/internal/hremd_exchange.h"
+#include "atomiverse/cpu/path/rest2.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <set>
@@ -161,8 +168,10 @@ struct Rest2::Pairs final : PairPotential {
                       f.span(kAtom_tag),
                       f.span(kAtom_nspecial),
                       f.span(kAtom_special)};
+        stamp("pairs");
         md::PairLoop loop;
         loop.run(ctx, kernel, "Rest2").flush_to(ctx);
+        stamp("paired");
     }
 };
 
@@ -286,7 +295,9 @@ struct Rest2::State {
             md.set_integrator(NextReplica(next ? &next->f : nullptr));
             md.enable_profiling(ProfileLevel::off);
             md.build();
+            stamp("md");
             md.run(f, next ? 1 : 0);
+            stamp("finish");
         }
         if (next) {
             // The working Frame now holds the second configuration.
@@ -386,13 +397,16 @@ Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
         throw std::invalid_argument(
             "Rest2 requires distinct frames and draw in [0,1)");
     auto wi = weights(li), wj = weights(lj);
+    stamp("start");
     State a(x, *this), b(y, *this);
+    stamp("validated");
     if (a.match(b))
         a.run(*this, wi, wj, &b);
     else {
         a.run(*this, wi, wj);
         b.run(*this, wj, wi);
     }
+    stamp("decision");
     Decision d{a.value(wi),
                b.value(wj),
                b.value(wi),
@@ -423,6 +437,7 @@ Rest2::Decision Rest2::attempt(Frame& x, Frame& y, double li, double lj,
         a.publish(x);
         b.publish(y);
     }
+    stamp("end");
     return d;
 }
 } // namespace ATV::cpu::path
