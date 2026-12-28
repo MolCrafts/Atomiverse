@@ -80,7 +80,7 @@ print(d.last_e_disp())  # BJ plus ATM, eV
 
 For periodic water set `d.boundary = av.DftbBoundary.lattice` and
 `d.d3_periodic = True` before the solve. The image sum requires an
-orthorhombic box. The pair cutoff in Å also bounds coordination numbers,
+orthorhombic box. The pair cutoff in Å also bounds coordination numbers
 and all three triangle edges. These have an additional 40 Bohr cap. Match `Cutoff` in
 DFTB+ to the pair distance in Bohr and set `CutoffCN` to the capped value. The default is about 49.85 Å.
 Check cutoff convergence carefully because the number of candidate triples
@@ -712,7 +712,7 @@ frame = molpy.Frame({"atoms": atoms})
 frame.box = molpy.Box.cube(7.0)
 frame.meta["units_style"] = "electronic"
 
-d = av.DFTB2(av.DftbSkSet.mio, d3_atm=True)
+d = av.DFTB2(av.DftbSkSet.mio)
 d.boundary = av.DftbBoundary.lattice
 d.k_mesh = (3, 1, 1)
 d.k_time_reversal = True
