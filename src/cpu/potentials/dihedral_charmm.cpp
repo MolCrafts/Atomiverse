@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 namespace ATV {
 namespace cpu {
@@ -30,7 +31,7 @@ void DihedralCharmm::check_endpoints(
         || !f.has_bonded() || f.meta.get(kMaxSpecial) <= 0)
         throw std::invalid_argument("DihedralCharmm: provide types, charges, "
                                     "bonds and build_special_list()");
-    const auto tags = f.span(kAtom_tag);
+    const auto tags = std::as_const(f).span(kAtom_tag);
     std::unordered_map<TagInt, int> rows;
     const int n = f.nlocal();
     for (int i = 0; i < n; ++i)

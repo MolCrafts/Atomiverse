@@ -68,7 +68,6 @@ void AngleCosineSquared::launch(const LaunchContext& ctx) {
             }
         }
         cache_.mark_built(ctx);
-        drops_.dropped += cache_.dropped_at_build;
     }
     cache_.require_complete(ctx, "AngleCosineSquared");
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 4;
@@ -169,13 +168,9 @@ void AngleCosineSquared::launch(const LaunchContext& ctx) {
     f.meta.get(kEnergyAngle) += energy_total;
     if (do_virial)
         forces.virial().flush_to(f.meta.get(kStress));
-
-    drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
 
 void AngleCosineSquared::destroy(const DestroyContext& /*ctx*/) {
-    drops_.report("AngleCosineSquared");
-    drops_.reset();
     cache_.clear();
 }
 

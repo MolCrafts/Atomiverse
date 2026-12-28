@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -71,7 +72,6 @@ void PeriodicTorsionSet::rebuild_tuples_(const LaunchContext& ctx) {
         }
     }
     cache_.mark_built(ctx);
-    drops_.dropped += cache_.dropped_at_build;
 }
 
 void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
@@ -105,7 +105,7 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
         const StorageReal* charge = nullptr;
         const int* types = nullptr;
         if constexpr (Weighted) {
-            charge = f.span(kAtom_charge).data();
+            charge = std::as_const(f).span(kAtom_charge).data();
             types = f.span(kAtom_type).data();
         }
         ForcePass forces(ctx);
@@ -203,14 +203,9 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx) {
         walk.template operator()<false>();
     else
         walk.template operator()<true>();
-    drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
 
-void PeriodicTorsionSet::destroy() {
-    drops_.report(style_);
-    drops_.reset();
-    cache_.clear();
-}
+void PeriodicTorsionSet::destroy() { cache_.clear(); }
 
 } // namespace md
 } // namespace cpu

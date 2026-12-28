@@ -324,3 +324,31 @@ TEST(EAM, LaunchMatchesExplicitTriclinicImageEnergyForceVirial) {
     pot_test::expect_cell_list_half_matches_explicit_images(
         source, cutoff, [&] { return cpu::EAM(ep, cutoff); }, expected);
 }
+
+// LAMMPS 22 Jul 2025 (pip 2025.7.22.4.0), units metal, run 0, on the same 32
+// atoms: pair_style eam/alloy with a setfl table of 40001 knots of
+//   F = -eps c sqrt(rho), rho = (a/r)^6, r (phi(r) - phi(7.0)),
+//   eps = 0.012382, c = 39.432, a = 3.61, n = 9, drho = 200/40000,
+//   dr = 7/40000. A 20001-knot table gives the same numbers to 1e-9.
+// Virial: compute pressure NULL virial, times the volume.
+TEST(EAM, LaunchMatchesLammpsEnergyForceVirial) {
+    cpu::Frame f = copper(3.61, 2, 0.12);
+    energy_of(f, 7.0);
+    EXPECT_NEAR(f.meta.get(kEnergy), -109.732774795354, 1e-9);
+    const double virial[6] = {6.29229546087,  6.76734395452,  4.57225377027,
+                              -3.37558241954, 0.252165609163, -0.629994679301};
+    for (int d = 0; d < 6; ++d)
+        EXPECT_NEAR(f.meta.get(kStress)[d], virial[d], 2e-9) << d;
+    const struct {
+        int atom;
+        double f[3];
+    } rows[] = {{0, {-0.262691411167, 0.0114155025381, 0.0577011635861}},
+                {5, {0.807773211339, -1.01226800003, 0.255821395504}},
+                {17, {0.819508886719, -0.694720512382, 0.0797175862945}},
+                {31, {0.547103259739, -0.0592014742908, 0.251663500399}}};
+    for (const auto& row : rows) {
+        EXPECT_NEAR(f.span(kAtom_fx)[row.atom], row.f[0], 1e-9) << row.atom;
+        EXPECT_NEAR(f.span(kAtom_fy)[row.atom], row.f[1], 1e-9) << row.atom;
+        EXPECT_NEAR(f.span(kAtom_fz)[row.atom], row.f[2], 1e-9) << row.atom;
+    }
+}

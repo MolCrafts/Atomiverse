@@ -76,7 +76,6 @@ class PeriodicTorsionSet {
     const char* style_;
     bool compute_stress_ = true;
 
-    DropTally drops_;
     BondedTupleCache cache_;
 };
 

@@ -386,8 +386,7 @@ Scalfi et al. (2020; arXiv:1911.09351 eq. 12) identify
 two-electrode cell and place \(-\,q^{\mathrm{T}}\Psi\) in the
 constant-potential Boltzmann weight. This section pins only the second term;
 Coulomb \(V_c\) and the Born–Oppenheimer charge solve belong to the
-constant-potential regressions (`const-pot-bo-parallel-plate`,
-`const-pot-md-nvt-short`, …).
+constant-potential regressions (`const-pot-bo-parallel-plate`, …).
 
 **Pin geometry** (symmetric parallel plate, fixed charges as a proxy for
 post-const-pot \(Q\)):

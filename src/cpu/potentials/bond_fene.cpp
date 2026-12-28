@@ -61,7 +61,6 @@ void BondFene::compute(const LaunchContext& ctx) {
             }
         }
         cache_.mark_built(ctx);
-        drops_.dropped += cache_.dropped_at_build;
     }
     cache_.require_complete(ctx, "BondFene");
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 3;
@@ -139,15 +138,9 @@ void BondFene::compute(const LaunchContext& ctx) {
     f.meta.get(kEnergyBond) += energy_total;
     if (ctx.stress_requested)
         vir.flush_to(f.meta.get(kStress));
-
-    drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
 
-void BondFene::destroy(const DestroyContext& /*ctx*/) {
-    drops_.report("BondFene");
-    drops_.reset();
-    cache_.clear();
-}
+void BondFene::destroy(const DestroyContext& /*ctx*/) { cache_.clear(); }
 
 } // namespace cpu
 } // namespace ATV

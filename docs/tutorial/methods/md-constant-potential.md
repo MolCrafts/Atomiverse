@@ -39,8 +39,6 @@ category and never a charge solve inside `KSpace*`:
   `total_charge(e)` and `neutrality_residual()`, and solved charges land on
   `kAtom_charge` (electrolyte rows are never rewritten).
 - `cpu::md::ConstPotCG` — Jacobi-PCG solve on the same elastance.
-- `cpu::ConstPotentialBO` — the min-image Gaussian BO solve used in the short
-  NVT product (default `pre_force` order −500).
 - `cpu::md::DipoleElectrodeJoint` — PIM dipoles and electrode charges solved
   jointly.
 - Companions: `cpu::ElectrodeChargeObserver` (measures \(Q_e\)),
@@ -471,7 +469,7 @@ first step**, since electrode charges start at 0. Forces are then silently
 wrong across every periodic face and rank cut.
 
 Any Component that declares `updates_owned_charges()` (`ConstPotBO`,
-`ConstPotential`, `ConstPotCG`, `ConstPotMaZe`, `DipoleElectrodeJoint`) posts
+`ConstPotCG`, `ConstPotMaZe`, `DipoleElectrodeJoint`) posts
 `ChargePacker` (`charge_packer.h`) through `ctx.md.comm->forward_comm` after
 writing owned charges, before any force stage. This mirrors the documented
 LAMMPS ELECTRODE contract: `fix electrode` forward-communicates the per-atom
@@ -843,128 +841,6 @@ is not measured.
   section.
 - Composition gate only: CG, ASPC, TF metallicity, per-electrode η and the MPI
   halo are pinned by their own sections.
-
-## const-pot-md-nvt-short — Short NVT, parallel-plate NaCl toy {#const-pot-md-nvt-short}
-
-Fluctuating electrode charges at **fixed potential**, **frozen walls**, and a
-short **NVT** trajectory of a neutral electrolyte between parallel plates, on
-`cpu::ConstPotentialBO` + `cpu::md::FixFreeze`. The dense Gaussian matrix
-\(A\) is rebuilt and inverted each `pre_force` step; force evaluation stays
-point-charge `CoulLong` + `KSpacePME` (Gaussian force kernels are
-[`gaussian-electrode-charge`](#gaussian-electrode-charge)). Walls are held by
-`FixFreeze` (force zero + velocity zero + position restore; LAMMPS
-`fix setforce 0` family); mobile ions run Velocity-Verlet with Nosé–Hoover.
-
-### Method
-
-At fixed applied potentials \(\Psi\), charges \(Q\) minimise the quadratic
-energy
-
-\[
-U = \tfrac12 Q^{\mathsf T} A Q - Q^{\mathsf T}(\Psi - \Phi_{\mathrm{electrolyte}}).
-\]
-
-Stationarity plus global electroneutrality yields
-
-\[
-A Q = \Psi - \Phi_{\mathrm{electrolyte}},\qquad
-\sum_i Q_i = -Q_{\mathrm{electrolyte}},
-\]
-
-with Gaussian width \(w\) (\(\eta = 1/w\) in the form above):
-
-\[
-A_{ii} = k_e\sqrt{2/\pi}/w,\quad
-A_{ij} = k_e\,\mathrm{erf}\!\big(r_{ij}/(w\sqrt2)\big)/r_{ij}\ (i\neq j).
-\]
-
-\(\Phi_i\) is the min-image potential at electrode site \(i\) from
-**non-electrode** (point) charges. For a neutral electrolyte,
-\(\sum_i Q_i = 0\).
-
-### System
-
-| Item | Value |
-| ---- | ----- |
-| Species | Na⁺ type 0, Cl⁻ type 1, left wall type 2, right wall type 3 |
-| Box | orthorhombic \(L_x=L_y=14\) Å, \(L_z=20\) Å |
-| Walls | \(2\times 2\) sites at \(z=2\) Å (type 2) and \(z=18\) Å (type 3) |
-| Electrolyte | 4 Na⁺ + 4 Cl⁻ on staggered mid-slab lattice (\(z\in\{6,14\}\) Å) |
-| \(\Psi_L, \Psi_R\) | −0.5 V, +0.5 V |
-| \(w\) | 0.5 Å (η = 2 Å⁻¹) |
-| Soft LJ | \(\varepsilon=0.05\) eV, \(\sigma=2.0\) Å, cut 5 Å |
-| Coulomb / PME | \(\alpha=0.3\) Å⁻¹, real-space cutoff 6 Å, PME spacing 0.5 Å, order 5 |
-| NVT | `VelocityVerlet` + `NoseHoover`, \(T=300\) K, \(\tau_T=100\) fs, \(dt=0.5\) fs |
-| Trajectory | 400 steps (8 chunks of 50 after 1 seed step) |
-| Freeze | wall types 2 and 3 |
-
-### Code
-
-```cpp
-cpu::ConstPotentialBO cpot(
-    /*electrode_types*/ std::vector<int>{2, 3},
-    /*potentials_V*/    std::vector<double>{-0.5, +0.5},
-    /*gaussian_width_A*/ 0.5);
-
-cpu::md::MD sim;
-sim.set_observer(cpu::md::InitVelocity{/*T=*/300.0, /*seed=*/7u});
-sim.set_integrator(cpu::md::VelocityVerlet{/*dt [fs]=*/0.5});
-sim.set_thermostat(cpu::md::NoseHoover{/*T=*/300.0, /*tau_T=*/100.0, /*dt=*/0.5});
-sim.set_evaluator(cpu::PairLJCut{/*eps=*/0.05, /*sigma=*/2.0, /*cut=*/5.0});
-sim.set_neighbor(cpu::md::NeighborList<>{/*cut=*/6.0, /*skin=*/0.5});
-sim.on(md::Phase::force).add(cpu::CoulLong{/*alpha=*/0.3, /*cutoff=*/6.0});
-sim.set_evaluator(cpu::KSpacePME{/*alpha=*/0.3, /*spacing=*/0.5, /*order=*/5});
-sim.set_observer(std::move(cpot));           // default: pre_force @ -500
-sim.set_observer(cpu::md::FixFreeze{2});     // left wall type
-sim.set_observer(cpu::md::FixFreeze{3});     // right wall type
-sim.build();
-sim.run(frame, 400);
-// Electrode totals: sum kAtom_charge over types 2 / 3; Q_L < 0 < Q_R.
-```
-
-### Oracle
-
-MetalWalls `c8ad175d`, `num_pbc 3` twin (matches ATV's 3D PME cell),
-`total_charges.out`:
-
-| step | Q_C1 [e] | Q_C2 [e] |
-|------|----------|----------|
-| 0 | **−9.711155787094686×10⁻²** | **+9.711155787094686×10⁻²** |
-| 1 | −9.742254974821957×10⁻² | +9.742254974821957×10⁻² |
-
-ATV uses PME where MetalWalls uses Ewald; the ~3 % residual is the model gap,
-hence the soft 5 % gate. Continuum diagnostic: the vacuum parallel-plate
-capacitance \(C \approx A/(4\pi k_e d)\) with \(A=L_x L_y\), \(d\approx 16\) Å,
-\(\Delta\Psi = 1\) V gives \(\lvert Q\rvert \sim 0.05\,e\) — same sign and
-scale.
-
-### Accuracy
-
-| Quantity | Atomiverse / pin | Oracle | Bound | Notes |
-| -------- | ---------------: | ------ | ----- | ----- |
-| Polarity (after first BO solve) | \(Q_L < 0 < Q_R\) | MetalWalls sign | hard | Higher-\(\Psi\) plate positive |
-| \(\lvert Q_L\rvert\) vs step 0 | 9.711155787094686e−2 e | MetalWalls | rel ≤ **5 %** | PME vs Ewald residual ~3 % |
-| Electroneutrality (step 1) | \(\lvert Q_L+Q_R\rvert\) | MW neutrality | \(\le 10^{-8}\) e | Neutral electrolyte |
-| Neutrality during NVT chunks | \(\lvert Q_L+Q_R\rvert\) | MW neutrality | \(\le 10^{-6}\) e | Looser for PME / min-image \(\Phi\) noise |
-| Thermo | \(E\), \(K\) | finite every chunk | finite | no NaN |
-| Charges | all \(q_i\) | finite | finite | Charge-solve stability |
-| Freeze position | wall \(\Delta x\) | FixFreeze / MW `mobile=false` | \(\le 10^{-10}\) Å | Per wall atom vs build snapshot |
-| Freeze velocity | wall \(\lvert v\rvert\) | same | \(\le 10^{-12}\) Å/fs | After NVT |
-| End polarity | \(Q_L < 0 < Q_R\) | MW | hard | Polarity survives 400 steps |
-| Fluid not frozen | ion \(\lvert v\rvert\) or \(K\) | selective freeze | any ion \(v^2>10^{-12}\) or \(K>0.01\) eV | Walls only |
-
-### Performance
-
-`perf_exempt`: a short product trajectory, not a kernel microbench; no fair
-wall ratio vs MetalWalls is measured.
-
-### Limitations
-
-- **Short NVT smoke product**, not production EDL sampling: 16 atoms, 400
-  steps, soft LJ, toy \(2\times 2\) electrode grids.
-- **Point-charge force path** after the BO \(Q\) write.
-- **Dense \(A^{-1}\)** only — large electrodes need CG
-  ([`const-pot-cg-large-electrode`](#const-pot-cg-large-electrode)).
 
 ## per-electrode-eta — Per-electrode Gaussian width η {#per-electrode-eta}
 

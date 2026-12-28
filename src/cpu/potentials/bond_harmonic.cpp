@@ -95,7 +95,6 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     cache_.require_complete(ctx, "BondHarmonic");
     if (rebuild) {
         cache_.mark_built(ctx);
-        drops_.dropped += cache_.dropped_at_build;
     }
     const int n_tuples = static_cast<int>(cache_.flat.size()) / 3;
     if (n_tuples == 0)
@@ -193,13 +192,9 @@ void BondHarmonic::compute(const LaunchContext& ctx) {
     f.meta.get(kEnergyBond) += energy_total;
     if (ctx.stress_requested)
         vir.flush_to(f.meta.get(kStress));
-
-    drops_.evaluated += static_cast<std::uint64_t>(n_tuples);
 }
 
 void BondHarmonic::destroy(const DestroyContext& /*ctx*/) {
-    drops_.report("BondHarmonic");
-    drops_.reset();
     cache_.clear();
     // Owned-tuple cache is owned by the cpu::Bond base; nothing to clear here.
 }

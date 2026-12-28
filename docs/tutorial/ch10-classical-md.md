@@ -812,7 +812,7 @@ User-side, the canonical first additions are:
 ```cpp
 sim.set_thermo(/*every=*/100);
 sim.set_observer(ATV::RDF{/*r_max=*/5.5, /*n_bins=*/200,
-                          /*freq=*/100, "rdf.dat"});
+                          /*freq=*/100});
 ```
 
 `set_thermo(N)` binds `cpu::Thermo{N}` at `end_of_step @ +20`; it prints the
@@ -820,8 +820,8 @@ LAMMPS-style "step PE KE T" line synchronously on rank 0. `ATV::RDF` is an
 async observer — it inherits `cpu::md::AsyncObserver`, runs on a background
 thread, and accumulates a half-list pair-distance histogram from the frames the
 driver captures for it (lossless: a slow analysis makes the run wait, it
-never skips a frame). At the end of the run its `finalize()` writes the normalized
-$g(r)$ to disk. Note that `set_observer` takes an **rvalue**; to keep the
+never skips a frame). At the end of the run its `finalize()` leaves the normalized
+$g(r)$ in `rdf.gr()`; an observer writes no file. Note that `set_observer` takes an **rvalue**; to keep the
 observer around and read `rdf.gr()` after the run, declare it first and borrow
 it with `set_observer_ref(rdf)`.
 

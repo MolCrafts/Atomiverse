@@ -47,8 +47,6 @@ constexpr bool has_role(Role set, RoleFlag flag) noexcept {
     return (set & role_bit(flag)) == role_bit(flag);
 }
 
-constexpr bool role_empty(Role r) noexcept { return r == 0; }
-
 /// @brief True when the main loop depends on this component this step.
 constexpr bool loop_required(Role set) noexcept {
     return !has_role(set, RoleFlag::Deferred);

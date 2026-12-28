@@ -60,7 +60,6 @@ class AngleCosineSquared : public Potential {
 
   private:
     std::vector<double> K_, theta0_, cos0_;
-    md::DropTally drops_;
     md::BondedTupleCache cache_;
 };
 

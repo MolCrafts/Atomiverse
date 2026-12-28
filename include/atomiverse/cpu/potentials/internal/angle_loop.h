@@ -16,8 +16,7 @@ namespace ATV::cpu::internal {
 // multiplier q/sin(theta), where q is the signed angular force.
 template <class Law>
 void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache,
-                md::DropTally& drops, std::size_t types, const char* style,
-                Law law) {
+                std::size_t types, const char* style, Law law) {
     auto& f = ctx.frame;
     if (cache.stale(ctx)) {
         const auto num_angle = f.span(kAtom_num_angle);
@@ -60,7 +59,6 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache,
             }
         }
         cache.mark_built(ctx);
-        drops.dropped += cache.dropped_at_build;
     }
     cache.require_complete(ctx, style);
     const int n_tuples = static_cast<int>(cache.flat.size()) / 4;
@@ -161,6 +159,5 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache,
     f.meta.get(kEnergyAngle) += energy_total;
     if (do_virial)
         forces.virial().flush_to(f.meta.get(kStress));
-    drops.evaluated += n_tuples;
 }
 } // namespace ATV::cpu::internal

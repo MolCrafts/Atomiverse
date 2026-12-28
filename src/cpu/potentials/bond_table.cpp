@@ -1,14 +1,15 @@
 // Linear lookup in a uniform table of the tabulated bond.
-#include "atomiverse/cpu/potentials/internal/clamped_spline.h"
-#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/bond_table.h"
+#include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
+#include "atomiverse/cpu/potentials/internal/clamped_spline.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 namespace ATV::cpu {
 BondTable::BondTable(
@@ -97,7 +98,7 @@ void BondTable::launch(const LaunchContext& ctx) {
         // For a complete local index, try the row implied by consecutive
         // tags. Verify each hit against the live column so permutations and
         // gaps still resolve correctly. Ghosts always use the runtime map.
-        const auto tags = f.span(kAtom_tag);
+        const auto tags = std::as_const(f).span(kAtom_tag);
         const bool local =
             !multi_rank_dd(ctx.runtime) && nlocal == rv.n_force()
             && f.meta.get(kTagIndex).size() == static_cast<std::size_t>(nlocal);
