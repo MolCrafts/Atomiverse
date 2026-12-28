@@ -536,6 +536,12 @@ NB_MODULE(_atomiverse, m) {
         self.driver.set_evaluator(std::move(pair));
     };
     ATV::python::bind_damped_pairs<true>(evaluate);
+    evaluate.def(
+        "set_evaluator",
+        [](EvaluateHandle& self, const ATV::python::ImproperUmbrellaParams& p) {
+            self.driver.set_evaluator(ATV::cpu::ImproperUmbrella{p.K, p.w0});
+        },
+        nb::arg("comp"));
     ATV::python::bind_torsions<
         ATV::cpu::DihedralCharmm, ATV::cpu::DihedralFourier,
         ATV::cpu::ImproperCvff, ATV::cpu::ImproperHarmonic>(evaluate, install);

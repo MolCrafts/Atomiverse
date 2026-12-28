@@ -132,6 +132,7 @@ PUBLIC_NAMES: dict[str, tuple[str, ...]] = {
     "ImproperClass2Coeff": ("atomiverse.potentials.improper", "Class2Coeff", "ATV_BUILD_CLASS2"),
     "ImproperCvff": ("atomiverse.potentials.improper", "Cvff"),
     "ImproperHarmonic": ("atomiverse.potentials.improper", "Harmonic"),
+    "ImproperUmbrella": ("atomiverse.potentials.improper", "Umbrella"),
     "InitVelocity": ("atomiverse.md", "InitVelocity"),
     "InsertDeleteMove": ("atomiverse.montecarlo", "InsertDeleteMove"),
     "IPADC2Result": ("atomiverse.scf", "IPADC2Result"),

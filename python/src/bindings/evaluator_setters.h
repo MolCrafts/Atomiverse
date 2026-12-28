@@ -52,6 +52,7 @@
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/improper_harmonic.h"
+#include "atomiverse/cpu/potentials/improper_umbrella.h"
 #include "atomiverse/cpu/potentials/pair_born.h"
 #include "atomiverse/cpu/potentials/pair_buck.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
@@ -207,6 +208,14 @@ void bind_evaluator_setters(nb::class_<Handle>& cls,
         },
         nb::arg("comp"),
         "Append a local multi-term Fourier dihedral indexed by type_id.");
+
+    cls.def(
+        evaluator_setter_name<Direct>("set_evaluator_improper_umbrella"),
+        [](Handle& self, const ATV::python::ImproperUmbrellaParams& p) {
+            self.set_unmirrored_evaluator(ATV::cpu::ImproperUmbrella{p.K, p.w0},
+                                          "ImproperUmbrella", false);
+        },
+        nb::arg("comp"));
 
     cls.def(
         evaluator_setter_name<Direct>("set_evaluator_improper_cvff"),

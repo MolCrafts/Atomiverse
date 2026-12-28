@@ -131,6 +131,7 @@ COMPUTE_EXPORTS: dict[str, tuple[str, ...]] = {
     "ImproperClass2Coeff": ("atomiverse.potentials.improper", "Class2Coeff", "ATV::ImproperClass2Coeff", "class2"),
     "ImproperCvff": ("atomiverse.potentials.improper", "Cvff", "cpu::ImproperCvff"),
     "ImproperHarmonic": ("atomiverse.potentials.improper", "Harmonic", "cpu::ImproperHarmonic"),
+    "ImproperUmbrella": ("atomiverse.potentials.improper", "Umbrella", "cpu::ImproperUmbrella"),
     "InitVelocity": ("atomiverse.md", "InitVelocity", "cpu::md::InitVelocity"),
     "InsertDeleteMove": ("atomiverse.montecarlo", "InsertDeleteMove", "cpu::mc::InsertDeleteMove"),
     "IPADC2Result": ("atomiverse.scf", "IPADC2Result", "cpu::scf::IPADC2Result"),

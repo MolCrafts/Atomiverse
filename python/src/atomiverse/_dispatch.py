@@ -37,6 +37,7 @@ EVALUATOR_DISPATCH: dict[type, str] = {
     _cpp.BondFene: "set_evaluator_bond_fene",
     _cpp.DihedralCharmm: "set_evaluator_dihedral_charmm",
     _cpp.ImproperHarmonic: "set_evaluator_improper_harmonic",
+    _cpp.ImproperUmbrella: "set_evaluator_improper_umbrella",
     _cpp.AngleCosine: "set_evaluator_angle_cosine",
     # Amber/GAFF torsions with no MPI task payload.
     _cpp.DihedralFourier: "set_evaluator_dihedral_fourier",

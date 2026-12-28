@@ -8,6 +8,10 @@
 
 namespace ATV::python {
 
+struct ImproperUmbrellaParams {
+    std::vector<double> K, w0;
+};
+
 // Fourier has no MPI task payload. Each backend validates the rows through
 // TorsionTable when the driver takes ownership of the potential.
 struct DihedralFourierParams {

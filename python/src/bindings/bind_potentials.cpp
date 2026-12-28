@@ -894,6 +894,13 @@ void bind_potentials(nb::module_& m) {
             "Positive weights require charges and a three-bond path. The "
             "total weight for each endpoint pair must be at most one.");
 
+    nb::class_<python::ImproperUmbrellaParams>(
+        m, "ImproperUmbrella",
+        "Ordered umbrella improper. Per-type K in run energy units and w0 in "
+        "radians.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"),
+             nb::arg("w0"));
+
     nb::class_<cpu::task::ImproperHarmonicParams>(
         m, "ImproperHarmonic",
         "Harmonic improper torsion V = K(chi - chi0)^2 with signed chi in "

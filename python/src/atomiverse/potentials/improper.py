@@ -24,7 +24,10 @@ Harmonic = _cpp.ImproperHarmonic
 #: not carried by the MPI task wire.
 Cvff = _cpp.ImproperCvff
 
-__all__ = ["Harmonic", "Cvff"]
+#: Ordered I,J,K,L umbrella with per-type K (energy) and w0 (radians).
+Umbrella = _cpp.ImproperUmbrella
+
+__all__ = ["Harmonic", "Cvff", "Umbrella"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2
