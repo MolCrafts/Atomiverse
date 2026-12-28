@@ -42,6 +42,7 @@ TEST(NddoMethod, LastEnergyUsesFrameUnits) {
                   || !std::is_same_v<ATV::StorageReal, double>)
         GTEST_SKIP() << "CUDA NDDO needs FP64 Frame storage";
     auto metal = atv_test::semiempirical::make_water();
+    metal.box = {}; // the CUDA methods take isolated molecules only
     ATV::units::annotate(metal, "metal");
     auto real = ATV::units::convert(metal, "real");
     PM3 method;

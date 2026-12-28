@@ -260,6 +260,9 @@ struct Relaxation {
         ATV_CUDA_CHECK(cudaMemsetAsync(clock, 0, sizeof(long long), stream));
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side, cudaStreamNonBlocking));
         batch.prepare(false, stream);
+        const Control start{};
+        ATV_CUDA_CHECK(cudaMemcpy(batch.device, &start, sizeof(start),
+                                  cudaMemcpyHostToDevice));
         double* e = data + 4 * plane;
         auto sums = reinterpret_cast<CompensatedSum*>(e + 2LL * m);
         const Band b{n,

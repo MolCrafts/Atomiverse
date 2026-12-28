@@ -69,13 +69,16 @@ class FrameFunction : public ATV::cpu::Potential {
 /// Independent particles, each on the same surface V(x, y).
 inline FrameFunction muller_brown_surface() {
     return FrameFunction{[](ATV::cpu::Frame& f) {
+        const auto x = f.span(ATV::kAtom_x), y = f.span(ATV::kAtom_y);
+        const auto fx = f.span(ATV::kAtom_fx), fy = f.span(ATV::kAtom_fy);
+        double energy = 0;
         for (int i = 0; i < f.nlocal(); ++i) {
-            const auto s =
-                muller_brown(f.span(ATV::kAtom_x)[i], f.span(ATV::kAtom_y)[i]);
-            f.meta.get(ATV::kEnergy) += s.energy;
-            f.span(ATV::kAtom_fx)[i] = s.fx;
-            f.span(ATV::kAtom_fy)[i] = s.fy;
+            const auto s = muller_brown(x[i], y[i]);
+            energy += s.energy;
+            fx[i] = s.fx;
+            fy[i] = s.fy;
         }
+        f.meta.get(ATV::kEnergy) += energy;
     }};
 }
 
@@ -84,13 +87,17 @@ inline FrameFunction double_well_surface() {
     return FrameFunction{[](ATV::cpu::Frame& f) {
         const auto x = f.span(ATV::kAtom_x), y = f.span(ATV::kAtom_y),
                    z = f.span(ATV::kAtom_z);
+        const auto fx = f.span(ATV::kAtom_fx), fy = f.span(ATV::kAtom_fy),
+                   fz = f.span(ATV::kAtom_fz);
+        double energy = 0;
         for (int i = 0; i < f.nlocal(); ++i) {
             const auto s = double_well(x[i], y[i], z[i]);
-            f.meta.get(ATV::kEnergy) += s.energy;
-            f.span(ATV::kAtom_fx)[i] = s.fx;
-            f.span(ATV::kAtom_fy)[i] = s.fy;
-            f.span(ATV::kAtom_fz)[i] = s.fz;
+            energy += s.energy;
+            fx[i] = s.fx;
+            fy[i] = s.fy;
+            fz[i] = s.fz;
         }
+        f.meta.get(ATV::kEnergy) += energy;
     }};
 }
 

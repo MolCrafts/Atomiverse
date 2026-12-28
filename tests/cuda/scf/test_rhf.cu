@@ -156,6 +156,7 @@ TEST(RHF, RunNestedInRealUnitsMatchesPySCFEnergyAndForces) {
 TEST(RHF, RunNestedThrowsWithoutConvergence) {
     auto frame = make_h2o();
     cuda::Evaluate evaluation;
+    evaluation.set_units("metal");
     evaluation.set_evaluator(
         cuda::scf::RHF{cpu::scf::BasisSet::STO3G, 0, 1e-9, 2});
     evaluation.build();

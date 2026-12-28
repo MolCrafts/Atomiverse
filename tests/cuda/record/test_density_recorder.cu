@@ -50,6 +50,7 @@ TEST(DensityRecorder, ConsumeWritesStepCubeWithAtomicNumbers) {
         cpu::Frame frame = make_h2();
         cuda::scf::RHF scf{cpu::scf::BasisSet::STO3G};
         cuda::Evaluate eval;
+        eval.set_units("metal");
         eval.set_evaluator_ref(scf);
         eval.on(evaluate::Phase::finalize)
             .add(cuda::DensityRecorder{(dir / "rho.cube").string(), scf,
