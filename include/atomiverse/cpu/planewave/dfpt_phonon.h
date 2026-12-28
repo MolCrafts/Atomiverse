@@ -13,12 +13,10 @@
 /// **incommensurate** \(\mathbf{q}\) (direct Sternheimer) with fixed
 /// occupations or metallic smear: spin-resolved response with spinor
 /// \(f\in[0,1]\) and a spin XC kernel (local \(f_{\mathrm{xc}}^{\sigma\sigma'}\)
-/// for LDA; FD of `XCBuilder::step_spin` for GGA). **Restricted metallic
-/// smearing** is allowed at Γ, commensurate finite \(\mathbf{q}\), and
-/// direct finite-\(q\) Sternheimer. **Collinear spin + metallic smearing**
-/// (shared \(\mu\), spinor \(f\)) is allowed at Γ, commensurate
-/// \(\mathbf{q}\) (supercell Γ path), and **direct** finite-\(q\) Sternheimer
-/// (no \(\delta\mu\) at \(q\neq 0\)). Hybrids are rejected. Signed first-order
+/// for LDA; FD of `XCBuilder::step_spin` for GGA). **Partially filled bands**
+/// need the restricted response at Γ or at a commensurate \(\mathbf{q}\).
+/// Collinear spin and the direct finite-\(q\) Sternheimer accept smearing only
+/// while every band is full or empty. Hybrids are rejected. Signed first-order
 /// Methfessel–Paxton (MP1) response requires restricted Γ. Default
 /// `q_frac = {0,0,0}` is the Γ path. Finite \(\mathbf{q}\) that is
 /// **commensurate** with a small supercell (e.g. \(X=(1/2,0,0)\) →
@@ -81,8 +79,8 @@ struct DfptPhononResult {
 
     /// @brief Whether every one of the `3N` response SCFs converged.
     /// The Γ solver also requires all inner CG solves to converge for
-    /// restricted Gaussian and MP1 smearing. This includes the commensurate
-    /// supercell Γ path. For direct finite-q Gaussian calculations, check
+    /// restricted smearing. This includes the commensurate
+    /// supercell Γ path. For direct finite-q calculations, check
     /// the log for CG warnings even when this flag is true.
     bool response_converged = false;
 
@@ -126,11 +124,8 @@ class DfptPhonon {
     ///
     /// Throws `std::invalid_argument` unless `method.xc` is pure LSDA or
     /// pure GGA (`hybrid_exchange_fraction == 0`). The NC provider is shared
-    /// with the method's SCF, force and stress operators. Restricted metallic
-    /// smearing is allowed at Γ, commensurate
-    /// \(\mathbf{q}\), and direct finite-\(q\) Sternheimer. Collinear spin
-    /// (fixed occupations or metallic smear) is allowed at Γ, commensurate
-    /// \(\mathbf{q}\), and incommensurate \(\mathbf{q}\).
+    /// with the method's SCF, force and stress operators. Partially filled
+    /// bands are rejected for collinear spin and for direct finite-\(q\).
     /// Methfessel–Paxton requires restricted Γ and `mp_order=1`. Set
     /// `degauss` in Ry and converge the empty tail with `extra_bands`.
     /// The response conserves charge across the electronic k mesh.

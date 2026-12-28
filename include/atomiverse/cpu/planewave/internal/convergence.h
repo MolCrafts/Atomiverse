@@ -1,11 +1,8 @@
 /// @file cpu/planewave/internal/convergence.h
 /// @brief internal::ConvergenceCheck — unmixed SCF residual convergence test.
 ///
-/// Facade-private residual helper used by `cpu::pw::PW` stages. NOT a
-/// `cpu::Component` subclass and never writes `IterationStatus` itself —
-/// the Driver Criterion (`PwConverged`) judges the bool this helper sets.
-/// `cpu::pw::PW` *is* a `Driver<pw::Phase>` node (restricted fixed-occ path);
-/// this type only measures ‖Δρ‖₂.
+/// Tolerances and the density test shared by the CPU and CUDA SCF loops. On
+/// the CPU the Driver Criterion `PwConverged` owns the test.
 #pragma once
 
 #include "atomiverse/core/precision.h"

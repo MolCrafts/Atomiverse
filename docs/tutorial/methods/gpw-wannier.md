@@ -2,8 +2,10 @@
 
 Marzari–Vanderbilt maximally localized Wannier functions (MLWFs) from a
 multi-k GPW calculation: overlap matrices between neighbouring \(k\) points,
-the spread functional \(\Omega\) minimized by steepest descent after a
+the spread functional \(\Omega\) minimized by conjugate gradients after a
 projection start, and centers from the Berry-phase (diagonal-phase) formula.
+The minimization is shared with the
+[plane-wave method](pw-wannier.md#method) and described there.
 `cpu::gpw::PeriodicWannier` (public members `k_mesh`, `max_iter`, `tol`,
 `step`, `use_projection`, `proj_alpha_ang`) takes a built `cpu::gpw::GpwDft`
 and the Frame and returns `centers[i]` [Å] and `spreads[i]` [Å²].
@@ -34,13 +36,15 @@ Record of the comparison with the reference program: [`regressions/gpw/wannier/`
 
 The regression asserts SCF convergence, `n_wann == 8` with 8 centers, every
 center within **0.90 Å** of its assigned bond midpoint under minimum image
-(observed \(d_{\max} \approx 0.012\) Å), and a spread reduction
-\(\Omega/\Omega_0 < 0.5\) (observed **≈ 0.09**) with finite spreads. SCF
+(observed \(d_{\max} < 10^{-5}\) Å after 15 line searches), and a spread
+reduction \(\Omega/\Omega_0 < 0.5\) (observed **≈ 0.25**, with eight equal
+spreads of 1.552 Å²). SCF
 energy ≈ −15.77 Ha. Wall ≤ 60 s, no external process.
 
-Unit gates cover the bond-midpoint generator, the cubic SMV weights, the
-center-from-diagonal-phases formula, and the rejected inputs (`k_mesh < 1`,
-`tol <= 0`, metallic smearing).
+Unit tests cover the bond-midpoint generator, the neighbor weights, the
+spread and its gradient, and the rejected inputs (`k_mesh < 1`, `tol <= 0`,
+metallic smearing). Give `trial_centers` for any other crystal: a projected
+run without known centers raises an error.
 
 Ratio: **perf_exempt** — CP2K's `&LOCALIZE` prints centers, and the geometric
 bond-midpoint criterion rather than a wall is the meaningful twin here.

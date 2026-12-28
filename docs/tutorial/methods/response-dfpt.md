@@ -200,17 +200,21 @@ must reproduce its restricted twin.
 **Metallic occupations.** With `smearing` set (Fermi–Dirac / Gaussian /
 Methfessel–Paxton, width `degauss` [Ry]) the ground state minimizes the
 Mermin free energy \(F = E_{\mathrm{KS}} - TS\) (same machinery as
-[pw-smearing-al](pw-smearing.md#pw-smearing-al)). For restricted Γ MP1 and Gaussian
+[pw-smearing-al](pw-smearing.md#pw-smearing-al)). In the restricted Γ
 response, the projector removes all computed bands. Within that space
 the density matrix responds with the divided difference
 \((f_j-f_i)/(\varepsilon_j-\varepsilon_i)\) multiplying the screened
 perturbation, including the chemical-potential shift. Coincident levels
 use the analytic derivative. The signed MP1 occupations may exceed two
-or fall below zero.
+or fall below zero. Fermi–Dirac occupations have the longest tail, so converge
+the force constants with `extra_bands`. For a displaced two-atom Al cell
+(14 Ry, 2×2×2, `degauss = 0.05` Ry) the Γ force constants with 16 extra bands
+agree with central differences of `PW.forces` to 6 × 10⁻⁴ eV/Å². With 8 extra
+bands one of them is 0.37 eV/Å² too small.
 
-For Fermi–Dirac, restricted band occupations \(f_b\in[0,2]\) double the
-spinless fill. The response density is
-occupation-weighted,
+The collinear and the direct finite-\(q\) assemblies have no such term. They
+accept smearing only while every band is full or empty, and raise an error
+otherwise. Their response density is
 
 \[
 \Delta n_{(\sigma)}
@@ -218,11 +222,9 @@ occupation-weighted,
     2\,\mathrm{Re}\bigl(\psi_{(\sigma) nk}^*\,\Delta\psi_{(\sigma) nk}\bigr),
 \]
 
-and the Sternheimer projector (at \(\mathbf{k}+\mathbf{q}\)) removes bands with
-\(f \ge 10^{-8}\). At Γ, when \(\partial N/\partial\mu\) is non-negligible, a
-Fermi-level shift \(\delta\mu\) restores \(\int\Delta n = 0\) (de Gironcoli,
-*Phys. Rev. B* **51**, 6773 (1995)); there is **no** \(\delta\mu\) at
-\(q\neq 0\). `extra_bands` pads empty states above the valence manifold (open
+and the Sternheimer projector (at \(\mathbf{k}+\mathbf{q}\)) removes the full
+bands. The theory is that of de Gironcoli, *Phys. Rev. B* **51**, 6773 (1995).
+`extra_bands` pads empty states above the valence manifold (open
 metals); the historical Fermi–Dirac Si examples use `extra_bands = 0` because gapped Si keeps
 near-integer occupations at these settings, so \(F \approx E_{\mathrm{KS}}\)
 and each smeared section tracks its fixed-occupation twin. Cold /
@@ -231,9 +233,9 @@ the e2e path).
 
 **Guards.** `compute` throws `std::invalid_argument` unless `method.xc` is pure
 LSDA or pure GGA (`hybrid_exchange_fraction == 0`) and the method has a scalar NC provider for every element. MP1 requires restricted Γ. In C++, restricted
-Fermi–Dirac or Gaussian smearing is allowed at Γ, commensurate \(\mathbf{q}\) and direct finite-\(q\);
-collinear spin with fixed, Fermi–Dirac or Gaussian occupations is allowed at Γ,
-commensurate and incommensurate \(\mathbf{q}\).
+Fermi–Dirac or Gaussian smearing is allowed at Γ and commensurate \(\mathbf{q}\).
+Direct finite-\(q\) and collinear spin accept them only when no band is
+partially filled.
 
 ### Observables
 
@@ -925,8 +927,7 @@ ATV wall: 2-atom primitive → 4-atom SC, 12 responses, OMP=8; ≤ 60 s budget.
 
 ### Limitations
 
-- No \(\delta\mu\) at \(q\neq 0\): direct finite-\(q\) metals with partial
-  occupations do not restore \(\int\Delta n=0\) via a Fermi shift.
+- Direct finite-\(q\) rejects partially filled bands.
 
 ## dfpt-finite-q-spin-smearing — Incommensurate q, collinear spin + metallic smearing {#dfpt-finite-q-spin-smearing}
 

@@ -68,7 +68,7 @@ std::complex<AccReal> structure_factor(const Vec3& g,
 }
 
 std::vector<Vec3> pos_to_bohr(const cpu::Frame& frame) {
-    AccReal a2b = AccReal(1.8897259886);
+    AccReal a2b = AccReal(rounded_units::angstrom_to_bohr);
     std::vector<Vec3> pos;
     const StorageReal* __restrict sp_x = frame.span(kAtom_x);
     const StorageReal* __restrict sp_y = frame.span(kAtom_y);
@@ -289,6 +289,22 @@ void require_closed_shell(int n_elec, const char* where) {
           "for open shell, or set smearing for metallic occupations");
 }
 
+std::array<int, 2> collinear_occupations(int n_elec, int multiplicity,
+                                         const char* where) {
+    if (multiplicity < 1)
+        throw std::invalid_argument(
+            std::string(where)
+            + ": multiplicity must be >= 1 when spin_polarized");
+    const int unpaired = multiplicity - 1;
+    if (unpaired > n_elec || (n_elec + unpaired) % 2 != 0)
+        throw std::invalid_argument(
+            std::string(where)
+            + ": n_elec and multiplicity have incompatible parity ("
+            + std::to_string(n_elec) + " valence electrons, multiplicity "
+            + std::to_string(multiplicity) + ")");
+    return {(n_elec + unpaired) / 2, (n_elec - unpaired) / 2};
+}
+
 std::vector<std::vector<AccReal>> nc_vloc_to_gspace(
     std::span<const std::shared_ptr<const NcPotentialData>> species,
     const GVectorList& gv, AccReal omega) {
@@ -390,7 +406,8 @@ static void setup_pw_problem_impl(
     int n_atoms = static_cast<int>(frame.nlocal());
     const cpu::Box& box_ang = frame.box;
     cpu::Box box_bohr;
-    box_bohr.set_cell(box_ang.cell() * AccReal(1.8897259886));
+    box_bohr.set_cell(box_ang.cell()
+                      * AccReal(rounded_units::angstrom_to_bohr));
 
     AccReal ecut_ht = static_cast<AccReal>(ecut_ry) * AccReal(0.5);
     AccReal vol_bohr = box_bohr.volume();
@@ -763,7 +780,7 @@ PWKMesh make_pw_k_mesh(const PWIons& ions, const cpu::Box& box, double ecut_ry,
     if (kfrac.empty())
         throw std::invalid_argument("PW k-mesh: empty k-list");
     cpu::Box box_bohr;
-    box_bohr.set_cell(box.cell() * AccReal(1.8897259886));
+    box_bohr.set_cell(box.cell() * AccReal(rounded_units::angstrom_to_bohr));
     KPointGrid grid;
     grid.kpoints = kfrac;
     grid.weights.assign(kfrac.size(), AccReal(1) / AccReal(kfrac.size()));

@@ -4,6 +4,7 @@
 
 #include "atomiverse/cpu/gpw/bands_dos.h"
 
+#include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/gpw/internal/gpw_geometry.h"
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 
@@ -70,22 +71,6 @@ kpoints_from_frac(const std::vector<std::array<double, 3>>& kfrac,
     return kpts;
 }
 
-std::vector<std::array<double, 3>> lerp_segment(const std::array<double, 3>& a,
-                                                const std::array<double, 3>& b,
-                                                int n_seg, bool include_start) {
-    std::vector<std::array<double, 3>> pts;
-    if (n_seg < 2)
-        n_seg = 2;
-    const int start = include_start ? 0 : 1;
-    for (int i = start; i < n_seg; ++i) {
-        const double t =
-            static_cast<double>(i) / static_cast<double>(n_seg - 1);
-        pts.push_back({a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]),
-                       a[2] + t * (b[2] - a[2])});
-    }
-    return pts;
-}
-
 void reject_unsupported(const GpwDft& m) {
     if (m.nonperiodic)
         throw std::invalid_argument(
@@ -106,83 +91,18 @@ void reject_unsupported(const GpwDft& m) {
             "(clear d3/d3bj/d4/ts/xdm/mbd/vdw_df/vdw_df2/rvv10)");
 }
 
-struct Edge {
-    double energy = 0;
-    int k = -1;
-    int band = -1;
-};
-
-struct SpectralEdges {
-    Edge valence, conduction;
-
-    void scan(const std::vector<std::vector<double>>& evals, int n_occ) {
-        if (evals.empty() || n_occ < 1)
-            throw std::invalid_argument(
-                "GPW spectrum requires occupied states");
-        const auto occ = static_cast<std::size_t>(n_occ);
-        for (std::size_t i = 0; i < evals.size(); ++i) {
-            const auto& row = evals[i];
-            if (row.size() < occ)
-                throw std::invalid_argument(
-                    "GPW spectrum: band count < n_occ at a k-point");
-            if (valence.k < 0 || row[occ - 1] > valence.energy)
-                valence = {row[occ - 1], static_cast<int>(i), n_occ - 1};
-            if (row.size() > occ
-                && (conduction.k < 0 || row[occ] < conduction.energy))
-                conduction = {row[occ], static_cast<int>(i), n_occ};
-        }
-    }
-
-    void publish(auto& out) const {
-        out.e_vbm_ha = valence.energy;
-        out.e_cbm_ha = conduction.k < 0 ? valence.energy : conduction.energy;
-        out.gap_ha = out.e_cbm_ha - out.e_vbm_ha;
-    }
-};
+/// Write the edges [Ha]. A spectrum without empty states has no gap.
+void publish(const electronic::BandEdges& edges, auto& out) {
+    out.e_vbm_ha = edges.valence.energy;
+    out.e_cbm_ha =
+        edges.conduction.k < 0 ? edges.valence.energy : edges.conduction.energy;
+    out.gap_ha = out.e_cbm_ha - out.e_vbm_ha;
+}
 
 } // namespace
 
-double gap_from_spectrum(const std::vector<std::vector<double>>& evals,
-                         int n_occ, double& e_vbm, double& e_cbm, int& vbm_k,
-                         int& cbm_k, int& vbm_b, int& cbm_b) {
-    SpectralEdges edges;
-    edges.scan(evals, n_occ);
-    if (edges.conduction.k < 0)
-        throw std::invalid_argument(
-            "gpw::gap_from_spectrum: need occupied and empty states "
-            "(raise n_bands above n_occ)");
-    e_vbm = edges.valence.energy;
-    e_cbm = edges.conduction.energy;
-    vbm_k = edges.valence.k;
-    cbm_k = edges.conduction.k;
-    vbm_b = edges.valence.band;
-    cbm_b = edges.conduction.band;
-    return e_cbm - e_vbm;
-}
-
 void Bands::set_diamond_path(int n_seg) {
-    if (n_seg < 2)
-        n_seg = 2;
-    // Same FCC/diamond SPECIAL_POINT list as cpu::pw::Bands.
-    const std::array<double, 3> G{0.0, 0.0, 0.0};
-    const std::array<double, 3> X{0.5, 0.0, 0.5};
-    const std::array<double, 3> W{0.5, 0.25, 0.75};
-    const std::array<double, 3> L{0.5, 0.5, 0.5};
-    const std::array<double, 3> K{0.375, 0.375, 0.75};
-
-    std::vector<std::array<double, 3>> path;
-    auto append = [&](const std::array<double, 3>& a,
-                      const std::array<double, 3>& b, bool include_start) {
-        auto seg = lerp_segment(a, b, n_seg, include_start);
-        path.insert(path.end(), seg.begin(), seg.end());
-    };
-    append(G, X, true);
-    append(X, W, false);
-    append(W, L, false);
-    append(L, G, false);
-    append(G, K, false);
-
-    kfrac = std::move(path);
+    kfrac = electronic::fcc_band_path(n_seg);
 }
 
 BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
@@ -355,95 +275,17 @@ BandsResult Bands::compute(GpwDft& method, Frame& frame) const {
 
     // Gap character for fixed-occupation paths only (metallic: E_F is the pin).
     if (!use_smear) {
-        SpectralEdges edges;
+        electronic::BandEdges edges;
         edges.scan(out.eigenvalues_ha, uks ? method.n_alpha : method.n_occ);
         if (uks)
-            edges.scan(out.eigenvalues_beta_ha, method.n_beta);
-        edges.publish(out);
+            edges.scan(out.eigenvalues_beta_ha, method.n_beta, 1);
+        publish(edges, out);
         out.vbm_k = edges.valence.k;
         out.vbm_band = edges.valence.band;
         out.cbm_k = edges.conduction.k;
         out.cbm_band = edges.conduction.band;
     }
     return out;
-}
-
-void gaussian_dos(const std::vector<double>& evals,
-                  const std::vector<double>& weights, double e_min,
-                  double e_max, int n_bins, double sigma,
-                  std::vector<double>& energy, std::vector<double>& dos,
-                  double spin_degeneracy) {
-    if (evals.size() != weights.size())
-        throw std::invalid_argument(
-            "gaussian_dos: evals/weights size mismatch");
-    if (n_bins < 2)
-        throw std::invalid_argument("gaussian_dos: n_bins < 2");
-    if (!(sigma > 0.0))
-        throw std::invalid_argument("gaussian_dos: sigma must be > 0");
-    if (!(e_max > e_min))
-        throw std::invalid_argument("gaussian_dos: need e_max > e_min");
-    if (!(spin_degeneracy > 0.0))
-        throw std::invalid_argument(
-            "gaussian_dos: spin_degeneracy must be > 0");
-
-    energy.resize(static_cast<std::size_t>(n_bins));
-    dos.assign(static_cast<std::size_t>(n_bins), 0.0);
-    const double de = (e_max - e_min) / static_cast<double>(n_bins - 1);
-    const double pref =
-        spin_degeneracy / (std::sqrt(2.0 * 3.14159265358979323846) * sigma);
-    const double inv_2s2 = 1.0 / (2.0 * sigma * sigma);
-
-    for (int i = 0; i < n_bins; ++i)
-        energy[static_cast<std::size_t>(i)] =
-            e_min + de * static_cast<double>(i);
-
-    for (std::size_t n = 0; n < evals.size(); ++n) {
-        const double e = evals[n];
-        const double w = weights[n];
-        for (int i = 0; i < n_bins; ++i) {
-            const double x = energy[static_cast<std::size_t>(i)] - e;
-            dos[static_cast<std::size_t>(i)] +=
-                w * pref * std::exp(-x * x * inv_2s2);
-        }
-    }
-}
-
-double integrate_dos_to(const std::vector<double>& energy,
-                        const std::vector<double>& dos, double e_cut) {
-    if (energy.size() != dos.size())
-        throw std::invalid_argument(
-            "integrate_dos_to: energy/dos size mismatch");
-    if (energy.size() < 2)
-        throw std::invalid_argument("integrate_dos_to: need >= 2 bins");
-
-    if (std::isnan(e_cut))
-        throw std::invalid_argument("integrate_dos_to: NaN cutoff");
-    for (std::size_t i = 0; i < energy.size(); ++i) {
-        if (!std::isfinite(energy[i]) || (i && energy[i] <= energy[i - 1]))
-            throw std::invalid_argument("integrate_dos_to: expected finite, "
-                                        "strictly increasing energies");
-        if (!std::isfinite(dos[i]))
-            throw std::invalid_argument(
-                "integrate_dos_to: expected finite DOS");
-    }
-    double integ = 0;
-    for (std::size_t i = 0; i + 1 < energy.size(); ++i) {
-        if (energy[i] > e_cut)
-            break;
-        const double e1 = energy[i];
-        const double e2 = energy[i + 1];
-        const double d1 = dos[i];
-        const double d2 = dos[i + 1];
-        if (e2 <= e_cut) {
-            integ += 0.5 * (d1 + d2) * (e2 - e1);
-        } else {
-            const double t = (e_cut - e1) / (e2 - e1);
-            const double d_c = d1 + t * (d2 - d1);
-            integ += 0.5 * (d1 + d_c) * (e_cut - e1);
-            break;
-        }
-    }
-    return integ;
 }
 
 namespace {
@@ -562,9 +404,9 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
                                         + std::to_string(n_use) + ") < n_occ ("
                                         + std::to_string(method.n_occ) + ")");
 
-        SpectralEdges edges;
+        electronic::BandEdges edges;
         edges.scan(evals, method.n_occ);
-        edges.publish(out);
+        publish(edges, out);
 
         std::vector<double> flat_e, flat_w;
         flatten_spectrum(evals, scf.k_weights, n_use, flat_e, flat_w);
@@ -578,11 +420,13 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
                    + 4.0 * sigma_ha;
         }
 
-        gaussian_dos(flat_e, flat_w, emin, emax, n_bins, sigma_ha,
-                     out.energy_ha, out.dos, /*spin_degeneracy=*/2.0);
+        electronic::gaussian_dos(flat_e, flat_w, emin, emax, n_bins, sigma_ha,
+                                 out.energy_ha, out.dos,
+                                 /*spin_degeneracy=*/2.0);
 
         const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
-        out.n_elec_to_vbm = integrate_dos_to(out.energy_ha, out.dos, e_cut);
+        out.n_elec_to_vbm =
+            electronic::integrate_dos_to(out.energy_ha, out.dos, e_cut);
         if (override_mesh)
             override_mesh->commit = true;
         return out;
@@ -602,10 +446,10 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
         throw std::invalid_argument(
             "Dos::compute: n_bands must cover max(n_alpha, n_beta)");
 
-    SpectralEdges edges;
+    electronic::BandEdges edges;
     edges.scan(evals, method.n_alpha);
-    edges.scan(evals_b, method.n_beta);
-    edges.publish(out);
+    edges.scan(evals_b, method.n_beta, 1);
+    publish(edges, out);
 
     std::vector<double> flat_a, flat_b, flat_w, flat_all, flat_w_all;
     flatten_spectrum(evals, scf.k_weights, n_use, flat_a, flat_w);
@@ -628,16 +472,18 @@ DosResult Dos::compute(GpwDft& method, Frame& frame) const {
                + 4.0 * sigma_ha;
     }
 
-    gaussian_dos(flat_a, flat_w, emin, emax, n_bins, sigma_ha, out.energy_ha,
-                 out.dos_alpha, /*spin_degeneracy=*/1.0);
+    electronic::gaussian_dos(flat_a, flat_w, emin, emax, n_bins, sigma_ha,
+                             out.energy_ha, out.dos_alpha,
+                             /*spin_degeneracy=*/1.0);
     std::vector<double> e_beta;
-    gaussian_dos(flat_b, flat_w, emin, emax, n_bins, sigma_ha, e_beta,
-                 out.dos_beta, /*spin_degeneracy=*/1.0);
-    gaussian_dos(flat_all, flat_w_all, emin, emax, n_bins, sigma_ha,
-                 out.energy_ha, out.dos, /*spin_degeneracy=*/1.0);
+    electronic::gaussian_dos(flat_b, flat_w, emin, emax, n_bins, sigma_ha,
+                             e_beta, out.dos_beta, /*spin_degeneracy=*/1.0);
+    electronic::gaussian_dos(flat_all, flat_w_all, emin, emax, n_bins, sigma_ha,
+                             out.energy_ha, out.dos, /*spin_degeneracy=*/1.0);
 
     const double e_cut = use_smear ? out.e_fermi_ha : out.e_vbm_ha;
-    out.n_elec_to_vbm = integrate_dos_to(out.energy_ha, out.dos, e_cut);
+    out.n_elec_to_vbm =
+        electronic::integrate_dos_to(out.energy_ha, out.dos, e_cut);
     if (override_mesh)
         override_mesh->commit = true;
     return out;

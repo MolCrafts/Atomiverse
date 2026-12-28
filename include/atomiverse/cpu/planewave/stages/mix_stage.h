@@ -20,7 +20,8 @@ namespace pw {
 /// Restricted / metallic paths: `DensityBuilder::finish` (FFT ρ(G) +
 /// Pulay). Collinear: linear mix of spin channels + residual on total ρ.
 /// Unlike Gaussian SCF / GPW (H-space DIIS before diagonalize), PW mixes
-/// **after** the density rebuild. Also writes residual → `loop_converged_`.
+/// **after** the density rebuild. Publishes the density residual on the loop's
+/// `ConvergenceMetrics`; `PwConverged` judges it.
 class MixStage : public cpu::Component {
   public:
     /// @brief Zero-arg step body for one density mix.

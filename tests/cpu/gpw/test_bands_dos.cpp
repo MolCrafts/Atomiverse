@@ -1,11 +1,7 @@
 /// @file tests/cpu/gpw/test_bands_dos.cpp
-/// @brief Unit tests of cpu/gpw/bands_dos.h: the free DOS / gap math
-///        (`gap_from_spectrum`, `gaussian_dos`, `integrate_dos_to`), the
-///        band-path builder of `Bands` and the parameter guards of
-///        `Bands::compute` / `Dos::compute`. No full SCF.
+/// @brief Parameter guards of `Bands::compute` and `Dos::compute`
+///        (cpu/gpw/bands_dos.h). No full SCF.
 
-#include <array>
-#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -21,100 +17,7 @@
 
 using namespace ATV::cpu::gpw;
 
-// ── Free functions ────────────────────────────────────────────────────────
-
-TEST(BandsDos, GapFromSpectrumLocatesIndirectGap) {
-    // 3 k-points, 3 bands; n_occ=2.
-    // k0: -1, -0.1, 1.0  → VBM candidate -0.1
-    // k1: -1, -0.5, 0.2  → CBM 0.2
-    std::vector<std::vector<double>> evals = {
-        {-1.0, -0.1, 1.0},
-        {-1.0, -0.5, 0.2},
-        {-1.0, -0.1, 0.2}, // Tied extrema retain the first indices.
-    };
-    double e_vbm = 0, e_cbm = 0;
-    int vk = -1, ck = -1, vb = -1, cb = -1;
-    const double gap =
-        gap_from_spectrum(evals, /*n_occ=*/2, e_vbm, e_cbm, vk, ck, vb, cb);
-    EXPECT_NEAR(e_vbm, -0.1, 1e-12);
-    EXPECT_NEAR(e_cbm, 0.2, 1e-12);
-    EXPECT_NEAR(gap, 0.3, 1e-12);
-    EXPECT_EQ(vk, 0);
-    EXPECT_EQ(ck, 1);
-    EXPECT_EQ(vb, 1);
-    EXPECT_EQ(cb, 2);
-}
-
-TEST(BandsDos, GaussianDosSinglePeakIntegratesToTwiceItsWeight) {
-    // One eigenvalue at 0 with weight 1 → ∫ D ≈ 2 (closed-shell factor).
-    std::vector<double> evals = {0.0};
-    std::vector<double> weights = {1.0};
-    std::vector<double> energy, dos;
-    const double sigma = 0.05;
-    gaussian_dos(evals, weights, /*e_min=*/-1.0, /*e_max=*/1.0, /*n_bins=*/2001,
-                 sigma, energy, dos);
-
-    EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/1.0), 2.0, 1e-3);
-}
-
-TEST(BandsDos, GaussianDosResolvesUnequalWeights) {
-    std::vector<double> energy, dos;
-    gaussian_dos({-0.5, 0.5}, {0.25, 0.75}, -1, 1, 2001, 0.05, energy, dos);
-    EXPECT_NEAR(integrate_dos_to(energy, dos, 0), 0.5, 1e-12);
-    EXPECT_NEAR(integrate_dos_to(energy, dos, 1), 2, 1e-12);
-}
-
-TEST(BandsDos, GaussianDosScalesWithSpinDegeneracy) {
-    std::vector<double> evals = {0.0};
-    std::vector<double> weights = {1.0};
-    std::vector<double> energy, dos;
-    const double sigma = 0.05;
-    gaussian_dos(evals, weights, /*e_min=*/-1.0, /*e_max=*/1.0, /*n_bins=*/2001,
-                 sigma, energy, dos, /*spin_degeneracy=*/1.0);
-    EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/1.0), 1.0, 1e-3);
-}
-
-TEST(BandsDos, IntegrateDosToStopsAtCutoff) {
-    std::vector<double> evals = {0.0};
-    std::vector<double> weights = {1.0};
-    std::vector<double> energy, dos;
-    const double sigma = 0.05;
-    gaussian_dos(evals, weights, /*e_min=*/-1.0, /*e_max=*/1.0, /*n_bins=*/4001,
-                 sigma, energy, dos);
-    EXPECT_DOUBLE_EQ(integrate_dos_to({0, 1, 2}, {0, 2, 4}, 1.5), 2.25);
-    EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/0.0), 1.0, 2e-2);
-    EXPECT_NEAR(integrate_dos_to(energy, dos, /*e_cut=*/-1.0), 0.0, 1e-6);
-}
-
 // ── Bands ─────────────────────────────────────────────────────────────────
-
-TEST(Bands, SetDiamondPathIncludesGammaAndX) {
-    Bands bands;
-    bands.set_diamond_path(4);
-    ASSERT_GE(bands.kfrac.size(), 5u);
-
-    auto near = [](const std::array<double, 3>& a,
-                   const std::array<double, 3>& b, double tol = 1e-12) {
-        return std::abs(a[0] - b[0]) < tol && std::abs(a[1] - b[1]) < tol
-               && std::abs(a[2] - b[2]) < tol;
-    };
-
-    const std::array<double, 3> G{0, 0, 0};
-    const std::array<double, 3> X{0.5, 0.0, 0.5};
-    bool has_G = false, has_X = false;
-    for (const auto& k : bands.kfrac) {
-        if (near(k, G))
-            has_G = true;
-        if (near(k, X))
-            has_X = true;
-    }
-    EXPECT_TRUE(has_G);
-    EXPECT_TRUE(has_X);
-    // n_seg=4 → 4 samples per segment; 5 segments with shared joins:
-    // start + 5*(4-1) = 1 + 15 = 16.
-    ASSERT_EQ(bands.kfrac.size(), 16u);
-    EXPECT_EQ(bands.kfrac[12], G);
-}
 
 TEST(Bands, ComputeRejectsDispersion) {
     const double L = 8.0;

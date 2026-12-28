@@ -19,9 +19,18 @@ AccReal ChargeConstraint::shift() const {
 
 MetallicResponse::MetallicResponse(std::span<const AccReal> eps,
                                    std::span<const AccReal> occ, AccReal mu,
-                                   AccReal width, int order)
+                                   AccReal width, electronic::Smearing kind,
+                                   int mp_order)
     : bands(static_cast<int>(eps.size())), slope(eps.size() * eps.size()) {
-    using electronic::internal::gaussian_band_derivative;
+    // Spin-inclusive df/dε at x = (ε − μ)/width.
+    const auto derivative = [&](AccReal x) {
+        if (kind == electronic::Smearing::fermi_dirac) {
+            const auto f = electronic::smear_f_spinless(x, kind);
+            return -2 * f * (1 - f) / width;
+        }
+        return -electronic::internal::gaussian_band_derivative(
+            x, width, kind == electronic::Smearing::gaussian ? 0 : mp_order);
+    };
     // The midpoint limit incurs O((gap/width)^2) error and avoids
     // subtracting nearly equal occupations within a degenerate multiplet.
     const auto limit =
@@ -31,9 +40,7 @@ MetallicResponse::MetallicResponse(std::span<const AccReal> eps,
             const auto gap = eps[i] - eps[j];
             slope[i * bands + j] = slope[j * bands + i] =
                 std::abs(gap) <= limit
-                    ? -gaussian_band_derivative(((eps[i] - mu) + (eps[j] - mu))
-                                                    / (2 * width),
-                                                width, order)
+                    ? derivative(((eps[i] - mu) + (eps[j] - mu)) / (2 * width))
                     : (occ[i] - occ[j]) / gap;
         }
 }

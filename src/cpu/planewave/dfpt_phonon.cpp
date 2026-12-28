@@ -5,7 +5,8 @@
 ///        Sternheimer `dfpt_q_force_constants`).
 
 #include "atomiverse/cpu/planewave/dfpt_phonon.h"
-#include "atomiverse/cpu/planewave/internal/scf_loop.h"
+#include "atomiverse/cpu/planewave/internal/ground_state.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include <algorithm>
 #include <cmath>
@@ -104,6 +105,10 @@ void diagonalize_complex_C(const std::vector<std::complex<AccReal>>& C, int n,
 
 DfptPhononResult DfptPhonon::compute(const PW& method,
                                      const cpu::Frame& frame) const {
+    if (units::needs_conversion(frame, "electronic")) {
+        const auto native = units::convert(frame, "electronic");
+        return compute(method, native);
+    }
     internal::require_secondary_scf(method);
     if (method.smearing == ATV::electronic::Smearing::methfessel_paxton
         && (method.spin_polarized || method.mp_order != 1 || !is_gamma(q_frac)))

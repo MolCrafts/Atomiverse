@@ -5,8 +5,8 @@
 /// (Marzari & Vanderbilt, Phys. Rev. B 56, 12847 (1997); Marzari et al.,
 /// Rev. Mod. Phys. 84, 1419 (2012)). After multi-k SCF, neighbor AO overlaps
 /// \(M^{(\mathbf k,\mathbf b)}\) feed a projection initialization
-/// (bond-centered Gaussians for elemental semiconductors) and optional MV
-/// steepest-descent polish. Centers come from the Berry-phase formula
+/// (bond-centered Gaussians for elemental semiconductors) and an optional
+/// conjugate-gradient minimization of the spread. Centers come from the Berry-phase formula
 /// \(\mathbf r_n = -N_k^{-1}\sum_{\mathbf k,\mathbf b} w_b\,\mathbf b\,
 /// \operatorname{Im}\ln M_{nn}\).
 /// Neighbor AO matrices use exact Cartesian Gaussian Fourier overlaps
@@ -31,7 +31,7 @@
 ///   // frame: Si positions [Å], Z in kAtom_atomic_number,
 ///   //        box = Box::orthorhombic(a/√2, a/√2, a) [Å] (BCT Si)
 ///   cpu::gpw::GpwDft dft{{{molrs::Element::Si,
-///                          cpu::gpw::GaussianBasis(molrs::Element::Si, "SZV-GTH"),
+///                          cpu::gpw::GaussianBasis(molrs::Element::Si, "DZVP-MOLOPT-GTH"),
 ///                          cpu::gpw::GthPotential(molrs::Element::Si, "GTH-PADE-q4")}},
 ///                        /*cutoff_ry=*/100.0, cpu::xc::XCType::PADE};
 ///   dft.n_alpha = 8;   // collinear UKS (M = 0): 8↑ + 8↓
@@ -45,7 +45,6 @@
 #pragma once
 
 #include <array>
-#include <complex>
 #include <vector>
 
 #include "atomiverse/cpu/gpw/gpw_solver.h"
@@ -68,9 +67,9 @@ struct PeriodicWannierResult {
     double total_spread = 0.0;
     /// \(\sum_n\Omega_n\) of the unrotated (identity-gauge) manifold [Å²].
     double total_spread_initial = 0.0;
-    /// MV steepest-descent iterations executed (max over spin channels).
+    /// Line searches done (max over spin channels).
     int iterations = 0;
-    /// Whether every spin channel's SD loop stopped with
+    /// Whether every spin channel stopped with
     /// \(\|\mathrm{G}\|_\infty < \texttt{tol}\) (or `max_iter == 0`).
     bool converged = false;
     /// Whether the preceding SCF converged.
@@ -99,15 +98,15 @@ class PeriodicWannier {
     ///        (dimensionless; default 2). Applied to `GpwDft::k_mesh` for the
     ///        SCF that feeds localization (`k_time_reversal` forced off).
     int k_mesh = 2;
-    /// @brief Maximum MV steepest-descent iterations (dimensionless).
+    /// @brief Maximum line searches (dimensionless).
     int max_iter = 200;
-    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)| < \texttt{tol}\) (dimensionless).
+    /// @brief Stop when \(\max_{k,mn}|G_{mn}(k)| < \texttt{tol}\) [Å²].
     double tol = 1e-8;
-    /// @brief SD step length \(\alpha\) in \(U\leftarrow U\exp(-\alpha G)\)
-    ///        (dimensionless).
+    /// @brief First trial step, in units of \(1/(4\sum_b w_b)\)
+    ///        (dimensionless). Later steps follow from the slope.
     double step = 0.5;
-    /// @brief Gaussian width for projection trial orbitals [Å]
-    ///        (default 1.0 — order of a Si–Si bond half-length).
+    /// @brief Positive Gaussian exponent α [Å⁻²] in exp(−α|r−τ|²) for
+    ///        trial orbitals centered at τ (default 1.0).
     double proj_alpha_ang = 1.0;
     /// @brief If true (default), initialize \(U(\mathbf k)\) by projection onto
     ///        bond-centered Gaussians. If false, start from identity.
@@ -115,7 +114,8 @@ class PeriodicWannier {
     /// @brief Optional explicit trial centers [Å] (length must equal n_wann
     ///        **per spin channel** when non-empty — same trials for both spins
     ///        under UKS). Empty → auto BCT diamond midpoints for 4-atom
-    ///        Si-like cells with 8 WFs/channel, else crystal origin replicates.
+    ///        Si-like cells with 8 WFs/channel, otherwise a projected run
+    ///        requires explicit centers.
     std::vector<std::array<double, 3>> trial_centers;
 
     /// @brief Multi-k SCF + MLWF for the geometry in `frame`.
@@ -130,7 +130,8 @@ class PeriodicWannier {
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `PeriodicWannierResult` (centers [Å], spreads [Å²]).
     /// @throws std::invalid_argument on metallic smearing, non-positive
-    ///         mesh / step / tol, empty occupied manifold, or `!built`.
+    ///         mesh / step / tol, empty occupied manifold, missing or
+    ///         linearly dependent trial centers.
     /// @throws std::logic_error when `method` was not `build()`'d.
     PeriodicWannierResult compute(GpwDft& method, Frame& frame) const;
 };
@@ -146,27 +147,6 @@ class PeriodicWannier {
 /// @return Eight Cartesian centers [Å] inside/near the BCT cell.
 /// @throws std::invalid_argument when `a_ang <= 0`.
 std::array<std::array<double, 3>, 8> diamond_bct_bond_midpoints(double a_ang);
-
-/// @brief SMV weight \(w_b = 1/(2 b^2)\) for a cubic six-neighbor shell [Å²].
-/// @param b_len Neighbor distance \(|\mathbf b|\) [1/Å] (must be > 0).
-/// @return Weight [Å²].
-/// @throws std::invalid_argument when `b_len <= 0`.
-double mv_pair_weight_cubic(double b_len);
-
-/// @brief Recover a Wannier center from diagonal phases on a single-k
-///        six-neighbor cubic shell (pure math; unit-testable).
-///
-/// \(\mathbf r = -\sum_b w_b\,\mathbf b\,\operatorname{Im}\ln M_b\) (Nk=1).
-///
-/// @param b_cart Neighbor \(\mathbf b\) vectors [1/Å], length 6.
-/// @param w_b    Weights [Å²], length 6.
-/// @param M_diag Diagonal \(M_{nn}^{(\mathbf b)}\) phases as complex values.
-/// @return Cartesian center [Å].
-/// @throws std::invalid_argument on size mismatch or empty input.
-std::array<double, 3>
-center_from_diagonal_phases(const std::vector<std::array<double, 3>>& b_cart,
-                            const std::vector<double>& w_b,
-                            const std::vector<std::complex<double>>& M_diag);
 
 } // namespace gpw
 } // namespace cpu

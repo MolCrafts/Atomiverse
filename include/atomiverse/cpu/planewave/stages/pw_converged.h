@@ -2,31 +2,52 @@
 /// @brief PwConverged — Criterion at `pw::Phase::check` for plane-wave SCF.
 #pragma once
 
-#include <cstdlib>
+#include <limits>
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/precision.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/planewave/internal/convergence.h"
 
 namespace ATV {
 namespace cpu {
 namespace pw {
 
-/// @brief Plane-wave convergence Criterion — shipping ‖Δρ‖₂ residual gate.
+/// @brief How one SCF sweep solved its bands and potential.
 ///
-/// Does not re-measure: the path-local mix / residual step already wrote
-/// `converged`. This Criterion only **judges** that flag so the Driver can
-/// stop. Algorithms still never write `IterationStatus` themselves.
+/// The diagonalization stage publishes it. Together with the density residual
+/// of the loop's `ConvergenceMetrics` it is everything `PwConverged` reads.
+struct PwSweep {
+    /// Davidson residual norm this sweep was solved to [Ha].
+    AccReal band_tolerance = std::numeric_limits<AccReal>::infinity();
+    /// The sweep used a shortcut: bands from the previous subspace alone,
+    /// which can miss a crossing, or an extrapolated XC potential. Its density
+    /// only feeds the next sweep.
+    bool predictor = true;
+};
+
+/// @brief Plane-wave convergence Criterion.
+///
+/// Converged when the published density residual ‖ρ_out − ρ_in‖₂ is below its
+/// tolerance after the warm-up sweeps, and the sweep that gave it solved the
+/// full problem (no predictor) with bands at their final residual target. A
+/// small residual between two loosely solved sweeps is not a solution.
 class PwConverged : public cpu::Criterion {
   public:
     /// @brief This criterion must be satisfied for the loop to converge.
     /// @return True.
     bool contributes_to_convergence() const override { return true; }
 
-    /// @param converged Flag set when the density residual is below tol.
-    explicit PwConverged(const bool& converged) : converged_(converged) {}
+    /// @param sweep Published description of the latest sweep; outlives this.
+    /// @param density_tolerance Limit of the density residual norm [Bohr⁻³].
+    /// @param band_tolerance Final Davidson residual target [Ha]. Inclusive.
+    PwConverged(const PwSweep& sweep, AccReal density_tolerance,
+                AccReal band_tolerance)
+        : sweep_(sweep), density_(density_tolerance),
+          band_tolerance_(band_tolerance) {}
 
     /// @brief Component identifier / stop reason.
     /// @return `"pw_converged"`.
@@ -38,28 +59,25 @@ class PwConverged : public cpu::Criterion {
         return {ATV::make_binding(ATV::pw::Phase::check, 0)};
     }
 
-    /// @brief No-op measure (gate already decided in the residual step).
-    /// @param ctx Launch context; self-guards on `pw::Phase::check`.
-    void launch(const LaunchContext& ctx) override {
-        if (!ctx.at(ATV::pw::Phase::check))
-            return;
-    }
+    /// @brief No-op measure. The earlier stages published the metrics.
+    void launch(const LaunchContext&) override {}
 
-    /// @brief Judge the residual gate.
-    /// @param state Unused.
-    /// @return `Converged` when the residual flag is set.
+    /// @brief Judge the sweep just completed. Called once per iteration.
+    /// @param state Loop state; reads `metrics.residual`.
+    /// @return `Converged` when every requirement is met, else `Continue`.
     ATV::Verdict verdict(const cpu::LoopState& state) override {
-        (void)state;
-        if (std::getenv("ATV_PW_NOSTOP") != nullptr)
-            return ATV::Verdict::Continue;
-        return converged_ ? ATV::Verdict::Converged : ATV::Verdict::Continue;
+        // Count the sweep for the warm-up even when it is a predictor.
+        const bool density = density_.step(AccReal(state.metrics.residual));
+        const bool solved =
+            !sweep_.predictor && sweep_.band_tolerance <= band_tolerance_;
+        return density && solved ? ATV::Verdict::Converged
+                                 : ATV::Verdict::Continue;
     }
-
-    /// @brief Reset (nothing owned beyond the external flag).
-    void reset() {}
 
   private:
-    const bool& converged_;
+    const PwSweep& sweep_;
+    internal::ConvergenceCheck density_;
+    AccReal band_tolerance_;
 };
 
 } // namespace pw

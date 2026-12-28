@@ -46,7 +46,8 @@ function(atv_install_headers target)
             "^cuda/observe/(mulliken|lowdin|esp_charges|hirshfeld)\\.cuh$")
     endif()
     if(NOT ATV_BUILD_PW)
-        list(APPEND excluded "^(cpu|cuda)/planewave/" "^electronic/norm_conserving_potential\\.h$")
+        list(APPEND excluded "^(cpu|cuda)/planewave/" "^electronic/norm_conserving_potential\\.h$"
+            "^cpu/electronic/(berry_phase|spectrum|wannier_localization)\\.h$")
     endif()
     if(NOT ATV_BUILD_GPW)
         list(APPEND excluded "^(cpu|cuda)/gpw/" "^cpu/xc/"

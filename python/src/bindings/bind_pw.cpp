@@ -191,8 +191,8 @@ void validate_execution(const Method& solver) {
 ///                  it.
 /// @return Forces [eV/Å], shape (n_atoms, 3).
 /// @throws std::runtime_error (Python `RuntimeError`) on a frame with no
-///         cell, and if the solver returns a force count that disagrees with
-///         the atom count.
+///         cell, on an unconverged CPU SCF, and if the solver returns a force
+///         count that disagrees with the atom count.
 /// @throws std::invalid_argument (Python `ValueError`) from
 ///         `PW::forces`: odd valence-electron count on the
 ///         restricted fixed-occupation path, incompatible multiplicity
@@ -399,8 +399,9 @@ void bind_method(nb::module_& m, const char* name) {
                 "two agree.")
         .def_rw("max_iter", &PW::max_iter,
                 "Cap on SCF iterations (dimensionless count), default 50. "
-                "Check result.converged after run or forces. Stress raises "
-                "RuntimeError for an unconverged reference SCF.")
+                "Check result.converged after run. On PW, forces, stress and a "
+                "nested evaluation raise RuntimeError for an unconverged SCF; "
+                "on CudaPW check last_result.converged after them as well.")
         .def_rw("mix_beta", &PW::mix_beta,
                 "Linear density-mixing fraction (dimensionless), default 0.7. "
                 "Feeding the raw output density back would oscillate; a "
@@ -503,7 +504,8 @@ void bind_method(nb::module_& m, const char* name) {
              "same values are written to the frame's fx/fy/fz columns and "
              "that SCF's total energy [eV] to frame.meta['energy'] "
              "(replacing any previous value); last_result holds that SCF.\n\n"
-             "Raises RuntimeError on a frame with no box, and ValueError "
+             "Raises RuntimeError on a frame with no box or, on PW, when the "
+             "SCF does not converge within max_iter, and ValueError "
              "when the restricted fixed-occupation path is asked for an odd "
              "valence-electron count (set spin_polarized, or a smearing), "
              "or when the frame has no atoms.")
@@ -560,7 +562,7 @@ void bind_pw(nb::module_& m) {
         .def_ro("scf_converged", &PeriodicWannierResult::scf_converged,
                 "Density SCF convergence.")
         .def_ro("energy_ry", &PeriodicWannierResult::energy_ry,
-                "SCF total energy [Ry], including D2 when configured.")
+                "SCF total energy [Ry], including D2 or D3 when configured.")
         .def_ro("n_wann", &PeriodicWannierResult::n_wann,
                 "Occupied band count.");
     nb::class_<PeriodicWannier>(
@@ -575,9 +577,11 @@ void bind_pw(nb::module_& m) {
         .def_rw("k_mesh", &PeriodicWannier::k_mesh,
                 "Localization mesh per axis (2), independent of SCF.")
         .def_rw("max_iter", &PeriodicWannier::max_iter,
-                "Maximum localization steps (200).")
-        .def_rw("tol", &PeriodicWannier::tol, "Gradient tolerance (1e-8).")
-        .def_rw("step", &PeriodicWannier::step, "Initial descent step (0.5).")
+                "Maximum line searches (200).")
+        .def_rw("tol", &PeriodicWannier::tol,
+                "Limit of the largest gradient element [Å²] (1e-8).")
+        .def_rw("step", &PeriodicWannier::step,
+                "First trial step in units of 1/(4 Σ w_b) (0.5).")
         .def_rw("proj_alpha_ang", &PeriodicWannier::proj_alpha_ang,
                 "Positive exponent α [Å⁻²] in exp(−α|r−τ|²) (default 1.0).")
         .def_rw("use_projection", &PeriodicWannier::use_projection,
@@ -619,7 +623,7 @@ void bind_pw(nb::module_& m) {
         .def_ro("scf_converged", &BerryPolarizationResult::scf_converged,
                 "Whether the density converged.")
         .def_ro("energy_ry", &BerryPolarizationResult::energy_ry,
-                "SCF energy [Ry].");
+                "SCF energy [Ry], including D2 or D3 when configured.");
     nb::class_<BerryPolarization>(m, "BerryPolarization",
                                   "Formal polarization for fixed-occupation "
                                   "insulators. Requires a resolved gap across "
