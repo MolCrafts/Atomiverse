@@ -28,6 +28,7 @@
 ::: ATV::cpu::md::ClassicalPolarization
 ::: ATV::cpu::md::ConstPotBO
 ::: ATV::cpu::md::FixAddForce
+::: ATV::cpu::md::FixAveForce
 ::: ATV::cpu::md::FixDfield
 ::: ATV::cpu::md::FixEfield
 ::: ATV::cpu::md::FixFreeze
@@ -79,6 +80,7 @@
 ::: ATV::cpu::path::Pimd
 ::: ATV::cpu::path::Pimd::set_local_pile
 ::: ATV::cpu::path::Remd
+::: ATV::cpu::PbSphere
 ::: ATV::cpu::PimInducedDipole
 ::: ATV::cpu::Tersoff
 ::: ATV::cpu::VoronoiVolume

@@ -37,5 +37,6 @@
 #include "atomiverse/cpu/potentials/pair_wca.h"
 #include "atomiverse/cpu/potentials/pair_yukawa.h"
 #include "atomiverse/cpu/potentials/pair_zbl.h"
+#include "atomiverse/cpu/potentials/pb_sphere.h"
 #include "atomiverse/cpu/potentials/sw.h"
 #include "atomiverse/cpu/potentials/tersoff.h"

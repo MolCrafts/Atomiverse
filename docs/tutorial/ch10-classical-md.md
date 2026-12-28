@@ -664,6 +664,45 @@ and is zero for an empty selection. Setting all forces to zero preserves
 drift. This single-rank Verlet operation adds no energy or virial and
 accepts no variables, regions, minimization or rRESPA callbacks.
 
+## Average forces on a group
+
+Use `FixAveForce` to give selected atoms the same force on one or more
+axes before each Verlet kick, including the first. A zero offset requests
+the mean. `None` keeps each atom’s original component. Offsets use the
+run’s force units. For example, two unequal masses in a gravity field
+start with x forces of 2 and 4. Both receive 3 after averaging.
+
+```python
+import molpy
+import numpy as np
+from atomiverse.md import MD, FixAveForce, FixGravity
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("type_id", np.array([1, 1], dtype=np.uint64))
+atoms.insert("mass", np.array([1.0, 2.0]))
+atoms.insert("x", np.array([3.0, 6.0]))
+for key in ("y", "z", "vx", "vy", "vz"):
+    atoms.insert(key, np.zeros(2))
+frame["atoms"] = atoms
+sim = MD(dt=0.002, units="lj")
+sim.set_evaluator(FixGravity(2, 1, 0, 0))
+fix = FixAveForce(0.0, None, -0.125, type_id=1)
+sim.set_evaluator(fix)
+sim.run(frame, 0)
+np.testing.assert_allclose(frame["atoms"]["fx"], [3, 3])
+np.testing.assert_allclose(frame["atoms"]["fz"], [-0.125, -0.125])
+np.testing.assert_allclose(fix.last_original_force, [6, 0, 0])
+```
+
+Omit `type_id` for all owned atoms. A positive type selects current rows
+at each evaluation. The read-only total includes disabled axes and is zero
+for an empty group. This fix adds no energy or virial. It supports constant
+offsets in single-rank Verlet runs only. Regions, variable expressions,
+minimization and rRESPA are outside this interface.
+
 ## Project forces onto a line or a plane
 
 Use `FixLineForce(dx, dy, dz)` to keep only the force along a direction.

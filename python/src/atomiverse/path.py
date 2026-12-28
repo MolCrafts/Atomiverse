@@ -1,14 +1,15 @@
-"""Cartesian strings and elastic bands, plus replica exchange and path integrals with md."""
+"""Reaction paths, Cartesian strings, elastic bands and replica methods."""
 
 from ._binding import backend_type, has_domain, require_cpp, require_domain
 
 require_domain(__name__, "path")
 
 EigenvectorFollowing = require_cpp().EigenvectorFollowing
+Irc = require_cpp().Irc
 NEB = require_cpp().NEB
 SaddleConverged = require_cpp().SaddleConverged
 StringMethod = require_cpp().StringMethod
-__all__ = ["EigenvectorFollowing", "NEB", "SaddleConverged", "StringMethod"]
+__all__ = ["EigenvectorFollowing", "Irc", "NEB", "SaddleConverged", "StringMethod"]
 
 if has_domain("md"):
     HRemd = require_cpp().HRemd

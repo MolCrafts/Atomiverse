@@ -337,6 +337,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
         masses = {1: 1.008, 2: 4.003, 6: 12.011, 8: 15.999, 9: 18.998, 10: 20.180, 11: 22.990,
                   12: 24.305, 13: 26.982, 14: 28.085, 15: 30.974, 16: 32.06, 17: 35.45, 18: 39.948, 30: 65.38}
         atoms.insert("mass", np.asarray([masses[z] for z in system.atomic_numbers], dtype=np.float64))
+        if row.task == "counterpoise":
+            atoms.insert("group_mask", np.repeat(np.array([1, 2], dtype=np.uint64), len(xyz) // 2))
         frame["atoms"] = atoms
         frame.box = molpy.Box.cube(max(40.0, float(np.ptp(xyz, axis=0).max()) + 24.0))
         ne = sum(system.atomic_numbers) - system.charge
@@ -364,6 +366,18 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     solver.level_shift = row.model["level_shift"]
                 for field in ["damping", "conv_tol_grad", "diis_space", "diis_start_cycle"]:
                     setattr(solver, field, row.model[field])
+            if row.task == "counterpoise":
+                solver.set_threads(threads)
+                solver.conv_tol_dm = row.model["conv_tol_dm"]
+                result = scf.Counterpoise().run(frame, solver)
+                observed = {key: getattr(solver, key) for key in (
+                    "basis", "charge", "max_memory_mb", "init_guess", "conv_tol_grad", "conv_tol_dm",
+                    "damping", "level_shift", "diis_space", "diis_start_cycle",
+                )}
+                observed.update(method=type(solver).__name__, conv_tol=solver.tol, max_cycle=solver.max_iter,
+                                iterations=result.iterations, converged=solver.converged())
+                return {"observables": {c.observable: getattr(result, c.observable) for c in row.checks},
+                        "metadata": {**meta, "resolved_settings": observed}}
             if row.task == "initial_density":
                 a, b, overlap = solver.initial_density(frame, with_overlap=True)
                 return _seed_result((a, b), overlap, meta, solver.basis)
@@ -590,6 +604,10 @@ def field_derivatives(records, step):
 
 
 def pyscf_adapter(row: Row, system: System, participant: Participant, threads: int):
+    if row.task == "counterpoise":
+        n = len(system.positions_angstrom)
+        if not n or n % 6 or system.atomic_numbers != [8, 1, 1] * (n // 3):
+            raise ValueError("Counterpoise benchmark requires an even number of waters in OHH order")
     np = importlib.import_module("numpy")
     pyscf = importlib.import_module("pyscf")
     gto = importlib.import_module("pyscf.gto")
@@ -663,6 +681,14 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
 
     def run():
         _ = limits
+        if row.task == "counterpoise":
+            from tools.pyscf_oracle.pin_counterpoise import calculate
+            pin = calculate(system.positions_angstrom, row.model["conv_tol"],
+                            row.model["conv_tol_grad"], row.model["max_cycle"])
+            cycles = [leg["iterations"] for leg in pin["legs"].values()]
+            observed = dict(pin["settings"], iterations=cycles,
+                            converged=all(leg["converged"] for leg in pin["legs"].values()))
+            return {"observables": pin["hartree"], "metadata": {**meta, "resolved_settings": observed}}
         if row.task == "hessian" and correlation_method == "MP2":
             from benchmarks.scf.bench_mp2_hessian import pyscf_hessian
             result = pyscf_hessian(system, row.model)

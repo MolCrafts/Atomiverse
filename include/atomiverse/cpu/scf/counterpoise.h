@@ -24,6 +24,7 @@
 /// DOI 10.1080/00268977000101561.
 #pragma once
 
+#include <array>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -31,6 +32,8 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
+
+#include "atomiverse/cpu/frame/group_mask.h"
 
 namespace ATV {
 namespace cpu {
@@ -55,40 +58,17 @@ struct CounterpoiseResult {
     /// @brief Basis-set superposition error [Hartree],
     ///        (e_a_ghost − e_a) + (e_b_ghost − e_b); ≤ 0 by construction.
     double bsse = 0;
+    /// @brief SCF cycles for AB, A, B, A with ghost B, B with ghost A.
+    std::array<int, 5> iterations{};
 };
 
 /// @brief Boys–Bernardi counterpoise orchestrator for a bimolecular complex.
 ///
-/// Construct with the local atom-index sets of monomers A and B (disjoint
-/// partitions of the dimer Frame). `run` borrows a user-configured method
-/// object, temporarily rewrites its `ghost_atoms`, runs five const-geometry
-/// SCFs, restores `ghost_atoms`, and returns the energy components.
-///
-/// Sub-fragment Frames for free monomers are built with the public Frame
-/// API (row copy of positions + Z + box). Neutral fragments only: the
-/// method must carry charge 0.
-///
-/// @code
-///   cpu::scf::RHF rhf{BasisSet::Pople631Gs};
-///   rhf.tol = 1e-10;
-///   cpu::scf::Counterpoise cp({0, 1, 2}, {3, 4, 5}); // water dimer
-///   auto r = cp.run(dimer_frame, rhf);
-///   // r.e_int_cp, r.bsse [Hartree]; rhf.ghost_atoms restored
-/// @endcode
+/// Set atoms.group_mask to 1 for A and 2 for B. Both fragments must have even electron counts.
+/// Each leg clears SCF history to avoid seeding a different Hamiltonian.
+/// The method retains diagnostics from the last attempted SCF.
 class Counterpoise {
   public:
-    /// @brief Bind monomer index sets (local Frame indices of the dimer).
-    /// @param monomer_a Local atom indices of fragment A (dimensionless).
-    /// @param monomer_b Local atom indices of fragment B (dimensionless).
-    /// @throws std::invalid_argument when either set is empty.
-    Counterpoise(std::vector<int> monomer_a, std::vector<int> monomer_b)
-        : monomer_a_(std::move(monomer_a)), monomer_b_(std::move(monomer_b)) {
-        if (monomer_a_.empty() || monomer_b_.empty())
-            throw std::invalid_argument(
-                "cpu::scf::Counterpoise: both monomer index sets must be "
-                "non-empty");
-    }
-
     /// @brief Run the five-SCF Boys–Bernardi counterpoise sequence.
     ///
     /// Temporarily rewrites `m.ghost_atoms`, restored on exit even if an
@@ -98,7 +78,7 @@ class Counterpoise {
     ///
     /// @tparam Method Concrete mean-field type (e.g. `RHF`) exposing
     ///         `ghost_atoms`, `charge`, `run(const Frame&)`, `energy()`,
-    ///         and `converged()`.
+    ///         `reset_history()`, `iterations()` and `converged()`.
     /// @param dimer Full complex geometry (Å); left untouched.
     /// @param m     Neutral method (charge 0) whose basis and knobs apply to
     ///              all five SCFs.
@@ -114,62 +94,63 @@ class Counterpoise {
                 "cpu::scf::Counterpoise: the method must be neutral "
                 "(charge 0); charged fragments are out of scope");
 
+        if (!dimer.has("atoms", "group_mask"))
+            throw std::invalid_argument(
+                "Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
+        const auto mask = dimer.span(kAtomGroupMask);
+        if (!dimer.has("atoms", "atomic_number"))
+            throw std::invalid_argument(
+                "Counterpoise: supply atoms.atomic_number for both fragments");
+        const auto z = dimer.span(kAtom_atomic_number);
+        std::array<int, 2> parity{};
+        std::vector<int> monomer_a, monomer_b;
+        for (int i = 0; i < dimer.nlocal(); ++i) {
+            const int fragment = mask[i];
+            if (fragment != 1 && fragment != 2)
+                throw std::invalid_argument(
+                    "Counterpoise: set atoms.group_mask to 1 for A or 2 for B");
+            if (z[i] < 1 || z[i] > 118)
+                throw std::invalid_argument(
+                    "Counterpoise: set atoms.atomic_number to 1 through 118");
+            parity[fragment - 1] ^= z[i] & 1;
+            (fragment == 1 ? monomer_a : monomer_b).push_back(i);
+        }
+        if (monomer_a.empty() || monomer_b.empty())
+            throw std::invalid_argument("Counterpoise: atoms.group_mask must "
+                                        "select both fragments (1 and 2)");
+
+        if (parity[0] || parity[1])
+            throw std::invalid_argument("Counterpoise: select neutral "
+                                        "fragments with even electron counts");
+
         // RAII restore of the caller's ghost_atoms.
         struct Restore {
             Method& m;
             std::vector<int> ghost;
-            ~Restore() { m.ghost_atoms = std::move(ghost); }
+            ~Restore() {
+                m.ghost_atoms = std::move(ghost);
+                m.reset_history();
+            }
         } restore{m, m.ghost_atoms};
 
         CounterpoiseResult r;
 
-        // 1. Dimer in dimer basis.
-        m.ghost_atoms.clear();
-        m.run(dimer);
-        if (!m.converged())
-            throw std::runtime_error(
-                "cpu::scf::Counterpoise: dimer SCF did not converge");
-        r.e_dimer = m.energy();
-
-        // 2. Monomer A in its own basis.
-        {
-            Frame fa = sub_frame_(dimer, monomer_a_);
-            m.ghost_atoms.clear();
-            m.run(fa);
+        auto solve = [&](const Frame& frame, const std::vector<int>& ghosts,
+                         int leg, const char* name) {
+            m.reset_history();
+            m.ghost_atoms = ghosts;
+            m.run(frame);
             if (!m.converged())
-                throw std::runtime_error(
-                    "cpu::scf::Counterpoise: monomer-A SCF did not converge");
-            r.e_a = m.energy();
-        }
-
-        // 3. Monomer B in its own basis.
-        {
-            Frame fb = sub_frame_(dimer, monomer_b_);
-            m.ghost_atoms.clear();
-            m.run(fb);
-            if (!m.converged())
-                throw std::runtime_error(
-                    "cpu::scf::Counterpoise: monomer-B SCF did not converge");
-            r.e_b = m.energy();
-        }
-
-        // 4. A in AB basis (B ghosted).
-        m.ghost_atoms = monomer_b_;
-        m.run(dimer);
-        if (!m.converged())
-            throw std::runtime_error(
-                "cpu::scf::Counterpoise: A-in-AB-basis (B ghost) SCF did "
-                "not converge");
-        r.e_a_ghost = m.energy();
-
-        // 5. B in AB basis (A ghosted).
-        m.ghost_atoms = monomer_a_;
-        m.run(dimer);
-        if (!m.converged())
-            throw std::runtime_error(
-                "cpu::scf::Counterpoise: B-in-AB-basis (A ghost) SCF did "
-                "not converge");
-        r.e_b_ghost = m.energy();
+                throw std::runtime_error(std::string("cpu::scf::Counterpoise: ")
+                                         + name + " SCF did not converge");
+            r.iterations[leg] = m.iterations();
+            return m.energy();
+        };
+        r.e_dimer = solve(dimer, {}, 0, "dimer");
+        r.e_a = solve(sub_frame_(dimer, monomer_a), {}, 1, "monomer-A");
+        r.e_b = solve(sub_frame_(dimer, monomer_b), {}, 2, "monomer-B");
+        r.e_a_ghost = solve(dimer, monomer_b, 3, "A-in-AB-basis (B ghost)");
+        r.e_b_ghost = solve(dimer, monomer_a, 4, "B-in-AB-basis (A ghost)");
 
         r.e_int_raw = r.e_dimer - r.e_a - r.e_b;
         r.e_int_cp = r.e_dimer - r.e_a_ghost - r.e_b_ghost;
@@ -179,23 +160,12 @@ class Counterpoise {
     }
 
   private:
-    std::vector<int> monomer_a_;
-    std::vector<int> monomer_b_;
-
     /// @brief Build a sub-Frame from selected dimer rows (public Frame API).
     /// @param dimer Full complex geometry.
     /// @param idx   Local atom indices to copy (must be in range).
     /// @return New Frame with `idx.size()` atoms and the dimer's box.
     static Frame sub_frame_(const Frame& dimer, const std::vector<int>& idx) {
-        const int n_full = static_cast<int>(dimer.nlocal());
         const int n = static_cast<int>(idx.size());
-        for (int i : idx) {
-            if (i < 0 || i >= n_full)
-                throw std::out_of_range(
-                    "cpu::scf::Counterpoise: monomer atom index "
-                    + std::to_string(i) + " outside [0, "
-                    + std::to_string(n_full) + ")");
-        }
         Frame sub(n);
         const auto sx = dimer.span(kAtom_x);
         const auto sy = dimer.span(kAtom_y);

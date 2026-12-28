@@ -329,6 +329,7 @@ set(ATOMIVERSE_SRCS
 if(ATV_BUILD_MOLPY)
     list(APPEND ATOMIVERSE_SRCS
         src/cpu/frame/molpy_exchange.cpp
+        src/cpu/frame/molpy_writeback.cpp
     )
 endif()
 # Products own features; MOLPY is already derived (AtvProductModules).
@@ -449,6 +450,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_efield.cpp
         src/cpu/dynamics/fix_force_projection.cpp
         src/cpu/dynamics/fix_addforce.cpp
+        src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_viscous.cpp

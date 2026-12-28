@@ -61,6 +61,7 @@
 #include "atomiverse/cpu/dynamics/configurational_temperature.h"
 #include "atomiverse/cpu/dynamics/const_pot_bo.h"
 #include "atomiverse/cpu/dynamics/deform.h"
+#include "atomiverse/cpu/dynamics/fix_aveforce.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/fix_dfield.h"
 #include "atomiverse/cpu/dynamics/fix_efield.h"
@@ -1768,6 +1769,20 @@ void bind_md(nb::module_& m) {
              nb::arg("wall_pos"));
     md.def("set_observer", &MdHandle::set_local_observer_<Reflect>,
            nb::arg("comp"), nb::keep_alive<1, 2>());
+    using Ave = cpu::md::FixAveForce;
+    nb::class_<Ave>(m, "FixAveForce",
+                    "Single-rank Verlet group mean plus constant offsets in "
+                    "run force units. None preserves an axis. Omit type_id "
+                    "to select all atoms.")
+        .def(nb::init<std::optional<double>, std::optional<double>,
+                      std::optional<double>, std::optional<int>>(),
+             nb::arg("fx").none(), nb::arg("fy").none(), nb::arg("fz").none(),
+             nb::arg("type_id") = nb::none())
+        .def_prop_ro("last_original_force", &Ave::last_original_force,
+                     "XYZ group force sums before the latest replacement.")
+        .def_prop_ro("device", [](const Ave&) { return "cpu"; });
+    md.def("set_evaluator", &MdHandle::set_wall<Ave>, nb::arg("aveforce"),
+           nb::keep_alive<1, 2>());
     auto bind_projection = [&]<typename Fix>(const char* name,
                                              const char* doc) {
         nb::class_<Fix>(m, name, doc)

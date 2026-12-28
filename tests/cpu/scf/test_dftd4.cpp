@@ -77,13 +77,36 @@ TEST(Dftd4, FixedChargeDispersionSwitchesNeutralAtmEdges) {
     EXPECT_NE(triple(25, 0, D4Reference::EEQ).energy, 0);
 }
 
+TEST(Dftd4, FixedChargeDispersionRespondsToFluorineCharge) {
+    using namespace cpu::scf::internal;
+    std::vector<double> shift;
+    auto energy = [&](double q) {
+        return fixed_charge_dispersion(D4Reference::GFN2, {9, 1},
+                                       {{0, 0, 0}, {2, 0, 0}}, {q, 0.3}, 1, 2.7,
+                                       0.52, 5, 0, shift)
+            .energy;
+    };
+    constexpr double q = -0.3, h = 1e-5;
+    EXPECT_LT(energy(q), 0);
+    ASSERT_EQ(shift.size(), 2u);
+    const double dq = shift[0];
+    EXPECT_NE(dq, 0);
+    const double minus = energy(q - h);
+    EXPECT_NEAR(dq, (energy(q + h) - minus) / (2 * h), 1e-12);
+}
+
 TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References) {
     using namespace cpu::scf::internal;
     std::vector<double> shift;
-    EXPECT_THROW(fixed_charge_dispersion(D4Reference::GFN2, {9, 1},
-                                         {{0, 0, 0}, {2, 0, 0}}, {0, 0}, 1, 2.7,
-                                         0.52, 5, 0, shift),
-                 std::runtime_error);
+    try {
+        fixed_charge_dispersion(D4Reference::GFN2, {10, 1},
+                                {{0, 0, 0}, {2, 0, 0}}, {0, 0}, 1, 2.7, 0.52, 5,
+                                0, shift);
+        FAIL() << "expected missing neon references";
+    } catch (const std::runtime_error& e) {
+        EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/C/N/O/F"),
+                  std::string::npos);
+    }
 }
 
 TEST(D4, EnergyVanishesWithoutAnInteractingPair) {
