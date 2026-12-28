@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <optional>
 #include <string>
 
 #include "atomiverse/core/mat3.h"
@@ -170,8 +171,9 @@ class GhostCountProbe : public cpu::Component
 /// Evaluate the owning communication / neighbor / pair methods once on frozen
 /// coordinates. This pins halo geometry independently of MD initialization and
 /// integration. Match the MD halo contract: max(1.1 * cutoff, neighbor reach).
-/// Negative skin selects NeighborList's default (0.3 * cutoff).
-void evaluate_frozen(cpu::Frame& frame, double cutoff, GhostCountProbe* probe = nullptr, double skin = -1.0)
+/// No skin selects NeighborList's default (0.3 * cutoff).
+void evaluate_frozen(cpu::Frame& frame, double cutoff, GhostCountProbe* probe = nullptr,
+                     std::optional<double> skin = std::nullopt)
 {
     cpu::Context context;
     MPI_Comm_rank(MPI_COMM_WORLD, &context.mpi_rank);
@@ -214,11 +216,12 @@ void evaluate_frozen(cpu::Frame& frame, double cutoff, GhostCountProbe* probe = 
 ///
 /// @param grid `ATV_FORCE_DIMS` value, e.g. "4,1,1".
 /// @param frame Lattice to run; a pristine copy feeds the oracle.
-/// @param skin Verlet skin [A] (negative = the NeighborList auto default).
+/// @param skin Verlet skin [A] (unset = the NeighborList default).
 /// @param out_probe Optional: receives this rank's post-halo counts and the
 ///        derived per-axis hop counts, so a caller can pin the shell shape
 ///        its comment claims.
-void expect_narrow_subdomain_matches_brute_force(const char* grid, cpu::Frame frame, double skin = -1.0,
+void expect_narrow_subdomain_matches_brute_force(const char* grid, cpu::Frame frame,
+                                                 std::optional<double> skin = std::nullopt,
                                                  GhostCountProbe* out_probe = nullptr)
 {
     ForcedDims forced{grid};
