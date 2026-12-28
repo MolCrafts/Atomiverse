@@ -19,14 +19,14 @@ using namespace ATV;
 TEST(Polarizability, RunRejectsReferenceThatHasNotRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
-    EXPECT_THROW(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(cpu::scf::Polarizability<cpu::scf::RHF>{rhf}.run()), std::runtime_error);
 }
 
 TEST(Stability, RunRejectsReferenceThatHasNotRun)
 {
     cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
     using Stab = cpu::scf::Stability<cpu::scf::RHF>;
-    EXPECT_THROW(Stab{rhf}.run(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(Stab{rhf}.run()), std::runtime_error);
 }
 
 TEST(Hessian, RunRejectsDensityFittedRHFBeforeSCF)

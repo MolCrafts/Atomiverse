@@ -6,9 +6,8 @@ namespace
 {
 using namespace ATV::cpu::scf;
 
-class UccsdCycle : public testing::Test
+struct UccsdCycle : testing::Test
 {
-  protected:
     internal::IntegralWorkspace ints;
     RealMatrix identity = {{1., 0.}, {0., 1.}};
     SlaterDeterminant det{identity, {-1., 1.}, {1., 0.}, 1, identity, {-1., 1.}, {1., 0.}, 1};

@@ -42,7 +42,7 @@ TEST_F(EomEa, DiagonalMatchesActionOnEveryCoordinate)
 }
 TEST_F(EomEa, ApplyRejectsMissingOrderedPair)
 {
-    EXPECT_THROW(Operator(eri, s, t, eps).apply(Operator::Vector(9)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(Operator(eri, s, t, eps).apply(Operator::Vector(9))), std::invalid_argument);
 }
 TEST_F(EomEa, ConstructorRejectsEmptyParticleSpace)
 {

@@ -78,7 +78,7 @@ TEST(UnrestrictedCasida, TdaSelectsNormalizedPositiveRootsWithEmptyBeta)
     const auto roots = UnrestrictedCasida(det, pack, 1, hf).tda();
     EXPECT_DOUBLE_EQ(roots.omega(0), 2.);
     EXPECT_DOUBLE_EQ(std::abs(roots.X(0, 1)), 1.);
-    EXPECT_THROW(UnrestrictedCasida(det, pack, 2, hf).tda(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(UnrestrictedCasida(det, pack, 2, hf).tda()), std::runtime_error);
 }
 
 TEST(UnrestrictedCasida, TransitionDipolesSumSpinsCoherently)

@@ -39,8 +39,8 @@ RealMatrix TsGrid::reverse(std::span<const double> adjoints, RealMatrix& gradien
     return potential;
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over the grid batches, their points and the atoms
 template <bool Reverse>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one pass over the grid batches, their points and the atoms
 void TsGrid::integrate(std::span<double> volumes, std::span<const double> adjoints, RealMatrix& gradient,
                        RealMatrix& potential) const
 {

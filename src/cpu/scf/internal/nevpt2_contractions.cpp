@@ -460,9 +460,13 @@ double nevpt2_correction(const Matrix& h0, std::span<const double> first, const 
                 sector.dyall = ci_matrix(sector.alphas, sector.betas, h, g, nuclear - ci.energy);
                 connect(sector, reference, particles);
                 if (count == 3)
+                {
                     add_one_active(patterns, sector, reference, g, core, active, holes, alpha_change);
+                }
                 else
+                {
                     add_external_spins(patterns, sector, reference, h, g, holes, count, alpha_change);
+                }
             }
             for (const auto& p : patterns)
             {

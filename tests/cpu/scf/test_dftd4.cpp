@@ -169,7 +169,7 @@ TEST(D4, ForcesRejectUnsupportedSpecies)
 {
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 0;
-    EXPECT_THROW(D4{}.calc_forces(f), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(D4{}.calc_forces(f)), std::runtime_error);
 }
 
 TEST(D4, ForcesDifferentiateChargeResponseAndNeutralTriples)

@@ -180,6 +180,52 @@ void precondition_residual(RealVector& t, double omega, const RealVector& diag)
     }
 }
 
+/// @brief One unconverged residual and the excitation energy it belongs to.
+struct Residual
+{
+    double omega;
+    RealVector vector;
+};
+
+/// @brief Add the preconditioned residuals to the first m columns of V, or the
+///        plain ones when no preconditioned one is independent.
+void expand_basis(RealMatrix& V, int& m, const std::vector<Residual>& residuals, const RealVector& diag)
+{
+    const int cap = static_cast<int>(V.shape()[1]);
+    const int first = m;
+    for (const bool precondition : {true, false})
+    {
+        for (const Residual& residual : residuals)
+        {
+            if (m == cap)
+                break;
+            RealVector t = residual.vector;
+            if (precondition)
+                precondition_residual(t, residual.omega, diag);
+            append_direction(V, m, t);
+        }
+        if (m > first)
+            break;
+    }
+}
+
+/// @brief Mirror columns first to m of a projected matrix, averaged with their rows when both are known.
+void symmetrize_columns(RealMatrix& projected, int first, int m, bool average)
+{
+    for (int j = first; j < m; ++j)
+    {
+        for (int i = 0; i <= j; ++i)
+        {
+            double value = projected(i, j);
+            if (average)
+                value = 0.5 * (value + projected(j, i));
+            if (!std::isfinite(value))
+                throw std::runtime_error("TDHFPack::tda: nonfinite projection");
+            projected(i, j) = projected(j, i) = value;
+        }
+    }
+}
+
 // The Hermitian reduction requires a positive definite A−B even when
 // the lowest eigenvalue is close to zero. Never clamp an unstable mode.
 auto checked_modes(const RealMatrix& M, const char* what)
@@ -437,18 +483,7 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
         gemm('T', 'N', m, m - first, n, 1., V.data(), n, &W(0, first), n, 0., &projected(0, first), cap);
         if (fxc_)
             gemm('T', 'N', m - first, first, n, 1., &V(0, first), n, W.data(), n, 0., &projected(first, 0), cap);
-        for (int j = first; j < m; ++j)
-        {
-            for (int i = 0; i <= j; ++i)
-            {
-                double value = projected(i, j);
-                if (fxc_)
-                    value = 0.5 * (value + projected(j, i));
-                if (!std::isfinite(value))
-                    throw std::runtime_error("TDHFPack::tda: nonfinite projection");
-                projected(i, j) = projected(j, i) = value;
-            }
-        }
+        symmetrize_columns(projected, first, m, fxc_ != nullptr);
         RealMatrix H = xt::view(projected, xt::range(0, m), xt::range(0, m));
         // In a complete basis the symmetric finite-difference XC operator
         // is V H Vᵀ. Test its residual using V H in place of the raw,
@@ -498,20 +533,13 @@ TDHFPack::Roots TDHFPack::tda_davidson_(int n_states) const
         first = m;
         // Try unpreconditioned residuals if the projected corrections
         // collapse. Each surviving direction joins both Gram-Schmidt passes.
-        for (bool precondition : {true, false})
+        std::vector<Residual> pending;
+        for (int s = 0; s < k; ++s)
         {
-            for (int s = 0; s < k && m < cap; ++s)
-            {
-                if (norms[s] < kDavidsonResTol)
-                    continue;
-                RealVector t = xt::view(AX, xt::all(), s) - w(s) * xt::view(X, xt::all(), s);
-                if (precondition)
-                    precondition_residual(t, w(s), diag);
-                append_direction(V, m, t);
-            }
-            if (m > first)
-                break;
+            if (norms[s] >= kDavidsonResTol)
+                pending.push_back({w(s), xt::view(AX, xt::all(), s) - w(s) * xt::view(X, xt::all(), s)});
         }
+        expand_basis(V, m, pending, diag);
         if (fxc_ && m == first && m < cap)
             complete_xc_span(V, m);
         if (m == first)
@@ -757,23 +785,16 @@ TDHFPack::Roots TDHFPack::rpa_davidson_(int n_states) const
             rebuild = true;
         }
         first = m;
-        for (bool precondition : {true, false})
+        std::vector<Residual> pending;
+        for (int s = 0; s < active; ++s)
         {
-            for (int s = 0; s < active && m < cap; ++s)
+            for (const RealVector* r : {&ritz.r1[s], &ritz.r2[s]})
             {
-                for (const RealVector* rv : {&ritz.r1[s], &ritz.r2[s]})
-                {
-                    if (m == cap || std::sqrt(vdot(*rv, *rv)) < kDavidsonResTol)
-                        continue;
-                    RealVector t = *rv;
-                    if (precondition)
-                        precondition_residual(t, ritz.omega[s], diag);
-                    append_direction(V, m, t);
-                }
+                if (std::sqrt(vdot(*r, *r)) >= kDavidsonResTol)
+                    pending.push_back({ritz.omega[s], *r});
             }
-            if (m > first)
-                break;
         }
+        expand_basis(V, m, pending, diag);
         if (fxc_ && m == first && m < cap)
             complete_xc_span(V, m);
         if (m == first)

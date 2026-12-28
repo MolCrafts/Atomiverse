@@ -61,7 +61,9 @@ double CcsdSpatialCycle::triples() const
     double energy_t = 0.;
 #pragma omp parallel reduction(+ : energy_t)
     {
-        std::vector<double> w(cube), z(cube), tmp(cube);
+        std::vector<double> w(cube);
+        std::vector<double> z(cube);
+        std::vector<double> tmp(cube);
 #pragma omp for schedule(dynamic)
         for (int pair = 0; pair < nv * nv; ++pair)
         {

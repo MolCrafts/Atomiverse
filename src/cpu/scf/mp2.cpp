@@ -41,6 +41,7 @@ void transform_pair_rows(std::size_t rows, const xt::xtensor<double, 2>& Co, con
     constexpr bool pack_output = !std::is_same_v<StoreRow, std::nullptr_t>;
     using linalg::internal::gemm;
 #pragma omp parallel if (rows >= 64)
+    // NOLINTNEXTLINE(openmp-exception-escape): only an allocation can throw, and the run cannot go on without memory
     {
         auto ao = xt::xtensor<double, 2>::from_shape({Co.shape(0), Co.shape(0)});
         auto tmp = xt::xtensor<double, 2>::from_shape({Co.shape(0), std::min(Co.shape(1), Cv.shape(1))});
@@ -136,16 +137,20 @@ Matrix dense_half(const Tensor& eri, const Matrix& Co, const Matrix& Cv)
     using linalg::internal::gemm;
     const int width = static_cast<int>(n * n * n);
     const int pair = static_cast<int>(n * n);
+    const int n_ao = static_cast<int>(n);
+    const int n_occ = static_cast<int>(no);
+    const int n_vir = static_cast<int>(nv);
     constexpr std::size_t panel = 16;
     auto slab = Matrix::from_shape({std::min(no, panel), n * n * n});
     for (std::size_t i = 0; i < no; i += panel)
     {
         const auto count = std::min(panel, no - i);
-        gemm('N', 'T', width, count, n, 1., eri.data(), width, Co.data() + i, no, 0., slab.data(), width);
+        gemm('N', 'T', width, static_cast<int>(count), n_ao, 1., eri.data(), width, Co.data() + i, n_occ, 0.,
+             slab.data(), width);
 #pragma omp parallel for schedule(static) if (count >= 4)
         for (std::size_t k = 0; k < count; ++k)
         {
-            gemm('N', 'T', pair, nv, n, 1., slab.data() + k * width, pair, Cv.data(), nv, 0.,
+            gemm('N', 'T', pair, n_vir, n_ao, 1., slab.data() + k * width, pair, Cv.data(), n_vir, 0.,
                  half.data() + (i + k) * nv * pair, pair);
         }
     }
@@ -323,8 +328,10 @@ xt::xtensor<double, 4> ao2mo_block(const xt::xtensor<double, 4>& eri_ao, const x
         }
         else
         {
-            linalg::internal::gemm('T', 'T', rows, nmo, nao, 1.0, src.data(), nao, coeff->data(), nmo, 0.0, next.data(),
-                                   rows);
+            const int m = static_cast<int>(rows);
+            const int n = static_cast<int>(nao);
+            const int k = static_cast<int>(nmo);
+            linalg::internal::gemm('T', 'T', m, k, n, 1.0, src.data(), n, coeff->data(), k, 0.0, next.data(), m);
         }
         cur = std::move(next);
     }
@@ -597,7 +604,7 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
     const bool opposite = alpha.active() && beta.active();
     const auto evaluate = [&](const Tensor* eri, const internal::ExactJK* cache, double omitted) {
         const auto norm = [&](const SpinBlock& spin) {
-            if (!omitted || !spin.active())
+            if (omitted == 0 || !spin.active())
                 return 1.;
             const auto squared = [&](const Matrix& C) {
                 return ints.spherical() ? coefficient_norm_squared(xt::linalg::dot(ints.c2s, C))
@@ -639,20 +646,22 @@ MP2Result ump2_energy(const internal::IntegralView& ints, const SlaterDeterminan
     };
     if (ints.ERI.size() == 0)
     {
-        if (auto schwarz = cached_jk->coulomb_cache_screening_bound())
+        if (const auto schwarz = cached_jk->coulomb_cache_screening_bound())
         {
+            double bound = *schwarz;
             const double n = ints.n_ao_cart();
             // Refine once before transforming if the AO norm alone exceeds
             // the absolute zero tolerance. The MO energy test still decides.
             std::optional<internal::ExactJK> refined;
-            if (n * n * *schwarz > 1e-12)
+            if (n * n * bound > 1e-12)
             {
                 // Leave headroom for amplification by diffuse virtual
                 // coefficients before certifying each spin channel.
                 refined.emplace(ints, *cached_jk, 1e-16 / (n * n));
-                schwarz = refined->coulomb_cache_screening_bound();
+                // Without a bound nothing is certified and the exact path runs.
+                bound = refined->coulomb_cache_screening_bound().value_or(std::numeric_limits<double>::infinity());
             }
-            const auto [result, safe] = evaluate(nullptr, refined ? &*refined : cached_jk, n * n * *schwarz);
+            const auto [result, safe] = evaluate(nullptr, refined ? &*refined : cached_jk, n * n * bound);
             if (safe)
                 return result;
         }
@@ -773,7 +782,8 @@ MP2Result ri_mp2_energy(const internal::IntegralView& ints, const SlaterDetermin
     using linalg::internal::gemm;
     const auto ov = static_cast<std::size_t>(no) * nv;
     std::vector<double> x(ov * nq);
-    double e_os = 0, e_ss = 0;
+    double e_os = 0;
+    double e_ss = 0;
 #pragma omp parallel reduction(+ : e_os, e_ss)
     {
         // Each symmetric B_P is contiguous. Transform the smaller occupied

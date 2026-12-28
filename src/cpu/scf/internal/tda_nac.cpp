@@ -14,7 +14,7 @@ namespace ATV::cpu::scf::internal
 RealMatrix cis_overlap(const RealMatrix& m, int o, const RealMatrix& left, const RealMatrix& right)
 {
     const int v = static_cast<int>(m.shape()[0]) - o;
-    if (o <= 0 || v <= 0 || m.shape()[0] != m.shape()[1] || left.shape()[1] != static_cast<size_t>(v * o) ||
+    if (o <= 0 || v <= 0 || m.shape()[0] != m.shape()[1] || left.shape()[1] != static_cast<size_t>(v) * o ||
         right.shape()[1] != left.shape()[1])
         throw std::runtime_error("TDA NAC: inconsistent orbital spaces");
     auto occ = xt::range(0, o);

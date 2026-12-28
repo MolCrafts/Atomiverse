@@ -30,6 +30,8 @@ ATV_PERF_CASE(s, {"scf.ump2-cpu",
     s.warmup(run);
     s.measure(1, "call", run);
     wc::require(result);
+    if (!host)
+        throw std::logic_error("no measured run");
     s.metric("nao", 7 * waters, "count");
     s.metric("iterations", host->iterations(), "count");
     s.metric("converged", static_cast<double>(host->converged()), "bool");

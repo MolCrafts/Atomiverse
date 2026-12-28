@@ -105,13 +105,16 @@ ATV::scf::RTTrajectory RTTDHF::run(Frame& frame) const
         // A residual orbital gradient drives motion even without a kick.
         struct RestoreGradient
         {
+            explicit RestoreGradient(double& value) : setting(value), saved(value) {}
+            RestoreGradient(const RestoreGradient&) = delete;
+            RestoreGradient& operator=(const RestoreGradient&) = delete;
+            ~RestoreGradient() { setting = saved; }
             double& setting;
             double saved;
-            ~RestoreGradient() { setting = saved; }
         };
         auto& grad = reference_.conv_tol_grad;
-        const RestoreGradient restore{grad, grad};
-        grad = std::min(grad > 0 ? grad : std::sqrt(reference_.tol), impulse_.gradient_limit);
+        const RestoreGradient restore{grad};
+        grad = std::min(grad > 0 ? grad : std::sqrt(reference_.tol), ATV::scf::internal::RTImpulse::gradient_limit);
         reference_.calc_energy(frame);
     }
     if (!reference_.has_result() || !reference_.converged())

@@ -25,7 +25,8 @@ inline ATV::cpu::Frame geometry(std::string_view variant)
     {
         frame.span(kAtom_atomic_number)[i] = 1;
         frame.span(kAtom_mass)[i] = 1.008;
-        frame.span(kAtom_x)[i] = 3. * (i / 2);
+        const int molecule = i / 2;
+        frame.span(kAtom_x)[i] = 3. * molecule;
         frame.span(kAtom_y)[i] = 0.;
         frame.span(kAtom_z)[i] = i % 2 * (i < 2 ? 1.10 : 0.74);
     }

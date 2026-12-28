@@ -561,7 +561,7 @@ TEST(TDHFPack, TdaRejectsUnconvergedFullSpace)
     OrbitalHessian h{det, eri};
     TDHFPack solver{h, Channel::triplet};
     solver.set_dense_threshold(0);
-    EXPECT_THROW(solver.tda(2), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(solver.tda(2)), std::runtime_error);
 }
 
 TEST(TDHFPack, RpaDavidsonMatchesDense)
@@ -630,7 +630,7 @@ TEST(TDHFPack, RpaRejectsTripletUnstableKernel)
     auto ref = make_h2_reference(1.5);
     OrbitalHessian h{ref.det, ref.eri};
     TDHFPack pack{h, Channel::triplet};
-    EXPECT_THROW(pack.rpa(1), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(pack.rpa(1)), std::runtime_error);
 }
 
 // Same stretched H2: TDA stays real where RPA throws.
@@ -648,8 +648,8 @@ TEST(TDHFPack, TdaRejectsNStatesOutOfRange)
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri}; // n_ov = 1
     TDHFPack pack{h, Channel::singlet};
-    EXPECT_THROW(pack.tda(0), std::invalid_argument);
-    EXPECT_THROW(pack.tda(2), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(pack.tda(0)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(pack.tda(2)), std::invalid_argument);
 }
 
 TEST(TDHFPack, RpaRejectsNStatesOutOfRange)
@@ -657,6 +657,6 @@ TEST(TDHFPack, RpaRejectsNStatesOutOfRange)
     auto ref = make_h2_reference(0.735);
     OrbitalHessian h{ref.det, ref.eri}; // n_ov = 1
     TDHFPack pack{h, Channel::singlet};
-    EXPECT_THROW(pack.rpa(0), std::invalid_argument);
-    EXPECT_THROW(pack.rpa(2), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(pack.rpa(0)), std::invalid_argument);
+    EXPECT_THROW(static_cast<void>(pack.rpa(2)), std::invalid_argument);
 }

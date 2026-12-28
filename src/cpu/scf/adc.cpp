@@ -126,8 +126,7 @@ MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir, bo
                 {
                     blk.oovv(i, j, a, bb) =
                         eri_mo(static_cast<std::size_t>(i), static_cast<std::size_t>(j), nocc + a, nocc + bb);
-                    blk.ovvo(i, a, bb, j) =
-                        eri_mo(i, nocc + a, static_cast<std::size_t>(nocc + bb), static_cast<std::size_t>(j));
+                    blk.ovvo(i, a, bb, j) = eri_mo(i, nocc + a, nocc + bb, static_cast<std::size_t>(j));
                 }
             }
             for (int a = 0; a < nvir; ++a)
@@ -145,8 +144,7 @@ MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir, bo
             {
                 for (int c = 0; c < nvir; ++c)
                 {
-                    blk.ovvv(i, a, bb, c) =
-                        eri_mo(i, nocc + a, static_cast<std::size_t>(nocc + bb), static_cast<std::size_t>(nocc + c));
+                    blk.ovvv(i, a, bb, c) = eri_mo(i, nocc + a, nocc + bb, nocc + c);
                 }
             }
         }
@@ -159,8 +157,7 @@ MoBlocks mo_blocks_(const xt::xtensor<double, 4>& eri_mo, int nocc, int nvir, bo
             {
                 for (int d = 0; d < nvir; ++d)
                 {
-                    blk.vvvv(a, c, b, d) = eri_mo(nocc + a, nocc + b, static_cast<std::size_t>(nocc + c),
-                                                  static_cast<std::size_t>(nocc + d));
+                    blk.vvvv(a, c, b, d) = eri_mo(nocc + a, nocc + b, nocc + c, nocc + d);
                 }
             }
         }
@@ -585,8 +582,10 @@ std::vector<double> dense_adc_roots_(const xt::xtensor<double, 2>& Mss, const Mo
     }
     auto w = dgeev_real_sorted_(H);
     if (static_cast<int>(w.size()) < nroots)
+    {
         throw std::runtime_error(std::string(extended ? "ADC::adc2x" : "ADC::adc2") +
                                  ": fewer real eigenvalues than n_states");
+    }
     w.resize(static_cast<std::size_t>(nroots));
     return w;
 }

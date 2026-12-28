@@ -523,7 +523,7 @@ std::vector<ScoredRoot> select_singlets(std::vector<ScoredRoot> roots, std::size
         std::ranges::copy_if(roots, std::back_inserter(kept), [&](const ScoredRoot& r) { return r.score >= score; });
         return kept;
     };
-    const std::vector<ScoredRoot> singlets = above(0.5);
+    std::vector<ScoredRoot> singlets = above(0.5);
     const auto same_energy = [](const ScoredRoot& a, const ScoredRoot& b) { return std::abs(a.w - b.w) < 1e-8; };
     std::vector<ScoredRoot> unique = singlets;
     const auto repeated = std::ranges::unique(unique, same_energy);
@@ -623,9 +623,10 @@ std::vector<int> majority_flip_indices(const CCSDSolution& sol)
     const int na = sol.n_alpha;
     const int nb = sol.n_beta;
     const int nva = sol.n_vir_a;
-    auto occ_spin = [&](int i) -> int { return (i < na) ? 0 : 1; };
-    auto vir_spin = [&](int a) -> int { return (a < nva) ? 0 : 1; };
-    // 2Ms: α=+1, β=−1. Target Δ(2Ms)=−2 for majority flip when na≥nb.
+    // 2Ms: α=+1, β=−1.
+    const auto occ_ms = [&](int i) { return i < na ? 1 : -1; };
+    const auto vir_ms = [&](int a) { return a < nva ? 1 : -1; };
+    // Target Δ(2Ms)=−2 for majority flip when na≥nb.
     const int dms_target = (na >= nb) ? -2 : +2;
 
     std::vector<int> sf_idx;
@@ -634,7 +635,7 @@ std::vector<int> majority_flip_indices(const CCSDSolution& sol)
     {
         for (int a = 0; a < sol.nv; ++a)
         {
-            const int dms = (vir_spin(a) == 0 ? 1 : -1) - (occ_spin(i) == 0 ? 1 : -1);
+            const int dms = vir_ms(a) - occ_ms(i);
             if (dms == dms_target)
                 sf_idx.push_back(i * sol.nv + a);
         }
@@ -649,8 +650,7 @@ std::vector<int> majority_flip_indices(const CCSDSolution& sol)
             {
                 for (int b = 0; b < a; ++b)
                 {
-                    const int dms = (vir_spin(a) == 0 ? 1 : -1) + (vir_spin(b) == 0 ? 1 : -1) -
-                                    (occ_spin(i) == 0 ? 1 : -1) - (occ_spin(j) == 0 ? 1 : -1);
+                    const int dms = vir_ms(a) + vir_ms(b) - occ_ms(i) - occ_ms(j);
                     if (dms == dms_target)
                         sf_idx.push_back(kpack);
                     ++kpack;

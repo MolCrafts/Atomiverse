@@ -140,8 +140,10 @@ EomEa::Vector EomEa::apply(const Vector& x) const
     gemm('N', 'T', vv, o, o, -1, r, vv, loo.data(), o, 1, z, vv);
     gemm('T', 'N', v, width, v, 1, lvv.data(), v, r, v, 1, z, v);
     for (int j = 0; j < o; ++j)
+    {
         gemm('N', 'N', v, v, v, 1, r + static_cast<std::ptrdiff_t>(j) * vv, v, lvv.data(), v, 1,
              z + static_cast<std::ptrdiff_t>(j) * vv, v);
+    }
     // Columns share one spectator particle. Pack both orders once.
     for (int a = 0; a < v; ++a)
     {

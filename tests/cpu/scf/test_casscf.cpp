@@ -215,7 +215,7 @@ TEST(Casscf, CasscfFockMatchesFullDeterminantDensityContraction)
 
             auto F = xt::xtensor<double, 2>::from_shape({m, m});
             F.fill(1.0);
-            constexpr auto width = internal::casscf_row_width(2);
+            constexpr std::size_t width = internal::casscf_row_width(2);
             std::vector<double> integrals(m * width);
             std::vector<double> density(2 * width);
             internal::CasscfIntegrals mo(g, n, 2);
@@ -271,7 +271,7 @@ TEST(Casscf, CasscfCoreActiveCurvatureMatchesRotatedFockDerivative)
     }
     auto F = xt::xtensor<double, 2>::from_shape({4, 4});
     auto curvature = xt::xtensor<double, 2>::from_shape({1, 3});
-    constexpr auto width = internal::casscf_row_width(3);
+    constexpr std::size_t width = internal::casscf_row_width(3);
     std::vector<double> integrals(4 * width);
     std::vector<double> density(3 * width);
     internal::CasscfIntegrals mo(g, 4, 3);
@@ -437,6 +437,7 @@ TEST(CasscfCycle, GradientFollowsResolvedNegativeSecantWithinLocalLimit)
     OrbitalInput input;
     CasscfCycle cycle(input.ints.view(), input.det, 0, 1, 2);
     cycle.ci.ground.c(0) = 1;
+    ASSERT_TRUE(cycle.mo.has_value());
     cycle.mo->transform(input.ints.Hcore, xt::eye<double>(3), 0);
     cycle.have_accepted = true;
     cycle.K(2, 0) = 0.01;
@@ -457,6 +458,7 @@ TEST(CasscfCycle, GradientRejectsUphillTrialEvenAtZeroResidual)
     OrbitalInput input;
     CasscfCycle cycle(input.ints.view(), input.det, 0, 1, 2);
     cycle.ci.ground.c(0) = 1;
+    ASSERT_TRUE(cycle.mo.has_value());
     cycle.mo->transform(xt::zeros<double>({3, 3}), xt::eye<double>(3), 0);
     cycle.have_accepted = true;
     cycle.accepted_energy = -4;

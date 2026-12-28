@@ -47,7 +47,7 @@ void panels(const native::Shell& s, const Vec& point, double max_c, double* out)
         add(0, poly * g);
         for (int k = 0; k < 3; ++k)
         {
-            const double dp = (s.l != 0) && k == s.cart;
+            const double dp = s.l != 0 && k == s.cart ? 1.0 : 0.0;
             const double v = u * d[k];
             add(k + 1, (dp - v * poly) * g);
             add(4, ((v * v - u) * poly - 2 * v * dp) * g);
@@ -240,8 +240,10 @@ double XDM::calc_energy(const Frame& frame, const SlaterDeterminant& det)
                     const auto& p = lebedev::grid_194[g];
                     points[g] = {origin[0] + radius * p.x, origin[1] + radius * p.y, origin[2] + radius * p.z};
                     for (int i = 0; i < nao; ++i)
+                    {
                         panels(shells.shells[i], points[g], max_c[i],
                                ao.data() + std::ptrdiff_t{5} * (i * angular + g));
+                    }
                 }
                 linalg::internal::gemm('N', 'T', no, 5 * angular, nao, 1, occupied.data(), no, ao.data(), 5 * angular,
                                        0, mo.data(), no);

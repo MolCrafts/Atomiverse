@@ -256,8 +256,10 @@ void XcResponseKernel::linearize(const XCGridBasis::Block& block, std::vector<do
     }
     const RealMatrix* ao[] = {&block.phi, &block.dx, &block.dy, &block.dz};
     for (int d = 0; d < fields; ++d)
+    {
         gemm('N', 'N', ng, orbitals, m, 1, ao[d]->data(), ng, coeff.data(), m, 0,
              mo.data() + static_cast<std::ptrdiff_t>(d) * ng, rows);
+    }
 
     // Differentiate locally once per point, independent of pair count.
     // Scale the central step with density (atomic units) to keep both
@@ -333,12 +335,8 @@ RealVector XcResponseKernel::apply(const RealVector& v) const
                 const int ng = static_cast<int>(block.hessian.size()) / (fields * fields);
                 if (!ng)
                     continue;
-                if (basis_.gga)
-                    add_gga_block(block.mo.data(), block.hessian.data(), ng, no_, nv_, v.data(), tmp.data(),
-                                  partial.data());
-                else
-                    add_lda_block(block.mo.data(), block.hessian.data(), ng, no_, nv_, v.data(), tmp.data(),
-                                  partial.data());
+                const auto add_block = basis_.gga ? add_gga_block : add_lda_block;
+                add_block(block.mo.data(), block.hessian.data(), ng, no_, nv_, v.data(), tmp.data(), partial.data());
             }
 #pragma omp critical(xc_response_sum)
             add_to(out.data(), partial.data(), nov);

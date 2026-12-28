@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 namespace ATV::cpu::scf::internal
 {
@@ -45,8 +47,21 @@ class DavidsonBasis
         cached_ = 0;
     }
     [[nodiscard]] int size() const { return static_cast<int>(vectors_.size()); }
-    [[nodiscard]] const Vector& vector(int i) const { return vectors_[i]; }
-    [[nodiscard]] const Vector& image(int i) const { return images_[i]; }
+    /// @brief The vector with the given column of coefficients, and its image.
+    [[nodiscard]] std::pair<Vector, Vector> combine(const linalg::RealMatrix& coefficients, int column) const
+    {
+        Vector x(vectors_.front().size());
+        Vector image(x.size());
+        for (int j = 0; j < size(); ++j)
+        {
+            for (std::size_t i = 0; i < x.size(); ++i)
+            {
+                x[i] += coefficients(j, column) * vectors_[j][i];
+                image[i] += coefficients(j, column) * images_[j][i];
+            }
+        }
+        return {std::move(x), std::move(image)};
+    }
     /// @brief The operator in this basis. Only new rows and columns are computed.
     /// @param store Square buffer that holds them, at least `size()` wide.
     linalg::RealMatrix project(linalg::RealMatrix& store)
@@ -71,6 +86,24 @@ class DavidsonBasis
     std::vector<Vector> vectors_, images_;
     int cached_ = 0;
 };
+
+/// @brief image - value x, in place.
+inline void subtract_scaled(std::vector<double>& image, double value, const std::vector<double>& x)
+{
+    for (std::size_t i = 0; i < x.size(); ++i)
+        image[i] -= value * x[i];
+}
+
+/// @brief Divide a residual by value - D, except where the gap vanishes.
+inline void precondition(std::vector<double>& residual, double value, const std::vector<double>& diagonal)
+{
+    for (std::size_t i = 0; i < residual.size(); ++i)
+    {
+        const double delta = value - diagonal[i];
+        if (std::abs(delta) > 1e-10)
+            residual[i] /= delta;
+    }
+}
 
 // Block Davidson with cached images. Both borders are independent for J != J^T.
 template <class Result, class Action>
@@ -116,21 +149,9 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         std::vector<Vector> corrections;
         for (int r = 0; r < roots; ++r)
         {
-            int k = real[r];
-            Vector x(n);
-            Vector res(n);
-            for (int j = 0; j < m; ++j)
-            {
-                const Vector& vector = basis.vector(j);
-                const Vector& image = basis.image(j);
-                for (int i = 0; i < n; ++i)
-                {
-                    x[i] += right(j, k) * vector[i];
-                    res[i] += right(j, k) * image[i];
-                }
-            }
-            for (int i = 0; i < n; ++i)
-                res[i] -= wr(k) * x[i];
+            const int k = real[r];
+            auto [x, res] = basis.combine(right, k);
+            subtract_scaled(res, wr(k), x);
             double norm = std::sqrt(dot(res, res));
             if (norm <= 1e-9)
             {
@@ -138,8 +159,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
                 for (auto& value : x)
                     value /= length;
                 res = apply(x);
-                for (int i = 0; i < n; ++i)
-                    res[i] -= wr(k) * x[i];
+                subtract_scaled(res, wr(k), x);
                 norm = std::sqrt(dot(res, res));
             }
             if (!std::isfinite(norm))
@@ -149,12 +169,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             keep.push_back(std::move(x));
             if (norm > 1e-9)
             {
-                for (int i = 0; i < n; ++i)
-                {
-                    double delta = wr(k) - diagonal[i];
-                    if (std::abs(delta) > 1e-10)
-                        res[i] /= delta;
-                }
+                precondition(res, wr(k), diagonal);
                 corrections.push_back(std::move(res));
             }
         }

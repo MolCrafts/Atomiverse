@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -649,7 +650,8 @@ void accumulate_quartets(xt::xtensor<double, 2>& hess, const internal::IntegralV
                 {
                     for (int k = BC.ao_start; k < BC.ao_start + BC.n_cart; ++k)
                     {
-                        for (int l = BD.ao_start; l < BD.ao_start + BD.n_cart; ++l, M += kSuper * kSuper)
+                        for (int l = BD.ao_start; l < BD.ao_start + BD.n_cart;
+                             ++l, M += std::ptrdiff_t{kSuper} * kSuper)
                         {
                             const double factor = pair_factor(mult, i, j, k, l);
                             if (std::abs(factor) >= 1e-18)

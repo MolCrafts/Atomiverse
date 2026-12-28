@@ -13,7 +13,7 @@ using namespace ATV;
 using namespace ATV::cpu::scf;
 cpu::Frame frame_for(const wb97m_d3bj_pins::Case& c)
 {
-    cpu::Frame f(c.z.size());
+    cpu::Frame f(static_cast<int>(c.z.size()));
     for (std::size_t i = 0; i < c.z.size(); ++i)
     {
         f.span(kAtom_atomic_number)[i] = c.z[i];

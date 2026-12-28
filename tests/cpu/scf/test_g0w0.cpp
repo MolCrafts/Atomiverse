@@ -12,6 +12,6 @@ using namespace ATV::cpu::scf;
 TEST(G0W0, RunRejectsMissingReference)
 {
     const RHF rhf{BasisSet::STO3G};
-    EXPECT_THROW(G0W0<RHF>{rhf}.run(), std::runtime_error);
+    EXPECT_THROW(static_cast<void>(G0W0<RHF>{rhf}.run()), std::runtime_error);
 }
 } // namespace
