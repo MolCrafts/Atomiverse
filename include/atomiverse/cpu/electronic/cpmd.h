@@ -62,7 +62,7 @@
 /// and drag energy out of the nuclei (Blöchl & Parrinello,
 /// Phys. Rev. B 45, 9413 (1992); textbook treatment in Marx & Hutter,
 /// *Ab initio Molecular Dynamics*, CUP 2009). Both classes implement the same
-/// half-steps and honour `thermostat`: real-Γ `Cpmd` directly, and the multi-k GPW
+/// half-steps and honour `set_thermostat`: real-Γ `Cpmd` directly, and the multi-k GPW
 /// consumer thermostats one `CpmdCplx` per (k, σ) channel, k-weighting the
 /// published \(T_e\) and \(E_{\mathrm{therm}}\) totals.
 ///
@@ -81,8 +81,8 @@ namespace ATV::cpu::electronic
 /// @brief Car–Parrinello occupied-orbital propagator with electronic RATTLE
 ///        and optional Nosé–Hoover electronic thermostat.
 ///
-/// Lifecycle: construct with \(\mu > 0\), optionally enable the thermostat
-/// via public members, `seed` with S-orthonormal occupied coefficients
+/// Lifecycle: construct with \(\mu > 0\), optionally `set_thermostat`,
+/// `seed` with S-orthonormal occupied coefficients
 /// (typically from a cold SCF), then once per MD force step call
 /// `advance(H, S, dt_fs)` after the KS matrix at the current density has
 /// been built. Electronic kinetic energy uses the **velocity-RATTLE**
@@ -104,14 +104,19 @@ class Cpmd
     /// @return true once `seed` has run and `advance` may be called.
     [[nodiscard]] bool ready() const { return ready_; }
 
-    /// @brief Enable Nosé–Hoover control of fictitious \(T_e\) (default false).
-    bool thermostat = false;
-    /// @brief Target electronic kinetic energy \(K_0\) [Hartree]. Must be
-    ///        finite and > 0 when `thermostat` is true.
-    double ekin_target_ha = 1e-5;
-    /// @brief Electronic thermostat coupling time \(\tau_e\) [fs]. Must be
-    ///        finite and > 0 when `thermostat` is true.
-    double tau_e_fs = 50.0;
+    /// @brief Control the fictitious \(T_e\) with a Nosé–Hoover
+    ///        thermostat. Without this call the electrons run at constant energy.
+    ///        Restarts the thermostat variables (\(\xi = \eta = 0\)).
+    /// @param ekin_target_ha Target electronic kinetic energy \(K_0\) [Hartree], > 0.
+    /// @param tau_e_fs Coupling time \(\tau_e\) [fs], > 0.
+    /// @throws std::invalid_argument when a value is not finite and > 0.
+    void set_thermostat(double ekin_target_ha, double tau_e_fs);
+    /// @brief Whether the Nosé–Hoover thermostat acts.
+    [[nodiscard]] bool thermostat() const { return thermostat_; }
+    /// @brief Target electronic kinetic energy \(K_0\) [Hartree].
+    [[nodiscard]] double ekin_target_ha() const { return ekin_target_ha_; }
+    /// @brief Electronic thermostat coupling time \(\tau_e\) [fs].
+    [[nodiscard]] double tau_e_fs() const { return tau_e_fs_; }
 
     /// @brief Current occupied MO coefficients \(C\) (\(n_b \times n_{\mathrm{occ}}\),
     ///        dimensionless).
@@ -136,8 +141,8 @@ class Cpmd
     ///        \(Q = 2K_0\tau_e^2\) the thermostat mass (\(\tau_e\) converted
     ///        from fs to a.u. time) — the bookkeeping term that keeps the total
     ///        energy conserved while the thermostat is acting.
-    /// @return \(E_{\mathrm{therm}}\) [Hartree]; exactly 0 when `thermostat`
-    ///         is false.
+    /// @return \(E_{\mathrm{therm}}\) [Hartree]; exactly 0 when the thermostat
+    ///         is off.
     [[nodiscard]] double thermostat_energy_ha() const { return e_therm_ha_; }
 
     /// @brief Nosé–Hoover friction variable \(\xi\) (positive = damping
@@ -212,8 +217,8 @@ class Cpmd
     /// @param occ Orbital occupation (dimensionless; 2 closed-shell RKS,
     ///        1 per UKS spin channel).
     /// @throws std::logic_error before `seed`.
-    /// @throws std::invalid_argument on non-positive dt/occ/thermostat params
-    ///         or shape mismatch.
+    /// @throws std::invalid_argument on non-positive dt/occ or shape
+    ///         mismatch.
     /// @throws std::runtime_error when the position-RATTLE residual stays above
     ///         1e-8, or when the Nosé–Hoover half-step produces a non-finite
     ///         velocity-rescaling factor.
@@ -225,8 +230,6 @@ class Cpmd
     void reset();
 
   private:
-    /// Validate thermostat members when engaged; throw if invalid.
-    void check_thermostat_params() const;
     /// One NH half-step of length `dt_half_au` [a.u. time] using current Te.
     void nh_half_step(double dt_half_au);
     /// Recompute \(T_e\) and \(E_{\mathrm{therm}}\) from state.
@@ -242,6 +245,9 @@ class Cpmd
     int last_pos_iters_ = 0;      ///< last position-RATTLE iteration count
     double last_sigma_inf_ = 0.0; ///< last ‖σ‖_∞
     bool ready_ = false;
+    bool thermostat_ = false;      ///< Nosé–Hoover control of T_e.
+    double ekin_target_ha_ = 1e-5; ///< K_0 [Hartree].
+    double tau_e_fs_ = 50.0;       ///< τ_e [fs].
 };
 
 /// @brief Car–Parrinello propagator on complex Bloch occupied coefficients
@@ -255,7 +261,7 @@ class Cpmd
 /// `advance(H_k, S_k, dt_fs)` once per MD force step, after the Kohn–Sham matrix
 /// at this k-point has been built at the current density.
 ///
-/// The thermostat members are honoured exactly as in `Cpmd` (same Nosé–Hoover
+/// The thermostat acts exactly as in `Cpmd` (same Nosé–Hoover
 /// half-steps); with real-valued inputs the complex propagator reproduces
 /// `Cpmd` exactly (Γ-limit solver identity, unit-pinned). The GPW consumer
 /// engages one thermostatted instance per (k, σ) channel.
@@ -276,15 +282,20 @@ class CpmdCplx
     /// @return true once `seed` has run and `advance` may be called.
     [[nodiscard]] bool ready() const { return ready_; }
 
-    /// @brief Enable Nosé–Hoover control of the fictitious \(T_e\) at this
-    ///        (k, σ) channel (default false; see the class note above).
-    bool thermostat = false;
-    /// @brief Target electronic kinetic energy \(K_0\) [Hartree]. Must be
-    ///        finite and > 0 when `thermostat` is true.
-    double ekin_target_ha = 1e-5;
-    /// @brief Electronic thermostat coupling time \(\tau_e\) [fs]. Must be
-    ///        finite and > 0 when `thermostat` is true.
-    double tau_e_fs = 50.0;
+    /// @brief Control the fictitious \(T_e\) at this
+    ///        (k, σ) channel (see the class note above) with a Nosé–Hoover
+    ///        thermostat. Without this call the electrons run at constant energy.
+    ///        Restarts the thermostat variables (\(\xi = \eta = 0\)).
+    /// @param ekin_target_ha Target electronic kinetic energy \(K_0\) [Hartree], > 0.
+    /// @param tau_e_fs Coupling time \(\tau_e\) [fs], > 0.
+    /// @throws std::invalid_argument when a value is not finite and > 0.
+    void set_thermostat(double ekin_target_ha, double tau_e_fs);
+    /// @brief Whether the Nosé–Hoover thermostat acts.
+    [[nodiscard]] bool thermostat() const { return thermostat_; }
+    /// @brief Target electronic kinetic energy \(K_0\) [Hartree].
+    [[nodiscard]] double ekin_target_ha() const { return ekin_target_ha_; }
+    /// @brief Electronic thermostat coupling time \(\tau_e\) [fs].
+    [[nodiscard]] double tau_e_fs() const { return tau_e_fs_; }
 
     /// @brief Occupied Bloch coefficients \(C_k\) (\(n_b \times n_{\mathrm{occ}}\),
     ///        dimensionless).
@@ -306,8 +317,8 @@ class CpmdCplx
     /// @brief Nosé–Hoover thermostat energy
     ///        \(E_{\mathrm{therm}} = \frac12 Q\xi^2 + 2K_0\eta\),
     ///        \(Q = 2K_0\tau_e^2\) (\(\tau_e\) in a.u. time).
-    /// @return \(E_{\mathrm{therm}}\) [Hartree]; exactly 0 when `thermostat`
-    ///         is false.
+    /// @return \(E_{\mathrm{therm}}\) [Hartree]; exactly 0 when the thermostat
+    ///         is off.
     [[nodiscard]] double thermostat_energy_ha() const { return e_therm_ha_; }
 
     /// @brief Nosé–Hoover friction variable \(\xi\).
@@ -368,8 +379,8 @@ class CpmdCplx
     /// @param dt_fs Timestep [fs] — must match the nuclear VV dt.
     /// @param occ Orbital occupation (dimensionless; 2 for closed-shell RKS).
     /// @throws std::logic_error before `seed`.
-    /// @throws std::invalid_argument on non-positive dt/occ/thermostat params
-    ///         or shape mismatch.
+    /// @throws std::invalid_argument on non-positive dt/occ or shape
+    ///         mismatch.
     /// @throws std::runtime_error when the position-RATTLE residual stays above
     ///         1e-8, or when the Nosé–Hoover half-step produces a non-finite
     ///         velocity-rescaling factor.
@@ -380,7 +391,6 @@ class CpmdCplx
     void reset();
 
   private:
-    void check_thermostat_params() const;
     void nh_half_step(double dt_half_au);
     void update_energies();
 
@@ -394,6 +404,9 @@ class CpmdCplx
     int last_pos_iters_ = 0;
     double last_sigma_inf_ = 0.0;
     bool ready_ = false;
+    bool thermostat_ = false;      ///< Nosé–Hoover control of T_e.
+    double ekin_target_ha_ = 1e-5; ///< K_0 [Hartree].
+    double tau_e_fs_ = 50.0;       ///< τ_e [fs].
 };
 
 } // namespace ATV::cpu::electronic

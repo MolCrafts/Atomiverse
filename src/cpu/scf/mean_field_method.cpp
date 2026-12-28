@@ -1892,9 +1892,8 @@ void MeanFieldMethod<D>::cpmd_seed_()
     };
 
     cpmd_alpha_.emplace(cpmd_mu);
-    cpmd_alpha_->thermostat = cpmd_thermostat;
-    cpmd_alpha_->ekin_target_ha = cpmd_ekin_target_ha;
-    cpmd_alpha_->tau_e_fs = cpmd_tau_e;
+    if (cpmd_thermostat)
+        cpmd_alpha_->set_thermostat(cpmd_ekin_target_ha, cpmd_tau_e);
     cpmd_alpha_->seed(occupied(C_alpha_, n_alpha_, n));
 
     // UHF/UKS: the beta channel is independent (occ = 1 each). A doublet with
@@ -1907,9 +1906,8 @@ void MeanFieldMethod<D>::cpmd_seed_()
                                      "fewer columns than occupied beta orbitals.");
         }
         cpmd_beta_.emplace(cpmd_mu);
-        cpmd_beta_->thermostat = cpmd_thermostat;
-        cpmd_beta_->ekin_target_ha = cpmd_ekin_target_ha;
-        cpmd_beta_->tau_e_fs = cpmd_tau_e;
+        if (cpmd_thermostat)
+            cpmd_beta_->set_thermostat(cpmd_ekin_target_ha, cpmd_tau_e);
         cpmd_beta_->seed(occupied(C_beta_, n_beta_, n));
     }
     else
