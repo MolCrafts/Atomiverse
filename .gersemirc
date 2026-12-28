@@ -3,3 +3,7 @@ line_length: 100
 indent: 4
 list_expansion: favour-inlining
 unsafe: false
+# gersemi leaves calls of functions it does not know as they are written. That
+# keeps tests/unit_tests.cmake and benchmarks/perf/cases.cmake at one entry per
+# line (merge=union needs it), so do not list `definitions` here.
+warn_about_unknown_commands: false
