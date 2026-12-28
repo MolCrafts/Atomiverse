@@ -404,10 +404,11 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                 correlation = post_hf_cls(solver, ncas, nelecas, row.model["orb_tol"], row.model["max_macro"])
                 if row.task == "forces":
                     values = np.asarray(correlation.forces(frame)) * (BOHR_IN_ANGSTROM / HARTREE_IN_EV)
-                    observed = dict(row.model, iterations=int(solver.iterations()), converged=solver.converged())
+                    observed = dict(rhf_iterations=int(solver.iterations()), rhf_converged=solver.converged(),
+                                    macroiterations="not_exposed")
                     return {"observables": {"energy_hartree": float(frame.meta["energy"]) / HARTREE_IN_EV,
                                             "forces_hartree_per_bohr": _checked_forces(row, system, values, oracle=False)},
-                            "metadata": {**meta, "resolved_settings": observed}}
+                            "metadata": {**meta, "requested_settings": dict(row.model), "resolved_settings": observed}}
                 result = correlation.run(frame)
                 if not result.converged or not 1 <= result.iterations <= row.model["max_macro"]:
                     raise NotConverged("CASSCF did not converge within its macroiteration budget")
