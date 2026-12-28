@@ -476,6 +476,16 @@ NB_MODULE(_atomiverse, m) {
                                  [](const ATV::cpu::Component* c) {
                                      return c->requires_tag_index();
                                  });
+#if defined(ATV_HAS_POTENTIALS)                                                \
+    || (defined(ATV_HAS_PATH) && !defined(ATV_HAS_MPI))
+                const auto standard_stage = [](const ATV::cpu::Component* c) {
+                    using namespace ATV::cpu;
+                    return dynamic_cast<const ZeroForces*>(c)
+                           || dynamic_cast<const ZeroEnergy*>(c)
+                           || dynamic_cast<const ZeroStress*>(c)
+                           || dynamic_cast<const md::mpi::Reduce*>(c);
+                };
+#endif
 #ifdef ATV_HAS_POTENTIALS
                 // Bond and angle terms consume topology directly. Keep
                 // exclusion shells for every unrecognized component,
@@ -483,16 +493,13 @@ NB_MODULE(_atomiverse, m) {
                 if (!components.empty()
                     && std::all_of(
                         components.begin(), components.end(),
-                        [](const ATV::cpu::Component* c) {
+                        [&](const ATV::cpu::Component* c) {
                             using namespace ATV::cpu;
                             return dynamic_cast<const Bond*>(c)
                                    || dynamic_cast<const BondMorse*>(c)
                                    || dynamic_cast<const BondTable*>(c)
                                    || dynamic_cast<const Angle*>(c)
-                                   || dynamic_cast<const ZeroForces*>(c)
-                                   || dynamic_cast<const ZeroEnergy*>(c)
-                                   || dynamic_cast<const ZeroStress*>(c)
-                                   || dynamic_cast<const md::mpi::Reduce*>(c);
+                                   || standard_stage(c);
                         }))
                     special = SpecialList::omit;
 #ifndef ATV_HAS_MPI
@@ -508,13 +515,10 @@ NB_MODULE(_atomiverse, m) {
                     && !components.empty()
                     && std::all_of(
                         components.begin(), components.end(),
-                        [](const ATV::cpu::Component* c) {
+                        [&](const ATV::cpu::Component* c) {
                             using namespace ATV::cpu;
                             return dynamic_cast<const bias::HarmonicBias*>(c)
-                                   || dynamic_cast<const ZeroForces*>(c)
-                                   || dynamic_cast<const ZeroEnergy*>(c)
-                                   || dynamic_cast<const ZeroStress*>(c)
-                                   || dynamic_cast<const md::mpi::Reduce*>(c);
+                                   || standard_stage(c);
                         })) {
                     special = SpecialList::omit;
                     views.direct_bonded = true;

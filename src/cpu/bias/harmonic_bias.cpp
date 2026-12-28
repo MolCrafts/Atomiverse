@@ -121,65 +121,75 @@ void HarmonicBias::launch_impl(const LaunchContext& ctx) {
             const auto x = f.span(kAtom_x), y = f.span(kAtom_y),
                        z = f.span(kAtom_z);
             const int first = rows.front();
-            md::Voigt6 virial;
-            std::size_t a = 0;
-            using B = xsimd::batch<double>;
-            const auto n = rows.size();
-            if (rmsd_->contiguous_ && n >= B::size) {
-                B sums[6];
-                for (auto& v : sums)
-                    v = B(0.);
-                for (; a + B::size <= n; a += B::size) {
-                    const auto i = first + a;
-                    const auto fx =
-                        factor * B::load_unaligned(grad_.data() + a);
-                    const auto fy =
-                        factor * B::load_unaligned(grad_.data() + n + a);
-                    const auto fz =
-                        factor * B::load_unaligned(grad_.data() + 2 * n + a);
-                    if (stress) {
-                        const auto dx =
-                            B::load_unaligned(x.data() + i) - x[first];
-                        const auto dy =
-                            B::load_unaligned(y.data() + i) - y[first];
-                        const auto dz =
-                            B::load_unaligned(z.data() + i) - z[first];
-                        sums[0] += dx * fx;
-                        sums[1] += dy * fy;
-                        sums[2] += dz * fz;
-                        sums[3] += dx * fy;
-                        sums[4] += dx * fz;
-                        sums[5] += dy * fz;
+            auto contract = [&]<bool Force, bool Stress>() {
+                md::Voigt6 virial;
+                std::size_t a = 0;
+                using B = xsimd::batch<double>;
+                const auto n = rows.size();
+                if (rmsd_->contiguous_ && n >= B::size) {
+                    B sums[6];
+                    if constexpr (Stress)
+                        for (auto& v : sums)
+                            v = B(0.);
+                    for (; a + B::size <= n; a += B::size) {
+                        const auto i = first + a;
+                        const auto fx =
+                            factor * B::load_unaligned(grad_.data() + a);
+                        const auto fy =
+                            factor * B::load_unaligned(grad_.data() + n + a);
+                        const auto fz =
+                            factor
+                            * B::load_unaligned(grad_.data() + 2 * n + a);
+                        if constexpr (Stress) {
+                            const auto dx =
+                                B::load_unaligned(x.data() + i) - x[first];
+                            const auto dy =
+                                B::load_unaligned(y.data() + i) - y[first];
+                            const auto dz =
+                                B::load_unaligned(z.data() + i) - z[first];
+                            sums[0] += dx * fx;
+                            sums[1] += dy * fy;
+                            sums[2] += dz * fz;
+                            sums[3] += dx * fy;
+                            sums[4] += dx * fz;
+                            sums[5] += dy * fz;
+                        }
+                        if constexpr (Force) {
+                            (B::load_unaligned(out.fx + i) + fx)
+                                .store_unaligned(out.fx + i);
+                            (B::load_unaligned(out.fy + i) + fy)
+                                .store_unaligned(out.fy + i);
+                            (B::load_unaligned(out.fz + i) + fz)
+                                .store_unaligned(out.fz + i);
+                        }
                     }
-                    if (force) {
-                        (B::load_unaligned(out.fx + i) + fx)
-                            .store_unaligned(out.fx + i);
-                        (B::load_unaligned(out.fy + i) + fy)
-                            .store_unaligned(out.fy + i);
-                        (B::load_unaligned(out.fz + i) + fz)
-                            .store_unaligned(out.fz + i);
+                    if constexpr (Stress)
+                        for (int j = 0; j < 6; ++j)
+                            virial.v[j] = xsimd::reduce_add(sums[j]);
+                }
+                for (; a < n; ++a) {
+                    const int i = rows[a];
+                    const double fx = factor * grad_[a],
+                                 fy = factor * grad_[n + a],
+                                 fz = factor * grad_[2 * n + a];
+                    if constexpr (Stress)
+                        virial.add_pair(x[i] - x[first], y[i] - y[first],
+                                        z[i] - z[first], fx, fy, fz);
+                    if constexpr (Force) {
+                        out.fx[i] += fx;
+                        out.fy[i] += fy;
+                        out.fz[i] += fz;
                     }
                 }
-                if (stress)
-                    for (int j = 0; j < 6; ++j)
-                        virial.v[j] = xsimd::reduce_add(sums[j]);
-            }
-            for (; a < rows.size(); ++a) {
-                const int i = rows[a];
-                const double fx = factor * grad_[a],
-                             fy = factor * grad_[rows.size() + a],
-                             fz = factor * grad_[2 * rows.size() + a];
-                if (stress)
-                    virial.add_pair(x[i] - x[first], y[i] - y[first],
-                                    z[i] - z[first], fx, fy, fz);
-                if (force) {
-                    out.fx[i] += fx;
-                    out.fy[i] += fy;
-                    out.fz[i] += fz;
-                }
-            }
-            if (stress)
-                virial.flush_to(out.stress.get());
+                if constexpr (Stress)
+                    virial.flush_to(out.stress.get());
+            };
+            if (!stress)
+                contract.template operator()<true, false>();
+            else if (force)
+                contract.template operator()<true, true>();
+            else
+                contract.template operator()<false, true>();
             return;
         }
     } else if (stress) {
