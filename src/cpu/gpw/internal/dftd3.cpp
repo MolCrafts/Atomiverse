@@ -744,7 +744,7 @@ D3Result dftd3_pbe_bj(const std::vector<int>& Z,
                             cnparam_d3(rab, rcovab, cnab, dcnab);
                         else
                             cnparam_grimme(rab, rcovab, cnab, dcnab);
-                        if (cnab <= kEpsCn)
+                        if (cp2k_cn && cnab <= kEpsCn)
                             continue;
                         cn[i] += cnab;
                         dcn[i].push_back({j, dcnab, {dx, dy, dz}});
