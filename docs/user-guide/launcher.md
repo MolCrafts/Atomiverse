@@ -8,6 +8,25 @@ atomiverse -in examples/cli/in.lj
 atomiverse -in examples/cli/in.lj -log log.atv
 ```
 
+A native input describes one Lennard-Jones run on a simple cubic lattice, in
+the units of its `units` line. Lattice constant and region bounds are plain
+lengths. These forms are accepted:
+
+```text
+units <style>                     atom_style atomic
+dimension 3                       boundary p p p
+lattice sc <a>                    region <id> block <xlo> <xhi> <ylo> <yhi> <zlo> <zhi>
+create_box <ntypes> <region id>   create_atoms <type> box
+mass <type or *> <mass>           pair_style lj/cut <cutoff>
+pair_coeff <type or *> <type or *> <eps> <sigma>
+neighbor <skin> bin               timestep <dt>
+velocity all create <T> <seed>    thermo <every>
+run <steps>                       (once, as the last command)
+```
+
+Any other command, keyword or value stops with its line number: a line that
+the run would not honour is never skipped.
+
 Python scripts (after a native wheel / `python -m atomiverse install`):
 
 ```bash
