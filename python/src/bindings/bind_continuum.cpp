@@ -8,6 +8,7 @@
 
 #if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
 
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
 
@@ -59,7 +60,7 @@ void write_ties(const cpu::Frame& mesh, nb::object& frame)
 
 } // namespace
 
-static void bind_continuum(nb::module_& m)
+void bind_continuum(nb::module_& m)
 {
     nb::class_<cpu::ContinuumTie, cpu::Component>(
         m, "ContinuumTie",

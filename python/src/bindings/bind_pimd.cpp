@@ -5,6 +5,7 @@
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
 #include "atomiverse/cuda/path/pimd.h"
 #endif
+#include "bind_modules.h"
 #include "molpy_frame_bridge.h"
 #include "units_binding.h"
 
@@ -90,7 +91,7 @@ void register_pimd(nb::module_& m, const char* name)
     }
 }
 } // namespace
-static void bind_pimd(nb::module_& m)
+void bind_pimd(nb::module_& m)
 {
     register_pimd<cpu::path::Pimd>(m, "Pimd");
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
