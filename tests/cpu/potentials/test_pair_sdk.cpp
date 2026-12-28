@@ -68,6 +68,32 @@ TEST(PairSDK, LaunchVirialMatchesEnergyDerivative) {
         [](double scale) { return pt::cluster(scale); }, 0.01);
 }
 
+TEST(PairSDK, LaunchGathersPermutedNeighborsAcrossCutoff) {
+    cpu::Frame f(10);
+    f.box = cpu::Box::cubic(20);
+    auto pairs = pt::all_pairs_half(f.nlocal());
+    pairs.inum = 1;
+    // The first row has nine neighbors, including a scalar tail.
+    for (int j = 1; j <= 9; ++j) {
+        pairs.neighbors[j - 1] = (j * 2) % 9 + 1;
+        f.span(kAtom_x)[j] = j % 2 ? 1 : 3;
+        f.span(kAtom_y)[j] = j % 2 ? 2 : 0;
+        f.span(kAtom_z)[j] = 2;
+    }
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    PairSDK pair(1, 3, 3.5);
+    pair.build({ctx, f});
+    pair.launch({ctx, f, 0, 0, true, false});
+    // At r = sigma, the 9-6 force multiplier is 3 * 6.75 / sigma^2.
+    for (int j = 1; j <= 9; ++j) {
+        EXPECT_NEAR(f.span(kAtom_fx)[j], j % 2 ? 2.25 : 0, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fy)[j], j % 2 ? 4.5 : 0, 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fz)[j], j % 2 ? 4.5 : 0, 1e-12);
+    }
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -11.25, 1e-12);
+}
+
 TEST(PairSDK, LaunchRejectsCoincidenceInsideForceBatch) {
     auto f = pt::cluster(1.);
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})

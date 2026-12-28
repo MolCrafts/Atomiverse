@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <xsimd/xsimd.hpp>
 
@@ -181,15 +182,15 @@ void PairSDK::launch(const LaunchContext& ctx) {
                             for (; last - k >= lanes; k += lanes) {
                                 alignas(B) double u[lanes], v[lanes], w[lanes],
                                     en[lanes];
-                                for (int l = 0; l < lanes; ++l) {
-                                    const int j = rows.neighbors[k + l];
-                                    u[l] = x[j];
-                                    v[l] = y[j];
-                                    w[l] = z[j];
-                                }
-                                const B dx = B(xi) - B::load_unaligned(u);
-                                const B dy = B(yi) - B::load_unaligned(v);
-                                const B dz = B(zi) - B::load_unaligned(w);
+                                // Reuse one index batch across the three Frame
+                                // columns. Scatter remains ordered for repeated
+                                // destinations (including periodic images).
+                                using Indices = xsimd::batch<std::int64_t>;
+                                const auto ids =
+                                    Indices::load_unaligned(rows.neighbors + k);
+                                const B dx = B(xi) - B::gather(x, ids);
+                                const B dy = B(yi) - B::gather(y, ids);
+                                const B dz = B(zi) - B::gather(z, ids);
                                 const B r2 = dx * dx + dy * dy + dz * dz;
                                 // Leave exceptional batches to the scalar checks.
                                 if (xsimd::any(r2 == B(0.)))
