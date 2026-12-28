@@ -3,7 +3,7 @@
 Run from the source root with Python 3.12.16 and mpmath 1.4.1.
 
 ```sh
-python -B tools/metalwalls_oracle/inputs/literature/joint_ewald.py --dps 60 --splits 0.30 0.40
+python -B regressions/md/joint-ewald/joint_ewald.py --dps 60 --splits 0.30 0.40
 ```
 
 The [printed records](pins.jsonl) use metal units (Å, e, eV) with
