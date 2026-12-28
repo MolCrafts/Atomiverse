@@ -523,6 +523,7 @@ if(ATV_BUILD_VIB)
         src/cpu/vibration/phonon.cpp
         src/cpu/vibration/phonon_diagonalizer.cpp
         src/cpu/vibration/phonon_dispersion.cpp
+        src/cpu/electronic/spectrum.cpp
     )
 endif()
 
@@ -1273,7 +1274,6 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/internal/occupied_overlap.cpp
             src/cpu/electronic/berry_phase.cpp
             src/cpu/electronic/smearing.cpp
-            src/cpu/electronic/spectrum.cpp
             src/cpu/electronic/wannier_localization.cpp
             src/cpu/planewave/internal/restricted_bands.cpp
             src/cpu/planewave/pw.cpp
@@ -1283,12 +1283,15 @@ if(ATV_BUILD_PW)
             src/cpu/planewave/berry_polarization.cpp
             src/cpu/planewave/periodic_wannier.cpp
     )
-    # Public DFPT phonons use supercell construction and IFC Fourier
-    # assembly even when the optional vibration product is disabled.
+    # Public DFPT phonons use supercell construction, the band path and IFC
+    # Fourier assembly even when the optional vibration product is disabled.
     if(NOT ATV_BUILD_VIB)
         target_sources(
             atomiverse
-            PRIVATE src/cpu/vibration/supercell.cpp src/cpu/vibration/phonon_dispersion.cpp
+            PRIVATE
+                src/cpu/electronic/spectrum.cpp
+                src/cpu/vibration/supercell.cpp
+                src/cpu/vibration/phonon_dispersion.cpp
         )
     endif()
     target_link_libraries(

@@ -83,7 +83,8 @@ class Bands
     void set_path(std::vector<std::array<double, 3>> kfrac);
     /// @brief FCC/diamond high-symmetry path Γ–X–W–L–Γ–K (fractional of the
     ///        simulation cell reciprocal lattice).
-    /// @param n_seg Number of samples per segment (including endpoints once).
+    /// @param n_seg Number of samples per segment (including endpoints once), >= 2.
+    /// @throws std::invalid_argument when @p n_seg < 2.
     void set_diamond_path(int n_seg = 4);
     /// @brief Fractional k points of the path.
     [[nodiscard]] const std::vector<std::array<double, 3>>& kfrac() const { return kfrac_; }

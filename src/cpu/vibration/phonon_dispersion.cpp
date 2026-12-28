@@ -16,6 +16,7 @@
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 
@@ -304,20 +305,6 @@ std::vector<double> masses_from_frame(const cpu::Frame& unit)
     return mass;
 }
 
-std::vector<std::array<double, 3>> lerp_segment(const std::array<double, 3>& a, const std::array<double, 3>& b,
-                                                int n_seg, bool include_start)
-{
-    std::vector<std::array<double, 3>> pts;
-    n_seg = std::max(n_seg, 2);
-    const int start = include_start ? 0 : 1;
-    for (int i = start; i < n_seg; ++i)
-    {
-        const double t = static_cast<double>(i) / static_cast<double>(n_seg - 1);
-        pts.push_back({a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])});
-    }
-    return pts;
-}
-
 } // namespace
 
 xt::xtensor<std::complex<double>, 2> PhononDispersion::force_constants_at_q(const xt::xtensor<double, 2>& hessian_sc,
@@ -352,26 +339,7 @@ void PhononDispersion::set_qfrac(std::vector<std::array<double, 3>> qfrac)
     qfrac_ = std::move(qfrac);
 }
 
-void PhononDispersion::set_diamond_path(int n_seg)
-{
-    // FCC/diamond primitive-cell path (fractional), same as Bands.
-    const std::array<double, 3> G = {0.0, 0.0, 0.0};
-    const std::array<double, 3> X = {0.5, 0.0, 0.5};
-    const std::array<double, 3> W = {0.5, 0.25, 0.75};
-    const std::array<double, 3> L = {0.5, 0.5, 0.5};
-    const std::array<double, 3> K = {0.375, 0.375, 0.75};
-
-    qfrac_.clear();
-    auto append = [&](const std::array<double, 3>& a, const std::array<double, 3>& b, bool include_start) {
-        auto seg = lerp_segment(a, b, n_seg, include_start);
-        qfrac_.insert(qfrac_.end(), seg.begin(), seg.end());
-    };
-    append(G, X, true);
-    append(X, W, false);
-    append(W, L, false);
-    append(L, G, false);
-    append(G, K, false);
-}
+void PhononDispersion::set_diamond_path(int n_seg) { qfrac_ = electronic::fcc_band_path(n_seg); }
 
 PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
                                                  int na, int nb, int nc) const
