@@ -15,7 +15,7 @@ using internal::dftb2::element_row;
 using internal::dftb2::EnergyTerms;
 
 /// Dudarev correction ½ Σ_A U n (1 − n / N_orb), with n shared equally by the
-/// orbitals of the atom [eV].
+/// orbitals of the atom [eV]. `dq` is the population minus the valence electrons.
 double DFTB2::Workspace::hubbard_energy(const Frame& f, const std::vector<double>& dq) const
 {
     const int n_at = f.nlocal();
@@ -32,7 +32,7 @@ double DFTB2::Workspace::hubbard_energy(const Frame& f, const std::vector<double
         if (U == 0.0)
             continue;
         const auto& el = element_row(Z);
-        const double n = static_cast<double>(el.n_val) - dq[static_cast<std::size_t>(a)];
+        const double n = static_cast<double>(el.n_val) + dq[static_cast<std::size_t>(a)];
         const double Norb = 2.0 * static_cast<double>(el.n_ao);
         if (Norb < 1.0)
             throw std::runtime_error("DFTB2+U: atom has no AOs");

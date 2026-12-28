@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
 #include "cpu/semiempirical/dftb2_helpers.h"
+#include "cpu/semiempirical/qm_molecule_helpers.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -29,4 +30,19 @@ TEST(DFTB2, CalcEnergyAddsTheHubbardTermOfTheAtomicPopulation)
     d.calc_energy(f);
     EXPECT_NEAR(d.last_e_u(), 3.0, 1e-9);
     EXPECT_NEAR(d.last_energy() - plain, 3.0, 1e-9);
+}
+
+TEST(DFTB2, CalcEnergyTakesTheHubbardPopulationFromTheMullikenCharge)
+{
+    // The oxygen of water is negative: it holds more than its 6 valence electrons.
+    auto f = qm::make_water();
+    DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    std::array<double, 96> u{};
+    u[8] = 2.0;
+    d.set_spin({}, false, u);
+    d.calc_energy(f);
+    const double charge = d.last_charges()[0];
+    ASSERT_LT(charge, -0.1);
+    const double n = 6 - charge;
+    EXPECT_NEAR(d.last_e_u(), 0.5 * 2.0 * n * (1 - n / 8), 1e-12);
 }
