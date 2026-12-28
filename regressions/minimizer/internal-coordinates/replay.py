@@ -75,7 +75,6 @@ def run(deck, case, initial, minimum, negative=False):
         atoms.insert("i" + k, images[:, j].copy())
     atoms.insert("type_id", np.zeros(n, dtype=np.uint32))
     atoms.insert("mass", np.full(n, 12.0))
-    atoms.insert("fixed", fixed.astype(np.int32))
     frame["atoms"] = atoms
     for width, key in enumerate(("bonds", "angles", "dihedrals"), 2):
         rows = [list(range(i, i + width)) for i in range(count - width + 1)]
@@ -117,6 +116,7 @@ def run(deck, case, initial, minimum, negative=False):
     opt.add_criterion(av.ForceConverged(tol, tol, tol, tol, 1e-12))
     evaluator.run(frame)
     check(frame, initial, fixed.any(), True)
+    frame["atoms"].insert("fixed", fixed.astype(np.int32))
     opt.build()
     limit = deck.get("limit", 1000)
     start = perf_counter()
@@ -140,6 +140,8 @@ def run(deck, case, initial, minimum, negative=False):
     )
     np.testing.assert_array_equal(columns(frame, "i")[fixed], images[fixed])
     check(frame, minimum, fixed.any(), not chain)
+    if "fixed" in frame["atoms"]:
+        del frame["atoms"]["fixed"]
     evaluator.run(frame)
     check(frame, minimum, fixed.any(), not chain)
 
