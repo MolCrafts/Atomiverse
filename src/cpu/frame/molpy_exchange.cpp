@@ -135,13 +135,21 @@ bool copy_identity(const molrs::FrameRef& src, const Columns& columns,
                                  + "' has the wrong dtype or row count");
     int* out = destination.data();
     const auto* data = values.data();
+    // Keep the conversion loop branch-free. Check the original full-width
+    // values and locate the first offending row only on malformed input.
+    std::uint64_t largest = 0;
     for (int i = 0; i < n; ++i) {
-        if (data[i] > max)
-            throw std::runtime_error(
-                "cpu::from_molpy: atoms." + std::string(key) + " row "
-                + std::to_string(i) + " is " + std::to_string(data[i])
-                + ", above the largest allowed value " + std::to_string(max));
+        largest = std::max(largest, data[i]);
         out[i] = static_cast<int>(data[i]);
+    }
+    if (largest > max) {
+        const auto i = std::find_if(data, data + n,
+                                    [max](auto value) { return value > max; })
+                       - data;
+        throw std::runtime_error(
+            "cpu::from_molpy: atoms." + std::string(key) + " row "
+            + std::to_string(i) + " is " + std::to_string(data[i])
+            + ", above the largest allowed value " + std::to_string(max));
     }
     return true;
 }
