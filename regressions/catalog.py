@@ -135,7 +135,7 @@ METHODS = [
     Method("dftb2", water, solver(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, solver(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("gfn0", water, evaluator(lambda: av.GFN0()), _ISOLATED, (_SQM,)),
-    Method("gfn1", water, evaluator(lambda: av.GFN1()), _ISOLATED, (_SQM,)),
+    Method("gfn1", water, solver(lambda: av.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: av.GFN2()), _ISOLATED, (_SQM,)),
     Method("ipea", water, evaluator(lambda: av.IPEA()), _ISOLATED, (_SQM,)),
     # molecular orbitals and densities
