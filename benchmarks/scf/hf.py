@@ -395,7 +395,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     raise ScientificFailure("CASSCF returned a different active space")
             elif correlation_method == "CCSD":
                 correlation = post_hf_cls(solver, **row.model["ccsd"])
-                result = correlation.run(frame)
+                result = correlation.ccsd_t(frame) if row.model.get("triples") else correlation.run(frame)
                 if not result.converged or not correlation.converged():
                     raise NotConverged("CCSD amplitudes did not converge")
             elif correlation_method in ("FCI", "SelectedCI"):
@@ -464,6 +464,8 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                     pt2_hartree=result.e_corr)
             elif correlation_method == "CCSD":
                 observables = _correlation_totals(hf_energy, energy, result.e_corr)
+                if row.model.get("triples"):
+                    observables["triples_hartree"] = result.e_t
             elif correlation_method == "UCCSD":
                 if not result.converged or not 0 <= correlation.residual_max <= correlation.residual_l2 < 1e-10:
                     raise NotConverged("Native UCCSD failed the returned-amplitude check")
@@ -537,7 +539,7 @@ def atv_adapter(row: Row, system: System, participant: Participant, threads: int
                                 ncore=result.ncore, nvirt=result.nvirt, orbital_tol=max(solver.tol, 1e-8),
                                 casscf_energy_tol=solver.tol, active_density_tol=3 * max(solver.tol, 1e-8))
             elif correlation_method == "CCSD":
-                observed.update(correlation="CCSD", frozen=0, amplitude_iterations=result.iterations,
+                observed.update(correlation="CCSD", frozen=correlation.frozen, amplitude_iterations=result.iterations,
                                 diis=correlation.diis, amplitude_max_iter=correlation.max_iter,
                                 amplitude_max_abs_tol=correlation.tol)
             elif correlation_method == "FCI":
@@ -826,14 +828,20 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                     # No virtual orbitals means no excitation amplitudes.
                     observables = _correlation_totals(energy, energy, 0.0)
                 else:
-                    correlation = cc.CCSD(mf)
+                    correlation = cc.CCSD(mf, frozen=controls.get("frozen", 0))
                     correlation.diis = controls["diis"]
                     correlation.max_cycle = controls["max_iter"]
                     correlation.conv_tol = correlation.conv_tol_normt = controls["tol"]
                     correlation.kernel()
                     if not correlation.converged:
                         raise NotConverged("PySCF CCSD amplitudes did not converge")
-                    observables = _correlation_totals(energy, correlation.e_tot, correlation.e_corr)
+                    if row.model.get("triples"):
+                        increment = float(correlation.ccsd_t())
+                        observables = _correlation_totals(energy, correlation.e_tot + increment,
+                                                          correlation.e_corr + increment)
+                        observables["triples_hartree"] = increment
+                    else:
+                        observables = _correlation_totals(energy, correlation.e_tot, correlation.e_corr)
             elif uccsd is not None:
                 correlation = uccsd.UCCSD(mf, frozen=row.model["frozen"])
                 correlation.conv_tol = 1e-12
@@ -970,7 +978,7 @@ def pyscf_adapter(row: Row, system: System, participant: Participant, threads: i
                                 macroiterations=macroiterations, orb_tol=correlation.conv_tol_grad,
                                 checkpoint=False)
             elif cc is not None:
-                settings.update(correlation="pyscf.cc.CCSD", frozen=0, checkpoint=False)
+                settings.update(correlation="pyscf.cc.CCSD", frozen=controls.get("frozen", 0), checkpoint=False)
                 if correlation is None:
                     settings.update(amplitude_iterations=0, analytic_empty_virtual_space=True)
                 else:
