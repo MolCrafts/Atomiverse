@@ -9,21 +9,26 @@
 set(_atv_bench_bin ${CMAKE_BINARY_DIR}/bin)
 
 # MPI GAFF (PPPM) timing. Multi-rank by nature.
-if(ATV_BUILD_MD AND ATV_BUILD_POTENTIALS AND ATV_BUILD_NEIGHBOR
-   AND ATV_USE_MPI AND ATV_BUILD_KSPACE)
+if(
+    ATV_BUILD_MD
+    AND ATV_BUILD_POTENTIALS
+    AND ATV_BUILD_NEIGHBOR
+    AND ATV_USE_MPI
+    AND ATV_BUILD_KSPACE
+)
     add_executable(run_atv_gaff md/run_atv_gaff.cpp)
     target_link_libraries(run_atv_gaff PRIVATE atomiverse MPI::MPI_CXX)
-    set_target_properties(run_atv_gaff PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
+    set_target_properties(run_atv_gaff PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
 endif()
 
 # C++ new counts of NDDO derivative primitives and public CPU force calls.
 if(ATV_BUILD_SEMIEMPIRICAL)
-    add_executable(bench_nddo_allocations
-                   semiempirical/nddo_forces/count_allocations.cpp)
+    add_executable(bench_nddo_allocations semiempirical/nddo_forces/count_allocations.cpp)
     target_link_libraries(bench_nddo_allocations PRIVATE atomiverse)
-    set_target_properties(bench_nddo_allocations PROPERTIES
-        RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin})
+    set_target_properties(
+        bench_nddo_allocations
+        PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${_atv_bench_bin}
+    )
 endif()
 
 # ── atv_perf ────────────────────────────────────────────────────────────────
@@ -43,9 +48,11 @@ function(atv_perf_cases)
     set_property(GLOBAL APPEND PROPERTY ATV_PERF_CASES_LISTED ${ARG_SOURCES})
     foreach(gate IN LISTS ARG_REQUIRES)
         if(gate STREQUAL "FP64")
-            if(NOT ATV_REAL_STORAGE STREQUAL "double"
-               OR NOT ATV_REAL_WORK STREQUAL "double"
-               OR (ATV_BUILD_CUDA AND NOT ATV_CUDA_PREC_MODE STREQUAL "double"))
+            if(
+                NOT ATV_REAL_STORAGE STREQUAL "double"
+                OR NOT ATV_REAL_WORK STREQUAL "double"
+                OR (ATV_BUILD_CUDA AND NOT ATV_CUDA_PREC_MODE STREQUAL "double")
+            )
                 return()
             endif()
         elseif(NOT ATV_BUILD_${gate})
@@ -65,8 +72,29 @@ include(cases.cmake)
 # dirty state are refreshed by git_info.cmake on every build (rewritten only
 # when they change).
 set(ATV_PERF_DOMAINS_JSON "")
-foreach(domain MD MC MINIMIZER VIB PATH SEMIEMPIRICAL CLASS2 POTENTIALS
-        NEIGHBOR EVALUATE ANALYSIS IO MOLPY KSPACE HF PW GPW PYTHON CUDA HIP)
+foreach(
+    domain
+    MD
+    MC
+    MINIMIZER
+    VIB
+    PATH
+    SEMIEMPIRICAL
+    CLASS2
+    POTENTIALS
+    NEIGHBOR
+    EVALUATE
+    ANALYSIS
+    IO
+    MOLPY
+    KSPACE
+    HF
+    PW
+    GPW
+    PYTHON
+    CUDA
+    HIP
+)
     if(ATV_BUILD_${domain})
         string(APPEND ATV_PERF_DOMAINS_JSON "\"${domain}\":true,")
     else()
@@ -92,21 +120,29 @@ else()
 endif()
 set(_atv_perf_gen "${CMAKE_CURRENT_BINARY_DIR}/atv_perf")
 configure_file(harness/build_info.cpp.in "${_atv_perf_gen}/build_info.cpp" @ONLY)
-add_custom_target(atv_perf_git_info
-    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
-            "-DOUTPUT=${_atv_perf_gen}/git_info.cpp"
-            -P "${CMAKE_CURRENT_SOURCE_DIR}/harness/git_info.cmake"
+add_custom_target(
+    atv_perf_git_info
+    COMMAND
+        "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DOUTPUT=${_atv_perf_gen}/git_info.cpp" -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/harness/git_info.cmake"
     BYPRODUCTS "${_atv_perf_gen}/git_info.cpp"
     COMMENT "atv_perf: refresh git sha and dirty state"
-    VERBATIM)
+    VERBATIM
+)
 
 get_property(_atv_perf_cases GLOBAL PROPERTY ATV_PERF_CASE_SOURCES)
-add_executable(atv_perf harness/main.cpp harness/perf.cpp ${_atv_perf_device}
-               "${_atv_perf_gen}/build_info.cpp" "${_atv_perf_gen}/git_info.cpp"
-               ${_atv_perf_cases})
+add_executable(
+    atv_perf
+    harness/main.cpp
+    harness/perf.cpp
+    ${_atv_perf_device}
+    "${_atv_perf_gen}/build_info.cpp"
+    "${_atv_perf_gen}/git_info.cpp"
+    ${_atv_perf_cases}
+)
 add_dependencies(atv_perf atv_perf_git_info)
 target_include_directories(atv_perf PRIVATE harness)
 # nvtx3 is header-only (CUDA toolkit include dir); it needs only dlopen.
 target_link_libraries(atv_perf PRIVATE atomiverse ${CMAKE_DL_LIBS})
-set_target_properties(atv_perf PROPERTIES
-    RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
+set_target_properties(atv_perf PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
