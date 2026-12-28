@@ -601,9 +601,9 @@ void bind_semiempirical(nb::module_& m) {
         "for the gradient; the same object is a force source for MD and "
         "geometry optimisation.")
         .def(
-            nb::init<DftbSkSet, int, int, double>(), nb::arg("sk_set"),
+            nb::init<DftbSkSet, int, int, double, bool>(), nb::arg("sk_set"),
             nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
-            nb::arg("electronic_temperature") = 0.,
+            nb::arg("electronic_temperature") = 0., nb::arg("d3_atm") = false,
             "Construct with the Slater-Koster parameter set (DftbSkSet.mio "
             "or DftbSkSet.threeob), net molecular charge [e] and spin "
             "multiplicity 2S+1 and electronic_temperature [K]. "
@@ -673,6 +673,14 @@ void bind_semiempirical(nb::module_& m) {
                 "damping set.")
         .def_rw("d3_periodic", &DFTB2::d3_periodic,
                 "Lattice-sum the D3 correction over an orthorhombic box.")
+        .def_rw("d3_atm", &DFTB2::d3_atm,
+                "Include Axilrod-Teller-Muto triples (s9=1) when d3 is on.")
+        .def_rw("d3_cutoff", &DFTB2::d3_cutoff,
+                "D3 pair cutoff [Å]. CN and ATM edges are capped at 40 Bohr.")
+        .def_rw("d3_s6", &DFTB2::d3_s6, "D3 C6 scale (dimensionless).")
+        .def_rw("d3_s8", &DFTB2::d3_s8, "D3 C8 scale (dimensionless).")
+        .def_rw("d3_a1", &DFTB2::d3_a1, "BJ radius scale (dimensionless).")
+        .def_rw("d3_a2", &DFTB2::d3_a2, "BJ radius offset [Bohr].")
         .def_rw("ewald_cutoff", &DFTB2::ewald_cutoff,
                 "Real-space cutoff for the periodic charge kernel [A]; also "
                 "fixes the Ewald splitting parameter. The energy does not "
@@ -763,7 +771,7 @@ void bind_semiempirical(nb::module_& m) {
             "Pair repulsive energy [eV]. Without +U, DFTB+'s 'Total Electronic "
             "energy' is d.internal_energy - d.last_e_rep() - d.last_e_disp().")
         .def("last_e_disp", &DFTB2::last_e_disp,
-             "D3(BJ) dispersion energy [eV]; 0 when d3 is off.")
+             "D3(BJ) energy including optional ATM [eV]; 0 when d3 is off.")
         .def("last_scc_iterations", &DFTB2::last_scc_iterations,
              "SCC iterations the last solve took.")
         .def("last_scc_residual", &DFTB2::last_scc_residual,

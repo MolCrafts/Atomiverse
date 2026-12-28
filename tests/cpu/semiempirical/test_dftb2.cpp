@@ -10,6 +10,7 @@
 #include <exception>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -455,4 +456,13 @@ TEST(DFTB2, RunRejectsMultiKCluster) {
     d.boundary = DftbBoundary::cluster;
     d.k_mesh = {1, 2, 1};
     EXPECT_THROW(d.run(f), std::runtime_error);
+}
+
+TEST(DFTB2, ConstructorMovesAtmOption) {
+    DFTB2 original{DftbSkSet::MioSketch};
+    EXPECT_FALSE(original.d3_atm);
+    original.d3_atm = true;
+    DFTB2 moved{std::move(original)};
+    EXPECT_TRUE(moved.d3_atm);
+    EXPECT_FALSE(moved.d3);
 }
