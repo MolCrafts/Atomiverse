@@ -22,9 +22,16 @@ CREATE TABLE NVTX_EVENTS (start INT, end INT, eventType INT, rangeId INT, catego
     text TEXT, globalTid INT, endGlobalTid INT, textId INT, domainId INT);
 """
 TID = 7
-STRINGS = {1: "cudaLaunchKernel_v7000", 2: "cudaGraphLaunch_v10000", 3: "cudaStreamSynchronize_v3020",
-           4: "cudaMemcpyAsync_v3020", 5: "pair_lj_cut_kernel", 6: "integrate_kernel",
-           7: "md/force/lj/cut", 8: "cudaDeviceSynchronize_v3020"}
+STRINGS = {
+    1: "cudaLaunchKernel_v7000",
+    2: "cudaGraphLaunch_v10000",
+    3: "cudaStreamSynchronize_v3020",
+    4: "cudaMemcpyAsync_v3020",
+    5: "pair_lj_cut_kernel",
+    6: "integrate_kernel",
+    7: "md/force/lj/cut",
+    8: "cudaDeviceSynchronize_v3020",
+}
 
 
 def capture(*, sync_in_loop: bool = False, pageable_d2h: bool = False) -> sqlite3.Connection:
@@ -35,31 +42,52 @@ def capture(*, sync_in_loop: bool = False, pageable_d2h: bool = False) -> sqlite
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
     db.executemany("INSERT INTO StringIds VALUES (?, ?)", STRINGS.items())
-    db.executemany("INSERT INTO ENUM_CUDA_MEMCPY_OPER VALUES (?, ?, ?)",
-                   [(1, "CUDA_MEMCPY_KIND_HTOD", "Host-to-Device"), (2, "CUDA_MEMCPY_KIND_DTOH", "Device-to-Host")])
-    db.executemany("INSERT INTO ENUM_CUDA_MEM_KIND VALUES (?, ?, ?)",
-                   [(0, "CUDA_MEMOPR_MEMORY_KIND_PAGEABLE", "Pageable"),
-                    (1, "CUDA_MEMOPR_MEMORY_KIND_PINNED", "Pinned"), (2, "CUDA_MEMOPR_MEMORY_KIND_DEVICE", "Device")])
-    runtime = [(50, 60, TID, 1, 8),                        # harness sync, before the sample range
-               (100, 110, TID, 2, 2), (120, 130, TID, 3, 1),
-               (300, 310, TID, 4, 2), (320, 330, TID, 5, 1),
-               (500, 510, TID, 6, 4), (520, 600, TID, 7, 3)]  # retrieve after the last launch
+    db.executemany(
+        "INSERT INTO ENUM_CUDA_MEMCPY_OPER VALUES (?, ?, ?)",
+        [(1, "CUDA_MEMCPY_KIND_HTOD", "Host-to-Device"), (2, "CUDA_MEMCPY_KIND_DTOH", "Device-to-Host")],
+    )
+    db.executemany(
+        "INSERT INTO ENUM_CUDA_MEM_KIND VALUES (?, ?, ?)",
+        [
+            (0, "CUDA_MEMOPR_MEMORY_KIND_PAGEABLE", "Pageable"),
+            (1, "CUDA_MEMOPR_MEMORY_KIND_PINNED", "Pinned"),
+            (2, "CUDA_MEMOPR_MEMORY_KIND_DEVICE", "Device"),
+        ],
+    )
+    runtime = [
+        (50, 60, TID, 1, 8),  # harness sync, before the sample range
+        (100, 110, TID, 2, 2),
+        (120, 130, TID, 3, 1),
+        (300, 310, TID, 4, 2),
+        (320, 330, TID, 5, 1),
+        (500, 510, TID, 6, 4),
+        (520, 600, TID, 7, 3),
+    ]  # retrieve after the last launch
     if sync_in_loop:
         runtime.append((200, 250, TID, 8, 8))
     if pageable_d2h:
         runtime.append((255, 258, TID, 9, 4))
     db.executemany("INSERT INTO CUPTI_ACTIVITY_KIND_RUNTIME VALUES (?, ?, 0, ?, ?, ?, 0, NULL)", runtime)
-    db.executemany("INSERT INTO CUPTI_ACTIVITY_KIND_KERNEL VALUES (?, ?, 0, 1, ?, ?, ?)",
-                   [(140, 180, 3, 5, 5), (185, 190, 2, 6, 6), (340, 380, 5, 5, 5), (385, 390, 4, 6, 6)])
-    db.execute("INSERT INTO CUPTI_ACTIVITY_KIND_MEMCPY VALUES (515, 540, 1, 6, 4096, 2, 2, ?)",
-               (0 if pageable_d2h else 1,))
+    db.executemany(
+        "INSERT INTO CUPTI_ACTIVITY_KIND_KERNEL VALUES (?, ?, 0, 1, ?, ?, ?)",
+        [(140, 180, 3, 5, 5), (185, 190, 2, 6, 6), (340, 380, 5, 5, 5), (385, 390, 4, 6, 6)],
+    )
+    db.execute(
+        "INSERT INTO CUPTI_ACTIVITY_KIND_MEMCPY VALUES (515, 540, 1, 6, 4096, 2, 2, ?)", (0 if pageable_d2h else 1,)
+    )
     if pageable_d2h:
         db.execute("INSERT INTO CUPTI_ACTIVITY_KIND_MEMCPY VALUES (260, 270, 1, 9, 64, 2, 2, 0)")
-    nvtx = [(-10, None, 75, "atomiverse", TID, None, 1),
-            (95, 640, 59, "atv_perf/sample/0", TID, None, 0),
-            (135, 182, 59, None, TID, 7, 1), (335, 382, 59, None, TID, 7, 1)]
-    db.executemany("INSERT INTO NVTX_EVENTS (start, end, eventType, text, globalTid, textId, domainId) "
-                   "VALUES (?, ?, ?, ?, ?, ?, ?)", nvtx)
+    nvtx = [
+        (-10, None, 75, "atomiverse", TID, None, 1),
+        (95, 640, 59, "atv_perf/sample/0", TID, None, 0),
+        (135, 182, 59, None, TID, 7, 1),
+        (335, 382, 59, None, TID, 7, 1),
+    ]
+    db.executemany(
+        "INSERT INTO NVTX_EVENTS (start, end, eventType, text, globalTid, textId, domainId) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        nvtx,
+    )
     db.commit()
     return db
 
@@ -100,8 +128,7 @@ def test_kernel_nvtx_and_memcpy_summaries():
     kernels = nsight.kernel_summary(db, window)
     assert kernels[0]["kernel"] == "pair_lj_cut_kernel" and kernels[0]["count"] == 2
     assert kernels[0]["share"] == pytest.approx(80 / 90)
-    assert nsight.nvtx_summary(db, window) == [
-        {"key": "md/force/lj/cut", "count": 2, "total_ns": 94, "mean_ns": 47.0}]
+    assert nsight.nvtx_summary(db, window) == [{"key": "md/force/lj/cut", "count": 2, "total_ns": 94, "mean_ns": 47.0}]
     assert nsight.memcpy_summary(db, window) == [{"direction": "Device-to-Host", "count": 1, "bytes": 4096}]
     assert nsight.runtime_per_step(db, window, 2)["cudaLaunchKernel"] == 1.0
 
@@ -131,17 +158,27 @@ def test_nsys_command_captures_the_profiler_window():
 
 
 def test_harness_command_passes_case_options():
-    argv = nsight.harness_argv(nsight.Path("atv_perf"), "md.gaff-pme", "all", nsight.Path("p.json"),
-                               size=None, steps=10, threads=1, device=0,
-                               params=("input=x.input", "twin=0"))
+    argv = nsight.harness_argv(
+        nsight.Path("atv_perf"),
+        "md.gaff-pme",
+        "all",
+        nsight.Path("p.json"),
+        size=None,
+        steps=10,
+        threads=1,
+        device=0,
+        params=("input=x.input", "twin=0"),
+    )
     assert argv[-4:] == ["--param", "input=x.input", "--param", "twin=0"]
 
 
 def test_ncu_raw_page_is_tabulated_per_kernel():
-    raw = ('"ID","Kernel Name","gpu__time_duration.sum","sm__throughput.avg.pct_of_peak_sustained_elapsed",'
-           '"launch__registers_per_thread"\n'
-           '"","","usecond","%","register/thread"\n'
-           '"0","pair","2.00","50.0","64"\n"1","pair","4.00","70.0","64"\n"2","scan","1.00","10.0","32"\n')
+    raw = (
+        '"ID","Kernel Name","gpu__time_duration.sum","sm__throughput.avg.pct_of_peak_sustained_elapsed",'
+        '"launch__registers_per_thread"\n'
+        '"","","usecond","%","register/thread"\n'
+        '"0","pair","2.00","50.0","64"\n"1","pair","4.00","70.0","64"\n"2","scan","1.00","10.0","32"\n'
+    )
     rows = nsight.parse_ncu_raw(raw)
     assert [r["kernel"] for r in rows] == ["pair", "scan"]
     assert rows[0]["launches"] == 2 and rows[0]["duration_ns"] == 3000.0

@@ -3,7 +3,6 @@
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
@@ -80,10 +79,7 @@ def check_spectrum(actual, expected):
 @pytest.mark.parametrize("n, expected", [(1, MONO), (2, ALTERNATING)])
 def test_crystal_spectrum(n, expected):
     unit = chain(n)
-    columns = {
-        key: np.array(unit["atoms"][key])
-        for key in ("x", "y", "z", "atomic_number", "mass")
-    }
+    columns = {key: np.array(unit["atoms"][key]) for key in ("x", "y", "z", "atomic_number", "mass")}
     box = np.array(unit.box.matrix)
     result = driver().run(unit)
     assert isinstance(result, atv.vibration.PhononResult)
@@ -93,9 +89,7 @@ def test_crystal_spectrum(n, expected):
     assert result.hessian_units == "eV/Angstrom^2"
     assert result.hessian.shape == result.normal_modes.shape == (12 * n, 12 * n)
     # Gamma of four repeats folds q = 0, ±1/4, 1/2.
-    check_spectrum(
-        result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3])
-    )
+    check_spectrum(result.frequencies, sorted(expected[0] + 2 * expected[2] + expected[3]))
     path = atv.vibration.PhononDispersion()
     path.qfrac = Q
     result.hessian[:] = 0  # exported arrays are independent copies
@@ -113,7 +107,7 @@ def test_crystal_spectrum(n, expected):
 
 
 def test_configuration_and_path_errors():
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="supercell factors"):
         atv.vibration.Phonon(0)
     oversized = driver(65536, 65536)
     with pytest.raises(ValueError, match="index range"):

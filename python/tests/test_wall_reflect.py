@@ -1,8 +1,8 @@
 """Public fixed-face registration and drift semantics."""
 
-import atomiverse as atv
 import gc
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest

@@ -2,13 +2,11 @@
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.md import FixViscous
-from atomiverse.md import MD
+from atomiverse.md import MD, FixViscous
 
 
 def test_constructor():
@@ -16,7 +14,7 @@ def test_constructor():
     assert drag.device == "cpu"
     with pytest.raises(AttributeError):
         drag.device = "cuda"
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="positive type IDs"):
         FixViscous(0.4, scales={0: 1})
 
 

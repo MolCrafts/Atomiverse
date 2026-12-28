@@ -2,9 +2,7 @@
 
 import numpy as np
 import pytest
-
-from atomiverse.md import FixSetForce
-from atomiverse.md import MD, FixGravity
+from atomiverse.md import MD, FixGravity, FixSetForce
 
 
 def test_original_force_and_continuation(argon_frame, n_atoms):

@@ -2,13 +2,10 @@
 
 import numpy as np
 import pytest
-
 from test_hf_bindings import h2_frame, scf, water_frame
 
 
-@pytest.mark.parametrize(
-    "style, factor", [("electronic", 1.0), ("real", 23.060547830619)]
-)
+@pytest.mark.parametrize("style, factor", [("electronic", 1.0), ("real", 23.060547830619)])
 def test_forces_full_active_space_and_frame_units(style, factor):
     frame = h2_frame()
     frame.meta["units_style"] = style
@@ -17,14 +14,10 @@ def test_forces_full_active_space_and_frame_units(style, factor):
     # PySCF 2.15.1
     gradient = np.zeros((2, 3))
     gradient[:, 2] = [-0.004554286543358543, 0.004554286543358543]
-    np.testing.assert_allclose(
-        -forces * (0.529177210903 / 27.211386245988), gradient, atol=1e-6, rtol=0
-    )
+    np.testing.assert_allclose(-forces * (0.529177210903 / 27.211386245988), gradient, atol=1e-6, rtol=0)
     columns = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
     np.testing.assert_allclose(columns, factor * forces, rtol=0, atol=1e-8)
-    assert frame.meta["energy"] == pytest.approx(
-        -1.1372838344885021 * 27.211386245988 * factor, abs=1e-8
-    )
+    assert frame.meta["energy"] == pytest.approx(-1.1372838344885021 * 27.211386245988 * factor, abs=1e-8)
 
 
 def test_forces_reject_unstationary_orbitals_before_publication():

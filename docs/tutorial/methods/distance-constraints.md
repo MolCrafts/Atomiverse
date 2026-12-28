@@ -86,8 +86,12 @@ frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(12.0)
 atoms = molpy.Block()
 for key, values in {
-    "x": [4.0, 5.002], "y": [4.0, 4.0], "z": [5.0, 5.0],
-    "vx": [0.25, 0.38], "vy": [0.14, 0.10], "vz": [0.16, 0.14],
+    "x": [4.0, 5.002],
+    "y": [4.0, 4.0],
+    "z": [5.0, 5.0],
+    "vx": [0.25, 0.38],
+    "vy": [0.14, 0.10],
+    "vz": [0.16, 0.14],
     "mass": [2.0, 1.0],
 }.items():
     atoms.insert(key, np.array(values))
@@ -108,8 +112,7 @@ sim.set_observer(fix)
 for steps in (0, 17, 23, 60):
     sim.run(frame, steps)
     atoms = frame["atoms"]
-    r, dv = (np.array([np.diff(atoms[p + d])[0] for d in "xyz"])
-             for p in ("", "v"))
+    r, dv = (np.array([np.diff(atoms[p + d])[0] for d in "xyz"]) for p in ("", "v"))
     r -= 12.0 * np.rint(r / 12.0)
     assert abs(r @ r - 1.0) <= 1e-12
     assert abs(r @ dv) <= 1e-12

@@ -334,6 +334,7 @@ if hasattr(_cpp, "QmmmMechanical"):
     QmmmMechanical = _cpp.QmmmMechanical
     __all__.append("QmmmMechanical")
 
+
 class TDA(_cpp.TDA):
     """Tamm-Dancoff response on a retained RHF (CIS) or RKS reference.
 
@@ -389,8 +390,8 @@ if hasattr(_cpp, "CudaRHF"):
         "CudaRHF",
         "CudaRKS",
         "CudaRTTDHF",
-        "CudaUHF",
         "CudaUCCSD",
+        "CudaUHF",
         "cuda_backend_info",
         "cuda_synchronize",
     ]

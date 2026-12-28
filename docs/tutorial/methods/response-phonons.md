@@ -55,7 +55,7 @@ driver.set_neighbor(NeighborList(96.0, 0.3))
 result = driver.run(unit)
 
 path = atv.vibration.PhononDispersion()
-path.qfrac = [[q, 0, 0] for q in (0, 1/8, 1/4, 1/2)]
+path.qfrac = [[q, 0, 0] for q in (0, 1 / 8, 1 / 4, 1 / 2)]
 bands = path.compute(result, unit)
 print(bands.frequencies_cm)
 ```

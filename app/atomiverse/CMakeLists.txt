@@ -21,10 +21,10 @@ if(ATV_BUILD_LAUNCHER)
 endif()
 
 add_executable(atomiverse_cli ${_ATV_CLI_SRCS})
-set_target_properties(atomiverse_cli PROPERTIES
-    OUTPUT_NAME atomiverse
-    CXX_STANDARD 20
-    CXX_STANDARD_REQUIRED ON)
+set_target_properties(
+    atomiverse_cli
+    PROPERTIES OUTPUT_NAME atomiverse CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON
+)
 
 target_include_directories(atomiverse_cli PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(atomiverse_cli PRIVATE atomiverse)
@@ -32,15 +32,15 @@ target_link_libraries(atomiverse_cli PRIVATE atomiverse)
 if(ATV_BUILD_LAUNCHER)
     find_package(Python3 3.9 REQUIRED COMPONENTS Interpreter Development.Embed)
     target_compile_definitions(atomiverse_cli PRIVATE ATV_HAS_LAUNCHER=1)
-    set_target_properties(atomiverse_cli PROPERTIES
-        INSTALL_RPATH "$ORIGIN/../lib;${Python3_LIBRARY_DIRS}")
+    set_target_properties(
+        atomiverse_cli
+        PROPERTIES INSTALL_RPATH "$ORIGIN/../lib;${Python3_LIBRARY_DIRS}"
+    )
     target_link_libraries(atomiverse_cli PRIVATE Python3::Python MPI::MPI_CXX)
 endif()
 
 if(SKBUILD)
-    install(TARGETS atomiverse_cli
-            RUNTIME DESTINATION "${SKBUILD_SCRIPTS_DIR}" COMPONENT python)
+    install(TARGETS atomiverse_cli RUNTIME DESTINATION "${SKBUILD_SCRIPTS_DIR}" COMPONENT python)
 else()
-    install(TARGETS atomiverse_cli
-            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(TARGETS atomiverse_cli RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()

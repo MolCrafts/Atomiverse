@@ -80,4 +80,4 @@ XYZ = _cpp.XYZ
 #: driver's (``MD(capture_buffer_bytes=...)``).
 MrecRecorder = _cpp.MrecRecorder
 
-__all__ = ["Thermo", "XYZ", "MrecRecorder"]
+__all__ = ["XYZ", "MrecRecorder", "Thermo"]

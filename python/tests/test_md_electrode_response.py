@@ -57,7 +57,7 @@ def test_run_keeps_live_solver_and_observers():
     for count in (1, 1, 2, 2, 3, 3, 3):
         sim.run(frame, 1)
         assert corr.n_samples == count
-        assert corr.C0 == pytest.approx(0, abs=1e-12)
+        assert pytest.approx(0, abs=1e-12) == corr.C0
     assert obs.last_condition == pytest.approx(1.944092713109559, rel=1e-9, abs=0)
     assert obs.last_capacitance == pytest.approx(0.04646120690863767, rel=1e-9, abs=0)
 
@@ -89,15 +89,13 @@ def test_registration_releases_solver_with_driver():
 
 @pytest.mark.parametrize("fixed_charge", [False, True])
 @pytest.mark.parametrize(
-    ("second_type", "error", "message"),
+    "second_type, error, message",
     [
         (9, RuntimeError, "electrode type 9"),
         (1, ValueError, "duplicate electrode type 1"),
     ],
 )
-def test_run_requires_distinct_present_electrode_types(
-    fixed_charge, second_type, error, message
-):
+def test_run_requires_distinct_present_electrode_types(fixed_charge, second_type, error, message):
     sim = MD(units="metal")
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
@@ -177,7 +175,5 @@ def test_run_rejects_conflicting_electrode_controls(charge_first):
     sim.set_integrator(VelocityVerlet(0.1))
     sim.set_evaluator(FixEfield(0, 0, 0))
     sim.set_observer(bo)
-    with pytest.raises(
-        ValueError, match="duplicate electrode type 1.*register each type once"
-    ):
+    with pytest.raises(ValueError, match=r"duplicate electrode type 1.*register each type once"):
         sim.run(cell(), 0)

@@ -3,7 +3,6 @@
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
@@ -47,10 +46,10 @@ def test_defaults_and_preconditions(saddle):
         irc.run(saddle, MODE)
     irc.set_evaluator(ridge)
     for bad in (np.zeros(6), np.ones(3), np.full(6, np.nan)):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"nonzero mode|three mode components|finite mode"):
             irc.run(saddle, bad)
     # The energy rises along the second atom.
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="energy rises"):
         irc.run(saddle, np.array([0, 0, 0, 1.0, 0, 0]))
 
 

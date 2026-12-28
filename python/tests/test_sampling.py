@@ -43,17 +43,13 @@ def _assert_unchanged(frame, before):
     np.testing.assert_array_equal(frame["atoms"]["x"], [2, 4])
     assert frame.meta.copy() == before.meta.copy()
     for field in ("matrix", "origin", "pbc"):
-        np.testing.assert_array_equal(
-            getattr(frame.box, field), getattr(before.box, field)
-        )
+        np.testing.assert_array_equal(getattr(frame.box, field), getattr(before.box, field))
     blocks = before.keys()
     assert frame.keys() == blocks
     for block in blocks:
         assert set(frame[block]) == set(before[block])
         for key in before[block]:
-            np.testing.assert_array_equal(
-                frame[block][key], before[block][key], strict=True
-            )
+            np.testing.assert_array_equal(frame[block][key], before[block][key], strict=True)
 
 
 DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
@@ -63,16 +59,12 @@ HARMONIC_DEVICES = DEVICES if built("ATV_BUILD_MD") else ["cpu"]
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_preserves_identity_and_inputs(frame, device):
     a, b = (
-        atv.Evaluate(device, units="real").set_evaluator(
-            atv.potentials.bond.Harmonic([0.0, k], [0.0, 0.0])
-        )
+        atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0.0, k], [0.0, 0.0]))
         for k in (1.0, 0.5)
     )
     samples = [(0, frame)]
     before = frame.copy()
-    first, second = bidirectional_work(
-        a, b, samples, samples, temperature=300, endpoint_a="hard", endpoint_b="soft"
-    )
+    first, second = bidirectional_work(a, b, samples, samples, temperature=300, endpoint_a="hard", endpoint_b="soft")
     assert (first.source, first.direction) == ("hard", "forward")
     assert (second.source, second.direction) == ("soft", "reverse")
     for record in (first, second):
@@ -100,25 +92,15 @@ def test_bidirectional_work_invalid_temperature(temperature):
 
 @pytest.fixture
 def endpoint():
-    return atv.Evaluate(units="real").set_evaluator(
-        atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0])
-    )
+    return atv.Evaluate(units="real").set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
 
 
 def test_bidirectional_work_invalid_input(frame, endpoint):
     samples = [("one", frame)]
     with pytest.raises(ValueError, match="distinct"):
-        list(
-            bidirectional_work(
-                endpoint, endpoint, [], [], temperature=300, endpoint_b="A"
-            )
-        )
+        list(bidirectional_work(endpoint, endpoint, [], [], temperature=300, endpoint_b="A"))
     with pytest.raises(ValueError, match="unit style"):
-        list(
-            bidirectional_work(
-                endpoint, atv.Evaluate(units="lj"), [], [], temperature=300
-            )
-        )
+        list(bidirectional_work(endpoint, atv.Evaluate(units="lj"), [], [], temperature=300))
     with pytest.raises(ValueError, match="duplicate"):
         list(bidirectional_work(endpoint, endpoint, samples * 2, [], temperature=300))
     with pytest.raises(ValueError, match="snapshot ID"):
@@ -143,12 +125,8 @@ def test_bidirectional_work_invalid_input(frame, endpoint):
         "incomplete",
     ],
 )
-def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(
-    frame, device, change
-):
-    a = atv.Evaluate(device, units="lj").set_evaluator(
-        atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0])
-    )
+def test_bidirectional_work_rejects_incompatible_snapshot_before_evaluation(frame, device, change):
+    a = atv.Evaluate(device, units="lj").set_evaluator(atv.potentials.bond.Harmonic([0.0, 1.0], [0.0, 0.0]))
     reference = ReducedReference("argon", 6.63e-26, 3.4e-10, 1.65e-21)
     annotate(frame, "lj", reference=None if change == "added" else reference)
     reverse = frame.copy()
@@ -197,9 +175,7 @@ def test_bidirectional_work_rejects_charge_only_endpoints(device):
     annotate(frame, "real")
     frame.meta["energy"] = -99.0
     before = frame["atoms"]["charge"].copy()
-    charges = atv.Evaluate(device, units="real").set_evaluator(
-        atv.semiempirical.GasteigerCharges(device=device)
-    )
+    charges = atv.Evaluate(device, units="real").set_evaluator(atv.semiempirical.GasteigerCharges(device=device))
     with pytest.raises(ValueError, match="each endpoint must compute potential energy"):
         next(bidirectional_work(charges, charges, [(0, frame)], [], temperature=300))
     assert frame.meta["energy"] == -99.0
@@ -223,14 +199,10 @@ def test_bidirectional_work_cuda_matches_cpu_on_distinct_snapshots(frame):
     results = {}
     for device in ("cpu", "cuda"):
         a, b = (
-            atv.Evaluate(device, units="real").set_evaluator(
-                atv.potentials.bond.Harmonic([0.0, k], [0.0, r0])
-            )
+            atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0.0, k], [0.0, r0]))
             for k, r0 in ((0.5, 1.0), (1.0, 0.75))
         )
-        results[device] = list(
-            bidirectional_work(a, b, forward_samples, reverse_samples, temperature=300)
-        )
+        results[device] = list(bidirectional_work(a, b, forward_samples, reverse_samples, temperature=300))
 
     assert [r.step for r in results["cpu"]] == [17, 18]
     assert [r.energy_a for r in results["cpu"]] == pytest.approx([0.5, 1.125], rel=1e-9)
@@ -252,19 +224,13 @@ def test_bidirectional_work_uses_endpoint_specific_bond_tables(bonded_frame, dev
     bonds.insert("atomj", np.array([1, 3], dtype=np.uint32))
     bonds.insert("type_id", np.array([0, 1], dtype=np.uint32))
     bonded_frame["bonds"] = bonds
-    a = atv.Evaluate(device, units="lj").set_evaluator(
-        atv.potentials.bond.Harmonic([2.0, 4.0], [0.5, 0.25])
-    )
-    b = atv.Evaluate(device, units="lj").set_evaluator(
-        atv.potentials.bond.Harmonic([3.0, 1.0], [0.0, 0.5])
-    )
+    a = atv.Evaluate(device, units="lj").set_evaluator(atv.potentials.bond.Harmonic([2.0, 4.0], [0.5, 0.25]))
+    b = atv.Evaluate(device, units="lj").set_evaluator(atv.potentials.bond.Harmonic([3.0, 1.0], [0.0, 0.5]))
     samples = [(0, bonded_frame)]
     forward, reverse = bidirectional_work(a, b, samples, samples, temperature=2.0)
     # Both bonds have unit length. Each endpoint has its own K and r0 per type.
     for record in (forward, reverse):
-        assert (record.energy_a, record.energy_b) == pytest.approx(
-            (2.75, 3.25), rel=1e-9
-        )
+        assert (record.energy_a, record.energy_b) == pytest.approx((2.75, 3.25), rel=1e-9)
     assert (forward.work, reverse.work) == pytest.approx((0.25, -0.25), rel=1e-9)
 
 
@@ -275,9 +241,7 @@ def test_bidirectional_work_matches_independent_runs_with_shared_atom(frame, dev
         bonds.insert(key, np.array(values, dtype=np.uint32))
     frame["bonds"] = bonds
     endpoints = [
-        atv.Evaluate(device, units="real").set_evaluator(
-            atv.potentials.bond.Harmonic([0, k, 2], [0, 1, 0.5])
-        )
+        atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0, k, 2], [0, 1, 0.5]))
         for k in (1, 3)
     ]
     before = frame.copy()
@@ -301,11 +265,7 @@ def test_bidirectional_work_adds_terms_at_coincidence_and_after_wrap(frame, devi
     coincident["atoms"]["x"][1] = 2
     wrapped = frame.copy()
     wrapped["atoms"]["x"][1] = 31
-    records = list(
-        bidirectional_work(
-            a, b, [(0, coincident), (1, frame)], [(0, wrapped)], temperature=300
-        )
-    )
+    records = list(bidirectional_work(a, b, [(0, coincident), (1, frame)], [(0, wrapped)], temperature=300))
     assert [(r.energy_a, r.energy_b) for r in records] == [(4, 4), (4, 4), (10, 16)]
     assert [r.work for r in records[:2]] == [0, 0]
     assert records[2].work == -6 / records[2].thermal_energy
@@ -324,8 +284,7 @@ def test_bidirectional_work_uses_nearest_cartesian_image(frame, device):
     for axis in ("x", "y"):
         frame["atoms"][axis][:] = [1, 7]
     a, b = (
-        atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0, k], [0, 0]))
-        for k in (1, 2)
+        atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0, k], [0, 0])) for k in (1, 2)
     )
     samples = [(0, frame)]
     forward, reverse = bidirectional_work(a, b, samples, samples, temperature=300)
@@ -338,16 +297,12 @@ def test_bidirectional_work_uses_nearest_cartesian_image(frame, device):
 
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_refreshes_cell_and_validates_later_geometry(frame, device):
-    endpoint = atv.Evaluate(device, units="real").set_evaluator(
-        atv.potentials.bond.Harmonic([0, 1], [0, 0])
-    )
+    endpoint = atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0, 1], [0, 0]))
     smaller = frame.copy()
     smaller.box = molpy.Box.cube(3.0)
     invalid = smaller.copy()
     invalid["atoms"].insert("unknown", np.ones(2))
-    records = bidirectional_work(
-        endpoint, endpoint, [(0, frame)], [(1, smaller), (2, invalid)], temperature=300
-    )
+    records = bidirectional_work(endpoint, endpoint, [(0, frame)], [(1, smaller), (2, invalid)], temperature=300)
     assert next(records).energy_a == 4
     assert next(records).energy_a == 1
     with pytest.raises(RuntimeError, match="unsupported column"):
@@ -357,18 +312,10 @@ def test_bidirectional_work_refreshes_cell_and_validates_later_geometry(frame, d
 @pytest.mark.parametrize("device", HARMONIC_DEVICES)
 def test_bidirectional_work_rechecks_cached_pair_and_topology(frame, device):
     a, b = [
-        atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0, k], [0, 0]))
-        for k in (1, 2)
+        atv.Evaluate(device, units="real").set_evaluator(atv.potentials.bond.Harmonic([0, k], [0, 0])) for k in (1, 2)
     ]
-    assert (
-        next(bidirectional_work(a, a, [(0, frame)], [], temperature=300)).energy_b == 4
-    )
-    assert (
-        next(bidirectional_work(a, b, [(0, frame)], [], temperature=300)).energy_b == 8
-    )
+    assert next(bidirectional_work(a, a, [(0, frame)], [], temperature=300)).energy_b == 4
+    assert next(bidirectional_work(a, b, [(0, frame)], [], temperature=300)).energy_b == 8
     changed = frame.copy()
     changed["bonds"]["type_id"][:] = 0
-    assert (
-        next(bidirectional_work(a, b, [(0, changed)], [], temperature=300)).energy_b
-        == 0
-    )
+    assert next(bidirectional_work(a, b, [(0, changed)], [], temperature=300)).energy_b == 0

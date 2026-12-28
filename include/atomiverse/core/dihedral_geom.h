@@ -45,7 +45,7 @@ ATV_GEOM_HD inline void cross(double ax, double ay, double az, double bx, double
 
 /// @brief Fill bond vectors and (cos φ, sin φ) for atoms r1–r4.
 /// @param min_image Callable `(double&,double&,double&) const` applying PBC.
-/// @return false if either plane normal vanishes (colinear bonds).
+/// @return false if either plane normal vanishes (collinear bonds).
 template <typename MinImage>
 ATV_GEOM_HD inline bool fill(double r1x, double r1y, double r1z, double r2x, double r2y, double r2z, double r3x,
                              double r3y, double r3z, double r4x, double r4y, double r4z, MinImage&& min_image,

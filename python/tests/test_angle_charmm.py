@@ -12,9 +12,7 @@ from atomiverse._binding import _cpp
 from atomiverse.driver import Evaluate
 from atomiverse.potentials.angle import Charmm, Harmonic
 
-needs_cuda = pytest.mark.skipif(
-    not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA"
-)
+needs_cuda = pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA")
 
 
 def test_constructor_checks_table_lengths():

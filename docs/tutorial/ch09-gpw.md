@@ -324,10 +324,10 @@ atoms.insert("x", np.array([5.0, 5.7586, 4.2414]))
 atoms.insert("y", np.full(3, 5.0))
 atoms.insert("z", np.array([5.0, 5.5043, 5.5043]))
 frame["atoms"] = atoms
-kinds = [Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"),
-         Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1")]
-dft = GpwDft(kinds, 400, "PBE", nonperiodic=True, ngrids=4,
-             rel_cutoff=60, eps_default=1e-12, tol=1e-7, max_iter=200, mix=0.3)
+kinds = [Kind(8, "DZVP-MOLOPT-GTH", "GTH-PBE-q6"), Kind(1, "DZVP-MOLOPT-GTH", "GTH-PBE-q1")]
+dft = GpwDft(
+    kinds, 400, "PBE", nonperiodic=True, ngrids=4, rel_cutoff=60, eps_default=1e-12, tol=1e-7, max_iter=200, mix=0.3
+)
 dft.build(frame)
 forces = dft.calc_forces(frame)
 assert dft.last_result.converged
@@ -479,7 +479,7 @@ frame.box = molpy.Box.ortho(cell)
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.full(4, 14, dtype=np.uint32))
 atoms.insert("mass", np.full(4, 28.085))
-scaled = np.array([[0, 0, 0], [.5, .5, .5], [.5, 0, .25], [0, .5, .75]])
+scaled = np.array([[0, 0, 0], [0.5, 0.5, 0.5], [0.5, 0, 0.25], [0, 0.5, 0.75]])
 for name, column in zip("xyz", (scaled * cell).T):
     atoms.insert(name, column.copy())
 frame["atoms"] = atoms
@@ -505,8 +505,12 @@ To inspect a full Γ-centered mesh, reuse the silicon cell above.
 
 ```python
 centered = gpw.GpwDft(
-    [si], 100, "PBE", k_mesh=(1, 1, 2),
-    k_gamma_centered=True, k_time_reversal=False,
+    [si],
+    100,
+    "PBE",
+    k_mesh=(1, 1, 2),
+    k_gamma_centered=True,
+    k_time_reversal=False,
 )
 centered.build(frame)
 result = centered.calc_energy(frame)

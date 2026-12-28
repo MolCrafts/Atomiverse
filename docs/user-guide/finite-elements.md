@@ -21,7 +21,10 @@ touching the other two.
 
     ```python
     from atomiverse.finite_element import (
-        BandCholesky, Elasticity, QuadraticTetrahedron, StaticProblem,
+        BandCholesky,
+        Elasticity,
+        QuadraticTetrahedron,
+        StaticProblem,
     )
 
     problem = StaticProblem()

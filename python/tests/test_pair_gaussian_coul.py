@@ -30,14 +30,12 @@ def _frame(types=(0,), missing=None):
 
 @pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
 def driver(request):
-    return atv.Evaluate(device=request.param, units="metal").set_neighbor(
-        atv.neighbor.NeighborList(3.0, 0.3)
-    )
+    return atv.Evaluate(device=request.param, units="metal").set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
 
 
 @pytest.mark.parametrize("cutoff, widths", [(0, []), (3, [np.nan]), (3, [np.inf])])
 def test_constructor_rejects_invalid_parameters(cutoff, widths):
-    with pytest.raises(ValueError, match="cutoff|finite"):
+    with pytest.raises(ValueError, match=r"cutoff|finite"):
         atv.potentials.pair.GaussianCoul(cutoff=cutoff, eta_by_type=widths)
 
 
@@ -55,9 +53,7 @@ def test_set_evaluator_copies_parameters_and_includes_self_by_default(driver):
 @pytest.mark.parametrize("missing", ["charge", "type_id"])
 def test_run_requires_charge_and_type(driver, missing):
     driver.set_evaluator(atv.potentials.pair.GaussianCoul(3, []))
-    with pytest.raises(
-        RuntimeError, match="charge column" if missing == "charge" else "type"
-    ):
+    with pytest.raises(RuntimeError, match="charge column" if missing == "charge" else "type"):
         driver.run(_frame(missing=missing))
 
 
@@ -72,11 +68,7 @@ def test_run_empty_table_accepts_all_types_as_points(driver):
 @pytest.mark.parametrize("types", [(0, 1), (1,)])
 def test_run_rejects_uncovered_type_even_without_self(driver, types):
     driver.set_evaluator(atv.potentials.pair.GaussianCoul(3, [0.8], include_self=False))
-    message = (
-        "provide a width for atom type 1"
-        if driver.device == "cuda"
-        else "atom type 1 has no Gaussian width"
-    )
+    message = "provide a width for atom type 1" if driver.device == "cuda" else "atom type 1 has no Gaussian width"
     with pytest.raises(IndexError, match=message):
         driver.run(_frame(types))
 

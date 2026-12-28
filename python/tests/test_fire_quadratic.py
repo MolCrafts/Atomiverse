@@ -7,7 +7,6 @@ from atomiverse._binding import _cpp
 from atomiverse.minimizer import FIRE, ForceConverged, Minimize
 from atomiverse.potentials.bond import Harmonic
 
-
 # Keep the irrational checkpoint on every FP64 backend. Also run the
 # binary fractions on CPU so both sets of reference values are checked.
 fp64 = [
@@ -104,9 +103,7 @@ def test_run_fire_quadratic(device, cap, budget, steps, dt_max, initial, offsets
 
     right = -4 * np.array([1, 4][: len(offsets)]) * offsets
     stored = right if precision == "double" else _stored_force(right)
-    np.testing.assert_allclose(
-        frame.meta["energy"], -right @ offsets, rtol=1e-9, atol=0
-    )
+    np.testing.assert_allclose(frame.meta["energy"], -right @ offsets, rtol=1e-9, atol=0)
     np.testing.assert_allclose(
         frame["atoms"]["fx"],
         np.column_stack((-stored, stored)).ravel(),

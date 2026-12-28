@@ -129,8 +129,8 @@ driver.run(frame)
 if not rhf.converged():
     raise RuntimeError("RHF did not converge")
 print(frame.meta["multipole_origin"])  # Å
-print(frame.meta["dipole"])           # e Å, x y z
-print(frame.meta["quadrupole"])       # e Å², xx xy xz yy yz zz
+print(frame.meta["dipole"])  # e Å, x y z
+print(frame.meta["quadrupole"])  # e Å², xx xy xz yy yz zz
 ```
 
 ### Results
@@ -198,7 +198,7 @@ hf = UHF("STO-3G", 5, 4, tol=1e-12, max_iter=200)
 hf.conv_tol_grad = 1e-12
 hf.calc_energy(frame)
 print(hf.lowdin_charge(frame))  # [-0.10959715, 0.10959715] e
-print(hf.lowdin_spin(frame))    # [1.05591487, -0.05591487] electrons
+print(hf.lowdin_spin(frame))  # [1.05591487, -0.05591487] electrons
 ```
 
 Each call returns an independent one-dimensional NumPy float64 array in
@@ -501,11 +501,15 @@ from atomiverse.scf import UHF
 frame = molpy.Frame()
 frame.box = molpy.Box.cube(40.0)
 frame.meta["units_style"] = "electronic"
-frame["atoms"] = molpy.Block(dict(
-    x=np.zeros(2), y=np.zeros(2), z=np.array([0.0, 0.96966]),
-    mass=np.array([15.999, 1.008]),
-    atomic_number=np.array([8, 1], dtype=np.uint32),
-))
+frame["atoms"] = molpy.Block(
+    dict(
+        x=np.zeros(2),
+        y=np.zeros(2),
+        z=np.array([0.0, 0.96966]),
+        mass=np.array([15.999, 1.008]),
+        atomic_number=np.array([8, 1], dtype=np.uint32),
+    )
+)
 hf = UHF("STO-3G", 5, 4, tol=1e-12)
 hf.npa(frame)
 atoms = frame["atoms"]

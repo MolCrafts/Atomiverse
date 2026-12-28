@@ -206,7 +206,7 @@ __all__ = [
     "Hessian",
     "HessianResult",
     "Phonon",
-    "PhononResult",
     "PhononDispersion",
     "PhononDispersionResult",
+    "PhononResult",
 ]

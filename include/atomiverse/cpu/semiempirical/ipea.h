@@ -15,7 +15,7 @@ namespace ATV::cpu::semiempirical
 /// @brief IPEA-xTB total energy, analytic nuclear forces, FD Hessian, and
 ///        vertical IP/EA for H/C/N/O.
 ///
-/// Special-purpose GFN1 reparametrization for ionization potentials and
+/// Special-purpose GFN1 reparameterization for ionization potentials and
 /// electron affinities (Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879
 /// (2017), DOI 10.1039/c7sc00601b): EHT + Klopman–Ohno SCC with
 /// \(g_{\exp}=1\), atomic third-order \(-\Gamma X^3/3\) in excess population

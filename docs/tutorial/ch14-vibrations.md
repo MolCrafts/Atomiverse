@@ -197,7 +197,7 @@ atoms.insert("atomic_number", np.array([1, 8], dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(50.0)
 
-stretch = np.array([1., 0., 0., -1., 0., 0.])
+stretch = np.array([1.0, 0.0, 0.0, -1.0, 0.0, 0.0])
 h = 4.0 * np.outer(stretch, stretch)
 driver = atv.vibration.Hessian(device="cuda")  # omit device for the default driver
 result = driver.run_from_cartesian(frame, h)

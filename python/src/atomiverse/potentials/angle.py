@@ -18,7 +18,7 @@ Fourier = _cpp.AngleFourier
 SDK = _cpp.AngleSDK
 Table = _cpp.AngleTable
 
-__all__ = ["Harmonic", "Cosine", "CosineSquared", "Charmm", "Fourier", "SDK", "Table"]
+__all__ = ["SDK", "Charmm", "Cosine", "CosineSquared", "Fourier", "Harmonic", "Table"]
 
 if hasattr(_cpp, "AngleClass2"):
     Class2 = _cpp.AngleClass2

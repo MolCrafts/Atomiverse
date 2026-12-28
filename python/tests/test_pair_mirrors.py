@@ -80,16 +80,14 @@ def _lj(r: float, eps: float = EPS, sig: float = SIG) -> float:
 @pytest.mark.parametrize("shift", [True, False])
 def test_single_type_energy_shift_switch(shift: bool) -> None:
     r = 3.5
-    energy = _energy(_frame([(0, 0, 0), (r, 0, 0)], [0, 0], [0, 0]),
-                     LJCut(EPS, SIG, CUTOFF, energy_shift=shift))
+    energy = _energy(_frame([(0, 0, 0), (r, 0, 0)], [0, 0], [0, 0]), LJCut(EPS, SIG, CUTOFF, energy_shift=shift))
     expected = _lj(r) - (_lj(CUTOFF) if shift else 0.0)
     assert energy == pytest.approx(expected, rel=1e-12)
 
 
 def test_table_explicit_cross_row_overrides_mixing_and_shift_is_per_pair() -> None:
     r = 3.5
-    table = LJCut([LJTypeCoeff(0, 0, EPS, SIG), LJTypeCoeff(1, 1, 0.002, 2.5),
-                   LJTypeCoeff(0, 1, 0.005, 3.3)], CUTOFF)
+    table = LJCut([LJTypeCoeff(0, 0, EPS, SIG), LJTypeCoeff(1, 1, 0.002, 2.5), LJTypeCoeff(0, 1, 0.005, 3.3)], CUTOFF)
     energy = _energy(_frame([(0, 0, 0), (r, 0, 0)], [0, 1], [0, 0]), table)
     assert energy == pytest.approx(_lj(r, 0.005, 3.3) - _lj(CUTOFF, 0.005, 3.3), rel=1e-12)
 
@@ -118,9 +116,7 @@ def test_coulomb_constant_and_special_weights(driver, device) -> None:
     # weight 0.25, with an explicit constant k.
     k = 14.39914
     q = [0.3, -0.1, 0.2, -0.4]
-    frame = _frame(
-        [(i, i, -0.5 * i) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)]
-    )
+    frame = _frame([(i, i, -0.5 * i) for i in range(4)], [0] * 4, q, bonds=[(0, 1), (1, 2), (2, 3)])
     pair = CoulCut(CUTOFF, 0.0, 0.0, 0.25, coulomb=k)
     sim = driver(device=device, units="lj")
     sim.set_neighbor(NeighborList(CUTOFF, 1.0))
@@ -158,8 +154,10 @@ def test_coul_long_weights_correct_bare_interaction(driver, device):
             sim.set_barostat(BerendsenBarostat(0.0, 0.5, 1e-5))
         for charge in (1.0, 0.5):
             frame = _frame(
-                [(i, 0, 0) for i in range(4)], [0] * 4,
-                [charge, -charge, charge, -charge], [(0, 1), (1, 2), (2, 3)],
+                [(i, 0, 0) for i in range(4)],
+                [0] * 4,
+                [charge, -charge, charge, -charge],
+                [(0, 1), (1, 2), (2, 3)],
             )
             if driver is MD:
                 sim.run(frame, 0)
@@ -170,15 +168,13 @@ def test_coul_long_weights_correct_bare_interaction(driver, device):
     # Only the bare x-directed correction changes between the two runs.
     for i, delta in enumerate((2.75, 2.75 / 4)):
         assert energies[i + 2] - energies[i] == pytest.approx(delta, rel=1e-12)
-        np.testing.assert_allclose(
-            virials[i + 2] - virials[i], [delta, 0, 0, 0, 0, 0], rtol=1e-12, atol=1e-12
-        )
+        np.testing.assert_allclose(virials[i + 2] - virials[i], [delta, 0, 0, 0, 0, 0], rtol=1e-12, atol=1e-12)
 
 
 @pytest.mark.parametrize("device", DEVICES)
 @pytest.mark.parametrize("driver", [MD, Evaluate])
 @pytest.mark.parametrize(
-    ("terms", "expected"),
+    "terms, expected",
     [
         ((LJCut(1, 0.75, 3, energy_shift=False),), _lj(1, 1, 0.75)),
         ((LJCut([LJTypeCoeff(0, 0, 1, 0.75)], 3, energy_shift=False),), _lj(1, 1, 0.75)),
@@ -234,11 +230,9 @@ def test_coulomb_requires_charge(device, driver, pair):
         sim.set_evaluator(KSpaceEwald(0.32))
     if driver is MD:
         sim.set_integrator(VelocityVerlet(1e-5))
+    steps = (0,) if driver is MD else ()
     with pytest.raises(RuntimeError, match="charge"):
-        if driver is MD:
-            sim.run(frame, 0)
-        else:
-            sim.run(frame)
+        sim.run(frame, *steps)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -264,10 +258,13 @@ def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
     energy = _radial_energy(device, driver, frame, pair, request_stress=True)
 
     # Atomiverse also permits a shifted pair with the analytic LJ tail.
-    tail = sum(
-        8 * math.pi * eps * sig**6 * (sig**6 - 3 * rc**6) / (9 * rc**9)
-        for eps, sig, rc in [*diagonal, cross, cross]
-    ) / 40**3
+    tail = (
+        sum(
+            8 * math.pi * eps * sig**6 * (sig**6 - 3 * rc**6) / (9 * rc**9)
+            for eps, sig, rc in [*diagonal, cross, cross]
+        )
+        / 40**3
+    )
     eps, sig, rc = cross
     offset = 0 if shift is False else _lj(rc, eps, sig)
     expected = 0.5 * (_lj(1.25, eps, sig) - offset) + tail
@@ -280,10 +277,10 @@ def test_ljcut_replays_fractional_shift_and_tail(device, driver, shift, form):
     force = virial / 1.25
     forces = np.column_stack([np.asarray(frame["atoms"][k]) for k in ("fx", "fy", "fz")])
     np.testing.assert_allclose(forces, [[-force, 0, 0], [force, 0, 0]], rtol=1e-9, atol=1e-12)
-    pressure_tail = sum(
-        16 * math.pi * e * s**6 * (2 * s**6 - 3 * r**6) / (9 * r**9)
-        for e, s, r in [*diagonal, cross, cross]
-    ) / 40**3
+    pressure_tail = (
+        sum(16 * math.pi * e * s**6 * (2 * s**6 - 3 * r**6) / (9 * r**9) for e, s, r in [*diagonal, cross, cross])
+        / 40**3
+    )
     assert frame.meta["stress"] == pytest.approx(
         [virial + pressure_tail, pressure_tail, pressure_tail, 0, 0, 0], rel=1e-9, abs=1e-12
     )
@@ -348,9 +345,7 @@ def test_soft_derivatives_follow_each_mounted_coupling(device, driver, power):
         dc = -power * coupling ** (power - 1) * t ** (-7 / 6) / 12
         assert lj.dU_dlambda() == pytest.approx(v + coupling * dl, rel=1e-9)
         assert coul.dU_dlambda() == pytest.approx(w + (1 - coupling) * dc, rel=1e-9)
-        assert float(frame.meta["energy"]) == pytest.approx(
-            coupling * v + (1 - coupling) * w, rel=1e-9
-        )
+        assert float(frame.meta["energy"]) == pytest.approx(coupling * v + (1 - coupling) * w, rel=1e-9)
 
 
 @pytest.mark.parametrize("device", DEVICES)
@@ -368,7 +363,7 @@ def test_soft_derivative_lifetime(device, driver):
     xyz = [(0, 0, 0), (1, 0, 0)]
     frame = _frame(xyz, [0, 0], [0, -1])
     sim.run(frame, *steps)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="lambda_ must be finite"):
         pair.lambda_ = math.nan
     assert pair.dU_dlambda() == 0
     pair.lambda_ = 0
@@ -426,15 +421,9 @@ def test_soft_verlet_replays_changed_couplings(device, style, args):
         pair.lambda_ = coupling
         sim.run(frame, 4)
         for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz"):
-            np.testing.assert_allclose(
-                frame["atoms"][key], reference["atoms"][key], rtol=1e-9, atol=0
-            )
-        assert frame.meta["energy"] == pytest.approx(
-            reference.meta["energy"], rel=1e-9, abs=0
-        )
-        assert pair.dU_dlambda() == pytest.approx(
-            expected.dU_dlambda(), rel=1e-9, abs=0
-        )
+            np.testing.assert_allclose(frame["atoms"][key], reference["atoms"][key], rtol=1e-9, atol=0)
+        assert frame.meta["energy"] == pytest.approx(reference.meta["energy"], rel=1e-9, abs=0)
+        assert pair.dU_dlambda() == pytest.approx(expected.dU_dlambda(), rel=1e-9, abs=0)
 
 
 @pytest.mark.parametrize("driver", [Evaluate, MD])
@@ -446,7 +435,7 @@ def test_dpd_moving_pair(driver, gamma):
     for device, order in product(DEVICES, ([0, 1], [1, 0])):
         frame = _frame(xyz[order], [0, 0], None)
         frame["atoms"].insert("tag", tags[order])
-        for key, v in zip(("vx", "vy", "vz"), (0.25, -0.125, 0.5)):
+        for key, v in zip(("vx", "vy", "vz"), (0.25, -0.125, 0.5), strict=True):
             frame["atoms"].insert(key, np.array([v, 0.0])[order])
         sim = driver(device=device, units="lj")
         sim.set_neighbor(NeighborList(2.5, 0.3))
@@ -463,12 +452,8 @@ def test_dpd_moving_pair(driver, gamma):
         if gamma == 0:
             r = np.linalg.norm(xyz[1])
             w = 1 - r / 2.5
-            assert frame.meta["energy"] == pytest.approx(
-                0.5 * 25 * 2.5 * w**2, rel=1e-9
-            )
-            np.testing.assert_allclose(
-                forces[:, 0], -25 * w * xyz[1] / r, rtol=1e-9, atol=0
-            )
+            assert frame.meta["energy"] == pytest.approx(0.5 * 25 * 2.5 * w**2, rel=1e-9)
+            np.testing.assert_allclose(forces[:, 0], -25 * w * xyz[1] / r, rtol=1e-9, atol=0)
         assert np.isfinite(forces).all() and np.all(forces != 0)
         np.testing.assert_allclose(forces[:, 0], -forces[:, 1], rtol=1e-9, atol=0)
         if reference is None:

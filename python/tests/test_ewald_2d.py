@@ -13,7 +13,6 @@ import molpy
 from atomiverse._binding import _cpp
 from atomiverse.longrange import Ewald2D
 
-
 DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
 DRIVERS = [atv.Evaluate] + ([atv.md.MD] if built("ATV_BUILD_MD") else [])
 
@@ -40,14 +39,10 @@ def test_set_evaluator_rejects_device_mismatch(driver):
     for device in DEVICES:
         other = "cpu" if device == "cuda" else "cuda"
         with pytest.raises(ValueError, match="same device"):
-            driver(device=device, units="lj").set_evaluator(
-                Ewald2D(1.35, 3.0, device=other)
-            )
+            driver(device=device, units="lj").set_evaluator(Ewald2D(1.35, 3.0, device=other))
 
 
-@pytest.mark.parametrize(
-    "args", [(0, 3), (1, -1), (np.inf, 3), (1, 3, 0), (1, 3, 1), (1, 3, np.nan)]
-)
+@pytest.mark.parametrize("args", [(0, 3), (1, -1), (np.inf, 3), (1, 3, 0), (1, 3, 1), (1, 3, np.nan)])
 @pytest.mark.parametrize("device", DEVICES)
 def test_constructor_rejects_invalid_split(args, device):
     with pytest.raises(ValueError, match="Ewald2D"):

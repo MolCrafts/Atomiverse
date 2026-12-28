@@ -2,10 +2,9 @@
 
 import gc
 
+import atomiverse as atv
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs
 
 

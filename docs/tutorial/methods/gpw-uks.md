@@ -86,8 +86,7 @@ for axis, values in zip("xyz", xyz.T):
 frame["atoms"] = atoms
 
 h = gpw.Kind(1, "DZV-GTH-PADE", "GTH-PBE-q1")
-method = gpw.GpwDft([h], 80, "PBE", n_alpha=2, n_beta=1,
-                    tol=1e-10, eps_default=1e-10)
+method = gpw.GpwDft([h], 80, "PBE", n_alpha=2, n_beta=1, tol=1e-10, eps_default=1e-10)
 method.build(frame)
 forces = method.calc_forces(frame)
 result = method.last_result

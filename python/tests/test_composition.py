@@ -1,12 +1,10 @@
 """Registration and ownership contracts; no scientific solve is run."""
 
-import atomiverse as atv
 import sys
 
+import atomiverse as atv
 import pytest
-
 from _domains import needs
-
 
 #: Constructor arguments per Gaussian method; the identity is mandatory.
 _MEAN_FIELD_ARGS = {

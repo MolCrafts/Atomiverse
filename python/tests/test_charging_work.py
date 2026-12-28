@@ -3,17 +3,14 @@
 import molpy
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse import Evaluate
-from atomiverse.md import ChargingWork
 from atomiverse._binding import _cpp
-from atomiverse.md import FixEfield, MD
+from atomiverse.md import MD, ChargingWork, FixEfield
 from atomiverse.md.integrator import VelocityVerlet
-
 
 DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"]
 

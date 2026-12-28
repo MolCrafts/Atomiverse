@@ -312,11 +312,11 @@ from atomiverse.md import VoronoiVolume
 
 frame = molpy.Frame()
 atoms = molpy.Block()
-atoms.insert("x", np.array([0., 2., 5.]))
+atoms.insert("x", np.array([0.0, 2.0, 5.0]))
 for axis in "yz":
-    atoms.insert(axis, np.full(3, 2.))
+    atoms.insert(axis, np.full(3, 2.0))
 frame["atoms"] = atoms
-frame.box = molpy.Box.ortho([10., 4., 4.])
+frame.box = molpy.Box.ortho([10.0, 4.0, 4.0])
 units.annotate(frame, "metal")
 volumes = VoronoiVolume().volumes(frame)
 np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)

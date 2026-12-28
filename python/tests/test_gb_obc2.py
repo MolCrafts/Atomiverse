@@ -10,8 +10,6 @@ skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 from atomiverse.potentials import GbObc2
-
-
 from gb_obc_helpers import _frame
 
 
@@ -28,9 +26,7 @@ def test_set_evaluator_retains_temporary_with_defaults():
     driver.run(frame)
     explicit = GbObc2([1.5], [0.8], GbObc2.Mode.NoCutoff, 0, 1, 78.3, 2.25936)
     atv.Evaluate(units="real").set_evaluator(explicit).run(_frame())
-    assert frame.meta["energy"] == pytest.approx(
-        explicit.polar_energy + explicit.ace_energy
-    )
+    assert frame.meta["energy"] == pytest.approx(explicit.polar_energy + explicit.ace_energy)
 
 
 @pytest.mark.parametrize("missing", ["charge", "type_id"])
@@ -51,9 +47,7 @@ def test_run_cutoff_requires_list():
         atv.Evaluate(units="real").set_evaluator(gb).run(_frame())
 
 
-@pytest.mark.parametrize(
-    "mode", [GbObc2.Mode.CutoffNonPeriodic, GbObc2.Mode.CutoffPeriodic]
-)
+@pytest.mark.parametrize("mode", [GbObc2.Mode.CutoffNonPeriodic, GbObc2.Mode.CutoffPeriodic])
 def test_run_inclusive_cutoff_with_zero_skin(mode):
     gb = GbObc2([1.5], [0.8], mode, 5)
     driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0))

@@ -4,7 +4,6 @@ import gc
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
@@ -20,7 +19,7 @@ def test_constructor():
     with pytest.raises(AttributeError):
         move.D = 1
     for args in [(0, 1), (1, -1), (1, 1, np.nan)]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"(dt|D|temperature) must be > 0"):
             Brownian(*args)
 
 

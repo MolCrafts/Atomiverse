@@ -29,27 +29,50 @@ def to_chrome_trace(document: dict) -> dict:
     profile = profile_of(document)
     events = profile.get("trace") or []
     if not events:
-        raise ValueError(f"the profile (level {profile.get('level')!r}) holds no trace events; "
-                         "record with --timing trace")
+        raise ValueError(
+            f"the profile (level {profile.get('level')!r}) holds no trace events; record with --timing trace"
+        )
     sites = profile["sites"]
     streams: dict[str, int] = {}
-    out = [{"ph": "M", "pid": 0, "name": "process_name",
-            "args": {"name": f"atomiverse {profile['backend']} ({profile['clock']})"}}]
+    out = [
+        {
+            "ph": "M",
+            "pid": 0,
+            "name": "process_name",
+            "args": {"name": f"atomiverse {profile['backend']} ({profile['clock']})"},
+        }
+    ]
     for e in events:
         if not 0 <= e["site"] < len(sites):
             raise ValueError(f"trace event names site {e['site']}, the profile has {len(sites)}")
         tid = streams.setdefault(e["stream"], len(streams))
         site = sites[e["site"]]
-        out.append({"ph": "X", "pid": 0, "tid": tid, "name": site["key"], "cat": site["category"],
-                    "ts": e["t0_ns"] / 1e3, "dur": (e["t1_ns"] - e["t0_ns"]) / 1e3,
-                    "args": {"step": e["step"], "component": site["component"],
-                             "scope": site["scope"]}})
-    out += [{"ph": "M", "pid": 0, "tid": tid, "name": "thread_name", "args": {"name": stream}}
-            for stream, tid in streams.items()]
-    return {"traceEvents": out, "displayTimeUnit": "ns",
-            "otherData": {"schema": PROFILE_SCHEMA, "steps": profile["steps"],
-                          "dropped_samples": profile["dropped_samples"],
-                          "incomplete": profile["incomplete"]}}
+        out.append(
+            {
+                "ph": "X",
+                "pid": 0,
+                "tid": tid,
+                "name": site["key"],
+                "cat": site["category"],
+                "ts": e["t0_ns"] / 1e3,
+                "dur": (e["t1_ns"] - e["t0_ns"]) / 1e3,
+                "args": {"step": e["step"], "component": site["component"], "scope": site["scope"]},
+            }
+        )
+    out += [
+        {"ph": "M", "pid": 0, "tid": tid, "name": "thread_name", "args": {"name": stream}}
+        for stream, tid in streams.items()
+    ]
+    return {
+        "traceEvents": out,
+        "displayTimeUnit": "ns",
+        "otherData": {
+            "schema": PROFILE_SCHEMA,
+            "steps": profile["steps"],
+            "dropped_samples": profile["dropped_samples"],
+            "incomplete": profile["incomplete"],
+        },
+    }
 
 
 def write_chrome_trace(source: Path, out: Path) -> int:

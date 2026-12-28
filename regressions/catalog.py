@@ -155,7 +155,7 @@ def _cis(state: int):
         excited = atv.scf.TDA(reference)
         energy = frame.meta["energy"] + excited.solve(state + 1).energy_ev[state]
         if FORCE in want:
-            for k, column in zip("xyz", excited.calc_forces(frame, state=state).T):
+            for k, column in zip("xyz", excited.calc_forces(frame, state=state).T, strict=True):
                 frame["atoms"].insert("f" + k, column.copy())
         frame.meta["energy"] = energy
 
@@ -165,7 +165,7 @@ def _cis(state: int):
 def _d4(frame, want):
     method = atv.scf.D4()
     if FORCE in want:
-        for k, column in zip("xyz", method.calc_forces(frame).T):  # [Ha/Bohr]
+        for k, column in zip("xyz", method.calc_forces(frame).T, strict=True):  # [Ha/Bohr]
             frame["atoms"].insert("f" + k, column * HARTREE / 0.529177210903)
     frame.meta["energy"] = method.calc_energy(frame) * HARTREE
 
@@ -174,10 +174,12 @@ def _class2():
     """Every term of the class II force field, cross terms included."""
     bond = atv.potentials.bond.Class2Coeff(1, 1.53, 13.0, -20.0, 30.0)
     angle = atv.potentials.angle.Class2Coeff(1, 1.95, 2.0, -0.5, 0.3, 0.4, 1.5, 1.52, 0.5, 0.6, 1.5, 1.52)
+    # fmt: off
     dihedral = atv.potentials.dihedral.Class2Coeff(
         1, [0.03, 0.02, 0.05], [0.0, 0.1, 0.2], [0.1, 0.05, 0.02], 1.52, [0.06, 0.04, 0.03], [0.05, 0.02, 0.01],
         1.5, 1.54, [0.07, 0.03, 0.02], [0.04, 0.05, 0.01], 1.95, 1.9, 0.2, 1.95, 1.9, 0.3, 1.5, 1.54,
     )
+    # fmt: on
     improper = atv.potentials.improper.Class2Coeff(1, 0.5, 0.1, 0.2, 0.3, 0.1, 1.9, 2.0, 2.1)
     return bond, angle, dihedral, improper
 
@@ -206,7 +208,7 @@ def _displacement_field(frame, want):
 def _tied_atoms(frame, want):
     """Springs from the atoms to points of a stretched bar along x."""
     nodes, elements = molpy.Block(), molpy.Block()
-    for k, column in zip("xyz", np.transpose([[4.0, 5.0, 5.0], [8.0, 5.0, 5.0]])):
+    for k, column in zip("xyz", np.transpose([[4.0, 5.0, 5.0], [8.0, 5.0, 5.0]]), strict=True):
         nodes.insert(k, column)
     nodes.insert("ux", np.array([0.2, 0.0]))
     nodes.insert("ux_load", np.zeros(2))
@@ -218,7 +220,9 @@ def _tied_atoms(frame, want):
     solid = atv.multiscale.ElasticSolid(1.5)
     solid.set_element(segment)
     solid.set_weak_form(atv.finite_element.AxialBar(8.0))
-    _start(frame, atv.potentials.pair.LJCut(0.0, 1.0, 5.0), units="lj", observers=(solid, atv.multiscale.ContinuumTie(5.0)))
+    _start(
+        frame, atv.potentials.pair.LJCut(0.0, 1.0, 5.0), units="lj", observers=(solid, atv.multiscale.ContinuumTie(5.0))
+    )
 
 
 def _pw(frame, want):
@@ -248,6 +252,7 @@ _ISOLATED = frozenset({FORCE, SYMMETRY, SIZE})
 _CRYSTAL = frozenset({FORCE, STRESS, SYMMETRY, SIZE})
 _FF, _SQM, _HF = "ATV_BUILD_POTENTIALS", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_HF"
 
+# fmt: off
 METHODS = [
     # force fields
     Method("lj", argon, classical(8.5, lambda: atv.potentials.pair.LJCut(0.0104, 3.4, 8.5)), _CRYSTAL, (_FF,)),
@@ -329,6 +334,7 @@ METHODS = [
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
 ]
+# fmt: on
 
 
 def needs(*flags: str):

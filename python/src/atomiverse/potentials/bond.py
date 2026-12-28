@@ -23,7 +23,7 @@ Morse = _cpp.BondMorse
 #: Spline-resampled energies and signed radial forces per raw type.
 Table = _cpp.BondTable
 
-__all__ = ["Harmonic", "Fene", "FeneExpand", "Morse", "Table"]
+__all__ = ["Fene", "FeneExpand", "Harmonic", "Morse", "Table"]
 
 if hasattr(_cpp, "BondClass2"):
     Class2 = _cpp.BondClass2

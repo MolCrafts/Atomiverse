@@ -205,11 +205,13 @@ import atomiverse as atv
 
 # 1. Build an FCC lattice of 500 Ar atoms as a molpy.Frame
 n_cells = 5
-a0 = 5.26        # lattice constant [Å]
+a0 = 5.26  # lattice constant [Å]
 basis = [(0, 0, 0), (0.5, 0.5, 0), (0.5, 0, 0.5), (0, 0.5, 0.5)]
 positions = [
     ((ix + bx) * a0, (iy + by) * a0, (iz + bz) * a0)
-    for ix in range(n_cells) for iy in range(n_cells) for iz in range(n_cells)
+    for ix in range(n_cells)
+    for iy in range(n_cells)
+    for iz in range(n_cells)
     for bx, by, bz in basis
 ]
 n = len(positions)
@@ -221,16 +223,16 @@ atoms = molpy.Block()
 atoms.insert("x", xs)
 atoms.insert("y", ys)
 atoms.insert("z", zs)
-atoms.insert("mass", np.full(n, 39.948))   # Ar [amu]
+atoms.insert("mass", np.full(n, 39.948))  # Ar [amu]
 atoms.insert("atomic_number", np.full(n, 18, dtype=np.uint32))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(n_cells * a0)
 
 # 2. Configure the MD driver (categorical setters — same as C++)
-epsilon, sigma, cutoff = 0.0104, 3.4, 8.5   # LJ-Ar [eV, Å, Å]
+epsilon, sigma, cutoff = 0.0104, 3.4, 8.5  # LJ-Ar [eV, Å, Å]
 
-sim = atv.md.MD(units="metal")                     # Å, eV, ps, g/mol, K
-sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))   # timestep [ps] (1 fs)
+sim = atv.md.MD(units="metal")  # Å, eV, ps, g/mol, K
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))  # timestep [ps] (1 fs)
 sim.set_observer(atv.md.InitVelocity(temperature=10.0, seed=42))
 sim.set_neighbor(atv.neighbor.NeighborList(cutoff))
 sim.set_evaluator(atv.potentials.pair.LJCut(epsilon, sigma, cutoff))
@@ -241,8 +243,8 @@ sim.run(frame, 1000)
 
 # 4. Read results back from the SAME molpy.Frame
 x = np.asarray(frame["atoms"]["x"])
-pe = frame.meta["energy"]                   # float [eV]
-ke = frame.meta["kinetic"]                  # float [eV]
+pe = frame.meta["energy"]  # float [eV]
+ke = frame.meta["kinetic"]  # float [eV]
 print(f"PE = {pe:.4f} eV,  KE = {ke:.4f} eV,  x[0] = {x[0]:.3f} Å")
 ```
 
@@ -269,8 +271,9 @@ atoms = molpy.Block()
 atoms.insert("tag", np.array([1, 2], dtype=np.int32))
 atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
 atoms.insert("mass", np.array([1.0, 2.0]))
-for axis, pos, vel in zip("xyz", [(9.995, 1.21), (2., 2.23), (3., 3.17)],
-                          [(1.85, 0.67), (-0.18, 0.22), (0.11, -0.12)]):
+for axis, pos, vel in zip(
+    "xyz", [(9.995, 1.21), (2.0, 2.23), (3.0, 3.17)], [(1.85, 0.67), (-0.18, 0.22), (0.11, -0.12)]
+):
     atoms.insert(axis, np.array(pos))
     atoms.insert("v" + axis, np.array(vel))
     atoms.insert("i" + axis, np.zeros(2, dtype=np.int32))
@@ -470,7 +473,7 @@ Charges are **Frame data**: add a per-atom `charge` column [e] to the
 existing frame the block is a live view, so this writes through:
 
 ```python
-frame["atoms"].insert("charge", np.array(q, dtype=np.float64))   # [e]
+frame["atoms"].insert("charge", np.array(q, dtype=np.float64))  # [e]
 ```
 
 A run that registers a Coulomb evaluator on a frame without that column
@@ -499,7 +502,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(16)
 atoms = molpy.Block()
-for key, values in zip("xyz", ([2., 3.25], [4., 4.5], [4., 4.75])):
+for key, values in zip("xyz", ([2.0, 3.25], [4.0, 4.5], [4.0, 4.75])):
     atoms.insert(key, np.array(values))
 atoms.insert("mass", np.ones(2))
 atoms.insert("charge", np.array([0.75, -0.5]))
@@ -548,7 +551,7 @@ energy × length / charge² including any dielectric divisor.
 sim.set_evaluator(atv.potentials.pair.CoulCut(cutoff))
 
 # 2. Ewald/PME split — BOTH halves, at the SAME alpha.
-alpha = 3.5 / cutoff        # [1/Å]; see below
+alpha = 3.5 / cutoff  # [1/Å]; see below
 sim.set_evaluator(atv.longrange.CoulLong(alpha, cutoff))
 sim.set_evaluator(atv.longrange.KSpacePME(alpha, grid_spacing=0.5, order=6))
 ```
@@ -770,9 +773,7 @@ bonds.insert("atomj", np.array([1, 2, 4, 5], dtype=np.uint64))
 bonds.insert("type_id", np.zeros(4, dtype=np.uint64))
 frame["bonds"] = bonds
 
-pair = atv.potentials.pair.LJCutTip4pCut(
-    1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365, 9.0
-)
+pair = atv.potentials.pair.LJCutTip4pCut(1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365, 9.0)
 pair.set_special_bonds(0, 0, 0)
 sim = atv.Evaluate(device="cpu", units="real")
 sim.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff(), 1.0))
@@ -804,9 +805,19 @@ terms use the same charge positions and splitting.
 from atomiverse import longrange
 
 pair = atv.potentials.pair.LJCutTip4pLong(
-    1, 2, 0.15, 0.9572, math.radians(104.52), 0.155, 3.15365,
-    cut_lj=9, cut_coul=10, g=0.4, shift=True,
-    lj_weights=(0, 0, 0), coul_weights=(0, 0, 0),
+    1,
+    2,
+    0.15,
+    0.9572,
+    math.radians(104.52),
+    0.155,
+    3.15365,
+    cut_lj=9,
+    cut_coul=10,
+    g=0.4,
+    shift=True,
+    lj_weights=(0, 0, 0),
+    coul_weights=(0, 0, 0),
 )
 sim = atv.Evaluate(device="cpu", units="real")
 sim.set_neighbor(atv.neighbor.NeighborList(pair.neighbor_cutoff(), 1.0))
@@ -855,8 +866,7 @@ atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
 frame["atoms"] = atoms
 
 rows = [atv.potentials.pair.LJTypeCoeff(0, 0, 0.7, 1.1), atv.potentials.pair.LJTypeCoeff(1, 1, 1.3, 0.95)]
-pair = atv.longrange.PairLJPME(rows, cutoff=4, alpha=0.67, mesh=(24, 24, 24),
-                    mix=atv.longrange.LJMix.arithmetic)
+pair = atv.longrange.PairLJPME(rows, cutoff=4, alpha=0.67, mesh=(24, 24, 24), mix=atv.longrange.LJMix.arithmetic)
 device = "cuda"  # Set to "cpu" for a host run.
 driver = atv.Evaluate(device=device, units="lj")
 driver.set_neighbor(atv.neighbor.NeighborList(4, 0.3)).set_evaluator(pair)
@@ -912,8 +922,9 @@ atoms.insert("charge", np.array([1.0]))
 for axis, value in zip("xyz", [11.0, 7.0, 11.0]):
     atoms.insert(axis, np.array([value]))
 frame["atoms"] = atoms
-pb = atv.potentials.PbSphere(center=[8, 9, 10], radius=10, solute_dielectric=2,
-                 solvent_dielectric=78.5, kappa=0.125, order=48)
+pb = atv.potentials.PbSphere(
+    center=[8, 9, 10], radius=10, solute_dielectric=2, solvent_dielectric=78.5, kappa=0.125, order=48
+)
 atv.Evaluate(units="metal").set_evaluator(pb).run(frame)
 print(frame.meta["energy"], frame["atoms"]["fx"])
 ```
@@ -965,8 +976,12 @@ for axis in "yz":
 frame["atoms"] = atoms
 
 gb = atv.potentials.GbObc1(
-    [1.5, 1.7], [0.8, 0.9], atv.potentials.GbObc1.Mode.CutoffPeriodic, 10.0,
-    solute=1.0, solvent=78.3,
+    [1.5, 1.7],
+    [0.8, 0.9],
+    atv.potentials.GbObc1.Mode.CutoffPeriodic,
+    10.0,
+    solute=1.0,
+    solvent=78.3,
 )
 driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(10.0, 0.5))
 driver.set_evaluator(gb).run(frame)
@@ -1058,7 +1073,7 @@ mol, _ = mp.conformer.Conformer(seed=1).generate(mol)
 typed = mp.ff.typifier.AtdTypifier(parameter_set="gaff2").typify(mol)
 gaff = mp.ff.typifier.Gaff2Typifier(missing=mp.ff.typifier.Parmchk())
 typed = gaff.typify(typed)
-ff = gaff.forcefield()                       # pair lj/cut + pair coul/cut, ...
+ff = gaff.forcefield()  # pair lj/cut + pair coul/cut, ...
 
 frame = typed.to_frame()
 charges = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=1)).assign(mol)
@@ -1151,8 +1166,8 @@ import atomiverse as atv
 
 # `frame` is a molpy.Frame with x/y/z + atomic_number columns.
 am1 = atv.semiempirical.AM1(charge=0)
-atv.single_point(frame, am1)                    # energy and charges, no forces
-q = np.asarray(frame["atoms"]["charge"])       # Mulliken charges [e]
+atv.single_point(frame, am1)  # energy and charges, no forces
+q = np.asarray(frame["atoms"]["charge"])  # Mulliken charges [e]
 print(am1.last_heat_of_formation(), am1.last_scc_iterations())  # frame energy unit
 ```
 
@@ -1162,8 +1177,8 @@ gradient) as an
 fx/fy/fz columns:
 
 ```python
-f = am1.calc_forces(frame)         # (n_atoms, 3) [eV/Å]
-print(f.sum(axis=0))          # near 0 from equal-and-opposite pair contributions
+f = am1.calc_forces(frame)  # (n_atoms, 3) [eV/Å]
+print(f.sum(axis=0))  # near 0 from equal-and-opposite pair contributions
 ```
 
 CPU AM1 and RM1 compute **analytic forces** by propagating three Cartesian
@@ -1203,13 +1218,13 @@ did not: a per-atom `mass` [amu], which the integrator divides by.
 # one f64 mass per atom [amu] — a water frame shown
 frame["atoms"].insert("mass", np.array([15.999, 1.008, 1.008]))
 
-sim = atv.md.MD(units="metal")                       # Å, eV, ps, g/mol, K
-sim.set_integrator(atv.md.integrator.VelocityVerlet(0.00025))   # [ps] (0.25 fs) — light atoms
-sim.set_observer(atv.md.InitVelocity(300.0, 42))     # [K], seed
+sim = atv.md.MD(units="metal")  # Å, eV, ps, g/mol, K
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.00025))  # [ps] (0.25 fs) — light atoms
+sim.set_observer(atv.md.InitVelocity(300.0, 42))  # [K], seed
 sim.set_evaluator(atv.semiempirical.AM1(charge=0))
 sim.run(frame, 100)
 
-print(frame.meta["energy"], frame.meta["kinetic"])   # [eV]
+print(frame.meta["energy"], frame.meta["kinetic"])  # [eV]
 ```
 
 The Python driver constructs its own method from the supplied parameters.
@@ -1249,11 +1264,11 @@ import atomiverse as atv
 # `frame` is a molpy.Frame carrying x/y/z + atomic_number — the worked
 # example at the end of this section builds one from scratch.
 rhf = atv.scf.RHF(basis="STO-3G", charge=0, tol=1e-9, max_iter=100)
-rhf.calc_energy(frame)                        # frame.meta["energy"] is eV
-print(rhf.energy(), rhf.converged(), rhf.iterations())   # Hartree / flag / count
+rhf.calc_energy(frame)  # frame.meta["energy"] is eV
+print(rhf.energy(), rhf.converged(), rhf.iterations())  # Hartree / flag / count
 
-forces = rhf.calc_forces(frame)            # (N, 3) numpy array [eV/Å]
-fz = np.asarray(frame["atoms"]["fz"]) # same values written back to the frame
+forces = rhf.calc_forces(frame)  # (N, 3) numpy array [eV/Å]
+fz = np.asarray(frame["atoms"]["fz"])  # same values written back to the frame
 ```
 
 Set `tol` and `max_iter` when you construct the method. Both properties are
@@ -1413,7 +1428,7 @@ import numpy as np
 import molpy
 import atomiverse as atv
 
-r_oh, half = 0.95, 0.5 * math.radians(104.5)        # Å, half of ∠HOH
+r_oh, half = 0.95, 0.5 * math.radians(104.5)  # Å, half of ∠HOH
 hx, hz = r_oh * math.sin(half), r_oh * math.cos(half)
 
 frame = molpy.Frame()
@@ -1425,7 +1440,7 @@ atoms.insert("z", np.array([0.0, hz, hz]))
 atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
-frame.box = molpy.Box.cube(20.0)                    # gas phase
+frame.box = molpy.Box.cube(20.0)  # gas phase
 
 rhf = atv.scf.RHF("STO-3G")
 rhf.init_guess = "hcore"
@@ -1433,7 +1448,7 @@ rhf.damping = 0.4
 rhf.diis_start_cycle = 5
 rhf.calc_energy(frame)
 assert rhf.converged()
-print(rhf.energy())        # total energy [Hartree]
+print(rhf.energy())  # total energy [Hartree]
 ```
 
 Here `damping = 0.4` retains 40% of the previous density after each
@@ -1757,7 +1772,7 @@ displacement / energy metrics and a *criterion* judges them, which is what
 makes the three interchangeable under one `ForceConverged`:
 
 ```python
-opt.set_optimizer(atv.minimizer.CG())                          # or FIRE(dt0=1.0, dt_max=20.0)
+opt.set_optimizer(atv.minimizer.CG())  # or FIRE(dt0=1.0, dt_max=20.0)
 opt.add_criterion(atv.minimizer.ForceConverged(ftol=0.01, rms_ftol=0.005))
 ```
 
@@ -1784,7 +1799,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(16)
 atoms = molpy.Block()
-atoms.insert("x", np.array([2., 4.]))
+atoms.insert("x", np.array([2.0, 4.0]))
 for key in ("y", "z", "mass"):
     atoms.insert(key, np.ones(2))
 atoms.insert("fixed", np.array([1, 0], dtype=np.int32))
@@ -1798,7 +1813,7 @@ opt = atv.minimizer.Minimize(device="cpu", units="lj")
 opt.set_optimizer(atv.minimizer.SteepestDescent(0.5, device="cpu", max_step=0.25))
 opt.set_evaluator(atv.potentials.bond.Harmonic([0.5], [0.0]))
 result = opt.run(frame, 1)
-np.testing.assert_array_equal(frame["atoms"]["x"], [2., 3.75])
+np.testing.assert_array_equal(frame["atoms"]["x"], [2.0, 3.75])
 assert result.iterations == 1 and not result.converged
 ```
 
@@ -1924,10 +1939,10 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(16)
 atoms = molpy.Block()
-atoms.insert("x", np.array([1., 15.]))
+atoms.insert("x", np.array([1.0, 15.0]))
 atoms.insert("y", np.ones(2))
 atoms.insert("z", np.ones(2))
-atoms.insert("mass", np.full(2, 12.))
+atoms.insert("mass", np.full(2, 12.0))
 atoms.insert("atomic_number", np.full(2, 6, dtype=np.uint32))
 frame["atoms"] = atoms
 bonds = molpy.Block()
@@ -1981,10 +1996,10 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.from_lengths_tilts([16, 20, 24], [2, 0, 0])
 atoms = molpy.Block()
-atoms.insert("x", np.array([8., 9.]))
-atoms.insert("y", np.array([8., 9.]))
-atoms.insert("z", np.array([8., 8.]))
-atoms.insert("mass", np.full(2, 12.))
+atoms.insert("x", np.array([8.0, 9.0]))
+atoms.insert("y", np.array([8.0, 9.0]))
+atoms.insert("z", np.array([8.0, 8.0]))
+atoms.insert("mass", np.full(2, 12.0))
 frame["atoms"] = atoms
 bonds = molpy.Block()
 for key, value in [("atomi", 0), ("atomj", 1), ("type_id", 0)]:
@@ -2019,16 +2034,14 @@ the plane-wave cell stress as a Voigt 6-vector in eV/Å³.)
 
 ```python
 opt = atv.minimizer.Minimize()
-opt.set_optimizer(
-    atv.minimizer.IsotropicCellRelax(P_target=0.0, alpha0=0.08, max_scale=0.08, bulk_mod=0.5)
-)
+opt.set_optimizer(atv.minimizer.IsotropicCellRelax(P_target=0.0, alpha0=0.08, max_scale=0.08, bulk_mod=0.5))
 opt.add_criterion(atv.minimizer.PressureConverged(P_target=0.0, ptol=5e-4))
 opt.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
 opt.set_evaluator(atv.potentials.pair.LJCut(epsilon, sigma, cutoff))
 
 opt.run(frame, max_iter=1000)
-length = float(np.asarray(frame.box.lengths)[0])       # relaxed cell edge [A]
-stress = np.asarray(frame.meta["stress"])              # extensive Voigt virial [energy]
+length = float(np.asarray(frame.box.lengths)[0])  # relaxed cell edge [A]
+stress = np.asarray(frame.meta["stress"])  # extensive Voigt virial [energy]
 # × nktv2p (LAMMPS compute pressure); 1 in the default lj style used here.
 pressure = (stress[0] + stress[1] + stress[2]) / (3.0 * frame.box.volume())
 ```
@@ -2090,8 +2103,8 @@ import numpy as np
 import molpy
 import atomiverse as atv
 
-eps, sigma, cutoff = 0.0104, 3.4, 8.5        # [eV], [Å], [Å]
-r_min = 2.0 ** (1.0 / 6.0) * sigma           # 3.81637 Å
+eps, sigma, cutoff = 0.0104, 3.4, 8.5  # [eV], [Å], [Å]
+r_min = 2.0 ** (1.0 / 6.0) * sigma  # 3.81637 Å
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -2099,20 +2112,20 @@ atoms = molpy.Block()
 atoms.insert("x", np.zeros(2))
 atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, r_min]))
-atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))   # Ar
+atoms.insert("atomic_number", np.full(2, 18, dtype=np.uint32))  # Ar
 frame["atoms"] = atoms
-frame.box = molpy.Box.cube(40.0)             # > 2 × cutoff: isolated dimer
+frame.box = molpy.Box.cube(40.0)  # > 2 × cutoff: isolated dimer
 
-driver = atv.vibration.Hessian()                        # 298.15 K, 1 atm, singlet, σ = 1
+driver = atv.vibration.Hessian()  # 298.15 K, 1 atm, singlet, σ = 1
 driver.set_evaluator(atv.potentials.pair.LJCut(eps, sigma, cutoff))
 driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 1.0))
 
 result = driver.run(frame)
-print(result.frequencies)     # ≈ [26.4564] — one mode: 3N-5 = 1 for a diatomic
-print(result.is_linear, result.n_imaginary)     # True 0
-print(result.hessian.shape, result.normal_modes.shape)   # (6, 6) (6, 1)
-print(result.zpe, result.g_thermal)             # [Hartree]
-print(result.s_tot)                             # [Hartree/K]
+print(result.frequencies)  # ≈ [26.4564] — one mode: 3N-5 = 1 for a diatomic
+print(result.is_linear, result.n_imaginary)  # True 0
+print(result.hessian.shape, result.normal_modes.shape)  # (6, 6) (6, 1)
+print(result.zpe, result.g_thermal)  # [Hartree]
+print(result.s_tot)  # [Hartree/K]
 ```
 
 `run()` also writes the frame back: the positions return to the equilibrium
@@ -2154,7 +2167,7 @@ do not:
 ```python
 # `h2` is a molpy.Frame of two H atoms (atomic_number = 1) in a large cell.
 driver = atv.vibration.Hessian()
-driver.set_evaluator(atv.semiempirical.AM1())    # 6N SCF solves, no neighbor list
+driver.set_evaluator(atv.semiempirical.AM1())  # 6N SCF solves, no neighbor list
 result = driver.run(h2)
 ```
 
@@ -2167,10 +2180,10 @@ the empty string, which writes nothing at all — pass a path to opt in:
 
 ```python
 driver = atv.vibration.Hessian(
-    temperature=298.15,      # [K]
-    pressure=101325.0,       # [Pa] — enters the translational entropy only
-    multiplicity=1,          # 2S+1; contributes R ln(M) to the entropy
-    symmetry_number=2,       # rotational σ (2 for H2O, 3 for NH3, 12 for C6H6)
+    temperature=298.15,  # [K]
+    pressure=101325.0,  # [Pa] — enters the translational entropy only
+    multiplicity=1,  # 2S+1; contributes R ln(M) to the entropy
+    symmetry_number=2,  # rotational σ (2 for H2O, 3 for NH3, 12 for C6H6)
     frequency_tsv="freq.tsv",
     mode_xyz_prefix="anim",  # writes anim_mode0.xyz, anim_mode1.xyz, …
 )
@@ -2239,18 +2252,18 @@ import atomiverse as atv
 
 # `frame` is the Argon molpy.Frame from the quickstart above:
 # 500 atoms in a cubic cell of L = 5 × 5.26 Å = 26.3 Å.
-cutoff, skin = 8.5, 1.0                            # [Å]
-sim = atv.montecarlo.MC(300.0, seed=42)                        # temperature [K]
+cutoff, skin = 8.5, 1.0  # [Å]
+sim = atv.montecarlo.MC(300.0, seed=42)  # temperature [K]
 sim.set_units("metal")
 sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, cutoff))
 sim.set_neighbor(atv.neighbor.NeighborList(cutoff, skin))
-sim.set_mover(atv.montecarlo.TranslateMove(0.3))               # half-width [Å]
+sim.set_mover(atv.montecarlo.TranslateMove(0.3))  # half-width [Å]
 
-sim.run(frame, 20_000)                             # equilibrate
-sim.run(frame, 100_000)                            # sample — SAME chain
+sim.run(frame, 20_000)  # equilibrate
+sim.run(frame, 100_000)  # sample — SAME chain
 
-print(sim.acceptance_ratio())    # trial acceptance diagnostic
-print(sim.current_energy())      # [eV] == float(frame.meta["energy"])
+print(sim.acceptance_ratio())  # trial acceptance diagnostic
+print(sim.current_energy())  # [eV] == float(frame.meta["energy"])
 ```
 
 `n_trials` counts **single trial moves**, not sweeps: each count is one
@@ -2313,11 +2326,11 @@ npt.set_neighbor(atv.neighbor.NeighborList(6.8, 1.0))
 npt.set_mover(
     atv.montecarlo.MoveSelector()
     .add(atv.montecarlo.TranslateMove(1.0), 0.5)
-    .add(atv.montecarlo.VolumeMove(400.0), 0.5)                 # ΔV half-width [Å³]
+    .add(atv.montecarlo.VolumeMove(400.0), 0.5)  # ΔV half-width [Å³]
 )
 npt.run(frame, 200_000)
-print(npt.current_volume(), frame.box.volume())     # [Å³], the same cell
-print(npt.acceptance_ratio("box"))                  # volume moves alone
+print(npt.current_volume(), frame.box.volume())  # [Å³], the same cell
+print(npt.acceptance_ratio("box"))  # volume moves alone
 ```
 
 Repeated calls to `npt.run(frame, n)` advance the same chain and accumulate
@@ -2334,15 +2347,15 @@ gcmc.set_neighbor(atv.neighbor.NeighborList(8.5, 1.0))
 gcmc.set_mover(
     atv.montecarlo.MoveSelector()
     .add(atv.montecarlo.TranslateMove(1.36), 0.5)
-    .add(atv.montecarlo.InsertDeleteMove(1, 18, 39.948), 0.5)   # type 1, Z = 18 (Ar), m [g/mol]
+    .add(atv.montecarlo.InsertDeleteMove(1, 18, 39.948), 0.5)  # type 1, Z = 18 (Ar), m [g/mol]
 )
 
-gcmc.run(frame, 50_000)                             # equilibrate
+gcmc.run(frame, 50_000)  # equilibrate
 population = []
 for _ in range(1000):
-    gcmc.run(frame, 10)                             # decorrelate
+    gcmc.run(frame, 10)  # decorrelate
     population.append(gcmc.n_atoms())
-print(sum(population) / len(population))            # ⟨N⟩
+print(sum(population) / len(population))  # ⟨N⟩
 ```
 
 **What μ means here.** `mu` is the *total* chemical potential — the
@@ -2725,7 +2738,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(10.0)
 atoms = molpy.Block()
-for axis, values in zip("xyz", ([2., 1., 1.], [1., 1., 2.], [1., 1., 1.])):
+for axis, values in zip("xyz", ([2.0, 1.0, 1.0], [1.0, 1.0, 2.0], [1.0, 1.0, 1.0])):
     atoms.insert(axis, np.array(values))
 atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
 atoms.insert("type_id", np.ones(3, dtype=np.uint64))
@@ -2907,13 +2920,15 @@ for i, key in enumerate(("atomi", "atomj", "atomk")):
 angles.insert("type_id", np.array([0], dtype=np.uint64))
 frame["angles"] = angles
 driver = Evaluate(device="cpu", units="metal")
-driver.set_evaluator(Table(
-    angles_deg=[[0, 90, 180]],
-    energies=[[1.1, 0.2, 1.1]],
-    forces_per_degree=[[0.02, 0, -0.02]],
-    points=181,
-    interpolation="spline",
-))
+driver.set_evaluator(
+    Table(
+        angles_deg=[[0, 90, 180]],
+        energies=[[1.1, 0.2, 1.1]],
+        forces_per_degree=[[0.02, 0, -0.02]],
+        points=181,
+        interpolation="spline",
+    )
+)
 driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
@@ -3122,7 +3137,10 @@ frame["bonds"] = bonds
 
 pair = atv.potentials.pair.MieCut(
     {(0, 0): [1.2, 0.93, 13.5, 5.25, 2.5], (1, 1): [0.7, 1.1, 10.2, 6.3]},
-    cutoff=3.0, mix="geometric", shift=True, special=(0.25, 0.5, 0.75),
+    cutoff=3.0,
+    mix="geometric",
+    shift=True,
+    special=(0.25, 0.5, 0.75),
 )
 driver = atv.Evaluate(device="cpu", units="lj")
 driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
@@ -3187,7 +3205,8 @@ frame["atoms"] = atoms
 
 pair = atv.potentials.pair.SDK(
     {(0, 0): [1, 1], (0, 1): [1.2, 0.95, 2.5], (1, 1): [0.8, 1.1]},
-    cutoff=3.0, shift=True,
+    cutoff=3.0,
+    shift=True,
 )
 driver = atv.Evaluate(device="cpu", units="lj")
 driver.set_neighbor(NeighborList(pair.cutoff, 0.3))
@@ -3226,13 +3245,15 @@ bonds.insert("type_id", np.array([0], dtype=np.uint64))
 frame["bonds"] = bonds
 
 driver = Evaluate(device="cpu", units="metal")
-driver.set_evaluator(atv.potentials.bond.Table(
-    radii=[[1.0, 1.5, 2.0]],
-    energies=[[0.25, 0.0, 0.25]],
-    forces=[[1.0, 0.0, -1.0]],
-    points=101,
-    fp=[(-2.0, -2.0)],
-))
+driver.set_evaluator(
+    atv.potentials.bond.Table(
+        radii=[[1.0, 1.5, 2.0]],
+        energies=[[0.25, 0.0, 0.25]],
+        forces=[[1.0, 0.0, -1.0]],
+        points=101,
+        fp=[(-2.0, -2.0)],
+    )
+)
 driver.run(frame)
 print(frame.meta["energy_bond"])  # 0.0 eV at 1.5 Å
 ```
@@ -3269,7 +3290,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "metal"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-xyz = np.array([[4., 4., 4.], [5., 4., 4.], [5., 5., 4.], [5., 5., 5.]])
+xyz = np.array([[4.0, 4.0, 4.0], [5.0, 4.0, 4.0], [5.0, 5.0, 4.0], [5.0, 5.0, 5.0]])
 for axis, values in zip("xyz", xyz.T):
     atoms.insert(axis, values.copy())
 atoms.insert("mass", np.ones(4))
@@ -3281,7 +3302,7 @@ tuples.insert("type_id", np.array([0], dtype=np.uint64))
 frame["dihedrals"] = tuples
 
 term = atv.potentials.dihedral.Table(
-    angles=[[0, pi/2, pi, 3*pi/2]],
+    angles=[[0, pi / 2, pi, 3 * pi / 2]],
     energies=[[2, 1, 0, 1]],
     torques=[[0, 1, 0, -1]],
     points=360,
@@ -3553,11 +3574,11 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "lj"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-atoms.insert("x", np.array([0., 1., 1., 1.]))
-atoms.insert("y", np.array([0., 0., 1., 1.]))
-atoms.insert("z", np.array([0., 0., 0., 1.]))
+atoms.insert("x", np.array([0.0, 1.0, 1.0, 1.0]))
+atoms.insert("y", np.array([0.0, 0.0, 1.0, 1.0]))
+atoms.insert("z", np.array([0.0, 0.0, 0.0, 1.0]))
 atoms.insert("mass", np.ones(4))
-atoms.insert("charge", np.array([1., 0., 0., -1.]))
+atoms.insert("charge", np.array([1.0, 0.0, 0.0, -1.0]))
 atoms.insert("type_id", np.zeros(4, dtype=np.uint32))
 frame["atoms"] = atoms
 for name, ends, count in [("bonds", "ij", 3), ("dihedrals", "ijkl", 1)]:
@@ -3602,16 +3623,16 @@ from pathlib import Path
 import atomiverse as atv
 from molpy.io.mrec import MrecReader
 
-sim = atv.md.MD(device="cuda", units="metal")   # or "cpu"
-sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))   # dt [ps] (1 fs)
+sim = atv.md.MD(device="cuda", units="metal")  # or "cpu"
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.001))  # dt [ps] (1 fs)
 sim.set_neighbor(atv.neighbor.NeighborList(8.5, 0.5))
 sim.set_evaluator(atv.potentials.pair.LJCut(0.0104, 3.4, 8.5))
 sim.set_record(atv.recorder.MrecRecorder("traj.mrec", every=100))
 sim.run(frame, 10_000)
 
 with MrecReader(Path("traj.mrec")) as traj:
-    print(traj.step[:3], traj.time[:3])     # [0, 100, 200] [0.0, 0.1, 0.2]
-    first = traj[0]                          # a molpy.Frame
+    print(traj.step[:3], traj.time[:3])  # [0, 100, 200] [0.0, 0.1, 0.2]
+    first = traj[0]  # a molpy.Frame
     x_unwrapped = first["atoms"]["x"] + first["atoms"]["ix"] * first.box.matrix[0, 0]
 ```
 
@@ -3718,13 +3739,15 @@ above abbreviates them).
 ```python
 # units real (sim = atv.md.MD(units="real")): K, fs, atm
 # Rigorous NPT — one component covers integration, thermostat and barostat
-sim.set_integrator(atv.md.integrator.NoseHooverNH(
-    300.0,        # T_target [K]
-    100.0,        # tau_T    [fs]
-    1.0,          # P_target [atm]
-    1000.0,       # tau_P    [fs]
-    0.5,          # dt       [fs]
-))
+sim.set_integrator(
+    atv.md.integrator.NoseHooverNH(
+        300.0,  # T_target [K]
+        100.0,  # tau_T    [fs]
+        1.0,  # P_target [atm]
+        1000.0,  # tau_P    [fs]
+        0.5,  # dt       [fs]
+    )
+)
 
 # Full-cell NPT — same physics, tilt factors free.
 # Argument order here is T, P, tau_T, tau_P, dt.
@@ -3812,15 +3835,13 @@ def replica(distance):
 
 
 x, y = replica(3.5), replica(4.1)
-h = Rest2(temperature=300, epsilon=0.006, sigma=3.1, cutoff=9.0,
-          coulomb=14.3996454784255, spring=0.22, length=3.3)
+h = Rest2(temperature=300, epsilon=0.006, sigma=3.1, cutoff=9.0, coulomb=14.3996454784255, spring=0.22, length=3.3)
 print(h.evaluate(x, lambda_=1.0))
 result = h.attempt(x, y, li=1.0, lj=0.25, draw=0.4)
 print(result.ui_x, result.uj_y, result.ui_y, result.uj_x)
 print(result.probability, result.accepted, x.meta["energy"], x["atoms"]["fx"])
 
-ladder = Rest2(300, 0.006, 3.1, 9.0, 14.3996454784255, 0.22, 3.3,
-               replicas=[y], lambdas=[1.0, 0.25], seed=42)
+ladder = Rest2(300, 0.006, 3.1, 9.0, 14.3996454784255, 0.22, 3.3, replicas=[y], lambdas=[1.0, 0.25], seed=42)
 print([d.accepted for d in ladder.run(x, n_exchanges=3)])
 ```
 
@@ -3874,9 +3895,18 @@ for axis in "yz":
     atoms.insert(axis, np.zeros(2))
 frame["atoms"] = atoms
 
-ladder = HRemd(73, 11, center=4.0, lambdas=[1.0, 4.0, 16.0],
-               temperature=300.0, dt=0.001, steps_per_exchange=800,
-               seed=11, thermostat_tau=0.1, units="metal")
+ladder = HRemd(
+    73,
+    11,
+    center=4.0,
+    lambdas=[1.0, 4.0, 16.0],
+    temperature=300.0,
+    dt=0.001,
+    steps_per_exchange=800,
+    seed=11,
+    thermostat_tau=0.1,
+    units="metal",
+)
 ladder.run(frame, n_exchanges=2)
 print(ladder.exchange_accepts(), ladder.exchange_attempts(), frame.meta["energy"])
 ```
@@ -3910,8 +3940,9 @@ for name, value in {"mass": 1.0, "x": 1.0, "y": 0.0, "z": 0.0, "vx": 0.25}.items
     atoms.insert(name, np.array([value]))
 frame["atoms"] = atoms
 
-polymer = Pimd(n_beads=4, temperature=0.75, dt=0.007, steps_per_block=3,
-               seed=42, k_external=0.0, units="lj", device="cpu")
+polymer = Pimd(
+    n_beads=4, temperature=0.75, dt=0.007, steps_per_block=3, seed=42, k_external=0.0, units="lj", device="cpu"
+)
 polymer.run(frame, n_blocks=2)
 print(frame["atoms"]["x"], polymer.radius_of_gyration_sq())
 polymer.run(frame, n_blocks=2)
@@ -3982,16 +4013,15 @@ def bead(x):
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     atoms = molpy.Block()
-    for key, value in zip(("mass", "x", "y", "z", "vx", "vy", "vz"),
-                          (2., x, 0., 0., .1, 0., 0.)):
+    for key, value in zip(("mass", "x", "y", "z", "vx", "vy", "vz"), (2.0, x, 0.0, 0.0, 0.1, 0.0, 0.0)):
         atoms.insert(key, np.array([value]))
     frame["atoms"] = atoms
     return frame
 
 
-centroid = bead(0.)
-ring = Pimd(mode="rpmd", steps_per_block=1, n_beads=2, temperature=.7, dt=.001, k_external=1., units="lj")
-ring.initialize([bead(-.2), bead(.2)])
+centroid = bead(0.0)
+ring = Pimd(mode="rpmd", steps_per_block=1, n_beads=2, temperature=0.7, dt=0.001, k_external=1.0, units="lj")
+ring.initialize([bead(-0.2), bead(0.2)])
 ring.run(centroid, 0)
 ring.run(centroid, 20)
 print(ring.steps, ring.total_energy, ring.bead(0)["atoms"]["x"])
@@ -4041,7 +4071,7 @@ f = molpy.Frame()
 f.meta["units_style"] = "lj"
 atoms = molpy.Block()
 for key in ("x", "y", "z", "vx", "vy", "vz"):
-    atoms.insert(key, np.array([0., 1. if key == "x" else 0.]))
+    atoms.insert(key, np.array([0.0, 1.0 if key == "x" else 0.0]))
 atoms.insert("mass", np.ones(2))
 atoms.insert("tag", np.array([1, 2], np.int32))
 f["atoms"] = atoms
@@ -4049,8 +4079,8 @@ bonds = molpy.Block()
 for key, value in zip(("atomi", "atomj", "type_id"), (0, 1, 0)):
     bonds.insert(key, np.array([value], np.uint32))
 f["bonds"] = bonds
-ring = Rpmd(8, .7, .001, units="lj")
-ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.], [.9]), contracted_beads=3)
+ring = Rpmd(8, 0.7, 0.001, units="lj")
+ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.9]), contracted_beads=3)
 ring.run(f, 10)
 print(ring.potential, ring.bead(0)["atoms"]["fx"])
 ```
@@ -4069,15 +4099,15 @@ beads use wrapped positions and images. For example, using `bead` above,
 from atomiverse.neighbor import NeighborList
 from atomiverse.path import Rpmd
 
-copies = [bead(7.98), bead(.02)]
+copies = [bead(7.98), bead(0.02)]
 for f in copies:
-    f.box = molpy.Box.ortho([8.] * 3)
+    f.box = molpy.Box.ortho([8.0] * 3)
     f["atoms"].insert("tag", np.array([1], np.int32))
     f["atoms"].insert("type_id", np.array([1], np.uint32))
 centroid = copies[0].copy()
-ring = Rpmd(2, .7, .001, units="lj")
-ring.set_evaluator(atv.potentials.pair.LJCut(1., 1., 2.5, energy_shift=False))
-ring.set_neighbor(NeighborList(2.5, .3))
+ring = Rpmd(2, 0.7, 0.001, units="lj")
+ring.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5, energy_shift=False))
+ring.set_neighbor(NeighborList(2.5, 0.3))
 ring.initialize(copies)
 ring.run(centroid, 10)
 a = ring.bead(1)["atoms"]
@@ -4089,11 +4119,14 @@ The trap requires a nonperiodic Frame.
 ## Plane-wave DFT (`pw` module)
 
 ```python
-pw = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")],   # analytic GTH for Si; no external file
-           ecut_ry=30.0, k_mesh=4)
+pw = atv.pw.PW(
+    potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")],  # analytic GTH for Si; no external file
+    ecut_ry=30.0,
+    k_mesh=4,
+)
 pw.build(frame)
 result = pw.calc_energy(frame)
-print(result.energy)      # [Ry]
+print(result.energy)  # [Ry]
 print(result.converged, result.iterations)
 ```
 
@@ -4169,9 +4202,7 @@ from atomiverse.pw import D2, PW, GthPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box(molpy.core.Cell.matrix([
-    [0.03, 2.21, 2.18], [2.17, 0.01, 2.20], [2.19, 2.16, -0.02]
-]))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[0.03, 2.21, 2.18], [2.17, 0.01, 2.20], [2.19, 2.16, -0.02]]))
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([14, 6], dtype=np.uint32))
 for axis, offset in zip("xyz", [1.173, 1.037, 1.129]):
@@ -4179,8 +4210,7 @@ for axis, offset in zip("xyz", [1.173, 1.037, 1.129]):
 frame["atoms"] = atoms
 
 model = D2(scale=0.82, cutoff_bohr=17.3, elements={14: (120, 3.1), 6: (32, 2.6)})
-pw = PW(potentials=[GthPseudopotential(z, "GTH-PBE-q4") for z in (14, 6)],
-        ecut_ry=16, k_mesh=1, dispersion=model)
+pw = PW(potentials=[GthPseudopotential(z, "GTH-PBE-q4") for z in (14, 6)], ecut_ry=16, k_mesh=1, dispersion=model)
 pw.fft_grid = (16, 16, 16)
 pw.mix_beta = 0.3
 pw.tol = 1e-9
@@ -4217,9 +4247,9 @@ these inputs, calling `pw.calc_energy(frame)` explicitly or evaluating inside a 
 driver starts a fresh solve and updates `last_result`.
 
 ```python
-forces = pw.calc_forces(frame)   # (n_atoms, 3) [eV/Å]; also writes fx/fy/fz
+forces = pw.calc_forces(frame)  # (n_atoms, 3) [eV/Å]; also writes fx/fy/fz
 print(frame.meta["energy"])  # [eV] — the SCF that produced those forces
-stress = pw.calc_stress(frame)   # Voigt xx, yy, zz, xy, xz, yz [eV/Å³]
+stress = pw.calc_stress(frame)  # Voigt xx, yy, zz, xy, xz, yz [eV/Å³]
 ```
 
 With an explicit `pw.fft_grid` and restricted fixed occupations, PW tightens
@@ -4251,13 +4281,14 @@ result conventions do not change the shared Frame units.
 ### Spin, functionals and metals
 
 ```python
-pw = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=30.0, k_mesh=4,
-           xc="LSDA")       # name, not an enum; unknown names raise ValueError
-pw.spin_polarized = True    # collinear; needed for an odd electron count
-pw.multiplicity = 2         # fixed occupations: N↑ − N↓ = M − 1 exactly
-pw.smearing = "gaussian"    # or "none" (default), "fermi_dirac",
-pw.degauss = 0.01           #    "methfessel_paxton"; width [Ry]
-pw.extra_bands = 8          # empty states above E_F for the μ search
+pw = atv.pw.PW(
+    potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=30.0, k_mesh=4, xc="LSDA"
+)  # name, not an enum; unknown names raise ValueError
+pw.spin_polarized = True  # collinear; needed for an odd electron count
+pw.multiplicity = 2  # fixed occupations: N↑ − N↓ = M − 1 exactly
+pw.smearing = "gaussian"  # or "none" (default), "fermi_dirac",
+pw.degauss = 0.01  #    "methfessel_paxton"; width [Ry]
+pw.extra_bands = 8  # empty states above E_F for the μ search
 ```
 
 The plane-wave `xc` names are `"LSDA"`,
@@ -4290,10 +4321,10 @@ from atomiverse.pw import PW, GthPseudopotential
 
 pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=8.0, k_mesh=1)
 pw.tol = 1e-4
-pw.max_iter = 12            # one step is one whole SCF — budget it
+pw.max_iter = 12  # one step is one whole SCF — budget it
 
-sim = MD(units="metal")                       # Å, eV, ps, g/mol, K
-sim.set_integrator(VelocityVerlet(0.0005))    # dt [ps] (0.5 fs)
+sim = MD(units="metal")  # Å, eV, ps, g/mol, K
+sim.set_integrator(VelocityVerlet(0.0005))  # dt [ps] (0.5 fs)
 sim.set_evaluator(pw)
 sim.run(frame, 3)
 print(frame.meta["energy"])  # [eV]
@@ -4335,9 +4366,9 @@ Without the `pw` module the PW types are not exported; rebuild with
 ## Profiling
 
 ```python
-sim.enable_profiling("components")   # "off" | "components" | "scopes" | "trace"
+sim.enable_profiling("components")  # "off" | "components" | "scopes" | "trace"
 sim.run(frame, 1000)
-profile = sim.profile()              # parsed atomiverse.profile/1 JSON
+profile = sim.profile()  # parsed atomiverse.profile/1 JSON
 for site in profile["sites"]:
     print(site["key"], site["category"], site["calls"], site["total_s"])
 ```

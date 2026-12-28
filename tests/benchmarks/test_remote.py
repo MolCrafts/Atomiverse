@@ -9,18 +9,40 @@ import pytest
 
 from benchmarks.framework import remote
 
-ARGV = ["perf", "run", "--build-dir", "build/cuda-perf", "--case", "md.residency",
-        "--cluster", "atv-a100", "--out", "build/perf/demo", "--remote-python", "/opt/py"]
+ARGV = [
+    "perf",
+    "run",
+    "--build-dir",
+    "build/cuda-perf",
+    "--case",
+    "md.residency",
+    "--cluster",
+    "atv-a100",
+    "--out",
+    "build/perf/demo",
+    "--remote-python",
+    "/opt/py",
+]
 
 
 def test_plan_syncs_runs_under_the_gpu_lock_and_pulls():
     sync, run, pull = remote.plan("atv-a100", ARGV, "build/perf/demo", timeout=600, python="/opt/py")
     tool = [sys.executable, str(remote.DEVBOX)]
-    assert sync == tool + ["sync", "a100"]
-    assert run == tool + ["run", "a100", "--gpu-lock", "--timeout", "600", "--",
-                          ("/opt/py -m benchmarks perf run --build-dir build/cuda-perf --case md.residency "
-                          "--out build/perf/demo --source-manifest ../Atomiverse.source.json")]
-    assert pull == tool + ["pull", "a100", "build/perf/demo", str(remote.ROOT / "build/perf/demo")]
+    assert sync == [*tool, "sync", "a100"]
+    assert run == [
+        *tool,
+        "run",
+        "a100",
+        "--gpu-lock",
+        "--timeout",
+        "600",
+        "--",
+        (
+            "/opt/py -m benchmarks perf run --build-dir build/cuda-perf --case md.residency "
+            "--out build/perf/demo --source-manifest ../Atomiverse.source.json"
+        ),
+    ]
+    assert pull == [*tool, "pull", "a100", "build/perf/demo", str(remote.ROOT / "build/perf/demo")]
 
 
 def test_an_absolute_out_inside_the_repository_travels_relative():
@@ -62,7 +84,8 @@ def test_dispatch_returns_the_remote_exit_code_after_pulling(monkeypatch):
 
 
 def test_dispatch_stops_when_sync_fails(monkeypatch):
-    monkeypatch.setattr(remote.subprocess, "run",
-                        lambda argv, cwd=None, check=False: subprocess.CompletedProcess(argv, 3))
+    monkeypatch.setattr(
+        remote.subprocess, "run", lambda argv, cwd=None, check=False: subprocess.CompletedProcess(argv, 3)
+    )
     with pytest.raises(ValueError, match="sync a100 failed"):
         remote.dispatch("atv-a100", ARGV, "build/perf/demo", timeout=600)

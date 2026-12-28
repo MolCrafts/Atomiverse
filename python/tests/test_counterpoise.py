@@ -1,10 +1,9 @@
 """Frame selection and borrowed RHF state across counterpoise calls."""
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from atomiverse._binding import _cpp, extension_available
 
 _HAS_HF = extension_available() and hasattr(_cpp, "RHF")

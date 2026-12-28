@@ -21,7 +21,7 @@ def _frame(typed=True):
     f.meta["units_style"] = "lj"
     f.box = molpy.Box.cube(12)
     atoms = molpy.Block()
-    for key, value in zip("xyz", [3.4, 2.2, 2.1]):
+    for key, value in zip("xyz", [3.4, 2.2, 2.1], strict=True):
         atoms.insert(key, np.array([2.0, value]))
         atoms.insert("v" + key, np.zeros(2))
     atoms.insert("mass", np.ones(2))
@@ -40,9 +40,7 @@ def _pair(rows=ROWS, **kwargs):
 
 def _energy(device, pair):
     f = _frame()
-    driver = atv.Evaluate(device=device, units="lj").set_neighbor(
-        atv.neighbor.NeighborList(4, 0.3)
-    )
+    driver = atv.Evaluate(device=device, units="lj").set_neighbor(atv.neighbor.NeighborList(4, 0.3))
     driver.set_evaluator(pair).run(f)
     return f.meta["energy"]
 
@@ -52,9 +50,7 @@ def test_set_evaluator_defaults_and_split(device):
     assert full == pytest.approx(
         _energy(
             device,
-            _pair(
-                order=5, mix=atv.longrange.LJMix.geometric, part=atv.longrange.LJPart.full, special=(1, 1, 1)
-            ),
+            _pair(order=5, mix=atv.longrange.LJMix.geometric, part=atv.longrange.LJPart.full, special=(1, 1, 1)),
         ),
         abs=1e-12,
     )
@@ -65,10 +61,8 @@ def test_set_evaluator_defaults_and_split(device):
 
 
 def test_set_evaluator_cross_overrides_both_rules(device):
-    rows = ROWS + [atv.potentials.pair.LJTypeCoeff(1, 0, 0.6, 1.2)]
-    assert _energy(device, _pair()) != pytest.approx(
-        _energy(device, _pair(mix=atv.longrange.LJMix.arithmetic))
-    )
+    rows = [*ROWS, atv.potentials.pair.LJTypeCoeff(1, 0, 0.6, 1.2)]
+    assert _energy(device, _pair()) != pytest.approx(_energy(device, _pair(mix=atv.longrange.LJMix.arithmetic)))
     assert _energy(device, _pair(rows)) == pytest.approx(
         _energy(device, _pair(rows, mix=atv.longrange.LJMix.arithmetic)), abs=1e-12
     )
@@ -102,20 +96,18 @@ def test_set_evaluator_rejects_invalid_arguments(device, kwargs, message):
 
 def test_set_evaluator_rejects_short_mesh(device):
     with pytest.raises(ValueError, match="mesh"):
-        atv.Evaluate(device=device).set_evaluator(
-            atv.longrange.PairLJPME(ROWS, 4, 0.67, (4, 12, 12))
-        )
+        atv.Evaluate(device=device).set_evaluator(atv.longrange.PairLJPME(ROWS, 4, 0.67, (4, 12, 12)))
 
 
 def test_run_requires_types_and_diagonals(device):
     with pytest.raises(ValueError if device == "cuda" else RuntimeError, match="type"):
-        atv.Evaluate(device=device, units="lj").set_neighbor(
-            atv.neighbor.NeighborList(4, 0.3)
-        ).set_evaluator(_pair()).run(_frame(False))
+        atv.Evaluate(device=device, units="lj").set_neighbor(atv.neighbor.NeighborList(4, 0.3)).set_evaluator(
+            _pair()
+        ).run(_frame(False))
     with pytest.raises(ValueError, match="diagonal"):
         _energy(device, _pair(ROWS[:1]))
 
 
 def test_run_requires_neighbors(device):
-    with pytest.raises(RuntimeError, match="[Nn]eighbor"):
+    with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
         atv.Evaluate(device=device, units="lj").set_evaluator(_pair()).run(_frame())

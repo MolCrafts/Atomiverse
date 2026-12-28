@@ -16,17 +16,16 @@ the engine.
 from __future__ import annotations
 
 import math
+from typing import ClassVar
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse._binding import _cpp
-
 from atomiverse.longrange import CoulLong, KSpaceEwald
 from atomiverse.md import MD, ConfigurationalTemperature, FixEfield
 from atomiverse.md.integrator import GearPC, VelocityVerlet
@@ -113,9 +112,7 @@ def _rock_salt(
     atoms.insert("charge", np.where(sodium, 1.0, -1.0))
     atoms.insert("mass", mass)
     atoms.insert("atomic_number", np.where(sodium, 11, 17).astype(np.uint32))
-    atoms.insert(
-        "type_id", np.where(sodium, _TYPE_NA, _TYPE_CL).astype(np.uint32)
-    )
+    atoms.insert("type_id", np.where(sodium, _TYPE_NA, _TYPE_CL).astype(np.uint32))
     if temperature > 0.0:
         sd = np.sqrt(_BOLTZ * temperature / (mass * _MVV2E))
         vel = rng.normal(size=(_N, 3)) * sd[:, None]
@@ -141,9 +138,7 @@ _DEVICES = [
 ]
 
 
-def _melt_md(
-    integrator: GearPC, accuracy: float = 1e-6, device: str = "cpu"
-) -> MD:
+def _melt_md(integrator: GearPC, accuracy: float = 1e-6, device: str = "cpu") -> MD:
     """Tosi–Fumi NaCl with Ewald electrostatics, integrated by *integrator*."""
     sim = MD(units="metal", device=device)
     sim.set_integrator(integrator)
@@ -200,7 +195,7 @@ class TestTosiFumiTable:
     _KJ_PER_MOL_PER_EV: float = 96.48533212  # N_A·e/1000 (CODATA 2018)
     _B: float = 3.1546  # [1/Å]
     #: (type i, type j, A, C, D, σ) per pair, Valeriani's units.
-    _ROWS = {
+    _ROWS: ClassVar = {
         "Na-Na": (_TYPE_NA, _TYPE_NA, 25.4435, 101.1719, 48.1771, 2.340),
         "Na-Cl": (_TYPE_NA, _TYPE_CL, 20.3548, 674.4793, 837.0770, 2.755),
         "Cl-Cl": (_TYPE_CL, _TYPE_CL, 15.2661, 6985.6786, 14031.5785, 3.170),
@@ -211,18 +206,12 @@ class TestTosiFumiTable:
         _, _, a, c, d, sigma = self._ROWS[pair]
 
         def u(x: float) -> float:
-            return (
-                a * math.exp(self._B * (sigma - x)) - c / x**6 - d / x**8
-            ) / self._KJ_PER_MOL_PER_EV
+            return (a * math.exp(self._B * (sigma - x)) - c / x**6 - d / x**8) / self._KJ_PER_MOL_PER_EV
 
         return u(r) - u(_CUT)
 
-    @pytest.mark.parametrize(
-        "pair, r", [("Na-Na", 3.0), ("Na-Cl", 2.8), ("Cl-Cl", 3.6)]
-    )
-    def test_dimer_energy_is_the_published_potential(
-        self, pair: str, r: float
-    ) -> None:
+    @pytest.mark.parametrize("pair, r", [("Na-Na", 3.0), ("Na-Cl", 2.8), ("Cl-Cl", 3.6)])
+    def test_dimer_energy_is_the_published_potential(self, pair: str, r: float) -> None:
         """A dimer of each pair under ``_tosi_fumi()`` has the published
         energy to 2e-6 eV (the digits of the table). The dispersion terms
         are 0.1–3.8e-2 eV at these separations; a table that is short by
@@ -235,9 +224,7 @@ class TestTosiFumiTable:
         mass = {_TYPE_NA: _MASS_NA, _TYPE_CL: _MASS_CL}
         atoms.insert("mass", np.array([mass[ti], mass[tj]]))
         number = {_TYPE_NA: 11, _TYPE_CL: 17}
-        atoms.insert(
-            "atomic_number", np.array([number[ti], number[tj]], dtype=np.uint32)
-        )
+        atoms.insert("atomic_number", np.array([number[ti], number[tj]], dtype=np.uint32))
         atoms.insert("type_id", np.array([ti, tj], dtype=np.uint32))
         frame = molpy.Frame()
         frame.meta["units_style"] = "metal"
@@ -247,9 +234,7 @@ class TestTosiFumiTable:
         sim.set_integrator(VelocityVerlet(_DT))
         sim.set_evaluator(_tosi_fumi())
         sim.run(frame, 0)
-        assert float(frame.meta["energy"]) == pytest.approx(
-            self._published(pair, r), abs=2e-6
-        )
+        assert float(frame.meta["energy"]) == pytest.approx(self._published(pair, r), abs=2e-6)
 
 
 class TestPairBornCutoffTreatment:
@@ -264,11 +249,7 @@ class TestPairBornCutoffTreatment:
     _CUTOFF, _R, _BOX = 8.0, 2.5, 20.0
 
     def _u(self, r: float) -> float:
-        return (
-            self._A * math.exp((self._SIGMA - r) / self._RHO)
-            - self._C / r**6
-            + self._D / r**8
-        )
+        return self._A * math.exp((self._SIGMA - r) / self._RHO) - self._C / r**6 + self._D / r**8
 
     def _born(self, energy_shift: bool = True) -> Born:
         return Born(
@@ -304,12 +285,8 @@ class TestPairBornCutoffTreatment:
     def test_unshifted_energy_is_the_bare_potential(self) -> None:
         """``energy_shift=False`` (LAMMPS ``pair_modify shift no``) leaves
         U(r) itself; the default subtracts U(r_c) = −1.4e-4 eV."""
-        assert self._energy(self._born(energy_shift=False)) == pytest.approx(
-            self._u(self._R), abs=1e-9
-        )
-        assert self._energy(self._born()) == pytest.approx(
-            self._u(self._R) - self._u(self._CUTOFF), abs=1e-9
-        )
+        assert self._energy(self._born(energy_shift=False)) == pytest.approx(self._u(self._R), abs=1e-9)
+        assert self._energy(self._born()) == pytest.approx(self._u(self._R) - self._u(self._CUTOFF), abs=1e-9)
 
     def test_tail_correction_adds_the_homogeneous_fluid_tail(self) -> None:
         """``set_tail_correction(True)`` adds 2π N²/V ∫_{r_c}^∞ r² U(r) dr
@@ -319,10 +296,7 @@ class TestPairBornCutoffTreatment:
         """
         rc, rho = self._CUTOFF, self._RHO
         integral = (
-            self._A
-            * rho
-            * math.exp((self._SIGMA - rc) / rho)
-            * (rc**2 + 2.0 * rho * rc + 2.0 * rho**2)
+            self._A * rho * math.exp((self._SIGMA - rc) / rho) * (rc**2 + 2.0 * rho * rc + 2.0 * rho**2)
             - self._C / (3.0 * rc**3)
             + self._D / (5.0 * rc**5)
         )
@@ -405,9 +379,7 @@ class TestConfigurationalTemperature:
         laplacian = 2.0 * (d2 + 2.0 * d1 / r)
         assert observer.force_sq == pytest.approx(force_sq, rel=1e-12)
         assert observer.laplacian == pytest.approx(laplacian, rel=1e-12)
-        assert observer.temperature == pytest.approx(
-            force_sq / (_BOLTZ * laplacian), rel=1e-12
-        )
+        assert observer.temperature == pytest.approx(force_sq / (_BOLTZ * laplacian), rel=1e-12)
 
 
 class TestGearPC:
@@ -415,9 +387,7 @@ class TestGearPC:
     trajectory (Gear history, ξ); run averages belong to one ``run`` call."""
 
     @pytest.mark.parametrize("kind", ["kinetic", "flow", "transverse"])
-    def test_gauss_thermostat_holds_its_temperature_under_a_field(
-        self, kind: str
-    ) -> None:
+    def test_gauss_thermostat_holds_its_temperature_under_a_field(self, kind: str) -> None:
         """Gaussian thermostats of eqs. (9)–(11) keep their constrained
         temperature exactly while a 0.5 V/Å field along x drives the melt.
 
@@ -449,9 +419,7 @@ class TestGearPC:
         sim.set_integrator(second)
         frame = _rock_salt(_SPACING, jitter=0.25, temperature=1800.0, seed=5)
         sim.run(frame, 20)
-        assert _constrained_temperature(frame, "kinetic") == pytest.approx(
-            1000.0, rel=1e-12
-        )
+        assert _constrained_temperature(frame, "kinetic") == pytest.approx(1000.0, rel=1e-12)
         assert second.constraint_drift > 0.0
         assert first.constraint_drift == 0.0
 
@@ -460,26 +428,20 @@ class TestGearPC:
         """Positions (minimum image in the cubic cell) and velocities."""
 
         def cols(frame: molpy.Frame, keys: tuple[str, ...]) -> np.ndarray:
-            return np.stack(
-                [np.asarray(frame["atoms"][k], dtype=np.float64) for k in keys]
-            )
+            return np.stack([np.asarray(frame["atoms"][k], dtype=np.float64) for k in keys])
 
         edge = _SIDE * _SPACING
         dx = cols(a, ("x", "y", "z")) - cols(b, ("x", "y", "z"))
         dx -= edge * np.round(dx / edge)
         np.testing.assert_allclose(dx, 0.0, rtol=0, atol=atol)
-        np.testing.assert_allclose(
-            cols(a, ("vx", "vy", "vz")), cols(b, ("vx", "vy", "vz")), rtol=0, atol=atol
-        )
+        np.testing.assert_allclose(cols(a, ("vx", "vy", "vz")), cols(b, ("vx", "vy", "vz")), rtol=0, atol=atol)
 
     def _configurational_md(self, device: str) -> tuple[MD, GearPC]:
         gear = GearPC(_DT, ConfigurationalThermostat(1000.0, 1.0), device=device)
         return _melt_md(gear, 1e-4, device=device), gear
 
     @pytest.mark.parametrize("device", _DEVICES)
-    def test_two_runs_on_the_returned_frame_are_one_trajectory(
-        self, device: str
-    ) -> None:
+    def test_two_runs_on_the_returned_frame_are_one_trajectory(self, device: str) -> None:
         """``run(f, 40); run(f, 40)`` continues one trajectory (the Gear
         history and ξ carry over, LAMMPS ``run N pre no``): it ends where a
         single ``run(f, 80)`` from the same start ends. Restarting the
@@ -496,9 +458,7 @@ class TestGearPC:
 
     @pytest.mark.parametrize("device", _DEVICES)
     @pytest.mark.parametrize("column", ["vx", "x"])
-    def test_an_edited_frame_restarts_the_history(
-        self, device: str, column: str
-    ) -> None:
+    def test_an_edited_frame_restarts_the_history(self, device: str, column: str) -> None:
         """A run on a frame edited since the last run returned starts the
         Gear history and ξ afresh: it ends where a new MD started on the
         edited frame ends."""
@@ -519,9 +479,7 @@ class TestGearPC:
         assert gear.xi == pytest.approx(gear2.xi, rel=1e-10)
 
     @pytest.mark.parametrize("device", _DEVICES)
-    def test_another_frame_starts_an_independent_simulation(
-        self, device: str
-    ) -> None:
+    def test_another_frame_starts_an_independent_simulation(self, device: str) -> None:
         """A run on another molpy.Frame is a new simulation (the driver's
         documented rule): it ends where a new MD started on that frame
         ends, whatever the first frame's history and ξ were."""

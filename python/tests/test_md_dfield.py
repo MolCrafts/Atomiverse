@@ -4,14 +4,13 @@ import gc
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
-from atomiverse.neighbor import NeighborList
 from atomiverse._binding import _cpp
-from atomiverse.md import FixDfield, MD
+from atomiverse.md import MD, FixDfield
+from atomiverse.neighbor import NeighborList
 
 
 @pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
@@ -47,9 +46,7 @@ def test_run_refreshes_first_kick_after_edits(device, argon_frame, n_atoms):
     sim.run(argon_frame, 1)
     fresh.run(control, 1)
     for name in ("vx", "vy", "vz", "fx", "fy", "fz"):
-        np.testing.assert_allclose(
-            argon_frame["atoms"][name], control["atoms"][name], rtol=1e-9, atol=1e-12
-        )
+        np.testing.assert_allclose(argon_frame["atoms"][name], control["atoms"][name], rtol=1e-9, atol=1e-12)
     assert field.last_energy == pytest.approx(argon_frame.meta["energy"], abs=1e-12)
     assert field.last_Ez == pytest.approx(0.5 - 4 * np.pi * field.last_Pz, abs=1e-12)
 

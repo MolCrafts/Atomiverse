@@ -20,9 +20,7 @@ def test_single_point_requires_charge():
 
 
 def test_run_retains_temporary_and_rechecks_boundary():
-    driver = atv.Evaluate(units="real").set_evaluator(
-        PbSphere([5] * 3, 4, 2, 2, 0.2, 12)
-    )
+    driver = atv.Evaluate(units="real").set_evaluator(PbSphere([5] * 3, 4, 2, 2, 0.2, 12))
     gc.collect()
     frame = _frame()
     driver.run(frame)

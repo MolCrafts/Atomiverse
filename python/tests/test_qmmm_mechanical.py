@@ -2,11 +2,10 @@
 
 import gc
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs
 
 pytestmark = needs("ATV_BUILD_HF", "ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_POTENTIALS")
@@ -16,9 +15,7 @@ def helium(mask, omit=None):
     frame = molpy.Frame()
     frame.meta["units_style"] = "metal"
     atoms = molpy.Block()
-    for key, values in dict(
-        x=[0.0, 3.0], y=[0.0, 0.0], z=[0.0, 0.0], charge=[0.2, -0.2]
-    ).items():
+    for key, values in {"x": [0.0, 3.0], "y": [0.0, 0.0], "z": [0.0, 0.0], "charge": [0.2, -0.2]}.items():
         if key != omit:
             atoms.insert(key, np.array(values))
     if omit != "atomic_number":
@@ -47,13 +44,11 @@ def test_evaluate_retains_method_and_coupling():
     assert frame.meta["energy"] == pytest.approx(total)
 
 
-@pytest.mark.parametrize(
-    "mask", [None, np.array([0, 0], np.uint64), np.array([2, 0], np.uint64), [1.0, 0.0]]
-)
+@pytest.mark.parametrize("mask", [None, np.array([0, 0], np.uint64), np.array([2, 0], np.uint64), [1.0, 0.0]])
 def test_evaluate_rejects_invalid_mask(mask):
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
-    with pytest.raises(RuntimeError, match="qm|Qm|dtype"):
+    with pytest.raises(RuntimeError, match=r"qm|Qm|dtype"):
         atv.Evaluate(units="metal").set_evaluator(coupling).run(helium(mask))
 
 
@@ -67,9 +62,7 @@ def test_evaluate_rejects_nonfinite_mechanical_inputs(field, row, value):
     frame["atoms"].insert(field, values)
     coupling = atv.scf.QmmmMechanical([], 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
-    with pytest.raises(
-        ValueError, match=rf"atoms\.{field} must be finite at row {row}"
-    ):
+    with pytest.raises(ValueError, match=rf"atoms\.{field} must be finite at row {row}"):
         atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
 
 
@@ -83,10 +76,8 @@ def test_evaluate_rejects_duplicate_tags_without_topology():
 
 
 def test_other_evaluations_keep_strict_schema():
-    with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
-        atv.Evaluate(units="metal").set_evaluator(atv.scf.RHF("STO-3G")).run(
-            helium(np.array([1, 0], np.uint64))
-        )
+    with pytest.raises(RuntimeError, match=r"unsupported column 'atoms\.qm'"):
+        atv.Evaluate(units="metal").set_evaluator(atv.scf.RHF("STO-3G")).run(helium(np.array([1, 0], np.uint64)))
 
 
 def capped_frame(host, partner, charge):
@@ -103,25 +94,21 @@ def capped_frame(host, partner, charge):
     atoms.insert("qm", np.array([1, 1, 0], np.uint64))
     frame["atoms"] = atoms
     bonds = molpy.Block()
-    for key, value in dict(atomi=1, atomj=2, type_id=1).items():
+    for key, value in {"atomi": 1, "atomj": 2, "type_id": 1}.items():
         bonds.insert(key, np.array([value], np.uint64))
     frame["bonds"] = bonds
     return frame
 
 
 # Reconstructing 0.1 relative to the 0.5 anchor changes its last bits.
-@pytest.mark.parametrize(
-    "host,partner", [(1.5, 1.5), (1.5, 21.5), (0.1, 0.1), (0.1, 20.1)]
-)
+@pytest.mark.parametrize("host,partner", [(1.5, 1.5), (1.5, 21.5), (0.1, 0.1), (0.1, 20.1)])
 @pytest.mark.parametrize("lj", [False, True])
 def test_evaluate_rejects_zero_length_link_before_rhf(host, partner, lj):
     frame = capped_frame(host, partner, 0.0)
     coeffs = [atv.potentials.pair.LJTypeCoeff(1, 1, 0.001, 2.0)] if lj else []
     coupling = atv.scf.QmmmMechanical(coeffs, 5.0)
     coupling.set_evaluator(atv.scf.RHF("STO-3G"))
-    with pytest.raises(
-        ValueError, match="zero-length link bond at QM row 1 and MM row 2"
-    ):
+    with pytest.raises(ValueError, match="zero-length link bond at QM row 1 and MM row 2"):
         atv.Evaluate(units="metal").set_evaluator(coupling).run(frame)
 
 
@@ -199,15 +186,9 @@ def test_minimize_retains_coupling_and_refreshes_frame(mechanical_minimize):
 
 
 @needs("ATV_BUILD_MINIMIZER")
-@pytest.mark.parametrize(
-    "field", ["type_id", "atomic_number", "charge", "qm", "invalid"]
-)
+@pytest.mark.parametrize("field", ["type_id", "atomic_number", "charge", "qm", "invalid"])
 def test_minimize_requires_mechanical_columns(mechanical_minimize, field):
-    mask = (
-        None
-        if field == "qm"
-        else np.array([2 if field == "invalid" else 1, 0], np.uint64)
-    )
+    mask = None if field == "qm" else np.array([2 if field == "invalid" else 1, 0], np.uint64)
     with pytest.raises(RuntimeError, match="qm" if field == "invalid" else field):
         mechanical_minimize.run(helium(mask, field), 0)
 
@@ -219,7 +200,7 @@ def test_minimize_rejects_unrequested_qm():
     driver = Minimize(units="metal")
     driver.set_optimizer(LBFGS())
     driver.set_evaluator(atv.scf.RHF("STO-3G"))
-    with pytest.raises(RuntimeError, match="unsupported column 'atoms.qm'"):
+    with pytest.raises(RuntimeError, match=r"unsupported column 'atoms\.qm'"):
         driver.run(helium(np.array([1, 0], np.uint64)), 0)
 
 
@@ -248,6 +229,6 @@ def test_minimize_rejects_mechanical_virial_consumers(optimizer, criterion):
     driver.set_optimizer(getattr(minimizer, optimizer)())
     if criterion:
         driver.add_criterion(getattr(minimizer, criterion)())
-    with pytest.raises(RuntimeError, match="QmmmMechanical.*virial"):
+    with pytest.raises(RuntimeError, match=r"QmmmMechanical.*virial"):
         driver.run(frame, 0)
     assert coupling.last_coul_energy() == 0.0

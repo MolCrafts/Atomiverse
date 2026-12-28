@@ -51,14 +51,15 @@ def test_evaluate_sparse_periodic_bend(bend):
 def test_evaluate_rejects_bad_coefficients(bend, angles, error, message):
     driver = Evaluate(device="cpu", units="metal")
     with pytest.raises(error, match=message):
-        driver.set_evaluator(Harmonic([1], angles))
-        driver.run(bend)
+        driver.set_evaluator(Harmonic([1], angles)).run(bend)
 
 
 @pytest.mark.parametrize(
     "device",
-    ["cpu", pytest.param("cuda", marks=pytest.mark.skipif(
-        not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA"))],
+    [
+        "cpu",
+        pytest.param("cuda", marks=pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA")),
+    ],
 )
 def test_cosine_squared_right_angle(bend, device):
     driver = Evaluate(device=device, units="metal")

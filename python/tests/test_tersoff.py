@@ -20,7 +20,7 @@ def _dimer(numbers=(14, 14), style="metal"):
     frame.box = molpy.Box.cube(12)
     frame.meta["units_style"] = style
     atoms = molpy.Block()
-    for key, col in zip("xyz", ([4.0, 6.0], [4.0, 4.0], [4.0, 4.0])):
+    for key, col in zip("xyz", ([4.0, 6.0], [4.0, 4.0], [4.0, 4.0]), strict=True):
         atoms.insert(key, np.array(col))
     atoms.insert("tag", np.arange(2, dtype=np.int32))
     atoms.insert("type_id", np.zeros(2, dtype=np.uint64))
@@ -62,9 +62,7 @@ def test_run_requires_metal_units():
 
 def test_run_requires_positive_shifted_distance():
     term = Tersoff(TEXT, {14: "Si"}, shift=-2)
-    driver = atv.Evaluate(units="metal").set_neighbor(
-        atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3)
-    )
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
     with pytest.raises(ValueError, match="positive"):
         driver.set_evaluator(term).run(_dimer())
 

@@ -19,19 +19,17 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_MINIMIZER", "ATV_BUILD_POTENTIALS")
 
-import molpy  # noqa: E402
-
-from atomiverse import forcefield as avff  # noqa: E402
-from atomiverse.md import MD  # noqa: E402
-from atomiverse.md.integrator import VelocityVerlet  # noqa: E402
-from atomiverse.minimizer import LBFGS, ForceConverged, Minimize  # noqa: E402
-from atomiverse.neighbor import NeighborList  # noqa: E402
-from atomiverse.potentials.pair import CoulCut, LJCut  # noqa: E402
+import molpy
+from atomiverse import forcefield as avff
+from atomiverse.md import MD
+from atomiverse.md.integrator import VelocityVerlet
+from atomiverse.minimizer import LBFGS, ForceConverged, Minimize
+from atomiverse.neighbor import NeighborList
+from atomiverse.potentials.pair import CoulCut, LJCut
 
 #: Longer than the molecule (benzyl alcohol spans < 7 Å).
 CUTOFF = 30.0
@@ -39,8 +37,7 @@ SKIN = 1.0
 #: Every periodic image is >= BOX - extent > CUTOFF + SKIN away.
 BOX = 80.0
 LAMMPS = json.loads(
-    (Path(__file__).resolve().parents[2]
-     / "tests/data/reference/gaff2_benzyl_alcohol_vacuum_lammps.json").read_text()
+    (Path(__file__).resolve().parents[2] / "tests/data/reference/gaff2_benzyl_alcohol_vacuum_lammps.json").read_text()
 )
 
 
@@ -61,7 +58,7 @@ def typed():
     frame.meta["units_style"] = "real"
     assert list(frame["atoms"]["type"]) == LAMMPS["types"]
     frame["atoms"].insert("charge", np.array(LAMMPS["charge"]))
-    for key, column in zip("xyz", np.array(LAMMPS["positions"]).T):
+    for key, column in zip("xyz", np.array(LAMMPS["positions"]).T, strict=True):
         frame["atoms"][key] = column.copy()
     frame.box = molpy.Box.cube(BOX)
     forcefield = typifier.forcefield()

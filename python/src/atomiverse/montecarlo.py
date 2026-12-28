@@ -283,18 +283,14 @@ class Widom(_cpp.Widom):
         super().__init__(*args, **kwargs)
 
 
-def NptMC(
-    temperature: float, pressure: float, seed: int, units: str | None = None
-) -> MC:
+def NptMC(temperature: float, pressure: float, seed: int, units: str | None = None) -> MC:
     """Construct an MC driver configured for isothermal-isobaric sampling."""
     driver = MC(seed=seed, units=units)
     driver.set_npt(temperature, pressure)
     return driver
 
 
-def GCMC(
-    temperature: float, mu: float, mass: float, seed: int, units: str | None = None
-) -> MC:
+def GCMC(temperature: float, mu: float, mass: float, seed: int, units: str | None = None) -> MC:
     """Construct an MC driver configured for grand-canonical sampling."""
     driver = MC(seed=seed, units=units)
     driver.set_gcmc(temperature, mu, mass)
@@ -330,28 +326,28 @@ CBMCMove = _cpp.CBMCMove
 ExtendedCBMCMove = _cpp.ExtendedCBMCMove
 
 __all__ = [
-    "MC",
-    "KMC",
-    "Widom",
-    "WidomPotential",
-    "NptMC",
     "GCMC",
-    "TranslateMove",
-    "VolumeMove",
-    "InsertDeleteMove",
-    "MoveSelector",
-    "ConRotMove",
-    "ParallelRotationMove",
-    "TorsionMove",
+    "KMC",
+    "MC",
     "AtomIdentityExchangeMove",
-    "EndMerRotationMove",
-    "LibrationMove",
+    "CBMCMove",
+    "ConRotMove",
     "DimerFlipMove",
+    "EndMerRotationMove",
+    "ExtendedCBMCMove",
+    "GeneralizedReptationMove",
+    "InsertDeleteMove",
+    "LibrationMove",
+    "LinearEventSelector",
+    "MoveSelector",
+    "NptMC",
+    "ParallelRotationMove",
     "PivotMove",
     "ReptationMove",
-    "GeneralizedReptationMove",
-    "CBMCMove",
-    "ExtendedCBMCMove",
     "StateTransitions",
-    "LinearEventSelector",
+    "TorsionMove",
+    "TranslateMove",
+    "VolumeMove",
+    "Widom",
+    "WidomPotential",
 ]

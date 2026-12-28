@@ -38,10 +38,19 @@ DOMAIN = "atomiverse"
 NVTX_PUSH_POP = 59
 NVTX_DOMAIN_CREATE = 75
 FORBIDDEN = {
-    "cudaStreamSynchronize", "cudaEventSynchronize", "cudaDeviceSynchronize",
-    "cudaMemcpy", "cudaMemset", "cudaMemcpyToSymbol", "cudaMemcpyFromSymbol",
-    "cudaMalloc", "cudaFree", "cudaMallocHost", "cudaFreeHost",
-    "cudaHostAlloc", "cudaMallocManaged",
+    "cudaStreamSynchronize",
+    "cudaEventSynchronize",
+    "cudaDeviceSynchronize",
+    "cudaMemcpy",
+    "cudaMemset",
+    "cudaMemcpyToSymbol",
+    "cudaMemcpyFromSymbol",
+    "cudaMalloc",
+    "cudaFree",
+    "cudaMallocHost",
+    "cudaFreeHost",
+    "cudaHostAlloc",
+    "cudaMallocManaged",
 }
 LAUNCHES = {"cudaLaunchKernel", "cudaLaunchKernelExC", "cudaGraphLaunch"}
 AUDITS = ("residency", "window")
@@ -108,8 +117,7 @@ WINDOW_RUNTIME = """WITH scoped_runtime AS (
 SELECT * FROM CUPTI_ACTIVITY_KIND_RUNTIME WHERE start>=:lo AND end<=:hi
 ) """
 WINDOW_QUERIES = {
-    name: WINDOW_RUNTIME + QUERIES[name].replace(
-        "CUPTI_ACTIVITY_KIND_RUNTIME r", "scoped_runtime r")
+    name: WINDOW_RUNTIME + QUERIES[name].replace("CUPTI_ACTIVITY_KIND_RUNTIME r", "scoped_runtime r")
     for name in ("runtime", "allocation_apis")
 }
 WINDOW_QUERIES["memcpy"] = """WITH scoped_memcpy AS (
@@ -156,13 +164,17 @@ def api_summary(db, table, parameters=None):
     columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
     callchains = "COUNT(r.callchainId)" if "callchainId" in columns else "NULL"
     failures = "SUM(r.returnValue!=0)" if "returnValue" in columns else "NULL"
-    return rows(db, f"""
+    return rows(
+        db,
+        f"""
 SELECT s.value api, COUNT(*) calls, SUM(r.end-r.start) summed_duration_ns,
        {failures} nonzero_return_values,
        {callchains} calls_with_callchain
 FROM {table} r JOIN StringIds s ON s.id=r.nameId {clause}
 GROUP BY s.value ORDER BY summed_duration_ns DESC
-""", parameters or {})
+""",
+        parameters or {},
+    )
 
 
 def memory_usage(db, schema, bounds):
@@ -176,16 +188,18 @@ def memory_usage(db, schema, bounds):
     if table not in schema:
         raise ValueError("missing CUDA memory events: capture with --cuda-memory-usage=true")
     columns = {row[1] for row in db.execute(f"PRAGMA table_info({table})")}
-    required = {"start", "globalPid", "deviceId", "contextId", "address", "bytes",
-                "memKind", "memoryOperationType"}
+    required = {"start", "globalPid", "deviceId", "contextId", "address", "bytes", "memKind", "memoryOperationType"}
     if not required <= columns:
         raise ValueError(f"unsupported memory event schema: {columns}")
-    events = rows(db, f"""
+    events = rows(
+        db,
+        f"""
 SELECT m.*, o.label operation, o.name operation_symbol, k.label memory_kind
 FROM {table} m
 LEFT JOIN ENUM_CUDA_DEV_MEM_EVENT_OPER o ON o.id=m.memoryOperationType
 LEFT JOIN ENUM_CUDA_MEM_KIND k ON k.id=m.memKind ORDER BY m.start,m.rowid
-""")
+""",
+    )
     if not events:
         raise ValueError("memory collection produced no allocation events")
     if len(events) != db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]:
@@ -198,34 +212,53 @@ LEFT JOIN ENUM_CUDA_MEM_KIND k ON k.id=m.memKind ORDER BY m.start,m.rowid
         if event["bytes"] < 0:
             raise ValueError("memory allocation/release size must be nonnegative")
         key = (event["globalPid"], event["deviceId"], event["memory_kind"])
-        state = groups.setdefault(key, {
-            "global_pid": key[0], "device_id": key[1], "memory_kind": key[2],
-            "events": 0, "allocations": 0, "releases": 0,
-            "observed_allocated_bytes": 0, "observed_released_bytes": 0,
-            "observed_peak_live_bytes": 0, "observed_live_at_window_start_bytes": 0,
-            "observed_peak_live_in_window_bytes": 0,
-            "observed_live_at_window_end_bytes": 0,
-            "first_event_ns": event["start"], "last_event_ns": event["start"],
-            "issues": [], "live": {}, "bytes_live": 0,
-        })
+        state = groups.setdefault(
+            key,
+            {
+                "global_pid": key[0],
+                "device_id": key[1],
+                "memory_kind": key[2],
+                "events": 0,
+                "allocations": 0,
+                "releases": 0,
+                "observed_allocated_bytes": 0,
+                "observed_released_bytes": 0,
+                "observed_peak_live_bytes": 0,
+                "observed_live_at_window_start_bytes": 0,
+                "observed_peak_live_in_window_bytes": 0,
+                "observed_live_at_window_end_bytes": 0,
+                "first_event_ns": event["start"],
+                "last_event_ns": event["start"],
+                "issues": [],
+                "live": {},
+                "bytes_live": 0,
+            },
+        )
         time = event["start"]
         if bounds["lo"] <= time <= bounds["hi"]:
-            event_key = (event["memory_kind"], event["operation"],
-                         event.get("name"), event["bytes"])
-            summary = window_events.setdefault(event_key, {
-                "memory_kind": event["memory_kind"],
-                "operation": event["operation"],
-                "name": event.get("name"), "bytes_per_event": event["bytes"],
-                "events": 0, "total_bytes": 0,
-                "first_event_ns": time, "last_event_ns": time,
-            })
+            event_key = (event["memory_kind"], event["operation"], event.get("name"), event["bytes"])
+            summary = window_events.setdefault(
+                event_key,
+                {
+                    "memory_kind": event["memory_kind"],
+                    "operation": event["operation"],
+                    "name": event.get("name"),
+                    "bytes_per_event": event["bytes"],
+                    "events": 0,
+                    "total_bytes": 0,
+                    "first_event_ns": time,
+                    "last_event_ns": time,
+                },
+            )
             summary["events"] += 1
             summary["total_bytes"] += event["bytes"]
             summary["last_event_ns"] = time
         if time >= bounds["lo"]:
-            state["observed_peak_live_in_window_bytes"] = max(
-                state["observed_peak_live_in_window_bytes"], state["bytes_live"]
-            ) if time <= bounds["hi"] else state["observed_peak_live_in_window_bytes"]
+            state["observed_peak_live_in_window_bytes"] = (
+                max(state["observed_peak_live_in_window_bytes"], state["bytes_live"])
+                if time <= bounds["hi"]
+                else state["observed_peak_live_in_window_bytes"]
+            )
         address = (event["contextId"], event["address"])
         operation = (str(event["operation"]) + " " + str(event["operation_symbol"])).lower()
         size = event["bytes"]
@@ -259,28 +292,36 @@ LEFT JOIN ENUM_CUDA_MEM_KIND k ON k.id=m.memKind ORDER BY m.start,m.rowid
             state["observed_live_at_window_end_bytes"] = state["bytes_live"]
             if time >= bounds["lo"]:
                 state["observed_peak_live_in_window_bytes"] = max(
-                    state["observed_peak_live_in_window_bytes"], state["bytes_live"])
+                    state["observed_peak_live_in_window_bytes"], state["bytes_live"]
+                )
     for state in groups.values():
         state["observed_live_at_capture_end_bytes"] = state.pop("bytes_live")
         state["live_allocations_at_capture_end"] = len(state.pop("live"))
         state["allocation_pairing_complete"] = not state["issues"]
-    return {"schema": schema[table], "event_count": len(events),
-            "resident_window_event_count": sum(row["events"] for row in window_events.values()),
-            "resident_window_events_by_kind_operation_name_size": list(window_events.values()),
-            "operation_labels": rows(db, "SELECT * FROM ENUM_CUDA_DEV_MEM_EVENT_OPER"),
-            "groups": list(groups.values()),
-            "scope": "Observed logical allocations per process/device/memory kind; not driver reservations, complete VRAM, or application ownership.",
-            "capture_covers_allocations_before_resident_window": events[0]["start"] < bounds["lo"]}
+    return {
+        "schema": schema[table],
+        "event_count": len(events),
+        "resident_window_event_count": sum(row["events"] for row in window_events.values()),
+        "resident_window_events_by_kind_operation_name_size": list(window_events.values()),
+        "operation_labels": rows(db, "SELECT * FROM ENUM_CUDA_DEV_MEM_EVENT_OPER"),
+        "groups": list(groups.values()),
+        "scope": "Observed logical allocations per process/device/memory kind; not driver reservations, complete VRAM, or application ownership.",
+        "capture_covers_allocations_before_resident_window": events[0]["start"] < bounds["lo"],
+    }
 
 
 def window_report(db) -> dict:
     """Full-process capture: the window between cudaProfilerStart and Stop.
     Raises ValueError on the first violated window property."""
-    schema = {row[0]: row[1] for row in db.execute(
-        "SELECT name,sql FROM sqlite_master WHERE type='table' ORDER BY name")}
+    schema = {
+        row[0]: row[1] for row in db.execute("SELECT name,sql FROM sqlite_master WHERE type='table' ORDER BY name")
+    }
     boundaries = rows(db, BOUNDARY_QUERY)
-    if (len(boundaries) != 2 or not boundaries[0]["api"].startswith("cudaProfilerStart")
-            or not boundaries[1]["api"].startswith("cudaProfilerStop")):
+    if (
+        len(boundaries) != 2
+        or not boundaries[0]["api"].startswith("cudaProfilerStart")
+        or not boundaries[1]["api"].startswith("cudaProfilerStop")
+    ):
         raise ValueError("expected exactly one profiler interval (capture the whole process)")
     if any(row["returnValue"] for row in boundaries):
         raise ValueError("profiler marker API failed")
@@ -293,9 +334,10 @@ def window_report(db) -> dict:
             window[kind.lower() + "_apis"] = api_summary(db, table, bounds)
             for target in (whole, window):
                 target[kind.lower() + "_allocation_apis"] = [
-                    row for row in target[kind.lower() + "_apis"]
-                    if any(part in row["api"].lower()
-                           for part in ("alloc", "free", "memmap", "memunmap", "mempool"))]
+                    row
+                    for row in target[kind.lower() + "_apis"]
+                    if any(part in row["api"].lower() for part in ("alloc", "free", "memmap", "memunmap", "mempool"))
+                ]
         else:
             whole[kind.lower() + "_apis"] = None
             window[kind.lower() + "_apis"] = None
@@ -308,8 +350,7 @@ FROM CUPTI_ACTIVITY_KIND_KERNEL k JOIN StringIds s ON s.id=k.demangledName
 {clause} GROUP BY s.value ORDER BY summed_duration_ns DESC
 """
     whole["kernels"] = rows(db, kernel_query.format(clause=""))
-    window["kernels"] = rows(db, kernel_query.format(clause="WHERE k.start>=:lo AND k.end<=:hi"),
-                             bounds)
+    window["kernels"] = rows(db, kernel_query.format(clause="WHERE k.start>=:lo AND k.end<=:hi"), bounds)
     for name in ("diagnostic_warnings_errors", "capture_flags", "export_metadata", "runtime_bounds"):
         whole[name] = rows(db, QUERIES[name])
     if whole["diagnostic_warnings_errors"]:
@@ -325,9 +366,12 @@ FROM CUPTI_ACTIVITY_KIND_KERNEL k JOIN StringIds s ON s.id=k.demangledName
             raise ValueError(f"{activity} crosses the capture window boundary")
         if event["last_end_ns"] is not None and event["last_end_ns"] > sync[0]["end"]:
             raise ValueError(f"{activity} not completed by the final synchronization")
-    whole["capture_settings"] = rows(db, "SELECT name,value FROM META_DATA_CAPTURE WHERE "
-                                         "UPPER(name) LIKE '%CUDA%' OR UPPER(name) LIKE '%MEMORY%' "
-                                         "OR UPPER(name) LIKE '%UVM%' ORDER BY name")
+    whole["capture_settings"] = rows(
+        db,
+        "SELECT name,value FROM META_DATA_CAPTURE WHERE "
+        "UPPER(name) LIKE '%CUDA%' OR UPPER(name) LIKE '%MEMORY%' "
+        "OR UPPER(name) LIKE '%UVM%' ORDER BY name",
+    )
     for kind in ("runtime", "driver"):
         if any(row["nonzero_return_values"] for row in (window[kind + "_apis"] or [])):
             raise ValueError(f"failed {kind} API inside the window")
@@ -339,11 +383,15 @@ FROM CUPTI_ACTIVITY_KIND_KERNEL k JOIN StringIds s ON s.id=k.demangledName
             fields = "COUNT(*) events"
             if "numberOfPageFaults" in cols:
                 fields += ",SUM(numberOfPageFaults) reported_page_faults"
-            faults[table] = {"schema": sql,
-                             "whole_process": rows(db, f'SELECT {fields} FROM "{table}"')}
-    return {"profiler_boundaries": boundaries, "window_parameters_ns": bounds,
-            "whole_process": whole, "window": window, "memory": memory,
-            "page_fault_events": faults}
+            faults[table] = {"schema": sql, "whole_process": rows(db, f'SELECT {fields} FROM "{table}"')}
+    return {
+        "profiler_boundaries": boundaries,
+        "window_parameters_ns": bounds,
+        "whole_process": whole,
+        "window": window,
+        "memory": memory,
+        "page_fault_events": faults,
+    }
 
 
 def audit_window(db) -> dict:
@@ -355,6 +403,7 @@ def audit_window(db) -> dict:
 
 
 # ──────────────────────────────────────────────────────── capture queries ──
+
 
 def open_ro(path: Path) -> sqlite3.Connection:
     db = sqlite3.connect(f"file:{Path(path).resolve()}?mode=ro", uri=True)
@@ -372,28 +421,42 @@ def base_api(name: str | None) -> str:
 
 def nvtx_ranges(db) -> list[dict]:
     """Push/pop ranges with their message and domain name."""
-    domains = {r["domainId"]: r["text"] for r in db.execute(
-        "SELECT domainId, text FROM NVTX_EVENTS WHERE eventType=?", (NVTX_DOMAIN_CREATE,))}
-    return [dict(r) | {"domain": domains.get(r["domainId"], "")} for r in db.execute("""
+    domains = {
+        r["domainId"]: r["text"]
+        for r in db.execute("SELECT domainId, text FROM NVTX_EVENTS WHERE eventType=?", (NVTX_DOMAIN_CREATE,))
+    }
+    return [
+        dict(r) | {"domain": domains.get(r["domainId"], "")}
+        for r in db.execute(
+            """
         SELECT n.start, n.end, n.globalTid, n.domainId, COALESCE(n.text, s.value) AS text
         FROM NVTX_EVENTS n LEFT JOIN StringIds s ON s.id = n.textId
-        WHERE n.eventType = ? AND n.end IS NOT NULL ORDER BY n.start""", (NVTX_PUSH_POP,))]
+        WHERE n.eventType = ? AND n.end IS NOT NULL ORDER BY n.start""",
+            (NVTX_PUSH_POP,),
+        )
+    ]
 
 
 def sample_window(db) -> dict:
     """The NVTX range the harness opens around its first captured sample."""
     found = [r for r in nvtx_ranges(db) if r["text"] == SAMPLE_RANGE and not r["domain"]]
     if len(found) != 1:
-        raise ValueError(f"capture holds {len(found)} '{SAMPLE_RANGE}' ranges, expected 1 "
-                         "(run atv_perf with --profile --repeats 1 and trace nvtx)")
+        raise ValueError(
+            f"capture holds {len(found)} '{SAMPLE_RANGE}' ranges, expected 1 "
+            "(run atv_perf with --profile --repeats 1 and trace nvtx)"
+        )
     return {"lo": found[0]["start"], "hi": found[0]["end"], "globalTid": found[0]["globalTid"]}
 
 
 def kernel_summary(db, window: dict, top: int = 15) -> list[dict]:
-    rs = rows(db, """
+    rs = rows(
+        db,
+        """
         SELECT s.value AS kernel, COUNT(*) AS count, SUM(k.end - k.start) AS total_ns
         FROM CUPTI_ACTIVITY_KIND_KERNEL k JOIN StringIds s ON s.id = k.shortName
-        WHERE k.start >= :lo AND k.end <= :hi GROUP BY s.value ORDER BY total_ns DESC""", window)
+        WHERE k.start >= :lo AND k.end <= :hi GROUP BY s.value ORDER BY total_ns DESC""",
+        window,
+    )
     total = sum(r["total_ns"] for r in rs) or 1
     return [r | {"share": r["total_ns"] / total} for r in rs[:top]]
 
@@ -404,22 +467,34 @@ def nvtx_summary(db, window: dict, domain: str = DOMAIN) -> list[dict]:
         if r["domain"] == domain and r["start"] >= window["lo"] and r["end"] <= window["hi"]:
             acc[r["text"]][0] += 1
             acc[r["text"]][1] += r["end"] - r["start"]
-    return [{"key": k, "count": c, "total_ns": t, "mean_ns": t / c}
-            for k, (c, t) in sorted(acc.items(), key=lambda kv: -kv[1][1])]
+    return [
+        {"key": k, "count": c, "total_ns": t, "mean_ns": t / c}
+        for k, (c, t) in sorted(acc.items(), key=lambda kv: -kv[1][1])
+    ]
 
 
 def memcpy_summary(db, window: dict) -> list[dict]:
-    return rows(db, """
+    return rows(
+        db,
+        """
         SELECT e.label AS direction, COUNT(*) AS count, SUM(m.bytes) AS bytes
         FROM CUPTI_ACTIVITY_KIND_MEMCPY m JOIN ENUM_CUDA_MEMCPY_OPER e ON e.id = m.copyKind
-        WHERE m.start >= :lo AND m.end <= :hi GROUP BY e.label ORDER BY bytes DESC""", window)
+        WHERE m.start >= :lo AND m.end <= :hi GROUP BY e.label ORDER BY bytes DESC""",
+        window,
+    )
 
 
 def runtime_calls(db, window: dict) -> list[dict]:
-    return [dict(r) | {"api": base_api(r["name"])} for r in db.execute("""
+    return [
+        dict(r) | {"api": base_api(r["name"])}
+        for r in db.execute(
+            """
         SELECT r.start, r.end, r.globalTid, r.correlationId, s.value AS name
         FROM CUPTI_ACTIVITY_KIND_RUNTIME r JOIN StringIds s ON s.id = r.nameId
-        WHERE r.start >= :lo AND r.start <= :hi ORDER BY r.start""", window)]
+        WHERE r.start >= :lo AND r.start <= :hi ORDER BY r.start""",
+            window,
+        )
+    ]
 
 
 def runtime_per_step(db, window: dict, steps: float) -> dict[str, float]:
@@ -442,47 +517,66 @@ def audit_residency(db, window: dict, steps: float) -> dict:
     per_api = collections.Counter(c["api"] for c in loop)
     d2h = []
     if "CUPTI_ACTIVITY_KIND_MEMCPY" in tables:
-        kinds = {r[0]: r[1] for r in db.execute("SELECT id, name FROM ENUM_CUDA_MEM_KIND")} \
-            if "ENUM_CUDA_MEM_KIND" in tables else {}
+        kinds = (
+            {r[0]: r[1] for r in db.execute("SELECT id, name FROM ENUM_CUDA_MEM_KIND")}
+            if "ENUM_CUDA_MEM_KIND" in tables
+            else {}
+        )
         loop_ids = {c["correlationId"]: c["api"] for c in loop}
-        for m in db.execute("SELECT bytes, copyKind, dstKind, correlationId FROM "
-                            "CUPTI_ACTIVITY_KIND_MEMCPY"):
-            if m["copyKind"] == 2 and m["correlationId"] in loop_ids:
-                d2h.append({"bytes": m["bytes"], "dst": kinds.get(m["dstKind"], str(m["dstKind"])),
-                            "api": loop_ids[m["correlationId"]]})
+        d2h = [
+            {
+                "bytes": m["bytes"],
+                "dst": kinds.get(m["dstKind"], str(m["dstKind"])),
+                "api": loop_ids[m["correlationId"]],
+            }
+            for m in db.execute("SELECT bytes, copyKind, dstKind, correlationId FROM CUPTI_ACTIVITY_KIND_MEMCPY")
+            if m["copyKind"] == 2 and m["correlationId"] in loop_ids
+        ]
     unsafe = [c for c in d2h if c["api"] != "cudaMemcpyAsync" or "PINNED" not in c["dst"].upper()]
     errors = []
     if violations:
-        errors.append(f"{len(violations)} forbidden runtime calls in the step loop: "
-                      + ", ".join(sorted({c['api'] for c in violations})))
+        errors.append(
+            f"{len(violations)} forbidden runtime calls in the step loop: "
+            + ", ".join(sorted({c["api"] for c in violations}))
+        )
     if unsafe:
         errors.append(f"{len(unsafe)} D2H copies not async into pinned memory")
     host_ns = sum(c["end"] - c["start"] for c in loop)
-    return {"passed": not errors, "errors": errors, "steps": steps,
-            "forbidden": [{"api": c["api"], "start": c["start"]} for c in violations],
-            "loop_runtime_calls": dict(sorted(per_api.items())),
-            "launches_per_step": sum(per_api[a] for a in LAUNCHES) / steps,
-            "runtime_calls_per_step": len(loop) / steps,
-            "host_api_us_per_step": host_ns / steps / 1e3,
-            "loop_wall_us_per_step": (last - loop[0]["start"]) / steps / 1e3,
-            "d2h_in_loop": {"count": len(d2h), "bytes": sum(c["bytes"] for c in d2h),
-                            "unsafe": unsafe},
-            "graph_instantiations_in_loop": per_api.get("cudaGraphInstantiate", 0),
-            **gpu_gaps(db, window, steps)}
+    return {
+        "passed": not errors,
+        "errors": errors,
+        "steps": steps,
+        "forbidden": [{"api": c["api"], "start": c["start"]} for c in violations],
+        "loop_runtime_calls": dict(sorted(per_api.items())),
+        "launches_per_step": sum(per_api[a] for a in LAUNCHES) / steps,
+        "runtime_calls_per_step": len(loop) / steps,
+        "host_api_us_per_step": host_ns / steps / 1e3,
+        "loop_wall_us_per_step": (last - loop[0]["start"]) / steps / 1e3,
+        "d2h_in_loop": {"count": len(d2h), "bytes": sum(c["bytes"] for c in d2h), "unsafe": unsafe},
+        "graph_instantiations_in_loop": per_api.get("cudaGraphInstantiate", 0),
+        **gpu_gaps(db, window, steps),
+    }
 
 
 def gpu_gaps(db, window: dict, steps: float) -> dict:
     """GPU idle time between consecutive device activities in the sample,
     attributed to the (previous, next) pair: where a step waits on the host."""
     tables = table_names(db)
-    acts = [(r[0], r[1], r[2]) for r in db.execute("""
+    acts = [
+        (r[0], r[1], r[2])
+        for r in db.execute(
+            """
         SELECT k.start, k.end, s.value FROM CUPTI_ACTIVITY_KIND_KERNEL k
-        JOIN StringIds s ON s.id = k.shortName WHERE k.start >= :lo AND k.end <= :hi""", window)]
-    for table, label in (("CUPTI_ACTIVITY_KIND_MEMCPY", "memcpy"),
-                         ("CUPTI_ACTIVITY_KIND_MEMSET", "memset")):
+        JOIN StringIds s ON s.id = k.shortName WHERE k.start >= :lo AND k.end <= :hi""",
+            window,
+        )
+    ]
+    for table, label in (("CUPTI_ACTIVITY_KIND_MEMCPY", "memcpy"), ("CUPTI_ACTIVITY_KIND_MEMSET", "memset")):
         if table in tables:
-            acts += [(r[0], r[1], f"{label}:{r[2]}B") for r in db.execute(
-                f"SELECT start, end, bytes FROM {table} WHERE start >= :lo AND end <= :hi", window)]
+            acts += [
+                (r[0], r[1], f"{label}:{r[2]}B")
+                for r in db.execute(f"SELECT start, end, bytes FROM {table} WHERE start >= :lo AND end <= :hi", window)
+            ]
     acts.sort()
     if not acts:
         return {}
@@ -494,11 +588,14 @@ def gpu_gaps(db, window: dict, steps: float) -> dict:
             g = gaps[(n0[:48], n1[:48])]
             g[0] += s1 - frontier
             g[1] += 1
-    return {"gpu_span_us_per_step": (max(a[1] for a in acts) - acts[0][0]) / steps / 1e3,
-            "gpu_idle_us_per_step": sum(g[0] for g in gaps.values()) / steps / 1e3,
-            "top_gaps_us_per_step": [
-                {"after": k[0], "before": k[1], "us_per_step": v[0] / steps / 1e3, "count": v[1]}
-                for k, v in sorted(gaps.items(), key=lambda kv: -kv[1][0])[:8]]}
+    return {
+        "gpu_span_us_per_step": (max(a[1] for a in acts) - acts[0][0]) / steps / 1e3,
+        "gpu_idle_us_per_step": sum(g[0] for g in gaps.values()) / steps / 1e3,
+        "top_gaps_us_per_step": [
+            {"after": k[0], "before": k[1], "us_per_step": v[0] / steps / 1e3, "count": v[1]}
+            for k, v in sorted(gaps.items(), key=lambda kv: -kv[1][0])[:8]
+        ],
+    }
 
 
 def summarize(sqlite: Path, steps: float, audits: tuple[str, ...] = ()) -> dict:
@@ -514,11 +611,18 @@ def summarize(sqlite: Path, steps: float, audits: tuple[str, ...] = ()) -> dict:
         window = sample_window(db)
         kernels = kernel_summary(db, window) if "CUPTI_ACTIVITY_KIND_KERNEL" in table_names(db) else []
         memcpy = memcpy_summary(db, window) if "CUPTI_ACTIVITY_KIND_MEMCPY" in table_names(db) else []
-        summary = {"schema": "atomiverse.nsys-summary/1", "input": str(sqlite), "steps": steps,
-                   "window_ns": window["hi"] - window["lo"],
-                   "window_us_per_step": (window["hi"] - window["lo"]) / steps / 1e3,
-                   "kernels": kernels, "nvtx": nvtx_summary(db, window), "memcpy": memcpy,
-                   "runtime_per_step": runtime_per_step(db, window, steps), "audits": {}}
+        summary = {
+            "schema": "atomiverse.nsys-summary/1",
+            "input": str(sqlite),
+            "steps": steps,
+            "window_ns": window["hi"] - window["lo"],
+            "window_us_per_step": (window["hi"] - window["lo"]) / steps / 1e3,
+            "kernels": kernels,
+            "nvtx": nvtx_summary(db, window),
+            "memcpy": memcpy,
+            "runtime_per_step": runtime_per_step(db, window, steps),
+            "audits": {},
+        }
         if "residency" in audits:
             summary["audits"]["residency"] = audit_residency(db, window, steps)
         if "window" in audits:
@@ -530,14 +634,17 @@ def summarize(sqlite: Path, steps: float, audits: tuple[str, ...] = ()) -> dict:
 
 
 def summary_markdown(s: dict) -> str:
-    out = [f"Window: {s['window_us_per_step']:.2f} us/step over {s['steps']:g} steps", "",
-           "| kernel | count | total [us] | share |", "| --- | --- | --- | --- |"]
-    out += [f"| {k['kernel'][:60]} | {k['count']} | {k['total_ns'] / 1e3:.1f} | {k['share']:.1%} |"
-            for k in s["kernels"]]
-    out += ["", f"| NVTX key ({DOMAIN}) | count | total [us] | mean [us] |",
-            "| --- | --- | --- | --- |"]
-    out += [f"| {n['key']} | {n['count']} | {n['total_ns'] / 1e3:.1f} | {n['mean_ns'] / 1e3:.2f} |"
-            for n in s["nvtx"]]
+    out = [
+        f"Window: {s['window_us_per_step']:.2f} us/step over {s['steps']:g} steps",
+        "",
+        "| kernel | count | total [us] | share |",
+        "| --- | --- | --- | --- |",
+    ]
+    out += [
+        f"| {k['kernel'][:60]} | {k['count']} | {k['total_ns'] / 1e3:.1f} | {k['share']:.1%} |" for k in s["kernels"]
+    ]
+    out += ["", f"| NVTX key ({DOMAIN}) | count | total [us] | mean [us] |", "| --- | --- | --- | --- |"]
+    out += [f"| {n['key']} | {n['count']} | {n['total_ns'] / 1e3:.1f} | {n['mean_ns'] / 1e3:.2f} |" for n in s["nvtx"]]
     out += ["", "| memcpy | count | bytes |", "| --- | --- | --- |"]
     out += [f"| {m['direction']} | {m['count']} | {m['bytes']} |" for m in s["memcpy"]]
     out += ["", "| runtime API | calls/step |", "| --- | --- |"]
@@ -546,19 +653,46 @@ def summary_markdown(s: dict) -> str:
         out += ["", f"Audit {name}: {'PASS' if audit['passed'] else 'FAIL'}"]
         out += [f"- {e}" for e in audit["errors"]]
         if name == "residency" and audit.get("launches_per_step") is not None:
-            out += [(f"- launches/step {audit['launches_per_step']:.2f}, runtime calls/step "
+            out += [
+                (
+                    f"- launches/step {audit['launches_per_step']:.2f}, runtime calls/step "
                     f"{audit['runtime_calls_per_step']:.2f}, host API {audit['host_api_us_per_step']:.2f}"
-                    f" us/step, D2H in loop {audit['d2h_in_loop']['count']}")]
+                    f" us/step, D2H in loop {audit['d2h_in_loop']['count']}"
+                )
+            ]
     return "\n".join(out) + "\n"
 
 
 # ────────────────────────────────────────────────────────────── commands ──
 
-def harness_argv(binary: Path, case: str, variant: str | None, perf_json: Path, *,
-                 size: int | None, steps: int | None, threads: int, device: int,
-                 params: tuple[str, ...] = ()) -> list[str]:
-    argv = [str(binary), "run", "--case", case, "--profile", "--repeats", "1",
-            "--threads", str(threads), "--device", str(device), "--json", str(perf_json)]
+
+def harness_argv(
+    binary: Path,
+    case: str,
+    variant: str | None,
+    perf_json: Path,
+    *,
+    size: int | None,
+    steps: int | None,
+    threads: int,
+    device: int,
+    params: tuple[str, ...] = (),
+) -> list[str]:
+    argv = [
+        str(binary),
+        "run",
+        "--case",
+        case,
+        "--profile",
+        "--repeats",
+        "1",
+        "--threads",
+        str(threads),
+        "--device",
+        str(device),
+        "--json",
+        str(perf_json),
+    ]
     argv += ["--variant", variant] if variant else []
     argv += ["--size", str(size)] if size is not None else []
     argv += ["--steps", str(steps)] if steps is not None else []
@@ -570,24 +704,43 @@ def harness_argv(binary: Path, case: str, variant: str | None, perf_json: Path, 
 def nsys_argv(output: Path, harness: list[str], *, full_process: bool = False) -> list[str]:
     argv = ["nsys", "profile", "--force-overwrite=true", "--sample=none", "-o", str(output)]
     if full_process:
-        argv += ["--trace=cuda,nvtx,osrt", "--cuda-memory-usage=true", "--cuda-trace-all-apis=true",
-                 "--cuda-um-cpu-page-faults=true", "--cuda-um-gpu-page-faults=true",
-                 "--cuda-graph-trace=node"]
+        argv += [
+            "--trace=cuda,nvtx,osrt",
+            "--cuda-memory-usage=true",
+            "--cuda-trace-all-apis=true",
+            "--cuda-um-cpu-page-faults=true",
+            "--cuda-um-gpu-page-faults=true",
+            "--cuda-graph-trace=node",
+        ]
     else:
-        argv += ["--capture-range=cudaProfilerApi", "--capture-range-end=stop",
-                 "--trace=cuda,nvtx,osrt", "--cuda-graph-trace=node"]
+        argv += [
+            "--capture-range=cudaProfilerApi",
+            "--capture-range-end=stop",
+            "--trace=cuda,nvtx,osrt",
+            "--cuda-graph-trace=node",
+        ]
     return argv + harness
 
 
 def export_argv(report: Path, sqlite: Path) -> list[str]:
-    return ["nsys", "export", "--type", "sqlite", "--force-overwrite=true", "--output", str(sqlite),
-            str(report)]
+    return ["nsys", "export", "--type", "sqlite", "--force-overwrite=true", "--output", str(sqlite), str(report)]
 
 
-def ncu_argv(output: Path, harness: list[str], *, nvtx_range: str | None, domain: str,
-             section_set: str, launch_count: int) -> list[str]:
-    argv = ["ncu", "--profile-from-start", "off", "--set", section_set,
-            "--launch-count", str(launch_count), "-f", "-o", str(output)]
+def ncu_argv(
+    output: Path, harness: list[str], *, nvtx_range: str | None, domain: str, section_set: str, launch_count: int
+) -> list[str]:
+    argv = [
+        "ncu",
+        "--profile-from-start",
+        "off",
+        "--set",
+        section_set,
+        "--launch-count",
+        str(launch_count),
+        "-f",
+        "-o",
+        str(output),
+    ]
     if nvtx_range:
         argv += ["--nvtx", "--nvtx-include", f"{domain}${nvtx_range}/"]
     return argv + harness
@@ -602,18 +755,30 @@ def sample_steps(perf_json: Path) -> float:
     return float(docs[0]["samples"][0]["units"])
 
 
-def profile_nsys(binary: Path, case: str, variant: str | None, out: Path, *, size: int | None,
-                 steps: int | None, threads: int, device: int, audits: tuple[str, ...],
-                 full_process: bool, env: dict[str, str], params: tuple[str, ...] = ()) -> dict:
+def profile_nsys(
+    binary: Path,
+    case: str,
+    variant: str | None,
+    out: Path,
+    *,
+    size: int | None,
+    steps: int | None,
+    threads: int,
+    device: int,
+    audits: tuple[str, ...],
+    full_process: bool,
+    env: dict[str, str],
+    params: tuple[str, ...] = (),
+) -> dict:
     if "window" in audits and not full_process:
         raise ValueError("--audit window needs --full-process (profiler boundaries and memory events)")
     out.mkdir(parents=True, exist_ok=True)
     perf_json, report, sqlite = out / "perf.json", out / "capture", out / "capture.sqlite"
-    harness = harness_argv(binary, case, variant, perf_json, size=size, steps=steps,
-                           threads=threads, device=device, params=params)
+    harness = harness_argv(
+        binary, case, variant, perf_json, size=size, steps=steps, threads=threads, device=device, params=params
+    )
     subprocess.run(nsys_argv(report, harness, full_process=full_process), check=True, env=env)
-    subprocess.run(export_argv(report.with_suffix(".nsys-rep"), sqlite), check=True,
-                   capture_output=True)
+    subprocess.run(export_argv(report.with_suffix(".nsys-rep"), sqlite), check=True, capture_output=True)
     summary = summarize(sqlite, sample_steps(perf_json), audits)
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=str) + "\n")
     (out / "summary.md").write_text(summary_markdown(summary))
@@ -644,12 +809,11 @@ def parse_ncu_raw(text: str) -> list[dict]:
     scale = 1.0
     if NCU_METRICS["duration_ns"] in col:
         unit = units[col[NCU_METRICS["duration_ns"]]]
-        scale = {"nsecond": 1.0, "ns": 1.0, "usecond": 1e3, "us": 1e3, "msecond": 1e6,
-                 "ms": 1e6}.get(unit, None)
+        scale = {"nsecond": 1.0, "ns": 1.0, "usecond": 1e3, "us": 1e3, "msecond": 1e6, "ms": 1e6}.get(unit)
         if scale is None:
             raise ValueError(f"unknown ncu duration unit {unit!r}")
     acc: dict[str, dict] = {}
-    for r in table[header + 2:]:
+    for r in table[header + 2 :]:
         if len(r) != len(names):
             continue
         k = acc.setdefault(r[col["Kernel Name"]], {"launches": 0} | {m: [] for m in NCU_METRICS})
@@ -670,33 +834,62 @@ def parse_ncu_raw(text: str) -> list[dict]:
 
 
 def ncu_markdown(rows_: list[dict]) -> str:
-    out = ["| kernel | launches | mean [us] | SM % | DRAM % | occupancy % | regs | smem [B] |",
-           "| --- | --- | --- | --- | --- | --- | --- | --- |"]
-    fmt = (lambda v, f: f.format(v) if v is not None else "-")
+    out = [
+        "| kernel | launches | mean [us] | SM % | DRAM % | occupancy % | regs | smem [B] |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+
+    def fmt(v, f):
+        return f.format(v) if v is not None else "-"
+
     for r in rows_:
-        smem = None if r["static_shared_bytes"] is None else (
-            r["static_shared_bytes"] + (r["dynamic_shared_bytes"] or 0))
-        out.append(f"| {r['kernel'][:60]} | {r['launches']} | "
-                   f"{fmt(r['duration_ns'] and r['duration_ns'] / 1e3, '{:.2f}')} | "
-                   f"{fmt(r['sm_throughput_pct'], '{:.1f}')} | {fmt(r['dram_throughput_pct'], '{:.1f}')} | "
-                   f"{fmt(r['achieved_occupancy_pct'], '{:.1f}')} | "
-                   f"{fmt(r['registers_per_thread'], '{:.0f}')} | {fmt(smem, '{:.0f}')} |")
+        smem = (
+            None if r["static_shared_bytes"] is None else (r["static_shared_bytes"] + (r["dynamic_shared_bytes"] or 0))
+        )
+        out.append(
+            f"| {r['kernel'][:60]} | {r['launches']} | "
+            f"{fmt(r['duration_ns'] and r['duration_ns'] / 1e3, '{:.2f}')} | "
+            f"{fmt(r['sm_throughput_pct'], '{:.1f}')} | {fmt(r['dram_throughput_pct'], '{:.1f}')} | "
+            f"{fmt(r['achieved_occupancy_pct'], '{:.1f}')} | "
+            f"{fmt(r['registers_per_thread'], '{:.0f}')} | {fmt(smem, '{:.0f}')} |"
+        )
     return "\n".join(out) + "\n"
 
 
-def profile_ncu(binary: Path, case: str, variant: str | None, out: Path, *, size: int | None,
-                steps: int | None, threads: int, device: int, nvtx_range: str | None,
-                section_set: str, launch_count: int, env: dict[str, str],
-                params: tuple[str, ...] = ()) -> list[dict]:
+def profile_ncu(
+    binary: Path,
+    case: str,
+    variant: str | None,
+    out: Path,
+    *,
+    size: int | None,
+    steps: int | None,
+    threads: int,
+    device: int,
+    nvtx_range: str | None,
+    section_set: str,
+    launch_count: int,
+    env: dict[str, str],
+    params: tuple[str, ...] = (),
+) -> list[dict]:
     out.mkdir(parents=True, exist_ok=True)
     report = out / "capture"
-    harness = harness_argv(binary, case, variant, out / "perf.json", size=size, steps=steps,
-                           threads=threads, device=device, params=params)
-    subprocess.run(ncu_argv(report, harness, nvtx_range=nvtx_range, domain=DOMAIN,
-                            section_set=section_set, launch_count=launch_count),
-                   check=True, env=env)
-    raw = subprocess.run(["ncu", "--import", str(report.with_suffix(".ncu-rep")), "--csv",
-                          "--page", "raw"], check=True, capture_output=True, text=True).stdout
+    harness = harness_argv(
+        binary, case, variant, out / "perf.json", size=size, steps=steps, threads=threads, device=device, params=params
+    )
+    subprocess.run(
+        ncu_argv(
+            report, harness, nvtx_range=nvtx_range, domain=DOMAIN, section_set=section_set, launch_count=launch_count
+        ),
+        check=True,
+        env=env,
+    )
+    raw = subprocess.run(
+        ["ncu", "--import", str(report.with_suffix(".ncu-rep")), "--csv", "--page", "raw"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
     table = parse_ncu_raw(raw)
     (out / "kernels.json").write_text(json.dumps(table, indent=1) + "\n")
     (out / "kernels.md").write_text(ncu_markdown(table))

@@ -2,10 +2,9 @@
 
 import gc
 
+import atomiverse as atv
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from test_hf_bindings import h2_frame, scf
 
 
@@ -62,7 +61,7 @@ def test_nac_rejects_invalid_h2_pair(cis, pair):
     frame = h2_frame()
     original = cis.solve(1).energy_ev
     for method in (cis.nac_vectors, cis.nac_strength):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"distinct nonnegative roots|root out of range"):
             method(frame, *pair)
     np.testing.assert_array_equal(cis.solve(1).energy_ev, original)
 

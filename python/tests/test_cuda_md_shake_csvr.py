@@ -10,13 +10,11 @@ kinetic and thermostat energies. The temperatures themselves are the
 
 from __future__ import annotations
 
-
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -37,7 +35,7 @@ _BOND = 1.09  # [Å]
 _MASS = {1: 12.011, 2: 1.008, 3: 6.94}
 
 
-def _mixture(seed: int = 5) -> "molpy.Frame":
+def _mixture(seed: int = 5) -> molpy.Frame:
     rng = np.random.default_rng(seed)
     pos, types, bonds = [], [], []
     for ix in range(_SIDE):
@@ -76,7 +74,7 @@ def _mixture(seed: int = 5) -> "molpy.Frame":
     return frame
 
 
-def _bond_lengths(frame: "molpy.Frame") -> np.ndarray:
+def _bond_lengths(frame: molpy.Frame) -> np.ndarray:
     a = frame["atoms"]
     xyz = np.stack([np.asarray(a[k], dtype=np.float64) for k in "xyz"], axis=1)
     i = np.asarray(frame["bonds"]["atomi"], dtype=int)
@@ -86,7 +84,7 @@ def _bond_lengths(frame: "molpy.Frame") -> np.ndarray:
     return np.linalg.norm(d, axis=1)
 
 
-def _run(device: str) -> "molpy.Frame":
+def _run(device: str) -> molpy.Frame:
     frame = _mixture()
     sim = MD(device=device, units="metal")
     sim.set_neighbor(NeighborList(8.5, 0.5))
@@ -106,6 +104,4 @@ def test_shake_with_species_csvr_matches_the_cpu() -> None:
     cpu, cuda = _run("cpu"), _run("cuda")
     np.testing.assert_allclose(_bond_lengths(cuda), _BOND, rtol=0, atol=1e-6)
     np.testing.assert_allclose(cuda.meta["kinetic"], cpu.meta["kinetic"], rtol=1e-6)
-    np.testing.assert_allclose(
-        cuda.meta["thermostat_energy"], cpu.meta["thermostat_energy"], rtol=1e-6
-    )
+    np.testing.assert_allclose(cuda.meta["thermostat_energy"], cpu.meta["thermostat_energy"], rtol=1e-6)

@@ -55,8 +55,7 @@ for reference, method in ((scf.UHF, scf.UMP2), (scf.ROHF, scf.ROMP2)):
     mf.conv_tol_grad = 1e-11
     mf.diis_space = 12
     result = method(mf).calc_energy(frame)
-    print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os,
-          result.e_corr, result.e_tot)  # Hartree
+    print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os, result.e_corr, result.e_tot)  # Hartree
     print(frame.meta["energy"])  # correlated total in eV
 ```
 

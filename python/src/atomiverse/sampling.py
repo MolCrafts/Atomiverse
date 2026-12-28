@@ -77,10 +77,7 @@ def bidirectional_work(
     write energy on their own copies of the snapshot.
     Any energy stored on the input is ignored.
     """
-    if (
-        not all(isinstance(s, str) and s.strip() for s in (endpoint_a, endpoint_b))
-        or endpoint_a == endpoint_b
-    ):
+    if not all(isinstance(s, str) and s.strip() for s in (endpoint_a, endpoint_b)) or endpoint_a == endpoint_b:
         raise ValueError("provide distinct nonempty endpoint labels")
     style = a.units_style
     if a.device != b.device or style != b.units_style:
@@ -99,15 +96,13 @@ def bidirectional_work(
     ):
         seen = set()
         for key, frame in samples:
-            if type(key) not in (str, int) or isinstance(key, str) and not key.strip():
+            if type(key) not in (str, int) or (isinstance(key, str) and not key.strip()):
                 raise ValueError("provide a nonempty string or integer snapshot ID")
             if key in seen:
                 raise ValueError(f"duplicate snapshot ID {key!r} for {source}")
             seen.add(key)
             if frame.meta.get("units_style") != style:
-                raise ValueError(
-                    "declare the snapshot unit style with annotate to match the endpoints"
-                )
+                raise ValueError("declare the snapshot unit style with annotate to match the endpoints")
             current_reference = _reference(frame) if style == "lj" else None
             current = _topology(frame)
             if topology is None:
@@ -118,12 +113,7 @@ def bidirectional_work(
             elif current != topology:
                 raise ValueError("snapshot atom identity or topology changed")
 
-            if (
-                type(a) is Evaluate
-                and type(b) is Evaluate
-                and a._harmonic_only
-                and b._harmonic_only
-            ):
+            if type(a) is Evaluate and type(b) is Evaluate and a._harmonic_only and b._harmonic_only:
                 for endpoint in (a, b):
                     if not endpoint._built:
                         endpoint.build()
@@ -133,15 +123,9 @@ def bidirectional_work(
                 if pair != revisions:
                     revisions = pair
                     cached = a._work_cache
-                    workspace = (
-                        cached[2] if cached and cached[:2] == (pair, topology) else None
-                    )
+                    workspace = cached[2] if cached and cached[:2] == (pair, topology) else None
                 if workspace is None:
-                    workspace = (
-                        _cpp._HarmonicEndpointWork()
-                        if a.device == "cuda"
-                        else _cpp._CpuHarmonicEndpointWork()
-                    )
+                    workspace = _cpp._HarmonicEndpointWork() if a.device == "cuda" else _cpp._CpuHarmonicEndpointWork()
                 ua, ub = a._cpp._endpoint_energies(b._cpp, frame, workspace)
                 a._work_cache = pair, topology, workspace
             else:

@@ -28,7 +28,7 @@ def test_cvs_eom_ip_ccsd():
     rhf = scf.RHF("STO-3G")
     method = scf.CCSD(rhf)
     for core, states in [(0, 1), (1, 0), (2, 1), (1, 3)]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"positive counts|core <= occupied|Too many"):
             method.cvs_eom_ip_ccsd(frame, core, states)
     rhf.ri = "JK"
     with pytest.raises(ValueError, match="exact integrals"):

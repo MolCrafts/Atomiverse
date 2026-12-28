@@ -10,8 +10,8 @@ skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_PATH")
 import atomiverse as atv
 from atomiverse import units
 from atomiverse.neighbor import NeighborList
-from atomiverse.semiempirical import AM1
 from atomiverse.path import Rpmd
+from atomiverse.semiempirical import AM1
 
 
 def pair(offset):
@@ -25,7 +25,7 @@ def pair(offset):
     a.insert("tag", np.array([11, 7], np.int32))
     f["atoms"] = a
     b = molpy.Block()
-    for key, x in zip(("atomi", "atomj", "type_id"), (0, 1, 0)):
+    for key, x in zip(("atomi", "atomj", "type_id"), (0, 1, 0), strict=True):
         b.insert(key, np.array([x], np.uint32))
     f["bonds"] = b
     return f
@@ -34,7 +34,7 @@ def pair(offset):
 def test_run_preserves_beads_and_cached_forces():
     drivers = [Rpmd(3, 0.8, 0.002, units="lj") for _ in range(2)]
     frames = [pair(0.0) for _ in drivers]
-    for driver, f in zip(drivers, frames):
+    for driver, f in zip(drivers, frames, strict=True):
         driver.set_evaluator(atv.potentials.bond.Harmonic([2.0], [1.0]))
         driver.initialize([pair(x) for x in (0.1, 0.2, 0.3)])
         driver.run(f, 0)
@@ -44,7 +44,7 @@ def test_run_preserves_beads_and_cached_forces():
     drivers[0].run(frames[0], 5)
     drivers[1].run(frames[1], 2)
     drivers[1].run(frames[1], 3)
-    for driver, f in zip(drivers, frames):
+    for driver, f in zip(drivers, frames, strict=True):
         driver.run(f, 1)
         assert driver.steps == 6
     for b in range(3):
@@ -89,10 +89,7 @@ def test_bead_keeps_original_inputs_after_centroid_edits():
 
 
 def test_run_uses_common_lj_reference():
-    refs = [
-        units.ReducedReference("Ar", 6.6335209e-26, 3.4e-10, energy)
-        for energy in (1.654017e-21, 6.616068e-21)
-    ]
+    refs = [units.ReducedReference("Ar", 6.6335209e-26, 3.4e-10, energy) for energy in (1.654017e-21, 6.616068e-21)]
     frames = [pair(x) for x in (0.0, -0.2, 0.2)]
     springs = []
     for ref in refs:
@@ -178,7 +175,7 @@ def test_set_slow_evaluator_preserves_combined_kicks(fast):
         bead["atoms"]["x"][1] += i * 0.1
     rings = [Rpmd(4, 0.8, 0.002, units="lj") for _ in range(2)]
     frames = [pair(0.0) for _ in rings]
-    for ring, f in zip(rings, frames):
+    for ring, f in zip(rings, frames, strict=True):
         ring.set_slow_evaluator(atv.potentials.bond.Harmonic([2.0], [0.0]), contracted_beads=1)
         if fast:
             ring.set_evaluator(atv.potentials.bond.Harmonic([1.0], [0.0]))
@@ -214,7 +211,7 @@ def test_function_evaluator_matches_bond():
         r = np.array([a[k][1] - a[k][0] for k in "xyz"])
         d = np.linalg.norm(r)
         frame.meta["energy"] = float(2 * (d - 1) ** 2)
-        for key, value in zip(("fx", "fy", "fz"), 4 * (d - 1) * r / d):
+        for key, value in zip(("fx", "fy", "fz"), 4 * (d - 1) * r / d, strict=True):
             a[key] = np.array([value, -value])
 
     potentials = []
@@ -290,6 +287,4 @@ def test_periodic_ring_sums_the_forces_of_every_term():
     single.run(f)
     assert ring.potential == pytest.approx(3 * f.meta["energy"], rel=1e-12)
     for axis in ("fx", "fy", "fz"):
-        np.testing.assert_allclose(
-            ring.bead(2)["atoms"][axis], f["atoms"][axis], rtol=0, atol=1e-11
-        )
+        np.testing.assert_allclose(ring.bead(2)["atoms"][axis], f["atoms"][axis], rtol=0, atol=1e-11)

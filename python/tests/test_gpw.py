@@ -23,7 +23,7 @@ def hydrogen(numbers=(1, 1), box=True, shift=0.0):
     frame.meta["energy"] = 42.0
     atoms = molpy.Block()
     n = len(numbers)
-    for axis, pos in zip("xyz", ([2.8 + shift, 3.5], [2.7, 3.0], [2.3, 2.6])):
+    for axis, pos in zip("xyz", ([2.8 + shift, 3.5], [2.7, 3.0], [2.3, 2.6]), strict=True):
         atoms.insert(axis, np.array(pos[:n]))
         atoms.insert("f" + axis, np.full(n, 7.0))
     atoms.insert("mass", np.full(n, 1.008))
@@ -58,26 +58,24 @@ def test_constructor(h):
         ([h], 0, "PBE"),
         ([h], 80, "PBE0"),
     ]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"Kind|cutoff_ry|not a GPW functional"):
             GpwDft(kinds, cutoff, xc)
     for options in (
-        dict(tol=np.nan),
-        dict(max_iter=0),
-        dict(diis_depth=-1),
-        dict(eps_default=1),
-        dict(ngrids=0),
-        dict(rel_cutoff=np.nan),
+        {"tol": np.nan},
+        {"max_iter": 0},
+        {"diis_depth": -1},
+        {"eps_default": 1},
+        {"ngrids": 0},
+        {"rel_cutoff": np.nan},
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"cutoff_ry|rel_cutoff"):
             GpwDft([h], 80, "PBE", **options)
 
 
 def test_build_requires_cell_and_mapped_species(h):
     method = GpwDft([h], 80, "PBE")
     skew = hydrogen()
-    skew.box = molpy.Box(
-        molpy.core.Cell.matrix([[6.0, 0.1, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]])
-    )
+    skew.box = molpy.Box(molpy.core.Cell.matrix([[6.0, 0.1, 0.0], [0.0, 6.0, 0.0], [0.0, 0.0, 6.0]]))
     for frame, reason in [
         (hydrogen(box=False), "box"),
         (skew, "orthorhombic"),
@@ -116,7 +114,7 @@ def test_build_validates_neutral_spin_counts_before_caching(h):
         method.calc_energy(atom)
 
 
-@pytest.mark.parametrize(("alpha", "beta"), [(2, 1), (1, 2)])
+@pytest.mark.parametrize("alpha, beta", [(2, 1), (1, 2)])
 def test_run_signed_spin_snapshot(h, alpha, beta):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -124,14 +122,10 @@ def test_run_signed_spin_snapshot(h, alpha, beta):
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.ones(3, dtype=np.uint32))
     atoms.insert("mass", np.full(3, 1.008))
-    for axis, values in zip(
-        "xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8])
-    ):
+    for axis, values in zip("xyz", ([1.2, 2.1, 1.6], [1.1, 1.6, 2.25], [1.0, 1.3, 1.8]), strict=True):
         atoms.insert(axis, np.array(values))
     frame["atoms"] = atoms
-    method = GpwDft(
-        [h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10
-    )
+    method = GpwDft([h], 80, "PBE", n_alpha=alpha, n_beta=beta, tol=1e-10, eps_default=1e-10)
     method.build(frame)
     snapshot = method.calc_energy(frame)
     spin = snapshot.mulliken_spin
@@ -168,9 +162,7 @@ def test_forces_publishes_and_owns_array(h):
     forces = method.calc_forces(frame)
     saved = forces.copy()
     assert forces.shape == (2, 3)
-    assert frame.meta["energy"] == pytest.approx(
-        method.last_result.e_total * 27.211386245988
-    )
+    assert frame.meta["energy"] == pytest.approx(method.last_result.e_total * 27.211386245988)
     for i, axis in enumerate("xyz"):
         np.testing.assert_allclose(frame["atoms"]["f" + axis], forces[:, i])
     np.testing.assert_allclose(frame["atoms"]["x"], [2.8, 3.5])
@@ -230,19 +222,13 @@ def test_stress_publishes_virial_and_owns_array(h):
     repeated = method.calc_stress(frame)
     np.testing.assert_allclose(repeated, saved)
     np.testing.assert_allclose(frame.meta["stress"], repeated * frame.box.volume())
-    assert frame.meta["energy"] == pytest.approx(
-        method.last_result.e_total * 27.211386245988
-    )
+    assert frame.meta["energy"] == pytest.approx(method.last_result.e_total * 27.211386245988)
     real = hydrogen()
     real.meta["units_style"] = "real"
     np.testing.assert_allclose(method.calc_stress(real), saved)
     kcal_per_mol_per_ev = 23.060547830619
-    assert real.meta["energy"] == pytest.approx(
-        frame.meta["energy"] * kcal_per_mol_per_ev
-    )
-    np.testing.assert_allclose(
-        real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev
-    )
+    assert real.meta["energy"] == pytest.approx(frame.meta["energy"] * kcal_per_mol_per_ev)
+    np.testing.assert_allclose(real.meta["stress"], np.asarray(frame.meta["stress"]) * kcal_per_mol_per_ev)
     assert not np.allclose(method.calc_stress(hydrogen(shift=0.1)), saved)
     np.testing.assert_array_equal(sigma, saved)
 
@@ -250,10 +236,10 @@ def test_stress_publishes_virial_and_owns_array(h):
 @pytest.mark.parametrize(
     "options",
     [
-        dict(n_alpha=1, n_beta=1),
-        dict(k_mesh=(1, 2, 1)),
-        dict(k_points=[(0, 0, 0)], k_point_weights=[1]),
-        dict(degauss_ry=0.01),
+        {"n_alpha": 1, "n_beta": 1},
+        {"k_mesh": (1, 2, 1)},
+        {"k_points": [(0, 0, 0)], "k_point_weights": [1]},
+        {"degauss_ry": 0.01},
     ],
 )
 def test_stress_rejects_other_scf_paths(h, options):
@@ -289,9 +275,7 @@ def test_forces_nonconvergence_does_not_publish(h):
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [7.0, 7.0])
 
 
-@pytest.mark.parametrize(
-    "options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}]
-)
+@pytest.mark.parametrize("options", [{}, {"k_mesh": (2, 1, 1), "local_pp_on_grid": False}])
 def test_concurrent_run_and_forces_match_serial(h, options):
     frame = hydrogen()
     method = GpwDft([h], 80, "PBE", max_iter=20, **options)
@@ -318,12 +302,8 @@ def test_concurrent_run_and_forces_match_serial(h, options):
         list(pool.map(solve, [False, True] * 9))
 
 
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
-@pytest.mark.parametrize(
-    "scale,c6", [(0.75, 5), (0.75e-160, 5e160), (0.75e160, 5e-160)]
-)
+@pytest.mark.parametrize("method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else []))
+@pytest.mark.parametrize("scale,c6", [(0.75, 5), (0.75e-160, 5e160), (0.75e160, 5e-160)])
 def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
     from atomiverse.pw import D2
 
@@ -341,9 +321,7 @@ def test_run_d2_includes_translated_cutoff_pair(h, method_type, scale, c6):
         assert result.e_disp == pytest.approx(-1.7707651014483483e-6, rel=1e-12)
 
 
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
+@pytest.mark.parametrize("method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else []))
 def test_run_d2_rejects_frame_overflow(h, method_type):
     from atomiverse.pw import D2
 
@@ -357,9 +335,7 @@ def test_run_d2_rejects_frame_overflow(h, method_type):
     assert frame.meta["energy"] == 42.0
 
 
-@pytest.mark.parametrize(
-    "method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else [])
-)
+@pytest.mark.parametrize("method_type", [GpwDft] + ([gpw.CudaGpwDft] if hasattr(gpw, "CudaGpwDft") else []))
 def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     """CP2K 2026.2 on and off, in atomic units."""
     from atomiverse.pw import D2
@@ -367,17 +343,15 @@ def test_stress_d2_mask_and_dispersion_snapshot(h, method_type):
     frame = hydrogen()
     bohr = 1 / 1.8897261245650618
     frame.box = molpy.Box(molpy.core.Cell.matrix(np.diag([12, 11, 10]) * bohr))
-    for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8])):
+    for axis, positions in zip("xyz", ([5.45, 6.55], [5.15, 5.65], [4.4, 4.8]), strict=True):
         frame["atoms"][axis][:] = np.array(positions) * bohr
-    opts = dict(tol=1e-10, eps_default=1e-10, max_iter=200)
+    opts = {"tol": 1e-10, "eps_default": 1e-10, "max_iter": 200}
     bare = method_type([h], 80, "PBEsol", **opts)
     bare.build(frame)
     off = bare.calc_energy(frame)
     assert off.converged and off.e_disp == 0
     model = D2(scale=0.75, cutoff_bohr=16, elements={1: (5, 1.9)})
-    method = method_type(
-        [h], 80, "PBEsol", dispersion=model, stress_axes=(True, False, False), **opts
-    )
+    method = method_type([h], 80, "PBEsol", dispersion=model, stress_axes=(True, False, False), **opts)
     method.build(frame)
     result = method.calc_energy(frame)
     assert result.converged
@@ -410,16 +384,16 @@ def test_spectral_inputs(h):
     from atomiverse.gpw import Bands, Dos, integrate_dos_to
 
     for options in (
-        dict(k_mesh=(2, 0, 2)),
-        dict(k_mesh=(1, 1, -2)),
-        dict(k_points=[(0, 0, 0)]),
-        dict(n_beta=-1),
-        dict(n_alpha=-1),
-        dict(n_alpha=2**31 - 1, n_beta=1),
-        dict(degauss_ry=np.nan),
-        dict(residual_tol=0),
+        {"k_mesh": (2, 0, 2)},
+        {"k_mesh": (1, 1, -2)},
+        {"k_points": [(0, 0, 0)]},
+        {"n_beta": -1},
+        {"n_alpha": -1},
+        {"n_alpha": 2**31 - 1, "n_beta": 1},
+        {"degauss_ry": np.nan},
+        {"residual_tol": 0},
     ):
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"mesh dimensions|electron count|residual_tol"):
             GpwDft([h], 80, "PBE", **options)
     method = GpwDft([h], 80, "PBE")
     for spectrum in (Bands(), Dos()):
@@ -432,9 +406,7 @@ def test_spectral_inputs(h):
 def test_mesh_input_conflicts(h):
     with pytest.raises(TypeError):
         GpwDft([h], 80, "PBE", k_mesh=(1, 2))
-    method = GpwDft(
-        [h], 80, "PBE", k_gamma_centered=True, k_points=[(0, 0, 0)], k_point_weights=[1]
-    )
+    method = GpwDft([h], 80, "PBE", k_gamma_centered=True, k_points=[(0, 0, 0)], k_point_weights=[1])
     with pytest.raises(ValueError, match="requires a generated k_mesh"):
         method.build(hydrogen())
 
@@ -443,11 +415,11 @@ def test_mesh_input_conflicts(h):
     "options, z",
     [
         ({}, [-0.25]),
-        (dict(k_time_reversal=False), [-0.25, 0.25]),
-        (dict(k_gamma_centered=True), [0, 0.5]),
-        (dict(k_gamma_centered=True, k_time_reversal=False), [0, 0.5]),
+        ({"k_time_reversal": False}, [-0.25, 0.25]),
+        ({"k_gamma_centered": True}, [0, 0.5]),
+        ({"k_gamma_centered": True, "k_time_reversal": False}, [0, 0.5]),
         (
-            dict(k_points=[(0, 0, -0.125), (0, 0, 0.125)], k_point_weights=[2, 2]),
+            {"k_points": [(0, 0, -0.125), (0, 0, 0.125)], "k_point_weights": [2, 2]},
             [-0.125, 0.125],
         ),
     ],
@@ -517,7 +489,7 @@ def test_occupied_only_spectral_edges(h, spin):
     atoms = molpy.Block()
     atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
     atoms.insert("mass", np.full(4, 1.008))
-    for axis, values in zip("xyz", ([1, 1.75, 4, 4.75], [1, 1, 4, 4], [2, 2, 2, 2])):
+    for axis, values in zip("xyz", ([1, 1.75, 4, 4.75], [1, 1, 4, 4], [2, 2, 2, 2]), strict=True):
         atoms.insert(axis, np.array(values, dtype=float))
     frame["atoms"] = atoms
     points = [(0, 0, 0), (0.25, 0, 0)]

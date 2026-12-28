@@ -6,11 +6,10 @@ import importlib
 import subprocess
 import sys
 
-import pytest
-
 import atomiverse as atv
-from atomiverse._binding import MissingDomainError, _cpp, extension_available
+import pytest
 from _domains import built, needs
+from atomiverse._binding import MissingDomainError, _cpp, extension_available
 
 # The build flag each module needs to import.
 _MODULE_FLAGS: dict[str, tuple[str, ...]] = {
@@ -64,7 +63,7 @@ def test_every_module_resolves_from_the_package_alone() -> None:
         "    found = operator.attrgetter(m.removeprefix('atomiverse.'))(atomiverse)\n"
         "    assert found is importlib.import_module(m), m\n"
     )
-    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    proc = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
 
 
@@ -103,5 +102,5 @@ def test_cuda_device_without_cuda_build_raises(path: str, native: str) -> None:
     if hasattr(_cpp, native):
         assert driver(device="cuda").device == "cuda"
     else:
-        with pytest.raises(ValueError, match="(?i)cuda"):
+        with pytest.raises(ValueError, match=r"(?i)cuda"):
             driver(device="cuda")

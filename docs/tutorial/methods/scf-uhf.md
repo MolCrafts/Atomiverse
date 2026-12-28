@@ -176,12 +176,12 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
-atoms.insert("mass", np.array([16., 1., 1.]))
+atoms.insert("mass", np.array([16.0, 1.0, 1.0]))
 atoms.insert("x", np.zeros(3))
-atoms.insert("y", np.array([0., .7572, -.7572]))
-atoms.insert("z", np.array([.1173, -.4692, -.4692]))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
-frame.box = molpy.Box.cube(20.)
+frame.box = molpy.Box.cube(20.0)
 
 uhf = UHF("STO-3G", 5, 5, tol=1e-12, max_iter=200)
 uhf.conv_tol_grad = 1e-9

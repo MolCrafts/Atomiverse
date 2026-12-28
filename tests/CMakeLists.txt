@@ -2,22 +2,18 @@ include(GoogleTest)
 
 # One OpenMP thread per unit test: the systems are tiny, and some tests compare
 # two runs bit for bit.
-set(ATV_TEST_OMP_THREADS 1 CACHE STRING
-    "OMP_NUM_THREADS for single-process unit tests")
-set(ATV_TEST_MPI_OMP_THREADS 1 CACHE STRING
-    "OMP_NUM_THREADS per rank for MPI unit tests")
+set(ATV_TEST_OMP_THREADS 1 CACHE STRING "OMP_NUM_THREADS for single-process unit tests")
+set(ATV_TEST_MPI_OMP_THREADS 1 CACHE STRING "OMP_NUM_THREADS per rank for MPI unit tests")
 # GPUs on every host that runs this build's CUDA tests. A CUDA test named
 # `*On<Two|Four|Eight>Gpus` needs that many devices: it is registered (label
 # `multigpu`) only when this count covers it, and never registered otherwise;
 # atv_tests_cuda fails at start-up on a host with fewer devices. No test skips.
-set(ATV_TEST_GPUS 1 CACHE STRING
-    "GPUs of every host that runs this build's CUDA tests")
+set(ATV_TEST_GPUS 1 CACHE STRING "GPUs of every host that runs this build's CUDA tests")
 if(NOT ATV_TEST_GPUS MATCHES "^[1-9][0-9]*$")
     message(FATAL_ERROR "ATV_TEST_GPUS=${ATV_TEST_GPUS}: a positive GPU count")
 endif()
 # Every ctest entry is killed at this wall time.
-set(ATV_TEST_TIMEOUT_SECONDS 10 CACHE STRING
-    "Maximum wall seconds for any unit test under ctest")
+set(ATV_TEST_TIMEOUT_SECONDS 10 CACHE STRING "Maximum wall seconds for any unit test under ctest")
 
 # Thread pins for every single-process unit test, as gtest_discover_tests
 # PROPERTIES pairs with one variable per property. A two-entry ENVIRONMENT
@@ -28,8 +24,11 @@ set(ATV_TEST_TIMEOUT_SECONDS 10 CACHE STRING
 # ignores. (CMake < 3.22 ignores ENVIRONMENT_MODIFICATION, and OpenBLAS then
 # follows OMP_NUM_THREADS.)
 set(ATV_TEST_THREAD_PROPERTIES
-    ENVIRONMENT "OMP_NUM_THREADS=${ATV_TEST_OMP_THREADS}"
-    ENVIRONMENT_MODIFICATION "OPENBLAS_NUM_THREADS=set:${ATV_TEST_OMP_THREADS}")
+    ENVIRONMENT
+    "OMP_NUM_THREADS=${ATV_TEST_OMP_THREADS}"
+    ENVIRONMENT_MODIFICATION
+    "OPENBLAS_NUM_THREADS=set:${ATV_TEST_OMP_THREADS}"
+)
 
 # Layout. tests/<tree>/<path>/test_<stem>.{cpp,cu} tests the source file
 # include/atomiverse/<tree>/<path>/<stem>.* (or src/<tree>/<path>/<stem>.*).
@@ -55,8 +54,13 @@ function(atv_unit_test file)
         message(FATAL_ERROR "tests/unit_tests.cmake: ${file} is listed twice")
     endif()
     set_property(GLOBAL APPEND PROPERTY ATV_UNIT_TESTS_LISTED ${file})
-    cmake_parse_arguments(T "SERIAL;OWN_EXE" ""
-        "REQUIRES;RANKS;SOURCES;INCLUDES;LINK;DEFINES" ${ARGN})
+    cmake_parse_arguments(
+        T
+        "SERIAL;OWN_EXE"
+        ""
+        "REQUIRES;RANKS;SOURCES;INCLUDES;LINK;DEFINES"
+        ${ARGN}
+    )
     if(T_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "atv_unit_test(${file}): unknown arguments ${T_UNPARSED_ARGUMENTS}")
     endif()
@@ -84,8 +88,10 @@ function(atv_unit_test file)
         set(labels cuda)
     endif()
     if(file MATCHES "^cuda/potentials/class2/")
-        set_source_files_properties(${file} PROPERTIES COMPILE_OPTIONS
-            "$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>")
+        set_source_files_properties(
+            ${file}
+            PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:CUDA>:--expt-relaxed-constexpr>"
+        )
     endif()
     set(path ${CMAKE_CURRENT_SOURCE_DIR}/${file})
     if(NOT EXISTS ${path})
@@ -125,18 +131,38 @@ function(atv_unit_test file)
         # Seven Eight Twelve, e.g. OnOneRank, OnTwoOrFourRanks) runs at those
         # world sizes only and asserts it; every other test of the file runs
         # at each of its RANKS. No test skips on its world size.
-        set(rank_words One Two Four Seven Eight Twelve)
-        set(rank_counts 1 2 4 7 8 12)
+        set(rank_words
+            One
+            Two
+            Four
+            Seven
+            Eight
+            Twelve
+        )
+        set(rank_counts
+            1
+            2
+            4
+            7
+            8
+            12
+        )
         file(READ ${path} content)
-        string(REGEX MATCHALL
-            "\nTEST[_A-Z]*\\([ \t\n]*[A-Za-z0-9_]+[ \t\n]*,[ \t\n]*[A-Za-z0-9_]+"
-            decls "\n${content}")
+        string(
+            REGEX MATCHALL "\nTEST[_A-Z]*\\([ \t\n]*[A-Za-z0-9_]+[ \t\n]*,[ \t\n]*[A-Za-z0-9_]+"
+            decls
+            "\n${content}"
+        )
         list(LENGTH decls n_tests)
         set(tagged "")
         foreach(decl IN LISTS decls)
-            string(REGEX REPLACE
-                "^\nTEST[_A-Z]*\\([ \t\n]*([A-Za-z0-9_]+)[ \t\n]*,[ \t\n]*([A-Za-z0-9_]+)$"
-                "\\1.\\2" test "${decl}")
+            string(
+                REGEX REPLACE
+                    "^\nTEST[_A-Z]*\\([ \t\n]*([A-Za-z0-9_]+)[ \t\n]*,[ \t\n]*([A-Za-z0-9_]+)$"
+                "\\1.\\2"
+                test
+                "${decl}"
+            )
             set(word_re "(One|Two|Four|Seven|Eight|Twelve)")
             if(NOT test MATCHES "On(${word_re}(Or${word_re})*)Ranks?$")
                 continue()
@@ -147,8 +173,11 @@ function(atv_unit_test file)
                 list(FIND rank_words ${word} k)
                 list(GET rank_counts ${k} count)
                 if(NOT count IN_LIST T_RANKS)
-                    message(FATAL_ERROR "atv_unit_test(${file}): ${test} runs on "
-                        "${count} ranks, which RANKS (${T_RANKS}) does not list")
+                    message(
+                        FATAL_ERROR
+                        "atv_unit_test(${file}): ${test} runs on "
+                        "${count} ranks, which RANKS (${T_RANKS}) does not list"
+                    )
                 endif()
                 list(APPEND counts ${count})
             endforeach()
@@ -173,8 +202,11 @@ function(atv_unit_test file)
             endforeach()
             list(LENGTH excluded n_excluded)
             if(n_excluded EQUAL n_tests)
-                message(FATAL_ERROR "atv_unit_test(${file}): no test runs on "
-                    "${n} ranks; drop ${n} from RANKS")
+                message(
+                    FATAL_ERROR
+                    "atv_unit_test(${file}): no test runs on "
+                    "${n} ranks; drop ${n} from RANKS"
+                )
             endif()
             set(rank_filter "${filter}")
             if(excluded)
@@ -183,17 +215,21 @@ function(atv_unit_test file)
             endif()
             add_test(
                 NAME ${name}_n${n}
-                COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${n}
-                        ${MPIEXEC_PREFLAGS} $<TARGET_FILE:atv_tests_mpi> ${MPIEXEC_POSTFLAGS}
-                        --gtest_filter=${rank_filter})
-            set_tests_properties(${name}_n${n} PROPERTIES
-                LABELS "mpi"
-                RUN_SERIAL TRUE
-                RESOURCE_LOCK "mpi_singleton"
-                TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-                ENVIRONMENT "OMP_NUM_THREADS=${ATV_TEST_MPI_OMP_THREADS}"
-                PASS_REGULAR_EXPRESSION "PASSED[^a-zA-Z]"
-                FAIL_REGULAR_EXPRESSION "FAILED[^a-zA-Z]")
+                COMMAND
+                    ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${n} ${MPIEXEC_PREFLAGS}
+                    $<TARGET_FILE:atv_tests_mpi> ${MPIEXEC_POSTFLAGS} --gtest_filter=${rank_filter}
+            )
+            set_tests_properties(
+                ${name}_n${n}
+                PROPERTIES
+                    LABELS "mpi"
+                    RUN_SERIAL TRUE
+                    RESOURCE_LOCK "mpi_singleton"
+                    TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
+                    ENVIRONMENT "OMP_NUM_THREADS=${ATV_TEST_MPI_OMP_THREADS}"
+                    PASS_REGULAR_EXPRESSION "PASSED[^a-zA-Z]"
+                    FAIL_REGULAR_EXPRESSION "FAILED[^a-zA-Z]"
+            )
         endforeach()
         return()
     endif()
@@ -204,14 +240,17 @@ function(atv_unit_test file)
         endif()
         add_executable(test_${name} ${file} ${T_SOURCES})
         target_link_libraries(test_${name} PRIVATE atomiverse GTest::gtest_main ${T_LINK})
-        set_target_properties(test_${name} PROPERTIES CXX_STANDARD 20
-                              CUDA_SEPARABLE_COMPILATION ON)
-        target_include_directories(test_${name} PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR} ${T_INCLUDES})
+        set_target_properties(test_${name} PROPERTIES CXX_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
+        target_include_directories(test_${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${T_INCLUDES})
         target_compile_definitions(test_${name} PRIVATE ${T_DEFINES})
-        gtest_discover_tests(test_${name} DISCOVERY_MODE PRE_TEST
-            PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS ${labels}
-                       ${ATV_TEST_THREAD_PROPERTIES})
+        gtest_discover_tests(
+            test_${name}
+            DISCOVERY_MODE PRE_TEST
+            PROPERTIES
+                TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
+                LABELS ${labels}
+                ${ATV_TEST_THREAD_PROPERTIES}
+        )
         return()
     endif()
 
@@ -235,25 +274,33 @@ add_executable(atv_tests ${_atv_unit_sources})
 target_link_libraries(atv_tests PRIVATE atomiverse GTest::gtest_main)
 target_include_directories(atv_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(atv_tests PROPERTIES CXX_STANDARD 20)
-target_precompile_headers(atv_tests PRIVATE <gtest/gtest.h>
-    "${CMAKE_SOURCE_DIR}/include/atomiverse/cpu/frame/frame.h")
+target_precompile_headers(
+    atv_tests
+    PRIVATE <gtest/gtest.h> "${CMAKE_SOURCE_DIR}/include/atomiverse/cpu/frame/frame.h"
+)
 get_property(_atv_serial_suites GLOBAL PROPERTY ATV_UNIT_SERIAL_SUITES)
 if(_atv_serial_suites)
     # SERIAL suites fit the timeout on their own; concurrent tests otherwise
     # consume their wall-time budget.
     list(JOIN _atv_serial_suites ":" _atv_serial_filter)
-    gtest_discover_tests(atv_tests DISCOVERY_MODE PRE_TEST
+    gtest_discover_tests(
+        atv_tests
+        DISCOVERY_MODE PRE_TEST
         TEST_FILTER "*-${_atv_serial_filter}"
-        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-                   ${ATV_TEST_THREAD_PROPERTIES})
-    gtest_discover_tests(atv_tests DISCOVERY_MODE PRE_TEST
+        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
+    )
+    gtest_discover_tests(
+        atv_tests
+        DISCOVERY_MODE PRE_TEST
         TEST_FILTER "${_atv_serial_filter}"
-        PROPERTIES RUN_SERIAL TRUE TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-                   ${ATV_TEST_THREAD_PROPERTIES})
+        PROPERTIES RUN_SERIAL TRUE TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
+    )
 else()
-    gtest_discover_tests(atv_tests DISCOVERY_MODE PRE_TEST
-        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-                   ${ATV_TEST_THREAD_PROPERTIES})
+    gtest_discover_tests(
+        atv_tests
+        DISCOVERY_MODE PRE_TEST
+        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
+    )
 endif()
 
 get_property(_atv_unit_cuda_sources GLOBAL PROPERTY ATV_UNIT_CUDA_SOURCES)
@@ -268,16 +315,19 @@ if(_atv_unit_cuda_sources)
     endif()
     add_executable(atv_tests_cuda cuda/main.cu ${_atv_unit_cuda_sources})
     if(ATV_BUILD_HIP)
-        target_link_options(atv_tests_cuda PRIVATE
-            "LINKER:--wrap=hipStreamSynchronize" "LINKER:--wrap=hipEventSynchronize"
-            "LINKER:--wrap=hipDeviceSynchronize" "LINKER:--wrap=hipMemcpy")
+        target_link_options(
+            atv_tests_cuda
+            PRIVATE
+                "LINKER:--wrap=hipStreamSynchronize"
+                "LINKER:--wrap=hipEventSynchronize"
+                "LINKER:--wrap=hipDeviceSynchronize"
+                "LINKER:--wrap=hipMemcpy"
+        )
     endif()
     target_link_libraries(atv_tests_cuda PRIVATE atomiverse GTest::gtest)
     target_include_directories(atv_tests_cuda PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_definitions(atv_tests_cuda PRIVATE
-        ATV_TEST_GPUS=${ATV_TEST_GPUS})
-    set_target_properties(atv_tests_cuda PROPERTIES CXX_STANDARD 20
-                          CUDA_SEPARABLE_COMPILATION ON)
+    target_compile_definitions(atv_tests_cuda PRIVATE ATV_TEST_GPUS=${ATV_TEST_GPUS})
+    set_target_properties(atv_tests_cuda PROPERTIES CXX_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
     # Multi-GPU tests carry their device count in the name. Those the test
     # hosts cover are registered with label multigpu; the others are not
     # registered at all (ATV_TEST_GPUS above).
@@ -296,17 +346,23 @@ if(_atv_unit_cuda_sources)
     endforeach()
     set(_atv_all_multigpu ${_atv_multigpu_tests} ${_atv_uncovered_tests})
     list(JOIN _atv_all_multigpu ":" _atv_multigpu_filter)
-    gtest_discover_tests(atv_tests_cuda DISCOVERY_MODE PRE_TEST
+    gtest_discover_tests(
+        atv_tests_cuda
+        DISCOVERY_MODE PRE_TEST
         TEST_FILTER "*-${_atv_multigpu_filter}"
-        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS cuda
-                   ${ATV_TEST_THREAD_PROPERTIES})
+        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS cuda ${ATV_TEST_THREAD_PROPERTIES}
+    )
     if(_atv_multigpu_tests)
         list(JOIN _atv_multigpu_tests ":" _atv_covered_filter)
-        gtest_discover_tests(atv_tests_cuda DISCOVERY_MODE PRE_TEST
+        gtest_discover_tests(
+            atv_tests_cuda
+            DISCOVERY_MODE PRE_TEST
             TEST_FILTER "${_atv_covered_filter}"
-            PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-                       LABELS "cuda\;multigpu"
-                       ${ATV_TEST_THREAD_PROPERTIES})
+            PROPERTIES
+                TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
+                LABELS "cuda\;multigpu"
+                ${ATV_TEST_THREAD_PROPERTIES}
+        )
     endif()
 endif()
 

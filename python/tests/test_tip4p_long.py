@@ -22,9 +22,7 @@ def test_pair_reach_and_required_partner():
 def test_build_rejects_different_site_geometry():
     driver = atv.Evaluate(device="cpu", units="lj")
     driver.set_neighbor(atv.neighbor.NeighborList(6.3, 0.1))
-    driver.set_evaluator(
-        atv.potentials.pair.LJCutTip4pLong(1, 2, 0.15, 0.9572, 1.8, 1, 3, 5, 6, 0.4)
-    )
+    driver.set_evaluator(atv.potentials.pair.LJCutTip4pLong(1, 2, 0.15, 0.9572, 1.8, 1, 3, 5, 6, 0.4))
     other = atv.potentials.pair.LJCutTip4pLong(1, 2, 0.1, 0.9572, 1.8, 1, 3, 5, 6, 0.4)
     driver.set_evaluator(longrange.KSpacePPPMTip4p(other, [16] * 3))
     with pytest.raises(RuntimeError, match="charge site mismatch"):

@@ -416,10 +416,10 @@ atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
 atoms.insert("x", np.zeros(3))
-atoms.insert("y", np.array([0., .7572, -.7572]))
-atoms.insert("z", np.array([.1173, -.4692, -.4692]))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
 frame["atoms"] = atoms
-frame.box = molpy.Box.cube(40.)
+frame.box = molpy.Box.cube(40.0)
 rhf = scf.RHF("STO-3G", tol=1e-12)
 result = scf.CCSD(rhf, frozen=1).ccsd_t(frame)
 print(result.e_corr_ccsd, result.e_t, result.e_tot)  # Hartree

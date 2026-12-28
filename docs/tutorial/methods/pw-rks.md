@@ -204,8 +204,7 @@ atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
-pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")],
-        ecut_ry=12.0, k_mesh=1, xc="BLYP")
+pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=12.0, k_mesh=1, xc="BLYP")
 pw.fft_grid = (40, 40, 40)
 pw.smearing = "fermi_dirac"
 pw.degauss = 0.02  # Ry

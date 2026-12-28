@@ -49,8 +49,11 @@ def relative_out(out: str | Path | None) -> str | None:
     """Output directories travel as paths relative to the repository."""
     if out is None:
         return None
-    path = PurePosixPath(Path(out).resolve().relative_to(ROOT).as_posix()) \
-        if Path(out).is_absolute() else PurePosixPath(str(out))
+    path = (
+        PurePosixPath(Path(out).resolve().relative_to(ROOT).as_posix())
+        if Path(out).is_absolute()
+        else PurePosixPath(str(out))
+    )
     if ".." in path.parts:
         raise ValueError(f"--out {out}: with --cluster it must lie inside the repository")
     return str(path)
@@ -60,8 +63,9 @@ def devbox(*args: str) -> list[str]:
     return [sys.executable, str(DEVBOX), *args]
 
 
-def plan(cluster: str, argv: list[str], out: str | Path | None, *, timeout: int,
-         python: str = REMOTE_PYTHON) -> list[list[str]]:
+def plan(
+    cluster: str, argv: list[str], out: str | Path | None, *, timeout: int, python: str = REMOTE_PYTHON
+) -> list[list[str]]:
     """The devbox invocations of one remote benchmark command."""
     name = devbox_name(cluster)
     rel = relative_out(out)
@@ -72,15 +76,15 @@ def plan(cluster: str, argv: list[str], out: str | Path | None, *, timeout: int,
     if args[:2] in (["perf", "run"], ["perf", "ab"]):
         args += ["--source-manifest", SOURCE_MANIFEST]
     remote = shlex.join([python, "-m", "benchmarks", *args])
-    steps = [devbox("sync", name),
-             devbox("run", name, "--gpu-lock", "--timeout", str(timeout), "--", remote)]
+    steps = [devbox("sync", name), devbox("run", name, "--gpu-lock", "--timeout", str(timeout), "--", remote)]
     if rel is not None:
         steps.append(devbox("pull", name, rel, str(ROOT / rel)))
     return steps
 
 
-def dispatch(cluster: str, argv: list[str], out: str | Path | None, *, timeout: int,
-             python: str = REMOTE_PYTHON) -> int:
+def dispatch(
+    cluster: str, argv: list[str], out: str | Path | None, *, timeout: int, python: str = REMOTE_PYTHON
+) -> int:
     """Sync, run under the GPU lock, pull; the remote exit code is returned
     (the output is pulled even when the remote command reports a failure)."""
     sync, run, *pull = plan(cluster, argv, out, timeout=timeout, python=python)
@@ -90,8 +94,9 @@ def dispatch(cluster: str, argv: list[str], out: str | Path | None, *, timeout: 
     for step in pull:
         if subprocess.run(step, cwd=ROOT, check=False).returncode != 0:
             if code != 0:  # the remote failure is the error to report, not the missing output
-                print(f"benchmark: nothing to pull from {devbox_name(cluster)} after the remote failure",
-                      file=sys.stderr)
+                print(
+                    f"benchmark: nothing to pull from {devbox_name(cluster)} after the remote failure", file=sys.stderr
+                )
                 return code
             raise ValueError(f"atv_devbox.py pull from {devbox_name(cluster)} failed")
     return code

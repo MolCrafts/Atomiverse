@@ -15,7 +15,7 @@ struct BuiltinCV;
 namespace ATV::cpu::bias
 {
 
-/// @brief ξ = |r_i − r_j|_minimage [Å]; gradients equal and opposite.
+/// @brief ξ = |r_i − r_j| [Å], minimum image; gradients equal and opposite.
 class DistanceCV : public CollectiveVariable
 {
   public:

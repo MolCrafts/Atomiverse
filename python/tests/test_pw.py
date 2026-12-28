@@ -22,21 +22,29 @@ extensive virial in eV.
 
 from __future__ import annotations
 
-import atomiverse as atv
 import json
 from pathlib import Path
 
+import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from atomiverse._binding import _cpp, extension_available
 
 _HAS_PW: bool = extension_available() and hasattr(_cpp, "PW")
 
 if _HAS_PW:
-    from atomiverse.pw import D2, TS, PW, PWResult, GthPseudopotential, BerryPolarization, BerryPolarizationResult
-    from atomiverse.pw import PeriodicWannier, PeriodicWannierResult
+    from atomiverse.pw import (
+        D2,
+        PW,
+        TS,
+        BerryPolarization,
+        BerryPolarizationResult,
+        GthPseudopotential,
+        PeriodicWannier,
+        PeriodicWannierResult,
+        PWResult,
+    )
 
 
 # ── Fixture geometry / settings ──────
@@ -59,16 +67,13 @@ _HARTREE_EV: float = 27.211386245988
 # ── Independently executed QE reference ──────────────────────────────
 
 _QE_REFERENCE = json.loads(
-    (Path(__file__).resolve().parents[2]
-     / "tests/data/pw/si2_fcc_qe75_reference.json").read_text()
+    (Path(__file__).resolve().parents[2] / "tests/data/pw/si2_fcc_qe75_reference.json").read_text()
 )
 _QE_LSDA = next(run for run in _QE_REFERENCE["runs"] if run["name"] == "lsda14")
 #: Preserve each component, including its sign; do not use a native freeze.
-_PIN_FORCE_EV_A = np.asarray(_QE_LSDA["preprojection_forces_ry_bohr"]) * (
-    .5 * _HARTREE_EV / .529177210903
-)
+_PIN_FORCE_EV_A = np.asarray(_QE_LSDA["preprojection_forces_ry_bohr"]) * (0.5 * _HARTREE_EV / 0.529177210903)
 _TOL_FORCE_PIN_EV_A: float = 5.0e-3
-_PIN_FORCE_PATH_ENERGY_EV: float = _QE_LSDA["energy_ry"] * .5 * _HARTREE_EV
+_PIN_FORCE_PATH_ENERGY_EV: float = _QE_LSDA["energy_ry"] * 0.5 * _HARTREE_EV
 _TOL_PIN_ENERGY_EV: float = 1.0e-3
 
 # ── Single-H cell ─────────────────────────
@@ -102,7 +107,7 @@ _SMEARING_NAMES: tuple[str, ...] = (
 # ── Frame / method builders ──────────────────────────────────────────
 
 
-def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.) -> "molpy.Frame":
+def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.0) -> molpy.Frame:
     """Two-atom Si fcc primitive cell as a ``molpy.Frame``.
 
     Same cell and basis as reg_cuda-pw-forces.cu:60-83: rows
@@ -129,15 +134,11 @@ def _si2_frame(stretch: float, with_box: bool = True, *, a3: float = 0.) -> "mol
     frame["atoms"] = atoms
     if with_box:
         half = _A / 2.0
-        frame.box = molpy.Box(
-            molpy.core.Cell.matrix(
-                [[0.0, half, half], [half, 0.0, half], [half, half, 0.0]]
-            )
-        )
+        frame.box = molpy.Box(molpy.core.Cell.matrix([[0.0, half, half], [half, 0.0, half], [half, half, 0.0]]))
     return frame
 
 
-def _si2_method(xc: str = "PBE") -> "PW":
+def _si2_method(xc: str = "PBE") -> PW:
     """``PW`` carrying the pinned Si2 settings: identity as constructor
     arguments, knobs as members (no config bag).
 
@@ -150,7 +151,7 @@ def _si2_method(xc: str = "PBE") -> "PW":
     return pw
 
 
-def _si2_bomd_method() -> "PW":
+def _si2_bomd_method() -> PW:
     """The same method at the BOMD speed settings (tol 1e-4, max_iter 12) — a step must stay ~0.3 s."""
     pw = _si2_method()
     pw.tol = _BOMD_TOL
@@ -158,7 +159,7 @@ def _si2_bomd_method() -> "PW":
     return pw
 
 
-def _h_atom_frame() -> "molpy.Frame":
+def _h_atom_frame() -> molpy.Frame:
     """One H atom at the origin of a 6 Å cube."""
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -184,15 +185,14 @@ class TestPwKnobDefaults:
         if hasattr(_cpp, "CudaPW"):
             frame = _si2_frame(0)
             for mesh, filling in [(1, "gaussian"), (2, "methfessel_paxton")]:
-                method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
-                                     k_mesh=mesh)
+                method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, k_mesh=mesh)
                 method.smearing = filling
                 for solve in (method.calc_energy, method.calc_forces, method.calc_stress):
                     with pytest.raises(ValueError, match="CudaPW requires"):
                         solve(frame)
 
     def test_ts_constructor(self) -> None:
-        args = dict(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, k_mesh=1)
+        args = {"potentials": _si2_method().potentials, "ecut_ry": _ECUT_RY, "k_mesh": 1}
         assert TS().shell_tolerance_ha == 1e-8
         for cls in [PW] + ([_cpp.CudaPW] if hasattr(_cpp, "CudaPW") else []):
             method = cls(**args, dispersion=TS(shell_tolerance_ha=2e-9))
@@ -208,7 +208,7 @@ class TestPwKnobDefaults:
     def test_d2_constructor(self) -> None:
         method = _si2_method()
         assert method.dispersion is None
-        args = dict(potentials=method.potentials, ecut_ry=_ECUT_RY, k_mesh=_K_MESH)
+        args = {"potentials": method.potentials, "ecut_ry": _ECUT_RY, "k_mesh": _K_MESH}
         assert PW(**args, dispersion=None).dispersion is None
         defaults = D2()
         assert (defaults.scale, defaults.cutoff_bohr, defaults.elements) == (0.75, 200, {})
@@ -222,15 +222,20 @@ class TestPwKnobDefaults:
         with pytest.raises(AttributeError):
             pw.dispersion.scale = 1.0
 
-    @pytest.mark.parametrize("params", [
-        {"scale": -1}, {"cutoff_bohr": 0}, {"elements": {87: (1, 1)}},
-        {"elements": {14: (-1, 1)}}, {"elements": {14: (1, 0)}},
-    ])
+    @pytest.mark.parametrize(
+        "params",
+        [
+            {"scale": -1},
+            {"cutoff_bohr": 0},
+            {"elements": {87: (1, 1)}},
+            {"elements": {14: (-1, 1)}},
+            {"elements": {14: (1, 0)}},
+        ],
+    )
     def test_pw_rejects_invalid_d2(self, params) -> None:
         model = D2(**params)
         with pytest.raises(ValueError, match="PW D2"):
-            PW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
-               k_mesh=_K_MESH, dispersion=model)
+            PW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, k_mesh=_K_MESH, dispersion=model)
 
     def test_xc_defaults_to_pbe(self) -> None:
         """``xc`` is a functional *name* on the Python surface; the C++
@@ -239,7 +244,7 @@ class TestPwKnobDefaults:
         assert not _si2_method().rounded_pw92
 
     def test_qe_pw92_requires_pbe_correlation(self) -> None:
-        args = dict(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=_ECUT_RY, k_mesh=1)
+        args = {"potentials": [GthPseudopotential(14, _GTH_SI)], "ecut_ry": _ECUT_RY, "k_mesh": 1}
         pw = PW(**args, rounded_pw92=True)
         assert pw.rounded_pw92
         with pytest.raises(AttributeError):
@@ -272,7 +277,7 @@ class TestPwKnobDefaults:
 class TestPwKnobRoundTrip:
     """Assignment → read-back for each new member (pass-through only)."""
 
-    @pytest.mark.parametrize("name", ("LSDA", "PZ81", "PBE", "PW86PBE"))
+    @pytest.mark.parametrize("name", ["LSDA", "PZ81", "PBE", "PW86PBE"])
     def test_xc_name_roundtrip(self, name: str) -> None:
         """A supported functional name survives the enum mapping."""
         assert _si2_method(xc=name).xc == name
@@ -281,7 +286,7 @@ class TestPwKnobRoundTrip:
         """An unsupported functional fails loud at construction and lists the
         supported names — same no-fallback contract as RKS(xc=...)
         (xc_names.h)."""
-        with pytest.raises(ValueError, match="LSDA|PBE"):
+        with pytest.raises(ValueError, match=r"LSDA|PBE"):
             _si2_method(xc="NOTAFUNCTIONAL")
         with pytest.raises(ValueError, match="supported: ") as error:
             _si2_method(xc="WB97M")
@@ -308,7 +313,7 @@ class TestPwKnobRoundTrip:
         assert pw.extra_bands == 8
 
     def test_density_cutoff(self) -> None:
-        args = dict(potentials=_si2_method().potentials, ecut_ry=12, k_mesh=1)
+        args = {"potentials": _si2_method().potentials, "ecut_ry": 12, "k_mesh": 1}
         assert PW(**args).ecutrho_ry == PW(**args, ecutrho_ry=48).ecutrho_ry == 48
         pw = PW(**args, ecutrho_ry=72)
         assert pw.ecutrho_ry == 72
@@ -364,7 +369,7 @@ class TestPwIdentity:
         assert pw.k_mesh == _K_MESH
         assert pw.xc == "LSDA"
 
-    @pytest.mark.parametrize("name", ("potentials", "ecut_ry", "k_mesh", "xc"))
+    @pytest.mark.parametrize("name", ["potentials", "ecut_ry", "k_mesh", "xc"])
     def test_identity_is_read_only(self, name: str) -> None:
         pw = _si2_method()
         with pytest.raises(AttributeError):
@@ -407,9 +412,7 @@ class TestPwForces:
         pw.tol = 1e-9
         pw.max_iter = 250
         for length in (4.21, 4.3):
-            frame.box = molpy.Box(molpy.core.Cell.matrix(
-                [[length, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
-            ))
+            frame.box = molpy.Box(molpy.core.Cell.matrix([[length, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
             forces = pw.calc_forces(frame)
             assert pw.last_result.converged
             assert pw.last_result.n_elec_occ == pytest.approx(1.0, abs=1e-7)
@@ -423,13 +426,10 @@ class TestPwForces:
         pw = _si2_method(xc="LSDA")
         pw.build(frame)
         forces = pw.calc_forces(frame)
-        np.testing.assert_allclose(forces, _PIN_FORCE_EV_A,
-                                   atol=_TOL_FORCE_PIN_EV_A, rtol=0)
+        np.testing.assert_allclose(forces, _PIN_FORCE_EV_A, atol=_TOL_FORCE_PIN_EV_A, rtol=0)
         written = np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")])
         np.testing.assert_allclose(written, forces, atol=1e-4, rtol=0)
-        assert frame.meta["energy"] == pytest.approx(
-            _PIN_FORCE_PATH_ENERGY_EV, abs=_TOL_PIN_ENERGY_EV
-        )
+        assert frame.meta["energy"] == pytest.approx(_PIN_FORCE_PATH_ENERGY_EV, abs=_TOL_PIN_ENERGY_EV)
 
     def test_stress_publishes_the_extensive_virial(self) -> None:
         """The returned stress is per volume [eV/Å³], the Frame's is not [eV];
@@ -452,24 +452,27 @@ class TestPwResultFields:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def si2_result() -> "PWResult":
+    def si2_result() -> PWResult:
         """One restricted, fixed-occupation SCF on the stretched cell."""
         frame = _si2_frame(_STRETCH)
         pw = _si2_method()
         pw.build(frame)
         result = pw.calc_energy(frame)
-        assert frame.meta["energy"] == pytest.approx(
-            result.energy * 13.605693, rel=1e-12
-        )
+        assert frame.meta["energy"] == pytest.approx(result.energy * 13.605693, rel=1e-12)
         return result
 
     if _HAS_PW and hasattr(_cpp, "CudaPW"):
-        @pytest.mark.parametrize(("spin", "filling", "multiplicity"), [
-            (False, "fermi_dirac", 1), (True, "none", 3), (True, "fermi_dirac", 3),
-        ])
+
+        @pytest.mark.parametrize(
+            "spin, filling, multiplicity",
+            [
+                (False, "fermi_dirac", 1),
+                (True, "none", 3),
+                (True, "fermi_dirac", 3),
+            ],
+        )
         def test_cuda_spin_population(self, spin, filling, multiplicity):
-            method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY,
-                                 k_mesh=1)
+            method = _cpp.CudaPW(potentials=_si2_method().potentials, ecut_ry=_ECUT_RY, k_mesh=1)
             method.spin_polarized = spin
             method.multiplicity = multiplicity
             method.smearing = filling
@@ -484,27 +487,27 @@ class TestPwResultFields:
                 assert result.scf_occupations == []
                 assert result.n_dn == pytest.approx(3 if spin else 4, abs=1e-12)
 
-    def test_n_kpts_is_one_at_gamma(self, si2_result: "PWResult") -> None:
+    def test_n_kpts_is_one_at_gamma(self, si2_result: PWResult) -> None:
         """k_mesh = 1 is the Γ point only, so the Monkhorst-Pack set has a
         single member (pw.h:65-66)."""
         assert si2_result.n_kpts == 1
 
-    def test_e_fermi_finite(self, si2_result: "PWResult") -> None:
+    def test_e_fermi_finite(self, si2_result: PWResult) -> None:
         """Documented as 0 with fixed occupations (pw.h:62); the gate
         here is only that the channel exists and carries a real number."""
         assert np.isfinite(si2_result.e_fermi)
 
-    def test_n_elec_occ_fixed(self, si2_result: "PWResult") -> None:
+    def test_n_elec_occ_fixed(self, si2_result: PWResult) -> None:
         """Two Si GTH-PBE-q4 atoms supply eight valence electrons."""
         assert si2_result.n_elec_occ == pytest.approx(8, abs=1e-8, rel=0)
 
-    def test_magnetization_zero_when_restricted(self, si2_result: "PWResult") -> None:
+    def test_magnetization_zero_when_restricted(self, si2_result: PWResult) -> None:
         """Exactly zero when ``spin_polarized == false`` (pw.h:57-59)."""
         assert si2_result.n_dn == si2_result.n_elec_occ / 2
         assert not si2_result.scf_occupations
         assert si2_result.magnetization == pytest.approx(0.0, abs=_TOL_MAGNETIZATION)
 
-    def test_entropy_zero_without_smearing(self, si2_result: "PWResult") -> None:
+    def test_entropy_zero_without_smearing(self, si2_result: PWResult) -> None:
         """−TS enters the energy only with metallic smearing
         (pw.h:64); this run has ``smearing = none``."""
         assert si2_result.e_entropy == pytest.approx(0.0, abs=1e-12)
@@ -529,9 +532,7 @@ class TestPwSpinPolarized:
         atoms.insert("mass", np.full(2, 1.008))
         atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
         frame["atoms"] = atoms
-        frame.box = molpy.Box(molpy.core.Cell.matrix(
-            [[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]
-        ))
+        frame.box = molpy.Box(molpy.core.Cell.matrix([[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
         pw = PW(potentials=[GthPseudopotential(1, "GTH-PBE-q1")], ecut_ry=6, k_mesh=2, xc="PBE")
         pw.spin_polarized = True
         pw.multiplicity = 3
@@ -551,19 +552,22 @@ class TestPwSpinPolarized:
         force = np.array([-0.01494621, -0.01012782, -0.008171825])  # [Ha/bohr]
         np.testing.assert_allclose(forces, [force, -force], atol=1e-4, rtol=0)
 
-    @pytest.mark.parametrize("model,width,energy_ha,minority_ref", [  # Quantum ESPRESSO 7.6
-        ("LSDA", .04, -0.431838525, -0.0014124776), ("PBE", .04, -0.46200181, -4.9909e-05),
-        ("PBE", .002, -0.44892785, 0.0), ("PBEsol", .002, -0.440175395, 0.0),
-    ])
+    @pytest.mark.parametrize(
+        "model,width,energy_ha,minority_ref",
+        [  # Quantum ESPRESSO 7.6
+            ("LSDA", 0.04, -0.431838525, -0.0014124776),
+            ("PBE", 0.04, -0.46200181, -4.9909e-05),
+            ("PBE", 0.002, -0.44892785, 0.0),
+            ("PBEsol", 0.002, -0.440175395, 0.0),
+        ],
+    )
     def test_mp1_signed_minority_free_energy(
         self, model: str, width: float, energy_ha: float, minority_ref: float
     ) -> None:
         frame = _h_atom_frame()
-        for axis, value in zip("xyz", (1.2, 1.1, 1.0)):
+        for axis, value in zip("xyz", (1.2, 1.1, 1.0), strict=True):
             frame["atoms"][axis][0] = value
-        frame.box = molpy.Box(molpy.core.Cell.matrix(
-            [[4.21, .3, .2], [0., 4., .1], [0., 0., 3.8]]
-        ))
+        frame.box = molpy.Box(molpy.core.Cell.matrix([[4.21, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
         pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=6, k_mesh=2, xc=model)
         pw.spin_polarized = True
         pw.multiplicity = 2
@@ -573,7 +577,7 @@ class TestPwSpinPolarized:
         pw.extra_bands = 3
         pw.fft_grid = (72, 72, 72)
         pw.tol = 1e-9
-        pw.mix_beta = .35
+        pw.mix_beta = 0.35
         pw.max_iter = 250
         result = pw.calc_energy(frame)
         assert result.converged
@@ -581,7 +585,7 @@ class TestPwSpinPolarized:
         beta = result.n_dn
         minority = np.asarray(result.scf_occupations).reshape(2, 8, 4)[1]
         assert beta == pytest.approx(minority.sum() / 8, rel=2e-13, abs=0)
-        if width == .002:
+        if width == 0.002:
             assert np.all(minority < 0)
             assert 0 < result.e_entropy < 1e-80
         assert not result.final_occupations and not result.final_eigenvalues_ha
@@ -597,7 +601,7 @@ class TestPwSpinPolarized:
 
     @pytest.fixture(scope="class")
     @staticmethod
-    def h_atom_result() -> "PWResult":
+    def h_atom_result() -> PWResult:
         """Spin-polarized doublet H in the pw-bomd-h cell."""
         frame = _h_atom_frame()
         pw = PW(potentials=[GthPseudopotential(1, _GTH_H)], ecut_ry=_H_ECUT_RY, k_mesh=_K_MESH)
@@ -609,22 +613,18 @@ class TestPwSpinPolarized:
         pw.build(frame)
         return pw.calc_energy(frame)
 
-    def test_converges(self, h_atom_result: "PWResult") -> None:
+    def test_converges(self, h_atom_result: PWResult) -> None:
         assert h_atom_result.converged is True
 
-    def test_energy_finite_and_bound(self, h_atom_result: "PWResult") -> None:
+    def test_energy_finite_and_bound(self, h_atom_result: PWResult) -> None:
         """Total energy [Ry] of a bound H atom is finite and negative."""
         assert np.isfinite(h_atom_result.energy)
         assert h_atom_result.energy < 0.0
 
-    def test_magnetization_is_one_unpaired_electron(
-        self, h_atom_result: "PWResult"
-    ) -> None:
+    def test_magnetization_is_one_unpaired_electron(self, h_atom_result: PWResult) -> None:
         """Fixed occupations set N↑ − N↓ = multiplicity − 1 exactly
         (pw.h:57-60), i.e. 1 electron for a doublet."""
-        assert h_atom_result.magnetization == pytest.approx(
-            _PIN_H_MAGNETIZATION, abs=_TOL_MAGNETIZATION
-        )
+        assert h_atom_result.magnetization == pytest.approx(_PIN_H_MAGNETIZATION, abs=_TOL_MAGNETIZATION)
 
 
 # ── Fail-loud boundary: no cell ──────────────────────────────────────
@@ -637,7 +637,7 @@ class TestPwFailsLoud:
     the box."""
 
     @staticmethod
-    def _boxless_case() -> tuple["molpy.Frame", "PW"]:
+    def _boxless_case() -> tuple[molpy.Frame, PW]:
         """The Si2 basis with ``frame.box`` left unset. ``max_iter`` is cut
         to 2 so that a binding which does *not* guard fails fast (today it
         runs the SCF anyway and reports a NaN energy)."""
@@ -652,18 +652,16 @@ class TestPwFailsLoud:
         assert frame.box is None
 
     def test_run_without_box_raises(self) -> None:
-        """``build`` is lazy inside ``run`` (src/cpu/planewave/pw.cpp:
-        219-221), so the guard may fire in either call — both are inside the
-        raises block."""
+        """``calc_energy`` builds when nobody did: each call refuses by itself."""
         frame, pw = self._boxless_case()
-        with pytest.raises(RuntimeError, match="(?i)box"):
+        with pytest.raises(RuntimeError, match=r"(?i)box"):
             pw.build(frame)
+        with pytest.raises(RuntimeError, match=r"(?i)box"):
             pw.calc_energy(frame)
 
     def test_forces_without_box_raises(self) -> None:
         frame, pw = self._boxless_case()
-        with pytest.raises(RuntimeError, match="(?i)box"):
-            pw.build(frame)
+        with pytest.raises(RuntimeError, match=r"(?i)box"):
             pw.calc_forces(frame)
 
 
@@ -689,9 +687,7 @@ class TestPwBomd:
         sim.run(frame, 1)
         # LAMMPS units real: 1 kcal/mol/Å per g/mol is 4.184e-4 Å/fs².
         step = 0.5 * 4.184e-4 * fx / 28.0855 * _BOMD_DT_FS**2
-        np.testing.assert_allclose(
-            units.convert(frame, "real")["atoms"]["x"] - x, step, rtol=1e-6
-        )
+        np.testing.assert_allclose(units.convert(frame, "real")["atoms"]["x"] - x, step, rtol=1e-6)
 
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
@@ -751,20 +747,18 @@ class TestSpectra:
         from atomiverse.pw import Bands, UpfPseudopotential
 
         cell = (1 - np.eye(3)) * _A
-        frac = np.array([(np.array(i) + offset) / 2
-                         for i in np.ndindex(2, 2, 2) for offset in (0, 0.25)])
+        frac = np.array([(np.array(i) + offset) / 2 for i in np.ndindex(2, 2, 2) for offset in (0, 0.25)])
         frame = molpy.Frame()
         frame.meta["units_style"] = "electronic"
         frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
         atoms = molpy.Block()
-        for key, values in zip("xyz", (frac @ cell).T):
+        for key, values in zip("xyz", (frac @ cell).T, strict=True):
             atoms.insert(key, np.ascontiguousarray(values))
         atoms.insert("mass", np.full(16, 28.0855))
         atoms.insert("atomic_number", np.full(16, 14, np.uint32))
         frame["atoms"] = atoms
         upf = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_lda_nc.upf"
-        method = PW(potentials=[UpfPseudopotential(str(upf))], ecut_ry=15,
-                    k_mesh=1, xc="LSDA")
+        method = PW(potentials=[UpfPseudopotential(str(upf))], ecut_ry=15, k_mesh=1, xc="LSDA")
         method.spin_polarized = True
         method.fft_grid = [48] * 3
         method.mix_beta = 0.5
@@ -811,19 +805,27 @@ class TestDfptPhonon:
         assert atv.pw.DfptPhonon is DfptPhonon
         assert atv.pw.DfptPhononResult is DfptPhononResult
         calc = DfptPhonon()
-        for name, value in (("response_tol", 2e-6), ("response_max_iter", 45),
-                            ("cg_tol", 3e-9), ("cg_max_iter", 150), ("mix_beta", .7)):
+        for name, value in (
+            ("response_tol", 2e-6),
+            ("response_max_iter", 45),
+            ("cg_tol", 3e-9),
+            ("cg_max_iter", 150),
+            ("mix_beta", 0.7),
+        ):
             setattr(calc, name, value)
             assert getattr(calc, name) == value
         with pytest.raises(AttributeError):
-            calc.q_frac = [0.5, 0., 0.]
+            calc.q_frac = [0.5, 0.0, 0.0]
 
-    @pytest.mark.parametrize("kind, spin, order, message", [
-        ("methfessel_paxton", False, 2, "mp_order=1"),
-        ("methfessel_paxton", True, 1, "restricted"),
-        ("fermi_dirac", False, 1, "fixed occupations"),
-        ("gaussian", True, 1, "restricted"),
-    ])
+    @pytest.mark.parametrize(
+        "kind, spin, order, message",
+        [
+            ("methfessel_paxton", False, 2, "mp_order=1"),
+            ("methfessel_paxton", True, 1, "restricted"),
+            ("fermi_dirac", False, 1, "fixed occupations"),
+            ("gaussian", True, 1, "restricted"),
+        ],
+    )
     def test_compute_rejects_unsupported_smearing(self, kind, spin, order, message):
         from atomiverse.pw import DfptPhonon
 
@@ -850,7 +852,7 @@ class TestDfptPhonon:
     def test_compute_requires_box(self):
         from atomiverse.pw import DfptPhonon
 
-        with pytest.raises(RuntimeError, match="(?i)box"):
+        with pytest.raises(RuntimeError, match=r"(?i)box"):
             DfptPhonon().compute(_si2_method(), _si2_frame(0.0, with_box=False))
 
     def test_compute_owns_arrays_and_preserves_frame(self):
@@ -867,15 +869,15 @@ class TestDfptPhonon:
         assert np.isfinite(result.max_asymmetry)
         assert frame.meta["energy"] == 42.0
         np.testing.assert_array_equal(frame["atoms"]["x"], x)
-        np.testing.assert_array_equal(result.force_constants_imag, 0.)
-        for name, shape in (("frequencies", (6,)), ("force_constants", (6, 6)),
-                            ("force_constants_imag", (6, 6))):
+        np.testing.assert_array_equal(result.force_constants_imag, 0.0)
+        for name, shape in (("frequencies", (6,)), ("force_constants", (6, 6)), ("force_constants_imag", (6, 6))):
             array = getattr(result, name)
             assert array.shape == shape and array.flags.c_contiguous
             array.fill(np.nan)
             assert np.isfinite(getattr(result, name)).all()
             with pytest.raises(AttributeError):
                 setattr(result, name, array)
+
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
 class TestBerryPolarization:
@@ -885,8 +887,8 @@ class TestBerryPolarization:
             BerryPolarization().compute(method, _h_atom_frame())
 
     def test_compute_owns_selected_results_and_preserves_frame(self):
-        frame = _si2_frame(0., a3=.02)
-        frame.meta["energy"] = 42.
+        frame = _si2_frame(0.0, a3=0.02)
+        frame.meta["energy"] = 42.0
         before = np.array(frame["atoms"]["x"]).copy()
         berry = BerryPolarization()
         berry.directions = [False, False, True]
@@ -897,31 +899,31 @@ class TestBerryPolarization:
         assert isinstance(result, BerryPolarizationResult)
         assert result.scf_converged and np.isfinite(result.energy_ry)
         assert list(result.computed) == [False, False, True]
-        assert result.p_ion_frac == pytest.approx([1., 1., 1.08])
+        assert result.p_ion_frac == pytest.approx([1.0, 1.0, 1.08])
         for values in (result.phase_el, result.p_el_frac, result.p_frac):
-            assert list(values[:2]) == [0., 0.]
-        assert result.dipole_e_ang == pytest.approx(np.array([_A/2, _A/2, 0]) * result.p_frac[2])
-        assert frame.meta["energy"] == 42.
+            assert list(values[:2]) == [0.0, 0.0]
+        assert result.dipole_e_ang == pytest.approx(np.array([_A / 2, _A / 2, 0]) * result.p_frac[2])
+        assert frame.meta["energy"] == 42.0
         np.testing.assert_array_equal(frame["atoms"]["x"], before)
         with pytest.raises(AttributeError):
-            result.energy_ry = 0.
+            result.energy_ry = 0.0
 
     @pytest.mark.parametrize("spin", [False, True])
     def test_compute_rejects_undersized_scf_basis(self, spin):
         method = PW(potentials=[GthPseudopotential(14, _GTH_SI)], ecut_ry=0.2, k_mesh=2, xc="LSDA")
         method.spin_polarized = spin
-        with pytest.raises(ValueError, match="too few plane waves.*increase ecut_ry"):
-            BerryPolarization().compute(method, _si2_frame(0.))
+        with pytest.raises(ValueError, match=r"too few plane waves.*increase ecut_ry"):
+            BerryPolarization().compute(method, _si2_frame(0.0))
 
     @pytest.mark.parametrize("spin", [False, True])
     def test_compute_rejects_fixed_occupation_band_overlap(self, spin):
         from atomiverse.pw import UpfPseudopotential
 
         # QE 7.6, fixed occupations, six bands: VBM 14.8209 eV, CBM 8.7278 eV.
-        frame = _si2_frame(0.)
-        cell = 2.85 * np.diag([1., 1.04, 1.09])
+        frame = _si2_frame(0.0)
+        cell = 2.85 * np.diag([1.0, 1.04, 1.09])
         frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
-        for axis, value in zip("xyz", cell @ [.46, .48, .49]):
+        for axis, value in zip("xyz", cell @ [0.46, 0.48, 0.49], strict=True):
             frame["atoms"][axis][1] = value
         path = Path(__file__).resolve().parents[2] / "tests/data/pw/Si_lda_nc.upf"
         method = PW(potentials=[UpfPseudopotential(str(path))], ecut_ry=15, k_mesh=2, xc="LSDA")
@@ -937,10 +939,10 @@ class TestBerryPolarization:
         method = _si2_method()
         berry = BerryPolarization()
         with pytest.raises(RuntimeError, match="periodic cell"):
-            berry.compute(method, _si2_frame(0., with_box=False))
+            berry.compute(method, _si2_frame(0.0, with_box=False))
         method.smearing = "gaussian"
         with pytest.raises(ValueError, match="smearing"):
-            berry.compute(method, _si2_frame(0.))
+            berry.compute(method, _si2_frame(0.0))
 
 
 @pytest.mark.skipif(not _HAS_PW, reason="extension built without ATV_BUILD_PW")
@@ -950,7 +952,7 @@ class TestPeriodicWannier:
         assert (mlwf.k_mesh, mlwf.max_iter, mlwf.tol, mlwf.step) == (2, 200, 1e-8, 0.5)
         assert mlwf.use_projection and mlwf.proj_alpha_ang == 1.0
         assert mlwf.trial_centers == []
-        trials = [[0.4, -0.3, 0.2], [-1.5, 0., 1.]]
+        trials = [[0.4, -0.3, 0.2], [-1.5, 0.0, 1.0]]
         mlwf.trial_centers = trials
         mlwf.k_mesh, mlwf.max_iter, mlwf.tol, mlwf.step = 3, 15, 1e-7, 0.15
         mlwf.use_projection, mlwf.proj_alpha_ang = False, 0.8
@@ -959,16 +961,14 @@ class TestPeriodicWannier:
         np.testing.assert_array_equal(mlwf.trial_centers, trials)
 
     def test_compute_preserves_frame_and_owns_read_only_results(self):
-        frame = _si2_frame(0.)
-        frame.meta["energy"] = 42.
+        frame = _si2_frame(0.0)
+        frame.meta["energy"] = 42.0
         before = np.asarray(frame["atoms"]["x"]).copy()
         mlwf = PeriodicWannier(max_iter=0)
         result = mlwf.compute(_si2_method("LSDA"), frame)
-        assert frame.meta["energy"] == 42.
+        assert frame.meta["energy"] == 42.0
         np.testing.assert_array_equal(frame["atoms"]["x"], before)
-        identity = PeriodicWannier(max_iter=0, use_projection=False).compute(
-            _si2_method("LSDA"), frame
-        )
+        identity = PeriodicWannier(max_iter=0, use_projection=False).compute(_si2_method("LSDA"), frame)
         del mlwf, frame
         assert isinstance(result, PeriodicWannierResult)
         assert result.n_wann == 4 and result.iterations == 0
@@ -978,18 +978,30 @@ class TestPeriodicWannier:
         assert result.invariant_spread > 0
         assert result.invariant_spread == pytest.approx(identity.invariant_spread, rel=1e-12)
         assert result.scf_iterations > 0
-        for name in ("centers", "spreads", "total_spread", "total_spread_initial",
-                     "invariant_spread", "scf_iterations", "iterations", "converged", "scf_converged", "energy_ry", "n_wann"):
+        for name in (
+            "centers",
+            "spreads",
+            "total_spread",
+            "total_spread_initial",
+            "invariant_spread",
+            "scf_iterations",
+            "iterations",
+            "converged",
+            "scf_converged",
+            "energy_ry",
+            "n_wann",
+        ):
             with pytest.raises(AttributeError):
                 setattr(result, name, getattr(result, name))
 
     def test_compute_includes_d2_energy_shift(self):
-        frame = _si2_frame(0.)
+        frame = _si2_frame(0.0)
         mlwf = PeriodicWannier()
         mlwf.max_iter = 0
         plain = _si2_method()
-        corrected = PW(potentials=plain.potentials, ecut_ry=plain.ecut_ry,
-                       k_mesh=plain.k_mesh, xc="PBE", dispersion=D2())
+        corrected = PW(
+            potentials=plain.potentials, ecut_ry=plain.ecut_ry, k_mesh=plain.k_mesh, xc="PBE", dispersion=D2()
+        )
         corrected.tol, corrected.max_iter = plain.tol, plain.max_iter
         shift = mlwf.compute(corrected, frame).energy_ry - mlwf.compute(plain, frame).energy_ry
         expected = corrected.calc_energy(frame).energy - plain.calc_energy(frame).energy
@@ -997,13 +1009,13 @@ class TestPeriodicWannier:
         assert shift == pytest.approx(expected, rel=1e-9)
 
     def test_compute_rejects_invalid_inputs(self):
-        method, frame = _si2_method(), _si2_frame(0.)
-        duplicate = PeriodicWannier(trial_centers=[[0., 0., 0.]] * 4)
+        method, frame = _si2_method(), _si2_frame(0.0)
+        duplicate = PeriodicWannier(trial_centers=[[0.0, 0.0, 0.0]] * 4)
         with pytest.raises(ValueError, match="rank-deficient"):
             duplicate.compute(method, frame)
         mlwf = PeriodicWannier()
         with pytest.raises(RuntimeError, match="periodic cell"):
-            mlwf.compute(method, _si2_frame(0., with_box=False))
+            mlwf.compute(method, _si2_frame(0.0, with_box=False))
         method.spin_polarized = True
         with pytest.raises(ValueError, match="spin_polarized=False"):
             mlwf.compute(method, frame)
@@ -1012,8 +1024,7 @@ class TestPeriodicWannier:
         with pytest.raises(ValueError, match="smearing"):
             mlwf.compute(method, frame)
         method.smearing = "none"
-        ts = PW(potentials=method.potentials, ecut_ry=_ECUT_RY, k_mesh=1,
-                xc="PBE", dispersion=TS())
+        ts = PW(potentials=method.potentials, ecut_ry=_ECUT_RY, k_mesh=1, xc="PBE", dispersion=TS())
         with pytest.raises(ValueError, match="TS dispersion"):
             mlwf.compute(ts, frame)
         mlwf.k_mesh = 0

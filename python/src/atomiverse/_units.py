@@ -30,9 +30,7 @@ _default = "lj"
 
 def _check(style: str) -> str:
     if style not in STYLES:
-        raise ValueError(
-            f"units: unknown style {style!r} ({', '.join(STYLES)})"
-        )
+        raise ValueError(f"units: unknown style {style!r} ({', '.join(STYLES)})")
     return style
 
 
@@ -43,7 +41,7 @@ def set_units(style: str) -> None:
     ``units=`` run in ``style`` (default ``"lj"``). Existing
     drivers keep theirs.
     """
-    global _default
+    global _default  # noqa: PLW0603 - the default style belongs to the module
     _default = _check(style)
 
 

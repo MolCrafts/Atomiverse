@@ -8,11 +8,10 @@ in numpy: one atom, a spring, and a bar with one free node.
 
 from __future__ import annotations
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_FEM", "ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
@@ -34,7 +33,7 @@ def _bar_frame() -> molpy.Frame:
     """A bar from x = 5 to its held end x = 7, and an atom tied to its free end."""
     frame = molpy.Frame()
     atoms = molpy.Block()
-    for axis, at in zip("xyz", (5.0, 5.0, 5.0)):
+    for axis, at in zip("xyz", (5.0, 5.0, 5.0), strict=True):
         atoms[axis] = np.array([at])
         atoms[f"v{axis}"] = np.zeros(1)
     atoms["vx"] = np.array([0.3])

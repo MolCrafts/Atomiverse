@@ -13,15 +13,14 @@ failure.
 
 from __future__ import annotations
 
-import atomiverse as atv
 import faulthandler
 import gc
 from pathlib import Path
 
+import atomiverse as atv
+import molpy
 import numpy as np
 import pytest
-import molpy
-
 from atomiverse._binding import _cpp, extension_available
 
 # The recorders are bound with the MD driver (ATV_BUILD_MD).
@@ -48,7 +47,7 @@ _FLOAT_COLUMNS = ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz", "mass", "ch
 _INT_COLUMNS = ("ix", "iy", "iz", "tag", "atomic_number")
 
 
-def _argon_frame() -> "molpy.Frame":
+def _argon_frame() -> molpy.Frame:
     """64 Ar on a slightly perturbed simple-cubic lattice in a 20 Å cell,
     with a deterministic velocity field (no RNG on either device)."""
     side, a = 4, 20.0 / 4
@@ -73,9 +72,7 @@ def _argon_frame() -> "molpy.Frame":
     return frame
 
 
-def _lj_md(
-    device: str, recorder: object, capture_buffer_bytes: int | None = None
-) -> "MD":
+def _lj_md(device: str, recorder: object, capture_buffer_bytes: int | None = None) -> MD:
     sim = MD(device=device, capture_buffer_bytes=capture_buffer_bytes)
     sim.set_integrator(VelocityVerlet(_DT))
     sim.set_neighbor(NeighborList(_CUTOFF, _SKIN))
@@ -118,11 +115,11 @@ class TestMrecRecorderSurface:
     @pytest.mark.parametrize("path,every", [("traj.zarr", 1), ("", 1), ("t.mrec", 0)])
     def test_set_record_rejects_bad_arguments(self, path: str, every: int) -> None:
         sim = MD()
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"must end in \.mrec|freq must be"):
             sim.set_record(MrecRecorder(path, every))
 
 
-def _identity_frame(which: str) -> "molpy.Frame":
+def _identity_frame(which: str) -> molpy.Frame:
     """The argon fixture with only the identity columns ``which`` names:
     ``"type"`` (coarse-grained: ``type_id`` only), ``"species"`` (QM:
     ``atomic_number`` only) or ``"both"``. Single-type LJ reads neither."""
@@ -175,8 +172,7 @@ class TestMrecRecorderCpu:
         np.testing.assert_allclose(frames[0].box.matrix, 20.0 * np.eye(3))
         # Step 6 is the state after the sixth (last) step: the state run()
         # wrote back into the frame (identity tags, so the same row order).
-        np.testing.assert_allclose(frames[-1]["atoms"]["x"], frame["atoms"]["x"],
-                                   rtol=0, atol=1e-12)
+        np.testing.assert_allclose(frames[-1]["atoms"]["x"], frame["atoms"]["x"], rtol=0, atol=1e-12)
 
     @pytest.mark.parametrize("which", ["type", "species", "both"])
     def test_identity_columns_follow_the_frame(self, tmp_path: Path, which: str) -> None:
@@ -273,13 +269,11 @@ class TestMrecRecorderCuda:
         assert cpu_time == pytest.approx(gpu_time)
         # FP64 device tier: only integrator/reduction rounding differs.
         atol = 1e-9
-        for a, b in zip(cpu_frames, gpu_frames):
+        for a, b in zip(cpu_frames, gpu_frames, strict=True):
             for col in _INT_COLUMNS:
                 np.testing.assert_array_equal(a["atoms"][col], b["atoms"][col], col)
             for col in _FLOAT_COLUMNS:
-                np.testing.assert_allclose(
-                    a["atoms"][col], b["atoms"][col], rtol=0, atol=atol, err_msg=col
-                )
+                np.testing.assert_allclose(a["atoms"][col], b["atoms"][col], rtol=0, atol=atol, err_msg=col)
             np.testing.assert_allclose(a.box.matrix, b.box.matrix, rtol=0, atol=0)
             # The per-term breakdown matches too: LJ is all pair energy.
             for key in ("energy", "energy_pair", "kinetic", "stress"):
@@ -292,9 +286,7 @@ class TestMrecRecorderCuda:
                 )
 
     @pytest.mark.parametrize("which", ["type", "species", "both"])
-    def test_cuda_identity_columns_follow_the_frame(
-        self, tmp_path: Path, which: str
-    ) -> None:
+    def test_cuda_identity_columns_follow_the_frame(self, tmp_path: Path, which: str) -> None:
         """Never a type written as Z, never a zero-filled species."""
         path = tmp_path / f"gpu-{which}.mrec"
         _lj_md("cuda", MrecRecorder(str(path), 1)).run(_identity_frame(which), 2)
@@ -326,9 +318,7 @@ class TestMrecRecorderCuda:
         holds none and the run refuses it when it starts, naming both sizes."""
         path = tmp_path / "gpu.mrec"
         sim = _lj_md("cuda", MrecRecorder(str(path), 1), capture_buffer_bytes=4096)
-        with pytest.raises(
-            ValueError, match=r"capture_buffer_bytes = 4096 .* needs \d+ bytes"
-        ):
+        with pytest.raises(ValueError, match=r"capture_buffer_bytes = 4096 .* needs \d+ bytes"):
             sim.run(_argon_frame(), 2)
         assert not path.exists()
 
@@ -349,7 +339,7 @@ class TestMrecRecorderCuda:
 # many steps on a fresh copy of the fixture.
 
 
-def _state_after(device: str, steps: int) -> "molpy.Frame":
+def _state_after(device: str, steps: int) -> molpy.Frame:
     """The fixture after exactly ``steps`` steps of a fresh MD with no
     recorder (``steps == 0``: the initial state)."""
     frame = _argon_frame()
@@ -362,7 +352,7 @@ def _state_after(device: str, steps: int) -> "molpy.Frame":
     return frame
 
 
-def _assert_frame_is(recorded: "molpy.Frame", oracle: "molpy.Frame", atol: float) -> None:
+def _assert_frame_is(recorded: molpy.Frame, oracle: molpy.Frame, atol: float) -> None:
     for col in ("x", "y", "z", "vx", "vy", "vz"):
         np.testing.assert_allclose(
             np.asarray(recorded["atoms"][col]),
@@ -389,7 +379,7 @@ class TestMrecRecorderLammpsSteps:
         assert steps == [0, 3, 6]
         assert time == pytest.approx([s * _DT for s in steps])
         _assert_oracle_separates_steps("cpu", 1e-10)
-        for step, fr in zip(steps, frames):
+        for step, fr in zip(steps, frames, strict=True):
             _assert_frame_is(fr, _state_after("cpu", step), 1e-10)
 
     @pytest.mark.skipif(not _HAS_CUDA_MD, reason="needs ATV_BUILD_CUDA")
@@ -408,7 +398,7 @@ class TestMrecRecorderLammpsSteps:
         assert steps == [0, 2, 4, 6, 8]
         assert time == pytest.approx([s * _DT for s in steps])
         _assert_oracle_separates_steps("cuda", 1e-9)
-        for step, fr in zip(steps, frames):
+        for step, fr in zip(steps, frames, strict=True):
             _assert_frame_is(fr, _state_after("cuda", step), 1e-9)
 
 
@@ -432,9 +422,7 @@ class TestMrecRecorderCudaLossless:
         exactly that many steps of an independent run."""
         path = tmp_path / "gpu.mrec"
         n_steps = 12
-        sim = _lj_md(
-            "cuda", MrecRecorder(str(path), 1), capture_buffer_bytes=_ONE_FRAME_BUDGET
-        )
+        sim = _lj_md("cuda", MrecRecorder(str(path), 1), capture_buffer_bytes=_ONE_FRAME_BUDGET)
         sim.run(_argon_frame(), n_steps)
         stats = sim.capture_stats()
         assert stats["capacity"] == 1
@@ -446,7 +434,7 @@ class TestMrecRecorderCudaLossless:
         assert steps == list(range(n_steps + 1))
         assert time == pytest.approx([s * _DT for s in steps])
         _assert_oracle_separates_steps("cuda", 1e-9)
-        for step, fr in zip(steps, frames):
+        for step, fr in zip(steps, frames, strict=True):
             _assert_frame_is(fr, _state_after("cuda", step), 1e-9)
         status = MrecFile(Path(path)).status()
         assert status["state"] == "succeeded"
@@ -494,17 +482,13 @@ class TestMrecRecorderCudaLossless:
         assert str(path) in status["error"]["message"]
         assert status["frames_written"] >= 5
 
-    def test_thermo_and_recorder_share_one_capture_per_step(
-        self, tmp_path: Path
-    ) -> None:
+    def test_thermo_and_recorder_share_one_capture_per_step(self, tmp_path: Path) -> None:
         """Thermo and the recorder read the same captured frame: with a
         one-frame budget the run neither deadlocks nor loses a step, and the
         buffer accounts one capture per step, not one per consumer."""
         path = tmp_path / "gpu.mrec"
         n_steps = 6
-        sim = _lj_md(
-            "cuda", MrecRecorder(str(path), 1), capture_buffer_bytes=_ONE_FRAME_BUDGET
-        )
+        sim = _lj_md("cuda", MrecRecorder(str(path), 1), capture_buffer_bytes=_ONE_FRAME_BUDGET)
         sim.set_thermo(1)
         sim.run(_argon_frame(), n_steps)
         stats = sim.capture_stats()
@@ -515,5 +499,5 @@ class TestMrecRecorderCudaLossless:
         gc.collect()
         steps, _, frames = _read_all(path)
         assert steps == list(range(n_steps + 1))
-        for step, fr in zip(steps, frames):
+        for step, fr in zip(steps, frames, strict=True):
             _assert_frame_is(fr, _state_after("cuda", step), 1e-9)

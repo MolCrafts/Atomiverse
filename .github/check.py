@@ -79,8 +79,21 @@ def environment() -> None:
     project = "python/pyproject.toml"
     extras = [f"--extra={name}" for name in ("dev", "native", "docs")]
     # molpy itself comes from the checkout; this only brings its dependencies.
-    run("uv", "pip", "install", "--quiet", "--python", PYTHON, "-r", project, *extras,
-        "--group", f"{project}:ci", "--no-sources-package", "molcrafts-molpy")
+    run(
+        "uv",
+        "pip",
+        "install",
+        "--quiet",
+        "--python",
+        PYTHON,
+        "-r",
+        project,
+        *extras,
+        "--group",
+        f"{project}:ci",
+        "--no-sources-package",
+        "molcrafts-molpy",
+    )
 
 
 def install(*wheels: Path) -> None:
@@ -104,8 +117,17 @@ def molpy_wheel() -> Path:
         if not list(out.glob("dist/molcrafts_molpy-*.whl")):
             shutil.rmtree(source, ignore_errors=True)
             run("git", "init", "--quiet", source)
-            run("git", "-C", source, "fetch", "--quiet", "--depth", "1",
-                "https://github.com/MolCrafts/molpy", molpy_commit())
+            run(
+                "git",
+                "-C",
+                source,
+                "fetch",
+                "--quiet",
+                "--depth",
+                "1",
+                "https://github.com/MolCrafts/molpy",
+                molpy_commit(),
+            )
             run("git", "-C", source, "checkout", "--quiet", "FETCH_HEAD")
             command = build_molpy_wheel_command(ROOT, out, molpy_root=source, python=str(PYTHON))
             run(*command, env=tool_path(build_env(jobs())) | {"CARGO_TARGET_DIR": str(target)})
@@ -136,8 +158,7 @@ def native(kind: str = "cpu") -> Path:
         ]
         os.environ["CMAKE_PREFIX_PATH"] = os.pathsep.join(prefixes)
     molpy_wheel()
-    from atomiverse.cli.build import build_env, build_wheel_command, run_config
-    from atomiverse.cli.build import BuildState, state_file_in_build
+    from atomiverse.cli.build import BuildState, build_env, build_wheel_command, run_config, state_file_in_build
     from atomiverse.cli.config import PRODUCT_MODULES, InstallConfig
     from atomiverse.cli.source import resolve_source
 
@@ -176,8 +197,18 @@ def native(kind: str = "cpu") -> Path:
 def ctest(tree: Path, *selection: str) -> None:
     # Every test runs one thread. Leave cores free, so that a loaded machine does
     # not turn the time limit of a test into a failure.
-    run("ctest", "--test-dir", tree, "--no-tests=error", "--output-on-failure",
-        "--timeout", TIMEOUT, "-j", max(1, jobs() // 2 if jobs() > 8 else jobs()), *selection)
+    run(
+        "ctest",
+        "--test-dir",
+        tree,
+        "--no-tests=error",
+        "--output-on-failure",
+        "--timeout",
+        TIMEOUT,
+        "-j",
+        max(1, jobs() // 2 if jobs() > 8 else jobs()),
+        *selection,
+    )
 
 
 def check_versions() -> None:
@@ -224,8 +255,7 @@ def check_package() -> None:
     run(PYTHON, "-m", "build", "python", "--no-isolation", "--outdir", out)
     run(PYTHON, "-m", "twine", "check", "--strict", *out.iterdir())
     install(only(out, "atomiverse-*.whl"))
-    run(PYTHON, "-m", "pytest", "python/tests/test_pure_import.py",
-        "python/tests/test_install_cli.py", "-q")
+    run(PYTHON, "-m", "pytest", "python/tests/test_pure_import.py", "python/tests/test_install_cli.py", "-q")
     if platform.system() != "Windows":
         run(PYTHON, "-m", "pytest", "tests/benchmarks", "-q")
 

@@ -68,8 +68,7 @@ if has_domain("pw"):
 #: extension carries.
 CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
     getattr(_cpp, name)
-    for name in ("AM1", "RM1", "MNDO", "PM3", "DFTB2",
-                 "_CudaAM1", "_CudaRM1", "_CudaMNDO", "_CudaPM3", "_CudaGFN1")
+    for name in ("AM1", "RM1", "MNDO", "PM3", "DFTB2", "_CudaAM1", "_CudaRM1", "_CudaMNDO", "_CudaPM3", "_CudaGFN1")
     if hasattr(_cpp, name)
 )
 
@@ -93,15 +92,13 @@ def unsupported_evaluator_message(component: object, extra_types: tuple[type, ..
     )
 
 
-def bind_evaluator(
-    driver: object, component: object, extra_types: tuple[type, ...] = ()
-) -> None:
+def bind_evaluator(driver: object, component: object, extra_types: tuple[type, ...] = ()) -> None:
     """Register mirrored parameters or borrow a native component/loop node.
 
     Existing mirror entries retain their MPI transport behavior. Other live
     objects use the C++ registration protocol and remain owned by Python.
     """
-    if isinstance(component, extra_types) or isinstance(component, CONCRETE_METHOD_TYPES):
+    if isinstance(component, (*extra_types, *CONCRETE_METHOD_TYPES)):
         driver.set_evaluator(component)
         return
     method = EVALUATOR_DISPATCH.get(type(component))
@@ -114,8 +111,8 @@ def bind_evaluator(
 
 
 __all__ = [
-    "EVALUATOR_DISPATCH",
     "CONCRETE_METHOD_TYPES",
-    "unsupported_evaluator_message",
+    "EVALUATOR_DISPATCH",
     "bind_evaluator",
+    "unsupported_evaluator_message",
 ]

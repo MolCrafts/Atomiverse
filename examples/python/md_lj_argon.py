@@ -37,10 +37,9 @@ from __future__ import annotations
 
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
-
-import atomiverse as atv
 from atomiverse import units
 
 # ── Lennard-Jones argon, the parameters of examples/cpp/08_md_lj.cpp ──
@@ -81,7 +80,7 @@ _KB_EV_PER_K: float = units.from_style("metal").boltzmann_constant
 _MIN_DISPLACEMENT: float = 0.01  # [Å]
 
 
-def build_argon_frame() -> "molpy.Frame":
+def build_argon_frame() -> molpy.Frame:
     """Simple-cubic argon lattice as a ``molpy.Frame``.
 
     @return A 64-atom frame with x/y/z [Å], ``mass`` [amu] and
@@ -105,7 +104,7 @@ def build_argon_frame() -> "molpy.Frame":
     return frame
 
 
-def positions(frame: "molpy.Frame") -> "np.ndarray":
+def positions(frame: molpy.Frame) -> np.ndarray:
     """Read the x/y/z columns of *frame* as an (N, 3) array [Å].
 
     @param frame: Any molpy.Frame carrying an ``atoms`` block.
@@ -161,10 +160,7 @@ def main() -> int:
     if not kinetic > 0.0:
         failures.append(f"kinetic energy is not positive: {kinetic!r} eV")
     if not displacement > _MIN_DISPLACEMENT:
-        failures.append(
-            f"atoms did not move: max displacement {displacement!r} Å "
-            f"<= {_MIN_DISPLACEMENT} Å"
-        )
+        failures.append(f"atoms did not move: max displacement {displacement!r} Å <= {_MIN_DISPLACEMENT} Å")
 
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)

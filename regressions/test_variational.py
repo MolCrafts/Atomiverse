@@ -1,5 +1,7 @@
 """More freedom in the wave function never raises the energy."""
 
+from itertools import pairwise
+
 import atomiverse as atv
 import numpy as np
 import pytest
@@ -46,12 +48,17 @@ def _cutoff():
         yield f"{cutoff} Ry", _run(method, silicon_cell())
 
 
-ROWS = [("basis", _basis, "ATV_BUILD_HF"), ("configurations", _configurations, "ATV_BUILD_HF"), ("spin", _spin, "ATV_BUILD_HF"), ("cutoff", _cutoff, "ATV_BUILD_PW")]
+ROWS = [
+    ("basis", _basis, "ATV_BUILD_HF"),
+    ("configurations", _configurations, "ATV_BUILD_HF"),
+    ("spin", _spin, "ATV_BUILD_HF"),
+    ("cutoff", _cutoff, "ATV_BUILD_PW"),
+]
 
 
 @pytest.mark.parametrize("ladder", [pytest.param(f, id=name, marks=needs(flag)) for name, f, flag in ROWS])
 def test_energy_falls_with_every_step_of_the_ladder(ladder):
     steps = list(ladder())
     print(steps)
-    for (small, high), (large, low) in zip(steps, steps[1:]):
+    for (small, high), (large, low) in pairwise(steps):
         assert low < high - 1e-4, f"{large} is not below {small}"

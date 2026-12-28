@@ -18,12 +18,11 @@ from __future__ import annotations
 
 import math
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -43,9 +42,7 @@ from atomiverse.potentials.pair import LJCut
 _HAS_CUDA_MD: bool = extension_available() and hasattr(_cpp, "_CudaMD")
 _HAS_KSPACE: bool = extension_available() and hasattr(_cpp, "KSpacePPPM")
 needs_cuda = pytest.mark.skipif(not _HAS_CUDA_MD, reason="needs ATV_BUILD_CUDA")
-needs_kspace = pytest.mark.skipif(
-    not _HAS_KSPACE, reason="needs ATV_BUILD_KSPACE"
-)
+needs_kspace = pytest.mark.skipif(not _HAS_KSPACE, reason="needs ATV_BUILD_KSPACE")
 
 #: LAMMPS ``units metal`` (eV, Å, ps, amu, K), the style every MD here
 #: runs in: k_B [eV/K] and 1 amu·Å²/ps² in eV (CODATA 2018).
@@ -67,7 +64,7 @@ def _ar_frame(
     seed: int = 7,
     charge: float = 0.0,
     tilt: float = 0.0,
-) -> "molpy.Frame":
+) -> molpy.Frame:
     """Simple-cubic Ar with Maxwell-Boltzmann velocities at ``temperature``.
 
     @param spacing: Lattice spacing [Å]; the cubic cell edge is 6·spacing.
@@ -108,11 +105,11 @@ def _ar_frame(
     return frame
 
 
-def _columns(frame: "molpy.Frame", key: str) -> np.ndarray:
+def _columns(frame: molpy.Frame, key: str) -> np.ndarray:
     return np.asarray(frame["atoms"][key], dtype=np.float64)
 
 
-def _temperature(frame: "molpy.Frame") -> float:
+def _temperature(frame: molpy.Frame) -> float:
     """Kinetic temperature [K] from the velocity columns, 3N-3 DOF."""
     m = _columns(frame, "mass")
     v2 = sum(_columns(frame, k) ** 2 for k in ("vx", "vy", "vz"))
@@ -126,23 +123,23 @@ def _lj_md(device: str) -> MD:
     return sim
 
 
-def _by_tag(frame: "molpy.Frame") -> np.ndarray:
+def _by_tag(frame: molpy.Frame) -> np.ndarray:
     atoms = frame["atoms"]
-    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms.keys() else slice(None)
+    return np.argsort(np.asarray(atoms["tag"])) if "tag" in atoms else slice(None)
 
 
-def _unwrapped(frame: "molpy.Frame") -> np.ndarray:
+def _unwrapped(frame: molpy.Frame) -> np.ndarray:
     lengths = np.asarray(frame.box.lengths, dtype=np.float64)
     cols = []
     for d, (k, img) in enumerate((("x", "ix"), ("y", "iy"), ("z", "iz"))):
         x = _columns(frame, k)
-        if img in frame["atoms"].keys():
+        if img in frame["atoms"]:
             x = x + lengths[d] * np.asarray(frame["atoms"][img], dtype=np.float64)
         cols.append(x)
     return np.stack(cols, axis=1)[_by_tag(frame)]
 
 
-def _velocities(frame: "molpy.Frame") -> np.ndarray:
+def _velocities(frame: molpy.Frame) -> np.ndarray:
     v = np.stack([_columns(frame, k) for k in ("vx", "vy", "vz")], axis=1)
     return v[_by_tag(frame)]
 
@@ -201,9 +198,7 @@ def test_set_run_span_spans_chunked_runs(device: str) -> None:
     assert _temperature(long_frame) < _temperature(short_frame)
     long_span.run(long_frame, 25)  # continuation finishes the span
     npt_md().run(once_frame, 50)
-    np.testing.assert_allclose(
-        _velocities(long_frame), _velocities(once_frame), rtol=0, atol=1e-10
-    )
+    np.testing.assert_allclose(_velocities(long_frame), _velocities(once_frame), rtol=0, atol=1e-10)
 
 
 def _seeded_md(device: str) -> MD:
@@ -213,7 +208,7 @@ def _seeded_md(device: str) -> MD:
     return sim
 
 
-def _resting_frame(order: np.ndarray | None = None) -> "molpy.Frame":
+def _resting_frame(order: np.ndarray | None = None) -> molpy.Frame:
     """The 3.8 Å Ar box at rest; with ``order``, rows permuted and tagged
     so that tag ``k + 1`` is the same lattice site in every order."""
     frame = _ar_frame(3.8, 1.0)
@@ -237,9 +232,7 @@ def test_same_seed_draws_the_same_velocities_on_both_devices() -> None:
         frame = _resting_frame()
         _seeded_md(device).run(frame, 0)
         v[device] = _velocities(frame)
-    np.testing.assert_allclose(
-        v["cuda"], v["cpu"], rtol=0, atol=1e-12 * np.abs(v["cpu"]).max()
-    )
+    np.testing.assert_allclose(v["cuda"], v["cpu"], rtol=0, atol=1e-12 * np.abs(v["cpu"]).max())
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
@@ -253,9 +246,7 @@ def test_the_draw_follows_the_tags_not_the_rows(device: str) -> None:
     _seeded_md(device).run(ordered, 0)
     _seeded_md(device).run(shuffled, 0)
     want = _velocities(ordered)  # the COM sum order differs: rounding
-    np.testing.assert_allclose(
-        _velocities(shuffled), want, rtol=0, atol=1e-13 * np.abs(want).max()
-    )
+    np.testing.assert_allclose(_velocities(shuffled), want, rtol=0, atol=1e-13 * np.abs(want).max())
 
 
 @pytest.mark.parametrize("device", ["cpu", "cuda"])
@@ -272,7 +263,7 @@ def test_a_frame_in_other_units_continues_its_trajectory(device: str) -> None:
         sim.set_thermostat(NoseHoover(50.0, 0.05, 0.004))
         return sim
 
-    def real_frame() -> "molpy.Frame":
+    def real_frame() -> molpy.Frame:
         return units.convert(_ar_frame(3.8, 200.0), "real")
 
     chunked, once = real_frame(), real_frame()
@@ -281,9 +272,7 @@ def test_a_frame_in_other_units_continues_its_trajectory(device: str) -> None:
         sim.run(chunked, 10)
     nvt_md().run(once, 40)
     assert chunked.meta["units_style"] == "real"
-    np.testing.assert_allclose(
-        _velocities(chunked), _velocities(once), rtol=0, atol=1e-13
-    )
+    np.testing.assert_allclose(_velocities(chunked), _velocities(once), rtol=0, atol=1e-13)
 
     for key in ("vx", "vy", "vz"):
         chunked["atoms"][key] = 0.5 * _columns(chunked, key)
@@ -304,9 +293,7 @@ def test_velocities_are_drawn_once_per_trajectory(device: str) -> None:
     sim.run(chunked, 10)
     sim.run(chunked, 10)
     _seeded_md(device).run(once, 20)
-    np.testing.assert_allclose(
-        _velocities(chunked), _velocities(once), rtol=0, atol=1e-12
-    )
+    np.testing.assert_allclose(_velocities(chunked), _velocities(once), rtol=0, atol=1e-12)
 
     for key in ("vx", "vy", "vz"):
         chunked["atoms"][key] = 0.5 * _columns(chunked, key)
@@ -334,11 +321,7 @@ class TestCudaNoseHooverNh:
         lz = float(np.asarray(frame.box.lengths)[2])
         lx = float(np.asarray(frame.box.lengths)[0])
         sim = _lj_md("cuda")
-        sim.set_integrator(
-            NoseHooverNH(
-                50.0, 0.1, 0.0, 0.5, 0.002, couple_axis=(True, True, False)
-            )
-        )
+        sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002, couple_axis=(True, True, False)))
         sim.run(frame, 50)
         lengths = np.asarray(frame.box.lengths, dtype=np.float64)
         assert lengths[2] == lz
@@ -355,12 +338,8 @@ _ATOL_V = 1e-9  # [Å/ps]
 
 
 def _assert_same_state(cpu_frame, cuda_frame, *, box: bool) -> None:
-    np.testing.assert_allclose(
-        _unwrapped(cuda_frame), _unwrapped(cpu_frame), rtol=_RTOL, atol=_ATOL_X
-    )
-    np.testing.assert_allclose(
-        _velocities(cuda_frame), _velocities(cpu_frame), rtol=_RTOL, atol=_ATOL_V
-    )
+    np.testing.assert_allclose(_unwrapped(cuda_frame), _unwrapped(cpu_frame), rtol=_RTOL, atol=_ATOL_X)
+    np.testing.assert_allclose(_velocities(cuda_frame), _velocities(cpu_frame), rtol=_RTOL, atol=_ATOL_V)
     if box:
         np.testing.assert_allclose(
             np.asarray(cuda_frame.box.lengths),
@@ -369,7 +348,7 @@ def _assert_same_state(cpu_frame, cuda_frame, *, box: bool) -> None:
         )
 
 
-def _two_species(frame: "molpy.Frame") -> "molpy.Frame":
+def _two_species(frame: molpy.Frame) -> molpy.Frame:
     """Relabel every other atom type 2 (same LJ), so a group is a strict
     subset; the type-2 atoms get a drift along x so a COM bias matters."""
     old = frame["atoms"]
@@ -378,7 +357,7 @@ def _two_species(frame: "molpy.Frame") -> "molpy.Frame":
     vx = np.asarray(old["vx"], dtype=np.float64).copy()
     vx[types == 2] += 5.0  # [Å/ps]
     atoms = molpy.Block()
-    for key in old.keys():
+    for key in old:
         if key == "type_id":
             atoms.insert(key, types)
         elif key == "vx":
@@ -389,7 +368,7 @@ def _two_species(frame: "molpy.Frame") -> "molpy.Frame":
     return frame
 
 
-def _group_momentum(frame: "molpy.Frame", t: int) -> np.ndarray:
+def _group_momentum(frame: molpy.Frame, t: int) -> np.ndarray:
     atoms = frame["atoms"]
     sel = np.asarray(atoms["type_id"]) == t
     m = _columns(frame, "mass")[sel]
@@ -421,9 +400,7 @@ class TestCudaCsvr:
                 velocity = _velocities(frame)
                 if group:
                     np.testing.assert_array_equal(velocity[::2], initial[::2])
-                    np.testing.assert_allclose(
-                        _group_momentum(frame, 2), momentum, rtol=1e-9, atol=0
-                    )
+                    np.testing.assert_allclose(_group_momentum(frame, 2), momentum, rtol=1e-9, atol=0)
                 for key in ("fx", "fy", "fz"):
                     np.testing.assert_array_equal(_columns(frame, key), 0)
                 np.testing.assert_array_equal(frame.meta["stress"], 0)
@@ -438,7 +415,7 @@ class TestCudaCsvr:
                 )
                 if reference is None:
                     reference = state
-                for value, expected in zip(state, reference):
+                for value, expected in zip(state, reference, strict=True):
                     np.testing.assert_allclose(value, expected, rtol=1e-9, atol=0)
 
     @pytest.mark.parametrize("steps", [1, 5])
@@ -496,14 +473,11 @@ class TestCudaCsvr:
             sim.run(frame, 1)
             momenta[label] = (_group_momentum(frame, 2), _group_momentum(frame, 1))
             momenta[label + "_v"] = _velocities(frame)
-        np.testing.assert_allclose(
-            momenta["csvr"][0], momenta["nve"][0], rtol=1e-10, atol=1e-10
-        )
+        np.testing.assert_allclose(momenta["csvr"][0], momenta["nve"][0], rtol=1e-10, atol=1e-10)
         # The other species is not touched at all.
-        np.testing.assert_allclose(
-            momenta["csvr"][1], momenta["nve"][1], rtol=1e-12, atol=1e-12
-        )
+        np.testing.assert_allclose(momenta["csvr"][1], momenta["nve"][1], rtol=1e-12, atol=1e-12)
         assert not np.allclose(momenta["csvr_v"], momenta["nve_v"])
+
 
 @needs_cuda
 class TestCpuCudaParity:
@@ -529,9 +503,7 @@ class TestCpuCudaParity:
         for device in ("cpu", "cuda"):
             frame = _ar_frame(3.5, 50.0)
             sim = _lj_md(device)
-            sim.set_integrator(
-                NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002, drag=0.1, mtchain=4)
-            )
+            sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002, drag=0.1, mtchain=4))
             sim.run(frame, steps)
             frames[device] = frame
         v0 = _ar_frame(3.5, 50.0).box.volume()
@@ -560,12 +532,8 @@ class TestCpuCudaParity:
             sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.2, 0.002))
             sim.run(frame, 1)
             frames[device] = frame
-        np.testing.assert_allclose(
-            _unwrapped(frames["cuda"]), _unwrapped(frames["cpu"]), rtol=0, atol=1e-8
-        )
-        np.testing.assert_allclose(
-            _velocities(frames["cuda"]), _velocities(frames["cpu"]), rtol=0, atol=1e-9
-        )
+        np.testing.assert_allclose(_unwrapped(frames["cuda"]), _unwrapped(frames["cpu"]), rtol=0, atol=1e-8)
+        np.testing.assert_allclose(_velocities(frames["cuda"]), _velocities(frames["cpu"]), rtol=0, atol=1e-9)
         np.testing.assert_allclose(
             np.asarray(frames["cuda"].box.lengths),
             np.asarray(frames["cpu"].box.lengths),
@@ -661,7 +629,7 @@ class TestCudaRefusals:
         sim = _lj_md("cuda")
         sim.set_integrator(NoseHooverNH(50.0, 0.1, 0.0, 0.5, 0.002))
         frame = _ar_frame(3.8, 50.0, tilt=1.0)
-        with pytest.raises(RuntimeError, match="(?s)triclinic.*orthorhombic"):
+        with pytest.raises(RuntimeError, match=r"(?s)triclinic.*orthorhombic"):
             sim.run(frame, 1)
 
     def test_bad_nose_hoover_parameters(self) -> None:

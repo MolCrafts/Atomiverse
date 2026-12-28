@@ -16,7 +16,7 @@ from atomiverse.md import VoronoiVolume
 def snapshot(points, lengths=(10, 4, 4), style="metal"):
     frame = molpy.Frame()
     atoms = molpy.Block()
-    for axis, values in zip("xyz", np.asarray(points, dtype=float).T):
+    for axis, values in zip("xyz", np.asarray(points, dtype=float).T, strict=False):  # one test leaves out z
         atoms.insert(axis, values.copy())
     frame["atoms"] = atoms
     if lengths is not None:
@@ -46,15 +46,13 @@ def test_volumes_follow_input_rows():
         assert len(volumes) == 3 and min(volumes) > 0
         np.testing.assert_allclose(volumes, expected[rows], rtol=0, atol=1e-9)
         np.testing.assert_allclose(sum(volumes), 160, rtol=1e-10, atol=0)
-        for axis, values in zip("xyz", points[rows].T):
+        for axis, values in zip("xyz", points[rows].T, strict=True):
             np.testing.assert_array_equal(np.asarray(frame["atoms"][axis]), values)
 
 
 def test_volumes_periodic_images_in_nanometers():
     frame = snapshot([[1, 0, 0], [0.2, -0.4, 0], [0.5, 0, 0.4]], [1, 0.4, 0.4], "nano")
-    np.testing.assert_allclose(
-        VoronoiVolume().volumes(frame), [56, 40, 64], rtol=0, atol=1e-9
-    )
+    np.testing.assert_allclose(VoronoiVolume().volumes(frame), [56, 40, 64], rtol=0, atol=1e-9)
     assert frame.meta["units_style"] == "nano"
     np.testing.assert_array_equal(np.asarray(frame["atoms"]["x"]), [1, 0.2, 0.5])
     np.testing.assert_allclose(frame.box.lengths, [1, 0.4, 0.4])
@@ -76,7 +74,7 @@ def test_volumes_reject_invalid_geometry():
 
 
 @pytest.mark.parametrize(
-    ("points", "row"),
+    "points, row",
     [
         ([[0, 0, 0], [np.nan, 0, 0]], 1),
         ([[0, np.inf, 0]], 0),
@@ -89,7 +87,7 @@ def test_volumes_reject_nonfinite_coordinates(points, row):
 
 
 def test_volumes_require_coordinates():
-    with pytest.raises(RuntimeError, match="atoms.z"):
+    with pytest.raises(RuntimeError, match=r"atoms\.z"):
         VoronoiVolume().volumes(snapshot([[1, 2]]))
 
 

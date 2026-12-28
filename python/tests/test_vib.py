@@ -39,12 +39,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
@@ -89,7 +88,7 @@ _TOL_FREQ_REL: float = 1.0e-3
 # ── Fixtures ──────────────────────────────────────────────────────────
 
 
-def _ar_dimer_frame(atomic_number: int = _Z_AR) -> "molpy.Frame":
+def _ar_dimer_frame(atomic_number: int = _Z_AR) -> molpy.Frame:
     """Two Ar atoms on the z axis at exactly the LJ minimum separation.
 
     @param atomic_number Z written to the ``atomic_number`` column (the
@@ -112,12 +111,12 @@ def _ar_dimer_frame(atomic_number: int = _Z_AR) -> "molpy.Frame":
 
 
 @pytest.fixture
-def ar_dimer_frame() -> "molpy.Frame":
+def ar_dimer_frame() -> molpy.Frame:
     """Ar2 at r_min — the analytic-frequency fixture."""
     return _ar_dimer_frame()
 
 
-def _lj_hessian(**kwargs: str) -> "Hessian":
+def _lj_hessian(**kwargs: str) -> Hessian:
     """Hessian driver wired to the conftest LJ evaluator + neighbor list.
 
     @param kwargs Forwarded to ``Hessian`` (``frequency_tsv`` /
@@ -136,7 +135,7 @@ def _lj_hessian(**kwargs: str) -> "Hessian":
 class TestFileOutputs:
     def test_no_files_written_by_default(
         self,
-        ar_dimer_frame: "molpy.Frame",
+        ar_dimer_frame: molpy.Frame,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -155,9 +154,7 @@ class TestFileOutputs:
         stray = sorted(str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*"))
         assert stray == [], f"default Hessian() littered the CWD: {stray}"
 
-    def test_frequency_tsv_written_when_path_given(
-        self, ar_dimer_frame: "molpy.Frame", tmp_path: Path
-    ) -> None:
+    def test_frequency_tsv_written_when_path_given(self, ar_dimer_frame: molpy.Frame, tmp_path: Path) -> None:
         """A non-empty ``frequency_tsv`` writes the TSV, and it parses with
         the header + one row per mode + ``#`` trailer that
         ``src/cpu/vibration/frequency_report.cpp:29-49`` emits."""
@@ -171,23 +168,15 @@ class TestFileOutputs:
         rows = [ln.split("\t") for ln in lines[1:] if not ln.startswith("#")]
         assert len(rows) == int(result.frequencies.size)
         assert rows[0][0] == "0"
-        assert float(rows[0][1]) == pytest.approx(
-            float(result.frequencies[0]), rel=1.0e-12
-        )
+        assert float(rows[0][1]) == pytest.approx(float(result.frequencies[0]), rel=1.0e-12)
         assert rows[0][2] == "real"
 
-        trailer = {
-            ln[1:].split("\t")[0].strip(): ln[1:].split("\t")[1]
-            for ln in lines
-            if ln.startswith("#")
-        }
+        trailer = {ln[1:].split("\t")[0].strip(): ln[1:].split("\t")[1] for ln in lines if ln.startswith("#")}
         assert int(trailer["n_modes"]) == int(result.frequencies.size)
         assert int(trailer["n_imaginary"]) == result.n_imaginary
         assert float(trailer["zpe_hartree"]) == pytest.approx(result.zpe, rel=1.0e-12)
 
-    def test_one_mode_xyz_per_real_mode(
-        self, ar_dimer_frame: "molpy.Frame", tmp_path: Path
-    ) -> None:
+    def test_one_mode_xyz_per_real_mode(self, ar_dimer_frame: molpy.Frame, tmp_path: Path) -> None:
         """A non-empty ``mode_xyz_prefix`` writes one animation per REAL
         mode, named ``<prefix>_mode<k>.xyz``
         (``normal_mode_writer.h:75-77``; imaginary modes are skipped)."""
@@ -200,9 +189,7 @@ class TestFileOutputs:
         assert len(written) == n_real
 
         # Valid multi-frame XYZ: every frame starts with the atom count.
-        first_line = (
-            (tmp_path / "m_mode0.xyz").read_text(encoding="utf-8").splitlines()[0]
-        )
+        first_line = (tmp_path / "m_mode0.xyz").read_text(encoding="utf-8").splitlines()[0]
         assert int(first_line.strip()) == 2
 
 
@@ -217,7 +204,7 @@ class TestUnsupportedElement:
         from an untranslated ``std::out_of_range``.
         """
         frame = _ar_dimer_frame(atomic_number=99)
-        with pytest.raises(ValueError, match="(?i)atomic number"):
+        with pytest.raises(ValueError, match=r"(?i)atomic number"):
             _lj_hessian().run(frame)
 
 
@@ -238,9 +225,7 @@ def test_hessian_device_preserves_frame(device: str, ar_dimer_frame: molpy.Frame
     assert result.n_atoms == 2 and result.is_linear and result.n_imaginary == 0
     assert result.normal_modes.shape == (6, 1)
     # Zero-point energy hc nu~/2 [Hartree]; 1 cm^-1 is 4.556335252767e-6 Hartree.
-    assert result.zpe == pytest.approx(
-        0.5 * result.frequencies[0] * 4.556335252767e-6, abs=1e-9
-    )
+    assert result.zpe == pytest.approx(0.5 * result.frequencies[0] * 4.556335252767e-6, abs=1e-9)
     np.testing.assert_array_equal(driver.last_result().hessian, result.hessian)
     np.testing.assert_array_equal(ar_dimer_frame["atoms"]["z"], [0.0, _R_MIN_A])
     assert ar_dimer_frame.meta["units_style"] == "electronic"
@@ -257,7 +242,7 @@ def test_hessian_classical_sources_require_charges(device: str, ar_dimer_frame: 
     if hasattr(_cpp, "KSpaceEwald"):
         driver.set_evaluator(atv.longrange.KSpaceEwald(0.32))
     driver.set_neighbor(NeighborList(_CUTOFF_A, _SKIN_A))
-    with pytest.raises(RuntimeError, match="atoms.charge"):
+    with pytest.raises(RuntimeError, match=r"atoms\.charge"):
         driver.run(ar_dimer_frame)
 
 

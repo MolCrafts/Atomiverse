@@ -90,7 +90,7 @@ Python (`MD`, both devices):
 ```python
 sim.enable_profiling("components")
 sim.run(frame, 1000)
-doc = sim.profile()          # dict parsed from profile().json()
+doc = sim.profile()  # dict parsed from profile().json()
 ```
 
 Under the MPI launcher a Python `run()` is a task on fresh rank drivers, so

@@ -3,13 +3,11 @@
 import gc
 from math import pi
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs
-
 
 
 @pytest.fixture
@@ -99,7 +97,7 @@ def test_tilted_trans_torsion(tagged):
         atoms.insert("mass", np.ones(4))
         atoms.insert("atomic_number", np.full(4, 18, dtype=np.uint32))
         atoms.insert("type_id", np.ones(4, dtype=np.uint32))
-        for axis, values in zip("xyz", xyz[::stride].T):
+        for axis, values in zip("xyz", xyz[::stride].T, strict=True):
             atoms.insert(axis, values.copy())
         tagged["atoms"] = atoms
         driver.run(tagged)
@@ -124,7 +122,7 @@ def test_trans_after_bond_subtraction(image):
         atoms.insert("tag", np.arange(1, 5, dtype=np.int32))
         atoms.insert("mass", np.ones(4))
         xyz = [(1, 1, 0), (0, 0, 0), (2 + image, 0, 2), (x, -0.5 + t, 1)]
-        for axis, values in zip("xyz", zip(*xyz)):
+        for axis, values in zip("xyz", zip(*xyz, strict=True), strict=True):
             atoms.insert(axis, np.array(values, float))
         frame["atoms"] = atoms
         driver.run(frame)
@@ -161,7 +159,7 @@ def _rmsd_frame(tags, xyz):
     atoms = molpy.Block()
     atoms.insert("tag", np.array(tags, dtype=np.int32))
     atoms.insert("mass", np.ones(len(tags)))
-    for axis, values in zip("xyz", np.asarray(xyz, float).reshape(-1, 3).T):
+    for axis, values in zip("xyz", np.asarray(xyz, float).reshape(-1, 3).T, strict=True):
         atoms.insert(axis, values.copy())
     frame["atoms"] = atoms
     return frame
@@ -169,9 +167,9 @@ def _rmsd_frame(tags, xyz):
 
 @needs("ATV_BUILD_PATH")
 def test_rmsd_reference_errors(argon_frame):
-    with pytest.raises(RuntimeError, match="expected a molpy.Frame"):
+    with pytest.raises(RuntimeError, match=r"expected a molpy\.Frame"):
         atv.bias.RmsdCV([1, 2])
-    with pytest.raises(ValueError, match="atoms.tag"):
+    with pytest.raises(ValueError, match=r"atoms\.tag"):
         atv.bias.RmsdCV(argon_frame)
     with pytest.raises(RuntimeError, match="missing or empty"):
         atv.bias.RmsdCV(_rmsd_frame([], []))
@@ -262,6 +260,4 @@ def test_rmsd_uniform_dilation_with_unselected_endpoints():
     atv.Evaluate(units="metal").set_evaluator(window).run(current)
     assert window.last_bias_energy() == pytest.approx(0.5 * np.sum(xyz**2))
     for axis, expected in zip("xyz", xyz.T, strict=True):
-        np.testing.assert_allclose(
-            current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12
-        )
+        np.testing.assert_allclose(current["atoms"]["f" + axis], np.pad(-expected, 1), atol=1e-12, rtol=1e-12)

@@ -119,14 +119,12 @@ re-optimizes from the frame's current state.
 
 from __future__ import annotations
 
-from atomiverse._binding import _cpp, require_domain, backend_type
+from atomiverse._binding import _cpp, backend_type, require_domain
 from atomiverse._units import resolve as _resolve_units
 
 require_domain(__name__, "minimize")
-from atomiverse._dispatch import (
-    EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH,  # noqa: F401  (tests compare the facades)
-    bind_evaluator as _bind_evaluator,
-)
+from atomiverse._dispatch import EVALUATOR_DISPATCH as _EVALUATOR_DISPATCH  # noqa: F401  (tests compare the facades)
+from atomiverse._dispatch import bind_evaluator as _bind_evaluator
 
 _PHASE_MAP: dict[str, object] = {
     "search_direction": _cpp.MinimizePhase.search_direction,
@@ -181,10 +179,7 @@ class PhaseBuilder:
         method_name = _PHASE_DISPATCH.get(type(component))
         if method_name is None:
             supported = ", ".join(t.__name__ for t in _PHASE_DISPATCH)
-            raise TypeError(
-                f"Cannot add {type(component).__name__} to a minimizer phase. "
-                f"Supported: {supported}"
-            )
+            raise TypeError(f"Cannot add {type(component).__name__} to a minimizer phase. Supported: {supported}")
         getattr(self._cpp, method_name)(component, order)
         return self
 
@@ -271,10 +266,7 @@ class Minimize:
                 )
         elif type(component) not in _OPTIMIZER_TYPES:
             supported = ", ".join(t.__name__ for t in _OPTIMIZER_TYPES)
-            raise TypeError(
-                f"set_optimizer does not support {type(component).__name__}. "
-                f"Supported: {supported}"
-            )
+            raise TypeError(f"set_optimizer does not support {type(component).__name__}. Supported: {supported}")
         self._cpp.set_optimizer(component)
         self._built = False
         return self
@@ -321,9 +313,7 @@ class Minimize:
     def set_neighbor(self, component: object) -> Minimize:
         """Install the neighbor list (``Driver::set_neighbor``)."""
         if type(component) is not _cpp.NeighborList:
-            raise TypeError(
-                f"set_neighbor expects NeighborList, got {type(component).__name__}"
-            )
+            raise TypeError(f"set_neighbor expects NeighborList, got {type(component).__name__}")
         self._cpp.set_neighbor(component)
         self._built = False
         return self
@@ -336,10 +326,7 @@ class Minimize:
         """
         if type(criterion) not in _CRITERION_TYPES:
             supported = ", ".join(t.__name__ for t in _CRITERION_TYPES)
-            raise TypeError(
-                f"add_criterion does not support {type(criterion).__name__}. "
-                f"Supported: {supported}"
-            )
+            raise TypeError(f"add_criterion does not support {type(criterion).__name__}. Supported: {supported}")
         self._cpp.add_criterion(criterion)
         self._built = False
         return self
@@ -396,9 +383,7 @@ class Minimize:
 # (`cpu/driver/criteria.h`) share this module: `cpu/minimize/` is the one
 # backend-root directory the whole geometry-optimization surface belongs to,
 # and ForceConverged has been re-exported from here since the first binding.
-def SteepestDescent(
-    alpha: float = 0.01, *, device: str = "cuda", max_step: float | None = None
-):
+def SteepestDescent(alpha: float = 0.01, *, device: str = "cuda", max_step: float | None = None):
     """Move each mobile atom by alpha times its acceleration, even uphill.
 
     Alpha is positive in squared run time units. For local runs,
@@ -439,35 +424,39 @@ class BasinHopping(_cpp.BasinHopping):
     """
 
     def __init__(
-        self, local: Minimize, temperature: float, displacement: float,
-        seed: int, max_iter: int,
+        self,
+        local: Minimize,
+        temperature: float,
+        displacement: float,
+        seed: int,
+        max_iter: int,
     ) -> None:
         if not isinstance(local, Minimize) or local.device != "cpu":
             raise TypeError("BasinHopping requires a CPU Minimize")
         super().__init__(local._cpp, temperature, displacement, seed, max_iter)
 
 
-
 __all__ = [
-    "Minimize",
-    "BasinHopping",
-    "SteepestDescent",
-    "InternalCoordinates",
-    "LBFGS",
     "CG",
     "FIRE",
-    "IsotropicCellRelax",
+    "LBFGS",
     "AnisotropicCellRelax",
-    "TriclinicCellRelax",
-    "JointIsotropicRelax",
+    "BasinHopping",
     "ForceConverged",
-    "PressureConverged",
-    "StressConverged",
+    "InternalCoordinates",
+    "IsotropicCellRelax",
+    "JointIsotropicRelax",
+    "Minimize",
     "MinimizeResult",
     "PhaseBuilder",
+    "PressureConverged",
+    "SteepestDescent",
+    "StressConverged",
+    "TriclinicCellRelax",
 ]
 
 if hasattr(_cpp, "MinimaHopping"):
+
     class MinimaHopping(_cpp.MinimaHopping):
         """Search isolated systems by NVE escapes and fixed-cell quenches.
 
@@ -479,18 +468,41 @@ if hasattr(_cpp, "MinimaHopping"):
         """
 
         def __init__(
-            self, local: Minimize, timestep: float, escape_energy: float,
-            threshold: float, mdmin: int = 1, max_md_steps: int = 10000,
-            max_iter: int = 500, seed: int = 0, beta1: float = 1.1,
-            beta2: float = 1.1, beta3: float = 1 / 1.1, alpha1: float = 0.98,
-            alpha2: float = 1 / 0.98, energy_tol: float = 1e-8,
+            self,
+            local: Minimize,
+            timestep: float,
+            escape_energy: float,
+            threshold: float,
+            mdmin: int = 1,
+            max_md_steps: int = 10000,
+            max_iter: int = 500,
+            seed: int = 0,
+            beta1: float = 1.1,
+            beta2: float = 1.1,
+            beta3: float = 1 / 1.1,
+            alpha1: float = 0.98,
+            alpha2: float = 1 / 0.98,
+            energy_tol: float = 1e-8,
             distance_tol: float = 1e-5,
         ) -> None:
             if not isinstance(local, Minimize) or local.device != "cpu":
                 raise TypeError("MinimaHopping requires a CPU Minimize")
             super().__init__(
-                local._cpp, timestep, escape_energy, threshold, mdmin, max_md_steps,
-                max_iter, seed, beta1, beta2, beta3, alpha1, alpha2, energy_tol, distance_tol,
+                local._cpp,
+                timestep,
+                escape_energy,
+                threshold,
+                mdmin,
+                max_md_steps,
+                max_iter,
+                seed,
+                beta1,
+                beta2,
+                beta3,
+                alpha1,
+                alpha2,
+                energy_tol,
+                distance_tol,
             )
 
     __all__.append("MinimaHopping")

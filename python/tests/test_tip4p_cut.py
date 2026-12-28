@@ -22,9 +22,7 @@ def test_constructor_and_shell_weights():
     assert pair.set_special_bonds(0.25, 0.5, 0) is pair
 
 
-@pytest.mark.parametrize(
-    "d, theta, field", [(-1, THETA, "qdist"), (0, math.pi, "theta_hoh")]
-)
+@pytest.mark.parametrize("d, theta, field", [(-1, THETA, "qdist"), (0, math.pi, "theta_hoh")])
 def test_constructor_rejects_invalid_geometry(d, theta, field):
     with pytest.raises(ValueError, match=field):
         atv.potentials.pair.LJCutTip4pCut(1, 2, d, 0.9572, theta, 1, 3, 5)

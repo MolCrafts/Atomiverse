@@ -70,8 +70,7 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
         hint = (
             ""
             if has_domain("am1")
-            else "; the NDDO evaluators (AM1, RM1, MNDO, PM3) need an "
-            "extension built with ATV_BUILD_SEMIEMPIRICAL"
+            else "; the NDDO evaluators (AM1, RM1, MNDO, PM3) need an extension built with ATV_BUILD_SEMIEMPIRICAL"
         )
         raise TypeError(
             f"single_point cannot run {type(evaluator).__name__}: "
@@ -145,9 +144,7 @@ class Evaluate:
                 raise ValueError("Multipoles require a CPU RHF evaluator")
             self._cpp.set_rhf_multipoles(method)
             self._multipole_source = method
-        elif has_domain("md") and isinstance(
-            method, backend_type(self.device, "QEq", "_CudaQEq")
-        ):
+        elif has_domain("md") and isinstance(method, backend_type(self.device, "QEq", "_CudaQEq")):
             if self._has_terms:
                 raise ValueError("QEq requires a separate Evaluate pass")
             self._qeq = method
@@ -194,8 +191,10 @@ class Evaluate:
         self._has_terms = True
         if has_domain("potentials") and isinstance(method, _cpp.StillingerWeber):
             self._has_sw = True
-        if self.device == "cpu" and self._charge_source is None:
-            if (
+        if (
+            self.device == "cpu"
+            and self._charge_source is None
+            and (
                 (
                     has_domain("potentials")
                     and isinstance(
@@ -209,10 +208,13 @@ class Evaluate:
                         ),
                     )
                 )
-                or (has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM, _cpp.KSpacePPPMTip4p)))
+                or (
+                    has_domain("kspace") and isinstance(method, (_cpp.KSpacePME, _cpp.KSpacePPPM, _cpp.KSpacePPPMTip4p))
+                )
                 or (has_domain("md") and isinstance(method, _cpp.FixEfield))
-            ):
-                self._charge_source = type(method).__name__
+            )
+        ):
+            self._charge_source = type(method).__name__
         self._built = False
         return self
 
@@ -256,9 +258,7 @@ class Evaluate:
         if not self._built:
             self.build()
         if self._charge_source and "charge" not in frame["atoms"]:
-            raise RuntimeError(
-                f"{self._charge_source} requires a charge column in frame['atoms']"
-            )
+            raise RuntimeError(f"{self._charge_source} requires a charge column in frame['atoms']")
         if self._qeq is not None:
             self._qeq.run(frame, units=self.units_style)
         elif self._gasteiger is not None:

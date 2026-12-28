@@ -425,8 +425,7 @@ for key, value in zip(("x", "y", "z", "mass"), (10.0, 10.0, 7.0, 39.948)):
     atoms.insert(key, np.array([value]))
 frame["atoms"] = atoms
 
-face = FixWallMorse(axis=2, side=-1, wall_pos=4, epsilon=0.010338,
-                    alpha=1.25, r0=3.6, cutoff=12)
+face = FixWallMorse(axis=2, side=-1, wall_pos=4, epsilon=0.010338, alpha=1.25, r0=3.6, cutoff=12)
 point = atv.Evaluate(units="metal")
 point.set_evaluator(face)
 point.run(frame)

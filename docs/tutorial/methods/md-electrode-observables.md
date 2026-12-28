@@ -14,7 +14,11 @@ import molpy
 import numpy as np
 from atomiverse import units
 from atomiverse.md import (
-    MD, ChargeChargeAutocorr, ConstPotBO, ElastanceObserver, FixEfield,
+    MD,
+    ChargeChargeAutocorr,
+    ConstPotBO,
+    ElastanceObserver,
+    FixEfield,
 )
 from atomiverse.md.integrator import VelocityVerlet
 
@@ -782,7 +786,7 @@ frame = molpy.Frame()
 atoms = molpy.Block()
 for axis in "xy":
     atoms.insert(axis, np.full(4, 20.0))
-atoms.insert("z", np.array([16., 18., 22., 24.]))
+atoms.insert("z", np.array([16.0, 18.0, 22.0, 24.0]))
 atoms.insert("mass", np.ones(4))
 atoms.insert("type_id", np.array([2, 2, 5, 7], dtype=np.uint32))
 atoms.insert("charge", np.array([0.25, 0.25, -0.75, 0.25]))
@@ -833,9 +837,7 @@ frame["atoms"].insert("charge", np.array([0.2, 0.2, -0.65, 0.25]))
 run.run(frame, 4)
 assert history.sample_steps == [0, 2, 4, 6]
 q = np.asarray(history.sample_charges, dtype=np.float64)
-cov = Correlator("product", 3, mean="subtract", reduction="per_item").compute(
-    a=q[:, :, None], dt=2 * 0.1
-).values
+cov = Correlator("product", 3, mean="subtract", reduction="per_item").compute(a=q[:, :, None], dt=2 * 0.1).values
 print(cov[:, 0])  # type 5, lags 0 through 3 in e²
 print(cov[0] / (300 * 1.380649e-23 / 1.602176634e-19))  # e/V at 300 K
 ```

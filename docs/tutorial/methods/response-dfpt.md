@@ -42,12 +42,10 @@ for axis in "xyz":
     atoms.insert(axis, np.array([0.0, 5.43 / 4]))
 atoms.insert("atomic_number", np.full(2, 14, dtype=np.uint32))
 frame["atoms"] = atoms
-frame.box = molpy.Box(molpy.core.Cell.matrix(
-    [[0., 2.715, 2.715], [2.715, 0., 2.715], [2.715, 2.715, 0.]]
-))
+frame.box = molpy.Box(molpy.core.Cell.matrix([[0.0, 2.715, 2.715], [2.715, 0.0, 2.715], [2.715, 2.715, 0.0]]))
 
 si = UpfPseudopotential("tests/data/pw/Si_lda_nc.upf")
-pw = PW(potentials=[si], ecut_ry=10., k_mesh=2, xc="LSDA")
+pw = PW(potentials=[si], ecut_ry=10.0, k_mesh=2, xc="LSDA")
 pw.smearing = "none"
 pw.fft_grid = [20, 20, 20]
 pw.tol = 1e-10

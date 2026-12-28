@@ -10,8 +10,8 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 from atomiverse import units
-from atomiverse.md import ElectrodeChargeObserver
 from atomiverse._binding import _cpp
+from atomiverse.md import ElectrodeChargeObserver
 
 devices = pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
 from atomiverse.md import MD, FixEfield
@@ -53,17 +53,10 @@ def test_run_replaces_totals_and_preserves_inputs(device):
             charges = [-q for q in charges]
             frame["atoms"].insert("charge", np.array(charges))
         sim.run(frame, 1)
-        expected = [
-            math.fsum(q for t, q in zip(types, charges) if t == group)
-            for group in order
-        ]
+        expected = [math.fsum(q for t, q in zip(types, charges, strict=True) if t == group) for group in order]
         assert obs.total_charges == pytest.approx(expected, rel=0, abs=1e-12)
-        assert [obs.total_charge(i) for i in range(obs.n_electrodes)] == pytest.approx(
-            expected, rel=0, abs=1e-12
-        )
-        assert frame.meta["electrode_charge"] == pytest.approx(
-            expected[:3], rel=0, abs=1e-12
-        )
+        assert [obs.total_charge(i) for i in range(obs.n_electrodes)] == pytest.approx(expected, rel=0, abs=1e-12)
+        assert frame.meta["electrode_charge"] == pytest.approx(expected[:3], rel=0, abs=1e-12)
         np.testing.assert_array_equal(frame["atoms"]["charge"], charges)
         np.testing.assert_array_equal(frame["atoms"]["type_id"], types)
         if step == 0:
@@ -129,9 +122,7 @@ def test_run_keeps_independent_totals_and_writes_last_prefix_in_source_units(dev
     charge = 0.75 * 1.602176634e-19
     assert first.total_charges == pytest.approx([charge, 0, -charge], rel=1e-12, abs=0)
     assert last.total_charge(0) == pytest.approx(-charge, rel=1e-12, abs=0)
-    assert frame.meta["electrode_charge"] == pytest.approx(
-        [-0.75, 0, 0], rel=1e-12, abs=0
-    )
+    assert frame.meta["electrode_charge"] == pytest.approx([-0.75, 0, 0], rel=1e-12, abs=0)
 
 
 @devices

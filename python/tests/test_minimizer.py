@@ -31,18 +31,16 @@ regressions, cited per case.
 
 from __future__ import annotations
 
-
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp
 from _domains import needs, skip_module_unless
+from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_MINIMIZER")
 
 import atomiverse as atv
-from atomiverse.minimizer import ForceConverged, LBFGS, Minimize, MinimizeResult
+from atomiverse.minimizer import LBFGS, ForceConverged, Minimize, MinimizeResult
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.bond import Harmonic as BondHarmonic
 from atomiverse.potentials.pair import CoulCut, LJCut
@@ -82,7 +80,7 @@ def test_cuda_device_follows_the_built_backend() -> None:
     if hasattr(_cpp, "_CudaMinimize"):
         assert Minimize(device="cuda").device == "cuda"
     else:
-        with pytest.raises(ValueError, match="(?i)gpu|cuda"):
+        with pytest.raises(ValueError, match=r"(?i)gpu|cuda"):
             Minimize(device="cuda")
 
 
@@ -122,7 +120,7 @@ _DIMER_BOX: float = 40.0  # [A]
 _R_TOL: float = 0.01  # [A]
 
 
-def _dimer_frame(separation: float, box_length: float = _DIMER_BOX) -> "molpy.Frame":
+def _dimer_frame(separation: float, box_length: float = _DIMER_BOX) -> molpy.Frame:
     """Two Ar atoms *separation* A apart along x in a cubic cell.
 
     Column set matches the conftest Ar fixture (x/y/z/mass/atomic_number):
@@ -146,7 +144,7 @@ def _dimer_frame(separation: float, box_length: float = _DIMER_BOX) -> "molpy.Fr
     return frame
 
 
-def _separation(frame: "molpy.Frame") -> float:
+def _separation(frame: molpy.Frame) -> float:
     """Distance between the two atoms of a dimer frame [A].
 
     Plain Euclidean, no minimum image: the dimer sits at ~4 A inside a
@@ -158,8 +156,7 @@ def _separation(frame: "molpy.Frame") -> float:
     atoms = frame["atoms"]
     delta = np.array(
         [
-            float(np.asarray(atoms[key], dtype=np.float64)[1])
-            - float(np.asarray(atoms[key], dtype=np.float64)[0])
+            float(np.asarray(atoms[key], dtype=np.float64)[1]) - float(np.asarray(atoms[key], dtype=np.float64)[0])
             for key in ("x", "y", "z")
         ],
         dtype=np.float64,
@@ -200,25 +197,20 @@ def test_cg_minimizes_dimer_to_rmin(replace_fixed: bool) -> None:
     frame = _dimer_frame(1.2 * _R_STAR)
     opt = _lj_dimer_minimize(
         CG(fixed_fletcher_reeves=True) if replace_fixed else CG(),
-        ForceConverged(
-            ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6
-        ),
+        ForceConverged(ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6),
     )
     if replace_fixed:
         opt.set_optimizer(CG())
     result = opt.run(frame, 200)
 
     assert abs(_separation(frame) - _R_STAR) < _R_TOL, (
-        f"CG stopped at r = {_separation(frame)!r} A, not the analytic "
-        f"minimum r* = {_R_STAR!r} A"
+        f"CG stopped at r = {_separation(frame)!r} A, not the analytic minimum r* = {_R_STAR!r} A"
     )
     assert result.converged
     assert "force_converged" in result.stop_reason
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
-)
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"])
 def test_lbfgs_keeps_stationary_dimer_at_roundoff(device) -> None:
     """A dimer at its exact minimum stays there."""
     frame = _dimer_frame(1.0, 20.0)
@@ -295,7 +287,7 @@ if hasattr(_cpp, "_CudaMinimize"):
         opt.set_evaluator(BondHarmonic([2], [2.25]))
         frame = _periodic_bond()
         frame["atoms"].insert("fixed", np.array([1, 0], dtype=np.int32))
-        with pytest.raises(RuntimeError, match="atoms.fixed"):
+        with pytest.raises(RuntimeError, match=r"atoms\.fixed"):
             opt.run(frame, 1)
         np.testing.assert_array_equal(frame["atoms"]["x"], [0, 14])
         np.testing.assert_array_equal(frame.box.matrix, 16 * np.eye(3))
@@ -309,13 +301,9 @@ if hasattr(_cpp, "_CudaMinimize"):
             opt.run(_periodic_bond(), 1)
         opt = Minimize(device="cuda")
         with pytest.raises(ValueError, match="at least one axis"):
-            opt.add_criterion(
-                atv.minimizer.StressConverged(check_x=False, check_y=False, check_z=False)
-            )
+            opt.add_criterion(atv.minimizer.StressConverged(check_x=False, check_y=False, check_z=False))
         opt.add_criterion(atv.minimizer.StressConverged())
-        opt.set_optimizer(
-            atv.minimizer.AnisotropicCellRelax(relax_x=False, relax_y=False, relax_z=False)
-        )
+        opt.set_optimizer(atv.minimizer.AnisotropicCellRelax(relax_x=False, relax_y=False, relax_z=False))
         opt.set_evaluator(BondHarmonic([2.0], [2.25]))
         with pytest.raises(ValueError, match="active axis"):
             opt.run(_periodic_bond(), 1)
@@ -331,9 +319,7 @@ def _periodic_bond(axis="x") -> molpy.Frame:
     return frame
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
-)
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"])
 @pytest.mark.parametrize("axis", "xyz")
 @pytest.mark.parametrize("relax", [False, True])
 @pytest.mark.parametrize("check", [False, True])
@@ -342,9 +328,7 @@ def test_anisotropic_periodic_bond(device, axis, relax, check):
     frame = _periodic_bond(axis)
     opt = Minimize(device=device, units="lj")
     opt.set_optimizer(
-        atv.minimizer.AnisotropicCellRelax(
-            alpha0=256, max_scale=0.125, bulk_mod=2, **{f"relax_{axis}": relax}
-        )
+        atv.minimizer.AnisotropicCellRelax(alpha0=256, max_scale=0.125, bulk_mod=2, **{f"relax_{axis}": relax})
     )
     opt.set_evaluator(BondHarmonic([2.0], [2.25]))
     opt.add_criterion(atv.minimizer.StressConverged(stol=1e-12, **{f"check_{axis}": check}))
@@ -374,9 +358,7 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
             LBFGS(),
         ],
     )
-    def test_cuda_rejects_electronic_evaluators(
-        method, optimizer_first, optimizer
-    ) -> None:
+    def test_cuda_rejects_electronic_evaluators(method, optimizer_first, optimizer) -> None:
         from atomiverse.minimizer import SteepestDescent
 
         opt = Minimize(device="cuda")
@@ -394,9 +376,7 @@ if hasattr(_cpp, "_CudaMinimize") and hasattr(_cpp, "_CudaAM1"):
         opt.build()
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
-)
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"])
 @pytest.mark.parametrize(
     "alpha, initial, expected",
     [
@@ -433,9 +413,7 @@ def test_cg_fixed_steps_and_fresh_history(device, alpha, initial, expected) -> N
             # separately checks every coordinate at full precision.
             x = np.asarray(sample["atoms"]["x"])
             offset = 4 + expected[budget]
-            np.testing.assert_array_equal(
-                x.astype(np.float32), [20 - offset, 20 + offset]
-            )
+            np.testing.assert_array_equal(x.astype(np.float32), [20 - offset, 20 + offset])
             if budget == 1:
                 if first_step is None:
                     first_step = x.copy()
@@ -469,15 +447,12 @@ def test_fire_minimizes_dimer_to_rmin() -> None:
     frame = _dimer_frame(1.5 * _R_STAR)
     opt = _lj_dimer_minimize(
         FIRE(dt0=1.0, dt_max=20.0),
-        ForceConverged(
-            ftol=1e-3, rms_ftol=5e-4, max_dtol=0.05, rms_dtol=0.02, etol=1e-6
-        ),
+        ForceConverged(ftol=1e-3, rms_ftol=5e-4, max_dtol=0.05, rms_dtol=0.02, etol=1e-6),
     )
     result = opt.run(frame, 2000)
 
     assert abs(_separation(frame) - _R_STAR) < _R_TOL, (
-        f"FIRE stopped at r = {_separation(frame)!r} A, not the analytic "
-        f"minimum r* = {_R_STAR!r} A"
+        f"FIRE stopped at r = {_separation(frame)!r} A, not the analytic minimum r* = {_R_STAR!r} A"
     )
     assert result.converged
     assert "force_converged" in result.stop_reason
@@ -504,7 +479,7 @@ _CELL_MIN_EXPANSION: float = 0.05  # [A]
 _CELL_MAX_ABS_P: float = 5e-2  # [eV/A^3]
 
 
-def _compressed_cell_frame() -> "molpy.Frame":
+def _compressed_cell_frame() -> molpy.Frame:
     """The starting state: 2 Ar atoms in a 6 A cube.
 
     @return A two-atom molpy.Frame under compressive virial pressure.
@@ -512,7 +487,7 @@ def _compressed_cell_frame() -> "molpy.Frame":
     return _dimer_frame(_CELL_DX, box_length=_CELL_L0)
 
 
-def _pressure(frame: "molpy.Frame") -> float:
+def _pressure(frame: molpy.Frame) -> float:
     """Isotropic virial pressure P = tr(sigma) / (3V) [eV/A^3].
 
     ``kStress`` is the EXTENSIVE Voigt virial [eV] for every classical
@@ -577,8 +552,7 @@ def test_cell_relax_expands_compressed_cell() -> None:
         f"{_CELL_L0 + _CELL_MIN_EXPANSION} A"
     )
     assert abs(_pressure(frame)) < _CELL_MAX_ABS_P, (
-        f"|P1| = {abs(_pressure(frame))!r} eV/A^3 exceeds the regression's "
-        f"{_CELL_MAX_ABS_P} eV/A^3 gate"
+        f"|P1| = {abs(_pressure(frame))!r} eV/A^3 exceeds the regression's {_CELL_MAX_ABS_P} eV/A^3 gate"
     )
 
 
@@ -611,8 +585,7 @@ def test_pressure_converged_stops_the_cell_relax() -> None:
     assert result.converged
     assert "pressure_converged" in result.stop_reason
     assert result.iterations < budget, (
-        "the loop must stop because the pressure criterion fired, not "
-        "because the iteration budget ran out"
+        "the loop must stop because the pressure criterion fired, not because the iteration budget ran out"
     )
     # ... and it fired on a RELAXED cell, not on the untouched compressed
     # one. The final residual itself is deliberately not asserted against
@@ -654,9 +627,7 @@ def test_triclinic_cell_relax_shears_cell_in_one_step() -> None:
     np.testing.assert_array_equal(h[2], [0, 0, 24])
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
-)
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"])
 @pytest.mark.parametrize("gain,edge", [(0, 16), (384, 17), (1024, 18)])
 def test_joint_periodic_pressure_step(device, gain, edge):
     # Wxx = 2. Subtracting the target leaves 1/(3V) before division by B.
@@ -675,14 +646,10 @@ def test_joint_periodic_pressure_step(device, gain, edge):
     frame = _periodic_bond()
     opt.run(frame, 1)
     np.testing.assert_array_equal(frame.box.matrix, edge * np.eye(3))
-    np.testing.assert_array_equal(
-        frame["atoms"]["x"], np.array([0.125, 13.875]) * edge / 16
-    )
+    np.testing.assert_array_equal(frame["atoms"]["x"], np.array([0.125, 13.875]) * edge / 16)
 
 
-@pytest.mark.parametrize(
-    "device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"]
-)
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaMinimize") else ["cpu"])
 def test_joint_isotropic_relax_scales_the_atomic_step(device) -> None:
     """The affine map acts on both displaced endpoints, reaching exact rest."""
     from atomiverse.minimizer import JointIsotropicRelax
@@ -725,6 +692,7 @@ def test_joint_isotropic_relax_scales_the_atomic_step(device) -> None:
 # table's name there would overfit a private detail the spec leaves to
 # the implementer.
 
+
 @needs("ATV_BUILD_MD")
 def test_evaluator_dispatch_is_one_shared_table() -> None:
     """MD and Minimize read the SAME dispatch object, not two copies.
@@ -750,9 +718,7 @@ def test_minimize_dispatch_covers_every_md_type() -> None:
     import atomiverse.md as md_facade
     import atomiverse.minimizer as minimizer_facade
 
-    assert set(minimizer_facade._EVALUATOR_DISPATCH) == set(
-        md_facade._EVALUATOR_DISPATCH
-    )
+    assert set(minimizer_facade._EVALUATOR_DISPATCH) == set(md_facade._EVALUATOR_DISPATCH)
 
 
 def test_set_evaluator_still_rejects_unknown_type() -> None:
@@ -784,9 +750,7 @@ def test_set_evaluator_still_rejects_unknown_type() -> None:
 class TestMinimizeFailsLoud:
     """Minimize refuses setups whose silence would look like a result."""
 
-    def test_coulomb_minimize_missing_charge_raises(
-        self, argon_frame: "molpy.Frame"
-    ) -> None:
+    def test_coulomb_minimize_missing_charge_raises(self, argon_frame: molpy.Frame) -> None:
         """A Coulomb evaluator on a chargeless frame must not optimize.
 
         Twin of test_md.py::TestCoulombPme::test_coul_cut_missing_charge_raises,
@@ -797,9 +761,7 @@ class TestMinimizeFailsLoud:
         Accept-level on the message: `match="charge"` pins WHAT was wrong,
         not the wording, exactly as the MD twin does.
         """
-        assert "charge" not in argon_frame["atoms"].keys(), (
-            "fixture drift: this case needs a frame WITHOUT a charge column"
-        )
+        assert "charge" not in argon_frame["atoms"], "fixture drift: this case needs a frame WITHOUT a charge column"
 
         opt = Minimize()
         opt.set_optimizer(LBFGS())
@@ -848,9 +810,7 @@ class TestMinimizeLateSetters:
         """LBFGS on a dimer far from r*, so every leg has work left."""
         return _lj_dimer_minimize(
             LBFGS(memory=5, alpha0=0.01, max_ls=10),
-            ForceConverged(
-                ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6
-            ),
+            ForceConverged(ftol=0.01, rms_ftol=0.005, max_dtol=0.05, rms_dtol=0.02, etol=1e-6),
         )
 
     def test_late_set_evaluator_raises(self) -> None:
@@ -860,8 +820,7 @@ class TestMinimizeLateSetters:
         with pytest.raises(RuntimeError, match=_LATE_SETTER_MATCH) as excinfo:
             opt.set_evaluator(LJCut(_EPS, _SIGMA, _CUTOFF))
         assert "set_evaluator" in str(excinfo.value), (
-            "the refusal must name the setter it refused, like bind_mc.cpp's "
-            "require_configurable_"
+            "the refusal must name the setter it refused, like bind_mc.cpp's require_configurable_"
         )
 
     def test_late_set_optimizer_raises(self) -> None:
@@ -896,11 +855,7 @@ class TestMinimizeLateSetters:
         opt = self._stretched_dimer_minimize()
         opt.run(_dimer_frame(1.2 * _R_STAR), self._ITERS)
         with pytest.raises(RuntimeError, match=_LATE_SETTER_MATCH) as excinfo:
-            opt.add_criterion(
-                ForceConverged(
-                    ftol=0.5, rms_ftol=0.3, max_dtol=0.5, rms_dtol=0.3, etol=1e-3
-                )
-            )
+            opt.add_criterion(ForceConverged(ftol=0.5, rms_ftol=0.3, max_dtol=0.5, rms_dtol=0.3, etol=1e-3))
         assert "add_criterion" in str(excinfo.value)
 
     def test_late_on_phase_raises(self) -> None:
@@ -933,12 +888,9 @@ class TestMinimizeLateSetters:
 
         assert result.iterations == self._ITERS
         assert r_after != r_mid, (
-            "the second run() of an unchanged configuration must keep "
-            "optimizing the same compiled plan"
+            "the second run() of an unchanged configuration must keep optimizing the same compiled plan"
         )
-        assert abs(r_after - _R_STAR) < abs(r_mid - _R_STAR), (
-            "the second leg must move the dimer TOWARD the minimum"
-        )
+        assert abs(r_after - _R_STAR) < abs(r_mid - _R_STAR), "the second leg must move the dimer TOWARD the minimum"
 
 
 # ── reproducibility: identical input → identical minimization ────────
@@ -981,8 +933,9 @@ def test_pppm_minimization_reproduces_across_processes() -> None:
 
     env = dict(os.environ, OMP_NUM_THREADS="2")
     runs = [
-        subprocess.run([sys.executable, "-c", _REPRO_SCRIPT], env=env, check=True,
-                       capture_output=True, text=True).stdout.strip().splitlines()[-1]
+        subprocess.run([sys.executable, "-c", _REPRO_SCRIPT], env=env, check=True, capture_output=True, text=True)
+        .stdout.strip()
+        .splitlines()[-1]
         for _ in range(2)
     ]
     assert runs[0] == runs[1], runs

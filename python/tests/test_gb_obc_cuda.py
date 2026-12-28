@@ -3,11 +3,10 @@
 import gc
 import math
 
+import atomiverse as atv
 import numpy as np
 import pytest
 from _domains import skip_module_unless
-
-import atomiverse as atv
 from atomiverse._binding import _cpp
 
 skip_module_unless("ATV_BUILD_POTENTIALS")
@@ -17,10 +16,7 @@ if not (hasattr(_cpp, "_CudaGbObc1") and hasattr(_cpp, "_CudaGbObc2")):
 from atomiverse.potentials import cuda
 from gb_obc_helpers import _frame
 
-
-needs_neighbor = pytest.mark.skipif(
-    not hasattr(_cpp._CudaEvaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR"
-)
+needs_neighbor = pytest.mark.skipif(not hasattr(_cpp._CudaEvaluate, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
 
 
 @pytest.fixture(params=[cuda.GbObc1, cuda.GbObc2])
@@ -37,9 +33,7 @@ def test_set_evaluator_retains_temporary_and_uses_default_gamma(model):
     gamma = 28.3919551 / (4 * math.pi) if model is cuda.GbObc1 else 2.25936
     explicit = model([1.5], [0.8], gamma=gamma)
     atv.single_point(_frame(), explicit, device="cuda")
-    assert frame.meta["energy"] == pytest.approx(
-        explicit.polar_energy + explicit.ace_energy, rel=1e-13
-    )
+    assert frame.meta["energy"] == pytest.approx(explicit.polar_energy + explicit.ace_energy, rel=1e-13)
     with pytest.raises(ValueError, match="same device"):
         atv.Evaluate().set_evaluator(explicit)
 
@@ -74,10 +68,8 @@ def test_run_boundary_and_snapshots(model):
 def test_run_rejects_inadequate_list(model):
     gb = model([1.5], [0.8], model.Mode.CutoffNonPeriodic, 5)
     driver = atv.Evaluate(device="cuda", units="real").set_evaluator(gb)
-    driver.set_neighbor(
-        atv.neighbor.NeighborList(4.5, 1) if model is cuda.GbObc1 else atv.neighbor.NeighborList(5, 0)
-    )
-    with pytest.raises((RuntimeError, ValueError), match="cutoff|skin"):
+    driver.set_neighbor(atv.neighbor.NeighborList(4.5, 1) if model is cuda.GbObc1 else atv.neighbor.NeighborList(5, 0))
+    with pytest.raises((RuntimeError, ValueError), match=r"cutoff|skin"):
         driver.run(_frame())
 
 

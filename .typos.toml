@@ -17,3 +17,28 @@ numer = "numer"
 comput = "comput"
 commun = "commun"
 optin = "optin"
+extrapolant = "extrapolant"
+unparseable = "unparseable"
+# Symbols inside identifiers: orbital transformation, ket, Bethe-Salpeter
+# equation, threshold, gamma, the bond-angle term of class2, a size n_d.
+ot = "ot"
+ket = "ket"
+bse = "bse"
+thr = "thr"
+gam = "gam"
+ba = "ba"
+nd = "nd"
+# Names of other software: LAMMPS (lamda2xT), NumPy, std::countr_zero, libcint.
+lamda = "lamda"
+arange = "arange"
+countr = "countr"
+
+[default.extend-identifiers]
+ANDed = "ANDed"
+GTOint2c = "GTOint2c"
+Uscaled = "Uscaled"
+c_mone = "c_mone"
+comm_handle_bord_ = "comm_handle_bord_"
+NestedSlotLaunchAndsForcesVetoIntoNestedPlan = "NestedSlotLaunchAndsForcesVetoIntoNestedPlan"
+NestedSlotLaunchAndsStressVetoAndRestoresIt = "NestedSlotLaunchAndsStressVetoAndRestoresIt"
+NestedSlotLaunchAndsStressVetoAndRestoresParent = "NestedSlotLaunchAndsStressVetoAndRestoresParent"

@@ -39,9 +39,7 @@ def test_evaluate_independent_reactions(wall, argon_frame):
         atoms = argon_frame["atoms"]
         assert low.last_reaction != 0
         assert high.last_reaction == pytest.approx(-2 * low.last_reaction)
-        assert sum(atoms["fx"]) == pytest.approx(
-            -low.last_reaction - high.last_reaction
-        )
+        assert sum(atoms["fx"]) == pytest.approx(-low.last_reaction - high.last_reaction)
         assert sum(atoms["fy"]) == pytest.approx(-low.last_reaction)
 
 

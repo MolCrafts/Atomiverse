@@ -4,13 +4,12 @@ import gc
 
 import numpy as np
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_MD")
 
 from atomiverse._binding import _cpp
-from atomiverse.md import FixSpringSelf, MD
+from atomiverse.md import MD, FixSpringSelf
 from atomiverse.md.integrator import VelocityVerlet
 from atomiverse.neighbor import NeighborList
 
@@ -27,7 +26,7 @@ def device(request):
 
 
 def test_constructor_and_ownership(device):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="K must be finite and positive"):
         FixSpringSelf(0, device=device)
     spring = FixSpringSelf(K=2, direction="yz", type_id=1, device=device)
     assert spring.device == device

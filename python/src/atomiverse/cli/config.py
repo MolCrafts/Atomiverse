@@ -6,9 +6,10 @@ Maps user-facing module flags and friendly option keys onto the CMake
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, MutableMapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Set
+from typing import Any
 
 # ── Module flags (CLI / [modules] section) → product ATV_BUILD_* ──────────
 # Names match the user-facing CLI surface. ``am1`` maps to SEMIEMPIRICAL;
@@ -17,7 +18,7 @@ from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional,
 # ``neighbor`` is optional-explicit (also pulled in by the auto-enable
 # closure).
 
-MODULE_TO_DEFINE: Dict[str, str] = {
+MODULE_TO_DEFINE: dict[str, str] = {
     "md": "ATV_BUILD_MD",
     "minimize": "ATV_BUILD_MINIMIZER",
     "mc": "ATV_BUILD_MC",
@@ -46,7 +47,7 @@ PRODUCT_MODULES: tuple[str, ...] = tuple(MODULE_TO_DEFINE.keys())
 #   PATH → MINIMIZER  (then inherits minimizer → potentials+neighbor)
 #   CLASS2, KSPACE → POTENTIALS
 # HF has no product-module edge (its only dependency, MOLPY, is derived).
-AUTO_ENABLE: Dict[str, tuple[str, ...]] = {
+AUTO_ENABLE: dict[str, tuple[str, ...]] = {
     "md": ("potentials", "neighbor"),
     "mc": ("potentials", "neighbor"),
     "minimize": ("potentials", "neighbor"),
@@ -68,7 +69,7 @@ GLOBAL_OPTION_KEYS: frozenset[str] = frozenset(
 
 # Friendly option keys → ATV_* CMake cache names (01 names).
 # Module flags themselves are also bound (cannot pass as -D / unbound).
-BINDING_TABLE: Dict[str, str] = {
+BINDING_TABLE: dict[str, str] = {
     # module enable flags
     **MODULE_TO_DEFINE,
     # global build options
@@ -79,7 +80,7 @@ BINDING_TABLE: Dict[str, str] = {
 }
 
 # Reverse: any ATV_* name that is bound (cannot appear under cmake.unbound / -D).
-BOUND_DEFINES: Set[str] = set(BINDING_TABLE.values()) | {"ATV_BUILD_PYTHON"}
+BOUND_DEFINES: set[str] = set(BINDING_TABLE.values()) | {"ATV_BUILD_PYTHON"}
 
 _BOOL_TRUE = frozenset({"yes", "true", "on", "1"})
 _BOOL_FALSE = frozenset({"no", "false", "off", "0"})
@@ -99,12 +100,12 @@ class InstallConfig:
     @param unbound: Unbound CMake cache key → value (stringified).
     """
 
-    modules: Dict[str, bool] = field(default_factory=dict)
-    options: Dict[str, Any] = field(default_factory=dict)
-    unbound: Dict[str, str] = field(default_factory=dict)
+    modules: dict[str, bool] = field(default_factory=dict)
+    options: dict[str, Any] = field(default_factory=dict)
+    unbound: dict[str, str] = field(default_factory=dict)
 
 
-def parse_bool(raw: str) -> Optional[bool]:
+def parse_bool(raw: str) -> bool | None:
     """Parse a bool synonym; return None if not a recognised bool token."""
     key = raw.strip().lower()
     if key in _BOOL_TRUE:
@@ -137,8 +138,8 @@ def load_toml_config(path: Path | str) -> InstallConfig:
     modules_tbl = data.pop("modules", None) or {}
     if not isinstance(modules_tbl, Mapping):
         raise ConfigError("[modules] must be a table")
-    for name, enabled in modules_tbl.items():
-        name = str(name)
+    for key, enabled in modules_tbl.items():
+        name = str(key)
         if name == "global":
             raise ConfigError("'global' is not a product module; use [global]")
         if name not in MODULE_TO_DEFINE:
@@ -160,9 +161,7 @@ def load_toml_config(path: Path | str) -> InstallConfig:
     # allow only the unbound sub-table
     extra_cmake = set(cmake_tbl.keys()) - {"unbound"}
     if extra_cmake:
-        raise ConfigError(
-            f"[cmake] only supports [cmake.unbound], not {sorted(extra_cmake)}"
-        )
+        raise ConfigError(f"[cmake] only supports [cmake.unbound], not {sorted(extra_cmake)}")
     if not isinstance(unbound_tbl, Mapping):
         raise ConfigError("[cmake.unbound] must be a table")
     for key, value in unbound_tbl.items():
@@ -183,10 +182,7 @@ def load_toml_config(path: Path | str) -> InstallConfig:
         for key, value in body.items():
             key_s = str(key)
             if key_s in GLOBAL_OPTION_KEYS:
-                raise ConfigError(
-                    f"{key_s!r} is a global option — put it under [global], "
-                    f"not [{section}]"
-                )
+                raise ConfigError(f"{key_s!r} is a global option — put it under [global], not [{section}]")
             _set_bound_option(cfg, key_s, value, where=f"[{section}]")
 
     return cfg
@@ -200,14 +196,10 @@ def _stringify_cmake_value(value: Any) -> str:
 
 def _set_bound_option(cfg: InstallConfig, key: str, value: Any, *, where: str) -> None:
     if key not in BINDING_TABLE:
-        raise ConfigError(
-            f"unknown bound key {key!r} in {where}; known keys: {sorted(BINDING_TABLE)}"
-        )
+        raise ConfigError(f"unknown bound key {key!r} in {where}; known keys: {sorted(BINDING_TABLE)}")
     # module names used as options are not valid under [global]/module]
     if key in MODULE_TO_DEFINE:
-        raise ConfigError(
-            f"{key!r} is a module flag, not an option key (set it under [modules])"
-        )
+        raise ConfigError(f"{key!r} is a module flag, not an option key (set it under [modules])")
     if isinstance(value, str):
         b = parse_bool(value)
         cfg.options[key] = b if b is not None else value
@@ -224,10 +216,8 @@ def _set_unbound(cfg: InstallConfig, key: str, value: Any) -> None:
         )
     # Also reject if someone passes the friendly name that maps to a define
     for friendly, define in BINDING_TABLE.items():
-        if key == define or key == friendly:
-            raise ConfigError(
-                f"bound key {key!r} cannot be passed as cmake.unbound / -D"
-            )
+        if key in (define, friendly):
+            raise ConfigError(f"bound key {key!r} cannot be passed as cmake.unbound / -D")
     cfg.unbound[key] = _stringify_cmake_value(value)
 
 
@@ -235,7 +225,7 @@ def apply_cli_modules(
     cfg: InstallConfig,
     modules: Iterable[str],
     *,
-    options: Optional[Mapping[str, Any]] = None,
+    options: Mapping[str, Any] | None = None,
 ) -> InstallConfig:
     """Enable product modules from CLI positionals and apply bound options.
 
@@ -247,14 +237,12 @@ def apply_cli_modules(
     @param modules: Product module names to enable.
     @param options: Bound friendly-key → value (bool or str); ``None`` values skipped.
     """
-    for name in modules:
-        name = str(name).strip()
+    for module in modules:
+        name = str(module).strip()
         if not name:
             continue
         if name not in MODULE_TO_DEFINE:
-            raise ConfigError(
-                f"unknown module {name!r}; known: {sorted(MODULE_TO_DEFINE)}"
-            )
+            raise ConfigError(f"unknown module {name!r}; known: {sorted(MODULE_TO_DEFINE)}")
         cfg.modules[name] = True
     if options:
         for key, value in options.items():
@@ -264,7 +252,7 @@ def apply_cli_modules(
     return cfg
 
 
-def apply_auto_enable(modules: MutableMapping[str, bool]) -> Set[str]:
+def apply_auto_enable(modules: MutableMapping[str, bool]) -> set[str]:
     """Close *modules* under the product-module DAG (01 semantics).
 
     @param modules: Module enable map (mutated in place).
@@ -283,7 +271,7 @@ def apply_auto_enable(modules: MutableMapping[str, bool]) -> Set[str]:
     return {m for m, on in modules.items() if on}
 
 
-def resolve_defines(cfg: InstallConfig) -> Dict[str, str]:
+def resolve_defines(cfg: InstallConfig) -> dict[str, str]:
     """Map an :class:`InstallConfig` to CMake ``ATV_*`` define strings.
 
     Always forces ``ATV_BUILD_PYTHON=ON``. Every product module is set
@@ -293,7 +281,7 @@ def resolve_defines(cfg: InstallConfig) -> Dict[str, str]:
     @return Ordered-stable dict of define name → ``ON``/``OFF``/value.
     @raises ConfigError: empty install (no modules enabled).
     """
-    modules: Dict[str, bool] = {m: False for m in PRODUCT_MODULES}
+    modules: dict[str, bool] = dict.fromkeys(PRODUCT_MODULES, False)
     for name, on in cfg.modules.items():
         if name not in MODULE_TO_DEFINE:
             raise ConfigError(f"unknown module {name!r}")
@@ -301,12 +289,9 @@ def resolve_defines(cfg: InstallConfig) -> Dict[str, str]:
 
     enabled = apply_auto_enable(modules)
     if not enabled:
-        raise ConfigError(
-            "empty install: enable at least one module "
-            "(e.g. `config md`, or [modules] in --config)"
-        )
+        raise ConfigError("empty install: enable at least one module (e.g. `config md`, or [modules] in --config)")
 
-    defines: Dict[str, str] = {}
+    defines: dict[str, str] = {}
     for name in PRODUCT_MODULES:
         defines[MODULE_TO_DEFINE[name]] = "ON" if modules.get(name) else "OFF"
 
@@ -322,17 +307,15 @@ def resolve_defines(cfg: InstallConfig) -> Dict[str, str]:
 
     for key, value in cfg.unbound.items():
         if key in BOUND_DEFINES or key in BINDING_TABLE:
-            raise ConfigError(
-                f"bound key {key!r} cannot be passed as cmake.unbound / -D"
-            )
+            raise ConfigError(f"bound key {key!r} cannot be passed as cmake.unbound / -D")
         defines[key] = value
 
     return defines
 
 
-def enabled_modules_from_defines(defines: Mapping[str, str]) -> List[str]:
+def enabled_modules_from_defines(defines: Mapping[str, str]) -> list[str]:
     """List product modules whose define is ON (stable sorted)."""
-    on: List[str] = []
+    on: list[str] = []
     for name, define in MODULE_TO_DEFINE.items():
         if defines.get(define, "OFF").upper() in ("ON", "TRUE", "1"):
             on.append(name)
@@ -347,7 +330,7 @@ def define_fingerprint(defines: Mapping[str, str]) -> str:
 
 def validate_mode(
     *,
-    config_path: Optional[str],
+    config_path: str | None,
     modules: Iterable[str],
     hf: bool,
     has_cli_options: bool = False,
@@ -373,13 +356,11 @@ def validate_mode(
         mod_list.append("hf")
     if config_path and mod_list:
         raise ConfigError(
-            "mutual exclusion: use either --config PATH.toml or CLI modules "
-            "(e.g. `config md pw`), not both"
+            "mutual exclusion: use either --config PATH.toml or CLI modules (e.g. `config md pw`), not both"
         )
     if not config_path and not mod_list:
         raise ConfigError(
-            "empty config: pass --config PATH.toml or at least one module "
-            "(e.g. `config md` or `config md pw --mpi`)"
+            "empty config: pass --config PATH.toml or at least one module (e.g. `config md` or `config md pw --mpi`)"
         )
     # has_cli_options alone is insufficient — already covered when no modules
     # and no config_path above. Keep the parameter for call-site clarity.
@@ -394,6 +375,5 @@ def merge_unbound_cli(cfg: InstallConfig, pairs: Iterable[str]) -> None:
         key, _, value = raw.partition("=")
         key = key.strip()
         # strip optional leading -D
-        if key.startswith("-D"):
-            key = key[2:]
+        key = key.removeprefix("-D")
         _set_unbound(cfg, key, value.strip())

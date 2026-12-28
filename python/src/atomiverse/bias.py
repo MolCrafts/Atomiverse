@@ -5,12 +5,12 @@ from ._binding import _cpp, require_domain
 require_domain(__name__, "path")
 
 __all__ = [
-    "DistanceCV",
     "AngleCV",
     "DihedralCV",
-    "RmsdCV",
+    "DistanceCV",
     "HarmonicBias",
     "Metadynamics1D",
+    "RmsdCV",
 ]
 
 DistanceCV = _cpp.DistanceCV

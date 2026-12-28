@@ -81,8 +81,9 @@ class TestGasteigerCharges:
             frame = mol.to_frame()
             original = list(frame["atoms"]["type"])
             driver.run(frame)
-            np.testing.assert_allclose(frame["atoms"]["charge"], atv.semiempirical.GasteigerCharges().assign(mol),
-                                       atol=0, rtol=1e-9)
+            np.testing.assert_allclose(
+                frame["atoms"]["charge"], atv.semiempirical.GasteigerCharges().assign(mol), atol=0, rtol=1e-9
+            )
             assert list(frame["atoms"]["type"]) == original
 
     @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"])
@@ -93,8 +94,8 @@ class TestGasteigerCharges:
             mol.del_bond(next(iter(mol.bonds)))
         frame = mol.to_frame()
         before = list(frame["atoms"]["charge"])
+        model = atv.semiempirical.GasteigerCharges(charge=0, device=device)
         with pytest.raises(ValueError, match=reason):
-            model = atv.semiempirical.GasteigerCharges(charge=0, device=device)
             atv.Evaluate(device=device).set_evaluator(model).run(frame)
         np.testing.assert_array_equal(frame["atoms"]["charge"], before)
 
@@ -103,6 +104,9 @@ class TestGasteigerCharges:
         frame = mol.to_frame()
         frame.meta["units_style"] = "si"
         atv.Evaluate(units="metal").set_evaluator(atv.semiempirical.GasteigerCharges()).run(frame)
-        np.testing.assert_allclose(frame["atoms"]["charge"],
-                                   atv.semiempirical.GasteigerCharges().assign(mol) * 1.602176634e-19,
-                                   atol=0, rtol=1e-9)
+        np.testing.assert_allclose(
+            frame["atoms"]["charge"],
+            atv.semiempirical.GasteigerCharges().assign(mol) * 1.602176634e-19,
+            atol=0,
+            rtol=1e-9,
+        )

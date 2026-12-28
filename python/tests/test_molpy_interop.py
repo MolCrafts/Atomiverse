@@ -9,9 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import numpy as np
-
 import pytest
-
 from _domains import needs, skip_module_unless
 
 if TYPE_CHECKING:
@@ -20,7 +18,7 @@ if TYPE_CHECKING:
 skip_module_unless("ATV_BUILD_MD")
 
 
-def _molpy_argon_frame() -> "molpy.Frame":
+def _molpy_argon_frame() -> molpy.Frame:
     import molpy
 
     scale = 3.4
@@ -72,7 +70,7 @@ FORCES = {"fx", "fy", "fz"}
 STATE = {"vx", "vy", "vz", "ix", "iy", "iz", "tag"} | FORCES
 
 
-def _bare_frame(z, x, box=20.0, units="lj") -> "molpy.Frame":
+def _bare_frame(z, x, box=20.0, units="lj") -> molpy.Frame:
     """Atoms on the x axis with nothing but species and positions."""
     import molpy
 
@@ -140,7 +138,7 @@ class TestReturnedColumns:
         opt.add_criterion(ForceConverged(1e-6, 1e-6, 1e-3, 1e-3, 1e-6))
         opt.run(frame, 200)
         added = set(frame["atoms"].keys()) - before
-        assert FORCES <= added
+        assert added >= FORCES
         assert not added & {"charge", "vx", "vy", "vz", "mass"}
         distance = np.ptp(frame["atoms"]["x"])
         assert distance == pytest.approx(2 ** (1 / 6), abs=1e-4)

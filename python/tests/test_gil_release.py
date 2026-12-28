@@ -10,13 +10,12 @@ would have no note from the middle of the call.
 
 from __future__ import annotations
 
-import atomiverse as atv
 import threading
 import time
 
+import atomiverse as atv
 import molpy
 import numpy as np
-
 from _domains import needs
 
 
@@ -48,7 +47,7 @@ def _assert_releases_gil(work) -> None:
     )
 
 
-def _alkane_frame(n_carbon: int) -> "molpy.Frame":
+def _alkane_frame(n_carbon: int) -> molpy.Frame:
     """All-trans CnH2n+2: tetrahedral angles, 1.53 Å C–C, 1.09 Å C–H."""
     half = np.arccos(-1 / 3) / 2
     dx, dy = 1.53 * np.sin(half), 1.53 * np.cos(half)
@@ -56,18 +55,15 @@ def _alkane_frame(n_carbon: int) -> "molpy.Frame":
     hydrogen = []
     for i, c in enumerate(carbon):
         side = 1 if i % 2 else -1
-        for z in (-1, 1):
-            hydrogen.append(c + 1.09 * np.array([0, side * np.cos(half), z * np.sin(half)]))
+        hydrogen.extend(c + 1.09 * np.array([0, side * np.cos(half), z * np.sin(half)]) for z in (-1, 1))
     for end, inner, outward in ((0, 1, -1), (-1, -2, 1)):
         side = np.sign(carbon[inner, 1] - carbon[end, 1])
-        hydrogen.append(
-            carbon[end] + 1.09 * np.array([outward * np.sin(half), side * np.cos(half), 0])
-        )
+        hydrogen.append(carbon[end] + 1.09 * np.array([outward * np.sin(half), side * np.cos(half), 0]))
     xyz = np.vstack([carbon, hydrogen])
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
-    for axis, column in zip("xyz", xyz.T):
+    for axis, column in zip("xyz", xyz.T, strict=True):
         atoms.insert(axis, column.copy())
     atoms.insert(
         "atomic_number",
@@ -77,7 +73,7 @@ def _alkane_frame(n_carbon: int) -> "molpy.Frame":
     return frame
 
 
-def _argon_frame(side: int, jitter: float = 0.25, spacing: float = 3.6) -> "molpy.Frame":
+def _argon_frame(side: int, jitter: float = 0.25, spacing: float = 3.6) -> molpy.Frame:
     """Perturbed simple-cubic argon, side³ atoms."""
     rng = np.random.default_rng(7)
     grid = np.arange(side) * spacing
@@ -86,7 +82,7 @@ def _argon_frame(side: int, jitter: float = 0.25, spacing: float = 3.6) -> "molp
     frame = molpy.Frame()
     frame.meta["units_style"] = "lj"
     atoms = molpy.Block()
-    for axis, column in zip("xyz", xyz.T):
+    for axis, column in zip("xyz", xyz.T, strict=True):
         atoms.insert(axis, column.copy())
     atoms.insert("mass", np.full(len(xyz), 39.948))
     atoms.insert("atomic_number", np.full(len(xyz), 18, dtype=np.uint32))
@@ -109,7 +105,7 @@ def test_am1bcc_assign_lets_other_python_threads_run() -> None:
     mol = molpy.Atomistic()
     added = [
         mol.add_atom(atomic_number=int(z), x=float(p[0]), y=float(p[1]), z=float(p[2]))
-        for z, p in zip(atoms["atomic_number"], xyz)
+        for z, p in zip(atoms["atomic_number"], xyz, strict=True)
     ]
     distance = np.linalg.norm(xyz[:, None] - xyz[None], axis=-1)
     for i, j in np.argwhere(np.triu(distance < 1.6, 1)):
@@ -125,8 +121,7 @@ def test_minimize_lets_other_python_threads_run() -> None:
     from atomiverse.potentials.pair import LJCut
 
     opt = Minimize()
-    opt.add_criterion(ForceConverged(ftol=0.05, rms_ftol=0.03, max_dtol=0.002,
-                                     rms_dtol=0.001, etol=1e-5))
+    opt.add_criterion(ForceConverged(ftol=0.05, rms_ftol=0.03, max_dtol=0.002, rms_dtol=0.001, etol=1e-5))
     opt.set_optimizer(LBFGS(memory=5, alpha0=0.01, max_ls=10))
     opt.set_neighbor(NeighborList(8.5, 0.3))
     opt.set_evaluator(LJCut(0.0104, 3.4, 8.5))

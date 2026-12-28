@@ -1,7 +1,7 @@
 # IPEA-xTB
 
 IPEA-xTB (Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879 (2017)) is a
-special-purpose **GFN1 reparametrization for vertical ionization potentials
+special-purpose **GFN1 reparameterization for vertical ionization potentials
 and electron affinities**, built for a QCEIMS mass-spectrometry context. The
 Hamiltonian skeleton is GFN1 (EHT \(H^0\) from overlap, shell-resolved
 Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\), exponential pair
@@ -612,9 +612,9 @@ frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
 atoms.insert("atomic_number", np.array([6, 1, 1, 1, 1], dtype=np.uint32))
 s = 0.629311793417  # Å
-atoms.insert("x", np.array([0., s, s, -s, -s]))
-atoms.insert("y", np.array([0., s, -s, s, -s]))
-atoms.insert("z", np.array([0., s, -s, -s, s]))
+atoms.insert("x", np.array([0.0, s, s, -s, -s]))
+atoms.insert("y", np.array([0.0, s, -s, s, -s]))
+atoms.insert("z", np.array([0.0, s, -s, -s, s]))
 frame["atoms"] = atoms
 
 driver = atv.vibration.Hessian()

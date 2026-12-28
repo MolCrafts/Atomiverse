@@ -4,15 +4,14 @@ from unittest.mock import patch
 
 import molpy
 import pytest
-
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_CLASS2", "ATV_BUILD_KSPACE")
 
 import atomiverse as atv
 from atomiverse import forcefield
-from atomiverse.longrange import KSpacePPPM
 from atomiverse._binding import _cpp
+from atomiverse.longrange import KSpacePPPM
 
 
 def _dimer(coefficients, tail):
@@ -52,12 +51,8 @@ Atoms # full
 
 
 def test_compile_class2_pair():
-    ff, frame = _dimer(
-        "Pair Coeffs # lj/class2/coul/long\n\n1 0.1 2\n2 0.2 3", tail=True
-    )
-    with pytest.raises(
-        forcefield.ForceFieldError, match="kspace_accuracy and kspace_order"
-    ):
+    ff, frame = _dimer("Pair Coeffs # lj/class2/coul/long\n\n1 0.1 2\n2 0.2 3", tail=True)
+    with pytest.raises(forcefield.ForceFieldError, match="kspace_accuracy and kspace_order"):
         forcefield.compile(ff, frame)
     system = forcefield.compile(
         ff,
@@ -83,5 +78,7 @@ def test_compile_class2_explicit_pairij():
     constructor.assert_called_once()
     rows = constructor.call_args.args[0]
     assert {(r.type_i, r.type_j): (r.epsilon, r.sigma) for r in rows} == {
-        (1, 1): (0.1, 2), (1, 2): (0.75, 3), (2, 2): (0.2, 3)
+        (1, 1): (0.1, 2),
+        (1, 2): (0.75, 3),
+        (2, 2): (0.2, 3),
     }

@@ -39,9 +39,9 @@ GaussThermostat = _cpp.GaussThermostat
 ConfigurationalThermostat = _cpp.ConfigurationalThermostat
 
 __all__ = [
-    "NoseHoover",
-    "Langevin",
     "CSVR",
-    "GaussThermostat",
     "ConfigurationalThermostat",
+    "GaussThermostat",
+    "Langevin",
+    "NoseHoover",
 ]

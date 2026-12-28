@@ -31,7 +31,7 @@ def test_set_deform_preserves_fractional_positions(device, mode, axis, rate, til
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.from_lengths_tilts([12, 14, 16], tilts)
     atoms = molpy.Block()
-    for key, coords in zip("xyz", cell @ fractional):
+    for key, coords in zip("xyz", cell @ fractional, strict=True):
         atoms.insert(key, coords)
         atoms.insert("v" + key, np.zeros(2))
     atoms.insert("mass", np.ones(2))
@@ -56,9 +56,7 @@ def test_set_deform_preserves_fractional_positions(device, mode, axis, rate, til
             np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
             order = np.argsort(sample["atoms"]["tag"])
             xyz = np.stack([sample["atoms"][k] for k in "xyz"])[:, order]
-            np.testing.assert_allclose(
-                np.linalg.solve(actual, xyz), fractional, rtol=1e-12
-            )
+            np.testing.assert_allclose(np.linalg.solve(actual, xyz), fractional, rtol=1e-12)
 
 
 @pytest.mark.parametrize(
@@ -119,7 +117,7 @@ def test_set_deform_returns_requested_virial_after_compression(device, tmp_path,
     frame.meta["units_style"] = "lj"
     frame.box = molpy.Box.cube(12)
     atoms = molpy.Block()
-    for key, separation in zip("xyz", (2.6, 0, 0)):
+    for key, separation in zip("xyz", (2.6, 0, 0), strict=True):
         atoms.insert(key, np.array([1.0, 1.0 + separation]))
         atoms.insert("v" + key, np.array([0.0, vx if key == "x" else 0.0]))
     atoms.insert("mass", np.ones(2))
@@ -139,6 +137,4 @@ def test_set_deform_returns_requested_virial_after_compression(device, tmp_path,
     np.testing.assert_allclose(np.ptp(frame["atoms"]["x"]), distance, rtol=1e-12)
     inv6 = distance**-6
     xx = 24 * inv6 * (2 * inv6 - 1)
-    np.testing.assert_allclose(
-        frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-9, atol=1e-12
-    )
+    np.testing.assert_allclose(frame.meta["stress"], [xx, 0, 0, 0, 0, 0], rtol=1e-9, atol=1e-12)

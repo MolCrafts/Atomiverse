@@ -43,10 +43,9 @@ from __future__ import annotations
 
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
-
-import atomiverse as atv
 
 #: Tetrahedral CH4: carbon at the origin, the four hydrogens along the
 #: body diagonals at ±_H per axis, giving C-H = sqrt(3)·_H = 1.0897 Å.
@@ -66,7 +65,7 @@ _BOX: float = 20.0  # [Å]
 _TOL_NEUTRALITY: float = 1e-6  # [e]
 
 
-def build_ch4_frame() -> "molpy.Frame":
+def build_ch4_frame() -> molpy.Frame:
     """Tetrahedral methane as a ``molpy.Frame``.
 
     The ``atomic_number`` column [Z] is how the method knows which
@@ -109,7 +108,7 @@ def main() -> int:
     print(f"total energy     : {energy_ev:14.6f} eV")
     print(f"heat of formation: {method.last_heat_of_formation():14.6f} eV")
     print("Mulliken charges [e] (frame charge column):")
-    for symbol, charge in zip(_SYMBOLS, frame_charges):
+    for symbol, charge in zip(_SYMBOLS, frame_charges, strict=True):
         print(f"  {symbol:<2}  {charge:+.6f}")
     print(f"  sum {charges.sum():+.3e}")
 
@@ -117,10 +116,7 @@ def main() -> int:
     if not np.isfinite(energy_ev):
         failures.append(f"total energy is not finite: {energy_ev!r} eV")
     if not abs(charges.sum()) < _TOL_NEUTRALITY:
-        failures.append(
-            f"Mulliken charges of neutral CH4 sum to {charges.sum()!r} e, "
-            f"not 0 within {_TOL_NEUTRALITY} e"
-        )
+        failures.append(f"Mulliken charges of neutral CH4 sum to {charges.sum()!r} e, not 0 within {_TOL_NEUTRALITY} e")
     if not charges[0] < 0.0:
         # Carbon is the more electronegative partner in a C-H bond, so it
         # takes the negative end of the four bond dipoles.

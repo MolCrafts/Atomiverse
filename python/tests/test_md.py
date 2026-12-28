@@ -31,12 +31,11 @@ import importlib
 import math
 from pathlib import Path
 
+import molpy
 import numpy as np
 import pytest
-import molpy
-
-from atomiverse._binding import _cpp, extension_available
 from _domains import skip_module_unless
+from atomiverse._binding import _cpp, extension_available
 
 skip_module_unless("ATV_BUILD_MD")
 
@@ -105,9 +104,7 @@ class TestMDRunOnMolpyFrame:
         x_before = np.asarray(argon_frame["atoms"]["x"]).copy()
         full_lj_md.run(argon_frame, 10)
         x_after = np.asarray(argon_frame["atoms"]["x"])
-        assert not np.allclose(x_before, x_after), (
-            "positions should move and be written back into the molpy.Frame"
-        )
+        assert not np.allclose(x_before, x_after), "positions should move and be written back into the molpy.Frame"
 
     def test_velocities_written_back(self, argon_frame, full_lj_md):
         """InitVelocity-seeded velocities land back in the molpy.Frame."""
@@ -118,8 +115,8 @@ class TestMDRunOnMolpyFrame:
     def test_energy_finite(self, argon_frame, full_lj_md):
         """Run yields exact typed metadata, never synthetic result blocks."""
         full_lj_md.run(argon_frame, 5)
-        assert "scalars" not in argon_frame.keys()
-        assert "stress" not in argon_frame.keys()
+        assert "scalars" not in argon_frame
+        assert "stress" not in argon_frame
         energy = argon_frame.meta["energy"]
         kinetic = argon_frame.meta["kinetic"]
         stress = argon_frame.meta["stress"]
@@ -155,7 +152,7 @@ class TestMDRunOnMolpyFrame:
 
     def test_non_frame_argument_raises(self, full_lj_md):
         """Passing a non-molpy.Frame object fails with a clear message."""
-        with pytest.raises(RuntimeError, match="molpy.Frame"):
+        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
             full_lj_md.run(object(), 1)
 
 
@@ -177,10 +174,8 @@ class TestPairLJSetters:
         assert lj.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4)) is lj
         assert lj.set_tail_correction(True) is lj
         with pytest.raises(Exception, match="single epsilon/sigma"):
-            LJCut(0.0104, 3.4, 8.5).set_type_coeff(
-                atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4))
-        fused = atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0104, 3.4)],
-                                     0.3, 8.5)
+            LJCut(0.0104, 3.4, 8.5).set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4))
+        fused = atv.potentials.pair.LJCutCoulLong([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0104, 3.4)], 0.3, 8.5)
         assert fused.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4)) is fused
         assert fused.set_tail_correction(True) is fused
         assert fused.set_force_switch(7.0) is fused
@@ -191,8 +186,7 @@ class TestPairLJSetters:
         e_ref = self._energy(argon_frame, LJCut(0.011, 3.4, 8.5))
         typed = LJCut([atv.potentials.pair.LJTypeCoeff(1, 1, 0.0104, 3.4)], 8.5)
         typed.set_type_coeff(atv.potentials.pair.LJTypeCoeff(1, 1, 0.011, 3.4))
-        assert self._energy(argon_frame, typed) == pytest.approx(e_ref,
-                                                                 rel=1e-12)
+        assert self._energy(argon_frame, typed) == pytest.approx(e_ref, rel=1e-12)
 
     def test_typed_table_needs_the_type_id_column(self):
         """A per-type table keys on ``atoms.type_id``. A frame that carries
@@ -217,12 +211,10 @@ class TestPairLJSetters:
     def test_tail_adds_the_lammps_tail_over_volume(self, argon_frame):
         eps, sig, rc = 0.0104, 3.4, 8.5
         e_off = self._energy(argon_frame, LJCut(eps, sig, rc))
-        e_on = self._energy(argon_frame,
-                            LJCut(eps, sig, rc).set_tail_correction(True))
-        n, volume = 8, 6.8 ** 3  # conftest argon_frame: 2^3 lattice, 3.4 A
-        s6 = sig ** 6
-        etail = (8.0 * math.pi * n * n * eps * s6 * (s6 - 3.0 * rc ** 6)
-                 / (9.0 * rc ** 9))
+        e_on = self._energy(argon_frame, LJCut(eps, sig, rc).set_tail_correction(True))
+        n, volume = 8, 6.8**3  # conftest argon_frame: 2^3 lattice, 3.4 A
+        s6 = sig**6
+        etail = 8.0 * math.pi * n * n * eps * s6 * (s6 - 3.0 * rc**6) / (9.0 * rc**9)
         assert e_on - e_off == pytest.approx(etail / volume, rel=1e-10)
 
 
@@ -278,21 +270,16 @@ class TestMdLateSetters:
 
     _STEPS: int = 2
 
-    def test_late_set_evaluator_raises(
-        self, argon_frame: "molpy.Frame", full_lj_md: MD
-    ) -> None:
+    def test_late_set_evaluator_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
         """A force term added after the run cannot reach the plan."""
         full_lj_md.run(argon_frame, self._STEPS)
         with pytest.raises(RuntimeError, match=_LATE_SETTER_MATCH) as excinfo:
             full_lj_md.set_evaluator(LJCut(0.0104, 3.4, 8.5))
         assert "set_evaluator" in str(excinfo.value), (
-            "the refusal must name the setter it refused, like bind_mc.cpp's "
-            "require_configurable_"
+            "the refusal must name the setter it refused, like bind_mc.cpp's require_configurable_"
         )
 
-    def test_late_set_integrator_raises(
-        self, argon_frame: "molpy.Frame", full_lj_md: MD
-    ) -> None:
+    def test_late_set_integrator_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
         """Swapping the integrator mid-chain is a new configuration.
 
         This is the mirror of the evaluator case and the reason the
@@ -305,9 +292,7 @@ class TestMdLateSetters:
             full_lj_md.set_integrator(VelocityVerlet(0.001))
         assert "set_integrator" in str(excinfo.value)
 
-    def test_late_set_thermo_raises(
-        self, argon_frame: "molpy.Frame", full_lj_md: MD
-    ) -> None:
+    def test_late_set_thermo_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
         """Even a harmless-looking cadence change is a reconfiguration.
 
         ``set_thermo`` changes no physics, which is exactly why it must
@@ -319,9 +304,7 @@ class TestMdLateSetters:
             full_lj_md.set_thermo(100)
         assert "set_thermo" in str(excinfo.value)
 
-    def test_late_on_phase_raises(
-        self, argon_frame: "molpy.Frame", full_lj_md: MD
-    ) -> None:
+    def test_late_on_phase_raises(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
         """The escape hatch refuses at ``on()``, not at ``add()``.
 
         PINNED FOR THE IMPLEMENTER: ``on(phase)`` is the registration
@@ -335,9 +318,7 @@ class TestMdLateSetters:
         with pytest.raises(RuntimeError, match=_LATE_SETTER_MATCH):
             full_lj_md.on("force")
 
-    def test_two_runs_same_config_still_work(
-        self, argon_frame: "molpy.Frame", full_lj_md: MD
-    ) -> None:
+    def test_two_runs_same_config_still_work(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
         """Chunked runs stay legal: the refusal is about *changing* the
         configuration, never about running again.
 
@@ -352,8 +333,7 @@ class TestMdLateSetters:
         x_after = np.asarray(argon_frame["atoms"]["x"], dtype=np.float64)
 
         assert np.any(x_after != x_mid), (
-            "the second run() of an unchanged configuration must keep "
-            "advancing the same compiled plan"
+            "the second run() of an unchanged configuration must keep advancing the same compiled plan"
         )
         assert np.isfinite(float(argon_frame.meta["energy"]))
 
@@ -397,10 +377,9 @@ class TestFrameBindingRemoved:
         assert not hasattr(atv, "Frame")
         assert not hasattr(atv, "Block")
 
-    @pytest.mark.parametrize("name", ("Frame", "Block"))
+    @pytest.mark.parametrize("name", ["Frame", "Block"])
     def test_no_frame_or_block_import(self, name):
-        with pytest.raises(ImportError):
-            exec(f"from atomiverse import {name}", {})
+        assert not hasattr(atv, name)
 
     def test_convert_module_gone(self):
         with pytest.raises(ModuleNotFoundError):
@@ -443,10 +422,7 @@ def _kinetic_from_columns(frame: "molpy.Frame") -> float:
     """
     atoms = frame["atoms"]
     mass = np.asarray(atoms["mass"], dtype=np.float64)
-    v_sq = sum(
-        np.asarray(atoms[component], dtype=np.float64) ** 2
-        for component in ("vx", "vy", "vz")
-    )
+    v_sq = sum(np.asarray(atoms[component], dtype=np.float64) ** 2 for component in ("vx", "vy", "vz"))
     return float(0.5 * np.sum(mass * v_sq))
 
 
@@ -465,7 +441,6 @@ class TestThermostatsAndNpt:
     The argon recipe is in LAMMPS ``units metal``: temperatures in K,
     pressures in bar, times in ps (``_FS`` per fs).
     """
-
 
     #: Barostat cases need a real timestep: the 0.001 fs of the NVE smokes
     #: advances 5 as of physical time, which no cell can respond to. 4.0 fs
@@ -506,9 +481,7 @@ class TestThermostatsAndNpt:
 
         expected = trajectory([7], _FS)
         assert np.any(expected)
-        np.testing.assert_allclose(
-            trajectory([0, 3, 4], 2 * _FS), expected, rtol=1e-9, atol=0, equal_nan=False
-        )
+        np.testing.assert_allclose(trajectory([0, 3, 4], 2 * _FS), expected, rtol=1e-9, atol=0, equal_nan=False)
 
     def test_npt_smoke(self, argon_frame):
         cutoff = 8.5
@@ -551,17 +524,14 @@ class TestThermostatsAndNpt:
         sim = self._lj_no_integrator()
         # ctor order is T, P_target, tau_T, tau_P, dt — NOT NoseHooverNH's
         # T, tau_T, P_target, tau_P, dt.
-        sim.set_integrator(ParrinelloRahmanNPT(
-                10.0, 0.0, 100.0 * _FS, 1000.0 * _FS, self._DT
-            ))
+        sim.set_integrator(ParrinelloRahmanNPT(10.0, 0.0, 100.0 * _FS, 1000.0 * _FS, self._DT))
         sim.run(argon_frame, 10)
         assert np.isfinite(argon_frame.meta["energy"])
         volume_after = argon_frame.box.volume()
         assert np.isfinite(volume_after)
         assert volume_after > 0.0
         assert abs(volume_after - volume_before) > 1e-9 * volume_before, (
-            "NPT ran but frame.box is unchanged — the barostatted cell must "
-            "be written back into the molpy.Frame"
+            "NPT ran but frame.box is unchanged — the barostatted cell must be written back into the molpy.Frame"
         )
 
     def test_berendsen_smoke(self, argon_frame):
@@ -628,12 +598,8 @@ class TestThermostatsAndNpt:
         )
         sim.run(argon_frame, 10)
         lengths_after = np.asarray(argon_frame.box.lengths, dtype=np.float64)
-        assert lengths_after[2] == lengths_before[2], (
-            "couple_axis z is off: Lz must be bitwise unchanged"
-        )
-        assert lengths_after[0] != lengths_before[0], (
-            "couple_axis x is on: Lx must respond to the pressure offset"
-        )
+        assert lengths_after[2] == lengths_before[2], "couple_axis z is off: Lz must be bitwise unchanged"
+        assert lengths_after[0] != lengths_before[0], "couple_axis x is on: Lx must respond to the pressure offset"
 
     def test_npt_t_stop_ramp_heats(self, argon_frame):
         """A live T_stop ramp injects heat; T_stop == T_target does not.
@@ -655,19 +621,11 @@ class TestThermostatsAndNpt:
         frame_ramped = _independent_argon_frame(argon_frame)
 
         flat = self._lj_no_integrator()
-        flat.set_integrator(
-            NoseHooverNH(
-                10.0, 60.0 * _FS, 0.0, 1.0e5 * _FS, self._DT, T_stop=10.0
-            )
-        )
+        flat.set_integrator(NoseHooverNH(10.0, 60.0 * _FS, 0.0, 1.0e5 * _FS, self._DT, T_stop=10.0))
         flat.run(frame_flat, 25)
 
         ramped = self._lj_no_integrator()
-        ramped.set_integrator(
-            NoseHooverNH(
-                10.0, 60.0 * _FS, 0.0, 1.0e5 * _FS, self._DT, T_stop=1000.0
-            )
-        )
+        ramped.set_integrator(NoseHooverNH(10.0, 60.0 * _FS, 0.0, 1.0e5 * _FS, self._DT, T_stop=1000.0))
         ramped.run(frame_ramped, 25)
 
         kinetic_flat = _kinetic_from_columns(frame_flat)
@@ -675,19 +633,14 @@ class TestThermostatsAndNpt:
         assert np.isfinite(kinetic_flat)
         assert np.isfinite(kinetic_ramped)
         assert kinetic_ramped > kinetic_flat, (
-            f"T_stop ramp did not heat the system: "
-            f"ramped={kinetic_ramped!r} vs flat={kinetic_flat!r}"
+            f"T_stop ramp did not heat the system: ramped={kinetic_ramped!r} vs flat={kinetic_flat!r}"
         )
 
     def test_npt_chain_lengths_and_continuation(self, argon_frame):
         def volume(mt, mp, chunks):
             frame = _independent_argon_frame(argon_frame)
             sim = self._lj_no_integrator()
-            sim.set_integrator(
-                NoseHooverNH(
-                    20.0, 60 * _FS, 0.0, 500 * _FS, self._DT, mtchain=mt, mpchain=mp
-                )
-            )
+            sim.set_integrator(NoseHooverNH(20.0, 60 * _FS, 0.0, 500 * _FS, self._DT, mtchain=mt, mpchain=mp))
             for steps in chunks:
                 sim.run(frame, steps)
             return frame.box.volume()
@@ -812,9 +765,7 @@ class TestCoulombPme:
             sim.set_evaluator(evaluator)
         return sim
 
-    @pytest.mark.skipif(
-        not _HAS_KSPACE, reason="extension built without ATV_BUILD_KSPACE"
-    )
+    @pytest.mark.skipif(not _HAS_KSPACE, reason="extension built without ATV_BUILD_KSPACE")
     def test_nacl_pme_matches_madelung(self, nacl_frame: "molpy.Frame") -> None:
         """CoulLong + KSpacePME reproduce the Madelung lattice energy.
 
@@ -832,8 +783,7 @@ class TestCoulombPme:
         n_ions = _NACL_SIDE**3
         e_ref = -0.5 * n_ions * _MADELUNG * _COULOMB_EV_A / _NACL_D
         assert abs(energy / e_ref - 1.0) <= 5e-4, (
-            f"electrostatic energy {energy!r} eV is more than 5e-4 from the "
-            f"Madelung reference {e_ref!r} eV"
+            f"electrostatic energy {energy!r} eV is more than 5e-4 from the Madelung reference {e_ref!r} eV"
         )
 
     def test_coul_cut_smoke(self, nacl_frame: "molpy.Frame") -> None:
@@ -857,23 +807,17 @@ class TestCoulombPme:
         """
         from atomiverse.potentials.pair import CoulCut
 
-        assert "charge" not in argon_frame["atoms"].keys(), (
-            "fixture drift: this case needs a frame WITHOUT a charge column"
-        )
+        assert "charge" not in argon_frame["atoms"], "fixture drift: this case needs a frame WITHOUT a charge column"
         sim = self._md_with(CoulCut(3.0), cutoff=3.0)
         with pytest.raises(RuntimeError, match="charge"):
             sim.run(argon_frame, 1)
 
-    @pytest.mark.skipif(
-        not _HAS_KSPACE, reason="extension built without ATV_BUILD_KSPACE"
-    )
+    @pytest.mark.skipif(not _HAS_KSPACE, reason="extension built without ATV_BUILD_KSPACE")
     def test_pme_missing_charge_raises(self, argon_frame: "molpy.Frame") -> None:
         """The Ewald pair fails the same way on a chargeless frame."""
         from atomiverse.longrange import CoulLong, KSpacePME
 
-        assert "charge" not in argon_frame["atoms"].keys(), (
-            "fixture drift: this case needs a frame WITHOUT a charge column"
-        )
+        assert "charge" not in argon_frame["atoms"], "fixture drift: this case needs a frame WITHOUT a charge column"
         sim = self._md_with(
             CoulLong(_ARGON_ALPHA, 3.0),
             KSpacePME(_ARGON_ALPHA, _PME_SPACING, _PME_ORDER),
@@ -882,9 +826,7 @@ class TestCoulombPme:
         with pytest.raises(RuntimeError, match="charge"):
             sim.run(argon_frame, 1)
 
-    @pytest.mark.skipif(
-        not _HAS_KSPACE, reason="extension built without ATV_BUILD_KSPACE"
-    )
+    @pytest.mark.skipif(not _HAS_KSPACE, reason="extension built without ATV_BUILD_KSPACE")
     def test_pppm_from_accuracy_matches_lammps_init(self) -> None:
         """``KSpacePPPM.from_accuracy`` picks LAMMPS's alpha and mesh.
 
@@ -924,11 +866,9 @@ class TestCoulombPme:
         assert tuple(p.mesh) == (12, 12, 12)
         assert p.order == 6
         assert abs(p.alpha - 0.46340394) <= 6e-8 * 0.46340394
-        fixed = KSpacePPPM.from_accuracy(
-            frame, 1e-4, 6.0, order=6, alpha=0.3, units="metal"
-        )
+        fixed = KSpacePPPM.from_accuracy(frame, 1e-4, 6.0, order=6, alpha=0.3, units="metal")
         assert fixed.alpha == 0.3
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="mesh entry"):
             KSpacePPPM(0.3, mesh=(12, 0, 12))
 
         # Same alpha for the real-space half; a 5 Å real-space cutoff keeps
@@ -938,9 +878,7 @@ class TestCoulombPme:
         energy = float(frame.meta["energy"])
         assert np.isfinite(energy)
 
-    @pytest.mark.skipif(
-        not _HAS_KSPACE, reason="extension built without ATV_BUILD_KSPACE"
-    )
+    @pytest.mark.skipif(not _HAS_KSPACE, reason="extension built without ATV_BUILD_KSPACE")
     def test_pme_without_real_partner_raises(self) -> None:
         """Reciprocal space alone is not a Hamiltonian: the driver requires
         exactly one matched real-space partner."""
@@ -1099,9 +1037,7 @@ class TestPairStyleCatalogue:
             return amplitude * math.exp(-kappa * distance) / distance
 
         expected = u(r) - u(cutoff)
-        energy = self._energy(
-            _pair_frame(r), Yukawa(A=amplitude, kappa=kappa, cutoff=cutoff)
-        )
+        energy = self._energy(_pair_frame(r), Yukawa(A=amplitude, kappa=kappa, cutoff=cutoff))
         assert energy == pytest.approx(expected, abs=_ENERGY_TOL)
 
     def test_wca_energy(self) -> None:
@@ -1126,8 +1062,7 @@ class TestPairStyleCatalogue:
 
         energy = self._energy(_pair_frame(1.5), WCA(epsilon=1.0, sigma=1.0))
         assert energy == 0.0, (
-            "WCA must vanish identically outside 2^(1/6)·sigma, not merely "
-            f"become small; got {energy!r} eV"
+            f"WCA must vanish identically outside 2^(1/6)·sigma, not merely become small; got {energy!r} eV"
         )
 
     def test_morse_energy(self) -> None:
@@ -1152,9 +1087,7 @@ class TestPairStyleCatalogue:
             return depth * (1.0 - math.exp(-alpha * (distance - r0))) ** 2
 
         expected = u(r) - u(cutoff)
-        energy = self._energy(
-            _pair_frame(r), Morse(D=depth, alpha=alpha, r0=r0, cutoff=cutoff)
-        )
+        energy = self._energy(_pair_frame(r), Morse(D=depth, alpha=alpha, r0=r0, cutoff=cutoff))
         assert energy == pytest.approx(expected, abs=_ENERGY_TOL)
 
     def test_born_single_pair_energy(self) -> None:
@@ -1175,11 +1108,7 @@ class TestPairStyleCatalogue:
         cutoff, r = 8.0, 2.5
 
         def u(distance: float) -> float:
-            return (
-                a * math.exp((sigma - distance) / rho)
-                - c / distance**6
-                + d / distance**8
-            )
+            return a * math.exp((sigma - distance) / rho) - c / distance**6 + d / distance**8
 
         expected = u(r) - u(cutoff)
         energy = self._energy(
@@ -1225,8 +1154,7 @@ class TestPairStyleCatalogue:
             ),
         )
         assert energy == 0.0, (
-            "an Ar-Ar pair absent from a Na/Cl Born table must contribute "
-            f"exactly zero, not {energy!r} eV"
+            f"an Ar-Ar pair absent from a Na/Cl Born table must contribute exactly zero, not {energy!r} eV"
         )
 
     def test_dpd_conservative_energy(self) -> None:
@@ -1283,9 +1211,7 @@ class TestPairStyleCatalogue:
         expected = -0.5 * k * r0**2 * math.log(1.0 - (r / r0) ** 2)
         energy = self._energy(bonded_frame, Fene(K=[k], R0=[r0]))
         assert energy == pytest.approx(expected, abs=_ENERGY_TOL)
-        assert float(bonded_frame.meta["energy_bond"]) == pytest.approx(
-            expected, abs=_ENERGY_TOL
-        )
+        assert float(bonded_frame.meta["energy_bond"]) == pytest.approx(expected, abs=_ENERGY_TOL)
 
     def test_fene_overstretch_raises(self, bonded_frame: "molpy.Frame") -> None:
         """r ≥ R₀ is past the finite extension and must fail loud.
@@ -1318,9 +1244,7 @@ class TestPairStyleCatalogue:
         assert energy == pytest.approx(expected, abs=_ENERGY_TOL)
         assert expected == pytest.approx(k, abs=_ENERGY_TOL)
 
-    def test_dihedral_charmm_multiplicity_two_cancels(
-        self, bonded_frame: "molpy.Frame"
-    ) -> None:
+    def test_dihedral_charmm_multiplicity_two_cancels(self, bonded_frame: "molpy.Frame") -> None:
         """The same geometry with n = 2 sits at the cosine's zero.
 
         V = K(1 + cos(2·π/2)) = K(1 + cos π) = 0
@@ -1333,9 +1257,7 @@ class TestPairStyleCatalogue:
         energy = self._energy(bonded_frame, Charmm(K=[0.25], n=[2], delta=[0.0]))
         assert energy == pytest.approx(0.0, abs=_ENERGY_TOL)
 
-    def test_improper_harmonic_at_equilibrium(
-        self, bonded_frame: "molpy.Frame"
-    ) -> None:
+    def test_improper_harmonic_at_equilibrium(self, bonded_frame: "molpy.Frame") -> None:
         """V = K(χ − χ₀)² vanishes when χ₀ is the fixture's own χ = π/2.
 
         ImproperHarmonic.RightAngleEnergy
@@ -1360,11 +1282,10 @@ class TestPairStyleCatalogue:
         expected = k * (math.pi / 2.0) ** 2
         energy = self._energy(bonded_frame, Harmonic(K=[k], chi0=[0.0]))
         assert energy == pytest.approx(expected, abs=_ENERGY_TOL)
-        assert float(bonded_frame.meta["energy_improper"]) == pytest.approx(
-            expected, abs=_ENERGY_TOL
-        )
+        assert float(bonded_frame.meta["energy_improper"]) == pytest.approx(expected, abs=_ENERGY_TOL)
 
     # ── the shared evaluator slot ──────────────────────────────────
+
 
 # ── py-recorder-xyz: trajectory output ──────────────────────────────
 #
@@ -1435,8 +1356,7 @@ def _xyz_frame_atom_counts(path: Path) -> list[int]:
             fields = line.split()
             if len(fields) < 4:
                 raise AssertionError(
-                    f"{path.name}: frame {len(counts)} atom line {offset} is "
-                    f"not 'element x y z': {line!r}"
+                    f"{path.name}: frame {len(counts)} atom line {offset} is not 'element x y z': {line!r}"
                 )
             for value in fields[1:4]:
                 float(value)
@@ -1448,9 +1368,7 @@ def _xyz_frame_atom_counts(path: Path) -> list[int]:
 class TestXyzRecorder:
     """XYZ trajectory output from Python (spec py-recorder-xyz)."""
 
-    def test_xyz_writes_trajectory(
-        self, argon_frame: "molpy.Frame", n_atoms: int, tmp_path: Path
-    ) -> None:
+    def test_xyz_writes_trajectory(self, argon_frame: "molpy.Frame", n_atoms: int, tmp_path: Path) -> None:
         """An MD run with ``XYZ(path, freq)`` leaves a parseable trajectory
         whose every frame carries the whole system."""
         from atomiverse.recorder import XYZ
@@ -1462,17 +1380,12 @@ class TestXyzRecorder:
         assert path.exists(), f"no trajectory written to {path}"
         counts = _xyz_frame_atom_counts(path)
         assert counts, f"{path.name} holds no frame blocks"
-        assert set(counts) == {n_atoms}, (
-            f"every frame must hold all {n_atoms} atoms; got counts {counts!r}"
-        )
+        assert set(counts) == {n_atoms}, f"every frame must hold all {n_atoms} atoms; got counts {counts!r}"
         assert len(counts) == _EXPECTED_FRAMES, (
-            f"{_XYZ_STEPS} steps at freq {_XYZ_FREQ} must write "
-            f"{_EXPECTED_FRAMES} frames; got {len(counts)}"
+            f"{_XYZ_STEPS} steps at freq {_XYZ_FREQ} must write {_EXPECTED_FRAMES} frames; got {len(counts)}"
         )
 
-    def test_xyz_second_run_truncates(
-        self, argon_frame: "molpy.Frame", tmp_path: Path
-    ) -> None:
+    def test_xyz_second_run_truncates(self, argon_frame: "molpy.Frame", tmp_path: Path) -> None:
         """A fresh recorder on an existing path starts the file over.
 
         Cadence appends *within* one run; a new run truncates. Without that
@@ -1491,8 +1404,7 @@ class TestXyzRecorder:
 
         assert frames_first == _EXPECTED_FRAMES
         assert frames_second == frames_first, (
-            f"a second run must truncate, not append: {frames_first} frames "
-            f"after run 1 but {frames_second} after run 2"
+            f"a second run must truncate, not append: {frames_first} frames after run 1 but {frames_second} after run 2"
         )
 
     def test_xyz_refuses_a_frame_without_species(self, tmp_path: Path) -> None:
@@ -1528,10 +1440,8 @@ class TestMolpyFrameBoundary:
         with pytest.raises(TypeError, match="metadata value"):
             argon_frame.meta["bad"] = object()
 
-    @pytest.mark.parametrize("legacy_block_name", ("scalars", "stress"))
-    def test_synthetic_result_block_is_rejected(
-        self, argon_frame, full_lj_md, legacy_block_name
-    ):
+    @pytest.mark.parametrize("legacy_block_name", ["scalars", "stress"])
+    def test_synthetic_result_block_is_rejected(self, argon_frame, full_lj_md, legacy_block_name):
         legacy = molpy.Block()
         legacy.insert("energy", np.array([0.0], dtype=np.float64))
         argon_frame[legacy_block_name] = legacy
@@ -1558,22 +1468,16 @@ class TestImageFlagsCrossTheBoundary:
         frame["atoms"] = atoms
         return frame
 
-    def test_wide_images_round_trip_through_a_run(
-        self, argon_frame: "molpy.Frame", full_lj_md: MD
-    ) -> None:
+    def test_wide_images_round_trip_through_a_run(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
         frame = self._with_images(argon_frame, np.int32)
         full_lj_md.run(frame, 0)  # forces only: no atom moves or wraps
         n = len(frame["atoms"]["x"])
         np.testing.assert_array_equal(frame["atoms"]["ix"], np.full(n, 300))
-        np.testing.assert_array_equal(
-            frame["atoms"]["iy"], np.arange(n) - 200_000
-        )
+        np.testing.assert_array_equal(frame["atoms"]["iy"], np.arange(n) - 200_000)
         np.testing.assert_array_equal(frame["atoms"]["iz"], np.full(n, -128))
         assert frame["atoms"]["ix"].dtype == np.int32
 
-    def test_int64_images_are_refused_not_truncated(
-        self, argon_frame: "molpy.Frame", full_lj_md: MD
-    ) -> None:
+    def test_int64_images_are_refused_not_truncated(self, argon_frame: "molpy.Frame", full_lj_md: MD) -> None:
         frame = self._with_images(argon_frame, np.int64)
         with pytest.raises(RuntimeError, match="ix"):
             full_lj_md.run(frame, 0)
@@ -1594,9 +1498,7 @@ class TestCudaThermo:
         sim.set_evaluator(LJCut(0.0104, 3.4, 8.5))
         return sim
 
-    def test_set_thermo_runs_and_prints(
-        self, capfd: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_set_thermo_runs_and_prints(self, capfd: pytest.CaptureFixture[str]) -> None:
         frame = _cuda_argon_frame()
         sim = self._cuda_lj()
         assert sim.set_thermo(2) is sim

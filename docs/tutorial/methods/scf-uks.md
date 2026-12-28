@@ -32,7 +32,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(40.0)
 atoms = molpy.Block()
-xyz = np.array([[0., 0., 0.], [.754, 0., .582], [-.779, 0., .612]])  # Å
+xyz = np.array([[0.0, 0.0, 0.0], [0.754, 0.0, 0.582], [-0.779, 0.0, 0.612]])  # Å
 for axis, name in enumerate("xyz"):
     atoms.insert(name, xyz[:, axis].copy())
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
@@ -82,7 +82,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(40.0)
 atoms = molpy.Block()
-xyz = np.array([[0., 0., 0.], [0., 0., 1.2075]])  # Å
+xyz = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]])  # Å
 for axis, name in enumerate("xyz"):
     atoms.insert(name, xyz[:, axis].copy())
 atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))
@@ -117,7 +117,7 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-xyz = np.array([[0., 0., 0.], [0., 0., 1.2075]])
+xyz = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]])
 for axis, name in enumerate("xyz"):
     atoms.insert(name, xyz[:, axis].copy())
 atoms.insert("atomic_number", np.array([8, 8], dtype=np.uint32))

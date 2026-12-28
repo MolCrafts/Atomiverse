@@ -3,7 +3,6 @@
 import atomiverse as atv
 import numpy as np
 import pytest
-
 from atomiverse._binding import _cpp, extension_available
 
 

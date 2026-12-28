@@ -3,7 +3,6 @@
 import molpy
 import numpy as np
 import pytest
-
 from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_PATH")
@@ -116,7 +115,7 @@ def test_run_isolates_callback_and_requires_fresh_outputs(fault):
 
     method = EigenvectorFollowing()
     method.set_force_fn(bad)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"finite energy|finite forces|atom identities|moved atoms"):
         method.run(frame, 0)
     assert frame.meta["energy"] == 1
     np.testing.assert_array_equal(frame["atoms"]["x"], [1, 0])
@@ -168,11 +167,9 @@ def test_minimize_rejects_saddle_after_fixed_cg(optimizer_first):
 
     driver = Minimize(units="metal").set_optimizer(CG(fixed_fletcher_reeves=True))
     search = EigenvectorFollowing()
+    mount, part = (driver.set_optimizer, search) if optimizer_first else (driver.add_criterion, SaddleConverged(search))
     with pytest.raises(ValueError, match="EigenvectorFollowing"):
-        if optimizer_first:
-            driver.set_optimizer(search)
-        else:
-            driver.add_criterion(SaddleConverged(search))
+        mount(part)
     with pytest.raises(ValueError, match="set_optimizer already configured"):
         driver.set_optimizer(LBFGS())
 

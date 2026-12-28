@@ -116,9 +116,7 @@ KSpaceEwald = _cpp.KSpaceEwald
 PeriodicFMM = _cpp.PeriodicFMM
 
 
-def Ewald2D(
-    alpha: float, cutoff: float, accuracy: float = 1e-16, *, device: str = "cpu"
-):
+def Ewald2D(alpha: float, cutoff: float, accuracy: float = 1e-16, *, device: str = "cpu"):
     """Compute the complete Coulomb term for a neutral orthorhombic slab.
 
     Use the same device ("cpu" or "cuda") as Evaluate or fixed-cell MD.

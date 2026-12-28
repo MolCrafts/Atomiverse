@@ -12,15 +12,15 @@ from pathlib import Path
 
 def command(args: list[str], cwd: Path | None = None) -> str | None:
     try:
-        return subprocess.run(args, cwd=cwd, capture_output=True, text=True,
-                              check=True, timeout=15).stdout.strip()
+        return subprocess.run(args, cwd=cwd, capture_output=True, text=True, check=True, timeout=15).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return None
 
 
 def digest(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
-                                     allow_nan=False).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
 
 
 def file_hash(path: str | Path) -> str:
@@ -46,14 +46,22 @@ def source_info(root: Path, manifest: Path | None = None, exclude: tuple[Path, .
     if files is None or commit is None:
         raise ValueError("source identity unavailable; use a verified --source-manifest for a transported snapshot")
     # Includes new method/framework files; an old .so never inherits this identity.
-    hashes = {name: file_hash(root / name) for name in (files or "").splitlines()
-              if (root / name).is_file() and not any(
-                  (root / name).resolve().is_relative_to(path.resolve()) for path in exclude)}
-    return {"repository": "MolCrafts/Atomiverse",
-            "commit": commit,
-            "dirty": status != "", "status": status, "diff_sha256": digest(diff),
-            "tree_sha256": digest(hashes), "source_files": hashes,
-            "build_verified": False}
+    hashes = {
+        name: file_hash(root / name)
+        for name in (files or "").splitlines()
+        if (root / name).is_file()
+        and not any((root / name).resolve().is_relative_to(path.resolve()) for path in exclude)
+    }
+    return {
+        "repository": "MolCrafts/Atomiverse",
+        "commit": commit,
+        "dirty": status != "",
+        "status": status,
+        "diff_sha256": digest(diff),
+        "tree_sha256": digest(hashes),
+        "source_files": hashes,
+        "build_verified": False,
+    }
 
 
 def hardware_info() -> dict:
@@ -65,21 +73,42 @@ def hardware_info() -> dict:
         physical = command(["sysctl", "-n", "hw.physicalcpu"])
         memory = command(["sysctl", "-n", "hw.memsize"])
     elif Path("/proc/cpuinfo").exists():
-        cpu = next((line.split(":", 1)[1].strip() for line in
-                    Path("/proc/cpuinfo").read_text().splitlines() if "model name" in line), cpu)
-        memory = next((int(line.split()[1]) * 1024 for line in
-                       Path("/proc/meminfo").read_text().splitlines() if line.startswith("MemTotal:")), None)
-        topology = {p.read_text().strip() for p in Path("/sys/devices/system/cpu").glob(
-            "cpu[0-9]*/topology/thread_siblings_list")}
+        cpu = next(
+            (
+                line.split(":", 1)[1].strip()
+                for line in Path("/proc/cpuinfo").read_text().splitlines()
+                if "model name" in line
+            ),
+            cpu,
+        )
+        memory = next(
+            (
+                int(line.split()[1]) * 1024
+                for line in Path("/proc/meminfo").read_text().splitlines()
+                if line.startswith("MemTotal:")
+            ),
+            None,
+        )
+        topology = {
+            p.read_text().strip()
+            for p in Path("/sys/devices/system/cpu").glob("cpu[0-9]*/topology/thread_siblings_list")
+        }
         physical = len(topology) or None
-    gpus = command(["nvidia-smi", "--query-gpu=name,uuid,memory.total,driver_version",
-                    "--format=csv,noheader,nounits"])
-    return {"os": platform.platform(), "architecture": platform.machine(),
-            "cpu_model": cpu, "physical_cores": int(physical) if physical else None,
-            "logical_cpus": os.cpu_count(), "host_memory_bytes": int(memory) if memory else None,
-            "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
-            "gpus": gpus.splitlines() if gpus else [], "gpu_query_available": gpus is not None,
-            "scheduler": {key: os.environ[key] for key in (
-                "SLURM_JOB_ID", "SLURM_CPUS_PER_TASK", "SLURM_MEM_PER_NODE",
-                "CUDA_VISIBLE_DEVICES") if key in os.environ},
-            "python": platform.python_version()}
+    gpus = command(["nvidia-smi", "--query-gpu=name,uuid,memory.total,driver_version", "--format=csv,noheader,nounits"])
+    return {
+        "os": platform.platform(),
+        "architecture": platform.machine(),
+        "cpu_model": cpu,
+        "physical_cores": int(physical) if physical else None,
+        "logical_cpus": os.cpu_count(),
+        "host_memory_bytes": int(memory) if memory else None,
+        "affinity": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
+        "gpus": gpus.splitlines() if gpus else [],
+        "gpu_query_available": gpus is not None,
+        "scheduler": {
+            key: os.environ[key]
+            for key in ("SLURM_JOB_ID", "SLURM_CPUS_PER_TASK", "SLURM_MEM_PER_NODE", "CUDA_VISIBLE_DEVICES")
+            if key in os.environ
+        },
+        "python": platform.python_version(),
+    }

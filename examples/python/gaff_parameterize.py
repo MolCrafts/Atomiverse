@@ -31,9 +31,7 @@ def main() -> None:
     frame["atoms"].insert("charge", charges)
     mp.io.write_mol2(Path("ethanol.mol2"), frame)
     mp.io.amber.AmberFrcmodWriter().write(Path("ethanol.frcmod"), forcefield)
-    print(
-        f"{forcefield.name}: {len(charges)} atoms, total charge {charges.sum():+.8f} e"
-    )
+    print(f"{forcefield.name}: {len(charges)} atoms, total charge {charges.sum():+.8f} e")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 """State-averaged CASSCF constructor and owned result fields."""
-import pytest
 
+from itertools import pairwise
+
+import pytest
 from test_hf_bindings import h2_frame, scf
 
 
@@ -28,8 +30,8 @@ def test_run_keeps_all_roots_in_energy_order_across_repeated_calls():
     first = method.calc_energy(h2_frame())
     roots = list(first.root_energies)
     assert len(roots) == len(weights)
-    assert all(a < b for a, b in zip(roots, roots[1:]))
-    assert first.e_casscf == pytest.approx(sum(w * e for w, e in zip(weights, roots)), abs=1e-12)
+    assert all(a < b for a, b in pairwise(roots))
+    assert first.e_casscf == pytest.approx(sum(w * e for w, e in zip(weights, roots, strict=True)), abs=1e-12)
     second = method.calc_energy(h2_frame(distance=1.2))
     assert second.root_energies != roots
     assert first.root_energies == roots

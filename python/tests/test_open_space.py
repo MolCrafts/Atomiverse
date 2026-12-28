@@ -1,10 +1,9 @@
 """Methods for a molecule in open space keep it whole when a pair list wraps its atoms into the cell."""
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs
 from atomiverse._binding import _cpp
 
@@ -15,7 +14,7 @@ WATER = np.array([[0, 0, 0], [0.7572, 0.586, 0], [-0.7572, 0.586, 0]])
 def _water(center):
     frame = molpy.Frame()
     atoms = molpy.Block()
-    for column, k in zip((WATER + center).T, "xyz"):
+    for column, k in zip((WATER + center).T, "xyz", strict=True):
         atoms.insert(k, column.copy())
     atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint64))
     atoms.insert("type_id", np.array([0, 1, 1], dtype=np.uint32))
@@ -82,8 +81,7 @@ def _run(term, frame, device):
 
 def _cuda(name, *flags):
     """Marks of a row that needs the CUDA class ``name``."""
-    return [*(needs(f) for f in flags),
-            pytest.mark.skipif(not hasattr(_cpp, name), reason="needs ATV_BUILD_CUDA")]
+    return [*(needs(f) for f in flags), pytest.mark.skipif(not hasattr(_cpp, name), reason="needs ATV_BUILD_CUDA")]
 
 
 def _cuda_gb(name):
@@ -118,12 +116,13 @@ def _cuda_rks(frame):
         pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
         pytest.param(lambda f: _run(atv.semiempirical.GFN0(), f, "cpu"), id="GFN0-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN1(), f, "cpu"), id="GFN1-cpu", marks=_SQM),
-        pytest.param(lambda f: _run(_cuda_gb("GbObc1"), f, "cuda"), id="GbObc1-cuda",
-                     marks=_cuda("_CudaGbObc1")),
-        pytest.param(lambda f: _run(_cuda_gb("GbObc2"), f, "cuda"), id="GbObc2-cuda",
-                     marks=_cuda("_CudaGbObc2")),
-        pytest.param(lambda f: _run(atv.semiempirical.GFN1(device="cuda"), f, "cuda"), id="GFN1-cuda",
-                     marks=_cuda("_CudaGFN1", "ATV_BUILD_SEMIEMPIRICAL")),
+        pytest.param(lambda f: _run(_cuda_gb("GbObc1"), f, "cuda"), id="GbObc1-cuda", marks=_cuda("_CudaGbObc1")),
+        pytest.param(lambda f: _run(_cuda_gb("GbObc2"), f, "cuda"), id="GbObc2-cuda", marks=_cuda("_CudaGbObc2")),
+        pytest.param(
+            lambda f: _run(atv.semiempirical.GFN1(device="cuda"), f, "cuda"),
+            id="GFN1-cuda",
+            marks=_cuda("_CudaGFN1", "ATV_BUILD_SEMIEMPIRICAL"),
+        ),
         pytest.param(_cuda_rhf, id="RHF-cuda", marks=_cuda("CudaRHF", "ATV_BUILD_HF")),
         pytest.param(_cuda_rks, id="RKS-cuda", marks=_cuda("CudaRKS", "ATV_BUILD_HF")),
     ],
@@ -153,8 +152,8 @@ def _chain(box):
     """Four waters in a row, 12 Å long, with atoms in a cubic cell of ``box`` Å."""
     frame = molpy.Frame()
     atoms = molpy.Block()
-    positions = np.concatenate([WATER + [4.0 * i, 0, 0] for i in range(4)]) + [1.0, 1.0, 1.0]
-    for column, k in zip(positions.T, "xyz"):
+    positions = np.concatenate([WATER + np.array([4.0 * i, 0, 0]) for i in range(4)]) + 1.0
+    for column, k in zip(positions.T, "xyz", strict=True):
         atoms.insert(k, column.copy())
     atoms.insert("atomic_number", np.array([8, 1, 1] * 4, dtype=np.uint64))
     atoms.insert("mass", np.array([15.999, 1.008, 1.008] * 4))

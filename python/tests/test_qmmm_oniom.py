@@ -3,11 +3,10 @@
 import gc
 import sys
 
+import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-
-import atomiverse as atv
 from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_POTENTIALS")
@@ -17,7 +16,9 @@ def coupling(charged=False):
     return atv.semiempirical.QmmmOniom([atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69)], 6, charged)
 
 
-@pytest.mark.parametrize("method", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3])
+@pytest.mark.parametrize(
+    "method", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+)
 def test_set_evaluator_borrows_method(method):
     term = coupling()
     assert term.set_evaluator(method()) is term
@@ -66,9 +67,7 @@ def hydrogen(mask=None):
 
 
 def test_run_requires_low_charges():
-    driver = atv.Evaluate(units="metal").set_evaluator(
-        coupling(True).set_evaluator(atv.semiempirical.AM1())
-    )
+    driver = atv.Evaluate(units="metal").set_evaluator(coupling(True).set_evaluator(atv.semiempirical.AM1()))
     with pytest.raises(RuntimeError, match="charge column"):
         driver.run(hydrogen())
 
@@ -96,9 +95,7 @@ def test_run_requires_valid_mask(mask, reason):
 @needs("ATV_BUILD_HF")
 def test_run_keeps_rhf_and_evaluator_alive():
     frame = hydrogen(np.ones(2, np.uint64))
-    driver = atv.Evaluate(units="metal").set_evaluator(
-        coupling().set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12))
-    )
+    driver = atv.Evaluate(units="metal").set_evaluator(coupling().set_evaluator(atv.scf.RHF("STO-3G", tol=1e-12)))
     gc.collect()
     driver.run(frame)
     energy = frame.meta["energy"]
@@ -119,9 +116,7 @@ def test_set_middle_evaluators_rejects_aliases_and_mismatched_basis():
         term.set_middle_evaluators(middle, atv.scf.RHF("6-31G"))
     assert term.set_middle_evaluators(middle, atv.scf.RHF("STO-3G", charge=2)) is term
     with pytest.raises(ValueError, match="owns"):
-        atv.Evaluate(units="metal").set_evaluator(term).set_evaluator(
-            atv.potentials.pair.LJCut(1, 1, 6)
-        )
+        atv.Evaluate(units="metal").set_evaluator(term).set_evaluator(atv.potentials.pair.LJCut(1, 1, 6))
 
 
 @needs("ATV_BUILD_HF")
@@ -150,9 +145,7 @@ def test_run_rejects_intermediate_without_middle_engines():
     frame = hydrogen(np.ones(2, np.uint64))
     frame["atoms"].insert("qm_intermediate", np.ones(2, np.uint64))
     with pytest.raises(RuntimeError, match="unsupported column"):
-        atv.Evaluate(units="metal").set_evaluator(coupling().set_evaluator(atv.semiempirical.AM1())).run(
-            frame
-        )
+        atv.Evaluate(units="metal").set_evaluator(coupling().set_evaluator(atv.semiempirical.AM1())).run(frame)
 
 
 @needs("ATV_BUILD_HF")
