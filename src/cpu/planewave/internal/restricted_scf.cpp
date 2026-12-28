@@ -55,6 +55,8 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
     // Keep Ritz guesses on their own G-sphere across density updates.
     ws.wfc_k.clear();
     ws.wfc_k.resize(static_cast<std::size_t>(n_kpts));
+    std::vector<std::vector<std::complex<AccReal>>> seeds(n_kpts);
+    bool trial_only = false;
 
     for (int iter = 0; iter < method.max_iter; ++iter) {
         poisson.step(ws);
@@ -69,7 +71,7 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
 
             auto& orbitals = ws.wfc_k[static_cast<std::size_t>(ik)];
             std::swap(ws.wfc, orbitals);
-            davidson.step(ws);
+            davidson.step(ws, &seeds[static_cast<std::size_t>(ik)], trial_only);
 
             const AccReal weight =
                 prob.mesh.kg.weights[static_cast<std::size_t>(ik)];
@@ -89,10 +91,12 @@ PWResult run_restricted_scf(const cpu::Frame& frame, const PW& method,
         result.energy = result.energy_ha / qe_units::rydberg_to_hartree;
         log_iteration_energy(terms, ws, prob.ions.ew_total, iter);
 
-        if (convergence.step(residual)) {
+        if (convergence.step(residual) && !trial_only) {
             result.converged = true;
             break;
         }
+        // Restore independent seeds near convergence and on the final sweep.
+        trial_only = residual > 10 * method.tol && iter + 2 < method.max_iter;
     }
 
     // Final V_eff consistent with mixed density for NSCF.
