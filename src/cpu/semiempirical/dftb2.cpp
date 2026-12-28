@@ -3176,6 +3176,26 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
     // Optional Grimme D3(BJ): geometry-only additive correction (no SCC re-entry).
     e_disp_ = 0.0;
     if (d3) {
+        // The compact CP2K table lacks C and N. Complete the ordered SK
+        // pairs once from the in-tree simple-dftd3 reference states.
+        static const auto params = [] {
+            dispersion::D3Params p;
+            const auto& ref = gpw::d3_molecular_reference();
+            for (int a : {1, 6, 7, 8}) {
+                p.rcov[a] = ref.rcov[a];
+                p.r2r4[a] = ref.r2r4[a];
+                for (int b : {1, 6, 7, 8}) {
+                    auto& pairs = p.c6ab[a][b];
+                    pairs.clear();
+                    for (int i = 0; i < ref.reference_count[a]; ++i)
+                        for (int j = 0; j < ref.reference_count[b]; ++j)
+                            pairs.push_back({ref.c6[a][b][7 * i + j],
+                                             ref.reference_cn[a][i],
+                                             ref.reference_cn[b][j]});
+                }
+            }
+            return p;
+        }();
         const int n_at = f.nlocal();
         const int* type = f.span(kAtom_atomic_number).data();
         const StorageReal* x = f.span(kAtom_x);
@@ -3186,7 +3206,7 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
         std::vector<std::array<double, 3>> pos(static_cast<std::size_t>(n_at));
         for (int a = 0; a < n_at; ++a) {
             const int zi = type[a];
-            if (!dispersion::D3Params::supports_element(zi))
+            if (zi != 1 && zi != 6 && zi != 7 && zi != 8)
                 throw std::runtime_error(
                     "DFTB2 D3: element Z=" + std::to_string(zi)
                     + " is not in the in-tree D3 table (no fallback)");
@@ -3212,8 +3232,8 @@ void DFTB2::compute(const Frame& f, bool want_forces, bool want_stress,
             throw std::runtime_error(
                 "DFTB2 D3: d3_cutoff must be positive and finite");
         const gpw::D3Result res = gpw::dftd3_pbe_bj(
-            Z, pos, cell, periodic, dispersion::D3Params{},
-            d3_cutoff * units::kAngstromInBohr, d3_s6, d3_s8, d3_a1, d3_a2,
+            Z, pos, cell, periodic, params, d3_cutoff * units::kAngstromInBohr,
+            d3_s6, d3_s8, d3_a1, d3_a2,
             /*cp2k_cn=*/false, d3_atm);
 
         e_disp_ = res.energy * units::kHartreeInEv;
