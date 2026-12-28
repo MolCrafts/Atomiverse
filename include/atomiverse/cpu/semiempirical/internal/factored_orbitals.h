@@ -9,25 +9,8 @@
 #include <vector>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/linalg/matrix.h"
-
-extern "C" {
-void dpotrf_(const char*, const int*, double*, const int*, int*);
-void dsygst_(const int*, const char*, const int*, double*, const int*,
-             const double*, const int*, int*);
-void dsytrd_(const char*, const int*, double*, const int*, double*, double*,
-             double*, double*, const int*, int*);
-void dstedc_(const char*, const int*, double*, double*, double*, const int*,
-             double*, const int*, int*, const int*, int*);
-void dormtr_(const char*, const char*, const char*, const int*, const int*,
-             const double*, const int*, const double*, double*, const int*,
-             double*, const int*, int*);
-void dsyevd_(const char*, const char*, const int*, double*, const int*, double*,
-             double*, const int*, int*, const int*, int*);
-void dtrsm_(const char*, const char*, const char*, const char*, const int*,
-            const int*, const double*, const double*, const int*, double*,
-            const int*);
-}
 
 namespace ATV::cpu::semiempirical::internal {
 

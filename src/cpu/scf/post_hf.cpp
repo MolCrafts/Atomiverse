@@ -1151,10 +1151,25 @@ EOMEECCSDResult CCSD<Method>::eom_ee_ccsd(Frame& frame, int n_states) {
         throw std::invalid_argument(
             "CCSD::eom_ee_ccsd: closed-shell RHF reference only — EOM-EE "
             "singlet is not a UHF / ROHF / GHF entry (no fallback). Use RHF.");
-    drive_converged(mf, frame, nullptr, "CCSD::eom_ee_ccsd");
-    mf.materialize_eri_();
-    return eom_ee_ccsd_energies(mf.integral_view_(), mf.determinant(),
-                                mf.energy(), n_states);
+    if constexpr (std::is_same_v<Method, UHF>) {
+        throw std::invalid_argument("CCSD::eom_ee_ccsd requires RHF");
+    } else {
+        if (!(tol > 0.0) || max_iter < 1 || frozen != 0)
+            throw std::invalid_argument(
+                "CCSD::eom_ee_ccsd: needs tol > 0, max_iter >= 1 and frozen=0 "
+                "(all electrons correlated)");
+        drive_converged(mf, frame, nullptr, "CCSD::eom_ee_ccsd");
+        mf.materialize_eri_();
+        typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                                 mf.energy(), diis);
+        const auto ground = walk_amplitudes(frame, Write::None, {}, max_iter);
+        return eom_ee_ccsd_energies(
+            spin_orbital_solution(*loop_->cycle,
+                                  mf.determinant().orbital_energies(
+                                      SlaterDeterminant::Spin::alpha),
+                                  ground),
+            n_states);
+    }
 }
 
 template <typename Method>
@@ -1429,6 +1444,12 @@ CC2Result CC2<Method>::solve(Frame& frame, Write write, int cap,
             cpu::Driver<ATV::cc::Phase>::run_nested(*nested, frame, cap);
         return finish(frame, executed, cap, write, prior);
     }
+    return walk_amplitudes(frame, write, prior, cap);
+}
+
+template <typename Method>
+CC2Result CC2<Method>::walk_amplitudes(Frame& frame, Write write,
+                                       const PriorEnergy& prior, int cap) {
     this->setup_pass(frame);
     try {
         int executed = 0;
@@ -1489,10 +1510,20 @@ EOMCC2Result CC2<Method>::eom_cc2(Frame& frame, int n_states) {
             "CC2::eom_cc2: closed-shell RHF reference only — EOM-CC2 is the "
             "cc2=True EOM-EE singlet, not a UHF / ROHF / GHF entry (no "
             "fallback). Use RHF.");
+    if (!(tol > 0.0) || max_iter < 1)
+        throw std::invalid_argument(
+            "CC2::eom_cc2: tol must be positive and max_iter >= 1");
     drive_converged(mf, frame, nullptr, "CC2::eom_cc2");
     mf.materialize_eri_();
-    return eom_cc2_energies(mf.integral_view_(), mf.determinant(), mf.energy(),
-                            n_states);
+    typename Loop::Hold hold(*loop_, mf.integral_view_(), mf.determinant(),
+                             mf.energy(), diis);
+    const CC2Result ground = walk_amplitudes(frame, Write::None, {}, max_iter);
+    return eom_cc2_energies(
+        spin_orbital_solution(
+            *loop_->cycle,
+            mf.determinant().orbital_energies(SlaterDeterminant::Spin::alpha),
+            {ground.e_corr, ground.e_tot, ground.iterations, ground.converged}),
+        n_states);
 }
 
 #define ATV_INST_POSTHF(T)                                                     \

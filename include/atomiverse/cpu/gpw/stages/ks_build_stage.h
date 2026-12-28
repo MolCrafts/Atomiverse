@@ -1,5 +1,5 @@
 /// @file cpu/gpw/stages/ks_build_stage.h
-/// @brief KsBuildStage — `gpw::Phase::ks_build`: H[P] + energy + residual gate.
+/// @brief KsBuildStage — `gpw::Phase::ks_build`: H[P] + energy + residual.
 #pragma once
 
 #include <functional>
@@ -18,14 +18,14 @@ namespace gpw {
 ///
 /// Invokes a **path-local** Op (Γ RKS, Γ UKS, multi-k RKS/UKS, …) supplied
 /// by the method at wire time. The Op owns residual/DIIS-error evaluation and
-/// sets `skip_update` when the shipping gate is met so Mix/Diag/Density leave
+/// publishes the energy; `GpwConverged` decides whether Mix/Diag/Density leave
 /// the raw H for `store_converged_state` (break-before-mix semantics).
 class KsBuildStage : public cpu::Component {
   public:
-    /// @brief Path-local body: build H, energy, residual; arm skip_update.
+    /// @brief Path-local body: build H, energy, residual.
     using Op = std::function<void()>;
 
-    /// @param op Path-local KS build + residual gate.
+    /// @param op Path-local KS build + residual.
     explicit KsBuildStage(Op op) : op_(std::move(op)) {}
 
     /// @brief Component name.

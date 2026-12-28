@@ -31,7 +31,6 @@
 #include <utility>
 #include <vector>
 
-#include "atomiverse/core/gpw/internal/diis_gate.h"
 #include "atomiverse/core/real_harmonics.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
@@ -978,12 +977,12 @@ internal::GpwAtom::GpwAtom(const double pos[3], const GaussianBasis& basis,
 using PathOpFactoryFn =
     std::function<std::tuple<KsBuildStage::Op, MixStage::Op,
                              DiagonalizeStage::Op, DensityStage::Op>(
-        bool& skip, double& e_total, double& err_norm, double& prev_energy)>;
+        double& e_total, double& err_norm, const double& prev_energy)>;
 using StageDrive =
     std::function<bool(PathOpFactoryFn factory, int max_iter, GpwResult& res)>;
-using OtStageDrive = std::function<bool(
-    std::function<std::pair<bool, double>(int)> measure,
-    std::function<bool(int)> update, int max_iter, GpwResult& res)>;
+using OtStageDrive = std::function<bool(std::function<OtResidual(int)> measure,
+                                        std::function<bool(int)> update,
+                                        int max_iter, GpwResult& res)>;
 
 static std::vector<std::vector<double>>
 gpw_product_density_stack(const internal::GpwGeometry& geometry,
@@ -1370,8 +1369,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                     Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
                     out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
             } else {
-                constexpr double kAng2Bohr = 1.0 / 0.52917720859;
-                constexpr double kRcutBohr = 50.0 * kAng2Bohr;
+                constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
                 out.e_disp =
                     ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic_cell,
                            kRcutBohr, 0.94, 20.0, out.volume_ratios)
@@ -1650,9 +1648,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
             constexpr double kInnerTol = 1e-7;
             constexpr int kInnerMax = 80;
             double e_total = 0;
-            bool finished_early = false;
-            (void)ot_stage_drive(
-                [&](int outer) -> std::pair<bool, double> {
+            ot_stage_drive(
+                [&](int outer) -> OtResidual {
                     for (int ik = layout.rank; ik < nk; ik += layout.nprocs)
                         P_k[static_cast<std::size_t>(ik)] = dens_from_cocc_int(
                             Cocc_k[static_cast<std::size_t>(ik)]);
@@ -1668,15 +1665,9 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                             outer, e_total, res.e_dftu,
                             std::abs(e_total - e_prev), nk);
 
-                    if (outer > 0 && std::abs(e_total - e_prev) < cfg.tol) {
-                        res.converged = true;
-                        store_k_payload(rebuild_all_H(last_veff));
-                        fold_dispersion_k(res, P_k);
-                        finished_early = true;
-                        return {true, std::abs(e_total - e_prev)};
-                    }
-
-                    return {false, std::abs(e_total - e_prev)};
+                    // The inner solves have their own limit; the energy decides.
+                    return {std::abs(e_total - e_prev),
+                            std::numeric_limits<double>::infinity()};
                 },
                 [&](int outer) -> bool {
                     e_prev = e_total;
@@ -1697,8 +1688,6 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                     return false;
                 },
                 cfg.max_iter, res);
-            if (finished_early)
-                return res;
             if (!last_veff.empty())
                 store_k_payload(rebuild_all_H(last_veff));
             fold_dispersion_k(res, P_k);
@@ -1850,9 +1839,8 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         double slope_dot = 0;
         std::vector<CplxMatrix> g_k;
         std::vector<CplxMatrix> pz_k;
-        bool finished_early = false;
-        (void)ot_stage_drive(
-            [&](int iter) -> std::pair<bool, double> {
+        ot_stage_drive(
+            [&](int iter) -> OtResidual {
                 // One ρ→H when occupations are frozen (integer). Metallic needs
                 // H → fill f → rebuild P → H so F and g see a consistent triple;
                 // the first of those two builds is skipped when H already matches
@@ -1938,33 +1926,11 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 const double gtol = (use_smear || do_dftu)
                                         ? std::max(kOtGradTolK, 5e-4)
                                         : kOtGradTolK;
-                if (iter > 0 && gnorm < gtol
-                    && std::abs(e_total - e_prev) < cfg.tol) {
-                    res.converged = true;
-                    store_k_payload(rebuild_all_H(last_veff));
-                    fold_dispersion_k(res, P_k);
-                    res.e_fermi = use_smear ? last_mu : 0.0;
-                    res.e_entropy =
-                        use_smear ? (-degauss_ha * last_entropy) : 0.0;
-                    res.n_elec_occ = use_smear ? last_n_elec : n_elec;
-                    finished_early = true;
-                    return {true, gnorm};
-                }
                 // Energy plateau fallback for metals / OT+U+smear (budget-friendly).
-                if ((use_smear || do_dftu) && iter > 15
-                    && std::abs(e_total - e_prev) < cfg.tol) {
-                    res.converged = true;
-                    store_k_payload(rebuild_all_H(last_veff));
-                    fold_dispersion_k(res, P_k);
-                    res.e_fermi = use_smear ? last_mu : 0.0;
-                    res.e_entropy =
-                        use_smear ? (-degauss_ha * last_entropy) : 0.0;
-                    res.n_elec_occ = use_smear ? last_n_elec : n_elec;
-                    finished_early = true;
-                    return {true, gnorm};
-                }
-
-                return {false, gnorm};
+                const bool energy_only = (use_smear || do_dftu) && iter > 15;
+                return {gnorm, energy_only
+                                   ? std::numeric_limits<double>::infinity()
+                                   : gtol};
             },
             [&](int iter) -> bool {
                 e_prev = e_total;
@@ -2120,8 +2086,6 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                 return false;
             },
             cfg.max_iter, res);
-        if (finished_early)
-            return res;
         // Budget exhausted: last_veff from final trial (or last outer build).
         if (!last_veff.empty())
             store_k_payload(rebuild_all_H(last_veff));
@@ -2142,8 +2106,7 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
         static_cast<std::size_t>(nk));
 
     const bool conv = stage_drive(
-        [&](bool& skip, double& e_total, double& err_norm,
-            double& prev_energy) {
+        [&](double& e_total, double& err_norm, const double& prev_energy) {
             KsBuildStage::Op ks = [&, err_k]() {
                 e_total = build_k_energy(P_k);
                 res.e_total = e_total;
@@ -2190,12 +2153,6 @@ run_gpw_scf_kpoints(const internal::GpwGeometry& geometry, const GpwDft& cfg,
                                 : std::abs(e_total - prev_energy),
                             err_norm, nk);
                 }
-                const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                skip = !no_stop
-                       && ATV::gpw::internal::diis_gate(prev_energy, e_total,
-                                                        err_norm, cfg.tol,
-                                                        cfg.residual_tol);
-                prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, err_k]() {
                 if (use_diis)
@@ -2728,8 +2685,7 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                     Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
                     out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
             } else {
-                constexpr double kAng2Bohr = 1.0 / 0.52917720859;
-                constexpr double kRcutBohr = 50.0 * kAng2Bohr;
+                constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
                 out.e_disp =
                     ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic_cell_uks,
                            kRcutBohr, 0.94, 20.0, out.volume_ratios)
@@ -3130,9 +3086,8 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
             constexpr double kInnerTol = 1e-7;
             constexpr int kInnerMax = 80;
             double e_total = 0;
-            bool finished_early = false;
-            (void)ot_stage_drive(
-                [&](int outer) -> std::pair<bool, double> {
+            ot_stage_drive(
+                [&](int outer) -> OtResidual {
                     for (int ik = layout.rank; ik < nk; ik += layout.nprocs) {
                         Pa_k[static_cast<std::size_t>(ik)] = density_spin(
                             Cocc_a_k[static_cast<std::size_t>(ik)], n_a);
@@ -3151,22 +3106,9 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                                      outer, e_total, res.e_dftu,
                                      std::abs(e_total - e_prev), nk, n_a, n_b);
 
-                    if (outer > 0 && std::abs(e_total - e_prev) < cfg.tol) {
-                        res.converged = true;
-                        auto [Ha_full, Hb_full] = rebuild_all_H();
-                        store_k_payload(Ha_full, Hb_full);
-                        {
-                            const double sz =
-                                0.5 * static_cast<double>(n_a - n_b);
-                            res.s2 = sz * (sz + 1.0) + static_cast<double>(n_b);
-                        }
-                        fold_dispersion_k_uks(res);
-                        res.n_elec_occ = n_elec;
-                        finished_early = true;
-                        return {true, std::abs(e_total - e_prev)};
-                    }
-
-                    return {false, std::abs(e_total - e_prev)};
+                    // The inner solves have their own limit; the energy decides.
+                    return {std::abs(e_total - e_prev),
+                            std::numeric_limits<double>::infinity()};
                 },
                 [&](int outer) -> bool {
                     e_prev = e_total;
@@ -3198,8 +3140,6 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                     return false;
                 },
                 cfg.max_iter, res);
-            if (finished_early)
-                return res;
             if (!ws.veff_a.empty()) {
                 auto [Ha_full, Hb_full] = rebuild_all_H();
                 store_k_payload(Ha_full, Hb_full);
@@ -3232,9 +3172,8 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         std::vector<CplxMatrix> g_b_k;
         std::vector<CplxMatrix> pz_a_k;
         std::vector<CplxMatrix> pz_b_k;
-        bool finished_early = false;
-        (void)ot_stage_drive(
-            [&](int iter) -> std::pair<bool, double> {
+        ot_stage_drive(
+            [&](int iter) -> OtResidual {
                 // Integer: one ρ→H (refresh_occupations_uks is a no-op without
                 // smear). Metallic: H → fill f → rebuild P → H; skip the first
                 // when H already matches dens(C,f_old) from the previous accept.
@@ -3353,35 +3292,11 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 const double gtol = (use_smear || do_dftu)
                                         ? std::max(kOtGradTolK, 5e-4)
                                         : kOtGradTolK;
-                auto finish_converged = [&]() {
-                    res.converged = true;
-                    auto [Ha_full, Hb_full] = rebuild_all_H();
-                    store_k_payload(Ha_full, Hb_full);
-                    {
-                        const double sz = 0.5 * static_cast<double>(n_a - n_b);
-                        res.s2 = sz * (sz + 1.0) + static_cast<double>(n_b);
-                    }
-                    fold_dispersion_k_uks(res);
-                    res.e_fermi = use_smear ? last_mu : 0.0;
-                    res.e_entropy =
-                        use_smear ? (-degauss_ha * last_entropy) : 0.0;
-                    res.n_elec_occ = use_smear ? last_n_elec : n_elec;
-                };
-                if (iter > 0 && gnorm < gtol
-                    && std::abs(e_total - e_prev_ot) < cfg.tol) {
-                    finish_converged();
-                    finished_early = true;
-                    return {true, gnorm};
-                }
                 // Energy plateau fallback for metals / OT+U+smear.
-                if ((use_smear || do_dftu) && iter > 15
-                    && std::abs(e_total - e_prev_ot) < cfg.tol) {
-                    finish_converged();
-                    finished_early = true;
-                    return {true, gnorm};
-                }
-
-                return {false, gnorm};
+                const bool energy_only = (use_smear || do_dftu) && iter > 15;
+                return {gnorm, energy_only
+                                   ? std::numeric_limits<double>::infinity()
+                                   : gtol};
             },
             [&](int iter) -> bool {
                 e_prev_ot = e_total;
@@ -3642,8 +3557,6 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                 return false;
             },
             cfg.max_iter, res);
-        if (finished_early)
-            return res;
         // Budget exhausted: workspace potentials from final trial.
         if (!ws.veff_a.empty()) {
             auto [Ha_full, Hb_full] = rebuild_all_H();
@@ -3675,8 +3588,7 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
         std::make_shared<std::vector<CplxMatrix>>(static_cast<std::size_t>(nk));
 
     const bool conv = stage_drive(
-        [&](bool& skip, double& e_total, double& err_norm,
-            double& prev_energy) {
+        [&](double& e_total, double& err_norm, const double& prev_energy) {
             KsBuildStage::Op ks = [&, err_a_k, err_b_k]() {
                 // Same assembly as the historical inline DIIS body.
                 e_total = build_uks_k_energy(Pa_k, Pb_k);
@@ -3718,12 +3630,6 @@ run_gpw_scf_kpoints_uks(const internal::GpwGeometry& geometry,
                                      : std::abs(e_total - prev_energy),
                                  err_norm, nk, n_a, n_b);
                 }
-                const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                skip = !no_stop
-                       && ATV::gpw::internal::diis_gate(prev_energy, e_total,
-                                                        err_norm, cfg.tol,
-                                                        cfg.residual_tol);
-                prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, err_a_k, err_b_k]() {
                 if (use_diis) {
@@ -3960,15 +3866,13 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     mbd_per ? cfg.mbd_k_mesh : nullptr);
             }
         } else if (cfg.xdm) {
-            constexpr double kAng2Bohr = 1.0 / 0.52917720859;
-            constexpr double kRcutBohr = 50.0 * kAng2Bohr;
+            constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
             e_d3 = xdm_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr)
                        .energy;
         } else if (cfg.ts) {
             // Free-atom TS (volume ratio = 1). Deferred when hirshfeld=true.
             if (!cfg.hirshfeld) {
-                constexpr double kAng2Bohr = 1.0 / 0.52917720859;
-                constexpr double kRcutBohr = 50.0 * kAng2Bohr;
+                constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
                 e_d3 =
                     ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic, kRcutBohr)
                         .energy;
@@ -4028,7 +3932,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
     // Local short-range PP: by default collocated on the grid (local_pp_grid +
     // V_eff, O(grid)); local_pp_on_grid=false selects the per-pair analytic
     // gth_local_sr (O(nb²·natoms)), kept for grid-vs-analytic energy validation.
-    // gpw_forces_analytic reads the SAME flag — the gradient must be taken of the
+    // gpw_forces_from_scf reads the SAME flag — the gradient must be taken of the
     // functional the SCF actually converged, or the two disagree by the grid
     // discretization error of V_loc^SR (see internal/local_pp.h).
     const bool grid_loc = cfg.local_pp_on_grid;
@@ -4061,17 +3965,18 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             throw std::invalid_argument(
                 "GpwDft::run: multi-k SCF takes complex guess_P_k (one "
                 "density per k); real guess_P / guess_P_beta are Γ-only");
-        auto ot_stage_drive = [this](OtMeasure measure, OtUpdate update,
-                                     int max_iter, GpwResult& r) {
+        auto ot_stage_drive = [this, &cfg](OtMeasure measure, OtUpdate update,
+                                           int max_iter, GpwResult& r) {
             return drive_path_ot_(std::move(measure), std::move(update),
-                                  max_iter, r);
+                                  cfg.tol, max_iter, r);
         };
         if (cfg.is_uks()) {
             // Dual-spin multi-k XL: both channels or neither (partial
             // validated inside run_gpw_scf_kpoints_uks).
-            auto stage_drive = [this](PathOpFactoryFn factory, int max_iter,
-                                      GpwResult& r) {
-                return drive_path_diis_(std::move(factory), max_iter, r);
+            auto stage_drive = [this, &cfg](PathOpFactoryFn factory,
+                                            int max_iter, GpwResult& r) {
+                return drive_path_diis_(std::move(factory), cfg.tol,
+                                        cfg.residual_tol, max_iter, r);
             };
             auto result = run_gpw_scf_kpoints_uks(
                 geometry, cfg, n_ion, v_locsr, e_self, e_core_overlap, e_d3, ws,
@@ -4088,9 +3993,10 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             throw std::invalid_argument(
                 "GpwDft::run: guess_P_k_beta is multi-k UKS-only "
                 "(closed-shell multi-k RKS takes total density on guess_P_k)");
-        auto stage_drive = [this](PathOpFactoryFn factory, int max_iter,
-                                  GpwResult& r) {
-            return drive_path_diis_(std::move(factory), max_iter, r);
+        auto stage_drive = [this, &cfg](PathOpFactoryFn factory, int max_iter,
+                                        GpwResult& r) {
+            return drive_path_diis_(std::move(factory), cfg.tol,
+                                    cfg.residual_tol, max_iter, r);
         };
         return run_gpw_scf_kpoints(geometry, cfg, n_ion, v_locsr, e_self,
                                    e_core_overlap, e_d3, ws, stage_drive,
@@ -4345,8 +4251,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     Z, pos, cfg.cell_bohr().data(), mbd_per, 0.83, 6.0,
                     out.volume_ratios, mbd_per ? cfg.mbd_k_mesh : nullptr);
             } else {
-                constexpr double kAng2Bohr = 1.0 / 0.52917720859;
-                constexpr double kRcutBohr = 50.0 * kAng2Bohr;
+                constexpr double kRcutBohr = 50.0 * kDispersionAngstromInBohr;
                 out.e_disp = ts_pbe(Z, pos, cfg.cell_bohr().data(), periodic,
                                     kRcutBohr, 0.94, 20.0, out.volume_ratios)
                                  .energy;
@@ -4700,9 +4605,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
             Clk::time_point tA, tB;
             RealMatrix g_a, g_b;
             double gnorm = 0;
-            bool finished_early = false;
-            (void)drive_path_ot_(
-                [&](int iter) -> std::pair<bool, double> {
+            drive_path_ot_(
+                [&](int iter) -> OtResidual {
                     tA = Clk::now();
                     if (!have_carried) {
                         Pa = na > 0 ? linalg::build_density_matrix(Cocc_a, na,
@@ -4753,32 +4657,9 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                             iter, e_total, std::abs(e_total - e_prev), gnorm,
                             use_cg ? "CG" : "DIIS");
 
-                    if (iter > 0 && gnorm < ot_grad_tol
-                        && std::abs(e_total - e_prev) < cfg.tol) {
-                        res.converged = true;
-                        store_converged_state_uks(res, Ha, Hb, orth().X, S, na,
-                                                  nb_spin, nb);
-                        res.mulliken_spin = internal::mulliken_spin_populations(
-                            res.P, res.P_beta, S, ao_tags,
-                            static_cast<int>(atoms.size()));
-                        fold_dispersion(res, res.P + res.P_beta);
-                        finished_early = true;
-                        return {true, gnorm};
-                    }
-                    if (do_dftu && iter >= 5
-                        && std::abs(e_total - e_prev) < cfg.tol) {
-                        res.converged = true;
-                        store_converged_state_uks(res, Ha, Hb, orth().X, S, na,
-                                                  nb_spin, nb);
-                        res.mulliken_spin = internal::mulliken_spin_populations(
-                            res.P, res.P_beta, S, ao_tags,
-                            static_cast<int>(atoms.size()));
-                        fold_dispersion(res, res.P + res.P_beta);
-                        finished_early = true;
-                        return {true, gnorm};
-                    }
-
-                    return {false, gnorm};
+                    return {gnorm, do_dftu && iter >= 5
+                                       ? std::numeric_limits<double>::infinity()
+                                       : ot_grad_tol};
                 },
                 [&](int iter)
                     -> bool { // Dual-spin DIIS alone plateaus; hand off to CG on stall or
@@ -4818,14 +4699,11 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                                                                nb, 1.0)
                                 : RealMatrix(xt::zeros<double>({nb, nb}));
                         if (na > 0) {
-                            auto ot = internal::ot_minimize_fixed(
-                                Ha, S, T, Cocc_a, 1e-12, 1, 1.0);
-                            Cocc_a = std::move(ot.C);
+                            Cocc_a = internal::occupied_eigenvectors(Ha, S, na);
                         }
                         if (nb_spin > 0) {
-                            auto ot = internal::ot_minimize_fixed(
-                                Hb, S, T, Cocc_b, 1e-12, 1, 1.0);
-                            Cocc_b = std::move(ot.C);
+                            Cocc_b =
+                                internal::occupied_eigenvectors(Hb, S, nb_spin);
                         }
                         RealMatrix Pa_new =
                             na > 0 ? linalg::build_density_matrix(Cocc_a, na,
@@ -4848,14 +4726,11 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         // Refresh occupied coeffs from mixed-H eigen so the next
                         // residual is the true SCF commutator residual.
                         if (na > 0) {
-                            auto ot = internal::ot_minimize_fixed(
-                                Ha, S, T, Cocc_a, 1e-12, 1, 1.0);
-                            Cocc_a = std::move(ot.C);
+                            Cocc_a = internal::occupied_eigenvectors(Ha, S, na);
                         }
                         if (nb_spin > 0) {
-                            auto ot = internal::ot_minimize_fixed(
-                                Hb, S, T, Cocc_b, 1e-12, 1, 1.0);
-                            Cocc_b = std::move(ot.C);
+                            Cocc_b =
+                                internal::occupied_eigenvectors(Hb, S, nb_spin);
                         }
                         have_carried = true;
                         have_prev = false;
@@ -5027,9 +4902,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
                     return false;
                 },
-                cfg.max_iter, res);
-            if (finished_early)
-                return res;
+                cfg.tol, cfg.max_iter, res);
             {
                 Pa = na > 0 ? linalg::build_density_matrix(Cocc_a, na, nb, 1.0)
                             : RealMatrix(xt::zeros<double>({nb, nb}));
@@ -5115,44 +4988,52 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
         Clk::time_point tA;
         RealMatrix g, C_prev_pol, polish_err;
         double gnorm = 0;
-        bool polishing = false, h_matches_P = true;
+        bool polishing = false;
         int polish_start = 0, polish_budget = 0;
-        (void)drive_path_ot_(
-            [&](int iter) -> std::pair<bool, double> {
-                if (!polishing) {
-
-                    tA = Clk::now();
-                    if (iter == 0) {
-                        P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb,
-                                                         2.0);
-                        auto he0 = build_H_and_energy(P);
-                        H = std::move(he0.first);
-                        e_total = he0.second;
-                    }
+        const bool converged = drive_path_ot_(
+            [&](int iter) -> OtResidual {
+                if (polishing) {
+                    auto he = build_H_and_energy(P);
+                    H = std::move(he.first);
+                    e_total = he.second;
                     res.iters = iter + 1;
                     res.e_total = e_total;
-
-                    g = linalg::band_gradient(H, S, Cocc);
-                    gnorm = 0.0;
-                    for (double v : g)
-                        gnorm = std::max(gnorm, std::abs(v));
-                    if (std::getenv("ATV_GPW_TRACE"))
-                        std::fprintf(
-                            stderr,
-                            "[gpw OT-DIIS %2d] E=%.8f dE=%.2e gnorm=%.2e "
-                            "mode=%s\n",
-                            iter, e_total, std::abs(e_total - e_prev), gnorm,
-                            use_cg ? "CG" : "DIIS");
-                    if (iter > 0 && gnorm < ot_grad_tol
-                        && std::abs(e_total - e_prev) < cfg.tol) {
-                        res.converged = true;
-                        store_converged_state(res, H, orth().X, cfg.n_occ, nb);
-                        res.H_ks = H;
-                        res.S = S;
-                        return {true, gnorm};
-                    }
+                    polish_err = linalg::diis_error(H, P, S, orth().X);
+                    double err_norm = 0.0;
+                    for (const double v : polish_err)
+                        err_norm = std::max(err_norm, std::abs(v));
+                    if (ot_prof)
+                        std::fprintf(stderr,
+                                     "[OT-DIIS %2d] polish-pulay %d ΔE=%.2e "
+                                     "err=%.2e | total=%.0fms\n",
+                                     polish_start, iter - polish_start,
+                                     std::abs(e_total - e_prev), err_norm,
+                                     ms(tA, Clk::now()));
+                    return {err_norm, kDiisErrTol};
                 }
+                tA = Clk::now();
+                if (iter == 0) {
+                    P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb, 2.0);
+                    auto he0 = build_H_and_energy(P);
+                    H = std::move(he0.first);
+                    e_total = he0.second;
+                }
+                res.iters = iter + 1;
+                res.e_total = e_total;
 
+                g = linalg::band_gradient(H, S, Cocc);
+                gnorm = 0.0;
+                for (double v : g)
+                    gnorm = std::max(gnorm, std::abs(v));
+                if (std::getenv("ATV_GPW_TRACE"))
+                    std::fprintf(stderr,
+                                 "[gpw OT-DIIS %2d] E=%.8f dE=%.2e gnorm=%.2e "
+                                 "mode=%s\n",
+                                 iter, e_total, std::abs(e_total - e_prev),
+                                 gnorm, use_cg ? "CG" : "DIIS");
+                return {gnorm, ot_grad_tol};
+            },
+            [&](int iter) -> bool {
                 if (!polishing && !do_dftu && iter > 0 && gnorm < kPolishG) {
                     polishing = true;
                     polish_start = iter;
@@ -5166,46 +5047,8 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                     for (int u = 0; u < nb; ++u)
                         for (int i = 0; i < cfg.n_occ; ++i)
                             C_prev_pol(u, i) = Cocc(u, i);
-                    h_matches_P = true;
-                }
-                if (polishing) {
-                    const int p = iter - polish_start;
-
-                    if (!h_matches_P) {
-                        auto he = build_H_and_energy(P);
-                        H = std::move(he.first);
-                        e_total = he.second;
-                    }
-                    h_matches_P = false;
-                    res.iters = iter + 1;
-                    res.e_total = e_total;
                     polish_err = linalg::diis_error(H, P, S, orth().X);
-                    double err_norm = 0.0;
-                    for (const double v : polish_err)
-                        err_norm = std::max(err_norm, std::abs(v));
-                    if (p > 0 && std::abs(e_total - e_prev) < cfg.tol
-                        && err_norm < kDiisErrTol) {
-                        res.converged = true;
-                        store_converged_state(res, H, orth().X, cfg.n_occ, nb);
-                        res.H_ks = H;
-                        res.S = S;
-                        if (ot_prof) {
-                            auto tD = Clk::now();
-                            std::fprintf(
-                                stderr,
-                                "[OT-DIIS %2d] polish-pulay %d ΔE=%.2e "
-                                "err=%.2e | total=%.0fms\n",
-                                polish_start, p, std::abs(e_total - e_prev),
-                                err_norm, ms(tA, tD));
-                        }
-                        return {true, err_norm};
-                    }
-
-                    return {false, err_norm};
                 }
-                return {false, gnorm};
-            },
-            [&](int iter) -> bool {
                 if (polishing) {
                     e_prev = e_total;
                     if (use_diis) {
@@ -5222,9 +5065,7 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
                         P = linalg::build_density_matrix(Cocc, cfg.n_occ, nb,
                                                          2.0);
                     } else {
-                        auto ot = internal::ot_minimize_fixed(H, S, T, Cocc,
-                                                              1e-12, 1, 2.0);
-                        Cocc = std::move(ot.C);
+                        Cocc = internal::occupied_eigenvectors(H, S, cfg.n_occ);
                         const RealMatrix P_new = linalg::build_density_matrix(
                             Cocc, cfg.n_occ, nb, 2.0);
                         P = (1.0 - kPolishMix) * P + kPolishMix * P_new;
@@ -5363,7 +5204,11 @@ GpwDft::run_impl_(const internal::GpwGeometry& geometry,
 
                 return false;
             },
-            cfg.max_iter, res);
+            cfg.tol, cfg.max_iter, res);
+        if (converged) {
+            store_converged_state(res, H, orth().X, cfg.n_occ, nb);
+            res.H_ks = H;
+        }
         if (static_cast<int>(res.C.shape(0)) != nb) {
             res.C = xt::zeros<double>({nb, nb});
             for (int u = 0; u < nb; ++u)
@@ -5832,45 +5677,6 @@ GpwDft::overlap_k_atoms_(const std::vector<GpwAtom>& atoms) const {
     return S_k;
 }
 
-namespace {
-// Displace an atom (its position AND all its basis-function centers) by d.
-GpwAtom displaced(GpwAtom a, int axis, double d) {
-    a.pos[axis] += d;
-    for (auto& bf : a.basis)
-        for (auto& p : bf)
-            p.center[axis] += d;
-    return a;
-}
-} // namespace
-
-std::vector<std::array<double, 3>>
-gpw_forces_fd(const Frame& frame, const GpwDft& method, double h) {
-    const std::vector<GpwAtom> atoms =
-        internal::GpwDftAccess::atoms_from_frame(method, frame);
-    const std::array<double, 3> cell = internal::cell_from_box(frame.box);
-    const double h_bohr = h * units::kAngstromInBohr;
-    const int na = static_cast<int>(atoms.size());
-    std::vector<std::array<double, 3>> forces(na, {0.0, 0.0, 0.0});
-    auto energy_at = [&](const std::vector<GpwAtom>& at) {
-        GpwDft solver = internal::GpwDftAccess::clone(method);
-        internal::GpwDftAccess::set_cell(solver, cell);
-        internal::GpwDftAccess::build(solver, at);
-        return internal::GpwDftAccess::run(solver, at).e_total;
-    };
-    for (int a = 0; a < na; ++a) {
-        for (int k = 0; k < 3; ++k) {
-            std::vector<GpwAtom> plus = atoms, minus = atoms;
-            plus[a] = displaced(atoms[a], k, +h_bohr);
-            minus[a] = displaced(atoms[a], k, -h_bohr);
-            // F = -dE/dR [Ha/Bohr] → eV/Å.
-            forces[a][k] = -(energy_at(plus) - energy_at(minus))
-                           / (2.0 * h_bohr)
-                           * units::kHartreePerBohrInEvPerAngstrom;
-        }
-    }
-    return forces;
-}
-
 // ── GpwDft — Frame entries ──────────────────────────────────────────────────
 
 void GpwDft::build(const Frame& reference) {
@@ -6065,6 +5871,9 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
         run_atoms_(&frame, atoms, pC, pP, pPb, pPk, pPkb);
     }
     const GpwResult& res = result_;
+    // A smaller budget than max_iter asks for the truncated energy.
+    if (budget < 0 || budget >= max_iter)
+        internal::require_converged(res, max_iter);
     // Prepare every requested derivative before publishing any Frame channel.
     // A truncated solve never triggers a second SCF to manufacture a payload.
     std::vector<std::array<double, 3>> forces;
@@ -6120,6 +5929,15 @@ int GpwDft::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame,
 // ── internal::GpwDftAccess — the atom-level door ────────────────────────────
 
 namespace internal {
+
+void require_converged(const GpwResult& result, int max_iter) {
+    if (!result.converged)
+        throw std::runtime_error(
+            "GPW: the SCF did not converge in " + std::to_string(max_iter)
+            + " iterations, so its energy and gradient are not usable by a "
+              "parent loop. Raise max_iter, loosen tol or residual_tol, or "
+              "change the mixing (mix, level_shift, smearing)");
+}
 
 std::array<double, 3> cell_from_box(const Box& box) {
     if (!box.is_orthorhombic()) {
@@ -6347,14 +6165,18 @@ void GpwDft::ensure_path_stages_(KsBuildStage::Op ks, MixStage::Op mix,
             ks();
             this->metrics_.energy = loop_e_total_ * units::kHartreeInEv;
             this->metrics_.residual = loop_err_norm_;
+            // The rule that ends the loop also keeps the density that built
+            // this Hamiltonian: the later stages leave it unchanged.
+            loop_skip_update_ = converged_stage_->accepts();
         });
     mix_stage_ = std::make_unique<MixStage>(std::move(mix), loop_skip_update_);
     diag_stage_ =
         std::make_unique<DiagonalizeStage>(std::move(diag), loop_skip_update_);
     density_stage_ =
         std::make_unique<DensityStage>(std::move(dens), loop_skip_update_);
-    converged_stage_ =
-        std::make_unique<GpwConverged>(loop_skip_update_, respect_nostop);
+    converged_stage_ = std::make_unique<GpwConverged>(
+        loop_prev_energy_, loop_e_total_, loop_err_norm_, loop_tol_,
+        loop_residual_tol_, respect_nostop);
 
     this->on(ATV::gpw::Phase::ks_build).add_ref(*ks_build_stage_);
     this->on(ATV::gpw::Phase::mix).add_ref(*mix_stage_);
@@ -6373,7 +6195,6 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
     if (nested_budget_ >= 0)
         max_iter = std::min(max_iter, nested_budget_);
     mix_stage_->reset();
-    converged_stage_->reset();
     {
         GpwPlanRewire rewire(this->mutation_lock_);
         cpu::Driver<ATV::gpw::Phase>::build();
@@ -6432,6 +6253,8 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
     for (int iter = 0; iter < max_iter; ++iter) {
         mutable_outer_status().reset();
         loop_iteration_ = iter;
+        loop_prev_energy_ =
+            iter > 0 ? loop_e_total_ : std::numeric_limits<double>::quiet_NaN();
         res.iters = iter + 1;
         if (host)
             host->step_plan(this->plan(), iter);
@@ -6467,17 +6290,19 @@ bool GpwDft::drive_stage_loop_(int max_iter, GpwResult& res) {
     return conv;
 }
 
-bool GpwDft::drive_path_diis_(PathOpFactory factory, int max_iter,
+bool GpwDft::drive_path_diis_(PathOpFactory factory, double tol,
+                              double residual_tol, int max_iter,
                               GpwResult& res) {
     loop_ot_path_ = false;
+    loop_tol_ = tol;
+    loop_residual_tol_ = residual_tol;
     loop_e_total_ = 0;
     loop_err_norm_ = 0;
-    loop_prev_energy_ = std::numeric_limits<double>::quiet_NaN();
     loop_skip_update_ = false;
 
     reset_built_driver_();
-    auto [ks, mix, diag, dens] = factory(loop_skip_update_, loop_e_total_,
-                                         loop_err_norm_, loop_prev_energy_);
+    auto [ks, mix, diag, dens] =
+        factory(loop_e_total_, loop_err_norm_, loop_prev_energy_);
     ensure_path_stages_(std::move(ks), std::move(mix), std::move(diag),
                         std::move(dens));
     try {
@@ -6490,21 +6315,19 @@ bool GpwDft::drive_path_diis_(PathOpFactory factory, int max_iter,
     }
 }
 
-bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, int max_iter,
-                            GpwResult& res) {
+bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, double tol,
+                            int max_iter, GpwResult& res) {
     reset_built_driver_();
     loop_ot_path_ = true;
+    loop_tol_ = tol;
     loop_skip_update_ = false;
     loop_e_total_ = 0;
     loop_err_norm_ = 0;
     ensure_path_stages_(
         [&, measure = std::move(measure)] {
-            const auto [converged, residual] = measure(loop_iteration_);
-            loop_skip_update_ = converged;
-            loop_err_norm_ = residual;
+            std::tie(loop_err_norm_, loop_residual_tol_) =
+                measure(loop_iteration_);
             loop_e_total_ = res.e_total;
-            this->metrics_.energy = loop_e_total_ * units::kHartreeInEv;
-            this->metrics_.residual = residual;
         },
         [] {}, [] {},
         [&, update = std::move(update)] {
@@ -6548,8 +6371,8 @@ bool GpwDft::drive_gamma_rks_diis_(
 
     const bool conv = drive_path_diis_(
         [&, build_H = std::move(build_H), diis, level_shift, use_diis, mix,
-         n_occ, nb, tol, diis_err_tol](bool& skip, double& e_total,
-                                       double& err_norm, double& prev_energy) {
+         n_occ,
+         nb](double& e_total, double& err_norm, const double& prev_energy) {
             KsBuildStage::Op ks = [&, build_H, diis]() {
                 build_H(loop_P_, loop_H_, e_total);
                 // Symmetric F, P and S give Xᵀ(FPS − SPF)X = Aᵀ − A
@@ -6559,11 +6382,6 @@ bool GpwDft::drive_gamma_rks_diis_(
                 err_norm = 0.0;
                 for (const double v : loop_err_)
                     err_norm = std::max(err_norm, std::abs(v));
-                const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                skip = !no_stop
-                       && ATV::gpw::internal::diis_gate(
-                           prev_energy, e_total, err_norm, tol, diis_err_tol);
-                prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, diis, use_diis]() {
                 if (use_diis)
@@ -6600,7 +6418,7 @@ bool GpwDft::drive_gamma_rks_diis_(
             return std::make_tuple(std::move(ks), std::move(mix_op),
                                    std::move(diag_op), std::move(dens_op));
         },
-        max_iter, res);
+        tol, diis_err_tol, max_iter, res);
     return conv;
 }
 
@@ -6628,8 +6446,8 @@ bool GpwDft::drive_gamma_uks_diis_(
     const bool conv = drive_path_diis_(
         [&, build_uks_H = std::move(build_uks_H), Ha_raw, Hb_raw, diis,
          use_diis, mix, n_alpha, n_beta, nb, tol, diis_err_tol, do_dftu,
-         level_shift](bool& skip, double& e_total, double& err_norm,
-                      double& prev_energy) {
+         level_shift](double& e_total, double& err_norm,
+                      const double& prev_energy) {
             KsBuildStage::Op ks = [&, build_uks_H, Ha_raw, Hb_raw, diis, tol,
                                    diis_err_tol]() {
                 auto [Ha, Hb, e] = build_uks_H(Pa, Pb);
@@ -6650,11 +6468,6 @@ bool GpwDft::drive_gamma_uks_diis_(
                                      ? 0.0
                                      : std::abs(e_total - prev_energy),
                                  err_norm);
-                const bool no_stop = std::getenv("ATV_GPW_NOSTOP") != nullptr;
-                skip = !no_stop
-                       && ATV::gpw::internal::diis_gate(
-                           prev_energy, e_total, err_norm, tol, diis_err_tol);
-                prev_energy = e_total;
             };
             MixStage::Op mix_op = [&, diis, use_diis, Ha_raw, Hb_raw]() {
                 if (use_diis) {
@@ -6700,7 +6513,7 @@ bool GpwDft::drive_gamma_uks_diis_(
             return std::make_tuple(std::move(ks), std::move(mix_op),
                                    std::move(diag_op), std::move(dens_op));
         },
-        max_iter, res);
+        tol, diis_err_tol, max_iter, res);
 
     // Publish raw H into members for caller store when converged.
     if (conv) {

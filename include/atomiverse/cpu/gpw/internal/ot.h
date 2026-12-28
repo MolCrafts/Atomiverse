@@ -71,21 +71,11 @@ class OtPrecondSingleInverse {
     RealMatrix m_inv_;
 };
 
-/// @brief Result of fixed-H OT (unit tests / multi-k OUTER_SCF+U).
-struct OtFixedResult {
-    RealMatrix C;
-    double band_energy; ///< `occ · Tr(Cᵀ H C)` [Ha]
-    int iters = 0;
-    bool converged = false;
-};
-
-/// @brief Fixed-H occupied eigenspace of `(H,S)` (global band-energy min).
-///
-/// Used where H is frozen (multi-k OUTER_SCF+U). One generalized eigen —
-/// same fixed point as OT-CG on the band energy.
-OtFixedResult ot_minimize_fixed(const RealMatrix& H, const RealMatrix& S,
-                                const RealMatrix& T, const RealMatrix& C0,
-                                double tol, int max_iter, double occ = 2.0);
+/// @brief Lowest generalized eigenvectors of \(HC = SC\varepsilon\).
+/// @param H KS matrix [Ha]. @param S Overlap. @param n_occ Occupied columns.
+/// @return S-orthonormal occupied orbitals, one per column.
+RealMatrix occupied_eigenvectors(const RealMatrix& H, const RealMatrix& S,
+                                 int n_occ);
 
 /// @brief OT orbital DIIS with a descent check on S-tangent variables.
 ///

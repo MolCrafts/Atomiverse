@@ -379,7 +379,76 @@ TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon) {
     EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
 }
 
+/// @brief Visit one instance of every mean-field method on neutral water.
+template <typename Visit>
+void for_each_method(Visit&& visit) {
+    constexpr auto basis = BasisSet::STO3G;
+    using cpu::xc::XCType;
+    visit(RHF{basis});
+    visit(UHF{basis, 6, 4});
+    visit(ROHF{basis, 6, 4});
+    visit(GHF{basis, 10});
+    visit(RKS{basis, XCType::LSDA});
+    visit(UKS{basis, 6, 4, XCType::LSDA});
+    visit(ROKS{basis, 6, 4, XCType::LSDA});
+}
+
+// A standalone energy may stop early: the caller reads converged().
+TEST(MeanFieldMethod, RunReturnsUnconvergedEnergy) {
+    for_each_method([](auto method) {
+        SCOPED_TRACE(method.name());
+        auto frame = make_h2o();
+        method.max_iter = 2;
+        EXPECT_NO_THROW(method.run(frame));
+        EXPECT_FALSE(method.converged());
+        EXPECT_EQ(method.iterations(), 2);
+    });
+}
+
+TEST(MeanFieldMethod, ForcesRejectsUnconvergedScf) {
+    for_each_method([](auto method) {
+        SCOPED_TRACE(method.name());
+        auto frame = make_h2o();
+        frame.span(kAtom_fx)[0] = 7.0;
+        method.max_iter = 2;
+        EXPECT_THROW(method.forces(frame), std::runtime_error);
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 7.0);
+    });
+}
+
 #ifdef ATV_HAS_EVALUATE
+// A parent loop never reads converged(), so a mounted method must throw even
+// when only the energy is wanted.
+TEST(MeanFieldMethod, RunNestedRejectsUnconvergedScf) {
+    for_each_method([](auto method) {
+        SCOPED_TRACE(method.name());
+        for (const bool gradient : {false, true}) {
+            auto frame = make_h2o();
+            method.max_iter = 2;
+            method.with_gradient(gradient);
+            cpu::Evaluate eval;
+            eval.set_units("metal");
+            eval.on(evaluate::Phase::evaluate).add_ref(method);
+            eval.build();
+            EXPECT_THROW(eval.run(frame), std::runtime_error);
+        }
+    });
+}
+
+// A budget below the method's own cap asks for the truncated energy.
+TEST(MeanFieldMethod, RunNestedAcceptsSmallerBudget) {
+    auto frame = make_h2o();
+    RHF rhf{BasisSet::STO3G};
+    rhf.with_gradient(false);
+    cpu::Evaluate eval;
+    eval.set_units("metal");
+    eval.on(evaluate::Phase::evaluate).add_ref(rhf, /*order=*/0, /*budget=*/2);
+    eval.build();
+    EXPECT_NO_THROW(eval.run(frame));
+    EXPECT_FALSE(rhf.converged());
+    EXPECT_EQ(rhf.iterations(), 2);
+}
+
 // After a pass co-bound with a classical source, `kEnergy` carries the sum
 // but `kEnergyElectronic` carries the QM share alone. The classical stub
 // deliberately does not touch `kEnergyElectronic`: the electronic term is a

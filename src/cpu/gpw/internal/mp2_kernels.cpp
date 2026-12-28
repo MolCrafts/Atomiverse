@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/gpw/internal/poisson_fft.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
 
 // solve_poisson_q is used by multi-k RPA finite-q pair densities.
 
@@ -1900,8 +1901,6 @@ void direct_rpa_uhf_energy_kpoints(
 namespace {
 
 constexpr double kGwEta = 1e-8;
-constexpr double kGwQpeTol = 1e-8;
-constexpr int kGwQpeMaxIter = 100;
 
 /// One spectral Σ_c contribution: pole Ω, intermediate ε_m, scaled |t|².
 struct ScTerm {
@@ -1921,29 +1920,6 @@ double sigma_c_from_terms(double omega, const std::vector<ScTerm>& terms) {
         re += t.t2 * den_r / den2;
     }
     return re;
-}
-
-bool solve_qp_terms(double eps_p, double vx_m_vxc,
-                    const std::vector<ScTerm>& terms, double& omega_out) {
-    double w = eps_p;
-    constexpr double kH = 1e-6;
-    for (int it = 0; it < kGwQpeMaxIter; ++it) {
-        const double sig = sigma_c_from_terms(w, terms);
-        const double f = w - eps_p - (sig + vx_m_vxc);
-        if (std::abs(f) < kGwQpeTol) {
-            omega_out = w;
-            return true;
-        }
-        const double sig_p = sigma_c_from_terms(w + kH, terms);
-        const double dsig = (sig_p - sig) / kH;
-        const double df = 1.0 - dsig;
-        if (!(std::abs(df) > 1e-14))
-            return false;
-        w -= f / df;
-    }
-    omega_out = w;
-    return std::abs(w - eps_p - (sigma_c_from_terms(w, terms) + vx_m_vxc))
-           < 10.0 * kGwQpeTol;
 }
 
 /// MT Poisson on a complex density via independent real/imag solves.
@@ -2338,11 +2314,14 @@ void spectral_g0w0_rhf_kpoints(const UniformGrid& grid,
             const double vx_m_vxc = sx[static_cast<std::size_t>(p)]
                                     - vxc_d[static_cast<std::size_t>(p)];
             double w = eps[static_cast<std::size_t>(p)];
-            const bool ok =
-                solve_qp_terms(eps[static_cast<std::size_t>(p)], vx_m_vxc,
-                               sc_terms[static_cast<std::size_t>(ik)]
-                                       [static_cast<std::size_t>(p)],
-                               w);
+            const bool ok = scf::internal::solve_quasiparticle(
+                eps[static_cast<std::size_t>(p)], vx_m_vxc,
+                [&](double omega) {
+                    return sigma_c_from_terms(
+                        omega, sc_terms[static_cast<std::size_t>(ik)]
+                                       [static_cast<std::size_t>(p)]);
+                },
+                w);
             if (!ok)
                 all_converged = false;
             qp[static_cast<std::size_t>(p)] = w;
@@ -2763,11 +2742,14 @@ void spectral_g0w0_uhf_kpoints(const UniformGrid& grid,
             const double vx_m_vxc = sx[static_cast<std::size_t>(p)]
                                     - vxc_d[static_cast<std::size_t>(p)];
             double w = eps[static_cast<std::size_t>(p)];
-            const bool ok =
-                solve_qp_terms(eps[static_cast<std::size_t>(p)], vx_m_vxc,
-                               sc_terms[static_cast<std::size_t>(ik)]
-                                       [static_cast<std::size_t>(p)],
-                               w);
+            const bool ok = scf::internal::solve_quasiparticle(
+                eps[static_cast<std::size_t>(p)], vx_m_vxc,
+                [&](double omega) {
+                    return sigma_c_from_terms(
+                        omega, sc_terms[static_cast<std::size_t>(ik)]
+                                       [static_cast<std::size_t>(p)]);
+                },
+                w);
             if (!ok)
                 all_converged = false;
             qp[static_cast<std::size_t>(p)] = w;

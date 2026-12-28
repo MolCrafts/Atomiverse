@@ -934,15 +934,6 @@ MolecularGrid::MolecularGrid(const native::Atom* atoms, int natm,
     }
 }
 
-void becke_partition_weights_for_test(const native::Atom* atoms, int natm,
-                                      double rx, double ry, double rz,
-                                      double* weights) {
-    const double inverse_sum =
-        becke_raw_weights(atoms, natm, rx, ry, rz, weights);
-    for (int a = 0; a < natm; ++a)
-        weights[a] *= inverse_sum;
-}
-
 // ── Becke weight derivative (grid-response) ─────────────────────────────
 //
 // Derivative of the partition weights with the original Becke switching scheme.

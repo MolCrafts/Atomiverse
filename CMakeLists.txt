@@ -256,7 +256,6 @@ set(ATOMIVERSE_SRCS
     src/cpu/longrange/multipole_expansion.cpp
     src/cpu/longrange/fmm_operators.cpp
     src/cpu/longrange/fmm_tree.cpp
-    src/cpu/scf/solve.cpp
     # Shared dense linear algebra. S-metric orbital primitives (projected
     # band gradient, tangent projection, Löwdin re-orthonormalization) are
     # used by the GPW OT minimizer and by the electronic-state propagators,

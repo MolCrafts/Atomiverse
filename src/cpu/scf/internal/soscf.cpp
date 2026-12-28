@@ -78,7 +78,6 @@ void SOSCFStepper::reset() {
     have_prev_ = false;
     prev_energy_ = 0.0;
     last_step_norm_ = 0.0;
-    last_lambda_ = 0.0;
     rejected_ = false;
     macro_steps_ = 0;
 }
@@ -569,7 +568,6 @@ void SOSCFStepper::step() {
     // ── CIAH: lowest root of the augmented Hessian, matrix-free ──────────
     const AugmentedRoot root =
         augmented_hessian_root(g, h_op, h_diag, max_micro_);
-    last_lambda_ = root.lambda;
 
     RealVector kappa = xt::zeros<double>({static_cast<std::size_t>(n_rot)});
     const double x0 = root.x(0);
